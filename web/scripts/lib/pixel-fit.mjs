@@ -159,14 +159,15 @@ function alphaBox(input) {
  * Brings a larger source down to the target size before any palette mapping, by area averaging:
  * averaging first keeps a smooth shade from turning into speckles of far-apart palette colours.
  */
-function reduceToTarget(input, { width, height, padding, kind }) {
+export function reduceToTarget(input, { width, height, padding, kind, fill = 1 }) {
   if (input.width === width && input.height === height) return input;
   let box, area = { x: 0, y: 0, w: width, h: height };
   if (kind === 'sprite') {
     requireSquare(input, kind);
     const content = alphaBox(input), side = Math.max(content.w, content.h);
     box = { x: content.x + (content.w - side) / 2, y: content.y + (content.h - side) / 2, w: side, h: side };
-    area = { x: padding, y: padding, w: width - padding * 2, h: height - padding * 2 };
+    const inner = Math.round((width - padding * 2) * fill);
+    area = { x: Math.floor((width - inner) / 2), y: Math.floor((height - inner) / 2), w: inner, h: inner };
   } else if (kind === 'hex') {
     const scale = Math.min(input.width / width, input.height / height);
     box = { x: (input.width - width * scale) / 2, y: (input.height - height * scale) / 2, w: width * scale, h: height * scale };

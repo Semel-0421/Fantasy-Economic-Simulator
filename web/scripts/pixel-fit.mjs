@@ -1,9 +1,12 @@
 // Fits one raw generated PNG to its asset contract and writes it where the UI loads it.
-// Usage: node scripts/pixel-fit.mjs <raw.png> <asset-id> [--out <path>]
+// Usage: node scripts/pixel-fit.mjs <raw.png> <asset-id> [--out <path>] [--hires [--fill <0-1>] [--rim <px>]]
+// --hires writes the 4x soft-edged full-colour file; its logical size comes from LOGICAL_SIZE below, not from the manifest (which holds the
+// native 12-colour size today and the 4x file size once the UI contract changes). Default is the 12-colour native-size file.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fitPixelArt } from './lib/pixel-fit.mjs';
+import { fitPixelArtHiRes } from './lib/pixel-fit-hires.mjs';
 import { decodePng, encodePng } from './lib/png-rgba.mjs';
 
 const SPRITE_PADDING = 2;
@@ -17,14 +20,34 @@ function contractFor(id) {
   return { path: asset.path, width, height, kind, padding: kind === 'sprite' ? SPRITE_PADDING : 0 };
 }
 
-function main([rawPath, id, flag, outArg]) {
-  if (!rawPath || !id || (flag && (flag !== '--out' || !outArg))) throw new Error('Usage: node scripts/pixel-fit.mjs <raw.png> <asset-id> [--out <path>]');
-  const contract = contractFor(id);
-  const fitted = fitPixelArt(decodePng(readFileSync(rawPath)), contract);
-  const { colorsBefore, remapped, paddingViolations } = fitted.report;
-  console.log(`${id}: ${contract.width}x${contract.height} ${contract.kind}; source colours ${colorsBefore}, pixels remapped ${remapped}, padding hits ${paddingViolations}`);
-  if (paddingViolations) throw new Error(`${id}: ${paddingViolations} pixels inside the ${SPRITE_PADDING} px padding; nothing written`);
-  const outPath = outArg ?? fileURLToPath(new URL(`../public/assets/${contract.path}`, import.meta.url));
+/** Logical (display) size per asset family, in pixels. */
+const LOGICAL_SIZE = [[/^good-/, [24, 24]], [/^(town|caravan)-/, [32, 32]], [/^player-marker$/, [16, 16]], [/^ui-frame$/, [32, 32]], [/^terrain-/, [28, 32]]];
+
+const option = (args, name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+
+function fitHiRes(raw, id, contract, args) {
+  const fill = Number(option(args, '--fill') ?? 1), rim = Number(option(args, '--rim') ?? 0);
+  if (!(fill > 0 && fill <= 1) || !Number.isInteger(rim) || rim < 0) throw new Error('--fill must be in (0, 1] and --rim a whole number of pixels');
+  const [width, height] = LOGICAL_SIZE.find(([pattern]) => pattern.test(id))?.[1] ?? [0, 0];
+  if (!width) throw new Error(`No logical size known for ${id}`);
+  const fitted = fitPixelArtHiRes(raw, { width, height, kind: contract.kind, fill, rim });
+  console.log(`${id}: ${fitted.width}x${fitted.height} hi-res ${contract.kind}; fill ${fill}, rim ${rim}`);
+  return fitted;
+}
+
+function main(args) {
+  const [rawPath, id] = args;
+  if (!rawPath || !id) throw new Error('Usage: node scripts/pixel-fit.mjs <raw.png> <asset-id> [--out <path>] [--hires [--fill <0-1>] [--rim <px>]]');
+  const contract = contractFor(id), raw = decodePng(readFileSync(rawPath));
+  let fitted;
+  if (args.includes('--hires')) fitted = fitHiRes(raw, id, contract, args);
+  else {
+    fitted = fitPixelArt(raw, contract);
+    const { colorsBefore, remapped, paddingViolations } = fitted.report;
+    console.log(`${id}: ${contract.width}x${contract.height} ${contract.kind}; source colours ${colorsBefore}, pixels remapped ${remapped}, padding hits ${paddingViolations}`);
+    if (paddingViolations) throw new Error(`${id}: ${paddingViolations} pixels inside the ${SPRITE_PADDING} px padding; nothing written`);
+  }
+  const outPath = option(args, '--out') ?? fileURLToPath(new URL(`../public/assets/${contract.path}`, import.meta.url));
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, encodePng(fitted));
   console.log(`Wrote ${outPath}`);

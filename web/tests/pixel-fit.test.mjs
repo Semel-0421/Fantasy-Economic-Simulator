@@ -35,6 +35,15 @@ describe('fitPixelArt', () => {
     expect([out.width, out.height, out.data.length]).toEqual([32, 32, 32 * 32 * 4]);
   });
 
+  it('fitPixelArt_averages_before_mapping_to_the_palette', () => {
+    // A fine #A67C52 / #6B5135 checkerboard (exactly 2x2 per output pixel) averages to a brown between them; mapping each pixel first would give two flat colours.
+    const board = image(56, 56, (x, y) => ((x + y) % 2 ? [0xA6, 0x7C, 0x52, 255] : [0x6B, 0x51, 0x35, 255]));
+    const out = fitPixelArt(board, sprite);
+    const colours = new Set();
+    for (let y = 2; y < 30; y++) for (let x = 2; x < 30; x++) colours.add(pixel(out, x, y).join(','));
+    expect(colours.size).toBe(1);
+  });
+
   it('fitPixelArt_rejects_non_square_for_sprite', () => {
     expect(() => fitPixelArt(image(96, 64, noisy), sprite)).toThrow(/square/);
   });

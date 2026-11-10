@@ -102,6 +102,69 @@ function countPaddingHits(indices, { width, height, padding }) {
 
 const FITTERS = { sprite: fitSprite, hex: fitHex, frame: fitFrame };
 
+/** Area-averages the box of the source into an outWidth x outHeight RGBA image (premultiplied by alpha, so edges keep their colour). */
+function averageBox(input, box, outWidth, outHeight) {
+  const out = new Float64Array(outWidth * outHeight * 4), stepX = box.w / outWidth, stepY = box.h / outHeight;
+  for (let y = 0; y < outHeight; y++) for (let x = 0; x < outWidth; x++) {
+    out.set(averageCell(input, box.x + x * stepX, box.y + y * stepY, stepX, stepY), (y * outWidth + x) * 4);
+  }
+  return out;
+}
+
+const overlap = (from, to, pixel) => Math.max(0, Math.min(to, pixel + 1) - Math.max(from, pixel));
+
+/** One output pixel: the alpha-weighted mean colour and the mean alpha of the source cell [x0, x0+w) x [y0, y0+h). */
+function averageCell(input, x0, y0, w, h) {
+  const sum = [0, 0, 0, 0];
+  let weight = 0;
+  for (let sy = Math.floor(y0); sy < Math.ceil(y0 + h); sy++) for (let sx = Math.floor(x0); sx < Math.ceil(x0 + w); sx++) {
+    const share = overlap(x0, x0 + w, sx) * overlap(y0, y0 + h, sy);
+    weight += share;
+    if (share && sx >= 0 && sy >= 0 && sx < input.width && sy < input.height) addPixel(sum, input.data, (sy * input.width + sx) * 4, share);
+  }
+  return [0, 1, 2].map((c) => (sum[3] ? sum[c] / sum[3] : 0)).concat(weight ? sum[3] / weight * 255 : 0);
+}
+
+function addPixel(sum, data, at, share) {
+  const alpha = data[at + 3] / 255;
+  for (let c = 0; c < 3; c++) sum[c] += data[at + c] * alpha * share;
+  sum[3] += alpha * share;
+}
+
+function alphaBox(input) {
+  const mask = new Uint8Array(input.width * input.height);
+  for (let i = 0; i < mask.length; i++) mask[i] = input.data[i * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0;
+  return contentBox(mask, input.width, input.height) ?? fail('The source image is empty (fully transparent)');
+}
+
+/**
+ * Brings a larger source down to the target size before any palette mapping, by area averaging:
+ * averaging first keeps a smooth shade from turning into speckles of far-apart palette colours.
+ */
+function reduceToTarget(input, { width, height, padding, kind }) {
+  if (input.width === width && input.height === height) return input;
+  let box, area = { x: 0, y: 0, w: width, h: height };
+  if (kind === 'sprite') {
+    requireSquare(input, kind);
+    const content = alphaBox(input), side = Math.max(content.w, content.h);
+    box = { x: content.x + (content.w - side) / 2, y: content.y + (content.h - side) / 2, w: side, h: side };
+    area = { x: padding, y: padding, w: width - padding * 2, h: height - padding * 2 };
+  } else if (kind === 'hex') {
+    const scale = Math.min(input.width / width, input.height / height);
+    box = { x: (input.width - width * scale) / 2, y: (input.height - height * scale) / 2, w: width * scale, h: height * scale };
+  } else {
+    requireSquare(input, kind);
+    box = { x: 0, y: 0, w: input.width, h: input.height };
+  }
+  const part = averageBox(input, box, area.w, area.h), data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < area.h; y++) for (let x = 0; x < area.w; x++) {
+    for (let c = 0; c < 4; c++) data[((y + area.y) * width + x + area.x) * 4 + c] = Math.round(part[(y * area.w + x) * 4 + c]);
+  }
+  return { width, height, data };
+}
+
+const countColours = ({ data }) => new Set(Array.from({ length: data.length / 4 }, (_, i) => data.subarray(i * 4, i * 4 + 4).join(','))).size;
+
 /**
  * @param {{width:number,height:number,data:Uint8Array}} input RGBA source image
  * @param {{width:number,height:number,padding:number,kind:'sprite'|'hex'|'frame'}} opts target contract
@@ -110,8 +173,9 @@ const FITTERS = { sprite: fitSprite, hex: fitHex, frame: fitFrame };
 export function fitPixelArt(input, opts) {
   const fitter = FITTERS[opts.kind] ?? fail(`Unknown asset kind ${opts.kind}`);
   if (input.data.length !== input.width * input.height * 4) fail('RGBA data does not match the image size');
-  const { indices, colorsBefore, remapped } = quantize(input);
-  const fitted = fitter({ width: input.width, height: input.height, indices }, opts);
+  const reduced = reduceToTarget(input, opts);
+  const { indices, remapped } = quantize(reduced), colorsBefore = countColours(input);
+  const fitted = fitter({ width: reduced.width, height: reduced.height, indices }, opts);
   const data = new Uint8Array(opts.width * opts.height * 4);
   fitted.forEach((index, i) => { if (index) data.set([...PALETTE[index - 1], 255], i * 4); });
   const paddingViolations = opts.kind === 'sprite' ? countPaddingHits(fitted, opts) : 0;

@@ -44,6 +44,11 @@ describe('fitPixelArt', () => {
     expect(colours.size).toBe(1);
   });
 
+  it('fitPixelArt_maps_dark_grey_to_a_neutral_palette_colour', () => {
+    const out = fitPixelArt(image(32, 32, () => [64, 64, 70, 255]), { ...sprite, width: 32, height: 32 });
+    expect(['43,33,24', '125,125,125']).toContain(pixel(out, 16, 16).slice(0, 3).join(','));
+  });
+
   it('fitPixelArt_rejects_non_square_for_sprite', () => {
     expect(() => fitPixelArt(image(96, 64, noisy), sprite)).toThrow(/square/);
   });

@@ -11,10 +11,28 @@ const fail = (message) => { throw new Error(message); };
 /** Same pointy-top 28x32 hex test as the asset check (scripts/lib/png.mjs). */
 export const insideHex = (x, y) => Math.abs(x + 0.5 - 14) <= Math.min(14, (16 - Math.abs(y + 0.5 - 16)) * 1.75);
 
+// Palette matching in CIE Lab, so a dark grey maps to a dark colour instead of the nearest-in-RGB green.
+function toLab(r, g, b) {
+  const linear = [r, g, b].map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const [x, y, z] = [
+    (0.4124 * linear[0] + 0.3576 * linear[1] + 0.1805 * linear[2]) / 0.95047,
+    0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2],
+    (0.0193 * linear[0] + 0.1192 * linear[1] + 0.9505 * linear[2]) / 1.08883,
+  ].map((t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116));
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const PALETTE_LAB = PALETTE.map(([r, g, b]) => toLab(r, g, b));
+
+const chroma = (lab) => Math.hypot(lab[1], lab[2]);
+const NEUTRAL_CHROMA = 10;
+
+// A near-grey source may only take a near-grey palette colour (#2B2118, #7D7D7D, #F3E9D2), never a coloured one that happens to be close in lightness.
 function nearestPaletteIndex(r, g, b) {
+  const lab = toLab(r, g, b), neutral = chroma(lab) < NEUTRAL_CHROMA;
   let best = 0, bestDistance = Infinity;
-  PALETTE.forEach(([pr, pg, pb], index) => {
-    const distance = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+  PALETTE_LAB.forEach((candidate, index) => {
+    if (neutral && chroma(candidate) >= NEUTRAL_CHROMA + 2) return;
+    const distance = candidate.reduce((sum, value, axis) => sum + (value - lab[axis]) ** 2, 0);
     if (distance < bestDistance) { best = index; bestDistance = distance; }
   });
   return best;

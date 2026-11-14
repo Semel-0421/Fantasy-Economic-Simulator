@@ -1,6 +1,6 @@
 # Industry structure design
 
-Date: 2026-11-14. Status: waiting for the user's approval. Korean copy: `2026-11-14-industry-structure-design.ko.md`.
+Date: 2026-11-14. Status: approved by the user on 2026-11-14. Korean copy: `2026-11-14-industry-structure-design.ko.md`.
 
 This is the first of three steps the user ordered: **(1) industry structure (this document)**, (2) one goods
 list with names and tags, (3) the simulation change. It decides the shape of the economy before any good is

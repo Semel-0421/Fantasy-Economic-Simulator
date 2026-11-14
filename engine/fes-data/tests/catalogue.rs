@@ -104,10 +104,13 @@ fn every_facility_profits_at_base_prices() {
         for f in &db.facilities {
             let recipe = &db.recipes[f.recipe];
             let upkeep = db.config.facility_upkeep[f.tier as usize];
-            let (out, inputs) = (value(&recipe.outputs), value(&recipe.inputs));
+            let (out, inputs) = (
+                value(&recipe.outputs),
+                value(&recipe.inputs) + value(&recipe.aids),
+            );
             assert!(
                 out > inputs + upkeep,
-                "era {}: '{}' makes {out}, its inputs cost {inputs} and upkeep {upkeep}",
+                "era {}: '{}' makes {out}, its inputs and aids cost {inputs} and upkeep {upkeep}",
                 db.era(),
                 f.key
             );

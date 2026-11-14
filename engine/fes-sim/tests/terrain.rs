@@ -204,14 +204,16 @@ fn exclusive_good_spawns_on_tagged_villages() {
         .filter(|d| d.terrain_mask & db.exclusive_tag_mask() != 0)
         .collect();
     assert_eq!(makers.len(), 10, "the ten specialty raw facilities");
-    // They are never drawn at random: the table holds exactly `per` of each, closing the table in
-    // facility index order.
-    let tail = table.count() - makers.len() * per;
+    // They are never drawn at random: the table holds exactly `per` of each, in facility index
+    // order, after the drawn producers.
+    let first = (0..table.count())
+        .find(|&f| makers.iter().any(|d| d.index == table.def_index[f]))
+        .expect("an exclusive producer");
     for (i, def) in makers.iter().enumerate() {
-        let rows = tail + i * per..tail + (i + 1) * per;
-        for f in 0..tail {
+        for f in 0..first {
             assert_ne!(table.def_index[f], def.index, "{} drawn at random", def.key);
         }
+        let rows = first + i * per..first + (i + 1) * per;
         let mut at: Vec<i32> = Vec::new();
         for f in rows {
             assert_eq!(table.def_index[f], def.index);
@@ -222,6 +224,39 @@ fn exclusive_good_spawns_on_tagged_villages() {
         }
         at.dedup();
         assert_eq!(at.len(), 1, "{}: one village carries the tag", def.key);
+    }
+}
+
+/// Types with no node on a continent where they may stand and the tier has a slot.
+const NO_SITE: [(&str, usize); 0] = [];
+
+fn has_producer(table: &FacilityTable, nodes: &NodeTable, def: i32, continent: i32) -> bool {
+    (0..table.count())
+        .any(|f| table.def_index[f] == def && nodes.continent[table.node[f] as usize] == continent)
+}
+
+#[test]
+fn every_facility_type_has_a_producer_per_continent() {
+    for seed in [1u64, 2, 3] {
+        let sim = build(&shipped(), seed);
+        let db = Arc::clone(&sim.context().services.database);
+        let nodes = nodes(&sim);
+        let table = sim.world().get::<FacilityTable>();
+        let types = db
+            .facilities
+            .iter()
+            .filter(|d| d.terrain_mask & db.exclusive_tag_mask() == 0);
+        for def in types {
+            for continent in 0..nodes.continent_count() {
+                let excepted = NO_SITE.contains(&(def.key.as_str(), continent as usize));
+                let has = has_producer(table, &nodes, def.index, continent);
+                assert!(
+                    has || excepted,
+                    "seed {seed}: no {} on continent {continent}",
+                    def.key
+                );
+            }
+        }
     }
 }
 

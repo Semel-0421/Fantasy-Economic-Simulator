@@ -547,17 +547,17 @@
   {
     "id": 109,
     "key": "pickles@mid",
-    "base_price": 9
+    "base_price": 8
   },
   {
     "id": 110,
     "key": "pickles@high",
-    "base_price": 23
+    "base_price": 20
   },
   {
     "id": 111,
     "key": "pickles@best",
-    "base_price": 54
+    "base_price": 48
   },
   {
     "id": 112,

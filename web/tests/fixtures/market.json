@@ -22,7 +22,7 @@
       "good": 5,
       "offer": 4,
       "price": 327680,
-      "stock": 61
+      "stock": 114
     },
     {
       "good": 8,
@@ -333,7 +333,7 @@
     {
       "good": 109,
       "offer": 7,
-      "price": 655360,
+      "price": 589824,
       "stock": 0
     },
     {
@@ -421,6 +421,30 @@
       "stock": 0
     },
     {
+      "good": 140,
+      "offer": 54,
+      "price": 4718592,
+      "stock": 0
+    },
+    {
+      "good": 141,
+      "offer": 103,
+      "price": 9043968,
+      "stock": 0
+    },
+    {
+      "good": 144,
+      "offer": 35,
+      "price": 3080192,
+      "stock": 0
+    },
+    {
+      "good": 145,
+      "offer": 59,
+      "price": 5177344,
+      "stock": 0
+    },
+    {
       "good": 152,
       "offer": 25,
       "price": 2228224,
@@ -477,8 +501,8 @@
     {
       "good": 169,
       "offer": 31,
-      "price": 2752512,
-      "stock": 43
+      "price": 2686976,
+      "stock": 77
     },
     {
       "good": 172,

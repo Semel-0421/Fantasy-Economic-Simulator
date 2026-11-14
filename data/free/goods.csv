@@ -39,7 +39,7 @@ porridge,food,product,1,necessity,consumer,8,8,3,3,0
 cheese,food,product,1,necessity,consumer,27,8,2,2,10
 salt_fish,food,product,1,necessity,consumer,18,8,2,2,0
 sausage,food,product,1,necessity,consumer,30,8,2,2,0
-pickles,food,product,1,necessity,consumer|preserved,9,8,2,2,10
+pickles,food,product,1,necessity,consumer|preserved,8,8,2,2,10
 ale,drink,product,1,semi,consumer,9,12,3,3,0
 clothes,textile,product,1,necessity,consumer,45,12,1,3,0
 shoes,textile,product,1,necessity,consumer,44,8,1,3,0

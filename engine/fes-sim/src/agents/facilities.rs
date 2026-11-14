@@ -1,6 +1,7 @@
 //! Producers and their turn-0 spawn (C# `FacilityTable`, `AgentsModule.SpawnFacilities`;
 //! section `agents.facilities`).
 use super::columns::native_table;
+use super::places::allowed;
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, IndustryTier, WorldLevel};
@@ -66,13 +67,14 @@ impl FacilityTable {
     }
 
     /// The NPC producers of a new world (C# `SpawnFacilities`): drawn per node and tier, then the
-    /// producers of exclusive terrain.
+    /// producers of exclusive terrain and one of every type a continent still lacks.
     pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
         let mut table = Self::default();
         let mut spawn = FacilitySpawn::new(nodes, db, seed);
         spawn.learn_what_nodes_make();
         spawn.add_producers(&mut table);
         spawn_exclusive(&mut table, nodes, db);
+        spawn_missing(&mut table, nodes, db);
         table
     }
 }
@@ -245,6 +247,45 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
                 cash: db.config.facility_start_cash[def.tier as usize],
             });
             k += 1;
+        }
+    }
+}
+
+// A facility type that no producer of a continent runs gets one, at the first node (by index)
+// of that continent where it may stand and whose level has a slot for its tier, so every chain
+// the data names exists on every continent. Types of exclusive terrain are placed by
+// `spawn_exclusive`.
+fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
+    for def in &db.facilities {
+        if def.terrain_mask & db.exclusive_tag_mask() != 0 {
+            continue;
+        }
+        for continent in 0..nodes.continent_count() {
+            let has = (0..table.count()).any(|f| {
+                table.def_index[f] == def.index
+                    && nodes.continent[table.node[f] as usize] == continent
+            });
+            if has {
+                continue;
+            }
+            let site = (0..nodes.count() as i32).find(|&n| {
+                nodes.continent[n as usize] == continent
+                    && db.config.producers_per_node[nodes.level[n as usize] as usize]
+                        [def.tier as usize]
+                        > 0
+                    && allowed(def, nodes, n)
+            });
+            if let Some(node) = site {
+                table.add(NewFacility {
+                    node,
+                    def_index: def.index,
+                    owner: OWNER_NPC,
+                    mode: MODE_AUTOMATED,
+                    level: 1,
+                    efficiency: Fx::ONE,
+                    cash: db.config.facility_start_cash[def.tier as usize],
+                });
+            }
         }
     }
 }

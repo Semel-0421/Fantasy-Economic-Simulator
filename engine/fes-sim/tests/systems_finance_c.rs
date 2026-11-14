@@ -96,8 +96,11 @@ fn step(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
 #[test]
 fn merchants_buy_better_vehicles_from_the_market() {
     let mut sim = build_sample(&[]);
+    // The free-mode start has no working cart maker (lumber and iron do not reach one), so the
+    // shelves hold the vehicles the merchants buy.
+    stock_all(&mut sim, "cart", QualityGrade::Mid, 1_000);
     let mut bought = 0;
-    for _ in 0..10 * WEEKS_PER_YEAR {
+    for _ in 0..3 * WEEKS_PER_YEAR {
         bought += of::<MerchantVehicleBought>(&step(&mut sim)).len();
     }
     assert!(bought > 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HIRES_SCALE, fitPixelArtHiRes, insideHexScaled } from '../scripts/lib/pixel-fit-hires.mjs';
+import { HIRES_SCALE, fillForArea, fitPixelArtHiRes, insideHexScaled } from '../scripts/lib/pixel-fit-hires.mjs';
 
 const image = (width, height, paint) => {
   const data = new Uint8Array(width * height * 4);
@@ -54,5 +54,16 @@ describe('fitPixelArtHiRes', () => {
     expect(pixel(out, 15, 64)[3]).toBe(255);
     expect(pixel(out, 16, 64)[3]).toBe(0);
     expect(pixel(out, 64, 64)[3]).toBe(0);
+  });
+
+  it('fitPixelArtHiRes_area_makes_a_flat_bar_as_heavy_as_a_square', () => {
+    const square = image(200, 200, (x, y) => (x >= 50 && x < 150 && y >= 50 && y < 150 ? [90, 90, 90, 255] : [0, 0, 0, 0]));
+    const bar = image(200, 200, (x, y) => (x >= 40 && x < 160 && y >= 70 && y < 130 ? [90, 90, 90, 255] : [0, 0, 0, 0]));
+    const opaque = (img) => { let n = 0; for (let i = 3; i < img.data.length; i += 4) if (img.data[i] >= 128) n++; return n; };
+    const a = fitPixelArtHiRes(square, { width: 24, height: 24, kind: 'sprite', area: 0.5 });
+    const b = fitPixelArtHiRes(bar, { width: 24, height: 24, kind: 'sprite', area: 0.5 });
+    expect(Math.abs(opaque(a) - opaque(b)) / opaque(a)).toBeLessThan(0.15);
+    const thin = image(200, 200, (x, y) => (x >= 20 && x < 180 && y >= 90 && y < 110 ? [90, 90, 90, 255] : [0, 0, 0, 0]));
+    expect(fillForArea(thin, 0.5, 0.9)).toBe(0.9); // an 8:1 bar cannot reach the area without breaking the long-side cap
   });
 });

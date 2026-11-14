@@ -3,11 +3,15 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::{GoodDef, GoodStage, GoodTags};
 use fes_data::{DataError, InMemoryDataSource};
 
-fn load(goods: &str) -> Result<GameDatabase, DataError> {
+fn load_at_era(goods: &str, era: u8) -> Result<GameDatabase, DataError> {
     let mut source = InMemoryDataSource::new();
     source.add("goods.csv", goods);
     source.add("market_profiles.csv", "level,category,grades\n");
-    GameDatabase::load(&source)
+    GameDatabase::load_at_era(&source, era)
+}
+
+fn load(goods: &str) -> Result<GameDatabase, DataError> {
+    load_at_era(goods, 1)
 }
 
 fn error_text(goods: &str) -> String {
@@ -25,9 +29,12 @@ const NEW_HEADER: &str = "key,category,base_price,base_demand,stage,era,tags\n";
 
 #[test]
 fn new_format_reads_stage_era_and_tags() {
-    let db = load(&format!(
-        "{NEW_HEADER}wheat,grain,10,0,raw,1,crop\nbread,food,20,4,product,2,consumer|preserved\nmachine,tools,90,0,product,4,capital|licensed|made_to_order\n"
-    ))
+    let db = load_at_era(
+        &format!(
+            "{NEW_HEADER}wheat,grain,10,0,raw,1,crop\nbread,food,20,4,product,2,consumer|preserved\nmachine,tools,90,0,product,4,capital|licensed|made_to_order\n"
+        ),
+        4,
+    )
     .unwrap();
     let wheat = mid(&db, "wheat");
     assert_eq!(wheat.stage, GoodStage::Raw);

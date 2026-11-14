@@ -74,6 +74,7 @@ impl FacilityTable {
         spawn.learn_what_nodes_make();
         spawn.add_producers(&mut table);
         spawn_continental(&mut table, nodes, db)?;
+        spawn_exclusive(&mut table, nodes, db);
         Ok(table)
     }
 }
@@ -182,9 +183,13 @@ impl<'a> FacilitySpawn<'a> {
     fn draw(&self, node: usize, tier: usize, k: i32) -> Option<&'a FacilityDef> {
         let made = &self.made[node];
         let db = self.db;
+        let terrain = self.nodes.tag_mask[node];
+        let fits_terrain =
+            |def: &&FacilityDef| def.terrain_mask == 0 || terrain & def.terrain_mask != 0;
         let mut eligible: Vec<&'a FacilityDef> = self.defs_by_tier[tier]
             .iter()
             .copied()
+            .filter(fits_terrain)
             .filter(|def| {
                 db.recipes[def.recipe]
                     .inputs
@@ -193,7 +198,11 @@ impl<'a> FacilitySpawn<'a> {
             })
             .collect();
         if eligible.is_empty() && !self.defs_by_tier[tier].is_empty() {
-            eligible = self.defs_by_tier[IndustryTier::Primary as usize].clone();
+            eligible = self.defs_by_tier[IndustryTier::Primary as usize]
+                .iter()
+                .copied()
+                .filter(fits_terrain)
+                .collect();
         }
         if eligible.is_empty() {
             return None;
@@ -245,4 +254,36 @@ fn spawn_continental(
         }
     }
     Ok(())
+}
+
+// A facility on exclusive terrain (its tag makes a good only such facilities output) starts with
+// producers spread over the villages carrying the tag, as the continental ones are.
+fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
+    let per = db.config.continental_producers;
+    for def in &db.facilities {
+        let tags = def.terrain_mask & db.exclusive_tag_mask();
+        if tags == 0 {
+            continue;
+        }
+        let villages: Vec<i32> = (0..nodes.count() as i32)
+            .filter(|&n| {
+                nodes.level_of(n) == WorldLevel::Village && nodes.tag_mask[n as usize] & tags != 0
+            })
+            .collect();
+        let count = villages.len() as i32;
+        let mut k = 0;
+        while k < per && count > 0 {
+            let at = villages[((def.index + k * count / per) % count) as usize];
+            table.add(NewFacility {
+                node: at,
+                def_index: def.index,
+                owner: OWNER_NPC,
+                mode: MODE_AUTOMATED,
+                level: 1,
+                efficiency: Fx::ONE,
+                cash: db.config.facility_start_cash[def.tier as usize],
+            });
+            k += 1;
+        }
+    }
 }

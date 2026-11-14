@@ -112,6 +112,11 @@ pub struct FacilityDef {
     /// Index into `GameDatabase::recipes`.
     pub recipe: usize,
     pub state_owned: bool,
+    /// The first era the facility has a recipe in.
+    pub era: u8,
+    /// Bit i set = the facility may stand on nodes tagged with `GameDatabase::tags()[i]`;
+    /// 0 = anywhere.
+    pub terrain_mask: u64,
 }
 
 /// What a world event scales.
@@ -158,12 +163,24 @@ pub struct WorldEventDef {
     pub chance_permille: i32,
 }
 
+/// Whether a terrain tag alone can make a good (`Exclusive`: only facilities standing on exactly
+/// that terrain output it) or only favours it (`Affinity`). Both give the same specialty effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialtyKind {
+    Exclusive,
+    Affinity,
+}
+
 /// A terrain tag makes a base good, or a whole category, a specialty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpecialtyRule {
     pub tag: String,
+    /// `Exclusive` when any row of the tag is exclusive.
+    pub kind: SpecialtyKind,
     /// Base good indices the tag makes specialties, sorted.
     pub base_goods: Vec<i32>,
+    /// The part of `base_goods` that is exclusive to the tag, sorted.
+    pub exclusive_goods: Vec<i32>,
 }
 
 /// Which goods the markets of one world level carry.

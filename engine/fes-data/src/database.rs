@@ -1,7 +1,7 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
     FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits, MarketProfileRule,
-    ModifierTarget, RecipeDef, RecipeLine, SpecialtyRule, WorldEventDef,
+    ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule, WorldEventDef,
 };
 use crate::goods_tags;
 use crate::map::MapDef;
@@ -51,6 +51,11 @@ pub struct GameDatabase {
     pub events: Vec<WorldEventDef>,
     pub market_profiles: Vec<MarketProfileRule>,
     specialties: BTreeMap<String, SpecialtyRule>,
+    era: u8,
+    tag_names: Vec<String>,
+    exclusive_tag_mask: u64,
+    /// Keys of goods whose era is after the loaded one.
+    later_goods: HashSet<String>,
     category_by_key: HashMap<String, i32>,
     base_good_by_key: HashMap<String, i32>,
     content_hash: u64,
@@ -88,6 +93,15 @@ impl Reader<'_> {
 impl GameDatabase {
     /// Loads every definition file, config first (hashed by its effective values, not its text).
     pub fn load(source: &dyn DataSource) -> Result<GameDatabase, DataError> {
+        Self::load_at_era(source, 1)
+    }
+
+    /// Loads the definitions of one era: goods of later eras are skipped, and each facility gets
+    /// the recipe of the latest era not after it.
+    pub fn load_at_era(source: &dyn DataSource, era: u8) -> Result<GameDatabase, DataError> {
+        if !(1..=4).contains(&era) {
+            return Err(bad(format!("era must be 1 to 4, not {era}.")));
+        }
         let mut reader = Reader { source, hash: 0 };
         let config_table = reader.read(CONFIG_FILE, false, false)?;
         let config = SimulationConfig::load(config_table.as_ref())?;
@@ -101,6 +115,10 @@ impl GameDatabase {
             events: Vec::new(),
             market_profiles: Vec::new(),
             specialties: BTreeMap::new(),
+            era,
+            tag_names: Vec::new(),
+            exclusive_tag_mask: 0,
+            later_goods: HashSet::new(),
             category_by_key: HashMap::new(),
             base_good_by_key: HashMap::new(),
             content_hash: 0,
@@ -109,15 +127,65 @@ impl GameDatabase {
         db.load_goods(&goods.expect("required file is present"))?;
         let recipes = reader.read(RECIPES_FILE, false, true)?;
         let facilities = reader.read(FACILITIES_FILE, false, true)?;
-        db.load_recipes_and_facilities(recipes.as_ref(), facilities.as_ref())?;
         let events = reader.read(EVENTS_FILE, false, true)?;
-        db.load_events(events.as_ref())?;
         let profiles = reader.read(MARKET_PROFILES_FILE, true, true)?;
-        db.load_market_profiles(&profiles.expect("required file is present"))?;
         let specialties = reader.read(SPECIALTIES_FILE, false, true)?;
+        db.load_tag_vocabulary(specialties.as_ref())?;
+        db.load_recipes_and_facilities(recipes.as_ref(), facilities.as_ref())?;
+        db.load_events(events.as_ref())?;
+        db.load_market_profiles(&profiles.expect("required file is present"))?;
         db.load_specialties(specialties.as_ref())?;
-        db.content_hash = reader.hash;
+        db.check_exclusive_goods()?;
+        // Era 1 hashes as before, so saves and fixtures of the first era stay valid.
+        db.content_hash = if era == 1 {
+            reader.hash
+        } else {
+            combine(reader.hash, u64::from(era))
+        };
         Ok(db)
+    }
+
+    /// The era the definitions were loaded for.
+    pub fn era(&self) -> u8 {
+        self.era
+    }
+
+    /// The terrain tag vocabulary: the distinct tags of `specialties.csv`, sorted.
+    pub fn tags(&self) -> &[String] {
+        &self.tag_names
+    }
+
+    /// The bit a terrain tag has in `FacilityDef::terrain_mask` and the node tag masks.
+    pub fn tag_bit(&self, tag: &str) -> Option<u64> {
+        self.tag_names
+            .binary_search_by(|t| t.as_str().cmp(tag))
+            .ok()
+            .map(|i| 1u64 << i)
+    }
+
+    /// The bits of the tags that make some good exclusive.
+    pub fn exclusive_tag_mask(&self) -> u64 {
+        self.exclusive_tag_mask
+    }
+
+    fn load_tag_vocabulary(&mut self, t: Option<&CsvTable>) -> Result<(), DataError> {
+        let Some(t) = t else { return Ok(()) };
+        let mut tags = BTreeSet::new();
+        for r in 0..t.row_count() {
+            let tag = t.get_string(r, "tag")?;
+            if !tag.is_empty() {
+                tags.insert(tag);
+            }
+        }
+        if tags.len() > 64 {
+            return Err(bad(format!(
+                "{}: {} terrain tags; at most 64 are allowed.",
+                t.name(),
+                tags.len()
+            )));
+        }
+        self.tag_names = tags.into_iter().collect();
+        Ok(())
     }
 
     /// Hash of every definition file's text plus the effective config values (defaults included).
@@ -158,15 +226,19 @@ impl GameDatabase {
         for r in 0..t.row_count() {
             let key = t.get_string(r, "key")?;
             let category = t.get_string(r, "category")?;
-            let category_index = self.category_index_of(&category);
-            if self.base_good_by_key.contains_key(&key) {
+            if self.base_good_by_key.contains_key(&key) || self.later_goods.contains(&key) {
                 return Err(bad(format!("goods.csv: duplicate key '{key}'.")));
             }
-            let base_index = self.base_good_by_key.len() as i32;
-            self.base_good_by_key.insert(key.clone(), base_index);
             let base_price = t.get_long(r, "base_price")?;
             let base_demand = t.get_int_or(r, "base_demand", 0)?;
             let (traits, stage, era, tags) = read_traits(t, r, base_demand)?;
+            if era > self.era {
+                self.later_goods.insert(key);
+                continue;
+            }
+            let category_index = self.category_index_of(&category);
+            let base_index = self.base_good_by_key.len() as i32;
+            self.base_good_by_key.insert(key.clone(), base_index);
             let food = (category == FOOD_CATEGORY
                 || category == FOOD_GRADE_CATEGORY
                 || category == DRINK_CATEGORY
@@ -236,17 +308,18 @@ impl GameDatabase {
         recipes: Option<&CsvTable>,
         facilities: Option<&CsvTable>,
     ) -> Result<(), DataError> {
-        let recipe_by_key = self.load_recipes(recipes)?;
+        let (recipe_by_key, later_recipes) = self.load_recipes(recipes)?;
         if let Some(facilities) = facilities {
-            self.load_facilities(facilities, &recipe_by_key)?;
+            self.load_facilities(facilities, &recipe_by_key, &later_recipes)?;
         }
         Ok(())
     }
 
+    /// The recipes whose goods all loaded, by key, and the keys of those with a later-era good.
     fn load_recipes(
         &mut self,
         recipes: Option<&CsvTable>,
-    ) -> Result<HashMap<String, usize>, DataError> {
+    ) -> Result<(HashMap<String, usize>, HashSet<String>), DataError> {
         let mut by_key: HashMap<String, RecipeRows> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         if let Some(recipes) = recipes {
@@ -255,8 +328,13 @@ impl GameDatabase {
             }
         }
         let mut recipe_by_key = HashMap::new();
+        let mut later = HashSet::new();
         for key in order {
             let rows = by_key.remove(&key).expect("ordered key has rows");
+            if rows.later {
+                later.insert(key);
+                continue;
+            }
             recipe_by_key.insert(key.clone(), self.recipes.len());
             self.recipes.push(RecipeDef {
                 index: self.recipes.len() as i32,
@@ -266,7 +344,7 @@ impl GameDatabase {
                 aids: rows.aids,
             });
         }
-        Ok(recipe_by_key)
+        Ok((recipe_by_key, later))
     }
 
     fn read_recipe_row(
@@ -284,6 +362,10 @@ impl GameDatabase {
         let lines = by_key.get_mut(&key).expect("just inserted");
         let good_key = recipes.get_string(r, "good")?;
         let grade: QualityGrade = recipes.get_enum(r, "grade")?;
+        if self.later_goods.contains(&good_key) {
+            lines.later = true;
+            return Ok(());
+        }
         let good = self.try_get_good(&good_key, grade).ok_or_else(|| {
             bad(format!(
                 "recipes.csv row {}: unknown good '{good_key}'.",
@@ -326,20 +408,45 @@ impl GameDatabase {
         &mut self,
         t: &CsvTable,
         recipe_by_key: &HashMap<String, usize>,
+        later_recipes: &HashSet<String>,
     ) -> Result<(), DataError> {
+        let columns = recipe_columns(t)?;
         let mut keys = HashSet::new();
         for r in 0..t.row_count() {
             let key = t.get_string(r, "key")?;
-            let recipe_key = t.get_string(r, "recipe")?;
-            let recipe = *recipe_by_key.get(&recipe_key).ok_or_else(|| {
-                bad(format!(
-                    "facilities.csv row {}: unknown recipe '{recipe_key}'.",
-                    r + 1
-                ))
-            })?;
+            let row = r + 1;
             if !keys.insert(key.clone()) {
                 return Err(bad(format!("facilities.csv: duplicate key '{key}'.")));
             }
+            let by_era = recipes_by_era(t, r, &columns)?;
+            let Some((first_era, _)) = by_era.first() else {
+                return Err(bad(format!("facilities.csv row {row}: no recipe.")));
+            };
+            let first_era = *first_era;
+            let terrain_mask = self.terrain_mask_of(t, r)?;
+            if first_era > self.era {
+                continue;
+            }
+            let recipe_key = by_era
+                .iter()
+                .rev()
+                .find(|(era, _)| *era <= self.era)
+                .map(|(_, k)| k.clone())
+                .expect("the first era is not after the loaded one");
+            let recipe = match recipe_by_key.get(&recipe_key) {
+                Some(recipe) => *recipe,
+                None if later_recipes.contains(&recipe_key) => {
+                    return Err(bad(format!(
+                        "facilities.csv row {row}: facility '{key}' uses recipe '{recipe_key}', which needs goods of a later era than {}.",
+                        self.era
+                    )))
+                }
+                None => {
+                    return Err(bad(format!(
+                        "facilities.csv row {row}: unknown recipe '{recipe_key}'."
+                    )))
+                }
+            };
             let tier: IndustryTier = t.get_enum(r, "tier")?;
             let state_owned = t.get_int_or(r, "state_owned", 0)? != 0;
             let strategic = t.get_int_or(r, "strategic", 0)? != 0;
@@ -354,9 +461,29 @@ impl GameDatabase {
                 continent: (!continent.is_empty()).then_some(continent),
                 recipe,
                 state_owned,
+                era: first_era,
+                terrain_mask,
             });
         }
         Ok(())
+    }
+
+    /// The `terrain` column: tags separated by `|`, each in the vocabulary. 0 = anywhere.
+    fn terrain_mask_of(&self, t: &CsvTable, r: usize) -> Result<u64, DataError> {
+        let mut mask = 0u64;
+        for tag in t.get_string_or(r, "terrain", "")?.split('|') {
+            let tag = tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            mask |= self.tag_bit(tag).ok_or_else(|| {
+                bad(format!(
+                    "facilities.csv row {}: unknown terrain tag '{tag}'.",
+                    r + 1
+                ))
+            })?;
+        }
+        Ok(mask)
     }
 
     fn load_events(&mut self, t: Option<&CsvTable>) -> Result<(), DataError> {
@@ -410,19 +537,30 @@ impl GameDatabase {
         Ok(())
     }
 
-    /// `tag,category,good`: an empty good means every base good of the category. Rows of one tag add up.
+    /// Old form `tag,category,good` (an empty good means every base good of the category; affinity
+    /// only) or new form `tag,good,kind`. Rows of one tag add up.
     fn load_specialties(&mut self, t: Option<&CsvTable>) -> Result<(), DataError> {
         let Some(t) = t else { return Ok(()) };
-        let mut by_tag: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
+        let mut by_tag: BTreeMap<String, TagRows> = BTreeMap::new();
         for r in 0..t.row_count() {
             self.read_specialty_row(t, r, &mut by_tag)?;
         }
-        for (tag, goods) in by_tag {
+        for (tag, rows) in by_tag {
+            let kind = if rows.exclusive.is_empty() {
+                SpecialtyKind::Affinity
+            } else {
+                SpecialtyKind::Exclusive
+            };
+            if kind == SpecialtyKind::Exclusive {
+                self.exclusive_tag_mask |= self.tag_bit(&tag).unwrap_or(0);
+            }
             self.specialties.insert(
                 tag.clone(),
                 SpecialtyRule {
                     tag,
-                    base_goods: goods.into_iter().collect(),
+                    kind,
+                    base_goods: rows.goods.into_iter().collect(),
+                    exclusive_goods: rows.exclusive.into_iter().collect(),
                 },
             );
         }
@@ -433,9 +571,12 @@ impl GameDatabase {
         &self,
         t: &CsvTable,
         r: usize,
-        by_tag: &mut BTreeMap<String, BTreeSet<i32>>,
+        by_tag: &mut BTreeMap<String, TagRows>,
     ) -> Result<(), DataError> {
         let tag = t.get_string(r, "tag")?;
+        if t.has_column("kind") {
+            return self.read_kind_row(t, r, by_tag.entry(tag).or_default());
+        }
         let category = t.get_string(r, "category")?;
         let category_index = *self.category_by_key.get(&category).ok_or_else(|| {
             bad(format!(
@@ -444,7 +585,7 @@ impl GameDatabase {
                 r + 1
             ))
         })?;
-        let goods = by_tag.entry(tag).or_default();
+        let goods = &mut by_tag.entry(tag).or_default().goods;
         let good_key = t.get_string_or(r, "good", "")?;
         if good_key.is_empty() {
             goods.extend(self.base_goods_in(category_index));
@@ -466,6 +607,60 @@ impl GameDatabase {
         }
         goods.insert(base_index);
         Ok(())
+    }
+
+    fn read_kind_row(&self, t: &CsvTable, r: usize, rows: &mut TagRows) -> Result<(), DataError> {
+        let good_key = t.get_string(r, "good")?;
+        let kind = t.get_string(r, "kind")?;
+        if kind != "exclusive" && kind != "affinity" {
+            return Err(bad(format!(
+                "{} row {}: kind must be 'exclusive' or 'affinity', not '{kind}'.",
+                t.name(),
+                r + 1
+            )));
+        }
+        if self.later_goods.contains(&good_key) {
+            return Ok(());
+        }
+        let base_index = *self.base_good_by_key.get(&good_key).ok_or_else(|| {
+            bad(format!(
+                "{} row {}: unknown good '{good_key}'.",
+                t.name(),
+                r + 1
+            ))
+        })?;
+        rows.goods.insert(base_index);
+        if kind == "exclusive" {
+            rows.exclusive.insert(base_index);
+        }
+        Ok(())
+    }
+
+    /// An exclusive good may be an output only of facilities standing on exactly its tag.
+    fn check_exclusive_goods(&self) -> Result<(), DataError> {
+        for rule in self.specialties.values() {
+            let bit = self.tag_bit(&rule.tag).unwrap_or(0);
+            for &good in &rule.exclusive_goods {
+                self.check_exclusive_good(good, &rule.tag, bit)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_exclusive_good(&self, good: i32, tag: &str, bit: u64) -> Result<(), DataError> {
+        let wrong = self.facilities.iter().find(|def| {
+            def.terrain_mask != bit
+                && self.recipes[def.recipe]
+                    .outputs
+                    .iter()
+                    .any(|l| l.good.base_index() == good)
+        });
+        let Some(def) = wrong else { return Ok(()) };
+        Err(bad(format!(
+            "{SPECIALTIES_FILE}: good '{}' is exclusive to '{tag}', but facility '{}' makes it and its terrain is not exactly '{tag}'.",
+            self.goods[good as usize * QualityGrade::COUNT].base_key,
+            def.key
+        )))
     }
 
     /// The base good indices of a category, in index order.
@@ -491,7 +686,57 @@ impl GameDatabase {
 }
 
 #[derive(Default)]
+struct TagRows {
+    goods: BTreeSet<i32>,
+    exclusive: BTreeSet<i32>,
+}
+
+/// The non-empty recipe cells of row `r`, as (era, recipe key) in era order.
+fn recipes_by_era(
+    t: &CsvTable,
+    r: usize,
+    columns: &[(u8, &str)],
+) -> Result<Vec<(u8, String)>, DataError> {
+    let mut by_era = Vec::new();
+    for (era, column) in columns {
+        let recipe_key = t.get_string(r, column)?;
+        if !recipe_key.is_empty() {
+            by_era.push((*era, recipe_key));
+        }
+    }
+    Ok(by_era)
+}
+
+/// The recipe columns of facilities.csv with their eras: `recipe_e1` to `recipe_e4`, or the old
+/// single `recipe` column (era 1).
+fn recipe_columns(t: &CsvTable) -> Result<Vec<(u8, &'static str)>, DataError> {
+    const ERA_COLUMNS: [(u8, &str); 4] = [
+        (1, "recipe_e1"),
+        (2, "recipe_e2"),
+        (3, "recipe_e3"),
+        (4, "recipe_e4"),
+    ];
+    let columns: Vec<(u8, &'static str)> = ERA_COLUMNS
+        .iter()
+        .copied()
+        .filter(|(_, c)| t.has_column(c))
+        .collect();
+    match (columns.is_empty(), t.has_column("recipe")) {
+        (true, true) => Ok(vec![(1, "recipe")]),
+        (true, false) => Err(bad(
+            "facilities.csv: missing column 'recipe_e1'.".to_string()
+        )),
+        (false, true) => Err(bad(
+            "facilities.csv: column 'recipe' is not allowed beside 'recipe_e1'.".to_string(),
+        )),
+        (false, false) => Ok(columns),
+    }
+}
+
+#[derive(Default)]
 struct RecipeRows {
+    /// A line names a good of a later era, so the recipe does not load.
+    later: bool,
     inputs: Vec<RecipeLine>,
     outputs: Vec<RecipeLine>,
     aids: Vec<RecipeLine>,

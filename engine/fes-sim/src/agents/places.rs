@@ -30,6 +30,9 @@ pub fn allowed(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
     {
         return false; // DEC-104
     }
+    if def.terrain_mask != 0 && nodes.tag_mask[node as usize] & def.terrain_mask == 0 {
+        return false;
+    }
     match &def.continent {
         None => true,
         Some(key) => key == nodes.key_of(nodes.ancestor_at(node, WorldLevel::Continent)),

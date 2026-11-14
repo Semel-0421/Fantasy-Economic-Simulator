@@ -209,6 +209,7 @@ impl Module for WorldModule {
         let db = Arc::clone(&b.services.database);
         let config = &db.config;
         let mut nodes = build_nodes(&map, config)?;
+        nodes.set_tag_masks(&map, &db);
         if config.core_absorb {
             nodes.absorb(&config.core_weight, config.core_stacking);
         }

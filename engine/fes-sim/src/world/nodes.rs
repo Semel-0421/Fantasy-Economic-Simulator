@@ -1,6 +1,7 @@
 //! The world hierarchy as one flat table (C# `NodeTable` and `WorldBuilder.BuildNodes`).
 use crate::error::SimError;
 use fes_core::{NodeId, WorldLevel};
+use fes_data::database::GameDatabase;
 use fes_data::map::MapNodeDef;
 use fes_data::{MapDef, SimulationConfig};
 use std::collections::HashMap;
@@ -24,6 +25,9 @@ pub struct NodeTable {
     pub child_start: Vec<i32>,
     pub child_count: Vec<i32>,
     pub children: Vec<i32>,
+    /// Bit i set = the node carries terrain tag `GameDatabase::tags()[i]`. Filled by
+    /// `set_tag_masks`; zero until then.
+    pub tag_mask: Vec<u64>,
     level_start: [i32; LEVELS],
     level_count: [i32; LEVELS],
     keys: Vec<String>,
@@ -35,6 +39,21 @@ pub struct NodeTable {
 impl NodeTable {
     pub fn count(&self) -> usize {
         self.keys.len()
+    }
+
+    /// Sets each node's terrain tag bits from the map's node tags. A tag outside the vocabulary
+    /// sets no bit (`NodeSpecialties::new` refuses it).
+    pub fn set_tag_masks(&mut self, map: &MapDef, db: &GameDatabase) {
+        for def in &map.nodes {
+            let Some(node) = self.try_find(&def.key) else {
+                continue;
+            };
+            self.tag_mask[node.0 as usize] = def
+                .tags
+                .iter()
+                .filter_map(|tag| db.tag_bit(tag))
+                .fold(0, |mask, bit| mask | bit);
+        }
     }
 
     pub fn level_start(&self, level: WorldLevel) -> i32 {
@@ -322,6 +341,7 @@ fn new_table(
         child_start: vec![0; count],
         child_count: vec![0; count],
         children: vec![0; count],
+        tag_mask: vec![0; count],
         level_start,
         level_count,
         keys,

@@ -7,7 +7,7 @@ use fes_data::map::MapNodeDef;
 use fes_data::{FileDataSource, MapDef};
 use std::collections::{BTreeMap, BTreeSet};
 
-const TERRAIN: [&str; 5] = ["plains", "pasture", "forest", "hills", "mountain"];
+const TERRAIN: [&str; 6] = ["plains", "pasture", "forest", "hills", "mountain", "coast"];
 
 fn map() -> MapDef {
     MapDef::load(&FileDataSource::new(fullscale_data_dir())).expect("full-scale map")
@@ -30,12 +30,10 @@ fn every_tag_present() {
         .iter()
         .flat_map(|n| n.tags.iter().map(String::as_str))
         .collect();
-    // The full-scale map has no ports, so no village is the village of a port city.
-    assert!(map.nodes.iter().all(|n| !n.port));
-    for tag in db.tags().iter().filter(|t| t.as_str() != "coast") {
+    // The full-scale map has no ports: `coast` is assigned by the hash rule like the other terrain.
+    for tag in db.tags() {
         assert!(present.contains(tag.as_str()), "no node carries '{tag}'");
     }
-    assert!(!present.contains("coast"));
     for tag in &present {
         assert!(db.tag_bit(tag).is_some(), "unknown tag '{tag}' on the map");
     }

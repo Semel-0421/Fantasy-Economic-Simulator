@@ -1,9 +1,10 @@
 // Writes the `tags` column of data/fullscale/map_nodes.csv by a fixed rule (catalogue spec 5):
-//   - every village: one terrain tag, and a second one for about 45% of villages;
+//   - every village: one terrain tag (plains, pasture, forest, hills, mountain or coast), and a second
+//     one for about 45% of villages. The full-scale map has no ports, so `coast` is a terrain tag
+//     like the others here, by the same hash rule (the free-mode rule, coast only at ports, does not apply);
 //   - each specialty tag (sp_*): one or two regions chosen from the tag name, then about 1.5% of all
 //     villages, taken inside those regions;
 //   - aether_vein: about 3% of villages;
-//   - coast: only villages of port cities (the full-scale map has no port column, so none).
 // Every choice is the FNV-1a hash of a node or tag key, so the output never changes. Only the tags
 // column is rewritten: every other byte of the file is kept (a `tags` column is added if absent).
 // Usage: node data/tools/tag-fullscale.mjs [path/to/map_nodes.csv]
@@ -11,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TERRAIN = ['plains', 'pasture', 'forest', 'hills', 'mountain'];
+const TERRAIN = ['plains', 'pasture', 'forest', 'hills', 'mountain', 'coast'];
 const SPECIALTIES = [
   'sp_saffra', 'sp_mirel', 'sp_luneth', 'sp_varn', 'sp_elowen',
   'sp_solith', 'sp_argen', 'sp_keshite', 'sp_dravine', 'sp_mythar',
@@ -52,11 +53,6 @@ export function tagFile(text) {
     parent.set(r[keyCol], r[parentCol]);
   }
   const regions = [...level].filter(([, l]) => l === 'Region').map(([k]) => k);
-  const portCity = (key) => {
-    const idx = col('port');
-    if (idx < 0) return false;
-    return rows.some((r) => r && r[keyCol] === parent.get(key) && r[idx] === '1');
-  };
   const regionOf = (key) => parent.get(parent.get(key));
 
   // The one or two regions of each specialty.
@@ -91,7 +87,6 @@ export function tagFile(text) {
       if (fnv1a(key + '|second') % 1000 < SECOND_TERRAIN_PERMILLE) {
         list.push(TERRAIN[(first + 1 + (fnv1a(key + '|which') % (TERRAIN.length - 1))) % TERRAIN.length]);
       }
-      if (portCity(key)) list.push('coast');
       for (const tag of SPECIALTIES) {
         const rule = home.get(tag);
         if (rule.regions.has(regionOf(key)) && fnv1a(key + '|' + tag) % 1000 < rule.permille) list.push(tag);

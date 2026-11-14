@@ -1,5 +1,5 @@
 {
-  "path": ["src", "scripts", "../engine/fes-core/src", "../engine/fes-data/src", "../engine/fes-save/src", "../engine/fes-sim/src", "../engine/fes-parity/src", "../engine/fes-wasm/src"],
+  "path": ["src", "scripts", "../engine/fes-core/src", "../engine/fes-data/src", "../engine/fes-save/src", "../engine/fes-sim/src", "../engine/fes-golden/src", "../engine/fes-wasm/src"],
   "format": ["typescript", "javascript", "rust"],
   "minTokens": 100,
   "minLines": 10,

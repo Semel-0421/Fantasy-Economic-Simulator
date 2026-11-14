@@ -1,6 +1,6 @@
 # Goods, tags and facilities catalogue
 
-Date: 2026-11-14. Status: waiting for the user's approval. Korean copy: `2026-11-14-goods-and-tags-design.ko.md`.
+Date: 2026-11-14. Status: approved by the user on 2026-11-14. Korean copy: `2026-11-14-goods-and-tags-design.ko.md`.
 
 Step 2 of three. It follows `2026-11-14-industry-structure-design.md` (approved) and fixes the catalogue:
 every good with its key, names, stage, category, era, class and tags; every facility with its recipes by

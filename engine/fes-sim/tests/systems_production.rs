@@ -1,6 +1,7 @@
 //! `agents.production` against the recorded C# turns, plus unit tests ported from the C#
 //! `ProductionTests` (only the systems ported so far run in these worlds).
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_core::{Fx, SimDetail};
 use fes_core::{GoodId, IndustryTier};
 use fes_data::database::{GameDatabase, CONFIG_FILE};
@@ -27,10 +28,7 @@ const PORTED: [&str; 4] = [
 ];
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 fn definitions() -> (GameDatabase, MapDef) {

@@ -1,15 +1,13 @@
 use fes_core::det::det_hash;
 use fes_core::testing::fixture_json;
+use fes_core::testing::free_data_dir;
 use fes_data::database::{data_hash, hash_text, GameDatabase};
 use fes_data::{DataError, DataSource, FileDataSource, InMemoryDataSource, MapDef};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 fn shipped() -> FileDataSource {

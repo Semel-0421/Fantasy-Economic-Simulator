@@ -1,4 +1,5 @@
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::read_save;
@@ -12,10 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 /// The shipped data with `config.csv` rows replaced the way C# `TestWorlds.SampleConfig` does.

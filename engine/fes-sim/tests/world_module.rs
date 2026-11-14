@@ -1,3 +1,4 @@
+use fes_core::testing::free_data_dir;
 use fes_core::testing::{fixture_json, fixtures_dir};
 use fes_core::{RouteTerrain, WorldLevel};
 use fes_data::database::{GameDatabase, CONFIG_FILE};
@@ -11,10 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 fn shipped() -> (GameDatabase, MapDef) {

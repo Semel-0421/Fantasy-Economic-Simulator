@@ -2,6 +2,7 @@
 //! player does: queue the week's commands, press Next week.
 // Kept: each integration test binary includes this module and uses only some of its helpers.
 #![allow(dead_code)]
+use fes_core::testing::fullscale_data_dir;
 use fes_core::QualityGrade;
 use fes_data::FileDataSource;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
@@ -27,7 +28,7 @@ pub fn def(name: &str) -> ScenarioDef {
 
 /// The scenario running on the full-scale world.
 pub fn start(def: ScenarioDef) -> Simulation {
-    let source = FileDataSource::new(root().join("engine/fixtures/fullscale"));
+    let source = FileDataSource::new(fullscale_data_dir());
     SimulationBuilder::from_data(&source, 1)
         .expect("builder")
         .scenario(def)

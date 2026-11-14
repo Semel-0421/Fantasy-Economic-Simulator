@@ -3,6 +3,7 @@
 //! serialized view or event ever reaches that limit.
 #![cfg(feature = "serde")]
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_core::NodeId;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -11,7 +12,6 @@ use fes_sim::full_run::RunFixture;
 use fes_sim::{views, Simulation, SimulationBuilder};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
 
 const LIMIT: u64 = 1 << 53;
 
@@ -74,10 +74,7 @@ fn views_max(sim: &Simulation) -> u64 {
 #[test]
 
 fn serialized_integers_stay_below_2_pow_53_over_thirty_years() {
-    let source = FileDataSource::new(PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    )));
+    let source = FileDataSource::new(free_data_dir());
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
     let run =

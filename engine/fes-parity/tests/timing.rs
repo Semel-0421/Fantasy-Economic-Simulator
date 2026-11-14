@@ -1,6 +1,7 @@
 //! Per-system timing on the sample world. Run with
 //! `cargo test -p fes-parity --release --test timing -- --ignored --nocapture`.
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::fullscale_data_dir;
 use fes_parity::load_definitions;
 use fes_parity::steps::PORTED_SYSTEMS;
 use fes_sim::replay::{replay_turn, StepFile};
@@ -40,7 +41,7 @@ fn full_scale_turns_0_to_53() {
     use fes_sim::SimulationBuilder;
     use std::time::Instant;
 
-    let dir = fixtures_dir().join("fullscale");
+    let dir = fullscale_data_dir();
     let source = FileDataSource::new(dir.clone());
     let mut sim = SimulationBuilder::from_data(&source, 1)
         .and_then(|b| b.build())

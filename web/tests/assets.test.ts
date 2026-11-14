@@ -18,7 +18,7 @@ describe('optional assets', () => {
     expect(Object.entries(MANIFEST).map(([id, value]) => ({ id, ...value }))).toEqual(rows);
   });
   it('maps all 1,029 base keys and their grades', () => {
-    const keys = ['../Assets/StreamingAssets/Data/goods.csv', '../engine/fixtures/fullscale/goods.csv'].flatMap((file) =>
+    const keys = ['../data/free/goods.csv', '../data/fullscale/goods.csv'].flatMap((file) =>
       readFileSync(file, 'utf8').trim().split(/\r?\n/).filter((line) => !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!));
     expect(keys).toHaveLength(1029);
     for (const key of keys) {

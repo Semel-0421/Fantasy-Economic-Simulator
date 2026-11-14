@@ -1,13 +1,11 @@
 use fes_core::testing::fixture_json;
+use fes_core::testing::free_data_dir;
 use fes_data::{CsvTable, DataError, SimulationConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn shipped_table() -> CsvTable {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data/config.csv"
-    );
+    let path = free_data_dir().join("config.csv");
     let text = std::fs::read_to_string(path).expect("shipped config.csv");
     CsvTable::parse("config.csv", &text).expect("config.csv parses")
 }

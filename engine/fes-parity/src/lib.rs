@@ -27,7 +27,7 @@ pub struct Options<'a> {
     pub build: BuildWorld,
     pub ported: &'a [&'a str],
     pub fixtures: PathBuf,
-    /// The shipped data directory; defaults to `Assets/StreamingAssets/Data` above the fixtures.
+    /// The shipped data directory; defaults to `data/free` above the fixtures.
     pub data: Option<PathBuf>,
     pub run: Option<String>,
 }
@@ -103,7 +103,7 @@ pub fn load_definitions(
 ) -> Result<(GameDatabase, MapDef), String> {
     let data_dir = data
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| fixtures.join("../../Assets/StreamingAssets/Data"));
+        .unwrap_or_else(|| fixtures.join("../../data/free"));
     let inner = FileDataSource::new(data_dir);
     let base = inner.read_text(CONFIG_FILE).map_err(|e| e.to_string())?;
     let config = apply_overrides(&base, &config_overrides(run_dir)?);

@@ -1,6 +1,7 @@
 //! `agents.lod`, `economy.world_events` and `economy.modifier_fold` against the recorded C# turns,
 //! plus unit tests ported from the C# suites (`EconomyTests`, `SimulationTests`, `MerchantTests`).
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_core::{Fx, WorldLevel};
 use fes_data::database::{GameDatabase, CONFIG_FILE, EVENTS_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
@@ -21,10 +22,7 @@ const PORTED: [&str; 3] = [
 ];
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 fn definitions() -> (GameDatabase, MapDef) {

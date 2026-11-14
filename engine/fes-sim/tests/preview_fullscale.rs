@@ -46,10 +46,7 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     }
     assert_eq!(first.error, None);
     let (bytes, _) = allocations::measure("save", || sim.save());
-    let source = fes_data::FileDataSource::new(std::path::PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../fixtures/fullscale"
-    )));
+    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
     let db = fes_data::database::GameDatabase::load(&source).unwrap();
     let map = fes_data::MapDef::load(&source).unwrap();
     let (loaded, _) = allocations::measure("load", || {

@@ -1,16 +1,14 @@
 //! Sample-world helpers shared by the merchant tests (C# `TestWorlds`).
 // Kept: each integration test binary includes this module and uses only some of its helpers.
 #![allow(dead_code)]
+use fes_core::testing::free_data_dir;
 use fes_data::database::CONFIG_FILE;
 use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
 pub fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 /// The shipped data with `config.csv` replaced.

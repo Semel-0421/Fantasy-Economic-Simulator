@@ -1,5 +1,6 @@
 use fes_core::det::det_hash;
 use fes_core::testing::fixture_json;
+use fes_core::testing::free_data_dir;
 use fes_core::{DetRandom, TierCadence, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -8,16 +9,12 @@ use fes_sim::{
     CommandSystem, Module, Services, SimBuilder, SimClock, SimContext, SimError, SimPhase, System,
     TierSchedule, TurnPipeline, WorldState,
 };
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
 fn new_ctx(seed: u64) -> SimContext {
-    let dir = PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ));
+    let dir = free_data_dir();
     let source = FileDataSource::new(dir);
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");

@@ -1,4 +1,5 @@
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_save::RawSection;
@@ -31,10 +32,7 @@ fn recorded_hash(turn: i32) -> u64 {
 }
 
 fn definitions() -> (GameDatabase, MapDef) {
-    let dir = PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ));
+    let dir = free_data_dir();
     let source = FileDataSource::new(dir);
     (
         GameDatabase::load(&source).expect("database"),

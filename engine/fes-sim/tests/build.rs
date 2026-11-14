@@ -2,6 +2,7 @@
 //! sections, the world hash of every run against `turn0.json`, the save bytes against
 //! `start.save`, load/save identity and stepping with no systems.
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};
@@ -17,10 +18,7 @@ use std::path::{Path, PathBuf};
 const HEADER_BYTES: usize = 4 + 4 + 8 + 8 + 4;
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 /// The shipped data with `config.csv` rows replaced the way C# `TestWorlds.SampleConfig` does.

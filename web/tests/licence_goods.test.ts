@@ -5,7 +5,7 @@ import { heldLicenceText } from '../src/ui/finance';
 import { scenarioDate } from '../src/ui/turn';
 import type { Views } from '../src/sim/types';
 
-const csv = readFileSync('../engine/fixtures/fullscale/goods.csv', 'utf8');
+const csv = readFileSync('../data/fullscale/goods.csv', 'utf8');
 const keys = csv.trim().split(/\r?\n/).slice(1).map((line) => line.split(',')[0]!);
 const goods: Views['goods'] = keys.flatMap((key, base) => ['low', 'mid', 'high', 'best'].map((grade, index) => ({ id: base * 4 + index, key: `${key}@${grade}`, base_price: 10 })));
 const scenario = readFileSync('../data/scenarios/s3_licences_abroad.ron', 'utf8');

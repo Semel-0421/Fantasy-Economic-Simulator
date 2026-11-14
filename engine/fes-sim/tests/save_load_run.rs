@@ -1,18 +1,15 @@
 //! Saving mid-run and loading continues the golden run (C# `GoldenRunTests` save/load).
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::full_run::{compare_turn, RunFixture};
 use fes_sim::{Simulation, SimulationBuilder};
-use std::path::PathBuf;
 
 const RUN: &str = "Default_Seed1_ThirtyYears";
 
 fn definitions() -> (GameDatabase, MapDef) {
-    let dir = PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ));
+    let dir = free_data_dir();
     let source = FileDataSource::new(dir);
     (
         GameDatabase::load(&source).expect("database"),

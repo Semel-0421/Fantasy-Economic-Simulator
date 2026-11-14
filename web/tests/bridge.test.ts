@@ -7,7 +7,7 @@ import type { GameFiles } from '../src/data/files';
 import init, { WasmSim } from '../src/sim/pkg/fes_wasm.js';
 
 const root = new URL('../../', import.meta.url);
-const dataDir = new URL('Assets/StreamingAssets/Data/', root);
+const dataDir = new URL('data/free/', root);
 const wasmBytes = readFileSync(new URL('web/src/sim/pkg/fes_wasm_bg.wasm', root));
 
 function files(): GameFiles {
@@ -15,7 +15,7 @@ function files(): GameFiles {
   return Object.fromEntries(names.map((n) => [`${n}.csv`, readFileSync(new URL(`${n}.csv`, dataDir), 'utf8')]));
 }
 
-const fullscale = new URL('engine/fixtures/fullscale/', root);
+const fullscale = new URL('data/fullscale/', root);
 function fullscaleFiles(): GameFiles {
   const names = ['config', 'events', 'facilities', 'goods', 'map_nodes', 'map_routes', 'market_profiles', 'recipes'];
   return Object.fromEntries(names.map((n) => [`${n}.csv`, readFileSync(new URL(`${n}.csv`, fullscale), 'utf8')]));

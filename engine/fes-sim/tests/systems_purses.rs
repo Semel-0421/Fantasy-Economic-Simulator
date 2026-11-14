@@ -1,5 +1,6 @@
 //! `agents.household_spending` and `agents.home_surplus` against the recorded C# turns.
 use fes_core::testing::fixtures_dir;
+use fes_core::testing::free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
@@ -18,10 +19,7 @@ const PORTED: [&str; 7] = [
 const RAN: [&str; 2] = ["agents.household_spending", "agents.home_surplus"];
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    ))
+    free_data_dir()
 }
 
 #[test]

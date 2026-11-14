@@ -7,7 +7,7 @@ use wasm_bindgen_test::wasm_bindgen_test;
 
 macro_rules! fullscale {
     ($($name:literal),*) => {
-        [$(($name, include_str!(concat!("../../fixtures/fullscale/", $name)))),*]
+        [$(($name, include_str!(concat!("../../../data/fullscale/", $name)))),*]
     };
 }
 

@@ -1,5 +1,6 @@
 //! Build-speed measurement for the sample world. Run with
 //! `cargo test -p fes-sim --release -- --ignored build_speed --nocapture`.
+use fes_core::testing::free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::SimulationBuilder;
@@ -16,11 +17,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
 #[test]
 #[ignore]
 fn build_speed() {
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Assets/StreamingAssets/Data"
-    );
-    let source = FileDataSource::new(dir.into());
+    let source = FileDataSource::new(free_data_dir());
     let db = Arc::new(GameDatabase::load(&source).expect("database"));
     let map = Arc::new(MapDef::load(&source).expect("map"));
 

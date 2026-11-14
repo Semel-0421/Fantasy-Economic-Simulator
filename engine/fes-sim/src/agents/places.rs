@@ -21,17 +21,20 @@ pub fn is_land(nodes: &NodeTable, node: i32) -> bool {
     !nodes.absorbed() || nodes.level[node as usize] >= WorldLevel::City as u8
 }
 
-/// C# `FacilityPlaces.Allowed`.
+/// C# `FacilityPlaces.Allowed`, terrain included: the facility's type may stand at this node.
 pub fn allowed(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
+    allowed_off_terrain(def, nodes, node)
+        && (def.terrain_mask == 0 || nodes.tag_mask[node as usize] & def.terrain_mask != 0)
+}
+
+/// `allowed` without the terrain clause, for a node (a nation) that stands for the land below it.
+pub fn allowed_off_terrain(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
     if nodes.absorbed()
         && def.core_only
         && nodes.level[node as usize] >= WorldLevel::City as u8
         && !nodes.is_seat(node)
     {
         return false; // DEC-104
-    }
-    if def.terrain_mask != 0 && nodes.tag_mask[node as usize] & def.terrain_mask == 0 {
-        return false;
     }
     match &def.continent {
         None => true,

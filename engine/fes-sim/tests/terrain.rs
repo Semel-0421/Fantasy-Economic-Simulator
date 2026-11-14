@@ -239,3 +239,62 @@ fn exclusive_good_spawns_on_tagged_villages() {
         assert_eq!(at.len(), per, "spread over distinct villages");
     }
 }
+
+#[test]
+fn subsidy_selects_a_terrain_bound_good_dear_in_the_nation() {
+    use fes_core::QualityGrade;
+    use fes_sim::agents::development::{DevelopmentState, SubsidyPolicy};
+    use fes_sim::agents::subsidies::SubsidySystem;
+    use fes_sim::agents::{BankState, PurseState};
+    use fes_sim::economy::MarketStore;
+    use fes_sim::System;
+
+    let config = common::sample_config(&["state.subsidy_max_per_nation,1"])
+        .read_text("config.csv")
+        .expect("config");
+    let mut source = terrain_data(None);
+    source.files.insert("config.csv".to_string(), config);
+    let mut sim = build(&source, 42);
+    sim.step().expect("step");
+    while !sim.context().clock().is_new_year() {
+        sim.step().expect("step");
+    }
+    let db = Arc::clone(&sim.context().services.database);
+    let wheat = db
+        .try_get_good("wheat", QualityGrade::Mid)
+        .expect("wheat")
+        .0;
+    let farm = db
+        .facilities
+        .iter()
+        .find(|d| d.key == "wheat_farm")
+        .unwrap();
+    assert_ne!(farm.terrain_mask, 0);
+    let nation_node = {
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<DevelopmentState>().subsidies.clear();
+        world.get_mut::<BankState>().reserve[0] += 10_000_000;
+        let nodes = world.get::<PurseState>().nation_nodes[0].clone();
+        let markets = world.get_mut::<MarketStore>();
+        for &n in &nodes {
+            if let Some(cell) = markets.try_find_cell(n as usize, wheat) {
+                markets.price[cell] = markets.good_base_price[wheat as usize] * 50;
+            }
+        }
+        nodes
+    };
+    assert!(!nation_node.is_empty());
+    SubsidySystem::default()
+        .execute(sim.context_mut())
+        .expect("subsidies");
+    let policies: Vec<SubsidyPolicy> = sim
+        .world()
+        .get::<DevelopmentState>()
+        .subsidies
+        .iter()
+        .filter(|p| p.nation == 0)
+        .cloned()
+        .collect();
+    assert_eq!(policies.len(), 1);
+    assert_eq!(policies[0].good, wheat, "the dearest good is wheat");
+}

@@ -10,7 +10,7 @@ use super::groups::{
 };
 use super::land::LandState;
 use super::money_ledger::{pay_households, state_excess};
-use super::places::{add_prices, allowed, is_land};
+use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
 use super::production::refresh_subsidy_rates;
 use super::purses::PurseState;
 use crate::context::SimContext;
@@ -154,10 +154,17 @@ impl Opener<'_> {
                 .iter()
                 .map(move |line| (def, line.good.0))
         });
+        // A nation has no terrain of its own: a type fits when some node of the nation has it.
+        let terrain = self.world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .fold(0u64, |mask, &n| mask | self.nodes.tag_mask[n as usize]);
         let mut best = -1;
         let mut best_ratio = 1000i64;
         for (def, good) in lines {
-            if self.subsidized(nation, good) || !allowed(def, self.nodes, nation_node) {
+            if self.subsidized(nation, good)
+                || !allowed_off_terrain(def, self.nodes, nation_node)
+                || (def.terrain_mask != 0 && terrain & def.terrain_mask == 0)
+            {
                 continue;
             }
             let Some(ratio) = self.dearness(nation, good) else {

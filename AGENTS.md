@@ -5,7 +5,7 @@ Three AI agents work on this project, each in one role. Orca (`orca` CLI) starts
 
 | Role | Agent | Does | Does not |
 |---|---|---|---|
-| Planner | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and parity questions; hands out tasks with model and effort | Implement plan tasks unless the user asks |
+| Planner | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and fixture questions; hands out tasks with model and effort | Implement plan tasks unless the user asks |
 | Builder | Codex | Executes plan tasks: code, tests, gates, one commit per task, a report per task | Change a plan's scope; push |
 | Gatekeeper | GitHub Copilot CLI | Fast check before each commit batch; full gate before each push; reports pass or numbered blockers | Edit code; push |
 
@@ -25,5 +25,5 @@ Three AI agents work on this project, each in one role. Orca (`orca` CLI) starts
 - Near a usage limit, an agent writes `handover.md` and an agent with quota left continues the work (see the rules file).
 - Only the user approves pushes, account work and scope expansion.
 - Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output, files over 5 MB, secrets; never `git add -A`.
-- Free mode must equal the C# reference (parity as in `.github/workflows/engine.yml`).
+- Free mode must match the recorded fixtures (`fes-golden check`, as in `.github/workflows/engine.yml`); a plan that changes rules or data says when to re-record.
 - No in-game AI or network calls; no agent handles API keys or account secrets.

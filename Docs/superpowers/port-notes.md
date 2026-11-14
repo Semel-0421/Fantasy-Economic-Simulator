@@ -1,5 +1,7 @@
 # Port notes
 
+> C# parity ended 2026-11-15. The fixtures are now recorded by the Rust engine (`fes-golden record`); the notes below are history.
+
 Findings about the C# reference discovered during the Rust port. Each entry: what, where, how Rust handles it.
 
 - Where C# throws `OverflowException` (checked `decimal` paths in `Fx.FromRatio`/`MulInt`), Rust panics; the fixtures list those inputs in `fx_skipped` and the tests assert they fail.

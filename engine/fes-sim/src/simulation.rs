@@ -186,6 +186,11 @@ impl Simulation {
         &self.ctx
     }
 
+    /// Every system's id, phase and order, in pipeline order.
+    pub fn system_infos(&self) -> Vec<(&'static str, crate::pipeline::SimPhase, i32)> {
+        self.pipeline.system_infos()
+    }
+
     pub fn data_hash(&self) -> u64 {
         self.data_hash
     }

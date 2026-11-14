@@ -1,20 +1,32 @@
-# Parity fixtures
+# Golden fixtures
 
-Exported from the C# reference simulation (frozen at `4bf3804`) for the Rust port to compare against.
-Do not edit by hand.
+Recorded by the Rust engine (`fes-golden record`) and checked by `fes-golden check`. Do not edit by hand.
+They began as exports of the C# reference simulation (frozen at `4bf3804`); C# parity ended 2026-11-15 and
+`primitives.json` is the only file kept from the C# era (it is data-free, so `record` never rewrites it).
+The sections below describe each file; the "C#" names in them are the field names the format kept.
 
-## Regenerate
-
-In the Unity Editor (project open), run the explicit test
-`FES.Tests.ParityFixtureExporter.WritesParityFixtures`:
+## Record and check
 
 ```
-unity recompile --timeout 200 --no-banner --format json
-unity command test run --mode editor --filter WritesParityFixtures --include_explicit true --timeout 3000 --no-banner --format json
+cargo run --release -p fes-golden -- check  --fixtures fixtures                    # start.save sections, data hash
+cargo run --release -p fes-golden -- check  --fixtures fixtures --steps            # step files
+cargo run --release -p fes-golden -- check  --fixtures fixtures --runs --run <name> [--until <turn>]
+cargo run --release -p fes-golden -- record --fixtures fixtures                    # data/, build/, runs/*/start.save
+cargo run --release -p fes-golden -- record --fixtures fixtures --steps            # runs/*/steps/
+cargo run --release -p fes-golden -- record --fixtures fixtures --runs [--run <name>] [--until <turn>]
+cargo run --release -p fes-golden -- record --fixtures fixtures --all              # everything, about a minute
 ```
 
-It overwrites everything here except this README, and fails if any run's final save hash differs from
-`GoldenRunTests`, or if a stepped turn's world hash differs from `AdvanceTurn` on a twin simulation.
+`record --all` also rewrites `fullscale/turns.json` (the full-scale world's hash at turns 0-11). The kept
+runs, their seeds, config overrides, step turns and length are the `RUNS` table in
+`engine/fes-golden/src/record_runs.rs`; a new run is added there.
+
+**When to re-record.** Only when a plan step says so (rule 13 of `Docs/superpowers/agent-rules.md`): a
+plan that changes game data (`data/free`, `data/fullscale`), rules or save layout names the step that runs
+`record`, and its report lists every re-recorded file and why. A re-record that was not planned means the
+engine changed behaviour: fix the engine, do not record over it. Recording on unchanged data and code
+rewrites every file unchanged, except that step files may differ in compressed bytes only (their
+decompressed content is identical); keep the committed ones when nothing else changed.
 
 ## JSON conventions (`ParityJson`)
 
@@ -82,9 +94,10 @@ Kept golden runs (spec section 6): `Default_Seed1_ThirtyYears`, `Default_Seed2`,
     (string key, i32 version, i32 n, bytes[n] section bytes)*   sections whose bytes changed
   ```
 
-  The exporter replays `TurnPipeline.Advance` from public members. `EventBus.BeginTurn` is internal and
-  skipped (it only clears the presentation turn log); the clock is advanced through `SimClock`'s public
-  `Write`/`Read`. Each stepped turn's world hash is checked against `AdvanceTurn` on a twin.
+  `StepFile::record` (`fes-sim/src/replay.rs`) runs one turn through `TurnPipeline::advance_observed`, which
+  reports after each system, each phase's event dispatch and the clock advance. A section is listed when its
+  bytes differ from the previous record. The files are gzip: the compressed bytes depend on the compressor,
+  the content does not.
 
 ## Skipped Fx inputs
 
@@ -96,8 +109,8 @@ returns zero, and the other ops wrap silently. The Rust port must not be expecte
 
 ## Game data
 
-`fes-parity` reads the game data (CSV files) from `<repo>/Assets/StreamingAssets/Data` by default;
-`--data <dir>` overrides it. The engine shares this data with the Unity tree rather than keeping a copy.
+`fes-golden` reads the game data (CSV files) from `<repo>/data/free` by default; `--data <dir>` overrides it.
+The full-scale CSVs are in `<repo>/data/fullscale`.
 
 ### `build/` (Default_Seed1 built world, Plan 2)
 

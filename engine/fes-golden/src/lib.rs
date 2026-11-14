@@ -1,4 +1,7 @@
-//! Parity runner: compares the Rust engine to the C# fixtures, section by section.
+//! Golden fixtures: `check` compares the Rust engine to the recorded fixtures, `record` writes them.
+pub mod record;
+pub mod record_data;
+pub mod record_runs;
 pub mod report;
 pub mod runs;
 pub mod steps;
@@ -95,18 +98,30 @@ fn run_names(opts: &Options) -> Result<Vec<String>, String> {
     }
 }
 
+/// The directory of the shipped game data: `--data`, else `data/free` above the fixtures.
+pub fn data_dir(fixtures: &Path, data: Option<&Path>) -> PathBuf {
+    data.map(Path::to_path_buf)
+        .unwrap_or_else(|| fixtures.join("../../data/free"))
+}
+
 /// The definitions and map of one run: the shipped data with the run's config overrides.
 pub fn load_definitions(
     run_dir: &Path,
     fixtures: &Path,
     data: Option<&Path>,
 ) -> Result<(GameDatabase, MapDef), String> {
-    let data_dir = data
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| fixtures.join("../../data/free"));
-    let inner = FileDataSource::new(data_dir);
+    load_definitions_with(&config_overrides(run_dir)?, fixtures, data)
+}
+
+/// Like `load_definitions`, with the override lines (`key,value`) given.
+pub fn load_definitions_with(
+    overrides: &[String],
+    fixtures: &Path,
+    data: Option<&Path>,
+) -> Result<(GameDatabase, MapDef), String> {
+    let inner = FileDataSource::new(data_dir(fixtures, data));
     let base = inner.read_text(CONFIG_FILE).map_err(|e| e.to_string())?;
-    let config = apply_overrides(&base, &config_overrides(run_dir)?);
+    let config = apply_overrides(&base, overrides);
     let source = OverrideSource { inner, config };
     let db = GameDatabase::load(&source).map_err(|e| e.to_string())?;
     let map = MapDef::load(&source).map_err(|e| e.to_string())?;

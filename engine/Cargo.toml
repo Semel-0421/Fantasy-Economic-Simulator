@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fes-core", "fes-save", "fes-data", "fes-parity", "fes-sim", "fes-wasm"]
+members = ["fes-core", "fes-save", "fes-data", "fes-golden", "fes-sim", "fes-wasm"]
 
 [workspace.package]
 edition = "2021"

@@ -1,9 +1,9 @@
 //! Per-system timing on the sample world. Run with
-//! `cargo test -p fes-parity --release --test timing -- --ignored --nocapture`.
+//! `cargo test -p fes-golden --release --test timing -- --ignored --nocapture`.
 use fes_core::testing::fixtures_dir;
 use fes_core::testing::fullscale_data_dir;
-use fes_parity::load_definitions;
-use fes_parity::steps::PORTED_SYSTEMS;
+use fes_golden::load_definitions;
+use fes_golden::steps::PORTED_SYSTEMS;
 use fes_sim::replay::{replay_turn, StepFile};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -33,7 +33,7 @@ fn system_speed_turn_52() {
 
 /// Plays turns 0-53 of the full-scale world, checks the first turns' hashes against the C# export,
 /// and prints per-turn and per-system times. Run with
-/// `cargo test -p fes-parity --release --test timing full_scale -- --ignored --nocapture`.
+/// `cargo test -p fes-golden --release --test timing full_scale -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn full_scale_turns_0_to_53() {

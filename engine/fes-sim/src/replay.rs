@@ -5,12 +5,12 @@ use crate::error::SimError;
 use crate::replay_services::{service_checks, ServiceTracker};
 use crate::simulation::Simulation;
 use crate::SimulationBuilder;
-use fes_core::io::DotNetReader;
+use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;
 use fes_save::{read_save, RawSection};
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -69,6 +69,83 @@ impl StepFile {
             records,
         })
     }
+}
+
+impl StepFile {
+    /// The file bytes before compression: the layout `parse` reads.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = DotNetWriter::new(Vec::new());
+        let _ = w.write_bytes(MAGIC);
+        let _ = w.write_i32(self.turn);
+        let _ = w.write_i32(self.save.len() as i32);
+        let _ = w.write_bytes(&self.save);
+        let _ = w.write_i32(self.records.len() as i32);
+        for record in &self.records {
+            let _ = w.write_string(&record.label);
+            let _ = w.write_u64(record.world_hash);
+            let _ = w.write_i32(record.sections.len() as i32);
+            for s in &record.sections {
+                let _ = w.write_string(&s.key);
+                let _ = w.write_i32(s.version);
+                let _ = w.write_i32(s.bytes.len() as i32);
+                let _ = w.write_bytes(&s.bytes);
+            }
+        }
+        w.into_inner()
+    }
+
+    /// Writes the gzip of `encode` to `path` (the counterpart of `read`).
+    pub fn write(&self, path: &Path) -> Result<(), SimError> {
+        let fail = |e: std::io::Error| invalid(format!("{}: {e}", path.display()));
+        let file = std::fs::File::create(path).map_err(fail)?;
+        let mut gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        gz.write_all(&self.encode()).map_err(fail)?;
+        gz.finish().map_err(fail)?;
+        Ok(())
+    }
+
+    /// Runs one turn of `sim` step by step and records each step: the save before the turn, then
+    /// per system, phase dispatch and the clock advance the world hash and the sections whose bytes
+    /// changed.
+    pub fn record(sim: &mut Simulation) -> Result<StepFile, SimError> {
+        let turn = sim.turn();
+        let save = sim.save();
+        let mut known: BTreeMap<String, RawSection> = sim
+            .ctx
+            .world
+            .sections()
+            .into_iter()
+            .map(|s| (s.key.clone(), s))
+            .collect();
+        let mut records = Vec::new();
+        sim.pipeline
+            .advance_observed(&mut sim.ctx, &mut |label, ctx| {
+                records.push(StepRecord {
+                    label: label.to_string(),
+                    world_hash: ctx.world.hash(),
+                    sections: take_changed(&mut known, ctx.world.sections()),
+                });
+                Ok(())
+            })?;
+        Ok(StepFile {
+            turn,
+            save,
+            records,
+        })
+    }
+}
+
+/// The sections whose bytes differ from `known`, which is updated to match.
+fn take_changed(known: &mut BTreeMap<String, RawSection>, now: Vec<RawSection>) -> Vec<RawSection> {
+    let mut changed = Vec::new();
+    for s in now {
+        let same = known.get(&s.key).is_some_and(|k| k.bytes == s.bytes);
+        if !same {
+            known.insert(s.key.clone(), s.clone());
+            changed.push(s);
+        }
+    }
+    changed
 }
 
 fn len(n: i32) -> Result<usize, SimError> {

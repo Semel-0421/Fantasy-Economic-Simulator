@@ -40,6 +40,21 @@ use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
 use serde::Serialize;
 use std::path::PathBuf;
 
+/// `json!` objects with their keys in alphabetical order, whichever way `serde_json` orders maps
+/// (another crate in the workspace may turn on `preserve_order`).
+fn sorted(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
 fn write<T: Serialize>(name: &str, value: &T) {
     let dir = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -496,7 +511,7 @@ fn write_web_fixtures() {
     let report = sim.step().expect("step");
     write(
         "turn_report.json",
-        &serde_json::json!({ "turn": report.turn, "events": report.events }),
+        &sorted(serde_json::json!({ "turn": report.turn, "events": report.events })),
     );
     let ctx = sim.context();
     write("purse.json", &views::purse(ctx));
@@ -517,7 +532,10 @@ fn write_web_fixtures() {
             serde_json::json!({"good": q.good.0, "price": q.price, "stock": q.stock, "offer": offer})
         })
         .collect();
-    write("market.json", &serde_json::json!({ "quotes": quotes }));
+    write(
+        "market.json",
+        &sorted(serde_json::json!({ "quotes": quotes })),
+    );
     write_exchange(&mut sim);
     write_scenario_views();
 }

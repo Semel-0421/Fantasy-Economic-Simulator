@@ -137,6 +137,37 @@ impl TurnPipeline {
         Ok(times)
     }
 
+    /// Every system's id, phase and order, in pipeline order.
+    pub fn system_infos(&self) -> Vec<(&'static str, SimPhase, i32)> {
+        self.systems
+            .iter()
+            .map(|s| (s.id(), s.phase(), s.order()))
+            .collect()
+    }
+
+    /// Like `advance`, calling `observe` after each system (`system:<id>`), each phase's event
+    /// dispatch (`dispatch:<phase>`) and the clock advance (`clock`). Used to record step files.
+    pub fn advance_observed(
+        &mut self,
+        ctx: &mut SimContext,
+        observe: &mut dyn FnMut(&str, &SimContext) -> Result<(), SimError>,
+    ) -> Result<(), SimError> {
+        ctx.events.begin_turn();
+        let mut i = 0;
+        while i < self.systems.len() {
+            let phase = self.systems[i].phase();
+            while i < self.systems.len() && self.systems[i].phase() == phase {
+                self.systems[i].execute(ctx)?;
+                observe(&format!("system:{}", self.systems[i].id()), ctx)?;
+                i += 1;
+            }
+            ctx.dispatch_events()?;
+            observe(&format!("dispatch:{phase:?}"), ctx)?;
+        }
+        ctx.clock_mut().advance();
+        observe("clock", ctx)
+    }
+
     pub fn advance(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.events.begin_turn();
         let mut i = 0;

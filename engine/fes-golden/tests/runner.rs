@@ -1,7 +1,9 @@
-use fes_core::testing::fixtures_dir;
+use fes_core::testing::{fixtures_dir, free_data_dir};
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;
-use fes_parity::{no_world, run, Options};
+use fes_golden::record::{record, RecordKind, RecordOptions};
+use fes_golden::runs::{run_runs, RunsOptions};
+use fes_golden::{no_world, run, Options};
 use fes_save::{read_save, RawSection};
 
 fn options<'a>(run_name: Option<&str>, ported: &'a [&'a str]) -> Options<'a> {
@@ -104,11 +106,85 @@ fn builder_error_and_missing_key_fail() {
 fn unknown_run_and_empty_fixtures_fail() {
     let mut out = String::new();
     assert_eq!(run(&options(Some("Nope"), &[]), &mut out), 1, "{out}");
-    let dir = std::env::temp_dir().join("fes_parity_empty_runs");
+    let dir = std::env::temp_dir().join("fes_golden_empty_runs");
     std::fs::create_dir_all(dir.join("runs")).unwrap();
     let mut opts = options(None, &[]);
     opts.fixtures = dir;
     let mut out = String::new();
     assert_eq!(run(&opts, &mut out), 1, "{out}");
     assert!(out.contains("no runs found"), "{out}");
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn record_kind(dir: &std::path::Path, kind: RecordKind) -> String {
+    let opts = RecordOptions {
+        fixtures: dir.to_path_buf(),
+        data: Some(free_data_dir()),
+        kind,
+        run: Some("NoBills".to_string()),
+        until: None,
+    };
+    let mut out = String::new();
+    assert_eq!(record(&opts, &mut out), 0, "{out}");
+    out
+}
+
+#[test]
+fn record_then_check_round_trips() {
+    let dir = std::env::temp_dir().join("fes_golden_round_trip");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&fixtures_dir(), &dir);
+    record_kind(&dir, RecordKind::Base);
+    record_kind(&dir, RecordKind::Runs);
+    let mut opts = options(Some("NoBills"), fes_golden::ported_sections());
+    opts.build = fes_sim::build_world;
+    opts.fixtures = dir.clone();
+    opts.data = Some(free_data_dir());
+    let mut out = String::new();
+    assert_eq!(run(&opts, &mut out), 0, "{out}");
+    let runs = RunsOptions {
+        fixtures: dir.clone(),
+        data: Some(free_data_dir()),
+        run: Some("NoBills".to_string()),
+        until: None,
+    };
+    let mut out = String::new();
+    assert_eq!(run_runs(&runs, &mut out), 0, "{out}");
+    assert!(out.contains("final hash match"), "{out}");
+    let name = "runs/NoBills/turns.json";
+    let recorded = std::fs::read(dir.join(name)).unwrap();
+    assert_eq!(recorded, std::fs::read(fixtures_dir().join(name)).unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recorded_step_files_equal_the_committed_ones() {
+    let fixtures = fixtures_dir();
+    let run_dir = fixtures.join("runs/Default_Seed1_ThirtyYears");
+    let (db, map) =
+        fes_golden::load_definitions(&run_dir, &fixtures, Some(&free_data_dir())).unwrap();
+    let mut sim = fes_sim::SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
+        .and_then(fes_sim::SimulationBuilder::build)
+        .unwrap();
+    for turn in [0, 1] {
+        while sim.turn() < turn {
+            sim.step().unwrap();
+        }
+        let recorded = fes_sim::replay::StepFile::record(&mut sim).unwrap();
+        let path = run_dir.join(format!("steps/turn_{turn}.bin.gz"));
+        let committed = fes_sim::replay::StepFile::read(&path).unwrap();
+        assert_eq!(recorded.encode(), committed.encode(), "turn {turn}");
+    }
 }

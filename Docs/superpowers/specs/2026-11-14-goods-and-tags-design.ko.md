@@ -24,7 +24,7 @@ Sonnet 에이전트가 맡습니다. **[사용자]**
 - 설계서에는 영어와 한국어 이름을 적습니다. 나머지 19개 언어는 구현자가 영어에서 번역하고, 고유어는
   소리대로 적습니다.
 
-## 2. 상품 (97개)
+## 2. 상품 (98개)
 
 열: 키; 이름; 카테고리; 시대; class; 태그. 가계가 사지 않는 상품은 class가 비어 있습니다. 단계는 각
 표의 제목입니다.
@@ -45,13 +45,14 @@ Sonnet 에이전트가 맡습니다. **[사용자]**
 | `salt` | 소금 | mineral | 1 | necessity | consumer | 해안 |
 | `aether_stone` | 에테르석 | power | 3 | | | 에테르 광맥 |
 
-### 2.2 가공재 (22)
+### 2.2 가공재 (23)
 
 | 키 | 이름 | 카테고리 | 시대 | class | 태그 |
 |---|---|---|---|---|---|
 | `flour` | 밀가루 | food | 1 | | |
 | `malt` | 맥아 | drink | 1 | | |
 | `meat` | 고기 | animal | 1 | necessity | consumer |
+| `hides` | 원피 | animal | 1 | | |
 | `leather` | 가죽 | animal | 1 | | |
 | `yarn` | 실 | textile | 1 | | |
 | `cloth` | 천 | textile | 1 | | |
@@ -169,12 +170,35 @@ Sonnet 에이전트가 맡습니다. **[사용자]**
 | 단계 | 개수 | E1 / E2 / E3 / E4 |
 |---|---|---|
 | 일반 기초재 | 11 | 10 / 0 / 1 / 0 |
-| 가공재 | 22 | 11 / 3 / 3 / 5 |
+| 가공재 | 23 | 12 / 3 / 3 / 5 |
 | 소비재 | 30 | 13 / 7 / 5 / 5 |
 | 설비재 | 12 | 3 / 3 / 2 / 4 |
 | 특산 원재료 | 10 | 10 / 0 / 0 / 0 |
 | 특산 가공품 | 12 | 5 / 3 / 2 / 2 |
-| **합계** | **97** | **52 / 16 / 13 / 16** |
+| **합계** | **98** | **53 / 16 / 13 / 16** |
+
+### 2.8 동물 상품 **[사용자]**
+
+고기와 원피는 목축과 사냥 두 곳에서 나오고, 둘 다 쓰임새가 여럿입니다.
+
+```
+목장 (목초지) ──► 가축 ──► 도축장 ──► 고기 + 원피
+                    ├──► 낙농장 (치즈)
+                    └──► 양초 공방 (양초)
+사냥막 (숲) ───────────────────────► 고기 + 원피   (가축 단계 없음)
+
+고기  ──► 가계, 소시지 공방, 통조림 공장 (E3)
+원피  ──► 무두질 공방 (+ 소금) ──► 가죽
+가죽  ──► 제화점 (신발), 재단소 (옷, 고급 옷), 가구 공방 (가구),
+          인쇄소 (책), 수레 공방 (짐마차, E2), 기교 공장 (E4)
+```
+
+- **[제안]** 사냥은 고기와 원피를 바로 내는 기초재 시설입니다. 숲 노드에 서고, 산출은 목장의 약 3분의
+  1입니다. 가축이 필요 없어서, 목초지가 없는 숲 지역도 가죽을 만들 수 있습니다. 사냥한 고기는 하급부터
+  상급까지 섞여 나오고, 목장 고기는 대부분 중급입니다.
+- **[제안]** `hides`(원피)는 새 가공재입니다(상품 98개). 무두질을 독립된 단계로 남기고, 두 공급원이
+  무두질 공방 하나를 함께 채우게 합니다. 모피는 넣지 않습니다. 원피와 구별해 읽을 규칙이 없기
+  때문입니다.
 
 카테고리(13개): crops(농산), animal(축산), fish(수산), wood(목재), mineral(광물), metal(금속),
 textile(섬유), food(식품), drink(음료), household(생활용품), tools(공구·기계), vehicle(운송 수단),
@@ -183,11 +207,11 @@ power(동력). specialty(특산)를 더하면 14개입니다.
 쓰는 태그: `consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`,
 `made_to_order`. 각 태그를 읽는 규칙은 구조 설계서 6.7절에 있습니다.
 
-## 3. 시설 (80종)
+## 3. 시설 (81종)
 
 **구조 설계서의 수치 정정. [제안]** 구조 설계서는 시설 종류를 약 45개로 추정했습니다. 그런데 엔진은
 시설 하나에 레시피 하나를 돌리고, 사용자의 규칙은 최종 제품마다 가공 경로가 따로 있는 것이어서, 거의
-모든 상품에 전용 시설 종류가 필요합니다. 목록은 80종이 됩니다(지금은 상품 29개에 시설 28종). 시설
+모든 상품에 전용 시설 종류가 필요합니다. 목록은 81종이 됩니다(지금은 상품 29개에 시설 28종). 시설
 아이콘과 이름도 그만큼 늘어납니다.
 
 ### 3.1 표준 사다리
@@ -208,13 +232,14 @@ power(동력). specialty(특산)를 더하면 14개입니다.
 - 농장은 지금처럼 자기 씨앗을 `aid`로 씁니다(곡물 농장은 곡물, 채소 농장은 채소).
 - "변화" 열에는 뒤 시대가 사다리 밖에서 더하는 것(새 산출물, 추가 투입재)을 적습니다.
 
-### 3.2 기초재 시설 (11종, 1차)
+### 3.2 기초재 시설 (12종, 1차)
 
 | 키 | 이름 | 지형 | 시대 | 산출 |
 |---|---|---|---|---|
 | `grain_farm` | 곡물 농장 | 평원 | 1 | grain |
 | `produce_farm` | 채소 농장 | 평원 | 1 | produce |
 | `ranch` | 목장 | 목초지 | 1 | livestock |
+| `hunting_lodge` | 사냥막 | 숲 | 1 | meat, hides |
 | `fishery` | 어장 | 해안 | 1 | fish |
 | `fibre_farm` | 섬유 농장 | 평원, 목초지 | 1 | fibre |
 | `logging_camp` | 벌목장 | 숲 | 1 | timber |
@@ -234,8 +259,8 @@ power(동력). specialty(특산)를 더하면 14개입니다.
 |---|---|---|---|---|---|
 | `mill` | 제분소 | 1 | grain | flour | |
 | `malthouse` | 맥아 제조소 | 1 | grain | malt | |
-| `butchery` | 도축장 | 1 | livestock | meat | |
-| `tannery` | 무두질 공방 | 1 | livestock, salt | leather | |
+| `butchery` | 도축장 | 1 | livestock | meat, hides | |
+| `tannery` | 무두질 공방 | 1 | hides, salt | leather | |
 | `spinnery` | 방적소 | 1 | fibre | yarn | |
 | `weavery` | 직조소 | 1 | yarn | cloth | |
 | `sawmill` | 제재소 | 1 | timber | lumber | |
@@ -268,15 +293,15 @@ power(동력). specialty(특산)를 더하면 14개입니다.
 | `fish_salter` | 생선 절임소 | 1 | fish, salt | salt_fish | aid barrels |
 | `pickler` | 절임 공방 | 1 | produce, salt | pickles | aid barrels |
 | `sausage_maker` | 소시지 공방 | 1 | meat, salt | sausage | |
-| `tailor` | 재단소 | 1 | cloth | clothes | E2부터: 투입 + leather, 산출 + fine_clothes |
+| `tailor` | 재단소 | 1 | cloth, leather | clothes | E2부터: 산출 + fine_clothes |
 | `cobbler` | 제화점 | 1 | leather | shoes | |
 | `potter` | 도공방 | 1 | clay, charcoal | pottery | |
 | `ironmonger` | 철물 공방 | 1 | iron | cookware | E3부터: 산출 + aether_stove; E4: 투입 + rune_steel, 산출 + rune_cutlery |
-| `joinery` | 가구 공방 | 1 | lumber, cloth | furniture | |
+| `joinery` | 가구 공방 | 1 | lumber, leather, cloth | furniture | |
 | `chandlery` | 양초 공방 | 1 | livestock, fibre | candles | E2부터: 투입 + salt, 산출 + soap |
 | `printing_house` | 인쇄소 | 2 | paper, leather | books | E3부터: 투입 + sunseed_oil, 산출 + herald_sheet |
 | `glassblower` | 유리 세공소 | 2 | glass, copper, charcoal | glassware, mirrors | |
-| `cannery` P | 통조림 공장 | 3 | produce, iron, aether_fuel | canned_food | 절임 공방 옆 |
+| `cannery` P | 통조림 공장 | 3 | meat, produce, iron, aether_fuel | canned_food | 절임 공방, 소시지 공방 옆 |
 | `lampworks` | 등 공방 | 3 | glass, copper, aether_fuel | aether_lamp | E4: copper 대신 mana_wire |
 | `clockmaker` | 시계 공방 | 3 | rune_gears, copper, glass | rune_clock | E4: 투입 + mana_wire, 산출 + resonance_horn |
 | `artifice_works` P | 기교 공장 | 4 | rune_steel, rune_gears, leather, aether_cell | stitching_engine, gear_cycle | |
@@ -394,12 +419,12 @@ power(동력). specialty(특산)를 더하면 14개입니다.
 | iron_bar(철괴), copper_bar(구리괴) | iron, copper |
 | iron_tools(철제 도구) | hand_tools(수공구) |
 | beans, vegetables, dried_beans, pickled_vegetables | produce, pickles |
-| spice, silk, fur, amber (카테고리 `exotic`) | saffra, luneth, dravine. fur(모피)는 없앱니다. |
+| spice, silk, fur, amber (카테고리 `exotic`) | saffra, luneth, dravine. fur(모피)는 없앱니다(사냥은 원피를 냅니다). |
 | bread, flour, malt, yarn, clothes, ale, cookware, cart, wagon, porridge, cheese, salt_fish | 같은 키로 유지 |
 | 합성 상품 `g*`와 이름 생성기 | 삭제 |
 
 아이콘: 지금의 상품 아이콘 29개 가운데 12개는 키가 그대로이고, 나머지는 새로 만들거나 이름이 바뀝니다.
-`trade_crate`와 `regional_specialty`를 더하면 아이콘 목록은 상품 97개와 이 둘입니다.
+`trade_crate`와 `regional_specialty`를 더하면 아이콘 목록은 상품 98개와 이 둘입니다.
 
 ## 7. 구현자에게 맡기는 것
 

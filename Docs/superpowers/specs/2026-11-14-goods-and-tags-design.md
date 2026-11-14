@@ -25,7 +25,7 @@ plan written after this document is approved. **[User]**
 - The spec gives English and Korean names. The other 19 languages are translated from English by the
   builder; coined words are written by sound.
 
-## 2. Goods (97)
+## 2. Goods (98)
 
 Columns: key; English; Korean; category; era; class; tags. `class` is empty for goods households never buy.
 Stage is the table's heading.
@@ -46,13 +46,14 @@ Stage is the table's heading.
 | `salt` | Salt | 소금 | mineral | 1 | necessity | consumer | coast |
 | `aether_stone` | Aether stone | 에테르석 | power | 3 | | | aether_vein |
 
-### 2.2 Material (22)
+### 2.2 Material (23)
 
 | Key | English | Korean | Category | Era | Class | Tags |
 |---|---|---|---|---|---|---|
 | `flour` | Flour | 밀가루 | food | 1 | | |
 | `malt` | Malt | 맥아 | drink | 1 | | |
 | `meat` | Meat | 고기 | animal | 1 | necessity | consumer |
+| `hides` | Hides | 원피 | animal | 1 | | |
 | `leather` | Leather | 가죽 | animal | 1 | | |
 | `yarn` | Yarn | 실 | textile | 1 | | |
 | `cloth` | Cloth | 천 | textile | 1 | | |
@@ -170,12 +171,34 @@ All category `specialty`.
 | Stage | Count | E1 / E2 / E3 / E4 |
 |---|---|---|
 | Common raw | 11 | 10 / 0 / 1 / 0 |
-| Material | 22 | 11 / 3 / 3 / 5 |
+| Material | 23 | 12 / 3 / 3 / 5 |
 | Consumer product | 30 | 13 / 7 / 5 / 5 |
 | Capital product | 12 | 3 / 3 / 2 / 4 |
 | Specialty raw | 10 | 10 / 0 / 0 / 0 |
 | Specialty processed | 12 | 5 / 3 / 2 / 2 |
-| **Total** | **97** | **52 / 16 / 13 / 16** |
+| **Total** | **98** | **53 / 16 / 13 / 16** |
+
+### 2.8 Animal goods **[User]**
+
+Meat and hides come from two sources, ranching and hunting, and both have several uses.
+
+```
+ranch (pasture) ──► livestock ──► butchery ──► meat + hides
+                         ├──► dairy (cheese)
+                         └──► chandlery (candles)
+hunting lodge (forest) ─────────────────────► meat + hides   (no livestock step)
+
+meat  ──► households, sausage maker, cannery (E3)
+hides ──► tannery (+ salt) ──► leather
+leather ──► cobbler (shoes), tailor (clothes, fine clothes), joinery (furniture),
+            printing house (books), cartwright (wagon, E2), artifice works (E4)
+```
+
+- **[Call]** Hunting is a raw facility that gives meat and hides straight away, at about a third of a
+  ranch's volume, on forest nodes. It needs no livestock, so forest regions without pasture still make
+  leather. Hunted meat comes out at mixed grades (Low to High), ranch meat mostly Mid.
+- **[Call]** `hides` is a new material (98 goods). It keeps tanning a step of its own and lets two
+  sources feed one tannery. Fur stays out: no rule would tell it apart from hides.
 
 Categories (13): crops, animal, fish, wood, mineral, metal, textile, food, drink, household, tools, vehicle,
 power, plus specialty (14 with it).
@@ -183,11 +206,11 @@ power, plus specialty (14 with it).
 Tags in use: `consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`,
 `made_to_order`. Each has a rule in the structure spec, section 6.7.
 
-## 3. Facilities (80)
+## 3. Facilities (81)
 
 **Correction to the structure spec. [Call]** It estimated about 45 facility types. The engine runs one
 recipe per facility, and the user's rule is one processing path per final product, so nearly every good
-needs its own facility type. The catalogue lands at 80 (today: 28 facilities for 29 goods). Facility icons
+needs its own facility type. The catalogue lands at 81 (today: 28 facilities for 29 goods). Facility icons
 and names scale with it.
 
 ### 3.1 The standard ladder
@@ -208,13 +231,14 @@ Unless a row says otherwise, a facility's recipe changes by era like this. **[Ca
 - Farms keep their own seed as `aid` (grain farm: grain; produce farm: produce), as today.
 - A row's "Changes" column lists what a later era adds beyond the ladder (a new output, an extra input).
 
-### 3.2 Raw facilities (11, tier Primary)
+### 3.2 Raw facilities (12, tier Primary)
 
 | Key | English | Korean | Terrain | Era | Output |
 |---|---|---|---|---|---|
 | `grain_farm` | Grain farm | 곡물 농장 | plains | 1 | grain |
 | `produce_farm` | Produce farm | 채소 농장 | plains | 1 | produce |
 | `ranch` | Ranch | 목장 | pasture | 1 | livestock |
+| `hunting_lodge` | Hunting lodge | 사냥막 | forest | 1 | meat, hides |
 | `fishery` | Fishery | 어장 | coast | 1 | fish |
 | `fibre_farm` | Fibre farm | 섬유 농장 | plains, pasture | 1 | fibre |
 | `logging_camp` | Logging camp | 벌목장 | forest | 1 | timber |
@@ -234,8 +258,8 @@ Unless a row says otherwise, a facility's recipe changes by era like this. **[Ca
 |---|---|---|---|---|---|---|
 | `mill` | Mill | 제분소 | 1 | grain | flour | |
 | `malthouse` | Malthouse | 맥아 제조소 | 1 | grain | malt | |
-| `butchery` | Butchery | 도축장 | 1 | livestock | meat | |
-| `tannery` | Tannery | 무두질 공방 | 1 | livestock, salt | leather | |
+| `butchery` | Butchery | 도축장 | 1 | livestock | meat, hides | |
+| `tannery` | Tannery | 무두질 공방 | 1 | hides, salt | leather | |
 | `spinnery` | Spinnery | 방적소 | 1 | fibre | yarn | |
 | `weavery` | Weavery | 직조소 | 1 | yarn | cloth | |
 | `sawmill` | Sawmill | 제재소 | 1 | timber | lumber | |
@@ -268,15 +292,15 @@ The iron and copper smelters and the steelworks are strategic, as the smelters a
 | `fish_salter` | Fish salter | 생선 절임소 | 1 | fish, salt | salt_fish | aid barrels |
 | `pickler` | Pickler | 절임 공방 | 1 | produce, salt | pickles | aid barrels |
 | `sausage_maker` | Sausage maker | 소시지 공방 | 1 | meat, salt | sausage | |
-| `tailor` | Tailor | 재단소 | 1 | cloth | clothes | E2+: + leather in, + fine_clothes out |
+| `tailor` | Tailor | 재단소 | 1 | cloth, leather | clothes | E2+: + fine_clothes out |
 | `cobbler` | Cobbler | 제화점 | 1 | leather | shoes | |
 | `potter` | Potter | 도공방 | 1 | clay, charcoal | pottery | |
 | `ironmonger` | Ironmonger | 철물 공방 | 1 | iron | cookware | E3+: + aether_stove out; E4: + rune_steel in, + rune_cutlery out |
-| `joinery` | Joinery | 가구 공방 | 1 | lumber, cloth | furniture | |
+| `joinery` | Joinery | 가구 공방 | 1 | lumber, leather, cloth | furniture | |
 | `chandlery` | Chandlery | 양초 공방 | 1 | livestock, fibre | candles | E2+: + salt in, + soap out |
 | `printing_house` | Printing house | 인쇄소 | 2 | paper, leather | books | E3+: + sunseed_oil in, + herald_sheet out |
 | `glassblower` | Glassblower | 유리 세공소 | 2 | glass, copper, charcoal | glassware, mirrors | |
-| `cannery` P | Cannery | 통조림 공장 | 3 | produce, iron, aether_fuel | canned_food | beside the pickler |
+| `cannery` P | Cannery | 통조림 공장 | 3 | meat, produce, iron, aether_fuel | canned_food | beside the pickler and sausage maker |
 | `lampworks` | Lampworks | 등 공방 | 3 | glass, copper, aether_fuel | aether_lamp | E4: mana_wire in place of copper |
 | `clockmaker` | Clockmaker | 시계 공방 | 3 | rune_gears, copper, glass | rune_clock | E4: + mana_wire in, + resonance_horn out |
 | `artifice_works` P | Artifice works | 기교 공장 | 4 | rune_steel, rune_gears, leather, aether_cell | stitching_engine, gear_cycle | |
@@ -392,12 +416,12 @@ present, no nation holding all ten specialties).
 | iron_bar, copper_bar | iron, copper |
 | iron_tools | hand_tools |
 | beans, vegetables, dried_beans, pickled_vegetables | produce, pickles |
-| spice, silk, fur, amber (category `exotic`) | saffra, luneth, dravine; fur goes |
+| spice, silk, fur, amber (category `exotic`) | saffra, luneth, dravine; fur goes (hunting gives hides) |
 | bread, flour, malt, yarn, clothes, ale, cookware, cart, wagon, porridge, cheese, salt_fish | kept under the same key |
 | `g*` synthetic goods and their name generator | removed |
 
 Icons: of the 29 current goods icons, 12 keep their key; the rest are new or renamed. With `trade_crate`
-and `regional_specialty`, the icon list is 97 goods plus those two.
+and `regional_specialty`, the icon list is 98 goods plus those two.
 
 ## 7. Left to the builder
 

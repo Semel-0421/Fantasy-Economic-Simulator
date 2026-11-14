@@ -521,10 +521,12 @@ impl GameDatabase {
             let mask = grade_mask(t, r)?;
             let level: WorldLevel = t.get_enum(r, "level")?;
             let category_index = self.category_or_all(t, r)?;
+            let tag = profile_tag(t, r)?;
             self.market_profiles.push(MarketProfileRule {
                 level,
                 category_index,
                 grade_mask: mask,
+                tag,
             });
         }
         Ok(())
@@ -733,6 +735,21 @@ struct RecipeRows {
     inputs: Vec<RecipeLine>,
     outputs: Vec<RecipeLine>,
     aids: Vec<RecipeLine>,
+}
+
+/// The optional `tag` column of a market profile row: empty or absent = any good.
+fn profile_tag(t: &CsvTable, r: usize) -> Result<Option<GoodTags>, DataError> {
+    if !t.has_column("tag") {
+        return Ok(None);
+    }
+    let name = t.get_string(r, "tag")?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    goods_tags::tag_by_name(name)
+        .map(Some)
+        .ok_or_else(|| bad(format!("{} row {}: unknown tag '{name}'.", t.name(), r + 1)))
 }
 
 /// The grades a market profile row carries: `*` or names separated by `|`.

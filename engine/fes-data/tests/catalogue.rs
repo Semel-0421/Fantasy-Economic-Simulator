@@ -287,3 +287,20 @@ fn facility_count_never_falls_with_the_era() {
     assert_eq!(counts.last(), Some(&81));
     assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
 }
+
+#[test]
+fn profile_tag_limits_village_goods() {
+    let db = load(1);
+    let carried = |level: WorldLevel, key: &str| {
+        let id = db.try_get_good(key, QualityGrade::Mid).expect("good");
+        let good = db.good(id);
+        db.market_profiles
+            .iter()
+            .any(|rule| rule.level == level && rule.matches(good))
+    };
+    assert!(!carried(WorldLevel::Village, "ore"));
+    assert!(!carried(WorldLevel::Village, "timber"));
+    assert!(carried(WorldLevel::Village, "bread"));
+    assert!(carried(WorldLevel::Village, "hand_tools"));
+    assert!(carried(WorldLevel::City, "ore"));
+}

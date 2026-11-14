@@ -189,11 +189,14 @@ pub struct MarketProfileRule {
     pub category_index: i32,
     /// Bit i set = grade i carried.
     pub grade_mask: i32,
+    /// The rule matches only goods carrying this tag; `None` = any good.
+    pub tag: Option<GoodTags>,
 }
 
 impl MarketProfileRule {
     pub fn matches(&self, good: &GoodDef) -> bool {
         (self.category_index < 0 || self.category_index == good.category_index)
+            && self.tag.is_none_or(|tag| good.tags.has(tag))
             && (self.grade_mask & (1 << good.grade() as i32)) != 0
     }
 }

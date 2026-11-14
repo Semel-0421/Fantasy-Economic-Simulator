@@ -312,3 +312,27 @@ fn invalid_utf8_reads_lossily() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(text, "a\u{FFFD}b");
 }
+
+#[test]
+fn unknown_market_profile_tag_is_an_error() {
+    let mut source = InMemoryDataSource::new();
+    source.add("goods.csv", GOODS);
+    source.add(
+        "market_profiles.csv",
+        "level,category,grades,tag\nVillage,*,*,bogus\n",
+    );
+    let message = format_error(GameDatabase::load(&source));
+    assert!(message.contains("unknown tag 'bogus'"), "{message}");
+}
+
+#[test]
+fn market_profile_without_tag_column_matches_any_good() {
+    let mut source = InMemoryDataSource::new();
+    source.add("goods.csv", GOODS);
+    source.add(
+        "market_profiles.csv",
+        "level,category,grades\nVillage,*,*\n",
+    );
+    let db = GameDatabase::load(&source).unwrap();
+    assert!(db.market_profiles.iter().all(|r| r.tag.is_none()));
+}

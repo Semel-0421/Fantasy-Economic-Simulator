@@ -1,15 +1,16 @@
-# Which goods each market level carries (sparse layout). grades: * or e.g. Low|Mid
-level,category,grades
-Village,crops,Low|Mid
-Village,animal,Low|Mid
-Village,fish,Low|Mid
-Village,wood,Low|Mid
-Village,mineral,Low|Mid
-Village,metal,Low|Mid
-Village,textile,Low|Mid
-Village,food,Low|Mid
-Village,drink,Low|Mid
-Village,household,Low|Mid
-Village,tools,Low|Mid
-Village,specialty,Low|Mid
-City,*,*
+# Which goods each market level carries (sparse layout). grades: * or e.g. Low|Mid.
+# tag (optional): the rule matches only goods carrying that tag; empty = any good.
+level,category,grades,tag
+Village,crops,Low|Mid,consumer
+Village,animal,Low|Mid,consumer
+Village,fish,Low|Mid,consumer
+Village,wood,Low|Mid,consumer
+Village,mineral,Low|Mid,consumer
+Village,metal,Low|Mid,consumer
+Village,textile,Low|Mid,consumer
+Village,food,Low|Mid,consumer
+Village,drink,Low|Mid,consumer
+Village,household,Low|Mid,consumer
+Village,tools,Low|Mid,
+Village,specialty,Low|Mid,consumer
+City,*,*,

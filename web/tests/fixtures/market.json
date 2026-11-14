@@ -22,19 +22,7 @@
       "good": 5,
       "offer": 4,
       "price": 327680,
-      "stock": 114
-    },
-    {
-      "good": 8,
-      "offer": 13,
-      "price": 1179648,
-      "stock": 0
-    },
-    {
-      "good": 9,
-      "offer": 22,
-      "price": 1966080,
-      "stock": 0
+      "stock": 115
     },
     {
       "good": 12,
@@ -61,54 +49,6 @@
       "stock": 0
     },
     {
-      "good": 20,
-      "offer": 5,
-      "price": 458752,
-      "stock": 0
-    },
-    {
-      "good": 21,
-      "offer": 9,
-      "price": 786432,
-      "stock": 0
-    },
-    {
-      "good": 24,
-      "offer": 4,
-      "price": 393216,
-      "stock": 0
-    },
-    {
-      "good": 25,
-      "offer": 7,
-      "price": 655360,
-      "stock": 0
-    },
-    {
-      "good": 28,
-      "offer": 4,
-      "price": 327680,
-      "stock": 0
-    },
-    {
-      "good": 29,
-      "offer": 6,
-      "price": 524288,
-      "stock": 0
-    },
-    {
-      "good": 32,
-      "offer": 9,
-      "price": 786432,
-      "stock": 0
-    },
-    {
-      "good": 33,
-      "offer": 15,
-      "price": 1310720,
-      "stock": 0
-    },
-    {
       "good": 36,
       "offer": 5,
       "price": 458752,
@@ -118,31 +58,7 @@
       "good": 37,
       "offer": 7,
       "price": 655360,
-      "stock": 8
-    },
-    {
-      "good": 40,
-      "offer": 6,
-      "price": 524288,
-      "stock": 0
-    },
-    {
-      "good": 41,
-      "offer": 9,
-      "price": 786432,
-      "stock": 0
-    },
-    {
-      "good": 44,
-      "offer": 6,
-      "price": 524288,
-      "stock": 0
-    },
-    {
-      "good": 45,
-      "offer": 8,
-      "price": 720896,
-      "stock": 0
+      "stock": 7
     },
     {
       "good": 48,
@@ -157,66 +73,6 @@
       "stock": 0
     },
     {
-      "good": 52,
-      "offer": 13,
-      "price": 1114112,
-      "stock": 0
-    },
-    {
-      "good": 53,
-      "offer": 21,
-      "price": 1835008,
-      "stock": 0
-    },
-    {
-      "good": 56,
-      "offer": 19,
-      "price": 1703936,
-      "stock": 0
-    },
-    {
-      "good": 57,
-      "offer": 33,
-      "price": 2883584,
-      "stock": 0
-    },
-    {
-      "good": 60,
-      "offer": 8,
-      "price": 720896,
-      "stock": 0
-    },
-    {
-      "good": 61,
-      "offer": 13,
-      "price": 1179648,
-      "stock": 0
-    },
-    {
-      "good": 64,
-      "offer": 12,
-      "price": 1048576,
-      "stock": 0
-    },
-    {
-      "good": 65,
-      "offer": 19,
-      "price": 1703936,
-      "stock": 0
-    },
-    {
-      "good": 68,
-      "offer": 8,
-      "price": 720896,
-      "stock": 0
-    },
-    {
-      "good": 69,
-      "offer": 13,
-      "price": 1179648,
-      "stock": 0
-    },
-    {
       "good": 72,
       "offer": 10,
       "price": 851968,
@@ -226,42 +82,6 @@
       "good": 73,
       "offer": 16,
       "price": 1376256,
-      "stock": 0
-    },
-    {
-      "good": 76,
-      "offer": 6,
-      "price": 524288,
-      "stock": 0
-    },
-    {
-      "good": 77,
-      "offer": 10,
-      "price": 851968,
-      "stock": 0
-    },
-    {
-      "good": 80,
-      "offer": 9,
-      "price": 786432,
-      "stock": 0
-    },
-    {
-      "good": 81,
-      "offer": 15,
-      "price": 1310720,
-      "stock": 0
-    },
-    {
-      "good": 84,
-      "offer": 31,
-      "price": 2686976,
-      "stock": 0
-    },
-    {
-      "good": 85,
-      "offer": 51,
-      "price": 4456448,
       "stock": 0
     },
     {
@@ -502,7 +322,7 @@
       "good": 169,
       "offer": 31,
       "price": 2686976,
-      "stock": 77
+      "stock": 78
     },
     {
       "good": 172,

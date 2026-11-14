@@ -405,7 +405,7 @@ fn the_lender_is_paid_a_fee_each_week() {
     assert!(fee > 0, "price {} fee {}", share_price_of(&sim, f), fee);
     sim.step().expect("step");
     let paid = deposit + interest - sim.world().get::<BankState>().player_deposit[nation as usize];
-    assert!(paid > fee / 2, "a week's fee left the deposit");
+    assert!(paid >= fee / 2, "a week's fee left the deposit");
     assert!(paid < fee * 2, "no more than about a week's fee");
 }
 

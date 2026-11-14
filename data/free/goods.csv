@@ -19,7 +19,7 @@ leather,animal,material,1,,,44,0,2,3,0
 yarn,textile,material,1,,,18,0,1,2,0
 cloth,textile,material,1,,,26,0,1,3,0
 lumber,wood,material,1,,,18,0,8,2,0
-charcoal,wood,material,1,necessity,consumer,18,10,4,3,0
+charcoal,wood,material,1,necessity,consumer,18,3,4,3,0
 cut_stone,mineral,material,1,,capital,13,0,12,3,0
 brick,mineral,material,1,,capital,20,0,12,3,0
 iron,metal,material,1,,,68,0,8,2,0

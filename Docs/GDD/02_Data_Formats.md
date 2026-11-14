@@ -63,7 +63,7 @@ period among its level and the levels below it, or loading fails.
 ## market_profiles.csv (required)
 
 `level,category,grades` — which goods markets of a level carry. `category` and `grades` accept `*`;
-grades may be a list such as `Low|Mid`. Drives the sparse market layout and therefore memory.
+grades may be a list such as `Low|Mid`. Drives the sparse market layout and therefore memory. Optional `tag` column: the row matches only goods carrying that good tag (empty = any; an unknown tag is a load error).
 
 ## map_nodes.csv / map_routes.csv
 

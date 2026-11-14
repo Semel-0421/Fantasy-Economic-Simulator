@@ -15,6 +15,14 @@ const TAG_NAMES: [(&str, GoodTags); 9] = [
     ("preserved", GoodTags::PRESERVED),
 ];
 
+/// The tag a name stands for, or `None` when the name is not a good tag.
+pub(crate) fn tag_by_name(name: &str) -> Option<GoodTags> {
+    TAG_NAMES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, tag)| *tag)
+}
+
 fn bad(message: String) -> DataError {
     DataError::Format(message)
 }

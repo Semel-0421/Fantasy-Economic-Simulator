@@ -7,6 +7,7 @@ pub mod database;
 pub mod defs;
 mod enum_names;
 pub mod error;
+mod goods_tags;
 pub mod map;
 #[cfg(feature = "parity")]
 mod parity_defs;

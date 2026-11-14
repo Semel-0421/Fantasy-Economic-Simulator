@@ -1,8 +1,9 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
-    FacilityDef, GoodCategoryDef, GoodDef, GoodTraits, MarketProfileRule, ModifierTarget,
-    RecipeDef, RecipeLine, SpecialtyRule, WorldEventDef,
+    FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits, MarketProfileRule,
+    ModifierTarget, RecipeDef, RecipeLine, SpecialtyRule, WorldEventDef,
 };
+use crate::goods_tags;
 use crate::map::MapDef;
 use crate::{try_parse_enum_name, CsvTable, DataError, DataSource, SimulationConfig};
 use fes_core::det::det_hash::{combine, of};
@@ -18,6 +19,7 @@ pub const CONFIG_FILE: &str = "config.csv";
 pub const SPECIALTIES_FILE: &str = "specialties.csv";
 
 const FOOD_CATEGORY: &str = "provisions";
+const FOOD_GRADE_CATEGORY: &str = "food";
 const DRINK_CATEGORY: &str = "drink";
 const PRESERVED_CATEGORY: &str = "preserved";
 
@@ -164,8 +166,9 @@ impl GameDatabase {
             self.base_good_by_key.insert(key.clone(), base_index);
             let base_price = t.get_long(r, "base_price")?;
             let base_demand = t.get_int_or(r, "base_demand", 0)?;
-            let traits = read_traits(t, r)?;
+            let (traits, stage, era, tags) = read_traits(t, r, base_demand)?;
             let food = (category == FOOD_CATEGORY
+                || category == FOOD_GRADE_CATEGORY
                 || category == DRINK_CATEGORY
                 || category == PRESERVED_CATEGORY)
                 && self.config.food_grade_demand[QualityGrade::Mid as usize].raw() > 0;
@@ -179,6 +182,9 @@ impl GameDatabase {
                     base_price: price.min(i64::from(i32::MAX)) as i32,
                     base_demand: self.grade_demand(base_demand, g, food),
                     traits,
+                    stage,
+                    era,
+                    tags,
                 });
             }
         }
@@ -511,16 +517,15 @@ fn rounded_share(amount: i32, share: Fx) -> i32 {
     (product.wrapping_add(Fx::ONE_RAW / 2) / Fx::ONE_RAW) as i32
 }
 
-fn read_traits(t: &CsvTable, r: usize) -> Result<GoodTraits, DataError> {
+fn read_traits(
+    t: &CsvTable,
+    r: usize,
+    base_demand: i32,
+) -> Result<(GoodTraits, GoodStage, u8, GoodTags), DataError> {
     let weight = t.get_int_or(r, "weight", 1)?;
     let size = t.get_int_or(r, "size", 1)?;
-    let license = t.get_int_or(r, "requires_license", 0)?;
     let row = r + 1;
-    if license != 0 && license != 1 {
-        return Err(bad(format!(
-            "goods.csv row {row}: requires_license must be 0 or 1."
-        )));
-    }
+    let (stage, era, tags) = goods_tags::read(t, r, base_demand)?;
     if weight < 0 || size < 0 {
         return Err(bad(format!(
             "goods.csv row {row}: weight and size must not be negative."
@@ -541,14 +546,15 @@ fn read_traits(t: &CsvTable, r: usize) -> Result<GoodTraits, DataError> {
             "goods.csv row {row}: home_output must not be negative."
         )));
     }
-    Ok(GoodTraits {
+    let traits = GoodTraits {
         weight,
         size,
-        requires_license: license == 1,
+        requires_license: tags.has(GoodTags::LICENSED),
         is_luxury: good_class == "luxury",
         is_semi: good_class == "semi",
-        made_to_order: t.get_int_or(r, "made_to_order", 0)? != 0,
+        made_to_order: tags.has(GoodTags::MADE_TO_ORDER),
         home_output,
-        is_preserved: t.get_string(r, "category")? == PRESERVED_CATEGORY,
-    })
+        is_preserved: tags.has(GoodTags::PRESERVED),
+    };
+    Ok((traits, stage, era, tags))
 }

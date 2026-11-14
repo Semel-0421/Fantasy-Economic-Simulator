@@ -22,6 +22,38 @@ pub struct GoodTraits {
     pub is_preserved: bool,
 }
 
+/// Where a good sits in a production chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoodStage {
+    Raw,
+    Material,
+    Product,
+}
+
+/// A set of good tags, one bit each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GoodTags(pub u16);
+
+impl GoodTags {
+    pub const CONSUMER: GoodTags = GoodTags(1 << 0);
+    pub const CAPITAL: GoodTags = GoodTags(1 << 1);
+    pub const POWER: GoodTags = GoodTags(1 << 2);
+    pub const CROP: GoodTags = GoodTags(1 << 3);
+    pub const PRECIOUS: GoodTags = GoodTags(1 << 4);
+    pub const UPGRADE_PART: GoodTags = GoodTags(1 << 5);
+    pub const LICENSED: GoodTags = GoodTags(1 << 6);
+    pub const MADE_TO_ORDER: GoodTags = GoodTags(1 << 7);
+    pub const PRESERVED: GoodTags = GoodTags(1 << 8);
+
+    pub fn has(self, tag: GoodTags) -> bool {
+        self.0 & tag.0 == tag.0
+    }
+
+    pub fn with(self, tag: GoodTags) -> GoodTags {
+        GoodTags(self.0 | tag.0)
+    }
+}
+
 /// One tradable item: a base good at one quality grade.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoodDef {
@@ -33,6 +65,10 @@ pub struct GoodDef {
     /// Weekly demand per village-sized market before level weighting.
     pub base_demand: i32,
     pub traits: GoodTraits,
+    pub stage: GoodStage,
+    /// Era 1-4 in which the good appears.
+    pub era: u8,
+    pub tags: GoodTags,
 }
 
 impl GoodDef {

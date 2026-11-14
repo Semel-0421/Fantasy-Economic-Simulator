@@ -28,7 +28,7 @@ fn source(facilities: &str, specialties: Option<&str>) -> InMemoryDataSource {
     source.add("goods.csv", GOODS);
     source.add("recipes.csv", RECIPES);
     source.add("facilities.csv", facilities);
-    source.add("market_profiles.csv", "level,category,grades\n");
+    source.add("market_profiles.csv", "level,category,grades,tag\n");
     if let Some(text) = specialties {
         source.add("specialties.csv", text);
     }
@@ -59,13 +59,6 @@ fn facility_recipe_follows_era() {
         assert_eq!(def.era, 1);
         assert_eq!(def.terrain_mask, 0);
     }
-}
-
-#[test]
-fn old_recipe_column_is_the_first_era_recipe() {
-    let db = GameDatabase::load(&source("key,tier,recipe\nmill,Secondary,mill1\n", None)).unwrap();
-    assert_eq!(db.era(), 1);
-    assert_eq!(db.recipes[db.facilities[0].recipe].key, "mill1");
 }
 
 #[test]

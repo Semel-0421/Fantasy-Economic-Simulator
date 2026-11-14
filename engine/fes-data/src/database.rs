@@ -532,13 +532,13 @@ impl GameDatabase {
         Ok(())
     }
 
-    /// Old form `tag,category,good` (an empty good means every base good of the category; affinity
-    /// only) or new form `tag,good,kind`. Rows of one tag add up.
+    /// The rows `tag,good,kind`; rows of one tag add up.
     fn load_specialties(&mut self, t: Option<&CsvTable>) -> Result<(), DataError> {
         let Some(t) = t else { return Ok(()) };
         let mut by_tag: BTreeMap<String, TagRows> = BTreeMap::new();
         for r in 0..t.row_count() {
-            self.read_specialty_row(t, r, &mut by_tag)?;
+            let tag = t.get_string(r, "tag")?;
+            self.read_kind_row(t, r, by_tag.entry(tag).or_default())?;
         }
         for (tag, rows) in by_tag {
             let kind = if rows.exclusive.is_empty() {
@@ -559,48 +559,6 @@ impl GameDatabase {
                 },
             );
         }
-        Ok(())
-    }
-
-    fn read_specialty_row(
-        &self,
-        t: &CsvTable,
-        r: usize,
-        by_tag: &mut BTreeMap<String, TagRows>,
-    ) -> Result<(), DataError> {
-        let tag = t.get_string(r, "tag")?;
-        if t.has_column("kind") {
-            return self.read_kind_row(t, r, by_tag.entry(tag).or_default());
-        }
-        let category = t.get_string(r, "category")?;
-        let category_index = *self.category_by_key.get(&category).ok_or_else(|| {
-            bad(format!(
-                "{} row {}: unknown category '{category}'.",
-                t.name(),
-                r + 1
-            ))
-        })?;
-        let goods = &mut by_tag.entry(tag).or_default().goods;
-        let good_key = t.get_string_or(r, "good", "")?;
-        if good_key.is_empty() {
-            goods.extend(self.base_goods_in(category_index));
-            return Ok(());
-        }
-        let base_index = *self.base_good_by_key.get(&good_key).ok_or_else(|| {
-            bad(format!(
-                "{} row {}: unknown good '{good_key}'.",
-                t.name(),
-                r + 1
-            ))
-        })?;
-        if self.goods[base_index as usize * QualityGrade::COUNT].category_index != category_index {
-            return Err(bad(format!(
-                "{} row {}: '{good_key}' is not in category '{category}'.",
-                t.name(),
-                r + 1
-            )));
-        }
-        goods.insert(base_index);
         Ok(())
     }
 
@@ -658,13 +616,6 @@ impl GameDatabase {
         )))
     }
 
-    /// The base good indices of a category, in index order.
-    fn base_goods_in(&self, category_index: i32) -> impl Iterator<Item = i32> + '_ {
-        (0..self.base_good_count())
-            .filter(move |b| self.goods[b * QualityGrade::COUNT].category_index == category_index)
-            .map(|b| b as i32)
-    }
-
     fn category_or_all(&self, t: &CsvTable, row: usize) -> Result<i32, DataError> {
         let category = t.get_string(row, "category")?;
         if category == "*" {
@@ -702,8 +653,7 @@ fn recipes_by_era(
     Ok(by_era)
 }
 
-/// The recipe columns of facilities.csv with their eras: `recipe_e1` to `recipe_e4`, or the old
-/// single `recipe` column (era 1).
+/// The recipe columns of facilities.csv with their eras: `recipe_e1` to `recipe_e4`.
 fn recipe_columns(t: &CsvTable) -> Result<Vec<(u8, &'static str)>, DataError> {
     const ERA_COLUMNS: [(u8, &str); 4] = [
         (1, "recipe_e1"),
@@ -716,16 +666,12 @@ fn recipe_columns(t: &CsvTable) -> Result<Vec<(u8, &'static str)>, DataError> {
         .copied()
         .filter(|(_, c)| t.has_column(c))
         .collect();
-    match (columns.is_empty(), t.has_column("recipe")) {
-        (true, true) => Ok(vec![(1, "recipe")]),
-        (true, false) => Err(bad(
+    if columns.is_empty() {
+        return Err(bad(
             "facilities.csv: missing column 'recipe_e1'.".to_string()
-        )),
-        (false, true) => Err(bad(
-            "facilities.csv: column 'recipe' is not allowed beside 'recipe_e1'.".to_string(),
-        )),
-        (false, false) => Ok(columns),
+        ));
     }
+    Ok(columns)
 }
 
 #[derive(Default)]
@@ -737,11 +683,8 @@ struct RecipeRows {
     aids: Vec<RecipeLine>,
 }
 
-/// The optional `tag` column of a market profile row: empty or absent = any good.
+/// The `tag` column of a market profile row: empty = any good.
 fn profile_tag(t: &CsvTable, r: usize) -> Result<Option<GoodTags>, DataError> {
-    if !t.has_column("tag") {
-        return Ok(None);
-    }
     let name = t.get_string(r, "tag")?;
     let name = name.trim();
     if name.is_empty() {

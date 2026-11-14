@@ -304,3 +304,22 @@ fn profile_tag_limits_village_goods() {
     assert!(carried(WorldLevel::Village, "hand_tools"));
     assert!(carried(WorldLevel::City, "ore"));
 }
+
+#[test]
+fn fullscale_matches_free_catalogue() {
+    for name in [
+        "goods.csv",
+        "recipes.csv",
+        "facilities.csv",
+        "specialties.csv",
+        "market_profiles.csv",
+    ] {
+        let free = std::fs::read(free_data_dir().join(name)).expect("free file");
+        let full = std::fs::read(fes_core::testing::fullscale_data_dir().join(name))
+            .expect("full-scale file");
+        assert_eq!(
+            free, full,
+            "{name} differs between data/free and data/fullscale"
+        );
+    }
+}

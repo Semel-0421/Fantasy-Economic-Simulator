@@ -24,6 +24,7 @@ const FILES = [
   'map_routes.csv',
   'market_profiles.csv',
   'recipes.csv',
+  'specialties.csv',
 ];
 const post = (m: BenchMessage): void => postMessage(m);
 

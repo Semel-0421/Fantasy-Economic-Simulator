@@ -11,7 +11,7 @@ macro_rules! fullscale {
     };
 }
 
-const FILES: [(&str, &str); 8] = fullscale!(
+const FILES: [(&str, &str); 9] = fullscale!(
     "config.csv",
     "events.csv",
     "facilities.csv",
@@ -19,7 +19,8 @@ const FILES: [(&str, &str); 8] = fullscale!(
     "map_nodes.csv",
     "map_routes.csv",
     "market_profiles.csv",
-    "recipes.csv"
+    "recipes.csv",
+    "specialties.csv"
 );
 const TURNS: &str = include_str!("../../fixtures/fullscale/turns.json");
 

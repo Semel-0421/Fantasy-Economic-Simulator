@@ -17,7 +17,7 @@ function files(): GameFiles {
 
 const fullscale = new URL('data/fullscale/', root);
 function fullscaleFiles(): GameFiles {
-  const names = ['config', 'events', 'facilities', 'goods', 'map_nodes', 'map_routes', 'market_profiles', 'recipes'];
+  const names = ['config', 'events', 'facilities', 'goods', 'map_nodes', 'map_routes', 'market_profiles', 'recipes', 'specialties'];
   return Object.fromEntries(names.map((n) => [`${n}.csv`, readFileSync(new URL(`${n}.csv`, fullscale), 'utf8')]));
 }
 const scenarioText = (file: string): string => readFileSync(new URL(`data/scenarios/${file}`, root), 'utf8');

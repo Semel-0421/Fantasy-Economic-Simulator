@@ -6,7 +6,7 @@ use fes_data::{DataError, InMemoryDataSource};
 fn load_at_era(goods: &str, era: u8) -> Result<GameDatabase, DataError> {
     let mut source = InMemoryDataSource::new();
     source.add("goods.csv", goods);
-    source.add("market_profiles.csv", "level,category,grades\n");
+    source.add("market_profiles.csv", "level,category,grades,tag\n");
     GameDatabase::load_at_era(&source, era)
 }
 
@@ -90,24 +90,4 @@ fn old_format_columns_rejected_with_tags() {
         ));
         assert!(text.contains(column), "{text}");
     }
-}
-
-#[test]
-fn old_format_keeps_todays_traits() {
-    let db = load(
-        "key,category,base_price,base_demand,requires_license,made_to_order\nwheat,grain,10,0,0,0\nsalt_fish,food,12,3,1,1\n",
-    )
-    .unwrap();
-    let wheat = mid(&db, "wheat");
-    assert_eq!(wheat.stage, GoodStage::Product);
-    assert_eq!(wheat.era, 1);
-    assert_eq!(wheat.tags, GoodTags::default());
-    let fish = mid(&db, "salt_fish");
-    assert_eq!(fish.stage, GoodStage::Product);
-    assert_eq!(fish.era, 1);
-    assert!(fish.tags.has(GoodTags::CONSUMER));
-    assert!(fish.tags.has(GoodTags::LICENSED) && fish.traits.requires_license);
-    assert!(fish.tags.has(GoodTags::MADE_TO_ORDER) && fish.traits.made_to_order);
-    // The old format has no category that means 'preserved': the tag exists only in the new format.
-    assert!(!fish.tags.has(GoodTags::PRESERVED) && !fish.traits.is_preserved);
 }

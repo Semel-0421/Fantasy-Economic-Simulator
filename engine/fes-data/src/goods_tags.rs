@@ -1,5 +1,4 @@
-//! Reads the stage, era and tags of a goods.csv row. A file with a `tags` column is the new format;
-//! one without is the old format and keeps today's traits.
+//! Reads the stage, era and tags of a goods.csv row.
 use crate::defs::{GoodStage, GoodTags};
 use crate::{CsvTable, DataError};
 
@@ -29,18 +28,6 @@ fn bad(message: String) -> DataError {
 
 /// Stage, era and tags of row `r`. `base_demand` is the row's mid-grade weekly demand.
 pub(crate) fn read(
-    t: &CsvTable,
-    r: usize,
-    base_demand: i32,
-) -> Result<(GoodStage, u8, GoodTags), DataError> {
-    if t.has_column("tags") {
-        read_new(t, r, base_demand)
-    } else {
-        read_old(t, r, base_demand)
-    }
-}
-
-fn read_new(
     t: &CsvTable,
     r: usize,
     base_demand: i32,
@@ -92,29 +79,4 @@ fn read_new(
         }));
     }
     Ok((stage, era, tags))
-}
-
-fn read_old(
-    t: &CsvTable,
-    r: usize,
-    base_demand: i32,
-) -> Result<(GoodStage, u8, GoodTags), DataError> {
-    let row = r + 1;
-    let license = t.get_int_or(r, "requires_license", 0)?;
-    if license != 0 && license != 1 {
-        return Err(bad(format!(
-            "goods.csv row {row}: requires_license must be 0 or 1."
-        )));
-    }
-    let mut tags = GoodTags::default();
-    if license == 1 {
-        tags = tags.with(GoodTags::LICENSED);
-    }
-    if t.get_int_or(r, "made_to_order", 0)? != 0 {
-        tags = tags.with(GoodTags::MADE_TO_ORDER);
-    }
-    if base_demand > 0 {
-        tags = tags.with(GoodTags::CONSUMER);
-    }
-    Ok((GoodStage::Product, 1, tags))
 }

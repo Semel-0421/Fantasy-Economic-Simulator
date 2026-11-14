@@ -178,7 +178,7 @@ fn missing_required_file_is_not_found() {
 fn load_with(goods: &str, extra: &[(&str, &str)]) -> Result<GameDatabase, DataError> {
     let mut source = InMemoryDataSource::new();
     source.add("goods.csv", goods);
-    source.add("market_profiles.csv", "level,category,grades\n");
+    source.add("market_profiles.csv", "level,category,grades,tag\n");
     for (name, text) in extra {
         source.add(name, text);
     }
@@ -192,7 +192,8 @@ fn format_error(result: Result<GameDatabase, DataError>) -> String {
     }
 }
 
-const GOODS: &str = "key,category,base_price,base_demand\nwheat,grain,10,4\n";
+const GOODS: &str =
+    "key,category,base_price,base_demand,stage,era,tags\nwheat,grain,10,4,raw,1,consumer\n";
 const EVENT_HEADER: &str = "key,level,category,target,mul_permille,duration,chance_permille\n";
 
 /// Goods text, extra files and the expected message.
@@ -202,17 +203,12 @@ type Case<'a> = (String, Vec<(&'a str, String)>, &'a str);
 fn validation_messages_match_csharp() {
     let cases: Vec<Case> = vec![
         (
-            "key,category,base_price\nwheat,grain,1\nwheat,grain,1\n".to_string(),
+            "key,category,base_price,base_demand,stage,era,tags\nwheat,grain,1,0,raw,1,\nwheat,grain,1,0,raw,1,\n".to_string(),
             vec![],
             "goods.csv: duplicate key 'wheat'.",
         ),
         (
-            "key,category,base_price,requires_license\nwheat,grain,1,2\n".to_string(),
-            vec![],
-            "goods.csv row 1: requires_license must be 0 or 1.",
-        ),
-        (
-            "key,category,base_price,class\nwheat,grain,1,royal\n".to_string(),
+            "key,category,base_price,class,stage,era,tags\nwheat,grain,1,royal,raw,1,\n".to_string(),
             vec![],
             "goods.csv row 1: class must be necessity, semi or luxury, not 'royal'.",
         ),
@@ -244,7 +240,7 @@ fn validation_messages_match_csharp() {
             GOODS.to_string(),
             vec![(
                 "specialties.csv",
-                "tag,category,good\nt,grain,rye\n".to_string(),
+                "tag,good,kind\nt,rye,affinity\n".to_string(),
             )],
             "specialties.csv row 1: unknown good 'rye'.",
         ),
@@ -323,16 +319,4 @@ fn unknown_market_profile_tag_is_an_error() {
     );
     let message = format_error(GameDatabase::load(&source));
     assert!(message.contains("unknown tag 'bogus'"), "{message}");
-}
-
-#[test]
-fn market_profile_without_tag_column_matches_any_good() {
-    let mut source = InMemoryDataSource::new();
-    source.add("goods.csv", GOODS);
-    source.add(
-        "market_profiles.csv",
-        "level,category,grades\nVillage,*,*\n",
-    );
-    let db = GameDatabase::load(&source).unwrap();
-    assert!(db.market_profiles.iter().all(|r| r.tag.is_none()));
 }

@@ -620,9 +620,12 @@ fn run_alone(sim: &mut Simulation, system: &mut dyn System) -> Vec<Arc<dyn SimEv
 /// A group's facility in a nation, and that nation.
 fn group_facility(sim: &Simulation) -> (usize, usize) {
     let facilities = sim.world().get::<FacilityTable>();
+    let db = &sim.context().services.database;
     let f = (0..facilities.count())
         .find(|&f| {
             facilities.owner[f] == OWNER_NPC
+                // A workshop: a farm's share is worth too little for a week's fee to round above 0.
+                && db.facilities[facilities.def_index[f] as usize].tier != fes_core::IndustryTier::Primary
                 && facilities.group[f] >= 0
                 && facilities.level[f] > 0
                 && nation_of(sim, facilities.node[f]) >= 0
@@ -664,10 +667,10 @@ fn with_no_shorts_the_calls_are_cleared() {
 fn the_lender_is_paid_a_fee_each_week() {
     let mut sim = build_sample(&[]);
     let (f, nation) = group_facility(&sim);
-    sell_short(&mut sim, f, nation, 10, 100_000);
+    sell_short(&mut sim, f, nation, 40, 100_000);
     let config = sim.context().services.database.config.clone();
     let price = short_price(sim.world(), refs(&sim), false, f as i32);
-    let fee = config.short_fee.mul_int(10 * price) / 52;
+    let fee = config.short_fee.mul_int(40 * price) / 52;
     assert!(fee > 0);
     let group = sim.world().get::<FacilityTable>().group[f] as usize;
     let cash = sim.world().get::<GroupTable>().cash[group];

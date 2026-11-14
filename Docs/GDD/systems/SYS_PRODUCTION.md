@@ -3,7 +3,7 @@ doc: SYS-PRODUCTION
 title: Production and node specialties
 status: draft
 updated: 2026-10-27
-related: [SYS-INVENTORY, SYS-MERCHANTS, SYS-BANKING, DEC-004, DEC-005, DEC-016, DEC-018, DEC-028, DEC-029, DEC-035, DEC-037]
+related: [SYS-INVENTORY, SYS-MERCHANTS, SYS-BANKING, DEC-004, DEC-005, DEC-016, DEC-018, DEC-028, DEC-029, DEC-035, DEC-037, DEC-137]
 ---
 
 # Production and node specialties
@@ -23,6 +23,15 @@ raw materials propagate to finished goods, and each node's specialties give ever
 - [Confirmed] NPC facility output keeps going to the nearest market that trades the good.
 - [Confirmed] Nodes carry terrain tags (coast, mountain, forest...); specialties are assigned from them
   automatically (DEC-016).
+- [Confirmed] A tag in `specialties.csv` has a kind per good (DEC-137): `affinity` favours the good
+  (the four effects below), `exclusive` makes the tag the only place the good can be made: a facility
+  outputting an exclusive good must stand on exactly that tag (`aether_vein`, the ten `sp_<key>` tags),
+  and a facility of exclusive terrain starts with producers only at villages carrying the tag.
+- [Confirmed] A facility type has an optional `terrain` (tags separated by `|`): a primary facility
+  stands only on a node carrying one of them; a node without a matching tag gets no primary producer;
+  repurposing a facility to a type whose terrain the node lacks is refused (DEC-137).
+- [Confirmed] A facility has a recipe per era (`recipe_e1` to `recipe_e4`); a world loads one era and each
+  facility uses the latest recipe not after it. Goods of later eras are not loaded (DEC-137).
 - [Confirmed] A specialty gives four effects (DEC-016):
   - production bonus for facilities making it at that node
   - the node's market always carries it
@@ -104,6 +113,9 @@ SYS-BANKING) are implemented.
 - Effect sizes ([Draft]): output x1.25, 20% one grade higher, local anchor x0.8. Facility spawning does
   not favour specialties.
 - [Confirmed] A facility type with inputs is drawn only where some facility makes every input in the node's
-  subtree (a bakery where wheat grows, a smithy above iron mines); with no such type a primary producer
-  takes the slot. [Confirmed] Smithies stand only at core towns, with no count kept (DEC-104, which replaces DEC-069's four per city); iron tools' base demand is 12 (was 4, [Draft] value).
-
+  subtree (a bakery where grain grows, a toolsmith above iron smelters); with no such type a primary
+  producer fitting the node's terrain takes the slot. Facilities on exclusive terrain are not drawn but
+  started at the villages that carry their tag. [Confirmed] Capital facilities (toolsmith, cooperage,
+  cartwright) and specialty processors stand only at core towns, with no count kept (DEC-104, which
+  replaces DEC-069's four per city). Hand tools (`hand_tools`, the old iron tools) have a base demand of 0:
+  only industry buys them as upkeep goods (DEC-137).

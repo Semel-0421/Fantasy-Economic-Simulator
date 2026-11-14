@@ -439,16 +439,16 @@ fn cargo_leaves_a_nation_only_with_its_license() {
         cargo_may_leave(sim.context(), seat, to),
         "an empty cart crosses"
     );
-    let wheat = sim
+    let grain = sim
         .context()
         .services
         .database
-        .try_get_good("wheat", QualityGrade::Mid)
-        .expect("wheat");
+        .try_get_good("grain", QualityGrade::Mid)
+        .expect("grain");
     sim.context_mut()
         .world
         .get_mut::<CargoTable>()
-        .change(PLAYER_CART, wheat.0, 1);
+        .change(PLAYER_CART, grain.0, 1);
     assert!(!cargo_may_leave(sim.context(), seat, to));
     *coins_at(&mut sim, seat) += 100_000;
     let buy = BuyTradeLicense {

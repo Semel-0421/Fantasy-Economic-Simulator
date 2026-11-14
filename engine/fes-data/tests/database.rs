@@ -259,7 +259,7 @@ fn validation_messages_match_csharp() {
 fn lookups_work() {
     let db = GameDatabase::load(&shipped()).unwrap();
     let id = db
-        .try_get_good("wheat", fes_core::QualityGrade::Mid)
+        .try_get_good("grain", fes_core::QualityGrade::Mid)
         .unwrap();
     assert_eq!(id.0, 1);
     assert!(db

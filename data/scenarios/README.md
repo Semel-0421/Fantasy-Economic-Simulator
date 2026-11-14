@@ -33,7 +33,7 @@ not know fails the scenario's build.
         (
             id: "offer",
             trigger: Week(2),
-            effects: [OfferContract(id: "grain", good: "wheat", quantity: 20,
+            effects: [OfferContract(id: "grain", good: "grain", quantity: 20,
                 node: "aur_n1_r1_c1", reward: 1500, deadline_week: 12,
                 text: "Deliver {qty} sacks of {good} to {dest} by week {deadline}. Promised {reward} coins.")],
         ),
@@ -60,7 +60,7 @@ elsewhere still sees the event.
 |---|---|
 | `Week(n)` | week `n` has ended |
 | `PlayerAt("node")` | the player stands at the node (not travelling) |
-| `Holds(good: "wheat", quantity: 10)` | the cart holds that many |
+| `Holds(good: "grain", quantity: 10)` | the cart holds that many |
 | `ContractDone("id")` | the scenario contract was delivered (same week as the delivery) |
 | `Never` | never; only the fallback week fires it |
 
@@ -114,7 +114,7 @@ Substitution is deterministic and uses plain decimal integers without grouping s
 | --- | --- |
 | `{reward}` | The contract's promised `reward`, unchanged by a short payment |
 | `{paid}` | The amount actually paid by delivery, including a partial payment or zero |
-| `{good}` | The contract's base good key, e.g. `wheat` or `g6_0` |
+| `{good}` | The contract's base good key, e.g. `grain` or `g6_0` |
 | `{qty}` | The contract's `quantity` |
 | `{dest}` | The destination node key from the contract's `node` |
 | `{deadline}` | The scenario-relative, 1-based `deadline_week` |
@@ -124,7 +124,7 @@ at the time of an offer. Both the offer event and the offered-contract view rece
 the filled text. For example:
 
 ```ron
-OfferContract(id: "grain", good: "wheat", quantity: 10, node: "aur_n1_r1_c2",
+OfferContract(id: "grain", good: "grain", quantity: 10, node: "aur_n1_r1_c2",
     reward: 1200, deadline_week: 12,
     text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised {reward} coins.")
 ```

@@ -15,22 +15,6 @@ use std::sync::Arc;
 
 const PLENTY: i64 = 1_000_000_000;
 
-/// The terrain every drawn primary facility of the shipped data gets in these tests.
-const TERRAIN: [(&str, &str); 9] = [
-    ("wheat_farm", "plains"),
-    ("barley_farm", "plains"),
-    ("bean_farm", "plains"),
-    ("vegetable_farm", "plains"),
-    ("fishery", "plains"),
-    ("iron_mine", "mountain"),
-    ("copper_mine", "mountain"),
-    ("sheep_pasture", "pasture"),
-    ("dairy", "pasture"),
-];
-
-const AFFINITY: &str = "tag,good,kind\nplains,wheat,affinity\nmountain,iron_ore,affinity\nmountain,copper_ore,affinity\npasture,wool,affinity\nsmithing,iron_tools,affinity\n";
-const EXCLUSIVE: &str = "tag,good,kind\nplains,wheat,affinity\nmountain,iron_ore,exclusive\nmountain,copper_ore,exclusive\npasture,wool,affinity\nsmithing,iron_tools,affinity\n";
-
 /// The shipped data with some files replaced.
 struct Overlay {
     inner: FileDataSource,
@@ -50,29 +34,34 @@ impl DataSource for Overlay {
     }
 }
 
-/// The shipped facilities with a `terrain` column, and these specialties when given.
-fn terrain_data(specialties: Option<&str>) -> Overlay {
-    let inner = FileDataSource::new(data_dir());
-    let base = inner.read_text("facilities.csv").expect("facilities.csv");
+fn shipped() -> Overlay {
+    Overlay {
+        inner: FileDataSource::new(data_dir()),
+        files: HashMap::new(),
+    }
+}
+
+/// The shipped map with the tags of these villages removed.
+fn bare_villages(keys: &[&str]) -> Overlay {
+    let mut source = shipped();
+    let text = source.read_text("map_nodes.csv").expect("map_nodes.csv");
     let mut lines = Vec::new();
-    for (i, line) in base.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
+    for (i, line) in text.lines().enumerate() {
+        let mut cells: Vec<String> = line.split(',').map(str::to_string).collect();
+        if i > 0 && keys.contains(&cells[0].as_str()) {
+            cells[4].clear();
         }
-        let key = line.split(',').next().unwrap_or("");
-        let terrain = if i == 0 {
-            "terrain"
-        } else {
-            TERRAIN.iter().find(|(k, _)| *k == key).map_or("", |t| t.1)
-        };
-        lines.push(format!("{line},{terrain}"));
+        lines.push(cells.join(","));
     }
-    let mut files = HashMap::new();
-    files.insert("facilities.csv".to_string(), lines.join("\n") + "\n");
-    if let Some(text) = specialties {
-        files.insert("specialties.csv".to_string(), text.to_string());
-    }
-    Overlay { inner, files }
+    source.files.insert(
+        "map_nodes.csv".to_string(),
+        lines.join(
+            "
+",
+        ) + "
+",
+    );
+    source
 }
 
 fn nodes(sim: &Simulation) -> NodeTable {
@@ -81,12 +70,12 @@ fn nodes(sim: &Simulation) -> NodeTable {
 
 fn is_drawn_primary(db: &GameDatabase, def_index: i32) -> bool {
     let def = &db.facilities[def_index as usize];
-    def.tier == fes_core::IndustryTier::Primary && def.continent.is_none()
+    def.tier == fes_core::IndustryTier::Primary && def.terrain_mask & db.exclusive_tag_mask() == 0
 }
 
 #[test]
 fn primary_stands_only_on_its_terrain() {
-    let sim = build(&terrain_data(None), 42);
+    let sim = build(&shipped(), 42);
     let db = Arc::clone(&sim.context().services.database);
     let nodes = nodes(&sim);
     let table = sim.world().get::<FacilityTable>();
@@ -110,17 +99,15 @@ fn primary_stands_only_on_its_terrain() {
 
 #[test]
 fn village_without_matching_terrain_gets_no_primary() {
-    let sim = build(&terrain_data(None), 42);
+    let bare_keys = ["aur_n1_r1_c1_v1", "bor_n1_r2_c2_v1"];
+    let sim = build(&bare_villages(&bare_keys), 42);
     let db = Arc::clone(&sim.context().services.database);
     let nodes = nodes(&sim);
     let table = sim.world().get::<FacilityTable>();
     let bare: Vec<i32> = (0..nodes.count() as i32)
         .filter(|&n| nodes.level_of(n) == WorldLevel::Village && nodes.tag_mask[n as usize] == 0)
         .collect();
-    assert!(
-        !bare.is_empty(),
-        "the shipped map has villages without tags"
-    );
+    assert_eq!(bare.len(), bare_keys.len(), "the villages without tags");
     for f in 0..table.count() {
         if bare.contains(&table.node[f]) {
             assert!(
@@ -140,21 +127,25 @@ fn village_without_matching_terrain_gets_no_primary() {
 
 #[test]
 fn repurpose_refused_without_terrain() {
-    let mut sim = build(&terrain_data(None), 42);
+    let mut sim = build(&shipped(), 42);
     let db = Arc::clone(&sim.context().services.database);
     let n = nodes(&sim);
     let plains = db.tag_bit("plains").expect("plains tag");
+    // A village with plains but neither pasture nor mountain, running a plains facility.
+    let outside = db.tag_bit("pasture").unwrap() | db.tag_bit("mountain").unwrap();
     let (f, node) = {
         let t = sim.world().get::<FacilityTable>();
         (0..t.count())
             .find(|&f| {
+                let mask = n.tag_mask[t.node[f] as usize];
                 t.owner[f] == OWNER_NPC
                     && n.level_of(t.node[f]) == WorldLevel::Village
-                    && n.tag_mask[t.node[f] as usize] == plains
+                    && mask & plains != 0
+                    && mask & outside == 0
                     && db.facilities[t.def_index[f] as usize].terrain_mask == plains
             })
             .map(|f| (f, t.node[f]))
-            .expect("a plains-only village with a plains facility")
+            .expect("a plains village with a plains facility")
     };
     let current = sim.world().get::<FacilityTable>().def_index[f];
     {
@@ -180,7 +171,7 @@ fn repurpose_refused_without_terrain() {
         .validate(sim.context())
     };
     // Pasture and mountain facilities may not stand here; the engine's own check agrees.
-    for key in ["sheep_pasture", "dairy"] {
+    for key in ["ranch", "mine"] {
         let def = db.facilities.iter().find(|d| d.key == key).unwrap();
         assert!(!may_stand(def, &n, node), "{key}");
         assert_eq!(
@@ -200,43 +191,37 @@ fn repurpose_refused_without_terrain() {
 
 #[test]
 fn exclusive_good_spawns_on_tagged_villages() {
-    let spawned = |specialties: &str| {
-        let source = terrain_data(Some(specialties));
-        let db = GameDatabase::load(&source).expect("database");
-        let map = MapDef::load(&source).expect("map");
-        let mut nodes = build_nodes(&map, &db.config).expect("nodes");
-        nodes.set_tag_masks(&map, &db);
-        let table = FacilityTable::spawn(&nodes, &db, 42).expect("spawn");
-        (db, nodes, table)
-    };
-    let (db, nodes, table) = spawned(EXCLUSIVE);
-    let (_, _, plain) = spawned(AFFINITY);
+    let source = shipped();
+    let db = GameDatabase::load(&source).expect("database");
+    let map = MapDef::load(&source).expect("map");
+    let mut nodes = build_nodes(&map, &db.config).expect("nodes");
+    nodes.set_tag_masks(&map, &db);
+    let table = FacilityTable::spawn(&nodes, &db, 42);
     let per = db.config.continental_producers as usize;
-    let mountain = db.tag_bit("mountain").unwrap();
-    assert_eq!(db.exclusive_tag_mask(), mountain);
-    let makers: Vec<i32> = db
+    let makers: Vec<&fes_data::defs::FacilityDef> = db
         .facilities
         .iter()
-        .filter(|d| d.terrain_mask & mountain != 0)
-        .map(|d| d.index)
+        .filter(|d| d.terrain_mask & db.exclusive_tag_mask() != 0)
         .collect();
-    assert_eq!(makers.len(), 2, "iron and copper mines");
-    assert_eq!(table.count(), plain.count() + makers.len() * per);
-    // The extra producers close the table, facility by facility in index order.
-    let tail = plain.count();
-    for (i, &index) in makers.iter().enumerate() {
+    assert_eq!(makers.len(), 10, "the ten specialty raw facilities");
+    // They are never drawn at random: the table holds exactly `per` of each, closing the table in
+    // facility index order.
+    let tail = table.count() - makers.len() * per;
+    for (i, def) in makers.iter().enumerate() {
         let rows = tail + i * per..tail + (i + 1) * per;
+        for f in 0..tail {
+            assert_ne!(table.def_index[f], def.index, "{} drawn at random", def.key);
+        }
         let mut at: Vec<i32> = Vec::new();
         for f in rows {
-            assert_eq!(table.def_index[f], index);
+            assert_eq!(table.def_index[f], def.index);
             assert_eq!(table.owner[f], OWNER_NPC);
-            assert_ne!(nodes.tag_mask[table.node[f] as usize] & mountain, 0);
+            assert_ne!(nodes.tag_mask[table.node[f] as usize] & def.terrain_mask, 0);
             assert_eq!(nodes.level_of(table.node[f]), WorldLevel::Village);
             at.push(table.node[f]);
         }
-        at.sort_unstable();
         at.dedup();
-        assert_eq!(at.len(), per, "spread over distinct villages");
+        assert_eq!(at.len(), 1, "{}: one village carries the tag", def.key);
     }
 }
 
@@ -252,7 +237,7 @@ fn subsidy_selects_a_terrain_bound_good_dear_in_the_nation() {
     let config = common::sample_config(&["state.subsidy_max_per_nation,1"])
         .read_text("config.csv")
         .expect("config");
-    let mut source = terrain_data(None);
+    let mut source = shipped();
     source.files.insert("config.csv".to_string(), config);
     let mut sim = build(&source, 42);
     sim.step().expect("step");
@@ -260,14 +245,14 @@ fn subsidy_selects_a_terrain_bound_good_dear_in_the_nation() {
         sim.step().expect("step");
     }
     let db = Arc::clone(&sim.context().services.database);
-    let wheat = db
-        .try_get_good("wheat", QualityGrade::Mid)
-        .expect("wheat")
+    let grain = db
+        .try_get_good("grain", QualityGrade::Mid)
+        .expect("grain")
         .0;
     let farm = db
         .facilities
         .iter()
-        .find(|d| d.key == "wheat_farm")
+        .find(|d| d.key == "grain_farm")
         .unwrap();
     assert_ne!(farm.terrain_mask, 0);
     let nation_node = {
@@ -277,8 +262,8 @@ fn subsidy_selects_a_terrain_bound_good_dear_in_the_nation() {
         let nodes = world.get::<PurseState>().nation_nodes[0].clone();
         let markets = world.get_mut::<MarketStore>();
         for &n in &nodes {
-            if let Some(cell) = markets.try_find_cell(n as usize, wheat) {
-                markets.price[cell] = markets.good_base_price[wheat as usize] * 50;
+            if let Some(cell) = markets.try_find_cell(n as usize, grain) {
+                markets.price[cell] = markets.good_base_price[grain as usize] * 50;
             }
         }
         nodes
@@ -296,5 +281,5 @@ fn subsidy_selects_a_terrain_bound_good_dear_in_the_nation() {
         .cloned()
         .collect();
     assert_eq!(policies.len(), 1);
-    assert_eq!(policies[0].good, wheat, "the dearest good is wheat");
+    assert_eq!(policies[0].good, grain, "the dearest good is grain");
 }

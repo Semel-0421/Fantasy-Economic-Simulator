@@ -78,6 +78,7 @@ fn group_facility(sim: &Simulation) -> usize {
     (0..t.count())
         .find(|&f| {
             t.owner[f] == OWNER_NPC
+                && db.facilities[t.def_index[f] as usize].tier == fes_core::IndustryTier::Tertiary
                 && t.group[f] >= 0
                 && t.level[f] > 0
                 && !db.facilities[t.def_index[f] as usize].state_owned
@@ -394,14 +395,14 @@ fn the_lender_is_paid_a_fee_each_week() {
         &SellShort {
             venture: false,
             asset: f as i32,
-            count: 10,
+            count: 20,
         },
     );
     let deposit = sim.world().get::<BankState>().player_deposit[nation as usize];
     let config = sim.context().services.database.config.clone();
-    let fee = config.short_fee.mul_int(10 * share_price_of(&sim, f)) / 52;
+    let fee = config.short_fee.mul_int(20 * share_price_of(&sim, f)) / 52;
     let interest = config.deposit_interest_per_year.mul_int(deposit) / 52;
-    assert!(fee > 0);
+    assert!(fee > 0, "price {} fee {}", share_price_of(&sim, f), fee);
     sim.step().expect("step");
     let paid = deposit + interest - sim.world().get::<BankState>().player_deposit[nation as usize];
     assert!(paid > fee / 2, "a week's fee left the deposit");

@@ -66,6 +66,8 @@ fn production_matches_on_every_sampled_turn() {
 struct With {
     inner: FileDataSource,
     config: Vec<(String, String)>,
+    /// Leave the aid lines (tools, seed) out of every recipe.
+    no_aids: bool,
 }
 
 impl DataSource for With {
@@ -75,6 +77,13 @@ impl DataSource for With {
 
     fn read_text(&self, name: &str) -> Result<String, DataError> {
         let text = self.inner.read_text(name)?;
+        if self.no_aids && name == "recipes.csv" {
+            let kept: Vec<&str> = text.lines().filter(|l| !l.contains(",aid,")).collect();
+            return Ok(kept.join(
+                "
+",
+            ));
+        }
         if name != CONFIG_FILE || self.config.is_empty() {
             return Ok(text);
         }
@@ -100,6 +109,7 @@ fn sim_with(config: &[(&str, &str)]) -> Simulation {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
+        no_aids: false,
     };
     SimulationBuilder::from_data(&source, 42)
         .expect("builder")
@@ -347,6 +357,7 @@ fn lod_world(mode: &str, with_pricing: bool) -> Simulation {
     let source = With {
         inner: FileDataSource::new(data_dir()),
         config: vec![("lod.mode".to_string(), mode.to_string())],
+        no_aids: true,
     };
     let mut b = SimulationBuilder::from_data(&source, 42)
         .expect("builder")

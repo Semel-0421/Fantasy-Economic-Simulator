@@ -107,8 +107,6 @@ pub struct FacilityDef {
     pub tier: IndustryTier,
     pub strategic: bool,
     pub core_only: bool,
-    /// The key of the only continent it can stand on, or `None` for any.
-    pub continent: Option<String>,
     /// Index into `GameDatabase::recipes`.
     pub recipe: usize,
     pub state_owned: bool,

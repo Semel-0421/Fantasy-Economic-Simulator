@@ -23,8 +23,14 @@ except `config.csv`, which is hashed by its effective values (see below).
 | base_demand | weekly demand of a village market (scaled by level weight) |
 | weight | weight of one unit, shared by all grades (optional, default 1) |
 | size | size (volume) of one unit, shared by all grades (optional, default 1) |
-| requires_license | 1 if selling needs a license of the nation (optional, default 0) |
+| stage | `raw`, `material` or `product` (DEC-137) |
+| era | 1 to 4: the first era whose world loads the good |
+| tags | `|`-separated: `consumer` (needs base_demand above 0), `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed` (selling needs a license), `made_to_order`, `preserved` (home-grown units are kept, not sold) |
+| home_output | units a village's households grow per 1,000 people a week (optional) |
 | class | `necessity`, `semi` or `luxury` (optional, default necessity); sets the price elasticity ([Draft], `semi` DEC-091) |
+
+A file without a `tags` column is the old format (`requires_license`, `made_to_order`; every good a product of
+era 1); only the full-scale data still uses it, until that data moves to the catalogue.
 
 Each row expands to 4 items (`key@low`, `@mid`, `@high`, `@best`) with prices scaled by
 `grade.<grade>.price_permille` (defaults 600 / 1000 / 1800 / 3500).
@@ -36,12 +42,16 @@ Good id = `baseIndex * 4 + grade`.
 
 ## facilities.csv
 
-`key,tier,recipe,state_owned,strategic,continent` — tier is `Primary`, `Secondary` or `Tertiary`; `state_owned` (optional, 1)
-gives facilities of the type to their nation's state enterprise. Spawn counts per node come from
-`producers.<level>.<tier>` in config; the facility type is picked deterministically among that tier's defs
-whose inputs are all made in the node's subtree, or among the primary defs when none qualifies (DEC-069).
-`continent` (optional, a continent key; DEC-096) means the type stands only there: it is left out of the picking
-above, `producers.per_continent` of it (default 3) spawn in villages there, and no one builds it elsewhere.
+`key,tier,state_owned,strategic,core_only,terrain,recipe_e1,recipe_e2,recipe_e3,recipe_e4` — tier is `Primary`,
+`Secondary` or `Tertiary`; `state_owned` (optional, 1) gives facilities of the type to their nation's state
+enterprise. `recipe_e<n>` names the recipe used from era n on (empty before the facility exists; the first
+non-empty cell is the type's first era); the old single `recipe` column is era 1 and is still read for the
+full-scale data. `terrain` (optional, tags separated by `|`) lets the type stand only on nodes carrying one of the
+tags; a primary facility stands only on its terrain. Spawn counts per node come from `producers.<level>.<tier>`
+in config; the facility type is picked deterministically among that tier's defs that fit the node's terrain and
+whose inputs are all made in the node's subtree, or among the primary defs that fit when none qualifies
+(DEC-069). A type whose terrain is exclusive (see specialties.csv) is not picked: `producers.per_continent` of it
+(default 3) spawn in the villages carrying its tag (DEC-137).
 
 ## events.csv
 
@@ -72,9 +82,10 @@ grades may be a list such as `Low|Mid`. Drives the sparse market layout and ther
 
 ## specialties.csv
 
-`tag,category,good` — a terrain tag makes `good` (a base good of `category`) a specialty of every node
-carrying the tag; an empty `good` means every base good of the category. Several rows per tag add up.
-Optional; the sample tags and goods are [Draft] placeholders.
+`tag,good,kind` — a terrain tag makes `good` a specialty of every node carrying the tag. `kind` is `affinity`
+(the tag favours the good) or `exclusive` (only a facility standing on exactly that tag can make the good; the
+loader refuses data where another facility outputs it). Several rows per tag add up; the tag vocabulary of
+`facilities.csv` and `map_nodes.csv` is the set of tags listed here. Optional.
 
 ## config.csv
 

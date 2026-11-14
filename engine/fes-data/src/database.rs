@@ -18,10 +18,8 @@ pub const MARKET_PROFILES_FILE: &str = "market_profiles.csv";
 pub const CONFIG_FILE: &str = "config.csv";
 pub const SPECIALTIES_FILE: &str = "specialties.csv";
 
-const FOOD_CATEGORY: &str = "provisions";
-const FOOD_GRADE_CATEGORY: &str = "food";
+const FOOD_CATEGORY: &str = "food";
 const DRINK_CATEGORY: &str = "drink";
-const PRESERVED_CATEGORY: &str = "preserved";
 
 fn bad(message: String) -> DataError {
     DataError::Format(message)
@@ -239,10 +237,7 @@ impl GameDatabase {
             let category_index = self.category_index_of(&category);
             let base_index = self.base_good_by_key.len() as i32;
             self.base_good_by_key.insert(key.clone(), base_index);
-            let food = (category == FOOD_CATEGORY
-                || category == FOOD_GRADE_CATEGORY
-                || category == DRINK_CATEGORY
-                || category == PRESERVED_CATEGORY)
+            let food = (category == FOOD_CATEGORY || category == DRINK_CATEGORY)
                 && self.config.food_grade_demand[QualityGrade::Mid as usize].raw() > 0;
             for grade in QualityGrade::ALL {
                 let g = *grade as usize;
@@ -451,14 +446,12 @@ impl GameDatabase {
             let state_owned = t.get_int_or(r, "state_owned", 0)? != 0;
             let strategic = t.get_int_or(r, "strategic", 0)? != 0;
             let core_only = t.get_int_or(r, "core_only", 0)? != 0;
-            let continent = t.get_string_or(r, "continent", "")?;
             self.facilities.push(FacilityDef {
                 index: self.facilities.len() as i32,
                 key,
                 tier,
                 strategic,
                 core_only,
-                continent: (!continent.is_empty()).then_some(continent),
                 recipe,
                 state_owned,
                 era: first_era,

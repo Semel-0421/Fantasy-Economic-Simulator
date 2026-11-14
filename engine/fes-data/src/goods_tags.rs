@@ -3,8 +3,6 @@
 use crate::defs::{GoodStage, GoodTags};
 use crate::{CsvTable, DataError};
 
-const PRESERVED_CATEGORY: &str = "preserved";
-
 const TAG_NAMES: [(&str, GoodTags); 9] = [
     ("consumer", GoodTags::CONSUMER),
     ("capital", GoodTags::CAPITAL),
@@ -109,9 +107,6 @@ fn read_old(
     }
     if base_demand > 0 {
         tags = tags.with(GoodTags::CONSUMER);
-    }
-    if t.get_string(r, "category")? == PRESERVED_CATEGORY {
-        tags = tags.with(GoodTags::PRESERVED);
     }
     Ok((GoodStage::Product, 1, tags))
 }

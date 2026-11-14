@@ -1,7 +1,6 @@
-//! Producers and their turn-0 spawn (C# `FacilityTable`, `AgentsModule.SpawnFacilities`,
-//! `SpawnContinental`; section `agents.facilities`).
+//! Producers and their turn-0 spawn (C# `FacilityTable`, `AgentsModule.SpawnFacilities`;
+//! section `agents.facilities`).
 use super::columns::native_table;
-use crate::error::SimError;
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, IndustryTier, WorldLevel};
@@ -67,15 +66,14 @@ impl FacilityTable {
     }
 
     /// The NPC producers of a new world (C# `SpawnFacilities`): drawn per node and tier, then the
-    /// continental producers.
-    pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Result<Self, SimError> {
+    /// producers of exclusive terrain.
+    pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
         let mut table = Self::default();
         let mut spawn = FacilitySpawn::new(nodes, db, seed);
         spawn.learn_what_nodes_make();
         spawn.add_producers(&mut table);
-        spawn_continental(&mut table, nodes, db)?;
         spawn_exclusive(&mut table, nodes, db);
-        Ok(table)
+        table
     }
 }
 
@@ -94,7 +92,12 @@ struct FacilitySpawn<'a> {
 impl<'a> FacilitySpawn<'a> {
     fn new(nodes: &'a NodeTable, db: &'a GameDatabase, seed: u64) -> Self {
         let mut defs_by_tier: [Vec<&FacilityDef>; TIERS] = Default::default();
-        for def in db.facilities.iter().filter(|d| d.continent.is_none()) {
+        // Facilities on exclusive terrain are spawned by `spawn_exclusive`, not drawn.
+        for def in db
+            .facilities
+            .iter()
+            .filter(|d| d.terrain_mask & db.exclusive_tag_mask() == 0)
+        {
             defs_by_tier[def.tier as usize].push(def);
         }
         Self {
@@ -212,48 +215,6 @@ impl<'a> FacilitySpawn<'a> {
         let mut rng = DetRandom::for_key(self.seed, 0, self.stream, node as i32, salt);
         Some(eligible[rng.next_int(eligible.len() as i32) as usize])
     }
-}
-
-// A continent's own goods start with a few producers, spread over its villages.
-fn spawn_continental(
-    table: &mut FacilityTable,
-    nodes: &NodeTable,
-    db: &GameDatabase,
-) -> Result<(), SimError> {
-    let per = db.config.continental_producers;
-    for def in &db.facilities {
-        let Some(key) = &def.continent else {
-            continue;
-        };
-        let continent = nodes.try_find(key).ok_or_else(|| {
-            SimError::Invalid(format!(
-                "facilities.csv: continent '{key}' of '{}' is not on the map.",
-                def.key
-            ))
-        })?;
-        let villages: Vec<i32> = (0..nodes.count() as i32)
-            .filter(|&n| {
-                nodes.level_of(n) == WorldLevel::Village
-                    && nodes.is_ancestor_or_self(continent.0, n)
-            })
-            .collect();
-        let count = villages.len() as i32;
-        let mut k = 0;
-        while k < per && count > 0 {
-            let at = villages[((def.index + k * count / per) % count) as usize];
-            table.add(NewFacility {
-                node: at,
-                def_index: def.index,
-                owner: OWNER_NPC,
-                mode: MODE_AUTOMATED,
-                level: 1,
-                efficiency: Fx::ONE,
-                cash: db.config.facility_start_cash[def.tier as usize],
-            });
-            k += 1;
-        }
-    }
-    Ok(())
 }
 
 // A facility on exclusive terrain (its tag makes a good only such facilities output) starts with

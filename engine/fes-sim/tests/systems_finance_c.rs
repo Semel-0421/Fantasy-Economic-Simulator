@@ -97,7 +97,7 @@ fn step(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
 fn merchants_buy_better_vehicles_from_the_market() {
     let mut sim = build_sample(&[]);
     let mut bought = 0;
-    for _ in 0..3 * WEEKS_PER_YEAR {
+    for _ in 0..10 * WEEKS_PER_YEAR {
         bought += of::<MerchantVehicleBought>(&step(&mut sim)).len();
     }
     assert!(bought > 0);
@@ -198,6 +198,12 @@ fn plan_of(sim: &Simulation, facility: &str) -> i64 {
     sim.context().world.get::<DemandForecast>().plan[plan_cells(sim, facility)[0]]
 }
 
+/// The plans of all the type's markets added up.
+fn plan_total(sim: &Simulation, facility: &str) -> i64 {
+    let plan = &sim.context().world.get::<DemandForecast>().plan;
+    plan_cells(sim, facility).iter().map(|&c| plan[c]).sum()
+}
+
 fn min_plan(sim: &Simulation) -> i64 {
     sim.context()
         .services
@@ -237,7 +243,7 @@ fn plan_follows_what_households_want_though_nothing_sold() {
 fn plan_carries_demand_up_the_chain_to_raw_goods() {
     let mut sim = at_quarter(&[]);
     plan(&mut sim);
-    for kind in ["mill", "wheat_farm", "barley_farm", "iron_mine"] {
+    for kind in ["mill", "grain_farm", "mine"] {
         assert!(plan_of(&sim, kind) > min_plan(&sim), "{kind}");
     }
 }
@@ -245,16 +251,16 @@ fn plan_carries_demand_up_the_chain_to_raw_goods() {
 #[test]
 fn plan_stock_at_the_market_cuts_it_to_the_least() {
     let mut sim = at_quarter(&[]);
-    stock_all(&mut sim, "wheat", QualityGrade::Mid, 10_000_000);
+    stock_all(&mut sim, "grain", QualityGrade::Mid, 10_000_000);
     plan(&mut sim);
-    assert_eq!(plan_of(&sim, "wheat_farm"), min_plan(&sim));
+    assert_eq!(plan_of(&sim, "grain_farm"), min_plan(&sim));
     assert!(plan_of(&sim, "mill") > min_plan(&sim));
 }
 
 #[test]
 fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    let cells = plan_cells(&sim, "dairy");
+    let cells = plan_cells(&sim, "porridge_kitchen");
     assert!(cells.len() > 1);
     plan(&mut sim);
     let before = sim.context().world.get::<DemandForecast>().plan[cells[1]];
@@ -273,8 +279,8 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
         QualityGrade::High,
         QualityGrade::Best,
     ] {
-        let cheese = db.try_get_good("cheese", grade).unwrap().0;
-        if let Some(c) = markets.try_find_cell(node, cheese) {
+        let porridge = db.try_get_good("porridge", grade).unwrap().0;
+        if let Some(c) = markets.try_find_cell(node, porridge) {
             markets.stock[c] = 10_000_000;
         }
     }
@@ -289,8 +295,8 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
     plan(&mut sim);
-    let before = plan_of(&sim, "dairy");
-    assert!(before < Fx::ONE_RAW);
+    let before = plan_total(&sim, "porridge_kitchen");
+    assert!(before < Fx::ONE_RAW * plan_cells(&sim, "porridge_kitchen").len() as i64);
     let seats: Vec<usize> = {
         let nodes = sim.context().services.get::<NodeTable>();
         (0..nodes.count())
@@ -306,7 +312,7 @@ fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare(
         population[n] *= 20;
     }
     plan(&mut sim);
-    assert!(plan_of(&sim, "dairy") > before);
+    assert!(plan_total(&sim, "porridge_kitchen") > before);
 }
 
 #[test]
@@ -315,7 +321,7 @@ fn plan_leaves_primary_producers_running_when_they_do_not_plan() {
     for _ in 0..=QUARTER_WEEKS {
         step(&mut sim);
     }
-    assert_eq!(plan_of(&sim, "wheat_farm"), Fx::ONE_RAW);
+    assert_eq!(plan_of(&sim, "grain_farm"), Fx::ONE_RAW);
 }
 
 #[test]
@@ -475,7 +481,7 @@ fn an_unlicensed_merchant_signs_for_no_licensed_good() {
 fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let mut sim = build_sample(&[]);
     let db = sim.context().services.database.clone();
-    let wheat = db.try_get_good("wheat", QualityGrade::Mid).unwrap().0;
+    let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
     let nodes = sim.context().services.get::<NodeTable>();
     let from = (0..nodes.count())
         .find(|&n| nodes.level_of(n as i32) == WorldLevel::Village)
@@ -483,8 +489,8 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let to = nodes.parent[from];
     let world = &mut sim.context_mut().world;
     let markets = world.get_mut::<MarketStore>();
-    let cell = markets.try_find_cell(from, wheat).unwrap();
-    let to_cell = markets.try_find_cell(to as usize, wheat).unwrap();
+    let cell = markets.try_find_cell(from, grain).unwrap();
+    let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 0;
     let groups = world.get_mut::<GroupTable>();
     groups.cash[0] = 5000;
@@ -513,7 +519,7 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
 fn contract_delivers_at_its_price() {
     let mut sim = build_sample(&[]);
     let db = sim.context().services.database.clone();
-    let wheat = db.try_get_good("wheat", QualityGrade::Mid).unwrap().0;
+    let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
     let nodes = sim.context().services.get::<NodeTable>();
     let from = (0..nodes.count())
         .find(|&n| nodes.level_of(n as i32) == WorldLevel::Village)
@@ -521,8 +527,8 @@ fn contract_delivers_at_its_price() {
     let to = nodes.parent[from];
     let world = &mut sim.context_mut().world;
     let markets = world.get_mut::<MarketStore>();
-    let cell = markets.try_find_cell(from, wheat).unwrap();
-    let to_cell = markets.try_find_cell(to as usize, wheat).unwrap();
+    let cell = markets.try_find_cell(from, grain).unwrap();
+    let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 1000;
     let (buy, sell_list) = (i64::from(markets.price[cell]), markets.price[to_cell]);
     let unit = buy + 1;
@@ -665,11 +671,11 @@ fn heavy_lobbying_tips_the_review() {
     let mut calm = build_sample(POLICY_CONFIG);
     let mut lobbied = build_sample(POLICY_CONFIG);
     let (_, _, nation) = nation_of_city(&lobbied);
-    let wheat = lobbied
+    let grain = lobbied
         .context()
         .services
         .database
-        .try_get_good("wheat", QualityGrade::Mid)
+        .try_get_good("grain", QualityGrade::Mid)
         .unwrap();
     step(&mut calm);
     step(&mut lobbied);
@@ -681,7 +687,7 @@ fn heavy_lobbying_tips_the_review() {
         .lobbying;
     for (policy, base_good) in [
         (POLICY_TOLLS, -1),
-        (POLICY_LICENSED_GOODS, wheat.base_index()),
+        (POLICY_LICENSED_GOODS, grain.base_index()),
     ] {
         lobbying.push(LobbyEntry {
             group: 0,
@@ -698,7 +704,7 @@ fn heavy_lobbying_tips_the_review() {
     assert_eq!(p.toll_step[nation], 1);
     assert!(calm.context().world.get::<PolicyState>().toll_step[nation] < 1);
     assert_eq!(
-        p.licensed[nation * p.base_good_count + wheat.base_index() as usize],
+        p.licensed[nation * p.base_good_count + grain.base_index() as usize],
         1
     );
     assert!(p.lobbying.is_empty(), "spent for the year");

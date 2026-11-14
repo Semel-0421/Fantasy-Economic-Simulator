@@ -560,7 +560,7 @@ fn write_exchange(sim: &mut fes_sim::Simulation) {
 fn write_scenario_views() {
     let text = r#"(id: "t", title: "T", seed: 3, start_node: "aur_n1_r1_c1_v1", start_coins: 500,
         weeks: 4, objectives: [(id: "o", text: "Profit", goal: NetProfit(10))],
-        events: [(id: "e", trigger: Week(1), effects: [OfferContract(id: "c", good: "wheat",
+        events: [(id: "e", trigger: Week(1), effects: [OfferContract(id: "c", good: "grain",
         quantity: 2, node: "aur_n1_r1_c1", reward: 90, deadline_week: 3, text: "Bring")])])"#;
     let def = fes_sim::scenario::ScenarioDef::parse(text).expect("scenario");
     let source = fes_data::FileDataSource::new(common::data_dir());

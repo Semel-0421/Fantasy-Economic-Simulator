@@ -118,8 +118,8 @@ fn player_actions_conserve_money() {
     let city = node(&sim, CITY);
     set_coins(&mut sim, city, 50_000);
     assert_conserved(&sim, "setup");
-    let tools = good(&sim, "iron_tools");
-    let wheat = good(&sim, "wheat");
+    let tools = good(&sim, "hand_tools");
+    let grain = good(&sim, "grain");
     let facility = {
         let t = sim.world().get::<FacilityTable>();
         (0..t.count())
@@ -130,7 +130,7 @@ fn player_actions_conserve_money() {
     let cell = sim
         .world()
         .get::<MarketStore>()
-        .try_find_cell(city as usize, wheat)
+        .try_find_cell(city as usize, grain)
         .expect("cell");
     sim.context_mut().world.get_mut::<MarketStore>().stock[cell] += 100;
     step(
@@ -139,7 +139,7 @@ fn player_actions_conserve_money() {
         vec![
             Box::new(BankTransfer { amount: 5_000 }),
             Box::new(BuyGoods {
-                good: wheat,
+                good: grain,
                 quantity: 1,
                 pay_from_deposit: false,
             }),
@@ -150,7 +150,7 @@ fn player_actions_conserve_money() {
         "sell, license, company",
         vec![
             Box::new(SellGoods {
-                good: wheat,
+                good: grain,
                 quantity: 1,
             }),
             Box::new(BuyLicense { good: tools }),
@@ -255,14 +255,14 @@ fn selling_is_capped_by_the_traders_float() {
         .trader_spread = fes_core::Fx::ZERO;
     let city = node(&sim, CITY);
     set_coins(&mut sim, city, 0);
-    let wheat = good(&sim, "wheat");
+    let grain = good(&sim, "grain");
     sim.context_mut()
         .world
         .get_mut::<CargoTable>()
-        .change(PLAYER_CART, wheat, 10);
+        .change(PLAYER_CART, grain, 10);
     empty_float(&mut sim, city);
     sim.queue(Box::new(SellGoods {
-        good: wheat,
+        good: grain,
         quantity: 10,
     }));
     let report = sim.step().expect("step");
@@ -272,7 +272,7 @@ fn selling_is_capped_by_the_traders_float() {
     let cart = |sim: &Simulation| {
         sim.world()
             .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, wheat)
+            .quantity_of(PLAYER_CART, grain)
     };
     assert_eq!(10, cart(&sim));
 
@@ -280,7 +280,7 @@ fn selling_is_capped_by_the_traders_float() {
     let cell = sim
         .world()
         .get::<MarketStore>()
-        .try_find_cell(city as usize, wheat)
+        .try_find_cell(city as usize, grain)
         .expect("cell");
     empty_float(&mut sim, city);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
@@ -291,7 +291,7 @@ fn selling_is_capped_by_the_traders_float() {
     pay_households(world, &nodes, city, -3 * price);
     let before = local_coins(&sim);
     SellGoods {
-        good: wheat,
+        good: grain,
         quantity: 10,
     }
     .apply(sim.context_mut());

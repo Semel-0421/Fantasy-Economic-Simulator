@@ -241,23 +241,23 @@ fn unsold_cargo_is_sold_once_the_traders_can_pay() {
     let mut sim = build_sample(&["merchants.must_act,0"]);
     step(&mut sim);
     let db = std::sync::Arc::clone(&sim.context().services.database);
-    let wheat = db
-        .try_get_good("wheat", QualityGrade::Mid)
-        .expect("wheat")
+    let grain = db
+        .try_get_good("grain", QualityGrade::Mid)
+        .expect("grain")
         .0;
     let a = (0..agents(&sim).count())
         .find(|&i| {
             let n = agents(&sim).node[i];
             detailed(&sim, n)
                 && agents(&sim).destination[i] < 0
-                && sim.world().get::<MarketStore>().carries(n as usize, wheat)
+                && sim.world().get::<MarketStore>().carries(n as usize, grain)
         })
-        .expect("a group at a wheat market");
+        .expect("a group at a grain market");
     let holder = MERCHANT_HOLDER_BASE + a as i32;
     let node = agents(&sim).node[a] as usize;
     let w = &mut sim.context_mut().world;
     w.get_mut::<CargoTable>().clear(holder);
-    w.get_mut::<CargoTable>().change(holder, wheat, 10);
+    w.get_mut::<CargoTable>().change(holder, grain, 10);
     // Plenty in the float: the load goes in the group's next idle week, without a trip.
     let purse = w.get::<PurseState>().node_float[node] as usize;
     w.get_mut::<PurseState>().float[purse] += 1_000_000;

@@ -108,7 +108,7 @@ fn a_trigger_without_a_fallback_is_rejected() {
     assert!(ScenarioDef::parse(&text).is_err());
     let bad_key = scenario(
         "",
-        r#"(id: "a", trigger: Week(1), effects: [PriceShock(node: "nowhere", good: "wheat", percent: 50, weeks: 2, text: "")])"#,
+        r#"(id: "a", trigger: Week(1), effects: [PriceShock(node: "nowhere", good: "grain", percent: 50, weeks: 2, text: "")])"#,
     );
     let def = ScenarioDef::parse(&bad_key).expect("parse");
     let source = FileDataSource::new(data_dir());
@@ -203,7 +203,7 @@ fn contract_delivery_pays_and_fires_contract_done_and_objectives() {
 #[test]
 fn an_accepted_contract_expires_after_its_deadline() {
     let events = format!(
-        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "wheat", quantity: 2, node: "{FAR}", reward: 900, deadline_week: 2, text: "")])"#
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 2, node: "{FAR}", reward: 900, deadline_week: 2, text: "")])"#
     );
     let mut sim = build(&scenario("", &events));
     sim.step().expect("step");
@@ -264,11 +264,11 @@ fn a_scripted_raid_takes_cargo_unless_guards_ride_along() {
 #[test]
 fn market_company_bond_and_licence_effects() {
     let events = format!(
-        r#"(id: "shock", trigger: Week(1), effects: [PriceShock(node: "{CITY}", good: "wheat", percent: 150, weeks: 3, text: "boom")]),
+        r#"(id: "shock", trigger: Week(1), effects: [PriceShock(node: "{CITY}", good: "grain", percent: 150, weeks: 3, text: "boom")]),
         (id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 50, text: "loss")]),
         (id: "div", trigger: Week(2), effects: [Dividend(facility: 1, per_share: 3, text: "paid")]),
         (id: "bond", trigger: Week(2), effects: [BondIssue(issuer: -1, text: "bonds")]),
-        (id: "lic", trigger: Week(2), effects: [LicenceOffer(good: "wheat", nation: "aur_n1", text: "licence")])"#
+        (id: "lic", trigger: Week(2), effects: [LicenceOffer(good: "grain", nation: "aur_n1", text: "licence")])"#
     );
     let mut sim = build(&scenario("", &events));
     let modifiers = sim.world().get::<MarketModifierTable>().active().len();
@@ -316,7 +316,7 @@ fn the_scenario_ends_at_its_last_week() {
 #[test]
 fn a_script_replays_the_same() {
     let events = format!(
-        r#"(id: "shock", trigger: Week(2), effects: [PriceShock(node: "{CITY}", good: "wheat", percent: 60, weeks: 3, text: "")]),
+        r#"(id: "shock", trigger: Week(2), effects: [PriceShock(node: "{CITY}", good: "grain", percent: 60, weeks: 3, text: "")]),
         (id: "far", trigger: PlayerAt("{FAR}"), fallback_week: 4, effects: [Dialog("x")])"#
     );
     let run = || {

@@ -31,7 +31,7 @@ fn good(sim: &Simulation, key: &str) -> i32 {
 #[test]
 fn the_player_sells_at_the_traders_offer() {
     let mut sim = build(&sample_config(&["markets.trader_spread_permille,300"]), 42);
-    let wheat = good(&sim, "wheat");
+    let grain = good(&sim, "grain");
     let node = sim.world().get::<PlayerState>().node;
     let continent = sim.context().services.get::<NodeTable>().continent[node as usize] as usize;
     let cell = {
@@ -40,17 +40,17 @@ fn the_player_sells_at_the_traders_offer() {
             ctx.services.get::<NodeTable>(),
             ctx.world.get::<MarketStore>(),
             node,
-            wheat,
+            grain,
         )
         .expect("a market")
         .1
     };
     let world = &mut sim.context_mut().world;
-    world.get_mut::<CargoTable>().change(PLAYER_CART, wheat, 10);
+    world.get_mut::<CargoTable>().change(PLAYER_CART, grain, 10);
     world.get_mut::<MarketStore>().price[cell] = 100;
     let coins = world.get::<PlayerState>().coins[continent];
     SellGoods {
-        good: wheat,
+        good: grain,
         quantity: 10,
     }
     .apply(sim.context_mut());

@@ -305,6 +305,18 @@ impl Planner<'_> {
         }
     }
 
+    /// Whether a facility type of the project's kind may stand at the node.
+    fn some_type_fits(&self, project_kind: u8, node: i32) -> bool {
+        self.db.facilities.iter().any(|def| {
+            let fits = if project_kind == kind::FARMLAND {
+                is_farm(def)
+            } else {
+                is_mine(def)
+            };
+            fits && allowed(def, self.nodes, node)
+        })
+    }
+
     fn neediest_land(&self, kind: u8, nation: i32) -> i32 {
         let config = &self.db.config;
         let development = self.development();
@@ -323,6 +335,9 @@ impl Planner<'_> {
                 || self.count[n] + development.land_projects_at(node) >= config.state_max_per_node
             {
                 continue; // DEC-135
+            }
+            if !self.some_type_fits(kind, node) {
+                continue; // no terrain of the node suits a farm or a mine
             }
             let supplied = population.necessity_supplied_permille(n);
             if supplied >= lowest {

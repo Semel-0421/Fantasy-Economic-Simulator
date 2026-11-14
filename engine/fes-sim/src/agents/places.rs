@@ -29,17 +29,11 @@ pub fn allowed(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
 
 /// `allowed` without the terrain clause, for a node (a nation) that stands for the land below it.
 pub fn allowed_off_terrain(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
-    if nodes.absorbed()
+    // DEC-104: a class has no land of its own, so a fine workshop stands only at a seat.
+    !(nodes.absorbed()
         && def.core_only
         && nodes.level[node as usize] >= WorldLevel::City as u8
-        && !nodes.is_seat(node)
-    {
-        return false; // DEC-104
-    }
-    match &def.continent {
-        None => true,
-        Some(key) => key == nodes.key_of(nodes.ancestor_at(node, WorldLevel::Continent)),
-    }
+        && !nodes.is_seat(node))
 }
 
 /// C# `NationMarkets.AddPrices`: a good's price and anchor at each of the nodes carrying it.

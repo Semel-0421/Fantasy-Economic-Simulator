@@ -1,582 +1,1062 @@
 [
   {
     "id": 0,
-    "key": "wheat@low",
+    "key": "grain@low",
     "base_price": 6
   },
   {
     "id": 1,
-    "key": "wheat@mid",
+    "key": "grain@mid",
     "base_price": 10
   },
   {
     "id": 2,
-    "key": "wheat@high",
+    "key": "grain@high",
     "base_price": 18
   },
   {
     "id": 3,
-    "key": "wheat@best",
+    "key": "grain@best",
     "base_price": 35
   },
   {
     "id": 4,
-    "key": "barley@low",
-    "base_price": 5
+    "key": "produce@low",
+    "base_price": 4
   },
   {
     "id": 5,
-    "key": "barley@mid",
-    "base_price": 8
+    "key": "produce@mid",
+    "base_price": 6
   },
   {
     "id": 6,
-    "key": "barley@high",
-    "base_price": 14
-  },
-  {
-    "id": 7,
-    "key": "barley@best",
-    "base_price": 28
-  },
-  {
-    "id": 8,
-    "key": "iron_ore@low",
-    "base_price": 12
-  },
-  {
-    "id": 9,
-    "key": "iron_ore@mid",
-    "base_price": 20
-  },
-  {
-    "id": 10,
-    "key": "iron_ore@high",
-    "base_price": 36
-  },
-  {
-    "id": 11,
-    "key": "iron_ore@best",
-    "base_price": 70
-  },
-  {
-    "id": 12,
-    "key": "copper_ore@low",
+    "key": "produce@high",
     "base_price": 11
   },
   {
-    "id": 13,
-    "key": "copper_ore@mid",
+    "id": 7,
+    "key": "produce@best",
+    "base_price": 21
+  },
+  {
+    "id": 8,
+    "key": "livestock@low",
     "base_price": 18
   },
   {
-    "id": 14,
-    "key": "copper_ore@high",
-    "base_price": 32
+    "id": 9,
+    "key": "livestock@mid",
+    "base_price": 30
   },
   {
-    "id": 15,
-    "key": "copper_ore@best",
-    "base_price": 63
-  },
-  {
-    "id": 16,
-    "key": "wool@low",
-    "base_price": 9
-  },
-  {
-    "id": 17,
-    "key": "wool@mid",
-    "base_price": 15
-  },
-  {
-    "id": 18,
-    "key": "wool@high",
-    "base_price": 27
-  },
-  {
-    "id": 19,
-    "key": "wool@best",
-    "base_price": 53
-  },
-  {
-    "id": 20,
-    "key": "linen@low",
-    "base_price": 13
-  },
-  {
-    "id": 21,
-    "key": "linen@mid",
-    "base_price": 22
-  },
-  {
-    "id": 22,
-    "key": "linen@high",
-    "base_price": 40
-  },
-  {
-    "id": 23,
-    "key": "linen@best",
-    "base_price": 77
-  },
-  {
-    "id": 24,
-    "key": "iron_tools@low",
+    "id": 10,
+    "key": "livestock@high",
     "base_price": 54
   },
   {
-    "id": 25,
-    "key": "iron_tools@mid",
-    "base_price": 90
+    "id": 11,
+    "key": "livestock@best",
+    "base_price": 105
   },
   {
-    "id": 26,
-    "key": "iron_tools@high",
-    "base_price": 162
+    "id": 12,
+    "key": "fish@low",
+    "base_price": 7
   },
   {
-    "id": 27,
-    "key": "iron_tools@best",
-    "base_price": 315
+    "id": 13,
+    "key": "fish@mid",
+    "base_price": 12
   },
   {
-    "id": 28,
-    "key": "bread@low",
-    "base_price": 10
+    "id": 14,
+    "key": "fish@high",
+    "base_price": 22
   },
   {
-    "id": 29,
-    "key": "bread@mid",
-    "base_price": 14
-  },
-  {
-    "id": 30,
-    "key": "bread@high",
-    "base_price": 35
-  },
-  {
-    "id": 31,
-    "key": "bread@best",
-    "base_price": 84
-  },
-  {
-    "id": 32,
-    "key": "flour@low",
-    "base_price": 10
-  },
-  {
-    "id": 33,
-    "key": "flour@mid",
-    "base_price": 16
-  },
-  {
-    "id": 34,
-    "key": "flour@high",
-    "base_price": 29
-  },
-  {
-    "id": 35,
-    "key": "flour@best",
-    "base_price": 56
-  },
-  {
-    "id": 36,
-    "key": "malt@low",
-    "base_price": 5
-  },
-  {
-    "id": 37,
-    "key": "malt@mid",
-    "base_price": 9
-  },
-  {
-    "id": 38,
-    "key": "malt@high",
-    "base_price": 16
-  },
-  {
-    "id": 39,
-    "key": "malt@best",
-    "base_price": 32
-  },
-  {
-    "id": 40,
-    "key": "iron_bar@low",
+    "id": 15,
+    "key": "fish@best",
     "base_price": 42
   },
   {
-    "id": 41,
-    "key": "iron_bar@mid",
-    "base_price": 70
+    "id": 16,
+    "key": "fibre@low",
+    "base_price": 8
   },
   {
-    "id": 42,
-    "key": "iron_bar@high",
-    "base_price": 126
-  },
-  {
-    "id": 43,
-    "key": "iron_bar@best",
-    "base_price": 245
-  },
-  {
-    "id": 44,
-    "key": "copper_bar@low",
-    "base_price": 24
-  },
-  {
-    "id": 45,
-    "key": "copper_bar@mid",
-    "base_price": 40
-  },
-  {
-    "id": 46,
-    "key": "copper_bar@high",
-    "base_price": 72
-  },
-  {
-    "id": 47,
-    "key": "copper_bar@best",
-    "base_price": 140
-  },
-  {
-    "id": 48,
-    "key": "yarn@low",
+    "id": 17,
+    "key": "fibre@mid",
     "base_price": 14
   },
   {
+    "id": 18,
+    "key": "fibre@high",
+    "base_price": 25
+  },
+  {
+    "id": 19,
+    "key": "fibre@best",
+    "base_price": 49
+  },
+  {
+    "id": 20,
+    "key": "timber@low",
+    "base_price": 7
+  },
+  {
+    "id": 21,
+    "key": "timber@mid",
+    "base_price": 12
+  },
+  {
+    "id": 22,
+    "key": "timber@high",
+    "base_price": 22
+  },
+  {
+    "id": 23,
+    "key": "timber@best",
+    "base_price": 42
+  },
+  {
+    "id": 24,
+    "key": "stone@low",
+    "base_price": 6
+  },
+  {
+    "id": 25,
+    "key": "stone@mid",
+    "base_price": 10
+  },
+  {
+    "id": 26,
+    "key": "stone@high",
+    "base_price": 18
+  },
+  {
+    "id": 27,
+    "key": "stone@best",
+    "base_price": 35
+  },
+  {
+    "id": 28,
+    "key": "clay@low",
+    "base_price": 5
+  },
+  {
+    "id": 29,
+    "key": "clay@mid",
+    "base_price": 8
+  },
+  {
+    "id": 30,
+    "key": "clay@high",
+    "base_price": 14
+  },
+  {
+    "id": 31,
+    "key": "clay@best",
+    "base_price": 28
+  },
+  {
+    "id": 32,
+    "key": "ore@low",
+    "base_price": 12
+  },
+  {
+    "id": 33,
+    "key": "ore@mid",
+    "base_price": 20
+  },
+  {
+    "id": 34,
+    "key": "ore@high",
+    "base_price": 36
+  },
+  {
+    "id": 35,
+    "key": "ore@best",
+    "base_price": 70
+  },
+  {
+    "id": 36,
+    "key": "salt@low",
+    "base_price": 7
+  },
+  {
+    "id": 37,
+    "key": "salt@mid",
+    "base_price": 12
+  },
+  {
+    "id": 38,
+    "key": "salt@high",
+    "base_price": 22
+  },
+  {
+    "id": 39,
+    "key": "salt@best",
+    "base_price": 42
+  },
+  {
+    "id": 40,
+    "key": "flour@low",
+    "base_price": 8
+  },
+  {
+    "id": 41,
+    "key": "flour@mid",
+    "base_price": 12
+  },
+  {
+    "id": 42,
+    "key": "flour@high",
+    "base_price": 30
+  },
+  {
+    "id": 43,
+    "key": "flour@best",
+    "base_price": 72
+  },
+  {
+    "id": 44,
+    "key": "malt@low",
+    "base_price": 8
+  },
+  {
+    "id": 45,
+    "key": "malt@mid",
+    "base_price": 11
+  },
+  {
+    "id": 46,
+    "key": "malt@high",
+    "base_price": 28
+  },
+  {
+    "id": 47,
+    "key": "malt@best",
+    "base_price": 66
+  },
+  {
+    "id": 48,
+    "key": "meat@low",
+    "base_price": 17
+  },
+  {
     "id": 49,
-    "key": "yarn@mid",
-    "base_price": 24
+    "key": "meat@mid",
+    "base_price": 28
   },
   {
     "id": 50,
-    "key": "yarn@high",
-    "base_price": 43
+    "key": "meat@high",
+    "base_price": 50
   },
   {
     "id": 51,
-    "key": "yarn@best",
-    "base_price": 84
+    "key": "meat@best",
+    "base_price": 98
   },
   {
     "id": 52,
+    "key": "hides@low",
+    "base_price": 17
+  },
+  {
+    "id": 53,
+    "key": "hides@mid",
+    "base_price": 28
+  },
+  {
+    "id": 54,
+    "key": "hides@high",
+    "base_price": 50
+  },
+  {
+    "id": 55,
+    "key": "hides@best",
+    "base_price": 98
+  },
+  {
+    "id": 56,
+    "key": "leather@low",
+    "base_price": 26
+  },
+  {
+    "id": 57,
+    "key": "leather@mid",
+    "base_price": 44
+  },
+  {
+    "id": 58,
+    "key": "leather@high",
+    "base_price": 79
+  },
+  {
+    "id": 59,
+    "key": "leather@best",
+    "base_price": 154
+  },
+  {
+    "id": 60,
+    "key": "yarn@low",
+    "base_price": 11
+  },
+  {
+    "id": 61,
+    "key": "yarn@mid",
+    "base_price": 18
+  },
+  {
+    "id": 62,
+    "key": "yarn@high",
+    "base_price": 32
+  },
+  {
+    "id": 63,
+    "key": "yarn@best",
+    "base_price": 63
+  },
+  {
+    "id": 64,
+    "key": "cloth@low",
+    "base_price": 16
+  },
+  {
+    "id": 65,
+    "key": "cloth@mid",
+    "base_price": 26
+  },
+  {
+    "id": 66,
+    "key": "cloth@high",
+    "base_price": 47
+  },
+  {
+    "id": 67,
+    "key": "cloth@best",
+    "base_price": 91
+  },
+  {
+    "id": 68,
+    "key": "lumber@low",
+    "base_price": 11
+  },
+  {
+    "id": 69,
+    "key": "lumber@mid",
+    "base_price": 18
+  },
+  {
+    "id": 70,
+    "key": "lumber@high",
+    "base_price": 32
+  },
+  {
+    "id": 71,
+    "key": "lumber@best",
+    "base_price": 63
+  },
+  {
+    "id": 72,
+    "key": "charcoal@low",
+    "base_price": 11
+  },
+  {
+    "id": 73,
+    "key": "charcoal@mid",
+    "base_price": 18
+  },
+  {
+    "id": 74,
+    "key": "charcoal@high",
+    "base_price": 32
+  },
+  {
+    "id": 75,
+    "key": "charcoal@best",
+    "base_price": 63
+  },
+  {
+    "id": 76,
+    "key": "cut_stone@low",
+    "base_price": 8
+  },
+  {
+    "id": 77,
+    "key": "cut_stone@mid",
+    "base_price": 13
+  },
+  {
+    "id": 78,
+    "key": "cut_stone@high",
+    "base_price": 23
+  },
+  {
+    "id": 79,
+    "key": "cut_stone@best",
+    "base_price": 46
+  },
+  {
+    "id": 80,
+    "key": "brick@low",
+    "base_price": 12
+  },
+  {
+    "id": 81,
+    "key": "brick@mid",
+    "base_price": 20
+  },
+  {
+    "id": 82,
+    "key": "brick@high",
+    "base_price": 36
+  },
+  {
+    "id": 83,
+    "key": "brick@best",
+    "base_price": 70
+  },
+  {
+    "id": 84,
+    "key": "iron@low",
+    "base_price": 41
+  },
+  {
+    "id": 85,
+    "key": "iron@mid",
+    "base_price": 68
+  },
+  {
+    "id": 86,
+    "key": "iron@high",
+    "base_price": 122
+  },
+  {
+    "id": 87,
+    "key": "iron@best",
+    "base_price": 238
+  },
+  {
+    "id": 88,
+    "key": "bread@low",
+    "base_price": 8
+  },
+  {
+    "id": 89,
+    "key": "bread@mid",
+    "base_price": 12
+  },
+  {
+    "id": 90,
+    "key": "bread@high",
+    "base_price": 30
+  },
+  {
+    "id": 91,
+    "key": "bread@best",
+    "base_price": 72
+  },
+  {
+    "id": 92,
+    "key": "porridge@low",
+    "base_price": 6
+  },
+  {
+    "id": 93,
+    "key": "porridge@mid",
+    "base_price": 8
+  },
+  {
+    "id": 94,
+    "key": "porridge@high",
+    "base_price": 20
+  },
+  {
+    "id": 95,
+    "key": "porridge@best",
+    "base_price": 48
+  },
+  {
+    "id": 96,
+    "key": "cheese@low",
+    "base_price": 19
+  },
+  {
+    "id": 97,
+    "key": "cheese@mid",
+    "base_price": 27
+  },
+  {
+    "id": 98,
+    "key": "cheese@high",
+    "base_price": 68
+  },
+  {
+    "id": 99,
+    "key": "cheese@best",
+    "base_price": 162
+  },
+  {
+    "id": 100,
+    "key": "salt_fish@low",
+    "base_price": 13
+  },
+  {
+    "id": 101,
+    "key": "salt_fish@mid",
+    "base_price": 18
+  },
+  {
+    "id": 102,
+    "key": "salt_fish@high",
+    "base_price": 45
+  },
+  {
+    "id": 103,
+    "key": "salt_fish@best",
+    "base_price": 108
+  },
+  {
+    "id": 104,
+    "key": "sausage@low",
+    "base_price": 21
+  },
+  {
+    "id": 105,
+    "key": "sausage@mid",
+    "base_price": 30
+  },
+  {
+    "id": 106,
+    "key": "sausage@high",
+    "base_price": 75
+  },
+  {
+    "id": 107,
+    "key": "sausage@best",
+    "base_price": 180
+  },
+  {
+    "id": 108,
+    "key": "pickles@low",
+    "base_price": 6
+  },
+  {
+    "id": 109,
+    "key": "pickles@mid",
+    "base_price": 9
+  },
+  {
+    "id": 110,
+    "key": "pickles@high",
+    "base_price": 23
+  },
+  {
+    "id": 111,
+    "key": "pickles@best",
+    "base_price": 54
+  },
+  {
+    "id": 112,
+    "key": "ale@low",
+    "base_price": 6
+  },
+  {
+    "id": 113,
+    "key": "ale@mid",
+    "base_price": 9
+  },
+  {
+    "id": 114,
+    "key": "ale@high",
+    "base_price": 23
+  },
+  {
+    "id": 115,
+    "key": "ale@best",
+    "base_price": 54
+  },
+  {
+    "id": 116,
     "key": "clothes@low",
     "base_price": 27
   },
   {
-    "id": 53,
+    "id": 117,
     "key": "clothes@mid",
     "base_price": 45
   },
   {
-    "id": 54,
+    "id": 118,
     "key": "clothes@high",
     "base_price": 81
   },
   {
-    "id": 55,
+    "id": 119,
     "key": "clothes@best",
     "base_price": 158
   },
   {
-    "id": 56,
-    "key": "ale@low",
-    "base_price": 7
+    "id": 120,
+    "key": "shoes@low",
+    "base_price": 26
   },
   {
-    "id": 57,
-    "key": "ale@mid",
-    "base_price": 10
+    "id": 121,
+    "key": "shoes@mid",
+    "base_price": 44
   },
   {
-    "id": 58,
-    "key": "ale@high",
-    "base_price": 25
+    "id": 122,
+    "key": "shoes@high",
+    "base_price": 79
   },
   {
-    "id": 59,
-    "key": "ale@best",
-    "base_price": 60
+    "id": 123,
+    "key": "shoes@best",
+    "base_price": 154
   },
   {
-    "id": 60,
-    "key": "cookware@low",
+    "id": 124,
+    "key": "pottery@low",
+    "base_price": 12
+  },
+  {
+    "id": 125,
+    "key": "pottery@mid",
+    "base_price": 20
+  },
+  {
+    "id": 126,
+    "key": "pottery@high",
     "base_price": 36
   },
   {
-    "id": 61,
+    "id": 127,
+    "key": "pottery@best",
+    "base_price": 70
+  },
+  {
+    "id": 128,
+    "key": "cookware@low",
+    "base_price": 41
+  },
+  {
+    "id": 129,
     "key": "cookware@mid",
-    "base_price": 60
+    "base_price": 68
   },
   {
-    "id": 62,
+    "id": 130,
     "key": "cookware@high",
-    "base_price": 108
+    "base_price": 122
   },
   {
-    "id": 63,
+    "id": 131,
     "key": "cookware@best",
-    "base_price": 210
+    "base_price": 238
   },
   {
-    "id": 64,
-    "key": "cart@low",
-    "base_price": 90
-  },
-  {
-    "id": 65,
-    "key": "cart@mid",
-    "base_price": 150
-  },
-  {
-    "id": 66,
-    "key": "cart@high",
-    "base_price": 270
-  },
-  {
-    "id": 67,
-    "key": "cart@best",
-    "base_price": 525
-  },
-  {
-    "id": 68,
-    "key": "wagon@low",
-    "base_price": 300
-  },
-  {
-    "id": 69,
-    "key": "wagon@mid",
-    "base_price": 500
-  },
-  {
-    "id": 70,
-    "key": "wagon@high",
-    "base_price": 900
-  },
-  {
-    "id": 71,
-    "key": "wagon@best",
-    "base_price": 1750
-  },
-  {
-    "id": 72,
-    "key": "porridge@low",
-    "base_price": 5
-  },
-  {
-    "id": 73,
-    "key": "porridge@mid",
-    "base_price": 7
-  },
-  {
-    "id": 74,
-    "key": "porridge@high",
-    "base_price": 18
-  },
-  {
-    "id": 75,
-    "key": "porridge@best",
-    "base_price": 42
-  },
-  {
-    "id": 76,
-    "key": "beans@low",
-    "base_price": 4
-  },
-  {
-    "id": 77,
-    "key": "beans@mid",
-    "base_price": 6
-  },
-  {
-    "id": 78,
-    "key": "beans@high",
+    "id": 132,
+    "key": "candles@low",
     "base_price": 15
   },
   {
-    "id": 79,
-    "key": "beans@best",
-    "base_price": 36
+    "id": 133,
+    "key": "candles@mid",
+    "base_price": 25
   },
   {
-    "id": 80,
-    "key": "vegetables@low",
-    "base_price": 3
-  },
-  {
-    "id": 81,
-    "key": "vegetables@mid",
-    "base_price": 5
-  },
-  {
-    "id": 82,
-    "key": "vegetables@high",
-    "base_price": 13
-  },
-  {
-    "id": 83,
-    "key": "vegetables@best",
-    "base_price": 30
-  },
-  {
-    "id": 84,
-    "key": "cheese@low",
-    "base_price": 13
-  },
-  {
-    "id": 85,
-    "key": "cheese@mid",
-    "base_price": 18
-  },
-  {
-    "id": 86,
-    "key": "cheese@high",
+    "id": 134,
+    "key": "candles@high",
     "base_price": 45
   },
   {
-    "id": 87,
-    "key": "cheese@best",
-    "base_price": 108
+    "id": 135,
+    "key": "candles@best",
+    "base_price": 88
   },
   {
-    "id": 88,
-    "key": "salt_fish@low",
-    "base_price": 10
+    "id": 136,
+    "key": "furniture@low",
+    "base_price": 104
   },
   {
-    "id": 89,
-    "key": "salt_fish@mid",
-    "base_price": 14
+    "id": 137,
+    "key": "furniture@mid",
+    "base_price": 173
   },
   {
-    "id": 90,
-    "key": "salt_fish@high",
-    "base_price": 35
+    "id": 138,
+    "key": "furniture@high",
+    "base_price": 311
   },
   {
-    "id": 91,
-    "key": "salt_fish@best",
-    "base_price": 84
+    "id": 139,
+    "key": "furniture@best",
+    "base_price": 606
   },
   {
-    "id": 92,
-    "key": "spice@low",
-    "base_price": 24
-  },
-  {
-    "id": 93,
-    "key": "spice@mid",
-    "base_price": 40
-  },
-  {
-    "id": 94,
-    "key": "spice@high",
+    "id": 140,
+    "key": "hand_tools@low",
     "base_price": 72
   },
   {
-    "id": 95,
-    "key": "spice@best",
-    "base_price": 140
+    "id": 141,
+    "key": "hand_tools@mid",
+    "base_price": 120
   },
   {
-    "id": 96,
-    "key": "silk@low",
-    "base_price": 54
+    "id": 142,
+    "key": "hand_tools@high",
+    "base_price": 216
   },
   {
-    "id": 97,
-    "key": "silk@mid",
-    "base_price": 90
+    "id": 143,
+    "key": "hand_tools@best",
+    "base_price": 420
   },
   {
-    "id": 98,
-    "key": "silk@high",
-    "base_price": 162
+    "id": 144,
+    "key": "barrels@low",
+    "base_price": 47
   },
   {
-    "id": 99,
-    "key": "silk@best",
-    "base_price": 315
+    "id": 145,
+    "key": "barrels@mid",
+    "base_price": 79
   },
   {
-    "id": 100,
-    "key": "fur@low",
+    "id": 146,
+    "key": "barrels@high",
+    "base_price": 142
+  },
+  {
+    "id": 147,
+    "key": "barrels@best",
+    "base_price": 277
+  },
+  {
+    "id": 148,
+    "key": "cart@low",
+    "base_price": 98
+  },
+  {
+    "id": 149,
+    "key": "cart@mid",
+    "base_price": 163
+  },
+  {
+    "id": 150,
+    "key": "cart@high",
+    "base_price": 293
+  },
+  {
+    "id": 151,
+    "key": "cart@best",
+    "base_price": 571
+  },
+  {
+    "id": 152,
+    "key": "saffra@low",
     "base_price": 30
   },
   {
-    "id": 101,
-    "key": "fur@mid",
+    "id": 153,
+    "key": "saffra@mid",
     "base_price": 50
   },
   {
-    "id": 102,
-    "key": "fur@high",
+    "id": 154,
+    "key": "saffra@high",
     "base_price": 90
   },
   {
-    "id": 103,
-    "key": "fur@best",
+    "id": 155,
+    "key": "saffra@best",
     "base_price": 175
   },
   {
-    "id": 104,
-    "key": "amber@low",
-    "base_price": 36
+    "id": 156,
+    "key": "mirel@low",
+    "base_price": 24
   },
   {
-    "id": 105,
-    "key": "amber@mid",
-    "base_price": 60
+    "id": 157,
+    "key": "mirel@mid",
+    "base_price": 40
   },
   {
-    "id": 106,
-    "key": "amber@high",
-    "base_price": 108
+    "id": 158,
+    "key": "mirel@high",
+    "base_price": 72
   },
   {
-    "id": 107,
-    "key": "amber@best",
-    "base_price": 210
+    "id": 159,
+    "key": "mirel@best",
+    "base_price": 140
   },
   {
-    "id": 108,
-    "key": "pickled_vegetables@low",
-    "base_price": 10
-  },
-  {
-    "id": 109,
-    "key": "pickled_vegetables@mid",
-    "base_price": 14
-  },
-  {
-    "id": 110,
-    "key": "pickled_vegetables@high",
-    "base_price": 35
-  },
-  {
-    "id": 111,
-    "key": "pickled_vegetables@best",
-    "base_price": 84
-  },
-  {
-    "id": 112,
-    "key": "dried_beans@low",
-    "base_price": 9
-  },
-  {
-    "id": 113,
-    "key": "dried_beans@mid",
-    "base_price": 13
-  },
-  {
-    "id": 114,
-    "key": "dried_beans@high",
+    "id": 160,
+    "key": "luneth@low",
     "base_price": 33
   },
   {
-    "id": 115,
-    "key": "dried_beans@best",
-    "base_price": 78
+    "id": 161,
+    "key": "luneth@mid",
+    "base_price": 55
+  },
+  {
+    "id": 162,
+    "key": "luneth@high",
+    "base_price": 99
+  },
+  {
+    "id": 163,
+    "key": "luneth@best",
+    "base_price": 193
+  },
+  {
+    "id": 164,
+    "key": "varn@low",
+    "base_price": 27
+  },
+  {
+    "id": 165,
+    "key": "varn@mid",
+    "base_price": 45
+  },
+  {
+    "id": 166,
+    "key": "varn@high",
+    "base_price": 81
+  },
+  {
+    "id": 167,
+    "key": "varn@best",
+    "base_price": 158
+  },
+  {
+    "id": 168,
+    "key": "elowen@low",
+    "base_price": 36
+  },
+  {
+    "id": 169,
+    "key": "elowen@mid",
+    "base_price": 60
+  },
+  {
+    "id": 170,
+    "key": "elowen@high",
+    "base_price": 108
+  },
+  {
+    "id": 171,
+    "key": "elowen@best",
+    "base_price": 210
+  },
+  {
+    "id": 172,
+    "key": "solith@low",
+    "base_price": 60
+  },
+  {
+    "id": 173,
+    "key": "solith@mid",
+    "base_price": 100
+  },
+  {
+    "id": 174,
+    "key": "solith@high",
+    "base_price": 180
+  },
+  {
+    "id": 175,
+    "key": "solith@best",
+    "base_price": 350
+  },
+  {
+    "id": 176,
+    "key": "argen@low",
+    "base_price": 48
+  },
+  {
+    "id": 177,
+    "key": "argen@mid",
+    "base_price": 80
+  },
+  {
+    "id": 178,
+    "key": "argen@high",
+    "base_price": 144
+  },
+  {
+    "id": 179,
+    "key": "argen@best",
+    "base_price": 280
+  },
+  {
+    "id": 180,
+    "key": "keshite@low",
+    "base_price": 54
+  },
+  {
+    "id": 181,
+    "key": "keshite@mid",
+    "base_price": 90
+  },
+  {
+    "id": 182,
+    "key": "keshite@high",
+    "base_price": 162
+  },
+  {
+    "id": 183,
+    "key": "keshite@best",
+    "base_price": 315
+  },
+  {
+    "id": 184,
+    "key": "dravine@low",
+    "base_price": 42
+  },
+  {
+    "id": 185,
+    "key": "dravine@mid",
+    "base_price": 70
+  },
+  {
+    "id": 186,
+    "key": "dravine@high",
+    "base_price": 126
+  },
+  {
+    "id": 187,
+    "key": "dravine@best",
+    "base_price": 245
+  },
+  {
+    "id": 188,
+    "key": "mythar@low",
+    "base_price": 72
+  },
+  {
+    "id": 189,
+    "key": "mythar@mid",
+    "base_price": 120
+  },
+  {
+    "id": 190,
+    "key": "mythar@high",
+    "base_price": 216
+  },
+  {
+    "id": 191,
+    "key": "mythar@best",
+    "base_price": 420
+  },
+  {
+    "id": 192,
+    "key": "saffra_spice@low",
+    "base_price": 162
+  },
+  {
+    "id": 193,
+    "key": "saffra_spice@mid",
+    "base_price": 270
+  },
+  {
+    "id": 194,
+    "key": "saffra_spice@high",
+    "base_price": 486
+  },
+  {
+    "id": 195,
+    "key": "saffra_spice@best",
+    "base_price": 945
+  },
+  {
+    "id": 196,
+    "key": "luneth_silk@low",
+    "base_price": 192
+  },
+  {
+    "id": 197,
+    "key": "luneth_silk@mid",
+    "base_price": 320
+  },
+  {
+    "id": 198,
+    "key": "luneth_silk@high",
+    "base_price": 576
+  },
+  {
+    "id": 199,
+    "key": "luneth_silk@best",
+    "base_price": 1120
+  },
+  {
+    "id": 200,
+    "key": "varn_cloth@low",
+    "base_price": 186
+  },
+  {
+    "id": 201,
+    "key": "varn_cloth@mid",
+    "base_price": 310
+  },
+  {
+    "id": 202,
+    "key": "varn_cloth@high",
+    "base_price": 558
+  },
+  {
+    "id": 203,
+    "key": "varn_cloth@best",
+    "base_price": 1085
+  },
+  {
+    "id": 204,
+    "key": "solith_jewellery@low",
+    "base_price": 516
+  },
+  {
+    "id": 205,
+    "key": "solith_jewellery@mid",
+    "base_price": 860
+  },
+  {
+    "id": 206,
+    "key": "solith_jewellery@high",
+    "base_price": 1548
+  },
+  {
+    "id": 207,
+    "key": "solith_jewellery@best",
+    "base_price": 3010
+  },
+  {
+    "id": 208,
+    "key": "argen_plate@low",
+    "base_price": 267
+  },
+  {
+    "id": 209,
+    "key": "argen_plate@mid",
+    "base_price": 445
+  },
+  {
+    "id": 210,
+    "key": "argen_plate@high",
+    "base_price": 801
+  },
+  {
+    "id": 211,
+    "key": "argen_plate@best",
+    "base_price": 1558
   }
 ]

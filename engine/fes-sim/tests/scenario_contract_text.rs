@@ -14,7 +14,7 @@ fn scenario(offer: &str, delivery: &str, reward: i64) -> String {
     format!(
         r#"(id: "text", title: "Text", seed: 3, start_node: "{START}", start_coins: 0,
         weeks: 8, objectives: [], events: [
-          (id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "wheat",
+          (id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain",
             quantity: 0, node: "{START}", reward: {reward}, deadline_week: 5, text: {offer:?})]),
           (id: "done", trigger: ContractDone("c1"), fallback_week: 7, effects: [Dialog({delivery:?})])
         ])"#
@@ -62,14 +62,14 @@ fn contract_placeholders_fill_offer_view_and_delivery() {
     let (mut sim, mut script) = setup(&scenario(offer, delivery, 1379));
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 1, &mut events);
-    let expected = format!("0 wheat to {START} by 5: 1379, again 1379.");
+    let expected = format!("0 grain to {START} by 5: 1379, again 1379.");
     assert_eq!(dialog(&events, "offer"), (expected.as_str(), 0));
     assert_eq!(script.contracts[0].text, expected);
     script.accept("c1").unwrap();
     events.clear();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "c1").1, 1379);
-    let expected = format!("Promised 1379, paid 1379; 0 wheat to {START} by 5.");
+    let expected = format!("Promised 1379, paid 1379; 0 grain to {START} by 5.");
     assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
 }
 
@@ -137,7 +137,7 @@ fn delivery_text_reports_partial_and_zero_payments() {
 fn each_delivery_uses_its_own_contract_and_payment() {
     let text = scenario("{reward}", "{good}: {reward}/{paid}", 17).replace(
         "(id: \"done\"",
-        &format!(r#"(id: "offer2", trigger: Week(1), effects: [OfferContract(id: "c2", good: "barley", quantity: 0, node: "{START}", reward: 29, deadline_week: 6, text: "{{reward}}")]),
+        &format!(r#"(id: "offer2", trigger: Week(1), effects: [OfferContract(id: "c2", good: "flour", quantity: 0, node: "{START}", reward: 29, deadline_week: 6, text: "{{reward}}")]),
         (id: "done2", trigger: ContractDone("c2"), fallback_week: 7, effects: [Dialog("{{good}}: {{reward}}/{{paid}}")]),
         (id: "done""#),
     );
@@ -147,8 +147,8 @@ fn each_delivery_uses_its_own_contract_and_payment() {
     script.accept("c2").unwrap();
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 2, &mut events);
-    assert_eq!(dialog(&events, "done"), ("wheat: 17/17", 0));
-    assert_eq!(dialog(&events, "done2"), ("barley: 29/29", 0));
+    assert_eq!(dialog(&events, "done"), ("grain: 17/17", 0));
+    assert_eq!(dialog(&events, "done2"), ("flour: 29/29", 0));
 }
 
 #[test]

@@ -372,6 +372,15 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-137 Industry structure and the 98-good catalogue (free mode, era 1)
+- Date: 2026-11-15
+- Decision: [Confirmed] The industry structure (`docs/superpowers/specs/2026-11-14-industry-structure-design.md`) and the catalogue (`docs/superpowers/specs/2026-11-14-goods-and-tags-design.md`, approved 2026-11-14) replace the old goods and facilities. Free mode now carries 98 goods (53 at era 1; 16, 13 and 16 more at eras 2 to 4) and 81 facility types, with a recipe for every era (`recipe_e1` to `recipe_e4`: ladder x1, x1.5, x2.5, x4, power line at eras 3 and 4). Only era 1 is loaded into a world; later eras load in tests. Goods carry `stage`, `era` and `tags` (`consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`, `made_to_order`). Facilities carry `terrain`: a primary facility stands only on a node with one of its tags, and a specialty raw only on its own `sp_<key>` tag. The `continent` rule and the continental spawn are gone.
+- DEC-016 now reads through `specialties.csv` (`tag,good,kind`): `affinity` tags favour a good as before (four effects), `exclusive` tags (`aether_vein`, the ten `sp_` tags) are the only places their good can be made. The old `smithing` tag is gone.
+- [Draft] Numbers follow catalogue section 4. Where the catalogue left a gap: `cut_stone` and `brick` carry the tag `capital` (their use is the low-level upgrade cost of the structure spec 6.6, so no recipe needs them); `pickles` keeps the `preserved` tag (households keep their garden pickles); the clockmaker takes `mana_wire` in place of `copper` at era 4 (the input budget is 4); specialty raws give 40 a week, as other raws do.
+- Saves from before this change are refused with the data-hash message.
+- Limits: the free-mode world still starts with random producers per node (DEC-076, DEC-069 spirit); long chains (clothes, hand tools) are not guaranteed at the start. Measured in the Task 5 report of the plan `2026-11-15-economy-step3a`.
+- Impact: SYS-PRODUCTION, 02_Data_Formats, specs 2026-11-14 (both)
+
 ### DEC-136 The Rust port's C# reference is 4bf3804
 - Date: 2026-11-04
 - Decision: [Confirmed] The Rust port (spec `docs/superpowers/specs/2026-11-04-rust-web-port-design.md`) takes commit `4bf3804` as its C# reference. From this commit the C# simulation code is frozen; rule changes happen in Rust.

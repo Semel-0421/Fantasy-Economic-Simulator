@@ -96,7 +96,7 @@ fn the_start_coins_come_from_households_that_have_them() {
 #[test]
 fn a_contract_reward_is_paid_by_someone() {
     let events = format!(
-        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "wheat", quantity: 0, node: "{START}", reward: 1000000000000000, deadline_week: 5, text: "")])"#
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 0, node: "{START}", reward: 1000000000000000, deadline_week: 5, text: "")])"#
     );
     let mut sim = build(&scenario_with(5000, "", &events));
     sim.step().expect("step");

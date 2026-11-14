@@ -454,12 +454,12 @@ fn income_tax_does_not_count_a_merchants_loan_or_its_repayment() {
     let mut sim = build_sample(&[]);
     open_books(&mut sim);
     run(&mut sim);
-    let wheat = sim
+    let grain = sim
         .context()
         .services
         .database
-        .try_get_good("wheat", QualityGrade::Mid)
-        .expect("wheat");
+        .try_get_good("grain", QualityGrade::Mid)
+        .expect("grain");
     let agents = sim.world().get::<AgentTable>();
     let loans = sim.world().get::<NpcLoanTable>();
     let a = (0..agents.count())
@@ -473,7 +473,7 @@ fn income_tax_does_not_count_a_merchants_loan_or_its_repayment() {
     agents.cash[a] = -100;
     world
         .get_mut::<CargoTable>()
-        .change(merchant_holder(a as i32), wheat.0, 1_000); // collateral
+        .change(merchant_holder(a as i32), grain.0, 1_000); // collateral
     let profit = |sim: &Simulation| {
         sim.world().get::<AgentTable>().cash[a]
             - sim.world().get::<IncomeTaxState>().merchant_start[a]

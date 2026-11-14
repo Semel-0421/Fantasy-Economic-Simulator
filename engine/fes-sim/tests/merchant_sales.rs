@@ -39,7 +39,7 @@ const DEFAULT: Options = Options {
     same_purse: true,
     bills: false,
     spread: 0,
-    good: "wheat",
+    good: "grain",
     extra: &[],
 };
 

@@ -134,12 +134,12 @@ fn heavy_lobbying_tips_the_review() {
     let found = found_company(&lobbied);
     turn(&mut lobbied, vec![found]);
     calm.step().expect("step");
-    let wheat = lobbied
+    let grain = lobbied
         .context()
         .services
         .database
-        .try_get_good("wheat", QualityGrade::Mid)
-        .expect("wheat");
+        .try_get_good("grain", QualityGrade::Mid)
+        .expect("grain");
     for cmd in [
         lobby(nation, POLICY_TOLLS, 1, 10_000_000, -1),
         lobby(
@@ -147,7 +147,7 @@ fn heavy_lobbying_tips_the_review() {
             POLICY_LICENSED_GOODS,
             1,
             10_000_000,
-            wheat.base_index(),
+            grain.base_index(),
         ),
     ] {
         lobbied.queue(cmd);
@@ -160,7 +160,7 @@ fn heavy_lobbying_tips_the_review() {
     assert!(calm.world().get::<PolicyState>().toll_step[index] < 1);
     let licensed = |sim: &Simulation, n: usize| {
         let p = sim.world().get::<PolicyState>();
-        p.licensed[n * p.base_good_count + wheat.base_index() as usize] != 0
+        p.licensed[n * p.base_good_count + grain.base_index() as usize] != 0
     };
     assert!(licensed(&lobbied, index));
     assert!(policy.lobbying.is_empty(), "spent for the year");
@@ -170,7 +170,7 @@ fn heavy_lobbying_tips_the_review() {
     let may_sell = |sim: &Simulation| {
         player_may_sell(
             sim.context(),
-            wheat.0,
+            grain.0,
             sim.world().get::<PlayerState>().node,
         )
     };
@@ -179,7 +179,7 @@ fn heavy_lobbying_tips_the_review() {
     let other = nation_of(&lobbied, OTHER_NATION_CITY).1;
     assert_eq!(licensed(&lobbied, other), !may_sell(&lobbied));
     place_at(&mut lobbied, CITY, 10_000);
-    let report = turn(&mut lobbied, vec![Box::new(BuyLicense { good: wheat.0 })]);
+    let report = turn(&mut lobbied, vec![Box::new(BuyLicense { good: grain.0 })]);
     assert_eq!(0, count(&report, "CommandRejected"));
     assert!(may_sell(&lobbied));
     assert_eq!(1, lobbied.world().get::<LicenseTable>().count());
@@ -192,8 +192,8 @@ fn license_prices_follow_the_nations_step() {
         .context()
         .services
         .database
-        .try_get_good("iron_tools", QualityGrade::Mid)
-        .expect("iron_tools");
+        .try_get_good("hand_tools", QualityGrade::Mid)
+        .expect("hand_tools");
     place_at(&mut sim, CITY, 0);
     let (_, index) = nation_of(&sim, CITY);
     let price = |sim: &Simulation| {

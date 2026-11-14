@@ -58,7 +58,6 @@ impl GameDatabase {
                     "Tier": f.tier.name(),
                     "Strategic": f.strategic,
                     "CoreOnly": f.core_only,
-                    "Continent": f.continent,
                     "Recipe": recipe(&self.recipes[f.recipe]),
                     "StateOwned": f.state_owned,
                 })

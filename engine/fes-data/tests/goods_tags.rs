@@ -95,7 +95,7 @@ fn old_format_columns_rejected_with_tags() {
 #[test]
 fn old_format_keeps_todays_traits() {
     let db = load(
-        "key,category,base_price,base_demand,requires_license,made_to_order\nwheat,grain,10,0,0,0\nsalt_fish,preserved,12,3,1,1\n",
+        "key,category,base_price,base_demand,requires_license,made_to_order\nwheat,grain,10,0,0,0\nsalt_fish,food,12,3,1,1\n",
     )
     .unwrap();
     let wheat = mid(&db, "wheat");
@@ -108,5 +108,6 @@ fn old_format_keeps_todays_traits() {
     assert!(fish.tags.has(GoodTags::CONSUMER));
     assert!(fish.tags.has(GoodTags::LICENSED) && fish.traits.requires_license);
     assert!(fish.tags.has(GoodTags::MADE_TO_ORDER) && fish.traits.made_to_order);
-    assert!(fish.tags.has(GoodTags::PRESERVED) && fish.traits.is_preserved);
+    // The old format has no category that means 'preserved': the tag exists only in the new format.
+    assert!(!fish.tags.has(GoodTags::PRESERVED) && !fish.traits.is_preserved);
 }

@@ -540,11 +540,19 @@ fn a_node_at_the_cap_is_passed_over_for_the_next_shortest() {
     let (probe, def) = ready(&[], workshop);
     let first = cities(&probe, def);
     assert!(first.len() >= 2);
-    let cap = format!("state.max_per_node,{}", live_at(&probe, first[0]));
-    let (mut sim, def) = ready(&[&cap], workshop);
-    let c = cities(&sim, def);
-    shortage(&mut sim, &[(c[0], 0), (c[1], 500)]);
-    assert_eq!(open(&mut sim), c[1]);
+    // The first city is at the cap; one facility closes at the second, so it has room.
+    let (full, roomy) = (first[0], first[1]);
+    let cap = format!("state.max_per_node,{}", live_at(&probe, full));
+    let (mut sim, _) = ready(&[&cap], workshop);
+    {
+        let f = sim.context_mut().world.get_mut::<FacilityTable>();
+        let closing = (0..f.count())
+            .find(|&i| f.node[i] == roomy && f.level[i] > 0)
+            .expect("a facility at the second city");
+        f.level[closing] = 0;
+    }
+    shortage(&mut sim, &[(full, 0), (roomy, 500)]);
+    assert_eq!(open(&mut sim), roomy);
 }
 
 #[test]
@@ -587,7 +595,7 @@ fn land_project_at(sim: &Simulation, node: i32) -> bool {
         })
 }
 
-/// A new year with nation 0 rich and short of farmland at its first city; the planner runs once.
+/// A new year with nation 0 rich and short of farmland at its first village (a city has no terrain for a farm); the planner runs once.
 fn plan_with_cap(cap: &str) -> (Simulation, i32) {
     let mut sim = build_sample(&[cap]);
     step(&mut sim);
@@ -598,7 +606,7 @@ fn plan_with_cap(cap: &str) -> (Simulation, i32) {
     let nation = sim.context().world.get::<PurseState>().nation_nodes[0].clone();
     let city = *nation
         .iter()
-        .find(|&&n| nodes.level_of(n) == WorldLevel::City)
+        .find(|&&n| nodes.level_of(n) == WorldLevel::Village)
         .unwrap();
     let short: Vec<(i32, i64)> = nation
         .iter()

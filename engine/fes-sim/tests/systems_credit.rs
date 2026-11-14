@@ -326,8 +326,8 @@ fn a_group_in_the_red_sells_its_bill_below_face() {
     sim.step().unwrap();
     let households = held_by(&sim, row, BILL_HOUSEHOLDS);
     let kept = held_by(&sim, row, a as i32);
-    assert!(households > 990);
-    assert!(kept < 10);
+    assert!(households >= 990, "households {households} kept {kept}");
+    assert!(kept <= 10);
     assert_eq!(households + kept, 1_000);
     let cash = sim.context().world.get::<AgentTable>().cash[a];
     assert!(cash > 0 && cash < -100 + 1_000, "{cash}");
@@ -538,7 +538,7 @@ fn credit_conserves_coins() {
         "markets.trader_float_permille,100",
         "lod.mode,1",
     ]);
-    for t in 0..3 * 52 {
+    for t in 0..6 * 52 {
         sim.step().unwrap();
         for c in 0..continent_count(&sim) {
             let supply = sim

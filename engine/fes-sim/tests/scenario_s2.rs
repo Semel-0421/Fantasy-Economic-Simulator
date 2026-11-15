@@ -9,7 +9,7 @@ use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
-const WORKSHOP: i32 = 130;
+const WORKSHOP: i32 = 135;
 const NATION: i32 = -1;
 
 fn s2() -> Simulation {
@@ -23,12 +23,16 @@ fn until(sim: &mut Simulation, w: i32, all: &mut Vec<E>) {
     }
 }
 
-fn buy_workshop(sim: &mut Simulation) {
+/// The toolsmith's group has 1,000 coins, so on the rumour it buys back only a few shares at a time
+/// (the preview refuses 49, accepts about 8): the golden path holds as many as it can sell in one week.
+const GOLDEN_SHARES: i32 = 6;
+
+fn buy_workshop(sim: &mut Simulation, count: i32) {
     order(
         sim,
         Box::new(BuyShare {
             facility: WORKSHOP,
-            count: 49,
+            count,
         }),
     );
 }
@@ -58,14 +62,14 @@ fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
     let mut sim = s2();
     assert_eq!(coins(&sim), 10_000);
     let mut ev = Vec::new();
-    buy_workshop(&mut sim);
+    buy_workshop(&mut sim, GOLDEN_SHARES);
     until(&mut sim, 7, &mut ev);
     assert!(dialogs(&ev).iter().any(|d| d.0 == "rumour"));
     order(
         &mut sim,
         Box::new(SellShare {
             facility: WORKSHOP,
-            count: 49,
+            count: GOLDEN_SHARES,
         }),
     );
     until(&mut sim, 9, &mut ev);
@@ -74,7 +78,11 @@ fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
     ev.extend(finish(&mut sim));
     let s = statement(&sim);
     assert_honest(&s);
-    assert_eq!(paid(&ev, "dividend"), 49 * 10, "dividend presentation");
+    assert_eq!(
+        paid(&ev, "dividend"),
+        i64::from(GOLDEN_SHARES) * 10,
+        "dividend presentation"
+    );
     // 8% of the face still held in week 17 (the weekly payments repay a little principal).
     let coupon = paid(&ev, "coupon");
     assert!(
@@ -82,7 +90,7 @@ fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
         "coupon {coupon}"
     );
     assert_eq!(s.weeks, 22);
-    assert!(s.net_profit >= 3250, "golden must clear 1.3x target: {s:?}");
+    assert!(s.net_profit >= 1300, "golden must clear 1.3x target: {s:?}");
     assert_eq!(ended(&ev), Some((s.net_profit, 2)));
     println!("s2 golden: {s:?}");
 }
@@ -109,7 +117,7 @@ fn scheduled_decisions_are_never_more_than_three_weeks_apart() {
 fn holding_through_the_losses_gives_back_the_gain() {
     let mut sim = s2();
     let mut ev = Vec::new();
-    buy_workshop(&mut sim);
+    buy_workshop(&mut sim, 49);
     until(&mut sim, 7, &mut ev);
     let before = statement(&sim).net_profit;
     until(&mut sim, 8, &mut ev);

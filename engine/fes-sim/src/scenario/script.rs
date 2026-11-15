@@ -1,7 +1,7 @@
 //! Runs a scenario's scripted events at the end of each week: triggers, deadline fallbacks and the
 //! effects, each mapped onto a system that already exists (market modifiers, encounters, shares,
 //! licences, the player's cart and coins).
-use super::defs::{Effect, EventDef, ScenarioDef, Trigger};
+use super::defs::{Effect, EventDef, Goal, ScenarioDef, Trigger};
 use super::rules::ScenarioRules;
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
@@ -74,6 +74,24 @@ impl Keys<'_> {
             .ok_or_else(|| format!("Unknown bond issuer {issuer}."))
     }
 
+    /// Checks the keys a trigger names.
+    pub fn check_trigger(&self, t: &Trigger) -> Result<(), String> {
+        match t {
+            Trigger::PlayerAt(node) => self.node(node).map(|_| ()),
+            Trigger::Holds { good, .. } => self.good(good).map(|_| ()),
+            Trigger::Week(_) | Trigger::ContractDone(_) | Trigger::Never => Ok(()),
+        }
+    }
+
+    /// Checks the keys an objective's goal names.
+    pub fn check_goal(&self, g: &Goal) -> Result<(), String> {
+        match g {
+            Goal::Holds { good, .. } => self.good(good).map(|_| ()),
+            Goal::BackAt { node, .. } => self.node(node).map(|_| ()),
+            Goal::NetProfit(_) | Goal::ContractDone(_) => Ok(()),
+        }
+    }
+
     /// Checks every key and number an effect names.
     pub fn check_effect(&self, e: &Effect) -> Result<(), String> {
         match e {
@@ -131,8 +149,14 @@ impl Script {
     pub fn new(def: &ScenarioDef, ctx: &SimContext, home: usize) -> Result<Self, String> {
         super::contract_text::validate(def)?;
         let keys = Keys(ctx);
+        for event in &def.events {
+            keys.check_trigger(&event.trigger)?;
+        }
         for e in def.events.iter().flat_map(|e| &e.effects) {
             keys.check_effect(e)?;
+        }
+        for objective in &def.objectives {
+            keys.check_goal(&objective.goal)?;
         }
         Ok(Self {
             events: def.events.clone(),

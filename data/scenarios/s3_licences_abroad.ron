@@ -1,33 +1,40 @@
 // Scenario 3 (spec 5.5): licences and trade between nations. Played and tuned in
-// engine/fes-sim/tests/scenario_s3.rs. The full-scale world has no sea routes or ports, so the
-// voyage is overland to the neighbouring nation k0n1 through the continent's hub k0; licences are
-// sold at every town in this scenario (licences_anywhere) so the trip fits its weeks.
+// engine/fes-sim/tests/scenario_s3.rs. The full-scale world has no sea routes and its map is a
+// tree, so the voyage is overland from the home village up through k0n0 and the continent's hub k0
+// down to a town of the neighbouring nation k0n1; licences are sold at every town in this scenario
+// (licences_anywhere). The licensed good is {salt}, a scarce coastal good in k0n1,
+// not jewellery or tools: at era 1 the world makes neither (no market stocks solith_jewellery or
+// hand_tools, even after 40 warm-up weeks), so the scenario licenses a stocked raw good instead.
+// The start village k0n0r0c1v3 is coastal and holds salt. Traders' purses refill only every fourth
+// week and hold little (about 280 coins a nation) except in the yearly week, so the 33-week warm-up
+// puts the 20-week voyage's arrival in that week, when the k0n1 purse holds about 8,000. The yearly
+// policy review that week keeps the licence for {salt} only under some seeds: seed 7 is one (found
+// by scanning seeds 1 to 40). The way back would take 20 more weeks, so there is no return objective.
 (
     id: "s3_licences_abroad",
     title: "Licences and Trade Abroad",
-    intro: "Start in k0n0r0 with 30,000 coins. Buy g19_0 here and sell it in k0n1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0 and k0 to k0n1, then buy that nation's licence for g19_0 before you sell. Return to k0n0r0 by week 24.",
-    seed: 33,
-    start_node: "k0n0r0",
+    intro: "Start in k0n0r0c1v3 with 30,000 coins. Buy {salt} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0c1, k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation's licence for {salt} before you sell.",
+    seed: 7,
+    start_node: "k0n0r0c1v3",
     start_coins: 30000,
-    weeks: 24,
-    warmup_weeks: 4,
+    weeks: 30,
+    warmup_weeks: 33,
     licences_anywhere: true,
-    licensed: [(good: "g19_0", nation: "k0n1")],
+    licensed: [(good: "salt", nation: "k0n1")],
     objectives: [
         (id: "sold_abroad", text: "Earn your first coin of net profit.", goal: NetProfit(1)),
-        (id: "profit", text: "Earn 1,000 coins of net profit after licence costs.", goal: NetProfit(1000)),
-        (id: "home", text: "Return to k0n0r0 by week 24.", goal: BackAt(node: "k0n0r0", after: "abroad")),
+        (id: "profit", text: "Earn 3,000 coins of net profit after licence costs.", goal: NetProfit(3000)),
     ],
     events: [
         (id: "shortage", trigger: Week(1), effects: [
-            PriceShock(node: "k0n1", good: "g19_0", percent: 1000, weeks: 20, text: "k0n1 is short of g19_0 and will pay much more for it over the next few weeks. Traders have limited cash: expect to sell about 40 units a week."),
+            PriceShock(node: "k0n1", good: "salt", percent: 1000, weeks: 30, text: "k0n1 is short of this salt and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week."),
         ]),
-        (id: "road_warning", trigger: PlayerAt("k0"), fallback_week: 12, effects: [
+        (id: "road_warning", trigger: PlayerAt("k0"), fallback_week: 20, effects: [
             Dialog("Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value."),
             Raid(from: "k0", to: "k0n1", loss_permille: 500),
         ]),
-        (id: "abroad", trigger: PlayerAt("k0n1"), fallback_week: 99, effects: [
-            Dialog("Buy the k0n1 licence for g19_0 before selling. Traders cannot buy this good from you without it."),
+        (id: "abroad", trigger: PlayerAt("k0n1r0c0"), fallback_week: 99, effects: [
+            Dialog("Buy the k0n1 licence for this salt before selling. Traders cannot buy this good from you without it."),
         ]),
     ],
 )

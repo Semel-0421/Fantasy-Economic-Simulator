@@ -12,11 +12,10 @@ use fes_sim::commands::trade::BuyGoods;
 use scenario_play::*;
 
 #[test]
-#[ignore = "Task 7 rewrites the scenarios"]
 fn repeated_previews_with_queued_orders_change_nothing() {
     let (mut sim, _) = allocations::measure("build scenario", || start(def("s3_licences_abroad")));
     let initial_probe = BuyGoods {
-        good: good(&sim, "g19_0"),
+        good: good(&sim, "salt"),
         quantity: 5,
         pay_from_deposit: false,
     };
@@ -24,7 +23,7 @@ fn repeated_previews_with_queued_orders_change_nothing() {
         allocations::measure("first preview", || sim.preview_queued(&initial_probe));
     println!("preview retained bytes: {retained}");
     order(&mut sim, Box::new(BuyTradeLicense { kind: -1 }));
-    let g = good(&sim, "g19_0");
+    let g = good(&sim, "salt");
     for _ in 0..3 {
         buy(&mut sim, g, 10);
     }
@@ -35,7 +34,7 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     };
     let (hash, _) = allocations::measure("world hash", || sim.world_hash());
     println!("preview_fullscale hash: {hash}");
-    assert_eq!(hash, 1_121_562_210_749_400_463);
+    assert_eq!(hash, 11_590_721_516_613_622_098);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

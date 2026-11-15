@@ -365,3 +365,45 @@ fn company_orders_and_a_coupon_move_money_without_making_any() {
         .build();
     assert!(built.is_err(), "unknown issuer");
 }
+
+/// The message of the build error of a scenario text, or `None` when it builds.
+fn build_error(objectives: &str, events: &str, header_extra: &str) -> Option<String> {
+    let text =
+        scenario(objectives, events).replacen("weeks: 8,", &format!("weeks: 8, {header_extra}"), 1);
+    let def = ScenarioDef::parse(&text).expect("parse");
+    let source = FileDataSource::new(data_dir());
+    SimulationBuilder::from_data(&source, 1)
+        .expect("builder")
+        .scenario(def)
+        .build()
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// A key the loaded catalogue does not have (an old synthetic good such as `g6_0`) fails the
+/// scenario's build with a message that names it, wherever the scenario uses it.
+#[test]
+fn scenario_unknown_key_names_it() {
+    let offer = r#"(id: "o", trigger: Week(1), effects: [OfferContract(id: "c", good: "g6_0", quantity: 1, node: "aur_n1_r1_c1", reward: 1, deadline_week: 4, text: "")])"#;
+    let holds =
+        r#"(id: "h", trigger: Holds(good: "g6_0", quantity: 1), fallback_week: 3, effects: [])"#;
+    let at = r#"(id: "a", trigger: PlayerAt("g6_0"), fallback_week: 3, effects: [])"#;
+    let goal_good = r#"(id: "g", text: "x", goal: Holds(good: "g6_0", quantity: 1))"#;
+    let goal_node = r#"(id: "g", text: "x", goal: BackAt(node: "g6_0", after: "a"))"#;
+    let cases = [
+        ("", offer, ""),
+        ("", holds, ""),
+        ("", at, ""),
+        (goal_good, "", ""),
+        (goal_node, "", ""),
+        ("", "", r#"licensed: [(good: "g6_0", nation: "aur_n1")],"#),
+    ];
+    for (objectives, events, extra) in cases {
+        let error = build_error(objectives, events, extra);
+        assert!(
+            error.as_deref().is_some_and(|e| e.contains("g6_0")),
+            "{objectives}{events}{extra} -> {error:?}"
+        );
+    }
+    assert_eq!(build_error("", "", ""), None, "a plain scenario builds");
+}

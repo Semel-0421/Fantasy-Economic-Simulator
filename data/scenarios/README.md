@@ -9,7 +9,7 @@ web build serves them next to the game's CSV data; the app passes a file's text 
 `WasmSim.new_scenario(files, text)`.
 
 **Keys.** Places are map node keys (`map_nodes.csv`), goods are base good keys (`goods.csv`, the middle
-grade is used). Companies are facility row numbers of the scenario's seeded world. A key the world does
+grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world. A key the world does
 not know fails the scenario's build.
 
 ## Shape
@@ -114,7 +114,7 @@ Substitution is deterministic and uses plain decimal integers without grouping s
 | --- | --- |
 | `{reward}` | The contract's promised `reward`, unchanged by a short payment |
 | `{paid}` | The amount actually paid by delivery, including a partial payment or zero |
-| `{good}` | The contract's base good key, e.g. `grain` or `g6_0` |
+| `{good}` | The contract's base good key, e.g. `grain` or `salt` |
 | `{qty}` | The contract's `quantity` |
 | `{dest}` | The destination node key from the contract's `node` |
 | `{deadline}` | The scenario-relative, 1-based `deadline_week` |
@@ -158,7 +158,7 @@ the delivery dialog now also states both amounts, including a zero payment.
 money at week 0 (the full-scale world starts empty). `protected_opening` (spec 5.3): the first
 purchase is noted (good and unit price); the first sale of that good is paid at least 1.5 times that
 price, wherever it is sold. The opening ends with the player's first sale of anything.
-`licensed: [(good: "g19_0", nation: "k0n1")]` makes those base goods need that nation's licence to be
+`licensed: [(good: "salt", nation: "k0n1")]` makes those base goods need that nation's licence to be
 sold there from the start (the shipped data licenses none). `licences_anywhere: true` sells goods and
 trade licences at every town of a nation, not only at its core towns.
 

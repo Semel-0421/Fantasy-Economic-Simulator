@@ -4,7 +4,7 @@
 //! recipe's weekly need and the market of its own cell cannot cover a week of it (stock below the
 //! need), so the market comes first (spec 6.7) and the board covers the shortfall. It asks for
 //! what tops the store up to that many weeks, less what it already asked for.
-use super::settle;
+use super::{settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::production::job::capacity_output;
@@ -12,6 +12,7 @@ use crate::agents::production::lines::{Lines, INPUT_LINE};
 use crate::agents::production::lines_of;
 use crate::agents::{FacilityTable, InputStore};
 use crate::context::SimContext;
+use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -22,7 +23,11 @@ use std::sync::Arc;
 const SYSTEM_ID: &str = "agents.requests";
 
 /// Posts and raises requests after production, once the week's stocks are known.
-pub struct RequestSystem;
+#[derive(Default)]
+pub struct RequestSystem {
+    /// The household necessity curve, kept across weeks (town posting).
+    curve: CurveMemo,
+}
 
 impl System for RequestSystem {
     fn id(&self) -> &'static str {
@@ -44,6 +49,7 @@ impl System for RequestSystem {
         let lines = lines_of(ctx);
         raise_rewards(ctx, &db, &lines);
         post_requests(ctx, &db, &lines, turn);
+        town::post_towns(ctx, &db, &mut self.curve, turn);
         Ok(())
     }
 }
@@ -159,6 +165,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
     for r in 0..ctx.world.get::<RequestBoard>().len() {
         let q = ctx.world.get::<RequestBoard>().requests()[r];
         let Poster::Facility(f) = q.poster else {
+            town::raise_reward(ctx, db, r);
             continue;
         };
         if q.closed || q.open == 0 || q.reserved > 0 {

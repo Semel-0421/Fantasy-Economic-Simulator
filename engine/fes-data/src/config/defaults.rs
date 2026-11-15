@@ -511,6 +511,9 @@ impl SimulationConfig {
         c.request_start_premium_permille = 100;
         c.request_weekly_rise_permille = 50;
         c.request_facility_upkeep_floor_weeks = 4;
+        c.request_town_short_permille = 700;
+        c.request_town_short_weeks = 2;
+        c.request_town_cap_permille = 2000;
         c
     }
 }

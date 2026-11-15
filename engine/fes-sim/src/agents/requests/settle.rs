@@ -4,24 +4,33 @@
 use super::{Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::nobles::NobleState;
 use crate::agents::{FacilityTable, InputStore};
+use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::world::WorldState;
 
 /// Coins go back to the poster that escrowed them.
-fn credit_poster(world: &mut WorldState, poster: Poster, node: i32, coins: i64) {
+fn credit_poster(world: &mut WorldState, refund: &Refund) {
+    let (poster, node, coins) = (refund.poster, refund.node, refund.coins);
     if coins == 0 {
         return;
     }
     match poster {
         Poster::Facility(f) => world.get_mut::<FacilityTable>().cash[f as usize] += coins,
-        // The purse of the house that holds the node (a town's requests come with Task 4).
-        Poster::Town(_) => world.get_mut::<NobleState>().cash[node as usize] += coins,
+        // Back to the house whose purse paid, whoever holds the fief now.
+        Poster::Town(_) => {
+            let house = if refund.payer >= 0 {
+                refund.payer
+            } else {
+                node
+            };
+            world.get_mut::<NobleState>().cash[house as usize] += coins;
+        }
     }
 }
 
 fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
     for r in &refunds {
-        credit_poster(world, r.poster, r.node, r.coins);
+        credit_poster(world, r);
     }
     announce_refunds(events, turn, refunds);
 }
@@ -87,7 +96,7 @@ pub struct Delivery {
 }
 
 /// Delivers `qty` units of request `r`: the goods go to the poster (a facility's input store; a
-/// town's goods go to its market, which the caller of a town request handles) and the escrow pays
+/// town's goods go to its market's stock) and the escrow pays
 /// out. The caller credits `coins` to the deliverer's cash. Units a full store refuses are not
 /// taken from the request: they stay open and `overflow` tells the caller to keep them.
 pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
@@ -103,7 +112,17 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
             let spill = world.get_mut::<InputStore>().add(f as usize, q.good, want);
             (want - spill, spill)
         }
-        Poster::Town(_) => (want, 0),
+        Poster::Town(node) => {
+            let markets = world.get_mut::<MarketStore>();
+            match markets.try_find_cell(node as usize, q.good) {
+                Some(cell) => {
+                    let stock = i64::from(markets.stock[cell]) + want;
+                    markets.stock[cell] = MarketStore::clamp_to_non_negative_int(stock);
+                    (want, 0)
+                }
+                None => (0, want),
+            }
+        }
     };
     let coins = world.get_mut::<RequestBoard>().deliver(r, units);
     Delivery {

@@ -236,3 +236,30 @@ fn pay_aid(state: &mut NobleState, config: &SimulationConfig, vassal: usize) {
     state.cash[lord as usize] += aid;
     state.protection_owed[vassal] = config.noble_protection_share.mul_int(aid);
 }
+
+/// The node whose house pays for the town at `node` (economy-flow spec 6.2): the house seated
+/// there, else the nearest lord up the chain whose purse holds coins. A city's house is its holder
+/// (the royal house for the capital); a village's is its own noble. `None` when none has money.
+pub fn fief_purse(nobles: &NobleState, node: i32) -> Option<i32> {
+    let n = node as usize;
+    let mut house = match nobles.city_holder.get(n) {
+        Some(&holder) if holder >= 0 => holder,
+        _ => node,
+    };
+    // The chain is a few links long; the bound only guards a map with a cycle.
+    for _ in 0..nobles.cash.len() {
+        if nobles.cash[house as usize] > 0 {
+            return Some(house);
+        }
+        house = nobles.lord[house as usize];
+        if house < 0 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Takes `coins` out of the purse of the house at `node` (the caller escrows them).
+pub fn debit_house(nobles: &mut NobleState, node: i32, coins: i64) {
+    nobles.cash[node as usize] -= coins;
+}

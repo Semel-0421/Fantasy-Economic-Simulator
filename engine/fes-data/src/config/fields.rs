@@ -389,4 +389,7 @@ config_fields! {
     request_start_premium_permille: i32,
     request_weekly_rise_permille: i32,
     request_facility_upkeep_floor_weeks: i32,
+    request_town_short_permille: i32,
+    request_town_short_weeks: i32,
+    request_town_cap_permille: i32,
 }

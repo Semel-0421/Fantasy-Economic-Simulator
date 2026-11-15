@@ -32,6 +32,19 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "request.facility_upkeep_floor_weeks",
         c.request_facility_upkeep_floor_weeks,
     )?;
+    c.request_town_short_permille =
+        r.int("request.town_short_permille", c.request_town_short_permille)?;
+    c.request_town_short_weeks = r.int("request.town_short_weeks", c.request_town_short_weeks)?;
+    c.request_town_cap_permille =
+        r.int("request.town_cap_permille", c.request_town_cap_permille)?;
+    if c.request_town_short_permille < 0
+        || c.request_town_short_weeks < 1
+        || c.request_town_cap_permille < 1000
+    {
+        return Err(bad(
+            "config.csv: request town short share needs >= 0, short weeks >= 1 and the cap >= 1000 permille.",
+        ));
+    }
     if c.request_reach_turns < 0
         || c.request_deadline_weeks < 1
         || c.request_start_premium_permille < 0

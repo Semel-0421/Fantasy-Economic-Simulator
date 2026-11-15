@@ -10,7 +10,7 @@ mod job_coins;
 mod job_sales;
 mod job_search;
 mod job_trip;
-mod needs;
+pub(crate) mod needs;
 mod state;
 mod statics;
 mod system;

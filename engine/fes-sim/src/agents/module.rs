@@ -63,7 +63,7 @@ impl Module for AgentsModule {
         b.add_system(Box::new(super::TravelSystem))?;
         b.add_system(Box::new(super::MerchantSystem::default()))?;
         b.add_system(Box::new(super::ProductionSystem))?;
-        b.add_system(Box::new(super::requests::RequestSystem))?;
+        b.add_system(Box::new(super::requests::RequestSystem::default()))?;
         b.add_system(Box::new(super::HouseholdSpendingSystem))?;
         b.add_system(Box::new(super::HomeSurplusSystem))?;
         b.add_system(Box::new(super::bank_system::BankSystem))?;

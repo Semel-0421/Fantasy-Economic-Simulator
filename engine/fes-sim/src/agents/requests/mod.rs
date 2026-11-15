@@ -12,6 +12,7 @@
 //! entry with `open = reserved = 0` until that sweep.
 pub mod post;
 pub mod settle;
+pub mod town;
 
 use crate::world::Component;
 use crate::world::RoadDistances;
@@ -47,6 +48,9 @@ pub struct Request {
     pub posted: i32,
     pub deadline: i32,
     pub escrow: i64,
+    /// The node of the noble house whose purse paid the escrow of a town's request (refunds go back
+    /// there, whoever holds the fief by then); -1 for a facility's request.
+    pub payer: i32,
     /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
     /// event published; the entry waits for the sweep.
     pub closed: bool,
@@ -79,8 +83,15 @@ impl Request {
             posted: n.posted,
             deadline: n.deadline,
             escrow: n.reward * n.quantity,
+            payer: -1,
             closed: false,
         }
+    }
+
+    /// The same request, its escrow paid by the house at `node`.
+    pub fn paid_by(mut self, node: i32) -> Self {
+        self.payer = node;
+        self
     }
 
     /// Units not yet delivered.
@@ -98,6 +109,8 @@ impl Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refund {
     pub poster: Poster,
+    /// The paying house of a town's request (see `Request::payer`).
+    pub payer: i32,
     pub node: i32,
     pub good: i32,
     pub coins: i64,
@@ -110,6 +123,9 @@ pub struct RequestBoard {
     requests: Vec<Request>,
     /// Player-owned facilities (by row, ascending) that post requests. Default: none.
     opted_in: Vec<i32>,
+    /// Weeks in a row a market's necessity stayed short, as `(node, good, weeks)` sorted by node
+    /// and good; only cells short now are listed (see `town`).
+    short_streaks: Vec<(i32, i32, i32)>,
 }
 
 impl RequestBoard {
@@ -201,6 +217,18 @@ impl RequestBoard {
         coins
     }
 
+    /// The weeks in a row the necessity `good` has been short at `node`.
+    pub fn short_weeks(&self, node: i32, good: i32) -> i32 {
+        self.short_streaks
+            .binary_search_by_key(&(node, good), |&(n, g, _)| (n, g))
+            .map_or(0, |i| self.short_streaks[i].2)
+    }
+
+    /// Replaces the streaks (sorted by node and good).
+    pub(crate) fn set_short_streaks(&mut self, streaks: Vec<(i32, i32, i32)>) {
+        self.short_streaks = streaks;
+    }
+
     /// Whether a player-owned facility posts requests.
     pub fn is_opted_in(&self, facility: i32) -> bool {
         self.opted_in.binary_search(&facility).is_ok()
@@ -230,6 +258,7 @@ impl RequestBoard {
                 q.closed = true;
                 out.push(Refund {
                     poster: q.poster,
+                    payer: q.payer,
                     node: q.node,
                     good: q.good,
                     coins,
@@ -255,6 +284,7 @@ impl RequestBoard {
             q.closed = true;
             out.push(Refund {
                 poster: q.poster,
+                payer: q.payer,
                 node: q.node,
                 good: q.good,
                 coins,
@@ -311,7 +341,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -330,14 +360,21 @@ impl Component for RequestBoard {
             let _ = w.write_i32(q.deadline);
             let _ = w.write_i64(q.escrow);
             let _ = w.write_u8(u8::from(q.closed));
+            let _ = w.write_i32(q.payer);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
             let _ = w.write_i32(f);
         }
+        let _ = w.write_i32(self.short_streaks.len() as i32);
+        for &(node, good, weeks) in &self.short_streaks {
+            let _ = w.write_i32(node);
+            let _ = w.write_i32(good);
+            let _ = w.write_i32(weeks);
+        }
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let count = r.read_i32()?;
         if count < 0 {
             return Err(IoError::InvalidLength);
@@ -366,6 +403,7 @@ impl Component for RequestBoard {
                 deadline: r.read_i32()?,
                 escrow: r.read_i64()?,
                 closed: r.read_u8()? != 0,
+                payer: if version >= 2 { r.read_i32()? } else { -1 },
             });
         }
         let opted = r.read_i32()?;
@@ -375,6 +413,17 @@ impl Component for RequestBoard {
         self.opted_in.clear();
         for _ in 0..opted {
             self.opted_in.push(r.read_i32()?);
+        }
+        self.short_streaks.clear();
+        if version >= 2 {
+            let streaks = r.read_i32()?;
+            if streaks < 0 {
+                return Err(IoError::InvalidLength);
+            }
+            for _ in 0..streaks {
+                self.short_streaks
+                    .push((r.read_i32()?, r.read_i32()?, r.read_i32()?));
+            }
         }
         Ok(())
     }

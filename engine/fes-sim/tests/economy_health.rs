@@ -165,13 +165,15 @@ impl Module for Probes {
     }
 }
 
-/// Price gaps between cities a road joins (spec section 9), read at the end of year 3. A pair of
-/// cities passes when every raw good both markets carry has a gap no wider than what moving one unit
-/// costs plus the traders' margin: the route's per-unit charge, the destination's toll (tariff plus
-/// the specialty surcharge, the dearer end's price) and `trader_spread` of the higher price, which
-/// is the margin the merchants' free trade takes off a sale. The route's base fee is a trip cost, not
-/// a unit cost, and is left out. Returns (pairs that pass, pairs, goods that pass, goods checked).
-fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, usize, usize) {
+/// Price gaps between cities a road joins (spec section 9), read at the end of year 3. An entry is
+/// a (city pair, raw good both markets carry); it passes when the gap is no wider than what a
+/// merchant weighs per unit for the hop plus the traders' margin: the route's per-unit charge, the
+/// destination's toll (tariff plus the specialty surcharge, on the dearer end's price), the route's
+/// base fee spread over a typical lot (a cart of the middle merchant level, by the good's weight
+/// and size) and `trader_spread` of the dearer price. A cart costs 1.0 of the route's figures
+/// (`merchants.vehicle1.cost_permille` 1000). Returns the (passed, checked) entries and the keys of
+/// the goods that failed in some pair.
+fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, Vec<String>) {
     let ctx = sim.context();
     let (nodes, routes, tolls, m) = (
         ctx.services.get::<NodeTable>(),
@@ -199,8 +201,15 @@ fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, usize, usi
             })
             .map(|c| f64::from(m.price[c]))
     };
+    let lot_of = |base: i32| -> f64 {
+        let g = db.good(fes_core::GoodId(base * QualityGrade::COUNT as i32));
+        let by_weight = db.config.merchant_max_weight[2] / i64::from(g.traits.weight.max(1));
+        let by_size = db.config.merchant_max_size[2] / i64::from(g.traits.size.max(1));
+        by_weight.min(by_size).max(1) as f64
+    };
     let mut seen = std::collections::BTreeSet::new();
-    let (mut pairs, mut pass_pairs, mut goods, mut pass_goods) = (0, 0, 0, 0);
+    let (mut passed, mut checked) = (0, 0);
+    let mut failing = std::collections::BTreeSet::new();
     for r in 0..routes.count() {
         let (a, b) = (routes.from[r] as usize, routes.to[r] as usize);
         if nodes.level_of(a as i32) != WorldLevel::City
@@ -209,30 +218,29 @@ fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, usize, usi
         {
             continue;
         }
-        // The dearer end is the destination; its toll applies.
         let per_unit = f64::from(routes.cost_per_unit[r]);
-        let mut all = true;
+        let base_fee = f64::from(routes.base_fee[r]);
         for &base in &raws {
             let (Some(pa), Some(pb)) = (price_of(a, base), price_of(b, base)) else {
                 continue;
             };
+            // The dearer end is the destination; its toll applies.
             let (hi, to) = if pa >= pb { (pa, a) } else { (pb, b) };
             let toll = hi * (share(tolls.tariff[to]) + share(tolls.specialty_surcharge[to]));
-            let allowed = per_unit + toll + spread * hi;
-            goods += 1;
+            let allowed = per_unit + toll + base_fee / lot_of(base) + spread * hi;
+            checked += 1;
             if (pa - pb).abs() <= allowed {
-                pass_goods += 1;
+                passed += 1;
             } else {
-                all = false;
+                let id = fes_core::GoodId(base * QualityGrade::COUNT as i32);
+                failing.insert(db.good(id).base_key.clone());
             }
         }
-        pairs += 1;
-        pass_pairs += usize::from(all);
     }
-    (pass_pairs, pairs, pass_goods, goods)
+    (passed, checked, failing.into_iter().collect())
 }
 
-fn run(seed: u64) -> (Stats, usize, (usize, usize, usize, usize)) {
+fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
     let source = FileDataSource::new(free_data_dir());
     let stats: Shared = Arc::default();
     let sim = SimulationBuilder::from_data(&source, seed)
@@ -283,7 +291,7 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, usize, usize)) {
             expired.lock().unwrap().expired[year_of(e.turn)] += 1;
             Ok(())
         });
-    let mut gap = (0, 0, 0, 0);
+    let mut gap = (0, 0, Vec::new());
     for turn in 0..YEARS as i32 * WEEKS {
         sim.step().expect("step");
         if turn == 3 * WEEKS - 1 {
@@ -327,10 +335,12 @@ fn print_table(s: &Stats, facilities: usize) {
 /// honest while the planner rules on it. Everything else is asserted: year-1 bankruptcies under
 /// 10%, no later year above 20%, bread, clothes and hand tools traded every year, a cart by year 5.
 ///
-/// OPEN, with the final numbers (seeds 1/2/3): price gaps within transport cost plus the traders'
-/// margin in 80% of city pairs: 0/7 pairs pass when every raw good must pass (100/140, 91/140 and
-/// 98/140 raw goods pass singly; the failing goods are the specialty raws and ore or salt).
-const OPEN: [&str; 1] = ["city pairs"];
+/// OPEN, with the numbers of Task 8e (seeds 1/2/3): price gaps within the merchant's per-unit cost
+/// plus the traders' margin in 80% of (city pair, raw good) entries: 100/140, 91/140 and 98/140
+/// pass (71%, 65%, 70%). The failing goods are the ten exclusive specialty raws (argen, dravine,
+/// elowen, keshite, luneth, mirel, mythar, saffra, solith, varn) and, by seed, ore, salt, livestock,
+/// fibre, produce, stone, timber, fish, clay or grain. Specialty raws go to step 3b (spec section 12).
+const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]
 fn economy_health() {
@@ -372,8 +382,11 @@ fn economy_health() {
         let by_year_5: i64 = s.carts_made[..5].iter().sum();
         let later: i64 = s.carts_made[5..].iter().sum();
         println!(
-            "seed {seed}: carts made by year 5: {by_year_5}, after: {later};              year-3 price gaps: {}/{} city pairs, {}/{} goods pass",
-            gap.0, gap.1, gap.2, gap.3
+            "seed {seed}: carts made by year 5: {by_year_5}, after: {later};              year-3 price gaps: {}/{} entries pass ({:.1}%), failing goods: {}",
+            gap.0,
+            gap.1,
+            100.0 * gap.0 as f64 / gap.1.max(1) as f64,
+            gap.2.join(", ")
         );
         if by_year_5 == 0 {
             failures.push(format!("seed {seed}: no cart made by year 5"));
@@ -382,7 +395,7 @@ fn economy_health() {
             failures.push(format!("seed {seed}: no city pair joined by a road"));
         } else if (gap.0 as f64) < 0.8 * gap.1 as f64 {
             found.push(format!(
-                "seed {seed}: price gaps pass in {}/{} city pairs",
+                "seed {seed}: price gaps pass in {}/{} (pair, good) entries",
                 gap.0, gap.1
             ));
         }

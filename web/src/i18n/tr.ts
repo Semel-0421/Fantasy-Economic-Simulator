@@ -245,5 +245,17 @@ export const tr = {
   "map.fit": "Haritayı sığdır",
   "map.description": "Dünya haritası. Artı ve eksi yakınlaştırır; sıfır tüm dünyayı gösterir. Klavyeyle yolculuk için aşağıdan bir rota seç.",
   "main.saved-slot": "Kaydedildi: yuva {slot}.",
+  "requests.title": "İstekler",
+  "requests.none": "Erişimde istek yok.",
+  "requests.row": "{place} şehrinde {open} {good} isteniyor: tanesi {reward} sikke, hafta {deadline} sonuna kadar, {turns} hf uzakta",
+  "requests.take": "Al",
+  "requests.units": "Alınacak adet",
+  "requests.lot-queued": "Parti sipariş edildi: {lot}.",
+  "requests.your-lot": "Partin",
+  "requests.no-lot": "Elinde parti yok. Malları teslim etmek için isteği veren şehre götür.",
+  "requests.bond": "Tutulan teminat: {coins} sikke",
+  "requests.facilities": "Tesislerin",
+  "requests.start-posting": "{place} şehrinde istek yayınla",
+  "requests.stop-posting": "{place} şehrinde istek yayınlamayı bırak",
   "credits.machine-translations": "İngilizce ve Korece dışındaki çeviriler makine çevirisidir ve gözden geçirilmemiştir."
 } satisfies Catalogue;

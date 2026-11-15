@@ -245,5 +245,17 @@ export const pcm = {
   "map.fit": "Make map fit",
   "map.description": "World map. Plus and minus dey zoom; zero go show the whole world. Pick one route for down to travel with keyboard.",
   "main.saved-slot": "E don save for slot {slot}.",
+  "requests.title": "Request dem",
+  "requests.none": "No request dey within reach.",
+  "requests.row": "{open} {good} dey wanted for {place}: {reward} coins each, before week {deadline}, {turns} wk away",
+  "requests.take": "Take",
+  "requests.units": "How many to take",
+  "requests.lot-queued": "Lot don order: {lot}.",
+  "requests.your-lot": "Your lot",
+  "requests.no-lot": "You no get lot. Carry the goods go the town wey post am make you deliver.",
+  "requests.bond": "Bond wey dem hold: {coins} coins",
+  "requests.facilities": "Your facilities",
+  "requests.start-posting": "Post requests for {place}",
+  "requests.stop-posting": "Stop to post requests for {place}",
   "credits.machine-translations": "All di translation wey no be English and Korean na machine do am, nobody check am."
 } satisfies Catalogue;

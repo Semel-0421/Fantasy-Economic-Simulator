@@ -245,5 +245,17 @@ export const vi = {
   "map.fit": "Vừa bản đồ",
   "map.description": "Bản đồ thế giới. Phím cộng và trừ để phóng to, thu nhỏ; số 0 hiện toàn bộ thế giới. Chọn một tuyến bên dưới để di chuyển bằng bàn phím.",
   "main.saved-slot": "Đã lưu vào ô {slot}.",
+  "requests.title": "Yêu cầu",
+  "requests.none": "Không có yêu cầu nào trong tầm với.",
+  "requests.row": "Cần {open} {good} tại {place}: {reward} xu mỗi cái, trước tuần {deadline}, cách {turns} tuần",
+  "requests.take": "Nhận",
+  "requests.units": "Số lượng nhận",
+  "requests.lot-queued": "Đã đặt lô hàng: {lot}.",
+  "requests.your-lot": "Lô hàng của bạn",
+  "requests.no-lot": "Bạn chưa giữ lô nào. Hãy mang hàng đến thị trấn đã đăng yêu cầu để giao.",
+  "requests.bond": "Tiền đặt cọc đang giữ: {coins} xu",
+  "requests.facilities": "Cơ sở của bạn",
+  "requests.start-posting": "Đăng yêu cầu tại {place}",
+  "requests.stop-posting": "Ngừng đăng yêu cầu tại {place}",
   "credits.machine-translations": "Các bản dịch ngoài tiếng Anh và tiếng Hàn là dịch máy và chưa được kiểm tra."
 } satisfies Catalogue;

@@ -245,5 +245,17 @@ export const ru = {
   "map.fit": "Вписать карту",
   "map.description": "Карта мира. Плюс и минус меняют масштаб; ноль показывает весь мир. Чтобы путешествовать с клавиатуры, выберите маршрут ниже.",
   "main.saved-slot": "Сохранено в ячейку {slot}.",
+  "requests.title": "Заказы",
+  "requests.none": "В пределах досягаемости нет заказов.",
+  "requests.row": "{place}: нужно {open} {good}, по {reward} монет за штуку, до недели {deadline}, в пути {turns} нед.",
+  "requests.take": "Взять",
+  "requests.units": "Сколько взять",
+  "requests.lot-queued": "Партия заказана: {lot}.",
+  "requests.your-lot": "Ваша партия",
+  "requests.no-lot": "У вас нет партии. Привезите товар в город, который его заказал, чтобы сдать.",
+  "requests.bond": "Удержанный залог: {coins} монет",
+  "requests.facilities": "Ваши предприятия",
+  "requests.start-posting": "Размещать заказы: {place}",
+  "requests.stop-posting": "Не размещать заказы: {place}",
   "credits.machine-translations": "Переводы, кроме английского и корейского, сделаны машиной и не проверены."
 } satisfies Catalogue;

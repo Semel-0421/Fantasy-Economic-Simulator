@@ -39,6 +39,8 @@ export const playerCommandSchema = tag({
   Travel: obj({ destination: num, guards: bool, insurance: bool }),
   BuyVentureShare: obj({ venture: num, count: num }),
   SellVentureShare: obj({ venture: num, count: num }),
+  TakeRequest: obj({ request: num, quantity: num }),
+  SetFacilityRequests: obj({ facility: num, on: bool }),
 });
 export type PlayerCommand = Infer<typeof playerCommandSchema>;
 
@@ -192,6 +194,19 @@ export const viewSchemas = {
     routes: arr(obj({ from: num, to: num, turns: num, terrain: num })),
   }),
   goods: arr(obj({ id: num, key: str, base_price: num })),
+  /**
+   * The request board as the player sees it: the requests within reach (id is stable across weeks;
+   * poster_kind 0 a facility, 1 a town), the lot the player holds (same fields as a scenario
+   * contract, reward a coin per unit, plus the bond) and the player's facilities with their
+   * posting switch.
+   */
+  requests: obj({
+    requests: arr(
+      obj({ id: num, node: num, good: num, min_grade: num, open: num, reward: num, deadline: num, turns_away: num, poster_kind: num }),
+    ),
+    lot: opt(obj({ id: num, good: num, quantity: num, node: num, reward: num, deadline_week: num, bond: num })),
+    facilities: arr(obj({ facility: num, node: num, on: bool })),
+  }),
   /** The scenario results statement (null in free mode); coins of the start continent. */
   results: opt(
     obj({

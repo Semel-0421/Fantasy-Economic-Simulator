@@ -245,5 +245,17 @@ export const fr = {
   "map.fit": "Ajuster la carte",
   "map.description": "Carte du monde. Plus et moins pour zoomer ; zéro affiche le monde entier. Choisissez un itinéraire ci-dessous pour voyager au clavier.",
   "main.saved-slot": "Enregistré dans l’emplacement {slot}.",
+  "requests.title": "Demandes",
+  "requests.none": "Aucune demande à portée.",
+  "requests.row": "{open} {good} demandés à {place} : {reward} pièces l'unité, avant la semaine {deadline}, à {turns} sem.",
+  "requests.take": "Prendre",
+  "requests.units": "Unités à prendre",
+  "requests.lot-queued": "Lot commandé : {lot}.",
+  "requests.your-lot": "Votre lot",
+  "requests.no-lot": "Vous n'avez aucun lot. Apportez les marchandises à la ville qui les demande pour les livrer.",
+  "requests.bond": "Caution versée : {coins} pièces",
+  "requests.facilities": "Vos installations",
+  "requests.start-posting": "Publier des demandes à {place}",
+  "requests.stop-posting": "Cesser de publier à {place}",
   "credits.machine-translations": "Les traductions autres que l’anglais et le coréen sont automatiques et non relues."
 } satisfies Catalogue;

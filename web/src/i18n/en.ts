@@ -244,5 +244,17 @@ export const en = {
   "map.fit": "Fit map",
   "map.description": "World map. Plus and minus zoom; zero fits the world. Choose a route below to travel by keyboard.",
   "main.saved-slot": "Saved to slot {slot}.",
+  "requests.title": "Requests",
+  "requests.none": "No requests within reach.",
+  "requests.row": "{open} {good} wanted at {place}: {reward} coins each, by week {deadline}, {turns} wk away",
+  "requests.take": "Take",
+  "requests.units": "Units to take",
+  "requests.lot-queued": "Lot ordered: {lot}.",
+  "requests.your-lot": "Your lot",
+  "requests.no-lot": "You hold no lot. Bring the goods to the poster's town to deliver them.",
+  "requests.bond": "Bond held: {coins} coins",
+  "requests.facilities": "Your facilities",
+  "requests.start-posting": "Post requests at {place}",
+  "requests.stop-posting": "Stop posting at {place}",
   "credits.machine-translations": "Translations other than English and Korean are machine-made and unreviewed."
 } as const;

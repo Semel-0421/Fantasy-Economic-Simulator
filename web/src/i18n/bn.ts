@@ -245,5 +245,17 @@ export const bn = {
   "map.fit": "মানচিত্র মানান",
   "map.description": "বিশ্ব মানচিত্র। প্লাস ও মাইনাস দিয়ে জুম করুন; শূন্য পুরো বিশ্ব দেখায়। কিবোর্ডে যাত্রার জন্য নিচে একটি পথ বেছে নিন।",
   "main.saved-slot": "স্লট {slot} এ সংরক্ষিত হয়েছে।",
+  "requests.title": "অনুরোধ",
+  "requests.none": "নাগালের মধ্যে কোনো অনুরোধ নেই।",
+  "requests.row": "{place}-এ {open}টি {good} চাই: প্রতিটি {reward} কয়েন, সপ্তাহ {deadline}-এর মধ্যে, {turns} সপ্তাহ দূরে",
+  "requests.take": "নিন",
+  "requests.units": "যতগুলো নেবেন",
+  "requests.lot-queued": "চালান অর্ডার হয়েছে: {lot}।",
+  "requests.your-lot": "আপনার চালান",
+  "requests.no-lot": "আপনার কোনো চালান নেই। পণ্য পৌঁছে দিতে সেগুলো অনুরোধকারী শহরে নিয়ে যান।",
+  "requests.bond": "জমা রাখা জামানত: {coins} কয়েন",
+  "requests.facilities": "আপনার প্রতিষ্ঠান",
+  "requests.start-posting": "{place}-এ অনুরোধ দিন",
+  "requests.stop-posting": "{place}-এ অনুরোধ দেওয়া বন্ধ করুন",
   "credits.machine-translations": "ইংরেজি ও কোরীয় ছাড়া অন্য অনুবাদগুলো যন্ত্রে তৈরি এবং যাচাই করা হয়নি।"
 } satisfies Catalogue;

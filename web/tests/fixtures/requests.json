@@ -1,0 +1,124 @@
+{
+  "requests": [
+    {
+      "id": 466969,
+      "node": 12,
+      "good": 25,
+      "min_grade": 1,
+      "open": 8,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 3,
+      "poster_kind": 0
+    },
+    {
+      "id": 483353,
+      "node": 12,
+      "good": 25,
+      "min_grade": 1,
+      "open": 5,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 3,
+      "poster_kind": 0
+    },
+    {
+      "id": 516165,
+      "node": 13,
+      "good": 69,
+      "min_grade": 1,
+      "open": 4,
+      "reward": 20,
+      "deadline": 8,
+      "turns_away": 1,
+      "poster_kind": 0
+    },
+    {
+      "id": 532549,
+      "node": 13,
+      "good": 69,
+      "min_grade": 1,
+      "open": 4,
+      "reward": 20,
+      "deadline": 8,
+      "turns_away": 1,
+      "poster_kind": 0
+    },
+    {
+      "id": 696321,
+      "node": 14,
+      "good": 1,
+      "min_grade": 1,
+      "open": 10,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
+      "id": 704513,
+      "node": 14,
+      "good": 1,
+      "min_grade": 1,
+      "open": 6,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
+      "id": 720897,
+      "node": 14,
+      "good": 1,
+      "min_grade": 1,
+      "open": 10,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
+      "id": 729089,
+      "node": 14,
+      "good": 1,
+      "min_grade": 1,
+      "open": 11,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
+      "id": 241666,
+      "node": 29,
+      "good": 2,
+      "min_grade": 2,
+      "open": 20,
+      "reward": 30,
+      "deadline": 7,
+      "turns_away": 0,
+      "poster_kind": 1
+    },
+    {
+      "id": 241669,
+      "node": 29,
+      "good": 5,
+      "min_grade": 1,
+      "open": 20,
+      "reward": 30,
+      "deadline": 7,
+      "turns_away": 0,
+      "poster_kind": 1
+    }
+  ],
+  "lot": {
+    "id": 16385,
+    "good": 1,
+    "quantity": 5,
+    "node": 8,
+    "reward": 11,
+    "deadline_week": 8,
+    "bond": 15
+  },
+  "facilities": []
+}

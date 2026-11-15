@@ -187,5 +187,17 @@
       "venture": 1,
       "count": 3
     }
+  },
+  {
+    "TakeRequest": {
+      "request": 8200,
+      "quantity": 6
+    }
+  },
+  {
+    "SetFacilityRequests": {
+      "facility": 3,
+      "on": true
+    }
   }
 ]

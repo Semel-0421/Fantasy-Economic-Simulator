@@ -245,5 +245,17 @@ export const id = {
   "map.fit": "Paskan peta",
   "map.description": "Peta dunia. Plus dan minus untuk zoom; nol menampilkan seluruh dunia. Pilih rute di bawah untuk bepergian dengan papan ketik.",
   "main.saved-slot": "Disimpan ke slot {slot}.",
+  "requests.title": "Permintaan",
+  "requests.none": "Tidak ada permintaan dalam jangkauan.",
+  "requests.row": "{open} {good} dicari di {place}: {reward} koin per unit, paling lambat minggu {deadline}, berjarak {turns} mgg",
+  "requests.take": "Ambil",
+  "requests.units": "Jumlah yang diambil",
+  "requests.lot-queued": "Partai dipesan: {lot}.",
+  "requests.your-lot": "Partai Anda",
+  "requests.no-lot": "Anda tidak memegang partai. Bawa barang ke kota pemasang permintaan untuk mengantarkannya.",
+  "requests.bond": "Jaminan ditahan: {coins} koin",
+  "requests.facilities": "Fasilitas Anda",
+  "requests.start-posting": "Pasang permintaan di {place}",
+  "requests.stop-posting": "Berhenti memasang permintaan di {place}",
   "credits.machine-translations": "Terjemahan selain bahasa Inggris dan Korea dibuat oleh mesin dan belum ditinjau."
 } satisfies Catalogue;

@@ -245,5 +245,17 @@ export const es = {
   "map.fit": "Ajustar mapa",
   "map.description": "Mapa del mundo. Más y menos hacen zoom; cero muestra el mundo entero. Elige una ruta abajo para viajar con el teclado.",
   "main.saved-slot": "Guardado en la ranura {slot}.",
+  "requests.title": "Solicitudes",
+  "requests.none": "No hay solicitudes a tu alcance.",
+  "requests.row": "Se piden {open} {good} en {place}: {reward} monedas cada uno, antes de la semana {deadline}, a {turns} sem.",
+  "requests.take": "Tomar",
+  "requests.units": "Unidades a tomar",
+  "requests.lot-queued": "Lote encargado: {lot}.",
+  "requests.your-lot": "Tu lote",
+  "requests.no-lot": "No tienes ningún lote. Lleva las mercancías a la ciudad que lo pidió para entregarlas.",
+  "requests.bond": "Fianza retenida: {coins} monedas",
+  "requests.facilities": "Tus instalaciones",
+  "requests.start-posting": "Publicar solicitudes en {place}",
+  "requests.stop-posting": "Dejar de publicar en {place}",
   "credits.machine-translations": "Las traducciones distintas del inglés y el coreano son automáticas y no se han revisado."
 } satisfies Catalogue;

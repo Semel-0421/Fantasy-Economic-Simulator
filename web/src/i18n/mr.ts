@@ -245,5 +245,17 @@ export const mr = {
   "map.fit": "नकाशा बसवा",
   "map.description": "जगाचा नकाशा. अधिक आणि उणे झूम करतात; शून्य संपूर्ण जग दाखवते. कीबोर्डने प्रवासासाठी खाली एक मार्ग निवडा.",
   "main.saved-slot": "स्लॉट {slot} मध्ये जतन केले.",
+  "requests.title": "विनंत्या",
+  "requests.none": "आवाक्यात कोणत्याही विनंत्या नाहीत.",
+  "requests.row": "{place} येथे {open} {good} हवे: प्रत्येकी {reward} नाणी, आठवडा {deadline} पर्यंत, {turns} आठवडे दूर",
+  "requests.take": "घ्या",
+  "requests.units": "घ्यायची एकके",
+  "requests.lot-queued": "खेप मागवली: {lot}.",
+  "requests.your-lot": "तुमची खेप",
+  "requests.no-lot": "तुमच्याकडे खेप नाही. माल पोहोचवण्यासाठी तो विनंती करणाऱ्या गावात घेऊन जा.",
+  "requests.bond": "ठेवलेली हमी: {coins} नाणी",
+  "requests.facilities": "तुमच्या सुविधा",
+  "requests.start-posting": "{place} येथे विनंत्या द्या",
+  "requests.stop-posting": "{place} येथे विनंत्या देणे थांबवा",
   "credits.machine-translations": "इंग्रजी आणि कोरियन सोडून इतर भाषांतरे यंत्राने केलेली असून तपासलेली नाहीत."
 } satisfies Catalogue;

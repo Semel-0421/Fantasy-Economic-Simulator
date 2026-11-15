@@ -245,5 +245,17 @@ export const te = {
   "map.fit": "మ్యాప్ సరిపెట్టు",
   "map.description": "ప్రపంచ పటం. ప్లస్, మైనస్‌తో జూమ్ చేయండి; సున్నా మొత్తం ప్రపంచాన్ని చూపిస్తుంది. కీబోర్డ్‌తో ప్రయాణించడానికి కింద ఒక మార్గం ఎంచుకోండి.",
   "main.saved-slot": "స్లాట్ {slot} లో సేవ్ అయింది.",
+  "requests.title": "అభ్యర్థనలు",
+  "requests.none": "అందుబాటులో ఎలాంటి అభ్యర్థనలు లేవు.",
+  "requests.row": "{place}లో {open} {good} కావాలి: ఒక్కొక్కటి {reward} నాణేలు, వారం {deadline} లోపు, {turns} వారాల దూరం",
+  "requests.take": "తీసుకో",
+  "requests.units": "తీసుకునే యూనిట్లు",
+  "requests.lot-queued": "లాట్ ఆర్డర్ చేశారు: {lot}.",
+  "requests.your-lot": "మీ లాట్",
+  "requests.no-lot": "మీ దగ్గర లాట్ లేదు. సరుకులను అందించడానికి అభ్యర్థన పెట్టిన పట్టణానికి తీసుకెళ్లండి.",
+  "requests.bond": "ఉంచిన హామీ: {coins} నాణేలు",
+  "requests.facilities": "మీ సౌకర్యాలు",
+  "requests.start-posting": "{place}లో అభ్యర్థనలు పెట్టండి",
+  "requests.stop-posting": "{place}లో అభ్యర్థనలు పెట్టడం ఆపండి",
   "credits.machine-translations": "ఇంగ్లీష్, కొరియన్ కాకుండా మిగతా అనువాదాలు యంత్రం చేసినవి, సమీక్షించబడలేదు."
 } satisfies Catalogue;

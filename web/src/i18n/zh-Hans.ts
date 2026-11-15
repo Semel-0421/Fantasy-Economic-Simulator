@@ -245,5 +245,17 @@ export const zh_Hans = {
   "map.fit": "适应地图",
   "map.description": "世界地图。加号和减号缩放；零键显示整个世界。如需用键盘出行，请在下方选择路线。",
   "main.saved-slot": "已保存到存档位 {slot}。",
+  "requests.title": "委托",
+  "requests.none": "附近没有可接的委托。",
+  "requests.row": "{place}需要 {open} 个{good}：每个 {reward} 金币，第 {deadline} 周前，路程 {turns} 周",
+  "requests.take": "接取",
+  "requests.units": "接取数量",
+  "requests.lot-queued": "已下单接取：{lot}。",
+  "requests.your-lot": "你的货单",
+  "requests.no-lot": "你没有货单。把货物带到发布委托的城镇即可交付。",
+  "requests.bond": "已押保证金：{coins} 金币",
+  "requests.facilities": "你的设施",
+  "requests.start-posting": "在{place}发布委托",
+  "requests.stop-posting": "停止在{place}发布委托",
   "credits.machine-translations": "除英语和韩语外，其他译文均为机器翻译，未经审校。"
 } satisfies Catalogue;

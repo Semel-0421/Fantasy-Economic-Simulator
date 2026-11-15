@@ -245,5 +245,17 @@ export const hi = {
   "map.fit": "नक्शा फ़िट करें",
   "map.description": "विश्व का नक्शा। प्लस और माइनस से ज़ूम करें; शून्य पूरी दुनिया दिखाता है। कीबोर्ड से यात्रा के लिए नीचे एक रास्ता चुनें।",
   "main.saved-slot": "स्लॉट {slot} में सहेजा गया।",
+  "requests.title": "अनुरोध",
+  "requests.none": "पहुँच में कोई अनुरोध नहीं है।",
+  "requests.row": "{place} में {open} {good} चाहिए: हर एक {reward} सिक्के, हफ़्ता {deadline} तक, {turns} हफ़्ते दूर",
+  "requests.take": "लें",
+  "requests.units": "लेने की इकाइयाँ",
+  "requests.lot-queued": "खेप का आदेश दिया: {lot}।",
+  "requests.your-lot": "आपकी खेप",
+  "requests.no-lot": "आपके पास कोई खेप नहीं है। माल पहुँचाने के लिए उसे अनुरोध करने वाले शहर तक ले जाइए।",
+  "requests.bond": "जमा ज़मानत: {coins} सिक्के",
+  "requests.facilities": "आपकी सुविधाएँ",
+  "requests.start-posting": "{place} में अनुरोध डालें",
+  "requests.stop-posting": "{place} में अनुरोध डालना बंद करें",
   "credits.machine-translations": "अंग्रेज़ी और कोरियाई के अलावा अन्य अनुवाद मशीन से बने हैं और जाँचे नहीं गए हैं।"
 } satisfies Catalogue;

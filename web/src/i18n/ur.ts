@@ -245,5 +245,17 @@ export const ur = {
   "map.fit": "نقشہ فٹ کریں",
   "map.description": "دنیا کا نقشہ۔ جمع اور تفریق سے زوم کریں؛ صفر پوری دنیا دکھاتا ہے۔ کی بورڈ سے سفر کے لیے نیچے کوئی راستہ چنیں۔",
   "main.saved-slot": "سلاٹ {slot} میں محفوظ ہو گیا۔",
+  "requests.title": "درخواستیں",
+  "requests.none": "رسائی میں کوئی درخواست نہیں۔",
+  "requests.row": "{place} میں {open} {good} درکار ہیں: فی یونٹ {reward} سکے، ہفتہ {deadline} تک، {turns} ہفتے کی دوری پر",
+  "requests.take": "لیں",
+  "requests.units": "لینے کی یونٹس",
+  "requests.lot-queued": "کھیپ کا آرڈر دیا گیا: {lot}۔",
+  "requests.your-lot": "آپ کی کھیپ",
+  "requests.no-lot": "آپ کے پاس کوئی کھیپ نہیں۔ مال پہنچانے کے لیے اسے درخواست دینے والے شہر تک لے جائیں۔",
+  "requests.bond": "جمع ضمانت: {coins} سکے",
+  "requests.facilities": "آپ کی سہولیات",
+  "requests.start-posting": "{place} میں درخواستیں دیں",
+  "requests.stop-posting": "{place} میں درخواستیں دینا بند کریں",
   "credits.machine-translations": "انگریزی اور کوریائی کے علاوہ تراجم مشینی ہیں اور ان کی جانچ نہیں ہوئی۔"
 } satisfies Catalogue;

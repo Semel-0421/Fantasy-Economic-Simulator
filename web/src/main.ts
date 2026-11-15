@@ -25,6 +25,7 @@ import { setGoodCategories } from './assets/goods';
 import { goodLabel, marketPanel, type MarketPanel } from './ui/market';
 import { placeName } from './data/names';
 import { cargoPanel } from './ui/cargo';
+import { requestsPanel, type BoardPanel } from './ui/requests';
 import { pursePanel } from './ui/purse';
 import { registerServiceWorker } from './ui/update';
 import { dialogs, type Dialogs } from './ui/dialog';
@@ -73,6 +74,7 @@ interface Screens {
   travel: TravelPanel;
   market: MarketPanel;
   cargo: ReturnType<typeof cargoPanel>;
+  requests: BoardPanel;
   purse: ReturnType<typeof pursePanel>;
   exchange: ExchangePanel;
   bonds: BondsPanel;
@@ -163,6 +165,7 @@ function buildScreens(game: SimBridge, hud: Hud, map: MapData, goods: Views['goo
     bonds: bondsPanel(orders),
     licences: licencePanel(goods, goodName, orders, { csv: game.sourceFiles['goods.csv'] ?? '', scenario: game.scenarioSource, nation: townOf, dateLabel }),
     cargo: cargoPanel(goodName, (g) => goods[g]?.key ?? ''),
+    requests: requestsPanel({ good: goodName, place: townOf }, orders),
     purse: pursePanel(map.nodes.filter((n) => n.level === 0).sort((a, b) => a.continent - b.continent).map((n) => n.name)),
   };
 }
@@ -253,7 +256,7 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   hud.mapTools.append(travel.node);
   const screens = buildScreens(game, hud, map, goods, travel, dateLabel);
   if (info && scenarioNumber !== undefined) addScenarioScreen(game, screens, info, scenarioNumber);
-  hud.panels.market.append(screens.market.node);
+  hud.panels.market.append(screens.market.node, screens.requests.node);
   hud.panels.cargo.append(screens.cargo.node);
   hud.panels.finance.append(screens.purse.node, screens.exchange.node, screens.bonds.node, screens.licences.node);
   const teachingTargets = await mountMap(game, hud, map, select, scenarioNumber);
@@ -298,18 +301,20 @@ async function showResults(game: SimBridge, s: Screens): Promise<void> {
 }
 
 async function refresh(game: SimBridge, s: Screens): Promise<void> {
-  const [turn, purse, cargo, exchange, licences, caravans] = await Promise.all([
+  const [turn, purse, cargo, exchange, licences, caravans, board] = await Promise.all([
     game.turn(),
     game.view('purse'),
     game.view('cargo'),
     game.view('exchange'),
     game.view('licences'),
     game.view('caravans'),
+    game.view('requests'),
   ]);
   const market = await game.view('market', purse.node);
   s.hud.setState(turn, purse.coins, purse.local_continent, s.map.nodes.filter((node) => node.level === 0).sort((a, b) => a.continent - b.continent).map((node) => node.name));
   s.market.update(s.map.nodes[purse.node]?.name ?? '', market.quotes, new Map(cargo.cart));
   s.cargo.update(cargo);
+  s.requests.update(board);
   s.purse.update(purse);
   s.exchange.update(exchange);
   s.bonds.update(purse);

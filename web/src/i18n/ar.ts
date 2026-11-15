@@ -245,5 +245,17 @@ export const ar = {
   "map.fit": "ملاءمة الخريطة",
   "map.description": "خريطة العالم. زر الزائد والناقص للتكبير والتصغير، والصفر يعرض العالم كله. اختر طريقًا في الأسفل للسفر باستخدام لوحة المفاتيح.",
   "main.saved-slot": "تم الحفظ في الخانة {slot}.",
+  "requests.title": "الطلبات",
+  "requests.none": "لا توجد طلبات في نطاق الوصول.",
+  "requests.row": "مطلوب {open} من {good} في {place}: {reward} عملة للوحدة، قبل الأسبوع {deadline}، على بُعد {turns} أسبوع",
+  "requests.take": "خذ",
+  "requests.units": "الوحدات المراد أخذها",
+  "requests.lot-queued": "تم طلب الشحنة: {lot}.",
+  "requests.your-lot": "شحنتك",
+  "requests.no-lot": "ليس لديك شحنة. أحضر البضائع إلى بلدة صاحب الطلب لتسليمها.",
+  "requests.bond": "الكفالة المحجوزة: {coins} عملة",
+  "requests.facilities": "منشآتك",
+  "requests.start-posting": "انشر طلبات في {place}",
+  "requests.stop-posting": "أوقف نشر الطلبات في {place}",
   "credits.machine-translations": "الترجمات غير الإنجليزية والكورية مصنوعة آليًا ولم تتم مراجعتها."
 } satisfies Catalogue;

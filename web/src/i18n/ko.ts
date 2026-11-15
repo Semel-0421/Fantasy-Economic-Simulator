@@ -245,5 +245,17 @@ export const ko = {
   "map.fit": "지도 맞추기",
   "map.description": "세계 지도. 더하기와 빼기로 확대·축소하고, 0을 누르면 세계 전체가 보여요. 키보드로 이동하려면 아래에서 경로를 고르세요.",
   "main.saved-slot": "슬롯 {slot}에 저장했어요.",
+  "requests.title": "요청",
+  "requests.none": "닿는 거리에 요청이 없어요.",
+  "requests.row": "{place}에서 {good} {open}개 구함: 개당 {reward}코인, {deadline}주까지, {turns}주 거리",
+  "requests.take": "맡기",
+  "requests.units": "맡을 수량",
+  "requests.lot-queued": "물량을 주문했어요: {lot}.",
+  "requests.your-lot": "내 물량",
+  "requests.no-lot": "맡은 물량이 없어요. 물건을 납품하려면 요청한 마을로 가져가세요.",
+  "requests.bond": "맡긴 보증금: {coins}코인",
+  "requests.facilities": "내 시설",
+  "requests.start-posting": "{place}에서 요청 올리기",
+  "requests.stop-posting": "{place}에서 요청 그만 올리기",
   "credits.machine-translations": "영어와 한국어를 제외한 번역은 기계 번역이며 검수되지 않았어요."
 } satisfies Catalogue;

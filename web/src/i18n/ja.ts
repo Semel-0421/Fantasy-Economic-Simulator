@@ -245,5 +245,17 @@ export const ja = {
   "map.fit": "地図を合わせる",
   "map.description": "世界地図。プラスとマイナスで拡大・縮小、ゼロで世界全体を表示します。キーボードで移動するには、下のルートを選んでください。",
   "main.saved-slot": "スロット{slot}に保存しました。",
+  "requests.title": "依頼",
+  "requests.none": "届く範囲に依頼はありません。",
+  "requests.row": "{place}で{open}個の{good}を募集：1個{reward}コイン、第{deadline}週まで、{turns}週の距離",
+  "requests.take": "受ける",
+  "requests.units": "受ける数",
+  "requests.lot-queued": "ロットを注文しました：{lot}。",
+  "requests.your-lot": "あなたのロット",
+  "requests.no-lot": "ロットを持っていません。品物を依頼元の町へ運ぶと納品できます。",
+  "requests.bond": "預けた保証金：{coins}コイン",
+  "requests.facilities": "あなたの施設",
+  "requests.start-posting": "{place}で依頼を出す",
+  "requests.stop-posting": "{place}での依頼をやめる",
   "credits.machine-translations": "英語と韓国語以外の翻訳は機械翻訳で、確認されていません。"
 } satisfies Catalogue;

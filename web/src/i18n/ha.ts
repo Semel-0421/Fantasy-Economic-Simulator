@@ -245,5 +245,17 @@ export const ha = {
   "map.fit": "Daidaita taswira",
   "map.description": "Taswirar duniya. Ƙari da ragi suna canza girma; sifili yana nuna duniya gaba ɗaya. Zaɓi hanya a ƙasa don tafiya da madannai.",
   "main.saved-slot": "An ajiye a ma'ajiya {slot}.",
+  "requests.title": "Buƙatu",
+  "requests.none": "Babu buƙatun da ke cikin isa.",
+  "requests.row": "Ana neman {open} {good} a {place}: tsabar kuɗi {reward} kowanne, kafin mako {deadline}, nisan mako {turns}",
+  "requests.take": "Ɗauka",
+  "requests.units": "Adadin da za a ɗauka",
+  "requests.lot-queued": "An ba da odar kaya: {lot}.",
+  "requests.your-lot": "Kayanka",
+  "requests.no-lot": "Ba ka riƙe wani kaya ba. Kai kayan zuwa garin mai buƙatar don ka kai su.",
+  "requests.bond": "Jingina da aka riƙe: tsabar kuɗi {coins}",
+  "requests.facilities": "Cibiyoyinka",
+  "requests.start-posting": "Saka buƙatu a {place}",
+  "requests.stop-posting": "Daina saka buƙatu a {place}",
   "credits.machine-translations": "Fassarorin da ba na Turanci da Koriya ba na na'ura ne kuma ba a duba su ba."
 } satisfies Catalogue;

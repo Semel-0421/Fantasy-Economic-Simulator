@@ -2,7 +2,7 @@
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
 use super::lines::{Lines, AID_LINE};
 use crate::agents::facilities::OWNER_PLAYER;
-use crate::agents::BillTable;
+use crate::agents::{BillTable, InputStore};
 use crate::economy::MarketStore;
 use fes_core::{DetRandom, Fx, SimDetail};
 
@@ -31,6 +31,8 @@ pub struct JobParams {
     pub bill_producers: bool,
     pub bill_discount_raw: i64,
     pub bill_weeks: i32,
+    /// Weeks of a recipe's need an input store may hold.
+    pub store_cap_weeks: i64,
 }
 
 /// Output of a player-owned facility, stored in its warehouse after the job.
@@ -73,6 +75,7 @@ pub struct ProductionJob<'a> {
     pub bill_bank_room: &'a mut [i64],
     pub bill_bank_spent: &'a mut [i64],
     pub bills: &'a mut BillTable,
+    pub store: &'a mut InputStore,
     pub player_output: &'a mut Vec<PlayerOutput>,
 }
 
@@ -106,6 +109,7 @@ impl ProductionJob<'_> {
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
+        self.set_store_caps(f);
         let input_cost = self.input_cost(f, output);
         self.facility_input_cost[f] = input_cost;
         let Some(mut cost) = self.inputs_in_stock(f, output) else {
@@ -129,10 +133,7 @@ impl ProductionJob<'_> {
 
     /// Aggregate facilities use the expected output: no variance draw.
     fn planned_output(&self, f: usize, detailed: bool) -> Fx {
-        let level = i64::from(self.facility_level[f]);
-        let mut output = Fx::from_raw(self.facility_efficiency[f])
-            * Fx::from_int(level)
-            * (Fx::ONE + Fx::from_raw(self.p.expansion_bonus_raw) * Fx::from_int(level - 1));
+        let mut output = self.capacity_output(f);
         if detailed {
             output = output
                 * DetRandom::for_key(self.p.seed, self.p.turn, self.p.stream, f as i32, 0)
@@ -148,6 +149,37 @@ impl ProductionJob<'_> {
             }
         }
         output
+    }
+
+    /// The facility's output before variance and the demand plan: what its stores are sized to.
+    fn capacity_output(&self, f: usize) -> Fx {
+        let level = i64::from(self.facility_level[f]);
+        Fx::from_raw(self.facility_efficiency[f])
+            * Fx::from_int(level)
+            * (Fx::ONE + Fx::from_raw(self.p.expansion_bonus_raw) * Fx::from_int(level - 1))
+    }
+
+    /// An input store holds at most `store_cap_weeks` of the recipe's need.
+    fn set_store_caps(&mut self, f: usize) {
+        let capacity = self.capacity_output(f);
+        for k in self.input_range(f) {
+            let cap = self.units(k, capacity) * self.p.store_cap_weeks;
+            self.store.set_cap(f, self.lines.good[k], cap);
+        }
+    }
+
+    /// What line `k` still needs from the market after the facility's store: the store goes first.
+    fn market_need(&self, f: usize, k: usize, output: Fx) -> i64 {
+        let need = self.units(k, output);
+        need - self.store.held(f, self.lines.good[k]).min(need)
+    }
+
+    /// What `need` units cost at the cell's price; nothing when none are bought.
+    fn market_cost(&self, cell: i32, need: i64) -> i64 {
+        if need == 0 {
+            return 0;
+        }
+        need * i64::from(self.price[cell as usize])
     }
 
     fn units(&self, k: usize, output: Fx) -> i64 {
@@ -173,11 +205,14 @@ impl ProductionJob<'_> {
                 continue;
             }
             let cell = self.lines.cell[k];
-            let need = self.units(k, output);
+            let need = self.market_need(f, k, output);
+            if need == 0 {
+                continue;
+            }
             if cell < 0 || i64::from(self.stock[cell as usize]) < need {
                 return None;
             }
-            cost += need * i64::from(self.price[cell as usize]);
+            cost += self.market_cost(cell, need);
         }
         Some(cost)
     }
@@ -203,8 +238,8 @@ impl ProductionJob<'_> {
             if cell < 0 || self.lines.is_input[k] == AID_LINE {
                 continue;
             }
-            let need = self.units(k, output);
-            if i64::from(self.stock[cell as usize]) < need {
+            let need = self.market_need(f, k, output);
+            if need > 0 && i64::from(self.stock[cell as usize]) < need {
                 self.bid(cell as usize, need);
             }
         }
@@ -220,10 +255,10 @@ impl ProductionJob<'_> {
             }
             has_aids = true;
             let cell = self.lines.cell[k];
-            let need = self.units(k, output);
-            let short = cell < 0 || i64::from(self.stock[cell as usize]) < need;
+            let need = self.market_need(f, k, output);
+            let short = need > 0 && (cell < 0 || i64::from(self.stock[cell as usize]) < need);
             if !short {
-                aid_cost += need * i64::from(self.price[cell as usize]);
+                aid_cost += self.market_cost(cell, need);
                 continue;
             }
             aided = false;
@@ -258,14 +293,21 @@ impl ProductionJob<'_> {
                 continue;
             }
             if kind != 0 {
-                self.use_input(self.lines.cell[k] as usize, quantity);
+                self.use_input(f, k, quantity);
             } else {
                 self.make_output(f, k, quantity, detailed, unaided);
             }
         }
     }
 
-    fn use_input(&mut self, cell: usize, quantity: i64) {
+    /// The store goes first; only the rest is bought from the market.
+    fn use_input(&mut self, f: usize, k: usize, quantity: i64) {
+        let taken = self.store.take(f, self.lines.good[k], quantity);
+        let quantity = quantity - taken;
+        if quantity == 0 {
+            return;
+        }
+        let cell = self.lines.cell[k] as usize;
         // C# `Stock[cell] -= (int)quantity`: truncating and wrapping.
         self.stock[cell] = self.stock[cell].wrapping_sub(quantity as i32);
         self.supply[cell] = clamp(i64::from(self.supply[cell]) + quantity);
@@ -434,6 +476,7 @@ mod tests {
             bill_producers: false,
             bill_discount_raw: 0,
             bill_weeks: 0,
+            store_cap_weeks: 8,
         };
         let (mut produced, mut wage, mut input_cost, mut cash) =
             (vec![0; 2], vec![0], vec![0], vec![0]);
@@ -443,6 +486,7 @@ mod tests {
         let (mut room, mut bank_room, mut spent) = (vec![0], vec![0], vec![0]);
         let mut bills = BillTable::default();
         let mut player = Vec::new();
+        let mut store = InputStore::default();
         ProductionJob {
             p,
             lines: &lines,
@@ -472,6 +516,7 @@ mod tests {
             bill_bank_room: &mut bank_room,
             bill_bank_spent: &mut spent,
             bills: &mut bills,
+            store: &mut store,
             player_output: &mut player,
         }
         .execute();

@@ -10,7 +10,9 @@ use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::production::lines::{build_lines, Lines};
 use fes_sim::agents::production::FacilityBankrupt;
-use fes_sim::agents::{CargoTable, DemandForecast, DevelopmentState, FacilityTable, LodState};
+use fes_sim::agents::{
+    CargoTable, DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState,
+};
 use fes_sim::economy::MarketFlows;
 use fes_sim::economy::MarketStore;
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
@@ -178,6 +180,11 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
     let bakeries = facilities_of(&sim, IndustryTier::Tertiary);
     for &f in &bakeries {
         sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 0;
+        // With no cash and an empty input store a bakery cannot make bread.
+        let store = sim.context_mut().world.get_mut::<InputStore>();
+        for slot in store.slots(f).to_vec() {
+            store.take(f, slot.good, slot.qty);
+        }
     }
     let weeks = sim
         .context()

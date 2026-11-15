@@ -205,3 +205,7 @@ share.group_list_premium_permille,1300
 share.group_buyback_premium_permille,800
 # The state opens a subsidised producer, or a land project's, at the node shortest of necessities where it may stand, with a plot and fewer than 24 facilities; a fine workshop at the core town shortest of them (DEC-135).
 state.max_per_node,24
+# [Draft] Facility input store (economy-flow spec 6.8, 6.9): the weekly target and the cap, in weeks of the recipe's need, and what every facility holds when a world starts.
+request.store_weeks,4
+request.store_cap_weeks,8
+request.start_store_weeks,4

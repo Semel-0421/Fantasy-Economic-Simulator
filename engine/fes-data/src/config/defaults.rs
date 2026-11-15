@@ -503,6 +503,9 @@ impl SimulationConfig {
         c.producers_per_node[4][0] = 4;
         c.producers_per_node[4][2] = 2;
         c.producers_per_node[3][1] = 4;
+        c.request_store_weeks = 4;
+        c.request_store_cap_weeks = 8;
+        c.request_start_store_weeks = 4;
         c
     }
 }

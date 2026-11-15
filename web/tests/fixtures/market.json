@@ -20,9 +20,9 @@
     },
     {
       "good": 5,
-      "offer": 4,
-      "price": 327680,
-      "stock": 115
+      "offer": 3,
+      "price": 262144,
+      "stock": 192
     },
     {
       "good": 12,
@@ -57,8 +57,8 @@
     {
       "good": 37,
       "offer": 7,
-      "price": 655360,
-      "stock": 7
+      "price": 589824,
+      "stock": 28
     },
     {
       "good": 48,
@@ -248,8 +248,8 @@
     },
     {
       "good": 141,
-      "offer": 103,
-      "price": 9043968,
+      "offer": 90,
+      "price": 7864320,
       "stock": 0
     },
     {
@@ -322,7 +322,7 @@
       "good": 169,
       "offer": 31,
       "price": 2686976,
-      "stock": 78
+      "stock": 123
     },
     {
       "good": 172,

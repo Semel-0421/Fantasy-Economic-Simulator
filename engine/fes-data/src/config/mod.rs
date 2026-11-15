@@ -27,6 +27,7 @@ mod parity;
 mod policy;
 mod prices_and_currency;
 mod reader;
+mod request;
 mod start;
 mod state_projects;
 mod tiers_and_terrain;
@@ -102,7 +103,8 @@ impl SimulationConfig {
         dividends_and_cargo::apply(self, r)?;
         prices_and_currency::apply(self, r)?;
         guidance::apply(self, r)?;
-        start::apply(self, r)
+        start::apply(self, r)?;
+        request::apply(self, r)
     }
 
     /// Every key with its effective value (file or default), sorted by key.

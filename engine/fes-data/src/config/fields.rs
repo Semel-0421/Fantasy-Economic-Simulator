@@ -381,4 +381,7 @@ config_fields! {
     cart_max_size: i64,
     warehouse_max_weight: i64,
     warehouse_max_size: i64,
+    request_store_weeks: i32,
+    request_store_cap_weeks: i32,
+    request_start_store_weeks: i32,
 }

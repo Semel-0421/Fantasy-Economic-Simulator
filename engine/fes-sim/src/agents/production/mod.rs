@@ -14,7 +14,7 @@ use super::development::SubsidyPolicy;
 use super::money_ledger::state_excess;
 use super::{
     AgentTable, BankState, BillRoom, BillTable, CargoTable, DemandForecast, DevelopmentState,
-    FacilityTable, GroupTable, IncomeTaxState, LodState, PurseState,
+    FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, PurseState,
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -104,6 +104,7 @@ fn job_params(ctx: &SimContext) -> JobParams {
         bill_producers: c.bill_producers,
         bill_discount_raw: c.bill_discount.raw(),
         bill_weeks: c.bill_weeks,
+        store_cap_weeks: i64::from(c.request_store_cap_weeks),
     }
 }
 
@@ -151,6 +152,7 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
         std::mem::take(&mut r.bank_spent),
     );
     let mut bills = std::mem::take(w.get_mut::<BillTable>());
+    let mut store = std::mem::take(w.get_mut::<InputStore>());
     let count = cash.len();
     let mut week = Week {
         player_output: Vec::new(),
@@ -189,6 +191,7 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
             bill_bank_room: &mut bank_room,
             bill_bank_spent: &mut bank_spent,
             bills: &mut bills,
+            store: &mut store,
             player_output: &mut week.player_output,
         };
         job.execute();
@@ -202,6 +205,7 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
     let r = w.get_mut::<BillRoom>();
     (r.room, r.bank_room, r.bank_spent) = (room, bank_room, bank_spent);
     *w.get_mut::<BillTable>() = bills;
+    *w.get_mut::<InputStore>() = store;
     week
 }
 

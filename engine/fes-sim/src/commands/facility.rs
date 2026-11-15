@@ -7,6 +7,7 @@ use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
+use crate::agents::input_store::sell_unused_store;
 use crate::agents::investment::{
     expansion_cost, expansion_possible, may_stand, repurpose_cost, FacilityExpanded,
     FacilityRepurposed,
@@ -377,6 +378,7 @@ impl Command for RepurposeFacility {
         ctx.world
             .get_mut::<FacilityTable>()
             .change_use(f, def.index);
+        sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         ctx.events.publish(FacilityRepurposed {
             facility: self.facility,
             def_index: def.index,

@@ -50,6 +50,7 @@ impl Module for AgentsModule {
         let mut groups = GroupTable::found(nodes, &db, &facilities);
         groups.assign_owners(nodes, &db, &mut facilities, &mut merchants);
         let continents = nodes.continent_count();
+        b.world.add(super::InputStore::at_start(&facilities, &db))?;
         b.world.add(facilities)?;
         b.world.add(merchants)?;
         b.world.add(groups)?;

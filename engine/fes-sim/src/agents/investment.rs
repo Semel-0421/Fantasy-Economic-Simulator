@@ -10,6 +10,7 @@ use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{
     private_enterprise_at, GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE,
 };
+use super::input_store::sell_unused_store;
 use super::land::LandState;
 use super::money_ledger::pay_households;
 use super::orders::DemandForecast;
@@ -406,6 +407,7 @@ impl Investor<'_> {
         self.world
             .get_mut::<FacilityTable>()
             .change_use(f, project.def);
+        sell_unused_store(self.world, self.db, self.nodes, f);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
             def_index: project.def,

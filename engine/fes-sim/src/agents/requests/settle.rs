@@ -1,0 +1,107 @@
+//! Settling the board with the world: the weekly sweep (deadline refunds, filled entries leaving),
+//! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
+//! facility's input store.
+use super::{Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use crate::agents::nobles::NobleState;
+use crate::agents::{FacilityTable, InputStore};
+use crate::events::EventBus;
+use crate::world::WorldState;
+
+/// Coins go back to the poster that escrowed them.
+fn credit_poster(world: &mut WorldState, poster: Poster, node: i32, coins: i64) {
+    if coins == 0 {
+        return;
+    }
+    match poster {
+        Poster::Facility(f) => world.get_mut::<FacilityTable>().cash[f as usize] += coins,
+        // The purse of the house that holds the node (a town's requests come with Task 4).
+        Poster::Town(_) => world.get_mut::<NobleState>().cash[node as usize] += coins,
+    }
+}
+
+fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
+    for r in refunds {
+        credit_poster(world, r.poster, r.node, r.coins);
+        events.publish(RequestExpired {
+            poster: r.poster,
+            node: r.node,
+            good: r.good,
+            units: r.units,
+            refunded: r.coins,
+            turn,
+        });
+    }
+}
+
+/// The weekly sweep: requests past their deadline refund their open escrow, then entries with
+/// nothing left leave the board (the only place ids shift).
+pub fn sweep(world: &mut WorldState, events: &mut EventBus, turn: i32) {
+    let refunds = world.get_mut::<RequestBoard>().expire_due(turn);
+    pay_back(world, events, turn, refunds);
+    for q in world.get_mut::<RequestBoard>().compact() {
+        events.publish(RequestFilled {
+            poster: q.poster,
+            node: q.node,
+            good: q.good,
+            reward: q.reward,
+            turn,
+        });
+    }
+}
+
+/// A facility closed, was seized, changed hands or changed its use: every request it posted is
+/// withdrawn and the whole escrow, reserved lots included, goes back to its cash. The entries stay
+/// on the board (ids hold) until the next sweep. A taker with goods in transit finds
+/// `deliver` paying nothing.
+pub fn withdraw_facility(world: &mut WorldState, events: &mut EventBus, turn: i32, f: usize) {
+    let refunds = world
+        .get_mut::<RequestBoard>()
+        .withdraw(Poster::Facility(f as i32));
+    pay_back(world, events, turn, refunds);
+}
+
+/// A facility changed owner or was lost: it posts no more unless its new owner opts in.
+pub fn leave_board(world: &mut WorldState, events: &mut EventBus, turn: i32, f: usize) {
+    withdraw_facility(world, events, turn, f);
+    world
+        .get_mut::<RequestBoard>()
+        .set_opted_in(f as i32, false);
+}
+
+/// What `deliver_to_poster` did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Delivery {
+    /// Units that left the request.
+    pub units: i64,
+    /// Coins paid out of the escrow; the caller credits them to the deliverer.
+    pub coins: i64,
+    /// Units the poster could not take (a full input store); the caller keeps them.
+    pub overflow: i64,
+}
+
+/// Delivers `qty` units of request `r`: the goods go to the poster (a facility's input store; a
+/// town's goods go to its market, which the caller of a town request handles) and the escrow pays
+/// out. The caller credits `coins` to the deliverer's cash. Units a full store refuses are not
+/// taken from the request: they stay open and `overflow` tells the caller to keep them.
+pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
+    let Some(q) = world.get::<RequestBoard>().get(r).copied() else {
+        return Delivery::default();
+    };
+    let want = qty.max(0).min(q.outstanding());
+    if want == 0 || q.closed {
+        return Delivery::default();
+    }
+    let (units, overflow) = match q.poster {
+        Poster::Facility(f) => {
+            let spill = world.get_mut::<InputStore>().add(f as usize, q.good, want);
+            (want - spill, spill)
+        }
+        Poster::Town(_) => (want, 0),
+    };
+    let coins = world.get_mut::<RequestBoard>().deliver(r, units);
+    Delivery {
+        units,
+        coins,
+        overflow,
+    }
+}

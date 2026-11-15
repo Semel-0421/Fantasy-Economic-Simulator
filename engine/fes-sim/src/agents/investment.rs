@@ -17,6 +17,7 @@ use super::orders::DemandForecast;
 use super::places::{allowed, is_land};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
+use super::requests::settle::withdraw_facility;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
@@ -408,6 +409,7 @@ impl Investor<'_> {
             .get_mut::<FacilityTable>()
             .change_use(f, project.def);
         sell_unused_store(self.world, self.db, self.nodes, f);
+        withdraw_facility(self.world, self.events, self.turn, f);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
             def_index: project.def,

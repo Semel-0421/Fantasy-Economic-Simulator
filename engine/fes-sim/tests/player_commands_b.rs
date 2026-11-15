@@ -436,7 +436,7 @@ fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
     let (mut called, mut covered) = (0, Vec::new());
     for _ in 0..=weeks + 1 {
         sim.context_mut().world.get_mut::<AssetMarkets>().premium[nation as usize] =
-            fes_core::Fx::from_int(4).raw();
+            fes_core::Fx::from_int(8).raw();
         let report = sim.step().expect("step");
         called += count_of(&report, "ShortCalled");
         covered.extend(report.events.iter().filter_map(|e| match e {

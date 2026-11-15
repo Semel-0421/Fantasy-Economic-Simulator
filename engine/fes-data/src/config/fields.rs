@@ -384,4 +384,9 @@ config_fields! {
     request_store_weeks: i32,
     request_store_cap_weeks: i32,
     request_start_store_weeks: i32,
+    request_reach_turns: i32,
+    request_deadline_weeks: i32,
+    request_start_premium_permille: i32,
+    request_weekly_rise_permille: i32,
+    request_facility_upkeep_floor_weeks: i32,
 }

@@ -10,8 +10,9 @@ use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::production::lines::{build_lines, Lines};
 use fes_sim::agents::production::FacilityBankrupt;
+use fes_sim::agents::requests::Poster;
 use fes_sim::agents::{
-    CargoTable, DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState,
+    CargoTable, DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState, RequestBoard,
 };
 use fes_sim::economy::MarketFlows;
 use fes_sim::economy::MarketStore;
@@ -212,9 +213,19 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
         .all(|b| !b.was_player_owned && b.warehouse_claim_until == -1));
     let start = start_cash(&sim, IndustryTier::Tertiary);
     let facilities = sim.world().get::<FacilityTable>();
-    assert!(bakeries
-        .iter()
-        .all(|&f| facilities.cash[f] == start && facilities.negative_cash_weeks[f] == 0));
+    // A new operator may already have put some of its cash into request escrow.
+    let escrow = |f: usize| -> i64 {
+        sim.world()
+            .get::<RequestBoard>()
+            .requests()
+            .iter()
+            .filter(|q| q.poster == Poster::Facility(f as i32))
+            .map(|q| q.escrow)
+            .sum()
+    };
+    assert!(bakeries.iter().all(
+        |&f| facilities.cash[f] + escrow(f) == start && facilities.negative_cash_weeks[f] == 0
+    ));
 }
 
 #[test]

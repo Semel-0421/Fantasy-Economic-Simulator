@@ -5,6 +5,7 @@ use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::money_ledger::{family_at, fund_new_operator, pay_local_households};
+use crate::agents::requests::settle::leave_board;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
@@ -65,6 +66,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
         });
         return;
     }
+    leave_board(&mut ctx.world, &mut ctx.events, turn, f);
     let nodes = ctx.services.get::<NodeTable>();
     let facilities = ctx.world.get_mut::<FacilityTable>();
     let claim_until = if was_player {
@@ -136,6 +138,7 @@ pub fn seize_facility_in(
     let nation = loans.nation[row];
     loans.remove_row_swap_back(row);
 
+    leave_board(world, events, turn, f);
     let nodes = r.nodes;
     let facilities = world.get_mut::<FacilityTable>();
     facilities.owner[f] = OWNER_BANK;

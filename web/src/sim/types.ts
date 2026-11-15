@@ -58,6 +58,7 @@ const tripQuote = obj({
   encounter_chance: num,
 });
 
+const poster = tag({ Facility: num, Town: num });
 const edgeTurn = obj({ from: num, to: num, turn: num });
 const yearOnly = obj({ year: num });
 
@@ -107,6 +108,9 @@ export const simEventSchema = tag({
     license_removed: num,
     influence: num,
   }),
+  RequestExpired: obj({ poster, node: num, good: num, units: num, refunded: num, turn: num }),
+  RequestFilled: obj({ poster, node: num, good: num, reward: num, turn: num }),
+  RequestPosted: obj({ poster, node: num, good: num, quantity: num, reward: num, deadline: num, turn: num }),
   RoadBuilt: edgeTurn,
   RoadLost: edgeTurn,
   ShortCalled: obj({ nation: num, shortfall: num, cover_turn: num }),

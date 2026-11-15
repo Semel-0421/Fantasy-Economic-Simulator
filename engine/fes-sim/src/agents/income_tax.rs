@@ -8,6 +8,7 @@ use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, pay_local_households};
 use super::nobles::collect_tax;
 use super::orders::MerchantTripStats;
+use super::requests::settle::leave_board;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
@@ -243,6 +244,7 @@ impl Taxer<'_> {
         if self.world.get::<NpcLoanTable>().find(f as i32).is_some() {
             return;
         }
+        leave_board(self.world, self.events, self.turn, f);
         let facilities = self.world.get::<FacilityTable>();
         let (node, cash) = (facilities.node[f], facilities.cash[f]);
         pay_local_households(self.world, self.nodes, node, cash);

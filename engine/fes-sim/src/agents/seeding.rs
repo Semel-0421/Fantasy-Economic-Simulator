@@ -8,6 +8,7 @@ use super::merchants::AgentTable;
 use super::nobles::NobleState;
 use super::player::PlayerState;
 use super::purses::PurseState;
+use super::requests::RequestBoard;
 use super::securities::VentureTable;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
 use crate::world::{NodeTable, WorldState};
@@ -39,6 +40,10 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     let houses = world.get::<NobleState>();
     for node in 0..nodes.count() {
         money[nodes.continent[node] as usize] += houses.cash[node];
+    }
+    // Coins held in escrow by the request board.
+    for (node, escrow) in world.get::<RequestBoard>().escrow_by_node() {
+        money[continent_of(node)] += escrow;
     }
     money
 }

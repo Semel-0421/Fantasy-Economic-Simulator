@@ -12,6 +12,7 @@ use super::money_ledger::{across_continents, family_at, fund_new_operator, pay_f
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::production::bankruptcy::restart_facility;
+use super::requests::settle::leave_board;
 use super::IncomeTaxState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -368,6 +369,7 @@ impl Bank<'_> {
             // [Draft] Without a winning bid a local family buys it.
             family_at(self.world, self.r.nodes, config, node)
         };
+        leave_board(self.world, self.events, self.turn, f);
         let facilities = self.world.get_mut::<FacilityTable>();
         facilities.owner[f] = if won { OWNER_PLAYER } else { OWNER_NPC };
         facilities.mode[f] = if won { MODE_MANUAL } else { MODE_AUTOMATED };

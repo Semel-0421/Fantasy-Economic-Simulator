@@ -1,0 +1,408 @@
+//! `agents.requests`: the public request board (economy-flow spec 6.2, 6.3). A poster that will run
+//! short of a good posts a request with an escrowed reward; merchants and the player see the
+//! requests within road reach, reserve lots, and are paid from the escrow on delivery.
+//!
+//! The escrow is real money: it leaves the poster's cash when posted and is counted by the money
+//! ledger (`agents::seeding::other_money`), so coins are conserved while a request is open. It goes
+//! back to the poster on a refund (deadline, withdrawal) or to the deliverer on `deliver`.
+//!
+//! Ids: a request's index is stable between sweeps. Entries are only removed in the weekly
+//! `settle::sweep` (in the production phase, before merchants and the player act), so an id read
+//! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
+//! entry with `open = reserved = 0` until that sweep.
+pub mod post;
+pub mod settle;
+
+use crate::world::Component;
+use crate::world::RoadDistances;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::QualityGrade;
+
+pub use post::RequestSystem;
+
+/// Who posted a request and pays its reward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Poster {
+    /// A facility (by row), paying from its cash.
+    Facility(i32),
+    /// A town (by node), paying from the purse of the noble house that holds the node.
+    Town(i32),
+}
+
+/// One request: `open` units are free to reserve, `reserved` units are held by a taker.
+/// Invariant: `escrow == reward * (open + reserved)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub poster: Poster,
+    /// Where the goods go (the poster's node).
+    pub node: i32,
+    /// The good wanted, grade included.
+    pub good: i32,
+    pub min_grade: QualityGrade,
+    pub open: i64,
+    pub reserved: i64,
+    /// Coins per unit.
+    pub reward: i64,
+    pub posted: i32,
+    pub deadline: i32,
+    pub escrow: i64,
+    /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
+    /// event published; the entry waits for the sweep.
+    pub closed: bool,
+}
+
+/// What a new request is made of (the board sets the escrow from reward and quantity).
+#[derive(Clone, Copy, Debug)]
+pub struct NewRequest {
+    pub poster: Poster,
+    pub node: i32,
+    pub good: i32,
+    pub min_grade: QualityGrade,
+    pub quantity: i64,
+    pub reward: i64,
+    pub posted: i32,
+    pub deadline: i32,
+}
+
+impl Request {
+    /// A new open request; the caller moves `reward * quantity` into escrow.
+    pub fn new(n: NewRequest) -> Self {
+        Self {
+            poster: n.poster,
+            node: n.node,
+            good: n.good,
+            min_grade: n.min_grade,
+            open: n.quantity,
+            reserved: 0,
+            reward: n.reward,
+            posted: n.posted,
+            deadline: n.deadline,
+            escrow: n.reward * n.quantity,
+            closed: false,
+        }
+    }
+
+    /// Units not yet delivered.
+    pub fn outstanding(&self) -> i64 {
+        self.open + self.reserved
+    }
+
+    /// Nothing left to reserve or deliver.
+    pub fn is_done(&self) -> bool {
+        self.open == 0 && self.reserved == 0
+    }
+}
+
+/// Coins that go back to a poster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refund {
+    pub poster: Poster,
+    pub node: i32,
+    pub good: i32,
+    pub coins: i64,
+    pub units: i64,
+}
+
+/// The saved board.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RequestBoard {
+    requests: Vec<Request>,
+    /// Player-owned facilities (by row, ascending) that post requests. Default: none.
+    opted_in: Vec<i32>,
+}
+
+impl RequestBoard {
+    pub fn requests(&self) -> &[Request] {
+        &self.requests
+    }
+
+    pub fn get(&self, r: usize) -> Option<&Request> {
+        self.requests.get(r)
+    }
+
+    pub fn len(&self) -> usize {
+        self.requests.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.requests.is_empty()
+    }
+
+    /// Adds a request; returns its index.
+    pub fn push(&mut self, request: Request) -> usize {
+        self.requests.push(request);
+        self.requests.len() - 1
+    }
+
+    /// The live request of `poster` for `good`, if any (one per poster and good).
+    pub fn find(&self, poster: Poster, good: i32) -> Option<usize> {
+        self.requests
+            .iter()
+            .position(|q| q.poster == poster && q.good == good && !q.closed && !q.is_done())
+    }
+
+    /// Indices of requests with units to reserve whose node is within `max_turns` of road travel
+    /// from `node`, in board order.
+    pub fn visible_from<'a>(
+        &'a self,
+        node: i32,
+        reach: &'a RoadDistances,
+        max_turns: i32,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.requests
+            .iter()
+            .enumerate()
+            .filter(move |(_, q)| {
+                q.open > 0 && !q.closed && reach.turns(node, q.node).is_some_and(|t| t <= max_turns)
+            })
+            .map(|(i, _)| i)
+    }
+
+    /// Reserves up to `qty` open units for a taker; returns what was reserved.
+    pub fn reserve(&mut self, r: usize, qty: i64) -> i64 {
+        let Some(q) = self.requests.get_mut(r) else {
+            return 0;
+        };
+        if q.closed {
+            return 0;
+        }
+        let take = qty.max(0).min(q.open);
+        q.open -= take;
+        q.reserved += take;
+        take
+    }
+
+    /// Ends a reservation of up to `qty` units: they go back to open.
+    pub fn release(&mut self, r: usize, qty: i64) {
+        let Some(q) = self.requests.get_mut(r) else {
+            return;
+        };
+        let back = qty.max(0).min(q.reserved);
+        q.reserved -= back;
+        q.open += back;
+    }
+
+    /// Delivers up to `qty` units: reserved units first, then open ones (a fill with no lot, as the
+    /// aggregate flows do). Returns the coins paid out of the escrow; the caller credits them to
+    /// the deliverer and moves the goods (`settle::deliver_to_poster` does both for a facility).
+    /// Zero when the request is gone, withdrawn or already filled. The units delivered are
+    /// `coins / reward`.
+    pub fn deliver(&mut self, r: usize, qty: i64) -> i64 {
+        let Some(q) = self.requests.get_mut(r) else {
+            return 0;
+        };
+        let units = qty.max(0).min(q.outstanding());
+        let from_reserved = units.min(q.reserved);
+        q.reserved -= from_reserved;
+        q.open -= units - from_reserved;
+        let coins = (units * q.reward).min(q.escrow);
+        q.escrow -= coins;
+        coins
+    }
+
+    /// Whether a player-owned facility posts requests.
+    pub fn is_opted_in(&self, facility: i32) -> bool {
+        self.opted_in.binary_search(&facility).is_ok()
+    }
+
+    /// Turns posting on or off for a player-owned facility.
+    pub fn set_opted_in(&mut self, facility: i32, on: bool) {
+        match self.opted_in.binary_search(&facility) {
+            Ok(at) if !on => {
+                self.opted_in.remove(at);
+            }
+            Err(at) if on => self.opted_in.insert(at, facility),
+            _ => {}
+        }
+    }
+
+    /// Ends every request that is past its deadline with units open: the escrow of those units
+    /// is refunded. Units still reserved stay until their reservation ends.
+    pub(crate) fn expire_due(&mut self, turn: i32) -> Vec<Refund> {
+        let mut out = Vec::new();
+        for q in &mut self.requests {
+            if turn >= q.deadline && q.open > 0 {
+                let units = q.open;
+                let coins = (q.reward * units).min(q.escrow);
+                q.escrow -= coins;
+                q.open = 0;
+                q.closed = true;
+                out.push(Refund {
+                    poster: q.poster,
+                    node: q.node,
+                    good: q.good,
+                    coins,
+                    units,
+                });
+            }
+        }
+        out
+    }
+
+    /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
+    pub(crate) fn withdraw(&mut self, poster: Poster) -> Vec<Refund> {
+        let mut out = Vec::new();
+        for q in &mut self.requests {
+            if q.poster != poster || q.closed || q.is_done() {
+                continue;
+            }
+            let units = q.outstanding();
+            let coins = q.escrow;
+            q.open = 0;
+            q.reserved = 0;
+            q.escrow = 0;
+            q.closed = true;
+            out.push(Refund {
+                poster: q.poster,
+                node: q.node,
+                good: q.good,
+                coins,
+                units,
+            });
+        }
+        out
+    }
+
+    /// Removes the entries with nothing left; returns the ones that were filled (not closed).
+    pub(crate) fn compact(&mut self) -> Vec<Request> {
+        let mut filled = Vec::new();
+        self.requests.retain(|q| {
+            if !q.is_done() {
+                return true;
+            }
+            if !q.closed {
+                filled.push(*q);
+            }
+            false
+        });
+        filled
+    }
+
+    pub(crate) fn request_mut(&mut self, r: usize) -> &mut Request {
+        &mut self.requests[r]
+    }
+
+    /// Each request's node and escrow, for the money ledger.
+    pub fn escrow_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
+        self.requests.iter().map(|q| (q.node, q.escrow))
+    }
+}
+
+fn poster_parts(p: Poster) -> (i32, i32) {
+    match p {
+        Poster::Facility(f) => (0, f),
+        Poster::Town(n) => (1, n),
+    }
+}
+
+impl Component for RequestBoard {
+    fn key(&self) -> &'static str {
+        "agents.requests"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.requests.len() as i32);
+        for q in &self.requests {
+            let (kind, id) = poster_parts(q.poster);
+            let _ = w.write_i32(kind);
+            let _ = w.write_i32(id);
+            let _ = w.write_i32(q.node);
+            let _ = w.write_i32(q.good);
+            let _ = w.write_u8(q.min_grade as u8);
+            let _ = w.write_i64(q.open);
+            let _ = w.write_i64(q.reserved);
+            let _ = w.write_i64(q.reward);
+            let _ = w.write_i32(q.posted);
+            let _ = w.write_i32(q.deadline);
+            let _ = w.write_i64(q.escrow);
+            let _ = w.write_u8(u8::from(q.closed));
+        }
+        let _ = w.write_i32(self.opted_in.len() as i32);
+        for &f in &self.opted_in {
+            let _ = w.write_i32(f);
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        let count = r.read_i32()?;
+        if count < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.requests.clear();
+        for _ in 0..count {
+            let kind = r.read_i32()?;
+            let id = r.read_i32()?;
+            let poster = match kind {
+                0 => Poster::Facility(id),
+                1 => Poster::Town(id),
+                _ => return Err(IoError::InvalidLength),
+            };
+            let node = r.read_i32()?;
+            let good = r.read_i32()?;
+            let grade = QualityGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
+            self.requests.push(Request {
+                poster,
+                node,
+                good,
+                min_grade: grade,
+                open: r.read_i64()?,
+                reserved: r.read_i64()?,
+                reward: r.read_i64()?,
+                posted: r.read_i32()?,
+                deadline: r.read_i32()?,
+                escrow: r.read_i64()?,
+                closed: r.read_u8()? != 0,
+            });
+        }
+        let opted = r.read_i32()?;
+        if opted < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.opted_in.clear();
+        for _ in 0..opted {
+            self.opted_in.push(r.read_i32()?);
+        }
+        Ok(())
+    }
+}
+
+/// A new request was posted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RequestPosted {
+    pub poster: Poster,
+    pub node: i32,
+    pub good: i32,
+    pub quantity: i64,
+    pub reward: i64,
+    pub deadline: i32,
+    pub turn: i32,
+}
+
+/// A request was delivered in full and left the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RequestFilled {
+    pub poster: Poster,
+    pub node: i32,
+    pub good: i32,
+    pub reward: i64,
+    pub turn: i32,
+}
+
+/// A request ended unfilled (deadline or withdrawal): `refunded` coins went back to the poster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RequestExpired {
+    pub poster: Poster,
+    pub node: i32,
+    pub good: i32,
+    pub units: i64,
+    pub refunded: i64,
+    pub turn: i32,
+}

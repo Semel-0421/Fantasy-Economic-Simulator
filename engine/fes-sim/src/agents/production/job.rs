@@ -79,6 +79,15 @@ pub struct ProductionJob<'a> {
     pub player_output: &'a mut Vec<PlayerOutput>,
 }
 
+/// A facility's output before variance and the demand plan, from its efficiency (raw Fx), level and
+/// the expansion bonus (raw Fx).
+pub fn capacity_output(efficiency_raw: i64, level: i32, expansion_bonus_raw: i64) -> Fx {
+    let level = i64::from(level);
+    Fx::from_raw(efficiency_raw)
+        * Fx::from_int(level)
+        * (Fx::ONE + Fx::from_raw(expansion_bonus_raw) * Fx::from_int(level - 1))
+}
+
 fn clamp(value: i64) -> i32 {
     MarketStore::clamp_to_non_negative_int(value)
 }
@@ -153,10 +162,11 @@ impl ProductionJob<'_> {
 
     /// The facility's output before variance and the demand plan: what its stores are sized to.
     fn capacity_output(&self, f: usize) -> Fx {
-        let level = i64::from(self.facility_level[f]);
-        Fx::from_raw(self.facility_efficiency[f])
-            * Fx::from_int(level)
-            * (Fx::ONE + Fx::from_raw(self.p.expansion_bonus_raw) * Fx::from_int(level - 1))
+        capacity_output(
+            self.facility_efficiency[f],
+            self.facility_level[f],
+            self.p.expansion_bonus_raw,
+        )
     }
 
     /// An input store holds at most `store_cap_weeks` of the recipe's need.

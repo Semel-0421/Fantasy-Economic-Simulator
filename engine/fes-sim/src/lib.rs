@@ -78,6 +78,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.player",
     "agents.policy",
     "agents.purses",
+    "agents.requests",
     "agents.shares",
     "agents.ship",
     "agents.short_licences",

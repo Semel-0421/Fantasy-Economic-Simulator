@@ -506,6 +506,11 @@ impl SimulationConfig {
         c.request_store_weeks = 4;
         c.request_store_cap_weeks = 8;
         c.request_start_store_weeks = 4;
+        c.request_reach_turns = 4;
+        c.request_deadline_weeks = 8;
+        c.request_start_premium_permille = 100;
+        c.request_weekly_rise_permille = 50;
+        c.request_facility_upkeep_floor_weeks = 4;
         c
     }
 }

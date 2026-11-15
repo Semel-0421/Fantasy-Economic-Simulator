@@ -60,8 +60,8 @@ fn step_files_parse() {
         let clock = step.records.last().unwrap();
         assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
         assert_eq!(clock.world_hash, recorded_hash(t + 1), "turn {t}");
-        // 40 systems + 9 phase dispatches + the clock.
-        assert_eq!(step.records.len(), 50, "turn {t}");
+        // 41 systems + 9 phase dispatches + the clock.
+        assert_eq!(step.records.len(), 51, "turn {t}");
     }
 }
 

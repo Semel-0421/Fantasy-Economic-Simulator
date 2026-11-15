@@ -22,6 +22,7 @@ use fes_sim::agents::nobles::NobleContractBroken;
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::policy_system::*;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
+use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
 use fes_sim::agents::roads::*;
 use fes_sim::agents::shorts::*;
 use fes_sim::agents::state_projects::StateProjectFinished;
@@ -459,6 +460,35 @@ fn events_c() -> Vec<E> {
     ]
 }
 
+fn events_f() -> Vec<E> {
+    vec![
+        E::RequestExpired(RequestExpired {
+            poster: Poster::Facility(3),
+            node: 2,
+            good: 5,
+            units: 12,
+            refunded: 480,
+            turn: 28,
+        }),
+        E::RequestFilled(RequestFilled {
+            poster: Poster::Town(2),
+            node: 2,
+            good: 5,
+            reward: 44,
+            turn: 29,
+        }),
+        E::RequestPosted(RequestPosted {
+            poster: Poster::Facility(3),
+            node: 2,
+            good: 5,
+            quantity: 12,
+            reward: 40,
+            deadline: 36,
+            turn: 28,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -503,8 +533,8 @@ fn write_web_fixtures() {
     assert_eq!(commands.len(), 34, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
-    // 49 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 49 + 4 + 3);
+    // 52 listed event types + 4 samples of the three generic variants + 3 scenario events.
+    assert_eq!(events.len(), 52 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -588,5 +618,13 @@ fn commands() -> Vec<P> {
 }
 
 fn events() -> Vec<E> {
-    [events_a(), events_b(), events_e(), events_c(), events_d()].concat()
+    [
+        events_a(),
+        events_b(),
+        events_e(),
+        events_c(),
+        events_f(),
+        events_d(),
+    ]
+    .concat()
 }

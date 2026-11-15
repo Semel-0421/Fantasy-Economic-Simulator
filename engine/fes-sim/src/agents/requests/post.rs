@@ -1,0 +1,268 @@
+//! Facilities post requests (economy-flow spec 6.2, 6.3) and unfilled rewards rise.
+//!
+//! A facility posts for an input when its store holds less than `request.store_weeks` of the
+//! recipe's weekly need and the market of its own cell cannot cover a week of it (stock below the
+//! need), so the market comes first (spec 6.7) and the board covers the shortfall. It asks for
+//! what tops the store up to that many weeks, less what it already asked for.
+use super::settle;
+use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
+use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
+use crate::agents::production::job::capacity_output;
+use crate::agents::production::lines::{Lines, INPUT_LINE};
+use crate::agents::production::lines_of;
+use crate::agents::{FacilityTable, InputStore};
+use crate::context::SimContext;
+use crate::economy::MarketStore;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
+use fes_core::{Fx, GoodId};
+use fes_data::database::GameDatabase;
+use std::sync::Arc;
+
+const SYSTEM_ID: &str = "agents.requests";
+
+/// Posts and raises requests after production, once the week's stocks are known.
+pub struct RequestSystem;
+
+impl System for RequestSystem {
+    fn id(&self) -> &'static str {
+        SYSTEM_ID
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Production
+    }
+
+    fn order(&self) -> i32 {
+        sim_order::LATE
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let db = Arc::clone(&ctx.services.database);
+        let turn = ctx.turn();
+        settle::sweep(&mut ctx.world, &mut ctx.events, turn);
+        let lines = lines_of(ctx);
+        raise_rewards(ctx, &db, &lines);
+        post_requests(ctx, &db, &lines, turn);
+        Ok(())
+    }
+}
+
+/// What one facility's week looks like at current prices.
+pub struct Economics {
+    pub output: Fx,
+    /// Upkeep and output wages a week.
+    pub upkeep: i64,
+    /// What its outputs sell for to the traders.
+    pub revenue: i64,
+    /// Every input and aid at its price.
+    pub inputs: i64,
+}
+
+pub fn units(lines: &Lines, k: usize, output: Fx) -> i64 {
+    Fx::mul_int_raw(i64::from(lines.quantity[k]), output.raw())
+}
+
+pub fn economics(
+    db: &GameDatabase,
+    facilities: &FacilityTable,
+    markets: &MarketStore,
+    lines: &Lines,
+    f: usize,
+) -> Economics {
+    let c = &db.config;
+    let output = capacity_output(
+        facilities.efficiency[f],
+        facilities.level[f],
+        c.facility_expansion_bonus.raw(),
+    );
+    let (mut revenue, mut inputs, mut wage_base) = (0i64, 0i64, 0i64);
+    for k in lines.start[f]..lines.start[f + 1] {
+        let cell = lines.cell[k];
+        if cell < 0 {
+            continue;
+        }
+        let n = units(lines, k, output);
+        let price = i64::from(markets.price[cell as usize]);
+        if lines.is_input[k] == 0 {
+            let sold = Fx::mul_int_raw(n, lines.output_mul[k]);
+            revenue += sold * price;
+            wage_base += sold * i64::from(markets.good_base_price[lines.good[k] as usize]);
+        } else {
+            inputs += n * price;
+        }
+    }
+    let revenue = revenue - c.trader_spread.mul_int(revenue);
+    let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
+    let upkeep = c.facility_upkeep[tier] * i64::from(facilities.level[f])
+        + Fx::mul_int_raw(wage_base, c.facility_output_wage.raw());
+    Economics {
+        output,
+        upkeep,
+        revenue,
+        inputs,
+    }
+}
+
+/// The start reward: the market price plus the premium, at least one coin more.
+pub fn start_reward(db: &GameDatabase, price: i64) -> i64 {
+    let premium = i64::from(db.config.request_start_premium_permille);
+    if premium == 0 {
+        return price;
+    }
+    price + ((price * premium + 999) / 1000).max(1)
+}
+
+/// The per-unit price of line `k` at which the facility's outputs just cover its inputs and upkeep
+/// (never below the start reward, so a reward that starts above it just stays).
+pub fn reward_cap(
+    db: &GameDatabase,
+    markets: &MarketStore,
+    lines: &Lines,
+    e: &Economics,
+    k: usize,
+) -> i64 {
+    let n = units(lines, k, e.output).max(1);
+    let price = i64::from(markets.price[lines.cell[k] as usize]);
+    let others = e.inputs - units(lines, k, e.output) * price;
+    let break_even = ((e.revenue - others - e.upkeep) / n).max(0);
+    break_even.max(start_reward(db, price))
+}
+
+/// Cash the facility may put into escrow: what it has above the upkeep floor.
+pub fn spendable(db: &GameDatabase, cash: i64, e: &Economics) -> i64 {
+    let floor = e.upkeep * i64::from(db.config.request_facility_upkeep_floor_weeks);
+    (cash - floor).max(0)
+}
+
+/// Whether the facility may post at all this week.
+fn may_post(board: &RequestBoard, facilities: &FacilityTable, f: usize) -> bool {
+    if facilities.level[f] == 0 {
+        return false;
+    }
+    match facilities.owner[f] {
+        OWNER_BANK => false,
+        OWNER_PLAYER => board.is_opted_in(f as i32),
+        _ => true,
+    }
+}
+
+/// Unfilled rewards rise `weekly_rise_permille` a week up to the break-even cap. A request with a
+/// lot reserved keeps its reward (the taker judged the lot at it). The rise is escrowed from cash
+/// above the upkeep floor; with less than that the reward rises by what the cash covers.
+fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
+    let rise = i64::from(db.config.request_weekly_rise_permille);
+    if rise == 0 {
+        return;
+    }
+    for r in 0..ctx.world.get::<RequestBoard>().len() {
+        let q = ctx.world.get::<RequestBoard>().requests()[r];
+        let Poster::Facility(f) = q.poster else {
+            continue;
+        };
+        if q.closed || q.open == 0 || q.reserved > 0 {
+            continue;
+        }
+        let f = f as usize;
+        let facilities = ctx.world.get::<FacilityTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        let Some(k) = (lines.start[f]..lines.start[f + 1]).find(|&k| {
+            lines.is_input[k] == INPUT_LINE && lines.good[k] == q.good && lines.cell[k] >= 0
+        }) else {
+            continue;
+        };
+        let e = economics(db, facilities, markets, lines, f);
+        let cap = reward_cap(db, markets, lines, &e, k);
+        let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
+        let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
+        next = next.min(q.reward + room);
+        if next <= q.reward {
+            continue;
+        }
+        let extra = (next - q.reward) * q.outstanding();
+        ctx.world.get_mut::<FacilityTable>().cash[f] -= extra;
+        let entry = ctx.world.get_mut::<RequestBoard>().request_mut(r);
+        entry.reward = next;
+        entry.escrow += extra;
+    }
+}
+
+/// Each short facility posts a request, or raises the quantity of the one it has.
+fn post_requests(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, turn: i32) {
+    for f in 0..ctx.world.get::<FacilityTable>().count() {
+        let board = ctx.world.get::<RequestBoard>();
+        if !may_post(board, ctx.world.get::<FacilityTable>(), f) {
+            continue;
+        }
+        let e = economics(
+            db,
+            ctx.world.get::<FacilityTable>(),
+            ctx.world.get::<MarketStore>(),
+            lines,
+            f,
+        );
+        for k in lines.start[f]..lines.start[f + 1] {
+            if lines.is_input[k] == INPUT_LINE && lines.cell[k] >= 0 {
+                post_for_line(ctx, db, (lines, k), &e, (f, turn));
+            }
+        }
+    }
+}
+
+/// One input line of facility `f` (`at` is the facility and the turn): posts, raises or does nothing.
+fn post_for_line(
+    ctx: &mut SimContext,
+    db: &GameDatabase,
+    (lines, k): (&Lines, usize),
+    e: &Economics,
+    (f, turn): (usize, i32),
+) {
+    let need = units(lines, k, e.output);
+    let (good, cell) = (lines.good[k], lines.cell[k] as usize);
+    let markets = ctx.world.get::<MarketStore>();
+    if need == 0 || i64::from(markets.stock[cell]) >= need {
+        return; // nothing needed, or the market covers it
+    }
+    let price = i64::from(markets.price[cell]);
+    let poster = Poster::Facility(f as i32);
+    let board = ctx.world.get::<RequestBoard>();
+    let existing = board.find(poster, good);
+    let asked = existing.map_or(0, |r| board.requests()[r].outstanding());
+    let held = ctx.world.get::<InputStore>().held(f, good);
+    let want = i64::from(db.config.request_store_weeks) * need - held - asked;
+    let reward = existing.map_or_else(|| start_reward(db, price), |r| board.requests()[r].reward);
+    let cash = ctx.world.get::<FacilityTable>().cash[f];
+    let quantity = want.min(spendable(db, cash, e) / reward.max(1));
+    if quantity <= 0 {
+        return;
+    }
+    ctx.world.get_mut::<FacilityTable>().cash[f] -= reward * quantity;
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let board = ctx.world.get_mut::<RequestBoard>();
+    if let Some(r) = existing {
+        let entry = board.request_mut(r);
+        entry.open += quantity;
+        entry.escrow += reward * quantity;
+        return;
+    }
+    let deadline = turn + db.config.request_deadline_weeks;
+    board.push(Request::new(NewRequest {
+        poster,
+        node,
+        good,
+        min_grade: GoodId(good).grade(),
+        quantity,
+        reward,
+        posted: turn,
+        deadline,
+    }));
+    ctx.events.publish(RequestPosted {
+        poster,
+        node,
+        good,
+        quantity,
+        reward,
+        deadline,
+        turn,
+    });
+}

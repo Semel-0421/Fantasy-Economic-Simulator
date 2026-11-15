@@ -116,7 +116,7 @@ struct Week {
 }
 
 /// Every facility's lines, rebuilt each turn.
-fn lines_of(ctx: &SimContext) -> Lines {
+pub(crate) fn lines_of(ctx: &SimContext) -> Lines {
     let w = &ctx.world;
     build_lines(
         &ctx.services.database,

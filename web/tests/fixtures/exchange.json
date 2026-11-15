@@ -3,7 +3,7 @@
     "facility": 0,
     "name": "spinnery",
     "node": 8,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -11,7 +11,7 @@
     "facility": 1,
     "name": "spinnery",
     "node": 8,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -19,7 +19,7 @@
     "facility": 2,
     "name": "mill",
     "node": 8,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -27,7 +27,7 @@
     "facility": 3,
     "name": "spinnery",
     "node": 8,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -35,7 +35,7 @@
     "facility": 4,
     "name": "butchery",
     "node": 8,
-    "price": 107,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -43,7 +43,7 @@
     "facility": 5,
     "name": "weavery",
     "node": 8,
-    "price": 105,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -51,7 +51,7 @@
     "facility": 6,
     "name": "bakery",
     "node": 8,
-    "price": 172,
+    "price": 168,
     "held": 0,
     "room": 49
   },
@@ -59,7 +59,7 @@
     "facility": 7,
     "name": "bakery",
     "node": 8,
-    "price": 172,
+    "price": 168,
     "held": 0,
     "room": 49
   },
@@ -67,7 +67,7 @@
     "facility": 8,
     "name": "porridge_kitchen",
     "node": 8,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -75,7 +75,7 @@
     "facility": 9,
     "name": "chandlery",
     "node": 8,
-    "price": 145,
+    "price": 137,
     "held": 0,
     "room": 49
   },
@@ -83,7 +83,7 @@
     "facility": 10,
     "name": "porridge_kitchen",
     "node": 8,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -91,7 +91,7 @@
     "facility": 11,
     "name": "porridge_kitchen",
     "node": 8,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -99,7 +99,7 @@
     "facility": 12,
     "name": "chandlery",
     "node": 8,
-    "price": 144,
+    "price": 137,
     "held": 0,
     "room": 49
   },
@@ -107,7 +107,7 @@
     "facility": 13,
     "name": "bakery",
     "node": 8,
-    "price": 172,
+    "price": 168,
     "held": 0,
     "room": 49
   },
@@ -115,7 +115,7 @@
     "facility": 14,
     "name": "butchery",
     "node": 9,
-    "price": 106,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -123,7 +123,7 @@
     "facility": 15,
     "name": "butchery",
     "node": 9,
-    "price": 108,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -131,7 +131,7 @@
     "facility": 16,
     "name": "malthouse",
     "node": 9,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -139,7 +139,7 @@
     "facility": 17,
     "name": "butchery",
     "node": 9,
-    "price": 106,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -147,7 +147,7 @@
     "facility": 18,
     "name": "butchery",
     "node": 9,
-    "price": 107,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -155,7 +155,7 @@
     "facility": 19,
     "name": "mill",
     "node": 9,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -163,7 +163,7 @@
     "facility": 20,
     "name": "porridge_kitchen",
     "node": 9,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -171,7 +171,7 @@
     "facility": 21,
     "name": "chandlery",
     "node": 9,
-    "price": 66,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -179,7 +179,7 @@
     "facility": 22,
     "name": "brewery",
     "node": 9,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -187,7 +187,7 @@
     "facility": 23,
     "name": "brewery",
     "node": 9,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -195,7 +195,7 @@
     "facility": 24,
     "name": "bakery",
     "node": 9,
-    "price": 172,
+    "price": 168,
     "held": 0,
     "room": 49
   },
@@ -203,7 +203,7 @@
     "facility": 25,
     "name": "chandlery",
     "node": 9,
-    "price": 66,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -211,7 +211,7 @@
     "facility": 26,
     "name": "brewery",
     "node": 9,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -219,7 +219,7 @@
     "facility": 27,
     "name": "brewery",
     "node": 9,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -227,7 +227,7 @@
     "facility": 28,
     "name": "mill",
     "node": 10,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -235,7 +235,7 @@
     "facility": 29,
     "name": "tannery",
     "node": 10,
-    "price": 107,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -243,7 +243,7 @@
     "facility": 30,
     "name": "charcoal_kiln",
     "node": 10,
-    "price": 103,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -251,7 +251,7 @@
     "facility": 31,
     "name": "brickworks",
     "node": 10,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -259,7 +259,7 @@
     "facility": 32,
     "name": "malthouse",
     "node": 10,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -267,7 +267,7 @@
     "facility": 33,
     "name": "charcoal_kiln",
     "node": 10,
-    "price": 103,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -275,7 +275,7 @@
     "facility": 34,
     "name": "sausage_maker",
     "node": 10,
-    "price": 66,
+    "price": 60,
     "held": 0,
     "room": 49
   },
@@ -283,7 +283,7 @@
     "facility": 35,
     "name": "porridge_kitchen",
     "node": 10,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -291,7 +291,7 @@
     "facility": 36,
     "name": "bakery",
     "node": 10,
-    "price": 191,
+    "price": 187,
     "held": 0,
     "room": 49
   },
@@ -299,7 +299,7 @@
     "facility": 37,
     "name": "brewery",
     "node": 10,
-    "price": 62,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -307,7 +307,7 @@
     "facility": 38,
     "name": "brewery",
     "node": 10,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -315,7 +315,7 @@
     "facility": 39,
     "name": "porridge_kitchen",
     "node": 10,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -323,7 +323,7 @@
     "facility": 40,
     "name": "sausage_maker",
     "node": 10,
-    "price": 67,
+    "price": 60,
     "held": 0,
     "room": 49
   },
@@ -331,7 +331,7 @@
     "facility": 41,
     "name": "sausage_maker",
     "node": 10,
-    "price": 66,
+    "price": 60,
     "held": 0,
     "room": 49
   },
@@ -339,7 +339,7 @@
     "facility": 42,
     "name": "iron_smelter",
     "node": 11,
-    "price": 108,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -347,7 +347,7 @@
     "facility": 43,
     "name": "weavery",
     "node": 11,
-    "price": 106,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -355,7 +355,7 @@
     "facility": 44,
     "name": "spinnery",
     "node": 11,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -363,7 +363,7 @@
     "facility": 45,
     "name": "charcoal_kiln",
     "node": 11,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -371,7 +371,7 @@
     "facility": 46,
     "name": "charcoal_kiln",
     "node": 11,
-    "price": 103,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -379,7 +379,7 @@
     "facility": 47,
     "name": "spinnery",
     "node": 11,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -387,7 +387,7 @@
     "facility": 48,
     "name": "potter",
     "node": 11,
-    "price": 64,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -395,7 +395,7 @@
     "facility": 49,
     "name": "potter",
     "node": 11,
-    "price": 65,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -403,7 +403,7 @@
     "facility": 50,
     "name": "ironmonger",
     "node": 11,
-    "price": 137,
+    "price": 131,
     "held": 0,
     "room": 49
   },
@@ -411,7 +411,7 @@
     "facility": 51,
     "name": "potter",
     "node": 11,
-    "price": 65,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -419,7 +419,7 @@
     "facility": 52,
     "name": "potter",
     "node": 11,
-    "price": 65,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -427,7 +427,7 @@
     "facility": 53,
     "name": "potter",
     "node": 11,
-    "price": 64,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -435,7 +435,7 @@
     "facility": 54,
     "name": "ironmonger",
     "node": 11,
-    "price": 137,
+    "price": 131,
     "held": 0,
     "room": 49
   },
@@ -443,7 +443,7 @@
     "facility": 55,
     "name": "ironmonger",
     "node": 11,
-    "price": 137,
+    "price": 130,
     "held": 0,
     "room": 49
   },
@@ -859,7 +859,7 @@
     "facility": 222,
     "name": "sawmill",
     "node": 8,
-    "price": 104,
+    "price": 97,
     "held": 0,
     "room": 49
   },
@@ -867,7 +867,7 @@
     "facility": 223,
     "name": "stoneyard",
     "node": 8,
-    "price": 103,
+    "price": 98,
     "held": 0,
     "room": 49
   },
@@ -875,7 +875,7 @@
     "facility": 225,
     "name": "dairy",
     "node": 8,
-    "price": 207,
+    "price": 200,
     "held": 0,
     "room": 49
   },
@@ -883,7 +883,7 @@
     "facility": 226,
     "name": "fish_salter",
     "node": 8,
-    "price": 69,
+    "price": 63,
     "held": 0,
     "room": 49
   },
@@ -891,7 +891,7 @@
     "facility": 228,
     "name": "pickler",
     "node": 8,
-    "price": 63,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -899,7 +899,7 @@
     "facility": 230,
     "name": "tailor",
     "node": 8,
-    "price": 342,
+    "price": 332,
     "held": 0,
     "room": 49
   },
@@ -907,7 +907,7 @@
     "facility": 231,
     "name": "cobbler",
     "node": 8,
-    "price": 159,
+    "price": 153,
     "held": 0,
     "room": 49
   },
@@ -915,7 +915,7 @@
     "facility": 232,
     "name": "joinery",
     "node": 8,
-    "price": 67,
+    "price": 59,
     "held": 0,
     "room": 49
   },
@@ -923,7 +923,7 @@
     "facility": 234,
     "name": "toolsmith",
     "node": 8,
-    "price": 139,
+    "price": 133,
     "held": 0,
     "room": 49
   },
@@ -931,7 +931,7 @@
     "facility": 235,
     "name": "cooperage",
     "node": 8,
-    "price": 170,
+    "price": 165,
     "held": 0,
     "room": 49
   },
@@ -939,7 +939,7 @@
     "facility": 236,
     "name": "cartwright",
     "node": 8,
-    "price": 89,
+    "price": 86,
     "held": 0,
     "room": 49
   },
@@ -947,7 +947,7 @@
     "facility": 237,
     "name": "spice_house",
     "node": 8,
-    "price": 659,
+    "price": 652,
     "held": 0,
     "room": 49
   },
@@ -955,7 +955,7 @@
     "facility": 239,
     "name": "silk_mill",
     "node": 8,
-    "price": 776,
+    "price": 768,
     "held": 0,
     "room": 49
   },
@@ -963,7 +963,7 @@
     "facility": 241,
     "name": "dye_works",
     "node": 8,
-    "price": 795,
+    "price": 786,
     "held": 0,
     "room": 49
   },
@@ -971,7 +971,7 @@
     "facility": 243,
     "name": "goldsmith",
     "node": 8,
-    "price": 1341,
+    "price": 1329,
     "held": 0,
     "room": 49
   },
@@ -979,7 +979,7 @@
     "facility": 245,
     "name": "silversmith",
     "node": 8,
-    "price": 718,
+    "price": 711,
     "held": 0,
     "room": 49
   }

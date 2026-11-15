@@ -15,6 +15,7 @@ use super::money_ledger::across_continents;
 use super::player::PlayerState;
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
+use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::economy::MarketStore;
@@ -293,6 +294,7 @@ impl Bank<'_> {
             if self.world.get::<FacilityTable>().owner[f] != OWNER_PLAYER {
                 continue;
             }
+            leave_board(self.world, self.events, self.turn, f);
             let facilities = self.world.get_mut::<FacilityTable>();
             let reserve = config
                 .auction_reserve_share

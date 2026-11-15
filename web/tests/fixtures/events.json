@@ -363,6 +363,42 @@
     }
   },
   {
+    "RequestExpired": {
+      "poster": {
+        "Facility": 3
+      },
+      "node": 2,
+      "good": 5,
+      "units": 12,
+      "refunded": 480,
+      "turn": 28
+    }
+  },
+  {
+    "RequestFilled": {
+      "poster": {
+        "Town": 2
+      },
+      "node": 2,
+      "good": 5,
+      "reward": 44,
+      "turn": 29
+    }
+  },
+  {
+    "RequestPosted": {
+      "poster": {
+        "Facility": 3
+      },
+      "node": 2,
+      "good": 5,
+      "quantity": 12,
+      "reward": 40,
+      "deadline": 36,
+      "turn": 28
+    }
+  },
+  {
     "CommandApplied": {
       "command": "BuyShip",
       "turn": 3

@@ -1,0 +1,610 @@
+//! The request board and facility requests (economy-flow spec 6.2, 6.3): posting with escrow, the
+//! reward rise and its cap, the upkeep floor, one request per poster and good, the deadline refund,
+//! withdrawal, and the money ledger counting the escrow.
+mod common;
+
+use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::QualityGrade;
+use fes_sim::agents::facilities::OWNER_PLAYER;
+use fes_sim::agents::production::bankruptcy::go_bankrupt;
+use fes_sim::agents::production::lines::{build_lines, Lines, INPUT_LINE};
+use fes_sim::agents::requests::post::{economics, reward_cap, start_reward, units};
+use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
+use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
+use fes_sim::economy::{MarketFlows, MarketStore};
+use fes_sim::event_record::SimEventRecord;
+use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
+use fes_sim::Simulation;
+
+const NO_DIVIDENDS: &str = "facility.dividend_permille,0";
+
+fn lines(sim: &Simulation) -> Lines {
+    let s = &sim.context().services;
+    let w = sim.world();
+    build_lines(
+        &s.database,
+        s.get::<NodeTable>(),
+        w.get::<MarketStore>(),
+        s.get::<MarketFlows>(),
+        s.get::<NodeSpecialties>(),
+        w.get::<FacilityTable>(),
+        w.get::<DevelopmentState>(),
+    )
+}
+
+/// A non-state facility with one required input, a market for it, no aids and an output with a
+/// market: its row, the input's line, and the input's good and cell.
+fn one_input_facility(sim: &Simulation) -> (usize, usize, i32, usize) {
+    let db = &sim.context().services.database;
+    let facilities = sim.world().get::<FacilityTable>();
+    let lines = lines(sim);
+    for f in 0..facilities.count() {
+        let def = &db.facilities[facilities.def_index[f] as usize];
+        let recipe = &db.recipes[def.recipe];
+        if def.state_owned || recipe.inputs.len() != 1 || !recipe.aids.is_empty() {
+            continue;
+        }
+        let range = lines.start[f]..lines.start[f + 1];
+        let input = range
+            .clone()
+            .find(|&k| lines.is_input[k] == INPUT_LINE && lines.cell[k] >= 0);
+        let has_output = range
+            .clone()
+            .any(|k| lines.is_input[k] == 0 && lines.cell[k] >= 0);
+        if let (Some(k), true) = (input, has_output) {
+            return (f, k, lines.good[k], lines.cell[k] as usize);
+        }
+    }
+    panic!("no facility with exactly one required input");
+}
+
+/// Prices every output cell of the facility at `price`.
+fn price_outputs(sim: &mut Simulation, f: usize, price: i32) {
+    let lines = lines(sim);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    for k in lines.start[f]..lines.start[f + 1] {
+        if lines.is_input[k] == 0 && lines.cell[k] >= 0 {
+            m.price[lines.cell[k] as usize] = price;
+        }
+    }
+}
+
+fn set_cash(sim: &mut Simulation, f: usize, cash: i64) {
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = cash;
+}
+
+fn cash(sim: &Simulation, f: usize) -> i64 {
+    sim.world().get::<FacilityTable>().cash[f]
+}
+
+fn empty_store(sim: &mut Simulation, f: usize) {
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    let goods: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
+    for (good, qty) in goods {
+        store.take(f, good, qty);
+    }
+}
+
+/// The facility is short: nothing in its store, nothing on its market, plenty of cash.
+fn make_short(sim: &mut Simulation, f: usize, cell: usize) {
+    empty_store(sim, f);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    set_cash(sim, f, 1_000_000_000);
+}
+
+/// Per-step reset that keeps the facility short and prices fixed.
+fn hold_short(sim: &mut Simulation, f: usize, cell: usize, in_price: i32, out_price: i32) {
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = in_price;
+    price_outputs(sim, f, out_price);
+    empty_store(sim, f);
+}
+
+fn request_of(sim: &Simulation, f: usize, good: i32) -> Option<Request> {
+    sim.world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .copied()
+        .find(|q| q.poster == Poster::Facility(f as i32) && q.good == good && !q.closed)
+}
+
+fn need_of(sim: &Simulation, f: usize, k: usize) -> i64 {
+    let db = &sim.context().services.database;
+    let lines = lines(sim);
+    let e = economics(
+        db,
+        sim.world().get::<FacilityTable>(),
+        sim.world().get::<MarketStore>(),
+        &lines,
+        f,
+    );
+    units(&lines, k, e.output)
+}
+
+fn base_upkeep(sim: &Simulation, f: usize) -> i64 {
+    let db = &sim.context().services.database;
+    let facilities = sim.world().get::<FacilityTable>();
+    let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
+    db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
+}
+
+/// Escrow held for all posters.
+fn escrow_total(sim: &Simulation) -> i64 {
+    sim.world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .map(|q| q.escrow)
+        .sum()
+}
+
+/// Escrow held for one facility.
+fn escrow_of(sim: &Simulation, f: usize) -> i64 {
+    sim.world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .filter(|q| q.poster == Poster::Facility(f as i32))
+        .map(|q| q.escrow)
+        .sum()
+}
+
+/// Coins on the continents, from the ledger: it must not change over a step (a test that sets
+/// cash itself takes the figure after doing so).
+fn money(sim: &Simulation) -> Vec<i64> {
+    (0..sim
+        .world()
+        .get::<fes_sim::economy::CurrencyState>()
+        .continent_count())
+        .map(|c| common::continent_money(sim, c))
+        .collect()
+}
+
+fn named(events: &[SimEventRecord], name: &str) -> usize {
+    events.iter().filter(|e| e.name() == name).count()
+}
+
+#[test]
+fn short_facility_posts_with_escrow() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, k, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
+    let need = need_of(&sim, f, k);
+    assert!(need > 0);
+    let (cash0, base) = (cash(&sim, f), base_upkeep(&sim, f));
+    let money0 = money(&sim);
+
+    let report = sim.step().unwrap();
+
+    let q = request_of(&sim, f, good).expect("a request");
+    assert_eq!(
+        q.reward,
+        start_reward(&db, price),
+        "market price plus the premium"
+    );
+    assert!(q.reward > price);
+    assert_eq!(q.open, 4 * need, "tops the store up to four weeks");
+    assert_eq!(q.reserved, 0);
+    assert_eq!(q.escrow, q.reward * q.open);
+    assert_eq!(q.node, sim.world().get::<FacilityTable>().node[f]);
+    assert_eq!(q.min_grade, fes_core::GoodId(good).grade());
+    assert_eq!(q.deadline, q.posted + db.config.request_deadline_weeks);
+    assert_eq!(
+        cash(&sim, f),
+        cash0 - base - q.escrow,
+        "the escrow left its cash"
+    );
+    assert!(named(&report.events, "RequestPosted") >= 1);
+    assert_eq!(money(&sim), money0, "escrow is counted by the ledger");
+}
+
+#[test]
+fn a_facility_the_market_can_serve_posts_nothing() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    empty_store(&mut sim, f);
+    set_cash(&mut sim, f, 1_000_000_000);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000_000;
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_none());
+}
+
+#[test]
+fn reward_rises_until_the_cap() {
+    let mut sim = build_sample(&[
+        NO_DIVIDENDS,
+        "request.weekly_rise_permille,1000",
+        "request.deadline_weeks,100",
+    ]);
+    let (f, k, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    let (in_price, out_price) = (100, 1_000_000);
+    hold_short(&mut sim, f, cell, in_price, out_price);
+    let (start, cap) = {
+        let lines = lines(&sim);
+        let e = economics(
+            &db,
+            sim.world().get::<FacilityTable>(),
+            sim.world().get::<MarketStore>(),
+            &lines,
+            f,
+        );
+        (
+            start_reward(&db, i64::from(in_price)),
+            reward_cap(&db, sim.world().get::<MarketStore>(), &lines, &e, k),
+        )
+    };
+    assert!(
+        cap > 4 * start,
+        "high output prices give a high cap: {cap} vs {start}"
+    );
+
+    let mut rewards = Vec::new();
+    for _ in 0..30 {
+        hold_short(&mut sim, f, cell, in_price, out_price);
+        sim.step().unwrap();
+        let q = request_of(&sim, f, good).expect("open");
+        assert_eq!(
+            q.escrow,
+            q.reward * q.outstanding(),
+            "escrow follows the reward"
+        );
+        rewards.push(q.reward);
+    }
+    assert_eq!(rewards[0], start);
+    assert_eq!(rewards[1], 2 * start, "a thousand permille doubles it");
+    assert!(rewards.windows(2).all(|w| w[0] <= w[1]));
+    assert_eq!(*rewards.last().unwrap(), cap, "it stops at the cap");
+    assert_eq!(rewards[rewards.len() - 2], cap);
+}
+
+#[test]
+fn reward_stays_at_the_start_when_break_even_is_lower() {
+    let mut sim = build_sample(&[NO_DIVIDENDS, "request.weekly_rise_permille,1000"]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    let (in_price, out_price) = (100, 1);
+    let start = start_reward(&db, i64::from(in_price));
+    for _ in 0..4 {
+        hold_short(&mut sim, f, cell, in_price, out_price);
+        sim.step().unwrap();
+        assert_eq!(request_of(&sim, f, good).expect("open").reward, start);
+    }
+}
+
+/// A short facility whose cash is `base + floor + extra(reward)` after one step; returns the
+/// world, its row and good, the floor, the units a full request would ask and the reward.
+fn floor_case(extra: impl Fn(i64, i64) -> i64) -> (Simulation, usize, i32, i64, i64) {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, k, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    let lines = lines(&sim);
+    let e = economics(
+        &db,
+        sim.world().get::<FacilityTable>(),
+        sim.world().get::<MarketStore>(),
+        &lines,
+        f,
+    );
+    let floor = e.upkeep * i64::from(db.config.request_facility_upkeep_floor_weeks);
+    let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
+    let reward = start_reward(&db, price);
+    let full = 4 * need_of(&sim, f, k);
+    // Production takes the base upkeep first; the request is then paid from what is above the floor.
+    let cash = base_upkeep(&sim, f) + floor + extra(reward, full);
+    set_cash(&mut sim, f, cash);
+    sim.step().unwrap();
+    (sim, f, good, floor, full)
+}
+
+#[test]
+fn escrow_never_eats_the_upkeep_floor() {
+    // Cash for half the units above the floor: half the units are asked for.
+    let (sim, f, good, floor, full) = floor_case(|reward, full| reward * (full / 2) + reward - 1);
+    let q = request_of(&sim, f, good).expect("a smaller request");
+    assert_eq!(q.open, full / 2);
+    assert!(cash(&sim, f) >= floor, "the floor is kept");
+
+    // Cash below the floor: no request at all, and no loan.
+    let (sim, f, good, floor, _) = floor_case(|_, _| -1);
+    assert!(request_of(&sim, f, good).is_none());
+    assert!(cash(&sim, f) >= 0);
+    assert!(floor > 0);
+}
+
+#[test]
+fn one_request_per_poster_and_good() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    let first = request_of(&sim, f, good).expect("posted");
+
+    // Still short: it does not post a second one.
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    sim.step().unwrap();
+    // A bigger need (a higher level) raises the quantity of the same request.
+    sim.context_mut().world.get_mut::<FacilityTable>().level[f] = 2;
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    sim.step().unwrap();
+
+    let board = sim.world().get::<RequestBoard>();
+    let mine: Vec<&Request> = board
+        .requests()
+        .iter()
+        .filter(|q| q.poster == Poster::Facility(f as i32) && q.good == good)
+        .collect();
+    assert_eq!(mine.len(), 1, "one request per poster and good");
+    assert!(mine[0].open > first.open, "the shortfall raised it");
+    assert_eq!(mine[0].escrow, mine[0].reward * mine[0].outstanding());
+    assert_eq!(mine[0].posted, first.posted);
+}
+
+#[test]
+fn deadline_refunds_unfilled_escrow() {
+    let mut sim = build_sample(&[
+        NO_DIVIDENDS,
+        "request.deadline_weeks,2",
+        "request.weekly_rise_permille,0",
+    ]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let (cash0, base) = (cash(&sim, f), base_upkeep(&sim, f));
+    let money0 = money(&sim);
+    let t0 = sim.turn();
+
+    sim.step().unwrap();
+    let first = request_of(&sim, f, good).expect("posted");
+    assert_eq!(first.deadline, t0 + 2);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    let report = sim.step().unwrap();
+    assert_eq!(named(&report.events, "RequestExpired"), 0, "not yet");
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    let report = sim.step().unwrap();
+
+    let expired = report
+        .events
+        .iter()
+        .find_map(|e| match e {
+            SimEventRecord::RequestExpired(x) => Some(*x),
+            _ => None,
+        })
+        .expect("the request expired");
+    assert_eq!(expired.refunded, first.escrow);
+    assert_eq!(expired.units, first.open);
+    // The old entry is gone; the still-short facility posts afresh.
+    let board = sim.world().get::<RequestBoard>();
+    assert!(board.requests().iter().all(|q| q.posted == t0 + 2));
+    // Nothing was lost: cash plus escrow is what it had less three weeks of upkeep.
+    assert_eq!(cash(&sim, f) + escrow_of(&sim, f), cash0 - 3 * base);
+    assert_eq!(money(&sim), money0, "after the deadline");
+}
+
+#[test]
+fn closing_facility_withdraws_and_refunds() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    let q = request_of(&sim, f, good).expect("posted");
+    assert!(q.escrow > 0);
+    let before = escrow_of(&sim, f);
+    let money0 = money(&sim);
+
+    // The facility fails and a new operator takes over: its requests are withdrawn.
+    go_bankrupt(sim.context_mut(), f);
+    assert!(request_of(&sim, f, good).is_none());
+    assert_eq!(escrow_of(&sim, f), 0, "the escrow came back");
+    assert!(before > 0);
+    assert_eq!(money(&sim), money0, "after withdrawal");
+    let board = sim.world().get::<RequestBoard>();
+    assert!(
+        board
+            .requests()
+            .iter()
+            .filter(|r| r.poster == Poster::Facility(f as i32))
+            .all(|r| r.closed && r.escrow == 0 && r.outstanding() == 0),
+        "the entry stays, empty, until the next sweep"
+    );
+
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000_000;
+    let report = sim.step().unwrap();
+    assert!(named(&report.events, "RequestExpired") >= 1);
+    let board = sim.world().get::<RequestBoard>();
+    assert!(board.requests().iter().all(|r| !r.closed));
+    assert_eq!(money(&sim), money0, "after the sweep");
+}
+
+#[test]
+fn money_is_conserved_with_open_requests() {
+    let mut sim = build_sample(&[]);
+    // Strip every store so facilities fall back on their markets and some run short.
+    let count = sim.world().get::<FacilityTable>().count();
+    for f in 0..count {
+        empty_store(&mut sim, f);
+    }
+    let mut most_escrow = 0;
+    for week in 0..52 {
+        sim.step().unwrap();
+        assert_conserved(&sim, &format!("week {week}"));
+        most_escrow = most_escrow.max(escrow_total(&sim));
+    }
+    assert!(most_escrow > 0, "some request held coins");
+    assert_saved_and_loaded(&sim);
+}
+
+#[test]
+fn player_facility_posts_only_when_opted_in() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.context_mut().world.get_mut::<FacilityTable>().owner[f] = OWNER_PLAYER;
+
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_none(), "off by default");
+
+    sim.context_mut()
+        .world
+        .get_mut::<RequestBoard>()
+        .set_opted_in(f as i32, true);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_some(), "posts once opted in");
+    assert_saved_and_loaded(&sim);
+
+    sim.context_mut()
+        .world
+        .get_mut::<RequestBoard>()
+        .set_opted_in(f as i32, false);
+    assert!(!sim.world().get::<RequestBoard>().is_opted_in(f as i32));
+}
+
+fn new_request(poster: Poster, node: i32, quantity: i64, reward: i64) -> Request {
+    Request::new(NewRequest {
+        poster,
+        node,
+        good: 0,
+        min_grade: QualityGrade::Low,
+        quantity,
+        reward,
+        posted: 0,
+        deadline: 8,
+    })
+}
+
+#[test]
+fn deliver_pays_the_escrow_and_reduces_open_and_reserved() {
+    let mut board = RequestBoard::default();
+    let r = board.push(new_request(Poster::Facility(0), 0, 10, 7));
+    assert_eq!(board.reserve(r, 6), 6);
+    assert_eq!(board.reserve(r, 9), 4, "only the open units");
+    board.release(r, 4);
+    let q = board.requests()[r];
+    assert_eq!((q.open, q.reserved), (4, 6));
+
+    assert_eq!(board.deliver(r, 5), 35);
+    let q = board.requests()[r];
+    assert_eq!((q.open, q.reserved, q.escrow), (4, 1, 35));
+    board.release(r, 1);
+    assert_eq!(board.requests()[r].open, 5);
+    assert_eq!(
+        board.deliver(r, 50),
+        35,
+        "a fill with no lot takes open units"
+    );
+    let q = board.requests()[r];
+    assert!(q.is_done());
+    assert_eq!(q.escrow, 0);
+    assert_eq!(board.deliver(r, 1), 0, "nothing left");
+}
+
+#[test]
+fn delivery_to_a_facility_goes_into_its_store_and_a_filled_request_leaves() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, k, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    let q = request_of(&sim, f, good).expect("posted");
+    let r = sim
+        .world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .position(|x| *x == q)
+        .unwrap();
+    let lot = sim
+        .context_mut()
+        .world
+        .get_mut::<RequestBoard>()
+        .reserve(r, q.open);
+    assert_eq!(lot, q.open);
+    let held = sim.world().get::<InputStore>().held(f, good);
+    let take = need_of(&sim, f, k);
+
+    let d = deliver_to_poster(&mut sim.context_mut().world, r, take);
+    assert_eq!(d.units, take);
+    assert_eq!(d.coins, take * q.reward, "the escrow pays the deliverer");
+    assert_eq!(d.overflow, 0);
+    assert_eq!(sim.world().get::<InputStore>().held(f, good), held + take);
+    let now = sim.world().get::<RequestBoard>().requests()[r];
+    assert_eq!(
+        (now.reserved, now.escrow),
+        (q.open - take, q.escrow - d.coins)
+    );
+
+    // The rest: the request is filled, and the sweep removes it with a RequestFilled event.
+    sim.context_mut()
+        .world
+        .get_mut::<InputStore>()
+        .set_cap(f, good, 1_000_000);
+    let rest = q.open - take;
+    let d = deliver_to_poster(&mut sim.context_mut().world, r, rest);
+    assert_eq!(d.units, rest);
+    assert!(sim.world().get::<RequestBoard>().requests()[r].is_done());
+    let ctx = sim.context_mut();
+    let turn = ctx.turn();
+    sweep(&mut ctx.world, &mut ctx.events, turn);
+    assert!(request_of(&sim, f, good).is_none());
+}
+
+#[test]
+fn a_full_store_refuses_goods_and_the_request_keeps_them_open() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    let q = request_of(&sim, f, good).unwrap();
+    let r = sim
+        .world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .position(|x| *x == q)
+        .unwrap();
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    store.set_cap(f, good, 3);
+    let d = deliver_to_poster(&mut sim.context_mut().world, r, 10);
+    assert_eq!((d.units, d.overflow), (3, 7));
+    assert_eq!(d.coins, 3 * q.reward);
+    assert_eq!(
+        sim.world().get::<RequestBoard>().requests()[r].open,
+        q.open - 3
+    );
+}
+
+#[test]
+fn visible_from_follows_road_reach() {
+    let sim = build_sample(&[]);
+    let nodes = sim.context().services.get::<NodeTable>().count() as i32;
+    let reach = sim.context().services.get::<RoadDistances>();
+    let (from, (far, turns)) = (0..nodes)
+        .find_map(|n| {
+            reach
+                .within(n, 8)
+                .iter()
+                .find(|&&(_, t)| t >= 2)
+                .map(|&e| (n, e))
+        })
+        .expect("a node two or more turns away from another");
+    assert!(far < nodes);
+    let mut board = RequestBoard::default();
+    let here = board.push(new_request(Poster::Town(from), from, 5, 3));
+    let there = board.push(new_request(Poster::Town(far), far, 5, 3));
+    let seen = |max: i32| -> Vec<usize> { board.visible_from(from, reach, max).collect() };
+    assert_eq!(seen(0), vec![here]);
+    assert_eq!(seen(turns - 1), vec![here]);
+    assert_eq!(seen(turns), vec![here, there]);
+    // A request with nothing open is not offered.
+    board.reserve(there, 5);
+    assert_eq!(
+        board.visible_from(from, reach, 8).collect::<Vec<_>>(),
+        vec![here]
+    );
+}

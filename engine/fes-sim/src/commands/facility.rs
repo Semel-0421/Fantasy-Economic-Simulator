@@ -15,6 +15,7 @@ use crate::agents::investment::{
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::money_ledger::pay_households;
 use crate::agents::player::PlayerState;
+use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::world::NodeTable;
@@ -194,6 +195,8 @@ impl Command for BuyFacility {
                 proceeds,
             );
         }
+        let turn = ctx.turn();
+        leave_board(&mut ctx.world, &mut ctx.events, turn, f);
         let company = player_company(ctx.world.get::<GroupTable>());
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.owner[f] = OWNER_PLAYER;
@@ -379,6 +382,8 @@ impl Command for RepurposeFacility {
             .get_mut::<FacilityTable>()
             .change_use(f, def.index);
         sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+        let turn = ctx.turn();
+        withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         ctx.events.publish(FacilityRepurposed {
             facility: self.facility,
             def_index: def.index,

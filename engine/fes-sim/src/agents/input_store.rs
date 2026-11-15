@@ -165,7 +165,7 @@ impl Component for InputStore {
 }
 
 /// A facility changed its use: the store of goods the new recipe does not use is sold to its market
-/// at the trader offer (as far as the traders' float pays); the rest stays with the facility.
+/// at the trader offer, as far as the traders' float pays; what is not sold stays with the facility.
 pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) {
     let facilities = world.get::<FacilityTable>();
     let node = facilities.node[f];
@@ -184,10 +184,10 @@ pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &Node
         .filter(|g| !used.contains(g))
         .collect();
     for good in unused {
-        let held = world.get_mut::<InputStore>().clear(f, good);
+        let held = world.get::<InputStore>().held(f, good);
         let found = find_nearest_market(nodes, world.get::<MarketStore>(), node, good);
         let Some((_, cell)) = found else {
-            continue; // no market for the good: it is lost
+            continue; // no market for the good: it stays with the facility
         };
         if held == 0 {
             continue;
@@ -200,8 +200,9 @@ pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &Node
             sold = sold.min(world.get::<PurseState>().float[purse].max(0) / i64::from(offer));
         }
         if sold == 0 {
-            continue;
+            continue; // the traders cannot pay: it stays with the facility
         }
+        world.get_mut::<InputStore>().take(f, good, sold);
         let supply = &mut world.get_mut::<MarketStore>().supply[cell];
         *supply = MarketStore::clamp_to_non_negative_int(i64::from(*supply) + sold);
         let paid = sold * i64::from(offer);

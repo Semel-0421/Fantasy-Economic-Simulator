@@ -253,3 +253,29 @@ fn save_load_keeps_the_store() {
         sim.world().get::<InputStore>()
     );
 }
+
+#[test]
+fn repurposing_keeps_what_the_traders_cannot_buy() {
+    use fes_sim::agents::PurseState;
+    let mut sim = build_sample(&[]);
+    let (f, input) = one_input_facility(&sim);
+    let db = Arc::clone(&sim.context().services.database);
+    let target = db
+        .facilities
+        .iter()
+        .find(|d| d.tier == IndustryTier::Primary && db.recipes[d.recipe].inputs.is_empty())
+        .expect("a primary type")
+        .index;
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[f] as usize;
+    let held = ctx.world.get::<InputStore>().held(f, input.good);
+    // The traders can pay for part of it only.
+    let purse = ctx.world.get::<PurseState>().node_float[node] as usize;
+    let price = ctx.world.get::<MarketStore>().price[input.cell];
+    let offer = i64::from(price) - db.config.trader_spread.mul_int(i64::from(price));
+    ctx.world.get_mut::<PurseState>().float[purse] = offer * (held / 2);
+    ctx.world.get_mut::<FacilityTable>().change_use(f, target);
+    sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+    let left = ctx.world.get::<InputStore>().held(f, input.good);
+    assert!(left > 0 && left < held, "left {left} of {held}");
+}

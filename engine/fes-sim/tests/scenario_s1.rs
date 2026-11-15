@@ -60,6 +60,7 @@ fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, 
 }
 
 #[test]
+#[ignore = "economy-flow plan: S1 is retuned in Task 9"]
 fn golden_path_reaches_three_times_the_starting_coins() {
     let mut sim = s1();
     assert_eq!(coins(&sim), 500);

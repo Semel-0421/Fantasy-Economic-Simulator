@@ -29,6 +29,9 @@ Sonnet 에이전트가 맡습니다. **[사용자]**
 열: 키; 이름; 카테고리; 시대; class; 태그. 가계가 사지 않는 상품은 class가 비어 있습니다. 단계는 각
 표의 제목입니다.
 
+**[사용자, 2026-11-16]** `cut_stone`(다듬은 돌)과 `brick`(벽돌)은 가계도 삽니다(집을 짓고 고치는 데 씀).
+class `semi`, 태그 `capital, consumer`(경제 흐름 8d번 작업, DEC-138).
+
 ### 2.1 일반 기초재 (11)
 
 | 키 | 이름 | 카테고리 | 시대 | class | 태그 | 지형 |
@@ -58,8 +61,8 @@ Sonnet 에이전트가 맡습니다. **[사용자]**
 | `cloth` | 천 | textile | 1 | | |
 | `lumber` | 목재 | wood | 1 | | |
 | `charcoal` | 숯 | wood | 1 | necessity | consumer |
-| `cut_stone` | 다듬은 돌 | mineral | 1 | | |
-| `brick` | 벽돌 | mineral | 1 | | |
+| `cut_stone` | 다듬은 돌 | mineral | 1 | semi | capital, consumer |
+| `brick` | 벽돌 | mineral | 1 | semi | capital, consumer |
 | `iron` | 철 | metal | 1 | | |
 | `copper` | 구리 | metal | 2 | | |
 | `paper` | 종이 | wood | 2 | | |

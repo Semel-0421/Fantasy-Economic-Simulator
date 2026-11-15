@@ -30,6 +30,9 @@ plan written after this document is approved. **[User]**
 Columns: key; English; Korean; category; era; class; tags. `class` is empty for goods households never buy.
 Stage is the table's heading.
 
+**[User, 2026-11-16]** `cut_stone` and `brick` are bought by households too (building and repairing homes):
+class `semi`, tags `capital, consumer` (economy-flow Task 8d; DEC-138).
+
 ### 2.1 Common raw (11)
 
 | Key | English | Korean | Category | Era | Class | Tags | Terrain |
@@ -59,8 +62,8 @@ Stage is the table's heading.
 | `cloth` | Cloth | 천 | textile | 1 | | |
 | `lumber` | Lumber | 목재 | wood | 1 | | |
 | `charcoal` | Charcoal | 숯 | wood | 1 | necessity | consumer |
-| `cut_stone` | Cut stone | 다듬은 돌 | mineral | 1 | | |
-| `brick` | Brick | 벽돌 | mineral | 1 | | |
+| `cut_stone` | Cut stone | 다듬은 돌 | mineral | 1 | semi | capital, consumer |
+| `brick` | Brick | 벽돌 | mineral | 1 | semi | capital, consumer |
 | `iron` | Iron | 철 | metal | 1 | | |
 | `copper` | Copper | 구리 | metal | 2 | | |
 | `paper` | Paper | 종이 | wood | 2 | | |

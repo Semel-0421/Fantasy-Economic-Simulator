@@ -217,7 +217,10 @@ as if it had been running and the first deliveries have time to arrive.
   - bread, clothes and hand tools traded every year;
   - the cart chain produces.
 - Raw-goods price gaps between cities with a road between them are at most the transport cost plus the
-  traders' margin, in at least 80% of city pairs by year 3.
+  traders' margin by year 3. **[User, 2026-11-16]** Measured per raw good on each road-linked city pair:
+  transport cost includes the per-unit charges, tolls and the trip's cost per unit, as a merchant weighs them;
+  at least 80% of those (pair, good) entries pass. If exclusive specialty raws still fail, their distribution
+  goes to step 3b.
 - Bench: worst under 1 s, average under 0.7 s.
 
 ## 10. Left to the builder

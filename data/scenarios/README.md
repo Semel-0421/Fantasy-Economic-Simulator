@@ -162,4 +162,4 @@ sold there from the start (the shipped data licenses none). `licences_anywhere: 
 trade licences at every town of a nation, not only at its core towns.
 
 A scenario world has no random world events, financial events or route encounters (spec 5.2): only the
-script happens. Free mode never reads these files, so its results stay equal to the C# reference.
+script happens. Free mode never reads these files, so its results are unchanged by them.

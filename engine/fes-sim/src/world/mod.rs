@@ -1,6 +1,7 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
 pub mod extras;
 pub mod nodes;
+pub mod road_distance;
 pub mod roads;
 pub mod routes;
 
@@ -14,6 +15,7 @@ use std::sync::Arc;
 
 pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
 pub use nodes::{build_nodes, NodeTable};
+pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use routes::{build_routes, RouteTable};
 
@@ -220,6 +222,7 @@ impl Module for WorldModule {
         let hazards = RouteHazards::new(&map, &nodes, &routes, config)?;
         let ports = NodePorts::new(&map, &nodes, &routes)?;
         let roads = RoadState::new(&map, &routes, &banks, &nodes)?;
+        let distances = RoadDistances::build(&nodes, &routes, road_distance::DEFAULT_MAX_TURNS);
         b.services.add(nodes)?;
         b.services.add(routes)?;
         b.services.add(specialties)?;
@@ -227,6 +230,7 @@ impl Module for WorldModule {
         b.services.add(banks)?;
         b.services.add(hazards)?;
         b.services.add(ports)?;
+        b.services.add(distances)?;
         b.world.add(roads)
     }
 }

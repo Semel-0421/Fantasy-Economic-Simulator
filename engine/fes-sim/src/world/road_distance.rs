@@ -1,0 +1,127 @@
+//! Shortest road distance between nodes (economy-flow spec 6.1). Not saved: rebuilt from the map.
+use super::nodes::NodeTable;
+use super::routes::RouteTable;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+/// The reach every rule needs until `request.reach_turns` exists.
+pub const DEFAULT_MAX_TURNS: i32 = 8;
+
+/// Sparse all-pairs table: for each node, every node within `max_turns` of road travel.
+/// Distance is the lowest total `travel_turns`; ties go to the lower total `cost_per_unit`,
+/// then the lower node index. Rows are CSR slices sorted by `(turns, cost, node)`.
+#[derive(Clone, Debug)]
+pub struct RoadDistances {
+    start: Vec<usize>,
+    /// `(node, turns)` per row entry, sorted by turns, then cost, then node.
+    entries: Vec<(i32, i32)>,
+    /// Total `cost_per_unit` of the chosen path, parallel to `entries`. Kept so a next hop or a
+    /// cost query can be added without a second search.
+    costs: Vec<i32>,
+    max_turns: i32,
+}
+
+impl RoadDistances {
+    /// Dijkstra from every node, cut off at `max_turns`.
+    pub fn build(nodes: &NodeTable, routes: &RouteTable, max_turns: i32) -> Self {
+        let n = nodes.count();
+        let mut start = Vec::with_capacity(n + 1);
+        let mut entries = Vec::new();
+        let mut costs = Vec::new();
+        let mut best: Vec<(i32, i32)> = vec![(i32::MAX, i32::MAX); n];
+        let mut touched: Vec<usize> = Vec::new();
+        let mut heap = BinaryHeap::new();
+        for source in 0..n {
+            start.push(entries.len());
+            best[source] = (0, 0);
+            touched.push(source);
+            heap.push(Reverse((0, 0, source as i32)));
+            search(routes, max_turns, &mut best, &mut touched, &mut heap);
+            let mut row: Vec<(i32, i32, i32)> = touched
+                .iter()
+                .filter(|&&t| t != source)
+                .map(|&t| (best[t].0, best[t].1, t as i32))
+                .collect();
+            row.sort_unstable();
+            for (turns, cost, node) in row {
+                entries.push((node, turns));
+                costs.push(cost);
+            }
+            for &t in &touched {
+                best[t] = (i32::MAX, i32::MAX);
+            }
+            touched.clear();
+        }
+        start.push(entries.len());
+        Self {
+            start,
+            entries,
+            costs,
+            max_turns,
+        }
+    }
+
+    pub fn max_turns(&self) -> i32 {
+        self.max_turns
+    }
+
+    /// Nodes (other than `from`) within `max_turns` of `from` as `(node, turns)`, nearest first,
+    /// ties by lower path cost then node index. A cut-off above the built reach is clamped to it.
+    pub fn within(&self, from: i32, max_turns: i32) -> &[(i32, i32)] {
+        let row = &self.entries[self.start[from as usize]..self.start[from as usize + 1]];
+        let end = row.partition_point(|&(_, turns)| turns <= max_turns);
+        &row[..end]
+    }
+
+    /// Total path cost per unit for each entry of `within(from, ..)`, same order.
+    pub fn costs_from(&self, from: i32) -> &[i32] {
+        &self.costs[self.start[from as usize]..self.start[from as usize + 1]]
+    }
+
+    /// Road turns from `from` to `to`; 0 for the same node, `None` when out of reach.
+    pub fn turns(&self, from: i32, to: i32) -> Option<i32> {
+        if from == to {
+            return Some(0);
+        }
+        self.within(from, self.max_turns)
+            .iter()
+            .find(|&&(node, _)| node == to)
+            .map(|&(_, turns)| turns)
+    }
+}
+
+type Frontier = BinaryHeap<Reverse<(i32, i32, i32)>>;
+
+/// Lexicographic Dijkstra on `(turns, cost)` from the node already seeded in `heap`/`best`.
+/// Every node reached is recorded once in `touched`.
+fn search(
+    routes: &RouteTable,
+    max_turns: i32,
+    best: &mut [(i32, i32)],
+    touched: &mut Vec<usize>,
+    heap: &mut Frontier,
+) {
+    while let Some(Reverse((turns, cost, node))) = heap.pop() {
+        if best[node as usize] != (turns, cost) {
+            continue;
+        }
+        let first = routes.out_start[node as usize] as usize;
+        let last = first + routes.out_count[node as usize] as usize;
+        for &route in &routes.route_index[first..last] {
+            let r = route as usize;
+            let next = (
+                turns + routes.travel_turns[r],
+                cost + routes.cost_per_unit[r],
+            );
+            let to = routes.to[r] as usize;
+            if next.0 > max_turns || next >= best[to] {
+                continue;
+            }
+            if best[to].0 == i32::MAX {
+                touched.push(to);
+            }
+            best[to] = next;
+            heap.push(Reverse((next.0, next.1, to as i32)));
+        }
+    }
+}

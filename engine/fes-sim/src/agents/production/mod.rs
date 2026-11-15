@@ -11,7 +11,7 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, pay_wages_away, snapshot_dividends, Upkeep};
 use super::cargo::{warehouse_holder, CargoCapacity};
 use super::development::SubsidyPolicy;
-use super::money_ledger::state_excess;
+use super::money_ledger::{pay_households, state_excess};
 use super::requests::settle;
 use super::{
     AgentTable, BankState, BillRoom, BillTable, CargoTable, DemandForecast, DevelopmentState,
@@ -22,7 +22,7 @@ use crate::context::SimContext;
 use crate::economy::{MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::{NodeBanks, NodeSpecialties, NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
@@ -114,10 +114,12 @@ struct Week {
     player_output: Vec<PlayerOutput>,
     input_cost: Vec<i64>,
     output_wage: Vec<i64>,
+    /// Road charges producers paid for output sold away from their node (economy-flow 12.3).
+    haul: Vec<i64>,
 }
 
 /// Every facility's lines, rebuilt each turn.
-pub(crate) fn lines_of(ctx: &SimContext) -> Lines {
+pub fn lines_of(ctx: &SimContext) -> Lines {
     let w = &ctx.world;
     build_lines(
         &ctx.services.database,
@@ -125,6 +127,7 @@ pub(crate) fn lines_of(ctx: &SimContext) -> Lines {
         w.get::<MarketStore>(),
         ctx.services.get::<MarketFlows>(),
         ctx.services.get::<NodeSpecialties>(),
+        ctx.services.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
     )
@@ -159,6 +162,7 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
         player_output: Vec::new(),
         input_cost: vec![0; count],
         output_wage: vec![0; count],
+        haul: vec![0; count],
     };
     {
         let markets = w.get::<MarketStore>();
@@ -181,6 +185,7 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
             cell_produced: &mut produced,
             facility_output_wage: &mut week.output_wage,
             facility_input_cost: &mut week.input_cost,
+            facility_haul: &mut week.haul,
             facility_cash: &mut cash,
             float: &mut float,
             subsidy_left: &mut left,
@@ -211,7 +216,12 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
 }
 
 /// Player-owned output, in facility order: into the warehouse, the overflow sold (DEC-005, DEC-029).
-fn store_player_output(world: &mut WorldState, db: &GameDatabase, output: &[PlayerOutput]) {
+fn store_player_output(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    db: &GameDatabase,
+    output: &[PlayerOutput],
+) {
     let capacity = CargoCapacity {
         max_weight: db.config.warehouse_max_weight,
         max_size: db.config.warehouse_max_size,
@@ -248,6 +258,21 @@ fn store_player_output(world: &mut WorldState, db: &GameDatabase, output: &[Play
         let paid = i64::from(overflow) * i64::from(offer);
         world.get_mut::<FacilityTable>().cash[o.facility as usize] += paid;
         world.get_mut::<PurseState>().float[purse] -= paid;
+        let charge = i64::from(overflow) * i64::from(o.haul);
+        world.get_mut::<FacilityTable>().cash[o.facility as usize] -= charge;
+        pay_households(world, nodes, node, charge);
+    }
+}
+
+/// The road charges producers paid go to the households at the node they ship from, as the
+/// carriage fee of a merchant does (economy-flow 12.3).
+fn pay_hauliers(ctx: &mut SimContext, haul: &[i64]) {
+    let nodes = ctx.services.get::<NodeTable>();
+    for (f, &paid) in haul.iter().enumerate() {
+        if paid != 0 {
+            let node = ctx.world.get::<FacilityTable>().node[f];
+            pay_households(&mut ctx.world, nodes, node, paid);
+        }
     }
 }
 
@@ -315,7 +340,13 @@ impl System for ProductionSystem {
             bank.reserve[n] -= budget[n] - left[n];
         }
 
-        store_player_output(&mut ctx.world, &db, &week.player_output);
+        pay_hauliers(ctx, &week.haul);
+        store_player_output(
+            &mut ctx.world,
+            ctx.services.get::<NodeTable>(),
+            &db,
+            &week.player_output,
+        );
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
         let nodes = ctx.services.get::<NodeTable>();

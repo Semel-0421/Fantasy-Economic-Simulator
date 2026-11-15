@@ -1446,6 +1446,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: specialties set per node by hand (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), map_nodes.csv
 - Resolves: Q-007
+- Amended 2026-11-16 (economy-flow spec 12.3): [Draft] "guaranteed presence in the node's market" still holds for the specialty cells, but a village's output no longer sells into its own cell unless something there uses the good (household demand, or an input or aid line of another facility at the village; a facility's own seed does not count). Otherwise it sells in the nearest ancestor's cell that carries the good (the parent city) and the producer pays the road's per-unit charge for the hops to the households at its node. A city carries every good the villages under it can make for sale. Village cells for goods nobody there uses stay in the layout, empty of supply; the production effects of a specialty are unchanged.
 
 ### DEC-015 NPC merchants pay the same costs as the player
 - Date: 2026-10-27

@@ -3,10 +3,11 @@
 //! reachable case they are a pure function of saved state, so they are rebuilt every turn.
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::economy::{MarketFlows, MarketStore};
-use crate::world::{NodeSpecialties, NodeTable};
+use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeLine;
+use std::collections::HashSet;
 
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
@@ -30,6 +31,11 @@ pub struct Lines {
     pub up_good: Vec<i32>,
     pub up_cell: Vec<i32>,
     pub up_modifier: Vec<i32>,
+    /// Outputs only: the road's per-unit charge from the facility's node to the market the output
+    /// is sold at (0 when it sells at its own node), paid by the producer (economy-flow 12.3).
+    pub haul: Vec<i32>,
+    /// `haul` of the one-grade-higher good's market.
+    pub up_haul: Vec<i32>,
 }
 
 /// The nearest market (the node, then its ancestors) trading `good`: `(market, cell)`.
@@ -49,12 +55,77 @@ pub fn find_nearest_market(
     None
 }
 
+/// The nearest market that carries `good` above `node` (its parent, then the parent's parent...)
+/// and what the road charges a unit to reach it; `None` when no ancestor carries it or none is
+/// within reach.
+fn find_ancestor_market(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: i32,
+) -> Option<(usize, usize, i32)> {
+    let mut market = nodes.parent[node as usize];
+    while market >= 0 {
+        if let Some(cell) = markets.try_find_cell(market as usize, good) {
+            if let Some(cost) = roads.cost(node, market) {
+                return Some((market as usize, cell, cost));
+            }
+        }
+        market = nodes.parent[market as usize];
+    }
+    None
+}
+
+/// Where a facility at `node` sells `good`, and the road charge a unit pays to get there: its own
+/// node when something there uses the good, else the nearest ancestor that carries it, else its
+/// own node as the last resort (economy-flow 12.3).
+fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
+    // A user of the good at the node: households with demand for it there, or a facility's line.
+    let household = b.markets.good_base_demand[good.0 as usize] > 0
+        && b.markets.try_find_cell(node as usize, good.0).is_some();
+    if !household && !b.used.contains(&(node, good.base_index())) {
+        if let Some(found) = find_ancestor_market(b.nodes, b.markets, b.roads, node, good.0) {
+            return Some(found);
+        }
+    }
+    find_nearest_market(b.nodes, b.markets, node, good.0).map(|(m, c)| {
+        let cost = if m as i32 == node {
+            0
+        } else {
+            b.roads.cost(node, m as i32).unwrap_or(0)
+        };
+        (m, c, cost)
+    })
+}
+
+/// Every `(node, base good)` the input and aid lines of the facilities standing there use. A
+/// facility's own seed (an aid of the good it makes) is not a buyer on the market.
+fn facility_uses(db: &GameDatabase, facilities: &FacilityTable) -> HashSet<(i32, i32)> {
+    let mut used = HashSet::new();
+    for f in 0..facilities.count() {
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        for line in recipe.inputs.iter().chain(&recipe.aids) {
+            let own_output = recipe
+                .outputs
+                .iter()
+                .any(|o| o.good.base_index() == line.good.base_index());
+            if !own_output {
+                used.insert((facilities.node[f], line.good.base_index()));
+            }
+        }
+    }
+    used
+}
+
 struct Builder<'a> {
     db: &'a GameDatabase,
     nodes: &'a NodeTable,
     markets: &'a MarketStore,
     flows: &'a MarketFlows,
     specialties: &'a NodeSpecialties,
+    roads: &'a RoadDistances,
+    used: HashSet<(i32, i32)>,
     out: Lines,
 }
 
@@ -67,7 +138,15 @@ impl Builder<'_> {
     fn add_lines(&mut self, node: i32, lines: &[RecipeLine], is_input: bool) {
         for line in lines {
             let good = line.good.0;
-            let found = find_nearest_market(self.nodes, self.markets, node, good);
+            let (found, haul) = if is_input {
+                (find_nearest_market(self.nodes, self.markets, node, good), 0)
+            } else {
+                match output_market(self, node, line.good) {
+                    Some((m, c, cost)) => (Some((m, c)), cost),
+                    None => (None, 0),
+                }
+            };
+            self.out.haul.push(haul);
             self.out.cell.push(found.map_or(-1, |(_, c)| c as i32));
             self.out.good.push(good);
             let modifier = match found {
@@ -89,18 +168,18 @@ impl Builder<'_> {
     }
 
     fn add_upgrade(&mut self, node: i32, good: GoodId, specialty: bool) {
-        let (mut up_good, mut up_cell, mut up_modifier) = (-1, -1, -1);
+        let (mut up_good, mut up_cell, mut up_modifier, mut up_haul) = (-1, -1, -1, 0);
         if specialty && good.grade() < QualityGrade::Best {
             let grade = QualityGrade::from_u8(good.grade() as u8 + 1).expect("a higher grade");
             let higher = GoodId::from(good.base_index(), grade);
-            if let Some((market, cell)) =
-                find_nearest_market(self.nodes, self.markets, node, higher.0)
-            {
+            if let Some((market, cell, cost)) = output_market(self, node, higher) {
                 up_good = higher.0;
                 up_cell = cell as i32;
                 up_modifier = self.supply_modifier(market, higher.0);
+                up_haul = cost;
             }
         }
+        self.out.up_haul.push(up_haul);
         self.out.up_good.push(up_good);
         self.out.up_cell.push(up_cell);
         self.out.up_modifier.push(up_modifier);
@@ -108,12 +187,14 @@ impl Builder<'_> {
 }
 
 /// Builds the lines of every facility.
+#[allow(clippy::too_many_arguments)]
 pub fn build_lines(
     db: &GameDatabase,
     nodes: &NodeTable,
     markets: &MarketStore,
     flows: &MarketFlows,
     specialties: &NodeSpecialties,
+    roads: &RoadDistances,
     facilities: &FacilityTable,
     development: &DevelopmentState,
 ) -> Lines {
@@ -123,6 +204,8 @@ pub fn build_lines(
         markets,
         flows,
         specialties,
+        roads,
+        used: facility_uses(db, facilities),
         out: Lines::default(),
     };
     for f in 0..facilities.count() {

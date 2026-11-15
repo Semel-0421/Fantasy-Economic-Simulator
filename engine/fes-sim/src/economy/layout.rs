@@ -1,9 +1,11 @@
 //! Lays out the sparse market cells from the per-level market profiles (C# `MarketLayoutBuilder`).
 //! A node's specialties are always carried (DEC-016), in every grade its level carries for any good,
-//! and anchored lower.
+//! and anchored lower. A market town also carries every good its villages make for sale: their
+//! output goes there unless something in the village uses it (economy-flow 12.3).
 use super::markets::MarketStore;
 use crate::error::SimError;
 use crate::world::{NodeSpecialties, NodeTable};
+use fes_core::IndustryTier;
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodDef;
@@ -22,13 +24,17 @@ impl MarketLayoutBuilder {
         for rule in &db.market_profiles {
             grade_mask[rule.level as usize] |= rule.grade_mask;
         }
+        let village_goods = village_sale_goods(nodes, db);
         let mut goods_per_node: Vec<Vec<i32>> = Vec::with_capacity(nodes.count());
         let mut cells: i64 = 0;
-        for n in 0..nodes.count() {
+        for (n, village_goods) in village_goods.iter().enumerate() {
             let level = usize::from(nodes.level[n]);
             let mut goods = goods_per_level[level].clone();
             if specialties.count[n] > 0 {
                 goods = with_specialties(&goods, specialties, n, grade_mask[level]);
+            }
+            if !village_goods.is_empty() {
+                goods = with_base_goods(&goods, village_goods, grade_mask[level]);
             }
             cells += goods.len() as i64;
             goods_per_node.push(goods);
@@ -88,6 +94,40 @@ fn with_specialties(
             }
             let grade = QualityGrade::from_u8(g as u8).expect("grade index");
             merged.insert(GoodId::from(specialties.base_good[k], grade).0);
+        }
+    }
+    merged.into_iter().collect()
+}
+
+/// Per node: the base goods the villages that hang off it make for sale (what a primary facility
+/// that may stand on a village's terrain outputs).
+fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>> {
+    let mut out = vec![BTreeSet::new(); nodes.count()];
+    for v in 0..nodes.count() {
+        let parent = nodes.parent[v];
+        if nodes.level_of(v as i32) != WorldLevel::Village || parent < 0 {
+            continue;
+        }
+        let made = db
+            .facilities
+            .iter()
+            .filter(|def| def.tier == IndustryTier::Primary)
+            .filter(|def| def.terrain_mask == 0 || nodes.tag_mask[v] & def.terrain_mask != 0)
+            .flat_map(|def| &db.recipes[def.recipe].outputs);
+        out[parent as usize].extend(made.map(|line| line.good.base_index()));
+    }
+    out
+}
+
+/// `goods` plus `bases` in every grade the level carries.
+fn with_base_goods(goods: &[i32], bases: &BTreeSet<i32>, grade_mask: i32) -> Vec<i32> {
+    let mut merged: BTreeSet<i32> = goods.iter().copied().collect();
+    for &base in bases {
+        for g in 0..QualityGrade::COUNT {
+            if grade_mask & (1 << g) != 0 {
+                let grade = QualityGrade::from_u8(g as u8).expect("grade index");
+                merged.insert(GoodId::from(base, grade).0);
+            }
         }
     }
     merged.into_iter().collect()

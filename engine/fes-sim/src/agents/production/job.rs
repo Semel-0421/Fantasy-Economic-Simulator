@@ -42,6 +42,8 @@ pub struct PlayerOutput {
     pub good: i32,
     pub cell: i32,
     pub quantity: i32,
+    /// The road charge a unit pays to reach `cell` (economy-flow 12.3).
+    pub haul: i32,
 }
 
 /// What the job reads and writes. Field names follow the C# job.
@@ -64,6 +66,8 @@ pub struct ProductionJob<'a> {
     pub cell_produced: &'a mut [i64],
     pub facility_output_wage: &'a mut [i64],
     pub facility_input_cost: &'a mut [i64],
+    /// Per facility: the road charges paid this week for output sold away from its node.
+    pub facility_haul: &'a mut [i64],
     pub facility_cash: &'a mut [i64],
     pub float: &'a mut [i64],
     pub subsidy_left: &'a mut [i64],
@@ -115,6 +119,7 @@ impl ProductionJob<'_> {
 
     fn run_facility(&mut self, f: usize) {
         self.facility_output_wage[f] = 0;
+        self.facility_haul[f] = 0;
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
@@ -347,27 +352,34 @@ impl ProductionJob<'_> {
             {
                 upgraded = quantity;
             }
-            let (good, cell, modifier) = (
+            let (good, cell, modifier, haul) = (
                 self.lines.up_good[k],
                 self.lines.up_cell[k],
                 self.lines.up_modifier[k],
+                self.lines.up_haul[k],
             );
-            self.emit(f, good, cell, modifier, upgraded, player_owned);
+            self.emit(f, (good, cell, modifier, haul), upgraded, player_owned);
         }
-        let (good, cell, modifier) = (
+        let (good, cell, modifier, haul) = (
             self.lines.good[k],
             self.lines.cell[k],
             self.lines.modifier[k],
+            self.lines.haul[k],
         );
-        self.emit(f, good, cell, modifier, quantity - upgraded, player_owned);
+        self.emit(
+            f,
+            (good, cell, modifier, haul),
+            quantity - upgraded,
+            player_owned,
+        );
     }
 
+    /// Puts output on the market `(good, cell, modifier, haul)` names; the producer pays the
+    /// road's per-unit charge `haul` for each unit it sells away from its node (12.3).
     fn emit(
         &mut self,
         f: usize,
-        good: i32,
-        cell: i32,
-        modifier: i32,
+        (good, cell, modifier, haul): (i32, i32, i32, i32),
         mut quantity: i64,
         player_owned: bool,
     ) {
@@ -390,9 +402,13 @@ impl ProductionJob<'_> {
                 good,
                 cell,
                 quantity: clamped,
+                haul,
             });
         } else if cell >= 0 {
             self.sell_to_market(f, good, cell as usize, clamped);
+            let charge = i64::from(clamped) * i64::from(haul);
+            self.facility_cash[f] -= charge;
+            self.facility_haul[f] += charge;
         }
     }
 
@@ -470,6 +486,8 @@ mod tests {
             up_good: vec![1],
             up_cell: vec![1],
             up_modifier: vec![1],
+            haul: vec![0],
+            up_haul: vec![0],
         };
         let p = JobParams {
             seed: 1,
@@ -490,6 +508,7 @@ mod tests {
         };
         let (mut produced, mut wage, mut input_cost, mut cash) =
             (vec![0; 2], vec![0], vec![0], vec![0]);
+        let mut haul = vec![0];
         let (mut float, mut left) = (vec![1_000_000], vec![0]);
         let (mut stock, mut supply, mut demand, mut bid) =
             (vec![0; 2], vec![0; 2], vec![0; 2], vec![0; 2]);
@@ -515,6 +534,7 @@ mod tests {
             cell_produced: &mut produced,
             facility_output_wage: &mut wage,
             facility_input_cost: &mut input_cost,
+            facility_haul: &mut haul,
             facility_cash: &mut cash,
             float: &mut float,
             subsidy_left: &mut left,

@@ -28,6 +28,7 @@ fn lines(sim: &Simulation) -> Lines {
         w.get::<MarketStore>(),
         s.get::<MarketFlows>(),
         s.get::<NodeSpecialties>(),
+        s.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
     )

@@ -459,7 +459,7 @@
     "facility": 113,
     "name": "grain_farm",
     "node": 16,
-    "price": 70,
+    "price": 104,
     "held": 0,
     "room": 49
   },
@@ -467,7 +467,7 @@
     "facility": 114,
     "name": "fibre_farm",
     "node": 16,
-    "price": 98,
+    "price": 156,
     "held": 0,
     "room": 49
   },
@@ -475,7 +475,7 @@
     "facility": 115,
     "name": "fibre_farm",
     "node": 16,
-    "price": 98,
+    "price": 157,
     "held": 0,
     "room": 49
   },
@@ -491,7 +491,7 @@
     "facility": 119,
     "name": "quarry",
     "node": 17,
-    "price": 46,
+    "price": 75,
     "held": 0,
     "room": 49
   },
@@ -499,7 +499,7 @@
     "facility": 120,
     "name": "ranch",
     "node": 18,
-    "price": 164,
+    "price": 231,
     "held": 0,
     "room": 49
   },
@@ -507,7 +507,7 @@
     "facility": 121,
     "name": "fibre_farm",
     "node": 18,
-    "price": 160,
+    "price": 159,
     "held": 0,
     "room": 49
   },
@@ -515,7 +515,7 @@
     "facility": 122,
     "name": "grain_farm",
     "node": 18,
-    "price": 71,
+    "price": 105,
     "held": 0,
     "room": 49
   },
@@ -531,7 +531,7 @@
     "facility": 124,
     "name": "fibre_farm",
     "node": 19,
-    "price": 98,
+    "price": 157,
     "held": 0,
     "room": 49
   },
@@ -539,7 +539,7 @@
     "facility": 125,
     "name": "grain_farm",
     "node": 19,
-    "price": 110,
+    "price": 109,
     "held": 0,
     "room": 49
   },
@@ -547,7 +547,7 @@
     "facility": 126,
     "name": "fibre_farm",
     "node": 19,
-    "price": 98,
+    "price": 156,
     "held": 0,
     "room": 49
   },
@@ -563,7 +563,7 @@
     "facility": 128,
     "name": "ranch",
     "node": 20,
-    "price": 163,
+    "price": 231,
     "held": 0,
     "room": 49
   },
@@ -571,7 +571,7 @@
     "facility": 129,
     "name": "ranch",
     "node": 20,
-    "price": 163,
+    "price": 230,
     "held": 0,
     "room": 49
   },
@@ -579,7 +579,7 @@
     "facility": 130,
     "name": "fibre_farm",
     "node": 20,
-    "price": 98,
+    "price": 157,
     "held": 0,
     "room": 49
   },
@@ -587,7 +587,7 @@
     "facility": 131,
     "name": "fibre_farm",
     "node": 20,
-    "price": 98,
+    "price": 156,
     "held": 0,
     "room": 49
   },
@@ -595,7 +595,7 @@
     "facility": 132,
     "name": "fishery",
     "node": 21,
-    "price": 136,
+    "price": 169,
     "held": 0,
     "room": 49
   },
@@ -619,7 +619,7 @@
     "facility": 135,
     "name": "salt_works",
     "node": 21,
-    "price": 70,
+    "price": 69,
     "held": 0,
     "room": 49
   },
@@ -635,7 +635,7 @@
     "facility": 137,
     "name": "grain_farm",
     "node": 22,
-    "price": 110,
+    "price": 109,
     "held": 0,
     "room": 49
   },
@@ -643,7 +643,7 @@
     "facility": 138,
     "name": "fishery",
     "node": 22,
-    "price": 135,
+    "price": 168,
     "held": 0,
     "room": 49
   },
@@ -675,7 +675,7 @@
     "facility": 142,
     "name": "logging_camp",
     "node": 23,
-    "price": 170,
+    "price": 207,
     "held": 0,
     "room": 49
   },
@@ -683,7 +683,7 @@
     "facility": 143,
     "name": "quarry",
     "node": 23,
-    "price": 46,
+    "price": 75,
     "held": 0,
     "room": 49
   },
@@ -699,7 +699,7 @@
     "facility": 145,
     "name": "logging_camp",
     "node": 24,
-    "price": 170,
+    "price": 207,
     "held": 0,
     "room": 49
   },
@@ -707,7 +707,7 @@
     "facility": 146,
     "name": "logging_camp",
     "node": 24,
-    "price": 170,
+    "price": 207,
     "held": 0,
     "room": 49
   },
@@ -715,7 +715,7 @@
     "facility": 147,
     "name": "fibre_farm",
     "node": 24,
-    "price": 98,
+    "price": 156,
     "held": 0,
     "room": 49
   },
@@ -731,7 +731,7 @@
     "facility": 151,
     "name": "clay_pit",
     "node": 25,
-    "price": 39,
+    "price": 38,
     "held": 0,
     "room": 49
   },
@@ -819,7 +819,7 @@
     "facility": 202,
     "name": "varn_field",
     "node": 23,
-    "price": 359,
+    "price": 358,
     "held": 0,
     "room": 49
   },
@@ -827,7 +827,7 @@
     "facility": 203,
     "name": "varn_field",
     "node": 23,
-    "price": 360,
+    "price": 359,
     "held": 0,
     "room": 49
   },

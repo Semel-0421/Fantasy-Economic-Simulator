@@ -216,10 +216,14 @@ fn shares_are_traded_only_at_the_nations_bank() {
 
 /// C# `ShortTests.Listed`: a world where groups have listed shares.
 fn listed() -> Simulation {
-    let mut sim = build(
-        &sample_config(&["credit.working_weeks,4", "credit.company_debt_permille,0"]),
-        1,
-    );
+    listed_with(&[])
+}
+
+/// `listed` with more config rows.
+fn listed_with(rows: &[&str]) -> Simulation {
+    let mut lines = vec!["credit.working_weeks,4", "credit.company_debt_permille,0"];
+    lines.extend_from_slice(rows);
+    let mut sim = build(&sample_config(&lines), 1);
     for _ in 0..30 {
         sim.step().expect("step");
     }
@@ -227,11 +231,28 @@ fn listed() -> Simulation {
 }
 
 fn listed_facility(sim: &Simulation) -> usize {
+    *listed_facilities(sim).first().expect("a listed facility")
+}
+
+/// The listed facility whose households hold the most shares to lend, up to the 20 the lender test
+/// sells (a thin one makes a week's fee round to 0).
+fn deepest_listed_facility(sim: &Simulation) -> usize {
+    let shares = sim.world().get::<ShareTable>();
+    let lendable = |f: usize| {
+        let held = shares.held(f as i32, households_holder(nation(sim, f)));
+        i64::from(held.min(20)) * share_price_of(sim, f)
+    };
+    let mut all = listed_facilities(sim);
+    all.sort_by_key(|&f| std::cmp::Reverse(lendable(f)));
+    all[0]
+}
+
+fn listed_facilities(sim: &Simulation) -> Vec<usize> {
     let t = sim.world().get::<FacilityTable>();
     let shares = sim.world().get::<ShareTable>();
     let db = &sim.context().services.database;
     (0..t.count())
-        .find(|&f| {
+        .filter(|&f| {
             t.owner[f] == OWNER_NPC
                 && t.group[f] >= 0
                 && t.level[f] > 0
@@ -240,7 +261,7 @@ fn listed_facility(sim: &Simulation) -> usize {
                 && shares.outside(f as i32) > 0
                 && shares.outside(f as i32) < 60
         })
-        .expect("a listed facility")
+        .collect::<Vec<_>>()
 }
 
 /// Coins moved from the player's purse into the deposit.
@@ -384,8 +405,9 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
 
 #[test]
 fn the_lender_is_paid_a_fee_each_week() {
-    let mut sim = listed();
-    let f = listed_facility(&sim);
+    // Households offer ten times the usual share of their spare cash, so the shorted shares are not thin.
+    let mut sim = listed_with(&["credit.bond_buy_permille,50"]);
+    let f = deepest_listed_facility(&sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
@@ -404,15 +426,13 @@ fn the_lender_is_paid_a_fee_each_week() {
     let shorted = i64::from(sim.world().get::<ShortTable>().held(false, f as i32));
     let fee = config.short_fee.mul_int(shorted * share_price_of(&sim, f)) / 52;
     let interest = config.deposit_interest_per_year.mul_int(deposit) / 52;
-    assert!(fee > 0, "price {} fee {}", share_price_of(&sim, f), fee);
-    let reserve0 = sim.world().get::<BankState>().reserve[nation as usize];
+    assert!(fee > 0, "price {} fee {fee}", share_price_of(&sim, f));
     sim.step().expect("step");
-    eprintln!(
-        "RESERVE {reserve0} -> {}",
-        sim.world().get::<BankState>().reserve[nation as usize]
-    );
     let paid = deposit + interest - sim.world().get::<BankState>().player_deposit[nation as usize];
-    assert!(paid >= fee / 2, "a week's fee left the deposit: paid {paid} fee {fee} deposit {deposit} interest {interest} after {} price {}", sim.world().get::<BankState>().player_deposit[nation as usize], share_price_of(&sim, f));
+    assert!(
+        paid >= fee / 2,
+        "a week's fee left the deposit: paid {paid}, fee {fee}"
+    );
     assert!(paid < fee * 2, "no more than about a week's fee");
 }
 

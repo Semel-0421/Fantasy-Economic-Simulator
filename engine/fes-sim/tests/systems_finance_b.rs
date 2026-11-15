@@ -516,7 +516,8 @@ fn open(sim: &mut Simulation) -> i32 {
     SubsidySystem::default().execute(sim.context_mut()).unwrap();
     let f = sim.context().world.get::<FacilityTable>();
     if f.count() > before {
-        f.node[f.count() - 1]
+        // Nation 0's subsidy is enacted first; a later nation may open a producer too.
+        f.node[before]
     } else {
         -1
     }

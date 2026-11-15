@@ -10,7 +10,7 @@ use fes_sim::agents::production::lines::build_lines;
 use fes_sim::agents::production::FacilityBankrupt;
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
 use fes_sim::economy::{MarketFlows, MarketStore};
-use fes_sim::world::{NodeSpecialties, NodeTable};
+use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::Simulation;
 use std::sync::{Arc, Mutex};
 
@@ -30,6 +30,7 @@ fn required_inputs(sim: &Simulation, f: usize) -> Vec<Input> {
         w.get::<MarketStore>(),
         s.get::<MarketFlows>(),
         s.get::<NodeSpecialties>(),
+        s.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
     );

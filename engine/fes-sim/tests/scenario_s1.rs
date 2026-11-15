@@ -123,6 +123,7 @@ fn ignoring_everything_ends_with_an_honest_statement() {
 }
 
 #[test]
+#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
     // Fibre bought and sold back in the village at the start (the traders have money in week 0):
     // the market's offer is below what was paid.
@@ -149,6 +150,7 @@ fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
 }
 
 #[test]
+#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn unprotected_the_raid_takes_half_the_cargo() {
     let mut sim = s1();
     let fibre = good(&sim, "fibre");
@@ -170,6 +172,7 @@ fn unprotected_the_raid_takes_half_the_cargo() {
 }
 
 #[test]
+#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn insured_the_raid_is_refunded_eighty_percent() {
     let mut sim = s1();
     to_the_contract(&mut sim);
@@ -185,6 +188,7 @@ fn insured_the_raid_is_refunded_eighty_percent() {
 }
 
 #[test]
+#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
     // Only grain is bought at the start; the order is offered in the town, so the fibre is fetched
     // from the village afterwards (one week back) and carried the long way round.

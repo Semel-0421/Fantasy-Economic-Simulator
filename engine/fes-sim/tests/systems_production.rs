@@ -17,7 +17,7 @@ use fes_sim::agents::{
 use fes_sim::economy::MarketFlows;
 use fes_sim::economy::MarketStore;
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
-use fes_sim::world::{NodeSpecialties, NodeTable};
+use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -398,6 +398,7 @@ fn lines_now(sim: &Simulation) -> Lines {
         w.get::<MarketStore>(),
         ctx.services.get::<MarketFlows>(),
         ctx.services.get::<NodeSpecialties>(),
+        ctx.services.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
     )

@@ -5,7 +5,7 @@
 (
     id: "s1_first_venture",
     title: "First Venture",
-    intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {grain} here, then take it to k0n0r0c1, one week away. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
+    intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {grain} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 30 {fibre}, also sold here. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
     seed: 11,
     start_node: "k0n0r0c1v2",
     start_coins: 500,
@@ -24,8 +24,8 @@
             fallback_week: 3,
             effects: [
                 OfferContract(id: "order", good: "fibre", quantity: 30, node: "k0n0r0c0",
-                    reward: 1500, deadline_week: 12,
-                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. Buy the goods in k0n0r0c1v2 before you start, then travel through k0n0r0 to reach the destination."),
+                    reward: 1500, deadline_week: 16,
+                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the village k0n0r0c1v2, one week back if you have none with you; then travel through k0n0r0 to reach the destination."),
             ],
         ),
         (

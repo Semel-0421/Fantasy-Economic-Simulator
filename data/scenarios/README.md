@@ -9,8 +9,7 @@ web build serves them next to the game's CSV data; the app passes a file's text 
 `WasmSim.new_scenario(files, text)`.
 
 **Keys.** Places are map node keys (`map_nodes.csv`), goods are base good keys (`goods.csv`, the middle
-grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world. A key the world does
-not know fails the scenario's build.
+grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world.
 
 ## Shape
 

@@ -51,7 +51,7 @@ fn refused(r: CommandResult) -> String {
 }
 
 #[test]
-fn golden_path_sells_abroad_under_licence_and_returns_in_time() {
+fn golden_path_sells_abroad_under_licence() {
     let mut sim = s3();
     assert_eq!(coins(&sim), 30_000);
     let mut ev = Vec::new();
@@ -69,14 +69,14 @@ fn golden_path_sells_abroad_under_licence_and_returns_in_time() {
         .filter(|e| matches!(e, E::GoodsTraded(t) if !t.bought))
         .count();
     assert!(sales >= 1, "the cargo is sold");
-    let home_week = statement(&sim).weeks;
+    let sold_week = statement(&sim).weeks;
     ev.extend(finish(&mut sim));
     let s = statement(&sim);
     assert_honest(&s);
     assert!(s.net_profit >= 3900, "golden must clear 1.3x target: {s:?}");
     assert!(s.costs.other >= 300 + 100, "licences are costs: {s:?}");
     assert_eq!(ended(&ev), Some((s.net_profit, 2)));
-    println!("s3 golden: sold out in week {home_week}, {s:?}");
+    println!("s3 golden: sold out in week {sold_week}, {s:?}");
 }
 
 #[test]

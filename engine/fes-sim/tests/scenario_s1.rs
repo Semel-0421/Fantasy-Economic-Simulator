@@ -150,7 +150,7 @@ fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
 #[test]
 fn unprotected_the_raid_takes_half_the_cargo() {
     let mut sim = s1();
-    let tools = good(&sim, "fibre");
+    let fibre = good(&sim, "fibre");
     to_the_contract(&mut sim);
     let (_, encounter) = raided_trip(&mut sim, false, false);
     let E::TripEncounter(x) = encounter else {
@@ -158,7 +158,7 @@ fn unprotected_the_raid_takes_half_the_cargo() {
     };
     assert_eq!(x.loss, LOSS_CARGO);
     assert!(x.loss_value > 0 && x.refund == 0, "{x:?}");
-    assert_eq!(held(&sim, tools), ORDER / 2);
+    assert_eq!(held(&sim, fibre), ORDER / 2);
     week(&mut sim);
     assert!(
         !sim.scenario_contracts()[0].delivered,
@@ -181,4 +181,48 @@ fn insured_the_raid_is_refunded_eighty_percent() {
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(s.costs.losses, x.loss_value - x.refund);
+}
+
+#[test]
+fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
+    // Only grain is bought at the start; the order is offered in the town, so the fibre is fetched
+    // from the village afterwards (one week back) and carried the long way round.
+    let mut sim = s1();
+    let grain = good(&sim, "grain");
+    let fibre = good(&sim, "fibre");
+    let mut ev = Vec::new();
+    buy(&mut sim, grain, 30);
+    go(&mut sim, TOWN, false, false);
+    ev.extend(week(&mut sim));
+    arrive(&mut sim, &mut ev);
+    assert!(
+        dialogs(&ev).iter().any(|d| d.0 == "offer"),
+        "offer at the town"
+    );
+    sim.accept_contract("order").expect("accept");
+    until_traders_pay(&mut sim, grain, &mut ev);
+    sell(&mut sim, grain, 30);
+    go(&mut sim, VILLAGE, false, false);
+    ev.extend(week(&mut sim));
+    arrive(&mut sim, &mut ev);
+    buy(&mut sim, fibre, ORDER);
+    for to in [TOWN, REGION] {
+        go(&mut sim, to, false, false);
+        ev.extend(week(&mut sim));
+        arrive(&mut sim, &mut ev);
+    }
+    go(&mut sim, DEST, true, true);
+    ev.extend(week(&mut sim));
+    arrive(&mut sim, &mut ev);
+    ev.extend(week(&mut sim));
+    let arrived = statement(&sim).weeks;
+    assert!(
+        sim.scenario_contracts()[0].delivered,
+        "delivered by week {arrived}"
+    );
+    assert!(arrived <= 16, "delivered in week {arrived}");
+    ev.extend(finish(&mut sim));
+    let s = statement(&sim);
+    assert_honest(&s);
+    println!("s1 late path: delivered by week {arrived}, {s:?}");
 }

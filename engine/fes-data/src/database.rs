@@ -685,7 +685,7 @@ struct RecipeRows {
 
 /// The `tag` column of a market profile row: empty = any good.
 fn profile_tag(t: &CsvTable, r: usize) -> Result<Option<GoodTags>, DataError> {
-    let name = t.get_string(r, "tag")?;
+    let name = t.get_string_or(r, "tag", "")?;
     let name = name.trim();
     if name.is_empty() {
         return Ok(None);

@@ -55,8 +55,10 @@ async function order(page: Page, side: 'buy' | 'sell'): Promise<void> {
   await page.getByRole('button', { name: 'Grain (mid)', exact: true }).click();
   await page.fill('#qty', '1');
   await page.click(`#${side}`);
-  await page.waitForSelector('#confirm');
+  await page.waitForSelector('#confirm:visible, #trade-error:visible');
+  if (await page.locator('#trade-error:visible').count()) throw new Error(`refused: ${await page.textContent('#trade-error')}`);
   await page.click('#confirm');
+  await page.waitForFunction(() => document.getElementById('confirm')?.offsetParent === null);
 }
 
 describe('production UI', () => {
@@ -84,11 +86,10 @@ describe('production UI', () => {
           await page.click('#tab-market');
           await screen(page, `${prefix}-market`, errors);
           await order(page, 'buy');
-          await page.click('#next');
-          await page.waitForFunction(() => document.getElementById('date')?.textContent === 'Week 2 / 20' && !document.querySelector<HTMLButtonElement>('#next')!.disabled);
           await screen(page, `${prefix}-after-buy`, errors);
           const before = Number((await page.textContent('#coins'))!.replaceAll(',', ''));
-          await order(page, 'sell'); await page.click('#next'); await page.waitForSelector('#growth');
+          await order(page, 'sell'); // the same week: the traders' purse is empty a week later
+          await page.click('#next'); await page.waitForSelector('#growth');
           const instant = await page.textContent('#coins');
           if (viewport.width === 360 && reducedMotion === 'no-preference') {
             await page.waitForFunction(() => new DOMMatrixReadOnly(getComputedStyle(document.getElementById('coins')!.parentElement!).transform).a >= 1.249);
@@ -104,10 +105,12 @@ describe('production UI', () => {
             expect(await page.textContent('#coins')).toBe(instant);
             expect(Number(instant!.replaceAll(',', ''))).toBeGreaterThan(before);
           } else if (!(await page.locator('#dialog').count()) && await page.locator('.game[inert]').count()) await page.keyboard.press('Escape');
-          if (!(await page.locator('#dialog').count())) {
+          for (let weeks = 0; weeks < 6 && !(await page.locator('#dialog').count()); weeks++) { // the first news dialog
             await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#next')!.disabled);
-            await page.click('#next'); await page.waitForSelector('#dialog');
+            await page.click('#next');
+            await page.waitForFunction(() => document.getElementById('dialog') || !document.querySelector<HTMLButtonElement>('#next')!.disabled);
           }
+          await page.waitForSelector('#dialog');
           await screen(page, `${prefix}-news`, errors);
           await page.keyboard.press('Escape');
           await page.goto(`${url}tests/e2e/fixtures/ui.html`); await page.waitForSelector('#score');

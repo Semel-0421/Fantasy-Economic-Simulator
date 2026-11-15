@@ -7,7 +7,7 @@ updated: 2026-11-01
 
 # 02 — Data Formats
 
-All files live in `Assets/StreamingAssets/Data/`. CSV with a header row; lines starting with `#` and blank lines
+All files live in `data/free` (the free-mode catalogue) and `data/fullscale` (the full-scale world). CSV with a header row; lines starting with `#` and blank lines
 are ignored; quote fields containing commas (a quote only opens a field as its first character).
 Integers outside the int range, numeric enum values and unterminated quotes are load errors. Keys are the stable identity; dense ids are assigned in
 file order at load. Any change to these files changes the data hash, so older saves are rejected —
@@ -29,9 +29,6 @@ except `config.csv`, which is hashed by its effective values (see below).
 | home_output | units a village's households grow per 1,000 people a week (optional) |
 | class | `necessity`, `semi` or `luxury` (optional, default necessity); sets the price elasticity ([Draft], `semi` DEC-091) |
 
-A file without a `tags` column is the old format (`requires_license`, `made_to_order`; every good a product of
-era 1); only the full-scale data still uses it, until that data moves to the catalogue.
-
 Each row expands to 4 items (`key@low`, `@mid`, `@high`, `@best`) with prices scaled by
 `grade.<grade>.price_permille` (defaults 600 / 1000 / 1800 / 3500).
 Good id = `baseIndex * 4 + grade`.
@@ -45,8 +42,7 @@ Good id = `baseIndex * 4 + grade`.
 `key,tier,state_owned,strategic,core_only,terrain,recipe_e1,recipe_e2,recipe_e3,recipe_e4` — tier is `Primary`,
 `Secondary` or `Tertiary`; `state_owned` (optional, 1) gives facilities of the type to their nation's state
 enterprise. `recipe_e<n>` names the recipe used from era n on (empty before the facility exists; the first
-non-empty cell is the type's first era); the old single `recipe` column is era 1 and is still read for the
-full-scale data. `terrain` (optional, tags separated by `|`) lets the type stand only on nodes carrying one of the
+non-empty cell is the type's first era). `terrain` (optional, tags separated by `|`) lets the type stand only on nodes carrying one of the
 tags; a primary facility stands only on its terrain. Spawn counts per node come from `producers.<level>.<tier>`
 in config; the facility type is picked deterministically among that tier's defs that fit the node's terrain and
 whose inputs are all made in the node's subtree, or among the primary defs that fit when none qualifies

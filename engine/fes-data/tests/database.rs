@@ -320,3 +320,22 @@ fn unknown_market_profile_tag_is_an_error() {
     let message = format_error(GameDatabase::load(&source));
     assert!(message.contains("unknown tag 'bogus'"), "{message}");
 }
+
+#[test]
+fn market_profile_without_a_tag_column_matches_any_good() {
+    let mut source = InMemoryDataSource::new();
+    source.add("goods.csv", GOODS);
+    source.add(
+        "market_profiles.csv",
+        "level,category,grades
+Village,*,*
+",
+    );
+    let db = GameDatabase::load(&source).expect("loads without a tag column");
+    let id = db
+        .try_get_good("wheat", fes_core::QualityGrade::Mid)
+        .expect("good");
+    assert_eq!(db.market_profiles.len(), 1);
+    assert!(db.market_profiles[0].tag.is_none());
+    assert!(db.market_profiles[0].matches(db.good(id)));
+}

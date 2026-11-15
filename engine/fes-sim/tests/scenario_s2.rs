@@ -4,6 +4,7 @@
 #![cfg(feature = "scenario")]
 mod scenario_play;
 
+use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::commands::bonds::BuyBond;
 use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::{SimEventRecord as E, Simulation};
@@ -55,6 +56,17 @@ fn paid(events: &[E], id: &str) -> i64 {
         .into_iter()
         .find(|d| d.0 == id)
         .map_or(0, |d| d.1)
+}
+
+/// The scenario file names the workshop by row; the row must still be the toolsmith in k0n0r1c0.
+#[test]
+fn workshop_row_is_the_toolsmith_in_its_town() {
+    let sim = s2();
+    let row = WORKSHOP as usize;
+    let table = sim.world().get::<FacilityTable>();
+    let def = &sim.context().services.database.facilities[table.def_index[row] as usize];
+    assert_eq!(def.key, "toolsmith");
+    assert_eq!(table.node[row], node(&sim, "k0n0r1c0"));
 }
 
 #[test]

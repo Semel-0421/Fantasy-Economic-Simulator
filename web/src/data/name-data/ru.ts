@@ -1,4 +1,5 @@
 import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
 import { englishNames } from './en';
 // Plan 7D Task 3: ru name tables, same order and length as web/src/data/names.ts.
 // Places are transliterations of the English fantasy names; the syllable tables map one to one.
@@ -12,7 +13,6 @@ const curatedPlaces: Record<string, string> = {
   k0n0r0: 'Эшфорд-Вейл', k0n0r1: 'Грейфен', k0n0r0c0: 'Эшфорд', k0n0r0c1: 'Торнхолд', k0n0r0c2: 'Ферли',
   k0n0r0c3: 'Оакхерст', k0n0r0c4: 'Солтмарш', k0n0r1c4: 'Рейвенсгейт', k0n0r0c0v1: 'Миллбрук',
 };
-const curatedGoods: Record<string, string> = { g1_0: 'Золотая пшеница', g6_0: 'Кованые инструменты', g17_5: 'Медная отделка', g19_0: 'Камень солнца' };
 
 // starts: 'al bel cor dal el fal gal hal il kel lor mel nor or pel vel'
 const starts = 'Ал Бел Кор Дал Эл Фал Гал Хал Ил Кел Лор Мел Нор Ор Пел Вел'.split(' ');
@@ -23,32 +23,23 @@ const ends = 'бан ден фен гар лен мер мон нар рен р�
 
 // landforms: 'Vale', 'Fen', 'Downs', 'Reach', 'Moor', 'Hollow', 'March' (a suffix after the name)
 const landforms = ['Долина', 'Болото', 'Холмы', 'Прибрежье', 'Пустошь', 'Лощина', 'Марка'];
-// qualifiers (prefix before the noun)
-const qualifiers = ['Нагорье:', 'Низина:', 'Побережье:', 'Река:', 'Север:', 'Юг:', 'Восток:', 'Запад:', 'Холмы:', 'Болота:', 'Долина:', 'Старый город:'];
-// Fallback goods name (English: `Trade goods ${qualifier}`): `${qualifier} товары` (Russian adjectives would have to agree with 120 nouns of different gender and number, so the qualifier is a label ending in a colon: "Нагорье: репа"; the fallback goods name is "Нагорье: товары")
 
-const categoryNouns = [
-  'репа|капуста|лук|лук-порей|морковь|свёкла',
-  'пшеница|ячмень|овёс|рожь|просо|полба',
-  'яблоки|груши|сливы|вишня|инжир|айва',
-  'сельдь|треска|угри|форель|лосось|копчёная рыба',
-  'баранина|свинина|говядина|колбасы|солёная ветчина|оленина',
-  'сыр|масло|сливки|творог|козий сыр|яйца',
-  'инструменты|топоры|серпы|молотки|пилы|плуги',
-  'дубовый брус|сосновые доски|ясеневые жерди|балки|дранка|древесный уголь',
-  'гранит|сланец|известняк|мрамор|кирпич|плитняк',
-  'железная руда|медная руда|оловянная руда|свинцовая руда|серебряная руда|каменный уголь',
-  'железные слитки|медные слитки|оловянные слитки|бронзовые прутья|стальные прутья|свинцовые листы',
-  'лён|шерстяная ткань|парусина|войлок|пряжа|хлопок',
-  'шкуры|кожа|сёдла|сапоги|ремни|меха',
-  'керамика|кувшины|миски|черепица|стеклянная посуда|лампы',
-  'эль|сидр|медовуха|вино|грушевый сидр|крепкие напитки',
-  'перец|шафран|гвоздика|соль|горчица|травы',
-  'марена|вайда|индиго|охра|красочные брикеты|чернила',
-  'медная фурнитура|петли|гвозди|пряжки|замки|цепи',
-  'стулья|сундуки|столы|бочки|телеги|повозки',
-  'солнечный камень|янтарь|шёлк|жемчуг|духи|украшения',
-].map((words) => words.split('|'));
 
-const patterns: NameData["patterns"] = { goods: (qualifier,noun) => `${qualifier} ${noun}`, fallback: qualifier => `${qualifier} товары`, place: (name,landform) => `${name} ${landform}` };
-export const names: NameData = { ...englishNames, curatedGoods, starts, middles, ends, landforms, qualifiers, categoryNouns, curatedPlaces: curatedPlaces, code: "ru", patterns, banned: new RegExp("хуй|пизд|бляд", "iu") };
+const patterns: NameData["patterns"] = { place: (name,landform) => `${name} ${landform}` };
+const goods = nameTable(`
+grain=Зерно|produce=Овощи и фрукты|livestock=Скот|fish=Рыба|fibre=Волокно|timber=Брёвна|stone=Камень|clay=Глина|ore=Руда|salt=Соль|aether_stone=Эфирный камень
+flour=Мука|malt=Солод|meat=Мясо|hides=Шкуры|leather=Кожа|yarn=Пряжа|cloth=Ткань|lumber=Пиломатериалы|charcoal=Древесный уголь|cut_stone=Тёсаный камень|brick=Кирпич|iron=Железо|copper=Медь|paper=Бумага|glass=Стекло|aether_fuel=Эфирное топливо|rune_gears=Рунические шестерни|sunseed_oil=Масло солнечного семени|rune_steel=Рунная сталь|alchemic_reagent=Алхимический реагент|mana_wire=Мана-провод|alchemic_cement=Алхимический цемент|aether_cell=Эфирная ячейка
+bread=Хлеб|porridge=Каша|cheese=Сыр|salt_fish=Солёная рыба|sausage=Колбаса|pickles=Соленья|ale=Эль|clothes=Одежда|shoes=Обувь|pottery=Керамика|cookware=Кухонная утварь|candles=Свечи|furniture=Мебель|pastries=Выпечка|spirits=Крепкие напитки|fine_clothes=Нарядная одежда|soap=Мыло|books=Книги|glassware=Стеклянная посуда|mirrors=Зеркала|canned_food=Консервы|aether_stove=Эфирная печь|aether_lamp=Эфирная лампа|herald_sheet=Листок глашатая|rune_clock=Рунические часы|rune_cutlery=Приборы из рунной стали|resonance_horn=Резонансный рог|stitching_engine=Швейная машина|gear_cycle=Шестерённый велосипед|vigor_tonic=Тонизирующий эликсир
+hand_tools=Ручные инструменты|barrels=Бочки|cart=Телега|mill_gear=Мельничная шестерня|millstone=Жёрнов|wagon=Фургон|aether_engine=Эфирный двигатель|aether_conduit=Эфирный трубопровод|rune_lathe=Рунический токарный станок|precision_runetools=Точные рунические инструменты|aether_dynamo=Эфирная динамо-машина|rune_frame=Рама из рунной стали
+saffra=Саффра|mirel=Мирел|luneth=Лунет|varn=Варн|elowen=Эловен|solith=Солит|argen=Арген|keshite=Кешит|dravine=Дравин|mythar=Митар
+saffra_spice=Специя саффра|luneth_silk=Шёлк лунет|varn_cloth=Ткань, окрашенная варном|solith_jewellery=Украшения из солита|argen_plate=Сервиз из аргена|mirel_tea=Чай мирел|saffra_perfume=Духи саффра|argen_fittings=Фурнитура из аргена|elowen_elixir=Эликсир эловена|keshite_bearings=Подшипники из кешита|mythar_alloy=Сплав митара|dravine_filament=Нить дравина
+`);
+const facilities = nameTable(`
+grain_farm=Зерновая ферма|produce_farm=Овощная ферма|ranch=Ранчо|hunting_lodge=Охотничья заимка|fishery=Рыбный промысел|fibre_farm=Ферма волокна|logging_camp=Лесоповал|quarry=Каменоломня|clay_pit=Глиняный карьер|mine=Рудник|salt_works=Соляные промыслы|aether_mine=Эфирный рудник
+mill=Мельница|malthouse=Солодовня|butchery=Бойня|tannery=Кожевня|spinnery=Прядильня|weavery=Ткацкая|sawmill=Лесопилка|charcoal_kiln=Угольная печь|stoneyard=Каменотёсная|brickworks=Кирпичный завод|iron_smelter=Железоплавильня|copper_smelter=Медеплавильня|paper_mill=Бумажная фабрика|glassworks=Стекольный завод|aether_refinery=Эфирный очистной завод|gear_foundry=Литейная шестерён|oil_press=Маслобойня|reagent_works=Завод реагентов|steelworks=Сталелитейный завод|wire_works=Проволочный завод|cement_kiln=Цементная печь|cell_works=Завод ячеек
+bakery=Пекарня|porridge_kitchen=Кашеварня|brewery=Пивоварня|dairy=Молочная ферма|fish_salter=Рыбосолильня|pickler=Засолочная|sausage_maker=Колбасная|tailor=Портняжная|cobbler=Сапожная|potter=Гончарная|ironmonger=Скобяная лавка|joinery=Столярная|chandlery=Свечная|printing_house=Типография|glassblower=Стеклодувная|cannery=Консервный завод|lampworks=Ламповая мастерская|clockmaker=Часовая мастерская|artifice_works=Мастерская механизмов|apothecary=Аптека
+toolsmith=Инструментальная кузня|cooperage=Бондарня|cartwright=Тележная мастерская|engine_works=Моторный завод|lathe_works=Токарный завод|heavy_works=Тяжёлый завод
+saffra_garden=Сад саффра|mirel_terrace=Чайная терраса мирел|luneth_grove=Роща лунет|varn_field=Поле варна|elowen_bog=Болото эловена|solith_mine=Рудник солита|argen_mine=Рудник аргена|keshite_dig=Раскоп кешита|dravine_pit=Яма дравина|mythar_mine=Рудник митара
+spice_house=Дом специй|silk_mill=Шёлковая фабрика|dye_works=Красильня|goldsmith=Золотых дел мастерская|silversmith=Серебряных дел мастерская|tea_house=Чайный дом|perfumery=Парфюмерная|lapidary=Огранщик|elixir_house=Дом эликсиров|mythar_forge=Кузня митара|filament_works=Завод нитей
+`);
+export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "ru", patterns, banned: new RegExp("хуй|пизд|бляд", "iu") };

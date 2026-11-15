@@ -1,4 +1,5 @@
 import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
 // UI-only names for the shipped full-scale key namespace; engine keys and save bytes stay intact.
 const curatedPlaces: Record<string, string> = {
   k0: 'Aldermere', k1: 'Kessrin', k2: 'Solvane', k3: 'Thalgard', k4: 'Embervale',
@@ -11,25 +12,27 @@ const curatedPlaces: Record<string, string> = {
   k0n0r0c0: 'Ashford', k0n0r0c1: 'Thornhold', k0n0r0c2: 'Fernley', k0n0r0c3: 'Oakhurst', k0n0r0c4: 'Saltmarsh',
   k0n0r1c4: 'Ravensgate', k0n0r0c0v1: 'Millbrook',
 };
-const curatedGoods: Record<string, string> = { g1_0: 'Golden wheat', g6_0: 'Smithed tools', g17_5: 'Copper fittings', g19_0: 'Sunstone' };
 const starts = 'al bel cor dal el fal gal hal il kel lor mel nor or pel vel'.split(' ');
 const middles = 'a ba de en fa ga ha i la me na o ra se ta ve'.split(' ');
 const ends = 'ban den fen gar len mer mon nar ren ris sar ten tor val ven win'.split(' ');
 const landforms = ['Vale', 'Fen', 'Downs', 'Reach', 'Moor', 'Hollow', 'March'];
-const qualifiers = ['Highland', 'Lowland', 'Coastal', 'River', 'Northern', 'Southern', 'Eastern', 'Western', 'Hill', 'Marsh', 'Valley', 'Old-town'];
-const categoryNouns = [
-  'turnips|cabbages|onions|leeks|carrots|beets', 'wheat|barley|oats|rye|millet|spelt',
-  'apples|pears|plums|cherries|figs|quinces', 'herring|cod|eels|trout|salmon|smoked fish',
-  'mutton|pork|beef|sausages|salted ham|venison', 'cheese|butter|cream|curds|goat cheese|eggs',
-  'tools|axes|sickles|hammers|saws|ploughs', 'oak timber|pine planks|ash poles|beams|shingles|charcoal',
-  'granite|slate|limestone|marble|bricks|flagstones', 'iron ore|copper ore|tin ore|lead ore|silver ore|coal',
-  'iron bars|copper ingots|tin ingots|bronze bars|steel rods|lead sheets', 'linen|wool cloth|canvas|felt|yarn|cotton',
-  'hides|leather|saddles|boots|belts|furs', 'pottery|jugs|bowls|tiles|glassware|lamps',
-  'ale|cider|mead|wine|perry|spirits', 'pepper|saffron|cloves|salt|mustard|herbs',
-  'madder|woad|indigo|ochre|dye cakes|ink', 'copper fittings|hinges|nails|buckles|locks|chains',
-  'chairs|chests|tables|barrels|carts|wagons', 'sunstone|amber|silk|pearls|perfume|jewellery',
-].map((words) => words.split('|'));
 const banned = /fag|nig|cum|tit|rap|nazi|kkk|shit|fuck|dick|cock|slut|whor|ass/i;
 
 
-export const englishNames: NameData = {code: "en", curatedPlaces, curatedGoods, starts, middles, ends, landforms, qualifiers, categoryNouns, banned, patterns: { goods: (qualifier,noun) => `${qualifier} ${noun}`, fallback: qualifier => `Trade goods ${qualifier}`, place: (name,landform) => `${name} ${landform}` }};
+const goods = nameTable(`
+grain=Grain|produce=Produce|livestock=Livestock|fish=Fish|fibre=Fibre|timber=Timber|stone=Stone|clay=Clay|ore=Ore|salt=Salt|aether_stone=Aether stone
+flour=Flour|malt=Malt|meat=Meat|hides=Hides|leather=Leather|yarn=Yarn|cloth=Cloth|lumber=Lumber|charcoal=Charcoal|cut_stone=Cut stone|brick=Brick|iron=Iron|copper=Copper|paper=Paper|glass=Glass|aether_fuel=Aether fuel|rune_gears=Rune gears|sunseed_oil=Sunseed oil|rune_steel=Rune steel|alchemic_reagent=Alchemic reagent|mana_wire=Mana wire|alchemic_cement=Alchemic cement|aether_cell=Aether cell
+bread=Bread|porridge=Porridge|cheese=Cheese|salt_fish=Salt fish|sausage=Sausage|pickles=Pickles|ale=Ale|clothes=Clothes|shoes=Shoes|pottery=Pottery|cookware=Cookware|candles=Candles|furniture=Furniture|pastries=Pastries|spirits=Spirits|fine_clothes=Fine clothes|soap=Soap|books=Books|glassware=Glassware|mirrors=Mirrors|canned_food=Canned food|aether_stove=Aether stove|aether_lamp=Aether lamp|herald_sheet=Herald sheet|rune_clock=Rune clock|rune_cutlery=Rune-steel cutlery|resonance_horn=Resonance horn|stitching_engine=Stitching engine|gear_cycle=Gear cycle|vigor_tonic=Vigor tonic
+hand_tools=Hand tools|barrels=Barrels|cart=Cart|mill_gear=Mill gear|millstone=Millstone|wagon=Wagon|aether_engine=Aether engine|aether_conduit=Aether conduit|rune_lathe=Rune lathe|precision_runetools=Precision rune tools|aether_dynamo=Aether dynamo|rune_frame=Rune-steel frame
+saffra=Saffra|mirel=Mirel|luneth=Luneth|varn=Varn|elowen=Elowen|solith=Solith|argen=Argen|keshite=Keshite|dravine=Dravine|mythar=Mythar
+saffra_spice=Saffra spice|luneth_silk=Luneth silk|varn_cloth=Varn-dyed cloth|solith_jewellery=Solith jewellery|argen_plate=Argen plate|mirel_tea=Mirel tea|saffra_perfume=Saffra perfume|argen_fittings=Argen fittings|elowen_elixir=Elowen elixir|keshite_bearings=Keshite bearings|mythar_alloy=Mythar alloy|dravine_filament=Dravine filament
+`);
+const facilities = nameTable(`
+grain_farm=Grain farm|produce_farm=Produce farm|ranch=Ranch|hunting_lodge=Hunting lodge|fishery=Fishery|fibre_farm=Fibre farm|logging_camp=Logging camp|quarry=Quarry|clay_pit=Clay pit|mine=Mine|salt_works=Salt works|aether_mine=Aether mine
+mill=Mill|malthouse=Malthouse|butchery=Butchery|tannery=Tannery|spinnery=Spinnery|weavery=Weavery|sawmill=Sawmill|charcoal_kiln=Charcoal kiln|stoneyard=Stoneyard|brickworks=Brickworks|iron_smelter=Iron smelter|copper_smelter=Copper smelter|paper_mill=Paper mill|glassworks=Glassworks|aether_refinery=Aether refinery|gear_foundry=Gear foundry|oil_press=Oil press|reagent_works=Reagent works|steelworks=Steelworks|wire_works=Wire works|cement_kiln=Cement kiln|cell_works=Cell works
+bakery=Bakery|porridge_kitchen=Porridge kitchen|brewery=Brewery|dairy=Dairy|fish_salter=Fish salter|pickler=Pickler|sausage_maker=Sausage maker|tailor=Tailor|cobbler=Cobbler|potter=Potter|ironmonger=Ironmonger|joinery=Joinery|chandlery=Chandlery|printing_house=Printing house|glassblower=Glassblower|cannery=Cannery|lampworks=Lampworks|clockmaker=Clockmaker|artifice_works=Artifice works|apothecary=Apothecary
+toolsmith=Toolsmith|cooperage=Cooperage|cartwright=Cartwright|engine_works=Engine works|lathe_works=Lathe works|heavy_works=Heavy works
+saffra_garden=Saffra garden|mirel_terrace=Mirel terrace|luneth_grove=Luneth grove|varn_field=Varn field|elowen_bog=Elowen bog|solith_mine=Solith mine|argen_mine=Argen mine|keshite_dig=Keshite dig|dravine_pit=Dravine pit|mythar_mine=Mythar mine
+spice_house=Spice house|silk_mill=Silk mill|dye_works=Dye works|goldsmith=Goldsmith|silversmith=Silversmith|tea_house=Tea house|perfumery=Perfumery|lapidary=Lapidary|elixir_house=Elixir house|mythar_forge=Mythar forge|filament_works=Filament works
+`);
+export const englishNames: NameData = {code: "en", goods, facilities, curatedPlaces, starts, middles, ends, landforms, banned, patterns: { place: (name,landform) => `${name} ${landform}` }};

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { MANIFEST, goodAsset } from '../src/assets/manifest';
 import { loadAssets } from '../src/assets/loader';
+import { goodCategory, setGoodCategories } from '../src/assets/goods';
 import { play, setVolume } from '../src/audio/sound';
 
 describe('optional assets', () => {
@@ -17,17 +18,27 @@ describe('optional assets', () => {
       .map((m) => ({ id: m[1], path: m[2], size: m[3]!.trim() }));
     expect(Object.entries(MANIFEST).map(([id, value]) => ({ id, ...value }))).toEqual(rows);
   });
-  it('maps all 1,029 base keys and their grades', () => {
-    const keys = ['../data/free/goods.csv', '../data/fullscale/goods.csv'].flatMap((file) =>
-      readFileSync(file, 'utf8').trim().split(/\r?\n/).filter((line) => !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!));
-    expect(keys).toHaveLength(1029);
+  it('maps all 98 catalogue keys, the crate and the specialty art, and their grades', () => {
+    const keysOf = (file: string): string[] => readFileSync(file, 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!);
+    const keys = keysOf('../data/free/goods.csv');
+    expect(keys).toHaveLength(98);
+    expect(keysOf('../data/fullscale/goods.csv')).toEqual(keys);
     for (const key of keys) {
-      expect(MANIFEST[goodAsset(key)]).toBeDefined();
+      expect(MANIFEST[`good-${key}`], key).toEqual({ path: `goods/${key}.png`, size: '24x24' });
+      expect(goodAsset(key)).toBe(`good-${key}`);
       expect(goodAsset(`${key}@high`)).toBe(goodAsset(key));
     }
-    expect(goodAsset('g1_0')).toBe('good-wheat');
-    expect(goodAsset('g6_0')).toBe('good-iron_tools');
-    expect(goodAsset('g19_0')).toBe('good-regional-specialty');
+    expect(MANIFEST['good-trade-crate']).toEqual({ path: 'goods/trade_crate.png', size: '24x24' });
+    expect(MANIFEST['good-regional-specialty']).toEqual({ path: 'goods/regional_specialty.png', size: '24x24' });
+    expect(goodAsset('not_a_good')).toBe('good-trade-crate');
+  });
+  it('takes the chip category from the engine category in goods.csv, falling back to trade', () => {
+    setGoodCategories(readFileSync('../data/free/goods.csv', 'utf8'));
+    expect(goodCategory('bread')).toBe('food');
+    expect(goodCategory('bread@low')).toBe('food');
+    expect(goodCategory('iron')).toBe('metal');
+    expect(goodCategory('aether_lamp')).toBe('household');
+    expect(goodCategory('not_a_good')).toBe('trade');
   });
   it('requests nothing with no present files, and only allowlisted present paths', async () => {
     const image = vi.fn(async () => ({ source: { scaleMode: 'linear' } }));
@@ -36,13 +47,13 @@ describe('optional assets', () => {
     await loadAssets([], deps);
     expect(image).not.toHaveBeenCalled();
     expect(audio).not.toHaveBeenCalled();
-    await loadAssets(['goods/wheat.png', 'audio/sfx/coin.ogg', '../outside.png', 'goods/wheat.png'], deps);
-    expect(image.mock.calls).toEqual([['assets/goods/wheat.png']]);
+    await loadAssets(['goods/bread.png', 'audio/sfx/coin.ogg', '../outside.png', 'goods/bread.png'], deps);
+    expect(image.mock.calls).toEqual([['assets/goods/bread.png']]);
     expect(audio.mock.calls).toEqual([['assets/audio/sfx/coin.ogg']]);
   });
   it('silently falls back on decode failure with one summary', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    await loadAssets(['goods/wheat.png', 'goods/barley.png'], {
+    await loadAssets(['goods/bread.png', 'goods/grain.png'], {
       image: async () => { throw new Error('bad PNG'); }, audio: async () => ({}),
     });
     expect(info).toHaveBeenCalledTimes(1);

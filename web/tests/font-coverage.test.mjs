@@ -21,7 +21,7 @@ it('reads actual WOFF/WOFF2 Unicode cmaps and reports whole-language coverage', 
   for (const language of LANGUAGES) {
     const bundle = language.code === 'en' ? { catalogue: en, scenario: {}, names: englishNames } : await loadLanguage(language.code);
     const names = createNames(bundle.names);
-    const corpus = [...Object.values(bundle.catalogue), ...Object.values(bundle.scenario), ...names.places.values(), ...names.goods.values(), ...bundle.names.qualifiers, ...bundle.names.landforms, ...bundle.names.starts, ...bundle.names.middles, ...bundle.names.ends].join('\n');
+    const corpus = [...Object.values(bundle.catalogue), ...Object.values(bundle.scenario), ...names.places.values(), ...Object.values(bundle.names.goods), ...Object.values(bundle.names.facilities), ...bundle.names.landforms, ...bundle.names.starts, ...bundle.names.middles, ...bundle.names.ends].join('\n');
     const pixelPoints = new Set(Object.values(pixel).flatMap(set => [...set]));
     const missingPixel = missingGlyphs(corpus, pixelPoints), missingGalmuri = missingGlyphs(corpus, galmuri);
     const choice = !missingPixel.length ? { family: 'pixelify', subsets: subsets.filter(subset => [...corpus].some(char => pixel[subset].has(char.codePointAt(0)) && (subset === 'latin' || !pixel.latin.has(char.codePointAt(0))))) } : ['ko', 'ja'].includes(language.code) && !missingGalmuri.length ? { family: 'galmuri', subsets: [] } : { family: 'system', subsets: [] };

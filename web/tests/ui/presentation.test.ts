@@ -21,7 +21,7 @@ describe('presentation', () => {
       await page.goto(url); await page.waitForSelector('#credits');
       await page.evaluate(`(async () => {
         const { loadAssets } = await import('/src/assets/loader.ts');
-        await loadAssets(['goods/wheat.png', 'audio/sfx/coin.ogg'], {
+        await loadAssets(['goods/bread.png', 'audio/sfx/coin.ogg'], {
           image: async () => ({ source: { scaleMode: 'nearest' } }), audio: async () => ({})
         });
       })()`);

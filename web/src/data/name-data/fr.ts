@@ -1,32 +1,24 @@
 import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
 import { englishNames } from './en';
 // Plan 7D Task 3: fr name tables. Latin script: the English fantasy place names are kept.
-// Fallback goods name: `Marchandises ${qualifier}`; generated goods names use noun first: `${noun} ${qualifier}`.
-const curatedGoods: Record<string, string> = { g1_0: 'Blé doré', g6_0: 'Outils de forge', g17_5: 'Ferrures en cuivre', g19_0: 'Pierre solaire' };
 const landforms = ['Val', 'Marais', 'Collines', 'Rive', 'Lande', 'Creux', 'Marche'];
-const qualifiers = ['des hautes terres', 'des basses terres', 'de la côte', 'de la rivière', 'du nord', 'du sud', 'de l\'est', 'de l\'ouest', 'de la colline', 'du marécage', 'de la vallée', 'de la vieille ville'];
-const categoryNouns = [
-  'navets|choux|oignons|poireaux|carottes|betteraves',
-  'blé|orge|avoine|seigle|millet|épeautre',
-  'pommes|poires|prunes|cerises|figues|coings',
-  'harengs|morue|anguilles|truites|saumon|poisson fumé',
-  'mouton|porc|bœuf|saucisses|jambon salé|gibier',
-  'fromage|beurre|crème|caillé|fromage de chèvre|œufs',
-  'outils|haches|faucilles|marteaux|scies|charrues',
-  'bois de chêne|planches de pin|perches de frêne|poutres|bardeaux|charbon de bois',
-  'granit|ardoise|calcaire|marbre|briques|dalles',
-  'minerai de fer|minerai de cuivre|minerai d\'étain|minerai de plomb|minerai d\'argent|houille',
-  'barres de fer|lingots de cuivre|lingots d\'étain|barres de bronze|tiges d\'acier|plaques de plomb',
-  'lin|drap de laine|toile|feutre|fil|coton',
-  'peaux brutes|cuir|selles|bottes|ceintures|fourrures',
-  'poterie|cruches|bols|carreaux|verrerie|lampes',
-  'bière|cidre|hydromel|vin|poiré|spiritueux',
-  'poivre|safran|clous de girofle|sel|moutarde|herbes',
-  'garance|pastel|indigo|ocre|pains de teinture|encre',
-  'ferrures en cuivre|charnières|clous|boucles|serrures|chaînes',
-  'chaises|coffres|tables|tonneaux|charrettes|chariots',
-  'pierre solaire|ambre|soie|perles|parfum|bijoux',
-].map((words) => words.split('|'));
 
-const patterns: NameData["patterns"] = { goods: (qualifier,noun) => `${noun} ${qualifier}`, fallback: qualifier => `Marchandises ${qualifier}`, place: (name,landform) => `${name} ${landform}` };
-export const names: NameData = { ...englishNames, curatedGoods, landforms, qualifiers, categoryNouns, curatedPlaces: { ...englishNames.curatedPlaces, k0n0r0: patterns.place("Ashford", landforms[0]!) }, code: "fr", patterns, banned: new RegExp("\\b(?:merde|putain)\\b", "iu") };
+const patterns: NameData["patterns"] = { place: (name,landform) => `${name} ${landform}` };
+const goods = nameTable(`
+grain=Céréales|produce=Fruits et légumes|livestock=Bétail|fish=Poisson|fibre=Fibre|timber=Bois brut|stone=Pierre|clay=Argile|ore=Minerai|salt=Sel|aether_stone=Pierre d'éther
+flour=Farine|malt=Malt|meat=Viande|hides=Peaux|leather=Cuir|yarn=Fil|cloth=Étoffe|lumber=Bois d'œuvre|charcoal=Charbon de bois|cut_stone=Pierre taillée|brick=Brique|iron=Fer|copper=Cuivre|paper=Papier|glass=Verre|aether_fuel=Carburant d'éther|rune_gears=Engrenages runiques|sunseed_oil=Huile de graine solaire|rune_steel=Acier runique|alchemic_reagent=Réactif alchimique|mana_wire=Fil de mana|alchemic_cement=Ciment alchimique|aether_cell=Cellule d'éther
+bread=Pain|porridge=Bouillie|cheese=Fromage|salt_fish=Poisson salé|sausage=Saucisse|pickles=Légumes au vinaigre|ale=Bière|clothes=Vêtements|shoes=Chaussures|pottery=Poterie|cookware=Batterie de cuisine|candles=Bougies|furniture=Meubles|pastries=Pâtisseries|spirits=Spiritueux|fine_clothes=Vêtements fins|soap=Savon|books=Livres|glassware=Verrerie|mirrors=Miroirs|canned_food=Conserves|aether_stove=Poêle à éther|aether_lamp=Lampe à éther|herald_sheet=Feuille du héraut|rune_clock=Horloge runique|rune_cutlery=Couverts en acier runique|resonance_horn=Cor de résonance|stitching_engine=Machine à coudre|gear_cycle=Cycle à engrenages|vigor_tonic=Tonique de vigueur
+hand_tools=Outils à main|barrels=Tonneaux|cart=Charrette|mill_gear=Engrenage de moulin|millstone=Meule|wagon=Chariot|aether_engine=Moteur d'éther|aether_conduit=Conduit d'éther|rune_lathe=Tour runique|precision_runetools=Outils runiques de précision|aether_dynamo=Dynamo d'éther|rune_frame=Châssis en acier runique
+saffra=Saffra|mirel=Mirel|luneth=Luneth|varn=Varn|elowen=Elowen|solith=Solith|argen=Argen|keshite=Keshite|dravine=Dravine|mythar=Mythar
+saffra_spice=Épice de saffra|luneth_silk=Soie de luneth|varn_cloth=Étoffe teinte au varn|solith_jewellery=Bijoux de solith|argen_plate=Vaisselle d'argen|mirel_tea=Thé de mirel|saffra_perfume=Parfum de saffra|argen_fittings=Accessoires d'argen|elowen_elixir=Élixir d'elowen|keshite_bearings=Roulements de keshite|mythar_alloy=Alliage de mythar|dravine_filament=Filament de dravine
+`);
+const facilities = nameTable(`
+grain_farm=Ferme céréalière|produce_farm=Ferme maraîchère|ranch=Ranch|hunting_lodge=Pavillon de chasse|fishery=Pêcherie|fibre_farm=Ferme de fibres|logging_camp=Camp de bûcherons|quarry=Carrière|clay_pit=Glaisière|mine=Mine|salt_works=Saline|aether_mine=Mine d'éther
+mill=Moulin|malthouse=Malterie|butchery=Boucherie|tannery=Tannerie|spinnery=Filature|weavery=Tissage|sawmill=Scierie|charcoal_kiln=Four à charbon|stoneyard=Atelier de pierre|brickworks=Briqueterie|iron_smelter=Fonderie de fer|copper_smelter=Fonderie de cuivre|paper_mill=Papeterie|glassworks=Verrerie industrielle|aether_refinery=Raffinerie d'éther|gear_foundry=Fonderie d'engrenages|oil_press=Pressoir à huile|reagent_works=Atelier de réactifs|steelworks=Aciérie|wire_works=Tréfilerie|cement_kiln=Four à ciment|cell_works=Fabrique de cellules
+bakery=Boulangerie|porridge_kitchen=Cuisine à bouillie|brewery=Brasserie|dairy=Laiterie|fish_salter=Saleur de poisson|pickler=Atelier de légumes au vinaigre|sausage_maker=Charcuterie|tailor=Tailleur|cobbler=Cordonnerie|potter=Potier|ironmonger=Quincaillerie|joinery=Menuiserie|chandlery=Chandellerie|printing_house=Imprimerie|glassblower=Souffleur de verre|cannery=Conserverie|lampworks=Atelier de lampes|clockmaker=Horlogerie|artifice_works=Atelier d'artifices|apothecary=Apothicairerie
+toolsmith=Forge d'outils|cooperage=Tonnellerie|cartwright=Charronnerie|engine_works=Atelier de moteurs|lathe_works=Atelier de tours|heavy_works=Industrie lourde
+saffra_garden=Jardin de saffra|mirel_terrace=Terrasse de mirel|luneth_grove=Bosquet de luneth|varn_field=Champ de varn|elowen_bog=Tourbière d'elowen|solith_mine=Mine de solith|argen_mine=Mine d'argen|keshite_dig=Fouille de keshite|dravine_pit=Fosse de dravine|mythar_mine=Mine de mythar
+spice_house=Maison des épices|silk_mill=Soierie|dye_works=Teinturerie|goldsmith=Orfèvrerie|silversmith=Argenterie|tea_house=Maison de thé|perfumery=Parfumerie|lapidary=Lapidaire|elixir_house=Maison d'élixirs|mythar_forge=Forge de mythar|filament_works=Fabrique de filaments
+`);
+export const names: NameData = { ...englishNames, goods, facilities, landforms, curatedPlaces: { ...englishNames.curatedPlaces, k0n0r0: patterns.place("Ashford", landforms[0]!) }, code: "fr", patterns, banned: new RegExp("\\b(?:merde|putain)\\b", "iu") };

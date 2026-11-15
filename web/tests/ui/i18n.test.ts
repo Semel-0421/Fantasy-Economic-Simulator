@@ -60,6 +60,6 @@ it('shows the Korean scenario title and translates its intro before replacing wo
     expect(await page.textContent('#dialog-title')).toBe('첫 장사');
     const text = await page.locator('#dialog').innerText();
     expect(text).toContain('500코인');
-    expect(text).not.toMatch(/\b(?:k\d+n\d+|g\d+_\d+)/);
+    expect(text).not.toMatch(/\b(?:k\d+n\d+)|\{[a-z][a-z0-9_]*\}/);
   } finally { await page.close(); }
 });

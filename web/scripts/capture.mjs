@@ -53,10 +53,10 @@ async function highlight(width, height, record) {
     await page.click('#scenario-1'); await page.waitForSelector('#dialog', { timeout: 60000 }); await hold(6); await page.click('#dialog-ok');
     assert.equal(await page.locator('#guide').count(), 0, 'Guide must be disabled');
     await page.waitForSelector('#map canvas'); await still('map'); await hold(3);
-    const grain = await good('Golden wheat');
+    const grain = await good('Grain');
     await tradeGoods(page, 'buy', grain, 30); await hold(3); await go('k0n0r0c0', false);
     await tradeGoods(page, 'sell', grain, 30); await week(true); await hold(2);
-    await page.click('#tab-goal'); await page.click('#accept-tools');
+    await page.click('#tab-goal'); await page.click('#accept-order');
     await page.waitForFunction(() => document.getElementById('scenario-contracts')?.textContent?.includes('Accepted'));
     const tools = await good('Smithed tools'); await tradeGoods(page, 'buy', tools, 18); await hold(3);
     await go('k0n0r0', false); await hold(2); await go('k0n0r0c1', true); await week();

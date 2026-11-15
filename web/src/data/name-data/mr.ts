@@ -1,4 +1,5 @@
 import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
 import { englishNames } from './en';
 // Plan 7D Task 3: mr name tables, same order and length as web/src/data/names.ts. Places are transliterated by sound.
 const curatedPlaces: Record<string, string> = {
@@ -11,7 +12,6 @@ const curatedPlaces: Record<string, string> = {
   k0n0r0: 'ऍशफर्ड दरी', k0n0r1: 'ग्रेफेन', k0n0r0c0: 'ऍशफर्ड', k0n0r0c1: 'थॉर्नहोल्ड', k0n0r0c2: 'फर्नली',
   k0n0r0c3: 'ओकहर्स्ट', k0n0r0c4: 'सॉल्टमार्श', k0n0r1c4: 'रेव्हन्सगेट', k0n0r0c0v1: 'मिलब्रुक',
 };
-const curatedGoods: Record<string, string> = { g1_0: 'सोनेरी गहू', g6_0: 'लोहाराची अवजारे', g17_5: 'तांब्याचे साज', g19_0: 'सूर्यमणी' };
 
 // starts: 'al bel cor dal el fal gal hal il kel lor mel nor or pel vel'
 const starts = 'अल बेल कोर दल एल फल गल हल इल केल लोर मेल नोर ओर पेल वेल'.split(' ');
@@ -22,32 +22,23 @@ const ends = 'बन डेन फेन गर लेन मेर मोन �
 
 // landforms: 'Vale', 'Fen', 'Downs', 'Reach', 'Moor', 'Hollow', 'March' (a suffix after the name)
 const landforms = ['दरी', 'दलदल', 'टेकड्या', 'विस्तार', 'माळरान', 'खळगा', 'सीमाप्रदेश'];
-// qualifiers (prefix before the noun)
-const qualifiers = ['उंच प्रदेशातील', 'सखल प्रदेशातील', 'किनारी', 'नदीकाठचे', 'उत्तरेकडील', 'दक्षिणेकडील', 'पूर्वेकडील', 'पश्चिमेकडील', 'डोंगरी', 'दलदलीचे', 'दरीतील', 'जुन्या गावातील'];
-// Fallback goods name: `Trade goods ${qualifier}` -> `{qualifier} व्यापारी माल`
 
-const categoryNouns = [
-  'सलगम|कोबी|कांदा|लीक|गाजर|बीट',
-  'गहू|जव|ओट|राय|बाजरी|स्पेल्ट',
-  'सफरचंद|नासपती|आलूबुखार|चेरी|अंजीर|क्विन्स',
-  'हिल्सा|कॉड मासा|ईल|ट्राउट|सॅल्मन|धूर दिलेला मासा',
-  'मटण|डुकराचे मांस|गोमांस|सॉसेज|खारे हॅम|हरणाचे मांस',
-  'चीज|लोणी|मलई|दह्याचे गोळे|शेळीचे चीज|अंडी',
-  'अवजारे|कुऱ्हाडी|विळे|हातोडे|करवत|नांगर',
-  'ओक लाकूड|पाइनच्या फळ्या|ऍशचे खांब|तुळया|छपराच्या पट्ट्या|लाकडी कोळसा',
-  'ग्रॅनाइट|स्लेट|चुनखडी|संगमरवर|विटा|फरशा',
-  'लोह खनिज|तांबे खनिज|कथील खनिज|शिसे खनिज|चांदी खनिज|दगडी कोळसा',
-  'लोखंडी सळ्या|तांब्याचे ठोकळे|कथिलाचे ठोकळे|कांस्य सळ्या|पोलादी सळ्या|शिशाचे पत्रे',
-  'लिनन|लोकरी कापड|तागाचे कापड|फेल्ट|सूत|सुती कापड',
-  'कच्ची कातडी|कमावलेले चामडे|खोगीर|बूट|पट्टे|फर',
-  'मातीची भांडी|माठ|वाट्या|कौले|काचसामान|दिवे',
-  'एल|सायडर|मध-मद्य|वाइन|पेरी|अर्क-मद्य',
-  'मिरी|केशर|लवंग|मीठ|मोहरी|औषधी वनस्पती',
-  'मंजिष्ठ|वोड|नीळ|गेरू|रंगाच्या वड्या|शाई',
-  'तांब्याची जोडणी|बिजागरे|खिळे|बकल|कुलपे|साखळ्या',
-  'खुर्च्या|पेट्या|टेबले|पिंपे|हातगाड्या|बैलगाड्या',
-  'सूर्यकांत|अंबर|रेशीम|मोती|अत्तर|दागिने',
-].map((words) => words.split('|'));
 
-const patterns: NameData["patterns"] = { goods: (qualifier,noun) => `${qualifier} ${noun}`, fallback: qualifier => `${qualifier} व्यापारी माल`, place: (name,landform) => `${name} ${landform}` };
-export const names: NameData = { ...englishNames, curatedGoods, starts, middles, ends, landforms, qualifiers, categoryNouns, curatedPlaces: curatedPlaces, code: "mr", patterns, banned: new RegExp("चूतिया|भोसडी", "iu") };
+const patterns: NameData["patterns"] = { place: (name,landform) => `${name} ${landform}` };
+const goods = nameTable(`
+grain=धान्य|produce=फळे-भाज्या|livestock=पशुधन|fish=मासे|fibre=तंतू|timber=ओंडके|stone=दगड|clay=चिकणमाती|ore=धातुक|salt=मीठ|aether_stone=ईथर दगड
+flour=पीठ|malt=माल्ट|meat=मांस|hides=कच्ची कातडी|leather=चामडे|yarn=सूत|cloth=कापडाचा तागा|lumber=कापलेले लाकूड|charcoal=लाकडी कोळसा|cut_stone=घडवलेला दगड|brick=वीट|iron=लोखंड|copper=तांबे|paper=कागद|glass=काच|aether_fuel=ईथर इंधन|rune_gears=रून गिअर|sunseed_oil=सूर्यबीज तेल|rune_steel=रून पोलाद|alchemic_reagent=कीमयागार अभिकर्मक|mana_wire=मन तार|alchemic_cement=कीमयागार सिमेंट|aether_cell=ईथर सेल
+bread=भाकरी|porridge=लापशी|cheese=चीज|salt_fish=खारवलेले मासे|sausage=सॉसेज|pickles=लोणची|ale=एल|clothes=कपडे|shoes=बूट|pottery=मातीची भांडी|cookware=स्वयंपाकाची भांडी|candles=मेणबत्त्या|furniture=फर्निचर|pastries=पेस्ट्री|spirits=मद्य|fine_clothes=उंची कपडे|soap=साबण|books=पुस्तके|glassware=काचेची भांडी|mirrors=आरसे|canned_food=डबाबंद अन्न|aether_stove=ईथर चूल|aether_lamp=ईथर दिवा|herald_sheet=दूतपत्र|rune_clock=रून घड्याळ|rune_cutlery=रून पोलादी चमचे-सुऱ्या|resonance_horn=अनुनाद शिंग|stitching_engine=शिवण यंत्र|gear_cycle=गिअर सायकल|vigor_tonic=स्फूर्ती टॉनिक
+hand_tools=हातची अवजारे|barrels=पिंपे|cart=गाडा|mill_gear=गिरणीचा गिअर|millstone=जाते|wagon=मालगाडी|aether_engine=ईथर इंजिन|aether_conduit=ईथर नलिका|rune_lathe=रून लेथ|precision_runetools=अचूक रून अवजारे|aether_dynamo=ईथर डायनॅमो|rune_frame=रून पोलादी सांगाडा
+saffra=सफ्रा|mirel=मिरेल|luneth=लुनेथ|varn=वर्न|elowen=एलोवेन|solith=सोलिथ|argen=आर्जेन|keshite=केशाइट|dravine=द्रविन|mythar=मिथार
+saffra_spice=सफ्रा मसाला|luneth_silk=लुनेथ रेशीम|varn_cloth=वर्न रंगवलेले कापड|solith_jewellery=सोलिथ दागिने|argen_plate=आर्जेन ताट|mirel_tea=मिरेल चहा|saffra_perfume=सफ्रा अत्तर|argen_fittings=आर्जेन जोडणी साहित्य|elowen_elixir=एलोवेन अमृत|keshite_bearings=केशाइट बेअरिंग|mythar_alloy=मिथार संमिश्र धातू|dravine_filament=द्रविन तंतू
+`);
+const facilities = nameTable(`
+grain_farm=धान्य शेत|produce_farm=फळे-भाजी शेत|ranch=पशुपालन फार्म|hunting_lodge=शिकार झोपडी|fishery=मत्स्य क्षेत्र|fibre_farm=तंतू शेत|logging_camp=लाकूडतोड छावणी|quarry=दगडखाण|clay_pit=चिकणमाती खड्डा|mine=खाण|salt_works=मिठागर|aether_mine=ईथर खाण
+mill=पीठगिरणी|malthouse=माल्ट घर|butchery=खाटीकखाना|tannery=कातडी कमावण्याचे केंद्र|spinnery=सूत कताई घर|weavery=विणकाम घर|sawmill=करवत गिरणी|charcoal_kiln=कोळसा भट्टी|stoneyard=दगड घडवण्याचे केंद्र|brickworks=वीटभट्टी|iron_smelter=लोखंड वितळवण्याची भट्टी|copper_smelter=तांबे वितळवण्याची भट्टी|paper_mill=कागद गिरणी|glassworks=काच कारखाना|aether_refinery=ईथर शुद्धीकरण केंद्र|gear_foundry=गिअर ओतशाळा|oil_press=तेल घाणा|reagent_works=अभिकर्मक कारखाना|steelworks=पोलाद कारखाना|wire_works=तार कारखाना|cement_kiln=सिमेंट भट्टी|cell_works=सेल कारखाना
+bakery=बेकरी|porridge_kitchen=लापशी स्वयंपाकघर|brewery=मद्यनिर्मिती केंद्र|dairy=दुग्धशाळा|fish_salter=मासे खारवण्याचे केंद्र|pickler=लोणची केंद्र|sausage_maker=सॉसेज केंद्र|tailor=शिंपी|cobbler=चांभार|potter=कुंभार|ironmonger=लोखंडी सामानाचे दुकान|joinery=सुतारकाम केंद्र|chandlery=मेणबत्ती केंद्र|printing_house=छापखाना|glassblower=काच फुंकणारा|cannery=डबाबंदी कारखाना|lampworks=दिव्यांची कार्यशाळा|clockmaker=घड्याळजी|artifice_works=यंत्र कार्यशाळा|apothecary=औषधालय
+toolsmith=अवजार लोहार|cooperage=पिंप कार्यशाळा|cartwright=गाडी कार्यशाळा|engine_works=इंजिन कारखाना|lathe_works=लेथ कारखाना|heavy_works=अवजड कारखाना
+saffra_garden=सफ्रा बाग|mirel_terrace=मिरेल पायरी बाग|luneth_grove=लुनेथ राई|varn_field=वर्न शेत|elowen_bog=एलोवेन दलदल|solith_mine=सोलिथ खाण|argen_mine=आर्जेन खाण|keshite_dig=केशाइट उत्खनन|dravine_pit=द्रविन खड्डा|mythar_mine=मिथार खाण
+spice_house=मसाल्याचे घर|silk_mill=रेशीम गिरणी|dye_works=रंगशाळा|goldsmith=सोनार|silversmith=चांदीकाम करणारा|tea_house=चहाघर|perfumery=अत्तर केंद्र|lapidary=रत्न घडवणारा|elixir_house=अमृत घर|mythar_forge=मिथार भट्टी|filament_works=तंतू कारखाना
+`);
+export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "mr", patterns, banned: new RegExp("चूतिया|भोसडी", "iu") };

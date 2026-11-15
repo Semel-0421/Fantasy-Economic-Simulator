@@ -95,10 +95,10 @@ describe('delivered asset validation', () => {
   it('allowlists paths, reports every error, bounds file size and prints stable sha256 evidence', () => {
     const root = mkdtempSync(join(tmpdir(), 'fes-assets-'));
     try {
-      mkdirSync(join(root, 'goods')); writeFileSync(join(root, 'goods/wheat.png'), png());
+      mkdirSync(join(root, 'goods')); writeFileSync(join(root, 'goods/bread.png'), png());
       writeFileSync(join(root, 'README.md'), 'Contract'); writeFileSync(join(root, 'present.json'), '[]');
       const valid = checkAssets(root); expect(valid.errors).toEqual([]); expect(valid.files[0].sha256).toMatch(/^[a-f0-9]{64}$/);
-      writeFileSync(join(root, 'unknown.png'), png()); writeFileSync(join(root, 'goods/barley.png'), Buffer.alloc(200001));
+      writeFileSync(join(root, 'unknown.png'), png()); writeFileSync(join(root, 'goods/grain.png'), Buffer.alloc(200001));
       const bad = checkAssets(root); expect(bad.errors).toHaveLength(2); expect(bad.errors.join('\n')).toMatch(/unknown/i); expect(bad.errors.join('\n')).toMatch(/200/);
     } finally { expect(root.startsWith(join(tmpdir(), 'fes-assets-'))).toBe(true); rmSync(root, { recursive: true, force: true }); }
   });

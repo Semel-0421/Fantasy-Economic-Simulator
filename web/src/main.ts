@@ -21,6 +21,7 @@ import { createMap, type MapScreen } from './map/map';
 import type { MapData } from './map/layout';
 import { rejectionsIn } from './ui/errors';
 import { travelPanel, type TravelPanel } from './ui/travel';
+import { setGoodCategories } from './assets/goods';
 import { goodLabel, marketPanel, type MarketPanel } from './ui/market';
 import { placeName } from './data/names';
 import { cargoPanel } from './ui/cargo';
@@ -147,6 +148,7 @@ function orderActions(game: SimBridge, hud: Hud) {
 }
 
 function buildScreens(game: SimBridge, hud: Hud, map: MapData, goods: Views['goods'], travel: TravelPanel, dateLabel: DateLabel): Screens {
+  setGoodCategories(game.sourceFiles['goods.csv'] ?? '');
   const goodName = (g: number): string => (goods[g] ? goodLabel(goods[g].key) : i18nText("main.good", { arg1: g }));
   const orders = orderActions(game, hud);
   const townOf = (n: number): string => map.nodes[n]?.name ?? i18nText("main.place", { arg1: n });

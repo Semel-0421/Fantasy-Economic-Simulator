@@ -11,28 +11,26 @@ export const scenarioUr: Record<string, string> = {
     'لائسنس اور بیرون ملک تجارت',
   'Licences and trade between nations.':
     'لائسنس اور ملکوں کے درمیان تجارت۔',
-  'Start in k0n0r0c0v1 with 500 coins and an empty cart. Buy cheap g1_0 here, then take it to k0n0r0c0, one week away. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.':
-    'آپ k0n0r0c0v1 میں 500 سکوں اور خالی گاڑی کے ساتھ شروع کرتے ہیں۔ یہاں سستا g1_0 خریدیں، پھر اسے ایک ہفتے کی دوری پر k0n0r0c0 لے جائیں۔ آپ کی پہلی فروخت پر کم از کم اتنے کے ڈیڑھ گنا ملیں گے جتنا آپ نے دیا۔ اس فروخت کے بعد عام منڈی کی قیمتیں لاگو ہوں گی۔',
+  'Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {grain} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 30 {fibre}, also sold here. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.':
+    'آپ k0n0r0c1v2 میں 500 سکوں اور خالی گاڑی کے ساتھ شروع کرتے ہیں۔ یہاں سستا {grain} خریدیں، پھر اسے ایک ہفتے کی دوری پر k0n0r0c1 لے جائیں۔ جلد ہی قصبے کا ایک خریدار 30 {fibre} مانگے گا، جو یہاں بھی بکتا ہے۔ آپ کی پہلی فروخت پر کم از کم اتنے کے ڈیڑھ گنا ملیں گے جتنا آپ نے دیا۔ اس فروخت کے بعد عام منڈی کی قیمتیں لاگو ہوں گی۔',
   'Make a profit on your first sale.':
     'پہلی فروخت پر منافع کمائیں۔',
-  'Deliver the tool order to k0n0r0c1.':
-    'اوزاروں کا آرڈر k0n0r0c1 تک پہنچائیں۔',
+  'Deliver the {fibre} order to k0n0r0c0.': '{fibre} کا آرڈر k0n0r0c0 تک پہنچائیں۔',
   'Earn 1,000 coins of net profit.':
     '1,000 سکوں کا خالص منافع کمائیں۔',
-  'Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. Buy the goods in k0n0r0c0, then travel through k0n0r0 to reach the destination.':
-    'ہفتہ {deadline} تک {good} کے {qty} ڈبے {dest} تک پہنچائیں۔ وعدہ کیا گیا انعام: {reward} سکے۔ سامان k0n0r0c0 میں خریدیں، پھر k0n0r0 سے گزر کر منزل تک پہنچیں۔',
-  'Robbers are waiting on the road from k0n0r0 to k0n0r0c1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value. Choose your protection before you leave.':
-    'k0n0r0 سے k0n0r0c1 جانے والی سڑک پر ڈاکو گھات لگائے بیٹھے ہیں۔ محافظ حملے کا امکان 70% کم کر دیتے ہیں۔ بیمہ ضائع ہونے والے مال کی قیمت کا 80% واپس دیتا ہے۔ روانہ ہونے سے پہلے اپنا تحفظ چن لیں۔',
+  'Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the village k0n0r0c1v2, one week back if you have none with you; then travel through k0n0r0 to reach the destination.':
+    'ہفتہ {deadline} تک {good} کے {qty} ڈبے {dest} تک پہنچائیں۔ وعدہ کیا گیا انعام: {reward} سکے۔ سامان k0n0r0c1v2 گاؤں میں بکتا ہے؛ اگر آپ کے پاس نہ ہو تو ایک ہفتہ پیچھے جائیں؛ پھر k0n0r0 سے گزر کر منزل تک پہنچیں۔',
+  'Robbers are waiting on the road from k0n0r0 to k0n0r0c0. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value. Choose your protection before you leave.':
+    'k0n0r0 سے k0n0r0c0 جانے والی سڑک پر ڈاکو گھات لگائے بیٹھے ہیں۔ محافظ حملے کا امکان 70% کم کر دیتے ہیں۔ بیمہ ضائع ہونے والے مال کی قیمت کا 80% واپس دیتا ہے۔ روانہ ہونے سے پہلے اپنا تحفظ چن لیں۔',
   'Delivery complete. Promised {reward} coins; you received {paid} coins.':
     'ترسیل مکمل۔ وعدہ {reward} سکوں کا تھا؛ آپ کو {paid} سکے ملے۔',
-  'Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
-    'آپ 10,000 سکوں کے ساتھ k0n0r0c0 کے بینک میں شروع کرتے ہیں۔ کمپنیوں کے حصص یا ملکی بانڈ خریدیں۔ حصص کی قیمت عمارتوں، نقدی اور دو سال کی کمائی کو 100 حصص پر تقسیم کر کے بنتی ہے۔ آپ ایک کمپنی کے 49 حصص تک رکھ سکتے ہیں۔ آپ کی آخری دولت میں سکے، ڈپازٹ، منڈی کی قیمت پر حصص اور اصل قیمت پر بانڈ شامل ہیں۔',
-  'Earn 2,500 coins of net profit.':
-    '2,500 سکوں کا خالص منافع کمائیں۔',
-  'The tool workshop in k0n0r1c4 offers shares for about 85 coins each. A large order may be coming. Buy shares now, or keep your cash.':
-    'k0n0r1c4 کی اوزار ورکشاپ تقریباً 85 سکے فی حصہ پر حصص پیش کر رہی ہے۔ ایک بڑا آرڈر آ سکتا ہے۔ ابھی حصص خریدیں، یا اپنی نقدی رکھیں۔',
-  'The k0n0r1c4 workshop has won 6,000 coins of orders. Its cash and share price rise.':
-    'k0n0r1c4 کی ورکشاپ نے 6,000 سکوں کے آرڈر جیت لیے ہیں۔ اس کی نقدی اور حصص کی قیمت بڑھ جاتی ہے۔',
+  'Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
+    'آپ 10,000 سکوں کے ساتھ k0n0r0c0 کے بینک میں شروع کرتے ہیں۔ کمپنیوں کے حصص یا ملکی بانڈ خریدیں۔ حصص کی قیمت عمارتوں، نقدی اور دو سال کی کمائی کو 100 حصص پر تقسیم کر کے بنتی ہے۔ آپ ایک کمپنی کے 49 حصص تک رکھ سکتے ہیں، لیکن ورکشاپ کا چھوٹا گروہ ہفتے میں صرف چند حصص واپس خریدتا ہے۔ آپ کی آخری دولت میں سکے، ڈپازٹ، منڈی کی قیمت پر حصص اور اصل قیمت پر بانڈ شامل ہیں۔',
+  'Earn 500 coins of net profit.': '500 سکوں کا خالص منافع کمائیں۔',
+  'The tool workshop in k0n0r1c0 offers shares for about 105 coins each. A large order may be coming. Buy shares now, or keep your cash.':
+    'k0n0r1c0 کی اوزار ورکشاپ تقریباً 105 سکے فی حصہ پر حصص پیش کر رہی ہے۔ ایک بڑا آرڈر آ سکتا ہے۔ ابھی حصص خریدیں، یا اپنی نقدی رکھیں۔',
+  'The k0n0r1c0 workshop has won 6,000 coins of orders. Its cash and share price rise.':
+    'k0n0r1c0 کی ورکشاپ نے 6,000 سکوں کے آرڈر جیت لیے ہیں۔ اس کی نقدی اور حصص کی قیمت بڑھ جاتی ہے۔',
   'The workshop pays 10 coins for each share you hold.':
     'ورکشاپ آپ کے ہر حصے پر 10 سکے ادا کرتی ہے۔',
   'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell your shares this week at the current price, or risk holding them.':
@@ -49,18 +47,16 @@ export const scenarioUr: Record<string, string> = {
     'k0n0 آپ کے موجودہ بانڈز پر 8% کا خاص کوپن ادا کرتا ہے۔',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'دو ہفتے باقی ہیں۔ اپنی سرمایہ کاری رکھیں یا نقدی کے لیے بیچ دیں۔ آپ کی آخری دولت میں حصص منڈی کی قیمت پر اور بانڈ اصل قیمت پر گنے جاتے ہیں۔',
-  'Start in k0n0r0 with 30,000 coins. Buy g19_0 here and sell it in k0n1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0 and k0 to k0n1, then buy that nation\'s licence for g19_0 before you sell. Return to k0n0r0 by week 24.':
-    'آپ k0n0r0 میں 30,000 سکوں کے ساتھ شروع کرتے ہیں۔ یہاں g19_0 خریدیں اور اسے k0n1 میں بیچیں، جہاں یہ کمیاب ہے۔ پہلے یہاں 300 سکوں میں بین الاقوامی تجارتی لائسنس خریدیں۔ k0n0 اور k0 سے گزر کر k0n1 جائیں، پھر بیچنے سے پہلے g19_0 کے لیے اس ملک کا لائسنس خریدیں۔ ہفتہ 24 تک k0n0r0 واپس آ جائیں۔',
+  'Start in k0n0r0c1v3 with 30,000 coins. Buy {salt} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0c1, k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {salt} before you sell.':
+    'آپ k0n0r0c1v3 میں 30,000 سکوں کے ساتھ شروع کرتے ہیں۔ یہاں {salt} خریدیں اور اسے k0n1r0c0 میں بیچیں، جہاں یہ کمیاب ہے۔ پہلے یہاں 300 سکوں میں بین الاقوامی تجارتی لائسنس خریدیں۔ k0n0r0c1، k0n0r0، k0n0، k0، k0n1 اور k0n1r0 سے گزر کر k0n1r0c0 جائیں، پھر بیچنے سے پہلے {salt} کے لیے اس ملک کا لائسنس خریدیں۔',
   'Earn your first coin of net profit.':
     'پہلا سکہ خالص منافع کمائیں۔',
-  'Earn 1,000 coins of net profit after licence costs.':
-    'لائسنس کے اخراجات کے بعد 1,000 سکوں کا خالص منافع کمائیں۔',
-  'Return to k0n0r0 by week 24.':
-    'ہفتہ 24 تک k0n0r0 واپس آئیں۔',
-  'k0n1 is short of g19_0 and will pay much more for it over the next few weeks. Traders have limited cash: expect to sell about 40 units a week.':
-    'k0n1 میں g19_0 کی کمی ہے اور آنے والے چند ہفتوں میں وہ اس کے لیے کہیں زیادہ دام دے گا۔ تاجروں کے پاس نقدی محدود ہے: ہفتے میں تقریباً 40 اکائیاں بکنے کی توقع رکھیں۔',
+  'Earn 3,000 coins of net profit after licence costs.':
+    'لائسنس کے اخراجات کے بعد 3,000 سکوں کا خالص منافع کمائیں۔',
+  'k0n1 is short of this salt and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
+    'k0n1 میں یہ نمک کم ہے اور آنے والے چند ہفتوں میں وہ اس کے لیے کہیں زیادہ دام دے گا۔ تاجروں کے پاس نقدی محدود ہے: ہفتے میں صرف تقریباً درجن بھر اکائیاں بکنے کی توقع رکھیں۔',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 سے k0n1 جانے والی سڑک پر ڈاکو نظر رکھے ہوئے ہیں۔ محافظ حملے کا امکان 70% کم کر دیتے ہیں۔ بیمہ ضائع ہونے والے مال کی قیمت کا 80% واپس دیتا ہے۔',
-  'Buy the k0n1 licence for g19_0 before selling. Traders cannot buy this good from you without it.':
-    'بیچنے سے پہلے g19_0 کے لیے k0n1 کا لائسنس خریدیں۔ اس کے بغیر تاجر آپ سے یہ سامان نہیں خرید سکتے۔',
+  'Buy the k0n1 licence for this salt before selling. Traders cannot buy this good from you without it.':
+    'بیچنے سے پہلے اس نمک کے لیے k0n1 کا لائسنس خریدیں۔ اس کے بغیر تاجر آپ سے یہ سامان نہیں خرید سکتے۔',
 };

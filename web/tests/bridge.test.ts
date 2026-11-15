@@ -95,10 +95,10 @@ describe('SimBridge', () => {
     expect(info?.weeks).toBe(20);
     expect((await bridge.view('objectives')).map((o) => o.id)).toEqual(['first_sale', 'contract', 'triple']);
     expect((await bridge.view('results'))?.start_coins).toBe(500);
-    await expect(bridge.acceptContract('tools')).rejects.toThrow(/No open contract/);
+    await expect(bridge.acceptContract('order')).rejects.toThrow(/No open contract/);
     for (let i = 0; i < 3; i++) await bridge.next(); // the offer comes by its fallback week
-    expect((await bridge.view('scenario_contracts')).map((c) => c.id)).toEqual(['tools']);
-    await bridge.acceptContract('tools');
+    expect((await bridge.view('scenario_contracts')).map((c) => c.id)).toEqual(['order']);
+    await bridge.acceptContract('order');
     expect((await bridge.view('scenario_contracts'))[0]?.accepted).toBe(true);
   });
 

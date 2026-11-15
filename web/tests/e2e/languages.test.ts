@@ -54,7 +54,7 @@ it('loads only Korean language data/font before rendering, then serves it offlin
     await context.setOffline(true);
     await page.reload(); await page.waitForSelector('#scenario-1');
     await page.click('#scenario-1'); await page.waitForSelector('#dialog');
-    expect(await page.locator('#dialog').innerText()).toContain('밀브룩');
+    expect(await page.locator('#dialog').innerText()).toContain('갈타벤');
     expect(await page.locator('#dialog').innerText()).not.toContain('Millbrook');
   } finally { await context.close(); }
 }, 60000);

@@ -12,8 +12,8 @@ export interface ScenarioEntry {
 
 export const SCENARIOS: readonly ScenarioEntry[] = [
   { n: 1, title: translateScenario('First Venture'), file: 's1_first_venture.ron', pitch: translateScenario('Learn to trade: buy cheap, sell dear, deliver a contract.'), targetProfit: 1000 },
-  { n: 2, title: translateScenario('Shares and Bonds'), file: 's2_shares_and_bonds.ron', pitch: translateScenario('Grow coins through company shares and bonds.'), targetProfit: 2500 },
-  { n: 3, title: translateScenario('Licences and Trade Abroad'), file: 's3_licences_abroad.ron', pitch: translateScenario('Licences and trade between nations.'), targetProfit: 1000 },
+  { n: 2, title: translateScenario('Shares and Bonds'), file: 's2_shares_and_bonds.ron', pitch: translateScenario('Grow coins through company shares and bonds.'), targetProfit: 1000 },
+  { n: 3, title: translateScenario('Licences and Trade Abroad'), file: 's3_licences_abroad.ron', pitch: translateScenario('Licences and trade between nations.'), targetProfit: 3000 },
 ];
 
 /** The scenario after `n`, or null after the last. */

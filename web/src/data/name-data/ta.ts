@@ -1,4 +1,5 @@
 import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
 import { englishNames } from './en';
 // Plan 7D Task 3 (ta): name tables, same order and length as web/src/data/names.ts.
 // Places are transliterated by sound; each English syllable maps to one entry, so a generated name is the same name in this script.
@@ -13,7 +14,6 @@ const curatedPlaces: Record<string, string> = {
   k0n0r0c0: 'ஆஷ்ஃபோர்டு', k0n0r0c1: 'தோர்ன்ஹோல்டு', k0n0r0c2: 'ஃபெர்ன்லி', k0n0r0c3: 'ஓக்ஹர்ஸ்ட்', k0n0r0c4: 'சால்ட்மார்ஷ்',
   k0n0r1c4: 'ரேவன்ஸ்கேட்', k0n0r0c0v1: 'மில்புரூக்',
 };
-const curatedGoods: Record<string, string> = { g1_0: 'தங்கக் கோதுமை', g6_0: 'கொல்லர் கருவிகள்', g17_5: 'செம்பு அலங்காரங்கள்', g19_0: 'சூரியக்கல்' };
 
 const starts = 'அல் பெல் கோர் டால் எல் ஃபால் கால் ஹால் இல் கெல் லோர் மெல் நோர் ஓர் பேல் வெல்'.split(' ');
 const middles = 'அ ப டெ என் ஃப க ஹ இ ல மெ ந ஒ ர செ த வெ'.split(' ');
@@ -22,32 +22,23 @@ const ends = 'பன் டென் ஃபென் கார் லென் �
 
 // landforms (a suffix after the name): Vale, Fen, Downs, Reach, Moor, Hollow, March
 const landforms = ['பள்ளத்தாக்கு', 'சதுப்பு', 'மேடுகள்', 'கரை', 'தரிசு நிலம்', 'பள்ளம்', 'எல்லை'];
-// qualifiers (prefix before the noun)
-const qualifiers = ['மேட்டுநில', 'தாழ்நில', 'கடலோர', 'ஆற்றோர', 'வடக்கு', 'தெற்கு', 'கிழக்கு', 'மேற்கு', 'குன்று', 'சதுப்பு', 'பள்ளத்தாக்கு', 'பழைய நகர'];
-// Fallback goods name: `Trade goods ${qualifier}` -> `${qualifier} வர்த்தகப் பொருட்கள்`
 
-const categoryNouns = [
-  'டர்னிப்|முட்டைக்கோஸ்|வெங்காயம்|லீக் கீரை|கேரட்|பீட்ரூட்',
-  'கோதுமை|பார்லி|ஓட்ஸ்|ரை|தினை|ஸ்பெல்ட்',
-  'ஆப்பிள்|பேரிக்காய்|பிளம்|செர்ரி|அத்திப்பழம்|குயின்ஸ் பழம்',
-  'ஹெர்ரிங் மீன்|காட் மீன்|விலாங்கு மீன்|டிரவுட் மீன்|சால்மன் மீன்|புகையூட்டிய மீன்',
-  'ஆட்டிறைச்சி|பன்றி இறைச்சி|மாட்டிறைச்சி|தொத்திறைச்சி|உப்பிட்ட ஹாம்|மான் இறைச்சி',
-  'பாலாடைக்கட்டி|வெண்ணெய்|க்ரீம்|தயிர்க்கட்டி|ஆட்டுப் பாலாடைக்கட்டி|முட்டை',
-  'கருவிகள்|கோடரிகள்|அரிவாள்கள்|சுத்தியல்கள்|இரம்பங்கள்|கலப்பைகள்',
-  'ஓக் மரக்கட்டை|பைன் பலகைகள்|ஆஷ் கம்புகள்|உத்திரங்கள்|கூரை ஓடுகள்|மரக்கரி',
-  'கருங்கல்|ஸ்லேட் கல்|சுண்ணாம்புக் கல்|பளிங்கு|செங்கற்கள்|தரைக்கற்கள்',
-  'இரும்புத் தாது|செம்புத் தாது|தகரத் தாது|ஈயத் தாது|வெள்ளித் தாது|நிலக்கரி',
-  'இரும்புக் கம்பிகள்|செம்புக் கட்டிகள்|தகரக் கட்டிகள்|வெண்கலக் கம்பிகள்|எஃகுக் கம்பிகள்|ஈயத் தகடுகள்',
-  'லினன் துணி|கம்பளித் துணி|கித்தான்|ஃபெல்ட் துணி|நூல்|பருத்தித் துணி',
-  'பச்சைத் தோல்|பதனிட்ட தோல்|சேணங்கள்|காலணிகள்|இடுப்புப் பட்டைகள்|உரோமத் தோல்கள்',
-  'மட்பாண்டம்|குடங்கள்|கிண்ணங்கள்|ஓடுகள்|கண்ணாடிப் பொருட்கள்|விளக்குகள்',
-  'ஏல் மது|ஆப்பிள் மது|தேன் மது|திராட்சை மது|பேரிக்காய் மது|சாராயம்',
-  'மிளகு|குங்குமப்பூ|கிராம்பு|உப்பு|கடுகு|மூலிகைகள்',
-  'மஞ்சிட்டி|வோடு சாயம்|அவுரி|காவி மண்|சாயக் கட்டிகள்|மை',
-  'செம்பு பொருத்திகள்|கீல்கள்|ஆணிகள்|கொக்கிகள்|பூட்டுகள்|சங்கிலிகள்',
-  'நாற்காலிகள்|பெட்டிகள்|மேசைகள்|பீப்பாய்கள்|தள்ளுவண்டிகள்|மாட்டு வண்டிகள்',
-  'சூரியக்கல்|ஆம்பர்|பட்டு|முத்துகள்|வாசனைத் திரவியம்|நகைகள்',
-].map((words) => words.split('|'));
 
-const patterns: NameData["patterns"] = { goods: (qualifier,noun) => `${qualifier} ${noun}`, fallback: qualifier => `${qualifier} வர்த்தகப் பொருட்கள்`, place: (name,landform) => `${name} ${landform}` };
-export const names: NameData = { ...englishNames, curatedGoods, starts, middles, ends, landforms, qualifiers, categoryNouns, curatedPlaces: curatedPlaces, code: "ta", patterns, banned: new RegExp("புண்டை|ஓத்தா", "iu") };
+const patterns: NameData["patterns"] = { place: (name,landform) => `${name} ${landform}` };
+const goods = nameTable(`
+grain=தானியம்|produce=பழம் காய்கறி|livestock=கால்நடை|fish=மீன்|fibre=நார்|timber=மரத்தடி|stone=கல்|clay=களிமண்|ore=தாது|salt=உப்பு|aether_stone=ஈதர் கல்
+flour=மாவு|malt=மால்ட்|meat=இறைச்சி|hides=பச்சைத் தோல்|leather=தோல்|yarn=நூல்|cloth=துணி|lumber=அறுத்த மரம்|charcoal=கரி|cut_stone=செதுக்கிய கல்|brick=செங்கல்|iron=இரும்பு|copper=செம்பு|paper=காகிதம்|glass=கண்ணாடி|aether_fuel=ஈதர் எரிபொருள்|rune_gears=ரூன் பற்சக்கரங்கள்|sunseed_oil=சூரியவிதை எண்ணெய்|rune_steel=ரூன் எஃகு|alchemic_reagent=ரசவாத வினைப்பொருள்|mana_wire=மனா கம்பி|alchemic_cement=ரசவாத சிமெண்ட்|aether_cell=ஈதர் மின்கலம்
+bread=ரொட்டி|porridge=கஞ்சி|cheese=பாலாடைக்கட்டி|salt_fish=உப்பு மீன்|sausage=தொத்திறைச்சி|pickles=ஊறுகாய்|ale=ஏல்|clothes=ஆடைகள்|shoes=காலணிகள்|pottery=மண்பாண்டம்|cookware=சமையல் பாத்திரங்கள்|candles=மெழுகுவர்த்திகள்|furniture=மரச்சாமான்கள்|pastries=இனிப்பு பேஸ்ட்ரிகள்|spirits=மது|fine_clothes=உயர்தர ஆடைகள்|soap=சோப்பு|books=புத்தகங்கள்|glassware=கண்ணாடிப் பொருட்கள்|mirrors=கண்ணாடிகள்|canned_food=டப்பா உணவு|aether_stove=ஈதர் அடுப்பு|aether_lamp=ஈதர் விளக்கு|herald_sheet=தூதர் செய்தித்தாள்|rune_clock=ரூன் கடிகாரம்|rune_cutlery=ரூன் எஃகு உணவுக் கரண்டிகள்|resonance_horn=அதிர்வு ஊதுகொம்பு|stitching_engine=தையல் இயந்திரம்|gear_cycle=பற்சக்கர மிதிவண்டி|vigor_tonic=வலிமை டானிக்
+hand_tools=கைக்கருவிகள்|barrels=பீப்பாய்கள்|cart=வண்டி|mill_gear=ஆலை பற்சக்கரம்|millstone=அரைக்கல்|wagon=சரக்கு வண்டி|aether_engine=ஈதர் இயந்திரம்|aether_conduit=ஈதர் குழாய்|rune_lathe=ரூன் கடைசல்|precision_runetools=துல்லிய ரூன் கருவிகள்|aether_dynamo=ஈதர் டைனமோ|rune_frame=ரூன் எஃகு சட்டகம்
+saffra=சஃப்ரா|mirel=மிரெல்|luneth=லுனெத்|varn=வர்ன்|elowen=எலோவென்|solith=சோலித்|argen=ஆர்ஜென்|keshite=கெஷைட்|dravine=திராவின்|mythar=மிதார்
+saffra_spice=சஃப்ரா மசாலா|luneth_silk=லுனெத் பட்டு|varn_cloth=வர்ன் சாயமிட்ட துணி|solith_jewellery=சோலித் நகைகள்|argen_plate=ஆர்ஜென் தட்டு|mirel_tea=மிரெல் தேநீர்|saffra_perfume=சஃப்ரா நறுமணம்|argen_fittings=ஆர்ஜென் பொருத்திகள்|elowen_elixir=எலோவென் அமிழ்தம்|keshite_bearings=கெஷைட் தாங்கிகள்|mythar_alloy=மிதார் கலவை உலோகம்|dravine_filament=திராவின் இழை
+`);
+const facilities = nameTable(`
+grain_farm=தானியப் பண்ணை|produce_farm=பழம் காய்கறிப் பண்ணை|ranch=கால்நடைப் பண்ணை|hunting_lodge=வேட்டைக் குடில்|fishery=மீன்பிடித் தளம்|fibre_farm=நார்ப் பண்ணை|logging_camp=மரம் வெட்டும் முகாம்|quarry=கல்குவாரி|clay_pit=களிமண் குழி|mine=சுரங்கம்|salt_works=உப்பளம்|aether_mine=ஈதர் சுரங்கம்
+mill=மாவு ஆலை|malthouse=மால்ட் இல்லம்|butchery=இறைச்சிக்கடை|tannery=தோல் பதனிடும் நிலையம்|spinnery=நூற்பு நிலையம்|weavery=நெசவு நிலையம்|sawmill=மர அறுவை ஆலை|charcoal_kiln=கரிச் சூளை|stoneyard=கல் செதுக்கும் பட்டறை|brickworks=செங்கல் சூளை|iron_smelter=இரும்பு உருக்கு ஆலை|copper_smelter=செம்பு உருக்கு ஆலை|paper_mill=காகித ஆலை|glassworks=கண்ணாடி ஆலை|aether_refinery=ஈதர் சுத்திகரிப்பு நிலையம்|gear_foundry=பற்சக்கர வார்ப்பகம்|oil_press=எண்ணெய் செக்கு|reagent_works=வினைப்பொருள் ஆலை|steelworks=எஃகு ஆலை|wire_works=கம்பி ஆலை|cement_kiln=சிமெண்ட் சூளை|cell_works=மின்கல ஆலை
+bakery=ரொட்டிக் கடை|porridge_kitchen=கஞ்சி சமையலறை|brewery=மது ஆலை|dairy=பால் பண்ணை|fish_salter=மீன் உப்பிடும் நிலையம்|pickler=ஊறுகாய் நிலையம்|sausage_maker=தொத்திறைச்சி நிலையம்|tailor=தையல்காரர்|cobbler=செருப்புத் தைப்பவர்|potter=குயவர்|ironmonger=இரும்புப் பொருள் கடை|joinery=தச்சுப் பட்டறை|chandlery=மெழுகுவர்த்திப் பட்டறை|printing_house=அச்சகம்|glassblower=கண்ணாடி ஊதுபவர்|cannery=டப்பா உணவு ஆலை|lampworks=விளக்குப் பட்டறை|clockmaker=கடிகாரப் பட்டறை|artifice_works=இயந்திரப் பட்டறை|apothecary=மருந்தகம்
+toolsmith=கருவிக் கொல்லர்|cooperage=பீப்பாய்ப் பட்டறை|cartwright=வண்டிப் பட்டறை|engine_works=இயந்திர ஆலை|lathe_works=கடைசல் ஆலை|heavy_works=கனரக ஆலை
+saffra_garden=சஃப்ரா தோட்டம்|mirel_terrace=மிரெல் படிநிலைத் தோட்டம்|luneth_grove=லுனெத் தோப்பு|varn_field=வர்ன் வயல்|elowen_bog=எலோவென் சதுப்பு|solith_mine=சோலித் சுரங்கம்|argen_mine=ஆர்ஜென் சுரங்கம்|keshite_dig=கெஷைட் அகழ்வு|dravine_pit=திராவின் குழி|mythar_mine=மிதார் சுரங்கம்
+spice_house=மசாலா இல்லம்|silk_mill=பட்டு ஆலை|dye_works=சாயப் பட்டறை|goldsmith=பொற்கொல்லர்|silversmith=வெள்ளிக் கொல்லர்|tea_house=தேநீர் இல்லம்|perfumery=வாசனைத் திரவியப் பட்டறை|lapidary=ரத்தினம் தீட்டுபவர்|elixir_house=அமிழ்த இல்லம்|mythar_forge=மிதார் உலைக்களம்|filament_works=இழை ஆலை
+`);
+export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "ta", patterns, banned: new RegExp("புண்டை|ஓத்தா", "iu") };

@@ -77,7 +77,7 @@ export class SimBridge {
 
   /** Starts a Worker and scenario `n` on the full-scale world (scenarios never save). */
   static async scenario(n: number): Promise<SimBridge> {
-    const [files, text] = await Promise.all([loadGameFiles(scenarioDataUrl(), []), loadScenarioText(n)]);
+    const [files, text] = await Promise.all([loadGameFiles(scenarioDataUrl()), loadScenarioText(n)]);
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.startScenario(files, text);
   }
@@ -86,7 +86,7 @@ export class SimBridge {
   static async fullscaleBench(): Promise<FullscaleBenchResult> {
     const base = scenarioDataUrl();
     const [files, turnsResponse] = await Promise.all([
-      loadGameFiles(base, []),
+      loadGameFiles(base),
       fetch(new URL('turns.json', base)),
     ]);
     if (!turnsResponse.ok) throw new Error(`Could not load turns.json: HTTP ${turnsResponse.status}`);

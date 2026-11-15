@@ -61,12 +61,9 @@ export function createNames(data: NameData) {
     const word = stem(data, index);
     return level === 2 ? data.patterns.place(word, data.landforms[index % data.landforms.length]!) : word;
   }, data.starts.length * data.middles.length * data.ends.length, usedPlaces, true)]));
-  const usedGoods = new Set(Object.values(data.curatedGoods));
-  const goods = new Map(data.categoryNouns.flatMap((nouns, category) => [...allocate(data,
-    Array.from({ length: 50 }, (_, index) => `g${category}_${index}`), data.curatedGoods,
-    index => data.patterns.goods(data.qualifiers[index % data.qualifiers.length]!, nouns[Math.floor(index / data.qualifiers.length)]!), data.qualifiers.length * nouns.length, usedGoods,
-  )]));
   const placeName = (key: string): string => places.get(key) ?? humanise(key);
-  const goodName = (key: string): string => goods.get(key) ?? (/^g\d+_\d+$/.test(key) ? data.patterns.fallback(data.qualifiers[hash(key) % data.qualifiers.length]!) : humanise(key));
-  return { places, goods, placeName, goodName };
+  const lookup = (table: Record<string, string>, english: Record<string, string>, key: string): string => table[key] ?? english[key] ?? humanise(key);
+  const goodName = (key: string): string => lookup(data.goods, englishNames.goods, key);
+  const facilityName = (key: string): string => lookup(data.facilities, englishNames.facilities, key);
+  return { places, placeName, goodName, facilityName };
 }

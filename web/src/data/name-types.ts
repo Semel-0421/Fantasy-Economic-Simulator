@@ -1,17 +1,16 @@
 export interface NameData {
   code: string;
   curatedPlaces: Record<string, string>;
-  curatedGoods: Record<string, string>;
+  /** Written names of the catalogue goods, by engine key. */
+  goods: Record<string, string>;
+  /** Written names of the catalogue facilities, by engine key. */
+  facilities: Record<string, string>;
   starts: string[];
   middles: string[];
   ends: string[];
   landforms: string[];
-  qualifiers: string[];
-  categoryNouns: string[][];
   banned: RegExp;
   patterns: {
-    goods(qualifier: string, noun: string): string;
-    fallback(qualifier: string): string;
     place(name: string, landform: string): string;
   };
 }

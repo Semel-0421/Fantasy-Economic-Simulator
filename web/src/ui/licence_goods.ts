@@ -7,8 +7,8 @@ export interface LicenceGood { id: number; base: number; key: string; name: stri
 export function licenceChoices(goods: Views['goods'], csv: string, scenario: string, all: boolean): LicenceGood[] {
   const lines = csv.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
   const header = lines.shift()?.split(',') ?? [];
-  const keyColumn = header.indexOf('key'), requiredColumn = header.indexOf('requires_license');
-  const required = new Set(lines.filter((line) => line.split(',')[requiredColumn]?.trim() === '1').map((line) => line.split(',')[keyColumn]!.trim()));
+  const keyColumn = header.indexOf('key'), tagsColumn = header.indexOf('tags');
+  const required = new Set(lines.filter((line) => (line.split(',')[tagsColumn] ?? '').split('|').map((tag) => tag.trim()).includes('licensed')).map((line) => line.split(',')[keyColumn]!.trim()));
   const licensed = /licensed:\s*\[([\s\S]*?)\]/.exec(scenario)?.[1] ?? '';
   const priority = new Set([...licensed.matchAll(/good:\s*"([^"]+)"/g)].map((match) => match[1]!));
   const bases = new Map<string, LicenceGood>();

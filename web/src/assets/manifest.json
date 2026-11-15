@@ -67,36 +67,48 @@
     "path": "ui/frame.png",
     "size": "32x32"
   },
-  "good-wheat": {
-    "path": "goods/wheat.png",
+  "good-grain": {
+    "path": "goods/grain.png",
     "size": "24x24"
   },
-  "good-barley": {
-    "path": "goods/barley.png",
+  "good-produce": {
+    "path": "goods/produce.png",
     "size": "24x24"
   },
-  "good-iron_ore": {
-    "path": "goods/iron_ore.png",
+  "good-livestock": {
+    "path": "goods/livestock.png",
     "size": "24x24"
   },
-  "good-copper_ore": {
-    "path": "goods/copper_ore.png",
+  "good-fish": {
+    "path": "goods/fish.png",
     "size": "24x24"
   },
-  "good-wool": {
-    "path": "goods/wool.png",
+  "good-fibre": {
+    "path": "goods/fibre.png",
     "size": "24x24"
   },
-  "good-linen": {
-    "path": "goods/linen.png",
+  "good-timber": {
+    "path": "goods/timber.png",
     "size": "24x24"
   },
-  "good-iron_tools": {
-    "path": "goods/iron_tools.png",
+  "good-stone": {
+    "path": "goods/stone.png",
     "size": "24x24"
   },
-  "good-bread": {
-    "path": "goods/bread.png",
+  "good-clay": {
+    "path": "goods/clay.png",
+    "size": "24x24"
+  },
+  "good-ore": {
+    "path": "goods/ore.png",
+    "size": "24x24"
+  },
+  "good-salt": {
+    "path": "goods/salt.png",
+    "size": "24x24"
+  },
+  "good-aether_stone": {
+    "path": "goods/aether_stone.png",
     "size": "24x24"
   },
   "good-flour": {
@@ -107,48 +119,96 @@
     "path": "goods/malt.png",
     "size": "24x24"
   },
-  "good-iron_bar": {
-    "path": "goods/iron_bar.png",
+  "good-meat": {
+    "path": "goods/meat.png",
     "size": "24x24"
   },
-  "good-copper_bar": {
-    "path": "goods/copper_bar.png",
+  "good-hides": {
+    "path": "goods/hides.png",
+    "size": "24x24"
+  },
+  "good-leather": {
+    "path": "goods/leather.png",
     "size": "24x24"
   },
   "good-yarn": {
     "path": "goods/yarn.png",
     "size": "24x24"
   },
-  "good-clothes": {
-    "path": "goods/clothes.png",
+  "good-cloth": {
+    "path": "goods/cloth.png",
     "size": "24x24"
   },
-  "good-ale": {
-    "path": "goods/ale.png",
+  "good-lumber": {
+    "path": "goods/lumber.png",
     "size": "24x24"
   },
-  "good-cookware": {
-    "path": "goods/cookware.png",
+  "good-charcoal": {
+    "path": "goods/charcoal.png",
     "size": "24x24"
   },
-  "good-cart": {
-    "path": "goods/cart.png",
+  "good-cut_stone": {
+    "path": "goods/cut_stone.png",
     "size": "24x24"
   },
-  "good-wagon": {
-    "path": "goods/wagon.png",
+  "good-brick": {
+    "path": "goods/brick.png",
+    "size": "24x24"
+  },
+  "good-iron": {
+    "path": "goods/iron.png",
+    "size": "24x24"
+  },
+  "good-copper": {
+    "path": "goods/copper.png",
+    "size": "24x24"
+  },
+  "good-paper": {
+    "path": "goods/paper.png",
+    "size": "24x24"
+  },
+  "good-glass": {
+    "path": "goods/glass.png",
+    "size": "24x24"
+  },
+  "good-aether_fuel": {
+    "path": "goods/aether_fuel.png",
+    "size": "24x24"
+  },
+  "good-rune_gears": {
+    "path": "goods/rune_gears.png",
+    "size": "24x24"
+  },
+  "good-sunseed_oil": {
+    "path": "goods/sunseed_oil.png",
+    "size": "24x24"
+  },
+  "good-rune_steel": {
+    "path": "goods/rune_steel.png",
+    "size": "24x24"
+  },
+  "good-alchemic_reagent": {
+    "path": "goods/alchemic_reagent.png",
+    "size": "24x24"
+  },
+  "good-mana_wire": {
+    "path": "goods/mana_wire.png",
+    "size": "24x24"
+  },
+  "good-alchemic_cement": {
+    "path": "goods/alchemic_cement.png",
+    "size": "24x24"
+  },
+  "good-aether_cell": {
+    "path": "goods/aether_cell.png",
+    "size": "24x24"
+  },
+  "good-bread": {
+    "path": "goods/bread.png",
     "size": "24x24"
   },
   "good-porridge": {
     "path": "goods/porridge.png",
-    "size": "24x24"
-  },
-  "good-beans": {
-    "path": "goods/beans.png",
-    "size": "24x24"
-  },
-  "good-vegetables": {
-    "path": "goods/vegetables.png",
     "size": "24x24"
   },
   "good-cheese": {
@@ -159,28 +219,244 @@
     "path": "goods/salt_fish.png",
     "size": "24x24"
   },
-  "good-spice": {
-    "path": "goods/spice.png",
+  "good-sausage": {
+    "path": "goods/sausage.png",
     "size": "24x24"
   },
-  "good-silk": {
-    "path": "goods/silk.png",
+  "good-pickles": {
+    "path": "goods/pickles.png",
     "size": "24x24"
   },
-  "good-fur": {
-    "path": "goods/fur.png",
+  "good-ale": {
+    "path": "goods/ale.png",
     "size": "24x24"
   },
-  "good-amber": {
-    "path": "goods/amber.png",
+  "good-clothes": {
+    "path": "goods/clothes.png",
     "size": "24x24"
   },
-  "good-pickled_vegetables": {
-    "path": "goods/pickled_vegetables.png",
+  "good-shoes": {
+    "path": "goods/shoes.png",
     "size": "24x24"
   },
-  "good-dried_beans": {
-    "path": "goods/dried_beans.png",
+  "good-pottery": {
+    "path": "goods/pottery.png",
+    "size": "24x24"
+  },
+  "good-cookware": {
+    "path": "goods/cookware.png",
+    "size": "24x24"
+  },
+  "good-candles": {
+    "path": "goods/candles.png",
+    "size": "24x24"
+  },
+  "good-furniture": {
+    "path": "goods/furniture.png",
+    "size": "24x24"
+  },
+  "good-pastries": {
+    "path": "goods/pastries.png",
+    "size": "24x24"
+  },
+  "good-spirits": {
+    "path": "goods/spirits.png",
+    "size": "24x24"
+  },
+  "good-fine_clothes": {
+    "path": "goods/fine_clothes.png",
+    "size": "24x24"
+  },
+  "good-soap": {
+    "path": "goods/soap.png",
+    "size": "24x24"
+  },
+  "good-books": {
+    "path": "goods/books.png",
+    "size": "24x24"
+  },
+  "good-glassware": {
+    "path": "goods/glassware.png",
+    "size": "24x24"
+  },
+  "good-mirrors": {
+    "path": "goods/mirrors.png",
+    "size": "24x24"
+  },
+  "good-canned_food": {
+    "path": "goods/canned_food.png",
+    "size": "24x24"
+  },
+  "good-aether_stove": {
+    "path": "goods/aether_stove.png",
+    "size": "24x24"
+  },
+  "good-aether_lamp": {
+    "path": "goods/aether_lamp.png",
+    "size": "24x24"
+  },
+  "good-herald_sheet": {
+    "path": "goods/herald_sheet.png",
+    "size": "24x24"
+  },
+  "good-rune_clock": {
+    "path": "goods/rune_clock.png",
+    "size": "24x24"
+  },
+  "good-rune_cutlery": {
+    "path": "goods/rune_cutlery.png",
+    "size": "24x24"
+  },
+  "good-resonance_horn": {
+    "path": "goods/resonance_horn.png",
+    "size": "24x24"
+  },
+  "good-stitching_engine": {
+    "path": "goods/stitching_engine.png",
+    "size": "24x24"
+  },
+  "good-gear_cycle": {
+    "path": "goods/gear_cycle.png",
+    "size": "24x24"
+  },
+  "good-vigor_tonic": {
+    "path": "goods/vigor_tonic.png",
+    "size": "24x24"
+  },
+  "good-hand_tools": {
+    "path": "goods/hand_tools.png",
+    "size": "24x24"
+  },
+  "good-barrels": {
+    "path": "goods/barrels.png",
+    "size": "24x24"
+  },
+  "good-cart": {
+    "path": "goods/cart.png",
+    "size": "24x24"
+  },
+  "good-mill_gear": {
+    "path": "goods/mill_gear.png",
+    "size": "24x24"
+  },
+  "good-millstone": {
+    "path": "goods/millstone.png",
+    "size": "24x24"
+  },
+  "good-wagon": {
+    "path": "goods/wagon.png",
+    "size": "24x24"
+  },
+  "good-aether_engine": {
+    "path": "goods/aether_engine.png",
+    "size": "24x24"
+  },
+  "good-aether_conduit": {
+    "path": "goods/aether_conduit.png",
+    "size": "24x24"
+  },
+  "good-rune_lathe": {
+    "path": "goods/rune_lathe.png",
+    "size": "24x24"
+  },
+  "good-precision_runetools": {
+    "path": "goods/precision_runetools.png",
+    "size": "24x24"
+  },
+  "good-aether_dynamo": {
+    "path": "goods/aether_dynamo.png",
+    "size": "24x24"
+  },
+  "good-rune_frame": {
+    "path": "goods/rune_frame.png",
+    "size": "24x24"
+  },
+  "good-saffra": {
+    "path": "goods/saffra.png",
+    "size": "24x24"
+  },
+  "good-mirel": {
+    "path": "goods/mirel.png",
+    "size": "24x24"
+  },
+  "good-luneth": {
+    "path": "goods/luneth.png",
+    "size": "24x24"
+  },
+  "good-varn": {
+    "path": "goods/varn.png",
+    "size": "24x24"
+  },
+  "good-elowen": {
+    "path": "goods/elowen.png",
+    "size": "24x24"
+  },
+  "good-solith": {
+    "path": "goods/solith.png",
+    "size": "24x24"
+  },
+  "good-argen": {
+    "path": "goods/argen.png",
+    "size": "24x24"
+  },
+  "good-keshite": {
+    "path": "goods/keshite.png",
+    "size": "24x24"
+  },
+  "good-dravine": {
+    "path": "goods/dravine.png",
+    "size": "24x24"
+  },
+  "good-mythar": {
+    "path": "goods/mythar.png",
+    "size": "24x24"
+  },
+  "good-saffra_spice": {
+    "path": "goods/saffra_spice.png",
+    "size": "24x24"
+  },
+  "good-luneth_silk": {
+    "path": "goods/luneth_silk.png",
+    "size": "24x24"
+  },
+  "good-varn_cloth": {
+    "path": "goods/varn_cloth.png",
+    "size": "24x24"
+  },
+  "good-solith_jewellery": {
+    "path": "goods/solith_jewellery.png",
+    "size": "24x24"
+  },
+  "good-argen_plate": {
+    "path": "goods/argen_plate.png",
+    "size": "24x24"
+  },
+  "good-mirel_tea": {
+    "path": "goods/mirel_tea.png",
+    "size": "24x24"
+  },
+  "good-saffra_perfume": {
+    "path": "goods/saffra_perfume.png",
+    "size": "24x24"
+  },
+  "good-argen_fittings": {
+    "path": "goods/argen_fittings.png",
+    "size": "24x24"
+  },
+  "good-elowen_elixir": {
+    "path": "goods/elowen_elixir.png",
+    "size": "24x24"
+  },
+  "good-keshite_bearings": {
+    "path": "goods/keshite_bearings.png",
+    "size": "24x24"
+  },
+  "good-mythar_alloy": {
+    "path": "goods/mythar_alloy.png",
+    "size": "24x24"
+  },
+  "good-dravine_filament": {
+    "path": "goods/dravine_filament.png",
     "size": "24x24"
   },
   "good-trade-crate": {

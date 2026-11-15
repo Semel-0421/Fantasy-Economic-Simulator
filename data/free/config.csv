@@ -91,9 +91,9 @@ merchants.risk_aversion,4
 # Fewer merchants (DEC-086), most of them in the towns, where the goods are (DEC-095).
 merchants.continent,2
 merchants.nation,2
-merchants.region,12
-merchants.city,12
-merchants.village,4
+merchants.region,8
+merchants.city,6
+merchants.village,2
 merchants.join_permille,300
 # Strategic grants and take-or-pay supply contracts (DEC-087).
 state.strategic_subsidy_permille,200
@@ -111,6 +111,8 @@ food.best.demand_permille,40
 merchants.weigh_sales,1
 # Traders start with most of the free money, and households lend them what they can spare (DEC-092).
 markets.trader_float_permille,900
+# Producers draw on the whole float, not half of it; goods nobody buys left them unpaid in later years ([Draft] DEC-138).
+markets.producer_float_permille,1000
 traders.loan_share_permille,10
 # Merchants judge three markets ahead, bid for what is missing even when they leave with something else, and come back down when stranded above their home; households spend faster (DEC-095, DEC-096).
 merchants.return_home,1
@@ -126,11 +128,11 @@ license.international_price,300
 license.intercontinental_price,1500
 merchants.cross_flow_permille,650
 # A market whose traders cannot pay for 20 units is no market; groups based at a port may sail whatever their personality; nations keep their international bank in coins (DEC-096).
-merchants.judge_coin_units,20
+merchants.judge_coin_units,5
 merchants.port_crossers,1
 bank.international_balance,1
 # Traders pay sellers the price less their margin and spend what they hold beyond eight weeks of trade; far flows pay carriers their margin as wages (DEC-098).
-markets.trader_spread_permille,600
+markets.trader_spread_permille,250
 traders.float_keep_weeks,8
 merchants.flow_wage_permille,1000
 # Bills for what traders cannot pay, government and corporate bonds on idle money, groups keeping their facilities in working cash (DEC-097).

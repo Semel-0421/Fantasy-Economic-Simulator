@@ -297,6 +297,15 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
+    // Household demand is high enough that every plan sits at its cap; fewer people first.
+    for p in &mut sim
+        .context_mut()
+        .world
+        .get_mut::<HouseholdState>()
+        .population
+    {
+        *p /= 8;
+    }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");
     assert!(before < Fx::ONE_RAW * plan_cells(&sim, "porridge_kitchen").len() as i64);
@@ -613,10 +622,15 @@ fn the_weeks_bond_offers_are_forgotten_after_credit() {
 const CITY: &str = "aur_n1_r1_c1";
 /// C# `PolicyTests.Build` replaces the whole config with these rows; here they are set over the
 /// shipped config.
+// The spread and carriers of Task 8, which the calm review below was measured with.
 const POLICY_CONFIG: &[&str] = &[
     "finance.event_chance_permille,0",
     "market.credit_share_permille,0",
     "market.momentum_permille,0",
+    "markets.trader_spread_permille,600",
+    "merchants.region,12",
+    "merchants.city,12",
+    "merchants.village,4",
 ];
 
 fn to_first_review(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {

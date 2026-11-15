@@ -61,17 +61,8 @@ fn money(sim: &Simulation) -> Vec<i64> {
 
 /// A sample world after its first week: the opening turn seeds the money pools, so purses are
 /// funded afterwards.
-/// What the tests measured against before the Task 8 balance: a spread of 250 and fewer carriers.
-const BEFORE_BALANCE: [&str; 4] = [
-    "markets.trader_spread_permille,250",
-    "merchants.region,8",
-    "merchants.city,6",
-    "merchants.village,2",
-];
-
 fn started(lines: &[&str]) -> Simulation {
-    let all: Vec<&str> = BEFORE_BALANCE.iter().chain(lines).copied().collect();
-    let mut sim = build_sample(&all);
+    let mut sim = build_sample(lines);
     sim.step().unwrap();
     sim
 }

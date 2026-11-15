@@ -183,8 +183,9 @@ fn merchant_takes_a_better_request_over_free_trade() {
 
 #[test]
 fn merchant_keeps_free_trade_when_it_pays_more() {
-    // A reward at the market price cannot beat the upkeep: the group takes no lot.
-    let mut s = scene(&[], 500, true);
+    // A reward at the market price cannot beat the upkeep: the group takes no lot. Needs the wide
+    // trader spread (at 250 the free trade pays less than the lot).
+    let mut s = scene(&["markets.trader_spread_permille,600"], 500, true);
     for _ in 0..3 {
         step(&mut s);
         assert!(board(&s.sim).lot_of(s.a as i32).is_none());

@@ -322,17 +322,15 @@ fn print_table(s: &Stats, facilities: usize) {
     }
 }
 
-/// The success test (spec section 9) as measured after the Task 8 tuning budget. A criterion in
+/// The success test (spec section 9) as measured after the Task 8d tuning budget. A criterion in
 /// `OPEN` still fails: the run prints it as `OPEN` and does not assert it, so the table stays
-/// honest while the planner rules on it. Everything else is asserted.
+/// honest while the planner rules on it. Everything else is asserted: year-1 bankruptcies under
+/// 10%, no later year above 20%, bread, clothes and hand tools traded every year, a cart by year 5.
 ///
-/// OPEN, with the final numbers (seeds 1/2/3):
-/// - no later year above 20% bankrupt: worst year 45.2/36.1/36.4%, most years 10 to 30%;
-/// - bread, clothes and hand tools traded every year: bread misses 0/0/2 years, clothes 1/0/0,
-///   hand tools 20/18/23;
-/// - price gaps within transport cost plus the traders' margin in 80% of city pairs: 4/2/1 of 7
-///   pairs pass when every raw good must pass (137/140, 133/140, 134/140 raw goods pass singly).
-const OPEN: [&str; 3] = ["later-year bankruptcies", "traded every year", "city pairs"];
+/// OPEN, with the final numbers (seeds 1/2/3): price gaps within transport cost plus the traders'
+/// margin in 80% of city pairs: 0/7 pairs pass when every raw good must pass (100/140, 91/140 and
+/// 98/140 raw goods pass singly; the failing goods are the specialty raws and ore or salt).
+const OPEN: [&str; 1] = ["city pairs"];
 
 #[test]
 fn economy_health() {
@@ -356,7 +354,7 @@ fn economy_health() {
         }
         let worst = (1..YEARS).map(pct).fold(0.0, f64::max);
         if worst > 20.0 {
-            found.push(format!(
+            failures.push(format!(
                 "seed {seed}: later-year bankruptcies up to {worst:.1}% > 20%"
             ));
         }
@@ -366,7 +364,7 @@ fn economy_health() {
                 .map(|y| y + 1)
                 .collect();
             if !idle.is_empty() {
-                found.push(format!(
+                failures.push(format!(
                     "seed {seed}: {good} traded in no unit in years {idle:?}"
                 ));
             }

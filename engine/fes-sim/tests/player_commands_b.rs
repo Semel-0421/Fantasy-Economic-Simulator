@@ -405,8 +405,8 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
 
 #[test]
 fn the_lender_is_paid_a_fee_each_week() {
-    // Households offer ten times the usual share of their spare cash, so the shorted shares are not thin.
-    let mut sim = listed_with(&["credit.bond_buy_permille,50"]);
+    // Households offer twenty times the usual share of their spare cash, so the shorted shares are not thin.
+    let mut sim = listed_with(&["credit.bond_buy_permille,100"]);
     let f = deepest_listed_facility(&sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);

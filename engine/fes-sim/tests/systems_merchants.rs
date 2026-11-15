@@ -241,14 +241,7 @@ fn personality_limits_what_a_group_risks() {
 
 #[test]
 fn unsold_cargo_is_sold_once_the_traders_can_pay() {
-    // The spread and carrier counts before the Task 8 balance, which this check was written for.
-    let mut sim = build_sample(&[
-        "merchants.must_act,0",
-        "markets.trader_spread_permille,250",
-        "merchants.region,8",
-        "merchants.city,6",
-        "merchants.village,2",
-    ]);
+    let mut sim = build_sample(&["merchants.must_act,0"]);
     step(&mut sim);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     let grain = db

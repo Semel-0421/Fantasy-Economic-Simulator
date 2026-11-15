@@ -114,8 +114,9 @@ stateDiagram-v2
   raised bankruptcies from 2 to 233 in ten years, since the anchor overstates what glutted markets pay.
 
 ## Selling and wages
-- [Confirmed] Producers may be paid from only half the float each week (`markets.producer_float_permille`), so
-  merchants arriving later in the week can be paid.
+- [Draft] Producers may be paid from a share of the float each week (`markets.producer_float_permille`; free mode 1000,
+  the whole float, since DEC-138's rerun: at 500 the producers late in the week were unpaid and failed; full scale 500).
+  Merchants arriving later in the week are paid from what the week's sales bring back.
 - [Confirmed] A group tries again each idle week to sell what no one could pay for. With nothing worth buying,
   or no cash, it carries what it holds to where that sells for most after costs, and rolls encounters as usual.
 - [Confirmed] A group weighs its sale (DEC-093, `merchants.weigh_sales`): it compares the load's worth here with its

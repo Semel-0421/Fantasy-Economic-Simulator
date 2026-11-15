@@ -3,6 +3,7 @@
 //! facility's input store.
 use super::{Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::nobles::NobleState;
+use crate::agents::player::PlayerState;
 use crate::agents::{AgentTable, FacilityTable, InputStore};
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -41,6 +42,7 @@ pub fn pay_owed(world: &mut WorldState) {
     for owed in world.get_mut::<RequestBoard>().take_owed() {
         match owed.to {
             Payee::Group(g) => world.get_mut::<AgentTable>().cash[g as usize] += owed.coins,
+            Payee::Player(c) => world.get_mut::<PlayerState>().coins[c as usize] += owed.coins,
             Payee::Poster { poster, payer } => credit_poster(
                 world,
                 &Refund {

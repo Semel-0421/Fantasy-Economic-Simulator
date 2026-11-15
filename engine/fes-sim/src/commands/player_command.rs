@@ -8,6 +8,7 @@ use super::facility::{
 };
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
+use super::requests::{SetFacilityRequests, TakeRequest};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
 };
@@ -149,6 +150,14 @@ pub enum PlayerCommand {
     SellVentureShare {
         venture: i32,
         count: i32,
+    },
+    TakeRequest {
+        request: i32,
+        quantity: i64,
+    },
+    SetFacilityRequests {
+        facility: i32,
+        on: bool,
     },
 }
 
@@ -292,6 +301,10 @@ impl PlayerCommand {
             }),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
+            P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
+            P::SetFacilityRequests { facility, on } => {
+                Box::new(SetFacilityRequests { facility, on })
+            }
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -393,6 +406,8 @@ from_command! {
             },
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
+    TakeRequest { request, quantity },
+    SetFacilityRequests { facility, on },
 }
 
 impl PlayerCommand {

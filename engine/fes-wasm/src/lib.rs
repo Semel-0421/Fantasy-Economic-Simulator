@@ -182,8 +182,9 @@ impl WasmSim {
 
     /// A named view: purse, cargo, contracts, shares, licences, exchange (shares listed where the
     /// player stands), caravans (merchants on the road), statement, market (arg = node), map,
-    /// goods, or in a scenario results (the scenario statement; null in free mode), objectives and
-    /// scenario_contracts, and scenario (`{id, title, intro, weeks}`; null in free mode).
+    /// goods, requests (the board within reach, the player's lot and facilities), or in a scenario
+    /// results (the scenario statement; null in free mode), objectives and scenario_contracts, and
+    /// scenario (`{id, title, intro, weeks}`; null in free mode).
     pub fn view(&self, name: &str, arg: JsValue) -> Result<JsValue, JsError> {
         let ctx = self.sim.context();
         match name {
@@ -198,6 +199,7 @@ impl WasmSim {
             "market" => self.market(arg),
             "map" => to_js(&views::map(ctx)),
             "goods" => to_js(&views::goods(ctx)),
+            "requests" => to_js(&views::requests(ctx)),
             "results" => to_js(&self.sim.statement()),
             "objectives" => to_js(&self.sim.objectives()),
             "scenario_contracts" => to_js(&self.sim.scenario_contracts()),

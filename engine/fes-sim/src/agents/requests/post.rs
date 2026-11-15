@@ -4,7 +4,7 @@
 //! recipe's weekly need and the market of its own cell cannot cover a week of it (stock below the
 //! need), so the market comes first (spec 6.7) and the board covers the shortfall. It asks for
 //! what tops the store up to that many weeks, less what it already asked for.
-use super::{settle, town};
+use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::production::job::capacity_output;
@@ -46,6 +46,7 @@ impl System for RequestSystem {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
         settle::land_flights(&mut ctx.world, turn);
+        player::deliver_player_lot(&mut ctx.world, turn);
         settle::sweep(&mut ctx.world, &mut ctx.events, turn);
         let lines = lines_of(ctx);
         raise_rewards(ctx, &db, &lines);

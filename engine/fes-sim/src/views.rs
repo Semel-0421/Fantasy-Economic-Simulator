@@ -426,3 +426,107 @@ pub fn caravans(ctx: &SimContext) -> Vec<CaravanView> {
         })
         .collect()
 }
+
+/// One request the player could take: within `request.reach_turns` of the player's node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RequestView {
+    /// Stable id: `TakeRequest.request` refers to it, and it holds across turns.
+    pub id: i32,
+    pub node: i32,
+    pub good: i32,
+    pub min_grade: u8,
+    /// Units free to take.
+    pub open: i64,
+    /// Coins a unit.
+    pub reward: i64,
+    pub deadline: i32,
+    pub turns_away: i32,
+    /// 0 a facility, 1 a town.
+    pub poster_kind: u8,
+}
+
+/// The lot the player holds, with the same fields a scenario contract shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LotView {
+    pub id: i32,
+    pub good: i32,
+    pub quantity: i64,
+    pub node: i32,
+    /// Coins a unit.
+    pub reward: i64,
+    pub deadline_week: i32,
+    pub bond: i64,
+}
+
+/// A facility of the player and whether it posts requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PostingView {
+    pub facility: i32,
+    pub node: i32,
+    pub on: bool,
+}
+
+/// The player's board screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BoardView {
+    pub requests: Vec<RequestView>,
+    pub lot: Option<LotView>,
+    pub facilities: Vec<PostingView>,
+}
+
+/// Requests within reach of the player's node (board order), the player's lot and the player's
+/// facilities with their opt-in flag.
+pub fn requests(ctx: &SimContext) -> BoardView {
+    use crate::agents::requests::{request_id, Poster, RequestBoard};
+    let board = ctx.world.get::<RequestBoard>();
+    let turn = ctx.turn();
+    let requests = board
+        .requests()
+        .iter()
+        .filter(|q| q.open > 0 && !q.closed && turn < q.deadline)
+        .filter_map(|q| {
+            let turns_away = crate::commands::requests::turns_to(ctx, q.node)?;
+            Some(RequestView {
+                id: request_id(q.poster, q.good),
+                node: q.node,
+                good: q.good,
+                min_grade: q.min_grade as u8,
+                open: q.open,
+                reward: q.reward,
+                deadline: q.deadline,
+                turns_away,
+                poster_kind: u8::from(matches!(q.poster, Poster::Town(_))),
+            })
+        })
+        .collect();
+    let lot = board.player_lot().map(|l| {
+        let q = board.requests()[l.request];
+        LotView {
+            id: request_id(q.poster, q.good),
+            good: q.good,
+            quantity: l.units,
+            node: q.node,
+            reward: q.reward,
+            deadline_week: q.deadline,
+            bond: l.bond,
+        }
+    });
+    let facilities = ctx.world.get::<FacilityTable>();
+    let postings = (0..facilities.count())
+        .filter(|&f| facilities.owner[f] == OWNER_PLAYER && facilities.level[f] > 0)
+        .map(|f| PostingView {
+            facility: f as i32,
+            node: facilities.node[f],
+            on: board.is_opted_in(f as i32),
+        })
+        .collect();
+    BoardView {
+        requests,
+        lot,
+        facilities: postings,
+    }
+}

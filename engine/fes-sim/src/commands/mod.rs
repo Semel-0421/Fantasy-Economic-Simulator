@@ -5,6 +5,7 @@ pub mod facility;
 pub mod licenses;
 pub mod places;
 pub mod player_command;
+pub mod requests;
 pub mod securities;
 pub mod support;
 pub mod trade;

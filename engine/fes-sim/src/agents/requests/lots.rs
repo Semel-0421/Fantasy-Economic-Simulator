@@ -6,7 +6,8 @@
 use super::{Poster, RequestBoard};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
-/// The lot a merchant group holds on a request. A group holds at most one.
+/// The lot a merchant group holds on a request. A group holds at most one. The player holds lots
+/// under group `player::PLAYER_GROUP` (-1), which sorts before every merchant group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lot {
     /// Index of the request (valid until the next sweep, which remaps it).
@@ -15,7 +16,8 @@ pub struct Lot {
     pub units: i64,
     /// Coins pledged; held by the board.
     pub bond: i64,
-    /// The market the group still has to buy at, or -1 once it holds the goods.
+    /// The market the group still has to buy at, or -1 once it holds the goods. For the player's
+    /// lot: the continent whose coins pledged the bond (the coins go back there).
     pub source: i32,
 }
 
@@ -24,6 +26,8 @@ pub struct Lot {
 pub enum Payee {
     /// A merchant group (by row): its bond back.
     Group(i32),
+    /// The player: the bond back, in the coins of this continent.
+    Player(i32),
     /// A poster: a forfeited bond. `payer` is the paying house of a town's request (-1 otherwise).
     Poster { poster: Poster, payer: i32 },
 }
@@ -190,6 +194,8 @@ impl RequestBoard {
                     poster: q.poster,
                     payer: q.payer,
                 }
+            } else if lot.group == super::player::PLAYER_GROUP {
+                Payee::Player(lot.source.max(0))
             } else {
                 Payee::Group(lot.group)
             };
@@ -231,6 +237,11 @@ impl RequestBoard {
                 Payee::Group(g) => {
                     let _ = w.write_i32(0);
                     let _ = w.write_i32(g);
+                    let _ = w.write_i32(-1);
+                }
+                Payee::Player(continent) => {
+                    let _ = w.write_i32(3);
+                    let _ = w.write_i32(continent);
                     let _ = w.write_i32(-1);
                 }
                 Payee::Poster { poster, payer } => {
@@ -279,6 +290,7 @@ impl RequestBoard {
                     poster: Poster::Town(id),
                     payer,
                 },
+                3 => Payee::Player(id),
                 _ => return Err(IoError::InvalidLength),
             };
             self.owed.push(Owed {

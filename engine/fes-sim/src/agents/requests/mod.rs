@@ -12,6 +12,7 @@
 //! entry with `open = reserved = 0` until that sweep.
 pub mod flights;
 pub mod lots;
+pub mod player;
 pub mod post;
 pub mod settle;
 pub mod town;
@@ -166,6 +167,13 @@ impl RequestBoard {
         self.requests
             .iter()
             .position(|q| q.poster == poster && q.good == good && !q.closed && !q.is_done())
+    }
+
+    /// The live request with this stable id (see `request_id`), if any.
+    pub fn find_id(&self, id: i32) -> Option<usize> {
+        self.requests
+            .iter()
+            .position(|q| !q.closed && !q.is_done() && request_id(q.poster, q.good) == id)
     }
 
     /// Indices of requests with units to reserve whose node is within `max_turns` of road travel
@@ -364,6 +372,18 @@ impl RequestBoard {
             .chain(lots)
             .chain(owed)
     }
+}
+
+/// Goods a stable request id leaves room for (good ids are far fewer).
+const ID_GOODS: i64 = 4096;
+
+/// The id the player sees for a request: it comes from the poster and the good, so it holds
+/// across sweeps (which shift entries) and saves, and no field has to be saved. A poster has at
+/// most one live request per good, so a live request's id is unique.
+pub fn request_id(poster: Poster, good: i32) -> i32 {
+    let (kind, id) = poster_parts(poster);
+    let packed = (i64::from(id) * 2 + i64::from(kind)) * ID_GOODS + i64::from(good);
+    i32::try_from(packed).unwrap_or(i32::MAX)
 }
 
 pub(crate) fn poster_parts(p: Poster) -> (i32, i32) {

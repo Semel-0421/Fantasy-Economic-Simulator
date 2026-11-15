@@ -184,6 +184,14 @@ fn commands_b() -> Vec<P> {
             venture: 1,
             count: 3,
         },
+        P::TakeRequest {
+            request: 8200,
+            quantity: 6,
+        },
+        P::SetFacilityRequests {
+            facility: 3,
+            on: true,
+        },
     ]
 }
 
@@ -527,10 +535,38 @@ fn events_d() -> Vec<E> {
     ]
 }
 
+/// A board view with an open request and the player's lot: two towns post at the player's node.
+fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
+    use fes_sim::agents::requests::player::PLAYER_GROUP;
+    use fes_sim::agents::requests::{NewRequest, Request, RequestBoard};
+    let node = sim
+        .world()
+        .get::<fes_sim::agents::player::PlayerState>()
+        .node;
+    let turn = sim.context().turn();
+    let request = |good, node| {
+        Request::new(NewRequest {
+            poster: Poster::Town(node),
+            node,
+            good,
+            min_grade: fes_core::GoodId(good).grade(),
+            quantity: 20,
+            reward: 30,
+            posted: turn,
+            deadline: turn + 6,
+        })
+    };
+    let board = sim.context_mut().world.get_mut::<RequestBoard>();
+    board.push(request(2, node));
+    board.push(request(5, node));
+    assert!(board.take_lot(0, PLAYER_GROUP, 5, 15, 0));
+    views::requests(sim.context())
+}
+
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 34, "one sample per PlayerCommand variant");
+    assert_eq!(commands.len(), 36, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
     // 52 listed event types + 4 samples of the three generic variants + 3 scenario events.
@@ -553,6 +589,7 @@ fn write_web_fixtures() {
     write("statement.json", &views::statement(ctx));
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
+    write("requests.json", &requests_view(&mut sim));
     let m = market_view(&sim, fes_core::NodeId(views::purse(sim.context()).node));
     let quotes: Vec<_> = m
         .quotes

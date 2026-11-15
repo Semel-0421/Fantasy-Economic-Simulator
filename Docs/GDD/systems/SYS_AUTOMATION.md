@@ -32,6 +32,7 @@ which is the pitch's "lower tiers automate".
   - Standing orders, after free arbitrage: "carry facility X's warehouse goods to the best market" and
     "buy good G at A, sell at B".
   - Wages go to households (DEC-061).
+  - [Draft] The player's request board (economy-flow spec 6.6): a screen lists the requests whose poster's node is within `request.reach_turns` of road travel from the player's node on the same continent, with reward, open units, deadline and distance. Taking a lot (`TakeRequest`) reserves it on the board like a merchant's and pledges a bond of `request.bond_permille` of the lot's reward from the local coins; the player holds one lot at a time and cannot take a request of an own facility. The lot shows with good, quantity, deadline and reward like a scenario contract. Delivery needs no command: when the player stands at the poster's node before the deadline with the whole lot in the cart, the weekly board step hands the goods to the poster, the escrow pays the player and the bond comes back. Past the deadline the reservation ends, the bond goes to the poster and the goods stay in the cart. A player facility posts requests only when opted in (`SetFacilityRequests`); turning it off withdraws what it posted. A request's id for the player is stable across weeks (derived from poster and good), not its board index.
 
 ## Unity implementation notes
 Not built (P15). The facility mode flag exists but production ignores it; `AgentTable` already allows

@@ -266,6 +266,8 @@ causes that no config value reaches. These rules are added; everything above sti
   pays as today; the households get the trader offer for those units (price less the traders' spread) and the float
   keeps the spread.
 - Spoilage takes consigned and traders' stock in proportion. Saved per cell.
+- **[Call, 2026-11-16]** A cell's consigned stock may not exceed `request.store_weeks` weeks of the cell's buyers'
+  demand (last price step). Surplus beyond that is eaten or spoiled at home: no goods enter, no coins move.
 
 ### 12.3 Village raws sell at the market town **[User: as recommended]**
 

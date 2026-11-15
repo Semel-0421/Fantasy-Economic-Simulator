@@ -1,6 +1,6 @@
 # Economy flow design: the request board
 
-Date: 2026-11-15. Status: waiting for the user's approval. Korean copy: `2026-11-15-economy-flow-design.ko.md`.
+Date: 2026-11-15. Status: approved by the user on 2026-11-15. Korean copy: `2026-11-15-economy-flow-design.ko.md`.
 
 **[User]** marks the user's decisions; **[Call]** marks the planner's proposals.
 

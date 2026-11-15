@@ -34,7 +34,7 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     };
     let (hash, _) = allocations::measure("world hash", || sim.world_hash());
     println!("preview_fullscale hash: {hash}");
-    assert_eq!(hash, 17_628_091_162_880_151_178);
+    assert_eq!(hash, 15_260_910_622_935_976_307);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

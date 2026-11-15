@@ -110,6 +110,7 @@ pub struct FlowInputs<'a> {
 
 /// C# `RunAggregate` after `PoolIdleGroups`: the flow job, with the international reserves.
 pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
+    super::flow_requests::fill_requests(ctx, pool, inputs);
     let config = &ctx.services.database.config;
     let w = &mut ctx.world;
     let mut international = take(&mut w.get_mut::<BankState>().international_reserve);

@@ -45,6 +45,7 @@ impl System for RequestSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
+        settle::land_flights(&mut ctx.world, turn);
         settle::sweep(&mut ctx.world, &mut ctx.events, turn);
         let lines = lines_of(ctx);
         raise_rewards(ctx, &db, &lines);

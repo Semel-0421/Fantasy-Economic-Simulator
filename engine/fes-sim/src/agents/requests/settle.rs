@@ -161,3 +161,33 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
         overflow,
     }
 }
+
+/// Lands the flights due by `turn` (aggregate fills, spec 6.5). The escrow paid for the units when
+/// they set off, so nothing is paid here. The goods go to the poster as a delivery would: a
+/// facility's input store or a town's market stock, also when the request was closed on the way
+/// (the poster paid for them). What the poster cannot take goes into the market of its node, or
+/// back into the source market when the node has no cell for the good: no goods vanish.
+pub fn land_flights(world: &mut WorldState, turn: i32) {
+    for flight in world.get_mut::<RequestBoard>().take_arrived(turn) {
+        let mut left = flight.qty;
+        if let Poster::Facility(f) = flight.poster {
+            if (f as usize) < world.get::<FacilityTable>().count() {
+                left = world
+                    .get_mut::<InputStore>()
+                    .add(f as usize, flight.good, left);
+            }
+        }
+        let markets = world.get_mut::<MarketStore>();
+        let places = [flight.node, flight.source];
+        for node in places {
+            if left == 0 {
+                break;
+            }
+            if let Some(cell) = markets.try_find_cell(node as usize, flight.good) {
+                let stock = i64::from(markets.stock[cell]) + left;
+                markets.stock[cell] = MarketStore::clamp_to_non_negative_int(stock);
+                left = 0;
+            }
+        }
+    }
+}

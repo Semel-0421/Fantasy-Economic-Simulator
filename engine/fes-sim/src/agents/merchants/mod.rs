@@ -3,6 +3,7 @@
 mod aggregate;
 mod bankrupt;
 pub mod flow_job;
+mod flow_requests;
 mod job;
 mod job_bids;
 mod job_carry;

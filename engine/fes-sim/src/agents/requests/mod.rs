@@ -10,6 +10,7 @@
 //! `settle::sweep` (in the production phase, before merchants and the player act), so an id read
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
+pub mod flights;
 pub mod lots;
 pub mod post;
 pub mod settle;
@@ -20,6 +21,7 @@ use crate::world::RoadDistances;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
+pub use flights::Flight;
 pub use lots::{Lot, LotEnd, Owed, Payee};
 pub use post::RequestSystem;
 
@@ -132,6 +134,8 @@ pub struct RequestBoard {
     lots: Vec<Lot>,
     /// Coins the board holds that are not escrow: bonds on their way to a group or a poster.
     owed: Vec<Owed>,
+    /// Goods the aggregate flows have on the road to requests, in the order they were sent.
+    flights: Vec<Flight>,
 }
 
 impl RequestBoard {
@@ -319,6 +323,7 @@ impl RequestBoard {
             }
         }
         self.remap_lots(&keep);
+        self.remap_flights(&keep);
         let mut i = 0;
         self.requests.retain(|_| {
             i += 1;
@@ -374,7 +379,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -406,6 +411,7 @@ impl Component for RequestBoard {
             let _ = w.write_i32(weeks);
         }
         self.write_lots(w);
+        self.write_flights(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -463,6 +469,10 @@ impl Component for RequestBoard {
         self.owed.clear();
         if version >= 3 {
             self.read_lots(r)?;
+        }
+        self.flights.clear();
+        if version >= 4 {
+            self.read_flights(r)?;
         }
         Ok(())
     }

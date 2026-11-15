@@ -1,0 +1,152 @@
+//! Units in flight (economy-flow spec 6.5): an aggregate region fills a request by flow. The units
+//! leave the source market when the flow sets off, the escrow pays for them then (the source gets
+//! its price, the rest of the reward stays with the flow), and they arrive after the road travel
+//! time. Until then they are reserved on the request, so merchants and the next week's flow do not
+//! fill them twice. A flight carries what it needs to land even when its request has been closed
+//! or swept away meanwhile.
+use super::{Poster, RequestBoard};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+
+/// Goods an aggregate flow has on the road to a request's node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flight {
+    /// Index of the request while it lives on the board (remapped by the sweep), -1 once swept.
+    pub request: i32,
+    pub poster: Poster,
+    /// Where the goods go.
+    pub node: i32,
+    pub good: i32,
+    /// The market they came out of (the last place they can go back to).
+    pub source: i32,
+    pub qty: i64,
+    /// Coins the escrow already paid out for these units.
+    pub paid: i64,
+    pub arrives: i32,
+}
+
+impl RequestBoard {
+    pub fn flights(&self) -> &[Flight] {
+        &self.flights
+    }
+
+    /// Units of `good` in flight to `poster`.
+    pub fn in_flight_to(&self, poster: Poster, good: i32) -> i64 {
+        self.flights
+            .iter()
+            .filter(|f| f.poster == poster && f.good == good)
+            .map(|f| f.qty)
+            .sum()
+    }
+
+    /// Sends `qty` open units of request `r` on their way from `source`: they are reserved and the
+    /// escrow of their reward is paid out. Returns the coins paid (the caller moves them), or
+    /// `None` when the request cannot give that many units.
+    pub fn send_flight(&mut self, r: usize, qty: i64, source: i32, arrives: i32) -> Option<i64> {
+        let q = self.requests.get_mut(r).filter(|q| !q.closed)?;
+        if qty <= 0 || q.open < qty {
+            return None;
+        }
+        let coins = (q.reward * qty).min(q.escrow);
+        q.open -= qty;
+        q.reserved += qty;
+        q.escrow -= coins;
+        let flight = Flight {
+            request: r as i32,
+            poster: q.poster,
+            node: q.node,
+            good: q.good,
+            source,
+            qty,
+            paid: coins,
+            arrives,
+        };
+        self.flights.push(flight);
+        Some(coins)
+    }
+
+    /// Takes the flights due by `turn` off the board, in the order they were sent. A live request
+    /// gives up the reservation of their units; the caller lands the goods.
+    pub(crate) fn take_arrived(&mut self, turn: i32) -> Vec<Flight> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.flights.len() {
+            if self.flights[i].arrives > turn {
+                i += 1;
+                continue;
+            }
+            let f = self.flights.remove(i);
+            let alive = usize::try_from(f.request)
+                .ok()
+                .and_then(|r| self.requests.get_mut(r))
+                .filter(|q| {
+                    !q.closed && q.poster == f.poster && q.node == f.node && q.good == f.good
+                });
+            if let Some(q) = alive {
+                q.reserved -= f.qty.min(q.reserved);
+            }
+            out.push(f);
+        }
+        out
+    }
+
+    /// Flights follow their requests when the sweep removes entries.
+    pub(super) fn remap_flights(&mut self, keep: &[bool]) {
+        let mut new_index = Vec::with_capacity(keep.len());
+        let mut next = 0;
+        for &k in keep {
+            new_index.push(if k { next } else { -1 });
+            next += i32::from(k);
+        }
+        for f in &mut self.flights {
+            f.request = usize::try_from(f.request)
+                .ok()
+                .and_then(|r| new_index.get(r).copied())
+                .unwrap_or(-1);
+        }
+    }
+
+    pub(super) fn write_flights(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.flights.len() as i32);
+        for f in &self.flights {
+            let (kind, id) = super::poster_parts(f.poster);
+            let _ = w.write_i32(f.request);
+            let _ = w.write_i32(kind);
+            let _ = w.write_i32(id);
+            let _ = w.write_i32(f.node);
+            let _ = w.write_i32(f.good);
+            let _ = w.write_i32(f.source);
+            let _ = w.write_i64(f.qty);
+            let _ = w.write_i64(f.paid);
+            let _ = w.write_i32(f.arrives);
+        }
+    }
+
+    pub(super) fn read_flights(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+        let count = r.read_i32()?;
+        if count < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.flights.clear();
+        for _ in 0..count {
+            let request = r.read_i32()?;
+            let kind = r.read_i32()?;
+            let id = r.read_i32()?;
+            let poster = match kind {
+                0 => Poster::Facility(id),
+                1 => Poster::Town(id),
+                _ => return Err(IoError::InvalidLength),
+            };
+            self.flights.push(Flight {
+                request,
+                poster,
+                node: r.read_i32()?,
+                good: r.read_i32()?,
+                source: r.read_i32()?,
+                qty: r.read_i64()?,
+                paid: r.read_i64()?,
+                arrives: r.read_i32()?,
+            });
+        }
+        Ok(())
+    }
+}

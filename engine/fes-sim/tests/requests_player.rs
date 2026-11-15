@@ -195,6 +195,20 @@ fn the_view_lists_requests_in_reach_with_distance() {
 }
 
 #[test]
+fn own_facility_requests_are_not_listed() {
+    let mut s = scene(0, false);
+    assert!(views::requests(s.sim.context())
+        .requests
+        .iter()
+        .any(|r| r.id == id(&s)));
+    s.sim.context_mut().world.get_mut::<FacilityTable>().owner[s.f] = OWNER_PLAYER;
+    assert!(views::requests(s.sim.context())
+        .requests
+        .iter()
+        .all(|r| r.id != id(&s)));
+}
+
+#[test]
 fn player_late_loses_bond() {
     let mut s = scene(0, false);
     let coins0 = coins(&s);

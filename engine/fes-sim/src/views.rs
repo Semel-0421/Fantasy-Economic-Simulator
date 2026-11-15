@@ -478,6 +478,16 @@ pub struct BoardView {
     pub facilities: Vec<PostingView>,
 }
 
+/// A request of a facility the player owns (`TakeRequest` always refuses it).
+fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> bool {
+    match poster {
+        crate::agents::requests::Poster::Facility(f) => {
+            ctx.world.get::<FacilityTable>().owner[f as usize] == OWNER_PLAYER
+        }
+        crate::agents::requests::Poster::Town(_) => false,
+    }
+}
+
 /// Requests within reach of the player's node (board order), the player's lot and the player's
 /// facilities with their opt-in flag.
 pub fn requests(ctx: &SimContext) -> BoardView {
@@ -488,6 +498,7 @@ pub fn requests(ctx: &SimContext) -> BoardView {
         .requests()
         .iter()
         .filter(|q| q.open > 0 && !q.closed && turn < q.deadline)
+        .filter(|q| !own_request(ctx, q.poster))
         .filter_map(|q| {
             let turns_away = crate::commands::requests::turns_to(ctx, q.node)?;
             Some(RequestView {

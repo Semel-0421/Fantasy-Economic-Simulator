@@ -69,9 +69,10 @@ export interface BoardPanel {
   update(board: Board): void;
 }
 
-function requestItem(r: BoardRequest, names: BoardNames, actions: BoardActions, error: { show(text: string): void }): HTMLElement {
+function requestItem(r: BoardRequest, names: BoardNames, actions: BoardActions, error: { show(text: string): void }, typed: Map<number, string>): HTMLElement {
   const qty = el('input', { type: 'number' });
-  Object.assign(qty, { min: '1', max: String(r.open), step: '1', value: String(r.open), inputMode: 'numeric' });
+  Object.assign(qty, { min: '1', max: String(r.open), step: '1', value: typed.get(r.id) ?? String(r.open), inputMode: 'numeric' });
+  qty.addEventListener('input', () => typed.set(r.id, qty.value));
   qty.setAttribute('aria-label', i18nText('requests.units'));
   const take = button(i18nText('requests.take'), () => {
     error.show('');
@@ -96,6 +97,7 @@ function postingItem(p: Board['facilities'][number], names: BoardNames, actions:
 
 export function requestsPanel(names: BoardNames, actions: BoardActions): BoardPanel {
   const error = errorBox('requests-error');
+  const typed = new Map<number, string>();
   const list = el('ul', { id: 'requests', className: 'rows' });
   const lot = el('p', { id: 'request-lot' });
   const posting = el('ul', { id: 'request-posting', className: 'rows' });
@@ -105,7 +107,7 @@ export function requestsPanel(names: BoardNames, actions: BoardActions): BoardPa
     node,
     update(board) {
       lot.textContent = board.lot ? `${lotLine(board.lot, names)} - ${i18nText('requests.bond', { coins: fmt(board.lot.bond) })}` : i18nText('requests.no-lot');
-      list.replaceChildren(...(board.requests.length ? board.requests.map((r) => requestItem(r, names, actions, error)) : [el('li', { className: 'note', text: i18nText('requests.none') })]));
+      list.replaceChildren(...(board.requests.length ? board.requests.map((r) => requestItem(r, names, actions, error, typed)) : [el('li', { className: 'note', text: i18nText('requests.none') })]));
       posting.replaceChildren(...board.facilities.map((p) => postingItem(p, names, actions)));
       heading.hidden = posting.hidden = board.facilities.length === 0;
     },

@@ -30,6 +30,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     let db = Arc::clone(&ctx.services.database);
     let config = &db.config;
     let (seed, turn) = (ctx.seed(), ctx.turn());
+    crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
     let w = &mut ctx.world;
     w.get_mut::<NpcLoanTable>()
         .write_off(MERCHANT_BORROWER_BASE + a as i32);

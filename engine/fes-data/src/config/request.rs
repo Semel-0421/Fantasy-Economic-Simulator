@@ -45,6 +45,12 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             "config.csv: request town short share needs >= 0, short weeks >= 1 and the cap >= 1000 permille.",
         ));
     }
+    c.request_bond_permille = r.int("request.bond_permille", c.request_bond_permille)?;
+    if !(0..=1000).contains(&c.request_bond_permille) {
+        return Err(bad(
+            "config.csv: request.bond_permille needs 0 to 1000 permille of a lot's reward.",
+        ));
+    }
     if c.request_reach_turns < 0
         || c.request_deadline_weeks < 1
         || c.request_start_premium_permille < 0

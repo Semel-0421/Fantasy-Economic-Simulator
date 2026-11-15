@@ -5,6 +5,9 @@
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_PLAYER};
+use crate::agents::requests::RequestBoard;
+use crate::agents::InputStore;
+use crate::world::{RoadDistances, RouteTable};
 use fes_core::{DetRandom, Fx, SimDetail};
 
 /// Index of `TripStats[8]`, the coins from sales, which `MustAct` compares before and after `Act`.
@@ -64,6 +67,9 @@ pub struct JobRules {
     pub guard_reduction_raw: i64,
     pub insurance_premium_raw: i64,
     pub insurance_refund_raw: i64,
+    /// `request.bond_permille` and `request.reach_turns`.
+    pub bond_permille: i32,
+    pub request_reach: i32,
 }
 
 /// Read-only node, route and market columns (C# `SetPlaces`).
@@ -100,6 +106,8 @@ pub struct JobPlaces<'a> {
     pub good_size: &'a [i32],
     pub good_category: &'a [i32],
     pub price: &'a [i32],
+    pub roads: &'a RoadDistances,
+    pub routes: &'a RouteTable,
 }
 
 /// The capacity and upkeep of a group based at a level (C# `MerchantLevelLimits`).
@@ -158,6 +166,9 @@ pub struct JobState {
     pub bill_bank_room: Vec<i64>,
     pub bill_bank_spent: Vec<i64>,
     pub international: Vec<i64>,
+    /// The request board and the facilities' input stores: groups reserve lots and deliver.
+    pub board: RequestBoard,
+    pub input_store: InputStore,
 }
 
 /// The job's scratch and its outputs for the step after it; kept by the system between turns.
@@ -234,6 +245,7 @@ impl DetailedJob<'_> {
     fn is_stepped(&self, a: usize) -> bool {
         let detailed = SimDetail::Detailed as u8;
         if self.s.destination[a] < 0
+            && self.s.board.lot_of(a as i32).is_none()
             && self.p.detail[u(self.s.node[a])] != detailed
             && self.p.detail[u(self.g.home[a])] != detailed
         {
@@ -258,6 +270,9 @@ impl DetailedJob<'_> {
         }
         let sold_before = self.x.trip_stats[SOLD];
         let node = self.s.node[a];
+        if self.serve_lot(a, node) {
+            return;
+        }
         let carry_on = self.sell_or_carry(a, node);
         if carry_on >= 0 {
             self.depart(a, node, carry_on);

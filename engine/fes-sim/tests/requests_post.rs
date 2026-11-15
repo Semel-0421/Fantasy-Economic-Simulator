@@ -220,6 +220,7 @@ fn reward_rises_until_the_cap() {
         "request.weekly_rise_permille,1000",
         "request.deadline_weeks,100",
     ]);
+    common::quiet_merchants(&mut sim);
     let (f, k, good, cell) = one_input_facility(&sim);
     make_short(&mut sim, f, cell);
     let db = std::sync::Arc::clone(&sim.context().services.database);
@@ -322,6 +323,7 @@ fn escrow_never_eats_the_upkeep_floor() {
 #[test]
 fn one_request_per_poster_and_good() {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
+    common::quiet_merchants(&mut sim);
     let (f, _, good, cell) = one_input_facility(&sim);
     make_short(&mut sim, f, cell);
     sim.step().unwrap();

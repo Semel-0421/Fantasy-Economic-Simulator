@@ -392,4 +392,5 @@ config_fields! {
     request_town_short_permille: i32,
     request_town_short_weeks: i32,
     request_town_cap_permille: i32,
+    request_bond_permille: i32,
 }

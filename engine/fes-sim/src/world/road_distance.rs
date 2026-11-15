@@ -88,6 +88,48 @@ impl RoadDistances {
             .find(|&&(node, _)| node == to)
             .map(|&(_, turns)| turns)
     }
+
+    /// Total `cost_per_unit` of the chosen path; 0 for the same node, `None` when out of reach.
+    pub fn cost(&self, from: i32, to: i32) -> Option<i32> {
+        if from == to {
+            return Some(0);
+        }
+        let row = self.within(from, self.max_turns);
+        let at = row.iter().position(|&(node, _)| node == to)?;
+        Some(self.costs[self.start[from as usize] + at])
+    }
+
+    /// The route to take first on the shortest path from `from` to `to` (the path of `turns` and
+    /// `cost`): among the routes out of `from` whose turns and cost add up with the rest of the way
+    /// to the whole, the one to the lowest node index (then the lowest route index). `None` for the
+    /// same node or a node out of reach.
+    pub fn next_hop(&self, routes: &RouteTable, from: i32, to: i32) -> Option<i32> {
+        if from == to {
+            return None;
+        }
+        let (turns, cost) = (self.turns(from, to)?, self.cost(from, to)?);
+        let first = routes.out_start[from as usize] as usize;
+        let last = first + routes.out_count[from as usize] as usize;
+        let mut best: Option<(i32, i32)> = None;
+        for &route in &routes.route_index[first..last] {
+            let r = route as usize;
+            let next = routes.to[r];
+            if next == from {
+                continue;
+            }
+            let (Some(rest_turns), Some(rest_cost)) = (self.turns(next, to), self.cost(next, to))
+            else {
+                continue;
+            };
+            if routes.travel_turns[r] + rest_turns == turns
+                && routes.cost_per_unit[r] + rest_cost == cost
+                && best.is_none_or(|b| (next, route) < b)
+            {
+                best = Some((next, route));
+            }
+        }
+        best.map(|(_, route)| route)
+    }
 }
 
 type Frontier = BinaryHeap<Reverse<(i32, i32, i32)>>;

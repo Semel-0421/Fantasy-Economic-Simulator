@@ -120,8 +120,11 @@ fn detailed_merchant_buys_travels_and_sells() {
     let mut trader = None;
     for _ in 0..10 {
         step(&mut sim);
-        trader = (0..agents(&sim).count())
-            .find(|&a| detailed(&sim, agents(&sim).node[a]) && agents(&sim).destination[a] >= 0);
+        trader = (0..agents(&sim).count()).find(|&a| {
+            detailed(&sim, agents(&sim).node[a])
+                && agents(&sim).destination[a] >= 0
+                && !load_of(&sim, a).is_empty()
+        });
         if trader.is_some() {
             break;
         }
@@ -343,6 +346,18 @@ fn money(sim: &Simulation) -> i64 {
         + bank.reserve.iter().sum::<i64>()
         + bank.international_reserve.iter().sum::<i64>()
         + w.get::<GroupTable>().cash.iter().sum::<i64>()
+        + w.get::<fes_sim::agents::FacilityTable>()
+            .cash
+            .iter()
+            .sum::<i64>()
+        + w.get::<fes_sim::agents::nobles::NobleState>()
+            .cash
+            .iter()
+            .sum::<i64>()
+        + w.get::<fes_sim::agents::requests::RequestBoard>()
+            .escrow_by_node()
+            .map(|(_, coins)| coins)
+            .sum::<i64>()
 }
 
 /// C# `Rumors_ConserveMoney_AndTeachGroupsNodes`, with the money of the merchant step alone.

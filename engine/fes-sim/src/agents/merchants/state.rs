@@ -2,8 +2,10 @@
 //! job can hold them all mutably while it reads the rest of the world.
 use super::job::JobState;
 use super::AgentTable;
+use crate::agents::requests::RequestBoard;
 use crate::agents::{
-    BankState, BillRoom, BillTable, CargoTable, DevelopmentState, GroupTable, PurseState,
+    BankState, BillRoom, BillTable, CargoTable, DevelopmentState, GroupTable, InputStore,
+    PurseState,
 };
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::world::WorldState;
@@ -46,6 +48,8 @@ impl JobState {
         s.bill_bank_room = take(&mut room.bank_room);
         s.bill_bank_spent = take(&mut room.bank_spent);
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
+        s.board = take(world.get_mut::<RequestBoard>());
+        s.input_store = take(world.get_mut::<InputStore>());
         s
     }
 
@@ -85,5 +89,7 @@ impl JobState {
         room.bank_room = s.bill_bank_room;
         room.bank_spent = s.bill_bank_spent;
         world.get_mut::<BankState>().international_reserve = s.international;
+        *world.get_mut::<RequestBoard>() = s.board;
+        *world.get_mut::<InputStore>() = s.input_store;
     }
 }

@@ -78,6 +78,9 @@ impl DetailedJob<'_> {
             let cell = self.x.stocked_cells[s];
             self.weigh_cell(a, cell, &mut search);
         }
+        if self.took_a_request(a, &search) {
+            return;
+        }
         if search.route < 0 {
             if self.r.bids {
                 self.bid_for_what_is_missing(a, 0, &search);
@@ -100,12 +103,23 @@ impl DetailedJob<'_> {
         self.depart(a, node, search.route);
     }
 
+    /// A group with no cargo takes its best request when that beats its best free load.
+    fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
+        if self.has_cargo(a) {
+            return false;
+        }
+        match self.weigh_requests_with(a, search) {
+            Some(pick) if pick.score > search.score => self.take_request(a, &pick),
+            _ => false,
+        }
+    }
+
     fn sell_or_go_home(&mut self, a: usize, node: i32) {
         self.start_selling_trip(a, node);
         self.head_home(a, node);
     }
 
-    fn new_search(&self, a: usize, node: i32) -> TripSearch {
+    pub(super) fn new_search(&self, a: usize, node: i32) -> TripSearch {
         let t = usize::from(self.g.trait_id[a]);
         // DEC-122: weeks of upkeep stay in coins, so a slow sale does not ruin the group.
         let reserve = i64::from(self.r.reserve_upkeep_weeks) * self.upkeep(a);
@@ -315,7 +329,7 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) {
+    pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) {
         let c = u(cell);
         self.s.stock[c] -= quantity as i32;
         self.s.supply[c] =

@@ -108,3 +108,14 @@ pub fn assert_saved_and_loaded(sim: &Simulation) {
     .expect("load");
     assert_eq!(sim.world_hash(), loaded.world_hash());
 }
+
+/// Every merchant group is out of the automated trade (tests of the board alone).
+pub fn quiet_merchants(sim: &mut Simulation) {
+    let agents = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::AgentTable>();
+    agents
+        .mode
+        .fill(fes_sim::agents::facilities::MODE_AUTOMATED + 1);
+}

@@ -137,6 +137,8 @@ stateDiagram-v2
 - [Draft] Aggregate flows pay their whole margin as wages at the origin, as far as the float can (DEC-098).
 - [Confirmed] Groups pay wages from surplus cash (DEC-070); facilities and groups pay income tax (DEC-071).
 
+- [Draft] Requests (economy-flow spec 6.4): a detailed group with no cargo weighs its best visible request beside its best free load by the same trip score (profit over the whole trip's turns). A request's profit is its reward times the lot, less the goods at the cheapest source within reach, the fees, per-unit charges and tolls on the road path, upkeep for the trip and the expected loss on the road; it must arrive before the deadline. The lot is the open quantity capped by the vehicle, the source's stock and what the group can pay. It pledges a bond of `request.bond_permille` (100) of the lot's reward from its cash (it cannot take a lot it cannot pledge for), buys, walks the shortest road hop by hop without selling the goods, delivers and is paid from the escrow with its bond back (pro rata for goods lost on the way, the rest to the poster). Past the deadline the reservation ends, the escrow goes back to the poster, the bond goes to the poster and the group keeps its goods. Bankruptcy ends the lot the same way. A group holds one lot and trades freely only without one.
+
 ## Unity implementation notes
 - `DetailedMerchantJob` (Burst, single-threaded, rows in order, P13d) steps every group of a detailed node, every
   group based at one wherever it is, and every group on a trip; `ArbitrageMerchantBehavior.RunDetailed` settles

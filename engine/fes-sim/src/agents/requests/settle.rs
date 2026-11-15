@@ -1,9 +1,9 @@
 //! Settling the board with the world: the weekly sweep (deadline refunds, filled entries leaving),
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
-use super::{Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use super::{Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::nobles::NobleState;
-use crate::agents::{FacilityTable, InputStore};
+use crate::agents::{AgentTable, FacilityTable, InputStore};
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::world::WorldState;
@@ -33,6 +33,36 @@ fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: V
         credit_poster(world, r);
     }
     announce_refunds(events, turn, refunds);
+    pay_owed(world);
+}
+
+/// Pays the bond coins the board owes: back to the groups, or forfeited to the posters.
+pub fn pay_owed(world: &mut WorldState) {
+    for owed in world.get_mut::<RequestBoard>().take_owed() {
+        match owed.to {
+            Payee::Group(g) => world.get_mut::<AgentTable>().cash[g as usize] += owed.coins,
+            Payee::Poster { poster, payer } => credit_poster(
+                world,
+                &Refund {
+                    poster,
+                    payer,
+                    node: owed.node,
+                    good: -1,
+                    coins: owed.coins,
+                    units: 0,
+                },
+            ),
+        }
+    }
+}
+
+/// A merchant group went bankrupt: its lot goes back to the board and its bond to the poster.
+pub fn end_lot_of_bankrupt(world: &mut WorldState, group: usize) {
+    let board = world.get_mut::<RequestBoard>();
+    if let Some(end) = board.end_lot(group as i32, 0, i64::MAX) {
+        board.forfeit_to_poster(end.lot.request, end.forfeit);
+    }
+    pay_owed(world);
 }
 
 /// Publishes `RequestExpired` for refunds already credited to the posters.

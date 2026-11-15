@@ -1,0 +1,292 @@
+//! Lots and bonds (economy-flow spec 6.4): a taker reserves a lot of a request and pledges a bond of
+//! `request.bond_permille` of the lot's reward. The board holds the bond as money (the ledger counts
+//! it at the request's node, like the escrow). It goes back to the taker with the payment, or to the
+//! poster when the lot is not delivered; coins that cannot reach their owner inside the board wait
+//! in `owed` until `settle::pay_owed` credits them.
+use super::{Poster, RequestBoard};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+
+/// The lot a merchant group holds on a request. A group holds at most one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lot {
+    /// Index of the request (valid until the next sweep, which remaps it).
+    pub request: usize,
+    pub group: i32,
+    pub units: i64,
+    /// Coins pledged; held by the board.
+    pub bond: i64,
+    /// The market the group still has to buy at, or -1 once it holds the goods.
+    pub source: i32,
+}
+
+/// Who coins held by the board are owed to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Payee {
+    /// A merchant group (by row): its bond back.
+    Group(i32),
+    /// A poster: a forfeited bond. `payer` is the paying house of a town's request (-1 otherwise).
+    Poster { poster: Poster, payer: i32 },
+}
+
+/// Coins the board holds for someone, counted at `node` (the request's) by the money ledger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owed {
+    pub to: Payee,
+    pub coins: i64,
+    pub node: i32,
+}
+
+/// What ending a lot did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LotEnd {
+    pub lot: Lot,
+    /// Bond coins that go back to the group.
+    pub back: i64,
+    /// Bond coins that go to the poster.
+    pub forfeit: i64,
+}
+
+impl RequestBoard {
+    pub fn lots(&self) -> &[Lot] {
+        &self.lots
+    }
+
+    /// The lot `group` holds, if any.
+    pub fn lot_of(&self, group: i32) -> Option<&Lot> {
+        self.lots
+            .binary_search_by_key(&group, |l| l.group)
+            .ok()
+            .map(|i| &self.lots[i])
+    }
+
+    /// Coins the board holds as bonds and owed payments (the money ledger counts them).
+    pub fn bond_coins(&self) -> i64 {
+        self.lots.iter().map(|l| l.bond).sum::<i64>()
+            + self.owed.iter().map(|o| o.coins).sum::<i64>()
+    }
+
+    /// The bond of a lot of `units` at `reward` a unit, rounded up so a bond is never nothing.
+    pub fn bond_for(permille: i32, reward: i64, units: i64) -> i64 {
+        if permille <= 0 {
+            return 0;
+        }
+        (reward * units * i64::from(permille) + 999) / 1000
+    }
+
+    /// Reserves a lot of `units` for `group` that has pledged `bond` (the caller took the coins out
+    /// of its cash). Returns false, changing nothing, when the group holds a lot already or the
+    /// request cannot give that many units.
+    pub fn take_lot(
+        &mut self,
+        request: usize,
+        group: i32,
+        units: i64,
+        bond: i64,
+        source: i32,
+    ) -> bool {
+        let Err(at) = self.lots.binary_search_by_key(&group, |l| l.group) else {
+            return false;
+        };
+        let open = self
+            .requests
+            .get(request)
+            .filter(|q| !q.closed)
+            .map(|q| q.open);
+        if units <= 0 || open.is_none_or(|open| open < units) {
+            return false;
+        }
+        self.reserve(request, units);
+        self.lots.insert(
+            at,
+            Lot {
+                request,
+                group,
+                units,
+                bond,
+                source,
+            },
+        );
+        true
+    }
+
+    /// The group bought what it holds: from now on the lot is carried to the poster.
+    pub fn set_bought(&mut self, group: i32) {
+        if let Ok(i) = self.lots.binary_search_by_key(&group, |l| l.group) {
+            self.lots[i].source = -1;
+        }
+    }
+
+    /// The group could only get `units` of its lot: the rest goes back to open, and its share of
+    /// the bond back to the group. Returns the bond coins that go back.
+    pub fn shrink_lot(&mut self, group: i32, units: i64) -> i64 {
+        let Ok(i) = self.lots.binary_search_by_key(&group, |l| l.group) else {
+            return 0;
+        };
+        let lot = self.lots[i];
+        if units >= lot.units {
+            return 0;
+        }
+        let units = units.max(0);
+        self.release(lot.request, lot.units - units);
+        let back = lot.bond * (lot.units - units) / lot.units;
+        self.lots[i].units = units;
+        self.lots[i].bond -= back;
+        back
+    }
+
+    /// Ends the lot of `group`: its undelivered units go back to open. `lost` of the lot's units
+    /// are the group's fault (goods lost or not bought): that share of the bond is forfeited, the
+    /// rest comes back. The caller credits both.
+    pub fn end_lot(&mut self, group: i32, delivered: i64, lost: i64) -> Option<LotEnd> {
+        let i = self.lots.binary_search_by_key(&group, |l| l.group).ok()?;
+        let lot = self.lots.remove(i);
+        self.release(lot.request, lot.units - delivered);
+        let forfeit = if lot.units > 0 {
+            lot.bond * lost.clamp(0, lot.units) / lot.units
+        } else {
+            0
+        };
+        Some(LotEnd {
+            lot,
+            back: lot.bond - forfeit,
+            forfeit,
+        })
+    }
+
+    /// Credits the poster of a request with forfeited bond coins (they wait in `owed`).
+    pub fn forfeit_to_poster(&mut self, request: usize, coins: i64) {
+        if coins <= 0 {
+            return;
+        }
+        let q = self.requests[request];
+        self.owed.push(Owed {
+            to: Payee::Poster {
+                poster: q.poster,
+                payer: q.payer,
+            },
+            coins,
+            node: q.node,
+        });
+    }
+
+    /// Takes the coins the board owes out of the queue.
+    pub(crate) fn take_owed(&mut self) -> Vec<Owed> {
+        std::mem::take(&mut self.owed)
+    }
+
+    /// Ends every lot on request `r` with the bond going to the poster (`forfeit`) or back to the
+    /// groups; the units are not released (the caller is ending the request).
+    pub(super) fn drop_lots_of(&mut self, r: usize, forfeit: bool) {
+        let q = self.requests[r];
+        let mut i = 0;
+        while i < self.lots.len() {
+            if self.lots[i].request != r {
+                i += 1;
+                continue;
+            }
+            let lot = self.lots.remove(i);
+            let to = if forfeit {
+                Payee::Poster {
+                    poster: q.poster,
+                    payer: q.payer,
+                }
+            } else {
+                Payee::Group(lot.group)
+            };
+            if lot.bond > 0 {
+                self.owed.push(Owed {
+                    to,
+                    coins: lot.bond,
+                    node: q.node,
+                });
+            }
+        }
+    }
+
+    /// Lots follow their requests when the sweep removes entries.
+    pub(super) fn remap_lots(&mut self, keep: &[bool]) {
+        let mut new_index = Vec::with_capacity(keep.len());
+        let mut next = 0;
+        for &k in keep {
+            new_index.push(next);
+            next += usize::from(k);
+        }
+        for lot in &mut self.lots {
+            lot.request = new_index[lot.request];
+        }
+    }
+
+    pub(super) fn write_lots(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.lots.len() as i32);
+        for l in &self.lots {
+            let _ = w.write_i32(l.request as i32);
+            let _ = w.write_i32(l.group);
+            let _ = w.write_i64(l.units);
+            let _ = w.write_i64(l.bond);
+            let _ = w.write_i32(l.source);
+        }
+        let _ = w.write_i32(self.owed.len() as i32);
+        for o in &self.owed {
+            match o.to {
+                Payee::Group(g) => {
+                    let _ = w.write_i32(0);
+                    let _ = w.write_i32(g);
+                    let _ = w.write_i32(-1);
+                }
+                Payee::Poster { poster, payer } => {
+                    let (kind, id) = super::poster_parts(poster);
+                    let _ = w.write_i32(1 + kind);
+                    let _ = w.write_i32(id);
+                    let _ = w.write_i32(payer);
+                }
+            }
+            let _ = w.write_i64(o.coins);
+            let _ = w.write_i32(o.node);
+        }
+    }
+
+    pub(super) fn read_lots(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+        let count = r.read_i32()?;
+        if count < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.lots.clear();
+        for _ in 0..count {
+            self.lots.push(Lot {
+                request: usize::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?,
+                group: r.read_i32()?,
+                units: r.read_i64()?,
+                bond: r.read_i64()?,
+                source: r.read_i32()?,
+            });
+        }
+        let count = r.read_i32()?;
+        if count < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.owed.clear();
+        for _ in 0..count {
+            let kind = r.read_i32()?;
+            let id = r.read_i32()?;
+            let payer = r.read_i32()?;
+            let to = match kind {
+                0 => Payee::Group(id),
+                1 => Payee::Poster {
+                    poster: Poster::Facility(id),
+                    payer,
+                },
+                2 => Payee::Poster {
+                    poster: Poster::Town(id),
+                    payer,
+                },
+                _ => return Err(IoError::InvalidLength),
+            };
+            self.owed.push(Owed {
+                to,
+                coins: r.read_i64()?,
+                node: r.read_i32()?,
+            });
+        }
+        Ok(())
+    }
+}

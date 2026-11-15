@@ -10,6 +10,7 @@
 //! `settle::sweep` (in the production phase, before merchants and the player act), so an id read
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
+pub mod lots;
 pub mod post;
 pub mod settle;
 pub mod town;
@@ -19,6 +20,7 @@ use crate::world::RoadDistances;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
+pub use lots::{Lot, LotEnd, Owed, Payee};
 pub use post::RequestSystem;
 
 /// Who posted a request and pays its reward.
@@ -126,6 +128,10 @@ pub struct RequestBoard {
     /// Weeks in a row a market's necessity stayed short, as `(node, good, weeks)` sorted by node
     /// and good; only cells short now are listed (see `town`).
     short_streaks: Vec<(i32, i32, i32)>,
+    /// Lots held by merchant groups, sorted by group (see `lots`).
+    lots: Vec<Lot>,
+    /// Coins the board holds that are not escrow: bonds on their way to a group or a poster.
+    owed: Vec<Owed>,
 }
 
 impl RequestBoard {
@@ -245,26 +251,32 @@ impl RequestBoard {
         }
     }
 
-    /// Ends every request that is past its deadline with units open: the escrow of those units
-    /// is refunded. Units still reserved stay until their reservation ends.
+    /// Ends every request that is past its deadline with units open or reserved: the escrow of
+    /// all its outstanding units is refunded, the reservations end (the takers keep their goods)
+    /// and the bonds go to the poster.
     pub(crate) fn expire_due(&mut self, turn: i32) -> Vec<Refund> {
         let mut out = Vec::new();
-        for q in &mut self.requests {
-            if turn >= q.deadline && q.open > 0 {
-                let units = q.open;
-                let coins = (q.reward * units).min(q.escrow);
-                q.escrow -= coins;
-                q.open = 0;
-                q.closed = true;
-                out.push(Refund {
-                    poster: q.poster,
-                    payer: q.payer,
-                    node: q.node,
-                    good: q.good,
-                    coins,
-                    units,
-                });
+        for r in 0..self.requests.len() {
+            let q = self.requests[r];
+            if turn < q.deadline || q.is_done() {
+                continue;
             }
+            self.drop_lots_of(r, true);
+            let q = &mut self.requests[r];
+            let units = q.outstanding();
+            let coins = q.escrow;
+            q.escrow = 0;
+            q.open = 0;
+            q.reserved = 0;
+            q.closed = true;
+            out.push(Refund {
+                poster: q.poster,
+                payer: q.payer,
+                node: q.node,
+                good: q.good,
+                coins,
+                units,
+            });
         }
         out
     }
@@ -272,10 +284,13 @@ impl RequestBoard {
     /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
     pub(crate) fn withdraw(&mut self, poster: Poster) -> Vec<Refund> {
         let mut out = Vec::new();
-        for q in &mut self.requests {
+        for r in 0..self.requests.len() {
+            let q = self.requests[r];
             if q.poster != poster || q.closed || q.is_done() {
                 continue;
             }
+            self.drop_lots_of(r, false);
+            let q = &mut self.requests[r];
             let units = q.outstanding();
             let coins = q.escrow;
             q.open = 0;
@@ -297,16 +312,24 @@ impl RequestBoard {
     /// Removes the entries with nothing left; returns the ones that were filled (not closed).
     pub(crate) fn compact(&mut self) -> Vec<Request> {
         let mut filled = Vec::new();
-        self.requests.retain(|q| {
-            if !q.is_done() {
-                return true;
-            }
-            if !q.closed {
+        let keep: Vec<bool> = self.requests.iter().map(|q| !q.is_done()).collect();
+        for (q, &kept) in self.requests.iter().zip(&keep) {
+            if !kept && !q.closed {
                 filled.push(*q);
             }
-            false
+        }
+        self.remap_lots(&keep);
+        let mut i = 0;
+        self.requests.retain(|_| {
+            i += 1;
+            keep[i - 1]
         });
         filled
+    }
+
+    /// Moves a request's deadline (scenarios and tests).
+    pub fn set_deadline(&mut self, r: usize, deadline: i32) {
+        self.requests[r].deadline = deadline;
     }
 
     pub(crate) fn request_mut(&mut self, r: usize) -> &mut Request {
@@ -322,13 +345,23 @@ impl RequestBoard {
             .sum()
     }
 
-    /// Each request's node and escrow, for the money ledger.
+    /// Each request's node and the coins the board holds for it (escrow, bonds, coins owed), for
+    /// the money ledger.
     pub fn escrow_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
-        self.requests.iter().map(|q| (q.node, q.escrow))
+        let lots = self
+            .lots
+            .iter()
+            .map(|l| (self.requests[l.request].node, l.bond));
+        let owed = self.owed.iter().map(|o| (o.node, o.coins));
+        self.requests
+            .iter()
+            .map(|q| (q.node, q.escrow))
+            .chain(lots)
+            .chain(owed)
     }
 }
 
-fn poster_parts(p: Poster) -> (i32, i32) {
+pub(crate) fn poster_parts(p: Poster) -> (i32, i32) {
     match p {
         Poster::Facility(f) => (0, f),
         Poster::Town(n) => (1, n),
@@ -341,7 +374,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -372,6 +405,7 @@ impl Component for RequestBoard {
             let _ = w.write_i32(good);
             let _ = w.write_i32(weeks);
         }
+        self.write_lots(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -424,6 +458,11 @@ impl Component for RequestBoard {
                 self.short_streaks
                     .push((r.read_i32()?, r.read_i32()?, r.read_i32()?));
             }
+        }
+        self.lots.clear();
+        self.owed.clear();
+        if version >= 3 {
+            self.read_lots(r)?;
         }
         Ok(())
     }

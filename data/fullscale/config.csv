@@ -219,3 +219,5 @@ request.facility_upkeep_floor_weeks,4
 request.town_short_permille,700
 request.town_short_weeks,2
 request.town_cap_permille,2000
+# [Draft] Request bond (economy-flow spec 6.4): whoever reserves a lot pledges this share (permille) of the lot's reward from its cash; it comes back with the payment on delivery and goes to the poster when the lot is not delivered by the deadline.
+request.bond_permille,100

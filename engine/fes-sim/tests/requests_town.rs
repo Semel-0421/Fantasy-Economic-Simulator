@@ -125,6 +125,7 @@ fn no_purse_no_request() {
 #[test]
 fn hungry_town_posts_paid_by_its_house() {
     let mut sim = started(&SHORT);
+    common::quiet_merchants(&mut sim);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     // Keep the houses at their own purses so each town is paid by its own house or its lord.
     fund_houses(&mut sim, 1_000_000);

@@ -20,7 +20,9 @@ use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable};
+use crate::world::{
+    NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
+};
 use fes_core::det::det_hash;
 
 /// `agents.merchants`. Its fields are scratch and caches; none carries state across turns that
@@ -283,6 +285,8 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         good_size: &markets.good_size,
         good_category: &markets.good_category,
         price: &markets.price,
+        roads: ctx.services.get::<RoadDistances>(),
+        routes,
     }
 }
 
@@ -392,6 +396,8 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         guard_reduction_raw: c.guard_reduction.raw(),
         insurance_premium_raw: c.insurance_premium.raw(),
         insurance_refund_raw: c.insurance_refund.raw(),
+        bond_permille: c.request_bond_permille,
+        request_reach: c.request_reach_turns,
     }
 }
 

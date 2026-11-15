@@ -7,7 +7,7 @@ use fes_core::QualityGrade;
 use fes_data::FileDataSource;
 use fes_sim::agents::nobles::NobleState;
 use fes_sim::agents::production::FacilityBankrupt;
-use fes_sim::agents::requests::{Poster, RequestPosted};
+use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
 use fes_sim::agents::{DemandForecast, FacilityTable};
 use fes_sim::context::SimContext;
 use fes_sim::economy::MarketStore;
@@ -33,6 +33,9 @@ struct Stats {
     carts_made: [i64; YEARS],
     /// Town requests posted a year, and the houses with an empty purse at the end of the year.
     town_posted: [i64; YEARS],
+    /// Requests delivered in full, and requests that ended unfilled, a year.
+    filled: [i64; YEARS],
+    expired: [i64; YEARS],
     dry_houses: [i32; YEARS],
     /// Supply and stock of every cell just before the pricing system runs.
     pre_supply: Vec<i32>,
@@ -187,6 +190,20 @@ fn run(seed: u64) -> (Stats, usize) {
             }
             Ok(())
         });
+    let filled = Arc::clone(&stats);
+    sim.context_mut()
+        .events
+        .subscribe::<RequestFilled>(move |e, _| {
+            filled.lock().unwrap().filled[year_of(e.turn)] += 1;
+            Ok(())
+        });
+    let expired = Arc::clone(&stats);
+    sim.context_mut()
+        .events
+        .subscribe::<RequestExpired>(move |e, _| {
+            expired.lock().unwrap().expired[year_of(e.turn)] += 1;
+            Ok(())
+        });
     for _ in 0..YEARS as i32 * WEEKS {
         sim.step().expect("step");
     }
@@ -210,12 +227,12 @@ fn economy_health() {
             started.elapsed()
         );
         println!(
-            "year  bankrupt%   {:>10} {:>10} {:>10}   carts  town_req  dry_houses",
+            "year  bankrupt%   {:>10} {:>10} {:>10}   carts  town_req  dry_houses  filled  expired",
             GOODS[0], GOODS[1], GOODS[2]
         );
         for y in 0..YEARS {
             println!(
-                "{:>4}  {:>8.1}   {:>10} {:>10} {:>10}   {:>5}  {:>8}  {:>10}",
+                "{:>4}  {:>8.1}   {:>10} {:>10} {:>10}   {:>5}  {:>8}  {:>10}  {:>6}  {:>7}",
                 y + 1,
                 100.0 * f64::from(s.bankrupt[y]) / facilities as f64,
                 s.traded[y][0],
@@ -224,6 +241,8 @@ fn economy_health() {
                 s.carts_made[y],
                 s.town_posted[y],
                 s.dry_houses[y],
+                s.filled[y],
+                s.expired[y],
             );
         }
         let by_year_5: i64 = s.carts_made[..5].iter().sum();

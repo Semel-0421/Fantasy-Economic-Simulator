@@ -102,7 +102,7 @@ pub(super) fn render(text: &str, contract: &Effect, paid: i64) -> String {
         Ok(match name {
             "reward" => reward.to_string(),
             "paid" => paid.to_string(),
-            "good" => good.clone(),
+            "good" => format!("{{{good}}}"),
             "qty" => quantity.to_string(),
             "dest" => node.clone(),
             "deadline" => deadline_week.to_string(),

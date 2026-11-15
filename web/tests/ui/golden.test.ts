@@ -233,7 +233,7 @@ describe('scenario golden paths', () => {
     await p.go('k0n0r0c1', false);
     const deadline = (await p.page.textContent('#deadline')) ?? '';
     expect(deadline.startsWith(`${(await p.page.textContent('#date'))!.replace(' / 20', '')} of 20`)).toBe(true);
-    expect(p.news.some((n) => n.includes('Deliver 30 crates of fibre to Ashford by week 16.'))).toBe(true);
+    expect(p.news.some((n) => n.includes('Deliver 30 crates of Fibre to Ashford by week 16.'))).toBe(true);
     await p.page.click('#tab-goal');
     await p.page.click('#accept-order');
     await p.page.waitForFunction(() => document.querySelector('#scenario-contracts')?.textContent?.includes('Accepted'));

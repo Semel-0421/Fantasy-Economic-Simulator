@@ -62,14 +62,14 @@ fn contract_placeholders_fill_offer_view_and_delivery() {
     let (mut sim, mut script) = setup(&scenario(offer, delivery, 1379));
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 1, &mut events);
-    let expected = format!("0 grain to {START} by 5: 1379, again 1379.");
+    let expected = format!("0 {{grain}} to {START} by 5: 1379, again 1379.");
     assert_eq!(dialog(&events, "offer"), (expected.as_str(), 0));
     assert_eq!(script.contracts[0].text, expected);
     script.accept("c1").unwrap();
     events.clear();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "c1").1, 1379);
-    let expected = format!("Promised 1379, paid 1379; 0 grain to {START} by 5.");
+    let expected = format!("Promised 1379, paid 1379; 0 {{grain}} to {START} by 5.");
     assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
 }
 
@@ -147,8 +147,8 @@ fn each_delivery_uses_its_own_contract_and_payment() {
     script.accept("c2").unwrap();
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 2, &mut events);
-    assert_eq!(dialog(&events, "done"), ("grain: 17/17", 0));
-    assert_eq!(dialog(&events, "done2"), ("flour: 29/29", 0));
+    assert_eq!(dialog(&events, "done"), ("{grain}: 17/17", 0));
+    assert_eq!(dialog(&events, "done2"), ("{flour}: 29/29", 0));
 }
 
 #[test]

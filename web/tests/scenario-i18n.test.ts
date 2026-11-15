@@ -38,10 +38,10 @@ describe('scenario translations', () => {
     expect(korean('A runtime error')).toBe('A runtime error');
     expect(korean('First Venture')).toBe('첫 장사');
     const offer = sources.find(s => s.includes('{qty}'))!;
-    const values: Record<string, string> = { qty: '18', good: 'hand_tools', dest: 'k0n0r0c1', deadline: '12', reward: '1500' };
+    const values: Record<string, string> = { qty: '18', good: '{hand_tools}', dest: 'k0n0r0c1', deadline: '12', reward: '1500' };
     const fill = (s: string): string => s.replace(/\{(\w+)\}/g, (_, key: string) => values[key]!);
-    // The engine fills {good} with the bare key; the translator marks it so display text can name it.
-    expect(korean(fill(offer))).toBe(fill(scenarioCatalogues.ko[offer]!).replace('hand_tools', '{hand_tools}'));
+    // The engine fills {good} as {key}; the translation keeps the mark so display text can name it.
+    expect(korean(fill(offer))).toBe(fill(scenarioCatalogues.ko[offer]!));
     expect(korean('Delivery complete. Promised 1500 coins; you received 0 coins.')).toContain('0');
   });
 });

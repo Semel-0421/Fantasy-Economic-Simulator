@@ -113,7 +113,7 @@ Substitution is deterministic and uses plain decimal integers without grouping s
 | --- | --- |
 | `{reward}` | The contract's promised `reward`, unchanged by a short payment |
 | `{paid}` | The amount actually paid by delivery, including a partial payment or zero |
-| `{good}` | The contract's base good key, e.g. `grain` or `salt` |
+| `{good}` | The contract's base good key in braces, e.g. `{grain}`; the web app shows it as the good's name in the player's language |
 | `{qty}` | The contract's `quantity` |
 | `{dest}` | The destination node key from the contract's `node` |
 | `{deadline}` | The scenario-relative, 1-based `deadline_week` |

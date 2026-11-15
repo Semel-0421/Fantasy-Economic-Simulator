@@ -12,6 +12,7 @@ use self::upkeep::{pass_on_dividends, pay_holders, pay_wages_away, snapshot_divi
 use super::cargo::{warehouse_holder, CargoCapacity};
 use super::development::SubsidyPolicy;
 use super::money_ledger::state_excess;
+use super::requests::settle;
 use super::{
     AgentTable, BankState, BillRoom, BillTable, CargoTable, DemandForecast, DevelopmentState,
     FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, PurseState,
@@ -321,6 +322,7 @@ impl System for ProductionSystem {
         let banks = ctx.services.get::<NodeBanks>();
         let mut wages_away = vec![0i64; nodes.count()];
         let mut bankrupt = Vec::new();
+        let mut refunds = Vec::new();
         Upkeep {
             db: &db,
             node_wage_away: &away_share,
@@ -329,8 +331,11 @@ impl System for ProductionSystem {
             node_wages_away: &mut wages_away,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,
+            refunds: &mut refunds,
         }
         .run(&mut ctx.world);
+        let turn = ctx.turn();
+        settle::announce_refunds(&mut ctx.events, turn, refunds);
         pay_holders(&mut ctx.world, nodes, banks, &db, &before);
         pay_wages_away(&mut ctx.world, nodes, &db, &mut wages_away);
         pass_on_dividends(&mut ctx.world, nodes, banks, &db, &group_dividend);

@@ -9,6 +9,7 @@ use super::finance::FinanceState;
 use super::groups::{city_of, GroupTable, KIND_STATE_ENTERPRISE};
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
+use super::requests::RequestBoard;
 use super::subsidies::guild_of;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -213,7 +214,8 @@ impl Review<'_> {
             if g < 0 || facilities.owner[f] == OWNER_BANK {
                 continue;
             }
-            let cash = facilities.cash[f].max(0);
+            let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
+            let cash = money.max(0);
             worth[g as usize] += cash;
             let node = facilities.node[f];
             let nation = self.nation_of(node);

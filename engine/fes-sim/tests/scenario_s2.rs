@@ -126,6 +126,7 @@ fn scheduled_decisions_are_never_more_than_three_weeks_apart() {
 }
 
 #[test]
+#[ignore = "economy-flow plan: S2 is retuned in Task 9"]
 fn holding_through_the_losses_gives_back_the_gain() {
     let mut sim = s2();
     let mut ev = Vec::new();

@@ -396,6 +396,51 @@ fn the_new_owner_changes_its_use_at_level_one_and_pays_the_builders() {
 }
 
 #[test]
+fn changing_its_use_withdraws_the_facilitys_requests() {
+    use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    let mut sim = build_sample(&[]);
+    let f = npc_facility(&sim);
+    let target = other_use(&sim, f);
+    let node = {
+        let t = sim.context_mut().world.get_mut::<FacilityTable>();
+        t.owner[f] = OWNER_PLAYER;
+        t.repurposable[f] = 1;
+        t.cash[f] = 10_000;
+        t.node[f]
+    };
+    // A request of the facility, its escrow out of its cash.
+    let request = Request::new(NewRequest {
+        poster: Poster::Facility(f as i32),
+        node,
+        good: 0,
+        min_grade: fes_core::QualityGrade::Low,
+        quantity: 10,
+        reward: 50,
+        posted: 0,
+        deadline: 8,
+    });
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= 500;
+    sim.context_mut()
+        .world
+        .get_mut::<RequestBoard>()
+        .push(request);
+    player(&mut sim).node = node;
+    *coins_at(&mut sim, node) = PLENTY;
+    let key = sim.context().services.database.facilities[target]
+        .key
+        .clone();
+    let command = RepurposeFacility {
+        facility: f as i32,
+        def_key: key,
+    };
+    assert_eq!(None, error(&command, &sim));
+    command.apply(sim.context_mut());
+    assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
+    // The refund is back (the unused store may also have been sold to the market).
+    assert!(sim.world().get::<FacilityTable>().cash[f] >= 10_000);
+}
+
+#[test]
 fn a_facility_not_taken_over_cannot_change_its_use() {
     let mut sim = build_sample(&[]);
     let f = npc_facility(&sim);

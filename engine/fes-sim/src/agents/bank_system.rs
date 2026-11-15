@@ -13,6 +13,7 @@ use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
+use super::requests::RequestBoard;
 use super::IncomeTaxState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -391,7 +392,8 @@ impl Bank<'_> {
         let start = config.facility_start_cash[tier];
         let cash = fund_new_operator(self.world, self.r.nodes, group, node, old_cash, start);
         self.world.get_mut::<FacilityTable>().cash[f] = cash;
-        restart_facility(self.world.get_mut::<IncomeTaxState>(), f, cash);
+        let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
+        restart_facility(self.world.get_mut::<IncomeTaxState>(), f, money);
         self.world.get_mut::<FacilityTable>().negative_cash_weeks[f] = 0;
     }
 

@@ -7,6 +7,7 @@ use super::facilities::FacilityTable;
 use super::groups::GroupTable;
 use super::land::LandState;
 use super::money_ledger::{pay_households, pay_nation_households};
+use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use crate::agents::production::lines::find_nearest_market;
 use crate::clock::WEEKS_PER_YEAR;
@@ -229,7 +230,8 @@ pub fn asking_price(world: &WorldState, r: Refs, f: usize) -> i64 {
     let facilities = world.get::<FacilityTable>();
     let earnings =
         weekly_earnings(world, r, f).max(0) * i64::from(WEEKS_PER_YEAR) * EARNINGS_YEARS_ASKED;
-    facility_value(r.db, facilities, f) + earnings + facilities.cash[f].max(0)
+    let money = facilities.cash[f] + world.get::<RequestBoard>().escrow_of(f as i32);
+    facility_value(r.db, facilities, f) + earnings + money.max(0)
 }
 
 /// C# `ShareBook.Fundamental`: the asking price over the shares.

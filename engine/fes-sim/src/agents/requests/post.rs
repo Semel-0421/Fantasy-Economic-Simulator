@@ -129,9 +129,10 @@ pub fn reward_cap(
     break_even.max(start_reward(db, price))
 }
 
-/// Cash the facility may put into escrow: what it has above the upkeep floor.
+/// Cash the facility may put into escrow: what it has above the floor, `floor_weeks` of its upkeep
+/// and its market input cost, so posting never starves it of what it needs to keep running.
 pub fn spendable(db: &GameDatabase, cash: i64, e: &Economics) -> i64 {
-    let floor = e.upkeep * i64::from(db.config.request_facility_upkeep_floor_weeks);
+    let floor = (e.upkeep + e.inputs) * i64::from(db.config.request_facility_upkeep_floor_weeks);
     (cash - floor).max(0)
 }
 

@@ -283,6 +283,15 @@ impl RequestBoard {
         &mut self.requests[r]
     }
 
+    /// The coins a facility has in escrow: its own money, held by the board.
+    pub fn escrow_of(&self, facility: i32) -> i64 {
+        self.requests
+            .iter()
+            .filter(|q| q.poster == Poster::Facility(facility))
+            .map(|q| q.escrow)
+            .sum()
+    }
+
     /// Each request's node and escrow, for the money ledger.
     pub fn escrow_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
         self.requests.iter().map(|q| (q.node, q.escrow))

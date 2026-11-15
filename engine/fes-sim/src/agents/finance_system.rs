@@ -5,6 +5,7 @@
 use super::finance::event_kind::{BANK_RUN, CREDIT_CRUNCH, NONE, RATE_SPIKE};
 use super::merchants::AgentTable;
 use super::money_ledger::pay_nation_households;
+use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, VentureTable};
 use super::{
     BankState, FacilityTable, FinanceRecord, FinanceState, GroupTable, LoanTable, MoneyTotals,
@@ -83,7 +84,8 @@ impl MoneyTotals {
         }
         let facilities = world.get::<FacilityTable>();
         for f in 0..facilities.count() {
-            self.add_here(nodes, banks, facilities.node[f], facilities.cash[f]);
+            let money = facilities.cash[f] + world.get::<RequestBoard>().escrow_of(f as i32);
+            self.add_here(nodes, banks, facilities.node[f], money);
         }
         let agents = world.get::<AgentTable>();
         for a in 0..agents.count() {

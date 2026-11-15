@@ -680,34 +680,32 @@ fn heavy_lobbying_tips_the_review() {
         .database
         .try_get_good("grain", QualityGrade::Mid)
         .unwrap();
+    step(&mut calm);
     step(&mut lobbied);
-    to_first_review(&mut calm);
-    // Lobby the tolls against whichever way the calm review went, so the lobbying decides.
-    let calm_toll = calm.context().world.get::<PolicyState>().toll_step[nation];
-    let toll_direction = if calm_toll >= 1 { -1 } else { 1 };
     // As `LobbyCommand.Apply` leaves them (commands are Task 8).
     let lobbying = &mut lobbied
         .context_mut()
         .world
         .get_mut::<PolicyState>()
         .lobbying;
-    for (policy, base_good, direction) in [
-        (POLICY_TOLLS, -1, toll_direction),
-        (POLICY_LICENSED_GOODS, grain.base_index(), 1),
+    for (policy, base_good) in [
+        (POLICY_TOLLS, -1),
+        (POLICY_LICENSED_GOODS, grain.base_index()),
     ] {
         lobbying.push(LobbyEntry {
             group: 0,
             nation: nation as i32,
             policy,
             base_good,
-            direction,
+            direction: 1,
             amount: 10_000_000,
         });
     }
+    to_first_review(&mut calm);
     to_first_review(&mut lobbied);
     let p = lobbied.context().world.get::<PolicyState>();
-    assert_eq!(p.toll_step[nation], toll_direction);
-    assert_ne!(calm_toll, toll_direction);
+    assert_eq!(p.toll_step[nation], 1);
+    assert!(calm.context().world.get::<PolicyState>().toll_step[nation] < 1);
     assert_eq!(
         p.licensed[nation * p.base_good_count + grain.base_index() as usize],
         1

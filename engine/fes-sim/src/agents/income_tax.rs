@@ -9,6 +9,7 @@ use super::money_ledger::{merchant_settles_at, pay_local_households};
 use super::nobles::collect_tax;
 use super::orders::MerchantTripStats;
 use super::requests::settle::leave_board;
+use super::requests::RequestBoard;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
@@ -51,7 +52,8 @@ impl IncomeTaxState {
         }
     }
 
-    /// C# `FacilityProfit`: the change in its cash plus the dividends it paid.
+    /// C# `FacilityProfit`: the change in its money (cash and request escrow, which is its own)
+    /// plus the dividends it paid; `cash` is its cash plus escrow.
     pub fn facility_profit(&self, f: usize, cash: i64) -> i64 {
         if f < self.facility_start.len() {
             cash - self.facility_start[f] + self.facility_dividends[f]
@@ -61,9 +63,14 @@ impl IncomeTaxState {
     }
 
     /// C# `OpenBooks`.
-    fn open_books(&mut self, facilities: &FacilityTable, agents: &AgentTable) {
+    fn open_books(
+        &mut self,
+        facilities: &FacilityTable,
+        agents: &AgentTable,
+        board: &RequestBoard,
+    ) {
         for f in 0..facilities.count() {
-            self.facility_start[f] = facilities.cash[f];
+            self.facility_start[f] = facilities.cash[f] + board.escrow_of(f as i32);
             self.facility_dividends[f] = 0;
         }
         for a in 0..agents.count() {
@@ -76,13 +83,14 @@ impl IncomeTaxState {
 /// Runs `f` on the books beside the facilities and merchants.
 fn with_books<R>(
     world: &mut WorldState,
-    f: impl FnOnce(&mut IncomeTaxState, &FacilityTable, &AgentTable) -> R,
+    f: impl FnOnce(&mut IncomeTaxState, &FacilityTable, &AgentTable, &RequestBoard) -> R,
 ) -> R {
     let mut books = std::mem::replace(world.get_mut::<IncomeTaxState>(), IncomeTaxState::new(0));
     let result = f(
         &mut books,
         world.get::<FacilityTable>(),
         world.get::<AgentTable>(),
+        world.get::<RequestBoard>(),
     );
     *world.get_mut::<IncomeTaxState>() = books;
     result
@@ -105,11 +113,11 @@ impl System for IncomeTaxSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let opened = with_books(&mut ctx.world, |books, facilities, agents| {
+        let opened = with_books(&mut ctx.world, |books, facilities, agents, board| {
             books.ensure_rows(facilities, agents);
             let opened = books.opened;
             if !opened {
-                books.open_books(facilities, agents);
+                books.open_books(facilities, agents, board);
             }
             opened
         });
@@ -187,7 +195,8 @@ impl Taxer<'_> {
                 continue;
             }
             let (node, cash) = (facilities.node[f], facilities.cash[f]);
-            let profit = self.world.get::<IncomeTaxState>().facility_profit(f, cash);
+            let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
+            let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
             let paid = self.pay(node, profit, cash);
             self.world.get_mut::<FacilityTable>().cash[f] -= paid;
             companies += paid;
@@ -204,8 +213,8 @@ impl Taxer<'_> {
             spent += paid;
             companies += paid;
         }
-        with_books(self.world, |books, facilities, agents| {
-            books.open_books(facilities, agents)
+        with_books(self.world, |books, facilities, agents, board| {
+            books.open_books(facilities, agents, board)
         });
         (households, companies, spent)
     }

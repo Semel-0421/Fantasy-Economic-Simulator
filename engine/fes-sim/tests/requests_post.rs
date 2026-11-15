@@ -293,7 +293,7 @@ fn floor_case(extra: impl Fn(i64, i64) -> i64) -> (Simulation, usize, i32, i64, 
         &lines,
         f,
     );
-    let floor = e.upkeep * i64::from(db.config.request_facility_upkeep_floor_weeks);
+    let floor = (e.upkeep + e.inputs) * i64::from(db.config.request_facility_upkeep_floor_weeks);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let reward = start_reward(&db, price);
     let full = 4 * need_of(&sim, f, k);
@@ -381,7 +381,11 @@ fn deadline_refunds_unfilled_escrow() {
     assert_eq!(expired.units, first.open);
     // The old entry is gone; the still-short facility posts afresh.
     let board = sim.world().get::<RequestBoard>();
-    assert!(board.requests().iter().all(|q| q.posted == t0 + 2));
+    assert!(board
+        .requests()
+        .iter()
+        .filter(|q| q.poster == Poster::Facility(f as i32))
+        .all(|q| q.posted == t0 + 2));
     // Nothing was lost: cash plus escrow is what it had less three weeks of upkeep.
     assert_eq!(cash(&sim, f) + escrow_of(&sim, f), cash0 - 3 * base);
     assert_eq!(money(&sim), money0, "after the deadline");
@@ -607,4 +611,86 @@ fn visible_from_follows_road_reach() {
         board.visible_from(from, reach, 8).collect::<Vec<_>>(),
         vec![here]
     );
+}
+
+/// The books: the facility's money is its cash plus its escrow.
+fn books_profit(sim: &Simulation, f: usize) -> i64 {
+    let money = cash(sim, f) + sim.world().get::<RequestBoard>().escrow_of(f as i32);
+    sim.world()
+        .get::<fes_sim::agents::finance::IncomeTaxState>()
+        .facility_profit(f, money)
+}
+
+#[test]
+fn escrow_is_not_a_loss_in_the_books() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    // The books open at this cash when production first runs.
+    sim.step().unwrap();
+    // The first step opened the books with the escrow in them; one more week.
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
+    sim.step().unwrap();
+    let q = request_of(&sim, f, good).expect("posted");
+    assert!(q.escrow > 0);
+    // Only the base upkeep of the week is lost, not the escrow.
+    assert_eq!(books_profit(&sim, f), -base_upkeep(&sim, f));
+    assert_eq!(
+        sim.world().get::<RequestBoard>().escrow_of(f as i32),
+        q.escrow
+    );
+}
+
+#[test]
+fn short_cash_withdraws_requests_before_counting_a_loss_week() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    let q = request_of(&sim, f, good).expect("posted");
+    // Its cash runs out while the escrow is still held.
+    set_cash(&mut sim, f, -1);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000_000;
+    sim.step().unwrap();
+    assert!(
+        sim.world().get::<FacilityTable>().negative_cash_weeks[f] == 0,
+        "the refund came before the loss week was counted"
+    );
+    assert!(cash(&sim, f) >= 0);
+    assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
+    assert!(q.escrow > base_upkeep(&sim, f));
+}
+
+#[test]
+fn closing_after_losses_withdraws_requests() {
+    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_some());
+    // Years of losses: the yearly tax step closes it.
+    let years = sim
+        .context()
+        .services
+        .database
+        .config
+        .facility_close_loss_years;
+    sim.context_mut()
+        .world
+        .get_mut::<FacilityTable>()
+        .loss_years[f] = years - 1;
+    sim.context_mut()
+        .world
+        .get_mut::<fes_sim::agents::finance::IncomeTaxState>()
+        .facility_start[f] = i64::MAX / 4;
+    for _ in 0..60 {
+        sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000_000;
+        sim.step().unwrap();
+        if sim.world().get::<FacilityTable>().level[f] == 0 {
+            break;
+        }
+    }
+    assert_eq!(sim.world().get::<FacilityTable>().level[f], 0, "closed");
+    assert!(request_of(&sim, f, good).is_none());
+    assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
 }

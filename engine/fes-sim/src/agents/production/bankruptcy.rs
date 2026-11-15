@@ -6,6 +6,7 @@ use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::money_ledger::{family_at, fund_new_operator, pay_local_households};
 use crate::agents::requests::settle::leave_board;
+use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
@@ -89,7 +90,8 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     };
     let new_cash = start_cash(ctx, f);
     let cash = fund_new_operator(&mut ctx.world, nodes, group, node, old_cash, new_cash);
-    restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, cash);
+    let money = cash + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
+    restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.cash[f] = cash;
     facilities.negative_cash_weeks[f] = 0;
@@ -103,7 +105,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     });
 }
 
-/// C# `IncomeTaxState.RestartFacility`.
+/// C# `IncomeTaxState.RestartFacility`; `cash` is the facility's money, its cash plus request escrow.
 pub fn restart_facility(books: &mut IncomeTaxState, f: usize, cash: i64) {
     if f >= books.facility_start.len() {
         return;
@@ -152,7 +154,8 @@ pub fn seize_facility_in(
     facilities.negative_cash_weeks[f] = 0;
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let value = db.config.facility_value[tier] * i64::from(facilities.level[f]);
-    restart_facility(world.get_mut::<IncomeTaxState>(), f, cash.max(0));
+    let money = cash.max(0) + world.get::<RequestBoard>().escrow_of(f as i32);
+    restart_facility(world.get_mut::<IncomeTaxState>(), f, money);
     let reserve = db.config.auction_reserve_share.mul_int(value);
     let auctions = world.get_mut::<AuctionTable>();
     auctions.facility.push(f as i32);

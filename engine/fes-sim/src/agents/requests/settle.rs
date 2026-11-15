@@ -20,8 +20,15 @@ fn credit_poster(world: &mut WorldState, poster: Poster, node: i32, coins: i64) 
 }
 
 fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
-    for r in refunds {
+    for r in &refunds {
         credit_poster(world, r.poster, r.node, r.coins);
+    }
+    announce_refunds(events, turn, refunds);
+}
+
+/// Publishes `RequestExpired` for refunds already credited to the posters.
+pub fn announce_refunds(events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
+    for r in refunds {
         events.publish(RequestExpired {
             poster: r.poster,
             node: r.node,

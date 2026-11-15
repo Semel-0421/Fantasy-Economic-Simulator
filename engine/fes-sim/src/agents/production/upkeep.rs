@@ -6,6 +6,7 @@ use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{
     pay_households, pay_nation_households, pay_nation_wages, to_state,
 };
+use crate::agents::requests::{Poster, Refund, RequestBoard};
 use crate::agents::{BankState, FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable};
 use crate::economy::HouseholdCash;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -27,14 +28,29 @@ pub struct Upkeep<'a> {
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
+    /// Request escrow given back to facilities short of cash; the caller publishes the events.
+    pub refunds: &'a mut Vec<Refund>,
 }
 
 impl Upkeep<'_> {
+    fn take_escrow_back(
+        &mut self,
+        board: &mut RequestBoard,
+        facilities: &mut FacilityTable,
+        f: usize,
+    ) {
+        for refund in board.withdraw(Poster::Facility(f as i32)) {
+            facilities.cash[f] += refund.coins;
+            self.refunds.push(refund);
+        }
+    }
+
     pub fn run(&mut self, world: &mut WorldState) {
         let config = &self.db.config;
         let mut facilities = std::mem::take(world.get_mut::<FacilityTable>());
         let mut dividends_year =
             std::mem::take(&mut world.get_mut::<IncomeTaxState>().facility_dividends);
+        let mut board = std::mem::take(world.get_mut::<RequestBoard>());
         let households = &mut world.get_mut::<HouseholdCash>().cash;
         for (f, year) in dividends_year
             .iter_mut()
@@ -60,6 +76,10 @@ impl Upkeep<'_> {
                     _ => households[node] += dividend,
                 }
             }
+            // Short of cash, a facility takes its escrow back before a week below zero counts.
+            if facilities.cash[f] < 0 {
+                self.take_escrow_back(&mut board, &mut facilities, f);
+            }
             // A facility held for auction has no operator to fail; its sale settles the arrears.
             if facilities.cash[f] >= 0 || facilities.owner[f] == OWNER_BANK {
                 facilities.negative_cash_weeks[f] = 0;
@@ -71,6 +91,7 @@ impl Upkeep<'_> {
             }
         }
         *world.get_mut::<FacilityTable>() = facilities;
+        *world.get_mut::<RequestBoard>() = board;
         world.get_mut::<IncomeTaxState>().facility_dividends = dividends_year;
     }
 }

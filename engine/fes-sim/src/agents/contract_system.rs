@@ -208,6 +208,8 @@ fn deliver_row(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase,
     world.get_mut::<ContractTable>().prepaid[r] -= from_deposit;
     let markets = world.get_mut::<MarketStore>();
     markets.stock[from] -= units as i32;
+    // The units leave the seller's market with no demand step: its consigned units go first.
+    markets.sell_out(from, units, config.trader_spread);
     markets.supply[to] =
         MarketStore::clamp_to_non_negative_int(i64::from(markets.supply[to]) + units);
     let purses = world.get_mut::<PurseState>();

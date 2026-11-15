@@ -1,0 +1,229 @@
+//! Economy-flow spec 12.2: the households' uneaten home-grown goods sit in their market's stock on
+//! consignment. The float pays nothing on arrival; when units sell, consigned units go first and the
+//! node's households get the trader offer for them while the float keeps the spread.
+mod common;
+
+use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::testing::free_data_dir;
+use fes_core::{Fx, WorldLevel};
+use fes_data::FileDataSource;
+use fes_sim::agents::{HomeSurplusSystem, PurseState};
+use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
+use fes_sim::world::NodeTable;
+use fes_sim::{Simulation, SimulationBuilder, System};
+
+/// A village market cell that grows food at home (a cell with a home-grown row), and its node.
+fn village_cell(sim: &Simulation) -> (usize, usize) {
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let m = ctx.world.get::<MarketStore>();
+    for node in 0..m.market_count() {
+        if nodes.level_of(node as i32) != WorldLevel::Village {
+            continue;
+        }
+        let start = m.market_cell_start[node] as usize;
+        if m.market_cell_count[node] > 0 {
+            return (node, start);
+        }
+    }
+    panic!("a village with a market cell");
+}
+
+fn spread(sim: &Simulation) -> Fx {
+    sim.context().services.database.config.trader_spread
+}
+
+fn offer(sim: &Simulation, price: i32) -> i64 {
+    i64::from(price) - spread(sim).mul_int(i64::from(price))
+}
+
+fn floats(sim: &Simulation) -> Vec<i64> {
+    sim.world().get::<PurseState>().float.clone()
+}
+
+#[test]
+fn surplus_arrival_costs_the_float_nothing() {
+    let mut sim = build_sample(&[]);
+    let (node, cell) = village_cell(&sim);
+    let cash_at = {
+        let w = &mut sim.context_mut().world;
+        w.get_mut::<HouseholdCash>().home_grown[cell] = 500;
+        let m = w.get::<MarketStore>();
+        (m.supply[cell], m.consigned[cell])
+    };
+    let before = floats(&sim);
+    let cash = sim.world().get::<HouseholdCash>().cash.clone();
+    HomeSurplusSystem
+        .execute(sim.context_mut())
+        .expect("surplus");
+    assert_eq!(before, floats(&sim), "the float pays nothing on arrival");
+    assert_eq!(
+        cash,
+        sim.world().get::<HouseholdCash>().cash,
+        "no coins to households"
+    );
+    let m = sim.world().get::<MarketStore>();
+    assert_eq!(cash_at.1 + 500, m.consigned[cell]);
+    assert_eq!(cash_at.0 + 500, m.supply[cell]);
+    assert_eq!(0, sim.world().get::<HouseholdCash>().home_grown[cell]);
+    assert_eq!(0, m.consigned_owed[cell]);
+    let _ = node;
+}
+
+#[test]
+fn sale_pays_households_for_consigned_units_first() {
+    // The helper alone: consigned units go first, each owed the trader offer.
+    let mut sim = build_sample(&[]);
+    let (node, cell) = village_cell(&sim);
+    let spread_now = spread(&sim);
+    {
+        let m = sim.context_mut().world.get_mut::<MarketStore>();
+        m.price[cell] = 100;
+        m.stock[cell] = 100;
+        m.supply[cell] = 0;
+        m.consigned[cell] = 40;
+        m.consigned_owed[cell] = 0;
+        let taken = m.sell_out(cell, 25, spread_now);
+        assert_eq!(25, taken);
+        assert_eq!(15, m.consigned[cell]);
+        let taken = m.sell_out(cell, 30, spread_now);
+        assert_eq!(15, taken, "only the consigned units that are left");
+        assert_eq!(0, m.consigned[cell]);
+        assert_eq!(40 * (100 - spread_now.mul_int(100)), m.consigned_owed[cell]);
+        assert_eq!(
+            0,
+            m.sell_out(cell, 5, spread_now),
+            "traders' stock owes nothing"
+        );
+    }
+
+    // Through the pricing step: units that leave the cell are paid to the households later in the
+    // turn out of the float, which keeps the difference between the buyers' price and the offer.
+    let mut sim = build_sample(&[]);
+    let (node2, cell2) = village_cell(&sim);
+    assert_eq!(node, node2);
+    let want = offer(&sim, 100);
+    {
+        let m = sim.context_mut().world.get_mut::<MarketStore>();
+        m.price[cell2] = 100;
+        m.stock[cell2] = 100;
+        m.supply[cell2] = 0;
+        m.demand[cell2] = 1_000_000;
+        m.consigned[cell2] = 40;
+        m.consigned_owed[cell2] = 0;
+    }
+    PricingSystem::default()
+        .execute(sim.context_mut())
+        .expect("pricing");
+    let m = sim.world().get::<MarketStore>();
+    assert_eq!(0, m.consigned[cell2], "all 40 consigned units sold first");
+    assert_eq!(40 * want, m.consigned_owed[cell2]);
+    let float_index = sim.world().get::<PurseState>().node_float[node2] as usize;
+    sim.context_mut().world.get_mut::<PurseState>().float[float_index] = 1_000_000;
+    let float = floats(&sim);
+    let cash = sim.world().get::<HouseholdCash>().cash[node2];
+    HomeSurplusSystem
+        .execute(sim.context_mut())
+        .expect("payout");
+    let paid = 40 * want;
+    assert_eq!(float[float_index] - paid, floats(&sim)[float_index]);
+    assert_eq!(cash + paid, sim.world().get::<HouseholdCash>().cash[node2]);
+    assert_eq!(0, sim.world().get::<MarketStore>().consigned_owed[cell2]);
+}
+
+#[test]
+fn spoilage_takes_consigned_in_proportion() {
+    let mut sim = build_sample(&[]);
+    let (_, cell) = village_cell(&sim);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    m.stock[cell] = 70;
+    m.supply[cell] = 30;
+    m.consigned[cell] = 40;
+    // floor(25 * 40 / 100) = 10 consigned units go with 15 of the traders'.
+    assert_eq!(10, m.spoil(cell, 25));
+    assert_eq!(30, m.consigned[cell]);
+    assert_eq!(75, m.stock[cell] + m.supply[cell]);
+    // Integer rounding goes the traders' way: floor(7 * 30 / 75) = 2.
+    assert_eq!(2, m.spoil(cell, 7));
+    assert_eq!(28, m.consigned[cell]);
+    assert_eq!(68, m.stock[cell] + m.supply[cell]);
+    // Nothing owed for spoiled units; never more than the pool holds.
+    assert_eq!(0, m.consigned_owed[cell]);
+    assert_eq!(28, m.spoil(cell, 1_000));
+    assert_eq!(0, m.stock[cell] + m.supply[cell]);
+    assert_eq!(0, m.consigned[cell]);
+}
+
+#[test]
+fn money_is_conserved_with_consignment() {
+    let mut sim = build_sample(&[]);
+    let mut seen = 0i64;
+    for t in 0..120 {
+        sim.step().expect("step");
+        assert_conserved(&sim, &format!("turn {t}"));
+        seen = seen.max(sim.world().get::<MarketStore>().consigned.iter().sum());
+        let m = sim.world().get::<MarketStore>();
+        for c in 0..m.cell_count() {
+            assert!(m.consigned[c] >= 0 && m.consigned_owed[c] >= 0, "cell {c}");
+        }
+    }
+    assert!(seen > 0, "households consigned something");
+}
+
+#[test]
+fn save_load_keeps_consigned() {
+    let mut sim = build_sample(&[]);
+    for _ in 0..8 {
+        sim.step().expect("step");
+    }
+    {
+        let m = sim.context_mut().world.get_mut::<MarketStore>();
+        m.consigned[0] = 123;
+        m.consigned[1] = 7;
+        m.consigned_owed[1] = 4_567;
+    }
+    let services = &sim.context().services;
+    let loaded = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .expect("load");
+    let (a, b) = (
+        sim.world().get::<MarketStore>(),
+        loaded.world().get::<MarketStore>(),
+    );
+    assert_eq!(a.consigned, b.consigned);
+    assert_eq!(a.consigned_owed, b.consigned_owed);
+    assert_eq!(123, b.consigned[0]);
+    assert_eq!(4_567, b.consigned_owed[1]);
+    assert_saved_and_loaded(&sim);
+}
+
+/// Free mode, seed 1, thirty years: no national float is empty from week 5 on. Prints the national
+/// floats at mid-year of years 1 to 8.
+#[test]
+fn float_stays_positive_for_thirty_years() {
+    let source = FileDataSource::new(free_data_dir());
+    let mut sim = SimulationBuilder::from_data(&source, 1)
+        .expect("builder")
+        .build()
+        .expect("build");
+    let nations = sim.world().get::<PurseState>().nation_count;
+    let mut low: Vec<String> = Vec::new();
+    for turn in 0..30 * 52 {
+        sim.step().expect("step");
+        let f = floats(&sim);
+        if turn % 52 == 26 && turn / 52 < 8 {
+            println!(
+                "year {} mid-year floats: {:?}",
+                turn / 52 + 1,
+                &f[..nations]
+            );
+        }
+        if turn >= 5 && f[..nations].iter().any(|&v| v <= 0) && low.len() < 5 {
+            low.push(format!("turn {turn}: {:?}", &f[..nations]));
+        }
+    }
+    assert!(low.is_empty(), "a national float hit 0: {low:?}");
+}

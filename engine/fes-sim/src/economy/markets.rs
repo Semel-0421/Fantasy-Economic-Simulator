@@ -1,6 +1,6 @@
-//! Sparse structure-of-arrays market state (C# `MarketStore`, section `economy.markets`, version 2)
+//! Sparse structure-of-arrays market state (C# `MarketStore`, section `economy.markets`, version 3)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
-use super::{read_i32s, write_i32s};
+use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::world::{Component, NodeTable};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -29,6 +29,17 @@ pub struct MarketStore {
     pub demand: Vec<i32>,
     /// Per cell: inputs facilities could not buy since the last price update (DEC-078).
     pub input_bid: Vec<i32>,
+    /// Per cell: units of `stock + supply` owned by the node's households, who put their uneaten
+    /// home-grown goods there instead of selling them to the traders (economy-flow spec 12.2).
+    pub consigned: Vec<i64>,
+    /// Per cell: coins the traders' float owes the node's households for consigned units that sold,
+    /// paid by `agents.home_surplus` as the float allows.
+    pub consigned_owed: Vec<i64>,
+}
+
+/// C# `SimulationConfig.TraderOffer(int)`: the price less the traders' spread, truncated to int.
+pub fn trader_offer(spread: Fx, price: i32) -> i32 {
+    price - spread.mul_int(i64::from(price)) as i32
 }
 
 impl MarketStore {
@@ -50,6 +61,8 @@ impl MarketStore {
             supply: vec![0; cell_count],
             demand: vec![0; cell_count],
             input_bid: vec![0; cell_count],
+            consigned: vec![0; cell_count],
+            consigned_owed: vec![0; cell_count],
         }
     }
 
@@ -79,6 +92,46 @@ impl MarketStore {
     pub fn clamp_to_non_negative_int(value: i64) -> i32 {
         value.clamp(0, i64::from(i32::MAX)) as i32
     }
+
+    /// Households put `units` of their own into the cell's supply on consignment: the float pays
+    /// nothing now (spec 12.2).
+    pub fn consign(&mut self, cell: usize, units: i32) {
+        self.supply[cell] = self.supply[cell].wrapping_add(units);
+        self.consigned[cell] += i64::from(units);
+    }
+
+    /// `units` leave the cell in a sale. Consigned units go first; for each the cell's households are
+    /// owed the trader offer at the current price. The buyer's payment is untouched: it goes where it
+    /// goes today, so the float, which pays the owed coins later, keeps the spread. Returns how many
+    /// of the units were consigned.
+    pub fn sell_out(&mut self, cell: usize, units: i64, spread: Fx) -> i64 {
+        let taken = units.min(self.consigned[cell]).max(0);
+        if taken > 0 {
+            self.consigned[cell] -= taken;
+            let offer = i64::from(trader_offer(spread, self.price[cell]).max(0));
+            self.consigned_owed[cell] += taken * offer;
+        }
+        taken
+    }
+
+    /// `units` of the cell's pool (`stock + supply`) spoil, never more than it holds. Consigned and
+    /// traders' units go in proportion: the consigned share loses `floor(units * consigned / pool)`,
+    /// the traders' share the rest. Nobody is paid for spoiled units. The stock goes first, then the
+    /// supply. Returns the consigned units lost.
+    pub fn spoil(&mut self, cell: usize, units: i64) -> i64 {
+        let pool = i64::from(self.stock[cell]) + i64::from(self.supply[cell]);
+        let lost = units.clamp(0, pool.max(0));
+        if lost == 0 {
+            return 0;
+        }
+        let share = (i128::from(lost) * i128::from(self.consigned[cell]) / i128::from(pool)) as i64;
+        let share = share.min(self.consigned[cell]);
+        self.consigned[cell] -= share;
+        let from_stock = lost.min(i64::from(self.stock[cell]));
+        self.stock[cell] -= from_stock as i32;
+        self.supply[cell] -= (lost - from_stock) as i32;
+        share
+    }
 }
 
 impl Component for MarketStore {
@@ -87,7 +140,7 @@ impl Component for MarketStore {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -97,15 +150,26 @@ impl Component for MarketStore {
         write_i32s(w, &self.supply);
         write_i32s(w, &self.demand);
         write_i32s(w, &self.input_bid);
+        write_i64s(w, &self.consigned);
+        write_i64s(w, &self.consigned_owed);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_i32s(r, &mut self.price)?;
         read_i32s(r, &mut self.prev_price)?;
         read_i32s(r, &mut self.stock)?;
         read_i32s(r, &mut self.supply)?;
         read_i32s(r, &mut self.demand)?;
-        read_i32s(r, &mut self.input_bid)
+        read_i32s(r, &mut self.input_bid)?;
+        // Saves before version 3 hold nothing on consignment.
+        if version >= 3 {
+            read_i64s(r, &mut self.consigned)?;
+            read_i64s(r, &mut self.consigned_owed)?;
+        } else {
+            self.consigned.fill(0);
+            self.consigned_owed.fill(0);
+        }
+        Ok(())
     }
 }
 

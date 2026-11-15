@@ -34,7 +34,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     };
     let (hash, _) = allocations::measure("world hash", || sim.world_hash());
     println!("preview_fullscale hash: {hash}");
-    assert_eq!(hash, 15_260_910_622_935_976_307);
+    // Re-recorded in economy-flow Task 8a: the markets section grew by the consigned columns (version 3).
+    assert_eq!(hash, 3_386_263_667_949_229_923);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

@@ -38,10 +38,7 @@ impl PurseState {
     }
 }
 
-/// C# `SimulationConfig.TraderOffer(int)`: the spread is truncated to int.
-pub fn trader_offer(spread: Fx, price: i32) -> i32 {
-    price - spread.mul_int(i64::from(price)) as i32
-}
+pub use crate::economy::markets::trader_offer;
 
 impl Bank<'_> {
     /// Deposits, warehouse cargo, the cart at a lender's branch, the ship, shares and land, then

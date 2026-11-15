@@ -108,16 +108,18 @@ fn income_tax_is_collected_yearly() {
 fn income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends() {
     let mut sim = build_sample(&[]);
     step(&mut sim);
-    let npc: Vec<usize> = {
-        let f = sim.context().world.get::<FacilityTable>();
-        (0..f.count())
-            .filter(|&i| f.owner[i] == OWNER_NPC)
-            .collect()
-    };
-    let (gain, loss) = (npc[0], *npc.last().unwrap());
     while !sim.context().clock().is_new_year() {
         step(&mut sim);
     }
+    // Picked at the year's end: with the traders' float kept up (consignment, economy-flow 12.2)
+    // lenders may have seized the facility that was first in the table at the start.
+    let npc: Vec<usize> = {
+        let f = sim.context().world.get::<FacilityTable>();
+        (0..f.count())
+            .filter(|&i| f.owner[i] == OWNER_NPC && f.level[i] > 0)
+            .collect()
+    };
+    let (gain, loss) = (npc[0], *npc.last().unwrap());
     let world = &mut sim.context_mut().world;
     let books = world.get_mut::<IncomeTaxState>();
     books.facility_start[gain] = 1_000;

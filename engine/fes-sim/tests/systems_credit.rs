@@ -526,6 +526,24 @@ fn selling_a_bill_keeps_the_coins() {
     assert_eq!(before, surplus(&sim));
 }
 
+/// Keeps the traders' floats short, as they were before home surplus went on consignment (economy-flow
+/// 12.2): what a float holds above a little goes to the households of its nation's first node, so
+/// producers are paid short and bills are issued. The coins only move.
+fn drain_floats(sim: &mut Simulation) {
+    let world = &mut sim.context_mut().world;
+    let nations = world.get::<fes_sim::agents::PurseState>().nation_count;
+    for p in 0..nations {
+        let purses = world.get_mut::<fes_sim::agents::PurseState>();
+        let excess = purses.float[p] - 2_000;
+        if excess <= 0 {
+            continue;
+        }
+        purses.float[p] -= excess;
+        let node = purses.nation_nodes[p][0] as usize;
+        world.get_mut::<fes_sim::economy::HouseholdCash>().cash[node] += excess;
+    }
+}
+
 #[test]
 fn credit_conserves_coins() {
     let mut sim = build_with(&[
@@ -539,6 +557,7 @@ fn credit_conserves_coins() {
         "lod.mode,1",
     ]);
     for t in 0..6 * 52 {
+        drain_floats(&mut sim);
         sim.step().unwrap();
         for c in 0..continent_count(&sim) {
             let supply = sim

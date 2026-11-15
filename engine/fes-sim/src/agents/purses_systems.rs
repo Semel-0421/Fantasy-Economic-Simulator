@@ -60,7 +60,9 @@ impl System for HouseholdSpendingSystem {
     }
 }
 
-/// `agents.home_surplus`.
+/// `agents.home_surplus`: the traders' float pays the households what their consigned units earned
+/// when they sold (as far as it holds), then the households' uneaten home-grown goods go to their
+/// market on consignment (economy-flow spec 12.2): the float pays nothing for them now.
 pub struct HomeSurplusSystem;
 
 impl System for HomeSurplusSystem {
@@ -87,53 +89,42 @@ impl System for HomeSurplusSystem {
                 )
             };
             for cell in start..start + count {
-                sell_if_grown(ctx, node, cell);
+                pay_owed(ctx, node, cell);
+                consign_if_grown(ctx, cell);
             }
         }
         Ok(())
     }
 }
 
-fn sell(ctx: &mut SimContext, node: usize, cell: usize) {
-    let db = &ctx.services.database;
-    let (price, good) = {
-        let m = ctx.world.get::<MarketStore>();
-        (m.price[cell], m.cell_good[cell] as usize)
-    };
-    // C# `TraderOffer(int)`: the spread is truncated to int.
-    let offer = price - db.config.trader_spread.mul_int(i64::from(price)) as i32;
-    let preserved = db.goods[good].traits.is_preserved;
-    let grown = ctx.world.get::<HouseholdCash>().home_grown[cell];
-    let purses = ctx.world.get::<PurseState>();
-    let float = purses.float[purses.node_float[node] as usize];
-    // C# `Sellable`: no price sells everything; else as many as the float pays for.
-    let sold = if offer <= 0 {
-        grown
-    } else {
-        grown.min((float.max(0) / i64::from(offer)).min(i64::from(i32::MAX)) as i32)
-    };
-    ctx.world.get_mut::<HouseholdCash>().home_grown[cell] =
-        if preserved { grown - sold } else { 0 };
-    if sold == 0 {
+/// The float pays the owed coins of the cell's households, no more than it holds; the rest waits.
+fn pay_owed(ctx: &mut SimContext, node: usize, cell: usize) {
+    let owed = ctx.world.get::<MarketStore>().consigned_owed[cell];
+    if owed <= 0 {
         return;
     }
-    let supply = &mut ctx.world.get_mut::<MarketStore>().supply[cell];
-    *supply = supply.wrapping_add(sold);
-    let value = i64::from(sold) * i64::from(offer);
     let purses = ctx.world.get_mut::<PurseState>();
     let float_index = purses.node_float[node] as usize;
-    purses.float[float_index] -= value;
+    let paid = owed.min(purses.float[float_index].max(0));
+    if paid == 0 {
+        return;
+    }
+    purses.float[float_index] -= paid;
+    ctx.world.get_mut::<MarketStore>().consigned_owed[cell] -= paid;
     let nodes = ctx.services.get::<NodeTable>();
     let at = if nodes.absorbed() {
         nodes.core[node] as usize
     } else {
         node
     };
-    ctx.world.get_mut::<HouseholdCash>().cash[at] += value;
+    ctx.world.get_mut::<HouseholdCash>().cash[at] += paid;
 }
 
-fn sell_if_grown(ctx: &mut SimContext, node: usize, cell: usize) {
-    if ctx.world.get::<HouseholdCash>().home_grown[cell] > 0 {
-        sell(ctx, node, cell);
+fn consign_if_grown(ctx: &mut SimContext, cell: usize) {
+    let grown = ctx.world.get::<HouseholdCash>().home_grown[cell];
+    if grown <= 0 {
+        return;
     }
+    ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 0;
+    ctx.world.get_mut::<MarketStore>().consign(cell, grown);
 }

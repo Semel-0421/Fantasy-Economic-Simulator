@@ -400,12 +400,19 @@ fn the_lender_is_paid_a_fee_each_week() {
     );
     let deposit = sim.world().get::<BankState>().player_deposit[nation as usize];
     let config = sim.context().services.database.config.clone();
-    let fee = config.short_fee.mul_int(20 * share_price_of(&sim, f)) / 52;
+    // The lender may lend fewer than 20 shares: the fee follows the shares actually shorted.
+    let shorted = i64::from(sim.world().get::<ShortTable>().held(false, f as i32));
+    let fee = config.short_fee.mul_int(shorted * share_price_of(&sim, f)) / 52;
     let interest = config.deposit_interest_per_year.mul_int(deposit) / 52;
     assert!(fee > 0, "price {} fee {}", share_price_of(&sim, f), fee);
+    let reserve0 = sim.world().get::<BankState>().reserve[nation as usize];
     sim.step().expect("step");
+    eprintln!(
+        "RESERVE {reserve0} -> {}",
+        sim.world().get::<BankState>().reserve[nation as usize]
+    );
     let paid = deposit + interest - sim.world().get::<BankState>().player_deposit[nation as usize];
-    assert!(paid >= fee / 2, "a week's fee left the deposit");
+    assert!(paid >= fee / 2, "a week's fee left the deposit: paid {paid} fee {fee} deposit {deposit} interest {interest} after {} price {}", sim.world().get::<BankState>().player_deposit[nation as usize], share_price_of(&sim, f));
     assert!(paid < fee * 2, "no more than about a week's fee");
 }
 

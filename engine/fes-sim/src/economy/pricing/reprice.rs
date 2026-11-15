@@ -13,6 +13,8 @@ pub struct PriceParams {
     pub anchor_raw: i64,
     pub stock_pressure_raw: i64,
     pub min_price: i32,
+    /// The traders' spread, which the households' consigned units are paid less (spec 12.2).
+    pub spread: Fx,
 }
 
 impl PriceParams {
@@ -23,6 +25,7 @@ impl PriceParams {
             anchor_raw: c.price_anchor_rate.raw(),
             stock_pressure_raw: c.stock_pressure.raw(),
             min_price: c.min_price,
+            spread: c.trader_spread,
         }
     }
 }
@@ -193,6 +196,9 @@ impl Reprice {
             0
         };
         let m = &mut *b.markets;
+        // What leaves the cell in this step is `min(demand, supply + stock)`; consigned units go first.
+        let available = i64::from(m.supply[c]) + i64::from(m.stock[c]);
+        m.sell_out(c, i64::from(m.demand[c]).min(available), self.params.spread);
         let mut cell = PriceCell {
             price: m.price[c],
             prev_price: m.prev_price[c],
@@ -215,6 +221,8 @@ impl Reprice {
         m.stock[c] = cell.stock;
         m.supply[c] = cell.supply;
         m.demand[c] = cell.demand;
+        // Units that left through paths that never took demand cannot stay consigned.
+        m.consigned[c] = m.consigned[c].min(i64::from(cell.stock));
         paid
     }
 }

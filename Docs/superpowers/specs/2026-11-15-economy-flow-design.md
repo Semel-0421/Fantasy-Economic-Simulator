@@ -1,6 +1,6 @@
 # Economy flow design: the request board
 
-Date: 2026-11-15. Status: approved by the user on 2026-11-15. Korean copy: `2026-11-15-economy-flow-design.ko.md`.
+Date: 2026-11-15. Status: approved by the user on 2026-11-15; section 12 amendment approved 2026-11-16. Korean copy: `2026-11-15-economy-flow-design.ko.md`.
 
 **[User]** marks the user's decisions; **[Call]** marks the planner's proposals.
 
@@ -236,3 +236,60 @@ as if it had been running and the first deliveries have time to arrive.
 - OpenTTD cargo distribution: https://wiki.openttd.org/en/Manual/Passenger%20and%20cargo%20distribution
 - Spatial price equilibrium (Nagurney lecture): https://supernet.isenberg.umass.edu/courses/OIM413-Fall2018/OIM413lecture12.pdf
 - Spatial modeling in transportation (UVA): https://economics.virginia.edu/sites/economics.as.virginia.edu/files/2025-04/spatial-modeling-in-transportation.pdf
+
+## 12. Amendment 2026-11-16: money and distribution **[User: as recommended]**
+
+Task 8 tuning could not meet section 9. A measured diagnosis (planner workspace `diagnosis-distribution.md`) found
+causes that no config value reaches. These rules are added; everything above still holds unless named here.
+
+### 12.1 What was measured
+
+- The traders' float (one per nation) is 0 from week 5 to the end in seeds 1-3, at the Task-8 config and at the
+  original one. The home-surplus sale (DEC-117/118) pays the households' uneaten home-grown goods out of the float:
+  2.1M coins in week 0. Village households end up holding 7-11M against about 15k of wishes a week. Producers and
+  merchants who sell to traders are paid from the float, so they are paid 20-50% of their sales and merchants cannot
+  sell raws at all.
+- Village raws are sold into the village's own cell (DEC-016 layout), where nothing uses them: price at the floor (3),
+  thousands in stock, one road hop from cities paying 34-74. City merchants do not search village stock.
+- The trader spread is a no-trade band of 1/(1 - spread): 1.33x at 250, 2.5x at 600.
+- Hand tools: 2 toolsmiths (core-only) make about 16 a week against about 130 needed. Each Primary buys its aid only
+  from its village cell, while the toolsmith's stock sits in its city at 19 coins. Aid lines never post requests, and
+  hand tools are licensed, so 80% of merchants may not carry them.
+- The year 4-5 bankruptcy wave follows from the above: facilities run at a loss on paid-short sales and live on group
+  top-ups, which run out together.
+
+### 12.2 Home surplus is sold on consignment **[User: as recommended]**
+
+- The households' uneaten home-grown goods go into their market's stock as a consigned share owned by the node's
+  households. The float pays nothing when they arrive.
+- When the cell sells (to households, merchants or facilities), units come from the consigned share first. The buyer
+  pays as today; the households get the trader offer for those units (price less the traders' spread) and the float
+  keeps the spread.
+- Spoilage takes consigned and traders' stock in proportion. Saved per cell.
+
+### 12.3 Village raws sell at the market town **[User: as recommended]**
+
+- A facility's output goes to its own node's cell only when something at that node uses the good (household demand,
+  or an input or aid line of a facility there). Otherwise it goes to the nearest ancestor's cell that carries the good
+  (normally the parent city), and the producer pays the road's per-unit charge for the hop(s).
+- Layout: a city carries every good its villages produce for sale. Village cells for goods nobody in the village uses
+  are no longer required by DEC-016 (specialty effects on production stay).
+
+### 12.4 Inputs and aids reach up the chain; aids post requests; tools are common **[User: as recommended]**
+
+- An input or aid line uses its store, then its own cell, then each ancestor's cell in order (DEC-004 reads "own node
+  and its ancestors" for the stock actually used, not only the cell first resolved). The all-or-nothing rule counts all
+  of them together.
+- Aid lines post requests like input lines (section 6.2-6.3), with the quantity that tops the aid store up to
+  `store_weeks` of the line's need.
+- Catalogue: `toolsmith` is no longer core-only; `hand_tools` loses the `licensed` tag. Toolsmith count follows the
+  normal spawn rules; Task 8 tuning checks supply against Primary need.
+
+### 12.5 Trader spread back to its earlier value **[User: as recommended]**
+
+- `markets.trader_spread_permille` returns to 250. Task 8's carrier counts return to 8/6/2 before re-tuning.
+
+### 12.6 Success test
+
+Section 9 is unchanged. After 12.2-12.5 are built, Task 8's tuning reruns with a fresh budget of 12 runs.
+

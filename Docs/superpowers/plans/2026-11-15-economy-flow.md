@@ -261,3 +261,61 @@ Tuning budget: at most 12 tuning runs (each run = the three 30-year seeds).
 
 - [ ] **Step 1:** All gates, bench, `npm run test:ui`.
 - [ ] **Step 2:** Report: economy_health numbers per seed, bench numbers, scenario start times, re-recorded fixtures per task, anything left for step 3b.
+
+---
+
+## Amendment tasks (spec section 12, approved 2026-11-16)
+
+Task 8 (26c1b66) spent its budget without meeting section 9. A diagnosis found rule causes (spec 12.1). Tasks 8a-8c
+build spec 12.2-12.4; Task 8d reruns the tuning. Tasks 9 and 10 follow unchanged. Global constraints apply to all.
+
+### Task 8a: Home surplus on consignment (spec 12.2)
+
+**Files:** `engine/fes-sim/src/agents/purses_systems.rs` (home surplus), market stock/sale paths in
+`engine/fes-sim/src/economy/` and `agents/` (where units leave a cell), the markets component (saved consigned share,
+version bump), `Docs/GDD/03_Decisions.md` (note on DEC-117/118), `Docs/GDD/systems/SYS_MARKETS.md`.
+**Test:** `engine/fes-sim/tests/consignment.rs`
+
+**Interfaces:** per market cell `consigned: i64` (units owned by the node's households, saved); a helper used by every
+sale out of a cell that takes consigned units first and pays the node's households the trader offer for them.
+
+- [ ] **Step 1: Failing tests:** `surplus_arrival_costs_the_float_nothing`; `sale_pays_households_for_consigned_units_first`; `spoilage_takes_consigned_in_proportion`; `float_stays_positive_for_thirty_years` (free mode seed 1, the national floats never hit 0 after week 5); `money_is_conserved_with_consignment`; `save_load_keeps_consigned`.
+- [ ] **Step 2:** Run; expect failures.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Engine gate; re-record fixtures; report economy_health (it asserts only what passed in Task 8). Commit: `Markets: home surplus on consignment`.
+
+### Task 8b: Village raws sell at the market town (spec 12.3)
+
+**Files:** `engine/fes-sim/src/agents/production/lines.rs` (output cell choice), `engine/fes-sim/src/economy/layout.rs`
+(cities carry their villages' sale goods; village cells only where used), production output path (per-unit charge),
+`Docs/GDD/03_Decisions.md` (note on DEC-016), `Docs/GDD/systems/SYS_PRODUCTION.md`.
+**Test:** `engine/fes-sim/tests/output_market.rs`
+
+**Interfaces:** output line cell = own node's cell if a user of the good is at the node (household demand > 0, or an
+input/aid line of a facility at the node), else the nearest ancestor's cell carrying the good; the producer pays the
+route per-unit charge × units for each hop.
+
+- [ ] **Step 1: Failing tests:** `village_grain_sells_at_the_parent_city`; `village_good_used_locally_stays_local`; `producer_pays_the_hop_charge`; `city_carries_its_villages_sale_goods`.
+- [ ] **Step 2:** Run; expect failures.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Engine gate; re-record fixtures (layout changes the world); report economy_health. Commit: `Production: village raws sell at the market town`.
+
+### Task 8c: Inputs and aids reach up the chain; aids post requests; tools are common (spec 12.4)
+
+**Files:** `engine/fes-sim/src/agents/production/job.rs` (`inputs_in_stock`, `try_aids`, `use_input`: own cell then
+ancestors), `engine/fes-sim/src/agents/requests/post.rs` (aid lines post), `data/free/goods.csv` and
+`data/fullscale/goods.csv` (`hand_tools` without `licensed`), `data/*/facilities.csv` (`toolsmith` not core-only),
+`Docs/GDD/systems/SYS_PRODUCTION.md`.
+**Test:** `engine/fes-sim/tests/input_reach.rs`
+
+- [ ] **Step 1: Failing tests:** `aid_buys_from_the_city_when_the_village_is_empty`; `input_reach_keeps_all_or_nothing`; `aid_line_posts_a_request`; `hand_tools_are_not_licensed`; `toolsmiths_spawn_outside_the_core`.
+- [ ] **Step 2:** Run; expect failures.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Engine gate; re-record fixtures; report economy_health and hand-tools supply vs Primary need. Commit: `Production: inputs and aids reach up the chain; tools are common`.
+
+### Task 8d: Rerun the tuning (spec 12.5, section 9)
+
+Same as Task 8, starting from `markets.trader_spread_permille` 250 and carriers `merchants.region/city/village`
+8/6/2 (undo 26c1b66's config and the test overrides it added), with a fresh budget of 12 tuning runs. The
+`economy_health` test asserts every criterion that passes; update DEC-138 with the final values and the amendment.
+Commit: `Balance: rerun after the money and distribution fixes`.

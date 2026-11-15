@@ -140,3 +140,4 @@ See SYS-STATE-ECONOMY (DEC-070, DEC-071). Measured income per head is after the 
   its bank), with a margin in the deposit that a rising price calls (DEC-133).
 - [Confirmed] Land under houses earns rent, part of a plot's value; groups list their shares on a dear exchange and
   buy them back on a cheap one (DEC-134).
+- [Draft] Consigned surplus is capped by sales (economy-flow spec 12.2): a cell's consigned stock may not exceed `request.store_weeks` weeks of the buyers' demand at its last price step (`MarketStore.weekly_demand`, the step's demand divided by the turns it covered, saved per cell; `economy.markets` version 4, older saves read 0 and consign nothing until the cell steps). Home surplus beyond the cap is eaten or spoiled at home: no goods are made and no coins move.

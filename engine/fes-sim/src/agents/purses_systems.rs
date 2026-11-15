@@ -120,11 +120,20 @@ fn pay_owed(ctx: &mut SimContext, node: usize, cell: usize) {
     ctx.world.get_mut::<HouseholdCash>().cash[at] += paid;
 }
 
+/// The surplus joins the market only up to `request.store_weeks` of the cell's weekly demand at
+/// its last price step; the rest is eaten or spoiled at home: no goods are made, no coins move.
 fn consign_if_grown(ctx: &mut SimContext, cell: usize) {
     let grown = ctx.world.get::<HouseholdCash>().home_grown[cell];
     if grown <= 0 {
         return;
     }
     ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 0;
-    ctx.world.get_mut::<MarketStore>().consign(cell, grown);
+    let weeks = i64::from(ctx.services.database.config.request_store_weeks);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cap = weeks * i64::from(markets.weekly_demand[cell]);
+    let room = (cap - markets.consigned[cell]).max(0);
+    let put = i64::from(grown).min(room);
+    if put > 0 {
+        markets.consign(cell, put as i32);
+    }
 }

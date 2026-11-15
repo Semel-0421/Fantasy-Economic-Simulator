@@ -36,7 +36,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     println!("preview_fullscale hash: {hash}");
     // Re-recorded in economy-flow Task 8a: the markets section grew by the consigned columns (version 3).
     // Re-recorded in Task 8b: village raws sell at the town, so the full-scale world's layout and stocks changed.
-    assert_eq!(hash, 1_541_895_816_600_955_052);
+    // Re-recorded in Task 8c: the cap on consigned surplus (markets version 4) changed the trajectory.
+    assert_eq!(hash, 1_362_573_293_051_566_267);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

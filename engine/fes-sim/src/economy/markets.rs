@@ -1,4 +1,4 @@
-//! Sparse structure-of-arrays market state (C# `MarketStore`, section `economy.markets`, version 3)
+//! Sparse structure-of-arrays market state (C# `MarketStore`, section `economy.markets`, version 4)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::world::{Component, NodeTable};
@@ -35,6 +35,9 @@ pub struct MarketStore {
     /// Per cell: coins the traders' float owes the node's households for consigned units that sold,
     /// paid by `agents.home_surplus` as the float allows.
     pub consigned_owed: Vec<i64>,
+    /// Per cell: units buyers wanted a week at its last price step (demand over the turns it
+    /// covered); the households' consigned surplus is capped at a few weeks of it (spec 12.2).
+    pub weekly_demand: Vec<i32>,
 }
 
 /// C# `SimulationConfig.TraderOffer(int)`: the price less the traders' spread, truncated to int.
@@ -63,6 +66,7 @@ impl MarketStore {
             input_bid: vec![0; cell_count],
             consigned: vec![0; cell_count],
             consigned_owed: vec![0; cell_count],
+            weekly_demand: vec![0; cell_count],
         }
     }
 
@@ -140,7 +144,7 @@ impl Component for MarketStore {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -152,6 +156,7 @@ impl Component for MarketStore {
         write_i32s(w, &self.input_bid);
         write_i64s(w, &self.consigned);
         write_i64s(w, &self.consigned_owed);
+        write_i32s(w, &self.weekly_demand);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -168,6 +173,12 @@ impl Component for MarketStore {
         } else {
             self.consigned.fill(0);
             self.consigned_owed.fill(0);
+        }
+        // Saves before version 4 know no demand history: nothing may be consigned until a step.
+        if version >= 4 {
+            read_i32s(r, &mut self.weekly_demand)?;
+        } else {
+            self.weekly_demand.fill(0);
         }
         Ok(())
     }

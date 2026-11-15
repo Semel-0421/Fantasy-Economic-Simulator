@@ -199,6 +199,7 @@ impl Reprice {
         // What leaves the cell in this step is `min(demand, supply + stock)`; consigned units go first.
         let available = i64::from(m.supply[c]) + i64::from(m.stock[c]);
         m.sell_out(c, i64::from(m.demand[c]).min(available), self.params.spread);
+        m.weekly_demand[c] = m.demand[c] / self.level_elapsed[level].max(1);
         let mut cell = PriceCell {
             price: m.price[c],
             prev_price: m.prev_price[c],

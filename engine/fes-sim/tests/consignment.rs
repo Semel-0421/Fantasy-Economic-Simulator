@@ -48,6 +48,8 @@ fn surplus_arrival_costs_the_float_nothing() {
     let cash_at = {
         let w = &mut sim.context_mut().world;
         w.get_mut::<HouseholdCash>().home_grown[cell] = 500;
+        // Buyers want 125 a week: four weeks of it (500) may be consigned.
+        w.get_mut::<MarketStore>().weekly_demand[cell] = 125;
         let m = w.get::<MarketStore>();
         (m.supply[cell], m.consigned[cell])
     };
@@ -68,6 +70,61 @@ fn surplus_arrival_costs_the_float_nothing() {
     assert_eq!(0, sim.world().get::<HouseholdCash>().home_grown[cell]);
     assert_eq!(0, m.consigned_owed[cell]);
     let _ = node;
+}
+
+#[test]
+fn consigned_surplus_is_capped_by_sales() {
+    let mut sim = build_sample(&[]);
+    let (_, cell) = village_cell(&sim);
+    let weeks = i64::from(sim.context().services.database.config.request_store_weeks);
+    {
+        let w = &mut sim.context_mut().world;
+        w.get_mut::<MarketStore>().weekly_demand[cell] = 10;
+        w.get_mut::<HouseholdCash>().home_grown[cell] = 500;
+    }
+    let (cash, floats_before) = (
+        sim.world().get::<HouseholdCash>().cash.clone(),
+        floats(&sim),
+    );
+    let supply = sim.world().get::<MarketStore>().supply[cell];
+    HomeSurplusSystem.execute(sim.context_mut()).expect("cap");
+    let m = sim.world().get::<MarketStore>();
+    assert_eq!(
+        weeks * 10,
+        m.consigned[cell],
+        "four weeks of sales, no more"
+    );
+    assert_eq!(supply + (weeks * 10) as i32, m.supply[cell]);
+    assert_eq!(0, sim.world().get::<HouseholdCash>().home_grown[cell]);
+    assert_eq!(
+        cash,
+        sim.world().get::<HouseholdCash>().cash,
+        "no coins move"
+    );
+    assert_eq!(floats_before, floats(&sim));
+
+    // Already at the cap: more surplus is eaten or spoiled, nothing joins the market.
+    sim.context_mut()
+        .world
+        .get_mut::<HouseholdCash>()
+        .home_grown[cell] = 300;
+    HomeSurplusSystem.execute(sim.context_mut()).expect("cap");
+    let m = sim.world().get::<MarketStore>();
+    assert_eq!(weeks * 10, m.consigned[cell]);
+    assert_eq!(supply + (weeks * 10) as i32, m.supply[cell]);
+
+    // No sales at all: nothing is consigned.
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    m.weekly_demand[cell] = 0;
+    m.consigned[cell] = 0;
+    sim.context_mut()
+        .world
+        .get_mut::<HouseholdCash>()
+        .home_grown[cell] = 300;
+    let before = sim.world().get::<MarketStore>().supply[cell];
+    HomeSurplusSystem.execute(sim.context_mut()).expect("cap");
+    assert_eq!(0, sim.world().get::<MarketStore>().consigned[cell]);
+    assert_eq!(before, sim.world().get::<MarketStore>().supply[cell]);
 }
 
 #[test]

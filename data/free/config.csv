@@ -91,9 +91,9 @@ merchants.risk_aversion,4
 # Fewer merchants (DEC-086), most of them in the towns, where the goods are (DEC-095).
 merchants.continent,2
 merchants.nation,2
-merchants.region,8
-merchants.city,6
-merchants.village,2
+merchants.region,12
+merchants.city,12
+merchants.village,4
 merchants.join_permille,300
 # Strategic grants and take-or-pay supply contracts (DEC-087).
 state.strategic_subsidy_permille,200
@@ -130,7 +130,7 @@ merchants.judge_coin_units,20
 merchants.port_crossers,1
 bank.international_balance,1
 # Traders pay sellers the price less their margin and spend what they hold beyond eight weeks of trade; far flows pay carriers their margin as wages (DEC-098).
-markets.trader_spread_permille,250
+markets.trader_spread_permille,600
 traders.float_keep_weeks,8
 merchants.flow_wage_permille,1000
 # Bills for what traders cannot pay, government and corporate bonds on idle money, groups keeping their facilities in working cash (DEC-097).

@@ -674,7 +674,13 @@ fn player_commands_are_plain_data() {
 #[test]
 fn the_asking_price_follows_what_a_facility_earns() {
     use fes_sim::agents::production::lines::find_nearest_market;
-    let mut sim = build_sample(&[]);
+    // The spread before the Task 8 balance, which the asking price is checked against.
+    let mut sim = build_sample(&[
+        "markets.trader_spread_permille,250",
+        "merchants.region,8",
+        "merchants.city,6",
+        "merchants.village,2",
+    ]);
     let f = for_sale(&sim, false);
     let (cell, value, quantity) = {
         let ctx = sim.context();

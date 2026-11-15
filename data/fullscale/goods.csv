@@ -64,7 +64,7 @@ resonance_horn,household,product,4,luxury,consumer,700,3,6,6,0
 stitching_engine,household,product,4,luxury,consumer,1021,3,10,8,0
 gear_cycle,vehicle,product,4,luxury,consumer,1021,3,12,10,0
 vigor_tonic,drink,product,4,luxury,consumer|licensed,118,4,2,2,0
-hand_tools,tools,product,1,,capital|licensed,120,0,6,4,0
+hand_tools,tools,product,1,,capital,120,0,6,4,0
 barrels,tools,product,1,,capital,79,0,8,8,0
 cart,vehicle,product,1,,capital|made_to_order,163,0,40,30,0
 mill_gear,tools,product,2,,capital,150,0,8,4,0

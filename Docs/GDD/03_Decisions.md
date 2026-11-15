@@ -1539,6 +1539,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   any input is short, the facility produces nothing that week (all or nothing).
 - Alternatives: scale output by the secured share (recommended, rejected) · no input limit (rejected) ·
   record inputs as demand only (rejected)
+- Amended 2026-11-16 (economy-flow spec 12.4): [Draft] "the nearest market that trades them" widens to the facility's own market and then each ancestor market that carries the good, nearest first, after its input store; the all-or-nothing rule counts the store and all of those cells together. Units from an ancestor pay the road's per-unit charge to the households of the facility's node. Aids (tools, seed) follow the same reach and post requests.
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md)
 
 ### DEC-003 NPC merchants trade by arbitrage with real cargo and travel time

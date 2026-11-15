@@ -118,7 +118,8 @@ fn player_actions_conserve_money() {
     let city = node(&sim, CITY);
     set_coins(&mut sim, city, 50_000);
     assert_conserved(&sim, "setup");
-    let tools = good(&sim, "hand_tools");
+    // Hand tools are a common good now (Task 8c); a precious specialty still needs a licence.
+    let licensed = good(&sim, "solith_jewellery");
     let grain = good(&sim, "grain");
     let facility = {
         let t = sim.world().get::<FacilityTable>();
@@ -153,7 +154,7 @@ fn player_actions_conserve_money() {
                 good: grain,
                 quantity: 1,
             }),
-            Box::new(BuyLicense { good: tools }),
+            Box::new(BuyLicense { good: licensed }),
             Box::new(FoundCompany {
                 headquarters: city,
                 focus: GuidanceAxis::Trade as u8,

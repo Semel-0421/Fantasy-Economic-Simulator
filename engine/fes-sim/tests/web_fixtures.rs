@@ -557,9 +557,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
         })
     };
     let board = sim.context_mut().world.get_mut::<RequestBoard>();
+    // The facilities' own requests are on the board already: the lot is of the first town request.
+    let first = board.len();
     board.push(request(2, node));
     board.push(request(5, node));
-    assert!(board.take_lot(0, PLAYER_GROUP, 5, 15, 0));
+    assert!(board.take_lot(first, PLAYER_GROUP, 5, 15, 0));
     views::requests(sim.context())
 }
 

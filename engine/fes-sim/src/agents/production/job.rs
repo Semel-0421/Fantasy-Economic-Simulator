@@ -35,6 +35,27 @@ pub struct JobParams {
     pub store_cap_weeks: i64,
 }
 
+/// What a facility's purchases cost: coins to the market's traders, and the road's per-unit charge
+/// for units bought from a market above its node (economy-flow 12.4).
+#[derive(Clone, Copy, Debug, Default)]
+struct Spend {
+    pay: i64,
+    haul: i64,
+}
+
+impl Spend {
+    fn total(self) -> i64 {
+        self.pay + self.haul
+    }
+}
+
+impl std::ops::AddAssign for Spend {
+    fn add_assign(&mut self, other: Spend) {
+        self.pay += other.pay;
+        self.haul += other.haul;
+    }
+}
+
 /// Output of a player-owned facility, stored in its warehouse after the job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerOutput {
@@ -126,22 +147,24 @@ impl ProductionJob<'_> {
         self.set_store_caps(f);
         let input_cost = self.input_cost(f, output);
         self.facility_input_cost[f] = input_cost;
-        let Some(mut cost) = self.inputs_in_stock(f, output) else {
+        let Some(mut spend) = self.inputs_in_stock(f, output) else {
             self.bid_for_inputs(f, output, input_cost);
             return;
         };
-        if cost > self.facility_cash[f] {
+        if spend.total() > self.facility_cash[f] {
             return;
         }
-        let (mut aided, has_aids, aid_cost) = self.try_aids(f, output, cost);
-        if cost + aid_cost > self.facility_cash[f] {
+        let (mut aided, has_aids, aid) = self.try_aids(f, output, spend.total());
+        if spend.total() + aid.total() > self.facility_cash[f] {
             aided = false;
         }
         if aided {
-            cost += aid_cost;
+            spend += aid;
         }
-        self.facility_cash[f] -= cost;
-        self.float[self.node_float[node] as usize] += cost;
+        // The traders are paid for the units; the road's charge goes to the households at the node.
+        self.facility_cash[f] -= spend.total();
+        self.float[self.node_float[node] as usize] += spend.pay;
+        self.facility_haul[f] += spend.haul;
         self.make_goods(f, output, detailed, aided, has_aids && !aided);
     }
 
@@ -189,12 +212,48 @@ impl ProductionJob<'_> {
         need - self.store.held(f, self.lines.good[k]).min(need)
     }
 
-    /// What `need` units cost at the cell's price; nothing when none are bought.
-    fn market_cost(&self, cell: i32, need: i64) -> i64 {
-        if need == 0 {
-            return 0;
+    /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
+    /// buy from after its store (12.4).
+    fn reach_stock(&self, k: usize) -> i64 {
+        let cell = self.lines.cell[k];
+        let own = if cell < 0 {
+            0
+        } else {
+            i64::from(self.stock[cell as usize]).max(0)
+        };
+        own + self
+            .lines
+            .reach(k)
+            .map(|(c, _)| i64::from(self.stock[c]).max(0))
+            .sum::<i64>()
+    }
+
+    /// What `need` units of line `k` cost: the own cell first, then each market above it, nearest
+    /// first, each as far as it holds. The caller has checked `reach_stock(k) >= need`.
+    fn spend_on(&self, k: usize, need: i64) -> Spend {
+        let mut spend = Spend::default();
+        self.draw(k, need, |cell, units, haul| {
+            spend.pay += units * i64::from(self.price[cell]);
+            spend.haul += units * i64::from(haul);
+        });
+        spend
+    }
+
+    /// Splits `need` units over line `k`'s cells in buying order, calling `each(cell, units, haul)`.
+    fn draw(&self, k: usize, need: i64, mut each: impl FnMut(usize, i64, i32)) {
+        let mut left = need;
+        let cell = self.lines.cell[k];
+        let own = (cell >= 0).then_some((cell as usize, 0));
+        for (c, haul) in own.into_iter().chain(self.lines.reach(k)) {
+            if left == 0 {
+                return;
+            }
+            let units = left.min(i64::from(self.stock[c]).max(0));
+            if units > 0 {
+                each(c, units, haul);
+                left -= units;
+            }
         }
-        need * i64::from(self.price[cell as usize])
     }
 
     fn units(&self, k: usize, output: Fx) -> i64 {
@@ -213,8 +272,8 @@ impl ProductionJob<'_> {
     }
 
     /// The cost of the required inputs, or `None` when one is short of stock or has no market.
-    fn inputs_in_stock(&self, f: usize, output: Fx) -> Option<i64> {
-        let mut cost = 0;
+    fn inputs_in_stock(&self, f: usize, output: Fx) -> Option<Spend> {
+        let mut cost = Spend::default();
         for k in self.input_range(f) {
             if self.lines.is_input[k] == AID_LINE {
                 continue;
@@ -224,10 +283,10 @@ impl ProductionJob<'_> {
             if need == 0 {
                 continue;
             }
-            if cell < 0 || i64::from(self.stock[cell as usize]) < need {
+            if cell < 0 || self.reach_stock(k) < need {
                 return None;
             }
-            cost += self.market_cost(cell, need);
+            cost += self.spend_on(k, need);
         }
         Some(cost)
     }
@@ -254,15 +313,15 @@ impl ProductionJob<'_> {
                 continue;
             }
             let need = self.market_need(f, k, output);
-            if need > 0 && i64::from(self.stock[cell as usize]) < need {
+            if need > 0 && self.reach_stock(k) < need {
                 self.bid(cell as usize, need);
             }
         }
     }
 
     /// Tools and seed, all or none (DEC-081): `(aided, has_aids, aid_cost)`.
-    fn try_aids(&mut self, f: usize, output: Fx, cost: i64) -> (bool, bool, i64) {
-        let (mut aided, mut has_aids, mut aid_cost) = (true, false, 0i64);
+    fn try_aids(&mut self, f: usize, output: Fx, cost: i64) -> (bool, bool, Spend) {
+        let (mut aided, mut has_aids, mut aid_cost) = (true, false, Spend::default());
         let may_bid = self.aids_are_worth_it(f, output, cost);
         for k in self.input_range(f) {
             if self.lines.is_input[k] != AID_LINE {
@@ -271,9 +330,9 @@ impl ProductionJob<'_> {
             has_aids = true;
             let cell = self.lines.cell[k];
             let need = self.market_need(f, k, output);
-            let short = need > 0 && (cell < 0 || i64::from(self.stock[cell as usize]) < need);
+            let short = need > 0 && (cell < 0 || self.reach_stock(k) < need);
             if !short {
-                aid_cost += self.market_cost(cell, need);
+                aid_cost += self.spend_on(k, need);
                 continue;
             }
             aided = false;
@@ -315,18 +374,28 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// The store goes first; only the rest is bought from the market.
+    /// The store goes first; only the rest is bought from the market, then from the markets above.
     fn use_input(&mut self, f: usize, k: usize, quantity: i64) {
         let taken = self.store.take(f, self.lines.good[k], quantity);
         let quantity = quantity - taken;
         if quantity == 0 {
             return;
         }
-        let cell = self.lines.cell[k] as usize;
-        // C# `Stock[cell] -= (int)quantity`: truncating and wrapping.
-        self.stock[cell] = self.stock[cell].wrapping_sub(quantity as i32);
-        self.supply[cell] = clamp(i64::from(self.supply[cell]) + quantity);
-        self.demand[cell] = clamp(i64::from(self.demand[cell]) + quantity);
+        let lines = self.lines;
+        let cell = lines.cell[k];
+        let own = (cell >= 0).then_some((cell as usize, 0));
+        let mut left = quantity;
+        for (c, _) in own.into_iter().chain(lines.reach(k)) {
+            let units = left.min(i64::from(self.stock[c]).max(0));
+            if units == 0 {
+                continue;
+            }
+            // C# `Stock[cell] -= (int)quantity`: truncating and wrapping.
+            self.stock[c] = self.stock[c].wrapping_sub(units as i32);
+            self.supply[c] = clamp(i64::from(self.supply[c]) + units);
+            self.demand[c] = clamp(i64::from(self.demand[c]) + units);
+            left -= units;
+        }
     }
 
     fn make_output(&mut self, f: usize, k: usize, quantity: i64, detailed: bool, unaided: bool) {
@@ -488,6 +557,7 @@ mod tests {
             up_modifier: vec![1],
             haul: vec![0],
             up_haul: vec![0],
+            ..Lines::default()
         };
         let p = JobParams {
             seed: 1,

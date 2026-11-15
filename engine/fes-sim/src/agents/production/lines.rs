@@ -36,6 +36,24 @@ pub struct Lines {
     pub haul: Vec<i32>,
     /// `haul` of the one-grade-higher good's market.
     pub up_haul: Vec<i32>,
+    /// Input and aid lines: the ancestor markets above the line's own cell that carry the good,
+    /// nearest first, as `reach_cell[reach_from[k]..reach_to[k]]` with the road's per-unit charge
+    /// from the facility's node in `reach_haul` (economy-flow 12.4). Empty for outputs.
+    pub reach_from: Vec<u32>,
+    pub reach_to: Vec<u32>,
+    pub reach_cell: Vec<i32>,
+    pub reach_haul: Vec<i32>,
+}
+
+impl Lines {
+    /// The ancestor cells line `k` may also buy from, nearest first: `(cell, haul per unit)`.
+    pub fn reach(&self, k: usize) -> impl Iterator<Item = (usize, i32)> + '_ {
+        let (from, to) = match (self.reach_from.get(k), self.reach_to.get(k)) {
+            (Some(&from), Some(&to)) => (from as usize, to as usize),
+            _ => (0, 0),
+        };
+        (from..to).map(|i| (self.reach_cell[i] as usize, self.reach_haul[i]))
+    }
 }
 
 /// The nearest market (the node, then its ancestors) trading `good`: `(market, cell)`.
@@ -104,6 +122,9 @@ fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, 
 fn facility_uses(db: &GameDatabase, facilities: &FacilityTable) -> HashSet<(i32, i32)> {
     let mut used = HashSet::new();
     for f in 0..facilities.count() {
+        if facilities.level[f] == 0 {
+            continue; // a closed facility buys nothing
+        }
         let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
         for line in recipe.inputs.iter().chain(&recipe.aids) {
             let own_output = recipe
@@ -147,6 +168,7 @@ impl Builder<'_> {
                 }
             };
             self.out.haul.push(haul);
+            self.add_reach(node, line.good, is_input.then_some(found).flatten());
             self.out.cell.push(found.map_or(-1, |(_, c)| c as i32));
             self.out.good.push(good);
             let modifier = match found {
@@ -165,6 +187,31 @@ impl Builder<'_> {
             });
             self.add_upgrade(node, line.good, specialty);
         }
+    }
+
+    /// The cell of `good` in `market` and the road charge from `node` to it, when it carries the
+    /// good and is within reach.
+    fn reachable_cell(&self, node: i32, market: i32, good: GoodId) -> Option<(i32, i32)> {
+        let cell = self.markets.try_find_cell(market as usize, good.0)?;
+        let cost = self.roads.cost(node, market)?;
+        Some((cell as i32, cost))
+    }
+
+    /// Records the ancestor cells an input or aid line may also buy from (none for an output,
+    /// `own` = None): every market above the one of the line's own cell that carries `good` and is
+    /// within road reach of `node`.
+    fn add_reach(&mut self, node: i32, good: GoodId, own: Option<(usize, usize)>) {
+        self.out.reach_from.push(self.out.reach_cell.len() as u32);
+        let mut market = own.map_or(-1, |(m, _)| self.nodes.parent[m]);
+        while market >= 0 {
+            let found = self.reachable_cell(node, market, good);
+            if let Some((cell, cost)) = found {
+                self.out.reach_cell.push(cell);
+                self.out.reach_haul.push(cost);
+            }
+            market = self.nodes.parent[market as usize];
+        }
+        self.out.reach_to.push(self.out.reach_cell.len() as u32);
     }
 
     fn add_upgrade(&mut self, node: i32, good: GoodId, specialty: bool) {

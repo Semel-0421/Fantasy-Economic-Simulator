@@ -1,14 +1,15 @@
 //! Facilities post requests (economy-flow spec 6.2, 6.3) and unfilled rewards rise.
 //!
-//! A facility posts for an input when its store holds less than `request.store_weeks` of the
-//! recipe's weekly need and the market of its own cell cannot cover a week of it (stock below the
-//! need), so the market comes first (spec 6.7) and the board covers the shortfall. It asks for
-//! what tops the store up to that many weeks, less what it already asked for.
+//! A facility posts for an input or an aid (tools, seed) when its store holds less than
+//! `request.store_weeks` of the recipe's weekly need and the market of its own cell cannot cover a
+//! week of it (stock below the need), so the market comes first (spec 6.7) and the board covers
+//! the shortfall. It asks for what tops the store up to that many weeks, less what it already
+//! asked for.
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::production::job::capacity_output;
-use crate::agents::production::lines::{Lines, INPUT_LINE};
+use crate::agents::production::lines::Lines;
 use crate::agents::production::lines_of;
 use crate::agents::{FacilityTable, InputStore};
 use crate::context::SimContext;
@@ -176,9 +177,9 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
         let f = f as usize;
         let facilities = ctx.world.get::<FacilityTable>();
         let markets = ctx.world.get::<MarketStore>();
-        let Some(k) = (lines.start[f]..lines.start[f + 1]).find(|&k| {
-            lines.is_input[k] == INPUT_LINE && lines.good[k] == q.good && lines.cell[k] >= 0
-        }) else {
+        let Some(k) = (lines.start[f]..lines.start[f + 1])
+            .find(|&k| lines.is_input[k] != 0 && lines.good[k] == q.good && lines.cell[k] >= 0)
+        else {
             continue;
         };
         let e = economics(db, facilities, markets, lines, f);
@@ -212,7 +213,7 @@ fn post_requests(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, turn: i
             f,
         );
         for k in lines.start[f]..lines.start[f + 1] {
-            if lines.is_input[k] == INPUT_LINE && lines.cell[k] >= 0 {
+            if lines.is_input[k] != 0 && lines.cell[k] >= 0 {
                 post_for_line(ctx, db, (lines, k), &e, (f, turn));
             }
         }

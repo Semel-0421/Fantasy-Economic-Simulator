@@ -54,7 +54,7 @@ lampworks,Tertiary,0,0,0,,,,lampworks_e3,lampworks_e4
 clockmaker,Tertiary,0,0,0,,,,clockmaker_e3,clockmaker_e4
 artifice_works,Tertiary,0,0,0,,,,,artifice_works_e4
 apothecary,Tertiary,0,0,0,,,,,apothecary_e4
-toolsmith,Tertiary,0,1,1,,toolsmith_e1,toolsmith_e2,toolsmith_e3,toolsmith_e4
+toolsmith,Tertiary,0,1,0,,toolsmith_e1,toolsmith_e2,toolsmith_e3,toolsmith_e4
 cooperage,Tertiary,0,1,1,,cooperage_e1,cooperage_e2,cooperage_e3,cooperage_e4
 cartwright,Tertiary,0,1,1,,cartwright_e1,cartwright_e2,cartwright_e3,cartwright_e4
 engine_works,Tertiary,0,1,1,,,,engine_works_e3,engine_works_e4

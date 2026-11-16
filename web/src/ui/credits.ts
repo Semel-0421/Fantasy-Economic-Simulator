@@ -14,7 +14,7 @@ export function renderCredits(root: HTMLElement, back: () => void): void {
     link.href = `licenses/${item.file}`;
     return el('li', {}, link);
   });
-  const art = [...availableFiles].some((file) => file.endsWith('.png'));
+  const art = [...availableFiles].some((file) => file !== 'ui/frame.png' && file.endsWith('.png'));
   const sound = [...availableFiles].some((file) => file.endsWith('.ogg'));
   const disclosure: HTMLElement[] = [];
   if (art) disclosure.push(el('p', { text: i18nText("credits.art-made-with-spritecook") }));

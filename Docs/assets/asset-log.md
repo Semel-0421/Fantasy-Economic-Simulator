@@ -1,6 +1,6 @@
 # 자산 원장과 AI 사용 공개 규칙
 
-이 원장은 심사 빌드용 **제작 예정 자산 51개**의 예약 경로를 기록한다. 아직 이미지·음악·효과음을 생성하거나 사용 증거를 확보하지 않았다. `예정`은 도구 사용 실적이 아니며 날짜의 `—`도 생성일을 뜻하지 않는다. 생성 후 한 행씩 실제 도구·모델/버전(확인 가능한 경우)·최종 프롬프트·수정 과정·날짜·증거 경로로 갱신한다. 같은 자산을 다시 만들면 notes에 이전 버전과 최종 채택본을 구분한다.
+이 원장은 심사 빌드용 자산의 계약 경로와 제작 상태를 기록한다. `ui-frame`은 고정 길드색으로 스크립트가 그린 PNG를 납품했으며 이미지 생성 모델을 사용하지 않았다. 나머지 `예정` 행은 도구 사용 실적이 아니며 날짜의 `—`도 생성일을 뜻하지 않는다. 생성 후 한 행씩 실제 도구·모델/버전(확인 가능한 경우)·최종 프롬프트·수정 과정·날짜·증거 경로로 갱신한다. 같은 자산을 다시 만들면 notes에 이전 버전과 최종 채택본을 구분한다.
 
 ## 공개 규칙과 도구별 수상 증거
 
@@ -35,7 +35,7 @@
 | `caravan-cart` | `web/public/assets/map/caravans/cart.png` | SpriteCook (예정) | [caravan-cart](art-list.md#caravan-cart)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/caravan-cart/generation.png` | 제작 예정; 증거 미확보 |
 | `caravan-boat` | `web/public/assets/map/caravans/boat.png` | SpriteCook (예정) | [caravan-boat](art-list.md#caravan-boat)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/caravan-boat/generation.png` | 제작 예정; 증거 미확보 |
 | `player-marker` | `web/public/assets/map/markers/player.png` | SpriteCook (예정) | [player-marker](art-list.md#player-marker)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/player-marker/generation.png` | 제작 예정; 증거 미확보 |
-| `ui-frame` | `web/public/assets/ui/frame.png` | SpriteCook (예정) | [ui-frame](art-list.md#ui-frame)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/ui-frame/generation.png` | 제작 예정; 증거 미확보 |
+| `ui-frame` | `web/public/assets/ui/frame.png` | Node.js script (code-drawn) | `node scripts/draw-frame.mjs`; fixed guild colours #2B2118 / #B07716 / #6B5135, 16 px border, transparent centre | 2026-11-17 | ? (script output; see frame PNG and draw-frame.test.mjs) | Delivered: 128x128 RGBA, deterministic; no image-generation model. Script authored by Codex. SHA-256 `eef0f78455d4bfb3aa0e5c498d5f7f8fb2365b7870de7d34047598ae438f5e16` |
 | `good-wheat` | `web/public/assets/goods/wheat.png` | SpriteCook (예정) | [good-wheat](art-list.md#good-wheat)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/good-wheat/generation.png` | 제작 예정; 증거 미확보 |
 | `good-barley` | `web/public/assets/goods/barley.png` | SpriteCook (예정) | [good-barley](art-list.md#good-barley)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/good-barley/generation.png` | 제작 예정; 증거 미확보 |
 | `good-iron_ore` | `web/public/assets/goods/iron_ore.png` | SpriteCook (예정) | [good-iron_ore](art-list.md#good-iron_ore)의 프롬프트; 생성 후 실제 편집 과정 추가 | — | `Docs/assets/evidence/good-iron_ore/generation.png` | 제작 예정; 증거 미확보 |

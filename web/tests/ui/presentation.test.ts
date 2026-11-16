@@ -15,6 +15,20 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); await server?.close(); });
 
 describe('presentation', () => {
+  it('keeps the code-drawn frame out of image-model credits', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(url); await page.waitForSelector('#credits');
+      await page.evaluate(`(async () => {
+        const { availableFiles } = await import('/src/assets/loader.ts');
+        availableFiles.clear(); availableFiles.add('ui/frame.png');
+      })()`);
+      await page.click('#credits');
+      const text = await page.locator('main').innerText();
+      expect(text).not.toContain('Art made with SpriteCook.');
+      expect(text).toContain('Art and sound: placeholders drawn in code.');
+    } finally { await page.close(); }
+  });
   it('switches tool credits automatically for a fake allowlisted present-file list', async () => {
     const page = await browser.newPage();
     try {

@@ -146,6 +146,22 @@ player's start". Test: `engine/fes-sim/tests/prehistory.rs`.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Engine gate; fixtures unchanged (default 0 weeks). Commit: `Start: prehistory before the player arrives`.
 
+### Task 5b: Request lookup by reach (performance)
+
+Found in Task 5: with the sized start, full-scale turns take about 2.3-2.8 s, 96% in `agents.merchants`, because
+`RequestBoard::visible_from` scans every board entry (13,549 at turn 2) for each merchant search and
+`RoadDistances::turns` scans its row linearly.
+
+**Files:** `engine/fes-sim/src/agents/requests/mod.rs` (an index of open requests by node, kept in step with post,
+reserve, close and compaction; not saved, rebuilt on load), `engine/fes-sim/src/world/road_distance.rs`
+(`turns` by binary search over a node-sorted row), `agents/requests/post.rs` (`find` by index).
+
+- `visible_from(node, ..)` walks `RoadDistances::within(node, max_turns)` and the index, and yields requests in the
+  same order as today (ascending board index), so every hash stays the same.
+- [ ] **Step 1: Failing tests:** `visible_from_matches_the_full_scan` (random-free sweep over many boards and nodes, same sequence as the old scan); `index_survives_compaction_and_load`.
+- [ ] **Step 2:** Implement; all fixtures unchanged (hash-preserving).
+- [ ] **Step 3:** Measure full-scale sized turns (avg/worst of turns 0-9, native) before and after; target < 1 s worst. Commit: `Requests: look up by road reach`.
+
 ### Task 6: History events
 
 **Files:** Create `engine/fes-sim/src/agents/start/history.rs` (component `world.history`: the planned and applied

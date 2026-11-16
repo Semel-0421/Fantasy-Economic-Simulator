@@ -117,9 +117,11 @@ button.link { min-height: 36px; padding: 0.15rem 0.3rem; border: none; backgroun
 a { color: var(--sea); text-underline-offset: var(--space-1); }
 button:hover:enabled { box-shadow: var(--pixel-border); }
 
-.good-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 24px; margin-inline-end: var(--space-2); vertical-align: middle; image-rendering: pixelated; }
+.good-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 24px; margin-inline-end: var(--space-2); vertical-align: middle; image-rendering: auto; }
 .good-chip { border: var(--border-width) solid var(--ink); background: var(--paper-dark); color: var(--ink); font-family: var(--font-display); line-height: 20px; text-align: center; }
 .good-chip::before { content: attr(data-initial); }
 .good-chip:is([data-category="crops"], [data-category="animal"], [data-category="fish"], [data-category="food"], [data-category="drink"]) { border-color: var(--forest); }
 .good-chip:is([data-category="metal"], [data-category="mineral"], [data-category="tools"], [data-category="power"]) { border-color: var(--sea); }
-.card, .dialog { border-image: var(--frame-image, none) 4 / 4px / 0 stretch; }
+.card, .dialog { border-image: var(--frame-image, none) 16 / 4px / 0 stretch; }
+
+img.good-icon { background: var(--parchment-dark); }

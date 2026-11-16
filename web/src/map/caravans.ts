@@ -1,7 +1,10 @@
 // Merchant caravans on the map (caravans view). While a week computes they move from the town they
 // left toward where they are going; when the new view arrives they settle at its positions. With
 // reduced motion they are drawn still. Only a fixed number are drawn, so a full-scale world stays light.
-import { Graphics } from 'pixi.js';
+import { Graphics, Sprite } from 'pixi.js';
+import { textures } from '../assets/loader';
+import { displaySize } from '../assets/manifest';
+import type { MapRoute } from './layout';
 import { WOOD, PAPER } from './colours';
 import type { Views } from '../sim/types';
 
@@ -40,14 +43,28 @@ export interface CaravanLayer {
 }
 
 /** `wrap`: the world's circumference; caravans are drawn on every copy of the wrapped world. */
-export function caravanLayer(points: Map<number, Point>, reducedMotion: () => boolean, changed: () => void = () => {}, wrap = 0): CaravanLayer {
+export function caravanLayer(points: Map<number, Point>, reducedMotion: () => boolean, changed: () => void = () => {}, wrap = 0, routes: MapRoute[] = []): CaravanLayer {
   const graphics = new Graphics();
   let list: Caravan[] = [];
+  const sprites: Sprite[] = [];
+  const sea = new Set(routes.filter((route) => route.terrain === 3).map((route) => [route.from, route.to].sort((a, b) => a - b).join(':')));
   let raf = 0;
   const draw = (progress: number): void => {
     const g = graphics.clear();
     const offsets = wrap ? [-wrap, 0, wrap] : [0];
-    for (const p of caravanPoints(list, points, progress, wrap)) for (const dx of offsets) g.rect(p.x + dx - 4, p.y - 4, 8, 8);
+    let used = 0;
+    caravanPoints(list, points, progress, wrap).forEach((p, i) => {
+      const c = list[i]!, id = sea.has([c.from, c.to].sort((a, b) => a - b).join(':')) ? 'caravan-boat' : 'caravan-cart';
+      const texture = textures.get(id);
+      for (const dx of offsets) {
+        if (!texture) { g.rect(p.x + dx - 4, p.y - 4, 8, 8); continue; }
+        if (!sprites[used]) sprites.push(graphics.addChild(new Sprite()));
+        const sprite = sprites[used++]!;
+        sprite.texture = texture; sprite.anchor.set(0.5); sprite.position.set(p.x + dx, p.y);
+        Object.assign(sprite, displaySize(id)); sprite.visible = true;
+      }
+    });
+    for (let i = used; i < sprites.length; i++) sprites[i]!.visible = false;
     g.fill({ color: WOOD, alpha: 0.85 }).stroke({ width: 1.5, color: PAPER });
     changed();
   };
@@ -58,7 +75,7 @@ export function caravanLayer(points: Map<number, Point>, reducedMotion: () => bo
   return {
     graphics,
     set(next) {
-      list = next;
+      list = next.filter((c) => points.has(c.from) && points.has(c.to)).slice(0, MAX_CARAVANS);
       if (!raf) draw(REST);
     },
     move(on) {

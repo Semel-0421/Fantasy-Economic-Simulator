@@ -74,12 +74,13 @@ describe('delivered asset validation', () => {
   it('accepts both RGBA bit depths, Adam7 and all five legal PNG filters', () => {
     for (const depth of [8,16]) for (const interlace of [0,1]) for (const filter of [0,1,2,3,4]) expect(() => checkPng(variantPng(depth,interlace,filter),'24x24')).not.toThrow();
   });
-  it('accepts exact RGBA PNGs and a one-pixel alpha edge; rejects size, colour, corruption and deep halos', () => {
+  it('accepts exact RGBA PNGs and a one-pixel alpha edge; rejects size, colour, corruption and accepts soft edges', () => {
     expect(() => checkPng(png(), '24x24')).not.toThrow();
     expect(() => checkPng(png(24, 6, (x, y) => x >= 3 && x < 21 && y >= 3 && y < 21 ? 255 : x >= 2 && x < 22 && y >= 2 && y < 22 ? 128 : 0), '24x24')).not.toThrow();
     expect(() => checkPng(png(23), '24x24')).toThrow(/size/i);
     expect(() => checkPng(png(24, 2), '24x24')).toThrow(/RGBA/i);
-    expect(() => checkPng(png(24, 6, (x, y) => x >= 3 && x < 21 && y >= 3 && y < 21 ? 255 : x >= 1 && x < 23 && y >= 1 && y < 23 ? 128 : 0), '24x24')).toThrow(/halo/i);
+    expect(() => checkPng(png(96, 6, (x, y) => x >= 12 && x < 84 && y >= 12 && y < 84 ? 255 : x >= 4 && x < 92 && y >= 4 && y < 92 ? 128 : 0), '96x96')).not.toThrow();
+    expect(() => checkPng(png(24), '96x96')).toThrow(/size/i);
     const corrupt = png(); corrupt[corrupt.length - 1] ^= 1;
     expect(() => checkPng(corrupt, '24x24')).toThrow(/CRC/i);
     expect(() => checkPng(png(28, 6, () => 255, 32), '28x32', true)).toThrow(/outside hex/i);
@@ -95,7 +96,7 @@ describe('delivered asset validation', () => {
   it('allowlists paths, reports every error, bounds file size and prints stable sha256 evidence', () => {
     const root = mkdtempSync(join(tmpdir(), 'fes-assets-'));
     try {
-      mkdirSync(join(root, 'goods')); writeFileSync(join(root, 'goods/bread.png'), png());
+      mkdirSync(join(root, 'goods')); writeFileSync(join(root, 'goods/bread.png'), png(96));
       writeFileSync(join(root, 'README.md'), 'Contract'); writeFileSync(join(root, 'present.json'), '[]');
       const valid = checkAssets(root); expect(valid.errors).toEqual([]); expect(valid.files[0].sha256).toMatch(/^[a-f0-9]{64}$/);
       writeFileSync(join(root, 'unknown.png'), png()); writeFileSync(join(root, 'goods/grain.png'), Buffer.alloc(200001));

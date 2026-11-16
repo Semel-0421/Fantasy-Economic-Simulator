@@ -1,4 +1,4 @@
-import { MANIFEST, goodAsset } from './manifest';
+import { MANIFEST, goodAsset, displaySize } from './manifest';
 import { textures } from './loader';
 import { el } from '../ui/dom';
 
@@ -30,7 +30,7 @@ export function goodIcon(key: string, name: string): HTMLElement {
     const img = el('img', { className: 'good-icon' });
     img.src = `assets/${MANIFEST[id]!.path}`;
     img.alt = '';
-    img.width = img.height = 24;
+    Object.assign(img, displaySize(id));
     return img;
   }
   const chip = el('span', { className: 'good-icon good-chip' });

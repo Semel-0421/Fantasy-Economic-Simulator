@@ -29,8 +29,8 @@ describe('living start', () => {
 
   it('reserves all five optional illustration slots', () => {
     for (const kind of ['crop-failure', 'worked-out-mine', 'new-road', 'boom']) {
-      expect(MANIFEST[`history-${kind}`]).toEqual({ path: `history/${kind.replaceAll('-', '_')}.png`, size: '24x24' });
+      expect(MANIFEST[`history-${kind}`]).toEqual({ path: `history/${kind.replaceAll('-', '_')}.png`, size: '96x96', display: '24x24' });
     }
-    expect(MANIFEST['loading-key']).toEqual({ path: 'ui/loading_key.png', size: '960x540' });
+    expect(MANIFEST['loading-key']).toEqual({ path: 'ui/loading_key.png', size: '960x540', display: '960x540' });
   });
 });

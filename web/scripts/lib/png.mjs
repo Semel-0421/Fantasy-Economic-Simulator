@@ -89,19 +89,11 @@ function decodeAlpha(raw, { width, height, depth }, { passes, dimensions }, pixe
   return alpha;
 }
 
-function hasOpaqueNeighbour(alpha, width, height, x, y, opaque) {
-  let adjacent = false;
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (x+dx >= 0 && x+dx < width && y+dy >= 0 && y+dy < height && alpha[(y+dy)*width+x+dx] === opaque) adjacent = true;
-  return adjacent;
-}
-
-function checkAlpha(alpha, { width, height, depth }, hex) {
-  const opaque = depth === 8 ? 255 : 65535;
+function checkAlpha(alpha, { width, height }, hex) {
+  if (!hex) return;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const value = alpha[y * width + x];
-    if (hex && value && Math.abs(x + 0.5 - 14) > Math.min(14, (16 - Math.abs(y + 0.5 - 16)) * 1.75)) fail(`PNG pixel outside hex at ${x},${y}`);
-    if (!value || value === opaque) continue;
-    if (!hasOpaqueNeighbour(alpha, width, height, x, y, opaque)) fail(`PNG semi-transparent halo exceeds 1 px at ${x},${y}`);
+    const halfWidth = Math.min(width / 2, (height / 2 - Math.abs(y + 0.5 - height / 2)) * width * 2 / height);
+    if (alpha[y * width + x] && Math.abs(x + 0.5 - width / 2) > halfWidth) fail(`PNG pixel outside hex at ${x},${y}`);
   }
 }
 

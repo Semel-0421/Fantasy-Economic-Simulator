@@ -1,6 +1,6 @@
 import { language, t } from '../i18n';
 import type { Views } from '../sim/types';
-import { MANIFEST } from '../assets/manifest';
+import { MANIFEST, displaySize } from '../assets/manifest';
 import { textures } from '../assets/loader';
 import { el } from './dom';
 
@@ -29,7 +29,7 @@ function eventIcon(event: Event): HTMLElement {
     const img = el('img', { className: 'history-icon good-icon' });
     img.src = `assets/${MANIFEST[id]!.path}`;
     img.alt = '';
-    img.width = img.height = 24;
+    Object.assign(img, displaySize(id));
     return img;
   }
   const chip = el('span', { className: 'history-icon good-icon good-chip' });

@@ -2,6 +2,7 @@
 // roads, rivers, place dots; and the hex grid) are baked into textures exactly one circumference wide
 // and shown as three copies side by side; whatever crosses the seam is drawn on both sides first.
 import { Container, Graphics, Rectangle, Sprite, type Renderer, type Texture } from 'pixi.js';
+import { displaySize } from '../assets/manifest';
 import { textures } from '../assets/loader';
 import { INK, PAPER, PAPER_DARK, WOOD, NATION_COLOURS, TERRAIN_COLOURS, HEX_TERRAIN_COLOURS, WATER } from './colours';
 import { axialToPixel, hexCorners, hexKey, neighbours, type Axial } from './hex';
@@ -53,8 +54,8 @@ interface Paint {
   at: (hex: Axial) => HexTile | undefined;
 }
 
-function addTerrainSprite(terrain: Container, texture: Texture, x: number, y: number): void {
-  const sprite = new Sprite(texture); sprite.anchor.set(0.5); sprite.position.set(x, y); sprite.width = 28; sprite.height = 32;
+function addTerrainSprite(terrain: Container, id: string, x: number, y: number): void {
+  const sprite = new Sprite(textures.get(id)); sprite.anchor.set(0.5); sprite.position.set(x, y); Object.assign(sprite, displaySize(id));
   terrain.addChild(sprite);
 }
 
@@ -82,8 +83,8 @@ function drawTileCopy(p: Paint, tile: HexTile, centre: { x: number; y: number },
   p.grid.poly(poly).stroke({ width: 0.7, color: INK, alpha: 0.18 });
   if (tile.nation >= 0) p.tints.poly(poly).fill({ color: p.nations.get(tile.nation)!, alpha: 0.12 });
   const texture = textures.get(`terrain-${tile.terrain}`);
-  if (texture) addTerrainSprite(p.terrain, texture, centre.x + dx, centre.y);
-  if (tile.road && textures.has('terrain-road-overlay')) addTerrainSprite(p.terrain, textures.get('terrain-road-overlay')!, centre.x + dx, centre.y);
+  if (texture) addTerrainSprite(p.terrain, `terrain-${tile.terrain}`, centre.x + dx, centre.y);
+  if (tile.road && textures.has('terrain-road-overlay')) addTerrainSprite(p.terrain, 'terrain-road-overlay', centre.x + dx, centre.y);
   drawBorders(p, tile, base, dx);
 }
 
@@ -163,7 +164,8 @@ export function drawEmblems(graphics: Graphics, map: MapData, layout: HexLayout,
   graphics.clear();
   const near = (x: number): number => x + layout.width * Math.round((centreX - x) / layout.width);
   for (const [id, sprite] of sprites) {
-    sprite.visible = visible.has(id); sprite.width = sprite.height = 24 / scale;
+    const size = displaySize(`town-${LEVELS[map.nodes[id]!.level]}`);
+    sprite.visible = visible.has(id); sprite.width = size.width / scale; sprite.height = size.height / scale;
     const p = layout.points.get(id);
     if (p) sprite.position.set(near(p.x), p.y);
   }

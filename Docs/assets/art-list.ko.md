@@ -58,7 +58,7 @@
 
 ### terrain-plains: plains ?? ??
 
-??: `map/terrain/plains.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/plains.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing quiet parchment grassland for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -68,7 +68,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing quiet parchment 
 
 ### terrain-forest: forest ?? ??
 
-??: `map/terrain/forest.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/forest.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing deep green woodland for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -78,7 +78,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing deep green woodl
 
 ### terrain-hills: hills ?? ??
 
-??: `map/terrain/hills.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/hills.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing low rolling ochre hills for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -88,7 +88,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing low rolling ochr
 
 ### terrain-mountain: mountain ?? ??
 
-??: `map/terrain/mountain.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/mountain.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing grey rocky mountains for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -98,7 +98,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing grey rocky mount
 
 ### terrain-water: water ?? ??
 
-??: `map/terrain/water.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/water.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing deep teal open water for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -108,7 +108,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing deep teal open w
 
 ### terrain-desert: desert ?? ??
 
-??: `map/terrain/desert.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/desert.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing dry sand dunes and sparse scrub for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -118,7 +118,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing dry sand dunes a
 
 ### terrain-snow: snow ?? ??
 
-??: `map/terrain/snow.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??.
+??: `map/terrain/snow.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??.
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing snowfield and ice with faint drifts for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -128,7 +128,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing snowfield and ic
 
 ### terrain-road-overlay: road-overlay ?? ??
 
-??: `map/terrain/road_overlay.png` ? 28x32 px ? PNG RGBA ? ??? ?? ??. ?? ?? (optional).
+??: `map/terrain/road_overlay.png` ? 112x128 (display 28x32) px ? PNG RGBA ? ??? ?? ??. ?? ?? (optional).
 
 ```text
 Create one original 28x32 pixel-art pointy-top hex tile showing a packed-earth road overlay, otherwise transparent for a medieval fantasy trading map. Hex vertices: (14,0), (28,8), (28,24), (14,32), (0,24), (0,8); pixels outside are transparent. Crisp pixel clusters, flat two-tone shading, light from upper left. Use only #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Single static asset, no text, numbers, logos, antialiasing, reference art or franchise motifs. Export exactly 28x32 PNG RGBA, no mockup or sheet. Terrain is decorative; travel rules are unchanged.
@@ -138,7 +138,7 @@ Create one original 28x32 pixel-art pointy-top hex tile showing a packed-earth r
 
 ### town-village: 마을 단계 기호
 
-파일: `map/towns/village.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/towns/village.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art small settlement symbol with two thatched huts for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -148,7 +148,7 @@ Create one original 32x32 pixel-art small settlement symbol with two thatched hu
 
 ### town-city: 도시 단계 기호
 
-파일: `map/towns/city.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/towns/city.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art walled town symbol with a gate and three roofs for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -158,7 +158,7 @@ Create one original 32x32 pixel-art walled town symbol with a gate and three roo
 
 ### town-region: 지역 단계 기호
 
-파일: `map/towns/region.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/towns/region.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art regional market-hub symbol with three canvas stalls around a square for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -168,7 +168,7 @@ Create one original 32x32 pixel-art regional market-hub symbol with three canvas
 
 ### town-nation: 국가 단계 기호
 
-파일: `map/towns/nation.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/towns/nation.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art national market-scope emblem, an unmarked shield and one small tower for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -178,7 +178,7 @@ Create one original 32x32 pixel-art national market-scope emblem, an unmarked sh
 
 ### town-continent: 대륙 단계 기호
 
-파일: `map/towns/continent.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/towns/continent.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art continental market-scope emblem, a simple compass rose inside a circle for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -188,7 +188,7 @@ Create one original 32x32 pixel-art continental market-scope emblem, a simple co
 
 ### caravan-cart: 육상 상단
 
-파일: `map/caravans/cart.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/caravans/cart.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art east-facing loaded wooden merchant cart with two wheels and canvas cargo, no rider portrait for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -198,7 +198,7 @@ Create one original 32x32 pixel-art east-facing loaded wooden merchant cart with
 
 ### caravan-boat: 수상 상단
 
-파일: `map/caravans/boat.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/caravans/boat.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art east-facing small wooden merchant cargo boat with one plain furled sail, no crew portraits for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -208,7 +208,7 @@ Create one original 32x32 pixel-art east-facing small wooden merchant cargo boat
 
 ### player-marker: 플레이어 표식
 
-파일: `map/markers/player.png` · 16x16 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `map/markers/player.png` · 64x64 (display 16x16) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 16x16 pixel-art gold diamond-shaped player position marker with a dark center and strong dark outline, visibly different from a cart or selection ring for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 16x16 pixels; no mockup or sprite sheet.
@@ -218,7 +218,7 @@ Create one original 16x16 pixel-art gold diamond-shaped player position marker w
 
 ### ui-frame: 공용 패널 테두리
 
-파일: `ui/frame.png` · 32x32 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `ui/frame.png` · 128x128 (display 32x32) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 32x32 pixel-art plain parchment panel frame for nine-slice rendering, four-pixel borders on every side and an empty transparent center; no ornaments crossing slice boundaries for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 32x32 pixels; no mockup or sprite sheet.
@@ -228,7 +228,7 @@ Create one original 32x32 pixel-art plain parchment panel frame for nine-slice r
 
 ### good-wheat: 밀
 
-파일: `goods/wheat.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/wheat.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a small bundle of golden wheat ears for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -238,7 +238,7 @@ Create one original 24x24 pixel-art a small bundle of golden wheat ears for a me
 
 ### good-barley: 보리
 
-파일: `goods/barley.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/barley.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a short bundle of barley ears with long awns for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -248,7 +248,7 @@ Create one original 24x24 pixel-art a short bundle of barley ears with long awns
 
 ### good-iron_ore: 철광석
 
-파일: `goods/iron_ore.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/iron_ore.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art two rough dark-gray iron ore rocks for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -258,7 +258,7 @@ Create one original 24x24 pixel-art two rough dark-gray iron ore rocks for a med
 
 ### good-copper_ore: 구리 광석
 
-파일: `goods/copper_ore.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/copper_ore.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one rough stone with muted copper-orange seams for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -268,7 +268,7 @@ Create one original 24x24 pixel-art one rough stone with muted copper-orange sea
 
 ### good-wool: 양모
 
-파일: `goods/wool.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/wool.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a compact tuft of cream sheep wool for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -278,7 +278,7 @@ Create one original 24x24 pixel-art a compact tuft of cream sheep wool for a med
 
 ### good-linen: 아마포
 
-파일: `goods/linen.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/linen.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one folded cream linen cloth with a blue edge for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -288,7 +288,7 @@ Create one original 24x24 pixel-art one folded cream linen cloth with a blue edg
 
 ### good-iron_tools: 철제 도구
 
-파일: `goods/iron_tools.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/iron_tools.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a simple iron hammer crossed with small tongs for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -298,7 +298,7 @@ Create one original 24x24 pixel-art a simple iron hammer crossed with small tong
 
 ### good-bread: 빵
 
-파일: `goods/bread.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/bread.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one round brown bread loaf with three cuts for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -308,7 +308,7 @@ Create one original 24x24 pixel-art one round brown bread loaf with three cuts f
 
 ### good-flour: 밀가루
 
-파일: `goods/flour.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/flour.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art an open small flour sack with a white heap for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -318,7 +318,7 @@ Create one original 24x24 pixel-art an open small flour sack with a white heap f
 
 ### good-malt: 맥아
 
-파일: `goods/malt.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/malt.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a small scoop of tan sprouted malt grains for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -328,7 +328,7 @@ Create one original 24x24 pixel-art a small scoop of tan sprouted malt grains fo
 
 ### good-iron_bar: 철괴
 
-파일: `goods/iron_bar.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/iron_bar.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art two stacked dark-gray iron ingots for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -338,7 +338,7 @@ Create one original 24x24 pixel-art two stacked dark-gray iron ingots for a medi
 
 ### good-copper_bar: 구리괴
 
-파일: `goods/copper_bar.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/copper_bar.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art two stacked muted orange copper ingots for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -348,7 +348,7 @@ Create one original 24x24 pixel-art two stacked muted orange copper ingots for a
 
 ### good-yarn: 실
 
-파일: `goods/yarn.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/yarn.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one cream yarn ball with a trailing thread for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -358,7 +358,7 @@ Create one original 24x24 pixel-art one cream yarn ball with a trailing thread f
 
 ### good-clothes: 옷
 
-파일: `goods/clothes.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/clothes.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one folded plain green tunic for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -368,7 +368,7 @@ Create one original 24x24 pixel-art one folded plain green tunic for a medieval 
 
 ### good-ale: 에일
 
-파일: `goods/ale.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/ale.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one wooden ale tankard with cream foam for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -378,7 +378,7 @@ Create one original 24x24 pixel-art one wooden ale tankard with cream foam for a
 
 ### good-cookware: 조리 도구
 
-파일: `goods/cookware.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/cookware.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one dark iron cooking pot with two small handles for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -388,7 +388,7 @@ Create one original 24x24 pixel-art one dark iron cooking pot with two small han
 
 ### good-cart: 손수레
 
-파일: `goods/cart.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/cart.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one small two-wheeled wooden handcart viewed as a goods icon for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -398,7 +398,7 @@ Create one original 24x24 pixel-art one small two-wheeled wooden handcart viewed
 
 ### good-wagon: 짐마차
 
-파일: `goods/wagon.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/wagon.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one compact four-wheeled covered wagon viewed as a goods icon for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -408,7 +408,7 @@ Create one original 24x24 pixel-art one compact four-wheeled covered wagon viewe
 
 ### good-porridge: 죽
 
-파일: `goods/porridge.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/porridge.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one wooden bowl of pale porridge for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -418,7 +418,7 @@ Create one original 24x24 pixel-art one wooden bowl of pale porridge for a medie
 
 ### good-beans: 콩
 
-파일: `goods/beans.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/beans.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a small scoop holding several distinct brown beans for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -428,7 +428,7 @@ Create one original 24x24 pixel-art a small scoop holding several distinct brown
 
 ### good-vegetables: 채소
 
-파일: `goods/vegetables.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/vegetables.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art a small basket with carrots and leafy greens for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -438,7 +438,7 @@ Create one original 24x24 pixel-art a small basket with carrots and leafy greens
 
 ### good-cheese: 치즈
 
-파일: `goods/cheese.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/cheese.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one golden cheese wedge with two small holes for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -448,7 +448,7 @@ Create one original 24x24 pixel-art one golden cheese wedge with two small holes
 
 ### good-salt_fish: 소금에 절인 생선
 
-파일: `goods/salt_fish.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/salt_fish.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one salted fish laid across a small salt sack for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -458,7 +458,7 @@ Create one original 24x24 pixel-art one salted fish laid across a small salt sac
 
 ### good-spice: 향신료
 
-파일: `goods/spice.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/spice.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one open pouch of muted red spice with a tiny scoop for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -468,7 +468,7 @@ Create one original 24x24 pixel-art one open pouch of muted red spice with a tin
 
 ### good-silk: 비단
 
-파일: `goods/silk.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/silk.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one neatly folded teal silk cloth with a simple gold edge for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -478,7 +478,7 @@ Create one original 24x24 pixel-art one neatly folded teal silk cloth with a sim
 
 ### good-fur: 모피
 
-파일: `goods/fur.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/fur.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one folded brown fur pelt with a cream edge for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -488,7 +488,7 @@ Create one original 24x24 pixel-art one folded brown fur pelt with a cream edge 
 
 ### good-amber: 호박
 
-파일: `goods/amber.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/amber.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art three small golden amber stones for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -498,7 +498,7 @@ Create one original 24x24 pixel-art three small golden amber stones for a mediev
 
 ### good-pickled_vegetables: 절임 채소
 
-파일: `goods/pickled_vegetables.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/pickled_vegetables.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one plain glass jar containing green pickled vegetables for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -508,7 +508,7 @@ Create one original 24x24 pixel-art one plain glass jar containing green pickled
 
 ### good-dried_beans: 말린 콩
 
-파일: `goods/dried_beans.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/dried_beans.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one tied small sack with dry brown beans at its mouth for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -518,7 +518,7 @@ Create one original 24x24 pixel-art one tied small sack with dry brown beans at 
 
 ### good-trade-crate: 합성 상품 공용 상자
 
-파일: `goods/trade_crate.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/trade_crate.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one neutral closed wooden trade crate with a plain rope tie, no implied contents for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
@@ -528,7 +528,7 @@ Create one original 24x24 pixel-art one neutral closed wooden trade crate with a
 
 ### good-regional-specialty: 시나리오 지역 특산품
 
-파일: `goods/regional_specialty.png` · 24x24 px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
+파일: `goods/regional_specialty.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
 
 ```text
 Create one original 24x24 pixel-art one sealed teal trade parcel with a simple gold star-shaped seal, contents hidden, no implied magical effect for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.

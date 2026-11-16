@@ -15,7 +15,7 @@ interface Decoders {
   audio(path: string): Promise<unknown>;
 }
 const decoders: Decoders = {
-  image: (path) => Assets.load<Texture>({ src: path, data: { scaleMode: 'nearest' } }),
+  image: (path) => Assets.load<Texture>({ src: path, data: { scaleMode: 'linear', autoGenerateMipmaps: true, mipmapFilter: 'linear' } }),
   async audio(path) {
     const ctx = audioContext();
     if (!ctx) throw new Error('Audio unavailable');
@@ -36,7 +36,9 @@ export async function loadAssets(present: readonly string[], deps: Decoders = de
       const path = `assets/${asset.path}`;
       if (asset.path.endsWith('.png')) {
         const texture = await deps.image(path) as Texture;
-        texture.source.scaleMode = 'nearest';
+        texture.source.scaleMode = 'linear';
+        texture.source.autoGenerateMipmaps = true;
+        texture.source.mipmapFilter = 'linear';
         textures.set(id, texture);
       } else sounds.set(id, await deps.audio(path) as AudioBuffer);
     } catch { failures++; }

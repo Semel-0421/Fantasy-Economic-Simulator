@@ -9,6 +9,7 @@ export default tseslint.config(
       'dist',
       'dist-e2e',
       'dist-ui',
+      'dist-hires',
       'node_modules',
       'public',
       'bench',

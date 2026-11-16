@@ -20,123 +20,123 @@ assets/
 
 | id | assets/ 아래 경로 | 크기 또는 길이 | 형식 |
 | --- | --- | --- | --- |
-| `terrain-plains` | `map/terrain/plains.png` | 28x32 | PNG RGBA |
-| `terrain-forest` | `map/terrain/forest.png` | 28x32 | PNG RGBA |
-| `terrain-hills` | `map/terrain/hills.png` | 28x32 | PNG RGBA |
-| `terrain-mountain` | `map/terrain/mountain.png` | 28x32 | PNG RGBA |
-| `terrain-water` | `map/terrain/water.png` | 28x32 | PNG RGBA |
-| `terrain-desert` | `map/terrain/desert.png` | 28x32 | PNG RGBA |
-| `terrain-snow` | `map/terrain/snow.png` | 28x32 | PNG RGBA |
-| `terrain-road-overlay` | `map/terrain/road_overlay.png` | 28x32 | PNG RGBA |
-| `town-village` | `map/towns/village.png` | 32x32 | PNG RGBA |
-| `town-city` | `map/towns/city.png` | 32x32 | PNG RGBA |
-| `town-region` | `map/towns/region.png` | 32x32 | PNG RGBA |
-| `town-nation` | `map/towns/nation.png` | 32x32 | PNG RGBA |
-| `town-continent` | `map/towns/continent.png` | 32x32 | PNG RGBA |
-| `caravan-cart` | `map/caravans/cart.png` | 32x32 | PNG RGBA |
-| `caravan-boat` | `map/caravans/boat.png` | 32x32 | PNG RGBA |
-| `player-marker` | `map/markers/player.png` | 16x16 | PNG RGBA |
-| `ui-frame` | `ui/frame.png` | 32x32 | PNG RGBA |
-| `good-grain` | `goods/grain.png` | 24x24 | PNG RGBA |
-| `good-produce` | `goods/produce.png` | 24x24 | PNG RGBA |
-| `good-livestock` | `goods/livestock.png` | 24x24 | PNG RGBA |
-| `good-fish` | `goods/fish.png` | 24x24 | PNG RGBA |
-| `good-fibre` | `goods/fibre.png` | 24x24 | PNG RGBA |
-| `good-timber` | `goods/timber.png` | 24x24 | PNG RGBA |
-| `good-stone` | `goods/stone.png` | 24x24 | PNG RGBA |
-| `good-clay` | `goods/clay.png` | 24x24 | PNG RGBA |
-| `good-ore` | `goods/ore.png` | 24x24 | PNG RGBA |
-| `good-salt` | `goods/salt.png` | 24x24 | PNG RGBA |
-| `good-aether_stone` | `goods/aether_stone.png` | 24x24 | PNG RGBA |
-| `good-flour` | `goods/flour.png` | 24x24 | PNG RGBA |
-| `good-malt` | `goods/malt.png` | 24x24 | PNG RGBA |
-| `good-meat` | `goods/meat.png` | 24x24 | PNG RGBA |
-| `good-hides` | `goods/hides.png` | 24x24 | PNG RGBA |
-| `good-leather` | `goods/leather.png` | 24x24 | PNG RGBA |
-| `good-yarn` | `goods/yarn.png` | 24x24 | PNG RGBA |
-| `good-cloth` | `goods/cloth.png` | 24x24 | PNG RGBA |
-| `good-lumber` | `goods/lumber.png` | 24x24 | PNG RGBA |
-| `good-charcoal` | `goods/charcoal.png` | 24x24 | PNG RGBA |
-| `good-cut_stone` | `goods/cut_stone.png` | 24x24 | PNG RGBA |
-| `good-brick` | `goods/brick.png` | 24x24 | PNG RGBA |
-| `good-iron` | `goods/iron.png` | 24x24 | PNG RGBA |
-| `good-copper` | `goods/copper.png` | 24x24 | PNG RGBA |
-| `good-paper` | `goods/paper.png` | 24x24 | PNG RGBA |
-| `good-glass` | `goods/glass.png` | 24x24 | PNG RGBA |
-| `good-aether_fuel` | `goods/aether_fuel.png` | 24x24 | PNG RGBA |
-| `good-rune_gears` | `goods/rune_gears.png` | 24x24 | PNG RGBA |
-| `good-sunseed_oil` | `goods/sunseed_oil.png` | 24x24 | PNG RGBA |
-| `good-rune_steel` | `goods/rune_steel.png` | 24x24 | PNG RGBA |
-| `good-alchemic_reagent` | `goods/alchemic_reagent.png` | 24x24 | PNG RGBA |
-| `good-mana_wire` | `goods/mana_wire.png` | 24x24 | PNG RGBA |
-| `good-alchemic_cement` | `goods/alchemic_cement.png` | 24x24 | PNG RGBA |
-| `good-aether_cell` | `goods/aether_cell.png` | 24x24 | PNG RGBA |
-| `good-bread` | `goods/bread.png` | 24x24 | PNG RGBA |
-| `good-porridge` | `goods/porridge.png` | 24x24 | PNG RGBA |
-| `good-cheese` | `goods/cheese.png` | 24x24 | PNG RGBA |
-| `good-salt_fish` | `goods/salt_fish.png` | 24x24 | PNG RGBA |
-| `good-sausage` | `goods/sausage.png` | 24x24 | PNG RGBA |
-| `good-pickles` | `goods/pickles.png` | 24x24 | PNG RGBA |
-| `good-ale` | `goods/ale.png` | 24x24 | PNG RGBA |
-| `good-clothes` | `goods/clothes.png` | 24x24 | PNG RGBA |
-| `good-shoes` | `goods/shoes.png` | 24x24 | PNG RGBA |
-| `good-pottery` | `goods/pottery.png` | 24x24 | PNG RGBA |
-| `good-cookware` | `goods/cookware.png` | 24x24 | PNG RGBA |
-| `good-candles` | `goods/candles.png` | 24x24 | PNG RGBA |
-| `good-furniture` | `goods/furniture.png` | 24x24 | PNG RGBA |
-| `good-pastries` | `goods/pastries.png` | 24x24 | PNG RGBA |
-| `good-spirits` | `goods/spirits.png` | 24x24 | PNG RGBA |
-| `good-fine_clothes` | `goods/fine_clothes.png` | 24x24 | PNG RGBA |
-| `good-soap` | `goods/soap.png` | 24x24 | PNG RGBA |
-| `good-books` | `goods/books.png` | 24x24 | PNG RGBA |
-| `good-glassware` | `goods/glassware.png` | 24x24 | PNG RGBA |
-| `good-mirrors` | `goods/mirrors.png` | 24x24 | PNG RGBA |
-| `good-canned_food` | `goods/canned_food.png` | 24x24 | PNG RGBA |
-| `good-aether_stove` | `goods/aether_stove.png` | 24x24 | PNG RGBA |
-| `good-aether_lamp` | `goods/aether_lamp.png` | 24x24 | PNG RGBA |
-| `good-herald_sheet` | `goods/herald_sheet.png` | 24x24 | PNG RGBA |
-| `good-rune_clock` | `goods/rune_clock.png` | 24x24 | PNG RGBA |
-| `good-rune_cutlery` | `goods/rune_cutlery.png` | 24x24 | PNG RGBA |
-| `good-resonance_horn` | `goods/resonance_horn.png` | 24x24 | PNG RGBA |
-| `good-stitching_engine` | `goods/stitching_engine.png` | 24x24 | PNG RGBA |
-| `good-gear_cycle` | `goods/gear_cycle.png` | 24x24 | PNG RGBA |
-| `good-vigor_tonic` | `goods/vigor_tonic.png` | 24x24 | PNG RGBA |
-| `good-hand_tools` | `goods/hand_tools.png` | 24x24 | PNG RGBA |
-| `good-barrels` | `goods/barrels.png` | 24x24 | PNG RGBA |
-| `good-cart` | `goods/cart.png` | 24x24 | PNG RGBA |
-| `good-mill_gear` | `goods/mill_gear.png` | 24x24 | PNG RGBA |
-| `good-millstone` | `goods/millstone.png` | 24x24 | PNG RGBA |
-| `good-wagon` | `goods/wagon.png` | 24x24 | PNG RGBA |
-| `good-aether_engine` | `goods/aether_engine.png` | 24x24 | PNG RGBA |
-| `good-aether_conduit` | `goods/aether_conduit.png` | 24x24 | PNG RGBA |
-| `good-rune_lathe` | `goods/rune_lathe.png` | 24x24 | PNG RGBA |
-| `good-precision_runetools` | `goods/precision_runetools.png` | 24x24 | PNG RGBA |
-| `good-aether_dynamo` | `goods/aether_dynamo.png` | 24x24 | PNG RGBA |
-| `good-rune_frame` | `goods/rune_frame.png` | 24x24 | PNG RGBA |
-| `good-saffra` | `goods/saffra.png` | 24x24 | PNG RGBA |
-| `good-mirel` | `goods/mirel.png` | 24x24 | PNG RGBA |
-| `good-luneth` | `goods/luneth.png` | 24x24 | PNG RGBA |
-| `good-varn` | `goods/varn.png` | 24x24 | PNG RGBA |
-| `good-elowen` | `goods/elowen.png` | 24x24 | PNG RGBA |
-| `good-solith` | `goods/solith.png` | 24x24 | PNG RGBA |
-| `good-argen` | `goods/argen.png` | 24x24 | PNG RGBA |
-| `good-keshite` | `goods/keshite.png` | 24x24 | PNG RGBA |
-| `good-dravine` | `goods/dravine.png` | 24x24 | PNG RGBA |
-| `good-mythar` | `goods/mythar.png` | 24x24 | PNG RGBA |
-| `good-saffra_spice` | `goods/saffra_spice.png` | 24x24 | PNG RGBA |
-| `good-luneth_silk` | `goods/luneth_silk.png` | 24x24 | PNG RGBA |
-| `good-varn_cloth` | `goods/varn_cloth.png` | 24x24 | PNG RGBA |
-| `good-solith_jewellery` | `goods/solith_jewellery.png` | 24x24 | PNG RGBA |
-| `good-argen_plate` | `goods/argen_plate.png` | 24x24 | PNG RGBA |
-| `good-mirel_tea` | `goods/mirel_tea.png` | 24x24 | PNG RGBA |
-| `good-saffra_perfume` | `goods/saffra_perfume.png` | 24x24 | PNG RGBA |
-| `good-argen_fittings` | `goods/argen_fittings.png` | 24x24 | PNG RGBA |
-| `good-elowen_elixir` | `goods/elowen_elixir.png` | 24x24 | PNG RGBA |
-| `good-keshite_bearings` | `goods/keshite_bearings.png` | 24x24 | PNG RGBA |
-| `good-mythar_alloy` | `goods/mythar_alloy.png` | 24x24 | PNG RGBA |
-| `good-dravine_filament` | `goods/dravine_filament.png` | 24x24 | PNG RGBA |
-| `good-trade-crate` | `goods/trade_crate.png` | 24x24 | PNG RGBA |
-| `good-regional-specialty` | `goods/regional_specialty.png` | 24x24 | PNG RGBA |
+| `terrain-plains` | `map/terrain/plains.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-forest` | `map/terrain/forest.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-hills` | `map/terrain/hills.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-mountain` | `map/terrain/mountain.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-water` | `map/terrain/water.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-desert` | `map/terrain/desert.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-snow` | `map/terrain/snow.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-road-overlay` | `map/terrain/road_overlay.png` | 112x128 / 28x32 | PNG RGBA |
+| `town-village` | `map/towns/village.png` | 128x128 / 32x32 | PNG RGBA |
+| `town-city` | `map/towns/city.png` | 128x128 / 32x32 | PNG RGBA |
+| `town-region` | `map/towns/region.png` | 128x128 / 32x32 | PNG RGBA |
+| `town-nation` | `map/towns/nation.png` | 128x128 / 32x32 | PNG RGBA |
+| `town-continent` | `map/towns/continent.png` | 128x128 / 32x32 | PNG RGBA |
+| `caravan-cart` | `map/caravans/cart.png` | 128x128 / 32x32 | PNG RGBA |
+| `caravan-boat` | `map/caravans/boat.png` | 128x128 / 32x32 | PNG RGBA |
+| `player-marker` | `map/markers/player.png` | 64x64 / 16x16 | PNG RGBA |
+| `ui-frame` | `ui/frame.png` | 128x128 / 32x32 | PNG RGBA |
+| `good-grain` | `goods/grain.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-produce` | `goods/produce.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-livestock` | `goods/livestock.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-fish` | `goods/fish.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-fibre` | `goods/fibre.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-timber` | `goods/timber.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-stone` | `goods/stone.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-clay` | `goods/clay.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-ore` | `goods/ore.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-salt` | `goods/salt.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_stone` | `goods/aether_stone.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-flour` | `goods/flour.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-malt` | `goods/malt.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-meat` | `goods/meat.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-hides` | `goods/hides.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-leather` | `goods/leather.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-yarn` | `goods/yarn.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-cloth` | `goods/cloth.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-lumber` | `goods/lumber.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-charcoal` | `goods/charcoal.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-cut_stone` | `goods/cut_stone.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-brick` | `goods/brick.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-iron` | `goods/iron.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-copper` | `goods/copper.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-paper` | `goods/paper.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-glass` | `goods/glass.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_fuel` | `goods/aether_fuel.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_gears` | `goods/rune_gears.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-sunseed_oil` | `goods/sunseed_oil.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_steel` | `goods/rune_steel.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-alchemic_reagent` | `goods/alchemic_reagent.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mana_wire` | `goods/mana_wire.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-alchemic_cement` | `goods/alchemic_cement.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_cell` | `goods/aether_cell.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-bread` | `goods/bread.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-porridge` | `goods/porridge.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-cheese` | `goods/cheese.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-salt_fish` | `goods/salt_fish.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-sausage` | `goods/sausage.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-pickles` | `goods/pickles.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-ale` | `goods/ale.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-clothes` | `goods/clothes.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-shoes` | `goods/shoes.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-pottery` | `goods/pottery.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-cookware` | `goods/cookware.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-candles` | `goods/candles.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-furniture` | `goods/furniture.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-pastries` | `goods/pastries.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-spirits` | `goods/spirits.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-fine_clothes` | `goods/fine_clothes.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-soap` | `goods/soap.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-books` | `goods/books.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-glassware` | `goods/glassware.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mirrors` | `goods/mirrors.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-canned_food` | `goods/canned_food.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_stove` | `goods/aether_stove.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_lamp` | `goods/aether_lamp.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-herald_sheet` | `goods/herald_sheet.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_clock` | `goods/rune_clock.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_cutlery` | `goods/rune_cutlery.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-resonance_horn` | `goods/resonance_horn.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-stitching_engine` | `goods/stitching_engine.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-gear_cycle` | `goods/gear_cycle.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-vigor_tonic` | `goods/vigor_tonic.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-hand_tools` | `goods/hand_tools.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-barrels` | `goods/barrels.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-cart` | `goods/cart.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mill_gear` | `goods/mill_gear.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-millstone` | `goods/millstone.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-wagon` | `goods/wagon.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_engine` | `goods/aether_engine.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_conduit` | `goods/aether_conduit.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_lathe` | `goods/rune_lathe.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-precision_runetools` | `goods/precision_runetools.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-aether_dynamo` | `goods/aether_dynamo.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-rune_frame` | `goods/rune_frame.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-saffra` | `goods/saffra.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mirel` | `goods/mirel.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-luneth` | `goods/luneth.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-varn` | `goods/varn.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-elowen` | `goods/elowen.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-solith` | `goods/solith.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-argen` | `goods/argen.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-keshite` | `goods/keshite.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-dravine` | `goods/dravine.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mythar` | `goods/mythar.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-saffra_spice` | `goods/saffra_spice.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-luneth_silk` | `goods/luneth_silk.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-varn_cloth` | `goods/varn_cloth.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-solith_jewellery` | `goods/solith_jewellery.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-argen_plate` | `goods/argen_plate.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mirel_tea` | `goods/mirel_tea.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-saffra_perfume` | `goods/saffra_perfume.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-argen_fittings` | `goods/argen_fittings.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-elowen_elixir` | `goods/elowen_elixir.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-keshite_bearings` | `goods/keshite_bearings.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-mythar_alloy` | `goods/mythar_alloy.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-dravine_filament` | `goods/dravine_filament.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-trade-crate` | `goods/trade_crate.png` | 96x96 / 24x24 | PNG RGBA |
+| `good-regional-specialty` | `goods/regional_specialty.png` | 96x96 / 24x24 | PNG RGBA |
 | `music-menu` | `audio/music/menu_loop.ogg` | 60 s | Ogg Vorbis, 48 kHz |
 | `music-game` | `audio/music/game_loop.ogg` | 96 s | Ogg Vorbis, 48 kHz |
 | `sfx-coin` | `audio/sfx/coin.ogg` | 0.30 s | Ogg Vorbis, 48 kHz |
@@ -144,11 +144,11 @@ assets/
 | `sfx-event` | `audio/sfx/event_alert.ogg` | 0.80 s | Ogg Vorbis, 48 kHz |
 | `sfx-results` | `audio/sfx/results_fanfare.ogg` | 3.0 s | Ogg Vorbis, 48 kHz |
 
-| `history-crop-failure` | `history/crop_failure.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
-| `history-worked-out-mine` | `history/worked_out_mine.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
-| `history-new-road` | `history/new_road.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
-| `history-boom` | `history/boom.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
-| `loading-key` | `ui/loading_key.png` | 960x540 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-crop-failure` | `history/crop_failure.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-worked-out-mine` | `history/worked_out_mine.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-new-road` | `history/new_road.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-boom` | `history/boom.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `loading-key` | `ui/loading_key.png` | 960x540 / 960x540 | Optional RGBA PNG; built-in fallback until delivered |
 
 ## 상품 키 연결 규칙
 

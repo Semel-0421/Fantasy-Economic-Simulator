@@ -3,6 +3,7 @@ import { t, language } from '../i18n';
 // destination, and the selected town. Drag pans, the wheel and a two-finger pinch zoom, a tap selects
 // the nearest town. All input is DOM pointer events on the canvas; the Pixi scene only draws.
 import { Application, Container, Graphics, Sprite, Text } from 'pixi.js';
+import { displaySize } from '../assets/manifest';
 import { textures } from '../assets/loader';
 import { labelCandidates, placeLabels, type Label, type LabelState } from './labels';
 import { mapControls, playerMark } from './symbols';
@@ -164,7 +165,8 @@ function drawMarks(v: View): void {
   }
   if (marker) {
     marker.visible = !!p;
-    marker.width = marker.height = 16 / cam.scale;
+    const size = displaySize('player-marker');
+    marker.width = size.width / cam.scale; marker.height = size.height / cam.scale;
     if (p) marker.position.set(p.x, p.y);
   } else if (p) playerMark(g, p.x, p.y, cam.scale);
   requestRender(v);
@@ -199,7 +201,7 @@ function buildView(host: HTMLElement, map: MapData, layout: HexLayout, app: Appl
   const marker = textures.has('player-marker') ? new Sprite(textures.get('player-marker')) : null;
   if (marker) { marker.anchor.set(0.5); scene.world.addChild(marker); }
   const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const caravans = caravanLayer(layout.points, reduced, () => requestRender(view), layout.width);
+  const caravans = caravanLayer(layout.points, reduced, () => requestRender(view), layout.width, map.routes);
   scene.world.addChild(caravans.graphics, scene.marks);
   app.stage.addChild(scene.world, labelLayer);
   const bounds = { x: layout.landBounds.x - 28, y: layout.landBounds.y - 32, w: layout.landBounds.w + 56, h: layout.landBounds.h + 64 };

@@ -89,6 +89,22 @@ Config: `world.sized_start` (0), `world.prehistory_weeks` (0), `start.facility_c
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Engine gate; fixtures unchanged (solver not wired). Commit: `Start: build-time demand solver`.
 
+### Task 2b: Population scale (spec 7a)
+
+**Files:** `data/free/map_nodes.csv`, `data/fullscale/map_nodes.csv` (node population), both `config.csv`
+(`households.<level>.population`), `engine/fes-sim/tests/start_demand.rs`. 
+
+- Find one integer divisor D (same for both maps) so that the Task 2 solver places 55-70 primaries per continent
+  in free mode seed 1 (today's start: 55); divide every population by D (rounded, minimum 1). Report D and the
+  solver's per-continent primaries, toolsmiths and hand tools vs need after the change.
+- This changes every world: re-record all fixtures; run economy_health and report its numbers next to Task 8d's
+  (it may fail — Task 8 retunes); scenario tests that break are `#[ignore]`d for economy-flow Task 9 with that
+  reason.
+- [ ] **Step 1: Failing test:** `solver_places_today_scale_of_primaries` (55-70 per continent, free seed 1).
+- [ ] **Step 2:** Run; expect failure.
+- [ ] **Step 3:** Change the data.
+- [ ] **Step 4:** Engine and web gates; re-record fixtures. Commit: `Data: populations cut to the era-1 economy's scale`.
+
 ### Task 3: Sized spawn
 
 **Files:** Modify `engine/fes-sim/src/agents/facilities.rs` (`spawn`: when `world.sized_start` is 1 use Task 2's

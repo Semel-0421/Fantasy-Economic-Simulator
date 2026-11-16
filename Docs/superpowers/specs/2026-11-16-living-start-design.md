@@ -142,6 +142,16 @@ At the player's start (after the prehistory), free mode seeds 1-3:
 7. **Era 1** uses the goods' `era` column; the era-1 row of `eras.csv` reproduces today's values (population and
    income multiplier 1.0, today's merchant counts).
 
+## 7a. Population scale **[User, 2026-11-16: reduce population]**
+
+The solver (Task 2) found that today's map populations (about 650,000 per village) want about 1,800 primaries per
+continent at anchor prices, against 55 in today's start (about 32x). The map's populations are reduced so that
+era-1 demand fits today's facility scale: the free and full-scale map populations (node `population` and
+`households.<level>.population`) are divided by one factor, chosen so the solver places about as many primaries
+per continent as today's start (55-70). Everything per head (demand curve, income, taxes) keeps its rule; money
+splits by population keep their shares. Applies to all worlds, so the economy-flow balance (DEC-138) is re-checked
+in Task 8.
+
 ## 8. Left to the builder
 
 - The exact demand-solving order and rounding, within 5.1.

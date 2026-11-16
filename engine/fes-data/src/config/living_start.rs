@@ -17,14 +17,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     )?;
     c.start_history_events_min = r.int("start.history_events_min", c.start_history_events_min)?;
     c.start_history_events_max = r.int("start.history_events_max", c.start_history_events_max)?;
-    if c.world_prehistory_weeks < 0
-        || c.start_facility_cash_weeks < 0
-        || c.start_stock_weeks < 0
-        || c.start_noble_purse_weeks < 0
-    {
-        return Err(bad(
-            "config.csv: world.prehistory_weeks and the start weeks need >= 0.",
-        ));
+    if !(0..=104).contains(&c.world_prehistory_weeks) {
+        return Err(bad("config.csv: world.prehistory_weeks needs 0 to 104."));
+    }
+    if c.start_facility_cash_weeks < 0 || c.start_stock_weeks < 0 || c.start_noble_purse_weeks < 0 {
+        return Err(bad("config.csv: the start weeks need >= 0."));
     }
     if !(0..=1000).contains(&c.start_balance_spread_permille) {
         return Err(bad(

@@ -132,6 +132,14 @@ impl System for CommandSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         for command in ctx.commands.drain() {
             let turn = ctx.turn();
+            if !ctx.player_started() {
+                ctx.events.publish(CommandRejected {
+                    command,
+                    reason: "The player has not arrived.".into(),
+                    turn,
+                });
+                continue;
+            }
             command.prepare(ctx);
             if let CommandResult::Error(reason) = command.validate(ctx) {
                 ctx.events.publish(CommandRejected {

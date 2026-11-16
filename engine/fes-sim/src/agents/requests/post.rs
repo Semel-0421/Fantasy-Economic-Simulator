@@ -47,7 +47,9 @@ impl System for RequestSystem {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
         settle::land_flights(&mut ctx.world, turn);
-        player::deliver_player_lot(&mut ctx.world, turn);
+        if ctx.player_started() {
+            player::deliver_player_lot(&mut ctx.world, turn);
+        }
         settle::sweep(&mut ctx.world, &mut ctx.events, turn);
         let lines = lines_of(ctx);
         raise_rewards(ctx, &db, &lines);
@@ -202,7 +204,10 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
 fn post_requests(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, turn: i32) {
     for f in 0..ctx.world.get::<FacilityTable>().count() {
         let board = ctx.world.get::<RequestBoard>();
-        if !may_post(board, ctx.world.get::<FacilityTable>(), f) {
+        let facilities = ctx.world.get::<FacilityTable>();
+        if !may_post(board, facilities, f)
+            || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
+        {
             continue;
         }
         let e = economics(

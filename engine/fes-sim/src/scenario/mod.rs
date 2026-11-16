@@ -29,7 +29,6 @@ pub struct ScenarioRun {
     pub objectives: Objectives,
     /// Weeks the scenario lasts; 0 for rules without a definition (it never ends).
     pub weeks: i32,
-    start_turn: i32,
     pub ended: bool,
 }
 
@@ -38,7 +37,8 @@ impl ScenarioRun {
     /// the script against the world.
     pub fn start(ctx: &mut SimContext, def: Option<&ScenarioDef>) -> Result<Self, String> {
         if let Some(def) = def {
-            place_player(ctx, def)?;
+            let at = script::Keys(ctx).node(&def.start_node)?;
+            place_player(ctx, at, def.start_coins)?;
             license_goods(ctx, &def.licensed)?;
         }
         let ledger = StatementLedger::start(ctx);
@@ -50,14 +50,13 @@ impl ScenarioRun {
             script: Script::new(def, ctx, home)?,
             objectives: Objectives::new(&def.objectives),
             weeks: def.weeks,
-            start_turn: ctx.turn(),
             ended: false,
         })
     }
 
     /// Weeks played.
     pub fn week(&self, ctx: &SimContext) -> i32 {
-        ctx.turn() - self.start_turn
+        ctx.player_weeks()
     }
 
     /// Called after each turn with the turn's events; appends the scenario's own events.
@@ -83,8 +82,7 @@ impl ScenarioRun {
 
 /// Moves the player to the start node with exactly the start coins; households give or take the
 /// difference so the world's money stays the same (taking only what they hold).
-fn place_player(ctx: &mut SimContext, def: &ScenarioDef) -> Result<(), String> {
-    let at = script::Keys(ctx).node(&def.start_node)?;
+pub(crate) fn place_player(ctx: &mut SimContext, at: i32, start_coins: i64) -> Result<(), String> {
     let nodes = ctx.services.get::<NodeTable>();
     let continents = ctx.world.get::<PlayerState>().coins.len();
     for c in 0..continents {
@@ -97,20 +95,20 @@ fn place_player(ctx: &mut SimContext, def: &ScenarioDef) -> Result<(), String> {
     }
     let local = nodes.continent[at as usize];
     // The start node's households first, then the rest of the continent's, in node order.
-    let mut taken = take_households(&mut ctx.world, nodes, at, def.start_coins);
+    let mut taken = take_households(&mut ctx.world, nodes, at, start_coins);
     for n in (0..nodes.count() as i32).filter(|&n| nodes.continent[n as usize] == local) {
-        taken += take_households(&mut ctx.world, nodes, n, def.start_coins - taken);
+        taken += take_households(&mut ctx.world, nodes, n, start_coins - taken);
     }
-    if taken < def.start_coins {
+    if taken < start_coins {
         pay_households(&mut ctx.world, nodes, at, taken);
         return Err(format!(
             "The households of the start continent hold less than {} coins.",
-            def.start_coins
+            start_coins
         ));
     }
     let p = ctx.world.get_mut::<PlayerState>();
     p.node = at;
-    p.coins[local as usize] = def.start_coins;
+    p.coins[local as usize] = start_coins;
     Ok(())
 }
 

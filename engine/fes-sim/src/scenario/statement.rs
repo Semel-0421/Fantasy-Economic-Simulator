@@ -67,7 +67,6 @@ pub struct StatementView {
 pub struct StatementLedger {
     home: usize,
     start_coins: i64,
-    start_turn: i32,
     revenue: i64,
     purchases: i64,
     travel: i64,
@@ -84,7 +83,6 @@ impl StatementLedger {
         Self {
             home,
             start_coins: money(ctx, home) + holdings(ctx, home),
-            start_turn: ctx.turn(),
             trip_continent: home,
             ..Self::default()
         }
@@ -158,7 +156,7 @@ impl StatementLedger {
             start_coins: self.start_coins,
             end_coins,
             holdings,
-            weeks: ctx.turn() - self.start_turn,
+            weeks: ctx.player_weeks(),
         }
     }
 }

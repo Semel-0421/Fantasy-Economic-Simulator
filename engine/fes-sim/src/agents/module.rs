@@ -33,7 +33,12 @@ impl Module for AgentsModule {
     fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
         let db = Arc::clone(&b.services.database);
         let seed = b.world.get::<SimClock>().seed;
-        let player = PlayerState::at_start(b.services.get::<NodeTable>(), &db.config, seed)?;
+        let nodes = b.services.get::<NodeTable>();
+        let player = if db.config.world_prehistory_weeks > 0 {
+            PlayerState::new(nodes)
+        } else {
+            PlayerState::at_start(nodes, &db.config, seed)?
+        };
         b.world.add(player)?;
         b.world.add(CargoTable::default())?;
         b.world.add(LicenseTable::default())?;

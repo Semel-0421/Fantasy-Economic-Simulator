@@ -11,7 +11,7 @@ use crate::pipeline::System;
 use crate::scenario::{ScenarioDef, ScenarioRules, ScenarioRun};
 use crate::schedule::TierSchedule;
 use crate::simulation::Simulation;
-use crate::world::{WorldModule, WorldState};
+use crate::world::{NodeTable, StartMark, WorldModule, WorldState};
 use fes_data::database::{data_hash, GameDatabase};
 use fes_data::{DataSource, MapDef};
 use std::sync::Arc;
@@ -118,13 +118,25 @@ impl SimulationBuilder {
     /// C# `SimulationBuilder.Build`: clock, services, overrides, the command system, the modules in
     /// dependency order, the pipeline, then `initialize`.
     pub fn build(self) -> Result<Simulation, SimError> {
+        let prehistory = self.database.config.world_prehistory_weeks;
+        let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut services = Services::new(Arc::clone(&self.database), Arc::clone(&self.map));
         let scenario = self.scenario.is_some();
-        if let Some(rules) = self.scenario {
-            services.add(rules)?;
+        let mut rules = self.scenario;
+        let opening = rules
+            .as_ref()
+            .map_or(crate::scenario::Opening::Off, |r| r.opening);
+        if prehistory == 0 {
+            if let Some(mut r) = rules.take() {
+                r.opening = crate::scenario::Opening::Off;
+                services.add(r)?;
+            }
         }
         let mut world = WorldState::new();
         world.add(SimClock::new(self.seed))?;
+        world.add(StartMark {
+            turn: prehistory + warmup,
+        })?;
         let mut builder = SimBuilder::new(world, services);
         for o in self.overrides {
             match o {
@@ -142,11 +154,27 @@ impl SimulationBuilder {
         pipeline.initialize(&mut ctx)?;
         let hash = data_hash(&self.database, &self.map);
         let mut sim = Simulation::new(ctx, pipeline, hash);
+        for _ in 0..prehistory {
+            sim.pipeline.advance(&mut sim.ctx)?;
+        }
+        if let Some(mut r) = rules {
+            r.opening = crate::scenario::Opening::Off;
+            sim.ctx.services.add(r)?;
+        }
+        for _ in 0..warmup {
+            sim.pipeline.advance(&mut sim.ctx)?;
+        }
+        // With prehistory enabled, households held the player's unplaced coins until arrival.
+        if prehistory > 0 && self.scenario_def.is_none() {
+            let nodes = sim.ctx.services.get::<NodeTable>();
+            let at =
+                crate::agents::player::resolve_start_node(&self.database.config, nodes, self.seed)?;
+            crate::scenario::place_player(&mut sim.ctx, at, self.database.config.player_start_cash)
+                .map_err(SimError::Invalid)?;
+        }
+        sim.ctx.world.get_mut::<StartMark>().turn = sim.turn();
         if scenario {
-            let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
-            for _ in 0..warmup {
-                sim.pipeline.advance(&mut sim.ctx)?;
-            }
+            sim.ctx.services.get_mut::<ScenarioRules>().opening = opening;
             let run = ScenarioRun::start(&mut sim.ctx, self.scenario_def.as_ref())
                 .map_err(SimError::Invalid)?;
             sim.scenario = Some(run);

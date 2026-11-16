@@ -45,6 +45,9 @@ impl LodPolicy for DefaultLodPolicy {
         let facilities = ctx.world.get::<FacilityTable>();
         let agents = ctx.world.get::<AgentTable>();
         detail.fill(AGGREGATE);
+        if !ctx.player_started() && config.world_prehistory_weeks > 0 {
+            return;
+        }
         let focus = nodes.ancestor_at(player.node, config.lod_focus_level);
         let mut subtree = Vec::new();
         nodes.collect_subtree(if focus >= 0 { focus } else { player.node }, &mut subtree);

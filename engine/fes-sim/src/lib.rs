@@ -92,6 +92,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "economy.markets",
     "economy.modifiers",
     "world.roads",
+    "world.start_mark",
 ];
 
 /// Builds the turn-0 world with the default modules and returns its sections in key order (the

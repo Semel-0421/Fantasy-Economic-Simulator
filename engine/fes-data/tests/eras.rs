@@ -45,6 +45,7 @@ fn new_config_keys_have_defaults_and_validate() {
     assert_eq!(c.start_history_events_max, 4);
     for rows in [
         "world.prehistory_weeks,-1\n",
+        "world.prehistory_weeks,105\n",
         "start.facility_cash_weeks,-1\n",
         "start.stock_weeks,-1\n",
         "start.noble_purse_weeks,-1\n",
@@ -55,5 +56,22 @@ fn new_config_keys_have_defaults_and_validate() {
     ] {
         let table = CsvTable::parse("config.csv", &format!("key,value\n{rows}")).unwrap();
         assert!(SimulationConfig::load(Some(&table)).is_err(), "{rows}");
+    }
+}
+
+#[test]
+fn prehistory_accepts_both_bounds() {
+    for weeks in [0, 104] {
+        let table = CsvTable::parse(
+            "config.csv",
+            &format!("key,value\nworld.prehistory_weeks,{weeks}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            SimulationConfig::load(Some(&table))
+                .unwrap()
+                .world_prehistory_weeks,
+            weeks
+        );
     }
 }

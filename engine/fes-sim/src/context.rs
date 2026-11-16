@@ -4,7 +4,7 @@ use crate::commands::CommandQueue;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::schedule::TierSchedule;
-use crate::world::WorldState;
+use crate::world::{StartMark, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -99,6 +99,18 @@ impl SimContext {
 
     pub fn seed(&self) -> u64 {
         self.clock().seed
+    }
+
+    /// Whether the player has arrived (small standalone system contexts predate the marker).
+    pub fn player_started(&self) -> bool {
+        self.world
+            .try_get::<StartMark>()
+            .is_none_or(|s| self.turn() >= s.turn)
+    }
+
+    /// Weeks played, on the unchanged world calendar.
+    pub fn player_weeks(&self) -> i32 {
+        self.turn() - self.world.get::<StartMark>().turn
     }
 
     pub fn is_due(&self, level: WorldLevel) -> bool {

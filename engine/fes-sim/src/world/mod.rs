@@ -4,6 +4,7 @@ pub mod nodes;
 pub mod road_distance;
 pub mod roads;
 pub mod routes;
+pub mod start_mark;
 
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
@@ -18,6 +19,7 @@ pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use routes::{build_routes, RouteTable};
+pub use start_mark::StartMark;
 
 /// State that is saved, loaded and included in the determinism hash.
 pub trait Component: Any + Send {

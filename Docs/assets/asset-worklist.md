@@ -400,3 +400,22 @@ No file in `web/public/assets/` is obsolete (there are none). These items are ob
 2. `Docs/assets/asset-log.md`: 17 planned rows for removed goods (`good-wheat`, `good-barley`, `good-iron_ore`, `good-copper_ore`, `good-wool`, `good-linen`, `good-iron_tools`, `good-beans`, `good-vegetables`, `good-spice`, `good-silk`, `good-fur`, `good-amber`, `good-iron_bar`, `good-copper_bar`, `good-pickled_vegetables`, `good-dried_beans`); add rows for the new goods when they are made.
 3. `D:\AI\pixelgen\hires\good-<old key>_0..5.png` for the same 17 keys (102 candidate files, outside the repo): do not fit or deliver; delete when convenient. The `klein` and `klein-r2` folders hold the raw versions.
 4. `web/public/assets/README.md` and `web/src/assets/manifest.json`: sizes stay native until Plan 7E; the goods keys already match the 98.
+
+## 6. Decisions made by the user (2026-11-16)
+
+These settle section 4.2. They override the "Needs decision" entries above.
+
+| Id | Decision | What it adds or removes |
+|---|---|---|
+| D-1 | **A unique picture for every facility** (81). | Batch 8 is 81 bespoke facility icons. |
+| D-11 | Size contract (planner's call, following D-1): the same hi-res contract as goods icons (Plan 7E). | Manifest/loader/`check-assets` get a `facilities` group. |
+| D-2 | **Per-era variants of tiles and icons.** | Each era gets its own variant set of terrain tiles and of goods/facility icons. Era 1 is drawn first; era 2-4 variants are made with step 3b (eras in play). |
+| D-3 | **Era indicator deferred to step 3b.** | No asset now. |
+| D-4 | **Four history-event icons** (crop failure, worked-out mine, new road, boom), used in the chronicle and as map marks. | +4 icons. |
+| D-5 | **Loading screen: one key illustration + tips.** | +1 large illustration (reusable on the title screen); tip strings in 21 languages. |
+| D-6 | **Noble-house heraldry on the request board.** | One emblem per noble house. Planner's note: build emblems from parts (shield shape x tincture x charge) so full scale needs no hand-drawn emblem per house; the parts list is the asset. |
+| D-7 | **Tech/upgrade UI art deferred** until the research and upgrade specs exist. | No asset now. |
+| D-8 | **Tiles follow node tags.** | One tile per terrain tag plus `aether_vein` and the 10 specialty tags; desert and snow tiles dropped. Needs an engine/map-generator change so every hex carries a tag-based biome (to be planned in the engine sessions). |
+| D-9 | **Four small tag badges** (`licensed`, `made_to_order`, `capital`, `upgrade_part`). | +4 badges. |
+| D-10 | **Quality grades as star/pip icons.** | +3 grade icons. |
+| D-12 | **Drop `regional_specialty`.** | Goods icons: 98 + `trade_crate` = 99. |

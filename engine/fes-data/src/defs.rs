@@ -200,3 +200,15 @@ impl MarketProfileRule {
             && (self.grade_mask & (1 << good.grade() as i32)) != 0
     }
 }
+
+/// How big the world starts in one era (living-start spec 5.5): the share of the usual population and
+/// income, the highest facility level and the merchants a node of each level begins with
+/// (continent, nation, region, city, village).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EraScaleDef {
+    pub era: u8,
+    pub population_permille: i32,
+    pub income_permille: i32,
+    pub facility_level_cap: i32,
+    pub merchants_per_level: [i32; 5],
+}

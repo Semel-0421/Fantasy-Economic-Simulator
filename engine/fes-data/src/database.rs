@@ -1,8 +1,10 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
-    FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits, MarketProfileRule,
-    ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule, WorldEventDef,
+    EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
+    MarketProfileRule, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
+    WorldEventDef,
 };
+use crate::era_scales;
 use crate::goods_tags;
 use crate::map::MapDef;
 use crate::{try_parse_enum_name, CsvTable, DataError, DataSource, SimulationConfig};
@@ -17,6 +19,7 @@ pub const EVENTS_FILE: &str = "events.csv";
 pub const MARKET_PROFILES_FILE: &str = "market_profiles.csv";
 pub const CONFIG_FILE: &str = "config.csv";
 pub const SPECIALTIES_FILE: &str = "specialties.csv";
+pub use crate::era_scales::ERAS_FILE;
 
 const FOOD_CATEGORY: &str = "food";
 const DRINK_CATEGORY: &str = "drink";
@@ -49,6 +52,7 @@ pub struct GameDatabase {
     pub events: Vec<WorldEventDef>,
     pub market_profiles: Vec<MarketProfileRule>,
     specialties: BTreeMap<String, SpecialtyRule>,
+    era_scales: Vec<EraScaleDef>,
     era: u8,
     tag_names: Vec<String>,
     exclusive_tag_mask: u64,
@@ -113,6 +117,7 @@ impl GameDatabase {
             events: Vec::new(),
             market_profiles: Vec::new(),
             specialties: BTreeMap::new(),
+            era_scales: Vec::new(),
             era,
             tag_names: Vec::new(),
             exclusive_tag_mask: 0,
@@ -128,6 +133,8 @@ impl GameDatabase {
         let events = reader.read(EVENTS_FILE, false, true)?;
         let profiles = reader.read(MARKET_PROFILES_FILE, true, true)?;
         let specialties = reader.read(SPECIALTIES_FILE, false, true)?;
+        let eras = reader.read(ERAS_FILE, false, true)?;
+        db.era_scales = era_scales::load(eras.as_ref(), &db.config)?;
         db.load_tag_vocabulary(specialties.as_ref())?;
         db.load_recipes_and_facilities(recipes.as_ref(), facilities.as_ref())?;
         db.load_events(events.as_ref())?;
@@ -146,6 +153,11 @@ impl GameDatabase {
     /// The era the definitions were loaded for.
     pub fn era(&self) -> u8 {
         self.era
+    }
+
+    /// The scale the world starts at in `era` (1 to 4).
+    pub fn era_scale(&self, era: u8) -> &EraScaleDef {
+        &self.era_scales[usize::from(era) - 1]
     }
 
     /// The terrain tag vocabulary: the distinct tags of `specialties.csv`, sorted.

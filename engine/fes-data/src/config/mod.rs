@@ -19,6 +19,7 @@ mod guidance;
 mod labor_tax_and_defense;
 mod levels;
 mod licenses_and_specialties;
+mod living_start;
 mod merchant_judgement;
 mod merchant_traits;
 mod migration_and_investment;
@@ -104,7 +105,8 @@ impl SimulationConfig {
         prices_and_currency::apply(self, r)?;
         guidance::apply(self, r)?;
         start::apply(self, r)?;
-        request::apply(self, r)
+        request::apply(self, r)?;
+        living_start::apply(self, r)
     }
 
     /// Every key with its effective value (file or default), sorted by key.

@@ -515,6 +515,14 @@ impl SimulationConfig {
         c.request_town_short_weeks = 2;
         c.request_town_cap_permille = 2000;
         c.request_bond_permille = 100;
+        c.world_sized_start = false;
+        c.world_prehistory_weeks = 0;
+        c.start_facility_cash_weeks = 8;
+        c.start_stock_weeks = 2;
+        c.start_noble_purse_weeks = 52;
+        c.start_balance_spread_permille = 250;
+        c.start_history_events_min = 2;
+        c.start_history_events_max = 4;
         c
     }
 }

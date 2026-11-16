@@ -221,3 +221,13 @@ request.town_short_weeks,2
 request.town_cap_permille,2000
 # [Draft] Request bond (economy-flow spec 6.4): whoever reserves a lot pledges this share (permille) of the lot's reward from its cash; it comes back with the payment on delivery and goes to the poster when the lot is not delivered by the deadline.
 request.bond_permille,100
+# [Draft] Living start (living-start spec 5.5, 7.7): world.sized_start 1 starts the world sized to its era (data/eras.csv) instead of the flat start; world.prehistory_weeks weeks of unreported history run before the first turn.
+world.sized_start,0
+world.prehistory_weeks,0
+# [Draft] Opening balances of a sized start: weeks of upkeep and wages in a facility cash, weeks of demand in its stock, weeks of a noble house income in its purse, how far (permille) a balance may spread around its mean, and how many history events (min, max) a node past records.
+start.facility_cash_weeks,8
+start.stock_weeks,2
+start.noble_purse_weeks,52
+start.balance_spread_permille,250
+start.history_events_min,2
+start.history_events_max,4

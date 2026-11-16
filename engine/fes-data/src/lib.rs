@@ -6,6 +6,7 @@ pub mod csv;
 pub mod database;
 pub mod defs;
 mod enum_names;
+mod era_scales;
 pub mod error;
 mod goods_tags;
 pub mod map;

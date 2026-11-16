@@ -8,7 +8,12 @@ assets/
   map/towns/      # WorldLevel 5단계 기호
   map/caravans/   # 육상·수상 상단 2개
   map/markers/    # 플레이어 표식 1개
-  goods/          # 상품 그림 100개
+  facilities/     # 81 icons
+  badges/         # 4 tags
+  grades/         # 3 grades
+  heraldry/shields/ # 4 shapes
+  heraldry/charges/ # 12 charges
+  goods/          # 상품 그림 99개
   ui/             # 공용 테두리 1개
   audio/music/   # 반복 음악 2개
   audio/sfx/     # 짧은 효과음 4개
@@ -136,25 +141,127 @@ assets/
 | `good-mythar_alloy` | `goods/mythar_alloy.png` | 96x96 / 24x24 | PNG RGBA |
 | `good-dravine_filament` | `goods/dravine_filament.png` | 96x96 / 24x24 | PNG RGBA |
 | `good-trade-crate` | `goods/trade_crate.png` | 96x96 / 24x24 | PNG RGBA |
-| `good-regional-specialty` | `goods/regional_specialty.png` | 96x96 / 24x24 | PNG RGBA |
 | `music-menu` | `audio/music/menu_loop.ogg` | 60 s | Ogg Vorbis, 48 kHz |
 | `music-game` | `audio/music/game_loop.ogg` | 96 s | Ogg Vorbis, 48 kHz |
 | `sfx-coin` | `audio/sfx/coin.ogg` | 0.30 s | Ogg Vorbis, 48 kHz |
 | `sfx-button` | `audio/sfx/button.ogg` | 0.08 s | Ogg Vorbis, 48 kHz |
 | `sfx-event` | `audio/sfx/event_alert.ogg` | 0.80 s | Ogg Vorbis, 48 kHz |
 | `sfx-results` | `audio/sfx/results_fanfare.ogg` | 3.0 s | Ogg Vorbis, 48 kHz |
-
 | `history-crop-failure` | `history/crop_failure.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
 | `history-worked-out-mine` | `history/worked_out_mine.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
 | `history-new-road` | `history/new_road.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
 | `history-boom` | `history/boom.png` | 96x96 / 24x24 | Optional RGBA PNG; built-in fallback until delivered |
-| `loading-key` | `ui/loading_key.png` | 960x540 / 960x540 | Optional RGBA PNG; built-in fallback until delivered |
+| `loading-key` | `ui/loading_key.webp` | 1920x1080 / 960x540 | WebP (400 KB) |
+| `facility-grain_farm` | `facilities/grain_farm.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-produce_farm` | `facilities/produce_farm.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-ranch` | `facilities/ranch.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-hunting_lodge` | `facilities/hunting_lodge.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-fishery` | `facilities/fishery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-fibre_farm` | `facilities/fibre_farm.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-logging_camp` | `facilities/logging_camp.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-quarry` | `facilities/quarry.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-clay_pit` | `facilities/clay_pit.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-mine` | `facilities/mine.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-salt_works` | `facilities/salt_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-aether_mine` | `facilities/aether_mine.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-mill` | `facilities/mill.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-malthouse` | `facilities/malthouse.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-butchery` | `facilities/butchery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-tannery` | `facilities/tannery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-spinnery` | `facilities/spinnery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-weavery` | `facilities/weavery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-sawmill` | `facilities/sawmill.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-charcoal_kiln` | `facilities/charcoal_kiln.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-stoneyard` | `facilities/stoneyard.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-brickworks` | `facilities/brickworks.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-iron_smelter` | `facilities/iron_smelter.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-copper_smelter` | `facilities/copper_smelter.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-paper_mill` | `facilities/paper_mill.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-glassworks` | `facilities/glassworks.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-aether_refinery` | `facilities/aether_refinery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-gear_foundry` | `facilities/gear_foundry.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-oil_press` | `facilities/oil_press.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-reagent_works` | `facilities/reagent_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-steelworks` | `facilities/steelworks.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-wire_works` | `facilities/wire_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cement_kiln` | `facilities/cement_kiln.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cell_works` | `facilities/cell_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-bakery` | `facilities/bakery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-porridge_kitchen` | `facilities/porridge_kitchen.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-brewery` | `facilities/brewery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-dairy` | `facilities/dairy.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-fish_salter` | `facilities/fish_salter.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-pickler` | `facilities/pickler.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-sausage_maker` | `facilities/sausage_maker.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-tailor` | `facilities/tailor.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cobbler` | `facilities/cobbler.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-potter` | `facilities/potter.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-ironmonger` | `facilities/ironmonger.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-joinery` | `facilities/joinery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-chandlery` | `facilities/chandlery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-printing_house` | `facilities/printing_house.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-glassblower` | `facilities/glassblower.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cannery` | `facilities/cannery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-lampworks` | `facilities/lampworks.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-clockmaker` | `facilities/clockmaker.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-artifice_works` | `facilities/artifice_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-apothecary` | `facilities/apothecary.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-toolsmith` | `facilities/toolsmith.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cooperage` | `facilities/cooperage.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-cartwright` | `facilities/cartwright.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-engine_works` | `facilities/engine_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-lathe_works` | `facilities/lathe_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-heavy_works` | `facilities/heavy_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-saffra_garden` | `facilities/saffra_garden.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-mirel_terrace` | `facilities/mirel_terrace.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-luneth_grove` | `facilities/luneth_grove.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-varn_field` | `facilities/varn_field.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-elowen_bog` | `facilities/elowen_bog.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-solith_mine` | `facilities/solith_mine.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-argen_mine` | `facilities/argen_mine.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-keshite_dig` | `facilities/keshite_dig.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-dravine_pit` | `facilities/dravine_pit.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-mythar_mine` | `facilities/mythar_mine.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-spice_house` | `facilities/spice_house.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-silk_mill` | `facilities/silk_mill.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-dye_works` | `facilities/dye_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-goldsmith` | `facilities/goldsmith.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-silversmith` | `facilities/silversmith.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-tea_house` | `facilities/tea_house.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-perfumery` | `facilities/perfumery.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-lapidary` | `facilities/lapidary.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-elixir_house` | `facilities/elixir_house.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-mythar_forge` | `facilities/mythar_forge.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-filament_works` | `facilities/filament_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `badge-licensed` | `badges/licensed.png` | 64x64 / 16x16 | PNG RGBA |
+| `badge-made_to_order` | `badges/made_to_order.png` | 64x64 / 16x16 | PNG RGBA |
+| `badge-capital` | `badges/capital.png` | 64x64 / 16x16 | PNG RGBA |
+| `badge-upgrade_part` | `badges/upgrade_part.png` | 64x64 / 16x16 | PNG RGBA |
+| `grade-1` | `grades/1.png` | 64x64 / 16x16 | PNG RGBA |
+| `grade-2` | `grades/2.png` | 64x64 / 16x16 | PNG RGBA |
+| `grade-3` | `grades/3.png` | 64x64 / 16x16 | PNG RGBA |
+| `heraldry-shield-1` | `heraldry/shields/1.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-shield-2` | `heraldry/shields/2.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-shield-3` | `heraldry/shields/3.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-shield-4` | `heraldry/shields/4.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-1` | `heraldry/charges/1.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-2` | `heraldry/charges/2.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-3` | `heraldry/charges/3.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-4` | `heraldry/charges/4.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-5` | `heraldry/charges/5.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-6` | `heraldry/charges/6.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-7` | `heraldry/charges/7.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-8` | `heraldry/charges/8.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-9` | `heraldry/charges/9.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-10` | `heraldry/charges/10.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-11` | `heraldry/charges/11.png` | 128x128 / 32x32 | PNG RGBA |
+| `heraldry-charge-12` | `heraldry/charges/12.png` | 128x128 / 32x32 | PNG RGBA |
 
 ## 상품 키 연결 규칙
 
 상품 카탈로그의 기본 키 98개는 각각 `goods/<기본 키>.png`와 정확히 대응한다. 예: `iron` → `goods/iron.png`. 키 목록은 `data/free/goods.csv`와 `data/fullscale/goods.csv`(두 파일의 키 98개는 같다)이며, 이름은 [상품·태그 설계](../../../Docs/superpowers/specs/2026-11-14-goods-and-tags-design.ko.md)에 있다.
 
-`goods/trade_crate.png`는 파일이 없거나 목록에 없는 키의 대체 그림이고, `goods/regional_specialty.png`는 지역 특산품 표시용으로 예약한다. `@low`, `@mid`, `@high`, `@best` 등급 접미어가 있으면 기본 키로 그림을 찾고 등급 텍스트는 유지한다. 그림 파일이 아직 없으면 UI는 글자 칩으로 대신한다. 새 키를 추가하면 이 문서와 그림 목록·원장을 함께 갱신한다.
+`goods/trade_crate.png`는 파일이 없거나 목록에 없는 키의 대체 그림이다. `@low`, `@mid`, `@high`, `@best` 등급 접미어가 있으면 기본 키로 그림을 찾고 등급 텍스트는 유지한다. 그림 파일이 아직 없으면 UI는 글자 칩으로 대신한다. 새 키를 추가하면 이 문서와 그림 목록·원장을 함께 갱신한다.
 
 ## 제작 자료와 적용 전 검사
 
@@ -169,3 +276,5 @@ assets/
 `web/`?? `npm run check:assets`? ????. ?? ??? ???? ?? ?? ?? ??? ??? ???. ?????? ?? ?????, 200,000??? ??, PNG? ??? ??/RGBA ??/CRC/1?? ?? ??? ??, ?? ?? ?? ??? ??? ??? ?? ?? ?? 1? ????. PNG 8/16??? Adam7? ????. Ogg? Vorbis ?????? CRC?48kHz???? ?? ?10%? ????. ?? ?? ????? ?? ??? ???. `.gitkeep`, ? README? ??? `present.json`? ?? ?? ??? ???.
 
 `npm run assets:log`? ??? ?? ??? ?????? ??SHA-256 ?? ????. Planner? ?? ?? ??? ??? ??? ? ?? ??? ????. ?? ? ?? ? ??/?? ?? ?? ? ??/?? ?? ? ? ?? ?? ? ??? ?? ??? ????, ?? ?? ?? ?? ???? ??? ??? ???.
+
+Loading illustration: `loading-key` alone accepts static WebP at 1920x1080, shown at 960x540, up to 400,000 bytes. All other images remain PNG RGBA, up to 200,000 bytes.

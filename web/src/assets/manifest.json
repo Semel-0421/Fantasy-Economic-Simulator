@@ -579,11 +579,6 @@
     "size": "96x96",
     "display": "24x24"
   },
-  "good-regional-specialty": {
-    "path": "goods/regional_specialty.png",
-    "size": "96x96",
-    "display": "24x24"
-  },
   "music-menu": {
     "path": "audio/music/menu_loop.ogg",
     "size": "60 s"
@@ -629,8 +624,528 @@
     "display": "24x24"
   },
   "loading-key": {
-    "path": "ui/loading_key.png",
-    "size": "960x540",
+    "path": "ui/loading_key.webp",
+    "size": "1920x1080",
     "display": "960x540"
+  },
+  "facility-grain_farm": {
+    "path": "facilities/grain_farm.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-produce_farm": {
+    "path": "facilities/produce_farm.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-ranch": {
+    "path": "facilities/ranch.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-hunting_lodge": {
+    "path": "facilities/hunting_lodge.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-fishery": {
+    "path": "facilities/fishery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-fibre_farm": {
+    "path": "facilities/fibre_farm.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-logging_camp": {
+    "path": "facilities/logging_camp.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-quarry": {
+    "path": "facilities/quarry.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-clay_pit": {
+    "path": "facilities/clay_pit.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-mine": {
+    "path": "facilities/mine.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-salt_works": {
+    "path": "facilities/salt_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-aether_mine": {
+    "path": "facilities/aether_mine.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-mill": {
+    "path": "facilities/mill.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-malthouse": {
+    "path": "facilities/malthouse.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-butchery": {
+    "path": "facilities/butchery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-tannery": {
+    "path": "facilities/tannery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-spinnery": {
+    "path": "facilities/spinnery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-weavery": {
+    "path": "facilities/weavery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-sawmill": {
+    "path": "facilities/sawmill.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-charcoal_kiln": {
+    "path": "facilities/charcoal_kiln.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-stoneyard": {
+    "path": "facilities/stoneyard.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-brickworks": {
+    "path": "facilities/brickworks.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-iron_smelter": {
+    "path": "facilities/iron_smelter.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-copper_smelter": {
+    "path": "facilities/copper_smelter.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-paper_mill": {
+    "path": "facilities/paper_mill.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-glassworks": {
+    "path": "facilities/glassworks.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-aether_refinery": {
+    "path": "facilities/aether_refinery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-gear_foundry": {
+    "path": "facilities/gear_foundry.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-oil_press": {
+    "path": "facilities/oil_press.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-reagent_works": {
+    "path": "facilities/reagent_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-steelworks": {
+    "path": "facilities/steelworks.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-wire_works": {
+    "path": "facilities/wire_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cement_kiln": {
+    "path": "facilities/cement_kiln.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cell_works": {
+    "path": "facilities/cell_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-bakery": {
+    "path": "facilities/bakery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-porridge_kitchen": {
+    "path": "facilities/porridge_kitchen.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-brewery": {
+    "path": "facilities/brewery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-dairy": {
+    "path": "facilities/dairy.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-fish_salter": {
+    "path": "facilities/fish_salter.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-pickler": {
+    "path": "facilities/pickler.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-sausage_maker": {
+    "path": "facilities/sausage_maker.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-tailor": {
+    "path": "facilities/tailor.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cobbler": {
+    "path": "facilities/cobbler.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-potter": {
+    "path": "facilities/potter.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-ironmonger": {
+    "path": "facilities/ironmonger.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-joinery": {
+    "path": "facilities/joinery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-chandlery": {
+    "path": "facilities/chandlery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-printing_house": {
+    "path": "facilities/printing_house.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-glassblower": {
+    "path": "facilities/glassblower.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cannery": {
+    "path": "facilities/cannery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-lampworks": {
+    "path": "facilities/lampworks.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-clockmaker": {
+    "path": "facilities/clockmaker.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-artifice_works": {
+    "path": "facilities/artifice_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-apothecary": {
+    "path": "facilities/apothecary.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-toolsmith": {
+    "path": "facilities/toolsmith.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cooperage": {
+    "path": "facilities/cooperage.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-cartwright": {
+    "path": "facilities/cartwright.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-engine_works": {
+    "path": "facilities/engine_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-lathe_works": {
+    "path": "facilities/lathe_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-heavy_works": {
+    "path": "facilities/heavy_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-saffra_garden": {
+    "path": "facilities/saffra_garden.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-mirel_terrace": {
+    "path": "facilities/mirel_terrace.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-luneth_grove": {
+    "path": "facilities/luneth_grove.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-varn_field": {
+    "path": "facilities/varn_field.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-elowen_bog": {
+    "path": "facilities/elowen_bog.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-solith_mine": {
+    "path": "facilities/solith_mine.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-argen_mine": {
+    "path": "facilities/argen_mine.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-keshite_dig": {
+    "path": "facilities/keshite_dig.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-dravine_pit": {
+    "path": "facilities/dravine_pit.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-mythar_mine": {
+    "path": "facilities/mythar_mine.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-spice_house": {
+    "path": "facilities/spice_house.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-silk_mill": {
+    "path": "facilities/silk_mill.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-dye_works": {
+    "path": "facilities/dye_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-goldsmith": {
+    "path": "facilities/goldsmith.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-silversmith": {
+    "path": "facilities/silversmith.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-tea_house": {
+    "path": "facilities/tea_house.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-perfumery": {
+    "path": "facilities/perfumery.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-lapidary": {
+    "path": "facilities/lapidary.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-elixir_house": {
+    "path": "facilities/elixir_house.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-mythar_forge": {
+    "path": "facilities/mythar_forge.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "facility-filament_works": {
+    "path": "facilities/filament_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
+  "badge-licensed": {
+    "path": "badges/licensed.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "badge-made_to_order": {
+    "path": "badges/made_to_order.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "badge-capital": {
+    "path": "badges/capital.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "badge-upgrade_part": {
+    "path": "badges/upgrade_part.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "grade-1": {
+    "path": "grades/1.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "grade-2": {
+    "path": "grades/2.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "grade-3": {
+    "path": "grades/3.png",
+    "size": "64x64",
+    "display": "16x16"
+  },
+  "heraldry-shield-1": {
+    "path": "heraldry/shields/1.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-shield-2": {
+    "path": "heraldry/shields/2.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-shield-3": {
+    "path": "heraldry/shields/3.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-shield-4": {
+    "path": "heraldry/shields/4.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-1": {
+    "path": "heraldry/charges/1.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-2": {
+    "path": "heraldry/charges/2.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-3": {
+    "path": "heraldry/charges/3.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-4": {
+    "path": "heraldry/charges/4.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-5": {
+    "path": "heraldry/charges/5.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-6": {
+    "path": "heraldry/charges/6.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-7": {
+    "path": "heraldry/charges/7.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-8": {
+    "path": "heraldry/charges/8.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-9": {
+    "path": "heraldry/charges/9.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-10": {
+    "path": "heraldry/charges/10.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-11": {
+    "path": "heraldry/charges/11.png",
+    "size": "128x128",
+    "display": "32x32"
+  },
+  "heraldry-charge-12": {
+    "path": "heraldry/charges/12.png",
+    "size": "128x128",
+    "display": "32x32"
   }
 }

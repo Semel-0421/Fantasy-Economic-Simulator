@@ -12,7 +12,7 @@
   object-fit: cover;
   border: var(--border-width) solid var(--border-card);
   margin-block: var(--space-6);
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 .loading-screen progress { display: block; width: 100%; accent-color: var(--forest); }
 #loading-tip { min-height: 4.5em; max-width: 65ch; }

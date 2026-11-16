@@ -34,7 +34,7 @@ export async function loadAssets(present: readonly string[], deps: Decoders = de
   await Promise.all(Object.entries(MANIFEST).filter(([, asset]) => files.has(asset.path)).map(async ([id, asset]) => {
     try {
       const path = `assets/${asset.path}`;
-      if (asset.path.endsWith('.png')) {
+      if (asset.display) {
         const texture = await deps.image(path) as Texture;
         texture.source.scaleMode = 'linear';
         texture.source.autoGenerateMipmaps = true;

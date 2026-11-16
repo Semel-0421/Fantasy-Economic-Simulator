@@ -14,11 +14,11 @@ describe('optional assets', () => {
   });
   it('matches every README id, path and size', () => {
     const readme = readFileSync('public/assets/README.md', 'utf8');
-    const rows = [...readme.matchAll(/\| `([^`]+)` \| `([^`]+\.(?:png|ogg))` \| ([^|]+) \|/g)]
+    const rows = [...readme.matchAll(/\| `([^`]+)` \| `([^`]+\.(?:png|webp|ogg))` \| ([^|]+) \|/g)]
       .map((m) => ({ id: m[1], path: m[2], size: m[3]!.trim().split(' / ')[0], ...(m[3]!.includes(' / ') ? { display: m[3]!.trim().split(' / ')[1] } : {}) }));
     expect(Object.entries(MANIFEST).map(([id, value]) => ({ id, ...value }))).toEqual(rows);
   });
-  it('maps all 98 catalogue keys, the crate and the specialty art, and their grades', () => {
+  it('maps all 98 catalogue keys, the crate, and their grades', () => {
     const keysOf = (file: string): string[] => readFileSync(file, 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!);
     const keys = keysOf('../data/free/goods.csv');
     expect(keys).toHaveLength(98);
@@ -29,8 +29,26 @@ describe('optional assets', () => {
       expect(goodAsset(`${key}@high`)).toBe(goodAsset(key));
     }
     expect(MANIFEST['good-trade-crate']).toEqual({ path: 'goods/trade_crate.png', size: '96x96', display: '24x24' });
-    expect(MANIFEST['good-regional-specialty']).toEqual({ path: 'goods/regional_specialty.png', size: '96x96', display: '24x24' });
+    expect(MANIFEST['good-regional-specialty']).toBeUndefined();
     expect(goodAsset('not_a_good')).toBe('good-trade-crate');
+  });
+  it('contracts every facility, badge, grade and heraldry part without changing terrain ids', () => {
+    const keys = readFileSync('../data/free/facilities.csv', 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!);
+    expect(keys).toHaveLength(81);
+    for (const key of keys) expect(MANIFEST[`facility-${key}`]).toEqual({ path: `facilities/${key}.png`, size: '96x96', display: '24x24' });
+    for (const key of ['licensed', 'made_to_order', 'capital', 'upgrade_part']) expect(MANIFEST[`badge-${key}`]).toEqual({ path: `badges/${key}.png`, size: '64x64', display: '16x16' });
+    for (const grade of [1, 2, 3]) expect(MANIFEST[`grade-${grade}`]).toEqual({ path: `grades/${grade}.png`, size: '64x64', display: '16x16' });
+    for (const [kind, count] of [['shield', 4], ['charge', 12]] as const) for (let n = 1; n <= count; n++) {
+      expect(MANIFEST[`heraldry-${kind}-${n}`]).toEqual({ path: `heraldry/${kind}s/${n}.png`, size: '128x128', display: '32x32' });
+    }
+    expect(Object.keys(MANIFEST).filter((id) => id.startsWith('terrain-')).sort()).toEqual(['desert', 'forest', 'hills', 'mountain', 'plains', 'road-overlay', 'snow', 'water'].map((key) => `terrain-${key}`).sort());
+    expect(MANIFEST['loading-key']).toEqual({ path: 'ui/loading_key.webp', size: '1920x1080', display: '960x540' });
+  });
+  it('decodes the loading WebP as an image, never as audio', async () => {
+    const image = vi.fn(async () => ({ source: {} })), audio = vi.fn(async () => ({}));
+    await loadAssets(['ui/loading_key.webp'], { image, audio });
+    expect(image).toHaveBeenCalledWith('assets/ui/loading_key.webp'); expect(audio).not.toHaveBeenCalled();
+    textures.clear();
   });
   it('takes the chip category from the engine category in goods.csv, falling back to trade', () => {
     setGoodCategories(readFileSync('../data/free/goods.csv', 'utf8'));

@@ -66,6 +66,7 @@ export default defineConfig({
   base: './',
   define: { __APP_VERSION__: JSON.stringify(version) },
   worker: { format: 'es' },
+  server: { watch: { ignored: ['**/dist-hires/**'] } },
   build: { target: 'es2022', outDir: 'dist', emptyOutDir: true },
   plugins: [serviceWorker()],
 });

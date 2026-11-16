@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -103,4 +103,34 @@ describe('delivered asset validation', () => {
       const bad = checkAssets(root); expect(bad.errors).toHaveLength(2); expect(bad.errors.join('\n')).toMatch(/unknown/i); expect(bad.errors.join('\n')).toMatch(/200/);
     } finally { expect(root.startsWith(join(tmpdir(), 'fes-assets-'))).toBe(true); rmSync(root, { recursive: true, force: true }); }
   });
+});
+
+function paddedWebp(bytes, size) {
+  const padding = Buffer.alloc(size - bytes.length); padding.write('JUNK'); padding.writeUInt32LE(padding.length - 8, 4);
+  const result = Buffer.concat([bytes, padding]); result.writeUInt32LE(result.length - 8, 4); return result;
+}
+it('accepts only the loading WebP at its exact dimensions with a 400 KB cap', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fes-webp-'));
+  try {
+    mkdirSync(join(root, 'ui'));
+    const target = join(root, 'ui/loading_key.webp');
+    for (const kind of ['lossy', 'lossless', 'alpha']) {
+      writeFileSync(target, readFileSync(`tests/fixtures/loading-key-${kind}.webp`));
+      expect(checkAssets(root).errors).toEqual([]);
+    }
+    const valid = readFileSync('tests/fixtures/loading-key-lossless.webp');
+    writeFileSync(target, paddedWebp(valid, 400000)); expect(checkAssets(root).errors).toEqual([]);
+    writeFileSync(target, paddedWebp(valid, 400002)); expect(checkAssets(root).errors.join()).toMatch(/400/);
+    writeFileSync(target, valid.subarray(0, -2)); expect(checkAssets(root).errors.join()).toMatch(/WebP/);
+    const wrongSize = Buffer.from(valid); wrongSize.writeUInt32LE(0, 21);
+    writeFileSync(target, wrongSize); expect(checkAssets(root).errors.join()).toMatch(/size/);
+    const animated = readFileSync('tests/fixtures/loading-key-alpha.webp'); animated[20] |= 2;
+    writeFileSync(target, animated); expect(checkAssets(root).errors.join()).toMatch(/animated|static/);
+    const canvasMismatch = readFileSync('tests/fixtures/loading-key-alpha.webp'); canvasMismatch[24] ^= 1;
+    writeFileSync(target, canvasMismatch); expect(checkAssets(root).errors.join()).toMatch(/size/);
+    writeFileSync(target, png(96)); expect(checkAssets(root).errors.join()).toMatch(/WebP/);
+    writeFileSync(join(root, 'ui/other.webp'), valid); expect(checkAssets(root).errors.join()).toMatch(/Unknown/);
+    mkdirSync(join(root, 'goods')); writeFileSync(join(root, 'goods/bread.png'), Buffer.alloc(200001));
+    expect(checkAssets(root).errors.join()).toMatch(/200/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

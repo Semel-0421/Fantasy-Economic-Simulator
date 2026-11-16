@@ -47,7 +47,6 @@
 | `dried_beans` | `goods/dried_beans.png` |
 | `g1_0` | `goods/wheat.png` |
 | `g6_0` | `goods/iron_tools.png` |
-| `g19_0` | `goods/regional_specialty.png` |
 | `g0_0` … `g19_49`의 나머지 키 | `goods/trade_crate.png` |
 
 각 접두어 `g0`~`g19`에는 접미어 `0`~`49`가 있다. 곡물·도구 예외는 시나리오에서 설명한 모양의 재사용이며 키나 이름을 바꾸지 않는다. 모든 `@low`, `@mid`, `@high`, `@best` 등급은 기본 키의 그림을 공유하며 등급은 텍스트로 남긴다. 1,029개 기본 상품에 누락 없이 대응한다. 키가 바뀌면 이 표와 README를 함께 갱신한다.
@@ -524,16 +523,116 @@ Create one original 24x24 pixel-art one tied small sack with dry brown beans at 
 Create one original 24x24 pixel-art one neutral closed wooden trade crate with a plain rope tie, no implied contents for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
 ```
 
-<a id="good-regional-specialty"></a>
-
-### good-regional-specialty: 시나리오 지역 특산품
-
-파일: `goods/regional_specialty.png` · 96x96 (display 24x24) px · PNG RGBA · 투명 배경 · 위의 공용 12색 팔레트.
-
-```text
-Create one original 24x24 pixel-art one sealed teal trade parcel with a simple gold star-shaped seal, contents hidden, no implied magical effect for a medieval fantasy trading strategy game. Top-down map-symbol view, crisp hand-placed pixel clusters, one-pixel dark outline, flat two-tone shading, light from upper left. Use only this palette: #2B2118 #F3E9D2 #E4D4AE #B07716 #6B5135 #A67C52 #3F5F43 #8AA374 #2F5D62 #3D7EA6 #7D7D7D #8C2F1F. Transparent background; leave two pixels of clear padding. Single static asset, no text, letters, numbers, logos, gradients, antialiasing or reference to existing franchises. Export one PNG at exactly 24x24 pixels; no mockup or sprite sheet.
-```
 
 ## 완료 확인
 
 1:1 및 2배 크기에서 형태가 읽히는지 확인한다. 타일은 3×3으로 이어 경계를 확인한다. 투명 여백과 9분할 테두리를 검사하고, 화면에 붙인 뒤 주변 텍스트가 가리지 않는지 확인한다. 실제 생성 날짜·프롬프트·수정 과정·화면 증거를 [자산 원장](asset-log.md)에 기록한다. 썸네일과 플레이 영상은 후속 출시 작업에서 실제 게임 화면으로 만들며 별도 생성 그림을 추가하지 않는다.
+
+
+| id | 파일 | 파일 크기 | 표시 크기 |
+| --- | --- | --- | --- |
+| `loading-key` | `ui/loading_key.webp` | 1920x1080 | 960x540 |
+| `facility-grain_farm` | `facilities/grain_farm.png` | 96x96 | 24x24 |
+| `facility-produce_farm` | `facilities/produce_farm.png` | 96x96 | 24x24 |
+| `facility-ranch` | `facilities/ranch.png` | 96x96 | 24x24 |
+| `facility-hunting_lodge` | `facilities/hunting_lodge.png` | 96x96 | 24x24 |
+| `facility-fishery` | `facilities/fishery.png` | 96x96 | 24x24 |
+| `facility-fibre_farm` | `facilities/fibre_farm.png` | 96x96 | 24x24 |
+| `facility-logging_camp` | `facilities/logging_camp.png` | 96x96 | 24x24 |
+| `facility-quarry` | `facilities/quarry.png` | 96x96 | 24x24 |
+| `facility-clay_pit` | `facilities/clay_pit.png` | 96x96 | 24x24 |
+| `facility-mine` | `facilities/mine.png` | 96x96 | 24x24 |
+| `facility-salt_works` | `facilities/salt_works.png` | 96x96 | 24x24 |
+| `facility-aether_mine` | `facilities/aether_mine.png` | 96x96 | 24x24 |
+| `facility-mill` | `facilities/mill.png` | 96x96 | 24x24 |
+| `facility-malthouse` | `facilities/malthouse.png` | 96x96 | 24x24 |
+| `facility-butchery` | `facilities/butchery.png` | 96x96 | 24x24 |
+| `facility-tannery` | `facilities/tannery.png` | 96x96 | 24x24 |
+| `facility-spinnery` | `facilities/spinnery.png` | 96x96 | 24x24 |
+| `facility-weavery` | `facilities/weavery.png` | 96x96 | 24x24 |
+| `facility-sawmill` | `facilities/sawmill.png` | 96x96 | 24x24 |
+| `facility-charcoal_kiln` | `facilities/charcoal_kiln.png` | 96x96 | 24x24 |
+| `facility-stoneyard` | `facilities/stoneyard.png` | 96x96 | 24x24 |
+| `facility-brickworks` | `facilities/brickworks.png` | 96x96 | 24x24 |
+| `facility-iron_smelter` | `facilities/iron_smelter.png` | 96x96 | 24x24 |
+| `facility-copper_smelter` | `facilities/copper_smelter.png` | 96x96 | 24x24 |
+| `facility-paper_mill` | `facilities/paper_mill.png` | 96x96 | 24x24 |
+| `facility-glassworks` | `facilities/glassworks.png` | 96x96 | 24x24 |
+| `facility-aether_refinery` | `facilities/aether_refinery.png` | 96x96 | 24x24 |
+| `facility-gear_foundry` | `facilities/gear_foundry.png` | 96x96 | 24x24 |
+| `facility-oil_press` | `facilities/oil_press.png` | 96x96 | 24x24 |
+| `facility-reagent_works` | `facilities/reagent_works.png` | 96x96 | 24x24 |
+| `facility-steelworks` | `facilities/steelworks.png` | 96x96 | 24x24 |
+| `facility-wire_works` | `facilities/wire_works.png` | 96x96 | 24x24 |
+| `facility-cement_kiln` | `facilities/cement_kiln.png` | 96x96 | 24x24 |
+| `facility-cell_works` | `facilities/cell_works.png` | 96x96 | 24x24 |
+| `facility-bakery` | `facilities/bakery.png` | 96x96 | 24x24 |
+| `facility-porridge_kitchen` | `facilities/porridge_kitchen.png` | 96x96 | 24x24 |
+| `facility-brewery` | `facilities/brewery.png` | 96x96 | 24x24 |
+| `facility-dairy` | `facilities/dairy.png` | 96x96 | 24x24 |
+| `facility-fish_salter` | `facilities/fish_salter.png` | 96x96 | 24x24 |
+| `facility-pickler` | `facilities/pickler.png` | 96x96 | 24x24 |
+| `facility-sausage_maker` | `facilities/sausage_maker.png` | 96x96 | 24x24 |
+| `facility-tailor` | `facilities/tailor.png` | 96x96 | 24x24 |
+| `facility-cobbler` | `facilities/cobbler.png` | 96x96 | 24x24 |
+| `facility-potter` | `facilities/potter.png` | 96x96 | 24x24 |
+| `facility-ironmonger` | `facilities/ironmonger.png` | 96x96 | 24x24 |
+| `facility-joinery` | `facilities/joinery.png` | 96x96 | 24x24 |
+| `facility-chandlery` | `facilities/chandlery.png` | 96x96 | 24x24 |
+| `facility-printing_house` | `facilities/printing_house.png` | 96x96 | 24x24 |
+| `facility-glassblower` | `facilities/glassblower.png` | 96x96 | 24x24 |
+| `facility-cannery` | `facilities/cannery.png` | 96x96 | 24x24 |
+| `facility-lampworks` | `facilities/lampworks.png` | 96x96 | 24x24 |
+| `facility-clockmaker` | `facilities/clockmaker.png` | 96x96 | 24x24 |
+| `facility-artifice_works` | `facilities/artifice_works.png` | 96x96 | 24x24 |
+| `facility-apothecary` | `facilities/apothecary.png` | 96x96 | 24x24 |
+| `facility-toolsmith` | `facilities/toolsmith.png` | 96x96 | 24x24 |
+| `facility-cooperage` | `facilities/cooperage.png` | 96x96 | 24x24 |
+| `facility-cartwright` | `facilities/cartwright.png` | 96x96 | 24x24 |
+| `facility-engine_works` | `facilities/engine_works.png` | 96x96 | 24x24 |
+| `facility-lathe_works` | `facilities/lathe_works.png` | 96x96 | 24x24 |
+| `facility-heavy_works` | `facilities/heavy_works.png` | 96x96 | 24x24 |
+| `facility-saffra_garden` | `facilities/saffra_garden.png` | 96x96 | 24x24 |
+| `facility-mirel_terrace` | `facilities/mirel_terrace.png` | 96x96 | 24x24 |
+| `facility-luneth_grove` | `facilities/luneth_grove.png` | 96x96 | 24x24 |
+| `facility-varn_field` | `facilities/varn_field.png` | 96x96 | 24x24 |
+| `facility-elowen_bog` | `facilities/elowen_bog.png` | 96x96 | 24x24 |
+| `facility-solith_mine` | `facilities/solith_mine.png` | 96x96 | 24x24 |
+| `facility-argen_mine` | `facilities/argen_mine.png` | 96x96 | 24x24 |
+| `facility-keshite_dig` | `facilities/keshite_dig.png` | 96x96 | 24x24 |
+| `facility-dravine_pit` | `facilities/dravine_pit.png` | 96x96 | 24x24 |
+| `facility-mythar_mine` | `facilities/mythar_mine.png` | 96x96 | 24x24 |
+| `facility-spice_house` | `facilities/spice_house.png` | 96x96 | 24x24 |
+| `facility-silk_mill` | `facilities/silk_mill.png` | 96x96 | 24x24 |
+| `facility-dye_works` | `facilities/dye_works.png` | 96x96 | 24x24 |
+| `facility-goldsmith` | `facilities/goldsmith.png` | 96x96 | 24x24 |
+| `facility-silversmith` | `facilities/silversmith.png` | 96x96 | 24x24 |
+| `facility-tea_house` | `facilities/tea_house.png` | 96x96 | 24x24 |
+| `facility-perfumery` | `facilities/perfumery.png` | 96x96 | 24x24 |
+| `facility-lapidary` | `facilities/lapidary.png` | 96x96 | 24x24 |
+| `facility-elixir_house` | `facilities/elixir_house.png` | 96x96 | 24x24 |
+| `facility-mythar_forge` | `facilities/mythar_forge.png` | 96x96 | 24x24 |
+| `facility-filament_works` | `facilities/filament_works.png` | 96x96 | 24x24 |
+| `badge-licensed` | `badges/licensed.png` | 64x64 | 16x16 |
+| `badge-made_to_order` | `badges/made_to_order.png` | 64x64 | 16x16 |
+| `badge-capital` | `badges/capital.png` | 64x64 | 16x16 |
+| `badge-upgrade_part` | `badges/upgrade_part.png` | 64x64 | 16x16 |
+| `grade-1` | `grades/1.png` | 64x64 | 16x16 |
+| `grade-2` | `grades/2.png` | 64x64 | 16x16 |
+| `grade-3` | `grades/3.png` | 64x64 | 16x16 |
+| `heraldry-shield-1` | `heraldry/shields/1.png` | 128x128 | 32x32 |
+| `heraldry-shield-2` | `heraldry/shields/2.png` | 128x128 | 32x32 |
+| `heraldry-shield-3` | `heraldry/shields/3.png` | 128x128 | 32x32 |
+| `heraldry-shield-4` | `heraldry/shields/4.png` | 128x128 | 32x32 |
+| `heraldry-charge-1` | `heraldry/charges/1.png` | 128x128 | 32x32 |
+| `heraldry-charge-2` | `heraldry/charges/2.png` | 128x128 | 32x32 |
+| `heraldry-charge-3` | `heraldry/charges/3.png` | 128x128 | 32x32 |
+| `heraldry-charge-4` | `heraldry/charges/4.png` | 128x128 | 32x32 |
+| `heraldry-charge-5` | `heraldry/charges/5.png` | 128x128 | 32x32 |
+| `heraldry-charge-6` | `heraldry/charges/6.png` | 128x128 | 32x32 |
+| `heraldry-charge-7` | `heraldry/charges/7.png` | 128x128 | 32x32 |
+| `heraldry-charge-8` | `heraldry/charges/8.png` | 128x128 | 32x32 |
+| `heraldry-charge-9` | `heraldry/charges/9.png` | 128x128 | 32x32 |
+| `heraldry-charge-10` | `heraldry/charges/10.png` | 128x128 | 32x32 |
+| `heraldry-charge-11` | `heraldry/charges/11.png` | 128x128 | 32x32 |
+| `heraldry-charge-12` | `heraldry/charges/12.png` | 128x128 | 32x32 |

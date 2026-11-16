@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { build, preview, type PreviewServer } from 'vite';
@@ -30,10 +30,10 @@ beforeAll(async () => {
   await build({ logLevel: 'silent', build: { outDir: out, rollupOptions: {
     input: { app: resolve('index.html'), hires: resolve('tests/e2e/fixtures/hires.html') },
   } } });
-  const files = Object.values(MANIFEST).filter((asset) => asset.path.endsWith('.png') && asset.path !== 'ui/loading_key.png');
+  const files = Object.values(MANIFEST).filter((asset) => asset.display !== undefined);
   for (const asset of files) {
-    const png = fixturePng(asset);
-    checkPng(png, asset.size, asset.path.startsWith('map/terrain/'));
+    const png = asset.path.endsWith('.webp') ? readFileSync('tests/fixtures/loading-key-lossy.webp') : fixturePng(asset);
+    if (asset.path.endsWith('.png')) checkPng(png, asset.size, asset.path.startsWith('map/terrain/'));
     const path = resolve(out, 'assets', asset.path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, png);
   }
   writeFileSync(resolve(out, 'assets/present.json'), JSON.stringify(files.map((asset) => asset.path)));

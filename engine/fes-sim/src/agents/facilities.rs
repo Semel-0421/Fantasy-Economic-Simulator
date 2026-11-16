@@ -2,7 +2,7 @@
 //! section `agents.facilities`).
 use super::columns::native_table;
 use super::places::allowed;
-use crate::world::NodeTable;
+use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -68,7 +68,10 @@ impl FacilityTable {
 
     /// The NPC producers of a new world (C# `SpawnFacilities`): drawn per node and tier, then the
     /// producers of exclusive terrain and one of every type a continent still lacks.
-    pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
+    pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64, world: &WorldState) -> Self {
+        if db.config.world_sized_start {
+            return super::start::spawn::sized(nodes, db, world);
+        }
         let mut table = Self::default();
         let mut spawn = FacilitySpawn::new(nodes, db, seed);
         spawn.learn_what_nodes_make();

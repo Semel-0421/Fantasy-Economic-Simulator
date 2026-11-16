@@ -13,6 +13,7 @@ Facilities (farms, mines, workshops, services) turn recipe inputs into outputs e
 raw materials propagate to finished goods, and each node's specialties give every market a local identity.
 
 ## Rules
+- [Draft] With `world.sized_start=1`, turn-0 facilities follow regional anchor-price demand: village primaries, city workshops/services, era levels capped by `facility.max_level`, and soft node slots; hand-tools makers round up and each demanded good keeps one terrain-eligible maker per continent (living-start spec 5.1, 7.6).
 - [Confirmed] A facility buys its recipe inputs from the stock of the nearest market (own node, then
   ancestors) that trades each input (DEC-004).
 - [Confirmed] All or nothing: if any input is short, the facility produces nothing that week (DEC-004).

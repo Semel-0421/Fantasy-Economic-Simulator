@@ -282,10 +282,10 @@ fn balance_does_not_compound_up_the_chain() {
         let g = base_good(&sim, key);
         (0..n).map(|r| demand.weekly(r, g)).sum::<i64>()
     };
-    // Bakery: 30 flour for 45 bread (all grades); mill: 45 grain for 32 flour (all grades).
+    // Bakery alone buys flour: 30 for 45 bread across all grades. Mill: 45 grain for 54 flour.
     let (bread, flour, grain) = (total("bread"), total("flour"), total("grain"));
     let want_flour = bread * 30 / 45;
-    let want_grain = want_flour * 45 / 32;
+    let want_grain = want_flour * 45 / 54;
     assert!(
         flour >= want_flour * 98 / 100,
         "flour {flour} vs {want_flour}"
@@ -294,8 +294,11 @@ fn balance_does_not_compound_up_the_chain() {
         grain >= want_grain * 98 / 100,
         "grain {grain} vs {want_grain}"
     );
-    // Other makers use flour and grain too, but not many times over.
-    assert!(flour <= want_flour * 3, "flour {flour} vs {want_flour}");
+    // A two-sided flour bound catches balance factors compounded into bakery inputs.
+    assert!(
+        flour <= want_flour * 102 / 100,
+        "flour {flour} vs {want_flour}"
+    );
 }
 
 #[test]

@@ -196,7 +196,7 @@ fn exclusive_good_spawns_on_tagged_villages() {
     let map = MapDef::load(&source).expect("map");
     let mut nodes = build_nodes(&map, &db.config).expect("nodes");
     nodes.set_tag_masks(&map, &db);
-    let table = FacilityTable::spawn(&nodes, &db, 42);
+    let table = FacilityTable::spawn(&nodes, &db, 42, &fes_sim::WorldState::default());
     let per = db.config.continental_producers as usize;
     let makers: Vec<&fes_data::defs::FacilityDef> = db
         .facilities

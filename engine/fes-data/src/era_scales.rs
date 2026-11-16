@@ -68,7 +68,7 @@ pub(crate) fn load(
             era: era as u8,
             population_permille,
             income_permille,
-            facility_level_cap,
+            facility_level_cap: facility_level_cap.min(config.facility_max_level),
             merchants_per_level,
         });
     }

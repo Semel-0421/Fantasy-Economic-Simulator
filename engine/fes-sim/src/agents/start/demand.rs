@@ -25,14 +25,14 @@
 //!   producer's aids, which follow the size it is placed at, so the tools it needs are made). The factor is 1000 permille, plus `AFFINITY_RAISE_PERMILLE` where the
 //!   region's terrain favours one of the facility's goods (surplus, export regions), plus a seeded
 //!   spread within `start.balance_spread_permille` either way.
-//! - Counts are the runs rounded half up (a facility a region needs at least half of is placed
-//!   once). Land-bound primary producers stay at level 1. When a tier's facilities in a region
+//! - Counts round half up, except hand-tools makers round up to protect small tool chains. If a
+//!   demanded good rounds to no maker on a continent, its first eligible maker gets one at level 1.
+//!   Land-bound primary producers stay at level 1. When a tier's facilities in a region
 //!   outnumber the slots of its nodes (`producers.*`), the type with the most facilities rises a
 //!   level at a time up to the era's cap; the slots are a soft cap that never goes below one
 //!   facility per type, and what still does not fit is placed beyond them (spec 7.6).
 use crate::agents::demand_forecast::at_anchor;
 use crate::agents::investment::output_scale;
-use crate::agents::places::allowed;
 use crate::clock::SimClock;
 use crate::economy::pricing::demand::DemandParams;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
@@ -139,6 +139,7 @@ struct DefInfo {
     index: i32,
     tier: usize,
     exclusive: bool,
+    round_up: bool,
     /// Weekly output per base good at level 1.
     outs: Vec<(usize, i64)>,
     /// Weekly input and aid need per base good at level 1.
@@ -158,6 +159,9 @@ fn merged(lines: &[RecipeLine], skip: &[(usize, i64)]) -> Vec<(usize, i64)> {
 
 fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
     let mut out = Vec::new();
+    let tools = db
+        .try_get_good("hand_tools", QualityGrade::Mid)
+        .map(|g| g.base_index() as usize);
     for def in &db.facilities {
         let recipe = &db.recipes[def.recipe];
         if recipe.outputs.is_empty() {
@@ -175,6 +179,7 @@ fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
             index: def.index,
             tier: def.tier as usize,
             exclusive: def.terrain_mask & db.exclusive_tag_mask() != 0,
+            round_up: tools.is_some_and(|g| outs.iter().any(|&(good, _)| good == g)),
             outs,
             ins,
         });
@@ -544,7 +549,7 @@ impl<'a> Model<'a> {
     fn mark_eligible(&mut self, d: usize, nodes: &NodeTable, regions: &[Region]) {
         let def = &self.db.facilities[self.defs[d].index as usize];
         for (r, region) in regions.iter().enumerate() {
-            if region.nodes.iter().any(|&n| allowed(def, nodes, n)) {
+            if !super::spawn::sites(def, nodes, region).is_empty() {
                 self.eligible[d * regions.len() + r] = true;
                 let c = nodes.continent[region.city as usize] as usize;
                 self.can_stand[d * self.continents + c] = true;
@@ -579,10 +584,13 @@ fn raise_for(def: &DefInfo, favoured: &[u64], tags: u64) -> i32 {
 }
 
 /// Facilities of a type that `runs` thousandths of a level-1 facility need at `level`: rounded
-/// half up, and one when at least half a level-1 facility is needed.
-fn count_at(runs: i64, level: i32, db: &GameDatabase) -> i64 {
+/// half up (up for tools), and one when at least half a level-1 facility is needed.
+fn count_at(runs: i64, level: i32, db: &GameDatabase, round_up: bool) -> i64 {
     let scale = output_scale(level, &db.config).raw();
     let den = RUN * scale;
+    if round_up {
+        return (runs * Fx::ONE_RAW + den - 1) / den;
+    }
     let count = (2 * runs * Fx::ONE_RAW + den) / (2 * den);
     if count == 0 && runs >= RUN / 2 {
         1
@@ -592,11 +600,58 @@ fn count_at(runs: i64, level: i32, db: &GameDatabase) -> i64 {
 }
 
 impl Model<'_> {
+    /// Preserve tiny chains: one maker per demanded good and continent, only where it can stand.
+    fn keep_makers(&self, out: &mut Vec<Placement>, pass: &Pass) {
+        for c in 0..self.continents {
+            for g in 0..self.goods {
+                self.keep_maker(out, pass, c, g);
+            }
+        }
+    }
+
+    fn keep_maker(&self, out: &mut Vec<Placement>, pass: &Pass, c: usize, g: usize) {
+        let regions = &self.in_continent[c];
+        if !regions.iter().any(|&r| pass.total[r * self.goods + g] > 0) {
+            return;
+        }
+        if out.iter().any(|p| {
+            regions.contains(&p.region)
+                && self.makers[g]
+                    .iter()
+                    .any(|&(d, _)| self.defs[d].index == p.facility_def)
+        }) {
+            return;
+        }
+        let site = self.makers[g].iter().find_map(|&(d, _)| {
+            regions
+                .iter()
+                .copied()
+                .find(|&r| self.eligible_at(d, r))
+                .map(|r| (d, r))
+        });
+        if let Some((d, region)) = site {
+            out.push(Placement {
+                region,
+                facility_def: self.defs[d].index,
+                count: 1,
+                level: 1,
+            });
+        }
+    }
+
     /// Slots the nodes of a region have for a tier (`producers.<level>.<tier>`).
     fn slots(&self, nodes: &NodeTable, region: &Region, tier: usize) -> i64 {
         region
             .nodes
             .iter()
+            .filter(|&&n| {
+                let level = if tier == IndustryTier::Primary as usize {
+                    WorldLevel::Village
+                } else {
+                    WorldLevel::City
+                };
+                nodes.level_of(n) == level
+            })
             .map(|&n| {
                 i64::from(self.db.config.producers_per_node[nodes.level[n as usize] as usize][tier])
             })
@@ -607,7 +662,14 @@ impl Model<'_> {
     /// stay at 1. Otherwise, while the tier's facilities outnumber its slots, the type with the
     /// most facilities rises a level (up to the era's cap), so the count drops; a slot is a soft
     /// cap that never goes below one facility per type, and what is still over it stays.
-    fn levels_for(&self, slots: i64, cap: i32, tier: usize, runs: &[i64]) -> Vec<i32> {
+    fn levels_for(
+        &self,
+        slots: i64,
+        cap: i32,
+        tier: usize,
+        runs: &[i64],
+        defs: &[usize],
+    ) -> Vec<i32> {
         let mut levels = vec![1; runs.len()];
         if tier == IndustryTier::Primary as usize {
             return levels;
@@ -617,7 +679,8 @@ impl Model<'_> {
             let counts: Vec<i64> = runs
                 .iter()
                 .zip(&levels)
-                .map(|(&n, &l)| count_at(n, l, self.db))
+                .enumerate()
+                .map(|(i, (&n, &l))| count_at(n, l, self.db, self.defs[defs[i]].round_up))
                 .collect();
             if counts.iter().sum::<i64>() <= room {
                 return levels;
@@ -666,9 +729,9 @@ impl Model<'_> {
             .filter(|&d| self.defs[d].tier == tier && runs[d * self.regions + r] > 0)
             .collect();
         let wanted: Vec<i64> = defs.iter().map(|&d| runs[d * self.regions + r]).collect();
-        let levels = self.levels_for(slots_cap.0, slots_cap.1, tier, &wanted);
+        let levels = self.levels_for(slots_cap.0, slots_cap.1, tier, &wanted, &defs);
         for ((&d, &n), &level) in defs.iter().zip(&wanted).zip(&levels) {
-            let count = count_at(n, level, self.db) as i32;
+            let count = count_at(n, level, self.db, self.defs[d].round_up) as i32;
             let facility_def = self.defs[d].index;
             out.extend((count > 0).then_some(Placement {
                 region: r,
@@ -709,7 +772,8 @@ pub fn solve(
     let (pass, runs, settled) = model.settle();
     let runs = model.balanced(runs);
     let cap = db.era_scale(era).facility_level_cap;
-    let placements = model.place(nodes, &regions, &runs, cap);
+    let mut placements = model.place(nodes, &regions, &runs, cap);
+    model.keep_makers(&mut placements, &pass);
     let supply = model.supply(&placements);
     let demand = StartDemand {
         goods: model.goods,

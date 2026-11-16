@@ -41,7 +41,7 @@ impl Module for AgentsModule {
         add_finance_and_state_tables(b)?;
 
         let nodes = b.services.get::<NodeTable>();
-        let mut facilities = FacilityTable::spawn(nodes, &db, seed);
+        let mut facilities = FacilityTable::spawn(nodes, &db, seed, &b.world);
         let facility_nodes = facilities.node.clone();
         add_securities_tables(b, &facility_nodes)?;
 

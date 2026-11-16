@@ -1,6 +1,6 @@
 # Living start: the world begins as a running economy
 
-Date: 2026-11-16. Status: draft for the user's review. Korean copy: `2026-11-16-living-start-design.ko.md`.
+Date: 2026-11-16. Status: approved by the user on 2026-11-16. Korean copy: `2026-11-16-living-start-design.ko.md`.
 
 **[User]** marks the user's decisions; **[Call]** marks the planner's proposals.
 

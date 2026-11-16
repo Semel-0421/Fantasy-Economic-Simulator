@@ -11,14 +11,17 @@
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
 pub mod flights;
+mod lookup;
 pub mod lots;
 pub mod player;
 pub mod post;
 pub mod settle;
 pub mod town;
 
+#[cfg(test)]
+mod lookup_tests;
+
 use crate::world::Component;
-use crate::world::RoadDistances;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
@@ -126,6 +129,8 @@ pub struct Refund {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RequestBoard {
     requests: Vec<Request>,
+    /// Derived lookups, never written to a save.
+    index: lookup::RequestIndex,
     /// Player-owned facilities (by row, ascending) that post requests. Default: none.
     opted_in: Vec<i32>,
     /// Weeks in a row a market's necessity stayed short, as `(node, good, weeks)` sorted by node
@@ -158,15 +163,15 @@ impl RequestBoard {
 
     /// Adds a request; returns its index.
     pub fn push(&mut self, request: Request) -> usize {
+        let r = self.requests.len();
         self.requests.push(request);
-        self.requests.len() - 1
+        self.index.update(r, None, Some(request));
+        r
     }
 
     /// The live request of `poster` for `good`, if any (one per poster and good).
     pub fn find(&self, poster: Poster, good: i32) -> Option<usize> {
-        self.requests
-            .iter()
-            .position(|q| q.poster == poster && q.good == good && !q.closed && !q.is_done())
+        self.index.find(poster, good)
     }
 
     /// The live request with this stable id (see `request_id`), if any.
@@ -174,23 +179,6 @@ impl RequestBoard {
         self.requests
             .iter()
             .position(|q| !q.closed && !q.is_done() && request_id(q.poster, q.good) == id)
-    }
-
-    /// Indices of requests with units to reserve whose node is within `max_turns` of road travel
-    /// from `node`, in board order.
-    pub fn visible_from<'a>(
-        &'a self,
-        node: i32,
-        reach: &'a RoadDistances,
-        max_turns: i32,
-    ) -> impl Iterator<Item = usize> + 'a {
-        self.requests
-            .iter()
-            .enumerate()
-            .filter(move |(_, q)| {
-                q.open > 0 && !q.closed && reach.turns(node, q.node).is_some_and(|t| t <= max_turns)
-            })
-            .map(|(i, _)| i)
     }
 
     /// Reserves up to `qty` open units for a taker; returns what was reserved.
@@ -201,9 +189,11 @@ impl RequestBoard {
         if q.closed {
             return 0;
         }
+        let before = *q;
         let take = qty.max(0).min(q.open);
         q.open -= take;
         q.reserved += take;
+        self.index.update(r, Some(before), Some(*q));
         take
     }
 
@@ -212,9 +202,11 @@ impl RequestBoard {
         let Some(q) = self.requests.get_mut(r) else {
             return;
         };
+        let before = *q;
         let back = qty.max(0).min(q.reserved);
         q.reserved -= back;
         q.open += back;
+        self.index.update(r, Some(before), Some(*q));
     }
 
     /// Delivers up to `qty` units: reserved units first, then open ones (a fill with no lot, as the
@@ -226,12 +218,14 @@ impl RequestBoard {
         let Some(q) = self.requests.get_mut(r) else {
             return 0;
         };
+        let before = *q;
         let units = qty.max(0).min(q.outstanding());
         let from_reserved = units.min(q.reserved);
         q.reserved -= from_reserved;
         q.open -= units - from_reserved;
         let coins = (units * q.reward).min(q.escrow);
         q.escrow -= coins;
+        self.index.update(r, Some(before), Some(*q));
         coins
     }
 
@@ -275,6 +269,7 @@ impl RequestBoard {
             }
             self.drop_lots_of(r, true);
             let q = &mut self.requests[r];
+            let before = *q;
             let units = q.outstanding();
             let coins = q.escrow;
             q.escrow = 0;
@@ -289,6 +284,7 @@ impl RequestBoard {
                 coins,
                 units,
             });
+            self.index.update(r, Some(before), Some(*q));
         }
         out
     }
@@ -303,6 +299,7 @@ impl RequestBoard {
             }
             self.drop_lots_of(r, false);
             let q = &mut self.requests[r];
+            let before = *q;
             let units = q.outstanding();
             let coins = q.escrow;
             q.open = 0;
@@ -317,6 +314,7 @@ impl RequestBoard {
                 coins,
                 units,
             });
+            self.index.update(r, Some(before), Some(*q));
         }
         out
     }
@@ -337,6 +335,7 @@ impl RequestBoard {
             i += 1;
             keep[i - 1]
         });
+        self.index = lookup::RequestIndex::build(&self.requests);
         filled
     }
 
@@ -345,8 +344,10 @@ impl RequestBoard {
         self.requests[r].deadline = deadline;
     }
 
-    pub(crate) fn request_mut(&mut self, r: usize) -> &mut Request {
-        &mut self.requests[r]
+    pub(crate) fn update_request(&mut self, r: usize, update: impl FnOnce(&mut Request)) {
+        let before = self.requests[r];
+        update(&mut self.requests[r]);
+        self.index.update(r, Some(before), Some(self.requests[r]));
     }
 
     /// The coins a facility has in escrow: its own money, held by the board.
@@ -440,6 +441,7 @@ impl Component for RequestBoard {
             return Err(IoError::InvalidLength);
         }
         self.requests.clear();
+        self.index = lookup::RequestIndex::default();
         for _ in 0..count {
             let kind = r.read_i32()?;
             let id = r.read_i32()?;
@@ -451,7 +453,7 @@ impl Component for RequestBoard {
             let node = r.read_i32()?;
             let good = r.read_i32()?;
             let grade = QualityGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
-            self.requests.push(Request {
+            self.push(Request {
                 poster,
                 node,
                 good,

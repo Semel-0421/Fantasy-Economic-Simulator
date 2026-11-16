@@ -111,3 +111,36 @@ fn fullscale_build_stays_fast() {
         assert!(took.as_millis() < 200, "build took {took:?}");
     }
 }
+
+#[test]
+fn turns_matches_the_linear_row_scan() {
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let (nodes, routes) = tables(dir);
+        for cap in [0, 3, 8] {
+            let reach = RoadDistances::build(&nodes, &routes, cap);
+            assert_turns_match(&reach, nodes.count() as i32);
+        }
+    }
+}
+
+fn assert_turns_match(reach: &RoadDistances, nodes: i32) {
+    for from in 0..nodes {
+        for to in -1..=nodes {
+            let old = if from == to {
+                Some(0)
+            } else {
+                reach
+                    .within(from, reach.max_turns())
+                    .iter()
+                    .find(|&&(node, _)| node == to)
+                    .map(|&(_, turns)| turns)
+            };
+            assert_eq!(
+                reach.turns(from, to),
+                old,
+                "from={from}, to={to}, cap={}",
+                reach.max_turns()
+            );
+        }
+    }
+}

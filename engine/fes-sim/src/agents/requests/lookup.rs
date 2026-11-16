@@ -1,0 +1,104 @@
+//! Derived indices use board indices throughout; compaction and loading rebuild them.
+use super::{poster_parts, Poster, Request, RequestBoard};
+use crate::world::RoadDistances;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+
+type PosterGood = (i32, i32, i32);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct RequestIndex {
+    open: BTreeMap<i32, Vec<usize>>,
+    live: BTreeMap<PosterGood, Vec<usize>>,
+}
+
+impl RequestIndex {
+    pub(super) fn build(requests: &[Request]) -> Self {
+        let mut index = Self::default();
+        for (r, &q) in requests.iter().enumerate() {
+            index.update(r, None, Some(q));
+        }
+        index
+    }
+
+    pub(super) fn find(&self, poster: Poster, good: i32) -> Option<usize> {
+        self.live.get(&key(poster, good))?.first().copied()
+    }
+
+    pub(super) fn update(&mut self, r: usize, before: Option<Request>, after: Option<Request>) {
+        change(
+            &mut self.open,
+            r,
+            before.filter(|q| q.open > 0 && !q.closed).map(|q| q.node),
+            after.filter(|q| q.open > 0 && !q.closed).map(|q| q.node),
+        );
+        change(
+            &mut self.live,
+            r,
+            before
+                .filter(|q| !q.closed && !q.is_done())
+                .map(|q| key(q.poster, q.good)),
+            after
+                .filter(|q| !q.closed && !q.is_done())
+                .map(|q| key(q.poster, q.good)),
+        );
+    }
+}
+
+fn key(poster: Poster, good: i32) -> PosterGood {
+    let (kind, id) = poster_parts(poster);
+    (kind, id, good)
+}
+
+fn change<K: Ord + Copy>(
+    map: &mut BTreeMap<K, Vec<usize>>,
+    r: usize,
+    before: Option<K>,
+    after: Option<K>,
+) {
+    if before == after {
+        return;
+    }
+    if let Some(key) = before {
+        let rows = map.get_mut(&key).expect("indexed request key");
+        rows.remove(rows.binary_search(&r).expect("indexed request row"));
+        if rows.is_empty() {
+            map.remove(&key);
+        }
+    }
+    if let Some(key) = after {
+        let rows = map.entry(key).or_default();
+        let at = rows.binary_search(&r).unwrap_err();
+        rows.insert(at, r);
+    }
+}
+
+impl RequestBoard {
+    /// Reservable requests within road reach, merged into the original board order.
+    pub fn visible_from<'a>(
+        &'a self,
+        node: i32,
+        reach: &'a RoadDistances,
+        max_turns: i32,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let mut heap = BinaryHeap::new();
+        if !self.index.open.is_empty() {
+            // `within` excludes the source node; the old turns query includes it at zero turns.
+            let local = std::iter::once(node).filter(|_| max_turns >= 0);
+            let nearby = reach.within(node, max_turns).iter().map(|&(n, _)| n);
+            for (&first, rest) in local
+                .chain(nearby)
+                .filter_map(|n| self.index.open.get(&n)?.split_first())
+            {
+                heap.push(Reverse((first, rest)));
+            }
+        }
+        std::iter::from_fn(move || {
+            let Reverse((r, rest)) = heap.pop()?;
+            if let Some((&first, tail)) = rest.split_first() {
+                heap.push(Reverse((first, tail)));
+            }
+            Some(r)
+        })
+    }
+}

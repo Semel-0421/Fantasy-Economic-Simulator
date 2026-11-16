@@ -46,6 +46,7 @@ impl RequestBoard {
         if qty <= 0 || q.open < qty {
             return None;
         }
+        let before = *q;
         let coins = (q.reward * qty).min(q.escrow);
         q.open -= qty;
         q.reserved += qty;
@@ -60,6 +61,7 @@ impl RequestBoard {
             paid: coins,
             arrives,
         };
+        self.index.update(r, Some(before), Some(*q));
         self.flights.push(flight);
         Some(coins)
     }
@@ -82,7 +84,10 @@ impl RequestBoard {
                     !q.closed && q.poster == f.poster && q.node == f.node && q.good == f.good
                 });
             if let Some(q) = alive {
+                let before = *q;
                 q.reserved -= f.qty.min(q.reserved);
+                self.index
+                    .update(f.request as usize, Some(before), Some(*q));
             }
             out.push(f);
         }

@@ -168,9 +168,10 @@ fn post_for_cell(
     debit_house(ctx.world.get_mut::<NobleState>(), payer, reward * quantity);
     let board = ctx.world.get_mut::<RequestBoard>();
     if let Some(r) = existing {
-        let entry = board.request_mut(r);
-        entry.open += quantity;
-        entry.escrow += reward * quantity;
+        board.update_request(r, |entry| {
+            entry.open += quantity;
+            entry.escrow += reward * quantity;
+        });
         return;
     }
     let deadline = turn + db.config.request_deadline_weeks;
@@ -224,7 +225,10 @@ pub fn raise_reward(ctx: &mut SimContext, db: &GameDatabase, r: usize) {
     }
     let extra = (next - q.reward) * q.outstanding();
     debit_house(ctx.world.get_mut::<NobleState>(), q.payer, extra);
-    let entry = ctx.world.get_mut::<RequestBoard>().request_mut(r);
-    entry.reward = next;
-    entry.escrow += extra;
+    ctx.world
+        .get_mut::<RequestBoard>()
+        .update_request(r, |entry| {
+            entry.reward = next;
+            entry.escrow += extra;
+        });
 }

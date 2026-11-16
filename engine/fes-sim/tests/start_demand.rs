@@ -254,3 +254,59 @@ fn sanity_report() {
         println!("{key} demand/supply per region: {}", line.join(" "));
     }
 }
+
+#[test]
+fn balance_does_not_compound_up_the_chain() {
+    let sim = free_world(1);
+    let (demand, _) = solved(&sim);
+    assert!(
+        demand.settled(),
+        "the industry demand settles within the passes"
+    );
+    let n = regions(sim.context().services.get::<NodeTable>()).len();
+    let total = |key: &str| {
+        let g = base_good(&sim, key);
+        (0..n).map(|r| demand.weekly(r, g)).sum::<i64>()
+    };
+    // Bakery: 30 flour for 45 bread (all grades); mill: 45 grain for 32 flour (all grades).
+    let (bread, flour, grain) = (total("bread"), total("flour"), total("grain"));
+    let want_flour = bread * 30 / 45;
+    let want_grain = want_flour * 45 / 32;
+    assert!(
+        flour >= want_flour * 98 / 100,
+        "flour {flour} vs {want_flour}"
+    );
+    assert!(
+        grain >= want_grain * 98 / 100,
+        "grain {grain} vs {want_grain}"
+    );
+    // Other makers use flour and grain too, but not many times over.
+    assert!(flour <= want_flour * 3, "flour {flour} vs {want_flour}");
+}
+
+#[test]
+fn primaries_placed_per_continent() {
+    let sim = free_world(1);
+    let services = &sim.context().services;
+    let db = &services.database;
+    let nodes = services.get::<NodeTable>();
+    let regions = regions(nodes);
+    let (_, placements) = solved(&sim);
+    let facilities = sim.world().get::<fes_sim::agents::FacilityTable>();
+    for continent in 0..nodes.continent_count() {
+        let placed: i32 = placements
+            .iter()
+            .filter(|p| nodes.continent[regions[p.region].city as usize] == continent)
+            .filter(|p| db.facilities[p.facility_def as usize].tier == IndustryTier::Primary)
+            .map(|p| p.count)
+            .sum();
+        let today = (0..facilities.count())
+            .filter(|&f| nodes.continent[facilities.node[f] as usize] == continent)
+            .filter(|&f| {
+                db.facilities[facilities.def_index[f] as usize].tier == IndustryTier::Primary
+            })
+            .count();
+        println!("continent {continent}: primaries placed {placed}, today's start {today}");
+        assert!(placed > 0);
+    }
+}

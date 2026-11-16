@@ -20,7 +20,9 @@
 //!   map order). Where several types make a good, the demand is split evenly. An exclusive
 //!   specialty is sized by the continent's whole demand and spread over the regions with its tag.
 //! - A facility's runs are the demand divided by its level-1 weekly output, times the region's
-//!   balance factor. The factor is 1000 permille, plus `AFFINITY_RAISE_PERMILLE` where the
+//!   balance factor, applied to the count only (the inputs a facility asks for come from the
+//!   unscaled need, so the factor does not compound up the chain; the one exception is a primary
+//!   producer's aids, which follow the size it is placed at, so the tools it needs are made). The factor is 1000 permille, plus `AFFINITY_RAISE_PERMILLE` where the
 //!   region's terrain favours one of the facility's goods (surplus, export regions), plus a seeded
 //!   spread within `start.balance_spread_permille` either way.
 //! - Counts are the runs rounded half up (a facility a region needs at least half of is placed
@@ -88,9 +90,15 @@ pub struct StartDemand {
     regions: usize,
     weekly: Vec<i64>,
     supply: Vec<i64>,
+    settled: bool,
 }
 
 impl StartDemand {
+    /// Whether the industry demand stopped changing within `PASSES` passes.
+    pub fn settled(&self) -> bool {
+        self.settled
+    }
+
     fn cell(&self, region: usize, good: i32) -> Option<usize> {
         let good = usize::try_from(good).ok()?;
         (region < self.regions && good < self.goods).then(|| region * self.goods + good)
@@ -336,7 +344,7 @@ impl Model<'_> {
         for d in 0..self.defs.len() {
             for r in 0..self.regions {
                 let need = self.need_of(pass, d, r);
-                runs[d * self.regions + r] = need * self.balance[d * self.regions + r] / 1000;
+                runs[d * self.regions + r] = need;
             }
         }
         runs
@@ -357,7 +365,7 @@ impl Model<'_> {
         let mut ind = vec![0; self.regions * self.goods];
         for (d, def) in self.defs.iter().enumerate() {
             for r in 0..self.regions {
-                let run = runs[d * self.regions + r];
+                let run = self.input_run(d, r, runs[d * self.regions + r]);
                 self.add_inputs(
                     &mut ind[r * self.goods..(r + 1) * self.goods],
                     &def.ins,
@@ -366,6 +374,17 @@ impl Model<'_> {
             }
         }
         ind
+    }
+
+    /// The runs a type's inputs and aids are asked for at. Land-bound primary producers have only
+    /// aids (tools, seed) and nothing below them feeds back up the chain, so their aid demand
+    /// follows the size they are placed at; every other type asks from the unscaled need.
+    fn input_run(&self, d: usize, r: usize, need: i64) -> i64 {
+        if self.defs[d].tier == IndustryTier::Primary as usize {
+            need * self.balance[d * self.regions + r] / 1000
+        } else {
+            need
+        }
     }
 
     fn add_inputs(&self, region: &mut [i64], ins: &[(usize, i64)], run: i64) {
@@ -383,19 +402,30 @@ impl Model<'_> {
     }
 
     /// Passes until the industry demand stops changing: the last pass and its runs.
-    fn settle(&self) -> (Pass, Vec<i64>) {
+    fn settle(&self) -> (Pass, Vec<i64>, bool) {
         let mut ind = vec![0; self.regions * self.goods];
+        let mut settled = false;
         for _ in 0..PASSES {
             let pass = self.route(self.total_with(&ind));
             let next = self.industry(&self.runs(&pass));
             if next == ind {
+                settled = true;
                 break;
             }
             ind = next;
         }
         let pass = self.route(self.total_with(&ind));
         let runs = self.runs(&pass);
-        (pass, runs)
+        (pass, runs, settled)
+    }
+
+    /// The runs a region's facilities are sized to: the need times the balance factor. Only the
+    /// count carries the factor; the inputs a region's facilities ask for come from the need.
+    fn balanced(&self, runs: Vec<i64>) -> Vec<i64> {
+        runs.iter()
+            .zip(&self.balance)
+            .map(|(&run, &factor)| run * factor / 1000)
+            .collect()
     }
 }
 
@@ -676,7 +706,8 @@ pub fn solve(
 ) -> (StartDemand, Vec<Placement>) {
     let regions = regions(nodes);
     let model = Model::new(db, nodes, world, &regions, era);
-    let (pass, runs) = model.settle();
+    let (pass, runs, settled) = model.settle();
+    let runs = model.balanced(runs);
     let cap = db.era_scale(era).facility_level_cap;
     let placements = model.place(nodes, &regions, &runs, cap);
     let supply = model.supply(&placements);
@@ -685,6 +716,7 @@ pub fn solve(
         regions: regions.len(),
         weekly: pass.total,
         supply,
+        settled,
     };
     (demand, placements)
 }

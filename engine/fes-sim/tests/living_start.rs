@@ -1,0 +1,288 @@
+//! The living-start success test (living-start spec section 6), free mode seeds 1 to 3 and the
+//! full-scale world: what the player meets at arrival, after the prehistory. It prints its numbers.
+//!
+//! Run with: `cargo test --release -p fes-sim --test living_start -- --nocapture`
+//!
+//! Living: price gaps wider than the merchant's trade band in at least 30% of (road-linked city
+//! pair, raw good) entries, and in every continent a region short and a region in surplus of a
+//! necessity (its price 10% above or below the continent's median region price). Running:
+//! facility bankruptcies, counted from the arrival over the facilities alive then, under 10% in
+//! the first year (asserted) and no later year above 20% (OPEN: printed, not asserted; the measured
+//! numbers and cause are in `economy_health.rs`). Sized: hand tools made per week at least 80% of
+//! the primary facilities' tool need on every continent. Chronicle: every applied event is listed.
+mod common;
+
+use common::price_gap::price_gap;
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_core::{Fx, QualityGrade, WorldLevel};
+use fes_data::FileDataSource;
+use fes_sim::agents::investment::output_scale;
+use fes_sim::agents::production::FacilityBankrupt;
+use fes_sim::agents::start::demand::regions;
+use fes_sim::agents::start::history::HistoryLog;
+use fes_sim::agents::FacilityTable;
+use fes_sim::economy::MarketStore;
+use fes_sim::world::{NodeTable, StartMark};
+use fes_sim::{views, Simulation};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+const YEARS: usize = 30;
+const WEEKS: i32 = 52;
+/// A region is short (surplus) of a necessity when its price is this far above (below) the median.
+const BAND: f64 = 0.10;
+
+fn arrival(dir: PathBuf, seed: u64) -> Simulation {
+    common::build(&FileDataSource::new(dir), seed)
+}
+
+/// Share of (city pair, raw good) entries whose gap is above the trade band, and the numbers.
+fn living_gaps(sim: &Simulation) -> (usize, usize) {
+    let (passed, checked, _) = price_gap(sim);
+    (checked - passed, checked)
+}
+
+/// Per continent: the (region, good) pairs short of and in surplus of a necessity.
+fn short_and_surplus(sim: &Simulation) -> Vec<(usize, usize)> {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let m = ctx.world.get::<MarketStore>();
+    let rs = regions(nodes);
+    let price_of = |node: i32, good: i32| -> Option<f64> {
+        let (start, count) = (
+            m.market_cell_start[node as usize] as usize,
+            m.market_cell_count[node as usize] as usize,
+        );
+        (start..start + count)
+            .find(|&c| m.cell_good[c] == good)
+            .map(|c| f64::from(m.price[c]))
+    };
+    let mut out = vec![(0, 0); nodes.continent_count() as usize];
+    for base in 0..db.base_good_count() as i32 {
+        let good = base * QualityGrade::COUNT as i32 + QualityGrade::Mid as i32;
+        let def = db.good(fes_core::GoodId(good));
+        if def.traits.is_luxury || def.traits.is_semi || def.base_demand <= 0 {
+            continue;
+        }
+        for (c, tally) in out.iter_mut().enumerate() {
+            let mut prices: Vec<f64> = rs
+                .iter()
+                .filter(|r| nodes.continent[r.city as usize] == c as i32)
+                .filter_map(|r| price_of(r.city, good))
+                .collect();
+            if prices.len() < 3 {
+                continue;
+            }
+            prices.sort_by(f64::total_cmp);
+            let median = prices[prices.len() / 2];
+            tally.0 += prices
+                .iter()
+                .filter(|&&p| p >= median * (1.0 + BAND))
+                .count();
+            tally.1 += prices
+                .iter()
+                .filter(|&&p| p <= median * (1.0 - BAND))
+                .count();
+        }
+    }
+    out
+}
+
+/// Hand tools made a week against the primaries' need, per continent: (supply, need).
+fn tool_coverage(sim: &Simulation) -> Vec<(i64, i64)> {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let fs = sim.world().get::<FacilityTable>();
+    let tools = db
+        .try_get_good("hand_tools", QualityGrade::Mid)
+        .unwrap()
+        .base_index();
+    let mut out = vec![(0, 0); nodes.continent_count() as usize];
+    for f in 0..fs.count() {
+        let c = nodes.continent[fs.node[f] as usize] as usize;
+        let def = &db.facilities[fs.def_index[f] as usize];
+        let recipe = &db.recipes[def.recipe];
+        for line in &recipe.outputs {
+            if line.good.base_index() == tools {
+                out[c].0 += i64::from(line.quantity) * output_scale(fs.level[f], &db.config).raw()
+                    / Fx::ONE_RAW;
+            }
+        }
+        if def.tier == fes_core::IndustryTier::Primary {
+            out[c].1 += recipe
+                .aids
+                .iter()
+                .filter(|l| l.good.base_index() == tools)
+                .map(|l| i64::from(l.quantity))
+                .sum::<i64>();
+        }
+    }
+    out
+}
+
+/// Bankrupt shares by year, in percent of the facilities alive at arrival.
+fn bankruptcies(sim: &mut Simulation) -> Vec<f64> {
+    let alive = sim.world().get::<FacilityTable>().count();
+    let start = sim.world().get::<StartMark>().turn;
+    let counts = Arc::new(Mutex::new([0i32; YEARS]));
+    let into = Arc::clone(&counts);
+    sim.context_mut()
+        .events
+        .subscribe::<FacilityBankrupt>(move |e, _| {
+            if (e.facility as usize) < alive {
+                let year = (((e.turn - start) / WEEKS) as usize).min(YEARS - 1);
+                into.lock().unwrap()[year] += 1;
+            }
+            Ok(())
+        });
+    for _ in 0..YEARS as i32 * WEEKS {
+        sim.step().expect("step");
+    }
+    let counts = counts.lock().unwrap();
+    counts
+        .iter()
+        .map(|&n| 100.0 * f64::from(n) / alive as f64)
+        .collect()
+}
+
+fn check_chronicle(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
+    let log = sim.world().get::<HistoryLog>();
+    let chronicle = views::chronicle(sim.context());
+    println!(
+        "{label}: chronicle {} lines, {} planned",
+        chronicle.len(),
+        log.events().len()
+    );
+    if chronicle.is_empty() || chronicle.len() != log.applied().len() {
+        failures.push(format!(
+            "{label}: chronicle has {} lines for {} applied events",
+            chronicle.len(),
+            log.applied().len()
+        ));
+    }
+    for (row, applied) in chronicle.iter().zip(log.applied()) {
+        if row.kind != format!("{:?}", applied.event.kind)
+            || (row.place, row.turn) != (applied.event.node, applied.turn)
+        {
+            failures.push(format!("{label}: chronicle line {row:?} differs"));
+        }
+    }
+}
+
+fn check_sized(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
+    for (c, (supply, need)) in tool_coverage(sim).into_iter().enumerate() {
+        println!(
+            "{label}: continent {c} hand tools {supply} of need {need} ({:.0}%)",
+            100.0 * supply as f64 / need.max(1) as f64
+        );
+        if need == 0 || supply * 100 < need * 80 {
+            failures.push(format!("{label}: continent {c} tools {supply}/{need}"));
+        }
+    }
+}
+
+#[test]
+fn living_start_free_mode() {
+    let mut failures = Vec::new();
+    let mut open = Vec::new();
+    for seed in 1..=3u64 {
+        let label = format!("free seed {seed}");
+        let started = std::time::Instant::now();
+        let mut sim = arrival(free_data_dir(), seed);
+        println!("{label}: start in {:?}", started.elapsed());
+        let (gap, checked) = living_gaps(&sim);
+        let share = 100.0 * gap as f64 / checked.max(1) as f64;
+        println!("{label}: gaps above the trade band {gap}/{checked} ({share:.1}%)");
+        if checked == 0 || share < 30.0 {
+            failures.push(format!("{label}: only {share:.1}% of entries show a gap"));
+        }
+        for (c, (short, surplus)) in short_and_surplus(&sim).into_iter().enumerate() {
+            println!("{label}: continent {c} short {short}, surplus {surplus} (region, necessity)");
+            if short == 0 || surplus == 0 {
+                failures.push(format!(
+                    "{label}: continent {c} short {short} surplus {surplus}"
+                ));
+            }
+        }
+        check_sized(&sim, &mut failures, &label);
+        check_chronicle(&sim, &mut failures, &label);
+        let years = bankruptcies(&mut sim);
+        let later = years[1..].iter().copied().fold(0.0, f64::max);
+        println!(
+            "{label}: bankrupt year 1 {:.1}%, worst later {later:.1}%",
+            years[0]
+        );
+        if years[0] >= 10.0 {
+            failures.push(format!("{label}: year-1 bankruptcies {:.1}%", years[0]));
+        }
+        if later > 20.0 {
+            open.push(format!(
+                "{label}: later-year bankruptcies up to {later:.1}%"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "living start:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn living_start_full_scale() {
+    let started = std::time::Instant::now();
+    let sim = arrival(fullscale_data_dir(), 1);
+    println!("full scale: start in {:?}", started.elapsed());
+    let mut failures = Vec::new();
+    check_sized(&sim, &mut failures, "full scale");
+    check_chronicle(&sim, &mut failures, "full scale");
+    assert!(
+        failures.is_empty(),
+        "living start:\n{}",
+        failures.join("\n")
+    );
+    let nodes = sim.context().services.get::<NodeTable>();
+    assert!((0..nodes.count() as i32).any(|n| nodes.level_of(n) == WorldLevel::City));
+}
+
+/// The web builds a free-mode world from a random seed. Every random start has stock the player
+/// can buy at the start village (at least two units of some good; the old flat start left some
+/// villages with none, and the web smoke test pinned its seed because of it).
+#[test]
+fn every_random_start_has_saleable_stock() {
+    let mut poor = Vec::new();
+    for seed in 1..=40u64 {
+        let sim = arrival(free_data_dir(), seed);
+        let node = sim.world().get::<fes_sim::agents::PlayerState>().node as usize;
+        let m = sim.world().get::<MarketStore>();
+        let start = m.market_cell_start[node] as usize;
+        let units: i64 = (start..start + m.market_cell_count[node] as usize)
+            .map(|c| i64::from(m.stock[c]))
+            .filter(|&s| s > 1)
+            .count() as i64;
+        if units == 0 {
+            poor.push(seed);
+        }
+    }
+    println!("seeds 1 to 40 without saleable stock at the start village: {poor:?}");
+    assert!(
+        poor.is_empty(),
+        "no saleable stock at the start for seeds {poor:?}"
+    );
+}
+
+/// Same map, seed and config give the same start, and a save of the arrival loads back to it.
+#[test]
+fn living_start_is_deterministic_and_saves() {
+    let a = arrival(free_data_dir(), 2);
+    let b = arrival(free_data_dir(), 2);
+    assert_eq!(a.world_hash(), b.world_hash());
+    assert_ne!(
+        a.world_hash(),
+        arrival(free_data_dir(), 3).world_hash(),
+        "different seeds give different worlds"
+    );
+    common::assert_saved_and_loaded(&a);
+}

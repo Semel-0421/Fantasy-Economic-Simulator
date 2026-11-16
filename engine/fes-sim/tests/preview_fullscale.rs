@@ -40,7 +40,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // reaching up the chain and hand tools as a common good (full-scale data changed).
     // Re-recorded in living-start Task 2b: populations and demand weights divided by 28.
     // Re-recorded in living-start Task 5: the saved player-arrival marker (turn 33).
-    assert_eq!(hash, 10_124_738_366_267_261_294);
+    // Re-recorded in living-start Task 8: the living start is the default (20 weeks of prehistory).
+    assert_eq!(hash, 6_208_547_074_590_937_759);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

@@ -22,33 +22,43 @@ pub struct RunSpec {
     pub turns: i32,
 }
 
+/// The kept runs pin the flat start (both living-start switches off): the module-level build tests
+/// rebuild a turn-0 world from each run's rows and compare it with `start.save`, which a prehistory
+/// would move. The living start is covered by `fullscale/turns.json` (the shipped full-scale
+/// config) and by `tests/living_start.rs` (free mode, seeds 1 to 3).
+const FLAT: [&str; 2] = ["world.sized_start,0", "world.prehistory_weeks,0"];
+
 /// The kept runs, in the order `engine.yml` checks them.
 pub const RUNS: &[RunSpec] = &[
     RunSpec {
         name: "Default_Seed1_ThirtyYears",
         seed: 1,
-        config: &[],
+        config: &FLAT,
         step_turns: &[0, 1, 3, 51, 52, 53, 103, 104],
         turns: 1560,
     },
     RunSpec {
         name: "Default_Seed2",
         seed: 2,
-        config: &[],
+        config: &FLAT,
         step_turns: &[],
         turns: 260,
     },
     RunSpec {
         name: "Default_Seed3",
         seed: 3,
-        config: &[],
+        config: &FLAT,
         step_turns: &[],
         turns: 260,
     },
     RunSpec {
         name: "NoBills",
         seed: 1,
-        config: &["credit.bill_cap_weeks,0"],
+        config: &[
+            "world.sized_start,0",
+            "world.prehistory_weeks,0",
+            "credit.bill_cap_weeks,0",
+        ],
         step_turns: &[],
         turns: 260,
     },

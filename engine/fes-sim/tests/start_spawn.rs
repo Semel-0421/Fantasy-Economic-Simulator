@@ -1,6 +1,6 @@
 //! Living-start sizing reaches the actual turn-0 facilities; the default keeps its fixture.
 mod common;
-use fes_core::testing::{fixtures_dir, free_data_dir, fullscale_data_dir};
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::agents::investment::output_scale;
@@ -37,7 +37,8 @@ fn sized(dir: PathBuf, extra: &[&str]) -> Simulation {
     common::build(
         &Source {
             inner: FileDataSource::new(dir),
-            rows: std::iter::once("world.sized_start,1")
+            rows: ["world.sized_start,1", "world.prehistory_weeks,0"]
+                .into_iter()
                 .chain(extra.iter().copied())
                 .map(str::to_owned)
                 .collect(),
@@ -77,15 +78,21 @@ fn capacity(sim: &Simulation, def: i32, continent: i32) -> i64 {
         .sum()
 }
 
+/// The flat start (both living-start switches off) is unchanged: its seed-1 hash is the one the
+/// fixtures recorded before the living start became the default.
 #[test]
 fn sized_start_off_matches_today() {
-    let sim = common::build(&FileDataSource::new(free_data_dir()), 1);
-    let text =
-        std::fs::read_to_string(fixtures_dir().join("runs/Default_Seed1_ThirtyYears/turn0.json"))
-            .unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let expected: u64 = json["world_hash"].as_str().unwrap().parse().unwrap();
-    assert_eq!(sim.world_hash(), expected);
+    let sim = common::build(
+        &Source {
+            inner: FileDataSource::new(free_data_dir()),
+            rows: vec![
+                "world.sized_start,0".to_owned(),
+                "world.prehistory_weeks,0".to_owned(),
+            ],
+        },
+        1,
+    );
+    assert_eq!(sim.world_hash(), 11_764_017_137_157_820_424);
 }
 
 #[test]

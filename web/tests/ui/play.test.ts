@@ -3,6 +3,8 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { weekAfter } from '../helpers/calendar';
+import { pinFlatStart } from '../helpers/flat-start';
 
 let server: ViteDevServer;
 let browser: Browser;
@@ -22,20 +24,29 @@ afterAll(async () => {
 
 type Pt = { x: number; y: number };
 
-async function game(width = 1200): Promise<{ page: Page; errors: string[] }> {
+async function game(width = 1200, living = false): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  if (!living) await pinFlatStart(context);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(url);
   await page.click('#free-mode');
   await page.waitForFunction(() => document.querySelector('#map canvas') && document.querySelector('#routes button'), null, { timeout: 60000 });
+  if (living) await page.click('#tab-market'); // the chronicle opens first
   return { page, errors };
 }
 
 async function nextWeek(page: Page, date: string): Promise<void> {
   await page.click('#next');
   await page.waitForFunction((d) => document.getElementById('date')?.textContent === d, date, { timeout: 60000 });
+}
+
+/** Plays one week from wherever the calendar stands and returns the new label. */
+async function playWeek(page: Page): Promise<string> {
+  const date = weekAfter((await page.textContent('#date')) ?? '');
+  await nextWeek(page, date);
+  return date;
 }
 
 const screenOf = (page: Page, node: number): Promise<Pt> =>
@@ -101,7 +112,7 @@ describe('map', () => {
 
 describe('trading screens', () => {
   it('previews, refuses with the simulation message, orders and refreshes after the turn', async () => {
-    const { page, errors } = await game();
+    const { page, errors } = await game(1200, true); // the living start: every market has stock at arrival
     await page.waitForSelector('#market-table tbody tr');
     expect(await page.textContent('#market-title')).toMatch(/^Market - /);
     const first = page.locator('#market-table tbody tr').first();
@@ -112,8 +123,7 @@ describe('trading screens', () => {
     expect(await page.textContent('#trade-error')).toBe('The cart holds none of this good.');
     expect(await page.isHidden('#trade-confirm')).toBe(true);
 
-    // Markets open empty; after one week there is stock to buy.
-    await nextWeek(page, 'Year 1, Week 2');
+    await playWeek(page);
     const row = page.locator('#market-table tbody tr').filter({ has: page.locator('td:nth-child(4):not(:text-is("0")):not(:text-is("1"))') }).first();
     const good = await row.getAttribute('data-good');
     const name = await row.locator('button').textContent();
@@ -127,7 +137,7 @@ describe('trading screens', () => {
     await page.waitForFunction(() => document.querySelector('#log .message')?.textContent?.startsWith('Order for this week'));
     const coinsBefore = await page.textContent('#coins');
 
-    await nextWeek(page, 'Year 1, Week 3');
+    await playWeek(page);
     await page.waitForFunction((g) => document.querySelector(`#market-table tr[data-good="${g}"] td:last-child`)?.textContent === '2', good);
     expect(await page.textContent('#cart')).toContain(name!);
     expect(await page.textContent('#coins')).not.toBe(coinsBefore);

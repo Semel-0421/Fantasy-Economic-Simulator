@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pinFlatStart } from '../helpers/flat-start';
 import { mkdirSync } from 'node:fs';
 import { overlaps } from '../../src/map/labels';
 import type { Label } from '../../src/map/labels';
@@ -17,6 +18,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
 
 async function start(scenario: boolean, width = 1280, height = 800): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height } });
+  await pinFlatStart(page);
   await page.goto(url);
   await page.click(scenario ? '#scenario-1' : '#free-mode');
   await page.waitForSelector('#map canvas');

@@ -127,7 +127,8 @@ fn money_supply_unchanged_by_seeding() {
 
 #[test]
 fn facility_cash_covers_eight_weeks() {
-    let sim = sized(&[]);
+    // The shipped weeks are tuned (14); this pins the formula at 8.
+    let sim = sized(&["start.facility_cash_weeks,8"]);
     let db = &sim.context().services.database;
     let nodes = sim.context().services.get::<NodeTable>();
     let fs = sim.world().get::<FacilityTable>();

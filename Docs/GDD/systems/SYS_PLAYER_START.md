@@ -16,7 +16,7 @@ The opening shapes the first goal: a peddler with no bank access builds a base b
 - [Confirmed] Villages have no bank, so the player cannot borrow until reaching a city with assets that can
   serve as collateral (DEC-040, DEC-032, DEC-038).
 - [Draft] Starting cash stays the config value `player.start_cash`; the starting cart is empty.
-- [Draft] `world.prehistory_weeks` (0–104, default 0 until the living-start rollout) runs the normal economy before player placement; scenario warm-up follows it. The calendar continues, and saved `world.start_mark` records placement so opening protection, objectives and player statistics start at arrival.
+- [Draft] `world.prehistory_weeks` (0–104; free mode 26, full scale 20 since the living start is on, DEC-139) runs the normal economy before player placement; scenario warm-up follows it. The calendar continues, and saved `world.start_mark` records placement so opening protection, objectives and player statistics start at arrival.
 
 ## Unity implementation notes
 - The village is picked with `DetRandom` from the world seed, so the same seed always starts in the same

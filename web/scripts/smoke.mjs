@@ -14,8 +14,13 @@ try {
   await page.goto(url);
   await page.click('#free-mode');
   await page.waitForFunction(() => document.getElementById('coins')?.textContent !== '-', null, { timeout: 60000 });
+  // The player arrives after the prehistory, so the first week is not week 1: expect the next week.
+  await page.waitForFunction(() => /Year \d+, Week \d+/.test(document.getElementById('date')?.textContent ?? ''), null, { timeout: 60000 });
+  const [, year, week] = /Year (\d+), Week (\d+)/.exec((await page.textContent('#date')) ?? '');
+  const next = (Number(week) % 52) + 1;
+  const expected = `Year ${Number(year) + (next === 1 ? 1 : 0)}, Week ${next}`;
   await page.click('#next');
-  await page.waitForFunction(() => document.getElementById('date')?.textContent === 'Year 1, Week 2', null, { timeout: 60000 });
+  await page.waitForFunction((d) => document.getElementById('date')?.textContent === d, expected, { timeout: 60000 });
   console.log(JSON.stringify({ url, date: await page.textContent('#date'), errors }));
   failed = errors.length > 0;
 } finally {

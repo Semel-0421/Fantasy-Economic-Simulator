@@ -242,7 +242,8 @@ fn the_players_plots_earn_rent_from_the_households() {
     let n = populated_node(&sim);
     let nation = nation_of(&sim, n as i32) as usize;
     let world = &mut sim.context_mut().world;
-    // Pre-cut population keeps three plots' weekly rent above the integer coin floor.
+    // Pre-cut population keeps three plots' weekly rent above the integer coin floor. Kept in
+    // living-start Task 8: at the shipped (cut) population the rent still rounds to 0 coins.
     world.get_mut::<HouseholdState>().population[n] *= 28;
     world.get_mut::<LandState>().player_plots[n] = 3;
     let deposit = world.get::<BankState>().player_deposit[nation];

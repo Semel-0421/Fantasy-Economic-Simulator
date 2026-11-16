@@ -1,7 +1,7 @@
 //! `agents.production` against the recorded C# turns, plus unit tests ported from the C#
 //! `ProductionTests` (only the systems ported so far run in these worlds).
 use fes_core::testing::fixtures_dir;
-use fes_core::testing::free_data_dir;
+use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_core::{Fx, SimDetail};
 use fes_core::{GoodId, IndustryTier};
 use fes_data::database::{GameDatabase, CONFIG_FILE};

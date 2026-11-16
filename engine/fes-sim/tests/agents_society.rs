@@ -1,7 +1,7 @@
 //! Agents trade, society and policy tables: each saved section reads and writes back to the bytes
 //! of `start.save` (layout), and the turn-0 build gives the same bytes (build logic), over all 4 runs.
 use fes_core::testing::fixtures_dir;
-use fes_core::testing::free_data_dir;
+use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};

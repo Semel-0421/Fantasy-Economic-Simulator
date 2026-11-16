@@ -263,7 +263,8 @@ fn plan_stock_at_the_market_cuts_it_to_the_least() {
 #[test]
 fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // Pre-cut demand keeps these plans above the minimum, where stock can affect them.
+    // Pre-cut demand keeps these plans above the minimum, where stock can affect them. Kept in
+    // living-start Task 8: the shipped populations are still the cut ones, so the plans round low.
     for p in &mut sim
         .context_mut()
         .world
@@ -306,7 +307,8 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor.
+    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
+    // living-start Task 8 for the same reason: at the shipped scale the plans sit at the floor.
     for p in &mut sim
         .context_mut()
         .world

@@ -22,6 +22,9 @@ function fullscaleFiles(): GameFiles {
 }
 const scenarioText = (file: string): string => readFileSync(new URL(`data/scenarios/${file}`, root), 'utf8');
 
+/** The shipped free-mode prehistory: the player arrives on this turn of the world calendar. */
+const PREHISTORY = Number(/^world\.prehistory_weeks,(\d+)/m.exec(files()['config.csv']!)![1]);
+
 const open: SimBridge[] = [];
 
 /** A bridge wired to a host over a MessageChannel: the same messages a Worker carries. */
@@ -50,11 +53,11 @@ afterEach(() => {
 describe('SimBridge', () => {
   it('plays turns and reports typed events', async () => {
     const bridge = await connect(1);
-    expect(await bridge.turn()).toBe(0);
+    expect(await bridge.turn()).toBe(PREHISTORY);
     const report = await bridge.next();
-    expect(report.turn).toBe(0);
+    expect(report.turn).toBe(PREHISTORY);
     expect(Array.isArray(report.events)).toBe(true);
-    expect(await bridge.turn()).toBe(1);
+    expect(await bridge.turn()).toBe(PREHISTORY + 1);
     expect(await bridge.worldHash()).toMatch(/^\d+$/);
   });
 
@@ -122,7 +125,7 @@ describe('SimBridge', () => {
     const hash = await bridge.worldHash();
     const loaded = await connect(0, bytes);
     expect(await loaded.worldHash()).toBe(hash);
-    expect(await loaded.turn()).toBe(4);
+    expect(await loaded.turn()).toBe(PREHISTORY + 4);
   });
 
   it('rejects every call and reports the failure when the Worker dies mid-call', async () => {

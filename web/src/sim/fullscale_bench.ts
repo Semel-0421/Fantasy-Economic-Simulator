@@ -24,12 +24,14 @@ export function runFullscaleBench(
 ): FullscaleBenchResult {
   const turnsMs: number[] = [];
   let hashAfter11 = '';
+  // The player arrives after the prehistory: turn 11 of the fixture is 11 steps after arrival.
+  const arrival = sim.turn();
   for (let turn = 0; turn < FULLSCALE_TURNS; turn++) {
     const started = performance.now();
     step();
     const ms = performance.now() - started;
     turnsMs.push(ms);
-    if (sim.turn() === 11) hashAfter11 = sim.world_hash();
+    if (sim.turn() - arrival === 11) hashAfter11 = sim.world_hash();
     onTurn?.(turn, ms);
   }
   const worstMs = Math.max(...turnsMs);

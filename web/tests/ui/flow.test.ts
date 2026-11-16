@@ -4,6 +4,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pinFlatStart } from '../helpers/flat-start';
 
 let server: ViteDevServer;
 let browser: Browser;
@@ -23,6 +24,7 @@ afterAll(async () => {
 
 async function fresh(width = 1000): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width, height: 800 } });
+  await pinFlatStart(context);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));

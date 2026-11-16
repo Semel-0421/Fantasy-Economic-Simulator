@@ -8,6 +8,7 @@ import { extname, join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { weekAfter } from '../helpers/calendar';
 
 let server: PreviewServer;
 let browser: Browser;
@@ -28,6 +29,14 @@ afterAll(async () => {
 
 const waitDate = (page: Page, date: string): Promise<unknown> =>
   page.waitForFunction((d) => document.getElementById('date')?.textContent === d, date, { timeout: 60000 });
+
+/** Plays one week and returns the new calendar label. */
+async function playWeek(page: Page): Promise<string> {
+  const next = weekAfter((await page.textContent('#date')) ?? '');
+  await page.click('#next');
+  await waitDate(page, next);
+  return next;
+}
 
 async function startFree(page: Page): Promise<void> {
   await page.click('#free-mode');
@@ -59,13 +68,8 @@ describe('living start smoke', () => {
 
   it('chronicle_shows_events_with_names', async () => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
-    await context.addInitScript(() => { Math.random = () => 1 / 0x7fffffff; });
+    // The random world seed is not pinned: every random start has saleable stock and a chronicle.
     const page = await context.newPage();
-    // Task 8 enables prehistory in data; exercise the production Worker now without changing fixtures.
-    await page.route('**/config.csv', async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: `${await response.text()}\nworld.prehistory_weeks,52\n` });
-    });
     try {
       await page.goto(url);
       await startFree(page);
@@ -107,15 +111,14 @@ describe('production smoke', () => {
 
   it('menu, Free mode, buy, next week, save, reload, continue', async () => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
-    // Fix the free-world seed: scaled demand leaves some random starting towns without stock.
-    await context.addInitScript(() => { Math.random = () => 1 / 0x7fffffff; });
+    // The world seed is random: the sized start gives every random start saleable stock (living-start Task 8).
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(url);
     await startFree(page);
-    await page.click('#next');
-    await waitDate(page, 'Year 1, Week 2');
+    await playWeek(page);
+    await page.click('#tab-market'); // the chronicle opens first
     const row = page.locator('#market-table tbody tr').filter({ has: page.locator('td:nth-child(4):not(:text-is("0")):not(:text-is("1"))') }).first();
     await row.locator('button').click();
     await page.fill('#qty', '1');
@@ -123,13 +126,12 @@ describe('production smoke', () => {
     await page.waitForFunction(() => !document.getElementById('trade-confirm')!.hidden);
     await page.click('#confirm');
     await page.waitForFunction(() => document.querySelector('#log .message')?.textContent?.startsWith('Order for this week'));
-    await page.click('#next');
-    await waitDate(page, 'Year 1, Week 3');
+    const saved = await playWeek(page);
     await page.click('#save');
     await page.reload();
     await page.waitForSelector('#continue:not([disabled])');
     await page.click('#continue');
-    await waitDate(page, 'Year 1, Week 3');
+    await waitDate(page, saved);
     expect(errors).toEqual([]);
     await context.close();
   }, 180000);
@@ -170,8 +172,7 @@ describe('production smoke', () => {
     await context.setOffline(true);
     await page.reload();
     await startFree(page);
-    await page.click('#next');
-    await waitDate(page, 'Year 1, Week 2');
+    await playWeek(page);
     expect(errors).toEqual([]);
     await context.close();
   }, 180000);
@@ -219,8 +220,7 @@ describe('production smoke', () => {
       expect(await page.textContent('#update-prompt')).toContain('A new version is ready');
       // The old tab still plays, and still runs on build A's cache.
       await startFree(page);
-      await page.click('#next');
-      await waitDate(page, 'Year 1, Week 2');
+      await playWeek(page);
       const names = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('fes-')).sort());
       expect(names).toEqual([cacheA, 'fes-bbbbbbbbbbbb'].sort());
 

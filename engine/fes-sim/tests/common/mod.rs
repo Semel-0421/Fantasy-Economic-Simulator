@@ -1,14 +1,17 @@
 //! Sample-world helpers shared by the merchant tests (C# `TestWorlds`).
 // Kept: each integration test binary includes this module and uses only some of its helpers.
 #![allow(dead_code)]
-use fes_core::testing::free_data_dir;
+use fes_core::testing::flat_free_data_dir;
 use fes_data::database::CONFIG_FILE;
 use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
+pub mod price_gap;
+
+/// The shipped free-mode data with the living start off: small-map tests keep the flat start.
 pub fn data_dir() -> PathBuf {
-    free_data_dir()
+    flat_free_data_dir()
 }
 
 /// The shipped data with `config.csv` replaced.
@@ -36,6 +39,17 @@ pub fn sample_config(lines: &[&str]) -> Sample {
     let inner = FileDataSource::new(data_dir());
     let base = inner.read_text(CONFIG_FILE).expect("config.csv");
     let mut kept: Vec<&str> = base.lines().collect();
+    // Small-map unit tests keep the flat start (living-start spec 7.1) unless they ask for the
+    // living start with their own `world.sized_start` or `world.prehistory_weeks` row.
+    let mut all: Vec<&str> = ["world.sized_start,0", "world.prehistory_weeks,0"]
+        .into_iter()
+        .filter(|row| {
+            let key = row.split(',').next().unwrap_or("");
+            !lines.iter().any(|l| l.split(',').next() == Some(key))
+        })
+        .collect();
+    all.extend_from_slice(lines);
+    let lines = &all[..];
     for line in lines {
         let prefix = format!("{},", line.split(',').next().unwrap_or(""));
         kept.retain(|l| !l.starts_with(&prefix));

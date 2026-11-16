@@ -1,5 +1,5 @@
 use fes_core::testing::fixtures_dir;
-use fes_core::testing::free_data_dir;
+use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_save::RawSection;

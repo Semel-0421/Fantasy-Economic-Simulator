@@ -1,0 +1,157 @@
+//! Seeded regional events, only while the world runs its prehistory (living-start spec 5.3).
+mod effects;
+mod planning;
+mod save;
+use super::demand::regions;
+use crate::agents::production::lines::Lines;
+use crate::agents::FacilityTable;
+use crate::context::SimContext;
+use crate::error::SimError;
+use crate::world::{NodeTable, RoadDistances, RouteTable};
+use fes_core::{Fx, WorldLevel};
+pub use fes_data::history_events::HistoryKind;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryEvent {
+    pub kind: HistoryKind,
+    /// Index in `start::demand::regions`, the city and its villages.
+    pub region: usize,
+    /// Region's city, for the chronicle's place name.
+    pub node: i32,
+    pub turn: i32,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoadChange {
+    pub route: usize,
+    pub cost: i32,
+    pub turns: i32,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppliedHistoryEvent {
+    pub event: HistoryEvent,
+    pub turn: i32,
+    pub facilities: Vec<i32>,
+    pub roads: Vec<RoadChange>,
+    pub multiplier_permille: i32,
+    pub duration_weeks: i32,
+}
+/// Section `world.history`, absent entirely when prehistory is off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryLog {
+    events: Vec<HistoryEvent>,
+    applied: Vec<AppliedHistoryEvent>,
+}
+impl HistoryLog {
+    pub fn new(events: Vec<HistoryEvent>) -> Self {
+        Self {
+            events,
+            applied: Vec::new(),
+        }
+    }
+    pub fn events(&self) -> &[HistoryEvent] {
+        &self.events
+    }
+    pub fn applied(&self) -> &[AppliedHistoryEvent] {
+        &self.applied
+    }
+    pub fn crop_multiplier(&self, city: i32, turn: i32) -> Fx {
+        self.applied
+            .iter()
+            .filter(|a| {
+                a.event.kind == HistoryKind::CropFailure
+                    && a.event.node == city
+                    && turn >= a.turn
+                    && turn - a.turn < a.duration_weeks
+            })
+            .fold(Fx::ONE, |m, a| {
+                m * Fx::from_permille(i64::from(a.multiplier_permille))
+            })
+    }
+}
+/// Independent RNG stream per continent; no play-time system consumes this stream.
+pub fn plan(ctx: &SimContext) -> Result<HistoryLog, SimError> {
+    Ok(planning::plan(ctx))
+}
+/// Called before each normal prehistory turn. Repeated calls never apply an event twice.
+pub fn apply_due(ctx: &mut SimContext) -> Result<(), SimError> {
+    if ctx.services.database.config.world_prehistory_weeks <= 0
+        || ctx.turn() >= ctx.services.database.config.world_prehistory_weeks
+    {
+        return Ok(());
+    }
+    let Some(log) = ctx.world.try_get::<HistoryLog>() else {
+        return Ok(());
+    };
+    let due: Vec<_> = log
+        .events
+        .iter()
+        .copied()
+        .filter(|e| e.turn == ctx.turn() && !log.applied.iter().any(|a| a.event == *e))
+        .collect();
+    let places = regions(ctx.services.get::<NodeTable>());
+    for event in due {
+        let region = places
+            .get(event.region)
+            .filter(|r| r.city == event.node)
+            .ok_or_else(|| SimError::Invalid("History event has an invalid region.".into()))?;
+        if let Some(applied) = effects::apply(ctx, event, region) {
+            ctx.world.get_mut::<HistoryLog>().applied.push(applied);
+        }
+    }
+    Ok(())
+}
+/// Restore saved road changes from the original map, then rebuild both distance orderings.
+/// RequestBoard's lookup stores request/node ids and reads these distances at query time.
+pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
+    let Some(history) = ctx.world.try_get::<HistoryLog>() else {
+        return Ok(());
+    };
+    let mut routes = crate::world::build_routes(
+        &ctx.services.map,
+        ctx.services.get::<NodeTable>(),
+        &ctx.services.database.config,
+    )?;
+    for a in history.applied() {
+        for road in &a.roads {
+            if road.route >= routes.count() || road.cost < 0 || road.turns < 1 {
+                return Err(SimError::Invalid("Invalid saved history road.".into()));
+            }
+            routes.cost_per_unit[road.route] = road.cost;
+            routes.travel_turns[road.route] = road.turns;
+        }
+    }
+    let reach = RoadDistances::build(
+        ctx.services.get::<NodeTable>(),
+        &routes,
+        ctx.services.get::<RoadDistances>().max_turns(),
+    );
+    *ctx.services.get_mut::<RouteTable>() = routes;
+    *ctx.services.get_mut::<RoadDistances>() = reach;
+    Ok(())
+}
+/// A production-yield modifier at the producer's location, including outputs sold to ancestor markets.
+pub(crate) fn crop_yields(ctx: &SimContext, lines: &mut Lines) {
+    let Some(history) = ctx.world.try_get::<HistoryLog>() else {
+        return;
+    };
+    let nodes = ctx.services.get::<NodeTable>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let db = &ctx.services.database;
+    for f in 0..facilities.count() {
+        let mut city = facilities.node[f];
+        while city >= 0 && nodes.level_of(city) > WorldLevel::City {
+            city = nodes.parent[city as usize];
+        }
+        let mul = history.crop_multiplier(city, ctx.turn());
+        if mul == Fx::ONE {
+            continue;
+        }
+        for k in lines.start[f]..lines.start[f + 1] {
+            let good = &db.goods[lines.good[k] as usize];
+            if lines.is_input[k] == 0 && db.categories[good.category_index as usize].key == "crops"
+            {
+                lines.output_mul[k] = Fx::round_shift(lines.output_mul[k] * mul.raw());
+            }
+        }
+    }
+}

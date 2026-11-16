@@ -50,6 +50,7 @@ pub struct GameDatabase {
     pub recipes: Vec<RecipeDef>,
     pub facilities: Vec<FacilityDef>,
     pub events: Vec<WorldEventDef>,
+    pub history_events: Vec<crate::history_events::HistoryEffectDef>,
     pub market_profiles: Vec<MarketProfileRule>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
@@ -115,6 +116,7 @@ impl GameDatabase {
             recipes: Vec::new(),
             facilities: Vec::new(),
             events: Vec::new(),
+            history_events: Vec::new(),
             market_profiles: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
@@ -138,6 +140,12 @@ impl GameDatabase {
         db.load_tag_vocabulary(specialties.as_ref())?;
         db.load_recipes_and_facilities(recipes.as_ref(), facilities.as_ref())?;
         db.load_events(events.as_ref())?;
+        let history = reader.read(
+            crate::history_events::HISTORY_EVENTS_FILE,
+            false,
+            db.config.world_prehistory_weeks > 0,
+        )?;
+        db.history_events = crate::history_events::load(history.as_ref())?;
         db.load_market_profiles(&profiles.expect("required file is present"))?;
         db.load_specialties(specialties.as_ref())?;
         db.check_exclusive_goods()?;

@@ -154,7 +154,12 @@ impl SimulationBuilder {
         pipeline.initialize(&mut ctx)?;
         let hash = data_hash(&self.database, &self.map);
         let mut sim = Simulation::new(ctx, pipeline, hash);
+        if prehistory > 0 {
+            let history = crate::agents::start::history::plan(&sim.ctx)?;
+            sim.ctx.world.add(history)?;
+        }
         for _ in 0..prehistory {
+            crate::agents::start::history::apply_due(&mut sim.ctx)?;
             sim.pipeline.advance(&mut sim.ctx)?;
         }
         if let Some(mut r) = rules {

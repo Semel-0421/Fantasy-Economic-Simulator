@@ -3,7 +3,7 @@ use super::nodes::{build_csr, NodeTable};
 use crate::error::SimError;
 use fes_data::{MapDef, SimulationConfig};
 
-/// Directed routes with travel time and per-unit transport cost. Static after build.
+/// Directed routes with stable ids; prehistory may reduce travel time and per-unit cost.
 #[derive(Clone, Debug)]
 pub struct RouteTable {
     pub from: Vec<i32>,

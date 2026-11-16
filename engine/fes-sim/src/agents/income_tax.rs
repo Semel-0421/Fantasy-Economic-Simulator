@@ -253,16 +253,28 @@ impl Taxer<'_> {
         if self.world.get::<NpcLoanTable>().find(f as i32).is_some() {
             return;
         }
-        leave_board(self.world, self.events, self.turn, f);
-        let facilities = self.world.get::<FacilityTable>();
-        let (node, cash) = (facilities.node[f], facilities.cash[f]);
-        pay_local_households(self.world, self.nodes, node, cash);
-        let facilities = self.world.get_mut::<FacilityTable>();
-        facilities.cash[f] = 0;
-        facilities.level[f] = 0;
-        self.events.publish(FacilityClosed {
-            facility: f as i32,
-            turn: self.turn,
-        });
+        close_facility(self.world, self.events, self.nodes, self.turn, f);
     }
+}
+
+/// Permanent closing path: refund requests, leave the input store under the normal rules,
+/// and give the remaining cash to local households. The stable row stays at level zero.
+pub(crate) fn close_facility(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    nodes: &NodeTable,
+    turn: i32,
+    f: usize,
+) {
+    leave_board(world, events, turn, f);
+    let facilities = world.get::<FacilityTable>();
+    let (node, cash) = (facilities.node[f], facilities.cash[f]);
+    pay_local_households(world, nodes, node, cash);
+    let facilities = world.get_mut::<FacilityTable>();
+    facilities.cash[f] = 0;
+    facilities.level[f] = 0;
+    events.publish(FacilityClosed {
+        facility: f as i32,
+        turn,
+    });
 }

@@ -177,6 +177,14 @@ fn topups_and_flights_update_the_lookups() {
     assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
     assert_eq!(board.deliver(r, 10), 20);
     assert_eq!(board.find(Poster::Facility(0), 0), None);
+    board.update_request(r, |q| {
+        q.open = 7;
+        q.escrow = 14;
+    });
+    assert_eq!(board.send_flight(r, 7, 0, 3), Some(14));
+    assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
+    assert_eq!(board.take_arrived(3).len(), 1);
+    assert_eq!(board.find(Poster::Facility(0), 0), None);
     check_visible(&board, &sim, &[0, 8]);
     check_find(&board);
 }

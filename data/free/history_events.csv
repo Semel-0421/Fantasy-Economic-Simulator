@@ -1,0 +1,5 @@
+kind,multiplier_permille,duration_weeks,facilities_min,facilities_max
+CropFailure,400,26,0,0
+WorkedOutMine,0,0,0,0
+NewRoad,500,0,0,0
+Boom,0,0,2,3

@@ -11,7 +11,7 @@ const REQUIRED_FILES = [
 ] as const;
 
 /** Not every data set ships these; a 404 skips the file. */
-const OPTIONAL_FILES = ['specialties.csv'] as const;
+const OPTIONAL_FILES = ['specialties.csv', 'history_events.csv'] as const;
 
 export type GameFiles = Record<string, string>;
 

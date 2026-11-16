@@ -9,6 +9,7 @@ mod enum_names;
 mod era_scales;
 pub mod error;
 mod goods_tags;
+pub mod history_events;
 pub mod map;
 #[cfg(feature = "parity")]
 mod parity_defs;

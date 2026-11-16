@@ -121,7 +121,7 @@ struct Week {
 /// Every facility's lines, rebuilt each turn.
 pub fn lines_of(ctx: &SimContext) -> Lines {
     let w = &ctx.world;
-    build_lines(
+    let mut lines = build_lines(
         &ctx.services.database,
         ctx.services.get::<NodeTable>(),
         w.get::<MarketStore>(),
@@ -130,7 +130,9 @@ pub fn lines_of(ctx: &SimContext) -> Lines {
         ctx.services.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
-    )
+    );
+    super::start::history::crop_yields(ctx, &mut lines);
+    lines
 }
 
 /// Runs the production job over the world, moving the written columns out and back.

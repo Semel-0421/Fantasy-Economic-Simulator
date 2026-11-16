@@ -18,6 +18,7 @@ export type BenchMessage =
 const FILES = [
   'config.csv',
   'events.csv',
+  'history_events.csv',
   'facilities.csv',
   'goods.csv',
   'map_nodes.csv',

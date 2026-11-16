@@ -428,39 +428,19 @@ impl Investor<'_> {
     }
 
     fn found(&mut self, node: i32, group: i32, project: &Project) {
-        let db = self.db;
-        let config = &db.config;
-        // A family must exist to buy it at auction; the investor stakes it, so no coins appear (DEC-072).
-        let groups = self.world.get_mut::<GroupTable>();
-        let before = groups.count();
-        private_enterprise_at(groups, node, config);
-        for g in before..groups.count() {
-            groups.cash[group as usize] -= groups.cash[g];
-        }
-        let tier = db.facilities[project.def as usize].tier as usize;
-        let start = config.facility_start_cash[tier];
-        let land = self.world.get_mut::<LandState>();
-        if land.free(node as usize) > 0 {
-            land.used[node as usize] += 1;
-        }
-        // The builders, and the plot's price to the households who sold it.
-        pay_households(self.world, self.nodes, node, project.cost - start);
-        let facilities = self.world.get_mut::<FacilityTable>();
-        let id = facilities.add(NewFacility {
-            node,
-            def_index: project.def,
-            owner: OWNER_NPC,
-            mode: MODE_AUTOMATED,
-            level: 1,
-            efficiency: Fx::ONE,
-            cash: start,
-        });
-        facilities.group[id] = group;
+        let id = found_facility(
+            self.world,
+            self.events,
+            self.db,
+            self.nodes,
+            Founding {
+                node,
+                group,
+                def_index: project.def,
+                cost: project.cost,
+            },
+        );
         self.sys.facilities_at[node as usize].push(id as i32);
-        self.events.publish(FacilityFounded {
-            facility: id as i32,
-            group,
-        });
     }
 
     fn richest_at(&mut self, node: i32, nation_node: i32) -> i32 {
@@ -575,4 +555,58 @@ fn richer_of(groups: &GroupTable, best: i32, g: i32) -> i32 {
     } else {
         best
     }
+}
+
+/// A paid new-facility project; the caller debits `cost` from the investor first.
+pub(crate) struct Founding {
+    pub node: i32,
+    pub group: i32,
+    pub def_index: i32,
+    pub cost: i64,
+}
+
+/// Shared by normal investment and a prehistory boom, including land, family staking and wages.
+pub(crate) fn found_facility(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    project: Founding,
+) -> usize {
+    let Founding {
+        node,
+        group,
+        def_index,
+        cost,
+    } = project;
+    let config = &db.config;
+    let groups = world.get_mut::<GroupTable>();
+    let before = groups.count();
+    private_enterprise_at(groups, node, config);
+    for g in before..groups.count() {
+        groups.cash[group as usize] -= groups.cash[g];
+    }
+    let tier = db.facilities[def_index as usize].tier as usize;
+    let start = config.facility_start_cash[tier];
+    let land = world.get_mut::<LandState>();
+    if land.free(node as usize) > 0 {
+        land.used[node as usize] += 1;
+    }
+    pay_households(world, nodes, node, cost - start);
+    let facilities = world.get_mut::<FacilityTable>();
+    let id = facilities.add(NewFacility {
+        node,
+        def_index,
+        owner: OWNER_NPC,
+        mode: MODE_AUTOMATED,
+        level: 1,
+        efficiency: Fx::ONE,
+        cash: start,
+    });
+    facilities.group[id] = group;
+    events.publish(FacilityFounded {
+        facility: id as i32,
+        group,
+    });
+    id
 }

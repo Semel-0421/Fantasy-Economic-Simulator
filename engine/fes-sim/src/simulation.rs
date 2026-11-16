@@ -122,6 +122,7 @@ impl Simulation {
             )));
         }
         sim.ctx.world.load_sections(&sections)?;
+        crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
         Ok(sim)
     }

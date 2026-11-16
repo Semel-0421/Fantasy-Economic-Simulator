@@ -263,6 +263,15 @@ fn plan_stock_at_the_market_cuts_it_to_the_least() {
 #[test]
 fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
+    // Pre-cut demand keeps these plans above the minimum, where stock can affect them.
+    for p in &mut sim
+        .context_mut()
+        .world
+        .get_mut::<HouseholdState>()
+        .population
+    {
+        *p *= 28;
+    }
     let cells = plan_cells(&sim, "porridge_kitchen");
     assert!(cells.len() > 1);
     plan(&mut sim);
@@ -297,14 +306,14 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // Household demand is high enough that every plan sits at its cap; fewer people first.
+    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor.
     for p in &mut sim
         .context_mut()
         .world
         .get_mut::<HouseholdState>()
         .population
     {
-        *p /= 8;
+        *p = *p * 28 / 8;
     }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");

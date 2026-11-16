@@ -231,14 +231,22 @@ fn refund_goes_to_the_house_that_paid() {
     let village_cash = nobles(&sim).cash[village as usize];
     sim.context_mut().world.get_mut::<NobleState>().lord[village as usize] = -1;
     let turn = q.deadline;
-    // Every request that house paid and that is due refunds to it.
-    let due: i64 = sim
-        .world()
-        .get::<RequestBoard>()
+    // The new trajectory can reserve lots: their escrow and forfeited bonds also return to the payer.
+    let board = sim.world().get::<RequestBoard>();
+    let due: i64 = board
         .requests()
         .iter()
-        .filter(|x| x.payer == q.payer && turn >= x.deadline && x.open > 0)
-        .map(|x| x.reward * x.open)
+        .filter(|x| x.payer == q.payer && turn >= x.deadline && !x.closed)
+        .map(|x| x.escrow)
+        .sum();
+    let bonds: i64 = board
+        .lots()
+        .iter()
+        .filter(|lot| {
+            let x = board.requests()[lot.request];
+            x.payer == q.payer && turn >= x.deadline
+        })
+        .map(|lot| lot.bond)
         .sum();
     assert!(due >= q.escrow);
     let ctx = sim.context_mut();
@@ -252,7 +260,10 @@ fn refund_goes_to_the_house_that_paid() {
         "the expired request left the board"
     );
     let _ = r;
-    assert_eq!(nobles(&sim).cash[q.payer as usize], payer_cash + due);
+    assert_eq!(
+        nobles(&sim).cash[q.payer as usize],
+        payer_cash + due + bonds
+    );
     assert_eq!(nobles(&sim).cash[village as usize], village_cash);
 }
 

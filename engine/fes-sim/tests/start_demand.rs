@@ -14,6 +14,20 @@ fn free_world(seed: u64) -> Simulation {
     build(&FileDataSource::new(data_dir()), seed)
 }
 
+// Large demand keeps integer rounding from obscuring the solver's scaling and chain relationships.
+fn high_demand_world() -> Simulation {
+    build(
+        &common::sample_config(&[
+            "demand.continent.weight_permille,40000",
+            "demand.nation.weight_permille,5330",
+            "demand.region.weight_permille,2670",
+            "demand.city.weight_permille,4000",
+            "demand.village.weight_permille,4950",
+        ]),
+        1,
+    )
+}
+
 fn solved(sim: &Simulation) -> (StartDemand, Vec<Placement>) {
     let services = &sim.context().services;
     solve(
@@ -71,7 +85,7 @@ fn regions_group_each_city_with_its_villages() {
 
 #[test]
 fn household_demand_scales_with_population() {
-    let mut sim = free_world(1);
+    let mut sim = high_demand_world();
     let produce = base_good(&sim, "produce");
     let (before, _) = solved(&sim);
     for p in &mut sim
@@ -95,7 +109,7 @@ fn household_demand_scales_with_population() {
 
 #[test]
 fn industry_demand_reaches_raws() {
-    let sim = free_world(1);
+    let sim = high_demand_world();
     let (demand, placements) = solved(&sim);
     let n = regions(sim.context().services.get::<NodeTable>()).len();
     let total = |good: i32| (0..n).map(|r| demand.weekly(r, good)).sum::<i64>();
@@ -203,7 +217,7 @@ fn primary_tool_need(sim: &Simulation, placements: &[Placement], tools: i32, reg
 
 #[test]
 fn hand_tools_supply_covers_primary_need() {
-    let sim = free_world(1);
+    let sim = high_demand_world();
     let nodes = sim.context().services.get::<NodeTable>();
     let regions = regions(nodes);
     let tools = base_good(&sim, "hand_tools");
@@ -257,7 +271,7 @@ fn sanity_report() {
 
 #[test]
 fn balance_does_not_compound_up_the_chain() {
-    let sim = free_world(1);
+    let sim = high_demand_world();
     let (demand, _) = solved(&sim);
     assert!(
         demand.settled(),
@@ -285,13 +299,41 @@ fn balance_does_not_compound_up_the_chain() {
 }
 
 #[test]
-fn primaries_placed_per_continent() {
+fn solver_places_today_scale_of_primaries() {
     let sim = free_world(1);
     let services = &sim.context().services;
     let db = &services.database;
     let nodes = services.get::<NodeTable>();
     let regions = regions(nodes);
     let (_, placements) = solved(&sim);
+    let counts: Vec<i32> = (0..nodes.continent_count())
+        .map(|continent| {
+            placements
+                .iter()
+                .filter(|p| nodes.continent[regions[p.region].city as usize] == continent)
+                .filter(|p| db.facilities[p.facility_def as usize].tier == IndustryTier::Primary)
+                .map(|p| p.count)
+                .sum()
+        })
+        .collect();
+    println!("primaries per continent: {counts:?}");
+    assert!(!counts.is_empty());
+    assert!(
+        counts.iter().all(|count| (55..=70).contains(count)),
+        "expected 55-70 primaries per continent, got {counts:?}"
+    );
+}
+
+#[test]
+fn primaries_placed_per_continent() {
+    let sim = free_world(1);
+    let services = &sim.context().services;
+    let db = &services.database;
+    let nodes = services.get::<NodeTable>();
+    let regions = regions(nodes);
+    let (demand, placements) = solved(&sim);
+    let tools = base_good(&sim, "hand_tools");
+    let toolsmith = def_index(&sim, "toolsmith");
     let facilities = sim.world().get::<fes_sim::agents::FacilityTable>();
     for continent in 0..nodes.continent_count() {
         let placed: i32 = placements
@@ -307,6 +349,21 @@ fn primaries_placed_per_continent() {
             })
             .count();
         println!("continent {continent}: primaries placed {placed}, today's start {today}");
+        let mine = |r: usize| nodes.continent[regions[r].city as usize] == continent;
+        let smiths: i32 = placements
+            .iter()
+            .filter(|p| mine(p.region) && p.facility_def == toolsmith)
+            .map(|p| p.count)
+            .sum();
+        let supply: i64 = (0..regions.len())
+            .filter(|&r| mine(r))
+            .map(|r| demand.supply(r, tools))
+            .sum();
+        let need: i64 = (0..regions.len())
+            .filter(|&r| mine(r))
+            .map(|r| primary_tool_need(&sim, &placements, tools, r))
+            .sum();
+        println!("continent {continent}: toolsmiths {smiths}, hand tools {supply} vs primary need {need}");
         assert!(placed > 0);
     }
 }

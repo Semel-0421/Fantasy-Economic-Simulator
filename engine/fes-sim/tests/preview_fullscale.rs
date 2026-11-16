@@ -38,7 +38,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in Task 8b: village raws sell at the town, so the full-scale world's layout and stocks changed.
     // Re-recorded in Task 8c: the cap on consigned surplus (markets version 4), then inputs and aids
     // reaching up the chain and hand tools as a common good (full-scale data changed).
-    assert_eq!(hash, 5_934_101_029_752_882_975);
+    // Re-recorded in living-start Task 2b: populations and demand weights divided by 28.
+    assert_eq!(hash, 4_630_209_131_228_097_736);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

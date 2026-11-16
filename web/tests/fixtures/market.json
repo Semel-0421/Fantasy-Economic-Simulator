@@ -22,7 +22,7 @@
       "good": 5,
       "offer": 3,
       "price": 262144,
-      "stock": 193
+      "stock": 250
     },
     {
       "good": 12,
@@ -58,7 +58,7 @@
       "good": 37,
       "offer": 7,
       "price": 589824,
-      "stock": 28
+      "stock": 66
     },
     {
       "good": 48,
@@ -346,7 +346,7 @@
       "good": 169,
       "offer": 31,
       "price": 2686976,
-      "stock": 123
+      "stock": 142
     },
     {
       "good": 172,

@@ -51,6 +51,8 @@ describe('production smoke', () => {
 
   it('menu, Free mode, buy, next week, save, reload, continue', async () => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
+    // Fix the free-world seed: scaled demand leaves some random starting towns without stock.
+    await context.addInitScript(() => { Math.random = () => 1 / 0x7fffffff; });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));

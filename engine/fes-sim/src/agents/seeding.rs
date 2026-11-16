@@ -50,6 +50,8 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
 
 /// C# `MoneyLedger.Seed(world, config)`.
 pub fn seed_money(world: &mut WorldState, nodes: &NodeTable, config: &SimulationConfig) {
+    // Sized-start facility cash and noble purses are already in other_money. Opening stock is
+    // traders' goods: its value neither removes nor creates coins in the ledger.
     let other = other_money(world, nodes);
     let mut purses = world.get::<PurseState>().clone();
     let mut bank = world.get::<BankState>().clone();

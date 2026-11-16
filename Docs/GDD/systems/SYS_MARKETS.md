@@ -12,6 +12,7 @@ related: [SYS-PRODUCTION, SYS-BANKING, DEC-045]
 Prices should react the way people buy: bread sells in a crisis, silk does not.
 
 ## Rules
+- [Draft] With `world.sized_start=1`, facilities hold `start.facility_cash_weeks` (8) of level-scaled upkeep plus recipe inputs and aids at the nearest market's anchor (catalogue anchor if absent); each region holds `start.stock_weeks` (2) of computed supply, split equally over its carried cells/grades with the remainder in the first cell in node/good order. Stock belongs to traders, is not consigned, and moves no coins. Seated noble houses hold `start.noble_purse_weeks` (52) of expected household income-tax receipts under the existing royal/city/village shares. Facility cash and noble purses are held out before the ledger splits the remaining coin supply; the switch off preserves the previous start.
 - [Confirmed] Necessities follow a constant-elasticity curve: each quintile buys in proportion to (price / anchor) to the power of minus its elasticity, nothing from five times the anchor (DEC-126). Luxuries keep the straight line. The top quintile pays for the lower quintiles' necessities up to a share of its holdings, buys more luxuries the more it holds, and luxury purchases pay a tax to the state (DEC-127).
 - [Confirmed] Ordinary market goods are necessities or luxuries, with different price elasticity (DEC-045).
 - [Confirmed] Market demand includes weights that follow from that class (DEC-045).

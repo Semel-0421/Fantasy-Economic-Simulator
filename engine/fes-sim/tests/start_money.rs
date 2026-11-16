@@ -1,0 +1,248 @@
+//! Living-start balances are goods plus a redistribution of the existing coins.
+mod common;
+use fes_core::testing::fixtures_dir;
+use fes_core::{Fx, GoodId, QualityGrade};
+use fes_sim::agents::investment::output_scale;
+use fes_sim::agents::nobles::collect_tax;
+use fes_sim::agents::production::lines::find_nearest_market;
+use fes_sim::agents::start::demand::{regions, solve};
+use fes_sim::agents::{
+    AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, PurseState,
+};
+use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::Simulation;
+
+fn sized(extra: &[&str]) -> Simulation {
+    let mut rows = vec!["world.sized_start,1"];
+    rows.extend_from_slice(extra);
+    common::build(&common::sample_config(&rows), 1)
+}
+
+fn stock_value(sim: &Simulation, continent: usize) -> i64 {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let markets = sim.world().get::<MarketStore>();
+    (0..nodes.count())
+        .filter(|&n| nodes.continent[n] as usize == continent)
+        .flat_map(|n| {
+            let start = markets.market_cell_start[n] as usize;
+            start..start + markets.market_cell_count[n] as usize
+        })
+        .map(|cell| i64::from(markets.stock[cell]) * i64::from(markets.price[cell]))
+        .sum()
+}
+
+fn residual_money(sim: &Simulation, continent: usize) -> i64 {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let p = sim.world().get::<PurseState>();
+    (0..p.count())
+        .filter(|&i| p.continent_of(i) as usize == continent)
+        .map(|i| p.float[i])
+        .sum::<i64>()
+        + (0..nodes.count())
+            .filter(|&n| nodes.continent[n] as usize == continent)
+            .map(|n| sim.world().get::<HouseholdCash>().cash[n])
+            .sum::<i64>()
+}
+
+#[test]
+fn money_supply_unchanged_by_seeding() {
+    let sim = sized(&[]);
+    let zero = sized(&[
+        "start.facility_cash_weeks,0",
+        "start.noble_purse_weeks,0",
+        "start.stock_weeks,0",
+    ]);
+    common::assert_conserved(&zero, "zero-week start");
+    assert!(zero
+        .world()
+        .get::<MarketStore>()
+        .stock
+        .iter()
+        .all(|&n| n == 0));
+    let db = &sim.context().services.database;
+    let nodes = sim.context().services.get::<NodeTable>();
+    let w = sim.world();
+    let fs = w.get::<FacilityTable>();
+    let nobles = w.get::<NobleState>();
+    let agents = w.get::<AgentTable>();
+    let groups = w.get::<GroupTable>();
+    let purses = w.get::<PurseState>();
+    let bank = w.get::<BankState>();
+    let hh = w.get::<HouseholdCash>();
+    for c in 0..common::continent_count(&sim) {
+        let at = |n: i32| nodes.continent[n as usize] as usize == c;
+        let facility: i64 = (0..fs.count())
+            .filter(|&f| at(fs.node[f]))
+            .map(|f| fs.cash[f])
+            .sum();
+        let noble: i64 = (0..nodes.count())
+            .filter(|&n| at(n as i32))
+            .map(|n| nobles.cash[n])
+            .sum();
+        let merchant: i64 = (0..agents.count())
+            .filter(|&a| at(agents.home[a]))
+            .map(|a| agents.cash[a])
+            .sum();
+        let group: i64 = (0..groups.count())
+            .filter(|&g| at(groups.node[g]))
+            .map(|g| groups.cash[g])
+            .sum();
+        let float: i64 = (0..purses.count())
+            .filter(|&p| purses.continent_of(p) as usize == c)
+            .map(|p| purses.float[p])
+            .sum();
+        let household: i64 = (0..nodes.count())
+            .filter(|&n| at(n as i32))
+            .map(|n| hh.cash[n])
+            .sum();
+        let bank_coins: i64 = bank.international_reserve[c]
+            + (0..purses.nation_count)
+                .filter(|&n| purses.continent_of(n) as usize == c)
+                .map(|n| bank.reserve[n])
+                .sum::<i64>();
+        let stock = stock_value(&sim, c);
+        let player = w.get::<PlayerState>().coins[c];
+        let total = common::continent_money(&sim, c);
+        println!("continent {c}: facility={facility}, nobles={noble}, merchants={merchant}, groups={group}, floats={float}, households={household}, bank={bank_coins}, player={player}, stock_value={stock}, total={total}");
+        assert_eq!(total, db.config.initial_coin_supply);
+        assert_eq!(
+            w.get::<CurrencyState>().coin_supply[c],
+            db.config.initial_coin_supply
+        );
+        assert_eq!(
+            facility + noble + merchant + group + float + household + bank_coins + player,
+            total
+        );
+        assert!(facility > 0 && noble > 0 && stock > 0);
+        let z = zero.world();
+        assert_eq!(z.get::<AgentTable>().cash, agents.cash);
+        assert_eq!(z.get::<GroupTable>().cash, groups.cash);
+        assert_eq!(
+            residual_money(&zero, c) - residual_money(&sim, c),
+            facility + noble
+        );
+    }
+}
+
+#[test]
+fn facility_cash_covers_eight_weeks() {
+    let sim = sized(&[]);
+    let db = &sim.context().services.database;
+    let nodes = sim.context().services.get::<NodeTable>();
+    let fs = sim.world().get::<FacilityTable>();
+    let markets = sim.world().get::<MarketStore>();
+    assert_eq!(db.config.start_facility_cash_weeks, 8);
+    for f in 0..fs.count() {
+        let def = &db.facilities[fs.def_index[f] as usize];
+        let recipe = &db.recipes[def.recipe];
+        let scale = output_scale(fs.level[f], &db.config);
+        let inputs: i64 = recipe
+            .inputs
+            .iter()
+            .chain(&recipe.aids)
+            .map(|line| {
+                let price = find_nearest_market(nodes, markets, fs.node[f], line.good.0).map_or(
+                    i64::from(db.goods[line.good.0 as usize].base_price),
+                    |(_, c)| i64::from(markets.price[c]),
+                );
+                scale.mul_int(i64::from(line.quantity)) * price
+            })
+            .sum();
+        assert_eq!(
+            fs.cash[f],
+            8 * (db.config.facility_upkeep[def.tier as usize] * i64::from(fs.level[f]) + inputs),
+            "facility {f} {}",
+            def.key
+        );
+    }
+}
+
+#[test]
+fn noble_purses_start_funded() {
+    let sim = sized(&[]);
+    let mut oracle = sized(&["start.noble_purse_weeks,0"]);
+    let nodes = sim.context().services.get::<NodeTable>();
+    let banks = sim.context().services.get::<NodeBanks>();
+    let config = &sim.context().services.database.config;
+    let hh = sim.world().get::<HouseholdState>();
+    assert_eq!(config.start_noble_purse_weeks, 52);
+    for n in 0..nodes.count() {
+        let income = Fx::mul_int_raw(hh.population[n], hh.income_per_head[n]);
+        collect_tax(
+            &mut oracle.context_mut().world,
+            nodes,
+            banks,
+            config,
+            n as i32,
+            config.tax_household.mul_int(income),
+        );
+    }
+    let expected = oracle.world().get::<NobleState>();
+    assert!(expected.cash.iter().any(|&cash| cash > 0));
+    for n in 0..nodes.count() {
+        assert_eq!(
+            sim.world().get::<NobleState>().cash[n],
+            52 * expected.cash[n],
+            "house {n}"
+        );
+    }
+}
+
+#[test]
+fn stock_is_two_weeks_of_supply() {
+    let sim = sized(&[]);
+    let db = &sim.context().services.database;
+    let nodes = sim.context().services.get::<NodeTable>();
+    let (demand, _) = solve(db, nodes, sim.world(), db.era());
+    let markets = sim.world().get::<MarketStore>();
+    assert_eq!(db.config.start_stock_weeks, 2);
+    assert!(markets.consigned.iter().all(|&n| n == 0));
+    assert!(markets.consigned_owed.iter().all(|&n| n == 0));
+    assert!(markets.supply.iter().all(|&n| n == 0));
+    for (r, region) in regions(nodes).iter().enumerate() {
+        for base in 0..db.good_count() / QualityGrade::COUNT {
+            let cells: Vec<_> = region
+                .nodes
+                .iter()
+                .flat_map(|&n| {
+                    let first = markets.market_cell_start[n as usize] as usize;
+                    first..first + markets.market_cell_count[n as usize] as usize
+                })
+                .filter(|&c| GoodId(markets.cell_good[c]).base_index() as usize == base)
+                .collect();
+            if cells.is_empty() {
+                assert_eq!(
+                    demand.supply(r, base as i32),
+                    0,
+                    "supply has no market cell"
+                );
+                continue;
+            }
+            let total = 2 * demand.supply(r, base as i32);
+            for (i, &c) in cells.iter().enumerate() {
+                let expected =
+                    total / cells.len() as i64 + i64::from(i == 0) * (total % cells.len() as i64);
+                assert_eq!(
+                    i64::from(markets.stock[c]),
+                    expected,
+                    "region {r}, base {base}, cell {c}"
+                );
+            }
+        }
+    }
+    assert_eq!(sim.world_hash(), sized(&[]).world_hash());
+}
+
+#[test]
+fn off_matches_today() {
+    let sim = common::build(&common::sample_config(&["world.sized_start,0"]), 1);
+    let text =
+        std::fs::read_to_string(fixtures_dir().join("runs/Default_Seed1_ThirtyYears/turn0.json"))
+            .unwrap();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        sim.world_hash(),
+        json["world_hash"].as_str().unwrap().parse::<u64>().unwrap()
+    );
+}

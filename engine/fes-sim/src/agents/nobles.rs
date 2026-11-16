@@ -3,9 +3,10 @@
 use super::columns::read_len;
 use super::money_ledger::{pay_households, pay_nation_wages, to_state};
 use super::purses::PurseState;
+use crate::economy::HouseholdState;
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::WorldLevel;
+use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,52 @@ pub struct NobleState {
 }
 
 impl NobleState {
+    /// Expected household tax at the initial weekly income, using the same shares as collection.
+    /// Company profits and annual aid/protection have no measured history at turn zero.
+    pub(crate) fn seed_purses(
+        &mut self,
+        nodes: &NodeTable,
+        households: &HouseholdState,
+        config: &SimulationConfig,
+    ) {
+        for n in 0..nodes.count() {
+            let income = Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
+            let tax = config.tax_household.mul_int(income);
+            for (house, share) in self
+                .tax_shares(nodes, config, n as i32, tax)
+                .into_iter()
+                .filter(|&(house, _)| house >= 0)
+            {
+                self.cash[house as usize] += share * i64::from(config.start_noble_purse_weeks);
+            }
+        }
+    }
+
+    fn tax_shares(
+        &self,
+        nodes: &NodeTable,
+        config: &SimulationConfig,
+        node: i32,
+        amount: i64,
+    ) -> [(i32, i64); 3] {
+        let nation = nodes.ancestor_at(node, WorldLevel::Nation);
+        let mut shares = [(-1, 0); 3];
+        if nation >= 0 {
+            shares[0] = (nation, config.noble_royal_share.mul_int(amount));
+            let city = nodes.ancestor_at(node, WorldLevel::City);
+            if city >= 0 {
+                shares[1] = (
+                    self.city_holder[city as usize],
+                    config.noble_city_share.mul_int(amount),
+                );
+            }
+            if nodes.level_of(node) == WorldLevel::Village {
+                shares[2] = (node, config.noble_village_share.mul_int(amount));
+            }
+        }
+        shares
+    }
+
     pub fn new(nodes: &NodeTable) -> Self {
         let count = nodes.count();
         let mut city_holder = vec![-1i32; count];
@@ -105,23 +152,11 @@ pub fn collect_tax(
     node: i32,
     amount: i64,
 ) {
-    let nation = nodes.ancestor_at(node, WorldLevel::Nation);
     let mut rest = amount;
-    if nation >= 0 {
-        let state = world.get_mut::<NobleState>();
-        let royal = config.noble_royal_share.mul_int(amount);
-        state.cash[nation as usize] += royal;
-        rest -= royal;
-        let city = nodes.ancestor_at(node, WorldLevel::City);
-        if city >= 0 {
-            let holder = state.city_holder[city as usize];
-            let share = config.noble_city_share.mul_int(amount);
-            state.cash[holder as usize] += share;
-            rest -= share;
-        }
-        if nodes.level_of(node) == WorldLevel::Village {
-            let share = config.noble_village_share.mul_int(amount);
-            state.cash[node as usize] += share;
+    let state = world.get_mut::<NobleState>();
+    for (house, share) in state.tax_shares(nodes, config, node, amount) {
+        if house >= 0 {
+            state.cash[house as usize] += share;
             rest -= share;
         }
     }

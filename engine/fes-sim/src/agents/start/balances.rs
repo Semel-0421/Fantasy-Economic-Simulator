@@ -1,0 +1,69 @@
+//! Opening goods and cash for a sized start, before the ledger splits the remaining coins.
+use super::demand::{regions, solve};
+use crate::agents::investment::output_scale;
+use crate::agents::production::lines::find_nearest_market;
+use crate::agents::{FacilityTable, NobleState};
+use crate::economy::{HouseholdState, MarketStore};
+use crate::world::{NodeTable, WorldState};
+use fes_core::{GoodId, QualityGrade};
+use fes_data::database::GameDatabase;
+
+pub(crate) fn seed(world: &mut WorldState, nodes: &NodeTable, db: &GameDatabase) {
+    if !db.config.world_sized_start {
+        return;
+    }
+    let facilities = world.get::<FacilityTable>();
+    let markets = world.get::<MarketStore>();
+    let cash = (0..facilities.count())
+        .map(|f| {
+            let def = &db.facilities[facilities.def_index[f] as usize];
+            let recipe = &db.recipes[def.recipe];
+            let scale = output_scale(facilities.level[f], &db.config);
+            let inputs: i64 = recipe
+                .inputs
+                .iter()
+                .chain(&recipe.aids)
+                .map(|line| {
+                    let anchor =
+                        find_nearest_market(nodes, markets, facilities.node[f], line.good.0)
+                            .map_or(
+                                i64::from(db.goods[line.good.0 as usize].base_price),
+                                |(_, c)| i64::from(markets.price[c]),
+                            );
+                    scale.mul_int(i64::from(line.quantity)) * anchor
+                })
+                .sum();
+            let upkeep =
+                db.config.facility_upkeep[def.tier as usize] * i64::from(facilities.level[f]);
+            i64::from(db.config.start_facility_cash_weeks) * (upkeep + inputs)
+        })
+        .collect();
+    world.get_mut::<FacilityTable>().cash = cash;
+    let mut nobles = world.get::<NobleState>().clone();
+    nobles.seed_purses(nodes, world.get::<HouseholdState>(), &db.config);
+    *world.get_mut::<NobleState>() = nobles;
+
+    let (demand, _) = solve(db, nodes, world, db.era());
+    let markets = world.get_mut::<MarketStore>();
+    for (r, region) in regions(nodes).iter().enumerate() {
+        for base in 0..db.good_count() / QualityGrade::COUNT {
+            // Equal shares over carried grades/cells; node order, then good id; first gets rounding.
+            let cells: Vec<_> = region
+                .nodes
+                .iter()
+                .flat_map(|&n| {
+                    let first = markets.market_cell_start[n as usize] as usize;
+                    first..first + markets.market_cell_count[n as usize] as usize
+                })
+                .filter(|&c| GoodId(markets.cell_good[c]).base_index() as usize == base)
+                .collect();
+            let count = cells.len() as i64;
+            let total = i64::from(db.config.start_stock_weeks) * demand.supply(r, base as i32);
+            for (i, &cell) in cells.iter().enumerate() {
+                let share = total / count + i64::from(i == 0) * (total % count);
+                markets.stock[cell] = MarketStore::clamp_to_non_negative_int(share);
+            }
+        }
+    }
+    // Stock belongs to traders, without consignment or a coin transfer: goods are not money.
+}

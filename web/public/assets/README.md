@@ -144,6 +144,12 @@ assets/
 | `sfx-event` | `audio/sfx/event_alert.ogg` | 0.80 s | Ogg Vorbis, 48 kHz |
 | `sfx-results` | `audio/sfx/results_fanfare.ogg` | 3.0 s | Ogg Vorbis, 48 kHz |
 
+| `history-crop-failure` | `history/crop_failure.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-worked-out-mine` | `history/worked_out_mine.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-new-road` | `history/new_road.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `history-boom` | `history/boom.png` | 24x24 | Optional RGBA PNG; built-in fallback until delivered |
+| `loading-key` | `ui/loading_key.png` | 960x540 | Optional RGBA PNG; built-in fallback until delivered |
+
 ## 상품 키 연결 규칙
 
 상품 카탈로그의 기본 키 98개는 각각 `goods/<기본 키>.png`와 정확히 대응한다. 예: `iron` → `goods/iron.png`. 키 목록은 `data/free/goods.csv`와 `data/fullscale/goods.csv`(두 파일의 키 98개는 같다)이며, 이름은 [상품·태그 설계](../../../Docs/superpowers/specs/2026-11-14-goods-and-tags-design.ko.md)에 있다.

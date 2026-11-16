@@ -591,6 +591,11 @@ fn write_web_fixtures() {
     write("statement.json", &views::statement(ctx));
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
+    write("chronicle.json", &views::chronicle(ctx));
+    write(
+        "start_mark.json",
+        &ctx.world.get::<fes_sim::world::StartMark>().turn,
+    );
     write("requests.json", &requests_view(&mut sim));
     let m = market_view(&sim, fes_core::NodeId(views::purse(sim.context()).node));
     let quotes: Vec<_> = m

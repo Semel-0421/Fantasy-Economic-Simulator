@@ -1,7 +1,7 @@
 // Production-build smoke (Playwright, `vite preview` of a fresh build; BROWSER_CHANNEL picks the browser,
 // default the installed Edge, `chromium` in CI): menu -> Free mode -> buy -> Next week -> save -> reload ->
 // continue, plus the PWA: installable manifest and playing offline after one visit.
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
@@ -33,6 +33,62 @@ async function startFree(page: Page): Promise<void> {
   await page.click('#free-mode');
   await page.waitForFunction(() => document.querySelector('#map canvas') && document.querySelector('#market-table tbody tr'), null, { timeout: 60000 });
 }
+
+describe('living start smoke', () => {
+  it('loading_screen_shows_while_building', async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/config.csv', async (route) => { await waiting; await route.continue(); });
+    try {
+      await page.goto(url);
+      await page.click('#free-mode');
+      await page.waitForSelector('#loading-screen');
+      expect(await page.locator('#loading-screen').evaluate((node) => getComputedStyle(node).color)).toBe('rgb(243, 233, 210)');
+      expect(await page.locator('#loading-screen progress').getAttribute('value')).toBeNull();
+      const tip = await page.textContent('#loading-tip');
+      await page.waitForFunction((previous) => document.getElementById('loading-tip')?.textContent !== previous, tip);
+      mkdirSync('../.superpowers/sdd/2026-11-16-living-start', { recursive: true });
+      await page.screenshot({ path: '../.superpowers/sdd/2026-11-16-living-start/task-7-loading.png' });
+      release();
+      await page.waitForSelector('#map canvas');
+      expect(await page.locator('#loading-screen').count()).toBe(0);
+    } finally { release(); await context.close(); }
+  });
+
+  it('chronicle_shows_events_with_names', async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
+    await context.addInitScript(() => { Math.random = () => 1 / 0x7fffffff; });
+    const page = await context.newPage();
+    // Task 8 enables prehistory in data; exercise the production Worker now without changing fixtures.
+    await page.route('**/config.csv', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `${await response.text()}\nworld.prehistory_weeks,52\n` });
+    });
+    try {
+      await page.goto(url);
+      await startFree(page);
+      await page.waitForSelector('#chronicle li');
+      const lines = await page.locator('#chronicle li').allTextContents();
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.every((line) => line.includes('before your arrival') && !/k\d+n\d+/.test(line))).toBe(true);
+      expect(await page.locator('#chronicle .history-icon').count()).toBe(lines.length);
+      mkdirSync('../.superpowers/sdd/2026-11-16-living-start', { recursive: true });
+      await page.screenshot({ path: '../.superpowers/sdd/2026-11-16-living-start/task-7-chronicle.png' });
+      await page.click('#tab-market');
+      await page.click('#tab-log');
+      expect(await page.locator('#chronicle').isVisible()).toBe(true);
+      await page.click('#save');
+      await page.waitForFunction(() => document.querySelector('#log .message')?.textContent?.includes('Saved'));
+      await page.reload();
+      await page.click('#continue');
+      await page.waitForSelector('#map canvas');
+      await page.click('#tab-log');
+      expect(await page.locator('#chronicle li').allTextContents()).toEqual(lines);
+    } finally { await context.close(); }
+  }, 180000);
+});
 
 describe('production smoke', () => {
   it('runs the full-scale Worker benchmark from the built app', async () => {

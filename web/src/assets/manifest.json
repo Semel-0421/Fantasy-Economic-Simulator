@@ -490,5 +490,25 @@
   "sfx-results": {
     "path": "audio/sfx/results_fanfare.ogg",
     "size": "3.0 s"
+  },
+  "history-crop-failure": {
+    "path": "history/crop_failure.png",
+    "size": "24x24"
+  },
+  "history-worked-out-mine": {
+    "path": "history/worked_out_mine.png",
+    "size": "24x24"
+  },
+  "history-new-road": {
+    "path": "history/new_road.png",
+    "size": "24x24"
+  },
+  "history-boom": {
+    "path": "history/boom.png",
+    "size": "24x24"
+  },
+  "loading-key": {
+    "path": "ui/loading_key.png",
+    "size": "960x540"
   }
 }

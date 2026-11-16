@@ -140,6 +140,8 @@ export type TurnReport = Infer<typeof turnReportSchema>;
 
 const holding = obj({ venture: bool, asset: num, count: num, price: num });
 export const viewSchemas = {
+  chronicle: arr(obj({ kind: lit('CropFailure', 'WorkedOutMine', 'NewRoad', 'Boom'), place: num, turn: num })),
+  start_mark: num,
   purse: obj({
     node: num,
     local_continent: num,

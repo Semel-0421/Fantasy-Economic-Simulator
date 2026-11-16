@@ -8,6 +8,7 @@ import './ui/shell.css';
 import './ui/phone.css';
 import './ui/presentation.css';
 import './ui/guide.css';
+import './ui/living-start.css';
 import { prepareAssets } from './assets/loader';
 import { installSound, musicScene, setVolume, setMusic } from './audio/sound';
 import { readVolume, readMusic } from './ui/menu';
@@ -36,6 +37,8 @@ import { bondsPanel, exchangePanel, licencePanel, type BondsPanel, type Exchange
 import { gainsOf, presentGrowth } from './ui/growth';
 import { finishWeek } from './ui/week_end';
 import { guideDone, showGuide, freeHint } from './ui/guide';
+import { chroniclePanel } from './ui/chronicle';
+import { loadingScreen } from './ui/loading';
 
 applyLanguage();
 const root = document.getElementById('app');
@@ -129,7 +132,7 @@ async function showMenu(notice = ''): Promise<void> {
 async function resume(slot: Slot): Promise<void> {
   try {
     const bytes = await (saves as SaveStore).read(slot);
-    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world');
+    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world', false);
   } catch {
     await showMenu(BROKEN_MESSAGE);
   }
@@ -211,14 +214,26 @@ function startFirstGuide(hud: Hud, map: MapData, select: (node: number) => void,
   });
 }
 
-async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapSeed?: string): Promise<void> {
+async function showChronicle(game: SimBridge, hud: Hud, map: MapData, arriving: boolean): Promise<void> {
+  const [history, arrival] = await Promise.all([game.view('chronicle'), game.view('start_mark')]);
+  const chronicle = chroniclePanel(history, arrival, (n) => map.nodes[n]?.name ?? i18nText('main.place', { arg1: n }));
+  hud.panels.log.prepend(chronicle);
+  if (arriving && history.length) {
+    hud.showTab('log');
+    chronicle.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapSeed?: string, arriving = true): Promise<void> {
   musicScene('game');
-  app.replaceChildren(Object.assign(document.createElement('p'), { className: 'loading', id: 'status', textContent: i18nText("main.loading-the-simulation") }));
+  const stopLoading = loadingScreen(app);
   try {
     bridge = await starting;
   } catch (e) {
     await showMenu(i18nText("main.couldn-t-start-the-game", { arg1: message(e) }));
     return;
+  } finally {
+    stopLoading();
   }
   const game = bridge;
   game.mapSeed = mapSeed ?? (scenarioNumber === undefined ? 'world' : scenarioMapSeed(scenarioNumber));
@@ -261,6 +276,7 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   hud.panels.finance.append(screens.purse.node, screens.exchange.node, screens.bonds.node, screens.licences.node);
   const teachingTargets = await mountMap(game, hud, map, select, scenarioNumber);
   await refresh(game, screens);
+  await showChronicle(game, hud, map, arriving);
   if (info && screens.scenario) await showDialogs(screens, [{ title: info.title, text: info.intro }]);
   if (scenarioNumber === 1 && !guideDone()) startFirstGuide(hud, map, select, teachingTargets);
   else if (!info) freeHint(hud.panels.market);

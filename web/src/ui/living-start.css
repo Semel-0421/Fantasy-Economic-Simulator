@@ -1,0 +1,21 @@
+.loading-screen {
+  color: var(--text-on-frame);
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4);
+}
+.loading-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: var(--border-width) solid var(--border-card);
+  margin-block: var(--space-6);
+  image-rendering: pixelated;
+}
+.loading-screen progress { display: block; width: 100%; accent-color: var(--forest); }
+#loading-tip { min-height: 4.5em; max-width: 65ch; }
+#chronicle summary { cursor: pointer; min-height: 44px; font: var(--type-lg)/var(--line-height) var(--font-display); }
+#chronicle li { display: flex; align-items: start; gap: var(--space-2); padding-block: var(--space-2); }
+#chronicle .history-icon { flex: 0 0 24px; margin-top: var(--space-1); }

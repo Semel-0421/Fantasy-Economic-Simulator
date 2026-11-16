@@ -16,6 +16,31 @@ use crate::commands::bonds::BOND_PLAYER_HOLDER;
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable};
 
+/// One lasting regional event applied before the player's arrival.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChronicleView {
+    pub kind: String,
+    pub place: i32,
+    pub turn: i32,
+}
+
+pub fn chronicle(ctx: &SimContext) -> Vec<ChronicleView> {
+    use crate::agents::start::history::HistoryLog;
+    ctx.world
+        .try_get::<HistoryLog>()
+        .map_or_else(Vec::new, |log| {
+            log.applied()
+                .iter()
+                .map(|applied| ChronicleView {
+                    kind: format!("{:?}", applied.event.kind),
+                    place: applied.event.node,
+                    turn: applied.turn,
+                })
+                .collect()
+        })
+}
+
 /// One loan of the player (C# `LoanTable` row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

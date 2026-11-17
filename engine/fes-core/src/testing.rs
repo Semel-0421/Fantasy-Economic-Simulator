@@ -42,29 +42,60 @@ fn is_living_start_row(line: &str) -> bool {
     line.starts_with("world.sized_start,") || line.starts_with("world.prehistory_weeks,")
 }
 
-/// Writes `bytes` to `target` unless it already holds them.
+/// Writes `bytes` to `target` unless it already holds them, through a temp file and a rename so a
+/// parallel process never reads a half-written file.
 fn write_if_changed(target: &std::path::Path, bytes: &[u8]) {
-    if std::fs::read(target).ok().as_deref() != Some(bytes) {
-        std::fs::write(target, bytes).expect("write data file");
+    if std::fs::read(target).ok().as_deref() == Some(bytes) {
+        return;
     }
+    let mut temp = target.as_os_str().to_owned();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = PathBuf::from(temp);
+    std::fs::write(&temp, bytes).expect("write data file");
+    std::fs::rename(&temp, target).expect("rename data file");
 }
 
 /// The free-mode CSVs with the living start switched off (`world.sized_start` 0 and
-/// `world.prehistory_weeks` 0): a copy under the system temp directory, made once a process.
-/// Tests that rebuild the flat turn-0 world of the kept golden runs read data from here.
+/// `world.prehistory_weeks` 0): a copy under the system temp directory, made once a process. The
+/// folder name carries a hash of the source path and contents, so checkouts and edits never share
+/// a folder; files that left the source are removed. Tests that rebuild the flat turn-0 world of
+/// the kept golden runs read data from here.
 pub fn flat_free_data_dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let dir = std::env::temp_dir().join("fes-flat-free-data");
-        std::fs::create_dir_all(&dir).expect("flat data dir");
-        for entry in std::fs::read_dir(free_data_dir()).expect("free data dir") {
+        let source = free_data_dir();
+        let mut files: Vec<(std::ffi::OsString, Vec<u8>)> = Vec::new();
+        for entry in std::fs::read_dir(&source).expect("free data dir") {
             let path = entry.expect("entry").path();
+            if !path.is_file() {
+                continue;
+            }
             let name = path.file_name().expect("file name").to_owned();
             let mut bytes = std::fs::read(&path).expect("read data file");
             if name == "config.csv" {
                 bytes = flat_config(&String::from_utf8(bytes).expect("utf-8 config")).into_bytes();
             }
-            write_if_changed(&dir.join(name), &bytes);
+            files.push((name, bytes));
+        }
+        files.sort();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(
+            &std::fs::canonicalize(&source).unwrap_or_else(|_| source.clone()),
+            &mut hasher,
+        );
+        std::hash::Hash::hash(&files, &mut hasher);
+        let hash = std::hash::Hasher::finish(&hasher);
+        let dir = std::env::temp_dir().join(format!("fes-flat-free-data-{hash:016x}"));
+        std::fs::create_dir_all(&dir).expect("flat data dir");
+        for (name, bytes) in &files {
+            write_if_changed(&dir.join(name), bytes);
+        }
+        for entry in std::fs::read_dir(&dir).expect("flat data dir").flatten() {
+            let name = entry.file_name();
+            let stale_temp = name.to_string_lossy().ends_with(".tmp");
+            if !stale_temp && !files.iter().any(|(n, _)| *n == name) {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
         dir
     })

@@ -23,7 +23,8 @@ pub struct TurnHashes {
 pub struct RunFixture {
     pub name: String,
     pub seed: u64,
-    pub turn0: TurnHashes,
+    /// None for a run kept without a turn-0 comparison (the living start).
+    pub turn0: Option<TurnHashes>,
     pub turns: Vec<TurnHashes>,
     pub final_sha256_32: String,
 }
@@ -65,7 +66,11 @@ impl RunFixture {
     /// Reads `turns.json` and `turn0.json` from a `runs/<name>` directory.
     pub fn load(dir: &Path) -> Result<RunFixture, SimError> {
         let turns_json = read_json(dir, "turns.json")?;
-        let turn0_json = read_json(dir, "turn0.json")?;
+        let turn0 = if dir.join("turn0.json").is_file() {
+            Some(hashes_of(0, &read_json(dir, "turn0.json")?)?)
+        } else {
+            None
+        };
         let entries = turns_json["turns"]
             .as_array()
             .ok_or_else(|| invalid("no turns"))?;
@@ -80,7 +85,7 @@ impl RunFixture {
         Ok(RunFixture {
             name: turns_json["name"].as_str().unwrap_or_default().to_string(),
             seed: u64_of(&turns_json["seed"], "seed")?,
-            turn0: hashes_of(0, &turn0_json)?,
+            turn0,
             turns,
             final_sha256_32: turns_json["final_sha256_32"]
                 .as_str()
@@ -167,8 +172,8 @@ pub fn play_run_with(
         SimulationBuilder::new(db.clone(), map.clone(), run.seed).with_default_modules()?;
     let mut sim = configure(builder).build()?;
     let mut report = RunReport {
-        turns_compared: 1,
-        divergence: compare_turn(&sim, &run.turn0),
+        turns_compared: usize::from(run.turn0.is_some()),
+        divergence: run.turn0.as_ref().and_then(|t| compare_turn(&sim, t)),
         final_hash_matches: None,
     };
     let last = until.unwrap_or(i32::MAX);

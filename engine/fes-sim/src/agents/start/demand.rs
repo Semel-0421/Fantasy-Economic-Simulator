@@ -10,6 +10,9 @@
 //! - Household demand is `demand_forecast::at_anchor` over each node's market cells, with the
 //!   necessity weight scaled by the era's population multiplier and the luxury weight by its
 //!   population and income multipliers (spec 7.7).
+//! - Vehicles are bought by merchant groups, not households: `vehicles.rs` adds their replacement
+//!   demand per continent (groups x wear rate), at least one a week, so every vehicle good has a
+//!   maker on every continent.
 //! - Industry demand is solved from finished goods back to raws by repeated passes (the tool
 //!   chains loop: mines need hand tools, toolsmiths need iron): each pass routes every region's
 //!   demand for a good to the facilities that make it, turns their runs into input and aid demand
@@ -441,6 +444,7 @@ fn households(
     regions: &[Region],
     era: u8,
 ) -> Vec<i64> {
+    let seed = world.get::<SimClock>().seed;
     let config = &db.config;
     let scale = db.era_scale(era);
     let (pop_pm, income_pm) = (
@@ -469,6 +473,7 @@ fn households(
             }
         }
     }
+    super::vehicles::add_demand(db, nodes, regions, seed, goods, &mut out);
     out
 }
 

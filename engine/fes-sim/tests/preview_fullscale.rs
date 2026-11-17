@@ -41,7 +41,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in living-start Task 2b: populations and demand weights divided by 28.
     // Re-recorded in living-start Task 5: the saved player-arrival marker (turn 33).
     // Re-recorded in living-start Task 8: the living start is the default (20 weeks of prehistory).
-    assert_eq!(hash, 6_208_547_074_590_937_759);
+    // Re-recorded in the Task 8 fix round: the start sizes vehicle demand (a cartwright per continent).
+    assert_eq!(hash, 17_051_541_692_761_315_023);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

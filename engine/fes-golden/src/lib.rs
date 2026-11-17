@@ -87,7 +87,7 @@ fn run_names(opts: &Options) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = std::fs::read_dir(&runs)
         .map_err(|e| format!("{}: {e}", runs.display()))?
         .filter_map(Result::ok)
-        .filter(|e| e.path().is_dir())
+        .filter(|e| e.path().join("start.save").is_file())
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     names.sort();

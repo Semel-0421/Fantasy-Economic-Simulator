@@ -2,5 +2,6 @@
 pub(crate) mod balances;
 pub mod demand;
 pub(crate) mod spawn;
+mod vehicles;
 
 pub mod history;

@@ -274,10 +274,11 @@ fn print_table(s: &Stats, facilities: usize) {
 /// year-1 bankruptcies under 10%, bread, clothes and hand tools traded every year.
 ///
 /// OPEN, living-start Task 8 (seeds 1/2/3, config as shipped): later-year bankruptcies reach
-/// 52 to 57% (limit 20%); no cart is made in 30 years (the sized start places no cartwright, carts
-/// have no household demand); price gaps within the merchant band pass in 99 to 102 of 140 (pair,
-/// good) entries (71 to 73%, limit 80%), the failing goods being the specialty raws and, by seed,
-/// ore, salt, livestock, fibre, produce, stone, timber, fish, clay or grain. Cause, measured: the
+/// 64.9 to 77.0% (limit 20%); price gaps within the merchant band pass in 100, 98 and 92 of 140
+/// (pair, good) entries (66 to 71%, limit 80%), the failing goods being the specialty raws and, by
+/// seed, ore, salt, livestock, fibre, produce, stone, timber, fish, clay or grain. Carts were
+/// OPEN until the start sized vehicle demand from the merchant groups (`start/vehicles.rs`); carts made by
+/// year 5 are 21, 150 and 161 (seeds 1 to 3); a zero prints an OPEN line. Cause, measured: the
 /// traders' floats are drained to a few thousand coins by the end of the first year while the
 /// households hold 5 to 7 million unspent, because finished necessities stand at 3 to 4 times their
 /// anchor price (the chain from raw to finished good does not deliver: grain, timber and yarn pile

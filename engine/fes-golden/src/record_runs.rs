@@ -20,6 +20,9 @@ pub struct RunSpec {
     pub step_turns: &'static [i32],
     /// Turns played and recorded in `turns.json`.
     pub turns: i32,
+    /// Whether `start.save` and `turn0.json` are kept: the module-level build tests compare a
+    /// rebuilt turn-0 world with them, which only the flat start allows.
+    pub turn0: bool,
 }
 
 /// The kept runs pin the flat start (both living-start switches off): the module-level build tests
@@ -28,6 +31,10 @@ pub struct RunSpec {
 /// config) and by `tests/living_start.rs` (free mode, seeds 1 to 3).
 const FLAT: [&str; 2] = ["world.sized_start,0", "world.prehistory_weeks,0"];
 
+/// `Default_Seed1_Living` is the shipped default (living start on, free mode, seed 1): it keeps
+/// only `turns.json`, so a change to the shipped start or to the economy in its first five years
+/// shows as a diverging turn.
+///
 /// The kept runs, in the order `engine.yml` checks them.
 pub const RUNS: &[RunSpec] = &[
     RunSpec {
@@ -36,6 +43,7 @@ pub const RUNS: &[RunSpec] = &[
         config: &FLAT,
         step_turns: &[0, 1, 3, 51, 52, 53, 103, 104],
         turns: 1560,
+        turn0: true,
     },
     RunSpec {
         name: "Default_Seed2",
@@ -43,6 +51,7 @@ pub const RUNS: &[RunSpec] = &[
         config: &FLAT,
         step_turns: &[],
         turns: 260,
+        turn0: true,
     },
     RunSpec {
         name: "Default_Seed3",
@@ -50,6 +59,7 @@ pub const RUNS: &[RunSpec] = &[
         config: &FLAT,
         step_turns: &[],
         turns: 260,
+        turn0: true,
     },
     RunSpec {
         name: "NoBills",
@@ -61,6 +71,15 @@ pub const RUNS: &[RunSpec] = &[
         ],
         step_turns: &[],
         turns: 260,
+        turn0: true,
+    },
+    RunSpec {
+        name: "Default_Seed1_Living",
+        seed: 1,
+        config: &[],
+        step_turns: &[],
+        turns: 260,
+        turn0: false,
     },
 ];
 
@@ -123,7 +142,7 @@ pub fn record_saves(
     run: Option<&str>,
 ) -> Result<Vec<PathBuf>, String> {
     let mut written = Vec::new();
-    for spec in select(run)? {
+    for spec in select(run)?.into_iter().filter(|s| s.turn0) {
         let (db, map) = definitions(spec, fixtures, data)?;
         let sim = build(spec, &db, &map)?;
         let path = run_dir(fixtures, spec).join("start.save");
@@ -169,7 +188,6 @@ pub fn record_turns(
             final_sha256_32(&sim)
         );
         write_bytes(&dir.join("turns.json"), text.as_bytes())?;
-        written.push(dir.join("turn0.json"));
         written.push(dir.join("turns.json"));
     }
     Ok(written)

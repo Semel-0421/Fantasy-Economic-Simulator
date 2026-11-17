@@ -287,11 +287,9 @@ fn national_float_trajectory_for_thirty_years() {
     }
     // Living-start Task 8: the original invariant (no national float empty after the first weeks)
     // does not hold on the living start. From the player's arrival the floats run dry for single
-    // weeks in years 4, 13, 19 and 29: the traders' floats are drained by producers whose output
+    // weeks in years 3 and 24 (the vehicle makers
+    // of the Task 8 fix round moved the weeks): the traders' floats are drained by producers whose output
     // the households do not buy at 3 to 5 times the anchor price (DEC-139, OPEN). Recorded, not
     // tuned; none is ever negative.
-    assert_eq!(
-        empty,
-        [(165, 0), (168, 0), (641, 0), (972, 1), (1116, 1), (1463, 1)]
-    );
+    assert_eq!(empty, [(141, 1), (1202, 1), (1206, 1)]);
 }

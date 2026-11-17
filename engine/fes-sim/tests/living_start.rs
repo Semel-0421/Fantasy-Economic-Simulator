@@ -186,7 +186,6 @@ fn check_sized(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
 #[test]
 fn living_start_free_mode() {
     let mut failures = Vec::new();
-    let mut open = Vec::new();
     for seed in 1..=3u64 {
         let label = format!("free seed {seed}");
         let started = std::time::Instant::now();
@@ -218,9 +217,7 @@ fn living_start_free_mode() {
             failures.push(format!("{label}: year-1 bankruptcies {:.1}%", years[0]));
         }
         if later > 20.0 {
-            open.push(format!(
-                "{label}: later-year bankruptcies up to {later:.1}%"
-            ));
+            println!("{label}: OPEN later-year bankruptcies up to {later:.1}% (limit 20%)");
         }
     }
     assert!(
@@ -258,11 +255,11 @@ fn every_random_start_has_saleable_stock() {
         let node = sim.world().get::<fes_sim::agents::PlayerState>().node as usize;
         let m = sim.world().get::<MarketStore>();
         let start = m.market_cell_start[node] as usize;
-        let units: i64 = (start..start + m.market_cell_count[node] as usize)
+        let stocked: i64 = (start..start + m.market_cell_count[node] as usize)
             .map(|c| i64::from(m.stock[c]))
             .filter(|&s| s > 1)
             .count() as i64;
-        if units == 0 {
+        if stocked == 0 {
             poor.push(seed);
         }
     }
@@ -285,4 +282,57 @@ fn living_start_is_deterministic_and_saves() {
         "different seeds give different worlds"
     );
     common::assert_saved_and_loaded(&a);
+}
+
+/// Per continent, the facilities at arrival that make a vehicle good.
+fn vehicle_makers(sim: &Simulation, key: &str) -> Option<Vec<usize>> {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let fs = ctx.world.get::<FacilityTable>();
+    let good = db.try_get_good(key, QualityGrade::Mid)?.base_index();
+    let makes = |def: &fes_data::defs::FacilityDef| {
+        db.recipes[def.recipe]
+            .outputs
+            .iter()
+            .any(|l| l.good.base_index() == good)
+    };
+    if !db.facilities.iter().any(makes) {
+        return None;
+    }
+    let mut out = vec![0; nodes.continent_count() as usize];
+    for f in 0..fs.count() {
+        if makes(&db.facilities[fs.def_index[f] as usize]) {
+            out[nodes.continent[fs.node[f] as usize] as usize] += 1;
+        }
+    }
+    Some(out)
+}
+
+/// Goods merchants buy (carts, wagons) have a maker on every continent: the start sizes vehicle
+/// demand from the merchant groups' replacement rate, not from households.
+fn check_vehicle_makers(sim: &Simulation, label: &str) {
+    let cart = vehicle_makers(sim, "cart").expect("the era has a cart maker");
+    for (key, makers) in [
+        ("cart", Some(cart)),
+        ("wagon", vehicle_makers(sim, "wagon")),
+    ] {
+        let Some(makers) = makers else { continue };
+        println!("{label}: {key} makers per continent {makers:?}");
+        assert!(
+            makers.iter().all(|&n| n > 0),
+            "{label}: a continent has no {key} maker: {makers:?}"
+        );
+    }
+}
+
+#[test]
+fn vehicle_makers_are_placed() {
+    for seed in 1..=3u64 {
+        check_vehicle_makers(
+            &arrival(free_data_dir(), seed),
+            &format!("free seed {seed}"),
+        );
+    }
+    check_vehicle_makers(&arrival(fullscale_data_dir(), 1), "full scale");
 }

@@ -207,6 +207,7 @@ fn levels_rise_before_slots_overflow() {
             "producers.village.secondary,0",
             "demand.city.weight_permille,400000",
             "demand.village.weight_permille,495000",
+            "currency.coin_supply,10000000000",
         ],
     );
     let fs = sim.world().get::<FacilityTable>();
@@ -243,6 +244,7 @@ fn exclusive_specialties_sized_by_continent() {
         &[
             "demand.city.weight_permille,400000",
             "demand.village.weight_permille,495000",
+            "currency.coin_supply,10000000000",
         ],
     );
     let db = &small.context().services.database;

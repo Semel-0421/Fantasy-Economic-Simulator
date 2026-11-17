@@ -8,7 +8,7 @@
         "poster": {
           "Facility": 2
         },
-        "quantity": 9,
+        "quantity": 2,
         "reward": 11,
         "turn": 0
       }
@@ -21,7 +21,7 @@
         "poster": {
           "Facility": 16
         },
-        "quantity": 14,
+        "quantity": 7,
         "reward": 11,
         "turn": 0
       }
@@ -34,20 +34,7 @@
         "poster": {
           "Facility": 19
         },
-        "quantity": 9,
-        "reward": 11,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 1,
-        "node": 10,
-        "poster": {
-          "Facility": 28
-        },
-        "quantity": 8,
+        "quantity": 2,
         "reward": 11,
         "turn": 0
       }
@@ -60,7 +47,7 @@
         "poster": {
           "Facility": 32
         },
-        "quantity": 14,
+        "quantity": 7,
         "reward": 11,
         "turn": 0
       }
@@ -125,20 +112,7 @@
         "poster": {
           "Facility": 85
         },
-        "quantity": 13,
-        "reward": 11,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 1,
-        "node": 14,
-        "poster": {
-          "Facility": 86
-        },
-        "quantity": 8,
+        "quantity": 6,
         "reward": 11,
         "turn": 0
       }
@@ -151,7 +125,7 @@
         "poster": {
           "Facility": 88
         },
-        "quantity": 13,
+        "quantity": 5,
         "reward": 11,
         "turn": 0
       }
@@ -164,20 +138,7 @@
         "poster": {
           "Facility": 89
         },
-        "quantity": 14,
-        "reward": 11,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 1,
-        "node": 15,
-        "poster": {
-          "Facility": 98
-        },
-        "quantity": 7,
+        "quantity": 6,
         "reward": 11,
         "turn": 0
       }
@@ -190,7 +151,7 @@
         "poster": {
           "Facility": 101
         },
-        "quantity": 8,
+        "quantity": 1,
         "reward": 11,
         "turn": 0
       }
@@ -203,7 +164,7 @@
         "poster": {
           "Facility": 102
         },
-        "quantity": 12,
+        "quantity": 4,
         "reward": 11,
         "turn": 0
       }
@@ -216,7 +177,7 @@
         "poster": {
           "Facility": 103
         },
-        "quantity": 9,
+        "quantity": 2,
         "reward": 11,
         "turn": 0
       }
@@ -359,21 +320,8 @@
         "poster": {
           "Facility": 125
         },
-        "quantity": 14,
+        "quantity": 2,
         "reward": 9,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 141,
-        "node": 19,
-        "poster": {
-          "Facility": 125
-        },
-        "quantity": 1,
-        "reward": 132,
         "turn": 0
       }
     },
@@ -502,21 +450,8 @@
         "poster": {
           "Facility": 137
         },
-        "quantity": 15,
+        "quantity": 6,
         "reward": 9,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 141,
-        "node": 22,
-        "poster": {
-          "Facility": 137
-        },
-        "quantity": 1,
-        "reward": 132,
         "turn": 0
       }
     },
@@ -641,19 +576,6 @@
       "RequestPosted": {
         "deadline": 8,
         "good": 141,
-        "node": 25,
-        "poster": {
-          "Facility": 151
-        },
-        "quantity": 1,
-        "reward": 132,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 141,
         "node": 26,
         "poster": {
           "Facility": 152
@@ -683,19 +605,6 @@
         "node": 26,
         "poster": {
           "Facility": 154
-        },
-        "quantity": 1,
-        "reward": 132,
-        "turn": 0
-      }
-    },
-    {
-      "RequestPosted": {
-        "deadline": 8,
-        "good": 141,
-        "node": 26,
-        "poster": {
-          "Facility": 155
         },
         "quantity": 1,
         "reward": 132,

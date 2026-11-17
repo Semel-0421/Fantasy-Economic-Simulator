@@ -225,6 +225,8 @@ request.bond_permille,100
 # [Draft] Living start (living-start spec 5.5, 7.7): world.sized_start 1 starts the world sized to its era (data/eras.csv) instead of the flat start; world.prehistory_weeks weeks of unreported history run before the first turn.
 world.sized_start,1
 world.prehistory_weeks,20
+# [Draft] Task 10 supply guard: seeds 1-3 need up to 47,137,964 coins per continent, including opening stock and bank reservations; 50M leaves headroom.
+currency.coin_supply,50000000
 # [Draft] Opening balances of a sized start: weeks of upkeep and wages in a facility cash, weeks of demand in its stock, weeks of a noble house income in its purse, how far (permille) a balance may spread around its mean, and how many history events (min, max) a node past records.
 start.facility_cash_weeks,14
 start.stock_weeks,2

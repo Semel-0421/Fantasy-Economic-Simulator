@@ -3,14 +3,19 @@ use super::demand::{regions, solve};
 use crate::agents::investment::output_scale;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{FacilityTable, NobleState};
-use crate::economy::{HouseholdState, MarketStore};
+use crate::economy::{CurrencyState, HouseholdState, MarketStore};
+use crate::error::SimError;
 use crate::world::{NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 
-pub(crate) fn seed(world: &mut WorldState, nodes: &NodeTable, db: &GameDatabase) {
+pub(crate) fn seed(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    db: &GameDatabase,
+) -> Result<(), SimError> {
     if !db.config.world_sized_start {
-        return;
+        return check_supply(world, nodes, db);
     }
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
@@ -66,4 +71,30 @@ pub(crate) fn seed(world: &mut WorldState, nodes: &NodeTable, db: &GameDatabase)
         }
     }
     // Stock belongs to traders, without consignment or a coin transfer: goods are not money.
+    check_supply(world, nodes, db)
+}
+
+fn check_supply(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Result<(), SimError> {
+    let markets = world.get::<MarketStore>();
+    let currency = world.get::<CurrencyState>();
+    for (continent, &supply) in currency.coin_supply.iter().enumerate() {
+        let stock: i128 = (0..nodes.count())
+            .filter(|&n| nodes.continent[n] as usize == continent)
+            .flat_map(|n| {
+                let first = markets.market_cell_start[n] as usize;
+                first..first + markets.market_cell_count[n] as usize
+            })
+            .map(|c| i128::from(markets.stock[c]) * i128::from(markets.price[c]))
+            .sum();
+        // Include all existing coin holders and the reserve the ledger is about to seed.
+        let coins = i128::from(crate::agents::seeding::continent_money(
+            world, nodes, continent,
+        )) + i128::from(db.config.international_bank_reserve_share.mul_int(supply));
+        if coins + stock > i128::from(supply) {
+            return Err(SimError::Invalid(format!(
+                "start balances exceed coin supply on continent {continent}: coins {coins} + stock value {stock} > supply {supply}"
+            )));
+        }
+    }
+    Ok(())
 }

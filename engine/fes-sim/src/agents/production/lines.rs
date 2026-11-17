@@ -16,6 +16,18 @@ pub const AID_LINE: u8 = 2;
 /// `ModifierTarget.Supply`.
 const SUPPLY: usize = 0;
 
+/// Recipe grade first, then nearest grades; an equal distance prefers the higher grade.
+pub fn input_grades(good: i32) -> [i32; QualityGrade::COUNT] {
+    let grade = good % QualityGrade::COUNT as i32;
+    let base = good - grade;
+    let mut grades = [0i32, 1, 2, 3];
+    grades.sort_by_key(|&g| ((g - grade).abs(), -g));
+    grades.map(|g| base + g)
+}
+
+/// An output's good, cell, supply modifier and haul charge.
+pub type OutputMarket = (i32, i32, i32, i32);
+
 /// Lines of every facility, inputs, aids, then outputs: `start[f] .. start[f + 1]`. Cell -1 = no market.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lines {
@@ -43,9 +55,24 @@ pub struct Lines {
     pub reach_to: Vec<u32>,
     pub reach_cell: Vec<i32>,
     pub reach_haul: Vec<i32>,
+    /// Input sources in market order, then grade preference: `(good, cell, haul)`.
+    pub input_cells: Vec<Vec<(i32, usize, i32)>>,
+    /// Output destinations indexed by line, then grade (including downgraded outputs).
+    pub output_grades: Vec<[OutputMarket; QualityGrade::COUNT]>,
 }
 
 impl Lines {
+    pub fn inputs(&self, k: usize) -> impl Iterator<Item = (i32, usize, i32)> + '_ {
+        let resolved = self.input_cells.get(k);
+        let own = (self.cell[k] >= 0).then_some((self.cell[k] as usize, 0));
+        resolved.into_iter().flatten().copied().chain(
+            own.into_iter()
+                .chain(self.reach(k))
+                .filter(move |_| resolved.is_none())
+                .map(move |(c, h)| (self.good[k], c, h)),
+        )
+    }
+
     /// The ancestor cells line `k` may also buy from, nearest first: `(cell, haul per unit)`.
     pub fn reach(&self, k: usize) -> impl Iterator<Item = (usize, i32)> + '_ {
         let (from, to) = match (self.reach_from.get(k), self.reach_to.get(k)) {
@@ -168,6 +195,7 @@ impl Builder<'_> {
                 }
             };
             self.out.haul.push(haul);
+            self.add_grade_markets(node, line.good, is_input);
             self.add_reach(node, line.good, is_input.then_some(found).flatten());
             self.out.cell.push(found.map_or(-1, |(_, c)| c as i32));
             self.out.good.push(good);
@@ -187,6 +215,42 @@ impl Builder<'_> {
             });
             self.add_upgrade(node, line.good, specialty);
         }
+    }
+
+    fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
+        let mut sources = Vec::new();
+        let mut market = if input { node } else { -1 };
+        while market >= 0 {
+            let at = market;
+            market = self.nodes.parent[at as usize];
+            let haul = if at == node {
+                Some(0)
+            } else {
+                self.roads.cost(node, at)
+            };
+            let Some(haul) = haul else {
+                continue;
+            };
+            sources.extend(input_grades(good.0).into_iter().filter_map(|g| {
+                self.markets
+                    .try_find_cell(at as usize, g)
+                    .map(|c| (g, c, haul))
+            }));
+        }
+        self.out.input_cells.push(sources);
+        let outputs = std::array::from_fn(|grade| {
+            let g = GoodId::from(
+                good.base_index(),
+                QualityGrade::from_u8(grade as u8).unwrap(),
+            );
+            if input {
+                return (g.0, -1, -1, 0);
+            }
+            output_market(self, node, g).map_or((g.0, -1, -1, 0), |(m, c, h)| {
+                (g.0, c as i32, self.supply_modifier(m, g.0), h)
+            })
+        });
+        self.out.output_grades.push(outputs);
     }
 
     /// The cell of `good` in `market` and the road charge from `node` to it, when it carries the

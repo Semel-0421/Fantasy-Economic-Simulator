@@ -7,6 +7,7 @@ use super::purses::PurseState;
 use crate::economy::MarketStore;
 use crate::world::{Component, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::GoodId;
 use fes_data::database::GameDatabase;
 
 /// One good held by one facility, with the most it may hold.
@@ -174,14 +175,14 @@ pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &Node
         .inputs
         .iter()
         .chain(recipe.aids.iter())
-        .map(|l| l.good.0)
+        .map(|l| l.good.base_index())
         .collect();
     let unused: Vec<i32> = world
         .get::<InputStore>()
         .slots(f)
         .iter()
         .map(|s| s.good)
-        .filter(|g| !used.contains(g))
+        .filter(|&g| !used.contains(&GoodId(g).base_index()))
         .collect();
     for good in unused {
         let held = world.get::<InputStore>().held(f, good);

@@ -44,7 +44,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in the Task 8 fix round: the start sizes vehicle demand (a cartwright per continent).
     // Re-recorded in living-start Task 9: households buy up the chain.
     // Re-recorded in the Task 9 fix round: households settle reach purchases in the same turn.
-    assert_eq!(hash, 15_432_535_959_070_786_850);
+    // Re-recorded in Task 10: inputs accept any grade; full-scale opening supply covers its balances.
+    assert_eq!(hash, 14_538_894_142_584_086_607);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

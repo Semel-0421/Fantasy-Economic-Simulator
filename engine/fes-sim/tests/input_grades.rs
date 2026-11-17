@@ -1,0 +1,392 @@
+//! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
+mod common;
+
+use fes_core::{Fx, GoodId, QualityGrade};
+use fes_sim::agents::{DemandForecast, FacilityTable, InputStore, LodState, ProductionSystem};
+use fes_sim::economy::MarketStore;
+use fes_sim::pipeline::System;
+use fes_sim::{Simulation, SimulationBuilder};
+
+fn bakery() -> (Simulation, usize) {
+    let mut sim = common::build_sample(&["production.variance_permille,0"]);
+    let db = &sim.context().services.database;
+    let fs = sim.world().get::<FacilityTable>();
+    let f = (0..fs.count())
+        .find(|&f| db.facilities[fs.def_index[f] as usize].key == "bakery")
+        .expect("bakery");
+    sim.context_mut()
+        .world
+        .get_mut::<FacilityTable>()
+        .level
+        .fill(0);
+    let fs = sim.context_mut().world.get_mut::<FacilityTable>();
+    fs.level[f] = 1;
+    fs.cash[f] = 1_000_000;
+    *sim.context_mut().world.get_mut::<InputStore>() = InputStore::default();
+    sim.context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .stock
+        .fill(0);
+    sim.context_mut()
+        .world
+        .get_mut::<DemandForecast>()
+        .plan
+        .fill(Fx::ONE_RAW);
+    sim.context_mut()
+        .services
+        .get_mut::<LodState>()
+        .detail
+        .fill(0);
+    (sim, f)
+}
+
+fn good(sim: &Simulation, key: &str, grade: QualityGrade) -> i32 {
+    sim.context()
+        .services
+        .database
+        .try_get_good(key, grade)
+        .unwrap()
+        .0
+}
+
+fn put(sim: &mut Simulation, f: usize, grade: QualityGrade, store: bool) -> usize {
+    let g = good(sim, "flour", grade);
+    let node = sim.world().get::<FacilityTable>().node[f] as usize;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node, g)
+        .unwrap();
+    if store {
+        let s = sim.context_mut().world.get_mut::<InputStore>();
+        s.set_cap(f, g, 100);
+        assert_eq!(0, s.add(f, g, 100));
+    } else {
+        sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    }
+    cell
+}
+
+fn produce(sim: &mut Simulation) {
+    ProductionSystem.execute(sim.context_mut()).unwrap();
+}
+
+#[test]
+fn bakery_uses_low_flour_when_mid_is_missing() {
+    for store in [false, true] {
+        let (mut sim, f) = bakery();
+        let cell = put(&mut sim, f, QualityGrade::Low, store);
+        produce(&mut sim);
+        let g = good(&sim, "flour", QualityGrade::Low);
+        let left = if store {
+            sim.world().get::<InputStore>().held(f, g)
+        } else {
+            i64::from(sim.world().get::<MarketStore>().stock[cell])
+        };
+        assert_eq!(70, left, "bakery consumes 30 low flour; store={store}");
+    }
+}
+
+#[test]
+fn output_grade_capped_by_lowest_input() {
+    let (mut sim, f) = bakery();
+    put(&mut sim, f, QualityGrade::Low, true);
+    produce(&mut sim);
+    let bread = good(&sim, "bread", QualityGrade::Low);
+    let markets = sim.world().get::<MarketStore>();
+    let produced = &sim.world().get::<DemandForecast>().produced;
+    let mut total = 0;
+    for (c, &g) in markets.cell_good.iter().enumerate() {
+        if GoodId(g).base_index() == GoodId(bread).base_index() {
+            if g != bread {
+                assert_eq!(0, produced[c], "no bread above low");
+            }
+            total += produced[c];
+        }
+    }
+    assert_eq!(45, total, "all four output lines become low bread");
+}
+
+#[test]
+fn recipe_grade_is_preferred_when_present() {
+    for store in [false, true] {
+        let (mut sim, f) = bakery();
+        let low = put(&mut sim, f, QualityGrade::Low, store);
+        let mid = put(&mut sim, f, QualityGrade::Mid, store);
+        produce(&mut sim);
+        if store {
+            let low = good(&sim, "flour", QualityGrade::Low);
+            let mid = good(&sim, "flour", QualityGrade::Mid);
+            assert_eq!(100, sim.world().get::<InputStore>().held(f, low));
+            assert_eq!(70, sim.world().get::<InputStore>().held(f, mid));
+        } else {
+            let m = sim.world().get::<MarketStore>();
+            assert_eq!(100, m.stock[low]);
+            assert_eq!(70, m.stock[mid]);
+        }
+    }
+}
+
+#[test]
+fn mixed_grades_keep_all_or_nothing() {
+    let (mut sim, f) = bakery();
+    let low = put(&mut sim, f, QualityGrade::Low, false);
+    let mid = put(&mut sim, f, QualityGrade::Mid, false);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    m.stock[low] = 14;
+    m.stock[mid] = 15;
+    produce(&mut sim);
+    assert_eq!(14, sim.world().get::<MarketStore>().stock[low]);
+    assert_eq!(15, sim.world().get::<MarketStore>().stock[mid]);
+    sim.context_mut().world.get_mut::<MarketStore>().stock[low] = 15;
+    produce(&mut sim);
+    assert_eq!(0, sim.world().get::<MarketStore>().stock[low]);
+    assert_eq!(0, sim.world().get::<MarketStore>().stock[mid]);
+    let bread = good(&sim, "bread", QualityGrade::Low);
+    let m = sim.world().get::<MarketStore>();
+    let made = &sim.world().get::<DemandForecast>().produced;
+    assert!(made.iter().sum::<i64>() > 0);
+    for (c, &g) in m.cell_good.iter().enumerate() {
+        if GoodId(g).base_index() == GoodId(bread).base_index() && g != bread {
+            assert_eq!(0, made[c], "the low half caps the whole job");
+        }
+    }
+}
+
+#[test]
+fn nearest_grade_tie_prefers_higher() {
+    let (mut sim, f) = bakery();
+    let low = put(&mut sim, f, QualityGrade::Low, false);
+    let high = put(&mut sim, f, QualityGrade::High, false);
+    produce(&mut sim);
+    let m = sim.world().get::<MarketStore>();
+    assert_eq!(100, m.stock[low]);
+    assert_eq!(70, m.stock[high]);
+}
+
+#[test]
+fn low_flour_is_found_in_input_reach() {
+    let (mut sim, f) = bakery();
+    let node = sim.world().get::<FacilityTable>().node[f];
+    let village = sim
+        .context()
+        .services
+        .get::<fes_sim::world::NodeTable>()
+        .parent
+        .iter()
+        .position(|&p| p == node)
+        .expect("village below bakery city");
+    sim.context_mut().world.get_mut::<FacilityTable>().node[f] = village as i32;
+    let g = good(&sim, "flour", QualityGrade::Low);
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node as usize, g)
+        .unwrap();
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    produce(&mut sim);
+    assert_eq!(70, sim.world().get::<MarketStore>().stock[cell]);
+}
+
+#[test]
+fn low_aid_caps_output_too() {
+    let (mut sim, f) = bakery();
+    put(&mut sim, f, QualityGrade::Mid, true);
+    let mid = good(&sim, "hand_tools", QualityGrade::Mid);
+    let low = good(&sim, "hand_tools", QualityGrade::Low);
+    let ri = {
+        let db = &sim.context().services.database;
+        db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize].recipe
+    };
+    std::sync::Arc::make_mut(&mut sim.context_mut().services.database).recipes[ri]
+        .aids
+        .push(fes_data::defs::RecipeLine {
+            good: GoodId(mid),
+            quantity: 1,
+        });
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    store.set_cap(f, low, 1);
+    assert_eq!(0, store.add(f, low, 1));
+    produce(&mut sim);
+    assert_eq!(
+        0,
+        sim.world().get::<InputStore>().held(f, low),
+        "low aid consumed"
+    );
+    let bread = good(&sim, "bread", QualityGrade::Low);
+    let markets = sim.world().get::<MarketStore>();
+    let produced = &sim.world().get::<DemandForecast>().produced;
+    let mut total = 0;
+    for (c, &g) in markets.cell_good.iter().enumerate() {
+        if GoodId(g).base_index() == GoodId(bread).base_index() {
+            if g != bread {
+                assert_eq!(0, produced[c], "aid caps bread at low");
+            }
+            total += produced[c];
+        }
+    }
+    assert_eq!(45, total, "full aided output");
+}
+
+#[test]
+fn specialty_upgrade_cannot_exceed_consumed_grade() {
+    let (mut sim, f) = bakery();
+    put(&mut sim, f, QualityGrade::Low, true);
+    let bread = good(&sim, "bread", QualityGrade::Low);
+    let node = sim.world().get::<FacilityTable>().node[f] as usize;
+    let specialties = sim
+        .context_mut()
+        .services
+        .get_mut::<fes_sim::world::NodeSpecialties>();
+    specialties.start[node] = specialties.base_good.len() as i32;
+    specialties.count[node] = 1;
+    specialties.base_good.push(GoodId(bread).base_index());
+    let db = std::sync::Arc::make_mut(&mut sim.context_mut().services.database);
+    db.config.specialty_grade_up_chance = Fx::ONE;
+    db.config.specialty_output_multiplier = Fx::ONE;
+    let lines = fes_sim::agents::production::lines_of(sim.context());
+    assert!(
+        (lines.start[f]..lines.start[f + 1]).any(|k| lines.up_good[k] >= 0),
+        "force the specialty upgrade path"
+    );
+    produce(&mut sim);
+    let markets = sim.world().get::<MarketStore>();
+    let made = &sim.world().get::<DemandForecast>().produced;
+    assert_eq!(45, made.iter().sum::<i64>());
+    for (c, &g) in markets.cell_good.iter().enumerate() {
+        if GoodId(g).base_index() == GoodId(bread).base_index() && g != bread {
+            assert_eq!(0, made[c], "specialty upgrades obey the low ceiling");
+        }
+    }
+}
+
+#[test]
+fn input_grades_are_deterministic() {
+    let (mut a, f) = bakery();
+    let (mut b, g) = bakery();
+    put(&mut a, f, QualityGrade::Low, false);
+    put(&mut b, g, QualityGrade::Low, false);
+    produce(&mut a);
+    produce(&mut b);
+    assert_eq!(a.world_hash(), b.world_hash());
+}
+
+#[test]
+fn build_fails_when_start_balances_exceed_supply() {
+    for row in [
+        "currency.coin_supply,1",
+        "start.facility_cash_weeks,100000",
+        "start.noble_purse_weeks,100000",
+        "start.stock_weeks,100000",
+    ] {
+        let source = common::sample_config(&["world.sized_start,1", row]);
+        let result = SimulationBuilder::from_data(&source, 1).unwrap().build();
+        let error = match result {
+            Ok(_) => panic!("start balances exceed supply"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            error.contains("start balances")
+                && error.contains("continent")
+                && error.contains("supply"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn flat_start_rejects_insufficient_supply_too() {
+    let source = common::sample_config(&["currency.coin_supply,1"]);
+    let result = SimulationBuilder::from_data(&source, 1).unwrap().build();
+    let error = match result {
+        Ok(_) => panic!("flat start cannot seed negative money"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("start balances"), "{error}");
+}
+
+#[test]
+fn alternate_grade_store_is_still_used_after_repurposing() {
+    let (mut sim, f) = bakery();
+    put(&mut sim, f, QualityGrade::Low, true);
+    let g = good(&sim, "flour", QualityGrade::Low);
+    let ctx = sim.context_mut();
+    fes_sim::agents::input_store::sell_unused_store(
+        &mut ctx.world,
+        &ctx.services.database,
+        ctx.services.get::<fes_sim::world::NodeTable>(),
+        f,
+    );
+    assert_eq!(100, sim.world().get::<InputStore>().held(f, g));
+}
+
+#[test]
+fn fullscale_supply_covers_opening_balances() {
+    use fes_core::testing::fullscale_data_dir;
+    use fes_data::{database::GameDatabase, FileDataSource};
+    use fes_sim::agents::seeding::other_money;
+    use fes_sim::world::NodeTable;
+
+    let source = FileDataSource::new(fullscale_data_dir());
+    let original = GameDatabase::load(&source).unwrap();
+    let shipped = original.config.initial_coin_supply;
+    let mut required = 0;
+    for seed in 1..=3 {
+        let mut db = original.clone();
+        // Measure opening reservations before prehistory, with enough coins to inspect every continent.
+        db.config.initial_coin_supply = 1_000_000_000;
+        db.config.world_prehistory_weeks = 0;
+        let map = fes_data::MapDef::load(&source).unwrap();
+        let sim = SimulationBuilder::new(db, map, seed)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        common::assert_conserved(&sim, "fullscale opening supply probe");
+        let nodes = sim.context().services.get::<NodeTable>();
+        let m = sim.world().get::<MarketStore>();
+        for (c, coins) in other_money(sim.world(), nodes).into_iter().enumerate() {
+            let stock: i64 = (0..nodes.count())
+                .filter(|&n| nodes.continent[n] as usize == c)
+                .flat_map(|n| {
+                    let first = m.market_cell_start[n] as usize;
+                    first..first + m.market_cell_count[n] as usize
+                })
+                .map(|i| i64::from(m.stock[i]) * i64::from(m.price[i]))
+                .sum();
+            let low = minimum_supply(coins + stock, &original.config);
+            println!("fullscale seed {seed}, continent {c}: fixed coins {coins}, stock {stock}, minimum supply {low}");
+            required = required.max(low);
+        }
+    }
+    println!("fullscale seeds 1-3: required {required}, shipped {shipped}");
+    assert!(
+        shipped >= required,
+        "fullscale needs supply >= {required}, shipped {shipped}"
+    );
+    for seed in 1..=3 {
+        let sim = common::build(&source, seed);
+        common::assert_conserved(&sim, "shipped fullscale arrival");
+        println!("fullscale seed {seed}: shipped supply builds through prehistory");
+    }
+}
+
+fn minimum_supply(fixed: i64, config: &fes_data::SimulationConfig) -> i64 {
+    let need = |supply| {
+        fixed
+            + config.bank_initial_reserve_share.mul_int(supply)
+            + config.international_bank_reserve_share.mul_int(supply)
+    };
+    let (mut low, mut high) = (0, 1_000_000_000);
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if need(mid) <= mid {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    assert!(need(low) <= low && (low == 0 || need(low - 1) > low - 1));
+    low
+}

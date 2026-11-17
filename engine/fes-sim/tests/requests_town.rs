@@ -298,6 +298,9 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
     let mut start = std::collections::HashMap::new();
     let mut highest_cap = std::collections::HashMap::new();
     for _ in 0..16 {
+        // Requests post/raise before pricing, so include the cap before that turn's price falls.
+        let before_markets = sim.world().get::<MarketStore>().clone();
+        let before_currency = sim.world().get::<CurrencyState>().clone();
         sim.step().unwrap();
         let markets = sim.world().get::<MarketStore>();
         let currency = sim.world().get::<CurrencyState>();
@@ -315,7 +318,14 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
             let first = *start.entry((q.node, q.good)).or_insert(q.reward);
             // The cap follows the price, which can fall after the reward rose.
             let most = highest_cap.entry((q.node, q.good)).or_insert(cap);
-            *most = (*most).max(cap);
+            let before = town_reward_cap(
+                &db,
+                &before_markets,
+                &before_currency,
+                nodes,
+                (q.node as usize, cell),
+            );
+            *most = (*most).max(before).max(cap);
             assert!(
                 q.reward <= *most,
                 "reward {} within the cap {most} it had",

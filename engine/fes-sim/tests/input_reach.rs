@@ -40,6 +40,7 @@ fn lines() -> Lines {
         reach_to: vec![1, 2, 2],
         reach_cell: vec![4, 2],
         reach_haul: vec![2, 4],
+        ..Lines::default()
     }
 }
 

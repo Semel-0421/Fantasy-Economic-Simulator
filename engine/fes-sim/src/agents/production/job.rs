@@ -1,10 +1,10 @@
 //! Weekly facility production in facility order (C# `ProductionJob`, ported from the Burst job).
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
-use super::lines::{Lines, AID_LINE};
+use super::lines::{input_grades, Lines, AID_LINE};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{BillTable, InputStore};
 use crate::economy::MarketStore;
-use fes_core::{DetRandom, Fx, SimDetail};
+use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 
 /// C# `BillHolders.Bank`.
 pub const BILL_HOLDER_BANK: i32 = -1;
@@ -209,22 +209,19 @@ impl ProductionJob<'_> {
     /// What line `k` still needs from the market after the facility's store: the store goes first.
     fn market_need(&self, f: usize, k: usize, output: Fx) -> i64 {
         let need = self.units(k, output);
-        need - self.store.held(f, self.lines.good[k]).min(need)
+        let held: i64 = input_grades(self.lines.good[k])
+            .iter()
+            .map(|&g| self.store.held(f, g))
+            .sum();
+        need - held.min(need)
     }
 
     /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
     /// buy from after its store (12.4).
     fn reach_stock(&self, k: usize) -> i64 {
-        let cell = self.lines.cell[k];
-        let own = if cell < 0 {
-            0
-        } else {
-            i64::from(self.stock[cell as usize]).max(0)
-        };
-        own + self
-            .lines
-            .reach(k)
-            .map(|(c, _)| i64::from(self.stock[c]).max(0))
+        self.lines
+            .inputs(k)
+            .map(|(_, c, _)| i64::from(self.stock[c]).max(0))
             .sum::<i64>()
     }
 
@@ -242,9 +239,7 @@ impl ProductionJob<'_> {
     /// Splits `need` units over line `k`'s cells in buying order, calling `each(cell, units, haul)`.
     fn draw(&self, k: usize, need: i64, mut each: impl FnMut(usize, i64, i32)) {
         let mut left = need;
-        let cell = self.lines.cell[k];
-        let own = (cell >= 0).then_some((cell as usize, 0));
-        for (c, haul) in own.into_iter().chain(self.lines.reach(k)) {
+        for (_, c, haul) in self.lines.inputs(k) {
             if left == 0 {
                 return;
             }
@@ -278,12 +273,11 @@ impl ProductionJob<'_> {
             if self.lines.is_input[k] == AID_LINE {
                 continue;
             }
-            let cell = self.lines.cell[k];
             let need = self.market_need(f, k, output);
             if need == 0 {
                 continue;
             }
-            if cell < 0 || self.reach_stock(k) < need {
+            if self.reach_stock(k) < need {
                 return None;
             }
             cost += self.spend_on(k, need);
@@ -330,7 +324,7 @@ impl ProductionJob<'_> {
             has_aids = true;
             let cell = self.lines.cell[k];
             let need = self.market_need(f, k, output);
-            let short = need > 0 && (cell < 0 || self.reach_stock(k) < need);
+            let short = need > 0 && self.reach_stock(k) < need;
             if !short {
                 aid_cost += self.spend_on(k, need);
                 continue;
@@ -360,6 +354,7 @@ impl ProductionJob<'_> {
     }
 
     fn make_goods(&mut self, f: usize, output: Fx, detailed: bool, aided: bool, unaided: bool) {
+        let mut lowest = QualityGrade::Best;
         for k in self.range(f) {
             let quantity = self.units(k, output);
             let kind = self.lines.is_input[k];
@@ -367,38 +362,49 @@ impl ProductionJob<'_> {
                 continue;
             }
             if kind != 0 {
-                self.use_input(f, k, quantity);
+                lowest = lowest.min(self.use_input(f, k, quantity));
             } else {
-                self.make_output(f, k, quantity, detailed, unaided);
+                self.make_output(f, k, quantity, detailed, unaided, lowest);
             }
         }
     }
 
     /// The store goes first; only the rest is bought from the market, then from the markets above.
-    fn use_input(&mut self, f: usize, k: usize, quantity: i64) {
-        let taken = self.store.take(f, self.lines.good[k], quantity);
-        let quantity = quantity - taken;
-        if quantity == 0 {
-            return;
+    fn use_input(&mut self, f: usize, k: usize, quantity: i64) -> QualityGrade {
+        let mut lowest = QualityGrade::Best;
+        let mut left = quantity;
+        for good in input_grades(self.lines.good[k]) {
+            let taken = self.store.take(f, good, left);
+            if taken > 0 {
+                lowest = lowest.min(GoodId(good).grade());
+            }
+            left -= taken;
         }
         let lines = self.lines;
-        let cell = lines.cell[k];
-        let own = (cell >= 0).then_some((cell as usize, 0));
-        let mut left = quantity;
-        for (c, _) in own.into_iter().chain(lines.reach(k)) {
+        for (good, c, _) in lines.inputs(k) {
             let units = left.min(i64::from(self.stock[c]).max(0));
             if units == 0 {
                 continue;
             }
+            lowest = lowest.min(GoodId(good).grade());
             // C# `Stock[cell] -= (int)quantity`: truncating and wrapping.
             self.stock[c] = self.stock[c].wrapping_sub(units as i32);
             self.supply[c] = clamp(i64::from(self.supply[c]) + units);
             self.demand[c] = clamp(i64::from(self.demand[c]) + units);
             left -= units;
         }
+        lowest
     }
 
-    fn make_output(&mut self, f: usize, k: usize, quantity: i64, detailed: bool, unaided: bool) {
+    fn make_output(
+        &mut self,
+        f: usize,
+        k: usize,
+        quantity: i64,
+        detailed: bool,
+        unaided: bool,
+        lowest: QualityGrade,
+    ) {
         let player_owned = self.facility_owner[f] == OWNER_PLAYER;
         let mut quantity = Fx::mul_int_raw(quantity, self.lines.output_mul[k]);
         if unaided {
@@ -427,7 +433,8 @@ impl ProductionJob<'_> {
                 self.lines.up_modifier[k],
                 self.lines.up_haul[k],
             );
-            self.emit(f, (good, cell, modifier, haul), upgraded, player_owned);
+            let target = self.capped_output(k, (good, cell, modifier, haul), lowest);
+            self.emit(f, target, upgraded, player_owned);
         }
         let (good, cell, modifier, haul) = (
             self.lines.good[k],
@@ -437,10 +444,25 @@ impl ProductionJob<'_> {
         );
         self.emit(
             f,
-            (good, cell, modifier, haul),
+            self.capped_output(k, (good, cell, modifier, haul), lowest),
             quantity - upgraded,
             player_owned,
         );
+    }
+
+    fn capped_output(
+        &self,
+        k: usize,
+        target: super::lines::OutputMarket,
+        lowest: QualityGrade,
+    ) -> super::lines::OutputMarket {
+        if GoodId(target.0).grade() <= lowest {
+            return target;
+        }
+        self.lines
+            .output_grades
+            .get(k)
+            .map_or(target, |grades| grades[lowest as usize])
     }
 
     /// Puts output on the market `(good, cell, modifier, haul)` names; the producer pays the

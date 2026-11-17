@@ -64,7 +64,7 @@ impl Module for AgentsModule {
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();
-        super::start::balances::seed(&mut b.world, nodes, &db);
+        super::start::balances::seed(&mut b.world, nodes, &db)?;
         seed_money(&mut b.world, nodes, &db.config);
         b.add_system(Box::new(super::TravelSystem))?;
         b.add_system(Box::new(super::MerchantSystem::default()))?;

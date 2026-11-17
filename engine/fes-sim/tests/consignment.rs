@@ -292,5 +292,16 @@ fn national_float_trajectory_for_thirty_years() {
     // the households do not buy at 3 to 5 times the anchor price (DEC-139, OPEN). Recorded, not
     // tuned; none is ever negative.
     // Living-start Task 9 (households buy up the chain, settled in the same turn): the weeks moved again, none is negative.
-    assert_eq!(empty, [(362, 0), (366, 0), (761, 0)]);
+    // Living-start Task 10: any-grade inputs change production and the recorded empty weeks.
+    assert_eq!(
+        empty,
+        [
+            (102, 0),
+            (104, 0),
+            (1189, 0),
+            (1207, 1),
+            (1270, 1),
+            (1306, 1)
+        ]
+    );
 }

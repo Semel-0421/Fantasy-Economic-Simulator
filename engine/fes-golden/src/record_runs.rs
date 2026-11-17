@@ -164,8 +164,11 @@ pub fn record_turns(
         let (db, map) = definitions(spec, fixtures, data)?;
         let mut sim = build(spec, &db, &map)?;
         let dir = run_dir(fixtures, spec);
-        let turn0 = format!("{{{}}}\n", hashes_text(&sim));
-        write_bytes(&dir.join("turn0.json"), turn0.as_bytes())?;
+        if spec.turn0 {
+            let turn0 = format!("{{{}}}\n", hashes_text(&sim));
+            write_bytes(&dir.join("turn0.json"), turn0.as_bytes())?;
+            written.push(dir.join("turn0.json"));
+        }
         let config = spec
             .config
             .iter()

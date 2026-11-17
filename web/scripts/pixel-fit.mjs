@@ -1,7 +1,7 @@
 // Fits one raw generated PNG to its asset contract and writes it where the UI loads it.
 // Usage: node scripts/pixel-fit.mjs <raw.png> <asset-id> [--out <path>] [--hires [--fill <0-1>] [--area <0-1>] [--rim <px>]]
-// --hires writes the 4x soft-edged full-colour file; its logical size comes from LOGICAL_SIZE below, not from the manifest (which holds the
-// native 12-colour size today and the 4x file size once the UI contract changes). Default is the 12-colour native-size file.
+// --hires writes the 4x soft-edged full-colour file; its logical size is the manifest's `display` (Plan 7E), or LOGICAL_SIZE below for an
+// entry without one. Default is the 12-colour native-size file.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,8 @@ function fitHiRes(raw, id, contract, args) {
   const area = option(args, '--area') === undefined ? undefined : Number(option(args, '--area'));
   if (!(fill > 0 && fill <= 1) || !Number.isInteger(rim) || rim < 0) throw new Error('--fill must be in (0, 1] and --rim a whole number of pixels');
   if (area !== undefined && !(area > 0 && area <= 1)) throw new Error('--area must be in (0, 1]');
-  const [width, height] = LOGICAL_SIZE.find(([pattern]) => pattern.test(id))?.[1] ?? [0, 0];
+  const display = manifest[id].display?.split('x').map(Number);
+  const [width, height] = display ?? LOGICAL_SIZE.find(([pattern]) => pattern.test(id))?.[1] ?? [0, 0];
   if (!width) throw new Error(`No logical size known for ${id}`);
   const fitted = fitPixelArtHiRes(raw, { width, height, kind: contract.kind, fill, area, rim });
   console.log(`${id}: ${fitted.width}x${fitted.height} hi-res ${contract.kind}; fill ${fill}, area ${area ?? '-'}, rim ${rim}`);

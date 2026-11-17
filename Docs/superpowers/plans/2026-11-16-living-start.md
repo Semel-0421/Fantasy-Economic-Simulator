@@ -205,3 +205,29 @@ i18n strings in 21 languages. Tests: engine `chronicle_lists_applied_events`; we
 - [ ] **Step 5:** Engine and web gates; re-record all fixtures (`fes-golden record --all` + full scale, web fixtures). Scenario tests that break are `#[ignore]`d for economy-flow Task 9 with that reason. Commit: `Start: living start on, tuned`.
 
 After this plan, economy-flow Tasks 9 (scenarios, now on the living start) and 10 (whole-branch check) run.
+
+---
+
+## Follow-up tasks (2026-11-17, economy-flow spec section 13)
+
+Task 8 (632e01e) met the arrival criteria but not the later years. A money diagnosis (`diagnosis-money.md`) found
+the traders' float has no return path. The user chose the fixes below.
+
+### Task 9: Households buy up the chain (economy-flow 13.1)
+**Files:** `engine/fes-sim/src/economy/consumption.rs`, `economy/pricing/reprice.rs`, related tally code;
+`Docs/GDD/systems/SYS_MARKETS.md`. **Test:** `engine/fes-sim/tests/household_reach.rs`.
+- [ ] Failing tests: `household_buys_from_the_city_when_the_village_is_empty`; `payment_goes_to_the_selling_market_float`; `money_is_conserved_with_household_reach`; `own_cell_first`.
+- [ ] Implement; re-record fixtures; report economy_health and float trajectory vs Task 8.
+
+### Task 10: Inputs take any grade (economy-flow 13.2) and the supply guard (13.3)
+**Files:** `engine/fes-sim/src/agents/production/{job.rs,lines.rs}`, `engine/fes-sim/src/agents/start/balances.rs`
+(guard). **Test:** `engine/fes-sim/tests/input_grades.rs`.
+- [ ] Failing tests: `bakery_uses_low_flour_when_mid_is_missing`; `output_grade_capped_by_lowest_input`; `build_fails_when_start_balances_exceed_supply`.
+- [ ] Implement; re-record; report economy_health.
+
+### Task 11: Re-measure and decide wages
+- [ ] Run the success tests (living_start, economy_health) seeds 1-3; measure the facility sector's yearly balance. Report; the planner and user decide on 13.3 wages.
+
+### Task 12: Turn time back under the 500 ms bench ceiling
+- [ ] Profile a full-scale living-start turn per system; optimise the top systems without changing results (hashes byte-identical); target web bench worst < 500 ms.
+

@@ -298,3 +298,25 @@ causes that no config value reaches. These rules are added; everything above sti
 
 Section 9 is unchanged. After 12.2-12.5 are built, Task 8's tuning reruns with a fresh budget of 12 runs.
 
+## 13. Amendment 2026-11-17: households reach the market town; inputs take any grade **[User]**
+
+A measured diagnosis of the living start (planner workspace `diagnosis-money.md`) found that the traders' float is
+refilled only by household purchases, and households buy only from their own node's shelf: 75-80% of their
+anchor-price demand sits in markets with no stock, so the coins they earn (wages) never come back to the float, and
+producers and merchants paid from it go unpaid.
+
+### 13.1 Households buy up the chain **[User: as recommended]**
+- When a household's own cell for a good is short, the rest of its wish is bought from its ancestor markets in order
+  (nearest first), the same reach inputs use (12.4), paid into that market's traders' float at that market's price.
+- Demand, supply and price signals are booked on the market that sold. **[Call]**
+
+### 13.2 Inputs take any grade **[User: as recommended]**
+- A recipe's input and aid lines accept any grade of their good, preferring the recipe's grade, then the nearest
+  grades. The output grade is capped by the lowest input grade used. **[Call]**
+
+### 13.3 Checked afterwards **[User]**
+- Fixed facility wages paid whether or not goods sell (the facility sector loses about 1.5M a year): re-measured after
+  13.1-13.2, then decided.
+- `currency.coin_supply` is not cut (cutting it alone seeds negative floats). A build guard fails when start balances
+  exceed the supply. **[Call]**
+

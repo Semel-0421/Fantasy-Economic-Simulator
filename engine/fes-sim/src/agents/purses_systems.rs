@@ -35,23 +35,39 @@ impl System for HouseholdSpendingSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let rate = ctx.services.database.config.luxury_tax.raw();
         let node_count = ctx.world.get::<HouseholdCash>().spent.len();
+        // What a market sold up the chain goes to that market's float (economy-flow 13.1).
         for node in 0..node_count {
-            let (spent, desired_necessity) = {
-                let cash = ctx.world.get::<HouseholdCash>();
-                (cash.spent[node], cash.desired_necessity[node])
+            let sold = std::mem::take(&mut ctx.world.get_mut::<HouseholdCash>().reach_in[node]);
+            if sold == 0 {
+                continue;
+            }
+            let float = ctx.world.get::<PurseState>().node_float[node] as usize;
+            ctx.world.get_mut::<PurseState>().float[float] += sold;
+            ctx.world.get_mut::<LaborState>().quarter_spending[float] += sold;
+        }
+        for node in 0..node_count {
+            let (spent, desired_necessity, reach) = {
+                let cash = ctx.world.get_mut::<HouseholdCash>();
+                (
+                    cash.spent[node],
+                    cash.desired_necessity[node],
+                    std::mem::take(&mut cash.reach_out[node]),
+                )
             };
             if spent == 0 {
                 continue;
             }
-            let tax = luxury_tax(spent, desired_necessity, rate);
+            // The own cells' share is what the luxury tax and this node's float see.
+            let own = spent - reach;
+            let tax = luxury_tax(spent, desired_necessity, rate).min(own);
             if tax > 0 {
                 let nodes = ctx.services.get::<NodeTable>();
                 let banks = ctx.services.get::<NodeBanks>();
                 to_state(&mut ctx.world, nodes, banks, node as i32, tax);
             }
             let float = ctx.world.get::<PurseState>().node_float[node] as usize;
-            ctx.world.get_mut::<PurseState>().float[float] += spent - tax;
-            ctx.world.get_mut::<LaborState>().quarter_spending[float] += spent;
+            ctx.world.get_mut::<PurseState>().float[float] += own - tax;
+            ctx.world.get_mut::<LaborState>().quarter_spending[float] += own;
             let cash = ctx.world.get_mut::<HouseholdCash>();
             cash.spent_year[node] += spent;
             cash.spent[node] = 0;

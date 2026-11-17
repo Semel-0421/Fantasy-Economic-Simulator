@@ -31,6 +31,10 @@ pub struct Scratch<'a> {
     pub level_weight: Vec<i64>,
     /// `MarketFlows::multipliers`.
     pub modifier_mul: &'a [i64],
+    /// Per node: the ancestor markets within road reach, nearest first, as
+    /// `reach_market[reach_start[n]..reach_start[n + 1]]` (economy-flow 13.1).
+    pub reach_start: Vec<u32>,
+    pub reach_market: Vec<i32>,
 }
 
 /// The mutable state a pricing job works on.
@@ -50,6 +54,11 @@ pub struct Tally {
     pub met: i64,
     pub desired: i64,
     pub desired_necessity: i64,
+}
+
+/// Units of a cell left for a buyer: what `supplied` and `deliverable` both start from.
+fn left(supply: i32, stock: i32, demand: i32) -> i64 {
+    (i64::from(supply) + i64::from(stock) - i64::from(demand)).max(0)
 }
 
 /// C# `PriceUpdateJob.Supplied`.
@@ -88,6 +97,35 @@ impl Scratch<'_> {
             value_mul = Fx::round_shift(value_mul.wrapping_mul(self.specialty_anchor_mul_raw));
         }
         value_mul
+    }
+
+    /// The markets above `market` within road reach, nearest first.
+    pub fn ancestors(&self, market: usize) -> &[i32] {
+        match (
+            self.reach_start.get(market),
+            self.reach_start.get(market + 1),
+        ) {
+            (Some(&from), Some(&to)) => &self.reach_market[from as usize..to as usize],
+            _ => &[],
+        }
+    }
+
+    /// What the markets above `market` could deliver of `want` units of `good` now, nearest
+    /// first, each as far as it holds: `(units, value at those markets' prices)`.
+    pub fn reach_offer(&self, m: &MarketStore, market: usize, good: i32, want: i64) -> (i64, i64) {
+        let (mut units, mut value) = (0i64, 0i64);
+        for &a in self.ancestors(market) {
+            if units == want {
+                break;
+            }
+            let Some(cell) = m.try_find_cell(a as usize, good) else {
+                continue;
+            };
+            let take = (want - units).min(left(m.supply[cell], m.stock[cell], m.demand[cell]));
+            units += take;
+            value += take.wrapping_mul(i64::from(m.price[cell]));
+        }
+        (units, value)
     }
 
     /// Adds this turn's household consumption to the cell's demand and returns the units consumed
@@ -129,17 +167,39 @@ impl Scratch<'_> {
         let luxuries = wish.units - wish.met;
         let (supply, stock, demand) = (m.supply[c], m.stock[c], m.demand[c]);
         let p = i64::from(price);
-        tally.desired += deliverable(to_buy + luxuries, supply, stock, demand).wrapping_mul(p);
-        tally.desired_necessity += deliverable(to_buy, supply, stock, demand).wrapping_mul(p);
+        let own_all = deliverable(to_buy + luxuries, supply, stock, demand);
+        let own_necessity = deliverable(to_buy, supply, stock, demand);
+        tally.desired += own_all.wrapping_mul(p);
+        tally.desired_necessity += own_necessity.wrapping_mul(p);
+        // What the own cell cannot deliver, the markets above it may (economy-flow 13.1).
+        if own_all < to_buy + luxuries {
+            tally.desired += self
+                .reach_offer(m, market, good as i32, to_buy + luxuries - own_all)
+                .1;
+        }
+        if own_necessity < to_buy {
+            tally.desired_necessity += self
+                .reach_offer(m, market, good as i32, to_buy - own_necessity)
+                .1;
+        }
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
-        if i64::from(supply) + i64::from(stock) + eaten > 0 {
+        if i64::from(supply) + i64::from(stock) + eaten > 0
+            || (wish.units > 0 && self.reach_offer(m, market, good as i32, 1).0 > 0)
+        {
             cash.last_offered[c] = self.turn;
         }
         if cash.last_offered[c] >= self.turn - self.need_memory_weeks {
             tally.wanted += wish.wanted;
-            tally.met += eaten + supplied(cell_met, supply, stock, demand);
+            let own_met = supplied(cell_met, supply, stock, demand);
+            let reach_met = if own_met < cell_met {
+                self.reach_offer(m, market, good as i32, cell_met - own_met)
+                    .0
+            } else {
+                0
+            };
+            tally.met += eaten + own_met + reach_met;
         }
         m.demand[c] = MarketStore::clamp_to_non_negative_int(i64::from(demand) + consumed);
         consumed

@@ -38,6 +38,13 @@ pub struct HouseholdCash {
     pub spent_settled: Vec<i64>,
     /// Per cell: what households made and have not eaten (DEC-117, DEC-118).
     pub home_grown: Vec<i32>,
+    /// Per node: coins its market sold to the households of the nodes below it this turn, not yet
+    /// handed to the traders' float (economy-flow 13.1). Not saved: the household spending system
+    /// hands it over in the turn it was paid.
+    pub reach_in: Vec<i64>,
+    /// Per node: the part of `spent` its households paid to the markets above them this turn (the
+    /// same hand-over). Not saved.
+    pub reach_out: Vec<i64>,
 }
 
 impl HouseholdCash {
@@ -55,6 +62,8 @@ impl HouseholdCash {
             quintile_cash: vec![0; node_count * QUINTILES],
             spent_settled: vec![0; node_count],
             home_grown: vec![0; cell_count],
+            reach_in: vec![0; node_count],
+            reach_out: vec![0; node_count],
         }
     }
 }

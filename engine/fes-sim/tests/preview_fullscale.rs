@@ -42,7 +42,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in living-start Task 5: the saved player-arrival marker (turn 33).
     // Re-recorded in living-start Task 8: the living start is the default (20 weeks of prehistory).
     // Re-recorded in the Task 8 fix round: the start sizes vehicle demand (a cartwright per continent).
-    assert_eq!(hash, 17_051_541_692_761_315_023);
+    // Re-recorded in living-start Task 9: households buy up the chain.
+    assert_eq!(hash, 47_130_523_532_267_899);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

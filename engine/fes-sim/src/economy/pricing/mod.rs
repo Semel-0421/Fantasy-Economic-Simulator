@@ -13,7 +13,7 @@ use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketSto
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::NodeTable;
+use crate::world::{NodeTable, RoadDistances};
 use crate::Simulation;
 use fes_core::{Fx, GoodId, NodeId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -165,8 +165,20 @@ fn scratch<'a>(ctx: &'a SimContext, cash: &mut HouseholdCash) -> Scratch<'a> {
             .collect(),
         level_weight: config.level_demand_weight.iter().map(|w| w.raw()).collect(),
         modifier_mul: &flows.multipliers,
+        reach_start: Vec::with_capacity(count + 1),
+        reach_market: Vec::new(),
     };
+    let roads = ctx.services.get::<RoadDistances>();
     for n in 0..count {
+        // The markets above the node that its households can reach by road, nearest first.
+        s.reach_start.push(s.reach_market.len() as u32);
+        let mut market = nodes.parent[n];
+        while market >= 0 {
+            if roads.cost(n as i32, market).is_some() {
+                s.reach_market.push(market);
+            }
+            market = nodes.parent[market as usize];
+        }
         let level = usize::from(nodes.level[n]);
         s.anchor_mul[n] = currency.price_index[nodes.continent[n] as usize].raw();
         s.necessity_weight[n] = households.necessity_weight(n, level, config).raw();
@@ -192,6 +204,7 @@ fn scratch<'a>(ctx: &'a SimContext, cash: &mut HouseholdCash) -> Scratch<'a> {
         );
         s.luxury_budget[n] = cash.luxury_budget_factor(n, config.household_budget_weeks);
     }
+    s.reach_start.push(s.reach_market.len() as u32);
     s
 }
 

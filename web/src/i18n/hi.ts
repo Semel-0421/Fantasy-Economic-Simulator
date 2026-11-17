@@ -27,7 +27,7 @@ export const hi = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "कला SpriteCook से बनाई गई।",
+  "credits.art-made-with-flux": "चित्र स्थानीय पीसी पर FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) से बनाए गए और स्क्रिप्ट से उनका आकार समायोजित किया गया; पैनल का फ़्रेम कोड से बनाया गया है।",
   "credits.music-and-sound-effects-made-with-elevenlabs": "संगीत और ध्वनि प्रभाव ElevenLabs से बनाए गए।",
   "credits.art-and-sound-placeholders-drawn-in-code": "कला और ध्वनि: कोड में बनाए गए अस्थायी रूप।",
   "credits.credits": "श्रेय",

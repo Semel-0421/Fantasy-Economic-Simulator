@@ -27,7 +27,7 @@ export const de = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Grafik erstellt mit SpriteCook.",
+  "credits.art-made-with-flux": "Die Bilder wurden auf einem lokalen PC mit FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) erzeugt und per Skript eingepasst; der Panelrahmen ist im Code gezeichnet.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Musik und Soundeffekte erstellt mit ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Grafik und Ton: Platzhalter, im Code gezeichnet.",
   "credits.credits": "Credits",

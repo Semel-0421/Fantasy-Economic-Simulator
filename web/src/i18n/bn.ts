@@ -27,7 +27,7 @@ export const bn = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "শিল্পকর্ম SpriteCook দিয়ে তৈরি।",
+  "credits.art-made-with-flux": "ছবিগুলো স্থানীয় পিসিতে FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) দিয়ে তৈরি করা হয়েছে এবং স্ক্রিপ্ট দিয়ে মাপ ঠিক করা হয়েছে; প্যানেলের ফ্রেম কোড দিয়ে আঁকা হয়েছে।",
   "credits.music-and-sound-effects-made-with-elevenlabs": "সংগীত ও শব্দ প্রভাব ElevenLabs দিয়ে তৈরি।",
   "credits.art-and-sound-placeholders-drawn-in-code": "শিল্পকর্ম ও শব্দ: কোডে তৈরি অস্থায়ী নমুনা।",
   "credits.credits": "কৃতজ্ঞতা",

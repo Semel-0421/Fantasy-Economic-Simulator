@@ -27,7 +27,7 @@ export const tr = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Görseller SpriteCook ile yapıldı.",
+  "credits.art-made-with-flux": "Görseller yerel bir bilgisayarda FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) ile üretildi ve boyutları betikle ayarlandı; panel çerçevesi kodla çizildi.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Müzik ve ses efektleri ElevenLabs ile yapıldı.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Görsel ve ses: kodla çizilmiş geçici yer tutucular.",
   "credits.credits": "Emeği Geçenler",

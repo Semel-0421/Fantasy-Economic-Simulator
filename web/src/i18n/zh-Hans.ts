@@ -27,7 +27,7 @@ export const zh_Hans = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "美术使用 SpriteCook 制作。",
+  "credits.art-made-with-flux": "美术图像在本地电脑上使用FLUX.2 klein 4B (Black Forest Labs, Apache 2.0)生成，并通过脚本调整尺寸；面板边框由代码绘制。",
   "credits.music-and-sound-effects-made-with-elevenlabs": "音乐和音效使用 ElevenLabs 制作。",
   "credits.art-and-sound-placeholders-drawn-in-code": "美术与声音：用代码绘制的临时素材。",
   "credits.credits": "制作名单",

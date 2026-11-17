@@ -27,7 +27,7 @@ export const ru = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Графика создана с помощью SpriteCook.",
+  "credits.art-made-with-flux": "Изображения созданы с помощью FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) на локальном ПК и подогнаны скриптом; рамка панели нарисована кодом.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Музыка и звуковые эффекты созданы с помощью ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Графика и звук: временные заготовки, нарисованные кодом.",
   "credits.credits": "Авторы",

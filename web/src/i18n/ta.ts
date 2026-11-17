@@ -27,7 +27,7 @@ export const ta = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "கலை: SpriteCook மூலம் உருவாக்கப்பட்டது.",
+  "credits.art-made-with-flux": "படங்கள் உள்ளூர் கணினியில் FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) மூலம் உருவாக்கப்பட்டு, ஸ்கிரிப்ட் மூலம் அளவு சரிசெய்யப்பட்டன; பேனலின் சட்டகம் நிரல் குறியீட்டால் வரையப்பட்டது.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "இசை, ஒலி விளைவுகள்: ElevenLabs மூலம் உருவாக்கப்பட்டவை.",
   "credits.art-and-sound-placeholders-drawn-in-code": "கலை, ஒலி: குறியீட்டில் வரைந்த தற்காலிக மாதிரிகள்.",
   "credits.credits": "நன்றி அறிவிப்புகள்",

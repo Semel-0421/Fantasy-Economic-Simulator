@@ -27,7 +27,7 @@ export const ar = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "الرسومات صُنعت باستخدام SpriteCook.",
+  "credits.art-made-with-flux": "وُلّدت الصور باستخدام FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) على حاسوب محلي وضُبطت أحجامها ببرنامج نصي؛ إطار اللوحة مرسوم بالشيفرة البرمجية.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "الموسيقى والمؤثرات الصوتية صُنعت باستخدام ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "الرسومات والأصوات: عناصر مؤقتة مرسومة بالشيفرة.",
   "credits.credits": "الاعتمادات",

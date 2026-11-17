@@ -27,7 +27,7 @@ export const pcm = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Dem use SpriteCook make the art.",
+  "credits.art-made-with-flux": "Dem generate di art images with FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) for local PC and use script adjust dia size; dem draw di panel frame with code.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Dem use ElevenLabs make the music and sound effects.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Art and sound: na placeholder wey dem draw inside code.",
   "credits.credits": "Credits",

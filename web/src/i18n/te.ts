@@ -27,7 +27,7 @@ export const te = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "ఆర్ట్: SpriteCook సహాయంతో రూపొందించబడింది.",
+  "credits.art-made-with-flux": "చిత్రాలను స్థానిక కంప్యూటర్‌లో FLUX.2 klein 4B (Black Forest Labs, Apache 2.0)తో రూపొందించి, స్క్రిప్ట్‌తో పరిమాణాన్ని సర్దుబాటు చేశారు; ప్యానెల్ ఫ్రేమ్‌ను కోడ్‌తో గీశారు.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "సంగీతం, శబ్ద ప్రభావాలు: ElevenLabs సహాయంతో రూపొందించబడ్డాయి.",
   "credits.art-and-sound-placeholders-drawn-in-code": "ఆర్ట్, శబ్దం: కోడ్‌లో గీసిన తాత్కాలిక నమూనాలు.",
   "credits.credits": "క్రెడిట్స్",

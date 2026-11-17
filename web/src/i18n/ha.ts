@@ -27,7 +27,7 @@ export const ha = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "An yi zane-zane da SpriteCook.",
+  "credits.art-made-with-flux": "An samar da hotunan zane da FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) a kan kwamfuta ta gida, sannan aka daidaita girmansu da rubutaccen shiri; an zana firam ɗin ɓangaren da lambar shiri.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "An yi kiɗa da sautuka da ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Zane da sauti: na wucin gadi ne da aka zana a cikin code.",
   "credits.credits": "Godiya",

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BUNDLED_LICENSES } from '../../src/ui/credits';
 import { SCENARIOS } from '../../src/data/scenarios';
 
+const fluxDisclosure = 'Art images generated with FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) on a local PC and fitted by script; the panel frame is drawn in code.';
 let server: ViteDevServer, browser: Browser, url: string;
 beforeAll(async () => {
   mkdirSync('test-results/ui', { recursive: true });
@@ -25,23 +26,25 @@ describe('presentation', () => {
       })()`);
       await page.click('#credits');
       const text = await page.locator('main').innerText();
-      expect(text).not.toContain('Art made with SpriteCook.');
+      expect(text).not.toContain('SpriteCook');
+      expect(text).not.toContain('FLUX.2 klein 4B');
       expect(text).toContain('Art and sound: placeholders drawn in code.');
     } finally { await page.close(); }
   });
-  it('switches tool credits automatically for a fake allowlisted present-file list', async () => {
+  for (const art of ['goods/bread.png', 'ui/loading_key.webp']) it(`names the real tool for ${art}`, async () => {
     const page = await browser.newPage();
     try {
       await page.goto(url); await page.waitForSelector('#credits');
       await page.evaluate(`(async () => {
         const { loadAssets } = await import('/src/assets/loader.ts');
-        await loadAssets(['goods/bread.png', 'audio/sfx/coin.ogg'], {
+        await loadAssets([${JSON.stringify(art)}, 'audio/sfx/coin.ogg'], {
           image: async () => ({ source: { scaleMode: 'nearest' } }), audio: async () => ({})
         });
       })()`);
       await page.click('#credits');
       const text = await page.locator('main').innerText();
-      expect(text).toContain('Art made with SpriteCook.');
+      expect(text).toContain(fluxDisclosure);
+      expect(text).not.toContain('SpriteCook');
       expect(text).toContain('Music and sound effects made with ElevenLabs.');
       expect(text).not.toContain('placeholders drawn in code');
     } finally { await page.close(); }
@@ -104,7 +107,6 @@ describe('presentation', () => {
     for (const licence of Object.values(BUNDLED_LICENSES)) expect(text).toContain(licence.name);
     expect(text).toContain('SIL Open Font License');
     expect(text).toContain('MIT');
-    expect(text).toContain('Art and sound: placeholders drawn in code.');
     await page.screenshot({ path: 'test-results/ui/task-6-credits.png' });
     await page.close();
   });

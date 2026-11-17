@@ -27,7 +27,7 @@ export const vi = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Hình ảnh được làm bằng SpriteCook.",
+  "credits.art-made-with-flux": "Hình ảnh được tạo bằng FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) trên máy tính cục bộ và được điều chỉnh kích thước bằng tập lệnh; khung của bảng được vẽ bằng mã.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Nhạc và hiệu ứng âm thanh được làm bằng ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Hình ảnh và âm thanh: bản tạm được vẽ bằng mã.",
   "credits.credits": "Giới thiệu",

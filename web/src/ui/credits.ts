@@ -14,10 +14,10 @@ export function renderCredits(root: HTMLElement, back: () => void): void {
     link.href = `licenses/${item.file}`;
     return el('li', {}, link);
   });
-  const art = [...availableFiles].some((file) => file !== 'ui/frame.png' && file.endsWith('.png'));
+  const art = [...availableFiles].some((file) => file !== 'ui/frame.png' && /\.(png|webp)$/.test(file));
   const sound = [...availableFiles].some((file) => file.endsWith('.ogg'));
   const disclosure: HTMLElement[] = [];
-  if (art) disclosure.push(el('p', { text: i18nText("credits.art-made-with-spritecook") }));
+  if (art) disclosure.push(el('p', { text: i18nText("credits.art-made-with-flux") }));
   if (sound) disclosure.push(el('p', { text: i18nText("credits.music-and-sound-effects-made-with-elevenlabs") }));
   if (!art && !sound) disclosure.push(el('p', { text: i18nText("credits.art-and-sound-placeholders-drawn-in-code") }));
   root.replaceChildren(el('main', { className: 'menu credits' },

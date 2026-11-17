@@ -27,7 +27,7 @@ export const ko = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "그림은 SpriteCook으로 만들었어요.",
+  "credits.art-made-with-flux": "그림은 로컬 PC에서 FLUX.2 klein 4B(Black Forest Labs, Apache 2.0)로 생성하고 스크립트로 크기를 맞췄어요. 패널 테두리는 코드로 그렸어요.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "음악과 효과음은 ElevenLabs로 만들었어요.",
   "credits.art-and-sound-placeholders-drawn-in-code": "그림과 소리: 코드로 그린 임시 자료예요.",
   "credits.credits": "크레딧",

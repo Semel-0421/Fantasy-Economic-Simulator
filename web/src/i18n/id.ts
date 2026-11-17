@@ -27,7 +27,7 @@ export const id = {
   "credits.atkinson-hyperlegible": "Atkinson Hyperlegible",
   "credits.pixijs": "PixiJS",
   "credits.mit": "MIT",
-  "credits.art-made-with-spritecook": "Seni dibuat dengan SpriteCook.",
+  "credits.art-made-with-flux": "Gambar dihasilkan dengan FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) pada PC lokal dan disesuaikan ukurannya melalui skrip; bingkai panel digambar dengan kode.",
   "credits.music-and-sound-effects-made-with-elevenlabs": "Musik dan efek suara dibuat dengan ElevenLabs.",
   "credits.art-and-sound-placeholders-drawn-in-code": "Seni dan suara: placeholder yang digambar lewat kode.",
   "credits.credits": "Kredit",

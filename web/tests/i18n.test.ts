@@ -81,6 +81,16 @@ describe('catalogue coverage', () => {
       expect(() => new Intl.NumberFormat(language.locale)).not.toThrow();
     }
   });
+  it('names the actual image tool in all 21 catalogues', () => {
+    expect(Object.values(catalogues)).toHaveLength(21);
+    for (const [code, catalogue] of Object.entries(catalogues)) {
+      const text = catalogue['credits.art-made-with-flux'];
+      expect(text, code).toEqual(expect.any(String));
+      for (const name of ['FLUX.2 klein 4B', 'Black Forest Labs', 'Apache 2.0']) expect(text, code).toContain(name);
+      expect(text, code).not.toContain('SpriteCook');
+      expect(catalogue, code).not.toHaveProperty('credits.art-made-with-spritecook');
+    }
+  });
   it('reports per-language fallbacks and rejects missing IDs/parameters once complete', () => {
     for (const language of LANGUAGES) {
       const coverage = catalogueCoverage(catalogues[language.code]);

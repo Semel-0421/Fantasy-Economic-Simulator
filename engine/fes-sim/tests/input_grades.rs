@@ -189,6 +189,137 @@ fn low_flour_is_found_in_input_reach() {
     assert_eq!(70, sim.world().get::<MarketStore>().stock[cell]);
 }
 
+fn another_market(sim: &Simulation, from: i32, except: i32, good: i32) -> usize {
+    use fes_sim::world::{NodeTable, RoadDistances};
+    let nodes = sim.context().services.get::<NodeTable>();
+    let roads = sim.context().services.get::<RoadDistances>();
+    let markets = sim.world().get::<MarketStore>();
+    (0..nodes.count())
+        .find(|&n| {
+            n as i32 != except
+                && nodes.level_of(n as i32) == fes_core::WorldLevel::City
+                && roads.cost(from, n as i32).is_some()
+                && markets.try_find_cell(n, good).is_some()
+        })
+        .expect("another reachable market")
+}
+
+#[test]
+fn own_cell_low_grade_used_before_ancestor_recipe_grade() {
+    use fes_sim::world::NodeTable;
+    let (mut sim, f) = bakery();
+    let node = sim.world().get::<FacilityTable>().node[f];
+    let low = put(&mut sim, f, QualityGrade::Low, false);
+    let mid = good(&sim, "flour", QualityGrade::Mid);
+    let ancestor = another_market(&sim, node, node, mid);
+    sim.context_mut().services.get_mut::<NodeTable>().parent[node as usize] = ancestor as i32;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(ancestor, mid)
+        .unwrap();
+    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    produce(&mut sim);
+    let markets = sim.world().get::<MarketStore>();
+    assert_eq!(70, markets.stock[low], "own low flour is used first");
+    assert_eq!(
+        100, markets.stock[cell],
+        "ancestor Mid is not preferred over the own location"
+    );
+    let bread = good(&sim, "bread", QualityGrade::Low);
+    let made = &sim.world().get::<DemandForecast>().produced;
+    assert!(made.iter().sum::<i64>() > 0);
+    for (c, &g) in markets.cell_good.iter().enumerate() {
+        if GoodId(g).base_index() == GoodId(bread).base_index() && g != bread {
+            assert_eq!(0, made[c], "using the own Low input caps the job");
+        }
+    }
+}
+
+#[test]
+fn input_haul_matches_reach_rules() {
+    use fes_sim::agents::production::lines::INPUT_LINE;
+    use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
+    for without_road in [false, true] {
+        let (mut sim, f) = bakery();
+        let city = sim.world().get::<FacilityTable>().node[f];
+        let mid = good(&sim, "flour", QualityGrade::Mid);
+        let village = {
+            let nodes = sim.context().services.get::<NodeTable>();
+            let markets = sim.world().get::<MarketStore>();
+            (0..nodes.count())
+                .find(|&n| nodes.parent[n] == city && markets.try_find_cell(n, mid).is_none())
+                .expect("village without a flour cell")
+        };
+        let further = another_market(&sim, village as i32, city, mid);
+        sim.context_mut().services.get_mut::<NodeTable>().parent[city as usize] = further as i32;
+        sim.context_mut().world.get_mut::<FacilityTable>().node[f] = village as i32;
+        if without_road {
+            let services = &mut sim.context_mut().services;
+            let roads =
+                RoadDistances::build(services.get::<NodeTable>(), services.get::<RouteTable>(), 0);
+            *services.get_mut::<RoadDistances>() = roads;
+        }
+        let lines = fes_sim::agents::production::lines_of(sim.context());
+        let k = (lines.start[f]..lines.start[f + 1])
+            .find(|&k| lines.is_input[k] == INPUT_LINE)
+            .unwrap();
+        let market = sim.world().get::<MarketStore>();
+        let own = market.try_find_cell(city as usize, mid).unwrap();
+        let extra = market.try_find_cell(further, mid).unwrap();
+        let actual: Vec<_> = lines
+            .inputs(k)
+            .filter(|&(g, _, _)| g == mid)
+            .map(|(_, c, h)| (c, h))
+            .collect();
+        assert_eq!(
+            Some(&(own, 0)),
+            actual.first(),
+            "nearest ancestor stays free, even without a road"
+        );
+        let legacy: Vec<_> = std::iter::once((lines.cell[k] as usize, 0))
+            .chain(lines.reach(k))
+            .collect();
+        assert_eq!(
+            legacy, actual,
+            "same-grade sources exactly match the pre-Task-10 rules"
+        );
+        let m = sim.context_mut().world.get_mut::<MarketStore>();
+        m.stock[own] = if without_road { 100 } else { 15 };
+        m.stock[extra] = 100;
+        if !without_road {
+            let cost = sim
+                .context()
+                .services
+                .get::<RoadDistances>()
+                .cost(village as i32, further as i32)
+                .unwrap();
+            assert!(cost > 0);
+            assert!(
+                actual.contains(&(extra, cost)),
+                "further ancestor uses the existing road charge"
+            );
+        }
+        produce(&mut sim);
+        let m = sim.world().get::<MarketStore>();
+        assert_eq!(if without_road { 70 } else { 0 }, m.stock[own]);
+        assert_eq!(if without_road { 100 } else { 85 }, m.stock[extra]);
+    }
+}
+
+#[test]
+fn input_grades_replay_is_deterministic_for_twenty_turns() {
+    let mut a = common::build_sample(&[]);
+    let mut b = common::build_sample(&[]);
+    let initial = a.world_hash();
+    for turn in 1..=20 {
+        a.step().unwrap();
+        b.step().unwrap();
+        assert_eq!(a.world_hash(), b.world_hash(), "replay after turn {turn}");
+    }
+    assert_ne!(initial, a.world_hash(), "the replay advanced the world");
+}
+
 #[test]
 fn low_aid_caps_output_too() {
     let (mut sim, f) = bakery();

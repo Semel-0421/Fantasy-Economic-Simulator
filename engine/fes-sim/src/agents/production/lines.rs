@@ -219,23 +219,24 @@ impl Builder<'_> {
 
     fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
         let mut sources = Vec::new();
+        let mut seen = [false; QualityGrade::COUNT];
         let mut market = if input { node } else { -1 };
         while market >= 0 {
             let at = market;
             market = self.nodes.parent[at as usize];
-            let haul = if at == node {
-                Some(0)
-            } else {
-                self.roads.cost(node, at)
-            };
-            let Some(haul) = haul else {
-                continue;
-            };
-            sources.extend(input_grades(good.0).into_iter().filter_map(|g| {
-                self.markets
-                    .try_find_cell(at as usize, g)
-                    .map(|c| (g, c, haul))
-            }));
+            let haul = self.roads.cost(node, at);
+            sources.extend(
+                input_grades(good.0)
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, g)| {
+                        let c = self.markets.try_find_cell(at as usize, g)?;
+                        // Each grade keeps its legacy nearest market free, even without a road.
+                        let first = !seen[i];
+                        seen[i] = true;
+                        Some((g, c, first.then_some(0).or(haul)?))
+                    }),
+            );
         }
         self.out.input_cells.push(sources);
         let outputs = std::array::from_fn(|grade| {

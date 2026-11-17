@@ -320,3 +320,12 @@ producers and merchants paid from it go unpaid.
 - `currency.coin_supply` is not cut (cutting it alone seeds negative floats). A build guard fails when start balances
   exceed the supply. **[Call]**
 
+### 13.4 Utilisation wages **[User, 2026-11-18]**
+- Measured (living-start Task 11): fixed wages leave the facility sector about 0.7M a year short per continent and
+  drive later-year bankruptcy (60/59/68%). The fixed wage term becomes `base * min(handed, capacity) / capacity`:
+  `base` is today's `facility_upkeep[tier] * level`, `handed` the units of output handed to a market that week,
+  `capacity` the week's output capacity; zero capacity pays zero. Output-linked wages are unchanged; money is
+  conserved (the same amount debited and credited to households).
+- Probe result: worst later-year bankruptcy 10.3 / 17.6 / 9.4%, year-1 0%. Year-3 raw price gaps (68-70%) are
+  not fixed by wages and are ruled on separately.
+

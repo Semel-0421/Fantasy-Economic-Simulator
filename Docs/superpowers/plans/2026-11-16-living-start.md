@@ -231,3 +231,8 @@ the traders' float has no return path. The user chose the fixes below.
 ### Task 12: Turn time back under the 500 ms bench ceiling
 - [ ] Profile a full-scale living-start turn per system; optimise the top systems without changing results (hashes byte-identical); target web bench worst < 500 ms.
 
+
+### Task 11b: Utilisation wages (economy-flow 13.4)
+**Files:** `engine/fes-sim/src/agents/production/upkeep.rs` (+ the counters in `production/job.rs`, `production/mod.rs` the Task 11 probe used). **Test:** `engine/fes-sim/tests/utilisation_wages.rs`.
+- [ ] Failing tests: `idle_facility_pays_no_fixed_wage`; `half_utilised_facility_pays_half`; `full_utilisation_pays_base`; `zero_capacity_pays_zero`; `wages_conserve_money`.
+- [ ] Implement as the Task 11 W2 probe (`task-11-probe.patch`, mode 2); GDD [Draft] line; re-record; report economy_health and living_start against Task 11's W2 numbers.

@@ -228,7 +228,7 @@ request.bond_permille,100
 world.sized_start,1
 world.prehistory_weeks,26
 # [Draft] Opening balances of a sized start: weeks of upkeep and wages in a facility cash, weeks of demand in its stock, weeks of a noble house income in its purse, how far (permille) a balance may spread around its mean, and how many history events (min, max) a node past records.
-start.facility_cash_weeks,14
+start.facility_cash_weeks,20
 start.stock_weeks,2
 start.noble_purse_weeks,52
 start.balance_spread_permille,250

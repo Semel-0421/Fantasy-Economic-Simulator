@@ -291,9 +291,6 @@ fn national_float_trajectory_for_thirty_years() {
     // of the Task 8 fix round moved the weeks): the traders' floats are drained by producers whose output
     // the households do not buy at 3 to 5 times the anchor price (DEC-139, OPEN). Recorded, not
     // tuned; none is ever negative.
-    // Living-start Task 9 (households buy up the chain): the weeks moved again, none is negative.
-    assert_eq!(
-        empty,
-        [(207, 1), (213, 1), (245, 1), (928, 0), (956, 1), (1462, 0)]
-    );
+    // Living-start Task 9 (households buy up the chain, settled in the same turn): the weeks moved again, none is negative.
+    assert_eq!(empty, [(362, 0), (366, 0), (761, 0)]);
 }

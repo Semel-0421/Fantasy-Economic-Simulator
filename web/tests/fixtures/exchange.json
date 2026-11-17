@@ -75,7 +75,7 @@
     "facility": 9,
     "name": "chandlery",
     "node": 8,
-    "price": 67,
+    "price": 82,
     "held": 0,
     "room": 49
   },
@@ -99,7 +99,7 @@
     "facility": 12,
     "name": "chandlery",
     "node": 8,
-    "price": 66,
+    "price": 81,
     "held": 0,
     "room": 49
   },
@@ -291,7 +291,7 @@
     "facility": 36,
     "name": "bakery",
     "node": 10,
-    "price": 63,
+    "price": 76,
     "held": 0,
     "room": 49
   },
@@ -875,7 +875,7 @@
     "facility": 225,
     "name": "dairy",
     "node": 8,
-    "price": 101,
+    "price": 131,
     "held": 0,
     "room": 49
   },
@@ -899,7 +899,7 @@
     "facility": 230,
     "name": "tailor",
     "node": 8,
-    "price": 101,
+    "price": 189,
     "held": 0,
     "room": 49
   },
@@ -955,7 +955,7 @@
     "facility": 239,
     "name": "silk_mill",
     "node": 8,
-    "price": 345,
+    "price": 502,
     "held": 0,
     "room": 49
   },
@@ -963,7 +963,7 @@
     "facility": 241,
     "name": "dye_works",
     "node": 8,
-    "price": 362,
+    "price": 513,
     "held": 0,
     "room": 49
   },
@@ -971,7 +971,7 @@
     "facility": 243,
     "name": "goldsmith",
     "node": 8,
-    "price": 670,
+    "price": 831,
     "held": 0,
     "room": 49
   },
@@ -979,7 +979,7 @@
     "facility": 245,
     "name": "silversmith",
     "node": 8,
-    "price": 314,
+    "price": 429,
     "held": 0,
     "room": 49
   }

@@ -114,7 +114,7 @@ impl Simulation {
     ) -> Result<Simulation, SimError> {
         let (header, sections) = read_save_borrowed(bytes)?;
         let builder = SimulationBuilder::new(db, map, header.seed).with_default_modules()?;
-        let mut sim = configure(builder).build()?;
+        let mut sim = configure(builder).for_load().build()?;
         if header.data_hash != sim.data_hash {
             return Err(SimError::Invalid(format!(
                 "Save data hash {} differs from the definitions' {}.",

@@ -277,12 +277,18 @@ fn input_haul_matches_reach_rules() {
             actual.first(),
             "nearest ancestor stays free, even without a road"
         );
-        let legacy: Vec<_> = std::iter::once((lines.cell[k] as usize, 0))
-            .chain(lines.reach(k))
-            .collect();
+        let mut legacy = vec![(own, 0)];
+        if let Some(cost) = sim
+            .context()
+            .services
+            .get::<RoadDistances>()
+            .cost(village as i32, further as i32)
+        {
+            legacy.push((extra, cost));
+        }
         assert_eq!(
             legacy, actual,
-            "same-grade sources exactly match the pre-Task-10 rules"
+            "same-grade sources preserve the existing rules"
         );
         let m = sim.context_mut().world.get_mut::<MarketStore>();
         m.stock[own] = if without_road { 100 } else { 15 };

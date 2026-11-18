@@ -36,10 +36,11 @@ fn lines() -> Lines {
         up_modifier: vec![-1; 3],
         haul: vec![0; 3],
         up_haul: vec![0; 3],
-        reach_from: vec![0, 1, 2],
-        reach_to: vec![1, 2, 2],
-        reach_cell: vec![4, 2],
-        reach_haul: vec![2, 4],
+        input_cells: vec![
+            vec![(0, 0, 0), (0, 4, 2)],
+            vec![(1, 1, 0), (1, 2, 4)],
+            vec![],
+        ],
         ..Lines::default()
     }
 }

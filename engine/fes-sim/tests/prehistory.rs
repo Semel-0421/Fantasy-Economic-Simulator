@@ -1,6 +1,39 @@
 //! The economy runs before arrival; the player's clock starts only at placement.
 mod common;
 
+#[test]
+fn loading_after_prehistory_runs_no_steps() {
+    struct Count(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl fes_sim::System for Count {
+        fn id(&self) -> &'static str {
+            "agents.guidance"
+        }
+        fn phase(&self) -> fes_sim::SimPhase {
+            fes_sim::SimPhase::Guidance
+        }
+        fn execute(&mut self, _: &mut fes_sim::SimContext) -> Result<(), fes_sim::SimError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+    }
+    let sim = build(4, None);
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let services = &sim.context().services;
+    let loaded = Simulation::load_with(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+        |b| b.replace_system(Box::new(Count(count.clone()))),
+    )
+    .unwrap();
+    assert_eq!(
+        0,
+        count.load(std::sync::atomic::Ordering::Relaxed),
+        "load must not advance prehistory or warm-up"
+    );
+    assert_eq!(sim.save(), loaded.save());
+}
+
 use fes_core::testing::fixtures_dir;
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;

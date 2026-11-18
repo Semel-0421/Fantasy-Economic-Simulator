@@ -29,6 +29,7 @@ pub struct SimulationBuilder {
     overrides: Vec<SystemOverride>,
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
+    for_load: bool,
 }
 
 impl SimulationBuilder {
@@ -46,6 +47,7 @@ impl SimulationBuilder {
             overrides: Vec::new(),
             scenario: None,
             scenario_def: None,
+            for_load: false,
         }
     }
 
@@ -115,6 +117,12 @@ impl SimulationBuilder {
         self
     }
 
+    /// Initializes section targets and systems without running a new game's arrival.
+    pub(crate) fn for_load(mut self) -> Self {
+        self.for_load = true;
+        self
+    }
+
     /// C# `SimulationBuilder.Build`: clock, services, overrides, the command system, the modules in
     /// dependency order, the pipeline, then `initialize`.
     pub fn build(self) -> Result<Simulation, SimError> {
@@ -154,6 +162,14 @@ impl SimulationBuilder {
         pipeline.initialize(&mut ctx)?;
         let hash = data_hash(&self.database, &self.map);
         let mut sim = Simulation::new(ctx, pipeline, hash);
+        if self.for_load {
+            if prehistory > 0 {
+                sim.ctx
+                    .world
+                    .add(crate::agents::start::history::HistoryLog::default())?;
+            }
+            return Ok(sim);
+        }
         if prehistory > 0 {
             let history = crate::agents::start::history::plan(&sim.ctx)?;
             sim.ctx.world.add(history)?;

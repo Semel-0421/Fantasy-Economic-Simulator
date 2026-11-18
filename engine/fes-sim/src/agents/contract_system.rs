@@ -284,7 +284,6 @@ impl Signer<'_> {
     /// C# `Sign`: the widest gap in the nation not yet under contract.
     fn sign(&mut self, nation: i32) -> bool {
         let Some(route) = self.widest_gap(nation) else {
-            eprintln!("DBG nation {nation} no gap");
             return false;
         };
 

@@ -292,9 +292,9 @@ impl RequestBoard {
     /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
     pub(crate) fn withdraw(&mut self, poster: Poster) -> Vec<Refund> {
         let mut out = Vec::new();
-        for r in 0..self.requests.len() {
+        for r in self.index.rows_of(poster).to_vec() {
             let q = self.requests[r];
-            if q.poster != poster || q.closed || q.is_done() {
+            if q.closed || q.is_done() {
                 continue;
             }
             self.drop_lots_of(r, false);
@@ -352,10 +352,10 @@ impl RequestBoard {
 
     /// The coins a facility has in escrow: its own money, held by the board.
     pub fn escrow_of(&self, facility: i32) -> i64 {
-        self.requests
+        self.index
+            .rows_of(Poster::Facility(facility))
             .iter()
-            .filter(|q| q.poster == Poster::Facility(facility))
-            .map(|q| q.escrow)
+            .map(|&r| self.requests[r].escrow)
             .sum()
     }
 

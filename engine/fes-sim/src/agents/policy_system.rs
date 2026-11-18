@@ -6,11 +6,10 @@ use super::asset_prices::facility_value;
 use super::banks::BankState;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::finance::FinanceState;
-use super::groups::{city_of, GroupTable, KIND_STATE_ENTERPRISE};
+use super::groups::{city_of, GroupTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
 use super::requests::RequestBoard;
-use super::subsidies::guild_of;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
 use crate::error::SimError;
@@ -22,7 +21,7 @@ use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeDef;
 use fes_data::SimulationConfig;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// C# `FinanceOrder.Policy`.
 pub const ORDER: i32 = sim_order::LATE + 30;
@@ -109,6 +108,7 @@ impl System for PolicySystem {
         }
         let year = ctx.clock().year() - 1;
         let seed = ctx.seed();
+        let guilds = guild_index(ctx.world.get::<GroupTable>());
         let mut tolls = std::mem::take(ctx.services.get_mut::<NodeTolls>());
         let s = &ctx.services;
         let mut review = Review {
@@ -124,6 +124,7 @@ impl System for PolicySystem {
             by_key: HashMap::new(),
             tilt: Vec::new(),
             lobbied: Vec::new(),
+            guilds,
         };
         review.gather();
         review.weigh(year);
@@ -173,6 +174,7 @@ struct Review<'a> {
     by_key: HashMap<i64, usize>,
     tilt: Vec<i64>,
     lobbied: Vec<i64>,
+    guilds: BTreeMap<(i32, i32), i32>,
 }
 
 impl Review<'_> {
@@ -243,7 +245,7 @@ impl Review<'_> {
         let db = self.db;
         for line in &recipe.outputs {
             let category = db.good(line.good).category_index;
-            let guild = guild_of(self.world.get::<GroupTable>(), city, category);
+            let guild = self.guilds.get(&(city, category)).copied().unwrap_or(-1);
             if guild < 0 {
                 continue;
             }
@@ -497,6 +499,17 @@ impl Review<'_> {
     }
 }
 
+/// Rebuilt for each yearly review; groups cannot be added or removed during the review.
+fn guild_index(groups: &GroupTable) -> BTreeMap<(i32, i32), i32> {
+    let mut guilds = BTreeMap::new();
+    for g in 0..groups.count() {
+        if groups.kind[g] == KIND_GUILD {
+            guilds.insert((groups.node[g], groups.category[g]), g as i32);
+        }
+    }
+    guilds
+}
+
 /// What a facility sells and buys in a week at full output, valued at base prices.
 fn add_trade(db: &GameDatabase, h: &mut Holding, recipe: &RecipeDef, level: i32) {
     for line in &recipe.outputs {
@@ -607,4 +620,45 @@ fn step(config: &SimulationConfig, step: i32, net: i64, threshold: i64) -> i32 {
         return (-max).max(step - 1);
     }
     step
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::groups::{KIND_COMPANY, KIND_GUILD};
+    use crate::agents::subsidies::guild_of;
+
+    #[test]
+    fn guild_index_matches_reverse_scan_after_group_changes() {
+        let mut groups = GroupTable::default();
+        for (kind, node, category) in [
+            (KIND_GUILD, 1, 2),
+            (KIND_GUILD, 3, 4),
+            (KIND_GUILD, 1, 2),
+            (KIND_COMPANY, 1, 2),
+        ] {
+            groups.add(kind, node, category, 0, false);
+        }
+        for stage in 0..3 {
+            check_guilds(&groups);
+            if stage == 0 {
+                groups.add(KIND_GUILD, 3, 4, 0, false);
+            }
+            if stage == 1 {
+                groups.remove_row_swap_back(0);
+            }
+        }
+    }
+
+    fn check_guilds(groups: &GroupTable) {
+        let index = guild_index(groups);
+        for city in -1..5 {
+            for category in -1..6 {
+                assert_eq!(
+                    index.get(&(city, category)).copied().unwrap_or(-1),
+                    guild_of(groups, city, category)
+                );
+            }
+        }
+    }
 }

@@ -112,6 +112,16 @@ fn visible_from_matches_the_full_scan() {
 
 fn check_find(board: &RequestBoard) {
     for id in -1..10 {
+        assert_eq!(
+            board.escrow_of(id),
+            board
+                .requests()
+                .iter()
+                .filter(|q| q.poster == Poster::Facility(id))
+                .map(|q| q.escrow)
+                .sum::<i64>(),
+            "escrow of facility {id}"
+        );
         for poster in [Poster::Facility(id), Poster::Town(id)] {
             for good in -1..5 {
                 assert_eq!(
@@ -133,6 +143,49 @@ fn check_find(board: &RequestBoard) {
                     && !other.is_done()
             })
         );
+    }
+}
+
+#[test]
+fn escrow_tracks_topups_flights_and_poster_changes() {
+    let mut board = synthetic(7);
+    check_find(&board);
+    for r in 0..board.len() {
+        board.update_request(r, |q| {
+            q.escrow += 11;
+            q.poster = Poster::Facility(-1);
+        });
+        check_find(&board);
+        board.send_flight(r, 1, 0, 3);
+        check_find(&board);
+    }
+    board.take_arrived(3);
+    check_find(&board);
+    board.withdraw(Poster::Facility(-1));
+    check_find(&board);
+    board.compact();
+    check_find(&board);
+}
+
+#[test]
+fn withdrawal_keeps_board_order_across_goods_and_duplicate_keys() {
+    let mut board = synthetic(31);
+    for poster in [Poster::Facility(0), Poster::Town(1), Poster::Facility(-1)] {
+        let expected: Vec<_> = board
+            .requests()
+            .iter()
+            .filter(|q| q.poster == poster && !q.closed && !q.is_done())
+            .map(|q| Refund {
+                poster: q.poster,
+                payer: q.payer,
+                node: q.node,
+                good: q.good,
+                coins: q.escrow,
+                units: q.outstanding(),
+            })
+            .collect();
+        assert_eq!(board.withdraw(poster), expected);
+        check_find(&board);
     }
 }
 

@@ -16,7 +16,7 @@ pub struct RoadDistances {
     /// `(node, turns)` per row entry, sorted by turns, then cost, then node.
     entries: Vec<(i32, i32)>,
     /// Same CSR rows sorted by node for point queries; `entries` keeps road-reach order.
-    by_node: Vec<(i32, i32)>,
+    by_node: Vec<(i32, i32, i32)>,
     /// Total `cost_per_unit` of the chosen path, parallel to `entries`. Kept so a next hop or a
     /// cost query can be added without a second search.
     costs: Vec<i32>,
@@ -55,9 +55,13 @@ impl RoadDistances {
             touched.clear();
         }
         start.push(entries.len());
-        let mut by_node = entries.clone();
+        let mut by_node: Vec<_> = entries
+            .iter()
+            .zip(&costs)
+            .map(|(&(node, turns), &cost)| (node, turns, cost))
+            .collect();
         for row in start.windows(2) {
-            by_node[row[0]..row[1]].sort_unstable_by_key(|&(node, _)| node);
+            by_node[row[0]..row[1]].sort_unstable_by_key(|&(node, _, _)| node);
         }
         Self {
             start,
@@ -91,7 +95,7 @@ impl RoadDistances {
             return Some(0);
         }
         let row = &self.by_node[self.start[from as usize]..self.start[from as usize + 1]];
-        row.binary_search_by_key(&to, |&(node, _)| node)
+        row.binary_search_by_key(&to, |&(node, _, _)| node)
             .ok()
             .map(|at| row[at].1)
     }
@@ -101,9 +105,10 @@ impl RoadDistances {
         if from == to {
             return Some(0);
         }
-        let row = self.within(from, self.max_turns);
-        let at = row.iter().position(|&(node, _)| node == to)?;
-        Some(self.costs[self.start[from as usize] + at])
+        let row = &self.by_node[self.start[from as usize]..self.start[from as usize + 1]];
+        row.binary_search_by_key(&to, |&(node, _, _)| node)
+            .ok()
+            .map(|at| row[at].2)
     }
 
     /// The route to take first on the shortest path from `from` to `to` (the path of `turns` and

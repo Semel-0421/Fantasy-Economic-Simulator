@@ -10,6 +10,7 @@ use crate::economy::HouseholdCash;
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// C# `OffersOf`: this turn's offers, rebuilt on the first ask of a turn.
 pub fn offers_of(
@@ -135,11 +136,35 @@ impl BondTable {
             self.face[r] += face;
             return;
         }
+        self.push_holding(issuer, holder, face);
+    }
+
+    fn push_holding(&mut self, issuer: i32, holder: i32, face: i64) -> usize {
+        let r = self.count();
         self.issuer.push(issuer);
         self.holder.push(holder);
         self.face.push(face);
         self.interest.push(0);
         self.behind_weeks.push(0);
+        r
+    }
+
+    fn issue_rows(&self, issuer: i32) -> BTreeMap<i32, usize> {
+        let mut rows = BTreeMap::new();
+        for r in 0..self.count() {
+            if self.issuer[r] == issuer {
+                rows.insert(self.holder[r], r); // Add updates the last matching row.
+            }
+        }
+        rows
+    }
+
+    fn add_issued(&mut self, issuer: i32, holder: i32, face: i64, rows: &mut BTreeMap<i32, usize>) {
+        if let Some(&r) = rows.get(&holder) {
+            self.face[r] += face;
+        } else {
+            rows.insert(holder, self.push_holding(issuer, holder, face));
+        }
     }
 }
 
@@ -190,6 +215,8 @@ pub fn raise(
         return 0;
     }
     let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
+    // One issue only appends holdings; no row can move until this local index is dropped.
+    let mut rows = world.get::<BondTable>().issue_rows(issuer);
     let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
     let mut raised = 0;
     for node in nodes {
@@ -203,14 +230,19 @@ pub fn raise(
         let cash = world.get_mut::<HouseholdCash>();
         cash.cash[n] -= part;
         cash.saved_year[n] += part;
-        world.get_mut::<BondTable>().add(issuer, node, part);
+        world
+            .get_mut::<BondTable>()
+            .add_issued(issuer, node, part, &mut rows);
         raised += part;
     }
-    for g in 0..world.get::<GroupTable>().count() {
-        let group_node = world.get::<GroupTable>().node[g] as usize;
-        if g as i32 == issuer || world.get::<PurseState>().node_float[group_node] != nation {
-            continue;
-        }
+    let buyers: Vec<_> = {
+        let groups = world.get::<GroupTable>();
+        let float = &world.get::<PurseState>().node_float;
+        (0..groups.count())
+            .filter(|&g| g as i32 != issuer && float[groups.node[g] as usize] == nation)
+            .collect()
+    };
+    for g in buyers {
         let part = share(offers.groups[g]);
         if part <= 0 {
             continue;
@@ -220,7 +252,7 @@ pub fn raise(
         world.get_mut::<GroupTable>().cash[g] -= part;
         world
             .get_mut::<BondTable>()
-            .add(issuer, group_holder(g as i32), part);
+            .add_issued(issuer, group_holder(g as i32), part, &mut rows);
         raised += part;
     }
     raised
@@ -286,6 +318,41 @@ impl CompanyRooms {
         if group >= self.value.len() {
             self.value.resize(group + 64, 0);
             self.debt.resize(group + 64, 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issue_index_matches_reverse_scan_and_rebuilds_after_removal() {
+        let mut seed = BondTable::default();
+        // Duplicate holdings are legal in a loaded table: Add must update the last one.
+        for (issuer, holder) in [(0, 3), (1, 3), (0, -2), (0, 3), (-1, 3)] {
+            seed.issuer.push(issuer);
+            seed.holder.push(holder);
+            seed.face.push(10);
+            seed.interest.push(2);
+            seed.behind_weeks.push(1);
+        }
+        for issuer in [0, 1, -1, 7] {
+            let (mut indexed, mut scanned) = (seed.clone(), seed.clone());
+            for round in 0..3 {
+                check_issue(&mut indexed, &mut scanned, issuer);
+                indexed.remove_row_swap_back(round);
+                scanned.remove_row_swap_back(round);
+            }
+        }
+    }
+
+    fn check_issue(indexed: &mut BondTable, scanned: &mut BondTable, issuer: i32) {
+        let mut rows = indexed.issue_rows(issuer);
+        for (holder, face) in [(3, 5), (-2, 7), (99, 11), (99, 0), (3, -1)] {
+            scanned.add(issuer, holder, face);
+            indexed.add_issued(issuer, holder, face, &mut rows);
+            assert_eq!(indexed, scanned);
         }
     }
 }

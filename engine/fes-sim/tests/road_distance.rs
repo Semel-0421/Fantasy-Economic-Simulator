@@ -141,6 +141,38 @@ fn assert_turns_match(reach: &RoadDistances, nodes: i32) {
                 "from={from}, to={to}, cap={}",
                 reach.max_turns()
             );
+            let old_cost = if from == to {
+                Some(0)
+            } else {
+                reach
+                    .within(from, reach.max_turns())
+                    .iter()
+                    .position(|&(node, _)| node == to)
+                    .map(|at| reach.costs_from(from)[at])
+            };
+            assert_eq!(
+                reach.cost(from, to),
+                old_cost,
+                "cost from={from}, to={to}, cap={}",
+                reach.max_turns()
+            );
         }
     }
+}
+
+#[test]
+fn rebuilding_after_a_road_change_refreshes_point_costs() {
+    let (nodes, base) = tables(free_data_dir());
+    let mut routes = with_routes(&nodes, &base, &[(0, 1, 1, 3), (1, 2, 1, 4)]);
+    let before = RoadDistances::build(&nodes, &routes, 3);
+    assert_eq!(before.cost(0, 2), Some(7));
+    routes.cost_per_unit[1] = 9;
+    let changed = RoadDistances::build(&nodes, &routes, 3);
+    assert_eq!(changed.cost(0, 2), Some(12));
+    routes.travel_turns[1] = 4;
+    let removed = RoadDistances::build(&nodes, &routes, 3);
+    assert_eq!(removed.cost(0, 2), None);
+    assert_eq!(before.cost(0, 2), Some(7));
+    assert_turns_match(&changed, nodes.count() as i32);
+    assert_turns_match(&removed, nodes.count() as i32);
 }

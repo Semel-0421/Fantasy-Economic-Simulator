@@ -10,6 +10,7 @@ type PosterGood = (i32, i32, i32);
 pub(super) struct RequestIndex {
     open: BTreeMap<i32, Vec<usize>>,
     live: BTreeMap<PosterGood, Vec<usize>>,
+    posters: BTreeMap<(i32, i32), Vec<usize>>,
 }
 
 impl RequestIndex {
@@ -25,7 +26,20 @@ impl RequestIndex {
         self.live.get(&key(poster, good))?.first().copied()
     }
 
+    pub(super) fn rows_of(&self, poster: Poster) -> &[usize] {
+        self.posters
+            .get(&poster_parts(poster))
+            .map_or(&[], Vec::as_slice)
+    }
+
     pub(super) fn update(&mut self, r: usize, before: Option<Request>, after: Option<Request>) {
+        // Include ended entries too: escrow_of historically sums every row of the poster.
+        change(
+            &mut self.posters,
+            r,
+            before.map(|q| poster_parts(q.poster)),
+            after.map(|q| poster_parts(q.poster)),
+        );
         change(
             &mut self.open,
             r,

@@ -23,6 +23,8 @@ pub struct Upkeep<'a> {
     pub node_wage_away: &'a [i64],
     pub input_cost: &'a [i64],
     pub output_wage: &'a [i64],
+    pub output_capacity: &'a [i64],
+    pub handed: &'a [i64],
     /// Per node: this week's wages leaving it.
     pub node_wages_away: &'a mut [i64],
     /// Per group: dividends received this week.
@@ -59,8 +61,15 @@ impl Upkeep<'_> {
         {
             let tier = self.db.facilities[facilities.def_index[f] as usize].tier as usize;
             let node = facilities.node[f] as usize;
-            let upkeep =
-                config.facility_upkeep[tier] * i64::from(facilities.level[f]) + self.output_wage[f];
+            let base = config.facility_upkeep[tier] * i64::from(facilities.level[f]);
+            let capacity = self.output_capacity[f];
+            // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
+            let fixed = if capacity > 0 {
+                base * self.handed[f].min(capacity) / capacity
+            } else {
+                0
+            };
+            let upkeep = fixed + self.output_wage[f];
             facilities.cash[f] -= upkeep;
             let away = Fx::mul_int_raw(upkeep, self.node_wage_away[node]);
             households[node] += upkeep - away;

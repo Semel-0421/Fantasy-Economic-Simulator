@@ -101,6 +101,8 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
         price: &[10, 20, 30, 7, 15],
         cell_produced: &mut produced,
         facility_output_wage: &mut wage,
+        facility_output_capacity: &mut [0],
+        facility_handed: &mut [0],
         facility_input_cost: &mut input_cost,
         facility_haul: &mut haul,
         facility_cash: &mut cash,

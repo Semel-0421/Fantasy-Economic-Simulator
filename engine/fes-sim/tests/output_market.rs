@@ -139,7 +139,13 @@ fn village_good_used_locally_stays_local() {
 
 #[test]
 fn producer_pays_the_hop_charge() {
-    let mut sim = build_sample(&[]);
+    // Isolate haul accounting from utilisation wages (covered by utilisation_wages.rs).
+    let mut sim = build_sample(&[
+        "facility.primary.upkeep,0",
+        "facility.secondary.upkeep,0",
+        "facility.tertiary.upkeep,0",
+        "facility.dividend_permille,0",
+    ]);
     let lines = lines_of(sim.context());
     // A village facility whose output cells no other line feeds, so what it made is what the
     // cells gained; one of its outputs pays a hop charge.
@@ -175,9 +181,9 @@ fn producer_pays_the_hop_charge() {
             }
         }
     }
-    let (cash0, node, def, level, owner) = {
+    let (cash0, node) = {
         let t = sim.world().get::<FacilityTable>();
-        (t.cash[f], t.node[f], t.def_index[f], t.level[f], t.owner[f])
+        (t.cash[f], t.node[f])
     };
     let before: Vec<(i64, i64, i64)> = outputs(f)
         .iter()
@@ -196,7 +202,6 @@ fn producer_pays_the_hop_charge() {
         .expect("production");
     let db = &sim.context().services.database;
     let c = &db.config;
-    let tier: IndustryTier = db.facilities[def as usize].tier;
     let (mut gained, mut haul, mut wages) = (0, 0, 0);
     for (&k, &(price, base_price, produced0)) in outputs(f).iter().zip(&before) {
         let cell = lines.cell[k] as usize;
@@ -207,13 +212,8 @@ fn producer_pays_the_hop_charge() {
         haul += units * i64::from(lines.haul[k]);
     }
     assert!(gained > 0 && haul > 0, "it sold something away from home");
-    let upkeep = c.facility_upkeep[tier as usize] * i64::from(level) + wages;
+    let upkeep = wages;
     let expected = cash0 + gained - haul - upkeep;
-    let buffer = upkeep * i64::from(c.dividend_buffer_weeks);
-    assert!(
-        owner != OWNER_NPC || expected <= buffer,
-        "no dividend muddies the sum"
-    );
     let cash = sim.world().get::<FacilityTable>().cash[f];
     assert_eq!(
         expected, cash,

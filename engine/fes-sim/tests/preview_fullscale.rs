@@ -46,7 +46,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in the Task 9 fix round: households settle reach purchases in the same turn.
     // Re-recorded in Task 10: inputs accept any grade; full-scale opening supply covers its balances.
     // Task 10 fix 1 restores the legacy input haul charges.
-    assert_eq!(hash, 17_538_407_817_328_987_562);
+    // Task 11b improves facility cash retention with utilisation wages; this hash pins the changed world.
+    assert_eq!(hash, 12_623_637_285_201_262_863);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

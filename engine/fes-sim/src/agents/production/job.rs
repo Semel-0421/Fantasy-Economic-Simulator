@@ -86,6 +86,8 @@ pub struct ProductionJob<'a> {
 
     pub cell_produced: &'a mut [i64],
     pub facility_output_wage: &'a mut [i64],
+    pub facility_output_capacity: &'a mut [i64],
+    pub facility_handed: &'a mut [i64],
     pub facility_input_cost: &'a mut [i64],
     /// Per facility: the road charges paid this week for output sold away from its node.
     pub facility_haul: &'a mut [i64],
@@ -139,6 +141,20 @@ impl ProductionJob<'_> {
     }
 
     fn run_facility(&mut self, f: usize) {
+        let capacity = self.capacity_output(f);
+        self.facility_output_capacity[f] = self
+            .range(f)
+            .filter(|&k| self.lines.is_input[k] == 0)
+            .map(|k| {
+                let mut units = Fx::mul_int_raw(self.units(k, capacity), self.lines.output_mul[k]);
+                let modifier = self.lines.modifier[k];
+                if modifier >= 0 {
+                    units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
+                }
+                units.max(0)
+            })
+            .sum();
+        self.facility_handed[f] = 0;
         self.facility_output_wage[f] = 0;
         self.facility_haul[f] = 0;
         let node = self.facility_node[f] as usize;
@@ -520,6 +536,7 @@ impl ProductionJob<'_> {
             paid = payable.max(0);
         }
         self.supply[cell] = clamp(i64::from(self.supply[cell]) + i64::from(clamped));
+        self.facility_handed[f] += i64::from(clamped);
         self.facility_cash[f] += paid;
         self.float[traders] -= paid;
         if self.p.bill_producers && self.facility_owner[f] != OWNER_PLAYER {
@@ -625,6 +642,8 @@ mod tests {
             price: &[10, 20],
             cell_produced: &mut produced,
             facility_output_wage: &mut wage,
+            facility_output_capacity: &mut [0],
+            facility_handed: &mut [0],
             facility_input_cost: &mut input_cost,
             facility_haul: &mut haul,
             facility_cash: &mut cash,

@@ -99,7 +99,7 @@
     "facility": 12,
     "name": "chandlery",
     "node": 8,
-    "price": 81,
+    "price": 82,
     "held": 0,
     "room": 49
   },
@@ -643,7 +643,7 @@
     "facility": 138,
     "name": "fishery",
     "node": 22,
-    "price": 463,
+    "price": 464,
     "held": 0,
     "room": 49
   },

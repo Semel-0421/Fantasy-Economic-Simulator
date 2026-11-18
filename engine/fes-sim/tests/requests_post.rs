@@ -176,7 +176,7 @@ fn short_facility_posts_with_escrow() {
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let need = need_of(&sim, f, k);
     assert!(need > 0);
-    let (cash0, base) = (cash(&sim, f), base_upkeep(&sim, f));
+    let cash0 = cash(&sim, f);
     let money0 = money(&sim);
 
     let report = sim.step().unwrap();
@@ -194,11 +194,7 @@ fn short_facility_posts_with_escrow() {
     assert_eq!(q.node, sim.world().get::<FacilityTable>().node[f]);
     assert_eq!(q.min_grade, fes_core::GoodId(good).grade());
     assert_eq!(q.deadline, q.posted + db.config.request_deadline_weeks);
-    assert_eq!(
-        cash(&sim, f),
-        cash0 - base - q.escrow,
-        "the escrow left its cash"
-    );
+    assert_eq!(cash(&sim, f), cash0 - q.escrow, "the escrow left its cash");
     assert!(named(&report.events, "RequestPosted") >= 1);
     assert_eq!(money(&sim), money0, "escrow is counted by the ledger");
 }
@@ -280,8 +276,8 @@ fn reward_stays_at_the_start_when_break_even_is_lower() {
     }
 }
 
-/// A short facility whose cash is `base + floor + extra(reward)` after one step; returns the
-/// world, its row and good, the floor, the units a full request would ask and the reward.
+/// An idle facility funded with `floor + extra(reward)`; returns the world after one step,
+/// its row and good, the floor and the units a full request would ask.
 fn floor_case(extra: impl Fn(i64, i64) -> i64) -> (Simulation, usize, i32, i64, i64) {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
     let (f, k, good, cell) = one_input_facility(&sim);
@@ -299,8 +295,8 @@ fn floor_case(extra: impl Fn(i64, i64) -> i64) -> (Simulation, usize, i32, i64, 
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let reward = start_reward(&db, price);
     let full = 4 * need_of(&sim, f, k);
-    // Production takes the base upkeep first; the request is then paid from what is above the floor.
-    let cash = base_upkeep(&sim, f) + floor + extra(reward, full);
+    // An idle facility pays no fixed wage; the request uses only what is above the planning floor.
+    let cash = floor + extra(reward, full);
     set_cash(&mut sim, f, cash);
     sim.step().unwrap();
     (sim, f, good, floor, full)
@@ -359,7 +355,7 @@ fn deadline_refunds_unfilled_escrow() {
     ]);
     let (f, _, good, cell) = one_input_facility(&sim);
     make_short(&mut sim, f, cell);
-    let (cash0, base) = (cash(&sim, f), base_upkeep(&sim, f));
+    let cash0 = cash(&sim, f);
     let money0 = money(&sim);
     let t0 = sim.turn();
 
@@ -389,8 +385,8 @@ fn deadline_refunds_unfilled_escrow() {
         .iter()
         .filter(|q| q.poster == Poster::Facility(f as i32))
         .all(|q| q.posted == t0 + 2));
-    // Nothing was lost: cash plus escrow is what it had less three weeks of upkeep.
-    assert_eq!(cash(&sim, f) + escrow_of(&sim, f), cash0 - 3 * base);
+    // Nothing was lost: this idle facility pays no fixed wages (spec 13.4).
+    assert_eq!(cash(&sim, f) + escrow_of(&sim, f), cash0);
     assert_eq!(money(&sim), money0, "after the deadline");
 }
 
@@ -636,8 +632,8 @@ fn escrow_is_not_a_loss_in_the_books() {
     sim.step().unwrap();
     let q = request_of(&sim, f, good).expect("posted");
     assert!(q.escrow > 0);
-    // Only the base upkeep of the week is lost, not the escrow.
-    assert_eq!(books_profit(&sim, f), -base_upkeep(&sim, f));
+    // Idle fixed wages are zero; putting cash in escrow is not a loss (spec 13.4).
+    assert_eq!(books_profit(&sim, f), 0);
     assert_eq!(
         sim.world().get::<RequestBoard>().escrow_of(f as i32),
         q.escrow

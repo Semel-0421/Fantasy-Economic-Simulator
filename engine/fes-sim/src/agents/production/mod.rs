@@ -114,6 +114,8 @@ struct Week {
     player_output: Vec<PlayerOutput>,
     input_cost: Vec<i64>,
     output_wage: Vec<i64>,
+    output_capacity: Vec<i64>,
+    handed: Vec<i64>,
     /// Road charges producers paid for output sold away from their node (economy-flow 12.3).
     haul: Vec<i64>,
 }
@@ -137,8 +139,7 @@ pub fn lines_of(ctx: &SimContext) -> Lines {
 
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
-    let p = job_params(ctx);
-    let lines = lines_of(ctx);
+    let (p, lines) = (job_params(ctx), lines_of(ctx));
     let w = &mut ctx.world;
     let m = w.get_mut::<MarketStore>();
     let (mut stock, mut supply, mut demand, mut bid) = (
@@ -164,11 +165,12 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
         player_output: Vec::new(),
         input_cost: vec![0; count],
         output_wage: vec![0; count],
+        output_capacity: vec![0; count],
+        handed: vec![0; count],
         haul: vec![0; count],
     };
     {
-        let markets = w.get::<MarketStore>();
-        let facilities = w.get::<FacilityTable>();
+        let (markets, facilities) = (w.get::<MarketStore>(), w.get::<FacilityTable>());
         let mut job = ProductionJob {
             p,
             lines: &lines,
@@ -186,6 +188,8 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
             price: &markets.price,
             cell_produced: &mut produced,
             facility_output_wage: &mut week.output_wage,
+            facility_output_capacity: &mut week.output_capacity,
+            facility_handed: &mut week.handed,
             facility_input_cost: &mut week.input_cost,
             facility_haul: &mut week.haul,
             facility_cash: &mut cash,
@@ -223,6 +227,7 @@ fn store_player_output(
     nodes: &NodeTable,
     db: &GameDatabase,
     output: &[PlayerOutput],
+    handed: &mut [i64],
 ) {
     let capacity = CargoCapacity {
         max_weight: db.config.warehouse_max_weight,
@@ -255,6 +260,7 @@ fn store_player_output(
         if overflow == 0 {
             continue;
         }
+        handed[o.facility as usize] += i64::from(overflow);
         let supply = &mut world.get_mut::<MarketStore>().supply[cell];
         *supply = MarketStore::clamp_to_non_negative_int(i64::from(*supply) + i64::from(overflow));
         let paid = i64::from(overflow) * i64::from(offer);
@@ -329,7 +335,7 @@ impl System for ProductionSystem {
         ensure_rows(&mut ctx.world);
 
         let budget = open_subsidies(ctx);
-        let week = run_production(ctx, &float_reserve);
+        let mut week = run_production(ctx, &float_reserve);
         let (bank, room) = ctx.world.get2_mut::<BankState, BillRoom>();
         let spent = &mut room.bank_spent;
         for n in 0..bank.reserve.len().min(spent.len()) {
@@ -348,6 +354,7 @@ impl System for ProductionSystem {
             ctx.services.get::<NodeTable>(),
             &db,
             &week.player_output,
+            &mut week.handed,
         );
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
@@ -361,6 +368,8 @@ impl System for ProductionSystem {
             node_wage_away: &away_share,
             input_cost: &week.input_cost,
             output_wage: &week.output_wage,
+            output_capacity: &week.output_capacity,
+            handed: &week.handed,
             node_wages_away: &mut wages_away,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,

@@ -180,7 +180,8 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
     ]);
     let bakeries = facilities_of(&sim, IndustryTier::Tertiary);
     for &f in &bakeries {
-        sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 0;
+        // An idle facility no longer pays fixed wages; start in arrears to test the grace period.
+        sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -1;
         // With no cash and an empty input store a bakery cannot make bread.
         let store = sim.context_mut().world.get_mut::<InputStore>();
         for slot in store.slots(f).to_vec() {
@@ -341,11 +342,8 @@ fn player_output_goes_to_the_warehouse() {
         output.base_index()
     );
     assert!(cargo.quantity[rows[0]] > 0);
-    // Nothing sold: the warehouse had room.
-    assert_eq!(
-        facilities.cash[farm],
-        cash - upkeep(&sim, IndustryTier::Primary)
-    );
+    // Nothing handed to a market: the warehouse had room, so fixed wages are zero (spec 13.4).
+    assert_eq!(facilities.cash[farm], cash);
 }
 
 #[test]

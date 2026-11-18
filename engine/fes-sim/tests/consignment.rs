@@ -293,5 +293,6 @@ fn national_float_trajectory_for_thirty_years() {
     // tuned; none is ever negative.
     // Living-start Task 9 (households buy up the chain, settled in the same turn): the weeks moved again, none is negative.
     // Task 10 fix 1 restores free nearest input markets, changing cash flow; this pin is not economy-health acceptance.
-    assert_eq!(empty, [(56, 0), (307, 1), (312, 1), (919, 0)]);
+    // Task 11b is worse on dry-week count (5 versus 4), better on first dry week (76 versus 56).
+    assert_eq!(empty, [(76, 0), (219, 0), (244, 1), (419, 0), (941, 1)]);
 }

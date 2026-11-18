@@ -56,6 +56,17 @@
       "poster_kind": 0
     },
     {
+      "id": 704513,
+      "node": 14,
+      "good": 1,
+      "min_grade": 1,
+      "open": 1,
+      "reward": 11,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
       "id": 720897,
       "node": 14,
       "good": 1,

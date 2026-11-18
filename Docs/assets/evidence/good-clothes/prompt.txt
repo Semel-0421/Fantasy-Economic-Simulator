@@ -1,0 +1,1 @@
+{"variant": "klein", "id": "good-clothes", "index": 1, "size": 768, "seed": 10143, "seconds": 24.1, "prompt": "one folded plain green tunic, single centered object, simple chunky shapes, bold dark outline, flat two-tone shading, limited earthy colour palette, game inventory icon, no text, no drop shadow, nothing on the ground, isolated on a plain flat solid magenta background"}

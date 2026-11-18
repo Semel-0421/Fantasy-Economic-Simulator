@@ -359,8 +359,21 @@
         "poster": {
           "Facility": 125
         },
-        "quantity": 2,
+        "quantity": 14,
         "reward": 9,
+        "turn": 0
+      }
+    },
+    {
+      "RequestPosted": {
+        "deadline": 8,
+        "good": 141,
+        "node": 19,
+        "poster": {
+          "Facility": 125
+        },
+        "quantity": 1,
+        "reward": 132,
         "turn": 0
       }
     },
@@ -489,8 +502,21 @@
         "poster": {
           "Facility": 137
         },
-        "quantity": 6,
+        "quantity": 15,
         "reward": 9,
+        "turn": 0
+      }
+    },
+    {
+      "RequestPosted": {
+        "deadline": 8,
+        "good": 141,
+        "node": 22,
+        "poster": {
+          "Facility": 137
+        },
+        "quantity": 1,
+        "reward": 132,
         "turn": 0
       }
     },
@@ -615,6 +641,19 @@
       "RequestPosted": {
         "deadline": 8,
         "good": 141,
+        "node": 25,
+        "poster": {
+          "Facility": 151
+        },
+        "quantity": 1,
+        "reward": 132,
+        "turn": 0
+      }
+    },
+    {
+      "RequestPosted": {
+        "deadline": 8,
+        "good": 141,
         "node": 26,
         "poster": {
           "Facility": 152
@@ -644,6 +683,19 @@
         "node": 26,
         "poster": {
           "Facility": 154
+        },
+        "quantity": 1,
+        "reward": 132,
+        "turn": 0
+      }
+    },
+    {
+      "RequestPosted": {
+        "deadline": 8,
+        "good": 141,
+        "node": 26,
+        "poster": {
+          "Facility": 155
         },
         "quantity": 1,
         "reward": 132,

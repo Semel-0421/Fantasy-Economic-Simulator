@@ -34,6 +34,15 @@ fn lines(sim: &Simulation) -> Lines {
     )
 }
 
+/// Escrow checks keep production idle independently of the grades other facilities make.
+fn idle_sample(rows: &[&str]) -> Simulation {
+    fes_sim::SimulationBuilder::from_data(&common::sample_config(rows), 42)
+        .unwrap()
+        .remove_system("agents.production")
+        .build()
+        .unwrap()
+}
+
 /// A non-state facility with one required input, a market for it, no aids and an output with a
 /// market: its row, the input's line, and the input's good and cell.
 fn one_input_facility(sim: &Simulation) -> (usize, usize, i32, usize) {
@@ -348,7 +357,7 @@ fn one_request_per_poster_and_good() {
 
 #[test]
 fn deadline_refunds_unfilled_escrow() {
-    let mut sim = build_sample(&[
+    let mut sim = idle_sample(&[
         NO_DIVIDENDS,
         "request.deadline_weeks,2",
         "request.weekly_rise_permille,0",
@@ -385,7 +394,7 @@ fn deadline_refunds_unfilled_escrow() {
         .iter()
         .filter(|q| q.poster == Poster::Facility(f as i32))
         .all(|q| q.posted == t0 + 2));
-    // Nothing was lost: this idle facility pays no fixed wages (spec 13.4).
+    // Nothing was lost: production is idle and the refund restores all its escrow.
     assert_eq!(cash(&sim, f) + escrow_of(&sim, f), cash0);
     assert_eq!(money(&sim), money0, "after the deadline");
 }
@@ -622,17 +631,17 @@ fn books_profit(sim: &Simulation, f: usize) -> i64 {
 
 #[test]
 fn escrow_is_not_a_loss_in_the_books() {
-    let mut sim = build_sample(&[NO_DIVIDENDS]);
+    let mut sim = idle_sample(&[NO_DIVIDENDS]);
     let (f, _, good, cell) = one_input_facility(&sim);
     make_short(&mut sim, f, cell);
-    // The books open at this cash when production first runs.
+    // The books open at this cash on the first turn.
     sim.step().unwrap();
     // The first step opened the books with the escrow in them; one more week.
     sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 0;
     sim.step().unwrap();
     let q = request_of(&sim, f, good).expect("posted");
     assert!(q.escrow > 0);
-    // Idle fixed wages are zero; putting cash in escrow is not a loss (spec 13.4).
+    // With production idle, putting cash in escrow is not a loss.
     assert_eq!(books_profit(&sim, f), 0);
     assert_eq!(
         sim.world().get::<RequestBoard>().escrow_of(f as i32),

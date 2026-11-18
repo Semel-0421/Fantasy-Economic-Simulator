@@ -161,7 +161,7 @@ impl Reprice {
             }
         }
         for short in &shorts {
-            Self::buy_up_chain(s, short, b, &mut paid[short.market]);
+            self.buy_up_chain(s, short, b, &mut paid[short.market]);
         }
         for (market, paid) in paid.into_iter().enumerate() {
             if self.due(s, market) {
@@ -217,12 +217,16 @@ impl Reprice {
     /// Pass two: buys what the own cell could not deliver from the markets above, nearest first,
     /// each as far as it holds and as far as the households can still pay at its price. Demand is
     /// booked on the market that sells, and the own cell loses the demand for those units.
-    fn buy_up_chain(s: &Scratch<'_>, short: &Short, b: &mut Books, paid: &mut Paid) {
+    fn buy_up_chain(&self, s: &Scratch<'_>, short: &Short, b: &mut Books, paid: &mut Paid) {
         let good = b.markets.cell_good[short.cell];
         let mut bought = 0i64;
         for &a in s.ancestors(short.market) {
             if bought == short.units {
                 break;
+            }
+            // A reach sale must settle before producers or merchants can take its paid stock.
+            if !self.due(s, a as usize) {
+                continue;
             }
             let m = &mut *b.markets;
             let Some(cell) = m.try_find_cell(a as usize, good) else {

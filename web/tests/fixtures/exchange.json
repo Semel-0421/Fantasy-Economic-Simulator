@@ -507,7 +507,7 @@
     "facility": 121,
     "name": "fibre_farm",
     "node": 18,
-    "price": 440,
+    "price": 446,
     "held": 0,
     "room": 49
   },
@@ -539,7 +539,7 @@
     "facility": 125,
     "name": "grain_farm",
     "node": 19,
-    "price": 459,
+    "price": 467,
     "held": 0,
     "room": 49
   },
@@ -619,7 +619,7 @@
     "facility": 135,
     "name": "salt_works",
     "node": 21,
-    "price": 266,
+    "price": 272,
     "held": 0,
     "room": 49
   },
@@ -627,7 +627,7 @@
     "facility": 136,
     "name": "fibre_farm",
     "node": 22,
-    "price": 440,
+    "price": 447,
     "held": 0,
     "room": 49
   },
@@ -635,7 +635,7 @@
     "facility": 137,
     "name": "grain_farm",
     "node": 22,
-    "price": 459,
+    "price": 468,
     "held": 0,
     "room": 49
   },
@@ -659,7 +659,7 @@
     "facility": 140,
     "name": "hunting_lodge",
     "node": 23,
-    "price": 277,
+    "price": 276,
     "held": 0,
     "room": 49
   },
@@ -691,7 +691,7 @@
     "facility": 144,
     "name": "hunting_lodge",
     "node": 24,
-    "price": 277,
+    "price": 272,
     "held": 0,
     "room": 49
   },
@@ -731,7 +731,7 @@
     "facility": 151,
     "name": "clay_pit",
     "node": 25,
-    "price": 175,
+    "price": 178,
     "held": 0,
     "room": 49
   },
@@ -755,7 +755,7 @@
     "facility": 194,
     "name": "saffra_garden",
     "node": 16,
-    "price": 882,
+    "price": 901,
     "held": 0,
     "room": 49
   },
@@ -803,7 +803,7 @@
     "facility": 200,
     "name": "luneth_grove",
     "node": 18,
-    "price": 970,
+    "price": 990,
     "held": 0,
     "room": 49
   },
@@ -819,7 +819,7 @@
     "facility": 202,
     "name": "varn_field",
     "node": 23,
-    "price": 791,
+    "price": 808,
     "held": 0,
     "room": 49
   },
@@ -827,7 +827,7 @@
     "facility": 203,
     "name": "varn_field",
     "node": 23,
-    "price": 792,
+    "price": 809,
     "held": 0,
     "room": 49
   },

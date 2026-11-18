@@ -122,6 +122,17 @@
       "poster_kind": 0
     },
     {
+      "id": 1269901,
+      "node": 26,
+      "good": 141,
+      "min_grade": 1,
+      "open": 1,
+      "reward": 132,
+      "deadline": 8,
+      "turns_away": 4,
+      "poster_kind": 0
+    },
+    {
       "id": 1278093,
       "node": 27,
       "good": 141,

@@ -195,24 +195,18 @@ impl Builder<'_> {
 
     fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
         let mut sources = Vec::new();
-        let mut seen = [false; QualityGrade::COUNT];
+        let own =
+            find_nearest_market(self.nodes, self.markets, node, good.0).map(|(m, _)| m as i32);
         let mut market = if input { node } else { -1 };
         while market >= 0 {
             let at = market;
             market = self.nodes.parent[at as usize];
-            let haul = self.roads.cost(node, at);
-            sources.extend(
-                input_grades(good.0)
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(i, g)| {
-                        let c = self.markets.try_find_cell(at as usize, g)?;
-                        // Each grade keeps its legacy nearest market free, even without a road.
-                        let first = !seen[i];
-                        seen[i] = true;
-                        Some((g, c, first.then_some(0).or(haul)?))
-                    }),
-            );
+            let haul = (Some(at) == own).then_some(0).or(self.roads.cost(node, at));
+            sources.extend(input_grades(good.0).into_iter().filter_map(|g| {
+                let c = self.markets.try_find_cell(at as usize, g)?;
+                // Only the recipe's own market is free; every other market needs a road.
+                Some((g, c, haul?))
+            }));
         }
         self.out.input_cells.push(sources);
         let outputs = std::array::from_fn(|grade| {

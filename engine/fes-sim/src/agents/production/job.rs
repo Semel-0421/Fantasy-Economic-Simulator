@@ -1,6 +1,6 @@
 //! Weekly facility production in facility order (C# `ProductionJob`, ported from the Burst job).
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
-use super::lines::{input_grades, Lines, AID_LINE};
+use super::lines::{input_grades, Lines, AID_LINE, INPUT_LINE};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{BillTable, InputStore};
 use crate::economy::MarketStore;
@@ -377,10 +377,13 @@ impl ProductionJob<'_> {
             if kind == AID_LINE && !aided {
                 continue;
             }
-            if kind != 0 {
-                lowest = lowest.min(self.use_input(f, k, quantity));
-            } else {
+            if kind == 0 {
                 self.make_output(f, k, quantity, detailed, unaided, lowest);
+                continue;
+            }
+            let grade = self.use_input(f, k, quantity);
+            if kind == INPUT_LINE {
+                lowest = lowest.min(grade);
             }
         }
     }

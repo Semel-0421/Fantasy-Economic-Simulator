@@ -327,7 +327,7 @@ fn input_grades_replay_is_deterministic_for_twenty_turns() {
 }
 
 #[test]
-fn low_aid_caps_output_too() {
+fn low_grade_aid_does_not_lower_output_grade() {
     let (mut sim, f) = bakery();
     put(&mut sim, f, QualityGrade::Mid, true);
     let mid = good(&sim, "hand_tools", QualityGrade::Mid);
@@ -351,19 +351,21 @@ fn low_aid_caps_output_too() {
         sim.world().get::<InputStore>().held(f, low),
         "low aid consumed"
     );
-    let bread = good(&sim, "bread", QualityGrade::Low);
+    let bread = good(&sim, "bread", QualityGrade::Mid);
     let markets = sim.world().get::<MarketStore>();
     let produced = &sim.world().get::<DemandForecast>().produced;
-    let mut total = 0;
+    let mut by_grade = [0; QualityGrade::COUNT];
     for (c, &g) in markets.cell_good.iter().enumerate() {
         if GoodId(g).base_index() == GoodId(bread).base_index() {
-            if g != bread {
-                assert_eq!(0, produced[c], "aid caps bread at low");
-            }
-            total += produced[c];
+            by_grade[GoodId(g).grade() as usize] += produced[c];
         }
     }
-    assert_eq!(45, total, "full aided output");
+    // The recipe keeps its 18 Low bread; Mid flour caps the 24+2+1 higher units at Mid.
+    assert_eq!(
+        [18, 27, 0, 0],
+        by_grade,
+        "low aid preserves the input-grade cap"
+    );
 }
 
 #[test]
@@ -526,4 +528,52 @@ fn minimum_supply(fixed: i64, config: &fes_data::SimulationConfig) -> i64 {
     }
     assert!(need(low) <= low && (low == 0 || need(low - 1) > low - 1));
     low
+}
+
+#[test]
+fn off_grade_input_from_far_market_needs_a_road() {
+    use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
+    for with_road in [false, true] {
+        let (mut sim, f) = bakery();
+        let node = sim.world().get::<FacilityTable>().node[f];
+        let low = good(&sim, "flour", QualityGrade::Low);
+        let far = another_market(&sim, node, node, low);
+        sim.context_mut().services.get_mut::<NodeTable>().parent[node as usize] = far as i32;
+        let cell = sim
+            .world()
+            .get::<MarketStore>()
+            .try_find_cell(far, low)
+            .unwrap();
+        // The off-grade exists only at the distant market; the recipe's own cell stays local.
+        let markets = sim.context_mut().world.get_mut::<MarketStore>();
+        let own = markets.try_find_cell(node as usize, low).unwrap();
+        markets.cell_good[own] = low + 1;
+        markets.stock[cell] = 100;
+        if !with_road {
+            let services = &mut sim.context_mut().services;
+            *services.get_mut::<RoadDistances>() =
+                RoadDistances::build(services.get::<NodeTable>(), services.get::<RouteTable>(), 0);
+        }
+        let lines = fes_sim::agents::production::lines_of(sim.context());
+        let k = (lines.start[f]..lines.start[f + 1])
+            .find(|&k| lines.is_input[k] == fes_sim::agents::production::lines::INPUT_LINE)
+            .unwrap();
+        let source = lines.inputs(k).find(|&(g, c, _)| g == low && c == cell);
+        if with_road {
+            let cost = sim
+                .context()
+                .services
+                .get::<RoadDistances>()
+                .cost(node, far as i32)
+                .unwrap();
+            assert!(cost > 0);
+            assert_eq!(
+                Some((low, cell, cost)),
+                source,
+                "off-grade pays the road haul"
+            );
+        } else {
+            assert_eq!(None, source, "distant off-grade needs a road");
+        }
+    }
 }

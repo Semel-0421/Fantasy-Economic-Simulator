@@ -273,18 +273,13 @@ fn print_table(s: &Stats, facilities: usize) {
 /// it, so the table stays honest while the planner rules on it. Everything else is asserted:
 /// year-1 bankruptcies under 10%, bread, clothes and hand tools traded every year.
 ///
-/// OPEN, living-start Task 8 (seeds 1/2/3, config as shipped): later-year bankruptcies reach
-/// 64.9 to 77.0% (limit 20%); price gaps within the merchant band pass in 100, 98 and 92 of 140
-/// (pair, good) entries (66 to 71%, limit 80%), the failing goods being the specialty raws and, by
-/// seed, ore, salt, livestock, fibre, produce, stone, timber, fish, clay or grain. Carts were
-/// OPEN until the start sized vehicle demand from the merchant groups (`start/vehicles.rs`); carts made by
-/// year 5 are 21, 150 and 161 (seeds 1 to 3); a zero prints an OPEN line. Cause, measured: the
-/// traders' floats are drained to a few thousand coins by the end of the first year while the
-/// households hold 5 to 7 million unspent, because finished necessities stand at 3 to 4 times their
-/// anchor price (the chain from raw to finished good does not deliver: grain, timber and yarn pile
-/// up) and the households' wish falls with the price; producers then go unpaid and fail. The same
-/// churn shows with the old spawn since the population cut of living-start Task 2b.
-const OPEN: [&str; 3] = ["later-year bankruptcies", "carts", "price gaps"];
+/// Baseline 06b67b2 (seeds 1/2/3): worst later-year bankruptcies 10.3/17.6/9.4%
+/// (limit 20%), year-1 0/0/0%, carts by year 5 579/569/240; these are asserted.
+/// Only year-3 price convergence remains OPEN: 95/98/96 of 140 entries
+/// (67.9/70.0/68.6%, target 80%). Final-review fixes: worst later-year
+/// 11.8/14.6/14.2%, year-1 still 0/0/0%, carts by year 5 521/388/219.
+/// Price convergence improves to 100/100/98 of 140 (71.4/71.4/70.0%), still OPEN.
+const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]
 fn economy_health() {
@@ -308,7 +303,7 @@ fn economy_health() {
         }
         let worst = (1..YEARS).map(pct).fold(0.0, f64::max);
         if worst > 20.0 {
-            found.push(format!(
+            failures.push(format!(
                 "seed {seed}: later-year bankruptcies up to {worst:.1}% > 20%"
             ));
         }
@@ -333,7 +328,7 @@ fn economy_health() {
             gap.2.join(", ")
         );
         if by_year_5 == 0 {
-            found.push(format!("seed {seed}: no cart made by year 5"));
+            failures.push(format!("seed {seed}: no cart made by year 5"));
         }
         if gap.1 == 0 {
             failures.push(format!("seed {seed}: no city pair joined by a road"));

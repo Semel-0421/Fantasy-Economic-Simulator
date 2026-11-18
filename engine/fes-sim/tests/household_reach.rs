@@ -414,3 +414,42 @@ fn save_load_mid_run_with_reach_continues() {
         );
     }
 }
+
+#[test]
+fn slow_ancestor_never_keeps_payment_for_undelivered_units() {
+    for level in [
+        WorldLevel::Region,
+        WorldLevel::Nation,
+        WorldLevel::Continent,
+    ] {
+        let mut sim = build_sample(&[]);
+        let s = setup(&sim);
+        // Use the existing road-connected seller with a slow tier's actual cadence.
+        sim.context_mut().services.get_mut::<NodeTable>().level[s.city] = level as u8;
+        sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn = 1;
+        assert!(!sim.context().is_due(level));
+        isolate(&mut sim, &s, 0);
+        only_the_good(&mut sim, &s);
+        let before = stock(&sim, s.city_cell);
+        let money: Vec<_> = (0..common::continent_count(&sim))
+            .map(|c| common::continent_money(&sim, c))
+            .collect();
+        let turn = one_turn(&mut sim, &s);
+        let after: Vec<_> = (0..common::continent_count(&sim))
+            .map(|c| common::continent_money(&sim, c))
+            .collect();
+        assert_eq!(money, after, "reach settlement conserves money");
+        assert_eq!(
+            turn.sold[s.city],
+            before - stock(&sim, s.city_cell),
+            "every paid unit must leave the slow seller this turn: {level:?}"
+        );
+        let m = sim.context_mut().world.get_mut::<MarketStore>();
+        // A later producer may consume everything left; no household payment may remain booked.
+        m.stock[s.city_cell] = 0;
+        assert_eq!(
+            0, turn.paid[s.city],
+            "no payment waits for a later delivery"
+        );
+    }
+}

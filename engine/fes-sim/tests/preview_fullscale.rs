@@ -51,7 +51,9 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Re-recorded in economy-flow Task 9: scenario 3 starts in k0n0r0c0 after 36 warm-up weeks and trades
     // jewellery. Only 12 units are stocked there, so the probes are 2 units and the queued buys 3 x 3 (the
     // salt of 3 x 10 used before is not stocked in k0n0r0c0).
-    assert_eq!(hash, 9_541_097_364_301_107_967);
+    // Forecast output-market fix: makers plan at the market they sell to; the hash pins the changed
+    // world (no better/worse ordering).
+    assert_eq!(hash, 14_097_485_875_788_373_943);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

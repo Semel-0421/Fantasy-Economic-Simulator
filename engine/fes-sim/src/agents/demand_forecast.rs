@@ -6,7 +6,7 @@ use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
 use super::order_system::QUARTER_WEEKS;
 use super::orders::{DemandForecast, OrderTable};
-use super::production::lines::find_nearest_market;
+use super::production::lines::{find_nearest_market, output_cells, Lines};
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
@@ -108,11 +108,12 @@ impl System for DemandForecastSystem {
         if !db.config.forecast_enabled || turn == 0 || turn % QUARTER_WEEKS != 0 {
             return Ok(());
         }
+        let lines = super::production::lines_of(ctx);
         let nodes = ctx.services.get::<NodeTable>();
         let world = &mut ctx.world;
         self.size(world, db, nodes);
         self.measure_markets(world, db, nodes);
-        self.list_makers(world, db, nodes);
+        self.list_makers(world, db, nodes, &lines);
         self.industry.fill(0);
         let markets = world.get::<MarketStore>();
         let run = Run {
@@ -229,7 +230,13 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMakers`.
-    fn list_makers(&mut self, world: &WorldState, db: &GameDatabase, nodes: &NodeTable) {
+    fn list_makers(
+        &mut self,
+        world: &WorldState,
+        db: &GameDatabase,
+        nodes: &NodeTable,
+        lines: &Lines,
+    ) {
         self.makers.clear();
         self.lines.clear();
         for &cell in &self.fed_cells {
@@ -241,7 +248,7 @@ impl DemandForecastSystem {
         let facilities = world.get::<FacilityTable>();
         let markets = world.get::<MarketStore>();
         for f in 0..facilities.count() {
-            self.list_maker(facilities, markets, db, nodes, f);
+            self.list_maker(facilities, markets, db, nodes, lines, f);
         }
         for m in &self.makers {
             let outputs = &db.recipes[m.recipe].outputs;
@@ -253,12 +260,14 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMaker`.
+    #[allow(clippy::too_many_arguments)]
     fn list_maker(
         &mut self,
         facilities: &FacilityTable,
         markets: &MarketStore,
         db: &GameDatabase,
         nodes: &NodeTable,
+        lines: &Lines,
         f: usize,
     ) {
         let config = &db.config;
@@ -271,10 +280,10 @@ impl DemandForecastSystem {
             return;
         }
         let node = facilities.node[f];
-        let Some((_, cell)) = find_nearest_market(nodes, markets, node, recipe.outputs[0].good.0)
-        else {
+        let Some(cell) = output_cells(lines, f).next().filter(|&c| c >= 0) else {
             return;
         };
+        let cell = cell as usize;
         let mut at = self.makers_at[cell];
         if at < 0 {
             at = self.makers.len() as i32;
@@ -286,7 +295,7 @@ impl DemandForecastSystem {
                 first_line: self.lines.len(),
                 plan: 0,
             });
-            self.add_lines(nodes, markets, node, &recipe.outputs);
+            self.add_lines(lines, f);
             self.add_fed_lines(nodes, markets, node, &recipe.inputs);
             self.add_fed_lines(nodes, markets, node, &recipe.aids);
         }
@@ -294,18 +303,8 @@ impl DemandForecastSystem {
             output_scale(facilities.level[f], config).raw() * i64::from(QUARTER_WEEKS);
     }
 
-    fn add_lines(
-        &mut self,
-        nodes: &NodeTable,
-        markets: &MarketStore,
-        node: i32,
-        lines: &[RecipeLine],
-    ) {
-        for line in lines {
-            let cell = find_nearest_market(nodes, markets, node, line.good.0)
-                .map_or(-1, |(_, c)| c as i32);
-            self.lines.push(cell);
-        }
+    fn add_lines(&mut self, lines: &Lines, f: usize) {
+        self.lines.extend(output_cells(lines, f));
     }
 
     fn add_fed_lines(
@@ -316,7 +315,9 @@ impl DemandForecastSystem {
         lines: &[RecipeLine],
     ) {
         let first = self.lines.len();
-        self.add_lines(nodes, markets, node, lines);
+        self.lines.extend(lines.iter().map(|line| {
+            find_nearest_market(nodes, markets, node, line.good.0).map_or(-1, |(_, c)| c as i32)
+        }));
         for k in first..self.lines.len() {
             let cell = self.lines[k];
             if cell < 0 || self.is_fed[cell as usize] {

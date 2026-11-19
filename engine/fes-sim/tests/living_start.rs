@@ -4,7 +4,7 @@
 //! Run with: `cargo test --release -p fes-sim --test living_start -- --nocapture`
 //!
 //! Living: price gaps wider than the merchant's trade band in at least 30% of (road-linked city
-//! pair, raw good) entries: seeds 1/2/3 show 37.9/40.0/39.3% including trip upkeep, unchanged.
+//! pair, raw good) entries: seeds 1/2/3 show 41.4/40.7/37.1% after the forecast output-market fix.
 //! Every continent has a region short and a region in surplus of a necessity (its price 10%
 //! above or below the continent's median region price). Running:
 //! facility bankruptcies, counted from the arrival over the facilities alive then, under 10% in

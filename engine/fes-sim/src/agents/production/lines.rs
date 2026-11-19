@@ -63,6 +63,13 @@ impl Lines {
     }
 }
 
+/// A facility's output cells in recipe order, including -1 for an unavailable market.
+pub(crate) fn output_cells(lines: &Lines, f: usize) -> impl Iterator<Item = i32> + '_ {
+    (lines.start[f]..lines.start[f + 1])
+        .filter(|&k| lines.is_input[k] == 0)
+        .map(|k| lines.cell[k])
+}
+
 /// The nearest market (the node, then its ancestors) trading `good`: `(market, cell)`.
 pub fn find_nearest_market(
     nodes: &NodeTable,
@@ -348,4 +355,21 @@ pub fn build_lines(
     }
     b.out.start.push(b.out.cell.len());
     b.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_cells_preserves_recipe_order_and_missing_markets() {
+        let lines = Lines {
+            start: vec![0, 5, 6],
+            cell: vec![10, 11, 20, -1, 30, 40],
+            is_input: vec![INPUT_LINE, AID_LINE, 0, 0, 0, 0],
+            ..Lines::default()
+        };
+        assert_eq!(output_cells(&lines, 0).collect::<Vec<_>>(), [20, -1, 30]);
+        assert_eq!(output_cells(&lines, 1).collect::<Vec<_>>(), [40]);
+    }
 }

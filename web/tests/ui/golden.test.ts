@@ -15,7 +15,7 @@ let url = '';
 const goldenTimeout = 15 * 60 * 1000;
 // Net profit of each golden run (the engine golden tests only require 1.3x the target); filled from the first run.
 const ERA_ONE_GOODS = readFileSync('../data/fullscale/goods.csv', 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).filter((line) => line.split(',')[3] === '1').length;
-const GOLDEN_S1 = 'Net profit 1,528 coins in 20 weeks', GOLDEN_S2 = 'Net profit 1,452 coins in 22 weeks', GOLDEN_S3 = 'Net profit 4,620 coins in 30 weeks';
+const GOLDEN_S1 = 'Net profit 1,507 coins in 20 weeks', GOLDEN_S2 = 'Net profit 1,399 coins in 22 weeks', GOLDEN_S3 = 'Net profit 5,884 coins in 30 weeks';
 
 beforeAll(async () => {
   server = await createServer({ server: { port: 4177, strictPort: true }, logLevel: 'error' });

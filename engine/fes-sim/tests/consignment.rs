@@ -295,5 +295,8 @@ fn national_float_trajectory_for_thirty_years() {
     // Task 10 fix 1 restores free nearest input markets, changing cash flow; this pin is not economy-health acceptance.
     // Task 11b is worse on dry-week count (5 versus 4), better on first dry week (76 versus 56).
     // Final fixes improve dry weeks from 5 to 1 and delay the first from week 76 to 1168.
-    assert_eq!(empty, [(1168, 1)]);
+    // Forecast output-market fix: worse on dry weeks (three versus one: weeks 32, 687 and 719 of nation 1,
+    // all single weeks, none negative). Likely cause, not verified: the makers now plan at the market they sell
+    // to, so raw output falls and less float flows back to the traders. Recorded, not tuned.
+    assert_eq!(empty, [(32, 1), (687, 1), (719, 1)]);
 }

@@ -23,7 +23,7 @@ use fes_sim::agents::policy::LobbyEntry;
 use fes_sim::agents::policy_system::{
     scale as policy_scale, PolicyReviewed, POLICY_LICENSED_GOODS, POLICY_TOLLS,
 };
-use fes_sim::agents::production::lines::find_nearest_market;
+use fes_sim::agents::production::lines_of;
 use fes_sim::agents::strategic_subsidy::StrategicSubsidySystem;
 use fes_sim::agents::{AgentTable, OrderTable};
 use fes_sim::agents::{
@@ -178,8 +178,7 @@ fn config_mut(sim: &mut Simulation) -> &mut fes_data::SimulationConfig {
 fn plan_cells(sim: &Simulation, facility: &str) -> Vec<usize> {
     let ctx = sim.context();
     let db = &ctx.services.database;
-    let nodes = ctx.services.get::<NodeTable>();
-    let markets = ctx.world.get::<MarketStore>();
+    let lines = lines_of(ctx);
     let facilities = ctx.world.get::<FacilityTable>();
     let mut cells = Vec::new();
     for f in 0..facilities.count() {
@@ -187,8 +186,11 @@ fn plan_cells(sim: &Simulation, facility: &str) -> Vec<usize> {
         if def.key != facility || facilities.owner[f] != OWNER_NPC {
             continue;
         }
-        let good = db.recipes[def.recipe].outputs[0].good.0;
-        let (_, cell) = find_nearest_market(nodes, markets, facilities.node[f], good).unwrap();
+        // The forecast plans a maker at its first output line's production cell (the market it sells to).
+        let k = (lines.start[f]..lines.start[f + 1])
+            .find(|&k| lines.is_input[k] == 0)
+            .unwrap();
+        let cell = lines.cell[k] as usize;
         if !cells.contains(&cell) {
             cells.push(cell);
         }
@@ -247,7 +249,15 @@ fn plan_carries_demand_up_the_chain_to_raw_goods() {
     let mut sim = at_quarter(&[]);
     plan(&mut sim);
     for kind in ["mill", "grain_farm", "mine"] {
-        assert!(plan_of(&sim, kind) > min_plan(&sim), "{kind}");
+        // Makers now plan at the market they sell to, so a kind may sell at several markets, some
+        // without demand: the chain reaches the kind if any of its markets plans above the least.
+        let plans = &sim.context().world.get::<DemandForecast>().plan;
+        let top = plan_cells(&sim, kind)
+            .iter()
+            .map(|&c| plans[c])
+            .max()
+            .unwrap();
+        assert!(top > min_plan(&sim), "{kind}");
     }
 }
 

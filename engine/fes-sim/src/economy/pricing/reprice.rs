@@ -225,6 +225,9 @@ impl Reprice {
                 break;
             }
             // A reach sale must settle before producers or merchants can take its paid stock.
+            // So a slow-tier ancestor (region, nation, continent) is reached only on its own
+            // repricing turns: about half (region) or a quarter (nation, continent) of the reach
+            // a city gets, and a due turn buys only that turn's shortfall, with no catch-up.
             if !self.due(s, a as usize) {
                 continue;
             }

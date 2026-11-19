@@ -8,6 +8,7 @@ pub mod start_mark;
 
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::type_map::TypeMap;
 use fes_core::io::{DotNetReader, DotNetWriter, FnvSink, IoError};
 use fes_save::RawSection;
 use std::any::{Any, TypeId};
@@ -35,7 +36,7 @@ pub trait Component: Any + Send {
 #[derive(Default)]
 pub struct WorldState {
     components: Vec<Box<dyn Component>>,
-    by_type: HashMap<TypeId, usize>,
+    by_type: TypeMap<usize>,
     by_key: HashMap<&'static str, usize>,
 }
 

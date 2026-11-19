@@ -3,11 +3,11 @@
 //! reachable case they are a pure function of saved state, so they are rebuilt every turn.
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::economy::{MarketFlows, MarketStore};
+use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeLine;
-use std::collections::HashSet;
 
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
@@ -24,6 +24,9 @@ pub fn input_grades(good: i32) -> [i32; QualityGrade::COUNT] {
     grades.sort_by_key(|&g| ((g - grade).abs(), -g));
     grades.map(|g| base + g)
 }
+
+/// Where an output is sold: market, cell and road charge, if any.
+type MarketHop = Option<(usize, usize, i32)>;
 
 /// An output's good, cell, supply modifier and haul charge.
 pub type OutputMarket = (i32, i32, i32, i32);
@@ -103,6 +106,16 @@ fn find_ancestor_market(
 /// node when something there uses the good, else the nearest ancestor that carries it, else its
 /// own node as the last resort (economy-flow 12.3).
 fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
+    let key = (node, good.0);
+    if let Some(found) = b.output_memo.borrow().get(&key) {
+        return *found;
+    }
+    let found = output_market_uncached(b, node, good);
+    b.output_memo.borrow_mut().insert(key, found);
+    found
+}
+
+fn output_market_uncached(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
     // A user of the good at the node: households with demand for it there, or a facility's line.
     let household = b.markets.good_base_demand[good.0 as usize] > 0
         && b.markets.try_find_cell(node as usize, good.0).is_some();
@@ -123,8 +136,8 @@ fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, 
 
 /// Every `(node, base good)` the input and aid lines of the facilities standing there use. A
 /// facility's own seed (an aid of the good it makes) is not a buyer on the market.
-fn facility_uses(db: &GameDatabase, facilities: &FacilityTable) -> HashSet<(i32, i32)> {
-    let mut used = HashSet::new();
+fn facility_uses(db: &GameDatabase, facilities: &FacilityTable) -> IntSet<(i32, i32)> {
+    let mut used = IntSet::default();
     for f in 0..facilities.count() {
         if facilities.level[f] == 0 {
             continue; // a closed facility buys nothing
@@ -150,8 +163,14 @@ struct Builder<'a> {
     flows: &'a MarketFlows,
     specialties: &'a NodeSpecialties,
     roads: &'a RoadDistances,
-    used: HashSet<(i32, i32)>,
+    used: IntSet<(i32, i32)>,
     out: Lines,
+    /// Output markets by (node, good): pure within one build, asked again by the line, its grades
+    /// and its upgrade.
+    output_memo: std::cell::RefCell<IntMap<(i32, i32), MarketHop>>,
+    /// The first facility of each (node, type): its lines depend on nothing else (the land
+    /// level is per node and type), so later facilities of the pair copy them.
+    first_of: IntMap<(i32, i32), (usize, usize)>,
 }
 
 impl Builder<'_> {
@@ -198,12 +217,16 @@ impl Builder<'_> {
         let own =
             find_nearest_market(self.nodes, self.markets, node, good.0).map(|(m, _)| m as i32);
         let mut market = if input { node } else { -1 };
+        let grades = input_grades(good.0);
         while market >= 0 {
             let at = market;
             market = self.nodes.parent[at as usize];
             let haul = (Some(at) == own).then_some(0).or(self.roads.cost(node, at));
-            sources.extend(input_grades(good.0).into_iter().filter_map(|g| {
-                let c = self.markets.try_find_cell(at as usize, g)?;
+            let cells = self
+                .markets
+                .grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
+            sources.extend(grades.into_iter().filter_map(|g| {
+                let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
                 // Only the recipe's own market is free; every other market needs a road.
                 Some((g, c, haul?))
             }));
@@ -222,6 +245,27 @@ impl Builder<'_> {
             })
         });
         self.out.output_grades.push(outputs);
+    }
+
+    /// Appends a copy of the lines `[from, to)` of an earlier facility.
+    fn copy_lines(&mut self, from: usize, to: usize) {
+        let o = &mut self.out;
+        o.cell.extend_from_within(from..to);
+        o.good.extend_from_within(from..to);
+        o.modifier.extend_from_within(from..to);
+        o.quantity.extend_from_within(from..to);
+        o.is_input.extend_from_within(from..to);
+        o.output_mul.extend_from_within(from..to);
+        o.up_good.extend_from_within(from..to);
+        o.up_cell.extend_from_within(from..to);
+        o.up_modifier.extend_from_within(from..to);
+        o.haul.extend_from_within(from..to);
+        o.up_haul.extend_from_within(from..to);
+        o.output_grades.extend_from_within(from..to);
+        for k in from..to {
+            let sources = o.input_cells[k].clone();
+            o.input_cells.push(sources);
+        }
     }
 
     fn add_upgrade(&mut self, node: i32, good: GoodId, specialty: bool) {
@@ -264,10 +308,17 @@ pub fn build_lines(
         roads,
         used: facility_uses(db, facilities),
         out: Lines::default(),
+        output_memo: Default::default(),
+        first_of: Default::default(),
     };
     for f in 0..facilities.count() {
         b.out.start.push(b.out.cell.len());
         let node = facilities.node[f];
+        if let Some(&(from, to)) = b.first_of.get(&(node, facilities.def_index[f])) {
+            b.copy_lines(from, to);
+            continue;
+        }
+        let first_line = b.out.cell.len();
         let def = &db.facilities[facilities.def_index[f] as usize];
         let recipe = &db.recipes[def.recipe];
         b.add_lines(node, &recipe.inputs, true);
@@ -284,13 +335,16 @@ pub fn build_lines(
         } else {
             0
         };
-        if land == 0 {
-            continue;
+        if land != 0 {
+            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
+            for k in first_output..b.out.output_mul.len() {
+                b.out.output_mul[k] = (Fx::from_raw(b.out.output_mul[k]) * bonus).raw();
+            }
         }
-        let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
-        for k in first_output..b.out.output_mul.len() {
-            b.out.output_mul[k] = (Fx::from_raw(b.out.output_mul[k]) * bonus).raw();
-        }
+        b.first_of.insert(
+            (node, facilities.def_index[f]),
+            (first_line, b.out.cell.len()),
+        );
     }
     b.out.start.push(b.out.cell.len());
     b.out

@@ -4,20 +4,20 @@ use crate::commands::CommandQueue;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::schedule::TierSchedule;
+use crate::type_map::TypeMap;
 use crate::world::{StartMark, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Shared definitions plus typed extra services registered by modules.
 pub struct Services {
     pub database: Arc<GameDatabase>,
     pub map: Arc<MapDef>,
-    extras: HashMap<TypeId, Box<dyn Any + Send>>,
+    extras: TypeMap<Box<dyn Any + Send>>,
 }
 
 impl Services {
@@ -25,7 +25,7 @@ impl Services {
         Self {
             database,
             map,
-            extras: HashMap::new(),
+            extras: TypeMap::default(),
         }
     }
 

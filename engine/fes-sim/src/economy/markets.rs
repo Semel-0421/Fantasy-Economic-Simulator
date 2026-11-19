@@ -88,6 +88,21 @@ impl MarketStore {
             .map(|i| start + i)
     }
 
+    /// The cells of the four grades of the base good `base` (grade zero's id) in `market`, by one
+    /// search: the sorted cells of the grades sit side by side.
+    pub fn grade_cells(&self, market: usize, base: i32) -> [Option<usize>; 4] {
+        let start = self.market_cell_start[market] as usize;
+        let end = start + self.market_cell_count[market] as usize;
+        let goods = &self.cell_good[start..end];
+        let mut out = [None; 4];
+        let mut i = goods.partition_point(|&g| g < base);
+        while i < goods.len() && goods[i] < base + 4 {
+            out[(goods[i] - base) as usize] = Some(start + i);
+            i += 1;
+        }
+        out
+    }
+
     pub fn carries(&self, market: usize, good: i32) -> bool {
         self.try_find_cell(market, good).is_some()
     }

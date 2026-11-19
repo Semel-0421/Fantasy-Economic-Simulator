@@ -273,12 +273,9 @@ fn print_table(s: &Stats, facilities: usize) {
 /// it, so the table stays honest while the planner rules on it. Everything else is asserted:
 /// year-1 bankruptcies under 10%, bread, clothes and hand tools traded every year.
 ///
-/// Baseline 06b67b2 (seeds 1/2/3): worst later-year bankruptcies 10.3/17.6/9.4%
-/// (limit 20%), year-1 0/0/0%, carts by year 5 579/569/240; these are asserted.
-/// Only year-3 price convergence remains OPEN: 95/98/96 of 140 entries
-/// (67.9/70.0/68.6%, target 80%). Final-review fixes: worst later-year
-/// 11.8/14.6/14.2%, year-1 still 0/0/0%, carts by year 5 521/388/219.
-/// Price convergence improves to 100/100/98 of 140 (71.4/71.4/70.0%), still OPEN.
+/// Asserted: worst later-year bankruptcies 11.8/14.6/14.2% (limit 20%), year-1 0/0/0%, carts by
+/// year 5 521/388/219. Only year-3 price convergence remains OPEN: 100/100/98 of 140 entries
+/// (71.4/71.4/70.0%, target 80%).
 const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]

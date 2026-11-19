@@ -22,6 +22,7 @@ pub mod schedule;
 pub mod simulation;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod type_map;
 pub mod views;
 pub mod world;
 

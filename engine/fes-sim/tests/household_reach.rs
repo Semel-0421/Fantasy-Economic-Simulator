@@ -453,3 +453,44 @@ fn slow_ancestor_never_keeps_payment_for_undelivered_units() {
         );
     }
 }
+
+/// The counterpart of the test above: on the slow tier's own due turn the village's households do
+/// reach the seller, every paid unit leaves its shelf, and money is conserved.
+#[test]
+fn slow_ancestor_sells_to_the_village_on_its_due_turn() {
+    for level in [
+        WorldLevel::Region,
+        WorldLevel::Nation,
+        WorldLevel::Continent,
+    ] {
+        let mut sim = build_sample(&[]);
+        let s = setup(&sim);
+        sim.context_mut().services.get_mut::<NodeTable>().level[s.city] = level as u8;
+        let due_turn = (0..8)
+            .find(|&t| {
+                sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn = t;
+                sim.context().is_due(level)
+            })
+            .expect("a due turn within the slowest period");
+        sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn = due_turn;
+        isolate(&mut sim, &s, 0);
+        only_the_good(&mut sim, &s);
+        let before = stock(&sim, s.city_cell);
+        let money: Vec<_> = (0..common::continent_count(&sim))
+            .map(|c| common::continent_money(&sim, c))
+            .collect();
+        let turn = one_turn(&mut sim, &s);
+        let after: Vec<_> = (0..common::continent_count(&sim))
+            .map(|c| common::continent_money(&sim, c))
+            .collect();
+        assert_eq!(money, after, "reach settlement conserves money: {level:?}");
+        assert!(
+            turn.sold[s.city] > 0 && turn.paid[s.city] > 0,
+            "the village reaches the slow seller on its due turn: {level:?}"
+        );
+        assert!(
+            before - stock(&sim, s.city_cell) >= turn.sold[s.city],
+            "every paid unit leaves the shelf: {level:?}"
+        );
+    }
+}

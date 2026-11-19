@@ -23,6 +23,11 @@ use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::collections::HashSet;
 
+/// Hash key of a (from cell, to cell) pair, for the set of routes already under contract.
+fn route_key(from: i32, to: i32) -> i64 {
+    refuse_key(from, to)
+}
+
 /// C# `FinanceOrder.Contracts`.
 pub const ORDER: i32 = sim_order::LATE + 26;
 const WEEKS_PER_YEAR: i32 = 52;
@@ -143,7 +148,16 @@ impl System for ContractSystem {
             demand: DemandParams::from_config(&db.config),
             seed,
             turn,
+            contracted: HashSet::new(),
+            scan: None,
         };
+        {
+            let table = s.world.get::<ContractTable>();
+            for r in 0..table.count() {
+                s.contracted
+                    .insert(route_key(table.from_cell[r], table.to_cell[r]));
+            }
+        }
         for n in 0..s.banks.nation_count(s.nodes) {
             let mut k = 0;
             while k < db.config.contracts_per_nation && s.sign(n) {
@@ -240,6 +254,37 @@ struct Signer<'a> {
     demand: DemandParams,
     seed: u64,
     turn: i32,
+    /// Routes under contract: the table's rows at the start of the run plus every row signed since.
+    contracted: HashSet<i64>,
+    /// The nation's gap candidates, built by its first scan and reused by the rest of its signs.
+    scan: Option<GapScan>,
+}
+
+/// One sell-side cell with stock, in scan order.
+struct GapGroup {
+    from_node: i32,
+    from_cell: usize,
+    good: usize,
+    price: i64,
+    /// `anchor - price` of the sell cell: the scan skips the group when it cannot beat the best.
+    reach: i64,
+}
+
+/// A buy-side cell of a good that is short of stock, in the order of the nation's nodes.
+struct GapTarget {
+    node: i32,
+    cell: usize,
+    /// The settled price there.
+    price: i64,
+    /// `weekly_demand >= 2`, computed on first need (it is pure within a signing run).
+    demand_ok: Option<bool>,
+}
+
+struct GapScan {
+    nation: i32,
+    groups: Vec<GapGroup>,
+    /// By good: its buy-side cells, built when a scan first reaches a group selling the good.
+    targets: Vec<Option<Vec<GapTarget>>>,
 }
 
 impl Signer<'_> {
@@ -314,6 +359,8 @@ impl Signer<'_> {
             .mul_int(i64::from(t.quantity) * t.unit * i64::from(t.term));
         pay(self.world, buyer, -deposit);
         pay(self.world, seller, deposit);
+        self.contracted
+            .insert(route_key(route.from_cell, route.to_cell));
         // Delivery runs before signing, so the first week is next turn.
         self.world.get_mut::<ContractTable>().add(NewContract {
             seller,
@@ -354,63 +401,123 @@ impl Signer<'_> {
             .chance_permille(self.db.config.licensed_merchant_permille)
     }
 
-    fn widest_gap(&self, nation: i32) -> Option<ContractRoute> {
-        let purses = self.world.get::<PurseState>();
-        let nodes = &purses.nation_nodes[nation as usize];
-        let markets = self.markets();
+    /// The widest gap in the nation: the first candidate, in the order of the nation's nodes and
+    /// their cells, that beats every earlier one. The candidates depend only on prices, stocks and
+    /// forecasts, which signing does not change, so the first scan builds them and later scans
+    /// only re-apply the contracted and refused sets.
+    fn widest_gap(&mut self, nation: i32) -> Option<ContractRoute> {
+        let mut scan = match self.scan.take() {
+            Some(scan) if scan.nation == nation => scan,
+            _ => self.build_gap_scan(nation),
+        };
         let mut best_gap = 0i64;
         let mut route = ContractRoute::default();
-        for &a in nodes {
-            let start = markets.market_cell_start[a as usize] as usize;
-            let end = start + markets.market_cell_count[a as usize] as usize;
-            let min = self.db.config.contract_min_stock;
-            for c in (start..end).filter(|&c| markets.stock[c] >= min) {
-                self.widest_gap_from(a, c, nodes, &mut best_gap, &mut route);
+        for gi in 0..scan.groups.len() {
+            let g = &scan.groups[gi];
+            if g.reach <= best_gap {
+                continue;
             }
+            if scan.targets[g.good].is_none() {
+                scan.targets[g.good] = Some(self.gap_targets(nation, g.good as i32));
+            }
+            let g = &scan.groups[gi];
+            let targets = scan.targets[g.good].as_mut().expect("built above");
+            self.best_in_group(g, targets, &mut best_gap, &mut route);
         }
+        self.scan = Some(scan);
         (best_gap > 0).then_some(route)
     }
 
-    fn widest_gap_from(
+    /// Applies one sell-side cell's targets, in order, to the best gap and route so far.
+    fn best_in_group(
         &self,
-        a: i32,
-        c: usize,
-        nodes: &[i32],
+        g: &GapGroup,
+        targets: &mut [GapTarget],
         best_gap: &mut i64,
         route: &mut ContractRoute,
     ) {
-        let markets = self.markets();
-        if self.anchor_of(a, c) - i64::from(markets.price[c]) <= *best_gap {
-            return;
-        }
-        let good = markets.cell_good[c];
-        for &b in nodes {
-            if a == b {
-                continue;
+        for e in targets {
+            let gap = e.price - g.price;
+            if self.beats(g, e, gap, *best_gap) {
+                *best_gap = gap;
+                *route = ContractRoute {
+                    from_cell: g.from_cell as i32,
+                    to_cell: e.cell as i32,
+                    from_node: g.from_node,
+                    to_node: e.node,
+                };
             }
+        }
+    }
+
+    /// Whether the pair, with this gap, replaces the best so far: it is wider, is not under
+    /// contract or refused, and the buying market takes at least two units a week.
+    fn beats(&self, g: &GapGroup, e: &mut GapTarget, gap: i64, best_gap: i64) -> bool {
+        if e.node == g.from_node
+            || gap <= best_gap
+            || self
+                .contracted
+                .contains(&route_key(g.from_cell as i32, e.cell as i32))
+            || self
+                .sys
+                .refused
+                .contains(&refuse_key(g.from_cell as i32, e.cell as i32))
+        {
+            return false;
+        }
+        *e.demand_ok
+            .get_or_insert_with(|| self.weekly_demand(e.node, e.cell) >= 2)
+    }
+
+    fn build_gap_scan(&self, nation: i32) -> GapScan {
+        let purses = self.world.get::<PurseState>();
+        let nodes = &purses.nation_nodes[nation as usize];
+        let markets = self.markets();
+        let min = self.db.config.contract_min_stock;
+        let mut groups = Vec::new();
+        for &a in nodes {
+            let start = markets.market_cell_start[a as usize] as usize;
+            let end = start + markets.market_cell_count[a as usize] as usize;
+            for c in (start..end).filter(|&c| markets.stock[c] >= min) {
+                groups.push(GapGroup {
+                    from_node: a,
+                    from_cell: c,
+                    good: markets.cell_good[c] as usize,
+                    price: i64::from(markets.price[c]),
+                    reach: self.anchor_of(a, c) - i64::from(markets.price[c]),
+                });
+            }
+        }
+        let mut targets = Vec::new();
+        targets.resize_with(markets.good_base_price.len(), || None);
+        GapScan {
+            nation,
+            groups,
+            targets,
+        }
+    }
+
+    /// The nation's cells of `good` that are short of stock, in node order, with settled prices.
+    fn gap_targets(&self, nation: i32, good: i32) -> Vec<GapTarget> {
+        let purses = self.world.get::<PurseState>();
+        let markets = self.markets();
+        let min = self.db.config.contract_min_stock;
+        let mut out = Vec::new();
+        for &b in &purses.nation_nodes[nation as usize] {
             let Some(d) = markets.try_find_cell(b as usize, good) else {
                 continue;
             };
-            let gap = self.settled_price(b, d) - i64::from(markets.price[c]);
-            if gap <= *best_gap
-                || markets.stock[d] >= self.db.config.contract_min_stock
-                || self.contracted(c as i32, d as i32)
-            {
+            if markets.stock[d] >= min {
                 continue;
             }
-            if self.sys.refused.contains(&refuse_key(c as i32, d as i32))
-                || self.weekly_demand(b, d) < 2
-            {
-                continue;
-            }
-            *best_gap = gap;
-            *route = ContractRoute {
-                from_cell: c as i32,
-                to_cell: d as i32,
-                from_node: a,
-                to_node: b,
-            };
+            out.push(GapTarget {
+                node: b,
+                cell: d,
+                price: self.settled_price(b, d),
+                demand_ok: None,
+            });
         }
+        out
     }
 
     /// C# `AgreeTerms`: none when no terms suit both sides.
@@ -448,11 +555,6 @@ impl Signer<'_> {
             unit,
             term,
         })
-    }
-
-    fn contracted(&self, from: i32, to: i32) -> bool {
-        let c = self.world.get::<ContractTable>();
-        (0..c.count()).any(|r| c.from_cell[r] == from && c.to_cell[r] == to)
     }
 
     /// The group making the good there, else the richest merchant based there.
@@ -517,3 +619,7 @@ impl Signer<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "contract_system_tests.rs"]
+mod tests;

@@ -78,7 +78,7 @@ export const fr = {
   "guide.your-purse": "Votre bourse",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Voici vos pièces. Faites-les fructifier en achetant bon marché et en vendant cher.",
   "guide.the-market": "Le marché",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Les prix affichés sont ceux du jour. Achetez le grain bon marché : choisissez-le, fixez une quantité et appuyez sur Acheter.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Les prix affichés sont ceux du jour. Achetez les fruits et légumes bon marché : choisissez-les, fixez une quantité et appuyez sur Acheter.",
   "guide.choose-where-to-sell": "Choisissez où vendre",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Touchez une ville pour voir ses routes. Les gardes et l'assurance protègent votre charrette contre une redevance.",
   "guide.end-your-week": "Terminez votre semaine",

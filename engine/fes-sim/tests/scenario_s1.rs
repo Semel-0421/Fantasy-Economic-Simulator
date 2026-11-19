@@ -13,35 +13,37 @@ const TOWN: &str = "k0n0r0c1";
 const REGION: &str = "k0n0r0";
 /// The contract's destination: a town two weeks past the region.
 const DEST: &str = "k0n0r0c0";
-const ORDER: i32 = 30;
+const ORDER: i32 = 6;
+/// Produce bought in the village and sold in the town.
+const PRODUCE: i32 = 75;
 
 fn s1() -> Simulation {
     start(def("s1_first_venture"))
 }
 
-/// Grain and the contract's fibre bought in the village, the grain sold in the town; the order
-/// accepted there. Returns the events so far.
+/// Grain bought in the village and sold in the town, the order accepted there and its hand tools
+/// bought in the town. Returns the events so far.
 fn to_the_contract(sim: &mut Simulation) -> Vec<E> {
-    let grain = good(sim, "grain");
-    let fibre = good(sim, "fibre");
+    let produce = good(sim, "produce");
+    let tools = good(sim, "hand_tools");
     let mut ev = Vec::new();
-    buy(sim, grain, 30);
-    buy(sim, fibre, ORDER);
+    buy(sim, produce, PRODUCE);
     go(sim, TOWN, false, false);
     ev.extend(week(sim));
     arrive(sim, &mut ev);
-    assert_eq!(held(sim, grain), 30);
+    assert_eq!(held(sim, produce), PRODUCE);
     assert!(
         dialogs(&ev).iter().any(|d| d.0 == "offer"),
         "offer at the town"
     );
     sim.accept_contract("order").expect("accept");
-    until_traders_pay(sim, grain, &mut ev);
-    sell(sim, grain, 30);
+    until_traders_pay(sim, produce, &mut ev);
+    sell(sim, produce, PRODUCE);
+    buy(sim, tools, ORDER);
     go(sim, REGION, false, false);
     ev.extend(week(sim));
     arrive(sim, &mut ev);
-    assert_eq!(held(sim, fibre), ORDER);
+    assert_eq!(held(sim, tools), ORDER);
     ev
 }
 
@@ -60,7 +62,6 @@ fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, 
 }
 
 #[test]
-#[ignore = "economy-flow plan: S1 is retuned in Task 9"]
 fn golden_path_reaches_three_times_the_starting_coins() {
     let mut sim = s1();
     assert_eq!(coins(&sim), 500);
@@ -123,15 +124,14 @@ fn ignoring_everything_ends_with_an_honest_statement() {
 }
 
 #[test]
-#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
-    // Fibre bought and sold back in the village at the start (the traders have money in week 0):
+    // Grain bought and sold back in the village at the start (the traders have money in week 0):
     // the market's offer is below what was paid.
     let mut sim = s1();
-    let fibre = good(&sim, "fibre");
-    buy(&mut sim, fibre, 10);
-    sell(&mut sim, fibre, 5);
-    sell(&mut sim, fibre, 5);
+    let produce = good(&sim, "produce");
+    buy(&mut sim, produce, 10);
+    sell(&mut sim, produce, 5);
+    sell(&mut sim, produce, 5);
     let ev = week(&mut sim);
     let trades: Vec<_> = ev
         .iter()
@@ -150,10 +150,9 @@ fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
 }
 
 #[test]
-#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn unprotected_the_raid_takes_half_the_cargo() {
     let mut sim = s1();
-    let fibre = good(&sim, "fibre");
+    let tools = good(&sim, "hand_tools");
     to_the_contract(&mut sim);
     let (_, encounter) = raided_trip(&mut sim, false, false);
     let E::TripEncounter(x) = encounter else {
@@ -161,7 +160,7 @@ fn unprotected_the_raid_takes_half_the_cargo() {
     };
     assert_eq!(x.loss, LOSS_CARGO);
     assert!(x.loss_value > 0 && x.refund == 0, "{x:?}");
-    assert_eq!(held(&sim, fibre), ORDER / 2);
+    assert_eq!(held(&sim, tools), ORDER / 2);
     week(&mut sim);
     assert!(
         !sim.scenario_contracts()[0].delivered,
@@ -172,7 +171,6 @@ fn unprotected_the_raid_takes_half_the_cargo() {
 }
 
 #[test]
-#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn insured_the_raid_is_refunded_eighty_percent() {
     let mut sim = s1();
     to_the_contract(&mut sim);
@@ -188,15 +186,14 @@ fn insured_the_raid_is_refunded_eighty_percent() {
 }
 
 #[test]
-#[ignore = "economy-flow plan: village raws sell at the town (8b), S1 is retuned in Task 9"]
 fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
-    // Only grain is bought at the start; the order is offered in the town, so the fibre is fetched
-    // from the village afterwards (one week back) and carried the long way round.
+    // Only produce is bought at the start; the order is offered in the town, and the player waits a
+    // week there before buying the tools and carrying them on.
     let mut sim = s1();
-    let grain = good(&sim, "grain");
-    let fibre = good(&sim, "fibre");
+    let produce = good(&sim, "produce");
+    let tools = good(&sim, "hand_tools");
     let mut ev = Vec::new();
-    buy(&mut sim, grain, 30);
+    buy(&mut sim, produce, PRODUCE);
     go(&mut sim, TOWN, false, false);
     ev.extend(week(&mut sim));
     arrive(&mut sim, &mut ev);
@@ -205,17 +202,13 @@ fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
         "offer at the town"
     );
     sim.accept_contract("order").expect("accept");
-    until_traders_pay(&mut sim, grain, &mut ev);
-    sell(&mut sim, grain, 30);
-    go(&mut sim, VILLAGE, false, false);
+    until_traders_pay(&mut sim, produce, &mut ev);
+    sell(&mut sim, produce, PRODUCE);
+    ev.extend(week(&mut sim));
+    buy(&mut sim, tools, ORDER);
+    go(&mut sim, REGION, false, false);
     ev.extend(week(&mut sim));
     arrive(&mut sim, &mut ev);
-    buy(&mut sim, fibre, ORDER);
-    for to in [TOWN, REGION] {
-        go(&mut sim, to, false, false);
-        ev.extend(week(&mut sim));
-        arrive(&mut sim, &mut ev);
-    }
     go(&mut sim, DEST, true, true);
     ev.extend(week(&mut sim));
     arrive(&mut sim, &mut ev);

@@ -78,7 +78,7 @@ export const vi = {
   "guide.your-purse": "Túi tiền của bạn",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Đây là số xu của bạn. Hãy làm chúng sinh sôi bằng cách mua rẻ, bán đắt.",
   "guide.the-market": "Chợ",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Giá ở đây là giá hôm nay. Hãy mua ngũ cốc rẻ ở đây: chọn hàng, đặt số lượng rồi nhấn Mua.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Giá ở đây là giá hôm nay. Hãy mua trái cây và rau củ rẻ ở đây: chọn hàng, đặt số lượng rồi nhấn Mua.",
   "guide.choose-where-to-sell": "Chọn nơi để bán",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Chạm vào một thị trấn để xem các tuyến đường. Lính hộ tống và bảo hiểm sẽ bảo vệ xe hàng của bạn với một khoản phí.",
   "guide.end-your-week": "Kết thúc tuần",

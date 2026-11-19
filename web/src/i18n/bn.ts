@@ -78,7 +78,7 @@ export const bn = {
   "guide.your-purse": "আপনার থলি",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "এগুলো আপনার কয়েন। সস্তায় কিনে আর বেশি দামে বেচে এগুলো বাড়ান।",
   "guide.the-market": "বাজার",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "এখানকার দাম আজকের। এখানকার সস্তা শস্য কিনুন: সেটি বেছে নিন, পরিমাণ ঠিক করুন আর কিনুন চাপুন।",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "এখানকার দাম আজকের। এখানকার সস্তা ফলমূল ও সবজি কিনুন: সেটি বেছে নিন, পরিমাণ ঠিক করুন আর কিনুন চাপুন।",
   "guide.choose-where-to-sell": "কোথায় বেচবেন বেছে নিন",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "কোনো শহরে ট্যাপ করে তার রুট দেখুন। প্রহরী ও বিমা ফি নিয়ে আপনার গাড়িকে রক্ষা করে।",
   "guide.end-your-week": "আপনার সপ্তাহ শেষ করুন",

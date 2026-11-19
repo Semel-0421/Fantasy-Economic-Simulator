@@ -78,7 +78,7 @@ export const te = {
   "guide.your-purse": "మీ నాణేల సంచి",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "ఇవి మీ నాణేలు. చౌకగా కొని ఎక్కువకు అమ్మి వాటిని పెంచండి.",
   "guide.the-market": "మార్కెట్",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "ఇక్కడ చూపిన ధరలు నేటివి. చౌకగా ఉన్న ధాన్యం కొనండి: దాన్ని ఎంచుకుని, పరిమాణం పెట్టి కొనండి నొక్కండి.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "ఇక్కడ చూపిన ధరలు నేటివి. చౌకగా ఉన్న పండ్లు, కూరగాయలు కొనండి: వాటిని ఎంచుకుని, పరిమాణం పెట్టి కొనండి నొక్కండి.",
   "guide.choose-where-to-sell": "ఎక్కడ అమ్మాలో ఎంచుకోండి",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "మార్గాలు చూడటానికి ఒక పట్టణాన్ని తాకండి. కాపలా, బీమా రుసుముతో మీ బండిని కాపాడతాయి.",
   "guide.end-your-week": "మీ వారాన్ని ముగించండి",

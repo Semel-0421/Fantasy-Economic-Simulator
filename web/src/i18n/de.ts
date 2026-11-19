@@ -78,7 +78,7 @@ export const de = {
   "guide.your-purse": "Dein Geldbeutel",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Das sind deine Münzen. Vermehre sie, indem du günstig kaufst und teuer verkaufst.",
   "guide.the-market": "Der Markt",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Die Preise hier sind die von heute. Kaufe hier das günstige Getreide: Wähle es aus, lege eine Menge fest und drücke auf Kaufen.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Die Preise hier sind die von heute. Kaufe hier das günstige Obst und Gemüse: Wähle es aus, lege eine Menge fest und drücke auf Kaufen.",
   "guide.choose-where-to-sell": "Wähle, wo du verkaufst",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Tippe auf eine Stadt, um ihre Routen zu sehen. Wachen und Versicherung schützen deinen Karren gegen Gebühr.",
   "guide.end-your-week": "Beende deine Woche",

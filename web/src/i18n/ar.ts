@@ -78,7 +78,7 @@ export const ar = {
   "guide.your-purse": "محفظتك",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "هذه عملاتك. نمِّها بالشراء بسعر رخيص والبيع بسعر غالٍ.",
   "guide.the-market": "السوق",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "الأسعار هنا هي أسعار اليوم. اشترِ الحبوب الرخيصة هنا: اخترها، وحدّد الكمية واضغط شراء.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "الأسعار هنا هي أسعار اليوم. اشترِ الخضروات والفواكه الرخيصة هنا: اخترها، وحدّد الكمية واضغط شراء.",
   "guide.choose-where-to-sell": "اختر أين تبيع",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "اضغط على بلدة لترى طرقها. يحمي الحرس والتأمين عربتك مقابل رسوم.",
   "guide.end-your-week": "أنهِ أسبوعك",

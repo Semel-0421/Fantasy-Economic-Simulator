@@ -12,7 +12,7 @@ use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
 /// The way abroad and, reversed, back.
-const ROUTE: [&str; 6] = ["k0n0r0c1", "k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
+const ROUTE: [&str; 5] = ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
 const MARKET: &str = "k0n1r0c0";
 const CARGO: i32 = 12;
 const INTERNATIONAL: i32 = -1;
@@ -27,9 +27,9 @@ fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
     arrive(sim, ev);
 }
 
-/// Trade licence and CARGO salt bought at home, then the trip to k0n1.
+/// Trade licence and CARGO jewellery bought at home, then the trip to k0n1.
 fn abroad(sim: &mut Simulation, protected: bool, ev: &mut Vec<E>) -> i32 {
-    let g = good(sim, "salt");
+    let g = good(sim, "solith_jewellery");
     order(
         sim,
         Box::new(BuyTradeLicense {
@@ -51,7 +51,6 @@ fn refused(r: CommandResult) -> String {
 }
 
 #[test]
-#[ignore = "economy-flow plan 8d: salt is no longer licensed in the abroad nation after the catalogue retune; S3 is retuned in Task 9"]
 fn golden_path_sells_abroad_under_licence() {
     let mut sim = s3();
     assert_eq!(coins(&sim), 30_000);
@@ -83,10 +82,10 @@ fn golden_path_sells_abroad_under_licence() {
 #[test]
 fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     let mut sim = s3();
-    let g = good(&sim, "salt");
+    let g = good(&sim, "solith_jewellery");
     buy(&mut sim, g, CARGO);
     let mut ev = Vec::new();
-    for to in &ROUTE[..3] {
+    for to in &ROUTE[..2] {
         let leave = Travel {
             destination: node(&sim, to),
             guards: false,
@@ -111,7 +110,6 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
 }
 
 #[test]
-#[ignore = "economy-flow plan 8d: salt is no longer licensed in the abroad nation after the catalogue retune; S3 is retuned in Task 9"]
 fn without_the_foreign_licence_the_sale_is_refused() {
     let mut sim = s3();
     let mut ev = Vec::new();

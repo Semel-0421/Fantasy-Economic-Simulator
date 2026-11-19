@@ -78,7 +78,7 @@ export const ru = {
   "guide.your-purse": "Ваш кошелёк",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Это ваши монеты. Приумножайте их: покупайте дёшево, продавайте дорого.",
   "guide.the-market": "Рынок",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Здесь цены на сегодня. Купите дешёвое зерно: выберите его, задайте количество и нажмите «Купить».",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Здесь цены на сегодня. Купите дешёвые овощи и фрукты: выберите их, задайте количество и нажмите «Купить».",
   "guide.choose-where-to-sell": "Выберите, где продавать",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Коснитесь города, чтобы увидеть маршруты. Охрана и страховка защитят вашу телегу за плату.",
   "guide.end-your-week": "Завершите неделю",

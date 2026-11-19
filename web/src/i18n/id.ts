@@ -78,7 +78,7 @@ export const id = {
   "guide.your-purse": "Dompetmu",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Ini koinmu. Kembangkan dengan membeli murah dan menjual mahal.",
   "guide.the-market": "Pasar",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Harga di sini adalah harga hari ini. Beli biji-bijian yang murah di sini: pilih, tentukan jumlah, lalu tekan Beli.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Harga di sini adalah harga hari ini. Beli buah dan sayuran yang murah di sini: pilih, tentukan jumlah, lalu tekan Beli.",
   "guide.choose-where-to-sell": "Pilih tempat menjual",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Ketuk sebuah kota untuk melihat rutenya. Pengawal dan asuransi melindungi gerobakmu dengan biaya.",
   "guide.end-your-week": "Akhiri minggumu",

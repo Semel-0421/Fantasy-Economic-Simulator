@@ -78,7 +78,7 @@ export const ta = {
   "guide.your-purse": "உங்கள் பணப்பை",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "இவை உங்கள் நாணயங்கள். மலிவாக வாங்கி விலை உயர்வாக விற்று அவற்றைப் பெருக்குங்கள்.",
   "guide.the-market": "சந்தை",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "இங்குள்ள விலைகள் இன்றையவை. மலிவான தானியத்தை வாங்குங்கள்: அதைத் தேர்ந்து, அளவை அமைத்து வாங்கு என்பதை அழுத்துங்கள்.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "இங்குள்ள விலைகள் இன்றையவை. மலிவான பழங்களையும் காய்கறிகளையும் வாங்குங்கள்: அவற்றைத் தேர்ந்து, அளவை அமைத்து வாங்கு என்பதை அழுத்துங்கள்.",
   "guide.choose-where-to-sell": "எங்கு விற்பது என்பதைத் தேர்ந்தெடுங்கள்",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "வழித்தடங்களைக் காண ஒரு ஊரைத் தொடுங்கள். காவலர்களும் காப்பீடும் கட்டணத்துடன் உங்கள் வண்டியைப் பாதுகாக்கும்.",
   "guide.end-your-week": "உங்கள் வாரத்தை முடியுங்கள்",

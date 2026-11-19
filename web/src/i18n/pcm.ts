@@ -78,7 +78,7 @@ export const pcm = {
   "guide.your-purse": "Your purse",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Na your coins be this. Make dem plenty by buying cheap and selling dear.",
   "guide.the-market": "The market",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Na today price dey here. Buy the cheap grain here: pick am, set how many and press Buy.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Na today price dey here. Buy the cheap fruit and vegetable here: pick dem, set how many and press Buy.",
   "guide.choose-where-to-sell": "Choose where you wan sell",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Tap one town to see the road dem. Guards and insurance dey protect your cart if you pay small money.",
   "guide.end-your-week": "Finish your week",

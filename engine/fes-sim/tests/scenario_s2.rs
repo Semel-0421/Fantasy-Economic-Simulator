@@ -10,7 +10,7 @@ use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
-const WORKSHOP: i32 = 135;
+const WORKSHOP: i32 = 403;
 const NATION: i32 = -1;
 
 fn s2() -> Simulation {
@@ -24,7 +24,7 @@ fn until(sim: &mut Simulation, w: i32, all: &mut Vec<E>) {
     }
 }
 
-/// The toolsmith's group has 1,000 coins, so on the rumour it buys back only a few shares at a time
+/// The toolsmith's group has little cash, so on the rumour it buys back only a few shares at a time
 /// (the preview refuses 49, accepts about 8): the golden path holds as many as it can sell in one week.
 const GOLDEN_SHARES: i32 = 6;
 
@@ -58,20 +58,18 @@ fn paid(events: &[E], id: &str) -> i64 {
         .map_or(0, |d| d.1)
 }
 
-/// The scenario file names the workshop by row; the row must still be the toolsmith in k0n0r1c0.
+/// The scenario file names the workshop by row; the row must still be the toolsmith in k0n0r1c3.
 #[test]
-#[ignore = "economy-flow plan: the toolsmith is not core-only (8c), so its row moved; S2 is retuned in Task 9"]
 fn workshop_row_is_the_toolsmith_in_its_town() {
     let sim = s2();
     let row = WORKSHOP as usize;
     let table = sim.world().get::<FacilityTable>();
     let def = &sim.context().services.database.facilities[table.def_index[row] as usize];
     assert_eq!(def.key, "toolsmith");
-    assert_eq!(table.node[row], node(&sim, "k0n0r1c0"));
+    assert_eq!(table.node[row], node(&sim, "k0n0r1c3"));
 }
 
 #[test]
-#[ignore = "economy-flow plan: village raws sell at the town (8b), S2 is retuned in Task 9"]
 fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
     let mut sim = s2();
     assert_eq!(coins(&sim), 10_000);
@@ -128,7 +126,6 @@ fn scheduled_decisions_are_never_more_than_three_weeks_apart() {
 }
 
 #[test]
-#[ignore = "economy-flow plan: S2 is retuned in Task 9"]
 fn holding_through_the_losses_gives_back_the_gain() {
     let mut sim = s2();
     let mut ev = Vec::new();

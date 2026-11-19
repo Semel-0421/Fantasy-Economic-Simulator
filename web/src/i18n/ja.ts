@@ -78,7 +78,7 @@ export const ja = {
   "guide.your-purse": "あなたの財布",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "あなたのコインです。安く買って高く売って増やしましょう。",
   "guide.the-market": "市場",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "ここの価格は本日のものです。安い穀物を買いましょう。品物を選び、数量を決めて「買う」を押します。",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "ここの価格は本日のものです。安い青果を買いましょう。品物を選び、数量を決めて「買う」を押します。",
   "guide.choose-where-to-sell": "売る場所を選ぶ",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "町をタップするとルートが表示されます。護衛と保険は、料金を払えば荷車を守ってくれます。",
   "guide.end-your-week": "一週間を終える",

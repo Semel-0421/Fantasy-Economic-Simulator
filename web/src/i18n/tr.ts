@@ -78,7 +78,7 @@ export const tr = {
   "guide.your-purse": "Kesen",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Bunlar senin sikkelerin. Ucuza alıp pahalıya satarak çoğalt.",
   "guide.the-market": "Pazar",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Buradaki fiyatlar bugünün fiyatları. Ucuz tahılı burada al: seç, miktarı belirle ve Al düğmesine bas.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Buradaki fiyatlar bugünün fiyatları. Ucuz meyve ve sebzeyi burada al: seç, miktarı belirle ve Al düğmesine bas.",
   "guide.choose-where-to-sell": "Nerede satacağını seç",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Rotalarını görmek için bir kasabaya dokun. Muhafızlar ve sigorta, ücret karşılığında arabanı korur.",
   "guide.end-your-week": "Haftanı bitir",

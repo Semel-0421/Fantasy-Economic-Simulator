@@ -15,7 +15,7 @@ let url = '';
 const goldenTimeout = 15 * 60 * 1000;
 // Net profit of each golden run (the engine golden tests only require 1.3x the target); filled from the first run.
 const ERA_ONE_GOODS = readFileSync('../data/fullscale/goods.csv', 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).filter((line) => line.split(',')[3] === '1').length;
-const GOLDEN_S1 = 'Net profit 1,339 coins in 20 weeks', GOLDEN_S2 = 'Net profit 1,305 coins in 22 weeks', GOLDEN_S3 = 'Net profit 4,208 coins in 30 weeks';
+const GOLDEN_S1 = 'Net profit 2,482 coins in 20 weeks', GOLDEN_S2 = 'Net profit 1,339 coins in 22 weeks', GOLDEN_S3 = 'Net profit 4,620 coins in 30 weeks';
 
 beforeAll(async () => {
   server = await createServer({ server: { port: 4177, strictPort: true }, logLevel: 'error' });
@@ -44,8 +44,11 @@ class Player {
     const intro = (await this.page.textContent('#dialog')) ?? '';
     expect(await this.page.locator('.game[inert]').count()).toBe(1); // the game takes no input behind it
     await this.page.click('#dialog-ok');
-    if (await this.page.locator('#guide-skip').count()) await this.page.click('#guide-skip');
-    await this.page.waitForSelector('#deadline');
+    if (n === 1) {
+      await this.page.waitForSelector('#guide-skip'); // the first scenario's guide opens once the intro closes
+      await this.page.click('#guide-skip');
+    }
+    await this.page.waitForSelector('#deadline', { state: 'attached' }); // the goal tab is not the one shown on arrival
     const [map, goods] = (await this.page.evaluate(async () => {
       const g = (window as unknown as { __fesGame: Game }).__fesGame;
       return [await g.view('map'), await g.view('goods')];
@@ -220,29 +223,28 @@ describe('scenario golden paths', () => {
     expect(errors).toEqual([]);
   });
 
-  // economy-flow plan: scenarios are retuned in Task 9
-  it.skip('scenario 1: grain and fibre to town, the fibre order under guard, results, then scenario 2', async () => {
+  it('scenario 1: produce to town, the hand tools order under guard, results, then scenario 2', async () => {
     const { p, errors } = await player();
     expect(await p.open(1)).toContain('500 coins');
     expect(await p.page.textContent('#deadline')).toBe('Week 1 of 20 - 20 weeks left');
     expect(await p.page.textContent('#date')).toBe('Week 1 / 20'); // the header counts scenario weeks too
     expect(await p.page.locator('#save').count()).toBe(0); // scenarios never save
-    const grain = p.good('grain');
-    const fibre = p.good('fibre');
-    await p.trade('buy', grain, 30);
-    await p.trade('buy', fibre, 30);
+    const produce = p.good('produce');
+    const tools = p.good('hand_tools');
+    await p.trade('buy', produce, 75);
     await p.go('k0n0r0c1', false);
     const deadline = (await p.page.textContent('#deadline')) ?? '';
     expect(deadline.startsWith(`${(await p.page.textContent('#date'))!.replace(' / 20', '')} of 20`)).toBe(true);
-    expect(p.news.some((n) => n.includes('Deliver 30 crates of Fibre to Ashford by week 16.'))).toBe(true);
+    expect(p.news.some((n) => n.includes('Deliver 6 crates of Hand tools to Ashford by week 16.'))).toBe(true);
     await p.page.click('#tab-goal');
     await p.page.click('#accept-order');
     await p.page.waitForFunction(() => document.querySelector('#scenario-contracts')?.textContent?.includes('Accepted'));
-    await p.sellWhenTradersPay(grain, 30);
+    await p.sellWhenTradersPay(produce, 75);
+    await p.trade('buy', tools, 6);
     await p.go('k0n0r0', false);
     await p.go('k0n0r0c0', true);
     await p.week();
-    const delivered = p.page.locator('#objectives li', { hasText: 'Deliver the Fibre order' });
+    const delivered = p.page.locator('#objectives li', { hasText: 'Deliver the Hand tools order' });
     expect(await delivered.locator('.objective-mark.checked').count()).toBe(1);
     expect(await delivered.textContent()).toContain('Done, week');
     expect(p.news.some((n) => n.includes('Delivery complete. Promised 1500 coins; you received 1500 coins.'))).toBe(true);
@@ -257,14 +259,13 @@ describe('scenario golden paths', () => {
     expect(errors).toEqual([]);
   }, goldenTimeout);
 
-  // economy-flow plan: scenarios are retuned in Task 9
-  it.skip('scenario 2: shares before the orders, sold on the rumour, then bonds', async () => {
+  it('scenario 2: shares before the orders, sold on the rumour, then bonds', async () => {
     const { p, errors } = await player();
     await p.open(2);
-    await p.shares('buy', 135, 6);
+    await p.shares('buy', 403, 6);
     await p.until(7);
     expect(p.news.some((n) => n.includes('60 coins'))).toBe(true); // the dividend, paid on screen
-    await p.shares('sell', 135, 6);
+    await p.shares('sell', 403, 6);
     await p.until(9);
     const coins = await p.coins();
     expect(await p.bondsWithAllCoins()).toBe(Math.floor(coins / 100) * 100);
@@ -276,26 +277,25 @@ describe('scenario golden paths', () => {
     expect(errors).toEqual([]);
   }, goldenTimeout);
 
-  // economy-flow plan: scenarios are retuned in Task 9
-  it.skip('scenario 3: licences, the guarded trip abroad and the salt sold under licence', async () => {
+  it('scenario 3: licences, the guarded trip abroad and the jewellery sold under licence', async () => {
     const { p, errors } = await player();
     await p.open(3);
-    const g = p.good('salt');
+    const g = p.good('solith_jewellery');
     await p.page.click('#tab-finance');
     expect(await p.page.locator('#licence-good option').count()).toBeLessThanOrEqual(50);
-    expect(await p.page.locator('#licence-good option').first().textContent()).toBe('Salt');
+    expect(await p.page.locator('#licence-good option').first().textContent()).toBe('Solith jewellery');
     await p.page.setChecked('#licence-show-all', true);
     expect(await p.page.locator('#licence-good option').count()).toBe(ERA_ONE_GOODS); // the era-1 world loads only era-1 goods
     await p.page.setChecked('#licence-show-all', false);
     await p.licence();
     await p.trade('buy', g, 12);
-    for (const to of ['k0n0r0c1', 'k0n0r0', 'k0n0', 'k0', 'k0n1', 'k0n1r0', 'k0n1r0c0']) await p.go(to, true);
+    for (const to of ['k0n0r0', 'k0n0', 'k0', 'k0n1', 'k0n1r0', 'k0n1r0c0']) await p.go(to, true);
     await p.licence(g);
     for (let left = await p.held(g); left > 0; left = await p.held(g)) {
       await p.sellWhenTradersPay(g, left);
       await p.week();
     }
-    expect(await p.page.textContent('#licences-held')).toContain('Licence to sell Salt');
+    expect(await p.page.textContent('#licences-held')).toContain('Licence to sell Solith jewellery');
     expect(await p.page.textContent('#licences-held')).toContain('Halvesh');
     expect(await p.page.textContent('#licences-held')).toContain('expires week');
     expect(await p.finish(3000)).toBe(GOLDEN_S3);

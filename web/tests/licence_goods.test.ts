@@ -14,8 +14,8 @@ describe('licence goods', () => {
   it('offers at most 50 base goods initially and puts scenario 3 goods first', () => {
     const choices = licenceChoices(goods, csv, scenario, false);
     expect(choices.length).toBeLessThanOrEqual(50);
-    expect(choices[0]!.key).toBe('salt');
-    expect(choices[0]!.id).toBe(goods.find((good) => good.key === 'salt@mid')!.id);
+    expect(choices[0]!.key).toBe('solith_jewellery');
+    expect(choices[0]!.id).toBe(goods.find((good) => good.key === 'solith_jewellery@mid')!.id);
     const all = licenceChoices(goods, csv, scenario, true);
     expect(all).toHaveLength(98);
     expect(new Set(all.map((choice) => choice.key)).size).toBe(98);

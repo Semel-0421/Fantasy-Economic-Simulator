@@ -1,9 +1,11 @@
 // Scenario 2 (spec 5.4): indirect investment through shares and bonds. Played and tuned in
-// engine/fes-sim/tests/scenario_s2.rs. Facility 135 is a toolsmith in k0n0r1c0 owned by the nation
-// k0n0's company group. Facility rows depend on the seed, so the pair seed 10 and row 135 was
-// found by listing the seeded full-scale world's facility table with each row's facility type key
-// for seeds 1 to 60: it is a toolsmith in k0n0 whose 49 shares the starting 10,000 coins can buy
-// and whose share price answers to the scripted orders and losses. Issuer -1 is the nation k0n0.
+// engine/fes-sim/tests/scenario_s2.rs. Facility 403 is a toolsmith in k0n0r1c3 owned by the nation
+// k0n0's company group. Facility rows depend on the seed and the world's size, so the pair seed 10
+// and row 403 was found by listing the seeded living-start world's facility table with each row's
+// facility type key: it is the only toolsmith in its town, a level-1 workshop whose 49 shares (about
+// 130 coins each) the starting 10,000 coins can buy and whose share price answers to the scripted
+// orders and losses (the toolsmith in k0n0r1c0, row 276, is a level-3 firm whose shares cost
+// about 385 each). Issuer -1 is the nation k0n0.
 // Short selling needs a year of trading on the exchange, longer than this scenario, so it is not
 // part of it.
 (
@@ -14,26 +16,26 @@
     start_node: "k0n0r0c0",
     start_coins: 10000,
     weeks: 22,
-    warmup_weeks: 4,
+    warmup_weeks: 0,
     objectives: [
         (id: "first_thousand", text: "Earn 500 coins of net profit.", goal: NetProfit(500)),
         (id: "investor", text: "Earn 1,000 coins of net profit.", goal: NetProfit(1000)),
     ],
     events: [
         (id: "listing", trigger: Week(1), effects: [
-            Dialog("The tool workshop in k0n0r1c0 offers shares for about 105 coins each. A large order may be coming. Buy shares now, or keep your cash."),
+            Dialog("The tool workshop in k0n0r1c3 offers shares for about 130 coins each. A large order may be coming. Buy shares now, or keep your cash."),
         ]),
         (id: "orders", trigger: Week(3), effects: [
-            CompanyOrders(facility: 135, coins: 6000, text: "The k0n0r1c0 workshop has won 6,000 coins of orders. Its cash and share price rise."),
+            CompanyOrders(facility: 403, coins: 6000, text: "The k0n0r1c3 workshop has won 6,000 coins of orders. Its cash and share price rise."),
         ]),
         (id: "dividend", trigger: Week(5), effects: [
-            Dividend(facility: 135, per_share: 10, text: "The workshop pays 10 coins for each share you hold."),
+            Dividend(facility: 403, per_share: 10, text: "The workshop pays 10 coins for each share you hold."),
         ]),
         (id: "rumour", trigger: Week(7), effects: [
             Dialog("The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell your shares this week at the current price, or risk holding them."),
         ]),
         (id: "losses", trigger: Week(8), effects: [
-            CompanyNews(facility: 135, percent: 5, text: "The workshop has lost 95% of its cash. Its shares now mainly reflect the value of its buildings."),
+            CompanyNews(facility: 403, percent: 5, text: "The workshop has lost 95% of its cash. Its shares now mainly reflect the value of its buildings."),
         ]),
         (id: "bonds", trigger: Week(9), effects: [
             BondIssue(issuer: -1, text: "Buy k0n0 bonds at the bank: 4% annual interest paid weekly into your deposit, plus a special 8% coupon in week 17. Your final wealth counts bonds at face value."),

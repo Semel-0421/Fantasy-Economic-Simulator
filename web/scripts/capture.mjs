@@ -44,9 +44,9 @@ async function highlight(width, height, record) {
     await week();
     while ((await page.textContent('#where'))?.startsWith('Travelling')) await week();
   };
-  const sellWhenTradersPay = async (goodId) => { // a refused preview means wait a week, as the golden test does
+  const sellWhenTradersPay = async (goodId, quantity) => { // a refused preview means wait a week, as the golden test does
     for (let attempt = 0; attempt < 8; attempt++) {
-      if (await tradeGoods(page, 'sell', goodId, 30).then(() => true, (e) => { if (!String(e).includes('refused')) throw e; })) return;
+      if (await tradeGoods(page, 'sell', goodId, quantity).then(() => true, (e) => { if (!String(e).includes('refused')) throw e; })) return;
       await week();
     }
     throw new Error('the traders never had money');
@@ -60,20 +60,20 @@ async function highlight(width, height, record) {
     await page.click('#scenario-1'); await page.waitForSelector('#dialog', { timeout: 60000 }); await hold(6); await page.click('#dialog-ok');
     assert.equal(await page.locator('#guide').count(), 0, 'Guide must be disabled');
     await page.waitForSelector('#map canvas'); await still('map'); await hold(3);
-    const grain = await good('Grain'), fibre = await good('Fibre');
-    await tradeGoods(page, 'buy', grain, 30); await tradeGoods(page, 'buy', fibre, 30); await hold(3);
+    const produce = await good('Produce'), tools = await good('Hand tools');
+    await tradeGoods(page, 'buy', produce, 75); await hold(3);
     await go('k0n0r0c1', false); await hold(2);
     await page.click('#tab-goal'); await page.click('#accept-order');
     await page.waitForFunction(() => document.getElementById('scenario-contracts')?.textContent?.includes('Accepted'));
-    await sellWhenTradersPay(grain);
+    await sellWhenTradersPay(produce, 75); await tradeGoods(page, 'buy', tools, 6);
     await hold(3); await go('k0n0r0', false); await go('k0n0r0c0', true); await week();
-    await page.click('#tab-goal');
-    assert.equal(await page.locator('#objectives li', { hasText: 'Deliver the Fibre order' }).locator('.objective-mark.checked').count(), 1, 'Real contract must be delivered');
+    await page.click('#tab-goal'); await page.waitForSelector('#objectives li:has-text("Deliver the Hand tools order") .objective-mark.checked', { timeout: 10000 }).catch(() => {});
+    assert.equal(await page.locator('#objectives li', { hasText: 'Deliver the Hand tools order' }).locator('.objective-mark.checked').count(), 1, 'Real contract must be delivered');
     await hold(3);
     while (await week());
     await page.waitForSelector('#results');
     const score = await page.textContent('#score');
-    assert.equal(score, 'Net profit 1,339 coins in 20 weeks', 'Capture must match the real scenario golden');
+    assert.equal(score, 'Net profit 2,482 coins in 20 weeks', 'Capture must match the real scenario golden');
     await still('results');
     if (record) await delay(Math.max(0, 75000 - (performance.now() - started)));
     assert.deepEqual(errors, []);

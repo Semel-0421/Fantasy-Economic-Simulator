@@ -78,7 +78,7 @@ export const ur = {
   "guide.your-purse": "آپ کی تھیلی",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "یہ آپ کے سکے ہیں۔ سستا خرید کر اور مہنگا بیچ کر انہیں بڑھائیں۔",
   "guide.the-market": "منڈی",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "یہاں کی قیمتیں آج کی ہیں۔ یہاں سستا اناج خریدیں: اسے چنیں، مقدار طے کریں اور خریدیں دبائیں۔",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "یہاں کی قیمتیں آج کی ہیں۔ یہاں سستے پھل اور سبزیاں خریدیں: انہیں چنیں، مقدار طے کریں اور خریدیں دبائیں۔",
   "guide.choose-where-to-sell": "بیچنے کی جگہ چنیں",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "کسی قصبے پر ٹیپ کریں تاکہ اس کے راستے نظر آئیں۔ محافظ اور بیمہ فیس کے بدلے آپ کی گاڑی کو بچاتے ہیں۔",
   "guide.end-your-week": "اپنا ہفتہ ختم کریں",

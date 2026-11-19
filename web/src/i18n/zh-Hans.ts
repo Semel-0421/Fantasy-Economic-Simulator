@@ -78,7 +78,7 @@ export const zh_Hans = {
   "guide.your-purse": "你的钱袋",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "这是你的金币。低买高卖，让它们越来越多。",
   "guide.the-market": "市场",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "这里是今天的价格。买下便宜的谷物：选中它，设定数量，然后点“买入”。",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "这里是今天的价格。买下便宜的蔬果：选中它们，设定数量，然后点“买入”。",
   "guide.choose-where-to-sell": "选择卖货的地方",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "点一下城镇，查看它的路线。护卫和保险收费后可以保护你的货车。",
   "guide.end-your-week": "结束本周",

@@ -78,7 +78,7 @@ export const ko = {
   "guide.your-purse": "내 지갑",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "가진 코인이에요. 싸게 사서 비싸게 팔아 불리세요.",
   "guide.the-market": "시장",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "여기 가격은 오늘 시세예요. 이곳의 싼 곡물을 사세요: 고르고, 수량을 정하고, 매수를 누르세요.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "여기 가격은 오늘 시세예요. 이곳의 싼 과일과 채소를 사세요: 고르고, 수량을 정하고, 매수를 누르세요.",
   "guide.choose-where-to-sell": "팔 곳 정하기",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "마을을 누르면 경로가 보여요. 호위와 보험은 비용을 받고 수레를 지켜 줘요.",
   "guide.end-your-week": "한 주 마치기",

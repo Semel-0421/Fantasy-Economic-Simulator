@@ -78,7 +78,7 @@ export const ha = {
   "guide.your-purse": "Jakar kuɗinka",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Waɗannan tsabar kuɗinka ne. Ka ƙara su ta hanyar saya a araha da sayarwa a tsada.",
   "guide.the-market": "Kasuwa",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Farashin nan na yau ne. Saya hatsi mai araha a nan: zaɓe shi, saita adadi, sannan ka danna Saya.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Farashin nan na yau ne. Saya kayan lambu da 'ya'yan itace masu araha a nan: zaɓe su, saita adadi, sannan ka danna Saya.",
   "guide.choose-where-to-sell": "Zaɓi inda za ka sayar",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Taɓa gari don ganin hanyoyinsa. Masu tsaro da inshora suna kare amalankenka da kuɗi.",
   "guide.end-your-week": "Kammala makonka",

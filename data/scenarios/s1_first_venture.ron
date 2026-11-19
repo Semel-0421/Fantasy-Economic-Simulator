@@ -1,20 +1,20 @@
 // Scenario 1 (spec 5.3): trading basics. Played and tuned in engine/fes-sim/tests/scenario_s1.rs.
-// The contract good is {fibre}, not a tool: at era 1 the full-scale world makes no hand tools and
-// no market stocks them (checked after 4 and after 40 warm-up weeks), so a tool order could not be
-// filled. Village k0n0r0c1v2 (plains) holds grain, produce and fibre; the town k0n0r0c1 pays more.
+// The contract good is {hand_tools}, the catalogue's intended one. On the living start the town
+// k0n0r0c1 stocks ten to twenty a week from the first week (the village k0n0r0c1v2 stocks none), so
+// the order is for 6 and is filled in the town; the village sells produce.
 (
     id: "s1_first_venture",
     title: "First Venture",
-    intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {grain} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 30 {fibre}, also sold here. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
+    intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
     seed: 11,
     start_node: "k0n0r0c1v2",
     start_coins: 500,
     weeks: 20,
-    warmup_weeks: 13,
+    warmup_weeks: 2,
     protected_opening: true,
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(1)),
-        (id: "contract", text: "Deliver the {fibre} order to k0n0r0c0.", goal: ContractDone("order")),
+        (id: "contract", text: "Deliver the {hand_tools} order to k0n0r0c0.", goal: ContractDone("order")),
         (id: "triple", text: "Earn 1,000 coins of net profit.", goal: NetProfit(1000)),
     ],
     events: [
@@ -23,9 +23,9 @@
             trigger: PlayerAt("k0n0r0c1"),
             fallback_week: 3,
             effects: [
-                OfferContract(id: "order", good: "fibre", quantity: 30, node: "k0n0r0c0",
+                OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r0c0",
                     reward: 1500, deadline_week: 16,
-                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the village k0n0r0c1v2, one week back if you have none with you; then travel through k0n0r0 to reach the destination."),
+                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r0c1; then travel through k0n0r0 to reach the destination."),
             ],
         ),
         (

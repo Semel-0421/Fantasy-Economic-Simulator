@@ -78,7 +78,7 @@ export const pt = {
   "guide.your-purse": "Sua bolsa",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "Estas são as suas moedas. Faça-as crescer comprando barato e vendendo caro.",
   "guide.the-market": "O mercado",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Os preços aqui são os de hoje. Compre o grão barato: escolha-o, defina uma quantidade e toque em Comprar.",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "Os preços aqui são os de hoje. Compre as frutas e verduras baratas: escolha-as, defina uma quantidade e toque em Comprar.",
   "guide.choose-where-to-sell": "Escolha onde vender",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "Toque em uma cidade para ver as rotas. Guardas e seguro protegem sua carroça mediante uma taxa.",
   "guide.end-your-week": "Encerre sua semana",

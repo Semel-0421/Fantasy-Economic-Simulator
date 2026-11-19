@@ -15,21 +15,21 @@ use scenario_play::*;
 fn repeated_previews_with_queued_orders_change_nothing() {
     let (mut sim, _) = allocations::measure("build scenario", || start(def("s3_licences_abroad")));
     let initial_probe = BuyGoods {
-        good: good(&sim, "salt"),
-        quantity: 5,
+        good: good(&sim, "solith_jewellery"),
+        quantity: 2,
         pay_from_deposit: false,
     };
     let (_, retained) =
         allocations::measure("first preview", || sim.preview_queued(&initial_probe));
     println!("preview retained bytes: {retained}");
     order(&mut sim, Box::new(BuyTradeLicense { kind: -1 }));
-    let g = good(&sim, "salt");
+    let g = good(&sim, "solith_jewellery");
     for _ in 0..3 {
-        buy(&mut sim, g, 10);
+        buy(&mut sim, g, 3);
     }
     let probe = BuyGoods {
         good: g,
-        quantity: 5,
+        quantity: 2,
         pay_from_deposit: false,
     };
     let (hash, _) = allocations::measure("world hash", || sim.world_hash());
@@ -48,7 +48,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Task 10 fix 1 restores the legacy input haul charges.
     // Task 11b improves facility cash retention with utilisation wages; this hash pins the changed world.
     // Final fixes improve paid delivery, aid grades and road charges; the hash itself has no better/worse ordering.
-    assert_eq!(hash, 16_128_928_648_989_974_979);
+    // Re-recorded in economy-flow Task 9: scenario 3 starts in k0n0r0c0 after 36 warm-up weeks and trades jewellery.
+    assert_eq!(hash, 9_541_097_364_301_107_967);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

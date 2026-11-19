@@ -78,7 +78,7 @@ export const hi = {
   "guide.your-purse": "आपकी थैली",
   "guide.these-are-your-coins-grow-them-by-buying-cheap-and-s": "ये आपके सिक्के हैं। सस्ता खरीदकर और महँगा बेचकर इन्हें बढ़ाएँ।",
   "guide.the-market": "बाज़ार",
-  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "यहाँ के भाव आज के हैं। यहाँ सस्ता अनाज खरीदें: उसे चुनें, मात्रा तय करें और खरीदें दबाएँ।",
+  "guide.prices-here-are-today-s-buy-the-cheap-grain-here-pic": "यहाँ के भाव आज के हैं। यहाँ सस्ती फल-सब्ज़ी खरीदें: उसे चुनें, मात्रा तय करें और खरीदें दबाएँ।",
   "guide.choose-where-to-sell": "चुनें कि कहाँ बेचना है",
   "guide.tap-a-town-to-see-its-routes-guards-and-insurance-pr": "किसी शहर पर टैप करके उसके रास्ते देखें। रक्षक और बीमा शुल्क लेकर आपकी गाड़ी की रक्षा करते हैं।",
   "guide.end-your-week": "अपना हफ़्ता पूरा करें",

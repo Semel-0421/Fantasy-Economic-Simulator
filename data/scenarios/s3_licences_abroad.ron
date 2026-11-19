@@ -3,6 +3,11 @@
 // tree, so the voyage is overland from the home village up through k0n0 and the continent's hub k0
 // down to a town of the neighbouring nation k0n1; licences are sold at every town in this scenario
 // (licences_anywhere). The licensed good is {solith_jewellery}, the catalogue's intended one.
+// Warm-up 36: the world makes no jewellery before about week 34, so 36 weeks leave 12 units in the
+// start town k0n0r0c0 (about 4 more a week, at most 20) to buy at once. Seed 7 is kept from the
+// earlier tuning (the scenario marks the good licensed in k0n1 when it starts). Traders abroad refill
+// their purses only every fourth week, so the player waits for them to pay (until_traders_pay); the
+// 20-week voyage sells out in week 20 of 30, so the way back does not fit and has no objective.
 
 (
     id: "s3_licences_abroad",

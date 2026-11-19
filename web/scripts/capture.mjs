@@ -73,7 +73,7 @@ async function highlight(width, height, record) {
     while (await week());
     await page.waitForSelector('#results');
     const score = await page.textContent('#score');
-    assert.equal(score, 'Net profit 2,482 coins in 20 weeks', 'Capture must match the real scenario golden');
+    assert.equal(score, 'Net profit 1,528 coins in 20 weeks', 'Capture must match the real scenario golden');
     await still('results');
     if (record) await delay(Math.max(0, 75000 - (performance.now() - started)));
     assert.deepEqual(errors, []);

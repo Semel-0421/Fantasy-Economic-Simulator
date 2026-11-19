@@ -21,7 +21,7 @@ fn s1() -> Simulation {
     start(def("s1_first_venture"))
 }
 
-/// Grain bought in the village and sold in the town, the order accepted there and its hand tools
+/// Produce bought in the village and sold in the town, the order accepted there and its hand tools
 /// bought in the town. Returns the events so far.
 fn to_the_contract(sim: &mut Simulation) -> Vec<E> {
     let produce = good(sim, "produce");
@@ -125,7 +125,7 @@ fn ignoring_everything_ends_with_an_honest_statement() {
 
 #[test]
 fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
-    // Grain bought and sold back in the village at the start (the traders have money in week 0):
+    // Produce bought and sold back in the village at the start (the traders have money in week 0):
     // the market's offer is below what was paid.
     let mut sim = s1();
     let produce = good(&sim, "produce");

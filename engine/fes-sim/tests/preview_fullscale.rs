@@ -48,7 +48,9 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // Task 10 fix 1 restores the legacy input haul charges.
     // Task 11b improves facility cash retention with utilisation wages; this hash pins the changed world.
     // Final fixes improve paid delivery, aid grades and road charges; the hash itself has no better/worse ordering.
-    // Re-recorded in economy-flow Task 9: scenario 3 starts in k0n0r0c0 after 36 warm-up weeks and trades jewellery.
+    // Re-recorded in economy-flow Task 9: scenario 3 starts in k0n0r0c0 after 36 warm-up weeks and trades
+    // jewellery. Only 12 units are stocked there, so the probes are 2 units and the queued buys 3 x 3 (the
+    // salt of 3 x 10 used before is not stocked in k0n0r0c0).
     assert_eq!(hash, 9_541_097_364_301_107_967);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {

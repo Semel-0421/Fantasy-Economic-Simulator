@@ -16,7 +16,7 @@
     start_node: "k0n0r0c0",
     start_coins: 10000,
     weeks: 22,
-    warmup_weeks: 0,
+    warmup_weeks: 4,
     objectives: [
         (id: "first_thousand", text: "Earn 500 coins of net profit.", goal: NetProfit(500)),
         (id: "investor", text: "Earn 1,000 coins of net profit.", goal: NetProfit(1000)),

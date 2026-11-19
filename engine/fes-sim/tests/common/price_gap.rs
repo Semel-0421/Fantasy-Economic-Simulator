@@ -7,14 +7,26 @@ use fes_sim::world::extras::NodeTolls;
 use fes_sim::world::nodes::NodeTable;
 use fes_sim::world::routes::RouteTable;
 
+pub fn allowed_gap(
+    per_unit: f64,
+    toll: f64,
+    base_fee: f64,
+    trip_upkeep: f64,
+    lot: f64,
+    spread: f64,
+    dearer: f64,
+) -> f64 {
+    per_unit + toll + (base_fee + trip_upkeep) / lot + spread * dearer
+}
+
 /// Price gaps between cities a road joins (spec section 9), read at the end of year 3. An entry is
 /// a (city pair, raw good both markets carry); it passes when the gap is no wider than what a
 /// merchant weighs per unit for the hop plus the traders' margin: the route's per-unit charge, the
 /// destination's toll (tariff plus the specialty surcharge, on the dearer end's price), the route's
-/// base fee spread over a typical lot (a cart of the middle merchant level, by the good's weight
-/// and size) and `trader_spread` of the dearer price. A cart costs 1.0 of the route's figures
-/// (`merchants.vehicle1.cost_permille` 1000). Returns the (passed, checked) entries and the keys of
-/// the goods that failed in some pair.
+/// base fee and trip upkeep spread over a typical lot (a cart of the middle merchant level, by
+/// the good's weight and size) and `trader_spread` of the dearer price. A cart costs 1.0 of the
+/// route's figures (`merchants.vehicle1.cost_permille` 1000). Returns the (passed, checked) entries
+/// and the keys of the goods that failed in some pair.
 pub fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, Vec<String>) {
     let ctx = sim.context();
     let (nodes, routes, tolls, m) = (
@@ -62,6 +74,7 @@ pub fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, Vec<St
         }
         let per_unit = f64::from(routes.cost_per_unit[r]);
         let base_fee = f64::from(routes.base_fee[r]);
+        let trip_upkeep = db.config.merchant_upkeep[2] as f64 * routes.travel_turns[r] as f64;
         for &base in &raws {
             let (Some(pa), Some(pb)) = (price_of(a, base), price_of(b, base)) else {
                 continue;
@@ -69,7 +82,15 @@ pub fn price_gap(sim: &fes_sim::simulation::Simulation) -> (usize, usize, Vec<St
             // The dearer end is the destination; its toll applies.
             let (hi, to) = if pa >= pb { (pa, a) } else { (pb, b) };
             let toll = hi * (share(tolls.tariff[to]) + share(tolls.specialty_surcharge[to]));
-            let allowed = per_unit + toll + base_fee / lot_of(base) + spread * hi;
+            let allowed = allowed_gap(
+                per_unit,
+                toll,
+                base_fee,
+                trip_upkeep,
+                lot_of(base),
+                spread,
+                hi,
+            );
             checked += 1;
             if (pa - pb).abs() <= allowed {
                 passed += 1;

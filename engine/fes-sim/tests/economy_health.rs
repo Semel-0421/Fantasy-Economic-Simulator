@@ -275,7 +275,7 @@ fn print_table(s: &Stats, facilities: usize) {
 ///
 /// Asserted: worst later-year bankruptcies 11.8/14.6/14.2% (limit 20%), year-1 0/0/0%, carts by
 /// year 5 521/388/219. Only year-3 price convergence remains OPEN: 100/100/98 of 140 entries
-/// (71.4/71.4/70.0%, target 80%).
+/// (71.4/71.4/70.0%, target 80%), unchanged after including trip upkeep in the trade band.
 const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]

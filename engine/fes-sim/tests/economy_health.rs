@@ -280,6 +280,17 @@ fn print_table(s: &Stats, facilities: usize) {
 /// C: the rest), seeds 1/2/3: A 17/18/23, B 11/12/14, C 15/11/10. A gluts no longer
 /// grow (the biggest sit flat at 4-10k units at the 100 permille plan floor); kind B (exclusive raws
 /// with no supply in reach) goes to step 3b. `production.forecast_min_permille` stays 100.
+///
+/// Stock decay probe (`market.decay_permille`, cover 8 weeks, 5 runs; none reaches 112/140, so the
+/// shipped rate stays 0). Year-3 pass seeds 1/2/3 with the A/B/C split of the failing entries:
+/// 50: 94/87/94 (A 18/19/16, B 17/16/13, C 11/18/17); 100: 98/92/93 (A 14/13/17, B 16/10/14,
+/// C 12/25/16); 200: 101/101/99 (A 9/4/5, B 8/14/12, C 22/21/24); 500: 102/101/102 (A 0/0/0,
+/// B 10/12/10, C 28/27/28); 0: 97/99/93. Decay empties kind A but the entries turn into kind C
+/// (stock gone, price still apart), so the pass rate stops near 72%. Carts by year 5 fall to
+/// 247/147/153 (50), 279/288/187 (100), 277/450/291 (200), 209/270/168 (500) against 577/597/350.
+/// From 100 up, later-year bankruptcies break the 20% limit (100: seed 2 27.5%; 200: 28.7/42.7/
+/// 26.8%; 500: 29.9/46.6/42.2%) and bread goes untraded in some later years on seed 2 (100) and on seeds 2 and 3
+/// (200, 500). Rate 50 keeps those criteria but loses year-3 pass.
 const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]

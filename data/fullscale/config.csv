@@ -210,6 +210,9 @@ state.max_per_node,24
 request.store_weeks,4
 request.store_cap_weeks,8
 request.start_store_weeks,4
+# Storage loss: each due market cell loses this share (permille a week) of its raw stock above cover, cover = this many weeks of its own weekly demand. 0 = off.
+market.decay_permille,0
+market.decay_cover_weeks,8
 # [Draft] Request board (economy-flow spec 6.2, 6.3): how far a request is seen (road turns), weeks to its deadline, the start premium over the market price and the weekly rise of an unfilled reward (permille), and the weeks of upkeep and market input cost a poster keeps out of escrow.
 request.reach_turns,4
 request.deadline_weeks,8

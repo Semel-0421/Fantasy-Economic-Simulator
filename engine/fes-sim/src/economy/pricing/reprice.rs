@@ -1,6 +1,7 @@
 //! The price step of one market cell (C# `PriceParams`, `PriceCell`, `PriceKernel`) and C#
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
+use super::decay::decay_loss;
 use crate::economy::MarketStore;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
@@ -15,6 +16,10 @@ pub struct PriceParams {
     pub min_price: i32,
     /// The traders' spread, which the households' consigned units are paid less (spec 12.2).
     pub spread: Fx,
+    /// Share of raw stock above cover lost a week, in permille (0 = no storage loss).
+    pub decay_permille: i32,
+    /// Weeks of a cell's own weekly demand that stay safe from the storage loss.
+    pub decay_cover_weeks: i32,
 }
 
 impl PriceParams {
@@ -26,6 +31,8 @@ impl PriceParams {
             stock_pressure_raw: c.stock_pressure.raw(),
             min_price: c.min_price,
             spread: c.trader_spread,
+            decay_permille: c.market_decay_permille,
+            decay_cover_weeks: c.market_decay_cover_weeks,
         }
     }
 }
@@ -302,6 +309,16 @@ impl Reprice {
         m.stock[c] = cell.stock;
         m.supply[c] = cell.supply;
         m.demand[c] = cell.demand;
+        if self.params.decay_permille > 0 && m.good_raw[m.cell_good[c] as usize] == 1 {
+            let loss = decay_loss(
+                i64::from(m.stock[c]),
+                i64::from(m.weekly_demand[c]),
+                i64::from(self.params.decay_cover_weeks),
+                i64::from(self.params.decay_permille),
+                i64::from(self.level_elapsed[level]),
+            );
+            m.spoil(c, loss);
+        }
         // Units that left through paths that never took demand cannot stay consigned.
         m.consigned[c] = m.consigned[c].min(i64::from(cell.stock));
     }

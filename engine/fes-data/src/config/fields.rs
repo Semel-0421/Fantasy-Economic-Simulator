@@ -393,6 +393,8 @@ config_fields! {
     request_town_short_weeks: i32,
     request_town_cap_permille: i32,
     request_bond_permille: i32,
+    market_decay_permille: i32,
+    market_decay_cover_weeks: i32,
     world_sized_start: bool,
     world_prehistory_weeks: i32,
     start_facility_cash_weeks: i32,

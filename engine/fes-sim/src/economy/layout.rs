@@ -9,6 +9,7 @@ use fes_core::IndustryTier;
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodDef;
+use fes_data::defs::GoodStage;
 use std::collections::BTreeSet;
 
 pub struct MarketLayoutBuilder;
@@ -145,6 +146,7 @@ fn fill_goods(store: &mut MarketStore, db: &GameDatabase) {
         store.good_category[g] = good.category_index;
         store.good_weight[g] = good.traits.weight;
         store.good_size[g] = good.traits.size;
+        store.good_raw[g] = u8::from(good.stage == GoodStage::Raw);
     }
 }
 

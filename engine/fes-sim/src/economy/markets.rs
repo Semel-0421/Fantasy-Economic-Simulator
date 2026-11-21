@@ -21,6 +21,8 @@ pub struct MarketStore {
     pub good_category: Vec<i32>,
     pub good_weight: Vec<i32>,
     pub good_size: Vec<i32>,
+    /// Per good: 1 for a raw-stage good (static, not saved); only raw stock suffers storage loss.
+    pub good_raw: Vec<u8>,
     // Dynamic state (saved).
     pub price: Vec<i32>,
     pub prev_price: Vec<i32>,
@@ -58,6 +60,7 @@ impl MarketStore {
             good_category: vec![0; good_count],
             good_weight: vec![0; good_count],
             good_size: vec![0; good_count],
+            good_raw: vec![0; good_count],
             price: vec![0; cell_count],
             prev_price: vec![0; cell_count],
             stock: vec![0; cell_count],

@@ -3,6 +3,7 @@
 //! level is due reprices, consuming the supply and demand accumulated since its previous update.
 //! The C# Burst jobs run here as plain loops over markets in index order.
 pub mod consumption;
+pub mod decay;
 pub mod demand;
 pub mod reprice;
 

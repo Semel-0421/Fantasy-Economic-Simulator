@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-11-21
+- DEC-139: the demand forecast plans makers at the market they sell to; price gaps count the trip's upkeep. Later-year bankruptcies 0.6/1.2/0.9% (were 11.8/14.6/14.2), carts by year 5 577/597/350. Year-3 price convergence 97/99/93 of 140, still OPEN against 80%; kind B (exclusive raws with no supply) goes to step 3b. No config change.
+
 ## 2026-11-17
 - DEC-139: the living start is on. The world is sized to demand, runs a short prehistory (free mode 26 weeks, full scale 20) with history events, and the player arrives at its end with a chronicle. `start.facility_cash_weeks` 14, full scale without noble purses. New golden hashes and fixtures. Open: later-year bankruptcies, carts, price gaps.
 

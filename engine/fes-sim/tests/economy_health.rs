@@ -276,6 +276,10 @@ fn print_table(s: &Stats, facilities: usize) {
 /// Forecast output-market fix: worst later-year bankruptcies improve to 0.6/1.2/0.9% (limit 20%),
 /// year-1 0/0/0%, carts by year 5 improve to 577/597/350. Year-3 price convergence remains OPEN:
 /// 97/99/93 of 140 entries (69.3/70.7/66.4%, target 80%), worse than 100/100/98 before the fix.
+/// Failing entries by kind (A: one end holds >= 1000 and the other is dearer; B: both stocks <= 10;
+/// C: the rest), seeds 1/2/3: A 17/18/23, B 11/12/14, C 15/11/10. A gluts no longer
+/// grow (the biggest sit flat at 4-10k units at the 100 permille plan floor); kind B (exclusive raws
+/// with no supply in reach) goes to step 3b. `production.forecast_min_permille` stays 100.
 const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]

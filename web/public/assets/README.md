@@ -30,8 +30,8 @@ assets/
 | `terrain-hills` | `map/terrain/hills.png` | 112x128 / 28x32 | PNG RGBA |
 | `terrain-mountain` | `map/terrain/mountain.png` | 112x128 / 28x32 | PNG RGBA |
 | `terrain-water` | `map/terrain/water.png` | 112x128 / 28x32 | PNG RGBA |
-| `terrain-desert` | `map/terrain/desert.png` | 112x128 / 28x32 | PNG RGBA |
-| `terrain-snow` | `map/terrain/snow.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-pasture` | `map/terrain/pasture.png` | 112x128 / 28x32 | PNG RGBA |
+| `terrain-coast` | `map/terrain/coast.png` | 112x128 / 28x32 | PNG RGBA |
 | `terrain-road-overlay` | `map/terrain/road_overlay.png` | 112x128 / 28x32 | PNG RGBA |
 | `town-village` | `map/towns/village.png` | 128x128 / 32x32 | PNG RGBA |
 | `town-city` | `map/towns/city.png` | 128x128 / 32x32 | PNG RGBA |

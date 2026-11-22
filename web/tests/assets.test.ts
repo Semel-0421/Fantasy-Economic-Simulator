@@ -41,7 +41,7 @@ describe('optional assets', () => {
     for (const [kind, count] of [['shield', 4], ['charge', 12]] as const) for (let n = 1; n <= count; n++) {
       expect(MANIFEST[`heraldry-${kind}-${n}`]).toEqual({ path: `heraldry/${kind}s/${n}.png`, size: '128x128', display: '32x32' });
     }
-    expect(Object.keys(MANIFEST).filter((id) => id.startsWith('terrain-')).sort()).toEqual(['desert', 'forest', 'hills', 'mountain', 'plains', 'road-overlay', 'snow', 'water'].map((key) => `terrain-${key}`).sort());
+    expect(Object.keys(MANIFEST).filter((id) => id.startsWith('terrain-')).sort()).toEqual(['coast', 'forest', 'hills', 'mountain', 'pasture', 'plains', 'road-overlay', 'water'].map((key) => `terrain-${key}`).sort());
     expect(MANIFEST['loading-key']).toEqual({ path: 'ui/loading_key.webp', size: '1920x1080', display: '960x540' });
   });
   it('decodes the loading WebP as an image, never as audio', async () => {

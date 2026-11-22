@@ -57,8 +57,8 @@ function measure(w, ms) {
     sizeRatio: Math.max(...centroids.map((c) => c.size)) / Math.min(...centroids.map((c) => c.size)),
     coastlinePerLand: coastline / landCount, riverHexes: sum(w.river), riverShare: sum(w.river) / landCount,
     lakeShare: sum(w.drainage.lake) / (landCount + sum(w.drainage.lake)),
-    mountainShare: (biomes.mountain ?? 0) / landCount, desertShare: (biomes.desert ?? 0) / landCount,
-    snowShare: (biomes.snow ?? 0) / landCount,
+    mountainShare: (biomes.mountain ?? 0) / landCount, pastureShare: (biomes.pasture ?? 0) / landCount,
+    coastShare: (biomes.coast ?? 0) / landCount,
   };
 }
 
@@ -80,10 +80,10 @@ function summary(rows) {
     'Any band holds two or more centroids': count((r) => r.duplicateBands > 0),
     'Largest/smallest continent >= 1.4': count((r) => r.sizeRatio >= 1.4),
     'Rivers in 40..120 hexes': count((r) => r.riverHexes >= 40 && r.riverHexes <= 120),
-    'Desert share <= 10%': count((r) => r.desertShare <= 0.1),
-    'Snow share <= 5%': count((r) => r.snowShare <= 0.05),
+    'Pasture share 3..40%': count((r) => r.pastureShare >= 0.03 && r.pastureShare <= 0.4),
+    'Coast share 3..40%': count((r) => r.coastShare >= 0.03 && r.coastShare <= 0.4),
     'Generation <= 300 ms': count((r) => r.ms <= 300),
-    ...Object.fromEntries(['maxCoastRun', 'minimumSeaGap', 'hemisphereShare', 'nearestCv', 'maxAspect', 'latitudeSpread', 'longitudeSpread', 'sizeRatio', 'coastlinePerLand', 'landShare', 'mountainShare', 'riverShare', 'lakeShare', 'desertShare', 'snowShare', 'riverHexes', 'ms'].map((key) => {
+    ...Object.fromEntries(['maxCoastRun', 'minimumSeaGap', 'hemisphereShare', 'nearestCv', 'maxAspect', 'latitudeSpread', 'longitudeSpread', 'sizeRatio', 'coastlinePerLand', 'landShare', 'mountainShare', 'riverShare', 'lakeShare', 'pastureShare', 'coastShare', 'riverHexes', 'ms'].map((key) => {
       const xs = rows.map((r) => r[key]);
       const scale = key.endsWith('Share') ? 100 : 1, unit = scale === 100 ? '%' : '';
       return [key, `${round(scale * mean(xs))}${unit} [${round(scale * Math.min(...xs))}, ${round(scale * Math.max(...xs))}]`];
@@ -94,10 +94,10 @@ function summary(rows) {
 const check = measure({
   seed: 'check', attempt: 0, grid: { size: 4, cols: 2, rows: 2, x: [1, 359, 1, 359], y: [0, 0, 1, 1], width: 360, nb: new Int32Array(24).fill(-1) },
   climate: { latitude: [5, -5] }, land: [1, 1, 0, 0], height: [1, 1, -1, -1], sea: 0,
-  biome: ['plains', 'desert', 'water', 'water'], continents: [[0, 1]], river: [1, 0, 0, 0], drainage: { lake: [0, 0, 0, 0] },
+  biome: ['plains', 'pasture', 'water', 'water'], continents: [[0, 1]], river: [1, 0, 0, 0], drainage: { lake: [0, 0, 0, 0] },
 }, 10);
 assert.equal(check.landShare, 0.5);
-assert.equal(check.desertShare, 0.5);
+assert.equal(check.pastureShare, 0.5);
 assert.equal(check.riverShare, 0.5);
 assert.equal(check.equatorialLand, 2);
 assert.equal(check.bands[0].land, 2);
@@ -140,8 +140,8 @@ try {
   }
   const allLand = sum(Object.values(pooled).map((b) => b.land));
   for (const k of Object.keys(pooled).map(Number).sort((a, b) => b - a)) lines.push(`| [${k}, ${k + 10}) | ${round(100 * pooled[k].land / pooled[k].cells)}% | ${round(100 * pooled[k].land / allLand)}% |`);
-  lines.push('', '## Per-seed measurements', '', '| Seed | Attempt | Centroids: latitude, longitude (degrees) / size | N-S spread | E-W arc | Max band | Duplicate bands | Size ratio | Coast / land | River hexes | Mountain / river / lake / desert / snow % | ms |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
-  for (const r of rows) lines.push(`| ${r.seed} | ${r.attempt} | ${r.centroids.map((c) => `${round(c.latitude)}, ${round(c.longitude)} / ${c.size}`).join('; ')} | ${round(r.latitudeSpread)} | ${round(r.longitudeSpread)} | ${r.maxBand} | ${r.duplicateBands} | ${round(r.sizeRatio)} | ${round(r.coastlinePerLand)} | ${r.riverHexes} | ${[r.mountainShare, r.riverShare, r.lakeShare, r.desertShare, r.snowShare].map((x) => round(100 * x)).join(' / ')} | ${round(r.ms)} |`);
+  lines.push('', '## Per-seed measurements', '', '| Seed | Attempt | Centroids: latitude, longitude (degrees) / size | N-S spread | E-W arc | Max band | Duplicate bands | Size ratio | Coast / land | River hexes | Mountain / river / lake / pasture / coast % | ms |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const r of rows) lines.push(`| ${r.seed} | ${r.attempt} | ${r.centroids.map((c) => `${round(c.latitude)}, ${round(c.longitude)} / ${c.size}`).join('; ')} | ${round(r.latitudeSpread)} | ${round(r.longitudeSpread)} | ${r.maxBand} | ${r.duplicateBands} | ${round(r.sizeRatio)} | ${round(r.coastlinePerLand)} | ${r.riverHexes} | ${[r.mountainShare, r.riverShare, r.lakeShare, r.pastureShare, r.coastShare].map((x) => round(100 * x)).join(' / ')} | ${round(r.ms)} |`);
   lines.push('', '## Round 2 per-seed geometry', '', '| Seed | Layout | Regular row | Fuller hemisphere | Nearest distance CV | Aspects / angles |', '| --- | --- | --- | --- | --- | --- |');
   for (const r of rows) lines.push(`| ${r.seed} | ${r.layout} | ${r.regularRow} | ${round(r.hemisphereShare)} | ${round(r.nearestCv)} | ${r.axes.map((a) => `${round(a.ratio)} / ${round(a.angle)} degrees`).join('; ')} |`);
   const types = ['scattered', 'clustered', 'rifted'];

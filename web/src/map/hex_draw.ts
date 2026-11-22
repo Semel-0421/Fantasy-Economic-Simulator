@@ -6,7 +6,7 @@ import { displaySize } from '../assets/manifest';
 import { textures } from '../assets/loader';
 import { INK, PAPER, PAPER_DARK, WOOD, NATION_COLOURS, TERRAIN_COLOURS, HEX_TERRAIN_COLOURS, WATER } from './colours';
 import { axialToPixel, hexCorners, hexKey, neighbours, type Axial } from './hex';
-import { hexRouteEdges, wrapHex, type HexLayout, type HexTile } from './hex_layout';
+import { hexRouteEdges, markerGood, wrapHex, type HexLayout, type HexTile } from './hex_layout';
 import type { MapData } from './layout';
 
 const LEVELS = ['continent', 'nation', 'region', 'city', 'village'];
@@ -50,6 +50,8 @@ interface Paint {
   tints: Graphics;
   grid: Graphics;
   terrain: Container;
+  /** Marker sprites; baked into the terrain just above the roads, below borders and place dots. */
+  markers: Container;
   nations: Map<number, number>;
   at: (hex: Axial) => HexTile | undefined;
 }
@@ -57,6 +59,15 @@ interface Paint {
 function addTerrainSprite(terrain: Container, id: string, x: number, y: number): void {
   const sprite = new Sprite(textures.get(id)); sprite.anchor.set(0.5); sprite.position.set(x, y); Object.assign(sprite, displaySize(id));
   terrain.addChild(sprite);
+}
+
+/** The node's marker (its exclusive good's icon, 16x16) in the tile's upper right; skipped while the icon is missing. */
+function addMarker(p: Paint, tile: HexTile, x: number, y: number): void {
+  const node = p.layout.occupants.get(hexKey(tile)), tag = node === undefined ? undefined : p.layout.markers.get(node);
+  const id = tag && `good-${markerGood(tag)}`;
+  if (!id || !textures.has(id)) return;
+  const sprite = new Sprite(textures.get(id)); sprite.anchor.set(0.5); sprite.position.set(x + 7, y - 8); sprite.width = 16; sprite.height = 16;
+  p.markers.addChild(sprite);
 }
 
 /** Nation and region borders of one tile copy; a nation edge is drawn once, by the lower-numbered side. */
@@ -85,6 +96,7 @@ function drawTileCopy(p: Paint, tile: HexTile, centre: { x: number; y: number },
   const texture = textures.get(`terrain-${tile.terrain}`);
   if (texture) addTerrainSprite(p.terrain, `terrain-${tile.terrain}`, centre.x + dx, centre.y);
   if (tile.road && textures.has('terrain-road-overlay')) addTerrainSprite(p.terrain, 'terrain-road-overlay', centre.x + dx, centre.y);
+  addMarker(p, tile, centre.x + dx, centre.y);
   drawBorders(p, tile, base, dx);
 }
 
@@ -139,16 +151,16 @@ function drawPlaces(map: MapData, p: Paint, emblems: Container, townSprites: Map
 
 export function drawHexWorld(map: MapData, layout: HexLayout, world: Container, renderer: Renderer, maxTexture = 4096): HexWorld {
   const W = layout.width, terrain = new Container(), ground = new Graphics(), edges = new Graphics(), roads = new Graphics(), dots = new Graphics(), tints = new Graphics(), grid = new Graphics();
-  const emblems = new Container(), townSprites = new Map<number, Sprite>();
+  const markers = new Container(), emblems = new Container(), townSprites = new Map<number, Sprite>();
   const nations = new Map(map.nodes.filter((node) => node.level === 1).sort((a, b) => a.id - b.id).map((node, i) => [node.id, NATION_COLOURS[i % NATION_COLOURS.length]!]));
   const at = (hex: Axial): HexTile | undefined => layout.hexes.get(hexKey(wrapHex(layout, hex)));
-  const paint: Paint = { layout, width: W, ground, edges, roads, dots, tints, grid, terrain, nations, at };
+  const paint: Paint = { layout, width: W, ground, edges, roads, dots, tints, grid, terrain, markers, nations, at };
   terrain.addChild(ground);
   const { top, bottom } = drawTiles(paint);
   drawRivers(paint);
   drawRoutes(map, paint);
   drawPlaces(map, paint, emblems, townSprites);
-  terrain.addChild(tints, roads, edges, dots);
+  terrain.addChild(tints, roads, markers, edges, dots);
   // Twice the resolution keeps zoomed-in terrain sharp, where the GPU's texture limit allows it.
   const frame = new Rectangle(0, top, W, bottom - top);
   const resolution = Math.max(W, frame.height) * 2 <= maxTexture ? 2 : 1;

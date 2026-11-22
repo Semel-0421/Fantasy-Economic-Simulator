@@ -14,6 +14,8 @@ export interface HexLayout extends Layout {
   worldSeed: string;
   hexes: Map<string, HexTile>;
   nodeHexes: Map<number, Axial>;
+  /** Node id to the one tag drawn as a marker on its tile (`aether_vein`, else the first `sp_*`). */
+  markers: Map<number, string>;
   occupants: Map<string, number>;
   /** River segments from a hex to the hex it drains into. */
   rivers: { from: Axial; to: Axial }[];
@@ -41,6 +43,22 @@ export function nearestCopy(layout: { cols: number }, a: Axial, b: Axial): Axial
 function wrappedLine(layout: { cols: number }, a: Axial, b: Axial): Axial[] {
   return hexLine(a, nearestCopy(layout, a, b)).map((hex) => wrapHex(layout, hex));
 }
+
+/** Terrain tags in the order a node's tags are read: the rarer, more visible ones first. */
+export const TERRAIN_TAG_ORDER = ['mountain', 'hills', 'forest', 'coast', 'pasture', 'plains'] as const;
+
+/** The terrain a node's tags name (first of `TERRAIN_TAG_ORDER` present), or null when it has none. */
+export function terrainOfTags(tags: readonly string[]): Terrain | null {
+  return TERRAIN_TAG_ORDER.find((tag) => tags.includes(tag)) ?? null;
+}
+
+/** The one marker a node draws: `aether_vein`, else the first `sp_*` tag, else null. */
+export function markerTag(tags: readonly string[]): string | null {
+  return tags.includes('aether_vein') ? 'aether_vein' : tags.find((tag) => tag.startsWith('sp_')) ?? null;
+}
+
+/** The exclusive good a marker tag stands for (specialties.csv): `aether_vein` is aether stone, `sp_<good>` is that good. */
+export const markerGood = (tag: string): string => tag === 'aether_vein' ? 'aether_stone' : tag.replace(/^sp_/, '');
 
 /** How good a hex is for a town: rivers and coasts first, then open, then rough land. */
 const SITE: Record<Terrain, number> = { plains: 2, coast: 2, pasture: 1.5, forest: 1, hills: 0.5, mountain: -3, water: -9 };
@@ -100,7 +118,7 @@ function placeTree(map: MapData): Tree {
 interface Carving {
   out: HexLayout;
   tree: Tree;
-  site: (hex: Axial) => number;
+  site: (hex: Axial, node: MapNode) => number;
 }
 
 function setBox(out: HexLayout, node: MapNode, cells: Axial[]): void {
@@ -109,11 +127,21 @@ function setBox(out: HexLayout, node: MapNode, cells: Axial[]): void {
   out.boxes.set(node.id, { x, y, w: Math.max(...xs) + 14 - x, h: Math.max(...ys) + 16 - y });
 }
 
+/** Each child takes the best remaining hex for its own tags (a child without a terrain tag takes the next in site order). */
+function assignSites(c: Carving, cells: Axial[], kids: MapNode[]): Axial[][] {
+  const free = [...cells];
+  return kids.map((kid) => {
+    let best = 0;
+    for (let i = 1; i < free.length; i++) if (c.site(free[i]!, kid) > c.site(free[best]!, kid)) best = i;
+    return free.splice(best, 1);
+  });
+}
+
 function placeAreas(c: Carving, node: MapNode, cells: Axial[], kids: MapNode[]): Axial[][] {
   const { counts } = c.tree;
   let remaining = cells.length - 1, remainingNeeded = kids.reduce((sum, child) => sum + counts.get(child.id)!, 0);
   const sizes = kids.map((child) => { const required = counts.get(child.id)!, size = Math.floor(remaining * required / remainingNeeded); remaining -= size; remainingNeeded -= required; return size; });
-  if (node.level >= 3) return [[cells[0]!], ...kids.map((_, i) => [cells[i + 1]!])];
+  if (node.level >= 3) return [[cells[0]!], ...assignSites(c, cells.slice(1), kids)];
   return kids.length ? partition(cells, [1, ...sizes], node.id, [1, ...kids.map((child) => counts.get(child.id)!)]) : [cells];
 }
 
@@ -122,12 +150,17 @@ function place(c: Carving, node: MapNode, cells: Axial[], continent: number, nat
   if (node.level === 1) nation = node.id;
   if (node.level === 2) region = node.id;
   const kids = c.tree.children.get(node.id) ?? [];
-  // A town and its villages take the best sites of their patch: the town the very best.
-  if (node.level >= 3) cells = [...cells].sort((a, b) => c.site(b) - c.site(a) || a.r - b.r || a.q - b.q);
+  // A town and its villages take the best sites of their patch: the town the very best; ties go north-west first.
+  if (node.level >= 3) cells = [...cells].sort((a, b) => c.site(b, node) - c.site(a, node) || a.r - b.r || a.q - b.q);
   const areas = placeAreas(c, node, cells, kids);
   const first = wrapHex(out, areas[0]![0]!);
   out.nodeHexes.set(node.id, first); out.points.set(node.id, axialToPixel(first)); out.occupants.set(hexKey(first), node.id);
   for (const hex of cells) Object.assign(out.hexes.get(hexKey(wrapHex(out, hex)))!, { continent, nation, region });
+  // Data is the source of truth: a node's own hex takes the terrain its tags name.
+  const terrain = terrainOfTags(node.tags);
+  if (terrain) out.hexes.get(hexKey(first))!.terrain = terrain;
+  const marker = markerTag(node.tags);
+  if (marker) out.markers.set(node.id, marker);
   if (node.level <= 2) setBox(out, node, cells);
   kids.forEach((child, i) => place(c, child, areas[i + 1]!, continent, nation, region));
 }
@@ -166,15 +199,15 @@ function layoutOnce(map: MapData, seed: string, worldSeed: string): HexLayout {
   const tree = placeTree(map);
   const world = generateWorld(worldSeed, continentNeeds(map));
   const { grid } = world, axial = (i: number): Axial => ({ q: grid.q[i]!, r: grid.r[i]! });
-  const out: HexLayout = { seed, worldSeed, points: new Map(), boxes: new Map(), hexes: new Map(), nodeHexes: new Map(), occupants: new Map(), rivers: [], landBounds: { x: 0, y: 0, w: 0, h: 0 }, width: grid.width, cols: grid.cols, rows: grid.rows };
+  const out: HexLayout = { seed, worldSeed, points: new Map(), boxes: new Map(), hexes: new Map(), nodeHexes: new Map(), markers: new Map(), occupants: new Map(), rivers: [], landBounds: { x: 0, y: 0, w: 0, h: 0 }, width: grid.width, cols: grid.cols, rows: grid.rows };
   const coastal = new Uint8Array(grid.size);
   for (let i = 0; i < grid.size; i++) {
     if (isCoastal(world, i)) coastal[i] = 1;
     out.hexes.set(hexKey(axial(i)), { ...axial(i), continent: -1, nation: -1, region: -1, terrain: world.biome[i]!, road: false, river: world.river[i] === 1 });
   }
-  const site = (hex: Axial): number => {
+  const site = (hex: Axial, node: MapNode): number => {
     const i = grid.index(hex), tile = out.hexes.get(hexKey(wrapHex(out, hex)))!;
-    return SITE[tile.terrain] + (tile.river ? 3 : 0) + (coastal[i] ? 2 : 0);
+    return SITE[tile.terrain] + (tile.river ? 3 : 0) + (coastal[i] ? 2 : 0) + (tile.terrain === terrainOfTags(node.tags) ? 3 : 0);
   };
   const carving: Carving = { out, tree, site };
   tree.roots.forEach((root, k) => place(carving, root, unwrapContinent(out, world.continents[k]!.map(axial)), root.id, -1, -1));

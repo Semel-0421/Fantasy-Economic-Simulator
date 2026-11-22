@@ -24,13 +24,13 @@
     "size": "112x128",
     "display": "28x32"
   },
-  "terrain-desert": {
-    "path": "map/terrain/desert.png",
+  "terrain-pasture": {
+    "path": "map/terrain/pasture.png",
     "size": "112x128",
     "display": "28x32"
   },
-  "terrain-snow": {
-    "path": "map/terrain/snow.png",
+  "terrain-coast": {
+    "path": "map/terrain/coast.png",
     "size": "112x128",
     "display": "28x32"
   },

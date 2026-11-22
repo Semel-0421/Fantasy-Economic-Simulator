@@ -6,7 +6,8 @@
       "name": "Aurelia",
       "level": 0,
       "parent": -1,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 1,
@@ -14,7 +15,8 @@
       "name": "Borealis",
       "level": 0,
       "parent": -1,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 2,
@@ -22,7 +24,8 @@
       "name": "Aurelia Kingdom",
       "level": 1,
       "parent": 0,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 3,
@@ -30,7 +33,8 @@
       "name": "Borealis Kingdom",
       "level": 1,
       "parent": 1,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 4,
@@ -38,7 +42,8 @@
       "name": "Aurelia Region 1",
       "level": 2,
       "parent": 2,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 5,
@@ -46,7 +51,8 @@
       "name": "Aurelia Region 2",
       "level": 2,
       "parent": 2,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 6,
@@ -54,7 +60,8 @@
       "name": "Borealis Region 1",
       "level": 2,
       "parent": 3,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 7,
@@ -62,7 +69,8 @@
       "name": "Borealis Region 2",
       "level": 2,
       "parent": 3,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 8,
@@ -70,7 +78,8 @@
       "name": "Aurelia City 1-1",
       "level": 3,
       "parent": 4,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 9,
@@ -78,7 +87,8 @@
       "name": "Aurelia City 1-2",
       "level": 3,
       "parent": 4,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 10,
@@ -86,7 +96,8 @@
       "name": "Aurelia City 2-1",
       "level": 3,
       "parent": 5,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 11,
@@ -94,7 +105,8 @@
       "name": "Aurelia City 2-2",
       "level": 3,
       "parent": 5,
-      "continent": 0
+      "continent": 0,
+      "tags": []
     },
     {
       "id": 12,
@@ -102,7 +114,8 @@
       "name": "Borealis City 1-1",
       "level": 3,
       "parent": 6,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 13,
@@ -110,7 +123,8 @@
       "name": "Borealis City 1-2",
       "level": 3,
       "parent": 6,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 14,
@@ -118,7 +132,8 @@
       "name": "Borealis City 2-1",
       "level": 3,
       "parent": 7,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 15,
@@ -126,7 +141,8 @@
       "name": "Borealis City 2-2",
       "level": 3,
       "parent": 7,
-      "continent": 1
+      "continent": 1,
+      "tags": []
     },
     {
       "id": 16,
@@ -134,7 +150,11 @@
       "name": "Aurelia Village 1-1-1",
       "level": 4,
       "parent": 8,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "plains",
+        "sp_saffra"
+      ]
     },
     {
       "id": 17,
@@ -142,7 +162,12 @@
       "name": "Aurelia Village 1-1-2",
       "level": 4,
       "parent": 8,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "hills",
+        "mountain",
+        "sp_solith"
+      ]
     },
     {
       "id": 18,
@@ -150,7 +175,12 @@
       "name": "Aurelia Hamlet 1",
       "level": 4,
       "parent": 8,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "pasture",
+        "plains",
+        "sp_luneth"
+      ]
     },
     {
       "id": 19,
@@ -158,7 +188,12 @@
       "name": "Aurelia Village 1-2-1",
       "level": 4,
       "parent": 9,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "forest",
+        "plains",
+        "sp_mirel"
+      ]
     },
     {
       "id": 20,
@@ -166,7 +201,11 @@
       "name": "Aurelia Village 1-2-2",
       "level": 4,
       "parent": 9,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "aether_vein",
+        "pasture"
+      ]
     },
     {
       "id": 21,
@@ -174,7 +213,11 @@
       "name": "Aurelia Village 2-1-1",
       "level": 4,
       "parent": 10,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "coast",
+        "hills"
+      ]
     },
     {
       "id": 22,
@@ -182,7 +225,11 @@
       "name": "Aurelia Village 2-1-2",
       "level": 4,
       "parent": 10,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "coast",
+        "plains"
+      ]
     },
     {
       "id": 23,
@@ -190,7 +237,12 @@
       "name": "Aurelia Hamlet 2",
       "level": 4,
       "parent": 10,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "forest",
+        "hills",
+        "sp_varn"
+      ]
     },
     {
       "id": 24,
@@ -198,7 +250,12 @@
       "name": "Aurelia Village 2-2-1",
       "level": 4,
       "parent": 11,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "aether_vein",
+        "forest",
+        "pasture"
+      ]
     },
     {
       "id": 25,
@@ -206,7 +263,11 @@
       "name": "Aurelia Village 2-2-2",
       "level": 4,
       "parent": 11,
-      "continent": 0
+      "continent": 0,
+      "tags": [
+        "hills",
+        "mountain"
+      ]
     },
     {
       "id": 26,
@@ -214,7 +275,12 @@
       "name": "Borealis Village 1-1-1",
       "level": 4,
       "parent": 12,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "hills",
+        "mountain",
+        "sp_argen"
+      ]
     },
     {
       "id": 27,
@@ -222,7 +288,12 @@
       "name": "Borealis Village 1-1-2",
       "level": 4,
       "parent": 12,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "forest",
+        "mountain",
+        "sp_mythar"
+      ]
     },
     {
       "id": 28,
@@ -230,7 +301,12 @@
       "name": "Borealis Village 1-2-1",
       "level": 4,
       "parent": 13,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "aether_vein",
+        "coast",
+        "pasture"
+      ]
     },
     {
       "id": 29,
@@ -238,7 +314,12 @@
       "name": "Borealis Village 1-2-2",
       "level": 4,
       "parent": 13,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "coast",
+        "plains",
+        "sp_elowen"
+      ]
     },
     {
       "id": 30,
@@ -246,7 +327,12 @@
       "name": "Borealis Hamlet 1",
       "level": 4,
       "parent": 13,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "forest",
+        "pasture",
+        "sp_dravine"
+      ]
     },
     {
       "id": 31,
@@ -254,7 +340,11 @@
       "name": "Borealis Village 2-1-1",
       "level": 4,
       "parent": 14,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "hills",
+        "plains"
+      ]
     },
     {
       "id": 32,
@@ -262,7 +352,12 @@
       "name": "Borealis Village 2-1-2",
       "level": 4,
       "parent": 14,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "mountain",
+        "pasture",
+        "sp_keshite"
+      ]
     },
     {
       "id": 33,
@@ -270,7 +365,11 @@
       "name": "Borealis Hamlet 2",
       "level": 4,
       "parent": 14,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "coast",
+        "plains"
+      ]
     },
     {
       "id": 34,
@@ -278,7 +377,11 @@
       "name": "Borealis Village 2-2-1",
       "level": 4,
       "parent": 15,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "forest",
+        "plains"
+      ]
     },
     {
       "id": 35,
@@ -286,7 +389,12 @@
       "name": "Borealis Village 2-2-2",
       "level": 4,
       "parent": 15,
-      "continent": 1
+      "continent": 1,
+      "tags": [
+        "aether_vein",
+        "hills",
+        "pasture"
+      ]
     }
   ],
   "routes": [

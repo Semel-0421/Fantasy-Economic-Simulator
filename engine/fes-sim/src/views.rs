@@ -306,6 +306,8 @@ pub struct MapNodeView {
     /// Parent node, -1 for continents.
     pub parent: i32,
     pub continent: i32,
+    /// The node's tags in the order of `GameDatabase::tags()`; empty for nodes without tags.
+    pub tags: Vec<String>,
 }
 
 /// One directed route.
@@ -340,6 +342,7 @@ pub struct GoodView {
 pub fn map(ctx: &SimContext) -> MapView {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<crate::world::RouteTable>();
+    let db = &ctx.services.database;
     MapView {
         nodes: (0..nodes.count() as i32)
             .map(|n| MapNodeView {
@@ -349,6 +352,15 @@ pub fn map(ctx: &SimContext) -> MapView {
                 level: nodes.level[n as usize],
                 parent: nodes.parent[n as usize],
                 continent: nodes.continent[n as usize],
+                tags: db
+                    .tags()
+                    .iter()
+                    .filter(|t| {
+                        db.tag_bit(t)
+                            .is_some_and(|bit| nodes.tag_mask[n as usize] & bit != 0)
+                    })
+                    .cloned()
+                    .collect(),
             })
             .collect(),
         routes: (0..routes.from.len())

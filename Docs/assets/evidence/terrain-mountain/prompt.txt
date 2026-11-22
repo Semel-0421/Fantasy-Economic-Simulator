@@ -1,0 +1,3 @@
+seed 46121
+prompt (wrapped as "pixel art sprite, <prompt>, 16-bit retro game asset"):
+rugged rocky mountains seen from above, grey jagged peaks with white snow caps and shaded cliffs, seamless top-down map ground texture filling the whole image edge to edge, simple chunky shapes, bold dark outline on features, flat two-tone shading, limited earthy colour palette, game map tile, no text, no border, no frame, no drop shadow

@@ -1,0 +1,3 @@
+seed 45784
+prompt (wrapped as "pixel art sprite, <prompt>, 16-bit retro game asset"):
+sandy beach shoreline: the upper half is tan sand with grass, the lower half is blue sea with white foam wave line along the curved shore, seamless top-down map ground texture filling the whole image edge to edge, simple chunky shapes, bold dark outline on features, flat two-tone shading, limited earthy colour palette, game map tile, no text, no border, no frame, no drop shadow

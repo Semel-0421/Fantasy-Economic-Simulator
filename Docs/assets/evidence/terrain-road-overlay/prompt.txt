@@ -1,0 +1,3 @@
+seed 2261
+prompt (wrapped as "pixel art sprite, <prompt>, 16-bit retro game asset"):
+a single winding brown dirt road path crossing from the left edge to the right edge through the middle, with a light tan centre and dark outline edges, nothing else, top-down view, flat solid magenta background, simple chunky shapes, bold dark outline, flat two-tone shading, limited earthy colour palette, no text, no shadow

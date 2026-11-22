@@ -1,0 +1,3 @@
+seed 45905
+prompt (wrapped as "pixel art sprite, <prompt>, 16-bit retro game asset"):
+dense forest seen from above, many round dark green tree canopies packed together, seamless top-down map ground texture filling the whole image edge to edge, simple chunky shapes, bold dark outline on features, flat two-tone shading, limited earthy colour palette, game map tile, no text, no border, no frame, no drop shadow

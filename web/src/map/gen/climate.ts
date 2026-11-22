@@ -5,7 +5,8 @@
 // temperature x moisture lookup, with elevation deciding hills and mountains.
 import type { Grid } from './grid';
 
-export type Biome = 'plains' | 'forest' | 'hills' | 'mountain' | 'water' | 'desert' | 'snow';
+/** The catalogue's terrain tags (plus water). */
+export type Biome = 'plains' | 'pasture' | 'forest' | 'hills' | 'mountain' | 'coast' | 'water';
 
 export interface Climate {
   /** Latitude in degrees per row (north positive). */
@@ -85,17 +86,24 @@ function landRank(values: Float32Array, land: Uint8Array): Float32Array {
   return rank;
 }
 
+function openLandBiome(wet: number, t: number): Biome {
+  if (wet > 0.55 || t < 4 && wet > 0.35) return 'forest';
+  return t > 9 && wet < 0.16 || wet < 0.30 ? 'pasture' : 'plains';
+}
+
 export function biomes(grid: Grid, h: Float32Array, land: Uint8Array, c: Climate): Biome[] {
   const height = landRank(h, land), wet = landRank(c.rain, land), out: Biome[] = [];
   for (let i = 0; i < grid.size; i++) {
-    if (!land[i]) { out.push('water'); continue; }
     const t = c.temperature[i]!;
-    if (height[i]! > 0.93) out.push('mountain');
-    else if (t < -6) out.push('snow');
-    else if (height[i]! > 0.8) out.push('hills');
-    else if (t > 9 && wet[i]! < 0.16) out.push('desert');
-    else if (wet[i]! > 0.55 || t < 4 && wet[i]! > 0.35) out.push('forest');
-    else out.push('plains');
+    if (!land[i]) out.push('water');
+    else if (height[i]! > 0.93) out.push('mountain');
+    else if (height[i]! > 0.8 || t < -6) out.push('hills');
+    else out.push(openLandBiome(wet[i]!, t));
+  }
+  // Open land that meets the sea is coast; hills, mountains and forest keep their terrain.
+  for (let i = 0; i < grid.size; i++) {
+    if (out[i] !== 'plains' && out[i] !== 'pasture') continue;
+    if ([0, 1, 2, 3, 4, 5].some((n) => { const j = grid.nb[i * 6 + n]!; return j >= 0 && !land[j]; })) out[i] = 'coast';
   }
   return out;
 }

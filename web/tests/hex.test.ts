@@ -26,7 +26,7 @@ describe('pointy 28x32 hex grid', () => {
       return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
     };
     expect(new Set(NATION_COLOURS).size).toBe(8);
-    expect(HEX_TERRAIN_COLOURS).toEqual({ plains: 0x8aa374, forest: 0x3f5f43, hills: 0xa67c52, mountain: 0x7d7d7d, water: 0x2f5d62, desert: 0xe4d4ae, snow: 0xf3e9d2 });
+    expect(HEX_TERRAIN_COLOURS).toEqual({ plains: 0x8aa374, forest: 0x3f5f43, hills: 0xa67c52, mountain: 0x7d7d7d, water: 0x2f5d62, pasture: 0xb4c79c, coast: 0xe4d4ae });
     expect((luminance(HEX_TERRAIN_COLOURS.plains) + 0.05) / (luminance(INK) + 0.05)).toBeGreaterThanOrEqual(3);
   });
   it('round trips centres and identifies their six neighbours and a continuous line', () => {

@@ -43,7 +43,7 @@ function wrappedLine(layout: { cols: number }, a: Axial, b: Axial): Axial[] {
 }
 
 /** How good a hex is for a town: rivers and coasts first, then open, then rough land. */
-const SITE: Record<Terrain, number> = { plains: 2, forest: 1, hills: 0.5, desert: -1, snow: -2, mountain: -3, water: -9 };
+const SITE: Record<Terrain, number> = { plains: 2, coast: 2, pasture: 1.5, forest: 1, hills: 0.5, mountain: -3, water: -9 };
 
 /** Land hexes each continent needs: one per place plus 20 % open country. */
 export function continentNeeds(map: MapData): number[] {
@@ -200,7 +200,7 @@ export function routeConsistency(map: MapData, layout: HexLayout): number {
     const tiles = wrappedLine(layout, a, b).map((hex) => layout.hexes.get(hexKey(hex))).filter((t): t is HexTile => !!t);
     const inner = tiles.slice(1, -1);
     const ok = route.terrain === 3 ? inner.length === 0 || inner.some((t) => t.terrain === 'water')
-      : route.terrain === 1 ? tiles.some((t) => t.terrain === 'mountain' || t.terrain === 'hills' || t.terrain === 'snow')
+      : route.terrain === 1 ? tiles.some((t) => t.terrain === 'mountain' || t.terrain === 'hills')
       : route.terrain === 2 ? tiles.some((t) => t.river || t.terrain === 'water')
       : inner.every((t) => t.terrain !== 'water');
     if (ok) good++;

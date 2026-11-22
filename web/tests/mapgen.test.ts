@@ -128,3 +128,43 @@ describe('map generator', () => {
     expect(() => generateWorld('invalid', [380], options)).toThrow('Invalid map generation options');
   });
 });
+
+// Recorded from the generator before the tag vocabulary (seed, river hash, land hexes, mountain hexes).
+const TAG_SEEDS = [['scenario-1', 4270380836, 2647, 186], ['scenario-2', 25439777, 2742, 192], ['scenario-3', 4116740886, 2744, 193]] as const;
+const BIOME_SET = new Set(['plains', 'pasture', 'forest', 'hills', 'mountain', 'coast', 'water']);
+
+function riverHash(river: Uint8Array): number {
+  let h = 2166136261;
+  for (let i = 0; i < river.length; i++) h = Math.imul(h ^ river[i]!, 16777619) >>> 0;
+  return h;
+}
+
+describe('tag vocabulary terrain', () => {
+  const needs = continentNeeds(fullscaleMap);
+  const worlds = TAG_SEEDS.map(([seed]) => generateWorld(seed, needs));
+  it('no_desert_or_snow_hexes', () => {
+    for (const w of worlds) for (const b of w.biome) expect(BIOME_SET.has(b)).toBe(true);
+  });
+  it('coast_hexes_touch_water', () => {
+    for (const w of worlds) for (let i = 0; i < w.grid.size; i++) {
+      if (!w.land[i]) continue;
+      const touches = [0, 1, 2, 3, 4, 5].some((n) => { const j = w.grid.nb[i * 6 + n]!; return j >= 0 && !w.land[j]; });
+      if (w.biome[i] === 'coast') expect(touches).toBe(true);
+      if (touches) expect(w.biome[i] === 'plains' || w.biome[i] === 'pasture').toBe(false);
+    }
+  });
+  it('pasture_and_coast_exist', () => {
+    worlds.forEach((w, k) => {
+      const land = w.land.reduce((s, v) => s + v, 0), count = (b: string): number => w.biome.filter((x) => x === b).length;
+      for (const b of ['pasture', 'coast']) {
+        expect(count(b) / land, `${TAG_SEEDS[k]![0]} ${b}`).toBeGreaterThanOrEqual(0.03);
+        expect(count(b) / land, `${TAG_SEEDS[k]![0]} ${b}`).toBeLessThanOrEqual(0.4);
+      }
+      expect(land).toBe(TAG_SEEDS[k]![2]);
+      expect(count('mountain')).toBe(TAG_SEEDS[k]![3]);
+    });
+  });
+  it('rivers_unchanged_by_biome_names', () => {
+    worlds.forEach((w, k) => expect(riverHash(w.river)).toBe(TAG_SEEDS[k]![1]));
+  });
+});

@@ -24,7 +24,7 @@ app.renderer.generateTexture = (options) => {
   return generate(options);
 };
 const map = mapData as MapData, layout = layoutHexMap(map, 'hires'), world = new Container();
-const drawn = drawHexWorld(map, layout, world, app.renderer);
+const drawn = drawHexWorld(map, layout, world, app.renderer, 4096, { joins: false });
 const marks = new Graphics();
 drawEmblems(marks, map, layout, new Set(map.nodes.map((node) => node.id)), 1, drawn.townSprites, layout.width / 2);
 const marker = new Sprite(textures.get('player-marker'));

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { MapScreen } from '../../src/map/map';
@@ -8,6 +8,16 @@ import { fullscaleMap } from '../fullscale-map';
 
 function expectNoOverlaps(boxes: ReturnType<MapScreen['renderedLabelBoxes']>): void {
   for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+}
+
+/** The joins shader's picture at fit, two zoom steps in and five in (keys on the focused canvas). */
+async function zoomShots(page: Page): Promise<void> {
+  await page.focus('#map canvas'); await page.keyboard.press('0');
+  for (const [name, steps] of [['0', 0], ['2', 2], ['5', 3]] as const) {
+    for (let i = 0; i < steps; i++) await page.keyboard.press('+');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `test-results/hex/joins-zoom-${name}.png` });
+  }
 }
 
 let server: ViteDevServer, browser: Browser, url: string;
@@ -67,6 +77,7 @@ it('shows the full-scale hex map at three widths and samples actual pan/zoom fra
         // hex grid measured 328 ms there). With a real GPU the 20 ms (dev) / 35 ms (CI) budgets apply.
         const software = /swiftshader|llvmpipe|software/i.test(sample.renderer);
         expect(sample.mean).toBeLessThan(software ? 250 : process.env.CI === 'true' ? 35 : 20);
+        await zoomShots(page);
       }
       expect(errors).toEqual([]);
     } finally { await context.close(); }

@@ -11,3 +11,6 @@ export const WATER = 0x3d7ea6;
 export const TERRAIN_COLOURS = [WOOD, STONE, WATER, SEA];
 export const NATION_COLOURS = [INK, WOOD, DANGER, SEA, FOREST, WATER, STONE, GOLD_DARK];
 export const HEX_TERRAIN_COLOURS = { plains: SAGE, forest: FOREST, hills: WOOD_LIGHT, mountain: STONE, water: SEA, pasture: SAGE_LIGHT, coast: PAPER_DARK };
+export const FOAM = 0xe8f1ee;
+export const SAND_WET = 0xc9b98a;
+export const ROAD_COLOUR = 0xd1a97e;

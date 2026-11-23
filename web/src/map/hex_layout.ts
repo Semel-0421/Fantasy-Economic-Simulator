@@ -256,19 +256,36 @@ export function pickHexTown(map: MapData, layout: HexLayout, x: number, y: numbe
 }
 
 
-/** Multiple engine routes can share a map edge; paint each edge once to prevent dark streaks. */
-export function hexRouteEdges(map: MapData, layout: HexLayout): { from: Axial; to: Axial; terrain: number }[] {
-  const edges = new Map<string, { from: Axial; to: Axial; terrain: number }>();
-  for (const route of routePairs(map).sort((a, b) => a.from - b.from || a.to - b.to)) {
+interface RouteStep { from: Axial; to: Axial; terrain: number; key: string }
+
+/** Every step of each kept route's hex line, routes in node order; `from` is canonical, `to` its nearest copy. */
+function routeSteps(map: MapData, layout: HexLayout, keep: (terrain: number) => boolean): RouteStep[] {
+  const steps: RouteStep[] = [];
+  for (const route of routePairs(map).filter((r) => keep(r.terrain)).sort((a, b) => a.from - b.from || a.to - b.to)) {
     const a = layout.nodeHexes.get(route.from), b = layout.nodeHexes.get(route.to);
     if (!a || !b) continue;
     const line = hexLine(a, nearestCopy(layout, a, b));
     for (let i = 1; i < line.length; i++) {
       // Canonical start, end as its nearest copy: segments that cross the seam stay short.
       const from = wrapHex(layout, line[i - 1]!), to = nearestCopy(layout, from, line[i]!);
-      const key = [hexKey(from), hexKey(wrapHex(layout, to))].sort().join('|');
-      if (!edges.has(key) || edges.get(key)!.terrain < route.terrain) edges.set(key, { from, to, terrain: route.terrain });
+      steps.push({ from, to, terrain: route.terrain, key: [hexKey(from), hexKey(wrapHex(layout, to))].sort().join('|') });
     }
   }
+  return steps;
+}
+
+/** Multiple engine routes can share a map edge; paint each edge once to prevent dark streaks. */
+export function hexRouteEdges(map: MapData, layout: HexLayout): { from: Axial; to: Axial; terrain: number }[] {
+  const edges = new Map<string, { from: Axial; to: Axial; terrain: number }>();
+  for (const { from, to, terrain, key } of routeSteps(map, layout, () => true)) {
+    if (!edges.has(key) || edges.get(key)!.terrain < terrain) edges.set(key, { from, to, terrain });
+  }
+  return [...edges].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([, edge]) => edge);
+}
+
+/** Hex steps of the terrain-0 (road) routes only, each pair once, even where a higher-terrain route shares it. */
+export function roadRouteEdges(map: MapData, layout: HexLayout): { from: Axial; to: Axial }[] {
+  const edges = new Map<string, { from: Axial; to: Axial }>();
+  for (const { from, to, key } of routeSteps(map, layout, (terrain) => terrain === 0)) if (!edges.has(key)) edges.set(key, { from, to });
   return [...edges].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([, edge]) => edge);
 }

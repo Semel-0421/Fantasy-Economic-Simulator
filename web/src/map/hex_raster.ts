@@ -24,7 +24,7 @@ export interface RasterInput {
 }
 
 export const STRIP_ROWS = 512;
-export const MACRO_AMP = 0.06;
+export const MACRO_AMP = 0.1;
 export const DECAL_EDGE = 1, DECAL_FADE = 5;
 export const BLEND_BASE = 4, BLEND_AMP = 3, FEATHER = 0.6;
 export const COAST_BASE = 2.5, COAST_AMP = 2, SAND_ALPHA = 0.35, FOAM_ALPHA = 0.7, FOAM_HALF = 0.6;

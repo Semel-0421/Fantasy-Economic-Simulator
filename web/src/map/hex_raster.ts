@@ -1,11 +1,13 @@
 // The terrain layer as one CPU raster: every pixel finds its hex and composes ground, decal, joins, shore and roads.
 // Pure TypeScript on RGBA buffers: no Pixi, no DOM.
 import type { Biome } from './gen/climate';
-import { wrappedFbm } from './gen/rng';
 import { FOAM, HEX_TERRAIN_COLOURS, ROAD_COLOUR, SAND_WET } from './colours';
 import { hexKey, neighbours, pixelToAxial } from './hex';
 import { edgeDistanceXY, edgeMidpoint, joinEdges, patternPeriodX, rank, shoreEdges } from './hex_join';
 import { wrapHex, type HexLayout, type HexTile } from './hex_layout';
+import { FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, FINE_SIZE, noiseTiles, sampleNoise, type NoiseTiles } from './hex_noise';
+
+export { SEED_BLEND, SEED_COAST, SEED_MACRO, SEED_ROAD } from './hex_noise';
 
 export interface Rgba { width: number; height: number; data: Uint8ClampedArray }
 /** A terrain's art: a pattern at `res` px per logical px with period 112 x 96 logical (or a flat 0xRRGGBB) and an optional decal of 28 x 32 logical. */
@@ -22,8 +24,6 @@ export interface RasterInput {
 }
 
 export const STRIP_ROWS = 512;
-/** Fixed noise seeds: the picture never depends on `Math.random` or iteration order. */
-export const SEED_MACRO = 0x2b3c, SEED_BLEND = 0x4a1d, SEED_COAST = 0x5c0a, SEED_ROAD = 0x7e11;
 export const MACRO_AMP = 0.06;
 export const DECAL_EDGE = 1, DECAL_FADE = 5;
 export const BLEND_BASE = 4, BLEND_AMP = 3, FEATHER = 0.6;
@@ -42,15 +42,13 @@ interface Plan {
   width: number; cols: number; rMin: number; rowCount: number; res: number; top: number; pw: number;
   cells: (HexInfo | undefined)[];
   water: Resolved;
-  fields: ((x: number, y: number) => number)[];
+  noise: NoiseTiles;
   /** Pattern column per raster column, by pattern width. */
   columns: Map<number, Int32Array>;
 }
-/** One noise field, sampled once per whole logical px of the strip (lazily) and interpolated bilinearly between those points. */
-interface Lattice { field: (x: number, y: number) => number; data: Float32Array; stride: number; row0: number }
 /** Scratch state of one pixel; stage functions read it and write the colour. */
 interface Ctx {
-  plan: Plan; info: HexInfo | undefined; lattices: Lattice[];
+  plan: Plan; info: HexInfo | undefined;
   /** Raster column, and the fraction of the pattern period along y (set per row). */
   i: number; fy: number;
   x: number; y: number; lx: number; ly: number;
@@ -95,8 +93,7 @@ function buildPlan(input: RasterInput): Plan {
     const col = ((tile.q + Math.floor(tile.r / 2)) % cols + cols) % cols;
     cells[(tile.r - rMin) * cols + col] = infoOf(input, resolved, tile);
   }
-  const fields = [wrappedFbm(SEED_MACRO, 3, 160, width), wrappedFbm(SEED_BLEND, 2, 14, width), wrappedFbm(SEED_COAST, 2, 12, width), wrappedFbm(SEED_ROAD, 2, 8, width)];
-  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, pw: patternPeriodX(width), cells, water: resolved.get('water')!, fields, columns: new Map() };
+  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, pw: patternPeriodX(width), cells, water: resolved.get('water')!, noise: noiseTiles(width), columns: new Map() };
 }
 
 const plans = new WeakMap<RasterInput, Plan>();
@@ -118,29 +115,15 @@ function columnsFor(plan: Plan, patternWidth: number): Int32Array {
   return table;
 }
 
-/** Fresh lattices for the world rows `y0..y1` (logical); lattice points sit on whole logical px. */
-function makeLattices(plan: Plan, y0: number, y1: number): Lattice[] {
-  const row0 = Math.floor(y0), stride = plan.width + 2, rows = Math.ceil(y1) - row0 + 2;
-  return plan.fields.map((field) => ({ field, data: new Float32Array(stride * rows).fill(NaN), stride, row0 }));
-}
-
-function lattice(l: Lattice, ix: number, iy: number): number {
-  const o = (iy - l.row0) * l.stride + ix;
-  let v = l.data[o]!;
-  if (v !== v) { v = l.field(ix, iy); l.data[o] = v; }
-  return v;
-}
-
-/** The field at a world point: bilinear between the four surrounding lattice points. */
+/** The noise channel `which` (MACRO, BLEND, COAST or ROAD) at the context's world point, from the shared noise tiles. */
 function noiseAt(c: Ctx, which: number): number {
-  const l = c.lattices[which]!, ix = Math.floor(c.x), iy = Math.floor(c.y), fx = c.x - ix, fy = c.y - iy;
-  const a = lattice(l, ix, iy), b = lattice(l, ix + 1, iy), d = lattice(l, ix, iy + 1), e = lattice(l, ix + 1, iy + 1);
-  const top = a + (b - a) * fx, bottom = d + (e - d) * fx;
-  return top + (bottom - top) * fy;
+  const { noise } = c.plan;
+  if (which === MACRO) return sampleNoise(noise.macro, 0, noise.macroPeriodX, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, c.x, c.y);
+  return sampleNoise(noise.fine, which - 1 as 0 | 1 | 2, noise.finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, c.x, c.y);
 }
 
-function makeCtx(plan: Plan, lattices: Lattice[]): Ctx {
-  return { plan, info: undefined, lattices, i: 0, fy: 0, x: 0, y: 0, lx: 0, ly: 0, col: new Float64Array(3), tmp: new Float64Array(3), wJoin: 0, wWater: 0, wSand: 0, wFoam: 0, wRoad: 0 };
+function makeCtx(plan: Plan): Ctx {
+  return { plan, info: undefined, i: 0, fy: 0, x: 0, y: 0, lx: 0, ly: 0, col: new Float64Array(3), tmp: new Float64Array(3), wJoin: 0, wWater: 0, wSand: 0, wFoam: 0, wRoad: 0 };
 }
 
 /** Moves the context to a world point: finds its hex (or none) and the point relative to the hex centre. */
@@ -254,7 +237,7 @@ export function rasterize(input: RasterInput, rows?: { from: number; to: number 
   const plan = planOf(input), res = input.res, width = plan.width * res;
   const from = rows?.from ?? 0, to = rows?.to ?? Math.ceil(input.height * res);
   const data = new Uint8ClampedArray(width * (to - from) * 4);
-  const c = makeCtx(plan, makeLattices(plan, input.top + from / res, input.top + to / res));
+  const c = makeCtx(plan);
   let o = 0;
   for (let j = from; j < to; j++) {
     const y = input.top + (j + 0.5) / res;
@@ -271,7 +254,7 @@ export function rasterize(input: RasterInput, rows?: { from: number; to: number 
 
 /** The stage weights at a world point (logical px); for tests. Zero outside every hex. */
 export function weightsAt(input: RasterInput, x: number, y: number): Weights {
-  const plan = planOf(input), c = makeCtx(plan, makeLattices(plan, y - 2, y + 2));
+  const plan = planOf(input), c = makeCtx(plan);
   place(c, x, y);
   c.i = Math.min(plan.width * plan.res - 1, Math.max(0, Math.floor(x * plan.res))); c.fy = frac(y / PATTERN_H);
   if (c.info && !c.info.water) {

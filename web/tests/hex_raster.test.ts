@@ -3,12 +3,12 @@ import { cpus } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { HEX_TERRAIN_COLOURS, ROAD_COLOUR } from '../src/map/colours';
 import type { Biome } from '../src/map/gen/climate';
-import { wrappedFbm } from '../src/map/gen/rng';
+import { MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, noiseTiles, sampleNoise } from '../src/map/hex_noise';
 import { axialToPixel, hexKey, pixelToAxial, type Axial } from '../src/map/hex';
 import { edgeDistance, patternPeriodX, roadMasks } from '../src/map/hex_join';
 import { layoutHexMap, roadRouteEdges, wrapHex, type HexLayout } from '../src/map/hex_layout';
 import {
-  BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, SEED_MACRO, STRIP_ROWS,
+  BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS,
   rasterCounts, rasterize, weightsAt, type RasterInput, type Rgba, type TerrainArt,
 } from '../src/map/hex_raster';
 import type { MapData } from '../src/map/layout';
@@ -155,13 +155,13 @@ describe('raster correctness', () => {
   });
 
   it('ground_is_world_pattern', () => {
-    const cols = 40, W = 28 * cols, input = inputOf(allPlains(cols), checkerPlains()), r = rasterize(input), pw = patternPeriodX(W), noise = wrappedFbm(SEED_MACRO, 3, 160, W), next = lcg(7);
+    const cols = 40, W = 28 * cols, input = inputOf(allPlains(cols), checkerPlains()), r = rasterize(input), pw = patternPeriodX(W), noise = noiseTiles(W), next = lcg(7);
     const frac = (v: number): number => v - Math.floor(v), pattern = (input.art.plains!.ground as Rgba);
     let checked = 0;
     for (let n = 0; n < 6000; n++) {
       const i = Math.floor(next() * r.width), j = Math.floor(next() * r.height), o = (j * r.width + i) * 4;
       if (r.data[o + 3] !== 255) continue;
-      const x = i + 0.5, y = input.top + j + 0.5, u = Math.floor(frac(x / pw) * 112), v = Math.floor(frac(y / 96) * 96), k = (v * 112 + u) * 4, m = 1 + MACRO_AMP * noise(x, y);
+      const x = i + 0.5, y = input.top + j + 0.5, u = Math.floor(frac(x / pw) * 112), v = Math.floor(frac(y / 96) * 96), k = (v * 112 + u) * 4, m = 1 + MACRO_AMP * sampleNoise(noise.macro, 0, noise.macroPeriodX, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, x, y);
       for (let c = 0; c < 3; c++) expect(Math.abs(r.data[o + c]! - pattern.data[k + c]! * m)).toBeLessThanOrEqual(1);
       checked++;
     }

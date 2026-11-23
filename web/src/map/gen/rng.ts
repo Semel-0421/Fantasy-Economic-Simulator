@@ -39,11 +39,12 @@ export function rng(seed: string): Rng {
 
 /**
  * Smooth value noise in [-1, 1] on a lattice hashed from the seed. With `period` (lattice cells),
- * the noise repeats every `period` units in x, so it tiles seamlessly round a cylinder.
+ * the noise repeats every `period` units in x, so it tiles seamlessly round a cylinder; `periodY` does the same in y.
  */
-function valueNoise(seed: number, period = 0): (x: number, y: number) => number {
+export function valueNoise(seed: number, period = 0, periodY = 0): (x: number, y: number) => number {
   const at = (ix: number, iy: number): number => {
     if (period > 0) ix = (ix % period + period) % period;
+    if (periodY > 0) iy = (iy % periodY + periodY) % periodY;
     let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ seed;
     h = Math.imul(h ^ h >>> 13, 1274126177);
     return ((h ^ h >>> 16) >>> 0) / 2147483648 - 1;

@@ -1,0 +1,51 @@
+# The appeal of trade games and place-based exploration
+
+2026-12-04 · Comparative research and design proposal for Fantasy Economic Simulator · [한국어판](TRADE_GAME_APPEAL_2026-12-04.ko.md)
+
+## Conclusion
+
+**Keep routine trading quick, make it worthwhile to investigate changed conditions, and let players delegate familiar transport.** The world map supports price and route comparison. A visit to a village or port can reveal why those numbers changed. Players act on that knowledge through the same purchases, sales, transport, and deliveries. As their business grows, they make decisions at a larger scale.
+
+The existing weekly loop starts with a peddler trading goods and grows into operating facilities and hired merchant groups. This review looks for useful places to add local exploration within that loop. Manuals and creator accounts establish the mechanisms below. The explanation of their appeal and the FES design are comparative inferences. Individual reviews and developer observations have limited reach as audience evidence. [Game overview](../01_Overview.md) · [Place exploration design](../06_Design_Additions.md) · [Point-and-click research](POINT_AND_CLICK_APPEAL_2026-12-04.md)
+
+## Comparative cases
+
+| Game | Documented mechanism or developer observation | FES application |
+|---|---|---|
+| **Uncharted Waters II: New Horizons** | Koei's manual suggests trading local specialties between Athens and Istanbul with a small ship, using Auto Sail on the familiar route, and investing profits in more cargo space. Auto Sail handles navigation. Provisions require money and space during longer voyages. | Give beginners a legible short route. Profits increase carrying capacity and reachable markets, which makes choosing destinations a reward. [Original Koei manual](https://unchartedwatersnewhorizons.com/files/UWNH_manual.pdf#page=32) |
+| **Uncharted Waters IV PK HD** | A port agreement enables trade. Investment grows share and purchasing volume. Development also changes goods grades and selection. Trends create temporary sale opportunities, and a high-multiple route can earn a guild reward. | Reinvesting profit in transport, facilities, and relationships should affect future trade. Port monopolies and golden-route rewards are rules specific to the example. [Official Koei Tecmo manual](https://www.gamecity.ne.jp/manual/dk4HeN38/jp/3300.html) |
+| **Patrician III** | The player gives a captain a repeating itinerary and trade conditions, sets cargo priorities, and loads and unloads with trading offices to serve businesses. Routes can be saved. | Let players learn trading firsthand and later direct hired merchants and facilities. Surface important deviations on familiar routes. [Original Ascaron manual](https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/33570/manuals/manual-patrician3.pdf?t=1759942680#page=25) |
+| **Port Royale 4** | Trade links production and demand across towns. Storms, shallows, and cliffs affect route planning. Players can inspect the network and manage towns by zooming into the same world. | The distant view answers where to send goods. The close view answers who produces or needs them. [Kalypso FAQ](https://www.kalypsomedia.com/post/port-royale-4-faq-1) |
+| **Offworld Trading Company** | Soren Johnson reports that manual control of freighters competed with the attention needed to anticipate markets and rivals. The design reduced the transport workload and moved to a responsive shared market. | Save attention for forecasts and decisions. For FES those decisions include weekly transit and local markets. [Unit Selection](https://www.designer-notes.com/otc-designer-notes-1-unit-selection/) · [Free Markets](https://www.designer-notes.com/otc-designer-notes-2-free-markets/) |
+| **Sunless Sea → Sunless Skies** | Failbetter found the earlier game's predictable prices let a good route be repeated indefinitely. The successor added limited local bargains and destination-specific contracts, some with story or faction consequences. Its goals excluded a complex supply-and-demand simulation. | Identify real opportunities on the map and reveal their context at the destination. Use existing market prices and stocks for local episodes. [Failbetter trade design retrospective](https://www.failbettergames.com/news/trade-in-the-skies-roche-limit) |
+| **80 Days** | Inkle's early sequence led players through prose and then into a market. Its developers skipped prose and found the market laborious. Optional exploration let encounters reveal alternative routes. Time, money, and health were shared across largely episodic scenes. | Open the market immediately for visits made to trade. Let optional exploration reveal information that changes the journey. [Inkle postmortem, sections 4–5](https://www.gamedeveloper.com/business/postmortem-inkle-s-i-80-days-i-) |
+| **Vagrus** | Its market design describes plague affecting labour, production, and prices, with delayed effects for distant buyers. Cargo commissions offer terms distinct from buying with the player's cash. Rumours were presented as a future idea in the design post. | Make price movement, transit time, and the buyer's circumstances consistent across the scene and the simulation. Apply that principle to inland settlements too. [Market design](https://vagrus.com/news/trade-system-game-design-post) · [Trade tasks](https://vagrus.com/news/trade-tasks-game-design-post) |
+
+Firsthand criticism illustrates some limits. Nintendo Life praised the freedom to pick activities in *New Horizons* and found its provisions and ship management potentially burdensome. Nintendo World Report observed that fuel and capital constrained early exploration in *Merchant of the Skies*, while owned production and route automation made early arbitrage less relevant. For FES, delegation should leave worthwhile reasons to discover suppliers and intervene when routes change. [Nintendo Life review](https://www.nintendolife.com/reviews/vc/uncharted_waters_new_horizons_snes) · [Nintendo World Report review](https://www.nintendoworldreport.com/review/54498/merchant-of-the-skies-switch-review)
+
+## Design options
+
+| Approach | Benefit | Cost |
+|---|---|---|
+| **Trade first with short location vignettes** | Trading and travel stay fast and scale across many regions. | A guild or dock can feel like a link to an existing menu. |
+| **Authored quests in every town** | The first visit can make places and people stand out. | Repeated quests can slow ordinary trade, and authoring costs multiply across locations. |
+| **Existing trade with optional investigations when conditions change** | Visits stay quick and useful discoveries affect trade. Changes still invite intervention after delegation. | Dialogue, ledger, map, and market must read the same state. Events that rarely change choices can become repetitive. |
+
+**Recommend the third option.** Give routine transactions, market events, and distinctive local stories their own purposes.
+
+- **Trade directly on ordinary visits.** Market buildings and existing tabs expose the same public quotations, stock, and transaction conditions. Keep information already learned available for review. If remote quotes are shown, identify the week and source and distinguish a current observation from an arrival estimate. Show tolls, freight, capacity and arrival week together.
+- **Investigate when there is a reason to reconsider.** Surface actionable shortages, recovery, deadlines, or credit problems. Market, guild and dock interactions can reveal available actions and their circumstances. Public baseline information remains easy to reach, including for players who skip an episode.
+- **Give important places a few memorable people and episodes.** Introduce scenes on first visits or meaningful changes to local production and trade. Reuse layouts where prices, deadlines, carrying capacity, and the buyer's cash can lead to different decisions.
+- **Delegate repeated execution as the business grows.** Build on the existing manager and hired-merchant direction. Let players set rules and goals, then draw attention to actionable changes such as a margin breach, a late delivery, or a stock shortage. Show the difference between a stable route and a route that is no longer worth running. Growth changes quantities, choices, and influence. The existing ranks communicate achievement. [Delegation design](../systems/SYS_AUTOMATION.md) · [Progression](../systems/SYS_PROGRESSION.md)
+
+## Pilot · Three visits to one port
+
+| Visit | Situation | Decisions to observe |
+|---|---|---|
+| First visit | Flour is scarce and the deadline is close. The baker needs supplies next week and the dock shows capacity on a small vessel. | Ship some rapidly at higher cost or arrange a larger guild order. Compare quantity, fees, and arrival. |
+| Routine return | Stocks and terms are stable. | Trade directly from the scene or the market tab and check the ledger for the last outcome. |
+| Changed conditions | A rival is set to arrive first. In a separate variant, stocks are adequate and the buyer is short of cash. | Decide whether to use the earlier approach, wait, redirect the cargo, or investigate different terms. |
+
+Check four outcomes. **1.** A player can complete ordinary trade and travel when skipping exploration. **2.** Routine visits take about as long as the existing direct workflow. **3.** After conditions change, the player can name the evidence and explain why the decision changed or still made sense. **4.** Delegating a repeated route leaves a clear reason to revisit it when intervention is worthwhile. These checks cover decision quality and interface effort alongside profit.
+
+The Rust engine already has commands for taking requests and enabling facility requests, and the web code has a requests screen. These are a place to connect a local scene to a delivery. Port events, remote observation, procurement terms, and delegation alerts remain proposals. The research did not measure whether the current simulation supplies usable price gaps or a visible recovery in this pilot. [Existing request and delegation design](../systems/SYS_AUTOMATION.md) · [Market design and economic diagnostics](../systems/SYS_MARKETS.md)

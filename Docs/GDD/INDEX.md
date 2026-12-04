@@ -34,6 +34,7 @@ updated: 2026-11-01
 | [03_Decisions.md](03_Decisions.md) | Decision log (DEC) and open questions (Q) |
 | [04_Roadmap.md](04_Roadmap.md) | Implementation phases for the economy rules |
 | [05_Refactoring_Standards.md](05_Refactoring_Standards.md) | Refactoring procedure and the limits the tests enforce |
+| [06_Design_Additions.md](06_Design_Additions.md) · [한국어판](06_Design_Additions.ko.md) | World map zoom and point-and-click locations |
 | [systems/SYS_MERCHANTS.md](systems/SYS_MERCHANTS.md) | NPC merchant arbitrage |
 | [systems/SYS_PRODUCTION.md](systems/SYS_PRODUCTION.md) | Production inputs, player output, node specialties |
 | [systems/SYS_INVENTORY.md](systems/SYS_INVENTORY.md) | Item weight and size, cart, warehouses, player trading |

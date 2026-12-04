@@ -399,7 +399,12 @@ async function saveNow(game: SimBridge, hud: Hud, slot: Slot): Promise<void> {
   }
 }
 
-if (new URLSearchParams(location.search).get('bench') === 'fullscale') {
+const launch = new URLSearchParams(location.search);
+if (launch.get('pilot') === 'harbor') {
+  void import('./pilot/harbor').then(({ renderHarbor }) => renderHarbor(app)).catch((e: unknown) => {
+    app.textContent = message(e);
+  });
+} else if (launch.get('bench') === 'fullscale') {
   showFullscaleBench();
 } else {
   setVolume(readVolume());

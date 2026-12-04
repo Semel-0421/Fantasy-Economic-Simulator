@@ -1,0 +1,86 @@
+.harbor-pilot {
+  max-inline-size: 70rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  color: var(--text-on-frame);
+}
+
+.harbor-pilot header {
+  padding-block-end: var(--space-4);
+  border-block-end: 2px solid var(--border-card);
+}
+
+.harbor-pilot header a { color: var(--accent-coin); }
+.harbor-scenarios { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); }
+.harbor-scenarios a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--wood-light);
+}
+.harbor-scenarios a[aria-current="page"] { background: var(--accent-coin); color: var(--text-on-card); }
+.harbor-pilot h1 { margin-block-start: var(--space-3); }
+.harbor-pilot p { margin-block: var(--space-2); }
+.harbor-wallet { font-weight: bold; }
+
+.harbor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
+  gap: var(--space-6);
+  margin-block-start: var(--space-4);
+}
+
+.harbor-scene {
+  display: grid;
+  min-block-size: 19rem;
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+  align-items: center;
+  padding: var(--space-3);
+  border: 2px solid var(--border-card);
+  background: linear-gradient(158deg, var(--sage) 0 47%, var(--parchment-dark) 47% 52%, var(--sea) 52% 100%);
+}
+
+.harbor-scene[data-place="road"] {
+  background: linear-gradient(138deg, var(--forest) 0 46%, var(--parchment-dark) 46% 54%, var(--sage) 54% 100%);
+}
+
+.harbor-scene[data-place="credit"] {
+  background: linear-gradient(158deg, var(--wood) 0 44%, var(--stone) 44% 56%, var(--wood-light) 56% 100%);
+}
+
+.harbor-scene button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+
+.harbor-scene img { width: 3rem; height: 3rem; object-fit: contain; image-rendering: pixelated; }
+.harbor-scene button[aria-pressed="true"] { background: var(--accent-coin); }
+.harbor-scene button:focus-visible { outline-color: var(--focus-on-frame); }
+#harbor-market { grid-area: 1 / 1; }
+#harbor-guild { grid-area: 2 / 2; }
+#harbor-dock { grid-area: 3 / 3; }
+
+.harbor-card {
+  border: 1px solid var(--border-card);
+  background: var(--surface-card-muted);
+  color: var(--text-on-card);
+  padding: var(--space-4);
+  margin-block: var(--space-3);
+}
+
+.harbor-card h2 { margin-block-start: 0; }
+.harbor-card button { white-space: normal; }
+.harbor-card li { border-block-start: 1px dotted var(--border-card); padding-block: var(--space-1); }
+.harbor-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.harbor-controls :focus-visible, .harbor-pilot header :focus-visible { outline-color: var(--focus-on-frame); }
+.harbor-notice { min-block-size: 1.5em; }
+
+@media (max-width: 650px) {
+  .harbor-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .harbor-scene { min-block-size: 12rem; }
+  .harbor-scene img { width: 2rem; height: 2rem; }
+}

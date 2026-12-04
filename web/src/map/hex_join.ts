@@ -67,9 +67,11 @@ export function edgeDistanceXY(k: number, x: number, y: number): number {
 
 export const edgeMidpoint = (k: number): Point => ({ ...EDGES[k]!.mid });
 
+export const patternRepeatsX = (width: number): number => Math.max(1, Math.round(width / 112));
+
 /** Horizontal pattern period in logical px: divides the world width, so the wrap seam is exact. */
 export function patternPeriodX(width: number): number {
-  return width / Math.max(1, Math.round(width / 112));
+  return width / patternRepeatsX(width);
 }
 
 /**

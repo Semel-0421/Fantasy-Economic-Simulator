@@ -2,7 +2,7 @@
 // The stage functions below mirror the CPU stages in the same order with the same constants.
 import { BufferImageSource, Mesh, MeshGeometry, Rectangle, RendererType, Shader, UniformGroup, type Renderer } from 'pixi.js';
 import { FOAM, ROAD_COLOUR, SAND_WET } from './colours';
-import { edgeDistanceXY, edgeMidpoint, patternPeriodX } from './hex_join';
+import { edgeDistanceXY, edgeMidpoint, patternRepeatsX } from './hex_join';
 import type { NoiseTiles } from './hex_noise';
 import {
   BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA,
@@ -66,13 +66,13 @@ uniform sampler2D uGround;
 uniform sampler2D uDecals;
 uniform sampler2D uNoiseFine;
 uniform sampler2D uNoiseMacro;
-uniform float uWidth, uCols, uRows, uRes, uTop, uPatternPeriodX, uFinePeriodX, uMacroPeriodX, uProbe;
-uniform int uFlat, uDecal;
+uniform float uWidth, uCols, uRows, uRes, uTop, uFinePeriodX, uMacroPeriodX, uProbe;
+uniform int uFlat, uDecal, uPatternRepeatsX;
 ${CONSTANTS}
 float frac(float v) { return v - floor(v); }
 float clamp01(float v) { return v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v; }
 float smoothstepCpu(float a, float b, float v) { float t = clamp01((v - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
-int wrapInt(int i, int n) { return i - n * int(floor(float(i) / float(n))); }
+int wrapInt(int i, int n) { int m = i % n; return m < 0 ? m + n : m; }
 `;
 
 /** Manual bilinear over the four texelFetched texels with wrap: `sampleNoise` of hex_noise.ts. */
@@ -104,7 +104,7 @@ vec4 hexTexel(ivec2 h) {
   int rows = int(uRows + 0.5), cols = int(uCols + 0.5);
   if (h.y < 0 || h.y >= rows) return vec4(1.0, 0.0, 0.0, 0.0);
   int col = wrapInt(h.x + int(floor(float(h.y) * 0.5)), cols);
-  return texelFetch(uHex, ivec2(col, h.y), 0);
+  return texelFetch(uHex, ivec2(clamp(col, 0, cols - 1), h.y), 0);
 }
 int terrainAt(ivec2 h) { return int(hexTexel(h).r * 255.0 + 0.5); }
 /** Rank in the join precedence (the terrain index order); -1 for water and for no hex. */
@@ -114,9 +114,12 @@ int rankOf(int t) { return t < WATER ? t : -1; }
 /** `sampleInto`: the art's colour at the point, world-aligned pattern with macro variation, or flat. */
 const ART = `
 vec3 sampleArt(int t, vec2 p, float macro) {
-  int texW = 112 * int(uRes + 0.5), texH = 96 * int(uRes + 0.5);
+  int res = int(uRes + 0.5), texW = 112 * res, texH = 96 * res;
   if (((uFlat >> t) & 1) != 0) return texelFetch(uGround, ivec2(0, t * texH), 0).rgb * 255.0;
-  int u = min(texW - 1, int(floor(frac(p.x / uPatternPeriodX) * float(texW)))), v = min(texH - 1, int(floor(frac(p.y / PATTERN_H) * float(texH))));
+  // Use the exact pixel centre times the horizontal repeat count; division rounds down at the same texels as the CPU.
+  int col = int(floor(p.x * uRes));
+  int u = ((2 * col + 1) * uPatternRepeatsX * (texW / res / 2) / int(uWidth)) % texW;
+  int v = min(texH - 1, int(floor(frac(p.y / PATTERN_H) * float(texH))));
   return texelFetch(uGround, ivec2(u, t * texH + v), 0).rgb * 255.0 * (1.0 + MACRO_AMP * macro);
 }
 vec3 mixTo(vec3 col, vec3 to, float w) { return col + (to - col) * w; }
@@ -233,7 +236,7 @@ export function createJoinsMesh(inputs: JoinsInputs, fragment: string = JOINS_FR
     uHex, uGround, uDecals, uNoiseFine, uNoiseMacro,
     joinsUniforms: new UniformGroup({
       uWidth: num(width), uCols: num(inputs.cols), uRows: num(inputs.rows), uRes: num(inputs.res), uTop: num(top),
-      uPatternPeriodX: num(patternPeriodX(width)), uFinePeriodX: num(inputs.noise.finePeriodX), uMacroPeriodX: num(inputs.noise.macroPeriodX),
+      uPatternRepeatsX: int(patternRepeatsX(width)), uFinePeriodX: num(inputs.noise.finePeriodX), uMacroPeriodX: num(inputs.noise.macroPeriodX),
       uProbe: num(0), uFlat: int(inputs.flatMask), uDecal: int(inputs.decalMask),
     }),
   } });

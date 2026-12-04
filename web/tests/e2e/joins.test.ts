@@ -26,7 +26,7 @@ beforeAll(async () => {
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge', headless: true });
   mkdirSync(shots, { recursive: true });
 }, 180000);
-afterAll(async () => { await browser?.close(); await server?.close(); });
+afterAll(async () => { await browser?.close(); await server?.close(); }, 30000);
 
 /** Opens the fixture with a query, waits for its result and returns it with every page error and console error. */
 async function open<T>(query: string, full = false): Promise<{ result: T; errors: string[]; consoleErrors: string[] }> {
@@ -64,6 +64,18 @@ let measured: Promise<{ result: Measure; errors: string[]; consoleErrors: string
 const measure = (): ReturnType<typeof open<Measure>> => measured ??= open<Measure>('?full=1', true);
 const software = (info: Info): boolean => /swiftshader|llvmpipe|software/i.test(info.renderer);
 
+interface Seam {
+  regions: { shader: string; reference: string; waterPixels: number; waterMax: number; waterWorst?: { x: number; y: number } }[];
+  width: number;
+  height: number;
+  top: number;
+  referenceRatio: number;
+  bakedRatio: number;
+}
+
+let measuredSeam: Promise<{ result: { seam: Seam } }> | undefined;
+const seam = async (): Promise<Seam> => (await (measuredSeam ??= open<{ seam: Seam }>('?seam=1'))).result.seam;
+
 describe('hex joins shader', () => {
   it('webgl2_present', async () => {
     const { result } = await measure();
@@ -82,6 +94,47 @@ describe('hex joins shader', () => {
     }
     writeFileSync(`${shots}/shader-vs-reference.json`, JSON.stringify(report, null, 2));
     for (const row of report as { within: number; mean: number }[]) { expect(row.within).toBeGreaterThanOrEqual(0.995); expect(row.mean).toBeLessThanOrEqual(0.5); }
+  }, 480000);
+
+  it('shader_matches_reference_at_seam', async () => {
+    for (const region of (await seam()).regions) {
+      const stats = compare(bytes(region.shader), bytes(region.reference), 3);
+      expect(stats.within).toBeGreaterThanOrEqual(0.995);
+      expect(stats.mean).toBeLessThanOrEqual(0.5);
+    }
+  }, 480000);
+
+  it('seam_baked_is_continuous', async () => {
+    const { referenceRatio, bakedRatio } = await seam();
+    expect(referenceRatio).toBeLessThanOrEqual(1.5);
+    expect(bakedRatio).toBeLessThanOrEqual(1.5);
+  }, 480000);
+
+  it('seam_has_no_coast_index', async () => {
+    for (const region of (await seam()).regions) {
+      expect(region.waterPixels).toBeGreaterThan(0);
+      expect(region.waterMax).toBeLessThanOrEqual(3);
+    }
+  }, 480000);
+
+  it('full_scale_seam_matches_reference', async () => {
+    const { result: { seam: measured, info }, errors, consoleErrors } = await open<{ seam: Seam; info: Info }>('?seam=full', true);
+    const { regions, ...dimensionsAndRatios } = measured;
+    const stats = regions.map(({ shader, reference, ...water }) => ({ ...compare(bytes(shader), bytes(reference), 3), ...water }));
+    const report = { ...info, ...dimensionsAndRatios, stats };
+    writeFileSync(`${shots}/full-scale-seam.json`, JSON.stringify(report, null, 2));
+    console.info('full-scale seam', JSON.stringify(report));
+    expect(errors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(info.webGLVersion).toBe(2);
+    for (const row of stats) {
+      expect(row.within).toBeGreaterThanOrEqual(0.995);
+      expect(row.mean).toBeLessThanOrEqual(0.5);
+      expect(row.waterPixels).toBeGreaterThan(0);
+      expect(row.waterMax).toBeLessThanOrEqual(3);
+    }
+    expect(measured.referenceRatio).toBeLessThanOrEqual(1.5);
+    expect(measured.bakedRatio).toBeLessThanOrEqual(1.5);
   }, 480000);
 
   it('baked_matches_reference', async () => {

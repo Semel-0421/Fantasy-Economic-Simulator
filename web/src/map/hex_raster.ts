@@ -2,8 +2,8 @@
 // Pure TypeScript on RGBA buffers: no Pixi, no DOM.
 import type { Biome } from './gen/climate';
 import { FOAM, HEX_TERRAIN_COLOURS, ROAD_COLOUR, SAND_WET } from './colours';
-import { hexKey, neighbours, pixelToAxial } from './hex';
-import { edgeDistanceXY, edgeMidpoint, joinEdges, patternPeriodX, rank, shoreEdges } from './hex_join';
+import { hexKey, neighbours, pixelToAxial, type Axial } from './hex';
+import { edgeDistanceXY, edgeMidpoint, joinEdges, patternRepeatsX, rank, shoreEdges } from './hex_join';
 import { wrapHex, type HexLayout, type HexTile } from './hex_layout';
 import { FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, FINE_SIZE, noiseTiles, sampleNoise, type NoiseTiles } from './hex_noise';
 
@@ -37,9 +37,9 @@ const MACRO = 0, BLEND = 1, COAST = 2, ROAD = 3;
 interface Resolved { pattern: Rgba | null; decal: Rgba | null; flat: [number, number, number] }
 interface Join { art: Resolved; edges: readonly number[] }
 /** Per-hex precomputed lists: join groups ascending by rank, shore edges and, per road spoke, its end point and 1 / length squared. */
-interface HexInfo { water: boolean; art: Resolved; joins: Join[]; shores: readonly number[]; mask: number; spokes: Float64Array }
+interface HexInfo { terrain: Biome; art: Resolved; joins: Join[]; shores: readonly number[]; mask: number; spokes: Float64Array }
 interface Plan {
-  width: number; cols: number; rMin: number; rowCount: number; res: number; top: number; pw: number;
+  width: number; cols: number; rMin: number; rowCount: number; res: number; top: number; repeatsX: number;
   cells: (HexInfo | undefined)[];
   water: Resolved;
   noise: NoiseTiles;
@@ -80,7 +80,7 @@ function infoOf(input: RasterInput, resolved: Map<Biome, Resolved>, tile: HexTil
   const water = tile.terrain === 'water', mask = water ? 0 : input.roads.get(hexKey(tile)) ?? 0;
   const ends = [0, 1, 2, 3, 4, 5].filter((k) => mask >> k & 1).map((k) => MIDS[k]!);
   const spokes = Float64Array.from(ends.flatMap((m) => [m.x, m.y, 1 / (m.x * m.x + m.y * m.y)]));
-  return { water, art: resolved.get(tile.terrain)!, joins, shores: shoreEdges(tile.terrain, around), mask, spokes };
+  return { terrain: tile.terrain, art: resolved.get(tile.terrain)!, joins, shores: shoreEdges(tile.terrain, around), mask, spokes };
 }
 
 function buildPlan(input: RasterInput): Plan {
@@ -93,7 +93,7 @@ function buildPlan(input: RasterInput): Plan {
     const col = ((tile.q + Math.floor(tile.r / 2)) % cols + cols) % cols;
     cells[(tile.r - rMin) * cols + col] = infoOf(input, resolved, tile);
   }
-  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, pw: patternPeriodX(width), cells, water: resolved.get('water')!, noise: noiseTiles(width), columns: new Map() };
+  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, repeatsX: patternRepeatsX(width), cells, water: resolved.get('water')!, noise: noiseTiles(width), columns: new Map() };
 }
 
 const plans = new WeakMap<RasterInput, Plan>();
@@ -109,7 +109,7 @@ function columnsFor(plan: Plan, patternWidth: number): Int32Array {
   if (!table) {
     const n = plan.width * plan.res;
     table = new Int32Array(n);
-    for (let i = 0; i < n; i++) table[i] = Math.min(patternWidth - 1, Math.floor(frac((i + 0.5) / plan.res / plan.pw) * patternWidth));
+    for (let i = 0; i < n; i++) table[i] = Math.floor((i + 0.5) * plan.repeatsX * patternWidth / n) % patternWidth;
     plan.columns.set(patternWidth, table);
   }
   return table;
@@ -128,11 +128,19 @@ function makeCtx(plan: Plan): Ctx {
 
 /** Moves the context to a world point: finds its hex (or none) and the point relative to the hex centre. */
 function place(c: Ctx, x: number, y: number): void {
-  const { plan } = c, h = pixelToAxial(x, y), cols = plan.cols;
+  const h = pixelToAxial(x, y);
   c.x = x; c.y = y;
   c.lx = x - 28 * (h.q + h.r / 2); c.ly = y - 24 * h.r;
-  const row = h.r - plan.rMin;
-  c.info = row < 0 || row >= plan.rowCount ? undefined : plan.cells[row * cols + ((h.q + Math.floor(h.r / 2)) % cols + cols) % cols];
+  c.info = cellAt(c.plan, h);
+}
+
+function cellAt(plan: Plan, h: Axial): HexInfo | undefined {
+  const { cols, rMin, rowCount, cells } = plan, row = h.r - rMin;
+  return row < 0 || row >= rowCount ? undefined : cells[row * cols + ((h.q + Math.floor(h.r / 2)) % cols + cols) % cols];
+}
+
+export function terrainAt(input: RasterInput, x: number, y: number): Biome | undefined {
+  return cellAt(planOf(input), pixelToAxial(x, y))?.terrain;
 }
 
 /** The art's colour at the context's world point (world-aligned pattern with macro variation, or flat). */
@@ -220,7 +228,7 @@ function shade(c: Ctx): boolean {
   const info = c.info;
   if (!info) return false;
   sampleInto(c, info.art, c.col);
-  if (info.water) return true;
+  if (info.terrain === 'water') return true;
   if (info.art.decal) drawDecal(c, info.art);
   if (info.joins.length) drawJoins(c, info);
   drawCoast(c, info);
@@ -257,7 +265,7 @@ export function weightsAt(input: RasterInput, x: number, y: number): Weights {
   const plan = planOf(input), c = makeCtx(plan);
   place(c, x, y);
   c.i = Math.min(plan.width * plan.res - 1, Math.max(0, Math.floor(x * plan.res))); c.fy = frac(y / PATTERN_H);
-  if (c.info && !c.info.water) {
+  if (c.info && c.info.terrain !== 'water') {
     sampleInto(c, c.info.art, c.col); drawJoins(c, c.info); drawCoast(c, c.info);
     if (c.info.mask) roadWeight(c, c.info);
   }

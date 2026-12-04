@@ -2,7 +2,7 @@
 // Parameters: ?drop=<texture id> deletes that texture first; ?broken=1 draws with a shader that does not compile; ?full=1 adds the full-scale timings.
 import { Application, Container, Rectangle, Sprite, type Texture, type WebGLRenderer } from 'pixi.js';
 import { prepareAssets, textures } from '../../../src/assets/loader';
-import { axialToPixel, hexKey, neighbours } from '../../../src/map/hex';
+import { axialToPixel, hexKey, neighbours, pixelToAxial } from '../../../src/map/hex';
 import { buildJoinsInputs, drawHexWorld, type HexStats, type HexWorld } from '../../../src/map/hex_draw';
 import { hexRouteEdges, layoutHexMap, wrapHex, type HexLayout, type HexTile } from '../../../src/map/hex_layout';
 import { createJoinsMesh } from '../../../src/map/hex_shader';
@@ -112,6 +112,54 @@ function compareRegions(map: MapData, layout: HexLayout, drawn: HexWorld): Regio
   return out;
 }
 
+function seamRatio(image: { width: number; data: Uint8ClampedArray }): number {
+  const { width, data } = image;
+  let seam = 0, interior = 0;
+  for (let row = 0; row < data.length; row += width * 4) {
+    for (let channel = 0; channel < 3; channel++) {
+      seam += Math.abs(data[row + channel]! - data[row + (width - 1) * 4 + channel]!);
+      for (let sample = 1; sample <= 50; sample++) {
+        const offset = row + Math.floor(sample * (width - 1) / 51) * 4 + channel;
+        interior += Math.abs(data[offset]! - data[offset + 4]!);
+      }
+    }
+  }
+  return seam * 50 / interior;
+}
+
+function compareSeam(map: MapData, layout: HexLayout, drawn: HexWorld) {
+  const res = 2, width = layout.width * res, height = drawn.height * res, band = 64;
+  const prep = buildJoinsInputs(map, layout, { top: drawn.top, height: drawn.height }, res)!;
+  const reference = rasterize(prep.raster), joins = createJoinsMesh(prep.inputs);
+  const texture = renderer.generateTexture({ target: joins.mesh, frame: new Rectangle(0, drawn.top, layout.width, drawn.height), resolution: res, antialias: false });
+  const rendered = { width, data: pixelsOf(texture) };
+  texture.destroy(true);
+  joins.destroy();
+  const regions = [0, width - band].map((x0) => {
+    const shader = crop(rendered, x0, band, height), expected = crop(reference, x0, band, height);
+    let waterPixels = 0, waterMax = 0;
+    let waterWorst: { x: number; y: number } | undefined;
+    for (let row = 0; row < height; row++) for (let col = 0; col < band; col++) {
+      const hex = pixelToAxial((x0 + col + 0.5) / res, drawn.top + (row + 0.5) / res);
+      if (layout.hexes.get(hexKey(wrapHex(layout, hex)))?.terrain !== 'water') continue;
+      waterPixels++;
+      const offset = (row * band + col) * 4;
+      const difference = Math.max(
+        Math.abs(shader[offset]! - expected[offset]!),
+        Math.abs(shader[offset + 1]! - expected[offset + 1]!),
+        Math.abs(shader[offset + 2]! - expected[offset + 2]!),
+      );
+      if (difference <= waterMax) continue;
+      waterMax = difference;
+      waterWorst = { x: (x0 + col + 0.5) / res, y: drawn.top + (row + 0.5) / res };
+    }
+    return { shader: b64(shader), reference: b64(expected), waterPixels, waterMax, waterWorst };
+  });
+  const baked = bakedOf(drawn);
+  if (baked.source.pixelWidth !== width) throw new Error('Seam comparison needs a resolution-2 bake');
+  return { width, height, top: drawn.top, regions, referenceRatio: seamRatio(reference), bakedRatio: seamRatio({ width, data: pixelsOf(baked) }) };
+}
+
 /** An open-ocean 64 x 64 raster block (res 2) with no tint, route or river: a water hex and its six neighbours, all untouched sea. */
 function oceanBlock(map: MapData, layout: HexLayout, drawn: HexWorld): { x0: number; j0: number } | null {
   const touched = new Set(hexRouteEdges(map, layout).flatMap((e) => [hexKey(wrapHex(layout, e.from)), hexKey(wrapHex(layout, e.to))]));
@@ -179,9 +227,22 @@ function measure(): unknown {
   return result;
 }
 
+function measureSeam(): unknown {
+  const useFull = params.get('seam') === 'full';
+  const map = useFull ? (window as unknown as { __fullMap: MapData }).__fullMap : free;
+  const layout = useFull ? layoutHexMap(map, 'scenario-1') : freeLayout;
+  const { drawn } = draw(map, layout, true);
+  try {
+    if (!drawn.stats.joins) throw new Error('Seam comparison needs the joins shader');
+    return { seam: compareSeam(map, layout, drawn) };
+  } finally {
+    freeTextures(drawn);
+  }
+}
+
 function run(): unknown {
   const info = { webGLVersion: renderer.context.webGLVersion, renderer: debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : 'unknown', maxTexture };
-  const detail = dropped || params.has('broken') ? fallback(params.has('broken') ? 'void main( {' : undefined) : measure();
+  const detail = params.has('seam') ? measureSeam() : dropped || params.has('broken') ? fallback(params.has('broken') ? 'void main( {' : undefined) : measure();
   return { info, ...(detail as object) };
 }
 

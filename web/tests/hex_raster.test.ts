@@ -9,7 +9,7 @@ import { edgeDistance, patternPeriodX, roadMasks } from '../src/map/hex_join';
 import { layoutHexMap, roadRouteEdges, wrapHex, type HexLayout } from '../src/map/hex_layout';
 import {
   BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS,
-  rasterCounts, rasterize, weightsAt, type RasterInput, type Rgba, type TerrainArt,
+  rasterCounts, rasterize, terrainAt, weightsAt, type RasterInput, type Rgba, type TerrainArt,
 } from '../src/map/hex_raster';
 import type { MapData } from '../src/map/layout';
 import { fullscaleMap } from './fullscale-map';
@@ -240,6 +240,21 @@ describe('raster correctness', () => {
     }
     expect(checked).toBeGreaterThan(25000);
   });
+});
+
+it('seam_reference_uses_wrapped_terrain', () => {
+  const input = inputOf(freeLayout, {}, 2);
+  const width = freeLayout.width;
+  let mismatched = 0;
+  for (let j = 0; j < input.height * 2; j++) {
+    const y = input.top + (j + 0.5) / 2;
+    for (let i = -56; i < 56; i++) {
+      const offset = (i + 0.5) / 2, x = offset < 0 ? width + offset : offset;
+      const expected = freeLayout.hexes.get(hexKey(wrapHex(freeLayout, pixelToAxial(x, y))))?.terrain;
+      if (terrainAt(input, x, y) !== expected) mismatched++;
+    }
+  }
+  expect(mismatched).toBe(0);
 });
 
 describe('coast and roads', () => {

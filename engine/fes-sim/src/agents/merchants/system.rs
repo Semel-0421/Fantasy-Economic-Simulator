@@ -419,7 +419,11 @@ fn groups_of<'a>(
         levels: &statics.levels,
         vehicle_capacity: &statics.vehicle_capacity,
         vehicle_cost: &statics.vehicle_cost,
+        vehicle_unit: &statics.vehicle_unit,
         vehicle_danger: &statics.vehicle_danger,
         vehicle_premium: &statics.vehicle_premium,
     }
 }
+
+#[cfg(test)]
+mod carriage_tests;

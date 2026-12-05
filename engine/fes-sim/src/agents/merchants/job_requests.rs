@@ -184,6 +184,7 @@ impl DetailedJob<'_> {
     /// when the group may not go all the way.
     fn walk(&self, a: usize, from: i32, to: i32, good: i32, reach: &GroupReach) -> Option<Leg> {
         let vehicle = self.vehicle_cost(a);
+        let unit = self.vehicle_unit_cost(a);
         let mut leg = Leg::default();
         let mut at = from;
         while at != to {
@@ -194,7 +195,7 @@ impl DetailedJob<'_> {
             }
             leg.turns += self.p.route_turns[u(route)];
             leg.fixed += Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(route)]), vehicle);
-            leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(vehicle));
+            leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(unit));
             leg.toll_raw += self.toll_rate(next, good);
             leg.routes.push(route);
             at = next;

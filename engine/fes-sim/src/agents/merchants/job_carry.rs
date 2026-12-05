@@ -42,7 +42,13 @@ impl DetailedJob<'_> {
     /// What the collected rows bring on a route, and the trip's costs. When sales are weighed a
     /// load is worth only what the traders there can pay, less the weeks of upkeep and what the
     /// road is expected to take.
-    fn carry_worth(&self, a: usize, node: i32, r: i32, reach: &GroupReach) -> (i64, i64) {
+    pub(super) fn carry_worth(
+        &self,
+        a: usize,
+        node: i32,
+        r: i32,
+        reach: &GroupReach,
+    ) -> (i64, i64) {
         let to = self.p.route_to[u(r)];
         let vehicle = self.vehicle_cost(a);
         let mut cost = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
@@ -66,7 +72,9 @@ impl DetailedJob<'_> {
             cost += self.spend(a, to, Fx::mul_int_raw(item_value, self.toll_rate(to, good)));
         }
         let value = self.earn(a, to, value);
-        cost += Fx::mul_int_raw(Fx::mul_int_raw(units, self.p.route_cost_raw[u(r)]), vehicle);
+        let per_unit_raw =
+            Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
+        cost += Fx::mul_int_raw(units, per_unit_raw);
         if !self.r.weigh_sales {
             return (value, cost);
         }

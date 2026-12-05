@@ -14,7 +14,7 @@ mod job_search;
 mod job_trip;
 pub(crate) mod needs;
 mod state;
-mod statics;
+pub(crate) mod statics;
 mod system;
 pub mod traits;
 

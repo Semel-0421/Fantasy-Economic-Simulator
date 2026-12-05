@@ -111,8 +111,11 @@ impl DetailedJob<'_> {
             value += item_value;
         }
         let base = i64::from(self.p.route_base_fee[u(route)]);
-        let carriage = base + Fx::mul_int_raw(units, self.p.route_cost_raw[u(route)]);
-        let fee = Fx::mul_int_raw(carriage, self.vehicle_cost(a));
+        let per_unit_raw = Fx::round_shift(
+            self.p.route_cost_raw[u(route)].wrapping_mul(self.vehicle_unit_cost(a)),
+        );
+        let fee =
+            Fx::mul_int_raw(base, self.vehicle_cost(a)) + Fx::mul_int_raw(units, per_unit_raw);
         Charges {
             fee,
             tolls: self.spend(a, destination, tolls),
@@ -122,6 +125,11 @@ impl DetailedJob<'_> {
 
     pub(super) fn vehicle_cost(&self, a: usize) -> i64 {
         self.g.vehicle_cost[usize::from(self.g.vehicle[a])]
+    }
+
+    /// The factor on a route's per-unit charge: cost over capacity (DEC-139).
+    pub(super) fn vehicle_unit_cost(&self, a: usize) -> i64 {
+        self.g.vehicle_unit[usize::from(self.g.vehicle[a])]
     }
 
     /// The same trip cost as the player's (DEC-015): merchants need no ship (DEC-034).

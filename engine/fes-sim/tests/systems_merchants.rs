@@ -434,7 +434,7 @@ fn aggregate_flow_moves_stock_toward_the_higher_price() {
         capacity: &[1000, 0],
         spend_raw: &[one, one],
         min_margin_raw: &[0, 0],
-        vehicle_cost_raw: &[one, one],
+        vehicle_unit_raw: &[one, one],
         vehicle_danger_raw: &[one, one],
         category_specialty: &[0, 0],
         tariff: &[0, 0],

@@ -25,7 +25,7 @@ pub struct FlowJob<'a> {
     pub capacity: &'a [i64],
     pub spend_raw: &'a [i64],
     pub min_margin_raw: &'a [i64],
-    pub vehicle_cost_raw: &'a [i64],
+    pub vehicle_unit_raw: &'a [i64],
     pub vehicle_danger_raw: &'a [i64],
     pub category_specialty: &'a [u8],
     pub tariff: &'a [i64],
@@ -148,7 +148,7 @@ impl FlowJob<'_> {
             return;
         }
         let buy = i64::from(self.price[u(from_cell)]);
-        let vehicle = self.vehicle_cost_raw[u(from)];
+        let vehicle = self.vehicle_unit_raw[u(from)];
         let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(r)].wrapping_mul(vehicle));
         let toll = Fx::mul_int_raw(sell, self.toll_rate(to, good));
         let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;

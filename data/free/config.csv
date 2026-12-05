@@ -59,6 +59,7 @@ groups.payout_permille,500
 facility.output_wage_permille,25
 state.public_wage_permille,30
 # Merchants differ by what they carry with; they buy carts and wagons from factories (DEC-084).
+# Per-unit carriage = route charge x cost / capacity; the per-trip fee x cost (DEC-139).
 merchants.vehicle0.capacity_permille,500
 merchants.vehicle1.capacity_permille,1000
 merchants.vehicle2.capacity_permille,3000

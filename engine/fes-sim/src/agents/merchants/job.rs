@@ -131,6 +131,7 @@ pub struct JobGroups<'a> {
     pub levels: &'a [LevelLimits],
     pub vehicle_capacity: &'a [i64],
     pub vehicle_cost: &'a [i64],
+    pub vehicle_unit: &'a [i64],
     pub vehicle_danger: &'a [i64],
     pub vehicle_premium: &'a [i64],
 }

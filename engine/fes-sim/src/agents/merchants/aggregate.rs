@@ -24,6 +24,7 @@ pub struct Pool {
     pub vehicles: Vec<i64>,
     pub groups: Vec<i64>,
     pub vehicle_cost: Vec<i64>,
+    pub vehicle_unit: Vec<i64>,
     pub vehicle_danger: Vec<i64>,
     pub route_budget: Vec<i64>,
 }
@@ -47,7 +48,11 @@ impl Pool {
             v.clear();
             v.resize(nodes, 0);
         }
-        for v in [&mut self.vehicle_cost, &mut self.vehicle_danger] {
+        for v in [
+            &mut self.vehicle_cost,
+            &mut self.vehicle_unit,
+            &mut self.vehicle_danger,
+        ] {
             v.clear();
             v.resize(nodes, Fx::ONE_RAW);
         }
@@ -77,9 +82,11 @@ impl Pool {
             self.vehicles[n] += statics.vehicle_capacity[v];
             if self.groups[n] == 0 {
                 self.vehicle_cost[n] = 0;
+                self.vehicle_unit[n] = 0;
                 self.vehicle_danger[n] = 0;
             }
             self.vehicle_cost[n] += statics.vehicle_cost[v];
+            self.vehicle_unit[n] += statics.vehicle_unit[v];
             self.vehicle_danger[n] += statics.vehicle_danger[v];
             self.groups[n] += 1;
             self.capacity[n] += capacity;
@@ -94,6 +101,7 @@ impl Pool {
             let spend = Fx::from_raw(self.spend[n] / self.capacity[n]);
             self.spend[n] = (spend * Fx::from_raw(self.vehicles[n] / self.groups[n])).raw();
             self.vehicle_cost[n] /= self.groups[n];
+            self.vehicle_unit[n] /= self.groups[n];
             self.vehicle_danger[n] /= self.groups[n];
             self.min_margin[n] /= self.capacity[n];
         }
@@ -146,7 +154,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         capacity: &pool.capacity,
         spend_raw: &pool.spend,
         min_margin_raw: &pool.min_margin,
-        vehicle_cost_raw: &pool.vehicle_cost,
+        vehicle_unit_raw: &pool.vehicle_unit,
         vehicle_danger_raw: &pool.vehicle_danger,
         category_specialty: &inputs.statics.category_specialty,
         tariff: &tolls.tariff,

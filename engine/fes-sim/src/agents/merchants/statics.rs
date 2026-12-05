@@ -6,7 +6,7 @@ use crate::agents::PolicyState;
 use crate::context::SimContext;
 use crate::economy::MarketFlows;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RouteTable};
-use fes_core::QualityGrade;
+use fes_core::{Fx, QualityGrade};
 use std::collections::VecDeque;
 
 #[derive(Default)]
@@ -23,8 +23,19 @@ pub struct Statics {
     pub levels: Vec<LevelLimits>,
     pub vehicle_capacity: Vec<i64>,
     pub vehicle_cost: Vec<i64>,
+    /// Per vehicle: the factor on a route's per-unit charge, cost over capacity (DEC-139).
+    pub vehicle_unit: Vec<i64>,
     pub vehicle_danger: Vec<i64>,
     pub vehicle_premium: Vec<i64>,
+}
+
+/// A vehicle's per-unit carriage factor: cost over capacity, so a bigger vehicle pays less per
+/// unit. The cost itself when the capacity is not positive.
+pub fn unit_factor(cost_raw: i64, capacity_raw: i64) -> i64 {
+    if capacity_raw <= 0 {
+        return cost_raw;
+    }
+    cost_raw * Fx::ONE_RAW / capacity_raw
 }
 
 impl Statics {
@@ -79,6 +90,12 @@ impl Statics {
                 .map(|f| f.raw())
                 .collect(),
             vehicle_cost: c.merchant_vehicle_cost.iter().map(|f| f.raw()).collect(),
+            vehicle_unit: c
+                .merchant_vehicle_cost
+                .iter()
+                .zip(&c.merchant_vehicle_capacity)
+                .map(|(cost, capacity)| unit_factor(cost.raw(), capacity.raw()))
+                .collect(),
             vehicle_danger: c.merchant_vehicle_danger.iter().map(|f| f.raw()).collect(),
             vehicle_premium: c.merchant_vehicle_premium.iter().map(|f| f.raw()).collect(),
         }

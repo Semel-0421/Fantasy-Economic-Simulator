@@ -286,7 +286,8 @@ impl DetailedJob<'_> {
     ) -> Option<UnitOnRoute> {
         let to = self.p.route_to[u(r)];
         let vehicle = self.vehicle_cost(a);
-        let per_unit_raw = Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(vehicle));
+        let per_unit_raw =
+            Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
         let toll = Fx::mul_int_raw(there, self.toll_rate(to, offer.good));
         let price = i64::from(self.p.price[u(to_cell)]);
         let there = if self.traders_pay(a, to, to_cell, price) {
@@ -386,8 +387,9 @@ impl DetailedJob<'_> {
             if worth <= 0 {
                 continue;
             }
-            let carriage =
-                Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_cost(a)));
+            let carriage = Fx::round_shift(
+                self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)),
+            );
             let toll = Fx::mul_int_raw(
                 if cell >= 0 { here } else { worth },
                 self.toll_rate(next, good),

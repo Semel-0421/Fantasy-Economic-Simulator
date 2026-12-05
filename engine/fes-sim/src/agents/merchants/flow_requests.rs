@@ -187,7 +187,7 @@ impl Fill<'_> {
     fn road(&self, s: i32, q: &Request) -> Option<Road> {
         let routes = self.ctx.services.get::<RouteTable>();
         let roads = self.ctx.services.get::<RoadDistances>();
-        let vehicle = self.pool.vehicle_cost[s as usize];
+        let vehicle = self.pool.vehicle_unit[s as usize];
         let (mut unit_raw, mut toll_raw, mut at) = (0i64, 0i64, s);
         for _ in 0..=16 {
             if at == q.node {

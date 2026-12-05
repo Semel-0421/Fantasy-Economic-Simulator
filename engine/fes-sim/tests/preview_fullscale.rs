@@ -53,7 +53,9 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // salt of 3 x 10 used before is not stocked in k0n0r0c0).
     // Forecast output-market fix: makers plan at the market they sell to; the hash pins the changed
     // world (no better/worse ordering).
-    assert_eq!(hash, 14_097_485_875_788_373_943);
+    // Bulk trade (DEC-139): wagons pay less per unit, the node cap counts processors only; the hash pins the changed
+    // world (no better/worse ordering).
+    assert_eq!(hash, 18_108_096_360_838_148_322);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

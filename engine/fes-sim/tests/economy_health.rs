@@ -291,6 +291,16 @@ fn print_table(s: &Stats, facilities: usize) {
 /// From 100 up, later-year bankruptcies break the 20% limit (100: seed 2 27.5%; 200: 28.7/42.7/
 /// 26.8%; 500: 29.9/46.6/42.2%) and bread goes untraded in some later years on seed 2 (100) and on seeds 2 and 3
 /// (200, 500). Rate 50 keeps those criteria but loses year-3 pass.
+/// Bulk trade (DEC-139: per-unit carriage = route charge x cost / capacity, so a wagon pays 0.6 and a pack
+/// 1.2 of a cart; the node cap counts processors only). Year-3 pass seeds 1/2/3: 92/95/90 of 140 (65.7/67.9/64.3%),
+/// worse than 97/99/93 before it and far from 112 (A 19/22/20, B 15/14/9, C 14/9/21). Later-year
+/// bankruptcies worst 2.0/0.6/0.3% (limit 20%), year-1 0/0.3/0%, carts by year 5 363/166/103 (was 577/597/350;
+/// the cart chain still produces), bread, clothes and hand tools traded every year. Wagon-share lever
+/// (`merchants.classN.vehicle`, five runs in all, none adopted; year-3 pass per seed): class1 -> 2: 93/93/95;
+/// class1 and class2 -> 2: 89/90/99; classes 0-3 all wagons: 101/95/84; class0 -> 1 (no wagon class): 87/91/92.
+/// No run reaches 112 on any seed and the spread between runs is the size of the effect, so the shipped
+/// assignment stays and price gaps stay OPEN. Facilities founded at the glut towns: no (node, def) pair gains
+/// more than 2 in a year, so no same-type guard.
 const OPEN: [&str; 1] = ["price gaps"];
 
 #[test]

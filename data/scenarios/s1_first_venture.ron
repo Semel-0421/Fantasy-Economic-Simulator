@@ -10,7 +10,7 @@
     start_node: "k0n0r0c1v2",
     start_coins: 500,
     weeks: 20,
-    warmup_weeks: 6,
+    warmup_weeks: 11,
     protected_opening: true,
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(1)),

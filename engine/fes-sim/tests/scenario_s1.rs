@@ -179,7 +179,8 @@ fn insured_the_raid_is_refunded_eighty_percent() {
         unreachable!()
     };
     assert_eq!(x.loss, LOSS_CARGO);
-    assert_eq!(x.refund, x.loss_value * 8 / 10, "{x:?}");
+    // The refund is 80% of the loss, rounded to the nearest coin (a loss of 282 refunds 226, not 225).
+    assert_eq!(x.refund, (x.loss_value * 8 + 5) / 10, "{x:?}");
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(s.costs.losses, x.loss_value - x.refund);

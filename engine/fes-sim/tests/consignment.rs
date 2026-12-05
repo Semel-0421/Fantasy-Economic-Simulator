@@ -298,5 +298,7 @@ fn national_float_trajectory_for_thirty_years() {
     // Forecast output-market fix: worse on dry weeks (three versus one: weeks 32, 687 and 719 of nation 1,
     // all single weeks, none negative). Likely cause, not verified: the makers now plan at the market they sell
     // to, so raw output falls and less float flows back to the traders. Recorded, not tuned.
-    assert_eq!(empty, [(32, 1), (687, 1), (719, 1)]);
+    // Bulk trade (DEC-139: wagons pay less per unit, processors at glut towns): better, two dry weeks
+    // (1047 and 1489 of nation 1, single weeks, none negative) instead of three.
+    assert_eq!(empty, [(1047, 1), (1489, 1)]);
 }

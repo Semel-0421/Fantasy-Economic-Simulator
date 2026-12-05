@@ -245,6 +245,26 @@ describe('warped partition', () => {
     }
   });
 
+  it('water_junction_blend_is_continuous', () => {
+    // A (0,0) water, B (1,0) forest and C (0,1) mountain meet at A's corner (14, 8): the third terrain's weight must not jump where water meets land.
+    const input = flatInput(synth(40, [[0, 0, 'water'], [1, 0, 'forest'], [0, 1, 'mountain']])), side = (x: number, y: number): boolean => terrainAt(input, x, y)?.terrain === 'water';
+    let checked = 0;
+    for (const [key, points] of crossingsNear(input)) {
+      if (!key.includes('water')) continue;
+      for (const { x, y } of points.sort((a, b) => a.d - b.d).slice(0, 12)) {
+        let lo = x - 0.05, hi = x + 0.05;
+        const loWater = side(lo, y);
+        if (loWater === side(hi, y)) continue;
+        for (let n = 0; n < 40; n++) { const mid = (lo + hi) / 2; if (side(mid, y) === loWater) lo = mid; else hi = mid; }
+        const a = weightsAt(input, lo - 1e-4, y).terrains, b = weightsAt(input, hi + 1e-4, y).terrains, third = key.includes('forest') ? 'mountain' : 'forest';
+        expect(Math.abs((a[third] ?? 0) - (b[third] ?? 0))).toBeLessThan(0.01);
+        expect(maxDiff(flatColour(input, lo - 1e-4, y), flatColour(input, hi + 1e-4, y))).toBeLessThanOrEqual(3);
+        if ((a[third] ?? 0) > 0.05) checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it('warp_is_injective', () => {
     const { fine, finePeriodX } = noiseTiles(2996), n = (ch: 0 | 1, x: number, y: number): number => sampleNoise(fine, ch, finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, x, y);
     let min = Infinity;
@@ -554,6 +574,25 @@ describe('decal variation', () => {
       equal++;
     }
     expect(equal).toBe(3);
+  });
+
+  it('transformed_decal_fades_at_the_real_hex_edge', () => {
+    // An opaque decal over flat ground of one terrain: the decal's own fade moves with its shift and scale, so the real hex edge needs its own fade.
+    const ground = 0x336699, opaque = new Uint8ClampedArray(28 * 32 * 4).fill(255), full: Rgba = { width: 28, height: 32, data: opaque };
+    const flat = inputOf(allOf('mountain', 40, 14), { mountain: { ground, decal: full } }), raster = rasterize(flat);
+    const tile = [...flat.layout.hexes.values()].find((t) => { const x = decalTransform(t.q, t.r); return x.dx >= 2 && x.scale >= 1.04 && !x.mirror && t.r >= 4 && t.r <= 9 && t.q + Math.floor(t.r / 2) >= 6 && t.q + Math.floor(t.r / 2) <= 32; })!;
+    expect(tile).toBeDefined();
+    const c = axialToPixel(tile), g = rgb(ground);
+    let edge = 0, inner = 0;
+    for (let y = c.y - 16; y < c.y + 16; y++) for (let x = c.x - 14; x < c.x + 14; x++) {
+      const h = pixelToAxial(x + 0.5, y + 0.5);
+      if (h.q !== tile.q || h.r !== tile.r) continue;
+      const dmin = Math.min(...[0, 1, 2, 3, 4, 5].map((k) => edgeDistance(k, { x: x + 0.5 - c.x, y: y + 0.5 - c.y }))), px = pixelAt(raster, x, y, 1, flat.top);
+      if (dmin < 0.9) { expect(maxDiff(px, g)).toBeLessThanOrEqual(1); edge++; }
+      else if (dmin > 7) { expect(maxDiff(px, g)).toBeGreaterThan(50); inner++; }
+    }
+    expect(edge).toBeGreaterThan(30);
+    expect(inner).toBeGreaterThan(30);
   });
 
   it('decal_alpha_is_zero_at_the_hex_edge', () => {

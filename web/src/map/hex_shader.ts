@@ -5,7 +5,7 @@ import { FOAM, ROAD_COLOUR, SAND_WET } from './colours';
 import { DECAL_SCALES, edgeDistanceXY, edgeMidpoint, patternRepeatsX } from './hex_join';
 import type { NoiseTiles } from './hex_noise';
 import {
-  FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA, WARP_AMP, WATER_FEATHER, WATER_HIGH, WATER_LOW,
+  DECAL_EDGE, DECAL_FADE, FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA, WARP_AMP, WATER_FEATHER, WATER_HIGH, WATER_LOW,
   type Rgba,
 } from './hex_raster';
 
@@ -41,7 +41,7 @@ const rgb = (c: number): string => `vec3(${c >> 16 & 255}.0, ${c >> 8 & 255}.0, 
  */
 const CONSTANTS = `
 const float MACRO_AMP = ${lit(MACRO_AMP)};
-const float WARP_AMP = ${lit(WARP_AMP)}, FEATHER = ${lit(FEATHER)}, WATER_FEATHER = ${lit(WATER_FEATHER)};
+const float DECAL_EDGE = ${lit(DECAL_EDGE)}, DECAL_FADE = ${lit(DECAL_FADE)}, WARP_AMP = ${lit(WARP_AMP)}, FEATHER = ${lit(FEATHER)}, WATER_FEATHER = ${lit(WATER_FEATHER)};
 const float SAND_ALPHA = ${lit(SAND_ALPHA)}, FOAM_ALPHA = ${lit(FOAM_ALPHA)}, FOAM_HALF = ${lit(FOAM_HALF)};
 const float ROAD_WOBBLE = ${lit(ROAD_WOBBLE)}, ROAD_HALF = ${lit(ROAD_HALF)}, HUB_R = ${lit(HUB_R)}, ROAD_ALPHA = ${lit(ROAD_ALPHA)};
 const float WATER_LOW = ${lit(WATER_LOW)}, WATER_HIGH = ${lit(WATER_HIGH)};
@@ -141,7 +141,8 @@ vec3 sampleArt(int t, vec2 p, float macro) {
   return texelFetch(uGround, ivec2(u, t * texH + v), 0).rgb * 255.0 * (1.0 + MACRO_AMP * macro);
 }
 vec3 mixTo(vec3 col, vec3 to, float w) { return col + (to - col) * w; }
-/** \`drawDecal\`: varied per canonical hex (\`decalTransform\`), faded by the share the hex's terrain has at the pixel. */
+float edgeDist(int k, vec2 local) { vec3 e = EDGE[k]; return e.z - e.x * local.x - e.y * local.y; }
+/** \`drawDecal\`: varied per canonical hex (\`decalTransform\`), faded by the share the hex's terrain has at the pixel and by the untransformed distance to the hex edge. */
 vec3 drawDecal(vec3 col, int t, ivec2 h, vec2 local, float share) {
   if (((uDecal >> t) & 1) == 0) return col;
   int res = int(uRes + 0.5), texW = 28 * res, texH = 32 * res;
@@ -152,10 +153,11 @@ vec3 drawDecal(vec3 col, int t, ivec2 h, vec2 local, float share) {
   int dx = int(floor(((mirror ? -at.x : at.x) + 14.0) * uRes)), dy = int(floor((at.y + 16.0) * uRes));
   if (dx < 0 || dy < 0 || dx >= texW || dy >= texH) return col;
   vec4 texel = texelFetch(uDecals, ivec2(dx, t * texH + dy), 0);
-  float a = texel.a * share;
+  float edge = 1e9;
+  for (int k = 0; k < 6; k++) edge = min(edge, edgeDist(k, local));
+  float a = texel.a * share * smoothstepCpu(DECAL_EDGE, DECAL_EDGE + DECAL_FADE, edge);
   return a > 0.0 ? mixTo(col, texel.rgb * 255.0, a) : col;
 }
-float edgeDist(int k, vec2 local) { vec3 e = EDGE[k]; return e.z - e.x * local.x - e.y * local.y; }
 `;
 
 /** `terrainWeights`: the warped partition's raw terrain weights, own terrain 1, each differing neighbour's feathered edge weight; returns their sum. */
@@ -166,7 +168,7 @@ float terrainWeights(int own, int around[6], vec2 local, out float wt[7]) {
   for (int k = 0; k < 6; k++) {
     int other = around[k];
     if (other == NONE || other == own) continue;
-    float feather = (own == WATER || other == WATER) ? WATER_FEATHER : FEATHER, d = edgeDist(k, local);
+    float feather = (other == WATER) ? WATER_FEATHER : FEATHER, d = edgeDist(k, local);
     if (d >= feather) continue;
     wt[other] = max(wt[other], 1.0 - smoothstepCpu(0.0, feather, d));
   }

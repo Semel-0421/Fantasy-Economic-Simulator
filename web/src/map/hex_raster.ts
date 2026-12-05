@@ -206,7 +206,7 @@ function terrainWeights(c: Ctx, info: HexInfo): void {
   for (let k = 0; k < 6; k++) {
     const other = info.around[k]!;
     if (other === NO_TERRAIN || other === own) continue;
-    const feather = own === WATER || other === WATER ? WATER_FEATHER : FEATHER, d = edgeDistanceXY(k, c.lx, c.ly);
+    const feather = other === WATER ? WATER_FEATHER : FEATHER, d = edgeDistanceXY(k, c.lx, c.ly);
     if (d >= feather) continue;
     const w = 1 - smoothstep(0, feather, d);
     if (w > wt[other]!) wt[other] = w;
@@ -232,7 +232,7 @@ function drawGround(c: Ctx, info: HexInfo): void {
 
 /**
  * The decal of the hex under the pixel, varied per hex (shifted, scaled about the centre, mirrored in x) and faded by the share its terrain
- * has at the pixel, so it never sits on foreign ground. The fade is in the decal's alpha (it uses the untransformed distance to the edge).
+ * has at the pixel, so it never sits on foreign ground. The decal's own alpha fade moves with its transform, so the alpha is also faded by the untransformed distance to the hex edge.
  */
 function drawDecal(c: Ctx, real: HexInfo): void {
   const d = real.art.decal, res = c.plan.res;
@@ -240,7 +240,9 @@ function drawDecal(c: Ctx, real: HexInfo): void {
   const { mirror, dx: shiftX, dy: shiftY, scale } = real.xform, lx = (c.rx - shiftX) / scale, ly = (c.ry - shiftY) / scale;
   const dx = Math.floor(((mirror ? -lx : lx) + 14) * res), dy = Math.floor((ly + 16) * res);
   if (dx < 0 || dy < 0 || dx >= d.width || dy >= d.height) return;
-  const i = (dy * d.width + dx) * 4, a = d.data[i + 3]! / 255 * (c.wt[real.terrain]! / c.wSum);
+  let edge = Infinity;
+  for (let k = 0; k < 6; k++) edge = Math.min(edge, edgeDistanceXY(k, c.rx, c.ry));
+  const i = (dy * d.width + dx) * 4, a = d.data[i + 3]! / 255 * (c.wt[real.terrain]! / c.wSum) * smoothstep(DECAL_EDGE, DECAL_EDGE + DECAL_FADE, edge);
   if (a > 0) { c.tmp[0] = d.data[i]!; c.tmp[1] = d.data[i + 1]!; c.tmp[2] = d.data[i + 2]!; mix(c.col, c.tmp, a); }
 }
 

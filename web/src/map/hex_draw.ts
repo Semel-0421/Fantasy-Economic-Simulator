@@ -37,8 +37,12 @@ export interface HexWorld {
 export interface HexStats {
   joins: boolean; artMs: number; inputMs: number; gpuMs: number; bakeMs: number;
   transitions: number; shores: number; spokes: number; hubs: number;
+  /** Hex copies stroked into the grid bake (0 while the joins shader draws). */
+  gridHexes: number;
+  /** Border edge copies drawn between land and water or the map edge (0 while the joins shader draws), and between land and land. */
+  coastBorderSegments: number; landBorderSegments: number;
 }
-const NO_STATS: HexStats = { joins: false, artMs: 0, inputMs: 0, gpuMs: 0, bakeMs: 0, transitions: 0, shores: 0, spokes: 0, hubs: 0 };
+const NO_STATS: HexStats = { joins: false, artMs: 0, inputMs: 0, gpuMs: 0, bakeMs: 0, transitions: 0, shores: 0, spokes: 0, hubs: 0, gridHexes: 0, coastBorderSegments: 0, landBorderSegments: 0 };
 
 /** Copies of x (in [0, width)) that may be visible near the seam: itself, and x +/- width close to it. */
 const copies = (x: number, width: number): number[] => [0, ...(x < SEAM ? [width] : []), ...(x > width - SEAM ? [-width] : [])];
@@ -71,6 +75,8 @@ interface Paint {
   at: (hex: Axial) => HexTile | undefined;
   /** The joins shader draws ground, terrain art and roads: no flat polygons, terrain or overlay sprites, or terrain-0 route lines. */
   joined: boolean;
+  /** What drawing counted: grid hexes stroked, and border edges drawn along the coast and between land tiles. */
+  counts: { gridHexes: number; coastBorderSegments: number; landBorderSegments: number };
 }
 
 function addTerrainSprite(terrain: Container, id: string, x: number, y: number): void {
@@ -87,28 +93,35 @@ function addMarker(p: Paint, tile: HexTile, x: number, y: number): void {
   p.markers.addChild(sprite);
 }
 
-/** Nation and region borders of one tile copy; a nation edge is drawn once, by the lower-numbered side. */
+/** One border edge: a nation line (ink casing under the nation colour) or, inside a nation, region dots. False when nothing was drawn. */
+function strokeBorder(p: Paint, tile: HexTile, other: HexTile | undefined, a: { x: number; y: number }, b: { x: number; y: number }, dx: number): boolean {
+  if (other?.nation !== tile.nation) {
+    if (other && other.nation >= 0 && other.nation < tile.nation) return false;
+    p.edges.moveTo(a.x + dx, a.y).lineTo(b.x + dx, b.y).stroke({ color: INK, width: 4.5 });
+    p.edges.moveTo(a.x + dx, a.y).lineTo(b.x + dx, b.y).stroke({ color: p.nations.get(tile.nation)!, width: 2.5 });
+  } else if (tile.region >= 0) {
+    for (const t of [0.2, 0.6]) p.edges.circle(a.x + dx + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 0.8).fill(WOOD);
+  } else return false;
+  return true;
+}
+
+/** Nation and region borders of one tile copy; a nation edge is drawn once, by the lower-numbered side. With joins the coast (an edge to water or off the map) is left to the raster waterline. */
 function drawBorders(p: Paint, tile: HexTile, base: { x: number; y: number }[], dx: number): void {
   // Vertex pairs in clockwise order correspond to these axial neighbour directions.
   const adjacent = neighbours(tile), neighbourOrder = [5, 0, 1, 2, 3, 4];
   for (let edge = 0; edge < 6; edge++) {
     const other = p.at(adjacent[neighbourOrder[edge]!]!);
     if (tile.nation < 0 || other?.nation === tile.nation && other.region === tile.region) continue;
-    const a = base[edge]!, b = base[(edge + 1) % 6]!;
-    if (other?.nation !== tile.nation) {
-      if (other && other.nation >= 0 && other.nation < tile.nation) continue;
-      p.edges.moveTo(a.x + dx, a.y).lineTo(b.x + dx, b.y).stroke({ color: INK, width: 4.5 });
-      p.edges.moveTo(a.x + dx, a.y).lineTo(b.x + dx, b.y).stroke({ color: p.nations.get(tile.nation)!, width: 2.5 });
-    } else if (tile.region >= 0) {
-      for (const t of [0.2, 0.6]) p.edges.circle(a.x + dx + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 0.8).fill(WOOD);
-    }
+    const coast = !other || other.terrain === 'water';
+    if (coast && p.joined) continue;
+    if (strokeBorder(p, tile, other, base[edge]!, base[(edge + 1) % 6]!, dx)) p.counts[coast ? 'coastBorderSegments' : 'landBorderSegments']++;
   }
 }
 
 function drawTileCopy(p: Paint, tile: HexTile, centre: { x: number; y: number }, base: { x: number; y: number }[], coastal: boolean, dx: number): void {
   const poly = base.flatMap((pt) => [pt.x + dx, pt.y]);
   if (!p.joined) p.ground.poly(poly).fill(coastal ? WATER : HEX_TERRAIN_COLOURS[tile.terrain]);
-  p.grid.poly(poly).stroke({ width: 0.7, color: INK, alpha: 0.18 });
+  if (!p.joined) { p.grid.poly(poly).stroke({ width: 0.7, color: INK, alpha: 0.18 }); p.counts.gridHexes++; }
   if (tile.nation >= 0) p.tints.poly(poly).fill({ color: p.nations.get(tile.nation)!, alpha: 0.12 });
   if (!p.joined && textures.has(`terrain-${tile.terrain}`)) addTerrainSprite(p.terrain, `terrain-${tile.terrain}`, centre.x + dx, centre.y);
   if (!p.joined && tile.road && textures.has('terrain-road-overlay')) addTerrainSprite(p.terrain, 'terrain-road-overlay', centre.x + dx, centre.y);
@@ -232,7 +245,7 @@ export function drawHexWorld(map: MapData, layout: HexLayout, world: Container, 
   const { top, bottom } = extentOf(layout), frame = new Rectangle(0, top, W, bottom - top);
   const resolution = Math.max(W, frame.height) * 2 <= maxTexture ? 2 : 1;
   const joins = options.joins === false ? null : startJoins(map, layout, renderer, { top, height: frame.height }, resolution, options.shaderSource);
-  const paint: Paint = { layout, width: W, ground, edges, roads, dots, tints, grid, terrain, markers, nations, at, joined: joins !== null };
+  const paint: Paint = { layout, width: W, ground, edges, roads, dots, tints, grid, terrain, markers, nations, at, joined: joins !== null, counts: { gridHexes: 0, coastBorderSegments: 0, landBorderSegments: 0 } };
   if (joins) terrain.addChild(joins.mesh); else terrain.addChild(ground);
   drawTiles(paint);
   drawRivers(paint);
@@ -242,6 +255,7 @@ export function drawHexWorld(map: MapData, layout: HexLayout, world: Container, 
   const bakeStart = performance.now();
   const terrainTiles = bake(renderer, terrain, frame, resolution, W), gridTiles = bake(renderer, grid, frame, resolution, W);
   const stats = joins ? joins.stats : { ...NO_STATS };
+  Object.assign(stats, paint.counts);
   stats.gpuMs += joins ? performance.now() - bakeStart : 0;
   joins?.destroy();
   terrain.destroy({ children: true });

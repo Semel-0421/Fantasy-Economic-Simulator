@@ -10,7 +10,7 @@ import { fullscaleMap } from '../fullscale-map';
 const out = 'test-results/dist-joins', shots = 'test-results/hex-joins';
 let server: PreviewServer, browser: Browser, url: string;
 
-interface Stats { joins: boolean; artMs: number; inputMs: number; gpuMs: number; bakeMs: number; transitions: number; shores: number; spokes: number; hubs: number }
+interface Stats { joins: boolean; artMs: number; inputMs: number; gpuMs: number; bakeMs: number; transitions: number; shores: number; spokes: number; hubs: number; gridHexes: number; coastBorderSegments: number; landBorderSegments: number }
 interface Run { joins: boolean; ms: number; stats: Stats; managed: number; overlay: number }
 interface Info { webGLVersion: number; renderer: string; maxTexture: number }
 interface Measure {
@@ -75,6 +75,10 @@ interface Seam {
 
 let measuredSeam: Promise<{ result: { seam: Seam } }> | undefined;
 const seam = async (): Promise<Seam> => (await (measuredSeam ??= open<{ seam: Seam }>('?seam=1'))).result.seam;
+
+interface Borders { expectedGrid: number; runs: { joins: boolean; stats: Stats; gridAlpha: number }[] }
+let measuredBorders: ReturnType<typeof open<Borders>> | undefined;
+const borders = (): ReturnType<typeof open<Borders>> => measuredBorders ??= open<Borders>('?borders=1');
 
 describe('hex joins shader', () => {
   it('webgl2_present', async () => {
@@ -191,11 +195,35 @@ describe('hex joins shader', () => {
     expect(errors).toEqual([]);
   }, 480000);
 
+  it('grid_off_when_joins', async () => {
+    const { result, errors } = await borders();
+    const on = result.runs.find((r) => r.joins)!, off = result.runs.find((r) => !r.joins)!;
+    expect(on.stats.joins).toBe(true);
+    expect(on.stats.gridHexes).toBe(0);
+    expect(on.gridAlpha).toBe(0);
+    expect(off.stats.gridHexes).toBe(result.expectedGrid);
+    expect(off.gridAlpha).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  }, 480000);
+
+  it('no_coast_border_when_joins', async () => {
+    const { result } = await borders();
+    const on = result.runs.find((r) => r.joins)!, off = result.runs.find((r) => !r.joins)!;
+    console.info(`borders: coast ${on.stats.coastBorderSegments}/${off.stats.coastBorderSegments} (on/off), land ${on.stats.landBorderSegments}/${off.stats.landBorderSegments}, grid ${on.stats.gridHexes}/${off.stats.gridHexes}`);
+    expect(on.stats.coastBorderSegments).toBe(0);
+    expect(off.stats.coastBorderSegments).toBeGreaterThan(0);
+    expect(off.stats.landBorderSegments).toBeGreaterThan(0);
+    expect(on.stats.landBorderSegments).toBe(off.stats.landBorderSegments);
+  }, 480000);
+
   it('fallback_on_broken_shader', async () => {
     const { result, errors, consoleErrors } = await open<Fallback>('?broken=1');
     expect(result.on.stats.joins).toBe(false);
     expect(result.differing).toBe(0);
     expect(result.on.overlay).toBe(result.off.overlay);
+    expect(result.on.stats.gridHexes).toBe(result.off.stats.gridHexes);
+    expect(result.on.stats.coastBorderSegments).toBe(result.off.stats.coastBorderSegments);
+    expect(result.on.stats.landBorderSegments).toBe(result.off.stats.landBorderSegments);
     expect(errors).toEqual([]);
     expect(consoleErrors.every((e) => /ERROR: [0-9]+:[0-9]+|shader|program|GLSL/i.test(e)), consoleErrors.join('\n')).toBe(true);
   }, 480000);

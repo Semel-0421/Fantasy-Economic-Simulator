@@ -1,5 +1,5 @@
 // Test-only entry: the hex map bake with and without the joins shader, and the shader compared with the CPU reference.
-// Parameters: ?drop=<texture id> deletes that texture first; ?broken=1 draws with a shader that does not compile; ?full=1 adds the full-scale timings.
+// Parameters: ?drop=<texture id> deletes that texture first; ?broken=1 draws with a shader that does not compile; ?full=1 adds the full-scale timings; ?borders=1 reports the grid and border counts.
 import { Application, Container, Rectangle, Sprite, type Texture, type WebGLRenderer } from 'pixi.js';
 import { prepareAssets, textures } from '../../../src/assets/loader';
 import { axialToPixel, hexKey, neighbours, pixelToAxial } from '../../../src/map/hex';
@@ -260,9 +260,24 @@ function measureSeam(): unknown {
   }
 }
 
+/** Sum of the alpha channel of a baked texture. */
+const alphaSum = (texture: Texture): number => { const data = pixelsOf(texture); let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]!; return sum; };
+
+/** Free map, off then on: the stats, the grid bake's alpha sum and the number of hex copies the grid has. */
+function borders(): unknown {
+  const copiesOf = (x: number): number => 1 + (x < 48 ? 1 : 0) + (x > freeLayout.width - 48 ? 1 : 0);
+  const expectedGrid = [...freeLayout.hexes.values()].reduce((n, t) => n + copiesOf(axialToPixel(t).x), 0);
+  const runs = [false, true].map((joins) => {
+    const { run, drawn } = draw(free, freeLayout, joins), gridAlpha = alphaSum((drawn.grid.children[1] as Sprite).texture);
+    freeTextures(drawn);
+    return { joins, stats: run.stats, gridAlpha };
+  });
+  return { expectedGrid, runs };
+}
+
 function run(): unknown {
   const info = { webGLVersion: renderer.context.webGLVersion, renderer: debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : 'unknown', maxTexture };
-  const detail = params.has('seam') ? measureSeam() : dropped || params.has('broken') ? fallback(params.has('broken') ? 'void main( {' : undefined) : measure();
+  const detail = params.has('borders') ? borders() : params.has('seam') ? measureSeam() : dropped || params.has('broken') ? fallback(params.has('broken') ? 'void main( {' : undefined) : measure();
   return { info, ...(detail as object) };
 }
 

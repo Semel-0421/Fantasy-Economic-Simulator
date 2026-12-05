@@ -330,6 +330,19 @@ impl Investor<'_> {
     /// more, for what it gains over what it earns now.
     fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
         let facilities = self.world.get::<FacilityTable>();
+        // A use change into a counted type adds to the node's total, so it waits for room (DEC-139).
+        let counted = self.sys.facilities_at[node as usize]
+            .iter()
+            .filter(|&&f| {
+                let f = f as usize;
+                facilities.level[f] > 0
+                    && counts_toward_node_cap(
+                        self.db.facilities[facilities.def_index[f] as usize].tier,
+                    )
+            })
+            .count() as i32;
+        let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
+        let full = counted + planned >= self.db.config.investment_max_per_node;
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
             if facilities.repurposable[f] == 0
@@ -343,15 +356,26 @@ impl Investor<'_> {
             let now = self
                 .facility_gain(node, current, facilities.level[f])
                 .max(0);
-            self.weigh_uses_of(node, f, now, cash, best);
+            let adds = full && !counts_toward_node_cap(current.tier);
+            self.weigh_uses_of(node, f, now, cash, adds, best);
         }
     }
 
     /// The other types facility `f`, now earning `now`, could become.
-    fn weigh_uses_of(&self, node: i32, f: usize, now: i64, cash: i64, best: &mut Project) {
+    /// With `adds` set, a type that counts toward the node cap is out.
+    fn weigh_uses_of(
+        &self,
+        node: i32,
+        f: usize,
+        now: i64,
+        cash: i64,
+        adds: bool,
+        best: &mut Project,
+    ) {
         let current = self.world.get::<FacilityTable>().def_index[f];
         for def in &self.db.facilities {
             if def.index == current
+                || (adds && counts_toward_node_cap(def.tier))
                 || !may_stand(def, self.nodes, node)
                 || !self.wanted(node, def, Fx::ONE)
             {

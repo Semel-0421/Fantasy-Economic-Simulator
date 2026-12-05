@@ -279,3 +279,51 @@ fn projects_per_node_still_limits_a_pass() {
         );
     }
 }
+
+/// DEC-139: at a node already full of processors, an acquired primary cannot become one.
+#[test]
+fn use_change_cannot_pass_the_cap() {
+    let c = case();
+    let sim = fresh(c);
+    let db = &c.db;
+    let (f, group) = {
+        let facilities = sim.context().world.get::<FacilityTable>();
+        (0..facilities.count())
+            .find(|&f| {
+                facilities.node[f] == c.node
+                    && facilities.level[f] > 0
+                    && db.facilities[facilities.def_index[f] as usize].tier == IndustryTier::Primary
+            })
+            .map(|f| (f, facilities.group[f]))
+            .expect("a live primary at the node")
+    };
+    // Where the use change goes when the cap leaves room, and when the node is full.
+    let target = |cap: i32| -> Option<IndustryTier> {
+        let mut sim = fresh(c);
+        {
+            let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+            facilities.repurposable[f] = 1;
+            facilities.owner[f] = OWNER_NPC;
+        }
+        let rules = db_with(db, cap, 2);
+        with_investor(&mut sim, &rules, |i| {
+            let mut best = Project {
+                facility: -1,
+                def: -1,
+                ..Project::default()
+            };
+            i.weigh_new_uses(c.node, group, i64::MAX / 4, &mut best);
+            (best.def >= 0).then(|| db.facilities[best.def as usize].tier)
+        })
+    };
+    let open = target(1000);
+    assert!(
+        open.is_some_and(counts_toward_node_cap),
+        "with room the primary becomes a processor: {open:?}"
+    );
+    let full = target(c.others + c.planned);
+    assert!(
+        !full.is_some_and(counts_toward_node_cap),
+        "a full node takes no new processor by a use change: {full:?}"
+    );
+}

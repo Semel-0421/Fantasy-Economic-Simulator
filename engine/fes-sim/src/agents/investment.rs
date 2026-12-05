@@ -64,6 +64,12 @@ pub fn expansion_possible(def: &FacilityDef, level: i32, config: &SimulationConf
     def.tier != IndustryTier::Primary && level < config.facility_max_level
 }
 
+/// DEC-139: the per-node cap `investment.max_per_node` limits processors and other secondary
+/// buildings; primary producers are bound by their free plots instead.
+pub fn counts_toward_node_cap(tier: IndustryTier) -> bool {
+    tier != IndustryTier::Primary
+}
+
 /// C# `FacilityExpansion.Cost`.
 pub fn expansion_cost(def: &FacilityDef, level: i32, config: &SimulationConfig) -> i64 {
     config.facility_value[def.tier as usize] * i64::from(level)
@@ -279,7 +285,7 @@ impl Investor<'_> {
         true
     }
 
-    /// Returns how many facilities stand at the node.
+    /// Returns how many facilities that count toward the node cap stand at the node (not primaries).
     fn weigh_expansions(&self, node: i32, group: i32, cash: i64, best: &mut Project) -> i32 {
         let config = &self.db.config;
         let facilities = self.world.get::<FacilityTable>();
@@ -289,11 +295,13 @@ impl Investor<'_> {
             if facilities.level[f] == 0 {
                 continue; // closed: its place is free
             }
-            count += 1;
+            let def = &self.db.facilities[facilities.def_index[f] as usize];
+            if counts_toward_node_cap(def.tier) {
+                count += 1;
+            }
             if facilities.group[f] != group || facilities.owner[f] != OWNER_NPC {
                 continue;
             }
-            let def = &self.db.facilities[facilities.def_index[f] as usize];
             let at = facilities.level[f];
             let cost = expansion_cost(def, at, config);
             if cost > cash
@@ -610,3 +618,6 @@ pub(crate) fn found_facility(
     });
     id
 }
+
+#[cfg(test)]
+mod cap_tests;

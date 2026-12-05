@@ -48,6 +48,7 @@ households.growth_response_permille,20
 households.urban_penalty_permille,0
 # Factories can be expanded and NPC groups invest on every node (DEC-080).
 facility.expansion_bonus_permille,250
+# investment.max_per_node (default 24) caps the non-primary facilities at a node; primaries are limited by free plots (DEC-139).
 investment.payback_years,8
 # Nobody builds to make a good whose makers already run below this share of capacity (DEC-091).
 investment.min_plan_permille,800

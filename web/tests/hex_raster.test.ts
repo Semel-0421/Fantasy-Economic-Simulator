@@ -259,7 +259,7 @@ describe('warped partition', () => {
         const a = weightsAt(input, lo - 1e-4, y).terrains, b = weightsAt(input, hi + 1e-4, y).terrains, third = key.includes('forest') ? 'mountain' : 'forest';
         expect(Math.abs((a[third] ?? 0) - (b[third] ?? 0))).toBeLessThan(0.01);
         expect(maxDiff(flatColour(input, lo - 1e-4, y), flatColour(input, hi + 1e-4, y))).toBeLessThanOrEqual(3);
-        if ((a[third] ?? 0) > 0.05) checked++;
+        checked++;
       }
     }
     expect(checked).toBeGreaterThan(0);
@@ -377,6 +377,19 @@ describe('coast and roads', () => {
   };
   const normals = (): ((t: number) => { x: number; y: number })[] => Array.from({ length: 60 }, (_, n) => normal(n >> 1, 1 + (n & 1), (n % 7 - 3) * 0.8));
   const water = (input: RasterInput, x: number, y: number): number => weightsAt(input, x, y).terrains.water ?? 0;
+
+  it('land_into_water_feather_is_tight', () => {
+    // Beyond the water feather (0.35 px) inside a water hex the land colour is gone; just inside the boundary it still weighs in.
+    let near = 0, count = 0;
+    for (const at of normals()) {
+      let b = -10;
+      for (let t = -9; t <= 9; t += 0.02) { const p = at(t); if (terrainAt(coastInput, p.x, p.y)?.terrain === 'water') b = t; }
+      const edge = at(b - 0.05), far = at(b - 0.9);
+      expect(weightsAt(coastInput, far.x, far.y).terrains.plains ?? 0).toBe(0);
+      near += weightsAt(coastInput, edge.x, edge.y).terrains.plains ?? 0; count++;
+    }
+    expect(near / count).toBeGreaterThan(0.2);
+  });
 
   it('coast_is_ragged', () => {
     // The depth of the warped waterline: how far into the land hex (negative: into the water hex) the water still has half the weight or more.

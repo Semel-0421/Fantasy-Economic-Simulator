@@ -203,10 +203,14 @@ function mix(col: Float64Array, to: ArrayLike<number>, w: number): void {
 function terrainWeights(c: Ctx, info: HexInfo): void {
   const { wt } = c, own = info.terrain;
   wt.fill(0); wt[own] = 1;
+  let shore = Infinity;
+  if (own !== WATER) for (let k = 0; k < 6; k++) if (info.around[k] === WATER) shore = Math.min(shore, edgeDistanceXY(k, c.lx, c.ly));
+  // Land-land pairs narrow to the water feather at a shore edge, so a third terrain meeting water weighs the same on both sides of the coast.
+  const landFeather = WATER_FEATHER + (FEATHER - WATER_FEATHER) * smoothstep(0, WATER_FEATHER, shore);
   for (let k = 0; k < 6; k++) {
     const other = info.around[k]!;
     if (other === NO_TERRAIN || other === own) continue;
-    const feather = other === WATER ? WATER_FEATHER : FEATHER, d = edgeDistanceXY(k, c.lx, c.ly);
+    const feather = own === WATER || other === WATER ? WATER_FEATHER : landFeather, d = edgeDistanceXY(k, c.lx, c.ly);
     if (d >= feather) continue;
     const w = 1 - smoothstep(0, feather, d);
     if (w > wt[other]!) wt[other] = w;

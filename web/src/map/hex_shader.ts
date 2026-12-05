@@ -165,10 +165,13 @@ const WEIGHTS = `
 float terrainWeights(int own, int around[6], vec2 local, out float wt[7]) {
   for (int t = 0; t < 7; t++) wt[t] = 0.0;
   wt[own] = 1.0;
+  float shore = 1e9;
+  if (own != WATER) for (int k = 0; k < 6; k++) if (around[k] == WATER) shore = min(shore, edgeDist(k, local));
+  float landFeather = WATER_FEATHER + (FEATHER - WATER_FEATHER) * smoothstepCpu(0.0, WATER_FEATHER, shore);
   for (int k = 0; k < 6; k++) {
     int other = around[k];
     if (other == NONE || other == own) continue;
-    float feather = (other == WATER) ? WATER_FEATHER : FEATHER, d = edgeDist(k, local);
+    float feather = (own == WATER || other == WATER) ? WATER_FEATHER : landFeather, d = edgeDist(k, local);
     if (d >= feather) continue;
     wt[other] = max(wt[other], 1.0 - smoothstepCpu(0.0, feather, d));
   }

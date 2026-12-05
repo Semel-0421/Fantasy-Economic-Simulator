@@ -97,8 +97,9 @@ describe('hex joins shader', () => {
   }, 480000);
 
   it('shader_matches_reference_at_seam', async () => {
-    for (const region of (await seam()).regions) {
+    for (const [index, region] of (await seam()).regions.entries()) {
       const stats = compare(bytes(region.shader), bytes(region.reference), 3);
+      console.info(`shader vs reference, seam ${index ? 'right' : 'left'}: ${(stats.within * 100).toFixed(3)}% within 3, mean ${stats.mean.toFixed(4)}, max ${stats.max}`);
       expect(stats.within).toBeGreaterThanOrEqual(0.995);
       expect(stats.mean).toBeLessThanOrEqual(0.5);
     }

@@ -5,7 +5,7 @@ import { FOAM, ROAD_COLOUR, SAND_WET } from './colours';
 import { edgeDistanceXY, edgeMidpoint, patternRepeatsX } from './hex_join';
 import type { NoiseTiles } from './hex_noise';
 import {
-  BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA,
+  FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA, WARP_AMP, WATER_FEATHER,
   type Rgba,
 } from './hex_raster';
 
@@ -36,15 +36,15 @@ const lit = (n: number): string => Number.isInteger(n) ? n.toFixed(1) : String(n
 const rgb = (c: number): string => `vec3(${c >> 16 & 255}.0, ${c >> 8 & 255}.0, ${c & 255}.0)`;
 
 /**
- * Constants of the CPU reference. The tuning constants are its exports; WATER_BAND, SAND_NEAR, SAND_FAR, ROAD_SOFT and the
- * pattern height are private there, so they are repeated here (the reference comparison in the e2e test catches any drift).
+ * Constants of the CPU reference. The tuning constants are its exports; SAND_FAR, ROAD_SOFT and the pattern height are
+ * private there, so they are repeated here (the reference comparison in the e2e test catches any drift).
  */
 const CONSTANTS = `
 const float MACRO_AMP = ${lit(MACRO_AMP)};
-const float BLEND_BASE = ${lit(BLEND_BASE)}, BLEND_AMP = ${lit(BLEND_AMP)}, FEATHER = ${lit(FEATHER)};
-const float COAST_BASE = ${lit(COAST_BASE)}, COAST_AMP = ${lit(COAST_AMP)}, SAND_ALPHA = ${lit(SAND_ALPHA)}, FOAM_ALPHA = ${lit(FOAM_ALPHA)}, FOAM_HALF = ${lit(FOAM_HALF)};
+const float WARP_AMP = ${lit(WARP_AMP)}, FEATHER = ${lit(FEATHER)}, WATER_FEATHER = ${lit(WATER_FEATHER)};
+const float SAND_ALPHA = ${lit(SAND_ALPHA)}, FOAM_ALPHA = ${lit(FOAM_ALPHA)}, FOAM_HALF = ${lit(FOAM_HALF)};
 const float ROAD_WOBBLE = ${lit(ROAD_WOBBLE)}, ROAD_HALF = ${lit(ROAD_HALF)}, HUB_R = ${lit(HUB_R)}, ROAD_ALPHA = ${lit(ROAD_ALPHA)};
-const float WATER_BAND = 0.4, SAND_NEAR = 0.6, SAND_FAR = 2.1, ROAD_SOFT = 0.4, PATTERN_H = 96.0;
+const float SAND_FAR = 2.1, ROAD_SOFT = 0.4, PATTERN_H = 96.0;
 const vec3 SAND = ${rgb(SAND_WET)}, FOAM_RGB = ${rgb(FOAM)}, ROAD_RGB = ${rgb(ROAD_COLOUR)};
 const int WATER = 6, NONE = 255;
 const ivec2 DIRS[6] = ivec2[6](ivec2(1, 0), ivec2(0, 1), ivec2(-1, 1), ivec2(-1, 0), ivec2(0, -1), ivec2(1, -1));
@@ -107,8 +107,7 @@ vec4 hexTexel(ivec2 h) {
   return texelFetch(uHex, ivec2(clamp(col, 0, cols - 1), h.y), 0);
 }
 int terrainAt(ivec2 h) { return int(hexTexel(h).r * 255.0 + 0.5); }
-/** Rank in the join precedence (the terrain index order); -1 for water and for no hex. */
-int rankOf(int t) { return t < WATER ? t : -1; }
+vec2 localOf(vec2 p, ivec2 h) { return vec2(p.x - 28.0 * (float(h.x) + float(h.y) / 2.0), p.y - 24.0 * float(h.y)); }
 `;
 
 /** `sampleInto`: the art's colour at the point, world-aligned pattern with macro variation, or flat. */
@@ -123,45 +122,57 @@ vec3 sampleArt(int t, vec2 p, float macro) {
   return texelFetch(uGround, ivec2(u, t * texH + v), 0).rgb * 255.0 * (1.0 + MACRO_AMP * macro);
 }
 vec3 mixTo(vec3 col, vec3 to, float w) { return col + (to - col) * w; }
-/** \`drawDecal\`. */
-vec3 drawDecal(vec3 col, int t, vec2 local) {
+/** \`drawDecal\`: faded by the share the hex's terrain has at the pixel. */
+vec3 drawDecal(vec3 col, int t, vec2 local, float share) {
   if (((uDecal >> t) & 1) == 0) return col;
   int res = int(uRes + 0.5), texW = 28 * res, texH = 32 * res;
   int dx = int(floor((local.x + 14.0) * uRes)), dy = int(floor((local.y + 16.0) * uRes));
   if (dx < 0 || dy < 0 || dx >= texW || dy >= texH) return col;
   vec4 texel = texelFetch(uDecals, ivec2(dx, t * texH + dy), 0);
-  return texel.a > 0.0 ? mixTo(col, texel.rgb * 255.0, texel.a) : col;
+  float a = texel.a * share;
+  return a > 0.0 ? mixTo(col, texel.rgb * 255.0, a) : col;
 }
 float edgeDist(int k, vec2 local) { vec3 e = EDGE[k]; return e.z - e.x * local.x - e.y * local.y; }
 `;
 
-/** `drawJoins`: higher-ranked neighbours' ground, one group per terrain in ascending rank, through the wavy band. */
-const JOINS = `
-vec3 drawJoins(vec3 col, int own, int around[6], vec2 p, vec2 local, float macro) {
-  for (int t = 0; t < WATER; t++) {
-    if (t <= own) continue;
-    float s = 1e9;
-    for (int k = 0; k < 6; k++) if (around[k] == t) s = min(s, edgeDist(k, local));
-    if (s > BLEND_BASE + BLEND_AMP + FEATHER) continue;
-    float w = 1.0 - smoothstepCpu(-FEATHER, FEATHER, s - (BLEND_BASE + BLEND_AMP * fineNoise(0, p)));
-    if (w > 0.0) col = mixTo(col, sampleArt(t, p, macro), w);
+/** `terrainWeights`: the warped partition's raw terrain weights, own terrain 1, each differing neighbour's feathered edge weight; returns their sum. */
+const WEIGHTS = `
+float terrainWeights(int own, int around[6], vec2 local, out float wt[7]) {
+  for (int t = 0; t < 7; t++) wt[t] = 0.0;
+  wt[own] = 1.0;
+  for (int k = 0; k < 6; k++) {
+    int other = around[k];
+    if (other == NONE || other == own) continue;
+    float feather = (own == WATER || other == WATER) ? WATER_FEATHER : FEATHER, d = edgeDist(k, local);
+    if (d >= feather) continue;
+    wt[other] = max(wt[other], 1.0 - smoothstepCpu(0.0, feather, d));
   }
-  return col;
+  float sum = 0.0;
+  for (int t = 0; t < 7; t++) sum += wt[t];
+  return sum;
+}
+/** \`drawGround\`: the weighted mean of the terrains' grounds. */
+vec3 drawGround(float wt[7], float sum, vec2 p, float macro) {
+  vec3 col = vec3(0.0);
+  for (int t = 0; t < 7; t++) if (wt[t] > 0.0) col += wt[t] * sampleArt(t, p, macro);
+  return col / sum;
 }
 `;
 
-/** `drawCoast`: water band, wet sand and foam from the signed distance to the wandering waterline. */
+/** `coastWeights` and its mixes: foam on both sides of the land/water edge, wet sand on the land side. */
 const COAST = `
-vec3 drawCoast(vec3 col, int around[6], vec2 p, vec2 local, float macro) {
+vec3 drawCoast(vec3 col, int own, int around[6], vec2 local) {
+  bool water = own == WATER;
   float d = 1e9;
-  for (int k = 0; k < 6; k++) if (around[k] == WATER) d = min(d, edgeDist(k, local));
-  if (d > COAST_BASE + COAST_AMP + SAND_FAR) return col;
-  float s = d - (COAST_BASE + COAST_AMP * fineNoise(1, p));
-  float wWater = 1.0 - smoothstepCpu(-WATER_BAND, WATER_BAND, s);
-  float wSand = s > 0.0 ? SAND_ALPHA * (1.0 - smoothstepCpu(SAND_NEAR, SAND_FAR, s)) : 0.0;
-  float wFoam = FOAM_ALPHA * (1.0 - smoothstepCpu(0.0, FOAM_HALF, abs(s)));
+  for (int k = 0; k < 6; k++) {
+    int other = around[k];
+    if (other == NONE || (other == WATER) == water) continue;
+    d = min(d, edgeDist(k, local));
+  }
+  if (d > SAND_FAR) return col;
+  float wFoam = FOAM_ALPHA * (1.0 - smoothstepCpu(0.0, FOAM_HALF, abs(d)));
+  float wSand = water ? 0.0 : SAND_ALPHA * (1.0 - smoothstepCpu(FOAM_HALF, SAND_FAR, d));
   if (wSand > 0.0) col = mixTo(col, SAND, wSand);
-  if (wWater > 0.0) col = mixTo(col, sampleArt(WATER, p, macro), wWater);
   if (wFoam > 0.0) col = mixTo(col, FOAM_RGB, wFoam);
   return col;
 }
@@ -169,7 +180,7 @@ vec3 drawCoast(vec3 col, int around[6], vec2 p, vec2 local, float macro) {
 
 /** `roadWeight` and its mix: spokes from the hex centre to the midpoints of the masked edges, and the hub. */
 const ROADS = `
-vec3 drawRoad(vec3 col, int mask, vec2 p, vec2 local) {
+vec3 drawRoad(vec3 col, int mask, vec2 p, vec2 local, float notWater) {
   float spoke = 1e18;
   for (int k = 0; k < 6; k++) {
     if (((mask >> k) & 1) == 0) continue;
@@ -181,36 +192,40 @@ vec3 drawRoad(vec3 col, int mask, vec2 p, vec2 local) {
   if (min(spoke - ROAD_HALF, hub - HUB_R) > 2.0 * ROAD_SOFT + ROAD_WOBBLE) return col;
   float wobble = ROAD_WOBBLE * fineNoise(2, p);
   float cover = max(1.0 - smoothstepCpu(ROAD_HALF - ROAD_SOFT, ROAD_HALF + ROAD_SOFT, spoke + wobble), 1.0 - smoothstepCpu(HUB_R - ROAD_SOFT, HUB_R + ROAD_SOFT, hub + wobble));
-  return mixTo(col, ROAD_RGB, ROAD_ALPHA * cover);
+  return mixTo(col, ROAD_RGB, ROAD_ALPHA * cover * notWater);
 }
 `;
 
-/** `shade`: own ground, decal, joins, shore, road; transparent where no hex lies. */
+/** `shade`: blended ground, decal, shore, road; transparent where no hex lies. */
 const MAIN = `
 void main() {
   if (uProbe > 0.5) { finalColor = vec4(1.0, 0.0, 1.0, 1.0); return; }
   vec2 p = vWorld;
   ivec2 h = axialAt(p);
   vec4 texel = hexTexel(h);
-  int own = int(texel.r * 255.0 + 0.5);
-  if (own == NONE) { finalColor = vec4(0.0); return; }
-  vec2 local = vec2(p.x - 28.0 * (float(h.x) + float(h.y) / 2.0), p.y - 24.0 * float(h.y));
+  int real = int(texel.r * 255.0 + 0.5);
+  if (real == NONE) { finalColor = vec4(0.0); return; }
+  vec2 realLocal = localOf(p, h);
+  vec2 warped = p + WARP_AMP * vec2(fineNoise(0, p), fineNoise(1, p));
+  ivec2 hw = axialAt(warped);
+  int own = terrainAt(hw);
+  vec2 local = localOf(warped, hw);
+  if (own == NONE) { hw = h; own = real; local = realLocal; }
   float macro = sampleNoise(uNoiseMacro, 0, uMacroPeriodX, 1024.0, p);
-  vec3 col = sampleArt(own, p, macro);
-  if (own != WATER) {
-    int around[6];
-    for (int k = 0; k < 6; k++) around[k] = terrainAt(h + DIRS[k]);
-    col = drawDecal(col, own, local);
-    col = drawJoins(col, own, around, p, local, macro);
-    col = drawCoast(col, around, p, local, macro);
-    int mask = int(texel.g * 255.0 + 0.5);
-    if (mask != 0) col = drawRoad(col, mask, p, local);
-  }
+  int around[6];
+  for (int k = 0; k < 6; k++) around[k] = terrainAt(hw + DIRS[k]);
+  float wt[7];
+  float sum = terrainWeights(own, around, local, wt);
+  vec3 col = drawGround(wt, sum, p, macro);
+  col = drawDecal(col, real, realLocal, wt[real] / sum);
+  col = drawCoast(col, own, around, local);
+  int mask = int(texel.g * 255.0 + 0.5);
+  if (mask != 0) col = drawRoad(col, mask, p, realLocal, 1.0 - wt[WATER] / sum);
   finalColor = vec4(col / 255.0, 1.0);
 }
 `;
 
-export const JOINS_FRAGMENT = HEADER + NOISE + HEXES + ART + JOINS + COAST + ROADS + MAIN;
+export const JOINS_FRAGMENT = HEADER + NOISE + HEXES + ART + WEIGHTS + COAST + ROADS + MAIN;
 
 function sourceOf(rgba: Rgba): BufferImageSource {
   return new BufferImageSource({

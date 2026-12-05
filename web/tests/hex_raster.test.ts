@@ -3,12 +3,12 @@ import { cpus } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { HEX_TERRAIN_COLOURS, ROAD_COLOUR } from '../src/map/colours';
 import type { Biome } from '../src/map/gen/climate';
-import { MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, noiseTiles, sampleNoise } from '../src/map/hex_noise';
-import { axialToPixel, hexKey, pixelToAxial, type Axial } from '../src/map/hex';
+import { FINE_SIZE, FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, noiseTiles, sampleNoise } from '../src/map/hex_noise';
+import { axialToPixel, hexKey, pixelToAxial } from '../src/map/hex';
 import { edgeDistance, patternPeriodX, roadMasks } from '../src/map/hex_join';
-import { layoutHexMap, roadRouteEdges, wrapHex, type HexLayout } from '../src/map/hex_layout';
+import { layoutHexMap, roadRouteEdges, wrapHex, type HexLayout, type HexTile } from '../src/map/hex_layout';
 import {
-  BLEND_AMP, BLEND_BASE, COAST_AMP, COAST_BASE, FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS,
+  FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS, WARP_AMP,
   rasterCounts, rasterize, terrainAt, weightsAt, type RasterInput, type Rgba, type TerrainArt,
 } from '../src/map/hex_raster';
 import type { MapData } from '../src/map/layout';
@@ -87,13 +87,6 @@ function* opaque(r: Rgba, top: number, res = 1): Generator<{ o: number; x: numbe
   }
 }
 const rgbAt = (r: Rgba, o: number): number[] => [r.data[o]!, r.data[o + 1]!, r.data[o + 2]!];
-/** Each channel of `px` lies at least `share` of the way from `from` to `to` (channels that differ by less than 20 are skipped; 1.5 levels of rounding allowed). */
-function expectTowards(px: number[], from: number[], to: number[], share: number): void {
-  px.forEach((v, c) => {
-    const span = to[c]! - from[c]!;
-    if (Math.abs(span) > 20) expect((v - from[c]!) / span).toBeGreaterThanOrEqual(share - 1.5 / Math.abs(span));
-  });
-}
 const maxDiff = (a: number[], b: number[]): number => Math.max(...[0, 1, 2].map((i) => Math.abs(a[i]! - b[i]!)));
 
 describe('raster performance', () => {
@@ -186,119 +179,255 @@ describe('raster correctness', () => {
     expect(seamN).toBeGreaterThan(100);
     expect(seam / seamN).toBeLessThanOrEqual(1.5 * sum / n);
   });
+});
 
-  it('blend_on_lower_side_only', () => {
-    const A: [number, number, Biome] = [0, 0, 'plains'], mixed = synth(40, [A, [1, 0, 'mountain']]), plain = synth(40, [A, [1, 0, 'plains']]);
-    const input = inputOf(mixed, checkerPlains()), r = rasterize(input), base = rasterize(inputOf(plain, checkerPlains()));
-    const mountain = rgb(HEX_TERRAIN_COLOURS.mountain);
-    const count = { inB: 0, inA: 0, far: 0 };
-    for (const { o, x, y } of opaque(r, input.top)) {
-      const isB = pixelToAxial(x, y).q === 1, local = { x: isB ? x - 28 : x > r.width / 2 ? x - r.width : x, y };
-      const px = rgbAt(r, o), ref = rgbAt(base, o), nearEdge = Math.abs(local.y) < 6;
-      if (isB && nearEdge && edgeDistance(3, local) <= 0.5) { expect(px).toEqual(mountain); count.inB++; }
-      if (!isB && nearEdge && edgeDistance(0, local) <= 0.5) { expectTowards(px, ref, mountain, 0.95); count.inA++; }
-      if (!isB && edgeDistance(0, local) > BLEND_BASE + BLEND_AMP + FEATHER) { expect(px).toEqual(ref); count.far++; }
+describe('warped partition', () => {
+  const LAND: Biome[] = BIOMES.filter((b) => b !== 'water');
+  /** The largest per-channel difference between two land terrains' flat colours: the biggest step a join can make. */
+  const maxColourDiff = Math.max(...LAND.flatMap((a) => LAND.map((b) => maxDiff(rgb(HEX_TERRAIN_COLOURS[a]), rgb(HEX_TERRAIN_COLOURS[b])))));
+  const flatInput = (layout: HexLayout, res: 1 | 2 = 1): RasterInput => inputOf(layout, {}, res);
+  /** The flat-art colour at a world point from the terrain weights (no decal, shore or road in the layouts that use it). */
+  const flatColour = (input: RasterInput, x: number, y: number): number[] => {
+    const out = [0, 0, 0];
+    for (const [terrain, w] of Object.entries(weightsAt(input, x, y).terrains)) rgb(HEX_TERRAIN_COLOURS[terrain as Biome]).forEach((v, c) => { out[c]! += v * w!; });
+    return out;
+  };
+  /** One pixel's step through the feather: what a 1 px move can change a colour by. */
+  const stepBound = (res: number): number => maxColourDiff / res / FEATHER + 3;
+  const NEIGHBOURS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
+  const CORNER = [[0, -16], [14, -8], [14, 8], [0, 16], [-14, 8], [-14, -8]] as const;
+  const terrainOf = (q: number, r: number): Biome | undefined => freeLayout.hexes.get(hexKey(wrapHex(freeLayout, { q, r })))?.terrain;
+  const neighbourTerrain = (tile: { q: number; r: number }, k: number): Biome | undefined => terrainOf(tile.q + NEIGHBOURS[k % 6]![0], tile.r + NEIGHBOURS[k % 6]![1]);
+  /** The outward unit normal and edge midpoint (relative to the centre) of edge k. */
+  const edgeFrame = (k: number): { nx: number; ny: number; mx: number; my: number } => {
+    const d0 = edgeDistance(k, { x: 0, y: 0 }), nx = d0 - edgeDistance(k, { x: 1, y: 0 }), ny = d0 - edgeDistance(k, { x: 0, y: 1 });
+    return { nx, ny, mx: nx * d0, my: ny * d0 };
+  };
+
+  it('colour_continuous_across_warped_edges', () => {
+    const input = flatInput(freeLayout), r = rasterize(input), next = lcg(5), bound = stepBound(1);
+    let found = 0, worst = 0;
+    for (let tries = 0; found < 500 && tries < 600000; tries++) {
+      const i = Math.floor(next() * (r.width - 1)), j = Math.floor(next() * r.height), y = input.top + j + 0.5;
+      const a = terrainAt(input, i + 0.5, y), b = terrainAt(input, i + 1.5, y);
+      if (!a || !b || a.terrain === b.terrain || a.terrain === 'water' || b.terrain === 'water') continue;
+      const o = (j * r.width + i) * 4, step = maxDiff(rgbAt(r, o), rgbAt(r, o + 4));
+      expect(step).toBeLessThanOrEqual(bound);
+      worst = Math.max(worst, step); found++;
     }
-    expect(count.inB).toBeGreaterThan(5);
-    expect(count.inA).toBeGreaterThan(5);
-    expect(count.far).toBeGreaterThan(100);
+    expect(found).toBe(500);
+    expect(worst).toBeGreaterThan(0);
   });
 
-  it('blend_continuous_at_corners', () => {
+  /** Points near A's corner (14, 8) where the terrain along a row changes, by the pair of terrains. */
+  function crossingsNear(input: RasterInput): Map<string, { d: number; x: number; y: number }[]> {
+    const crossings = new Map<string, { d: number; x: number; y: number }[]>();
+    for (let y = -6; y <= 22; y += 0.25) for (let x = 0; x < 28; x += 0.1) {
+      const a = terrainAt(input, x, y), b = terrainAt(input, x + 0.1, y), d = Math.hypot(x + 0.05 - 14, y - 8);
+      if (!a || !b || a.terrain === b.terrain || d > 13) continue;
+      const key = [a.terrain, b.terrain].sort().join('|');
+      crossings.set(key, [...crossings.get(key) ?? [], { d, x: x + 0.05, y }]);
+    }
+    return crossings;
+  }
+
+  it('corners_continuous', () => {
     // A (0,0) plains, B (1,0) forest to its east and C (0,1) mountain to its south-east meet at A's corner (14, 8).
-    const input = inputOf(synth(40, [[0, 0, 'plains'], [1, 0, 'forest'], [0, 1, 'mountain']]), {}), r = rasterize(input);
-    for (let n = 0; n < 12; n++) {
-      const y = 8 - (2 + 5 * n / 11), left = pixelAt(r, 13.5, y, 1, input.top), right = pixelAt(r, 14.5, y, 1, input.top);
-      expect(left[3]).toBe(255);
-      expect(right[3]).toBe(255);
-      expect(maxDiff(left, right)).toBeLessThanOrEqual(6);
+    const input = flatInput(synth(40, [[0, 0, 'plains'], [1, 0, 'forest'], [0, 1, 'mountain']])), bound = stepBound(1), crossings = crossingsNear(input);
+    expect([...crossings.keys()].sort()).toEqual(['forest|mountain', 'forest|plains', 'mountain|plains']);
+    for (const points of crossings.values()) {
+      const nearest = points.sort((a, b) => a.d - b.d).slice(0, 12);
+      expect(nearest).toHaveLength(12);
+      for (const { x, y } of nearest) expect(maxDiff(flatColour(input, x - 0.5, y), flatColour(input, x + 0.5, y))).toBeLessThanOrEqual(bound);
     }
   });
 
-  it('no_islands', () => {
-    const input = freeInput(), next = lcg(99), edges: { tile: Axial; k: number; kind: 'join' | 'shore' }[] = [];
-    const around = (t: Axial): (Biome | undefined)[] => [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]].map(([dq, dr]) => freeLayout.hexes.get(hexKey(wrapHex(freeLayout, { q: t.q + dq!, r: t.r + dr! })))?.terrain);
-    const rankOf = (b: Biome | undefined): number => ['coast', 'plains', 'pasture', 'forest', 'hills', 'mountain'].indexOf(b ?? '');
-    for (const tile of freeLayout.hexes.values()) around(tile).forEach((other, k) => {
-      if (tile.terrain !== 'water' && other === 'water') edges.push({ tile, k, kind: 'shore' });
-      else if (other && rankOf(other) > rankOf(tile.terrain) && rankOf(tile.terrain) >= 0) edges.push({ tile, k, kind: 'join' });
-    });
-    expect(edges.length).toBeGreaterThan(50);
-    let checked = 0;
-    for (let n = 0; n < 200; n++) {
-      const { tile, k, kind } = edges[Math.floor(next() * edges.length)]!, c = axialToPixel(tile);
-      const nx = edgeDistance(k, { x: 0, y: 0 }) - edgeDistance(k, { x: 1, y: 0 }), ny = edgeDistance(k, { x: 0, y: 0 }) - edgeDistance(k, { x: 0, y: 1 });
-      const mid = { x: nx * edgeDistance(k, { x: 0, y: 0 }), y: ny * edgeDistance(k, { x: 0, y: 0 }) }, tx = -ny, ty = nx;
-      for (const along of [-4, -2, 0, 2, 4]) {
-        let last = Infinity;
-        for (let t = 0.05; t <= 9; t += 0.3) {
-          const w = weightsAt(input, c.x + mid.x + tx * along - nx * t, c.y + mid.y + ty * along - ny * t), value = kind === 'join' ? w.join : w.water;
-          expect(value).toBeLessThanOrEqual(last + 1e-9);
-          last = value; checked++;
-        }
-      }
+  it('warp_is_injective', () => {
+    const { fine, finePeriodX } = noiseTiles(2996), n = (ch: 0 | 1, x: number, y: number): number => sampleNoise(fine, ch, finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, x, y);
+    let min = Infinity;
+    for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+      const a = WARP_AMP * (n(0, x + 0.5, y) - n(0, x - 0.5, y)), b = WARP_AMP * (n(0, x, y + 0.5) - n(0, x, y - 0.5));
+      const c = WARP_AMP * (n(1, x + 0.5, y) - n(1, x - 0.5, y)), d = WARP_AMP * (n(1, x, y + 0.5) - n(1, x, y - 0.5));
+      min = Math.min(min, (1 + a) * (1 + d) - b * c);
     }
-    expect(checked).toBeGreaterThan(25000);
+    console.info(`warp Jacobian determinant, minimum over 512 x 512: ${min.toFixed(3)}`);
+    expect(min).toBeGreaterThan(0.1);
+  });
+
+  it('hex_centre_keeps_its_terrain', () => {
+    const input = flatInput(freeLayout);
+    for (const tile of freeLayout.hexes.values()) {
+      const c = axialToPixel(tile), found = terrainAt(input, c.x, c.y);
+      expect(found?.hex).toEqual({ q: tile.q, r: tile.r });
+      expect(found?.terrain).toBe(tile.terrain);
+    }
+  });
+
+  /** Every unique pair (tile, edge k in 0..2) of two different land terrains. */
+  const landPairs = (): { tile: HexTile; k: number }[] => [...freeLayout.hexes.values()].flatMap((tile) => [0, 1, 2].map((k) => ({ tile, k })).filter(({ k }) => {
+    const other = neighbourTerrain(tile, k);
+    return !!other && other !== tile.terrain && other !== 'water' && tile.terrain !== 'water';
+  }));
+
+  /** The offset along the normal (from the real edge, positive outward) where the terrain stops being `own`; undefined when it never does within 10 px. */
+  function firstSwitch(input: RasterInput, from: { x: number; y: number }, n: { nx: number; ny: number }, own: Biome): number | undefined {
+    for (let s = -10; s <= 10; s += 0.25) if (terrainAt(input, from.x + n.nx * s, from.y + n.ny * s)?.terrain !== own) return s;
+    return undefined;
+  }
+
+  it('boundary_is_not_hex_shaped', () => {
+    const input = flatInput(freeLayout), ranges: number[] = [];
+    for (const { tile, k } of landPairs()) {
+      const c = axialToPixel(tile), frame = edgeFrame(k);
+      const offsets = Array.from({ length: 16 }, (_, n) => firstSwitch(input, { x: c.x + frame.mx - frame.ny * (n - 7.5), y: c.y + frame.my + frame.nx * (n - 7.5) }, frame, tile.terrain)).filter((s): s is number => s !== undefined);
+      // A point whose normal never leaves the terrain (a warp can bring it back at +10) records nothing.
+      expect(offsets.length).toBeGreaterThanOrEqual(12);
+      ranges.push(Math.max(...offsets) - Math.min(...offsets));
+    }
+    ranges.sort((a, b) => a - b);
+    const median = ranges[ranges.length >> 1]!, wavy = ranges.filter((v) => v >= 3).length / ranges.length;
+    console.info(`boundary offset range over ${ranges.length} pairs: median ${median}, share >= 3 px ${(wavy * 100).toFixed(1)}%`);
+    expect(ranges.length).toBeGreaterThan(50);
+    // Thresholds amended 2026-12-05 (Planner): median >= 4 px and >= 60% of pairs >= 3 px, with warp cells 56/28 and WARP_AMP 9.
+    expect(median).toBeGreaterThanOrEqual(4);
+    expect(wavy).toBeGreaterThanOrEqual(0.6);
+  });
+
+  /** The vertices of the free layout where three different terrains meet (each once), with the three terrains. */
+  function junctionVertices(): { x: number; y: number; terrains: Biome[] }[] {
+    const vertices = new Map<string, { x: number; y: number; terrains: Biome[] }>(), W = freeLayout.width;
+    for (const tile of freeLayout.hexes.values()) for (let k = 0; k < 6; k++) {
+      const a = neighbourTerrain(tile, k), b = neighbourTerrain(tile, k + 1);
+      if (!a || !b || new Set([tile.terrain, a, b]).size < 3) continue;
+      const c = axialToPixel(tile), o = CORNER[(k + 2) % 6]!, x = c.x + o[0], y = c.y + o[1];
+      vertices.set(`${Math.round((x % W + W) % W * 4)},${Math.round(y * 4)}`, { x, y, terrains: [tile.terrain, a, b] });
+    }
+    return [...vertices.values()];
+  }
+
+  /** Distance from the vertex to the centre of the points within 8 px where all three terrains weigh 0.3 or more; undefined when there are none. */
+  function junctionShift(input: RasterInput, v: { x: number; y: number; terrains: Biome[] }): number | undefined {
+    let sx = 0, sy = 0, n = 0;
+    for (let dy = -8; dy <= 8; dy += 0.2) for (let dx = -8; dx <= 8; dx += 0.2) {
+      const t = weightsAt(input, v.x + dx, v.y + dy).terrains;
+      if (v.terrains.every((b) => (t[b] ?? 0) >= 0.3)) { sx += dx; sy += dy; n++; }
+    }
+    return n ? Math.hypot(sx / n, sy / n) : undefined;
+  }
+
+  it('junctions_leave_the_vertex', () => {
+    const input = flatInput(freeLayout), all = junctionVertices(), sample = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 120)) === 0);
+    expect(all.length).toBeGreaterThan(30);
+    const distances = sample.map((v) => junctionShift(input, v)).filter((d): d is number => d !== undefined).sort((a, b) => a - b);
+    console.info(`junction displacement over ${distances.length} of ${sample.length} vertices: median ${distances[distances.length >> 1]!.toFixed(2)} px`);
+    expect(distances.length).toBeGreaterThan(sample.length * 0.8);
+    expect(distances[distances.length >> 1]!).toBeGreaterThanOrEqual(2);
   });
 });
 
 it('seam_reference_uses_wrapped_terrain', () => {
-  const input = inputOf(freeLayout, {}, 2);
-  const width = freeLayout.width;
-  let mismatched = 0;
+  const input = inputOf(freeLayout, {}, 2), width = freeLayout.width, { fine, finePeriodX } = noiseTiles(width);
+  const warp = (ch: 0 | 1, x: number, y: number): number => WARP_AMP * sampleNoise(fine, ch, finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, x, y);
+  let mismatched = 0, checked = 0;
   for (let j = 0; j < input.height * 2; j++) {
     const y = input.top + (j + 0.5) / 2;
     for (let i = -56; i < 56; i++) {
       const offset = (i + 0.5) / 2, x = offset < 0 ? width + offset : offset;
-      const expected = freeLayout.hexes.get(hexKey(wrapHex(freeLayout, pixelToAxial(x, y))))?.terrain;
-      if (terrainAt(input, x, y) !== expected) mismatched++;
+      if (!freeLayout.hexes.has(hexKey(wrapHex(freeLayout, pixelToAxial(x, y))))) continue;
+      // The terrain hex is the wrapped hex of the warped point (the hex under the pixel where the warped point leaves the rows).
+      const warped = freeLayout.hexes.get(hexKey(wrapHex(freeLayout, pixelToAxial(x + warp(0, x, y), y + warp(1, x, y))))) ?? freeLayout.hexes.get(hexKey(wrapHex(freeLayout, pixelToAxial(x, y))));
+      if (terrainAt(input, x, y)?.terrain !== warped?.terrain) mismatched++;
+      checked++;
     }
   }
+  expect(checked).toBeGreaterThan(10000);
   expect(mismatched).toBe(0);
 });
 
 describe('coast and roads', () => {
   const coast = synth(30, [...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 0, 'plains']), ...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 1, 'water'])]);
   const coastInput = inputOf(coast, checkerPlains());
-  /** Points along the inward normal of land edge k of hex (c, 0), `along` px from the edge midpoint. */
+  /** Points along the inward normal of land edge k of hex (c, 0), `along` px from the edge midpoint (t < 0 lies in the water hex). */
   const normal = (c: number, k: number, along: number): ((t: number) => { x: number; y: number }) => {
     const d0 = edgeDistance(k, { x: 0, y: 0 }), nx = d0 - edgeDistance(k, { x: 1, y: 0 }), ny = d0 - edgeDistance(k, { x: 0, y: 1 });
     return (t) => ({ x: 28 * c + nx * d0 - ny * along - nx * t, y: ny * d0 + nx * along - ny * t });
   };
   const normals = (): ((t: number) => { x: number; y: number })[] => Array.from({ length: 60 }, (_, n) => normal(n >> 1, 1 + (n & 1), (n % 7 - 3) * 0.8));
+  const water = (input: RasterInput, x: number, y: number): number => weightsAt(input, x, y).terrains.water ?? 0;
 
   it('coast_is_ragged', () => {
+    // The depth of the warped waterline: how far into the land hex (negative: into the water hex) the water still has half the weight or more.
     const depths = normals().map((at) => {
-      let depth = -1;
-      for (let t = 0; t <= 8; t += 0.02) { const p = at(t); if (weightsAt(coastInput, p.x, p.y).water >= 0.5) depth = t; }
+      let depth = -10;
+      for (let t = -9; t <= 9; t += 0.02) { const p = at(t); if (water(coastInput, p.x, p.y) >= 0.5) depth = t; }
       return depth;
     });
     const mean = depths.reduce((a, b) => a + b, 0) / depths.length, sd = Math.sqrt(depths.reduce((a, b) => a + (b - mean) ** 2, 0) / depths.length);
-    for (const d of depths) { expect(d).toBeGreaterThanOrEqual(0); expect(d).toBeLessThanOrEqual(5); }
+    for (const d of depths) { expect(d).toBeGreaterThanOrEqual(-9); expect(d).toBeLessThanOrEqual(9); }
+    console.info(`waterline depth: sd ${sd.toFixed(2)}, range ${Math.min(...depths).toFixed(2)} .. ${Math.max(...depths).toFixed(2)}`);
     expect(sd).toBeGreaterThanOrEqual(0.4);
   });
 
   it('foam_is_a_thin_line', () => {
     for (const at of normals()) {
       let run = 0, longest = 0;
-      for (let t = -0.5; t <= 8; t += 0.02) {
+      for (let t = -9; t <= 9; t += 0.02) {
         const p = at(t), foam = weightsAt(coastInput, p.x, p.y).foam;
         expect(foam).toBeLessThanOrEqual(FOAM_ALPHA + 1e-6);
         run = foam >= 0.35 ? run + 0.02 : 0; longest = Math.max(longest, run);
       }
       expect(longest).toBeLessThanOrEqual(2 * FOAM_HALF + 0.5);
     }
-    for (let x = 20; x < 120; x += 0.9) for (let y = -14; y <= 14; y += 0.9) expect(weightsAt(coastInput, x, y).foam).toBeLessThanOrEqual(FOAM_ALPHA + 1e-6);
+    let waterSide = 0;
+    for (let x = 20; x < 120; x += 0.9) for (let y = -14; y <= 38; y += 0.9) {
+      const w = weightsAt(coastInput, x, y);
+      expect(w.foam).toBeLessThanOrEqual(FOAM_ALPHA + 1e-6);
+      if (terrainAt(coastInput, x, y)?.terrain === 'water') { expect(w.sand).toBe(0); waterSide++; }
+    }
+    expect(waterSide).toBeGreaterThan(500);
     const dry = synth(30, [...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 0, 'plains']), ...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 1, 'plains'])]);
     const wet = rasterize(coastInput), none = rasterize(inputOf(dry, checkerPlains()));
     let deep = 0;
     for (const { o, x, y } of opaque(wet, coastInput.top)) {
       const h = pixelToAxial(x, y), local = { x: x - 28 * h.q, y };
-      if (h.r !== 0 || Math.min(edgeDistance(1, local), edgeDistance(2, local)) <= COAST_BASE + COAST_AMP + 2.1) continue;
+      // Beyond the warp, the feather and the sand reach of the waterline nothing differs from an all-land map.
+      if (h.r !== 0 || Math.min(edgeDistance(1, local), edgeDistance(2, local)) <= WARP_AMP * Math.SQRT2 + 2.2) continue;
       expect([...wet.data.slice(o, o + 4)]).toEqual([...none.data.slice(o, o + 4)]);
       deep++;
     }
     expect(deep).toBeGreaterThan(1000);
+  });
+
+  /** Land row 0 with spokes E, W, SE and SW (the last two lead into the water row 1, which real masks never do), over a water row. */
+  const roadCoast = (): RasterInput => {
+    const masks = new Map<string, number>();
+    for (let c = 0; c < 30; c++) masks.set(hexKey({ q: c, r: 0 }), (c > 0 ? 8 : 0) | (c < 29 ? 1 : 0) | 2 | 4);
+    return inputOf(synth(30, [...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 0, 'plains']), ...Array.from({ length: 30 }, (_, c): [number, number, Biome] => [c, 1, 'water'])]), checkerPlains(), 1, masks);
+  };
+
+  it('roads_avoid_water', () => {
+    const input = roadCoast();
+    let wet = 0, onRoad = 0;
+    for (let x = 20; x < 120; x += 0.25) for (let y = -16; y <= 16; y += 0.25) {
+      const w = weightsAt(input, x, y), share = w.terrains.water ?? 0;
+      if (share < 0.5) continue;
+      wet++;
+      if (w.road > 0.1) onRoad++;
+      expect(w.road * (1 - share)).toBeLessThanOrEqual(0.5 * ROAD_ALPHA);
+    }
+    console.info(`road/water probe: ${wet} points with water >= 0.5, ${onRoad} of them on a road`);
+    expect(wet).toBeGreaterThan(1000);
+  });
+
+  it('roads_leave_pure_water_untouched', () => {
+    const input = roadCoast(), roads = rasterize(input), none = rasterize(inputOf(input.layout, checkerPlains()));
+    let pure = 0;
+    for (const { o, x, y } of opaque(roads, input.top)) {
+      if (x < 20 || x > 120 || (weightsAt(input, x, y).terrains.water ?? 0) < 1) continue;
+      expect([...roads.data.slice(o, o + 4)]).toEqual([...none.data.slice(o, o + 4)]);
+      pure++;
+    }
+    expect(pure).toBeGreaterThan(500);
   });
 
   it('roads_are_continuous', () => {

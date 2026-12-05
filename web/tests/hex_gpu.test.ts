@@ -4,7 +4,7 @@ import { HEX_TERRAIN_COLOURS } from '../src/map/colours';
 import type { Biome } from '../src/map/gen/climate';
 import { hexKey } from '../src/map/hex';
 import { BIOMES, decalAtlas, groundAtlas, hexDataTexels, NO_HEX } from '../src/map/hex_gpu';
-import { roadMasks } from '../src/map/hex_join';
+import { JOIN_PRECEDENCE, roadMasks } from '../src/map/hex_join';
 import { layoutHexMap, roadRouteEdges, wrapHex } from '../src/map/hex_layout';
 import { FINE_SIZE, FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, noiseTiles, sampleNoise } from '../src/map/hex_noise';
 import type { Rgba, TerrainArt } from '../src/map/hex_raster';
@@ -18,17 +18,17 @@ const WIDTHS = [1120, 1148, 2996];
 
 describe('noise tiles', () => {
   /** Both tiles with their sampling parameters and the channels they hold. */
-  const kinds = (width: number): { name: string; tile: Rgba; period: number; py: number; tpu: number; channels: readonly (0 | 1 | 2)[] }[] => {
+  const kinds = (width: number): { name: string; tile: Rgba; period: number; py: number; tpu: number; channels: readonly (0 | 1 | 2 | 3)[] }[] => {
     const t = noiseTiles(width);
     return [
-      { name: 'fine', tile: t.fine, period: t.finePeriodX, py: FINE_SIZE, tpu: FINE_TEXELS_PER_UNIT, channels: [0, 1, 2] },
+      { name: 'fine', tile: t.fine, period: t.finePeriodX, py: FINE_SIZE, tpu: FINE_TEXELS_PER_UNIT, channels: [0, 1, 2, 3] },
       { name: 'macro', tile: t.macro, period: t.macroPeriodX, py: MACRO_PERIOD_Y, tpu: MACRO_TEXELS_PER_UNIT, channels: [0] },
     ];
   };
 
   type Kind = ReturnType<typeof kinds>[number];
-  const cases = (): { W: number; k: Kind; ch: 0 | 1 | 2 }[] => WIDTHS.flatMap((W) => kinds(W).flatMap((k) => k.channels.map((ch) => ({ W, k, ch }))));
-  const sampler = (k: Kind, ch: 0 | 1 | 2) => (x: number, y: number): number => sampleNoise(k.tile, ch, k.period, k.py, k.tpu, x, y);
+  const cases = (): { W: number; k: Kind; ch: 0 | 1 | 2 | 3 }[] => WIDTHS.flatMap((W) => kinds(W).flatMap((k) => k.channels.map((ch) => ({ W, k, ch }))));
+  const sampler = (k: Kind, ch: 0 | 1 | 2 | 3) => (x: number, y: number): number => sampleNoise(k.tile, ch, k.period, k.py, k.tpu, x, y);
 
   it('noise_tiles_are_periodic', () => {
     for (const { W, k, ch } of cases()) {
@@ -61,8 +61,8 @@ describe('noise tiles', () => {
         const x = (n % 1200) * 0.5, y = Math.floor(n / 1200) * 0.5;
         worst = Math.max(worst, Math.abs(at(x + 0.25, y) - at(x, y)), Math.abs(at(x, y + 0.25) - at(x, y)));
       }
-      // Blend and coast keep `no_islands` (BLEND_AMP * max gradient < 1); the road channel only wobbles a spoke edge.
-      const limit = k.name === 'macro' ? 0.01 : ch === 2 ? 0.14 : 0.08;
+      // The warp channels (R, G) keep the warp injective (WARP_AMP 9 * max gradient <= 0.9: 0.025 per 0.25 px; plan amendment 2026-12-05; `warp_is_injective` checks the Jacobian); the road channel only wobbles a spoke edge; water is shading.
+      const limit = k.name === 'macro' ? 0.01 : ch === 2 ? 0.14 : ch === 3 ? 0.08 : 0.025;
       expect([W, k.name, ch, worst <= limit]).toEqual([W, k.name, ch, true]);
     }
   });
@@ -77,6 +77,10 @@ describe('noise tiles', () => {
 });
 
 describe('shader inputs', () => {
+  it('terrain_index_order', () => {
+    expect([...BIOMES]).toEqual([...JOIN_PRECEDENCE, 'water']);
+  });
+
   const ground = (colour: number): Rgba => {
     const data = new Uint8ClampedArray(112 * 96 * 4);
     for (let i = 0; i < 112 * 96; i++) { data[i * 4] = colour >> 16 & 255; data[i * 4 + 1] = (colour >> 8 & 255) ^ i % 7; data[i * 4 + 2] = colour & 255; data[i * 4 + 3] = 255; }

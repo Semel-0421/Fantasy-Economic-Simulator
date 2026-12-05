@@ -1,13 +1,13 @@
-// The terrain layer as one CPU raster: every pixel finds its hex and composes ground, decal, joins, shore and roads.
+// The terrain layer as one CPU raster: every pixel finds its warped terrain hex and composes blended ground, decal, shore and roads.
 // Pure TypeScript on RGBA buffers: no Pixi, no DOM.
 import type { Biome } from './gen/climate';
 import { FOAM, HEX_TERRAIN_COLOURS, ROAD_COLOUR, SAND_WET } from './colours';
 import { hexKey, neighbours, pixelToAxial, type Axial } from './hex';
-import { edgeDistanceXY, edgeMidpoint, joinEdges, patternRepeatsX, rank, shoreEdges } from './hex_join';
+import { edgeDistanceXY, edgeMidpoint, JOIN_PRECEDENCE, patternRepeatsX } from './hex_join';
 import { wrapHex, type HexLayout, type HexTile } from './hex_layout';
 import { FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, FINE_SIZE, noiseTiles, sampleNoise, type NoiseTiles } from './hex_noise';
 
-export { SEED_BLEND, SEED_COAST, SEED_MACRO, SEED_ROAD } from './hex_noise';
+export { SEED_MACRO, SEED_ROAD, SEED_WARP_X, SEED_WARP_Y, SEED_WATER } from './hex_noise';
 
 export interface Rgba { width: number; height: number; data: Uint8ClampedArray }
 /** A terrain's art: a pattern at `res` px per logical px with period 112 x 96 logical (or a flat 0xRRGGBB) and an optional decal of 28 x 32 logical. */
@@ -26,37 +26,44 @@ export interface RasterInput {
 export const STRIP_ROWS = 512;
 export const MACRO_AMP = 0.1;
 export const DECAL_EDGE = 1, DECAL_FADE = 5;
-export const BLEND_BASE = 4, BLEND_AMP = 3, FEATHER = 0.6;
-export const COAST_BASE = 2.5, COAST_AMP = 2, SAND_ALPHA = 0.35, FOAM_ALPHA = 0.7, FOAM_HALF = 0.6;
+/** Domain warp of the terrain partition (logical px), and the feather of a boundary between two land terrains or with water. */
+export const WARP_AMP = 9, FEATHER = 1.5, WATER_FEATHER = 0.35;
+export const SAND_ALPHA = 0.35, FOAM_ALPHA = 0.7, FOAM_HALF = 0.6;
 export const ROAD_WOBBLE = 0.4, ROAD_HALF = 1.75, HUB_R = 2.25, ROAD_ALPHA = 0.9;
 
 const PATTERN_H = 96;
-const WATER_BAND = 0.4, SAND_NEAR = 0.6, SAND_FAR = 2.1, ROAD_SOFT = 0.4;
-const MACRO = 0, BLEND = 1, COAST = 2, ROAD = 3;
+const SAND_FAR = 2.1, ROAD_SOFT = 0.4;
+const MACRO = 0, WARP_X = 1, WARP_Y = 2, ROAD = 3;
+/** Terrain index order of the hex data texels and both atlases (`BIOMES` of hex_gpu.ts); `WATER` is the last. */
+const TERRAINS = [...JOIN_PRECEDENCE, 'water'] as Biome[];
+const WATER = 6, NO_TERRAIN = -1;
 
 interface Resolved { pattern: Rgba | null; decal: Rgba | null; flat: [number, number, number] }
-interface Join { art: Resolved; edges: readonly number[] }
-/** Per-hex precomputed lists: join groups ascending by rank, shore edges and, per road spoke, its end point and 1 / length squared. */
-interface HexInfo { terrain: Biome; art: Resolved; joins: Join[]; shores: readonly number[]; mask: number; spokes: Float64Array }
+/** Per-hex precomputed data: terrain index, the terrain index of each of the six neighbours (`NO_TERRAIN` for none), the unique land/land and land/water pairs it counts, and per road spoke its end point and 1 / length squared. */
+interface HexInfo { terrain: number; art: Resolved; around: readonly number[]; transitions: number; shores: number; mask: number; spokes: Float64Array }
 interface Plan {
   width: number; cols: number; rMin: number; rowCount: number; res: number; top: number; repeatsX: number;
   cells: (HexInfo | undefined)[];
-  water: Resolved;
+  /** The resolved art per terrain index. */
+  arts: Resolved[];
   noise: NoiseTiles;
   /** Pattern column per raster column, by pattern width. */
   columns: Map<number, Int32Array>;
 }
 /** Scratch state of one pixel; stage functions read it and write the colour. */
 interface Ctx {
-  plan: Plan; info: HexInfo | undefined;
+  plan: Plan;
+  /** The hex under the pixel (decals and roads) and its local point; `info`, `lx`, `ly` are the warped terrain hex and the warped local point. */
+  real: HexInfo | undefined; rx: number; ry: number;
+  info: HexInfo | undefined; hq: number; hr: number; lx: number; ly: number;
   /** Raster column, and the fraction of the pattern period along y (set per row). */
   i: number; fy: number;
-  x: number; y: number; lx: number; ly: number;
+  x: number; y: number; macro: number;
   col: Float64Array; tmp: Float64Array;
-  /** Stage weights; read by `weightsAt`. */
-  wJoin: number; wWater: number; wSand: number; wFoam: number; wRoad: number;
+  /** Raw terrain weights by terrain index and their sum; stage weights read by `weightsAt`. */
+  wt: Float64Array; wSum: number; wFoam: number; wSand: number; wRoad: number;
 }
-export interface Weights { join: number; water: number; sand: number; foam: number; road: number }
+export interface Weights { terrains: Partial<Record<Biome, number>>; foam: number; sand: number; road: number }
 
 const channels = (c: number): [number, number, number] => [c >> 16 & 255, c >> 8 & 255, c & 255];
 const SAND = channels(SAND_WET), FOAM_RGB = channels(FOAM), ROAD_RGB = channels(ROAD_COLOUR);
@@ -71,29 +78,32 @@ function resolve(art: TerrainArt | undefined, biome: Biome): Resolved {
   return { pattern, decal: art?.decal ?? null, flat: channels(typeof ground === 'number' ? ground : 0) };
 }
 
-function infoOf(input: RasterInput, resolved: Map<Biome, Resolved>, tile: HexTile): HexInfo {
-  const { layout } = input;
-  const around = neighbours(tile).map((n) => layout.hexes.get(hexKey(wrapHex(layout, n)))?.terrain);
-  const groups = new Map<Biome, number[]>();
-  for (const k of joinEdges(tile.terrain, around)) groups.set(around[k]!, [...groups.get(around[k]!) ?? [], k]);
-  const joins = [...groups].sort(([a], [b]) => rank(a) - rank(b)).map(([biome, edges]) => ({ art: resolved.get(biome)!, edges }));
-  const water = tile.terrain === 'water', mask = water ? 0 : input.roads.get(hexKey(tile)) ?? 0;
+function infoOf(input: RasterInput, arts: Resolved[], tile: HexTile): HexInfo {
+  const { layout } = input, own = TERRAINS.indexOf(tile.terrain);
+  const around = neighbours(tile).map((n) => { const t = layout.hexes.get(hexKey(wrapHex(layout, n)))?.terrain; return t === undefined ? NO_TERRAIN : TERRAINS.indexOf(t); });
+  // Each unordered pair once: land/land pairs from directions 0 to 2 (the other hex sees them as 3 to 5), land/water pairs from the land hex.
+  let transitions = 0, shores = 0;
+  if (own < WATER) around.forEach((other, k) => {
+    if (other === WATER) shores++;
+    else if (k < 3 && other !== NO_TERRAIN && other !== own) transitions++;
+  });
+  const mask = own === WATER ? 0 : input.roads.get(hexKey(tile)) ?? 0;
   const ends = [0, 1, 2, 3, 4, 5].filter((k) => mask >> k & 1).map((k) => MIDS[k]!);
   const spokes = Float64Array.from(ends.flatMap((m) => [m.x, m.y, 1 / (m.x * m.x + m.y * m.y)]));
-  return { terrain: tile.terrain, art: resolved.get(tile.terrain)!, joins, shores: shoreEdges(tile.terrain, around), mask, spokes };
+  return { terrain: own, art: arts[own]!, around, transitions, shores, mask, spokes };
 }
 
 function buildPlan(input: RasterInput): Plan {
   const { layout, res } = input, { cols, width } = layout;
-  const resolved = new Map<Biome, Resolved>((Object.keys(HEX_TERRAIN_COLOURS) as Biome[]).map((b) => [b, resolve(input.art[b], b)]));
+  const arts = TERRAINS.map((b) => resolve(input.art[b], b));
   const tiles = [...layout.hexes.values()];
   const rMin = Math.min(...tiles.map((t) => t.r)), rMax = Math.max(...tiles.map((t) => t.r));
   const cells: (HexInfo | undefined)[] = new Array((rMax - rMin + 1) * cols).fill(undefined);
   for (const tile of tiles) {
     const col = ((tile.q + Math.floor(tile.r / 2)) % cols + cols) % cols;
-    cells[(tile.r - rMin) * cols + col] = infoOf(input, resolved, tile);
+    cells[(tile.r - rMin) * cols + col] = infoOf(input, arts, tile);
   }
-  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, repeatsX: patternRepeatsX(width), cells, water: resolved.get('water')!, noise: noiseTiles(width), columns: new Map() };
+  return { width, cols, rMin, rowCount: rMax - rMin + 1, res, top: input.top, repeatsX: patternRepeatsX(width), cells, arts, noise: noiseTiles(width), columns: new Map() };
 }
 
 const plans = new WeakMap<RasterInput, Plan>();
@@ -115,7 +125,7 @@ function columnsFor(plan: Plan, patternWidth: number): Int32Array {
   return table;
 }
 
-/** The noise channel `which` (MACRO, BLEND, COAST or ROAD) at the context's world point, from the shared noise tiles. */
+/** The noise channel `which` (MACRO, WARP_X, WARP_Y or ROAD) at the context's world point, from the shared noise tiles. */
 function noiseAt(c: Ctx, which: number): number {
   const { noise } = c.plan;
   if (which === MACRO) return sampleNoise(noise.macro, 0, noise.macroPeriodX, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, c.x, c.y);
@@ -123,15 +133,10 @@ function noiseAt(c: Ctx, which: number): number {
 }
 
 function makeCtx(plan: Plan): Ctx {
-  return { plan, info: undefined, i: 0, fy: 0, x: 0, y: 0, lx: 0, ly: 0, col: new Float64Array(3), tmp: new Float64Array(3), wJoin: 0, wWater: 0, wSand: 0, wFoam: 0, wRoad: 0 };
-}
-
-/** Moves the context to a world point: finds its hex (or none) and the point relative to the hex centre. */
-function place(c: Ctx, x: number, y: number): void {
-  const h = pixelToAxial(x, y);
-  c.x = x; c.y = y;
-  c.lx = x - 28 * (h.q + h.r / 2); c.ly = y - 24 * h.r;
-  c.info = cellAt(c.plan, h);
+  return {
+    plan, real: undefined, rx: 0, ry: 0, info: undefined, hq: 0, hr: 0, lx: 0, ly: 0, i: 0, fy: 0, x: 0, y: 0, macro: 0,
+    col: new Float64Array(3), tmp: new Float64Array(3), wt: new Float64Array(7), wSum: 1, wFoam: 0, wSand: 0, wRoad: 0,
+  };
 }
 
 function cellAt(plan: Plan, h: Axial): HexInfo | undefined {
@@ -139,8 +144,26 @@ function cellAt(plan: Plan, h: Axial): HexInfo | undefined {
   return row < 0 || row >= rowCount ? undefined : cells[row * cols + ((h.q + Math.floor(h.r / 2)) % cols + cols) % cols];
 }
 
-export function terrainAt(input: RasterInput, x: number, y: number): Biome | undefined {
-  return cellAt(planOf(input), pixelToAxial(x, y))?.terrain;
+/**
+ * Moves the context to a world point: finds the hex under it (none: no pixel) and its terrain hex, which is the hex of the warped point
+ * `p + WARP_AMP * (warp x, warp y)`. Where the warped point leaves the map's rows, the hex under the pixel stands in.
+ */
+function place(c: Ctx, x: number, y: number): void {
+  const h = pixelToAxial(x, y);
+  c.x = x; c.y = y;
+  c.real = cellAt(c.plan, h); c.info = undefined;
+  if (!c.real) return;
+  c.rx = x - 28 * (h.q + h.r / 2); c.ry = y - 24 * h.r;
+  const wx = x + WARP_AMP * noiseAt(c, WARP_X), wy = y + WARP_AMP * noiseAt(c, WARP_Y), hw = pixelToAxial(wx, wy), cell = cellAt(c.plan, hw);
+  if (cell) { c.info = cell; c.hq = hw.q; c.hr = hw.r; c.lx = wx - 28 * (hw.q + hw.r / 2); c.ly = wy - 24 * hw.r; }
+  else { c.info = c.real; c.hq = h.q; c.hr = h.r; c.lx = c.rx; c.ly = c.ry; }
+}
+
+/** The terrain hex of a world point (warped) and its terrain, or undefined where no hex lies. */
+export function terrainAt(input: RasterInput, x: number, y: number): { hex: Axial; terrain: Biome } | undefined {
+  const c = makeCtx(planOf(input));
+  place(c, x, y);
+  return c.info ? { hex: { q: c.hq, r: c.hr }, terrain: TERRAINS[c.info.terrain]! } : undefined;
 }
 
 /** The art's colour at the context's world point (world-aligned pattern with macro variation, or flat). */
@@ -148,7 +171,7 @@ function sampleInto(c: Ctx, art: Resolved, out: Float64Array): void {
   const p = art.pattern;
   if (!p) { out[0] = art.flat[0]; out[1] = art.flat[1]; out[2] = art.flat[2]; return; }
   const u = columnsFor(c.plan, p.width)[c.i]!, v = Math.min(p.height - 1, Math.floor(c.fy * p.height));
-  const k = (v * p.width + u) * 4, m = 1 + MACRO_AMP * noiseAt(c, MACRO);
+  const k = (v * p.width + u) * 4, m = 1 + MACRO_AMP * c.macro;
   out[0] = p.data[k]! * m; out[1] = p.data[k + 1]! * m; out[2] = p.data[k + 2]! * m;
 }
 
@@ -156,83 +179,94 @@ function mix(col: Float64Array, to: ArrayLike<number>, w: number): void {
   col[0] = col[0]! + (to[0]! - col[0]!) * w; col[1] = col[1]! + (to[1]! - col[1]!) * w; col[2] = col[2]! + (to[2]! - col[2]!) * w;
 }
 
-function drawDecal(c: Ctx, art: Resolved): void {
-  const d = art.decal, res = c.plan.res;
+/**
+ * The raw terrain weights of the warped partition into `c.wt`: the terrain hex's own terrain weighs 1; each neighbouring terrain weighs the
+ * largest `1 - smoothstep(0, feather, d)` over its edges, `d` being the distance to that edge. On a shared edge both sides compute the same set.
+ */
+function terrainWeights(c: Ctx, info: HexInfo): void {
+  const { wt } = c, own = info.terrain;
+  wt.fill(0); wt[own] = 1;
+  for (let k = 0; k < 6; k++) {
+    const other = info.around[k]!;
+    if (other === NO_TERRAIN || other === own) continue;
+    const feather = own === WATER || other === WATER ? WATER_FEATHER : FEATHER, d = edgeDistanceXY(k, c.lx, c.ly);
+    if (d >= feather) continue;
+    const w = 1 - smoothstep(0, feather, d);
+    if (w > wt[other]!) wt[other] = w;
+  }
+  let sum = 0;
+  for (let t = 0; t < 7; t++) sum += wt[t]!;
+  c.wSum = sum;
+}
+
+/** Ground colour: the weighted mean of the terrains' grounds at the pixel (order-free). */
+function drawGround(c: Ctx, info: HexInfo): void {
+  terrainWeights(c, info);
+  if (c.wSum === 1) { sampleInto(c, info.art, c.col); return; }
+  c.col.fill(0);
+  for (let t = 0; t < 7; t++) {
+    const w = c.wt[t]!;
+    if (w <= 0) continue;
+    sampleInto(c, c.plan.arts[t]!, c.tmp);
+    c.col[0] = c.col[0]! + c.tmp[0]! * w; c.col[1] = c.col[1]! + c.tmp[1]! * w; c.col[2] = c.col[2]! + c.tmp[2]! * w;
+  }
+  c.col[0] = c.col[0]! / c.wSum; c.col[1] = c.col[1]! / c.wSum; c.col[2] = c.col[2]! / c.wSum;
+}
+
+/** The decal of the hex under the pixel, faded by the share its terrain has at the pixel, so it never sits on foreign ground. */
+function drawDecal(c: Ctx, real: HexInfo): void {
+  const d = real.art.decal, res = c.plan.res;
   if (!d) return;
-  const dx = Math.floor((c.lx + 14) * res), dy = Math.floor((c.ly + 16) * res);
+  const dx = Math.floor((c.rx + 14) * res), dy = Math.floor((c.ry + 16) * res);
   if (dx < 0 || dy < 0 || dx >= d.width || dy >= d.height) return;
-  const i = (dy * d.width + dx) * 4, a = d.data[i + 3]! / 255;
+  const i = (dy * d.width + dx) * 4, a = d.data[i + 3]! / 255 * (c.wt[real.terrain]! / c.wSum);
   if (a > 0) { c.tmp[0] = d.data[i]!; c.tmp[1] = d.data[i + 1]!; c.tmp[2] = d.data[i + 2]!; mix(c.col, c.tmp, a); }
 }
 
-function minEdge(c: Ctx, edges: readonly number[]): number {
-  let m = Infinity;
-  for (let n = 0; n < edges.length; n++) { const d = edgeDistanceXY(edges[n]!, c.lx, c.ly); if (d < m) m = d; }
-  return m;
-}
-
-/** Weight of one higher-ranked neighbour terrain's ground, 0 beyond the widest wavy band. */
-function joinWeight(c: Ctx, join: Join): number {
-  const s = minEdge(c, join.edges);
-  if (s > BLEND_BASE + BLEND_AMP + FEATHER) return 0;
-  return 1 - smoothstep(-FEATHER, FEATHER, s - (BLEND_BASE + BLEND_AMP * noiseAt(c, BLEND)));
-}
-
-function drawJoins(c: Ctx, info: HexInfo): void {
-  c.wJoin = 0;
-  for (const join of info.joins) {
-    const w = joinWeight(c, join);
-    if (w <= 0) continue;
-    if (w > c.wJoin) c.wJoin = w;
-    sampleInto(c, join.art, c.tmp); mix(c.col, c.tmp, w);
-  }
-}
-
-/** Water band, wet sand and foam weights from the signed distance to the wandering waterline. */
+/** Foam (both sides) and wet sand (land side) from the distance to the nearest land/water edge of the terrain hex. */
 function coastWeights(c: Ctx, info: HexInfo): void {
-  c.wWater = 0; c.wSand = 0; c.wFoam = 0;
-  const d = minEdge(c, info.shores);
-  if (d > COAST_BASE + COAST_AMP + SAND_FAR) return;
-  const s = d - (COAST_BASE + COAST_AMP * noiseAt(c, COAST));
-  c.wWater = 1 - smoothstep(-WATER_BAND, WATER_BAND, s);
-  c.wSand = s > 0 ? SAND_ALPHA * (1 - smoothstep(SAND_NEAR, SAND_FAR, s)) : 0;
-  c.wFoam = FOAM_ALPHA * (1 - smoothstep(0, FOAM_HALF, Math.abs(s)));
+  c.wFoam = 0; c.wSand = 0;
+  const water = info.terrain === WATER;
+  let d = Infinity;
+  for (let k = 0; k < 6; k++) {
+    const other = info.around[k]!;
+    if (other === NO_TERRAIN || (other === WATER) === water) continue;
+    const e = edgeDistanceXY(k, c.lx, c.ly);
+    if (e < d) d = e;
+  }
+  if (d > SAND_FAR) return;
+  c.wFoam = FOAM_ALPHA * (1 - smoothstep(0, FOAM_HALF, Math.abs(d)));
+  c.wSand = water ? 0 : SAND_ALPHA * (1 - smoothstep(FOAM_HALF, SAND_FAR, d));
 }
 
-function drawCoast(c: Ctx, info: HexInfo): void {
-  if (!info.shores.length) return;
-  coastWeights(c, info);
-  if (c.wSand > 0) mix(c.col, SAND, c.wSand);
-  if (c.wWater > 0) { sampleInto(c, c.plan.water, c.tmp); mix(c.col, c.tmp, c.wWater); }
-  if (c.wFoam > 0) mix(c.col, FOAM_RGB, c.wFoam);
-}
-
-function roadWeight(c: Ctx, info: HexInfo): void {
+/** Road weight of the hex under the pixel: spokes to the masked edge midpoints and the hub (before the water share is taken off). */
+function roadWeight(c: Ctx, real: HexInfo): void {
   c.wRoad = 0;
-  const { spokes } = info;
+  const { spokes } = real;
   let spoke = Infinity;
   for (let n = 0; n < spokes.length; n += 3) {
-    const mx = spokes[n]!, my = spokes[n + 1]!, t = clamp01((c.lx * mx + c.ly * my) * spokes[n + 2]!), dx = c.lx - t * mx, dy = c.ly - t * my;
+    const mx = spokes[n]!, my = spokes[n + 1]!, t = clamp01((c.rx * mx + c.ry * my) * spokes[n + 2]!), dx = c.rx - t * mx, dy = c.ry - t * my;
     spoke = Math.min(spoke, dx * dx + dy * dy);
   }
   spoke = Math.sqrt(spoke);
-  const hub = Math.sqrt(c.lx * c.lx + c.ly * c.ly);
+  const hub = Math.sqrt(c.rx * c.rx + c.ry * c.ry);
   if (Math.min(spoke - ROAD_HALF, hub - HUB_R) > 2 * ROAD_SOFT + ROAD_WOBBLE) return;
   const wobble = ROAD_WOBBLE * noiseAt(c, ROAD);
   const cover = Math.max(1 - smoothstep(ROAD_HALF - ROAD_SOFT, ROAD_HALF + ROAD_SOFT, spoke + wobble), 1 - smoothstep(HUB_R - ROAD_SOFT, HUB_R + ROAD_SOFT, hub + wobble));
   c.wRoad = ROAD_ALPHA * cover;
 }
 
-/** Composes the pixel at the context's point into `c.col` (own ground, decal, joins, shore, road); false when no hex is there. */
+/** Composes the pixel at the context's point into `c.col` (blended ground, decal, shore, road); false when no hex is there. */
 function shade(c: Ctx): boolean {
-  const info = c.info;
-  if (!info) return false;
-  sampleInto(c, info.art, c.col);
-  if (info.terrain === 'water') return true;
-  if (info.art.decal) drawDecal(c, info.art);
-  if (info.joins.length) drawJoins(c, info);
-  drawCoast(c, info);
-  if (info.mask) { roadWeight(c, info); if (c.wRoad > 0) mix(c.col, ROAD_RGB, c.wRoad); }
+  const info = c.info, real = c.real;
+  if (!info || !real) return false;
+  c.macro = noiseAt(c, MACRO);
+  drawGround(c, info);
+  if (real.art.decal) drawDecal(c, real);
+  coastWeights(c, info);
+  if (c.wSand > 0) mix(c.col, SAND, c.wSand);
+  if (c.wFoam > 0) mix(c.col, FOAM_RGB, c.wFoam);
+  if (real.mask) { roadWeight(c, real); if (c.wRoad > 0) mix(c.col, ROAD_RGB, c.wRoad * (1 - c.wt[WATER]! / c.wSum)); }
   return true;
 }
 
@@ -260,25 +294,26 @@ export function rasterize(input: RasterInput, rows?: { from: number; to: number 
   return { width, height: to - from, data };
 }
 
-/** The stage weights at a world point (logical px); for tests. Zero outside every hex. */
+/** The terrain weights (normalised to sum 1; terrains with weight 0 are left out) and the stage weights at a world point (logical px); for tests. Empty outside every hex. */
 export function weightsAt(input: RasterInput, x: number, y: number): Weights {
   const plan = planOf(input), c = makeCtx(plan);
   place(c, x, y);
-  c.i = Math.min(plan.width * plan.res - 1, Math.max(0, Math.floor(x * plan.res))); c.fy = frac(y / PATTERN_H);
-  if (c.info && c.info.terrain !== 'water') {
-    sampleInto(c, c.info.art, c.col); drawJoins(c, c.info); drawCoast(c, c.info);
-    if (c.info.mask) roadWeight(c, c.info);
+  const terrains: Partial<Record<Biome, number>> = {};
+  if (c.info && c.real) {
+    terrainWeights(c, c.info); coastWeights(c, c.info);
+    for (let t = 0; t < 7; t++) if (c.wt[t]! > 0) terrains[TERRAINS[t]!] = c.wt[t]! / c.wSum;
+    if (c.real.mask) roadWeight(c, c.real);
   }
-  return { join: c.wJoin, water: c.wWater, sand: c.wSand, foam: c.wFoam, road: c.wRoad };
+  return { terrains, foam: c.wFoam, sand: c.wSand, road: c.wRoad };
 }
 
-/** What the rules put in the raster, from the unique hexes: join edges, shore edges, road spokes (set mask bits) and hubs. */
+/** What the rules put in the raster, from the unique hexes: land/land terrain pairs, land/water pairs, road spokes (set mask bits) and hubs. */
 export function rasterCounts(input: RasterInput): { transitions: number; shores: number; spokes: number; hubs: number } {
   const out = { transitions: 0, shores: 0, spokes: 0, hubs: 0 };
   for (const info of planOf(input).cells) {
     if (!info) continue;
-    out.transitions += info.joins.reduce((n, j) => n + j.edges.length, 0);
-    out.shores += info.shores.length;
+    out.transitions += info.transitions;
+    out.shores += info.shores;
     for (let k = 0; k < 6; k++) out.spokes += info.mask >> k & 1;
     if (info.mask) out.hubs++;
   }

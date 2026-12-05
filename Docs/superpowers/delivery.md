@@ -40,8 +40,9 @@ The tag run must pass the engine job and the bench check before anything is buil
 ## Bench regression check
 
 `web/bench/ceiling.json` stores `worstMs`: the slowest of turns 0-53 may not exceed it, and the world hash after
-turn 11 must still match C#. The ceiling is 3000 ms. CI runners are slower and noisier than the development
-machine (worst turn well under one second there), so the ceiling catches only a real regression, not noise.
+turn 11 must still match the recorded hash. The ceiling is 900 ms, about 10% above the worst turn measured on
+the development desktop (839 ms, 2026-12-05), so a regression shows before the one-second budget is reached.
+CI runners are slower and noisier than the development machine, so they may need the override.
 Override once with `BENCH_WORST_CEILING_MS`; change the stored value in a commit if the engine legitimately
 gets slower.
 

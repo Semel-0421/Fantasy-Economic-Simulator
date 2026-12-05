@@ -45,6 +45,21 @@ export function hash3(a: number, b: number, c: number): number {
   return h >>> 0;
 }
 
+export const DECAL_SCALES = [0.92, 0.96, 1.0, 1.04] as const;
+/** The murmur3 finalizer: FNV-1a alone leaves its low bits as the parity of the inputs and its high bits correlated between neighbouring hexes. */
+export function fmix32(x: number): number {
+  let h = x ^ x >>> 16;
+  h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return h >>> 0;
+}
+/** One of `n` choices from the finalized hash of the canonical hex and a salt. */
+const pick = (q: number, r: number, salt: number, n: number): number => (fmix32(hash3(q, r, salt)) >>> 16) % n;
+
+/** The per-hex variation of a feature decal, from the canonical hex: mirrored in x, shifted by up to 2 logical px in steps of 0.5, scaled about the hex centre. */
+export function decalTransform(q: number, r: number): { mirror: boolean; dx: number; dy: number; scale: number } {
+  return { mirror: pick(q, r, 11, 2) === 1, dx: (pick(q, r, 12, 9) - 4) * 0.5, dy: (pick(q, r, 13, 9) - 4) * 0.5, scale: DECAL_SCALES[pick(q, r, 14, 4)]! };
+}
+
 /** Edge k joins corner (k+1)%6 to corner (k+2)%6 of a hex at the origin; `normal` points outward (unit). */
 const CORNERS = hexCorners({ q: 0, r: 0 });
 const EDGES = CORNERS.map((_, k) => {

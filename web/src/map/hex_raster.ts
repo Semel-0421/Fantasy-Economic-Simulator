@@ -3,15 +3,18 @@
 import type { Biome } from './gen/climate';
 import { FOAM, HEX_TERRAIN_COLOURS, ROAD_COLOUR, SAND_WET } from './colours';
 import { hexKey, neighbours, pixelToAxial, type Axial } from './hex';
-import { edgeDistanceXY, edgeMidpoint, JOIN_PRECEDENCE, patternRepeatsX } from './hex_join';
+import { decalTransform, edgeDistanceXY, edgeMidpoint, JOIN_PRECEDENCE, patternRepeatsX } from './hex_join';
 import { wrapHex, type HexLayout, type HexTile } from './hex_layout';
 import { FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, FINE_SIZE, noiseTiles, sampleNoise, type NoiseTiles } from './hex_noise';
 
 export { SEED_MACRO, SEED_ROAD, SEED_WARP_X, SEED_WARP_Y, SEED_WATER } from './hex_noise';
 
 export interface Rgba { width: number; height: number; data: Uint8ClampedArray }
-/** A terrain's art: a pattern at `res` px per logical px with period 112 x 96 logical (or a flat 0xRRGGBB) and an optional decal of 28 x 32 logical. */
-export interface TerrainArt { ground: Rgba | number; decal?: Rgba }
+/**
+ * A terrain's art: a pattern at `res` px per logical px with period 112 x 96 logical (or a flat 0xRRGGBB) and an optional decal of 28 x 32 logical.
+ * Water is always procedural: `ground` (a flat colour; the flat water colour when it is a pattern) is the deep colour and `light` (default: the deep colour) the shallow one.
+ */
+export interface TerrainArt { ground: Rgba | number; decal?: Rgba; light?: number }
 export interface RasterInput {
   layout: HexLayout;
   art: Partial<Record<Biome, TerrainArt>>;
@@ -29,18 +32,22 @@ export const DECAL_EDGE = 1, DECAL_FADE = 5;
 /** Domain warp of the terrain partition (logical px), and the feather of a boundary between two land terrains or with water. */
 export const WARP_AMP = 9, FEATHER = 1.5, WATER_FEATHER = 0.35;
 export const SAND_ALPHA = 0.35, FOAM_ALPHA = 0.7, FOAM_HALF = 0.6;
+/** The water noise range mapped onto deep..light colour. */
+export const WATER_LOW = -0.25, WATER_HIGH = 0.65;
 export const ROAD_WOBBLE = 0.4, ROAD_HALF = 1.75, HUB_R = 2.25, ROAD_ALPHA = 0.9;
 
 const PATTERN_H = 96;
 const SAND_FAR = 2.1, ROAD_SOFT = 0.4;
-const MACRO = 0, WARP_X = 1, WARP_Y = 2, ROAD = 3;
+const MACRO = 0, WARP_X = 1, WARP_Y = 2, ROAD = 3, WATER_NOISE = 4;
 /** Terrain index order of the hex data texels and both atlases (`BIOMES` of hex_gpu.ts); `WATER` is the last. */
 const TERRAINS = [...JOIN_PRECEDENCE, 'water'] as Biome[];
 const WATER = 6, NO_TERRAIN = -1;
 
-interface Resolved { pattern: Rgba | null; decal: Rgba | null; flat: [number, number, number] }
+/** `light` is set for water only: its shallow colour (the art is then procedural, `flat` being the deep colour). */
+interface Resolved { pattern: Rgba | null; decal: Rgba | null; flat: [number, number, number]; light: [number, number, number] | null }
+interface DecalXform { mirror: boolean; dx: number; dy: number; scale: number }
 /** Per-hex precomputed data: terrain index, the terrain index of each of the six neighbours (`NO_TERRAIN` for none), the unique land/land and land/water pairs it counts, and per road spoke its end point and 1 / length squared. */
-interface HexInfo { terrain: number; art: Resolved; around: readonly number[]; transitions: number; shores: number; mask: number; spokes: Float64Array }
+interface HexInfo { terrain: number; art: Resolved; xform: DecalXform; around: readonly number[]; transitions: number; shores: number; mask: number; spokes: Float64Array }
 interface Plan {
   width: number; cols: number; rMin: number; rowCount: number; res: number; top: number; repeatsX: number;
   cells: (HexInfo | undefined)[];
@@ -73,9 +80,13 @@ const clamp01 = (v: number): number => v < 0 ? 0 : v > 1 ? 1 : v;
 function smoothstep(a: number, b: number, v: number): number { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); }
 
 function resolve(art: TerrainArt | undefined, biome: Biome): Resolved {
+  if (biome === 'water') {
+    const deep = typeof art?.ground === 'number' ? art.ground : HEX_TERRAIN_COLOURS.water;
+    return { pattern: null, decal: null, flat: channels(deep), light: channels(art?.light ?? deep) };
+  }
   const ground = art ? art.ground : HEX_TERRAIN_COLOURS[biome];
   const pattern = typeof ground === 'number' ? null : ground;
-  return { pattern, decal: art?.decal ?? null, flat: channels(typeof ground === 'number' ? ground : 0) };
+  return { pattern, decal: art?.decal ?? null, flat: channels(typeof ground === 'number' ? ground : 0), light: null };
 }
 
 function infoOf(input: RasterInput, arts: Resolved[], tile: HexTile): HexInfo {
@@ -90,7 +101,7 @@ function infoOf(input: RasterInput, arts: Resolved[], tile: HexTile): HexInfo {
   const mask = own === WATER ? 0 : input.roads.get(hexKey(tile)) ?? 0;
   const ends = [0, 1, 2, 3, 4, 5].filter((k) => mask >> k & 1).map((k) => MIDS[k]!);
   const spokes = Float64Array.from(ends.flatMap((m) => [m.x, m.y, 1 / (m.x * m.x + m.y * m.y)]));
-  return { terrain: own, art: arts[own]!, around, transitions, shores, mask, spokes };
+  return { terrain: own, art: arts[own]!, xform: decalTransform(tile.q, tile.r), around, transitions, shores, mask, spokes };
 }
 
 function buildPlan(input: RasterInput): Plan {
@@ -125,11 +136,11 @@ function columnsFor(plan: Plan, patternWidth: number): Int32Array {
   return table;
 }
 
-/** The noise channel `which` (MACRO, WARP_X, WARP_Y or ROAD) at the context's world point, from the shared noise tiles. */
+/** The noise channel `which` (MACRO, WARP_X, WARP_Y, ROAD or WATER_NOISE) at the context's world point, from the shared noise tiles. */
 function noiseAt(c: Ctx, which: number): number {
   const { noise } = c.plan;
   if (which === MACRO) return sampleNoise(noise.macro, 0, noise.macroPeriodX, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, c.x, c.y);
-  return sampleNoise(noise.fine, which - 1 as 0 | 1 | 2, noise.finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, c.x, c.y);
+  return sampleNoise(noise.fine, which - 1 as 0 | 1 | 2 | 3, noise.finePeriodX, FINE_SIZE, FINE_TEXELS_PER_UNIT, c.x, c.y);
 }
 
 function makeCtx(plan: Plan): Ctx {
@@ -166,8 +177,14 @@ export function terrainAt(input: RasterInput, x: number, y: number): { hex: Axia
   return c.info ? { hex: { q: c.hq, r: c.hr }, terrain: TERRAINS[c.info.terrain]! } : undefined;
 }
 
-/** The art's colour at the context's world point (world-aligned pattern with macro variation, or flat). */
+/** The art's colour at the context's world point (world-aligned pattern with macro variation, water noise between deep and shallow, or flat). */
 function sampleInto(c: Ctx, art: Resolved, out: Float64Array): void {
+  const { light } = art;
+  if (light) {
+    const s = smoothstep(WATER_LOW, WATER_HIGH, noiseAt(c, WATER_NOISE)), m = 1 + MACRO_AMP * c.macro;
+    for (let k = 0; k < 3; k++) out[k] = (art.flat[k]! + (light[k]! - art.flat[k]!) * s) * m;
+    return;
+  }
   const p = art.pattern;
   if (!p) { out[0] = art.flat[0]; out[1] = art.flat[1]; out[2] = art.flat[2]; return; }
   const u = columnsFor(c.plan, p.width)[c.i]!, v = Math.min(p.height - 1, Math.floor(c.fy * p.height));
@@ -213,11 +230,15 @@ function drawGround(c: Ctx, info: HexInfo): void {
   c.col[0] = c.col[0]! / c.wSum; c.col[1] = c.col[1]! / c.wSum; c.col[2] = c.col[2]! / c.wSum;
 }
 
-/** The decal of the hex under the pixel, faded by the share its terrain has at the pixel, so it never sits on foreign ground. */
+/**
+ * The decal of the hex under the pixel, varied per hex (shifted, scaled about the centre, mirrored in x) and faded by the share its terrain
+ * has at the pixel, so it never sits on foreign ground. The fade is in the decal's alpha (it uses the untransformed distance to the edge).
+ */
 function drawDecal(c: Ctx, real: HexInfo): void {
   const d = real.art.decal, res = c.plan.res;
   if (!d) return;
-  const dx = Math.floor((c.rx + 14) * res), dy = Math.floor((c.ry + 16) * res);
+  const { mirror, dx: shiftX, dy: shiftY, scale } = real.xform, lx = (c.rx - shiftX) / scale, ly = (c.ry - shiftY) / scale;
+  const dx = Math.floor(((mirror ? -lx : lx) + 14) * res), dy = Math.floor((ly + 16) * res);
   if (dx < 0 || dy < 0 || dx >= d.width || dy >= d.height) return;
   const i = (dy * d.width + dx) * 4, a = d.data[i + 3]! / 255 * (c.wt[real.terrain]! / c.wSum);
   if (a > 0) { c.tmp[0] = d.data[i]!; c.tmp[1] = d.data[i + 1]!; c.tmp[2] = d.data[i + 2]!; mix(c.col, c.tmp, a); }

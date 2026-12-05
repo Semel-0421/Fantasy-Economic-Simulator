@@ -6,7 +6,7 @@ import { hexKey } from '../src/map/hex';
 import { BIOMES } from '../src/map/hex_gpu';
 import { edgeDistanceXY, roadMasks } from '../src/map/hex_join';
 import { layoutHexMap, roadRouteEdges, wrapHex } from '../src/map/hex_layout';
-import { buildArt, downsample, fadeDecal, FEATURE_TERRAINS, groundColour, recolour, synthPattern } from '../src/map/hex_patterns';
+import { buildArt, downsample, fadeDecal, FEATURE_TERRAINS, groundColour, HILLS_GROUND_TINT, recolour, synthPattern, waterColours } from '../src/map/hex_patterns';
 import { DECAL_EDGE, DECAL_FADE, rasterize, type Rgba, type RasterInput } from '../src/map/hex_raster';
 import type { MapData } from '../src/map/layout';
 // @ts-expect-error plain JS module without declarations
@@ -94,9 +94,36 @@ describe('ground patterns', () => {
         expect([decal.width, decal.height]).toEqual([28 * res, 32 * res]);
         expect(expectExactInside(decal, downsample(TILES[b], res === 1 ? 4 : 2), res)).toBeGreaterThan(100);
         const want = channels(groundColour(TILES[b]));
+        if (b === 'hills') continue; // grassy: only a quarter of the way to the median (hills_ground_is_grassy)
         mean(art[b]!.ground as Rgba).forEach((v, c) => expect(Math.abs(v - want[c]!)).toBeLessThanOrEqual(8));
       }
     }
+  });
+
+  it('hills_ground_is_grassy', () => {
+    const { art } = buildArt(TILES, 2), hills = mean(art.hills!.ground as Rgba), base = mean(art.pasture!.ground as Rgba), target = channels(groundColour(TILES.hills));
+    expect(HILLS_GROUND_TINT).toBe(0.25);
+    hills.forEach((v, c) => expect(Math.abs((v - base[c]!) / (target[c]! - base[c]!) - HILLS_GROUND_TINT)).toBeLessThanOrEqual(0.05));
+    for (const b of ['forest', 'mountain'] as const) mean(art[b]!.ground as Rgba).forEach((v, c) => expect(Math.abs(v - channels(groundColour(TILES[b]))[c]!)).toBeLessThanOrEqual(8));
+  });
+
+  it('water_colours', () => {
+    const { deep, light } = waterColours(TILES.water), d = channels(deep), l = channels(light);
+    expect(d).toEqual(channels(groundColour(TILES.water, 255)));
+    l.forEach((v, c) => expect(v).toBe(Math.round(d[c]! + (255 - d[c]!) * 0.12)));
+    expect(waterColours(undefined).deep).toBe(HEX_TERRAIN_COLOURS.water);
+    const { art } = buildArt(TILES, 1);
+    expect(art.water).toEqual({ ground: deep, light });
+    expect(buildArt({}, 1).art.water!.ground).toBe(HEX_TERRAIN_COLOURS.water);
+  });
+
+  it('water_art_ignores_the_tile_pattern', () => {
+    // Two water crops with the same median give the same art, so the water raster cannot depend on the tile's pattern.
+    const a = TILES.water, shifted: Rgba = { ...a, data: new Uint8ClampedArray(a.data.length) };
+    for (let j = 0; j < a.height; j++) for (let i = 0; i < a.width; i++) shifted.data.set(a.data.subarray((j * a.width + (i + 17) % a.width) * 4, (j * a.width + (i + 17) % a.width) * 4 + 4), (j * a.width + i) * 4);
+    expect(shifted.data).not.toEqual(a.data);
+    expect(waterColours(shifted)).toEqual(waterColours(a));
+    expect(buildArt({ ...TILES, water: shifted }, 1).art.water).toEqual(buildArt(TILES, 1).art.water);
   });
 
   it('decal_fades_outer_ring', () => {
@@ -135,7 +162,8 @@ describe('ground patterns', () => {
     expect(fnv(synthPattern(TILES.plains, 1).data)).toBe(fnv(synthPattern(TILES.plains, 1).data));
     const a = buildArt(TILES, 2).art, b = buildArt(TILES, 2).art;
     for (const biome of BIOMES) {
-      expect(fnv((a[biome]!.ground as Rgba).data)).toBe(fnv((b[biome]!.ground as Rgba).data));
+      const ga = a[biome]!.ground, gb = b[biome]!.ground;
+      expect(typeof ga === 'number' ? ga : fnv(ga.data)).toBe(typeof gb === 'number' ? gb : fnv(gb.data));
       expect(a[biome]!.decal ? fnv(a[biome]!.decal!.data) : 0).toBe(b[biome]!.decal ? fnv(b[biome]!.decal!.data) : 0);
     }
   });

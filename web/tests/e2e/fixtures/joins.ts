@@ -90,6 +90,25 @@ function spots(layout: HexLayout, roads: Map<string, number>): Spot[] {
   return [...found.values()];
 }
 
+/** The hexes within `radius` steps of `t` (itself included). */
+function disc(t: Hex, radius: number): Hex[] {
+  const out: Hex[] = [];
+  for (let dq = -radius; dq <= radius; dq++) for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) out.push({ q: t.q + dq, r: t.r + dr });
+  return out;
+}
+
+/** The centre of open sea: a water hex whose neighbours within three steps (else two, else one) are all untouched water. */
+function oceanSpot(map: MapData, layout: HexLayout): Spot | null {
+  const touched = new Set(hexRouteEdges(map, layout).flatMap((e) => [hexKey(wrapHex(layout, e.from)), hexKey(wrapHex(layout, e.to))]));
+  const clear = (t: Hex): boolean => { const h = layout.hexes.get(hexKey(wrapHex(layout, t))); return !!h && h.terrain === 'water' && h.nation < 0 && !h.river && !touched.has(hexKey(h)); };
+  for (const radius of [3, 2, 1]) for (const t of layout.hexes.values()) {
+    if (!clear(t) || !disc(t, radius).every(clear)) continue;
+    const c = axialToPixel(t);
+    if (c.x - 96 >= 0 && c.x + 96 <= layout.width) return { name: 'open ocean', ...c };
+  }
+  return null;
+}
+
 /** The rows of a reference raster `size` px wide, cropped to the window at column `x0`. */
 function crop(full: { width: number; data: Uint8ClampedArray }, x0: number, size: number, rows: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(size * rows * 4);
@@ -100,7 +119,8 @@ function crop(full: { width: number; data: Uint8ClampedArray }, x0: number, size
 /** The shader's pixels (the joins mesh alone) and the reference's for a 192 x 192 raster window around each spot, at res 2. */
 function compareRegions(map: MapData, layout: HexLayout, drawn: HexWorld): Region[] {
   const prep = buildJoinsInputs(map, layout, { top: drawn.top, height: drawn.height }, 2)!, joins = createJoinsMesh(prep.inputs), out: Region[] = [];
-  for (const spot of spots(layout, prep.raster.roads)) {
+  const sea = oceanSpot(map, layout);
+  for (const spot of [...spots(layout, prep.raster.roads), ...sea ? [sea] : []]) {
     const x0 = Math.round(spot.x * 2) - 96, j0 = Math.round((spot.y - drawn.top) * 2) - 96;
     if (x0 < 0 || j0 < 0 || x0 + 192 > layout.width * 2 || j0 + 192 > drawn.height * 2) continue;
     const texture = renderer.generateTexture({ target: joins.mesh, frame: new Rectangle(x0 / 2, drawn.top + j0 / 2, 96, 96), resolution: 2, antialias: false });

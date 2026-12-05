@@ -84,7 +84,7 @@ describe('hex joins shader', () => {
 
   it('shader_matches_reference', async () => {
     const { result } = await measure(), report: unknown[] = [];
-    expect(result.regions.map((r) => r.name).sort()).toEqual(['coast corner', 'road junction', 'three-terrain corner']);
+    expect(result.regions.map((r) => r.name).sort()).toEqual(['coast corner', 'open ocean', 'road junction', 'three-terrain corner']);
     for (const region of result.regions) {
       const shader = bytes(region.shader), reference = bytes(region.reference), stats = compare(shader, reference, 3), name = region.name.replaceAll(' ', '-');
       report.push({ region: region.name, ...stats });

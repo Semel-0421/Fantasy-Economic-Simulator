@@ -14,6 +14,10 @@ const TILE_W = 112, PATTERN_W = 448, PATTERN_H = 384;
 /** The largest band of a pointy-top hex tile that lies fully inside it: all columns, rows 32..95. */
 const BAND_Y = 32, BLOCK_W = 112, BLOCK_H = 64, COLS = PATTERN_W / BLOCK_W, ROWS = PATTERN_H / BLOCK_H, OVERLAP = 16;
 const COAST_TINT = 0.4;
+/** How far the hills ground moves from the pasture pattern toward the hills median (the rest stays pasture, so hills read as grassy ground under their mounds). */
+export const HILLS_GROUND_TINT = 0.25;
+/** The shallow water colour: the deep colour this much of the way to white. */
+const WATER_LIGHTEN = 0.12;
 
 const smoothstep = (a: number, b: number, v: number): number => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const blank = (width: number, height: number): Rgba => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
@@ -94,12 +98,12 @@ export function synthPattern(tile: Rgba, terrainIndex: number): Rgba {
   return out;
 }
 
-/** The per-channel median colour of the tile's visible texels, as 0xRRGGBB. */
-export function groundColour(tile: Rgba): number {
+/** The per-channel median colour of the tile's texels with alpha of at least `minAlpha` (128: the visible ones), as 0xRRGGBB. */
+export function groundColour(tile: Rgba, minAlpha = 128): number {
   const bins = [0, 1, 2].map(() => new Uint32Array(256));
   let n = 0;
   for (let i = 0; i < tile.data.length; i += 4) {
-    if (tile.data[i + 3]! < 128) continue;
+    if (tile.data[i + 3]! < minAlpha) continue;
     for (let c = 0; c < 3; c++) bins[c]![tile.data[i + c]!]!++;
     n++;
   }
@@ -138,23 +142,33 @@ export function fadeDecal(tile: Rgba, res: 1 | 2): Rgba {
   return out;
 }
 
+/** The deep water colour (the median of the tile's opaque texels, or the flat water colour without a tile) and the lighter one the noise mixes toward. */
+export function waterColours(tile: Rgba | undefined): { deep: number; light: number } {
+  const deep = tile ? groundColour(tile, 255) : HEX_TERRAIN_COLOURS.water, rgb = channels(deep);
+  const light = rgb.map((v) => Math.round(v + (255 - v) * WATER_LIGHTEN));
+  return { deep, light: light[0]! << 16 | light[1]! << 8 | light[2]! };
+}
+
 const factorOf = (res: 1 | 2): 2 | 4 => res === 1 ? 4 : 2;
 const indexOf = (b: Biome): number => (BIOMES as readonly string[]).indexOf(b);
 
-/** Art for every terrain at `res`; a terrain whose source tile is missing gets its flat colour. Water, plains and pasture are patterns, coast is tinted pasture, features are a decal over recoloured pasture. */
+/** Art for every terrain at `res`; a terrain whose source tile is missing gets its flat colour. Plains and pasture are patterns, water is two flat colours the shader mixes by noise, coast is tinted pasture, hills are a decal over pasture tinted toward the hills median, forest and mountain a decal over recoloured pasture. */
 export function buildArt(tiles: Partial<Record<Biome, Rgba>>, res: 1 | 2): { art: Partial<Record<Biome, TerrainArt>>; ms: number } {
   const start = performance.now(), art: Partial<Record<Biome, TerrainArt>> = {};
   const pattern = (b: Biome): Rgba | undefined => tiles[b] ? synthPattern(tiles[b]!, indexOf(b)) : undefined;
   const flat = (b: Biome): TerrainArt => ({ ground: HEX_TERRAIN_COLOURS[b] });
   const scaled = (p: Rgba): Rgba => downsample(p, factorOf(res));
   const pasture = pattern('pasture');
-  for (const b of ['plains', 'pasture', 'water'] as const) { const p = b === 'pasture' ? pasture : pattern(b); art[b] = p ? { ground: scaled(p) } : flat(b); }
+  for (const b of ['plains', 'pasture'] as const) { const p = b === 'pasture' ? pasture : pattern(b); art[b] = p ? { ground: scaled(p) } : flat(b); }
+  const { deep, light } = waterColours(tiles.water);
+  art.water = { ground: deep, light };
   art.coast = pasture ? { ground: scaled(tint(pasture, PAPER_DARK, COAST_TINT)) } : flat('coast');
   for (const b of FEATURE_TERRAINS) {
     const tile = tiles[b];
     if (!tile) { art[b] = flat(b); continue; }
     const colour = groundColour(tile);
-    art[b] = { ground: pasture ? scaled(recolour(pasture, colour)) : colour, decal: fadeDecal(tile, res) };
+    const ground = !pasture ? colour : scaled(b === 'hills' ? tint(pasture, colour, HILLS_GROUND_TINT) : recolour(pasture, colour));
+    art[b] = { ground, decal: fadeDecal(tile, res) };
   }
   return { art, ms: performance.now() - start };
 }

@@ -10,6 +10,7 @@ import type { Rgba, TerrainArt } from './hex_raster';
 export const BIOMES = ['coast', 'plains', 'pasture', 'forest', 'hills', 'mountain', 'water'] as const;
 /** Value of the hex data's R channel where no hex lies. */
 export const NO_HEX = 255;
+const WATER_SLOT = BIOMES.indexOf('water');
 
 /** Hex data: texel (col, row) holds R = terrain index (`NO_HEX` for none), G = six-bit road mask, B = A = 0. */
 export function hexDataTexels(layout: HexLayout, roads: Map<string, number>): Rgba {
@@ -36,14 +37,20 @@ function flatSlot(atlas: Rgba, colour: number, slot: number): void {
   }
 }
 
-/** The seven ground patterns stacked in `BIOMES` order, each 112·res x 96·res; a flat terrain's slot is its colour and its bit is set in `flatMask`. */
+/** The seven ground patterns stacked in `BIOMES` order, each 112·res x 96·res; a flat terrain's slot is its colour and its bit is set in `flatMask`.
+ * Water is always flat: its slot holds the deep colour, and its texel (1, 0) the shallow colour when the art has one (the shader mixes them by noise). */
 export function groundAtlas(art: Partial<Record<Biome, TerrainArt>>, res: 1 | 2): { atlas: Rgba; flatMask: number } {
   const width = 112 * res, height = 96 * res, atlas = { width, height: height * 7, data: new Uint8ClampedArray(width * height * 7 * 4) };
   let flatMask = 0;
   BIOMES.forEach((biome, k) => {
-    const ground = art[biome]?.ground ?? HEX_TERRAIN_COLOURS[biome];
+    const given = art[biome]?.ground ?? HEX_TERRAIN_COLOURS[biome], ground = biome === 'water' && typeof given !== 'number' ? HEX_TERRAIN_COLOURS.water : given;
     if (typeof ground === 'number') { flatSlot(atlas, ground, k); flatMask |= 1 << k; } else place(atlas, ground, k);
   });
+  const light = art.water?.light;
+  if (light !== undefined) {
+    const o = (WATER_SLOT * height + 0) * width * 4 + 4;
+    atlas.data[o] = light >> 16 & 255; atlas.data[o + 1] = light >> 8 & 255; atlas.data[o + 2] = light & 255;
+  }
   return { atlas, flatMask };
 }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { axialToPixel, hexCorners, hexKey, neighbours, pixelToAxial, type Axial } from '../src/map/hex';
-import { DIRS, dirOf, edgeDistance, edgeMidpoint, hash3, joinEdges, JOIN_PRECEDENCE, opposite, patternPeriodX, rank, roadMasks, shoreEdges } from '../src/map/hex_join';
+import { DECAL_SCALES, DIRS, decalTransform, dirOf, edgeDistance, edgeMidpoint, hash3, joinEdges, JOIN_PRECEDENCE, opposite, patternPeriodX, rank, roadMasks, shoreEdges } from '../src/map/hex_join';
 import { hexRouteEdges, layoutHexMap, roadRouteEdges, wrapHex, type HexLayout, type HexTile } from '../src/map/hex_layout';
 import type { MapData } from '../src/map/layout';
 import { fullscaleMap } from './fullscale-map';
@@ -106,6 +106,35 @@ describe('hex join rules', () => {
     expect(hash3(1, 2, 3)).toBe(hash3(1, 2, 3));
     expect(hash3(1, 2, 3)).not.toBe(hash3(3, 2, 1));
     expect(hash3(0, 0, 0)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('decal_transform_is_stable_and_spread', () => {
+    const layout = layoutHexMap(fullscaleMap, 'sample-5'), shifts = new Set<string>();
+    let hexes = 0, mirrored = 0;
+    for (const tile of layout.hexes.values()) {
+      if (!['mountain', 'hills', 'forest'].includes(tile.terrain)) continue;
+      const t = decalTransform(tile.q, tile.r);
+      expect(decalTransform(tile.q, tile.r)).toEqual(t);
+      expect(Math.abs(t.dx)).toBeLessThanOrEqual(2); expect(Math.abs(t.dy)).toBeLessThanOrEqual(2);
+      expect(t.dx * 2).toBe(Math.round(t.dx * 2)); expect(t.dy * 2).toBe(Math.round(t.dy * 2));
+      expect(DECAL_SCALES).toContain(t.scale);
+      shifts.add(`${t.dx},${t.dy}`);
+      if (t.mirror) mirrored++;
+      hexes++;
+    }
+    const share = mirrored / hexes;
+    console.info(`decal transforms over ${hexes} feature hexes: mirrored ${(share * 100).toFixed(1)}%, ${shifts.size} distinct shifts`);
+    expect(hexes).toBeGreaterThan(500);
+    expect(share).toBeGreaterThanOrEqual(0.35); expect(share).toBeLessThanOrEqual(0.65);
+    expect(shifts.size).toBeGreaterThanOrEqual(20);
+    expect([...DECAL_SCALES]).toEqual([0.92, 0.96, 1.0, 1.04]);
+  });
+
+  it('decal_transform_does_not_follow_hex_parity', () => {
+    // A hash taken from its low bits would mirror hexes by the parity of q + r; adjacent hexes would then always alternate.
+    let same = 0, pairs = 0;
+    for (let q = -20; q < 20; q++) for (let r = 0; r < 40; r++) { pairs++; if (decalTransform(q, r).mirror === decalTransform(q + 1, r).mirror) same++; }
+    expect(same / pairs).toBeGreaterThan(0.35); expect(same / pairs).toBeLessThan(0.65);
   });
 });
 

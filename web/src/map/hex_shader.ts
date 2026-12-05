@@ -2,10 +2,10 @@
 // The stage functions below mirror the CPU stages in the same order with the same constants.
 import { BufferImageSource, Mesh, MeshGeometry, Rectangle, RendererType, Shader, UniformGroup, type Renderer } from 'pixi.js';
 import { FOAM, ROAD_COLOUR, SAND_WET } from './colours';
-import { edgeDistanceXY, edgeMidpoint, patternRepeatsX } from './hex_join';
+import { DECAL_SCALES, edgeDistanceXY, edgeMidpoint, patternRepeatsX } from './hex_join';
 import type { NoiseTiles } from './hex_noise';
 import {
-  FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA, WARP_AMP, WATER_FEATHER,
+  FEATHER, FOAM_ALPHA, FOAM_HALF, HUB_R, MACRO_AMP, ROAD_ALPHA, ROAD_HALF, ROAD_WOBBLE, SAND_ALPHA, WARP_AMP, WATER_FEATHER, WATER_HIGH, WATER_LOW,
   type Rgba,
 } from './hex_raster';
 
@@ -44,7 +44,9 @@ const float MACRO_AMP = ${lit(MACRO_AMP)};
 const float WARP_AMP = ${lit(WARP_AMP)}, FEATHER = ${lit(FEATHER)}, WATER_FEATHER = ${lit(WATER_FEATHER)};
 const float SAND_ALPHA = ${lit(SAND_ALPHA)}, FOAM_ALPHA = ${lit(FOAM_ALPHA)}, FOAM_HALF = ${lit(FOAM_HALF)};
 const float ROAD_WOBBLE = ${lit(ROAD_WOBBLE)}, ROAD_HALF = ${lit(ROAD_HALF)}, HUB_R = ${lit(HUB_R)}, ROAD_ALPHA = ${lit(ROAD_ALPHA)};
+const float WATER_LOW = ${lit(WATER_LOW)}, WATER_HIGH = ${lit(WATER_HIGH)};
 const float SAND_FAR = 2.1, ROAD_SOFT = 0.4, PATTERN_H = 96.0;
+const float DECAL_SCALES[4] = float[4](${DECAL_SCALES.map(lit).join(', ')});
 const vec3 SAND = ${rgb(SAND_WET)}, FOAM_RGB = ${rgb(FOAM)}, ROAD_RGB = ${rgb(ROAD_COLOUR)};
 const int WATER = 6, NONE = 255;
 const ivec2 DIRS[6] = ivec2[6](ivec2(1, 0), ivec2(0, 1), ivec2(-1, 1), ivec2(-1, 0), ivec2(0, -1), ivec2(1, -1));
@@ -73,6 +75,19 @@ float frac(float v) { return v - floor(v); }
 float clamp01(float v) { return v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v; }
 float smoothstepCpu(float a, float b, float v) { float t = clamp01((v - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
 int wrapInt(int i, int n) { int m = i % n; return m < 0 ? m + n : m; }
+/** \`hash3\` of hex_join.ts: FNV-1a over the bytes of three int32. */
+uint hash3(int a, int b, int c) {
+  uint h = 2166136261u;
+  int values[3] = int[3](a, b, c);
+  for (int i = 0; i < 3; i++) {
+    uint v = uint(values[i]);
+    for (int shift = 0; shift < 32; shift += 8) { h ^= (v >> uint(shift)) & 255u; h *= 16777619u; }
+  }
+  return h;
+}
+/** \`fmix32\` of hex_join.ts. */
+uint fmix32(uint h) { h ^= h >> 16u; h *= 2246822507u; h ^= h >> 13u; h *= 3266489909u; h ^= h >> 16u; return h; }
+int pick(int q, int r, int salt, int n) { return int((fmix32(hash3(q, r, salt)) >> 16u) % uint(n)); }
 `;
 
 /** Manual bilinear over the four texelFetched texels with wrap: `sampleNoise` of hex_noise.ts. */
@@ -114,6 +129,10 @@ vec2 localOf(vec2 p, ivec2 h) { return vec2(p.x - 28.0 * (float(h.x) + float(h.y
 const ART = `
 vec3 sampleArt(int t, vec2 p, float macro) {
   int res = int(uRes + 0.5), texW = 112 * res, texH = 96 * res;
+  if (t == WATER) {
+    vec3 deep = texelFetch(uGround, ivec2(0, t * texH), 0).rgb * 255.0, light = texelFetch(uGround, ivec2(1, t * texH), 0).rgb * 255.0;
+    return (deep + (light - deep) * smoothstepCpu(WATER_LOW, WATER_HIGH, fineNoise(3, p))) * (1.0 + MACRO_AMP * macro);
+  }
   if (((uFlat >> t) & 1) != 0) return texelFetch(uGround, ivec2(0, t * texH), 0).rgb * 255.0;
   // Use the exact pixel centre times the horizontal repeat count; division rounds down at the same texels as the CPU.
   int col = int(floor(p.x * uRes));
@@ -122,11 +141,15 @@ vec3 sampleArt(int t, vec2 p, float macro) {
   return texelFetch(uGround, ivec2(u, t * texH + v), 0).rgb * 255.0 * (1.0 + MACRO_AMP * macro);
 }
 vec3 mixTo(vec3 col, vec3 to, float w) { return col + (to - col) * w; }
-/** \`drawDecal\`: faded by the share the hex's terrain has at the pixel. */
-vec3 drawDecal(vec3 col, int t, vec2 local, float share) {
+/** \`drawDecal\`: varied per canonical hex (\`decalTransform\`), faded by the share the hex's terrain has at the pixel. */
+vec3 drawDecal(vec3 col, int t, ivec2 h, vec2 local, float share) {
   if (((uDecal >> t) & 1) == 0) return col;
   int res = int(uRes + 0.5), texW = 28 * res, texH = 32 * res;
-  int dx = int(floor((local.x + 14.0) * uRes)), dy = int(floor((local.y + 16.0) * uRes));
+  int rowHalf = int(floor(float(h.y) * 0.5)), q = wrapInt(h.x + rowHalf, int(uCols + 0.5)) - rowHalf;
+  bool mirror = pick(q, h.y, 11, 2) == 1;
+  vec2 shift = vec2(float(pick(q, h.y, 12, 9) - 4), float(pick(q, h.y, 13, 9) - 4)) * 0.5;
+  vec2 at = (local - shift) / DECAL_SCALES[pick(q, h.y, 14, 4)];
+  int dx = int(floor(((mirror ? -at.x : at.x) + 14.0) * uRes)), dy = int(floor((at.y + 16.0) * uRes));
   if (dx < 0 || dy < 0 || dx >= texW || dy >= texH) return col;
   vec4 texel = texelFetch(uDecals, ivec2(dx, t * texH + dy), 0);
   float a = texel.a * share;
@@ -217,7 +240,7 @@ void main() {
   float wt[7];
   float sum = terrainWeights(own, around, local, wt);
   vec3 col = drawGround(wt, sum, p, macro);
-  col = drawDecal(col, real, realLocal, wt[real] / sum);
+  col = drawDecal(col, real, h, realLocal, wt[real] / sum);
   col = drawCoast(col, own, around, local);
   int mask = int(texel.g * 255.0 + 0.5);
   if (mask != 0) col = drawRoad(col, mask, p, realLocal, 1.0 - wt[WATER] / sum);

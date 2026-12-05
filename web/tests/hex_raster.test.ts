@@ -5,13 +5,16 @@ import { HEX_TERRAIN_COLOURS, ROAD_COLOUR } from '../src/map/colours';
 import type { Biome } from '../src/map/gen/climate';
 import { FINE_SIZE, FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, noiseTiles, sampleNoise } from '../src/map/hex_noise';
 import { axialToPixel, hexKey, pixelToAxial } from '../src/map/hex';
-import { edgeDistance, patternPeriodX, roadMasks } from '../src/map/hex_join';
+import { decalTransform, edgeDistance, patternPeriodX, roadMasks } from '../src/map/hex_join';
+import { fadeDecal, waterColours } from '../src/map/hex_patterns';
 import { layoutHexMap, roadRouteEdges, wrapHex, type HexLayout, type HexTile } from '../src/map/hex_layout';
 import {
-  FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS, WARP_AMP,
+  DECAL_EDGE, FEATHER, FOAM_ALPHA, FOAM_HALF, MACRO_AMP, ROAD_ALPHA, STRIP_ROWS, WARP_AMP,
   rasterCounts, rasterize, terrainAt, weightsAt, type RasterInput, type Rgba, type TerrainArt,
 } from '../src/map/hex_raster';
 import type { MapData } from '../src/map/layout';
+// @ts-expect-error plain JS module without declarations
+import { decodePng } from '../scripts/lib/png-rgba.mjs';
 import { fullscaleMap } from './fullscale-map';
 
 const freeMap = JSON.parse(readFileSync(new URL('./fixtures/map.json', import.meta.url), 'utf8')) as MapData;
@@ -441,6 +444,122 @@ describe('coast and roads', () => {
     for (let j = 0; j < roads.height; j++) for (let i = 72; i < 96; i++) {
       const o = (j * roads.width + i) * 4;
       expect([...roads.data.slice(o, o + 4)]).toEqual([...none.data.slice(o, o + 4)]);
+    }
+  });
+});
+
+/** A terrain tile of the shipped art (112 x 128 px). */
+const readTile = (name: string): Rgba => {
+  const png = decodePng(readFileSync(new URL(`../public/assets/map/terrain/${name}.png`, import.meta.url))) as { width: number; height: number; data: Uint8Array };
+  return { width: png.width, height: png.height, data: new Uint8ClampedArray(png.data) };
+};
+const allOf = (terrain: Biome, cols: number, rows: number): HexLayout => synth(cols, Array.from({ length: rows * cols }, (_, i): [number, number, Biome] => { const r = Math.floor(i / cols), col = i % cols; return [col - Math.floor(r / 2), r, terrain]; }));
+
+describe('ocean', () => {
+  const waterTile = readTile('water'), { deep, light } = waterColours(waterTile);
+  const oceanArt = (): RasterInput['art'] => ({ water: { ground: deep, light } });
+  // 19 columns: the world is 532 px round, and a 512 x 512 crop of the all-water layout is the test window.
+  const oceanInput = (art: RasterInput['art']): RasterInput => inputOf(allOf('water', 19, 26), art);
+  /** The luminance of the size x size window of the raster from world y = 0 (the rows above it are the layout's empty zigzag edge). */
+  const luminance = (r: Rgba, size: number): Float64Array => {
+    const out = new Float64Array(size * size);
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const o = ((j + 16) * r.width + i) * 4; out[j * size + i] = 0.299 * r.data[o]! + 0.587 * r.data[o + 1]! + 0.114 * r.data[o + 2]!; }
+    return out;
+  };
+
+  /** Normalised autocorrelation of the luminance at an offset, over the overlap of the window with itself (every second pixel each way). */
+  function autocorrelation(lum: Float64Array, size: number, mean: number, dx: number, dy: number): number {
+    let ab = 0, aa = 0, bb = 0;
+    for (let y = Math.max(0, -dy); y < Math.min(size, size - dy); y += 2) for (let x = Math.max(0, -dx); x < Math.min(size, size - dx); x += 2) {
+      const a = lum[y * size + x]! - mean, b = lum[(y + dy) * size + x + dx]! - mean;
+      ab += a * b; aa += a * a; bb += b * b;
+    }
+    return ab / Math.sqrt(aa * bb);
+  }
+
+  it('ocean_has_no_lattice', () => {
+    const size = 512, img = rasterize(oceanInput(oceanArt())), lum = luminance(img, size), mean = lum.reduce((a, b) => a + b, 0) / lum.length;
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) expect(img.data[((j + 16) * img.width + i) * 4 + 3]).toBe(255);
+    const at = (dx: number, dy: number): number => autocorrelation(lum, size, mean, dx, dy);
+    const period = [at(112, 0), at(0, 96), at(112, 96)];
+    let worst = -1, worstAt = '';
+    // Every offset of a 4 px grid in the half plane (the correlation is symmetric) with 16 <= |offset| <= 200.
+    for (let dy = 0; dy <= 200; dy += 4) for (let dx = -200; dx <= 200; dx += 4) {
+      const d = Math.hypot(dx, dy);
+      if (d < 16 || d > 200) continue;
+      const v = at(dx, dy);
+      if (v > worst) { worst = v; worstAt = `(${dx}, ${dy})`; }
+    }
+    console.info(`ocean autocorrelation: (112,0) ${period[0]!.toFixed(3)}, (0,96) ${period[1]!.toFixed(3)}, (112,96) ${period[2]!.toFixed(3)}; worst over 16..200 px ${worst.toFixed(3)} at ${worstAt}`);
+    for (const v of period) expect(v).toBeLessThanOrEqual(0.3);
+    expect(worst).toBeLessThanOrEqual(0.5);
+  }, 120000);
+
+  it('water_is_procedural', () => {
+    // Two water.png crops with the same median give the same art, and a pattern ground changes nothing: water pixels never read the tile's pattern.
+    const noisy = checker(1, [10, 200, 10], [200, 10, 200]), flat = rasterize(oceanInput(oceanArt()));
+    const pattern = rasterize(oceanInput({ water: { ground: noisy, light } }));
+    const deepFallback = rasterize(oceanInput({ water: { ground: noisy } })), plain = rasterize(oceanInput({}));
+    expect(fnv(pattern.data)).toBe(fnv(rasterize(oceanInput({ water: { ground: checker(1), light } })).data));
+    expect(fnv(deepFallback.data)).toBe(fnv(plain.data));
+    expect(fnv(flat.data)).not.toBe(fnv(plain.data));
+    // Colours stay between deep and light (times the macro factor).
+    const d = rgb(deep), l = rgb(light);
+    for (let o = 0; o < flat.data.length; o += 4 * 31) for (let c = 0; c < 3 && flat.data[o + 3] === 255; c++) {
+      const v = flat.data[o + c]!, lo = Math.min(d[c]!, l[c]!) * (1 - MACRO_AMP) - 1, hi = Math.max(d[c]!, l[c]!) * (1 + MACRO_AMP) + 1;
+      expect(v).toBeGreaterThanOrEqual(lo); expect(v).toBeLessThanOrEqual(hi);
+    }
+  });
+});
+
+describe('decal variation', () => {
+  const mountain = readTile('mountain'), decal = fadeDecal(mountain, 1);
+  const input = inputOf(allOf('mountain', 40, 14), { mountain: { ground: HEX_TERRAIN_COLOURS.mountain, decal } }), image = rasterize(input);
+  type T = ReturnType<typeof decalTransform>;
+  const tiles = [...input.layout.hexes.values()].filter((t) => t.r >= 4 && t.r <= 9 && t.q + Math.floor(t.r / 2) >= 6 && t.q + Math.floor(t.r / 2) <= 32);
+  const same = (a: T, b: T): boolean => a.mirror === b.mirror && a.dx === b.dx && a.dy === b.dy && a.scale === b.scale;
+  /** The central 16 x 16 logical px of a hex (res 1: pixel centres at half-integers about the hex centre). */
+  const centre = (t: HexTile): number[] => {
+    const c = axialToPixel(t), out: number[] = [];
+    for (let j = -8; j < 8; j++) for (let i = -8; i < 8; i++) {
+      const o = ((Math.floor(c.y - input.top) + j) * image.width + Math.floor(c.x) + i) * 4;
+      out.push(image.data[o]!, image.data[o + 1]!, image.data[o + 2]!);
+    }
+    return out;
+  };
+  /** The mean absolute difference per channel between two hexes' centres. */
+  const meanDiff = (a: HexTile, b: HexTile): number[] => {
+    const x = centre(a), y = centre(b), sum = [0, 0, 0];
+    x.forEach((v, n) => { sum[n % 3]! += Math.abs(v - y[n]!); });
+    return sum.map((v) => v / 256);
+  };
+  const at = (t: HexTile, dq: number): HexTile => input.layout.hexes.get(hexKey({ q: t.q + dq, r: t.r }))!;
+
+  it('decals_vary_per_hex', () => {
+    const pairs = tiles.map((t) => ({ a: t, b: at(t, 1) })).filter(({ b }) => b && tiles.includes(b));
+    const differing = pairs.filter(({ a, b }) => !same(decalTransform(a.q, a.r), decalTransform(b.q, b.r)));
+    const diffs = differing.map(({ a, b }) => Math.min(...meanDiff(a, b))).sort((p, q) => p - q);
+    const strong = pairs.filter(({ a, b }) => decalTransform(a.q, a.r).mirror !== decalTransform(b.q, b.r).mirror).map(({ a, b }) => Math.min(...meanDiff(a, b))).sort((p, q) => p - q);
+    console.info(`decal centre difference over ${differing.length} adjacent pairs with different transforms: min ${diffs[0]!.toFixed(1)}, median ${diffs[diffs.length >> 1]!.toFixed(1)}; mirrored pairs (${strong.length}): min ${strong[0]!.toFixed(1)}, median ${strong[strong.length >> 1]!.toFixed(1)}`);
+    expect(differing.length).toBeGreaterThan(50);
+    // A shift of half a pixel leaves a res 1 raster unchanged, so only the typical pair and every mirrored pair must differ clearly.
+    expect(diffs[diffs.length >> 1]!).toBeGreaterThanOrEqual(10);
+    expect(strong.length).toBeGreaterThan(20);
+    expect(strong[0]!).toBeGreaterThanOrEqual(10);
+    // Equal transforms (any two hexes, found by search) draw the same decal.
+    let equal = 0;
+    for (let i = 0; i < tiles.length && equal < 3; i++) for (let j = i + 1; j < tiles.length && equal < 3; j++) {
+      if (!same(decalTransform(tiles[i]!.q, tiles[i]!.r), decalTransform(tiles[j]!.q, tiles[j]!.r))) continue;
+      expect(meanDiff(tiles[i]!, tiles[j]!)).toEqual([0, 0, 0]);
+      equal++;
+    }
+    expect(equal).toBe(3);
+  });
+
+  it('decal_alpha_is_zero_at_the_hex_edge', () => {
+    for (let j = 0; j < decal.height; j++) for (let i = 0; i < decal.width; i++) {
+      const x = i + 0.5 - 14, y = j + 0.5 - 16, dmin = Math.min(...[0, 1, 2, 3, 4, 5].map((k) => edgeDistance(k, { x, y })));
+      if (dmin < DECAL_EDGE) expect(decal.data[(j * decal.width + i) * 4 + 3]).toBe(0);
     }
   });
 });

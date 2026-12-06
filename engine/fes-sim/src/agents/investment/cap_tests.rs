@@ -327,3 +327,41 @@ fn use_change_cannot_pass_the_cap() {
         "a full node takes no new processor by a use change: {full:?}"
     );
 }
+
+/// DEC-139: a node at the cap still founds primary producers (bound by free plots), never a
+/// processor. Villages are where primaries fit, so the test looks for one with a free plot.
+#[test]
+fn full_node_still_founds_primaries_only() {
+    let c = case();
+    let mut sim = fresh(c);
+    let rules = db_with(&c.db, 0, 2); // cap 0: every node is full
+    let pick = |i: &Investor, node: i32, full: bool| -> Option<IndustryTier> {
+        let mut best = Project {
+            facility: -1,
+            def: -1,
+            ..Project::default()
+        };
+        i.weigh_new_facilities(node, i64::MAX / 4, full, &mut best);
+        (best.def >= 0).then(|| c.db.facilities[best.def as usize].tier)
+    };
+    let found = with_investor(&mut sim, &rules, |i| {
+        let mut with_primary = 0;
+        for node in 0..i.nodes.count() as i32 {
+            if !is_land(i.nodes, node) || i.world.get::<LandState>().free(node as usize) == 0 {
+                continue;
+            }
+            if let Some(tier) = pick(i, node, true) {
+                assert!(
+                    !counts_toward_node_cap(tier),
+                    "a full node founds no processor"
+                );
+                with_primary += 1;
+            }
+        }
+        with_primary
+    });
+    assert!(
+        found > 0,
+        "a full node with a free plot still founds a primary"
+    );
+}

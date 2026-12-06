@@ -248,9 +248,9 @@ impl Investor<'_> {
         let count = self.weigh_expansions(node, group, cash, &mut best);
         self.weigh_new_uses(node, group, cash, &mut best);
         let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
-        if count + planned < config.investment_max_per_node {
-            self.weigh_new_facilities(node, cash, &mut best); // planned land projects hold their places (DEC-135)
-        }
+        // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
+        let full = count + planned >= config.investment_max_per_node;
+        self.weigh_new_facilities(node, cash, full, &mut best);
         if best.def < 0 {
             return false;
         }
@@ -401,7 +401,7 @@ impl Investor<'_> {
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
-    fn weigh_new_facilities(&self, node: i32, cash: i64, best: &mut Project) {
+    fn weigh_new_facilities(&self, node: i32, cash: i64, full: bool, best: &mut Project) {
         let config = &self.db.config;
         if self.world.get::<LandState>().free(node as usize) == 0 {
             return; // DEC-128: no plot to build on
@@ -415,6 +415,7 @@ impl Investor<'_> {
             let fits = def.tier != IndustryTier::Primary || village;
             if cost > cash
                 || def.state_owned
+                || (full && counts_toward_node_cap(def.tier))
                 || !fits
                 || !allowed(def, self.nodes, node)
                 || !self.wanted(node, def, Fx::ONE)

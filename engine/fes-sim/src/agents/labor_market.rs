@@ -51,6 +51,10 @@ impl System for LaborMarketSystem {
 impl LaborMarketSystem {
     fn pay_wages(&mut self, ctx: &mut SimContext) {
         let config = &ctx.services.database.config;
+        // A zero rate levies nothing (merchant plan Task 3): skip the loop.
+        if config.labor_merchant_wage == Fx::ZERO {
+            return;
+        }
         let seed = ctx.seed();
         let nodes = ctx.services.get::<NodeTable>();
         let count = ctx.world.get::<AgentTable>().count();

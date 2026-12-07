@@ -372,6 +372,30 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-142 National statistics office: every movement of goods and money observed
+- Date: 2026-12-08
+- Decision: [Confirmed, user 2026-12-08] A national statistics office is added before the DEC-141 spec is written.
+  - It aims to observe every movement of goods and money.
+  - It is modelled on real national economic statistics.
+  - It is a convenience feature for the player in game.
+- It builds on DEC-043, quarterly records and yearly published statistics that NPCs use too. It also builds on DEC-044, the price index.
+- The DEC-141 intermediaries give each flow a named counterparty, which the office records.
+- [Draft] Details by Claude, to settle in a spec. The standard for the statistics is the user's analysis workbooks of 2026-12-08:
+  - national accounts by sector: income, spending, saving, balances
+  - a stock-flow-consistent money matrix with zero residual, covering households, merchants, facilities, floats, the bank reserve, companies and nobles
+  - an industry ledger and value added (output − intermediate use = pay + dividends + retained + distribution margin)
+  - supply and use tables and an input-output table with multipliers
+  - a CPI (Laspeyres) and real GDP by double deflation
+  - facility idleness by cause: missing inputs, short of cash, no demand
+  - goods supply and use by good
+- The engine records each transfer at its source, as payer, payee, good, quantity, value and purpose. Sums are kept at nation and continent level, so the save and turn-time cost stays bounded.
+- Publication follows DEC-043.
+- Still open:
+  - which tables the player sees, and from when
+  - whether per-node detail is a paid or researched upgrade
+  - the turn-time budget on the web, which must stay within the one-second turn
+- Impact: SYS-BANKING (statistics), SYS-MARKETS, SYS-PRODUCTION, SYS-INTEREST-GROUPS, UI, 02_Data_Formats
+
 ### DEC-141 Intermediaries for group-to-group trade: companies in-house or outsourced, and trading companies
 - Date: 2026-12-08
 - Context: The probe measures (`.superpowers/sdd/2026-12-06-merchant-algorithm/심층분석_경제통계_2026-12-08.md`) trace three problems to the market trader float. The float is a shared pot that settles every producer sale and owns no stock or risk. The three problems:

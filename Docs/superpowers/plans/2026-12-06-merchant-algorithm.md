@@ -52,7 +52,7 @@ The approved `2026-12-06-vehicle-capacity-spread.md` **merges into this plan as 
   - lane concentration
   - trader float at the cells that trade carts (sale cap, decision 8)
 - Seeds: the 3 fleet-decline seeds, 10 years.
-- **Effect:** confirms or changes the order of Tasks 3-6, and decides whether 6a and 6b run.
+- **Effect:** confirms or changes the order of Tasks 3-6, and decides whether 6a and 6b run (result: 6a runs, 6b dropped).
 - **Risk:** none. No engine change; the probe stays outside the workspace build.
 - **Accept:** a `probe-report.md` with a table per item for years 1, 3 and 10. Claude reviews it and adjusts this plan before Task 2.
 
@@ -113,7 +113,7 @@ The approved `2026-12-06-vehicle-capacity-spread.md` **merges into this plan as 
 - Keys: `merchants.{cautious,normal,aggressive}.wander_permille`, default 1000 (user decision 5: personality, not the 9 traits).
 - At 1000, call `set_off` exactly as `must_act` does now, with no draw. Below 1000, draw from the stream `agents.merchant_wander`. A group that does not wander waits at home and pays idle upkeep (4a).
 - Arrival learning (`job.rs:345`, `rumors || must_act`) stays tied to the old flag, not to the wander roll.
-- The batch sets the shares from the Task 1 probe (wandering trips that found work versus not).
+- The batch sets cautious 500, normal 750, aggressive 1000. The Task 1 probe found little difference between personalities (an empty departure led to a loaded next trip 43-56% of the time for all of them), so these are design shares, tuned in Task 9. Desk estimate with equal personality shares: wandering trips fall 25%, about 9% of all trips.
 
 **Effect:**
 - Carts no longer vanish at bankruptcy: up to about 340 a year become market stock (fewer if decision 8 caps the sale).
@@ -154,30 +154,28 @@ The approved `2026-12-06-vehicle-capacity-spread.md` **merges into this plan as 
 - Focused tests: an order in a stock-less cell reserves from a stocked cell in the same nation, with lead = 8 + turns; a failed collect restores the remote cell; the remote cell's node float is credited; a lapsed order frees the group the same turn.
 - Probe year 3: at least 60% of orders filled (now 5%), and cart stock no longer sits in only 5-7 cells at year end.
 
-### Task 6: Load factor and herding (R6, R2)
+### Task 6: Load budget (R6)
 
-6a and 6b run only if Task 1 shows that loads are budget- or stock-bound. They do not depend on Task 6c.
+Task 1 decided this task (probe report, 2026-12-07): loads are stock- or margin-bound in 43-56% of loaded departures, budget-bound in about 20%, capacity-bound in about 27%, and mean fill is about 47%. There is no lane herding (busiest lane 0.5% of departures, top 10 lanes 3.5%). **6a runs; 6b is dropped.** 6a does not depend on Task 6c.
 
 **6a. Budget**
 - Change only the load budget in `job_search.rs:125-147`: the trait share of (cash − reserve), with the reserve rule as the probe suggests. **No loan is drawn here.**
 - Key: `merchants.load_budget_rule`, default 0 = today.
 
-**6b. Lane crowding**
-- Each week, keep a dense array indexed by **destination cell** of units already bought for it this week, cleared per turn.
-- Inside `weigh_route` (`job_search.rs:236-247`), lower the destination's expected price by the reprice pressure step for those extra units: the same pressure formula as `reprice.rs:64-78`, times one half (the midpoint stand-in for Victoria 3), clamped by `max_step`.
-- Key: `merchants.anticipate_inbound`, default 0.
+**6b. Lane crowding: dropped.** The probe found nothing for it to act on, and it carried the bench risk. No key and no code.
 
 **Effect**
-- Bigger vehicles fill, so the 1:3:10 spread starts to pay.
-- Fewer groups pile onto the same lane, and margins spread over more lanes.
+- Budget-bound loads fill more. Desk estimate: a 50% larger budget lifts mean fill about 3.5 points, and no budget limit at all at most 12-13 points. Task 3 already raises cash, so 6a's own effect is likely 3 points or less.
+- This does **not** make the 1:3:10 spread pay by itself: half the loads are bound by stock or margin, which 6a does not touch.
 
 **Golden risk:** high (batch).
 
-**Bench risk:** medium. One array write per purchase and one lookup per candidate route. If the bench worst turn rises more than 40 ms, drop 6b.
+**Bench risk:** low. The budget rule is arithmetic on values already read.
 
 **Accept**
-- Focused tests for 6a and 6b.
-- Probe: cart load factor at least 0.6, and lane concentration (top-lane groups per week) halved.
+- Focused tests for 6a.
+- Probe (pass/fail): the budget-bound share of loaded departures falls by at least a third against the Task 3 smoke, and mean fill does not fall.
+- Probe (reported): mean fill by vehicle class.
 
 ### Task 6c: Bank trade credit (spec first, own task)
 
@@ -202,7 +200,7 @@ User decision 6. Not part of the Task 6 commit, and not in the batch unless its 
   - So the cost rise works against the fleet unless loads fill. See decision 7.
 - **Golden risk:** high (batch).
 - **Bench risk:** none expected.
-- **Accept:** as in that plan's Task 1. Task 9 reports upkeep and net income by vehicle class, and may reject the cost rise against the cart-count target, even when 6a and 6b were skipped.
+- **Accept:** as in that plan's Task 1. Task 9 reports upkeep and net income by vehicle class, and may reject the cost rise against the cart-count target, even when 6a was skipped.
 
 ### Task 8: Requests: a fresh deadline on top-up, and a unit metric (R7)
 
@@ -245,7 +243,7 @@ User decision 6. Not part of the Task 6 commit, and not in the batch unless its 
   - upkeep by use
   - downsizing, vehicle sale on bankruptcy, idle by personality
   - order transshipment and the order payee fix
-  - crowding (and bank trade credit, if built)
+  - load budget (and bank trade credit, if built)
   - request top-up renewal
   - 1:3:10
 - Update `CHANGELOG.md` and `SYS_MERCHANTS.md`.

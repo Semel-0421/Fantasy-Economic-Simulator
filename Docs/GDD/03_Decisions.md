@@ -372,6 +372,22 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-141 Intermediaries for group-to-group trade: companies in-house or outsourced, and trading companies
+- Date: 2026-12-08
+- Context: The probe measures (`.superpowers/sdd/2026-12-06-merchant-algorithm/심층분석_경제통계_2026-12-08.md`) trace three problems to the market trader float. The float is a shared pot that settles every producer sale and owns no stock or risk. The three problems:
+  - the 17% float-shortage cut on producer sales, where goods pass but money does not
+  - running deficits at facilities
+  - company bond defaults of about 580 a year
+- Decision: [Confirmed, user 2026-12-08] The engine changes so that money moves in a readable direction, buyer → intermediary → seller, and every flow has a named counterparty.
+  - [Confirmed] **A.** Companies (DEC-055) act as intermediaries in group-to-group trade (DEC-087). A company runs this trade either in-house, with its own employed merchants, or outsourced, by paying an outside carrier or trading company. It chooses by comparing the cost of each way. When the two costs are equal, the company treats this as the point to switch to direct employment and hires its own.
+  - [Confirmed] **B.** Trading and carrying companies become a new kind of interest group. They buy, carry and resell goods, or carry for a fee. They are the outside party that A outsources to.
+- [Draft] Details by Claude; open until a spec is reviewed:
+  - the cost basis of the comparison: wages and upkeep against fee per unit-distance, over the same horizon
+  - how often a company reviews the choice
+  - what happens to the float, which may be replaced by intermediaries' own cash or kept only for consigned household surplus
+  - save-format and golden-hash impact
+- Impact: SYS-INTEREST-GROUPS, SYS-MERCHANTS, SYS-MARKETS, SYS-PRODUCTION, 02_Data_Formats
+
 ### DEC-139 The living start: a sized base, a short prehistory, history events and a chronicle
 - Date: 2026-11-17
 - Decision: [Confirmed] The world no longer starts empty. Approach C of `docs/superpowers/specs/2026-11-16-living-start-design.md` (chosen by the user): the base is sized from demand, then a short prehistory runs before the player arrives, with a few history events whose marks settle into the economy; the player arrives at its end and sees a chronicle. Switches: `world.sized_start` 1 and `world.prehistory_weeks` (free mode 26, full scale 20) in both `config.csv` files; small-map unit tests keep the flat start (`tests/common` pins both to 0 unless a test asks).

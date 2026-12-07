@@ -29,6 +29,8 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         };
         c.merchant_class_vehicle[k] = vehicle;
     }
+    c.merchant_era_start_vehicle =
+        r.flag("merchants.era_start_vehicle", c.merchant_era_start_vehicle)?;
     c.facility_close_loss_years =
         r.int("facility.close_loss_years", c.facility_close_loss_years)?;
     c.facility_repurpose_share = r.permille(

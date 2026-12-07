@@ -184,6 +184,7 @@ fn part5(c: &mut SimulationConfig) {
     c.merchant_class_share_permille = [100, 300, 400];
     c.merchant_vehicle_capacity = [Fx::ONE, Fx::ONE, Fx::ONE];
     c.merchant_class_vehicle = [0, 0, 0, 0];
+    c.merchant_era_start_vehicle = false;
     c.merchant_vehicle_cash_times = [0, 3, 3];
     c.merchant_vehicle_cost = [Fx::ONE, Fx::ONE, Fx::ONE];
     c.merchant_vehicle_danger = [Fx::ONE, Fx::ONE, Fx::ONE];

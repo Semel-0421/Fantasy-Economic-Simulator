@@ -21,7 +21,7 @@ pub(super) fn add_demand(
     goods: usize,
     out: &mut [i64],
 ) {
-    let table = AgentTable::spawn(nodes, &db.config, seed);
+    let table = AgentTable::spawn(nodes, db, seed);
     let continents = nodes.continent_count() as usize;
     let mut region_of = vec![usize::MAX; nodes.count()];
     for (r, region) in regions.iter().enumerate() {

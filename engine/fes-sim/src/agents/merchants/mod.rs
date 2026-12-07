@@ -24,10 +24,12 @@ pub use traits::MerchantTraitTable;
 
 use super::columns::{native_table, Elem};
 use super::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use super::merchant_vehicles::{vehicle_good, CART, PACK, WAGON};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::DetRandom;
+use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
 
 /// Number of merchant traits (C# `MerchantTraits.Count`).
@@ -120,7 +122,18 @@ impl AgentTable {
     }
 
     /// C# `SpawnMerchants`: each node's merchants by level, with capital, trait and vehicle.
-    pub fn spawn(nodes: &NodeTable, config: &SimulationConfig, seed: u64) -> Self {
+    /// With `merchants.era_start_vehicle` on, no group starts on a vehicle whose good the era has
+    /// not loaded (merchant plan Task 2): it takes the best loaded one below its class vehicle.
+    pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
+        let config = &db.config;
+        let best = if config.merchant_era_start_vehicle {
+            [WAGON, CART]
+                .into_iter()
+                .find(|&v| vehicle_good(db, v).is_some())
+                .unwrap_or(PACK)
+        } else {
+            WAGON
+        };
         let mut table = Self::default();
         for n in 0..nodes.count() as i32 {
             let level = nodes.level_of(n);
@@ -130,13 +143,13 @@ impl AgentTable {
                 n
             };
             for _ in 0..config.merchants_per_node[level as usize] {
-                table.spawn_one(node, level as u8, config, seed);
+                table.spawn_one(node, level as u8, config, seed, best);
             }
         }
         table
     }
 
-    fn spawn_one(&mut self, node: i32, scale: u8, config: &SimulationConfig, seed: u64) {
+    fn spawn_one(&mut self, node: i32, scale: u8, config: &SimulationConfig, seed: u64, best: u8) {
         let cash = capital_start(config, seed, self.count() as i32);
         let id = self.add(node, OWNER_NPC, scale, MODE_AUTOMATED, cash);
         if config.merchant_traits_enabled {
@@ -144,7 +157,8 @@ impl AgentTable {
             let mut rng = DetRandom::for_key(seed, 0, stream, id as i32, 0);
             self.trait_id[id] = rng.next_int(TRAIT_COUNT) as u8;
         }
-        self.vehicle[id] = config.merchant_class_vehicle[capital_class(config, seed, id as i32)];
+        self.vehicle[id] =
+            config.merchant_class_vehicle[capital_class(config, seed, id as i32)].min(best);
     }
 }
 

@@ -138,6 +138,7 @@ config_fields! {
     merchant_class_share_permille: [i32; 3],
     merchant_vehicle_capacity: [Fx; 3],
     merchant_class_vehicle: [u8; 4],
+    merchant_era_start_vehicle: bool,
     merchant_vehicle_cash_times: [i32; 3],
     merchant_vehicle_cost: [Fx; 3],
     merchant_vehicle_danger: [Fx; 3],

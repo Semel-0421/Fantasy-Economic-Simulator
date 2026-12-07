@@ -51,7 +51,7 @@ impl Module for AgentsModule {
         add_securities_tables(b, &facility_nodes)?;
 
         let nodes = b.services.get::<NodeTable>();
-        let mut merchants = AgentTable::spawn(nodes, &db.config, seed);
+        let mut merchants = AgentTable::spawn(nodes, &db, seed);
         let mut groups = GroupTable::found(nodes, &db, &facilities);
         groups.assign_owners(nodes, &db, &mut facilities, &mut merchants);
         let continents = nodes.continent_count();

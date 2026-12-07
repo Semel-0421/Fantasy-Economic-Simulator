@@ -117,6 +117,7 @@ changing a default in code does.
 | merchants.sell_to_households | 1 | an arriving group sells necessities to the households first, at the price (DEC-124) |
 | credit.bill_sale_discount_permille, merchants.reserve_upkeep_weeks | 150, 2 | the bill market's discount on what can be collected, 0 closes it; weeks of upkeep a group keeps in coins when it buys (DEC-122) |
 | merchants.class<0-3>.vehicle | 0 | the vehicle each capital class starts with: 0 pack, 1 cart, 2 wagon (DEC-121) |
+| merchants.era_start_vehicle | 0 | 1: no group starts on a vehicle whose good the era has not loaded; it takes the best loaded one below its class vehicle (merchant plan Task 2) |
 | merchants.vehicle{0,1,2}.cost_permille, .danger_permille, .premium_permille, .cash_times; merchants.risk_aversion; orders.lead_weeks, orders.expiry_weeks; production.forecast_enabled, production.forecast_min_permille | 1000, 1000, 1000, 3; 1; 8, 52; 0, 100 | DEC-085; goods.csv gains made_to_order |
 | core.absorb, core.stacking, core.demand_weighted | 1, 0, 1 (DEC-104) | classes hold no market; strength by highest or sum; cores keep their classes' demand per head ([Draft]) |
 | core.continent.weight, core.nation.weight, core.region.weight, core.wage_permille, core.demand_permille | 3, 2, 1, 100, 50 (DEC-104) | a core's strength, and what a point is worth ([Draft]) |

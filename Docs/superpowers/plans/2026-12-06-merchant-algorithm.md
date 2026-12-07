@@ -83,7 +83,9 @@ The approved `2026-12-06-vehicle-capacity-spread.md` **merges into this plan as 
   - focused tests: with the key off, a merchant group's cash is not reduced by the levy; facility output wages are unchanged
   - 3-seed smoke, year 3: median group cash rises against the baseline (pass/fail)
   - bankruptcies at year 3: **reported, not pass/fail**. Encounters still steal a share of all cash, and upkeep is unchanged until Task 4.
-  - household income at least 85% of the baseline; if lower, report before Task 4
+  - household spending at least 95% of desired consumption (sum of weekly `desired`), as in the baseline (96-97%); if lower, report before Task 4
+  - bottom-quintile household cash (`quintile_cash`, poorest row) at year 3 at least 85% of the baseline; if lower, report before Task 4
+  - household income is **reported, not pass/fail**: the skim is 22-27% of it (probe, seed 623546), so income falls to about 73-78% by design, and saving takes the cut
 
 ### Task 4: Upkeep follows use, and downsizing before exit (R2, R3)
 

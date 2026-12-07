@@ -30,6 +30,7 @@ without scripting. Their counts per node are already in config (`merchants.<leve
 - [Confirmed] Only some merchant groups hold licenses; the others cannot sell licensed goods (DEC-024).
 - [Confirmed] Merchants in detailed regions roll encounters; far regions apply the expected loss (DEC-026).
 - [Confirmed] Merchants read only the yearly published statistics, like the player (DEC-043).
+- [Confirmed] Merchants who carry group-to-group trade either work for the company that intermediates it (in-house) or belong to a trading or carrying company paid for the job (outsourced). The company chooses by cost and hires directly when the costs are equal (DEC-141).
 - [Confirmed] Merchants need no ship for sea and river routes (DEC-034).
 - [Confirmed] Merchant groups can borrow from banks (DEC-037).
 - [Confirmed] A merchant group pledges deposits, warehouse cargo and cart cargo as collateral (DEC-038).

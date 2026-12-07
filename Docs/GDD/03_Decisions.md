@@ -372,6 +372,28 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-143 Economic actors refined: wholesalers, trading companies and carriers apart, two kinds of guild, statistics by scope
+- Date: 2026-12-08
+- Context: the proposal `Docs/GDD/reviews/ECONOMIC_ACTORS_2026-12-08.md`, based on the 2008 SNA sectors and on historical commerce.
+- Decision: [Confirmed, user 2026-12-08]
+  1. **Part of the wholesaler system replaces the market trader float, but the wholesaler's power is limited.**
+     - Cash stays with the parties that actually trade.
+     - Sellers own their goods at the market on consignment, and buyers pay sellers directly.
+     - The wholesaler only runs the market: matching, storage, a fee. It holds no shared pot.
+     - Details are in section 6 of the proposal, which replaces section 5.
+  2. **Trading companies and carriers are separate kinds.** Groups and individuals differ in scope.
+  3. **Guilds split in two:**
+     - craft guilds: producing trades; quality, licences, entry
+     - merchant guilds: insurance, hall warehouses, trade interests
+  4. **Statistics by scope.** The statistics office (DEC-142) publishes at four scopes:
+     - world, including foreign trade
+     - continent
+     - nation
+     - region
+
+     The player picks the scope and finds the table they want. Detail stays macroeconomic only.
+- Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-BANKING (statistics), 02_Data_Formats, UI
+
 ### DEC-142 National statistics office: every movement of goods and money observed
 - Date: 2026-12-08
 - Decision: [Confirmed, user 2026-12-08] A national statistics office is added before the DEC-141 spec is written.
@@ -390,10 +412,11 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   - goods supply and use by good
 - The engine records each transfer at its source, as payer, payee, good, quantity, value and purpose. Sums are kept at nation and continent level, so the save and turn-time cost stays bounded.
 - Publication follows DEC-043.
-- Still open:
-  - which tables the player sees, and from when
-  - whether per-node detail is a paid or researched upgrade
-  - the turn-time budget on the web, which must stay within the one-second turn
+- [Confirmed, user 2026-12-08] Resolved:
+  - **When the player sees the tables.** From the first year. The market situation is then published yearly and quarterly, and the player can check it.
+  - **Where the player can look.** The player can check it at any time once in contact with a node of village size or larger.
+  - **Level of detail.** No detailed statistics are given: no per-facility, per-merchant or per-node breakdown. Only macroeconomic statistics are published, down to nation and region (a city with its villages).
+  - **Turn time.** The one-second web turn budget is abolished. Loading is covered by animation, such as merchants moving.
 - Impact: SYS-BANKING (statistics), SYS-MARKETS, SYS-PRODUCTION, SYS-INTEREST-GROUPS, UI, 02_Data_Formats
 
 ### DEC-141 Intermediaries for group-to-group trade: companies in-house or outsourced, and trading companies

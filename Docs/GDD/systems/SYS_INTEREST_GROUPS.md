@@ -27,6 +27,17 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] At the start every NPC facility and merchant group belongs to an interest group (DEC-055).
 - [Confirmed] The player founds a company; the existing founding command creates it (DEC-056).
 - [Confirmed] The player can join guilds for a fee (DEC-056).
+- [Confirmed] Companies act as intermediaries in group-to-group trade (DEC-087). Money moves from the buyer, through the intermediary, to the seller. A company runs this trade in one of two ways:
+  - in-house, with merchants it employs
+  - outsourced, by paying a trading or carrying company
+
+  It compares the cost of the two ways. When they cost the same, it takes this as the point to switch to direct employment and hires its own merchants (DEC-141).
+- [Confirmed] Trading and carrying companies are a fifth kind of interest group. They buy, carry and resell goods, or carry for a fee. They are the outside party that companies outsource to (DEC-141).
+- [Draft] Still to settle in a spec:
+  - the cost basis of the comparison
+  - how often a company reviews the choice
+  - what becomes of the market trader float
+  - the save-format impact (DEC-141)
 - [Confirmed] Company shares and bids for privatized state enterprises come in a later phase (DEC-056).
 - [Confirmed] Guild members get cheaper insurance, the city's guild hall warehouse, and a guild
   recommendation that makes licenses in its trade cheaper (DEC-057).

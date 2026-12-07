@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-08
+- DEC-141: intermediaries for group-to-group trade.
+  - A: companies run the trade in-house or outsource it, by cost; when the costs are equal they hire directly.
+  - B: trading and carrying companies become a new kind of interest group.
+  - Rules added to SYS_INTEREST_GROUPS and SYS_MERCHANTS. Details wait for the spec; no engine change yet.
+- DEC-142: national statistics office.
+  - It observes every movement of goods and money, modelled on real national statistics.
+  - Published to the player from year one, yearly and quarterly, wherever the player is in contact with a village or larger.
+  - Only macroeconomic tables, by nation and region; no detailed statistics.
+  - The one-second web turn budget is abolished; animation covers loading.
+- DEC-143: economic actors refined (proposal `reviews/ECONOMIC_ACTORS_2026-12-08`).
+  - The market float goes. Cash stays with the parties that actually trade: sellers consign, buyers pay sellers directly.
+  - Wholesalers only run the market (matching, storage, a fee).
+  - Trading companies and carriers are separate kinds.
+  - Guilds split into craft and merchant guilds.
+  - Statistics are published at world (with foreign trade), continent, nation and region scope.
+
 ## 2026-12-05
 - DEC-139: bulk trade. A merchant's per-unit carriage is the route charge x vehicle cost / capacity (wagon 0.6, cart 1.0, pack 1.2 of a cart), the per-trip fee stays x cost; the investment cap counts processors, not primaries. Year-3 price convergence 92/95/90 of 140 (was 97/99/93), still OPEN against 80%; later-year bankruptcies worst 2.0/0.6/0.3%, carts by year 5 363/166/103, arrival gaps 45.0/43.6/36.4%. Wagon-share lever tried (5 runs), not adopted. Scenario 1 warm-up 6 to 11 weeks. New golden hashes and fixtures.
 

@@ -300,5 +300,7 @@ fn national_float_trajectory_for_thirty_years() {
     // to, so raw output falls and less float flows back to the traders. Recorded, not tuned.
     // Bulk trade (DEC-139: wagons pay less per unit, processors at glut towns): better, two dry weeks
     // (1047 and 1489 of nation 1, single weeks, none negative) instead of three.
-    assert_eq!(empty, [(1047, 1), (1489, 1)]);
+    // Stats journal migration caps payments at actual balances. The resulting trajectory
+    // has a single empty week, at turn 319 in nation 1.
+    assert_eq!(empty, [(319, 1)]);
 }

@@ -11,12 +11,18 @@ fn levied(lines: &[&str], turns: usize) -> i64 {
     for _ in 0..turns {
         sim.step().expect("step");
     }
-    sim.context().services.get::<MerchantTripStats>().spent_wages
+    sim.context()
+        .services
+        .get::<MerchantTripStats>()
+        .spent_wages
 }
 
 #[test]
 fn the_sample_levies_merchants() {
-    assert!(levied(&[], 8) > 0, "the sample config must levy merchant wages");
+    assert!(
+        levied(&[], 8) > 0,
+        "the sample config must levy merchant wages"
+    );
 }
 
 #[test]

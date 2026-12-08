@@ -28,6 +28,7 @@ use fes_sim::agents::{
 use fes_sim::agents::{DevelopmentState, GroupTable};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEvent, Simulation, System};
 use std::sync::Arc;
@@ -263,7 +264,15 @@ fn tax_royal_house_and_nobles_take_their_shares_before_the_state() {
     let nation = nodes.ancestor_at(v, WorldLevel::Nation);
     let index = banks.nation_index(nodes, nation) as usize;
     let reserve = ctx.world.get::<BankState>().reserve[index];
-    collect_tax(&mut ctx.world, nodes, banks, config, v, 1000);
+    let payer = Account::Player(nodes.continent[v as usize]);
+    transfer(
+        &mut ctx.world,
+        Account::Genesis,
+        payer,
+        1000,
+        TransferKind::Seeding,
+    );
+    collect_tax(&mut ctx.world, nodes, banks, config, v, payer, 1000);
     let state = ctx.world.get::<NobleState>();
     let cash = |n: i32| state.cash[n as usize];
     assert_eq!(cash(nation), config.noble_royal_share.mul_int(1000));

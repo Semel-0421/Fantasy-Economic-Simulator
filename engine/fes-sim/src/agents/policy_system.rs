@@ -3,7 +3,6 @@
 //! licensed goods and minting; a policy whose balance passes a growing share of the nation's
 //! influence moves one step. A toll step change rescales the nation's `NodeTolls`.
 use super::asset_prices::facility_value;
-use super::banks::BankState;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::finance::FinanceState;
 use super::groups::{city_of, GroupTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
@@ -15,6 +14,7 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, NodeTolls, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId};
@@ -316,9 +316,13 @@ impl Review<'_> {
                 continue;
             }
             let spend = config.npc_lobby_share.mul_int(cash);
-            self.world.get_mut::<GroupTable>().cash[g] -= spend;
-            self.world.get_mut::<BankState>().reserve[nation as usize] += spend;
-            self.lobbied[g] = spend;
+            self.lobbied[g] = transfer(
+                self.world,
+                Account::Group(g as i32),
+                Account::BankReserve(nation),
+                spend,
+                TransferKind::Fee,
+            );
         }
     }
 

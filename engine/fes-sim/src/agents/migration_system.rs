@@ -12,6 +12,7 @@ use crate::economy::{HouseholdCash, HouseholdState};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
@@ -124,14 +125,19 @@ impl Migrator<'_> {
             if self.year >= freed_from + self.config.migration_redemption_years {
                 continue;
             }
-            let cash = self.world.get_mut::<HouseholdCash>();
+            let cash = self.world.get::<HouseholdCash>();
             let paid = self
                 .config
                 .migration_redemption_share
                 .mul_int(cash.year_income(n).max(0))
                 .min(cash.cash[n].max(0));
-            cash.cash[n] -= paid;
-            self.world.get_mut::<NobleState>().cash[n] += paid;
+            transfer(
+                self.world,
+                Account::Households(node),
+                Account::Noble(node),
+                paid,
+                TransferKind::Transfer,
+            );
         }
     }
 
@@ -213,9 +219,6 @@ impl Migrator<'_> {
         let held = self.world.get::<HouseholdCash>().cash[v].max(0);
         let cash_moving = held / people * moving + held % people * moving / people;
         self.send_to_towns(village, nodes, rate, moving, cash_moving, weights);
-        let cash = self.world.get_mut::<HouseholdCash>();
-        cash.cash[v] -= cash_moving;
-        cash.saved_year[v] += cash_moving;
         self.world.get_mut::<HouseholdState>().population[v] = people - moving;
         let left_free = free - free_moving;
         self.world.get_mut::<MigrationState>().free_share[v] = if people - moving > 0 {
@@ -251,10 +254,19 @@ impl Migrator<'_> {
             left_cash -= to_cash;
             let t = town as usize;
             self.world.get_mut::<HouseholdState>().population[t] += to_people;
+            let paid = transfer(
+                self.world,
+                Account::Households(village),
+                Account::Households(town),
+                to_cash,
+                TransferKind::Transfer,
+            );
+            let from_account = self.world.household_account_node(village) as usize;
+            let to_account = self.world.household_account_node(town) as usize;
             let cash = self.world.get_mut::<HouseholdCash>();
-            cash.cash[t] += to_cash;
             // Savings that move are no income, and no loss where they left.
-            cash.saved_year[t] -= to_cash;
+            cash.saved_year[from_account] += paid;
+            cash.saved_year[to_account] -= paid;
             if to_people > 0 {
                 self.events.publish(PeopleMigrated {
                     from: village,

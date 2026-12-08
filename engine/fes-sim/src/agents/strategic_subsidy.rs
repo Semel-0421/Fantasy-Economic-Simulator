@@ -1,7 +1,6 @@
 //! `agents.strategic_subsidy` (C# `StrategicSubsidySystem`, DEC-087): once a year each nation
 //! grants a share of its reserve above target to the groups running its strategic producers, by
 //! their facility levels. Off unless `state.strategic_subsidy_permille` is set.
-use super::banks::BankState;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::GroupTable;
 use super::money_ledger::state_excess;
@@ -9,6 +8,7 @@ use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::database::GameDatabase;
 
@@ -68,14 +68,16 @@ impl StrategicSubsidySystem {
         }
         let excess = state_excess(world, nodes, banks, &db.config, nation).max(0);
         let budget = db.config.strategic_subsidy_share.mul_int(excess);
-        let groups = world.get_mut::<GroupTable>();
-        let mut paid = 0i64;
         for (g, &level) in self.levels.iter().enumerate() {
             let grant = budget / total * level + budget % total * level / total;
-            groups.cash[g] += grant;
-            paid += grant;
+            transfer(
+                world,
+                Account::BankReserve(nation),
+                Account::Group(g as i32),
+                grant,
+                TransferKind::Subsidy,
+            );
         }
-        world.get_mut::<BankState>().reserve[nation as usize] -= paid;
     }
 
     fn count_levels(&mut self, world: &WorldState, db: &GameDatabase, nation: i32) -> i64 {

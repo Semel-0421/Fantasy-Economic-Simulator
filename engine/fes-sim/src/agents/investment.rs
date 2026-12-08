@@ -7,12 +7,10 @@ use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
-use super::groups::{
-    private_enterprise_at, GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE,
-};
+use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::sell_unused_store;
 use super::land::LandState;
-use super::money_ledger::pay_households;
+use super::money_ledger::family_at_node;
 use super::orders::DemandForecast;
 use super::places::{allowed, is_land};
 use super::production::lines::find_nearest_market;
@@ -24,6 +22,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -263,20 +262,27 @@ impl Investor<'_> {
                 self.turn,
                 group,
                 nation,
-                need,
+                (Account::Group(group), need),
             );
             self.sys.rooms.add_debt(g, raised);
-            self.world.get_mut::<GroupTable>().cash[g] += raised;
             self.raised += raised;
             if raised < need {
                 return false;
             }
         }
-        self.world.get_mut::<GroupTable>().cash[g] -= best.cost;
+        if best.facility >= 0 {
+            transfer(
+                self.world,
+                Account::Group(group),
+                Account::Households(node),
+                best.cost,
+                TransferKind::Purchase,
+            );
+        }
         if best.repurpose {
-            self.repurpose(node, &best);
+            self.repurpose(&best);
         } else if best.facility >= 0 {
-            self.expand(node, &best);
+            self.expand(&best);
         } else {
             self.found(node, group, &best);
         }
@@ -435,8 +441,7 @@ impl Investor<'_> {
         }
     }
 
-    fn repurpose(&mut self, node: i32, project: &Project) {
-        pay_households(self.world, self.nodes, node, project.cost);
+    fn repurpose(&mut self, project: &Project) {
         let f = project.facility as usize;
         self.world
             .get_mut::<FacilityTable>()
@@ -449,8 +454,7 @@ impl Investor<'_> {
         });
     }
 
-    fn expand(&mut self, node: i32, project: &Project) {
-        pay_households(self.world, self.nodes, node, project.cost);
+    fn expand(&mut self, project: &Project) {
         let facilities = self.world.get_mut::<FacilityTable>();
         let f = project.facility as usize;
         facilities.level[f] += 1;
@@ -465,7 +469,6 @@ impl Investor<'_> {
             self.world,
             self.events,
             self.db,
-            self.nodes,
             Founding {
                 node,
                 group,
@@ -603,7 +606,6 @@ pub(crate) fn found_facility(
     world: &mut WorldState,
     events: &mut EventBus,
     db: &GameDatabase,
-    nodes: &NodeTable,
     project: Founding,
 ) -> usize {
     let Founding {
@@ -613,11 +615,18 @@ pub(crate) fn found_facility(
         cost,
     } = project;
     let config = &db.config;
-    let groups = world.get_mut::<GroupTable>();
-    let before = groups.count();
-    private_enterprise_at(groups, node, config);
-    for g in before..groups.count() {
-        groups.cash[group as usize] -= groups.cash[g];
+    let payer = Account::Group(group);
+    if family_at_node(world, node) < 0 {
+        let family = world
+            .get_mut::<GroupTable>()
+            .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
+        transfer(
+            world,
+            payer,
+            Account::Group(family),
+            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
+            TransferKind::Seeding,
+        );
     }
     let tier = db.facilities[def_index as usize].tier as usize;
     let start = config.facility_start_cash[tier];
@@ -625,7 +634,13 @@ pub(crate) fn found_facility(
     if land.free(node as usize) > 0 {
         land.used[node as usize] += 1;
     }
-    pay_households(world, nodes, node, cost - start);
+    transfer(
+        world,
+        payer,
+        Account::Households(node),
+        cost - start,
+        TransferKind::Purchase,
+    );
     let facilities = world.get_mut::<FacilityTable>();
     let id = facilities.add(NewFacility {
         node,
@@ -634,9 +649,16 @@ pub(crate) fn found_facility(
         mode: MODE_AUTOMATED,
         level: 1,
         efficiency: Fx::ONE,
-        cash: start,
+        cash: 0,
     });
     facilities.group[id] = group;
+    transfer(
+        world,
+        payer,
+        Account::Facility(id as i32),
+        start,
+        TransferKind::Seeding,
+    );
     events.publish(FacilityFounded {
         facility: id as i32,
         group,

@@ -10,6 +10,7 @@ use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::RouteTable;
 use fes_core::Fx;
 
@@ -25,6 +26,7 @@ pub struct DefenseSystem {
     value: Vec<i64>,
     carry: Vec<i64>,
     nation_routes: Vec<i64>,
+    purchases: Vec<GoodsRecord>,
 }
 
 impl System for DefenseSystem {
@@ -75,15 +77,19 @@ impl System for DefenseSystem {
             return Ok(());
         }
         let (purses, markets) = ctx.world.get2_mut::<PurseState, MarketStore>();
-        self.purchase(&purses.node_float, markets);
-        let (bank, purses) = ctx.world.get2_mut::<BankState, PurseState>();
+        self.purchase(&purses.node_float, markets, turn);
         for n in 0..self.paid.len() {
-            bank.reserve[n] -= self.paid[n];
-            purses.float[n] += self.paid[n];
+            let paid = transfer(
+                &mut ctx.world,
+                Account::BankReserve(n as i32),
+                Account::Float(n as i32),
+                self.paid[n],
+                TransferKind::Purchase,
+            );
+            ctx.world.get_mut::<DevelopmentState>().defense_spent[n] += paid;
         }
-        let development = ctx.world.get_mut::<DevelopmentState>();
-        for n in 0..self.paid.len() {
-            development.defense_spent[n] += self.paid[n];
+        for purchase in self.purchases.drain(..) {
+            record_goods(&mut ctx.world, purchase);
         }
         Ok(())
     }
@@ -109,7 +115,7 @@ impl DefenseSystem {
     }
 
     /// C# `DefensePurchaseJob.Execute`.
-    fn purchase(&mut self, node_float: &[i32], m: &mut MarketStore) {
+    fn purchase(&mut self, node_float: &[i32], m: &mut MarketStore, turn: i32) {
         self.value.fill(0);
         self.paid.fill(0);
         self.carry.fill(0);
@@ -127,12 +133,12 @@ impl DefenseSystem {
         for (node, &float) in node_float.iter().enumerate() {
             let nation = float as usize;
             if nation < nations && self.spend[nation] > 0 && self.value[nation] > 0 {
-                self.buy(m, node, nation);
+                self.buy(m, node, nation, turn);
             }
         }
     }
 
-    fn buy(&mut self, m: &mut MarketStore, node: usize, nation: usize) {
+    fn buy(&mut self, m: &mut MarketStore, node: usize, nation: usize, turn: i32) {
         for c in cells(m, node) {
             let units = self.units_at(m, c, nation);
             if units <= 0 {
@@ -142,7 +148,16 @@ impl DefenseSystem {
             m.stock[c] = m.stock[c].wrapping_sub(units as i32);
             m.supply[c] = MarketStore::clamp_to_non_negative_int(i64::from(m.supply[c]) + units);
             m.demand[c] = MarketStore::clamp_to_non_negative_int(i64::from(m.demand[c]) + units);
-            self.paid[nation] += units * i64::from(m.price[c]);
+            let value = units * i64::from(m.price[c]);
+            self.paid[nation] += value;
+            self.purchases.push(GoodsRecord {
+                seller: Account::Float(nation as i32),
+                buyer: Account::BankReserve(nation as i32),
+                good: m.cell_good[c],
+                qty: units,
+                value,
+                turn,
+            });
         }
     }
 

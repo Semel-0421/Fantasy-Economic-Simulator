@@ -2,12 +2,15 @@
 //! `HomeSurplusSystem`, `Agents/Purses.cs`): what households paid for consumption goes to the
 //! traders' float of their nation, and what they made at home and did not eat goes to market.
 use super::labor::LaborState;
-use super::money_ledger::to_state;
+use super::money_ledger::state_account;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{
+    record_goods, transfer, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
+};
 use crate::world::{NodeBanks, NodeTable};
 use fes_core::Fx;
 
@@ -34,44 +37,84 @@ impl System for HouseholdSpendingSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let rate = ctx.services.database.config.luxury_tax.raw();
-        let node_count = ctx.world.get::<HouseholdCash>().spent.len();
-        // What a market sold up the chain goes to that market's float (economy-flow 13.1).
-        for node in 0..node_count {
-            let sold = std::mem::take(&mut ctx.world.get_mut::<HouseholdCash>().reach_in[node]);
-            if sold == 0 {
+        let turn = ctx.turn();
+        let cash = ctx.world.get_mut::<HouseholdCash>();
+        let mut spent = std::mem::take(&mut cash.spent);
+        let sales = std::mem::take(&mut cash.consumption_sales);
+        for (node, &amount) in spent.iter().enumerate() {
+            cash.spent_year[node] += amount;
+        }
+        let nodes = ctx.services.get::<NodeTable>();
+        let banks = ctx.services.get::<NodeBanks>();
+        let opening = spent.clone();
+        for sale in sales {
+            let purse = ctx.world.get::<PurseState>().node_float[sale.market as usize];
+            let seller = Account::Float(purse);
+            let buyer = Account::Households(sale.buyer);
+            if sale.buyer != sale.market {
+                let paid = transfer_from_buffer(
+                    &mut ctx.world,
+                    Record {
+                        payer: buyer,
+                        payee: seller,
+                        amount: sale.value,
+                        kind: TransferKind::Purchase,
+                        turn,
+                    },
+                    &mut spent[sale.buyer as usize],
+                );
+                ctx.world.get_mut::<LaborState>().quarter_spending[purse as usize] += paid;
+            }
+            record_goods(
+                &mut ctx.world,
+                GoodsRecord {
+                    seller,
+                    buyer,
+                    good: sale.good,
+                    qty: sale.quantity,
+                    value: sale.value,
+                    turn,
+                },
+            );
+        }
+        for (node, amount) in spent.iter_mut().enumerate() {
+            if *amount == 0 {
                 continue;
             }
-            let float = ctx.world.get::<PurseState>().node_float[node] as usize;
-            ctx.world.get_mut::<PurseState>().float[float] += sold;
-            ctx.world.get_mut::<LaborState>().quarter_spending[float] += sold;
+            let own = *amount;
+            let desired = ctx.world.get::<HouseholdCash>().desired_necessity[node];
+            let tax = luxury_tax(opening[node], desired, rate).min(own);
+            let payer = Account::Households(node as i32);
+            let payee = state_account(nodes, banks, node as i32);
+            transfer_from_buffer(
+                &mut ctx.world,
+                Record {
+                    payer,
+                    payee,
+                    amount: tax,
+                    kind: TransferKind::Tax,
+                    turn,
+                },
+                amount,
+            );
+            let purse = ctx.world.get::<PurseState>().node_float[node];
+            transfer_from_buffer(
+                &mut ctx.world,
+                Record {
+                    payer,
+                    payee: Account::Float(purse),
+                    amount: *amount,
+                    kind: TransferKind::Purchase,
+                    turn,
+                },
+                amount,
+            );
+            ctx.world.get_mut::<LaborState>().quarter_spending[purse as usize] += own;
         }
-        for node in 0..node_count {
-            let (spent, desired_necessity, reach) = {
-                let cash = ctx.world.get_mut::<HouseholdCash>();
-                (
-                    cash.spent[node],
-                    cash.desired_necessity[node],
-                    std::mem::take(&mut cash.reach_out[node]),
-                )
-            };
-            if spent == 0 {
-                continue;
-            }
-            // The own cells' share is what the luxury tax and this node's float see.
-            let own = spent - reach;
-            let tax = luxury_tax(spent, desired_necessity, rate).min(own);
-            if tax > 0 {
-                let nodes = ctx.services.get::<NodeTable>();
-                let banks = ctx.services.get::<NodeBanks>();
-                to_state(&mut ctx.world, nodes, banks, node as i32, tax);
-            }
-            let float = ctx.world.get::<PurseState>().node_float[node] as usize;
-            ctx.world.get_mut::<PurseState>().float[float] += own - tax;
-            ctx.world.get_mut::<LaborState>().quarter_spending[float] += own;
-            let cash = ctx.world.get_mut::<HouseholdCash>();
-            cash.spent_year[node] += spent;
-            cash.spent[node] = 0;
-        }
+        let cash = ctx.world.get_mut::<HouseholdCash>();
+        cash.spent = spent;
+        cash.reach_in.fill(0);
+        cash.reach_out.fill(0);
         Ok(())
     }
 }
@@ -119,21 +162,15 @@ fn pay_owed(ctx: &mut SimContext, node: usize, cell: usize) {
     if owed <= 0 {
         return;
     }
-    let purses = ctx.world.get_mut::<PurseState>();
-    let float_index = purses.node_float[node] as usize;
-    let paid = owed.min(purses.float[float_index].max(0));
-    if paid == 0 {
-        return;
-    }
-    purses.float[float_index] -= paid;
+    let purse = ctx.world.get::<PurseState>().node_float[node];
+    let paid = transfer(
+        &mut ctx.world,
+        Account::Float(purse),
+        Account::Households(node as i32),
+        owed,
+        TransferKind::Purchase,
+    );
     ctx.world.get_mut::<MarketStore>().consigned_owed[cell] -= paid;
-    let nodes = ctx.services.get::<NodeTable>();
-    let at = if nodes.absorbed() {
-        nodes.core[node] as usize
-    } else {
-        node
-    };
-    ctx.world.get_mut::<HouseholdCash>().cash[at] += paid;
 }
 
 /// The surplus joins the market only up to `request.store_weeks` of the cell's weekly demand at

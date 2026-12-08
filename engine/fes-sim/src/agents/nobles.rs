@@ -1,9 +1,10 @@
 //! Who holds each fief (C# `Nobles.cs`, `agents.nobles`, version 1). The map decides the holders,
 //! so only money and contracts are saved.
 use super::columns::read_len;
-use super::money_ledger::{pay_households, pay_nation_wages, to_state};
+use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
 use crate::economy::HouseholdState;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, WorldLevel};
@@ -26,12 +27,13 @@ pub struct NobleState {
 impl NobleState {
     /// Expected household tax at the initial weekly income, using the same shares as collection.
     /// Company profits and annual aid/protection have no measured history at turn zero.
-    pub(crate) fn seed_purses(
-        &mut self,
+    pub(crate) fn opening_purses(
+        &self,
         nodes: &NodeTable,
         households: &HouseholdState,
         config: &SimulationConfig,
-    ) {
+    ) -> Vec<i64> {
+        let mut opening = vec![0; nodes.count()];
         for n in 0..nodes.count() {
             let income = Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
             let tax = config.tax_household.mul_int(income);
@@ -40,9 +42,10 @@ impl NobleState {
                 .into_iter()
                 .filter(|&(house, _)| house >= 0)
             {
-                self.cash[house as usize] += share * i64::from(config.start_noble_purse_weeks);
+                opening[house as usize] += share * i64::from(config.start_noble_purse_weeks);
             }
         }
+        opening
     }
 
     fn tax_shares(
@@ -150,17 +153,33 @@ pub fn collect_tax(
     banks: &NodeBanks,
     config: &SimulationConfig,
     node: i32,
+    payer: Account,
     amount: i64,
-) {
+) -> i64 {
     let mut rest = amount;
-    let state = world.get_mut::<NobleState>();
-    for (house, share) in state.tax_shares(nodes, config, node, amount) {
+    let mut paid = 0;
+    let shares = world
+        .get::<NobleState>()
+        .tax_shares(nodes, config, node, amount);
+    for (house, share) in shares {
         if house >= 0 {
-            state.cash[house as usize] += share;
+            paid += transfer(
+                world,
+                payer,
+                Account::Noble(house),
+                share,
+                TransferKind::Tax,
+            );
             rest -= share;
         }
     }
-    to_state(world, nodes, banks, node, rest);
+    paid + transfer(
+        world,
+        payer,
+        state_account(nodes, banks, node),
+        rest,
+        TransferKind::Tax,
+    )
 }
 
 /// A lord failed to pay the protection owed, so the vassal withholds aid for a year (C#
@@ -203,21 +222,19 @@ impl crate::pipeline::System for NobleSystem {
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
             let turn = ctx.turn();
             for n in 0..count {
-                protect(&mut ctx.world, &mut ctx.events, nodes, n, turn);
+                protect(&mut ctx.world, &mut ctx.events, n, turn);
             }
             // Nodes are sorted by level, so this walks villages first.
-            let state = ctx.world.get_mut::<NobleState>();
             for n in (0..count).rev() {
-                pay_aid(state, config, n);
+                pay_aid(&mut ctx.world, config, n);
             }
         }
         for n in 0..count {
-            let state = ctx.world.get_mut::<NobleState>();
+            let state = ctx.world.get::<NobleState>();
             let spent = config.noble_spend_share.mul_int(state.cash[n].max(0));
             if spent <= 0 {
                 continue;
             }
-            state.cash[n] -= spent;
             let purses = ctx.world.get::<PurseState>();
             let nation = if nodes.level_of(n as i32) == WorldLevel::Nation {
                 purses.node_float[n]
@@ -225,33 +242,46 @@ impl crate::pipeline::System for NobleSystem {
                 -1
             };
             if nation >= 0 && (nation as usize) < purses.nation_count {
-                pay_nation_wages(&mut ctx.world, nodes, config, nation, spent);
+                transfer_to_nation_wages(
+                    &mut ctx.world,
+                    nodes,
+                    config,
+                    nation,
+                    Account::Noble(n as i32),
+                    spent,
+                    TransferKind::Wage,
+                );
             } else {
-                pay_households(&mut ctx.world, nodes, n as i32, spent);
+                transfer(
+                    &mut ctx.world,
+                    Account::Noble(n as i32),
+                    Account::Households(n as i32),
+                    spent,
+                    TransferKind::Wage,
+                );
             }
         }
         Ok(())
     }
 }
 
-fn protect(
-    world: &mut WorldState,
-    events: &mut crate::events::EventBus,
-    nodes: &NodeTable,
-    vassal: usize,
-    turn: i32,
-) {
-    let state = world.get_mut::<NobleState>();
+fn protect(world: &mut WorldState, events: &mut crate::events::EventBus, vassal: usize, turn: i32) {
+    let state = world.get::<NobleState>();
     let lord = state.lord[vassal];
     if lord < 0 {
         return;
     }
     let owed = state.protection_owed[vassal];
-    let paid = owed.min(state.cash[lord as usize].max(0));
-    state.cash[lord as usize] -= paid;
+    let paid = transfer(
+        world,
+        Account::Noble(lord),
+        Account::Households(vassal as i32),
+        owed,
+        TransferKind::Transfer,
+    );
+    let state = world.get_mut::<NobleState>();
     state.protection_owed[vassal] = 0;
     state.contract_holds[vassal] = paid >= owed;
-    pay_households(world, nodes, vassal as i32, paid);
     if paid < owed {
         events.publish(NobleContractBroken {
             vassal: vassal as i32,
@@ -261,15 +291,22 @@ fn protect(
     }
 }
 
-fn pay_aid(state: &mut NobleState, config: &SimulationConfig, vassal: usize) {
+fn pay_aid(world: &mut WorldState, config: &SimulationConfig, vassal: usize) {
+    let state = world.get::<NobleState>();
     let lord = state.lord[vassal];
     if lord < 0 || !state.contract_holds[vassal] {
         return;
     }
     let aid = config.noble_aid_share.mul_int(state.cash[vassal].max(0));
-    state.cash[vassal] -= aid;
-    state.cash[lord as usize] += aid;
-    state.protection_owed[vassal] = config.noble_protection_share.mul_int(aid);
+    let paid = transfer(
+        world,
+        Account::Noble(vassal as i32),
+        Account::Noble(lord),
+        aid,
+        TransferKind::Transfer,
+    );
+    world.get_mut::<NobleState>().protection_owed[vassal] =
+        config.noble_protection_share.mul_int(paid);
 }
 
 /// The node whose house pays for the town at `node` (economy-flow spec 6.2): the house seated
@@ -292,9 +329,4 @@ pub fn fief_purse(nobles: &NobleState, node: i32) -> Option<i32> {
         }
     }
     None
-}
-
-/// Takes `coins` out of the purse of the house at `node` (the caller escrows them).
-pub fn debit_house(nobles: &mut NobleState, node: i32, coins: i64) {
-    nobles.cash[node as usize] -= coins;
 }

@@ -4,9 +4,9 @@
 use super::banks::BankState;
 use super::development::{DevelopmentState, StateProject};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
-use super::groups::{private_enterprise_at, GroupTable};
+use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
-use super::money_ledger::{pay_households, state_excess};
+use super::money_ledger::{family_at_node, state_excess};
 use super::places::{
     add_prices, allowed, find_route, is_land, is_water, project_kind as kind, state_enterprise_of,
 };
@@ -16,6 +16,7 @@ use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
 use crate::world::WorldState;
 use crate::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable};
@@ -124,17 +125,25 @@ impl Planner<'_> {
             };
             let project = self.development().projects[next];
             let cost = self.cost_of(&project);
-            let bank = self.world.get_mut::<BankState>();
+            let bank = self.world.get::<BankState>();
             if bank.reserve[n] - bank.player_deposit[n] < cost {
                 continue;
             }
-            bank.reserve[n] -= cost;
             let site = if project.route >= 0 {
                 self.routes.from[project.route as usize]
             } else {
                 project.node
             };
-            pay_households(self.world, self.nodes, site, cost);
+            if transfer(
+                self.world,
+                Account::BankReserve(n as i32),
+                Account::Households(site),
+                cost,
+                TransferKind::Purchase,
+            ) < cost
+            {
+                continue;
+            }
             let done = self.turn + self.db.config.state_project_weeks;
             self.world.get_mut::<DevelopmentState>().projects[next].done_turn = done;
         }
@@ -472,14 +481,24 @@ impl Planner<'_> {
         let config = &self.db.config;
         let def = &self.db.facilities[p.def_index as usize];
         // A family must exist to buy it at auction; the state stakes it, as nothing else made its coins.
-        let (groups, bank) = self.world.get2_mut::<GroupTable, BankState>();
-        let before = groups.count();
-        let family = private_enterprise_at(groups, p.node, config);
-        if groups.count() > before {
-            bank.reserve[nation] -= groups.cash[family as usize];
+        let payer = Account::BankReserve(nation as i32);
+        if family_at_node(self.world, p.node) < 0 {
+            let family = self.world.get_mut::<GroupTable>().add(
+                KIND_PRIVATE_ENTERPRISE,
+                p.node,
+                -1,
+                0,
+                false,
+            );
+            transfer(
+                self.world,
+                payer,
+                Account::Group(family),
+                config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
+                TransferKind::Subsidy,
+            );
         }
-        let cash = config.facility_start_cash[def.tier as usize].min(bank.reserve[nation].max(0));
-        bank.reserve[nation] -= cash;
+        let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
         let facilities = self.world.get_mut::<FacilityTable>();
         let id = facilities.add(NewFacility {
@@ -489,9 +508,16 @@ impl Planner<'_> {
             mode: MODE_AUTOMATED,
             level: 1,
             efficiency: Fx::ONE,
-            cash,
+            cash: 0,
         });
         facilities.group[id] = state;
+        transfer(
+            self.world,
+            payer,
+            Account::Facility(id as i32),
+            config.facility_start_cash[def.tier as usize],
+            TransferKind::Subsidy,
+        );
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {

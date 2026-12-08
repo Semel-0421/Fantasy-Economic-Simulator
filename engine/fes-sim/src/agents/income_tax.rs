@@ -5,9 +5,10 @@ use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
-use super::money_ledger::{merchant_settles_at, pay_local_households};
+use super::money_ledger::{merchant_settles_at, transfer_to_nation_households};
 use super::nobles::collect_tax;
 use super::orders::MerchantTripStats;
+use super::purses::PurseState;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use crate::context::SimContext;
@@ -15,6 +16,7 @@ use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
@@ -175,13 +177,13 @@ impl Taxer<'_> {
             if paid <= 0 {
                 continue;
             }
-            self.world.get_mut::<HouseholdCash>().cash[node] -= paid;
-            collect_tax(
+            let paid = collect_tax(
                 self.world,
                 self.nodes,
                 self.banks,
                 config,
                 node as i32,
+                Account::Households(node as i32),
                 paid,
             );
             let continent = self.nodes.continent[node] as usize;
@@ -197,8 +199,7 @@ impl Taxer<'_> {
             let (node, cash) = (facilities.node[f], facilities.cash[f]);
             let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
             let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
-            let paid = self.pay(node, profit, cash);
-            self.world.get_mut::<FacilityTable>().cash[f] -= paid;
+            let paid = self.pay(Account::Facility(f as i32), node, profit, cash);
             companies += paid;
             self.close_after_losses(f, profit);
         }
@@ -208,8 +209,7 @@ impl Taxer<'_> {
             let node = merchant_settles_at(self.nodes, agents.node[a], agents.home[a]);
             let cash = agents.cash[a];
             let profit = cash - self.world.get::<IncomeTaxState>().merchant_start[a];
-            let paid = self.pay(node, profit, cash);
-            self.world.get_mut::<AgentTable>().cash[a] -= paid;
+            let paid = self.pay(Account::Merchant(a as i32), node, profit, cash);
             spent += paid;
             companies += paid;
         }
@@ -220,13 +220,15 @@ impl Taxer<'_> {
     }
 
     /// C# `Pay`.
-    fn pay(&mut self, node: i32, profit: i64, cash: i64) -> i64 {
+    fn pay(&mut self, payer: Account, node: i32, profit: i64, cash: i64) -> i64 {
         let config = &self.db.config;
         let paid = config.tax_company.mul_int(profit.max(0)).min(cash.max(0));
         if paid <= 0 {
             return 0;
         }
-        collect_tax(self.world, self.nodes, self.banks, config, node, paid);
+        let paid = collect_tax(
+            self.world, self.nodes, self.banks, config, node, payer, paid,
+        );
         let continent = self.nodes.continent[node as usize] as usize;
         self.world.get_mut::<IncomeTaxState>().last_companies[continent] += paid;
         paid
@@ -262,16 +264,29 @@ impl Taxer<'_> {
 pub(crate) fn close_facility(
     world: &mut WorldState,
     events: &mut EventBus,
-    nodes: &NodeTable,
+    _nodes: &NodeTable,
     turn: i32,
     f: usize,
 ) {
     leave_board(world, events, turn, f);
     let facilities = world.get::<FacilityTable>();
     let (node, cash) = (facilities.node[f], facilities.cash[f]);
-    pay_local_households(world, nodes, node, cash);
+    let purses = world.get::<PurseState>();
+    let nation = purses.node_float[node as usize];
+    let payer = Account::Facility(f as i32);
+    let paid = if (nation as usize) < purses.nation_count {
+        transfer_to_nation_households(world, nation, payer, cash, TransferKind::Transfer)
+    } else {
+        0
+    };
+    transfer(
+        world,
+        payer,
+        Account::Households(node),
+        cash - paid,
+        TransferKind::Transfer,
+    );
     let facilities = world.get_mut::<FacilityTable>();
-    facilities.cash[f] = 0;
     facilities.level[f] = 0;
     events.publish(FacilityClosed {
         facility: f as i32,

@@ -3,14 +3,15 @@
 use super::facilities::OWNER_NPC;
 use super::labor::LaborState;
 use super::merchants::{capital_start, AgentTable};
-use super::money_ledger::{merchant_settles_at, pay_households, pay_nation_wages};
+use super::money_ledger::{merchant_settles_at, nation_wage_weights};
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdState};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::NodeTable;
+use crate::stats::{transfer, Account, TransferKind};
+use crate::world::{NodeTable, WorldState};
 use fes_core::Fx;
 
 /// C# `FinanceOrder.Labor`.
@@ -19,7 +20,7 @@ pub const ORDER: i32 = sim_order::LATE + 6;
 /// `agents.labor`. `wages` and `people` are scratch, cleared after use.
 #[derive(Default)]
 pub struct LaborMarketSystem {
-    wages: Vec<i64>,
+    wages: Vec<Vec<(i32, i64)>>,
     people: Vec<i64>,
 }
 
@@ -38,7 +39,7 @@ impl System for LaborMarketSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let purses = ctx.world.get::<PurseState>();
-        self.wages.resize(purses.nation_count, 0);
+        self.wages.resize_with(purses.nation_count, Vec::new);
         self.people.resize(purses.count(), 0);
         self.pay_wages(ctx);
         if ctx.clock().is_quarter_end() {
@@ -88,25 +89,32 @@ impl LaborMarketSystem {
                 )
             };
             let rate = ctx.world.get::<LaborState>().rate(purse);
-            let wage = rate.mul_int(config.labor_merchant_wage.mul_int(excess));
-            ctx.world.get_mut::<AgentTable>().cash[a] -= wage;
-            spent += wage;
-            if purse < nation_count {
-                self.wages[purse] += wage;
-            } else {
-                pay_households(&mut ctx.world, nodes, node, wage);
-            }
-        }
-        ctx.services.get_mut::<MerchantTripStats>().spent_wages += spent;
-        let config = &ctx.services.database.config;
-        let nodes = ctx.services.get::<NodeTable>();
-        for n in 0..self.wages.len() {
-            if self.wages[n] == 0 {
+            let wage = rate
+                .mul_int(config.labor_merchant_wage.mul_int(excess))
+                .min(cash.max(0));
+            if wage <= 0 {
                 continue;
             }
-            pay_nation_wages(&mut ctx.world, nodes, config, n as i32, self.wages[n]);
-            self.wages[n] = 0;
+            if purse < nation_count {
+                self.wages[purse].push((a as i32, wage));
+            } else {
+                spent += transfer(
+                    &mut ctx.world,
+                    Account::Merchant(a as i32),
+                    Account::Households(node),
+                    wage,
+                    TransferKind::Wage,
+                );
+            }
         }
+        for (nation, wages) in self.wages.iter_mut().enumerate() {
+            if wages.is_empty() {
+                continue;
+            }
+            let weights = nation_wage_weights(&ctx.world, nodes, config, nation as i32);
+            spent += pay_pooled_wages(&mut ctx.world, wages, weights);
+        }
+        ctx.services.get_mut::<MerchantTripStats>().spent_wages += spent;
     }
 
     fn update_employment(&mut self, ctx: &mut SimContext) {
@@ -142,5 +150,87 @@ impl LaborMarketSystem {
             labor.long_run_activity[p] =
                 (long_run + config.labor_long_run_response * (activity - long_run)).raw();
         }
+    }
+}
+
+/// Match merchant contributions to the original pooled wage distribution in stable order.
+fn pay_pooled_wages(
+    world: &mut WorldState,
+    wages: &mut Vec<(i32, i64)>,
+    mut weights: Vec<(i32, i64)>,
+) -> i64 {
+    let total: i128 = weights.iter().map(|&(_, weight)| i128::from(weight)).sum();
+    if total == 0 {
+        wages.clear();
+        return 0;
+    }
+    let budget: i64 = wages.iter().map(|&(_, amount)| amount).sum();
+    let mut allocated = 0;
+    for (_, weight) in &mut weights {
+        *weight = (i128::from(budget) * i128::from(*weight) / total) as i64;
+        allocated += *weight;
+    }
+    weights[0].1 += budget - allocated;
+
+    let mut paid = 0;
+    let mut payers = wages.drain(..).peekable();
+    for (node, mut due) in weights {
+        while due > 0 {
+            let Some((merchant, left)) = payers.peek_mut() else {
+                break;
+            };
+            let amount = due.min(*left);
+            paid += transfer(
+                world,
+                Account::Merchant(*merchant),
+                Account::Households(node),
+                amount,
+                TransferKind::Wage,
+            );
+            due -= amount;
+            *left -= amount;
+            if *left == 0 {
+                payers.next();
+            }
+        }
+    }
+    paid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::SimClock;
+    use crate::economy::HouseholdCash;
+
+    #[test]
+    fn pooled_wages_keep_merchant_payers_and_original_rounding() {
+        let mut world = WorldState::new();
+        world.add(SimClock::new(42)).unwrap();
+        world.add(HouseholdCash::new(2, 0)).unwrap();
+        world
+            .add(AgentTable {
+                cash: vec![3, 2],
+                ..Default::default()
+            })
+            .unwrap();
+        let mut wages = vec![(0, 3), (1, 2)];
+
+        assert_eq!(
+            pay_pooled_wages(&mut world, &mut wages, vec![(0, 1), (1, 1)]),
+            5
+        );
+        assert_eq!(world.get::<HouseholdCash>().cash, [3, 2]);
+        assert_eq!(world.get::<AgentTable>().cash, [0, 0]);
+        let records = world.journal.records();
+        assert_eq!(records.len(), 2);
+        assert_eq!(
+            (records[0].payer, records[0].payee),
+            (Account::Merchant(0), Account::Households(0))
+        );
+        assert_eq!(
+            (records[1].payer, records[1].payee),
+            (Account::Merchant(1), Account::Households(1))
+        );
     }
 }

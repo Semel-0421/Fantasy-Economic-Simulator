@@ -12,6 +12,16 @@ pub const QUINTILES: usize = 5;
 /// A good the market has never offered: older than any memory of it.
 pub const NEVER_OFFERED: i32 = -1_000_000;
 
+/// A priced sale waiting for household spending to settle it this turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConsumptionSale {
+    pub buyer: i32,
+    pub market: i32,
+    pub good: i32,
+    pub quantity: i64,
+    pub value: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdCash {
     /// Per node: the households' coins.
@@ -45,6 +55,7 @@ pub struct HouseholdCash {
     /// Per node: the part of `spent` its households paid to the markets above them this turn (the
     /// same hand-over). Not saved.
     pub reach_out: Vec<i64>,
+    pub(crate) consumption_sales: Vec<ConsumptionSale>,
 }
 
 impl HouseholdCash {
@@ -64,7 +75,15 @@ impl HouseholdCash {
             home_grown: vec![0; cell_count],
             reach_in: vec![0; node_count],
             reach_out: vec![0; node_count],
+            consumption_sales: Vec::new(),
         }
+    }
+
+    /// Earmark cash inside the same household account until the sale settles.
+    pub(crate) fn reserve_for_consumption(&mut self, market: usize, spent: i64, reach: i64) {
+        self.cash[market] -= spent;
+        self.spent[market] += spent;
+        self.reach_out[market] += reach;
     }
 }
 

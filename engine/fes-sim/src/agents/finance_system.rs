@@ -4,7 +4,7 @@
 //! DEC-131); at each new year the statistics of the year before are published.
 use super::finance::event_kind::{BANK_RUN, CREDIT_CRUNCH, NONE, RATE_SPIKE};
 use super::merchants::AgentTable;
-use super::money_ledger::pay_nation_households;
+use super::money_ledger::transfer_to_nation_households;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, VentureTable};
 use super::{
@@ -16,6 +16,7 @@ use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
@@ -280,10 +281,15 @@ fn update_event(ctx: &mut SimContext, config: &SimulationConfig, n: usize, ratio
     finance.event_start[n] = turn;
     // A run starts with the public taking a share of the bank's coins out, to the households.
     if kind == BANK_RUN {
-        let bank = ctx.world.get_mut::<BankState>();
+        let bank = ctx.world.get::<BankState>();
         let drain = config.bank_run_drain.mul_int(bank.reserve[n].max(0));
-        bank.reserve[n] -= drain;
-        pay_nation_households(&mut ctx.world, n as i32, drain);
+        transfer_to_nation_households(
+            &mut ctx.world,
+            n as i32,
+            Account::BankReserve(n as i32),
+            drain,
+            TransferKind::Withdraw,
+        );
     }
     ctx.events
         .publish(FinancialEventStarted { nation, kind, turn });

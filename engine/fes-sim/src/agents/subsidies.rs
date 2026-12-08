@@ -2,14 +2,11 @@
 //! target a nation subsidises the dearest good it can make, and each year of a policy one more
 //! producer opens where necessities are shortest, staked from the reserve.
 use super::asset_prices::land_price;
-use super::banks::BankState;
 use super::development::{DevelopmentState, SubsidyPolicy};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
-use super::groups::{
-    city_of, private_enterprise_at, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE,
-};
+use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
-use super::money_ledger::{pay_households, state_excess};
+use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
 use super::production::refresh_subsidy_rates;
 use super::purses::PurseState;
@@ -17,6 +14,7 @@ use crate::context::SimContext;
 use crate::economy::{HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -213,41 +211,45 @@ impl Opener<'_> {
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
         let existing = self.existing_producer(policy.nation, def.index);
         let category = self.world.get::<MarketStore>().good_category[policy.good as usize];
+        let new_family = family_at_node(self.world, site) < 0;
         let groups = self.world.get_mut::<GroupTable>();
         let before = groups.count();
         let group = if existing >= 0 {
             existing
         } else {
-            groups.add(
-                KIND_COMPANY,
-                nation_node,
-                -1,
-                start[KIND_COMPANY as usize],
-                false,
-            )
+            groups.add(KIND_COMPANY, nation_node, -1, 0, false)
         };
         let city = city_of(self.nodes, site);
         if city >= 0 && guild_of(groups, city, category) < 0 {
-            groups.add(
-                KIND_GUILD,
-                city,
-                category,
-                start[KIND_GUILD as usize],
-                false,
-            );
+            groups.add(KIND_GUILD, city, category, 0, false);
         }
         // A family must exist to buy the facility at auction, as for the state's own (DEC-072).
-        private_enterprise_at(groups, site, config);
-        let staked: i64 = groups.cash[before..].iter().sum();
-        let reserve = &mut self.world.get_mut::<BankState>().reserve[policy.nation as usize];
-        *reserve -= staked;
-        *reserve -= facility_cash;
-        *reserve -= plot; // the state buys the plot from the households there
+        if new_family {
+            groups.add(KIND_PRIVATE_ENTERPRISE, site, -1, 0, false);
+        }
+        let end = groups.count();
+        let payer = Account::BankReserve(policy.nation);
+        for id in before..end {
+            let kind = self.world.get::<GroupTable>().kind[id] as usize;
+            transfer(
+                self.world,
+                payer,
+                Account::Group(id as i32),
+                start[kind],
+                TransferKind::Subsidy,
+            );
+        }
         let land = self.world.get_mut::<LandState>();
         if land.free(site as usize) > 0 {
             land.used[site as usize] += 1;
         }
-        pay_households(self.world, self.nodes, site, plot);
+        transfer(
+            self.world,
+            payer,
+            Account::Households(site),
+            plot,
+            TransferKind::Purchase,
+        );
         let facilities = self.world.get_mut::<FacilityTable>();
         let id = facilities.add(NewFacility {
             node: site,
@@ -256,9 +258,16 @@ impl Opener<'_> {
             mode: MODE_AUTOMATED,
             level: 1,
             efficiency: Fx::ONE,
-            cash: facility_cash,
+            cash: 0,
         });
         facilities.group[id] = group;
+        transfer(
+            self.world,
+            payer,
+            Account::Facility(id as i32),
+            facility_cash,
+            TransferKind::Subsidy,
+        );
         self.count[site as usize] += 1;
     }
 

@@ -2,6 +2,7 @@
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
 use super::decay::decay_loss;
+use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
@@ -203,7 +204,17 @@ impl Reprice {
                 continue;
             }
             let own = delivered_units(b.markets, c, pending);
-            paid.own += own.wrapping_mul(i64::from(b.markets.price[c]));
+            let value = own.wrapping_mul(i64::from(b.markets.price[c]));
+            paid.own += value;
+            if own > 0 {
+                b.cash.consumption_sales.push(ConsumptionSale {
+                    buyer: market as i32,
+                    market: market as i32,
+                    good: b.markets.cell_good[c],
+                    quantity: own,
+                    value,
+                });
+            }
             let units = i64::from(pending) - own;
             if units > 0 {
                 shorts.push(Short {
@@ -257,6 +268,13 @@ impl Reprice {
             let pay = take * price;
             paid.reach += pay;
             b.cash.reach_in[a as usize] += pay;
+            b.cash.consumption_sales.push(ConsumptionSale {
+                buyer: short.market as i32,
+                market: a,
+                good,
+                quantity: take,
+                value: pay,
+            });
         }
         let m = &mut *b.markets;
         m.demand[short.cell] =
@@ -275,9 +293,7 @@ impl Reprice {
         let cash = b.cash.cash[market];
         let own = paid.own.min((cash.max(0) - paid.reach).max(0));
         let spent = own + paid.reach;
-        b.cash.cash[market] = cash - spent;
-        b.cash.spent[market] += spent;
-        b.cash.reach_out[market] += paid.reach;
+        b.cash.reserve_for_consumption(market, spent, paid.reach);
     }
 
     fn step_cell(&self, s: &Scratch<'_>, market: usize, c: usize, level: usize, b: &mut Books) {

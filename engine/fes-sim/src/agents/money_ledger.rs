@@ -1,37 +1,19 @@
 //! Where money goes when it changes hands outside a market (C# `MoneyLedger`, the parts the
 //! production system uses, and `PurseState.PayHouseholds`).
+mod households;
+pub use households::{
+    transfer_to_nation_households, transfer_to_nation_town_wages, transfer_to_nation_wages,
+};
+
 use super::banks::BankState;
-use super::groups::{private_enterprise_at, GroupTable};
+use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::purses::PurseState;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
-
-/// Money paid to the households of `node` (C# `PurseState.PayHouseholds`): at its core when classes
-/// are absorbed.
-pub fn pay_households(world: &mut WorldState, nodes: &NodeTable, node: i32, amount: i64) {
-    let at = if nodes.absorbed() {
-        nodes.core[node as usize]
-    } else {
-        node
-    };
-    world.get_mut::<HouseholdCash>().cash[at as usize] += amount;
-}
-
-/// Takes up to `want` coins from the households of `node`, never leaving them below zero;
-/// returns what was taken.
-pub fn take_households(world: &mut WorldState, nodes: &NodeTable, node: i32, want: i64) -> i64 {
-    let at = if nodes.absorbed() {
-        nodes.core[node as usize]
-    } else {
-        node
-    };
-    let cash = &mut world.get_mut::<HouseholdCash>().cash[at as usize];
-    let taken = want.min((*cash).max(0)).max(0);
-    *cash -= taken;
-    taken
-}
+use std::collections::BTreeMap;
 
 /// A nation's reserve above its target and the player's deposits (C# `StateExcess`).
 pub fn state_excess(
@@ -53,165 +35,197 @@ pub fn state_excess(
         - config.state_reserve_target.mul_int(share)
 }
 
-/// Money for the households around `node`: its nation's by population, or the node's own outside
-/// any nation (C# `PayLocalHouseholds`).
-pub fn pay_local_households(world: &mut WorldState, nodes: &NodeTable, node: i32, amount: i64) {
-    let purses = world.get::<PurseState>();
-    let nation = purses.node_float[node as usize];
-    if (nation as usize) < purses.nation_count {
-        pay_nation_households(world, nation, amount);
-    } else {
-        pay_households(world, nodes, node, amount);
-    }
-}
-
-/// Money for a nation's households, split by population (C# `PayNationHouseholds`, not borrowed).
-pub fn pay_nation_households(world: &mut WorldState, nation: i32, amount: i64) {
-    pay_nation_households_as(world, nation, amount, false);
-}
-
-/// C# `PayNationHouseholds(..., borrowed: true)`: a loan, not income (DEC-131), so it also comes
-/// off what the households saved this year.
-pub fn lend_nation_households(world: &mut WorldState, nation: i32, amount: i64) {
-    pay_nation_households_as(world, nation, amount, true);
-}
-
-fn pay_nation_households_as(world: &mut WorldState, nation: i32, amount: i64, borrowed: bool) {
-    let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
-    let population = world.get::<HouseholdState>().population.clone();
-    let people: i64 = nodes
-        .iter()
-        .map(|&n| population[n as usize])
-        .filter(|&p| p > 0)
-        .sum();
-    let Some(&first) = nodes.iter().find(|&&n| population[n as usize] > 0) else {
-        return;
-    };
-    let households = world.get_mut::<HouseholdCash>();
-    let mut given = 0i64;
-    for &node in &nodes {
-        let p = population[node as usize];
-        if p <= 0 {
-            continue;
-        }
-        let share = amount * p / people;
-        households.cash[node as usize] += share;
-        if borrowed {
-            households.saved_year[node as usize] -= share;
-        }
-        given += share;
-    }
-    households.cash[first as usize] += amount - given;
-    if borrowed {
-        households.saved_year[first as usize] -= amount - given;
-    }
-}
-
-fn wage_weight(nodes: &NodeTable, config: &SimulationConfig, node: i32) -> Fx {
+pub(super) fn wage_weight(nodes: &NodeTable, config: &SimulationConfig, node: i32) -> Fx {
     config.level_wage_weight[nodes.level[node as usize] as usize]
         * (Fx::ONE
             + Fx::from_int(i64::from(nodes.core_strength[node as usize]))
                 * config.core_wage_per_point)
 }
 
-/// Wages for a nation's households, by population weighted per level (C# `PayNationWages`).
-pub fn pay_nation_wages(
-    world: &mut WorldState,
+/// Recipients of a nation's wages, by population weighted per level (C# `PayNationWages`).
+pub(super) fn nation_wage_weights(
+    world: &WorldState,
     levels: &NodeTable,
     config: &SimulationConfig,
     nation: i32,
-    amount: i64,
-) {
-    let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
-    let population = world.get::<HouseholdState>().population.clone();
-    let weight = |node: i32| wage_weight(levels, config, node).mul_int(population[node as usize]);
-    let total: i64 = nodes
+) -> Vec<(i32, i64)> {
+    let nodes = &world.get::<PurseState>().nation_nodes[nation as usize];
+    let population = &world.get::<HouseholdState>().population;
+    nodes
         .iter()
         .filter(|&&n| population[n as usize] > 0)
-        .map(|&n| weight(n))
-        .sum();
-    let Some(&first) = nodes.iter().find(|&&n| population[n as usize] > 0) else {
-        return;
-    };
-    let cash = &mut world.get_mut::<HouseholdCash>().cash;
-    let mut given = 0i64;
-    for &node in &nodes {
-        if population[node as usize] <= 0 {
-            continue;
-        }
-        let w = weight(node);
-        let share = amount / total * w + amount % total * w / total;
-        cash[node as usize] += share;
-        given += share;
-    }
-    cash[first as usize] += amount - given;
+        .map(|&node| {
+            let weight = wage_weight(levels, config, node).mul_int(population[node as usize]);
+            (node, weight.max(0))
+        })
+        .collect()
 }
 
-/// Toll, license and levy money: the nation's bank reserve, or the continent's international bank
-/// outside any nation (C# `ToState`).
-pub fn to_state(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    node: i32,
-    amount: i64,
-) {
-    let nation_node = nodes.ancestor_at(node, WorldLevel::Nation);
-    let bank = world.get_mut::<BankState>();
-    if nation_node >= 0 {
-        bank.reserve[banks.nation_index(nodes, nation_node) as usize] += amount;
+pub fn state_account(nodes: &NodeTable, banks: &NodeBanks, node: i32) -> Account {
+    let nation = banks.nation_of(nodes, node);
+    if nation >= 0 {
+        Account::BankReserve(nation)
     } else {
-        bank.international_reserve[nodes.continent[node as usize] as usize] += amount;
+        Account::InternationalReserve(nodes.continent[node as usize])
     }
 }
 
-/// A group pays `amount`; what it lacks comes from the households around `node` (C# `PayFromGroup`).
+/// The local households eligible to fund a payment, with the existing population weights.
+fn local_households(world: &WorldState, node: i32) -> BTreeMap<i32, i64> {
+    let purses = world.get::<PurseState>();
+    let nation = purses.node_float[node as usize] as usize;
+    if nation >= purses.nation_count {
+        return BTreeMap::from([(world.household_account_node(node), 1)]);
+    }
+    let population = &world.get::<HouseholdState>().population;
+    let mut weights = BTreeMap::new();
+    for &node in &purses.nation_nodes[nation] {
+        if population[node as usize] > 0 {
+            *weights
+                .entry(world.household_account_node(node))
+                .or_default() += population[node as usize];
+        }
+    }
+    weights
+}
+
+pub fn group_payment_capacity(world: &WorldState, group: i32, node: i32) -> i64 {
+    let group_cash = if group >= 0 {
+        world.get::<GroupTable>().cash[group as usize].max(0)
+    } else {
+        0
+    };
+    let households = &world.get::<HouseholdCash>().cash;
+    local_households(world, node)
+        .keys()
+        .fold(group_cash, |total, &house| {
+            total.saturating_add(households[house as usize].max(0))
+        })
+}
+
+/// Pay from the group first and then local households. Returns the actual payment.
 pub fn pay_from_group(
     world: &mut WorldState,
-    nodes: &NodeTable,
     group: i32,
     node: i32,
+    payee: Account,
     amount: i64,
-) {
-    let mut from_group = 0;
-    if group >= 0 {
-        let cash = &mut world.get_mut::<GroupTable>().cash[group as usize];
-        from_group = amount.min((*cash).max(0));
-        *cash -= from_group;
+    kind: TransferKind,
+) -> i64 {
+    let mut paid = if group >= 0 {
+        transfer(world, Account::Group(group), payee, amount, kind)
+    } else {
+        0
+    };
+    let remainder = amount - paid;
+    if remainder <= 0 {
+        return paid;
     }
-    if amount > from_group {
-        pay_local_households(world, nodes, node, -(amount - from_group));
+    let weights = local_households(world, node);
+    let total: i128 = weights.values().map(|&weight| i128::from(weight)).sum();
+    if total == 0 {
+        return paid;
     }
+    let shares: Vec<_> = weights
+        .iter()
+        .map(|(&house, &weight)| {
+            (
+                house,
+                (i128::from(remainder) * i128::from(weight) / total) as i64,
+            )
+        })
+        .collect();
+    let rounding = remainder - shares.iter().map(|(_, share)| share).sum::<i64>();
+    for (index, &(house, share)) in shares.iter().enumerate() {
+        paid += transfer(
+            world,
+            Account::Households(house),
+            payee,
+            share + if index == 0 { rounding } else { 0 },
+            kind,
+        );
+    }
+    // Households with spare cash can cover another household's unpaid share.
+    for &house in weights.keys() {
+        if paid >= amount {
+            break;
+        }
+        paid += transfer(
+            world,
+            Account::Households(house),
+            payee,
+            amount - paid,
+            kind,
+        );
+    }
+    paid
 }
 
-/// A new operator takes over an asset with `cash` (C# `FundNewOperator`).
+/// Return the outgoing operator's cash and fully fund the replacement.
 pub fn fund_new_operator(
     world: &mut WorldState,
-    nodes: &NodeTable,
     group: i32,
     node: i32,
+    operator: Account,
     old_cash: i64,
     cash: i64,
-) -> i64 {
-    pay_local_households(world, nodes, node, old_cash);
-    pay_from_group(world, nodes, group, node, cash);
-    cash
+) {
+    if old_cash > 0 {
+        let mut weights = local_households(world, node);
+        if weights.is_empty() {
+            weights.insert(world.household_account_node(node), 1);
+        }
+        let total: i128 = weights.values().map(|&weight| i128::from(weight)).sum();
+        let mut paid = 0;
+        for (&house, &weight) in &weights {
+            let share = (i128::from(old_cash) * i128::from(weight) / total) as i64;
+            paid += transfer(
+                world,
+                operator,
+                Account::Households(house),
+                share,
+                TransferKind::Transfer,
+            );
+        }
+        let first = *weights.first_key_value().expect("at least one household").0;
+        transfer(
+            world,
+            operator,
+            Account::Households(first),
+            old_cash - paid,
+            TransferKind::Transfer,
+        );
+    }
+    let amount = cash.saturating_add(old_cash.saturating_neg().max(0));
+    let paid = pay_from_group(world, group, node, operator, amount, TransferKind::Transfer);
+    debug_assert_eq!(paid, amount);
 }
 
-/// The family at a node; one set up now starts with the coins of the households around (C# `FamilyAt`).
-pub fn family_at(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    config: &SimulationConfig,
-    node: i32,
-) -> i32 {
-    let groups = world.get_mut::<GroupTable>();
-    let before = groups.count();
-    let family = private_enterprise_at(groups, node, config);
-    if groups.count() > before {
-        let cash = groups.cash[family as usize];
-        pay_local_households(world, nodes, node, -cash);
+pub fn family_at_node(world: &WorldState, node: i32) -> i32 {
+    let groups = world.get::<GroupTable>();
+    (0..groups.count())
+        .rfind(|&group| groups.kind[group] == KIND_PRIVATE_ENTERPRISE && groups.node[group] == node)
+        .map_or(-1, |group| group as i32)
+}
+
+/// The family at a node, seeded by local households when founded.
+pub fn family_at(world: &mut WorldState, config: &SimulationConfig, node: i32) -> i32 {
+    let family = family_at_node(world, node);
+    if family >= 0 {
+        return family;
     }
+    let family = world
+        .get_mut::<GroupTable>()
+        .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
+    let cash = config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
+    pay_from_group(
+        world,
+        -1,
+        node,
+        Account::Group(family),
+        cash,
+        TransferKind::Transfer,
+    );
     family
 }
 
@@ -238,59 +252,4 @@ pub fn town_shortfall(
     let n = node as usize;
     households.desired_necessity[n]
         - households.cash[n].max(0) / i64::from(config.household_budget_weeks.max(1))
-}
-
-/// Public wages to a nation's towns by their shortfall; by the usual wage weights if none falls
-/// short (C# `PayNationTownWages`).
-pub fn pay_nation_town_wages(
-    world: &mut WorldState,
-    levels: &NodeTable,
-    config: &SimulationConfig,
-    nation: i32,
-    amount: i64,
-) {
-    let (total, first) = {
-        let purses = world.get::<PurseState>();
-        let households = world.get::<HouseholdCash>();
-        let mut total = 0i64;
-        let mut first = -1;
-        for &node in &purses.nation_nodes[nation as usize] {
-            let gap = town_shortfall(levels, households, config, node);
-            if gap <= 0 {
-                continue;
-            }
-            total += gap;
-            if first < 0 {
-                first = node;
-            }
-        }
-        (total, first)
-    };
-    if first < 0 {
-        pay_nation_wages(world, levels, config, nation, amount);
-        return;
-    }
-    let (purses, households) = world.get2_mut::<PurseState, HouseholdCash>();
-    let nodes = &purses.nation_nodes[nation as usize];
-    let mut given = 0i64;
-    for &node in nodes {
-        let gap = town_shortfall(levels, households, config, node);
-        if gap <= 0 {
-            continue;
-        }
-        let share = amount / total * gap + amount % total * gap / total;
-        households.cash[node as usize] += share;
-        given += share;
-    }
-    households.cash[first as usize] += amount - given;
-}
-
-/// A payment in one coin settles a debt in another through the international banks (C#
-/// `AcrossContinents`).
-pub fn across_continents(bank: &mut BankState, from: i32, paid: i64, to: i32, received: i64) {
-    if from == to {
-        return;
-    }
-    bank.international_reserve[from as usize] += paid;
-    bank.international_reserve[to as usize] -= received;
 }

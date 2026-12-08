@@ -1,12 +1,12 @@
 //! `agents.roads` (C# `RoadSystem`, `Agents/Roads.cs`, DEC-054): finishes roads under construction
 //! and charges each paved route's upkeep to its maintainer; unpaid roads decay and are lost at zero.
 use super::banks::BankState;
-use super::money_ledger::pay_households;
 use super::player::PlayerState;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::{MAX_CONDITION, NO_OWNER, PLAYER_OWNER};
 use crate::world::{NodeBanks, NodeTable, RoadState, RouteTable, WorldState};
 use fes_core::WorldLevel;
@@ -117,40 +117,44 @@ impl Keeper<'_> {
 
     /// Upkeep is wages where the road starts (DEC-061).
     fn pay_upkeep(&mut self, r: usize) -> bool {
-        if !self.take_upkeep(r) {
-            return false;
-        }
-        pay_households(self.world, self.nodes, self.routes.from[r], self.upkeep);
-        true
-    }
-
-    fn take_upkeep(&mut self, r: usize) -> bool {
         let upkeep = self.upkeep;
         let from = self.routes.from[r];
         let owner = self.world.get::<RoadState>().owner[r];
-        let bank = self.world.get_mut::<BankState>();
+        let bank = self.world.get::<BankState>();
+        let payee = Account::Households(from);
         if owner >= 0 {
             if bank.spendable(owner as usize) < upkeep {
                 return false;
             }
-            bank.reserve[owner as usize] -= upkeep;
-            return true;
+            return transfer(
+                self.world,
+                Account::BankReserve(owner),
+                payee,
+                upkeep,
+                TransferKind::Wage,
+            ) == upkeep;
         }
+        let continent = self.nodes.continent[from as usize] as usize;
+        let payer = Account::Player(continent as i32);
         let nation_node = self.nodes.ancestor_at(from, WorldLevel::Nation);
         if nation_node >= 0 {
             let nation = self.banks.nation_index(self.nodes, nation_node) as usize;
             if bank.player_deposit[nation] >= upkeep && bank.reserve[nation] >= upkeep {
-                bank.player_deposit[nation] -= upkeep;
-                bank.reserve[nation] -= upkeep;
-                return true;
+                let withdrawn = transfer(
+                    self.world,
+                    Account::BankReserve(nation as i32),
+                    payer,
+                    upkeep,
+                    TransferKind::Withdraw,
+                );
+                self.world.get_mut::<BankState>().player_deposit[nation] -= withdrawn;
+                return transfer(self.world, payer, payee, withdrawn, TransferKind::Wage) == upkeep;
             }
         }
-        let continent = self.nodes.continent[from as usize] as usize;
-        let player = self.world.get_mut::<PlayerState>();
+        let player = self.world.get::<PlayerState>();
         if player.coins[continent] < upkeep {
             return false;
         }
-        player.coins[continent] -= upkeep;
-        true
+        transfer(self.world, payer, payee, upkeep, TransferKind::Wage) == upkeep
     }
 }

@@ -21,6 +21,50 @@ Investors then judge groups by those statements, and the player may falsify thei
 
 **Spec:** `Docs/superpowers/specs/2026-12-08-statistics-office-design.md` (Korean `.ko.md`). Read both this plan and the spec. Spec section 13 settles the builder-check questions. Section 14 (final review) overrides sections 6–8 where they differ: disclosure scope, lag, depreciation, red flags, no direct fraud penalties, newspapers.
 
+## Why this work exists (read before any task)
+
+**What the user wants.** Every coin should have an owner, and every movement of a coin should have a visible payer and payee. Today the engine moves money by editing balance fields directly, in about 30 files. Some sales pay out of a nameless pool, the trader float, so goods move while money silently does not. The user's analysis needed a hand-written tracer to see any of this, and the tracer still found flows it could not explain.
+
+This project does not fix the float. That is project 2. It builds the measuring instrument first:
+- one function, `transfer`, through which every coin moves and is recorded
+- statistics and statements built only from those records
+- investors, newspapers and the player reading those statements as their window on the economy
+
+**What success looks like:**
+- The balance identity test passes for every account on every turn. Nothing moves money outside `transfer`.
+- In project 2, replacing the float means changing payees in `transfer` calls, not hunting for hidden edits.
+- Office tables match the user's workbooks (repo root: `경제주체별_현금흐름표_오늘설정.xlsx`, `업종원장_부가가치_IO_오늘설정.xlsx`). SFC rows and columns sum to zero.
+
+**What would make it a failure even if tests pass:**
+- recording that skips agents or nodes for speed
+- a second bookkeeping path that can disagree with balances
+- fraud that edits the journal
+
+**When unsure:** prefer the choice that keeps the journal the single truth, and ask the coordinator before changing what gets built.
+
+## Where money lives today (the account map)
+
+`agents/seeding.rs::continent_money` is the engine's coin-conservation total. Every holder it sums is an `Account`, and there are no others. The first identity test asserts that the sum of all `Account` balances equals `continent_money` for every continent.
+
+| `Account` variant | Balance field | Notes |
+|---|---|---|
+| `Households(node)` | `HouseholdCash.cash[node]` | write to `nodes.core[node]` when absorbed (see `money_ledger::pay_households`) |
+| `Merchant(agent)` | `AgentTable.cash[a]` | merchant jobs copy it into `merchants/job.rs` buffers (`cash`, `float`, `household_cash`, `group_cash`); record at write-back |
+| `Facility(f)` | `FacilityTable.cash[f]` | |
+| `Group(g)` | `GroupTable.cash[g]` | companies, guilds, state and private enterprises |
+| `Venture(v)` | `VentureTable.cash[v]` | |
+| `Noble(node)` | `NobleState.cash[node]` | per node |
+| `Player(continent)` | `PlayerState.coins[c]` | per continent |
+| `Float(purse)` | `PurseState.float[p]` | removed in project 2 |
+| `BankReserve(node)` | `BankState.reserve[i]` | the national reserve acts as the state's purse; there is no separate treasury or town cash |
+| `InternationalReserve(c)` | `BankState.international_reserve[c]` | |
+| `RequestEscrow(id)` | `RequestBoard` escrow | money parked between posting and delivery |
+| `Genesis` | none | the source for seeding, minting and write-offs; unbounded |
+
+This table supersedes the account list in spec section 4. The engine has no separate state treasury or town cash. Penalties were removed, so there is no `Fine` kind.
+
+**Merchant and production jobs.** `merchants/flow_job.rs`, `merchants/job.rs` and `production/job.rs` work on borrowed slices (`float: &mut [i64]` and others). Either the job returns a list of transfers applied in a fixed order after the job, or it writes to a per-worker buffer. Never record from inside a parallel loop without a fixed merge order.
+
 ## Global Constraints
 
 - Every node and agent is computed in full: no LOD, sampling or lumping. Turn time is not a reason to cut recording.
@@ -60,6 +104,8 @@ Investors then judge groups by those statements, and the player may falsify thei
 
 ### Task 1: Accounts, kinds, journal and `transfer`
 
+**Intent:** one door for money. Every later task depends on this function being the only way a balance changes, and on it never recording more than it moved.
+
 **Files:**
 - Create:
   - `engine/fes-sim/src/stats/mod.rs`
@@ -70,21 +116,7 @@ Investors then judge groups by those statements, and the player may falsify thei
 
 **Interfaces:**
 - Produces:
-  - `enum Account`. Variants:
-    - `Households(i32 node)`
-    - `Merchant(u32)`
-    - `Facility(u32)`
-    - `Group(i32)`
-    - `Noble(i32)`
-    - `StateTreasury(i32 nation)`
-    - `StateReserve(i32 nation)`
-    - `Town(i32 node)`
-    - `Float(i32 purse)`
-    - `BankReserve(i32 node)`
-    - `InternationalReserve(i32 continent)`
-    - `Venture(u32)`
-    - `Player`
-    - `Genesis`
+  - `enum Account`: exactly the variants of the account map above
   - `fn sector(&self) -> Sector`, with `Sector` one of S11, S12, S13, S14, S15.
   - `fn node(&self, world) -> i32`
   - `enum TransferKind`. Variants:
@@ -101,7 +133,7 @@ Investors then judge groups by those statements, and the player may falsify thei
   - `fn transfer(world: &mut WorldState, payer: Account, payee: Account, want: i64, kind: TransferKind) -> i64`. It moves `min(want, payer balance)`, except that `Genesis` and `Mint` are unbounded. It returns the amount moved and records only when that is greater than 0.
   - `fn record_goods(world, GoodsRecord)`
 
-- [ ] **Step 1: Write failing tests** in `journal_tests.rs`:
+- [ ] **Step 1: Write failing tests** in `journal_tests.rs`. Include `accounts_cover_continent_money`: at turn 0 of the standard fixture, the sum of `Account` balances per continent equals `seeding::continent_money`. Also:
   - `transfer_moves_and_records`: households of node 0 hold 100; transfer 40 to `Group(0)` as `Wage`. Assert:
     - the households hold 60
     - the group's cash is +40
@@ -116,6 +148,8 @@ Investors then judge groups by those statements, and the player may falsify thei
 - [ ] **Step 5: Commit** `stats/`, `lib.rs`: "Stats: accounts, transfer kinds, journal and recording transfer".
 
 ### Task 2: Move every money mutation onto `transfer`
+
+**Intent:** close every side door. This is the largest and most important task. If one write is missed, every table built on the journal is quietly wrong. The identity test is how we know none is missed. Expect many sites; work file group by file group.
 
 **Files:**
 - Modify every money-moving call site. The survey of 2026-12-08 lists these:
@@ -155,6 +189,8 @@ Investors then judge groups by those statements, and the player may falsify thei
 
 ### Task 3: Quarterly aggregation and saves
 
+**Intent:** turn a week-by-week stream into quarters and years that the player and investors can read, without keeping every record forever.
+
 **Files:**
 - Create: `engine/fes-sim/src/stats/aggregate.rs`
 - Modify:
@@ -186,6 +222,8 @@ Rules:
 
 ### Task 4: Statistics office tables
 
+**Intent:** the player's macro view, modelled on real national statistics offices. These are aggregates only: no per-good or per-facility tables, which the user ruled out.
+
 **Files:**
 - Create: `engine/fes-sim/src/stats/office.rs`
 - Create: `engine/fes-sim/src/stats/visibility.rs`
@@ -211,6 +249,8 @@ Rules:
 - [ ] **Step 5: Commit**.
 
 ### Task 5: Group statements
+
+**Intent:** what a listed company tells the market. Like 19th-century joint-stock companies, only groups that raised money from the public (shares or bonds) must publish.
 
 **Files:**
 - Create: `engine/fes-sim/src/stats/disclosure.rs`
@@ -248,6 +288,8 @@ Rules:
 
 ### Task 6: `published(group)` read path (still live-equivalent)
 
+**Intent:** one read path, so that the honest view and the falsified view (Task 8) can be swapped without touching any reader.
+
 **Files:**
 - Modify: `stats/disclosure.rs`
 - Test: `disclosure_tests.rs`
@@ -264,6 +306,8 @@ Rules:
 - [ ] **Step 3: Commit**.
 
 ### Task 7: Switch investors to published statements
+
+**Intent:** make disclosures matter. Lenders and buyers now see the same quarterly, lagged picture a real investor sees, and red flags cost money. The user accepted that results change, and asked for the change to be reported, not avoided.
 
 **Files:**
 - Modify the readers listed in Task 6.
@@ -286,6 +330,8 @@ Rules:
 - [ ] **Step 5: Commit** in its own commit: "Stats: investors judge groups by published statements".
 
 ### Task 8: Player accounting fraud
+
+**Intent:** the player, never NPCs, may bend valuations and classifications to look healthier. There are no fines or forced crashes. Discovery only puts the truth back in the open, and the market punishes by itself through newspapers and investors.
 
 **Files:**
 - Create: `engine/fes-sim/src/stats/fraud.rs`
@@ -324,6 +370,8 @@ Rules:
 - [ ] **Step 5: Commit**.
 
 ### Task 9: Newspapers
+
+**Intent:** information with a character. The gazette is late but true. The two tabloids are early, biased in opposite directions and sometimes wrong. NPCs believe the tabloids only a little; the player chooses whom to read. Monthly issues give time to act between them.
 
 **Files:**
 - Create: `engine/fes-sim/src/stats/news.rs`
@@ -370,6 +418,8 @@ Rules:
 - [ ] **Step 6: Commit**.
 
 ### Task 10: UI windows
+
+**Intent:** let the player actually use all of the above, following the window direction in `Docs/GDD/08_Windows_Direction.md`.
 
 **Files:**
 - Unity/web UI per `Docs/GDD/08_Windows_Direction.md`:

@@ -145,6 +145,16 @@ pub struct RequestBoard {
 }
 
 impl RequestBoard {
+    pub(crate) fn reward_escrow_mut(&mut self, id: i32) -> &mut i64 {
+        let request = self
+            .requests
+            .iter_mut()
+            .rev()
+            .find(|request| request_id(request.poster, request.good) == id)
+            .expect("escrow account has an active request or a pending settlement");
+        &mut request.escrow
+    }
+
     pub fn requests(&self) -> &[Request] {
         &self.requests
     }
@@ -385,6 +395,16 @@ pub fn request_id(poster: Poster, good: i32) -> i32 {
     let (kind, id) = poster_parts(poster);
     let packed = (i64::from(id) * 2 + i64::from(kind)) * ID_GOODS + i64::from(good);
     i32::try_from(packed).unwrap_or(i32::MAX)
+}
+
+pub(crate) fn poster_for_request_id(id: i32) -> Poster {
+    let packed = i64::from(id) / ID_GOODS;
+    let owner = (packed / 2) as i32;
+    if packed % 2 == 0 {
+        Poster::Facility(owner)
+    } else {
+        Poster::Town(owner)
+    }
 }
 
 pub(crate) fn poster_parts(p: Poster) -> (i32, i32) {

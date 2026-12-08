@@ -8,8 +8,10 @@ pub mod start_mark;
 
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::stats::Journal;
 use crate::type_map::TypeMap;
 use fes_core::io::{DotNetReader, DotNetWriter, FnvSink, IoError};
+use fes_core::WorldLevel;
 use fes_save::RawSection;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -38,11 +40,36 @@ pub struct WorldState {
     components: Vec<Box<dyn Component>>,
     by_type: TypeMap<usize>,
     by_key: HashMap<&'static str, usize>,
+    pub journal: Journal,
+    household_core: Vec<i32>,
+    nation_start: i32,
+    continent_start: i32,
+    international_bank: Vec<i32>,
 }
 
 impl WorldState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn household_account_node(&self, node: i32) -> i32 {
+        if self.household_core.is_empty() {
+            node
+        } else {
+            self.household_core[node as usize]
+        }
+    }
+
+    pub(crate) fn account_nation_node(&self, nation: i32) -> i32 {
+        self.nation_start + nation
+    }
+
+    pub(crate) fn account_continent_node(&self, continent: i32) -> i32 {
+        self.continent_start + continent
+    }
+
+    pub(crate) fn account_international_bank(&self, continent: i32) -> i32 {
+        self.international_bank[continent as usize]
     }
 
     /// Registers a component; a duplicate type or save key is an error.
@@ -226,6 +253,21 @@ impl Module for WorldModule {
         let ports = NodePorts::new(&map, &nodes, &routes)?;
         let roads = RoadState::new(&map, &routes, &banks, &nodes)?;
         let distances = RoadDistances::build(&nodes, &routes, road_distance::DEFAULT_MAX_TURNS);
+        if nodes.absorbed() {
+            b.world.household_core.clone_from(&nodes.core);
+        }
+        b.world.nation_start = nodes.level_start(WorldLevel::Nation);
+        b.world.continent_start = nodes.level_start(WorldLevel::Continent);
+        b.world.international_bank = (0..nodes.continent_count())
+            .map(|continent| {
+                let node = banks.international_bank_of(continent);
+                if node < 0 {
+                    b.world.account_continent_node(continent)
+                } else {
+                    node
+                }
+            })
+            .collect();
         b.services.add(nodes)?;
         b.services.add(routes)?;
         b.services.add(specialties)?;

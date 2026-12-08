@@ -20,6 +20,7 @@ pub mod replay_services;
 pub mod scenario;
 pub mod schedule;
 pub mod simulation;
+pub mod stats;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod type_map;

@@ -137,6 +137,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     let tolls = ctx.services.get::<NodeTolls>();
     let policy = ctx.world.get::<PolicyState>();
     pool.route_budget.resize(routes.count(), 0);
+    let mut journal = crate::stats::Journal::default();
     FlowJob {
         category_count: inputs.statics.category_count as i32,
         flow_share_raw: config.merchant_flow_share.raw(),
@@ -182,8 +183,13 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         supply: &mut supply,
         demand: &mut demand,
     }
-    .execute();
+    .execute_recording(
+        &mut journal,
+        ctx.turn(),
+        nodes.absorbed().then_some(&nodes.core),
+    );
     let w = &mut ctx.world;
+    w.journal.append(journal);
     w.get_mut::<BankState>().international_reserve = international;
     w.get_mut::<HouseholdCash>().cash = household_cash;
     w.get_mut::<PurseState>().float = float;

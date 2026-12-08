@@ -3,6 +3,7 @@
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
 use super::job::{u, DetailedJob};
 use crate::agents::merchants::VEHICLE_PACK;
+use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
 
 /// What a route charges the collected rows, in the group's coins.
@@ -137,13 +138,14 @@ impl DetailedJob<'_> {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
         let c = self.trip_charges(a, route);
-        self.s.cash[a] -= c.fee + c.tolls;
-        self.x.trip_stats[10] += c.fee;
-        self.x.trip_stats[11] += c.tolls;
-        let wages = self.pay_there(a, node, c.fee);
-        self.s.household_cash[u(node)] += wages;
-        let tolls = self.pay_there(a, destination, c.tolls);
-        self.x.tolls_by_node[u(destination)] += tolls;
+        let household = self.household(node);
+        let state = self.state_account(destination);
+        let fee = self.pay_there(a, node, household, c.fee, TransferKind::Fee);
+        let toll = self.pay_there(a, destination, state, c.tolls, TransferKind::Tax);
+        self.unpaid(Self::merchant(a), household, c.fee - fee, TransferKind::Fee);
+        self.unpaid(Self::merchant(a), state, c.tolls - toll, TransferKind::Tax);
+        self.x.trip_stats[10] += fee;
+        self.x.trip_stats[11] += toll;
         self.s.destination[a] = destination;
         self.s.arrival_turn[a] = self.r.turn + self.p.route_turns[u(route)];
         let mut chance = self.encounter_chance(a, route, c.value);
@@ -172,9 +174,9 @@ impl DetailedJob<'_> {
             && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
             && self.s.cash[a] >= premium;
         if insured {
-            self.s.cash[a] -= premium;
-            self.x.trip_stats[13] += premium;
-            self.take_premium(node, premium);
+            let insurer = self.insurer(node);
+            let paid = self.pay(Self::merchant(a), insurer, premium, TransferKind::Premium);
+            self.x.trip_stats[13] += paid;
             expected -= Fx::mul_int_raw(expected, r.insurance_refund_raw);
             self.x.trip_stats[2] += 1;
         }
@@ -187,9 +189,13 @@ impl DetailedJob<'_> {
                 > guard_cost
             && self.s.cash[a] >= guard_cost
         {
-            self.s.cash[a] -= guard_cost;
-            self.x.trip_stats[12] += guard_cost;
-            self.s.household_cash[u(node)] += guard_cost;
+            let paid = self.pay(
+                Self::merchant(a),
+                self.household(node),
+                guard_cost,
+                TransferKind::Fee,
+            );
+            self.x.trip_stats[12] += paid;
             *chance -= Fx::round_shift(chance.wrapping_mul(r.guard_reduction_raw));
             self.x.trip_stats[1] += 1;
         }
@@ -209,10 +215,8 @@ impl DetailedJob<'_> {
         if rng.next_int(2) == 0 {
             // [Draft] Stolen coins end up spent where the trip began.
             let stolen = Fx::mul_int_raw(self.s.cash[a].max(0), r.cash_loss_raw);
-            self.s.cash[a] -= stolen;
-            self.x.trip_stats[15] += stolen;
-            let local = self.pay_there(a, node, stolen);
-            self.s.household_cash[u(node)] += local;
+            let paid = self.pay_there(a, node, self.household(node), stolen, TransferKind::Seizure);
+            self.x.trip_stats[15] += paid;
             return;
         }
         for i in 0..self.x.rows.len() {
@@ -229,35 +233,24 @@ impl DetailedJob<'_> {
             Fx::mul_int_raw(value, r.cargo_loss_raw),
             r.insurance_refund_raw,
         );
-        let refund = self.refund_from(node, claim);
-        self.s.cash[a] += refund;
+        let insurer = self.insurer(node);
+        let refund = self.pay(insurer, Self::merchant(a), claim, TransferKind::Claim);
+        self.unpaid(
+            insurer,
+            Self::merchant(a),
+            claim - refund,
+            TransferKind::Claim,
+        );
         self.x.trip_stats[17] += refund;
     }
 
     /// The origin city's guild runs the insurance (DEC-055, DEC-061); without one, its households.
-    fn take_premium(&mut self, node: i32, premium: i64) {
+    fn insurer(&self, node: i32) -> Account {
         let guild = self.p.node_insurer[u(node)];
         if guild >= 0 {
-            self.s.group_cash[u(guild)] += premium;
+            Account::Group(guild)
         } else {
-            self.s.household_cash[u(node)] += premium;
+            self.household(node)
         }
-    }
-
-    /// [Draft] As far as the one behind the policy holds.
-    fn refund_from(&mut self, node: i32, refund: i64) -> i64 {
-        let guild = self.p.node_insurer[u(node)];
-        let held = if guild >= 0 {
-            self.s.group_cash[u(guild)]
-        } else {
-            self.s.household_cash[u(node)]
-        };
-        let refund = if refund > held { held.max(0) } else { refund };
-        if guild >= 0 {
-            self.s.group_cash[u(guild)] -= refund;
-        } else {
-            self.s.household_cash[u(node)] -= refund;
-        }
-        refund
     }
 }

@@ -15,6 +15,7 @@ use crate::agents::requests::{Poster, Request, RequestBoard};
 use crate::agents::{FacilityTable, InputStore, LodState, PolicyState, PurseState};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use crate::world::{NodeTable, NodeTolls, RoadDistances, RouteTable};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
@@ -50,8 +51,10 @@ pub fn fill_requests(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs)
         take(&mut markets.supply),
         take(&mut markets.demand),
     );
+    let mut journal = Journal::default();
     Fill {
         ctx,
+        journal: &mut journal,
         pool,
         inputs,
         board: &mut board,
@@ -69,10 +72,12 @@ pub fn fill_requests(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs)
     ctx.world.get_mut::<PurseState>().float = float;
     ctx.world.get_mut::<HouseholdCash>().cash = households;
     *ctx.world.get_mut::<RequestBoard>() = board;
+    ctx.world.journal.append(journal);
 }
 
 struct Fill<'a> {
     ctx: &'a SimContext,
+    journal: &'a mut Journal,
     pool: &'a mut Pool,
     inputs: &'a FlowInputs<'a>,
     board: &'a mut RequestBoard,
@@ -260,8 +265,49 @@ impl Fill<'_> {
         let margin = coins - paid;
         let wage = Fx::mul_int_raw(Fx::mul_int_raw(qty, source.margin_raw), wage_raw);
         let wage = wage.clamp(0, margin);
-        self.float[node_float[n] as usize] += paid;
-        self.households[n] += wage;
-        self.float[node_float[q.node as usize] as usize] += margin - wage;
+        let escrow = Account::RequestEscrow(crate::agents::requests::request_id(q.poster, q.good));
+        let source = Account::Float(node_float[n]);
+        let destination = Account::Float(node_float[q.node as usize]);
+        let household = self.ctx.world.household_account_node(n as i32);
+        let turn = self.ctx.turn();
+        let mut remaining = coins;
+        for (payee, amount, kind, balance) in [
+            (source, paid, TransferKind::Purchase, false),
+            (
+                Account::Households(household),
+                wage,
+                TransferKind::Wage,
+                true,
+            ),
+            (destination, margin - wage, TransferKind::Fee, false),
+        ] {
+            let slot = if balance {
+                &mut self.households[household as usize]
+            } else if let Account::Float(purse) = payee {
+                &mut self.float[purse as usize]
+            } else {
+                unreachable!()
+            };
+            self.journal.transfer_buffered(
+                Record {
+                    payer: escrow,
+                    payee,
+                    amount,
+                    kind,
+                    turn,
+                },
+                &mut remaining,
+                slot,
+            );
+        }
+        let buyer = crate::agents::requests::settle::poster_account(q.poster, q.payer);
+        self.journal.record_goods(GoodsRecord {
+            seller: source,
+            buyer,
+            good: q.good,
+            qty,
+            value: coins,
+            turn,
+        });
     }
 }

@@ -9,11 +9,10 @@ use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
-use crate::agents::money_ledger::to_state;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
-    BankState, BillRoom, CreditStats, DevelopmentState, GroupTable, LodState, MerchantTripStats,
-    PolicyState, PurseState,
+    BankState, CreditStats, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState,
+    PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
@@ -215,7 +214,6 @@ impl MerchantSystem {
         x.bid_bound.resize(continents * continents * goods, 0);
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
-        x.tolls_by_node.resize(nodes, 0);
         x.bankrupt.clear();
         let bank = ctx.world.get::<BankState>();
         let purses = ctx.world.get::<PurseState>();
@@ -228,7 +226,6 @@ impl MerchantSystem {
                 0
             }
         }));
-        x.hedge_net.resize(purses.count(), 0);
     }
 }
 
@@ -254,6 +251,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
     let markets = ctx.world.get::<MarketStore>();
     JobPlaces {
         detail: &ctx.services.get::<LodState>().detail,
+        household_core: nodes.absorbed().then_some(&nodes.core),
         continent: &nodes.continent,
         parent: &nodes.parent,
         level: &nodes.level,
@@ -292,26 +290,10 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
 
 impl MerchantSystem {
     fn settle_detailed(&mut self, ctx: &mut SimContext) {
-        let (room, bank) = ctx.world.get2_mut::<BillRoom, BankState>();
-        room.settle_bank(&mut bank.reserve);
-        for (p, net) in self.scratch.hedge_net.iter_mut().enumerate() {
-            if *net != 0 {
-                bank.reserve[p] += *net;
-            }
-            *net = 0;
-        }
         let credit = ctx.services.get_mut::<CreditStats>();
         credit.bills_issued += self.scratch.bill_stats[0];
         credit.bills_discounted += self.scratch.bill_stats[1];
         self.scratch.bill_stats = [0; 2];
-        let nodes = ctx.services.get::<NodeTable>();
-        let banks = ctx.services.get::<NodeBanks>();
-        for (n, toll) in self.scratch.tolls_by_node.iter_mut().enumerate() {
-            if *toll != 0 {
-                to_state(&mut ctx.world, nodes, banks, n as i32, *toll); // one coin (DEC-015)
-                *toll = 0;
-            }
-        }
     }
 
     fn record_trip_stats(&mut self, ctx: &mut SimContext) {

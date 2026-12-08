@@ -3,6 +3,7 @@
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
 use crate::economy::MarketStore;
+use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
 impl DetailedJob<'_> {
@@ -78,9 +79,13 @@ impl DetailedJob<'_> {
         if paid <= 0 {
             return;
         }
+        let paid = self.pay(
+            Account::BankReserve(purse),
+            Self::merchant(a),
+            paid,
+            TransferKind::Claim,
+        );
         self.x.hedge_room[u(purse)] -= paid;
-        self.x.hedge_net[u(purse)] -= paid;
-        self.s.cash[a] += paid;
         self.x.trip_stats[19] += paid;
     }
 
@@ -108,8 +113,12 @@ impl DetailedJob<'_> {
         if fear <= fee {
             return;
         }
-        self.s.cash[a] -= fee;
-        self.x.hedge_net[purse] += fee;
+        let fee = self.pay(
+            Self::merchant(a),
+            Account::BankReserve(purse as i32),
+            fee,
+            TransferKind::Premium,
+        );
         self.s.hedge[a] = floor;
         self.x.trip_stats[18] += fee;
     }
@@ -166,15 +175,19 @@ impl DetailedJob<'_> {
             return;
         }
         let quantity = i64::from(self.s.cargo_quantity[u(row)]);
+        let household = self.household(node);
+        let Account::Households(cash_node) = household else {
+            unreachable!()
+        };
         let units = quantity
             .min(need)
-            .min(self.s.household_cash[u(node)].max(0) / price);
+            .min(self.s.household_cash[u(cash_node)].max(0) / price);
         if units <= 0 {
             return;
         }
-        let paid = units * price;
-        self.s.household_cash[u(node)] -= paid;
-        self.s.cash[a] += paid;
+        let merchant = Self::merchant(a);
+        let paid = self.pay(household, merchant, units * price, TransferKind::Purchase);
+        self.goods(merchant, household, self.s.cargo_good[u(row)], units, paid);
         self.x.household_need[u(cell)] -= units;
         let grown = i64::from(self.s.home_grown[u(cell)]) + units;
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);
@@ -220,13 +233,35 @@ impl DetailedJob<'_> {
         }
         let supply = i64::from(self.s.supply[u(cell)]) + units;
         self.s.supply[u(cell)] = MarketStore::clamp_to_non_negative_int(supply);
-        self.s.cash[a] += proceeds;
-        self.s.float[u(purse)] -= units * price;
-        self.count_import(a, node, units * price);
+        let buyer = Account::Float(purse);
+        let merchant = Self::merchant(a);
         if abroad {
-            self.s.international[u(self.p.continent[u(node)])] += units * price;
-            self.s.international[u(home)] -= proceeds;
+            let here = self.p.continent[u(node)];
+            let first = self.s.journal.records().len();
+            self.pay(
+                buyer,
+                Account::InternationalReserve(here),
+                units * price,
+                TransferKind::Purchase,
+            );
+            proceeds = self.pay(
+                Account::InternationalReserve(home),
+                merchant,
+                proceeds,
+                TransferKind::Purchase,
+            );
+            self.s.journal.link_foreign(here, home, first);
+        } else {
+            proceeds = self.pay(buyer, merchant, units * price, TransferKind::Purchase);
         }
+        self.goods(
+            merchant,
+            buyer,
+            self.s.cargo_good[u(row)],
+            units,
+            units * price,
+        );
+        self.count_import(a, node, units * price);
         self.s.cargo_quantity[u(row)] -= units as i32;
         self.x.trip_stats[SOLD] += proceeds;
         self.claim_cover(a, purse, units, *carried, proceeds, abroad);
@@ -252,10 +287,16 @@ impl DetailedJob<'_> {
             return;
         }
         let face = billed * price;
-        let received = self.sell_for_bill(a, purse, face);
+        self.sell_for_bill(a, purse, face);
         let supply = i64::from(self.s.supply[u(cell)]) + billed;
         self.s.supply[u(cell)] = MarketStore::clamp_to_non_negative_int(supply);
-        self.s.cash[a] += received;
+        self.goods(
+            Self::merchant(a),
+            Account::Float(purse),
+            self.s.cargo_good[u(row)],
+            billed,
+            face,
+        );
         self.s.cargo_quantity[u(row)] -= billed as i32;
         self.count_import(a, node, face);
         self.x.trip_stats[SOLD] += face;

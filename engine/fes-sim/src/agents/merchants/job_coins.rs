@@ -1,6 +1,7 @@
 //! Coins, ranges and what traders can pay (C# `DetailedMerchantJob`: `Abroad`, `CoinsIn`, `Earn`,
 //! `Spend`, `PayThere`, `MayGo`, `Payable`, `SellForBill`, `TradersPay`, `OfferAt`).
 use super::job::{u, DetailedJob};
+use crate::stats::{Account, Accrual, GoodsRecord, Record, TransferKind};
 use fes_core::{Fx, WorldLevel};
 
 /// Where a group may go from here, and whether it may sell licensed goods (C# `GroupReach`).
@@ -60,23 +61,105 @@ impl DetailedJob<'_> {
         own + Fx::mul_int_raw(own, self.r.exchange_fee_raw)
     }
 
-    /// The group pays its own coins at a node; abroad they go to its home's international bank
-    /// and the local coins come out of the bank there as far as it holds them. Returns the local.
-    pub(super) fn pay_there(&mut self, a: usize, node: i32, own: i64) -> i64 {
+    pub(super) fn merchant(a: usize) -> Account {
+        Account::Merchant(a as i32)
+    }
+
+    pub(super) fn household(&self, node: i32) -> Account {
+        Account::Households(self.p.household_core.map_or(node, |core| core[u(node)]))
+    }
+
+    pub(super) fn state_account(&self, node: i32) -> Account {
+        let purse = self.p.node_float[u(node)];
+        if u(purse) < self.s.bank_reserve.len() {
+            Account::BankReserve(purse)
+        } else {
+            Account::InternationalReserve(self.p.continent[u(node)])
+        }
+    }
+
+    pub(super) fn entry(
+        &self,
+        payer: Account,
+        payee: Account,
+        amount: i64,
+        kind: TransferKind,
+    ) -> Record {
+        Record {
+            payer,
+            payee,
+            amount,
+            kind,
+            turn: self.r.turn,
+        }
+    }
+
+    pub(super) fn pay(
+        &mut self,
+        payer: Account,
+        payee: Account,
+        amount: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        self.s.transfer(self.entry(payer, payee, amount, kind))
+    }
+
+    pub(super) fn unpaid(
+        &mut self,
+        payer: Account,
+        payee: Account,
+        amount: i64,
+        kind: TransferKind,
+    ) {
+        self.s.journal.accrue(Accrual {
+            week: self.r.turn,
+            payer,
+            payee,
+            amount,
+            kind,
+        });
+    }
+
+    pub(super) fn goods(
+        &mut self,
+        seller: Account,
+        buyer: Account,
+        good: i32,
+        qty: i64,
+        value: i64,
+    ) {
+        self.s.journal.record_goods(GoodsRecord {
+            seller,
+            buyer,
+            good,
+            qty,
+            value,
+            turn: self.r.turn,
+        });
+    }
+
+    /// Pay in the group's currency or settle through the two international banks.
+    pub(super) fn pay_there(
+        &mut self,
+        a: usize,
+        node: i32,
+        payee: Account,
+        own: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        let merchant = Self::merchant(a);
         if !self.abroad(a, node) {
-            return own;
+            return self.pay(merchant, payee, own, kind);
         }
         let home = self.p.continent[u(self.g.home[a])];
         let here = self.p.continent[u(node)];
-        let mut local = self.coins_in(own, home, here);
-        local -= Fx::mul_int_raw(local, self.r.exchange_fee_raw);
-        let held = self.s.international[u(here)];
-        if local > held {
-            local = held.max(0);
-        }
-        self.s.international[u(home)] += own;
-        self.s.international[u(here)] -= local;
-        local
+        let first = self.s.journal.records().len();
+        let paid = self.pay(merchant, Account::InternationalReserve(home), own, kind);
+        let local = self.coins_in(paid, home, here);
+        let local = local - Fx::mul_int_raw(local, self.r.exchange_fee_raw);
+        self.pay(Account::InternationalReserve(here), payee, local, kind);
+        self.s.journal.link_foreign(home, here, first);
+        paid
     }
 
     /// The group's part of `may_go`, worked out once per search (C# evaluates it per route).
@@ -131,9 +214,14 @@ impl DetailedJob<'_> {
             return 0;
         }
         self.s.bill_bank_room[p] -= discounted;
-        self.s.bill_bank_spent[p] += discounted;
-        self.x.bill_stats[1] += discounted;
-        discounted
+        let paid = self.pay(
+            Account::BankReserve(purse),
+            Self::merchant(a),
+            discounted,
+            TransferKind::Loan,
+        );
+        self.x.bill_stats[1] += paid;
+        paid
     }
 
     /// Whether the traders of a market can pay for a fair lot at this price, in coins or at home

@@ -3,6 +3,7 @@
 use super::job::{u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::economy::MarketStore;
+use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
 /// What a group asks of a load, and the best it has found (C# `TripSearch`).
@@ -332,21 +333,56 @@ impl DetailedJob<'_> {
 
     pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) {
         let c = u(cell);
+        let price = i64::from(self.p.price[c]);
+        let quantity = self.within_the_bank_there(a, node, cell, quantity);
+        let cash = self.s.cash[a].max(0);
+        let mut low = 0;
+        let mut high = quantity;
+        while low < high {
+            let middle = low + (high - low + 1) / 2;
+            if self.spend(a, node, middle * price) <= cash {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        let quantity = low;
+        if quantity == 0 {
+            return;
+        }
         self.s.stock[c] -= quantity as i32;
         self.s.supply[c] =
             MarketStore::clamp_to_non_negative_int(i64::from(self.s.supply[c]) + quantity);
         self.s.demand[c] =
             MarketStore::clamp_to_non_negative_int(i64::from(self.s.demand[c]) + quantity);
-        let cost = quantity * i64::from(self.p.price[c]);
+        let cost = quantity * price;
         let own = self.spend(a, node, cost);
-        self.s.cash[a] -= own;
-        self.s.load_cost[a] += own;
-        self.x.trip_stats[9] += own;
-        self.s.float[u(self.p.node_float[u(node)])] += cost;
-        if self.abroad(a, node) {
-            self.s.international[u(self.p.continent[u(self.g.home[a])])] += own;
-            self.s.international[u(self.p.continent[u(node)])] -= cost;
-        }
+        let merchant = Self::merchant(a);
+        let seller = Account::Float(self.p.node_float[u(node)]);
+        let paid = if self.abroad(a, node) {
+            let home = self.p.continent[u(self.g.home[a])];
+            let here = self.p.continent[u(node)];
+            let first = self.s.journal.records().len();
+            let paid = self.pay(
+                merchant,
+                Account::InternationalReserve(home),
+                own,
+                TransferKind::Purchase,
+            );
+            self.pay(
+                Account::InternationalReserve(here),
+                seller,
+                cost,
+                TransferKind::Purchase,
+            );
+            self.s.journal.link_foreign(home, here, first);
+            paid
+        } else {
+            self.pay(merchant, seller, own, TransferKind::Purchase)
+        };
+        self.s.load_cost[a] += paid;
+        self.x.trip_stats[9] += paid;
+        self.goods(seller, merchant, self.p.cell_good[c], quantity, cost);
         self.add_cargo(a, self.p.cell_good[c], quantity as i32);
     }
 

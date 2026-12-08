@@ -75,6 +75,7 @@ pub struct JobRules {
 /// Read-only node, route and market columns (C# `SetPlaces`).
 pub struct JobPlaces<'a> {
     pub detail: &'a [u8],
+    pub household_core: Option<&'a [i32]>,
     pub continent: &'a [i32],
     pub parent: &'a [i32],
     pub level: &'a [u8],
@@ -165,8 +166,9 @@ pub struct JobState {
     pub bill_due: Vec<i32>,
     pub bill_room: Vec<i64>,
     pub bill_bank_room: Vec<i64>,
-    pub bill_bank_spent: Vec<i64>,
     pub international: Vec<i64>,
+    pub bank_reserve: Vec<i64>,
+    pub journal: crate::stats::Journal,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,
@@ -190,8 +192,6 @@ pub struct Scratch {
     pub cells_before: Vec<i32>,
     pub household_need: Vec<i64>,
     pub hedge_room: Vec<i64>,
-    pub hedge_net: Vec<i64>,
-    pub tolls_by_node: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bill_stats: [i64; 2],
     pub bankrupt: Vec<i32>,
@@ -376,15 +376,20 @@ impl DetailedJob<'_> {
         self.x.first_row[a] = self.s.cargo_quantity.len() as i32 - 1;
     }
 
-    /// Upkeep can push cash below zero; enough such weeks and a new group replaces this one.
+    /// A new group replaces one that cannot cover its wages for consecutive weeks.
     fn pay_upkeep(&mut self, a: usize) {
         let upkeep = self.upkeep(a);
-        self.s.cash[a] -= upkeep;
-        self.x.trip_stats[14] += upkeep;
         let node = self.s.node[a];
-        let local = self.pay_there(a, node, upkeep);
-        self.s.household_cash[u(node)] += local;
-        if self.s.cash[a] >= 0 {
+        let household = self.household(node);
+        let paid = self.pay_there(a, node, household, upkeep, crate::stats::TransferKind::Wage);
+        self.unpaid(
+            Self::merchant(a),
+            household,
+            upkeep - paid,
+            crate::stats::TransferKind::Wage,
+        );
+        self.x.trip_stats[14] += paid;
+        if paid == upkeep && self.s.cash[a] >= 0 {
             self.s.negative_weeks[a] = 0;
             return;
         }

@@ -8,6 +8,7 @@ use crate::agents::{
     PurseState,
 };
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::{Account, Record};
 use crate::world::WorldState;
 use std::mem::take;
 
@@ -46,8 +47,8 @@ impl JobState {
         let room = world.get_mut::<BillRoom>();
         s.bill_room = take(&mut room.room);
         s.bill_bank_room = take(&mut room.bank_room);
-        s.bill_bank_spent = take(&mut room.bank_spent);
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
+        s.bank_reserve = take(&mut world.get_mut::<BankState>().reserve);
         s.board = take(world.get_mut::<RequestBoard>());
         s.input_store = take(world.get_mut::<InputStore>());
         s
@@ -87,9 +88,46 @@ impl JobState {
         let room = world.get_mut::<BillRoom>();
         room.room = s.bill_room;
         room.bank_room = s.bill_bank_room;
-        room.bank_spent = s.bill_bank_spent;
         world.get_mut::<BankState>().international_reserve = s.international;
+        world.get_mut::<BankState>().reserve = s.bank_reserve;
+        world.journal.append(s.journal);
         *world.get_mut::<RequestBoard>() = s.board;
         *world.get_mut::<InputStore>() = s.input_store;
+    }
+
+    fn cash_slot(&mut self, account: Account) -> &mut i64 {
+        match account {
+            Account::Merchant(id) => &mut self.cash[id as usize],
+            Account::Households(id) => &mut self.household_cash[id as usize],
+            Account::Group(id) => &mut self.group_cash[id as usize],
+            Account::Float(id) => &mut self.float[id as usize],
+            Account::BankReserve(id) => &mut self.bank_reserve[id as usize],
+            Account::InternationalReserve(id) => &mut self.international[id as usize],
+            _ => unreachable!("merchant job does not own this account"),
+        }
+    }
+
+    pub(super) fn transfer(&mut self, entry: Record) -> i64 {
+        if entry.payer == entry.payee || entry.amount <= 0 {
+            return 0;
+        }
+        let mut payer = take(self.cash_slot(entry.payer));
+        let paid = self.transfer_from_detached(entry, &mut payer);
+        *self.cash_slot(entry.payer) = payer;
+        paid
+    }
+
+    pub(super) fn transfer_from_detached(&mut self, entry: Record, payer: &mut i64) -> i64 {
+        let mut journal = take(&mut self.journal);
+        let paid = journal.transfer_buffered(entry, payer, self.cash_slot(entry.payee));
+        self.journal = journal;
+        paid
+    }
+
+    pub(super) fn transfer_to_detached(&mut self, entry: Record, payee: &mut i64) -> i64 {
+        let mut journal = take(&mut self.journal);
+        let paid = journal.transfer_buffered(entry, self.cash_slot(entry.payer), payee);
+        self.journal = journal;
+        paid
     }
 }

@@ -3,6 +3,7 @@
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
 use crate::economy::MarketStore;
+use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
 
 /// The flow job's inputs and outputs, as slices of the C# job's arrays.
@@ -58,8 +59,40 @@ fn u(i: i32) -> usize {
     i as usize
 }
 
+struct Settlement<'a> {
+    journal: &'a mut Journal,
+    turn: i32,
+    household_core: Option<&'a [i32]>,
+}
+
+impl Settlement<'_> {
+    fn record(&self, payer: Account, payee: Account, amount: i64, kind: TransferKind) -> Record {
+        Record {
+            payer,
+            payee,
+            amount,
+            kind,
+            turn: self.turn,
+        }
+    }
+}
+
 impl FlowJob<'_> {
     pub fn execute(&mut self) {
+        self.execute_recording(&mut Journal::default(), 0, None);
+    }
+
+    pub(crate) fn execute_recording(
+        &mut self,
+        journal: &mut Journal,
+        turn: i32,
+        household_core: Option<&[i32]>,
+    ) {
+        let mut ledger = Settlement {
+            journal,
+            turn,
+            household_core,
+        };
         for n in 0..self.detail.len() {
             if self.detail[n] == SimDetail::Detailed as u8
                 || self.capacity[n] <= 0
@@ -69,7 +102,7 @@ impl FlowJob<'_> {
             }
             let start = self.cell_start[n];
             for c in start..start + self.cell_count[n] {
-                self.move_cell(n, c);
+                self.move_cell(n, c, &mut ledger);
             }
         }
     }
@@ -100,7 +133,7 @@ impl FlowJob<'_> {
         true
     }
 
-    fn move_cell(&mut self, n: usize, c: i32) {
+    fn move_cell(&mut self, n: usize, c: i32, ledger: &mut Settlement) {
         let first = u(self.out_start[n]);
         let last = first + u(self.out_count[n]);
         let mut k = first;
@@ -115,7 +148,7 @@ impl FlowJob<'_> {
                 continue;
             }
             let mut budget = self.route_budget[u(r)];
-            self.flow(n as i32, c, to_cell, r, &mut budget);
+            self.flow(n as i32, c, to_cell, r, &mut budget, ledger);
             self.route_budget[u(r)] = budget;
         }
     }
@@ -139,7 +172,15 @@ impl FlowJob<'_> {
     }
 
     /// C# `Move`.
-    fn flow(&mut self, from: i32, from_cell: i32, to_cell: i32, r: i32, budget: &mut i64) {
+    fn flow(
+        &mut self,
+        from: i32,
+        from_cell: i32,
+        to_cell: i32,
+        r: i32,
+        budget: &mut i64,
+        ledger: &mut Settlement,
+    ) {
         let to = self.route_to[u(r)];
         let good = self.cell_good[u(from_cell)];
         let cross = self.continent[u(from)] != self.continent[u(to)];
@@ -165,10 +206,22 @@ impl FlowJob<'_> {
             return;
         }
         *budget -= quantity * i64::from(self.good_weight[u(good)]);
-        self.settle(from, to, quantity, buy, pay);
+        self.settle(from, to, quantity, buy, pay, ledger);
+        let seller = Account::Float(self.node_float[u(from)]);
+        let buyer = Account::Float(self.node_float[u(to)]);
+        if seller != buyer {
+            ledger.journal.record_goods(GoodsRecord {
+                seller,
+                buyer,
+                good,
+                qty: quantity,
+                value: quantity * buy,
+                turn: ledger.turn,
+            });
+        }
         if self.wage_raw > 0 {
             let wage = Fx::mul_int_raw(Fx::mul_int_raw(quantity, margin_raw), self.wage_raw);
-            self.pay_wage(from, to, wage);
+            self.pay_wage(from, to, wage, ledger);
         }
         let danger = self.vehicle_danger_raw[u(from)];
         let loss_raw = Fx::round_shift(self.route_expected_loss[u(r)].wrapping_mul(danger));
@@ -259,34 +312,67 @@ impl FlowJob<'_> {
         quantity
     }
 
-    fn settle(&mut self, from: i32, to: i32, quantity: i64, buy: i64, pay: i64) {
+    fn settle(
+        &mut self,
+        from: i32,
+        to: i32,
+        quantity: i64,
+        buy: i64,
+        pay: i64,
+        ledger: &mut Settlement,
+    ) {
         let (payer, payee) = (u(self.node_float[u(to)]), u(self.node_float[u(from)]));
-        if payer != payee {
-            self.float[payer] -= quantity * pay;
-            self.float[payee] += quantity * buy;
-            self.imports[payer] += quantity * pay;
-        }
-        let (from_coin, to_coin) = (self.continent[u(from)], self.continent[u(to)]);
-        if from_coin == to_coin {
+        if payer == payee {
             return;
         }
-        self.international[u(to_coin)] += quantity * pay;
-        self.international[u(from_coin)] -= quantity * buy;
+        let (from_coin, to_coin) = (self.continent[u(from)], self.continent[u(to)]);
+        let buyer = Account::Float(payer as i32);
+        let seller = Account::Float(payee as i32);
+        let paid = if from_coin == to_coin {
+            let entry = ledger.record(buyer, seller, quantity * pay, TransferKind::Purchase);
+            let mut balance = std::mem::take(&mut self.float[payer]);
+            let paid =
+                ledger
+                    .journal
+                    .transfer_buffered(entry, &mut balance, &mut self.float[payee]);
+            self.float[payer] = balance;
+            paid
+        } else {
+            let first = ledger.journal.records().len();
+            let source = Account::InternationalReserve(to_coin);
+            let target = Account::InternationalReserve(from_coin);
+            let debit = ledger.record(buyer, source, quantity * pay, TransferKind::Purchase);
+            let credit = ledger.record(target, seller, quantity * buy, TransferKind::Purchase);
+            let paid = ledger.journal.transfer_buffered(
+                debit,
+                &mut self.float[payer],
+                &mut self.international[u(to_coin)],
+            );
+            ledger.journal.transfer_buffered(
+                credit,
+                &mut self.international[u(from_coin)],
+                &mut self.float[payee],
+            );
+            ledger.journal.link_foreign(to_coin, from_coin, first);
+            paid
+        };
+        self.imports[payer] += paid;
     }
 
-    fn pay_wage(&mut self, from: i32, to: i32, wage: i64) {
+    fn pay_wage(&mut self, from: i32, to: i32, wage: i64, ledger: &mut Settlement) {
         let cross = self.continent[u(from)] != self.continent[u(to)];
-        let purse = u(if cross {
-            self.node_float[u(from)]
-        } else {
-            self.node_float[u(to)]
-        });
-        let wage = if wage > self.float[purse] {
-            self.float[purse].max(0)
-        } else {
-            wage
-        };
-        self.float[purse] -= wage;
-        self.household_cash[u(from)] += wage;
+        let purse = self.node_float[u(if cross { from } else { to })];
+        let node = ledger.household_core.map_or(from, |core| core[u(from)]);
+        let entry = ledger.record(
+            Account::Float(purse),
+            Account::Households(node),
+            wage,
+            TransferKind::Wage,
+        );
+        ledger.journal.transfer_buffered(
+            entry,
+            &mut self.float[u(purse)],
+            &mut self.household_cash[u(node)],
+        );
     }
 }

@@ -10,6 +10,7 @@ use super::orders::MerchantTripStats;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, WorldLevel};
@@ -121,29 +122,88 @@ fn deal(
     year: bool,
 ) -> i64 {
     let start = capital_start(config, seed, a as i32);
-    let (agents, groups) = world.get2_mut::<AgentTable, GroupTable>();
+    let member = Account::Merchant(a as i32);
+    let group = Account::Group(association as i32);
+    let cash = world.get::<AgentTable>().cash[a];
     let mut fee = 0;
-    if year && agents.cash[a] > start {
-        fee = config.merchant_member_fee.mul_int(agents.cash[a] - start);
-        agents.cash[a] -= fee;
-        groups.cash[association] += fee;
+    if year && cash > start {
+        let due = config.merchant_member_fee.mul_int(cash - start);
+        fee = transfer(world, member, group, due, TransferKind::Fee);
     }
     let floor = config.merchant_support_floor.mul_int(start);
-    if agents.cash[a] >= floor {
+    let need = floor - world.get::<AgentTable>().cash[a];
+    if need <= 0 {
         return fee;
     }
-    let grant = (floor - agents.cash[a]).min(
-        config
-            .merchant_support_share
-            .mul_int(groups.cash[association].max(0)),
+    let budget = config
+        .merchant_support_share
+        .mul_int(world.get::<GroupTable>().cash[association].max(0));
+    let grant = transfer(
+        world,
+        group,
+        member,
+        need.min(budget),
+        TransferKind::Subsidy,
     );
-    if grant <= 0 {
-        return fee;
-    }
-    groups.cash[association] -= grant;
-    agents.cash[a] += grant;
     world
         .get_mut::<IncomeTaxState>()
         .move_merchant_capital(a, grant);
     fee
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_core::{testing::free_data_dir, Fx};
+    use fes_data::{database::GameDatabase, FileDataSource};
+
+    #[test]
+    fn membership_fee_and_support_settle_between_member_and_association() {
+        let mut config = GameDatabase::load(&FileDataSource::new(free_data_dir()))
+            .unwrap()
+            .config;
+        config.merchant_member_fee = Fx::ONE;
+        config.merchant_support_floor = Fx::ONE;
+        config.merchant_support_share = Fx::ONE;
+        let start = capital_start(&config, 42, 0);
+        let mut agents = AgentTable::default();
+        agents.add(0, OWNER_NPC, 0, 0, start + 10);
+        agents.add(0, OWNER_NPC, 0, 0, 0);
+        let mut groups = GroupTable::default();
+        groups.add(KIND_GUILD, 0, 0, 0, false);
+        let mut tax = IncomeTaxState::new(1);
+        tax.merchant_start.resize(2, 0);
+        let mut world = WorldState::new();
+        world.add(crate::SimClock::default()).unwrap();
+        world.add(agents).unwrap();
+        world.add(groups).unwrap();
+        world.add(tax).unwrap();
+
+        assert_eq!(deal(&mut world, &config, 42, 0, 0, true), 10);
+        assert_eq!(deal(&mut world, &config, 42, 1, 0, false), 0);
+        assert_eq!(world.get::<AgentTable>().cash, [start, 10]);
+        assert_eq!(world.get::<GroupTable>().cash, [0]);
+        assert_eq!(world.get::<IncomeTaxState>().merchant_start[1], 10);
+        let [fee, grant] = world.journal.records() else {
+            panic!("expected one fee and one support payment");
+        };
+        assert_eq!(
+            (fee.payer, fee.payee, fee.amount, fee.kind),
+            (
+                Account::Merchant(0),
+                Account::Group(0),
+                10,
+                TransferKind::Fee
+            )
+        );
+        assert_eq!(
+            (grant.payer, grant.payee, grant.amount, grant.kind),
+            (
+                Account::Group(0),
+                Account::Merchant(1),
+                10,
+                TransferKind::Subsidy
+            )
+        );
+    }
 }

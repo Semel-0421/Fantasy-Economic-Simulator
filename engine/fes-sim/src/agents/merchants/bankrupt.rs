@@ -1,11 +1,12 @@
 //! A group that spent too many weeks below zero is replaced by a new one at its home (C#
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
 use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
-use crate::agents::money_ledger::fund_new_operator;
+use crate::agents::money_ledger::{fund_new_operator, group_payment_capacity};
 use crate::agents::{
     BillTable, CargoTable, IncomeTaxState, MerchantGenetics, MerchantTripStats, NpcLoanTable,
 };
 use crate::context::SimContext;
+use crate::stats::Account;
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::DetRandom;
@@ -30,6 +31,14 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     let db = Arc::clone(&ctx.services.database);
     let config = &db.config;
     let (seed, turn) = (ctx.seed(), ctx.turn());
+    let agents = ctx.world.get::<AgentTable>();
+    let (group, home, old_cash) = (agents.group[a], agents.home[a], agents.cash[a]);
+    let start = capital_start(config, seed, a as i32);
+    if group_payment_capacity(&ctx.world, group, home)
+        < start.saturating_add(old_cash.saturating_neg().max(0))
+    {
+        return;
+    }
     crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
     let w = &mut ctx.world;
     w.get_mut::<NpcLoanTable>()
@@ -47,17 +56,22 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     agents.node[a] = agents.home[a];
     agents.destination[a] = -1;
     agents.arrival_turn[a] = -1;
-    let (group, home, old_cash) = (agents.group[a], agents.home[a], agents.cash[a]);
     ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
     let nodes = ctx.services.get::<NodeTable>();
-    let start = capital_start(config, seed, a as i32);
-    let cash = fund_new_operator(&mut ctx.world, nodes, group, home, old_cash, start);
+    let old_cash = ctx.world.get::<AgentTable>().cash[a];
+    fund_new_operator(
+        &mut ctx.world,
+        group,
+        home,
+        Account::Merchant(a as i32),
+        old_cash,
+        start,
+    );
     ctx.world
         .get_mut::<IncomeTaxState>()
-        .restart_merchant(a, cash);
+        .restart_merchant(a, start);
     let continent = nodes.continent[home as usize];
     let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
-    agents.cash[a] = cash;
     agents.negative_cash_weeks[a] = 0;
     agents.memory[a] = NodeMemory::EMPTY;
     if config.merchant_traits_enabled {

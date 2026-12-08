@@ -7,6 +7,7 @@ use super::job_coins::GroupReach;
 use super::job_search::{trip_score, TripSearch};
 use crate::agents::requests::{Poster, RequestBoard};
 use crate::economy::MarketStore;
+use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
 /// The request a group would take, the lot it would reserve and where it would buy.
@@ -212,11 +213,19 @@ impl DetailedJob<'_> {
             || !self
                 .s
                 .board
-                .take_lot(pick.request, a as i32, pick.lot, bond, pick.source)
+                .take_lot(pick.request, a as i32, pick.lot, 0, pick.source)
         {
             return false;
         }
-        self.s.cash[a] -= bond;
+        let entry = self.entry(
+            Self::merchant(a),
+            Account::request_pending(q.node),
+            bond,
+            TransferKind::Deposit,
+        );
+        let mut held = 0;
+        self.s.transfer_to_detached(entry, &mut held);
+        self.s.board.set_lot_bond(a as i32, held);
         self.serve_lot(a, self.s.node[a]);
         true
     }
@@ -284,7 +293,15 @@ impl DetailedJob<'_> {
             return false;
         }
         if units < lot.units {
-            self.s.cash[a] += self.s.board.shrink_lot(a as i32, units);
+            let mut refund = self.s.board.shrink_lot(a as i32, units);
+            let node = self.s.board.requests()[lot.request].node;
+            let entry = self.entry(
+                Account::request_pending(node),
+                Self::merchant(a),
+                refund,
+                TransferKind::Withdraw,
+            );
+            self.s.transfer_from_detached(entry, &mut refund);
         }
         self.buy_load(a, node, cell, units);
         self.s.board.set_bought(a as i32);
@@ -311,12 +328,17 @@ impl DetailedJob<'_> {
                 _ => 0,
             },
         };
-        let coins = self.s.board.deliver(lot.request, units);
+        let mut coins = self.s.board.deliver(lot.request, units);
         self.remove_cargo(a, q.good, units);
-        self.s.cash[a] += coins;
-        self.x.trip_stats[SOLD] += coins;
+        let merchant = Self::merchant(a);
+        let escrow = Account::RequestEscrow(crate::agents::requests::request_id(q.poster, q.good));
+        let entry = self.entry(escrow, merchant, coins, TransferKind::Purchase);
+        let paid = self.s.transfer_from_detached(entry, &mut coins);
+        let recipient = crate::agents::requests::settle::poster_account(q.poster, q.payer);
+        self.goods(merchant, recipient, q.good, units, paid);
+        self.x.trip_stats[SOLD] += paid;
         if let Some(end) = self.s.board.end_lot(a as i32, units, lot.units - want) {
-            self.s.cash[a] += end.back;
+            self.refund_bond(a, q.node, end.back);
             self.s.board.forfeit_to_poster(lot.request, end.forfeit);
         }
     }
@@ -324,8 +346,19 @@ impl DetailedJob<'_> {
     /// Ends the lot with the bond back: the group could not carry it out.
     fn cancel_lot(&mut self, a: usize) {
         if let Some(end) = self.s.board.end_lot(a as i32, 0, 0) {
-            self.s.cash[a] += end.back;
+            let node = self.s.board.requests()[end.lot.request].node;
+            self.refund_bond(a, node, end.back);
         }
+    }
+
+    fn refund_bond(&mut self, a: usize, node: i32, mut amount: i64) {
+        let entry = self.entry(
+            Account::request_pending(node),
+            Self::merchant(a),
+            amount,
+            TransferKind::Withdraw,
+        );
+        self.s.transfer_from_detached(entry, &mut amount);
     }
 
     fn cargo_of(&self, a: usize, good: i32) -> i64 {

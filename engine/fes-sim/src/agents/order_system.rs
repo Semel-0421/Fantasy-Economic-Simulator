@@ -10,6 +10,7 @@ use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -76,7 +77,7 @@ impl System for OrderSystem {
                 continue;
             }
             if turn >= orders.ready_turn[r] {
-                spent += collect(world, &mut ctx.events, r, cell, quantity);
+                spent += collect(world, &mut ctx.events, r, cell, quantity, turn);
             }
         }
         ctx.services.get_mut::<MerchantTripStats>().spent_vehicles += spent;
@@ -110,6 +111,7 @@ fn collect(
     r: usize,
     cell: usize,
     quantity: i32,
+    turn: i32,
 ) -> i64 {
     let price = world.get::<MarketStore>().price[cell];
     let cost = i64::from(quantity) * i64::from(price);
@@ -118,26 +120,32 @@ fn collect(
         (o.buyer[r], o.node[r], o.vehicle[r])
     };
     let households = buyer < 0;
-    let held = if households {
-        world.get::<HouseholdCash>().cash[node as usize]
+    let household_node = world.household_account_node(node) as usize;
+    let (payer, held) = if households {
+        (
+            Account::Households(node),
+            world.get::<HouseholdCash>().cash[household_node],
+        )
     } else {
-        world.get::<AgentTable>().cash[buyer as usize]
+        (
+            Account::Merchant(buyer),
+            world.get::<AgentTable>().cash[buyer as usize],
+        )
     };
     if held < cost {
         world.get_mut::<MarketStore>().stock[cell] += quantity;
         world.get_mut::<OrderTable>().remove_row_swap_back(r);
         return 0;
     }
+    let seller = Account::Float(world.get::<PurseState>().node_float[node as usize]);
+    let paid = transfer(world, payer, seller, cost, TransferKind::Purchase);
     let mut spent = 0;
     if households {
-        let cash = world.get_mut::<HouseholdCash>();
-        cash.cash[node as usize] -= cost;
-        cash.spent_year[node as usize] += cost;
+        world.get_mut::<HouseholdCash>().spent_year[household_node] += paid;
     } else {
         let agents = world.get_mut::<AgentTable>();
         let b = buyer as usize;
-        agents.cash[b] -= cost;
-        spent = cost;
+        spent = paid;
         if vehicle > agents.vehicle[b] {
             agents.vehicle[b] = vehicle;
             events.publish(MerchantVehicleBought {
@@ -146,13 +154,24 @@ fn collect(
             });
         }
     }
-    world.get_mut::<PurseState>().change_float(node, cost);
     let markets = world.get_mut::<MarketStore>();
+    let good = markets.cell_good[cell];
     markets.supply[cell] = MarketStore::clamp_to_non_negative_int(
         i64::from(markets.supply[cell]) + i64::from(quantity),
     );
     markets.demand[cell] = MarketStore::clamp_to_non_negative_int(
         i64::from(markets.demand[cell]) + i64::from(quantity),
+    );
+    record_goods(
+        world,
+        GoodsRecord {
+            seller,
+            buyer: payer,
+            good,
+            qty: i64::from(quantity),
+            value: paid,
+            turn,
+        },
     );
     world.get_mut::<OrderTable>().remove_row_swap_back(r);
     spent

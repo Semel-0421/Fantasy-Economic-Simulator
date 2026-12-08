@@ -2,9 +2,11 @@
 use super::demand::{regions, solve};
 use crate::agents::investment::output_scale;
 use crate::agents::production::lines::find_nearest_market;
+use crate::agents::seeding::seed_column;
 use crate::agents::{FacilityTable, NobleState};
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
+use crate::stats::Account;
 use crate::world::{NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
@@ -43,10 +45,12 @@ pub(crate) fn seed(
             i64::from(db.config.start_facility_cash_weeks) * (upkeep + inputs)
         })
         .collect();
-    world.get_mut::<FacilityTable>().cash = cash;
-    let mut nobles = world.get::<NobleState>().clone();
-    nobles.seed_purses(nodes, world.get::<HouseholdState>(), &db.config);
-    *world.get_mut::<NobleState>() = nobles;
+    seed_column(world, Account::Facility, cash);
+    let nobles =
+        world
+            .get::<NobleState>()
+            .opening_purses(nodes, world.get::<HouseholdState>(), &db.config);
+    seed_column(world, Account::Noble, nobles);
 
     let (demand, _) = solve(db, nodes, world, db.era());
     let markets = world.get_mut::<MarketStore>();

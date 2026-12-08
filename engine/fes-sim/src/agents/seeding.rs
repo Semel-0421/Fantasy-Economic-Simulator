@@ -11,6 +11,7 @@ use super::purses::PurseState;
 use super::requests::RequestBoard;
 use super::securities::VentureTable;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_data::SimulationConfig;
 
@@ -53,9 +54,6 @@ pub fn seed_money(world: &mut WorldState, nodes: &NodeTable, config: &Simulation
     // Sized-start facility cash and noble purses are already in other_money. Opening stock is
     // traders' goods: its value neither removes nor creates coins in the ledger.
     let other = other_money(world, nodes);
-    let mut purses = world.get::<PurseState>().clone();
-    let mut bank = world.get::<BankState>().clone();
-    let mut households = world.get::<HouseholdCash>().clone();
     let inputs = SeedInputs {
         nodes,
         config,
@@ -63,10 +61,48 @@ pub fn seed_money(world: &mut WorldState, nodes: &NodeTable, config: &Simulation
         population: &world.get::<HouseholdState>().population,
         other_money: &other,
     };
-    seed(&inputs, &mut purses, &mut bank, &mut households);
-    *world.get_mut::<PurseState>() = purses;
-    *world.get_mut::<BankState>() = bank;
-    *world.get_mut::<HouseholdCash>() = households;
+    let balances = seed(
+        &inputs,
+        world.get::<PurseState>(),
+        world.get::<BankState>(),
+        world.get::<HouseholdCash>(),
+    );
+    for (account, amount) in balances {
+        if amount < 0 {
+            transfer(
+                world,
+                account,
+                Account::Genesis,
+                -amount,
+                TransferKind::WriteOff,
+            );
+        } else {
+            transfer(
+                world,
+                Account::Genesis,
+                account,
+                amount,
+                TransferKind::Seeding,
+            );
+        }
+    }
+    world.get_mut::<HouseholdCash>().start_year();
+}
+
+pub(crate) fn seed_column(
+    world: &mut WorldState,
+    account: impl Fn(i32) -> Account,
+    balances: Vec<i64>,
+) {
+    for (id, amount) in balances.into_iter().enumerate() {
+        transfer(
+            world,
+            Account::Genesis,
+            account(id as i32),
+            amount,
+            TransferKind::Seeding,
+        );
+    }
 }
 
 /// C# `MoneyLedger.ContinentMoney`: every coin of a continent, wherever it is, debts counted as

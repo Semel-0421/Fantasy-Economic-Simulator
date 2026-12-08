@@ -6,7 +6,7 @@ use crate::agents::groups::{city_of, insurance_guild, GroupTable, GuildMembershi
 use crate::agents::licenses::{
     LicenseTable, TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL,
 };
-use crate::agents::money_ledger::{pay_from_group, pay_households, to_state};
+use crate::agents::money_ledger::{pay_from_group, state_account};
 use crate::agents::player::PlayerState;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::purses::PurseState;
@@ -15,6 +15,7 @@ use crate::agents::travel_costs::TravelCosts;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
     NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable,
     WorldState,
@@ -371,25 +372,36 @@ impl Command for Travel {
             return;
         };
         let node = player(ctx).node;
-        {
-            let p = ctx.world.get_mut::<PlayerState>();
-            p.coins[q.fee_continent as usize] -= q.departure_cost();
-            p.coins[q.toll_continent as usize] -= q.toll;
-        }
         let n = ctx.services.get::<NodeTable>();
-        pay_households(&mut ctx.world, n, node, q.fee + q.passage + q.guards);
-        let guild = insurance_guild(ctx.world.get::<GroupTable>(), n, node);
-        if guild >= 0 {
-            ctx.world.get_mut::<GroupTable>().cash[guild as usize] += q.insurance;
-        } else {
-            pay_households(&mut ctx.world, n, node, q.insurance);
-        }
-        to_state(
+        let departure = Account::Player(q.fee_continent);
+        let households = Account::Households(node);
+        transfer(
             &mut ctx.world,
-            n,
-            ctx.services.get::<NodeBanks>(),
-            self.destination,
+            departure,
+            households,
+            q.fee + q.passage + q.guards,
+            TransferKind::Fee,
+        );
+        let guild = insurance_guild(ctx.world.get::<GroupTable>(), n, node);
+        let insurer = if guild >= 0 {
+            Account::Group(guild)
+        } else {
+            households
+        };
+        transfer(
+            &mut ctx.world,
+            departure,
+            insurer,
+            q.insurance,
+            TransferKind::Premium,
+        );
+        let customs = state_account(n, ctx.services.get::<NodeBanks>(), self.destination);
+        transfer(
+            &mut ctx.world,
+            Account::Player(q.toll_continent),
+            customs,
             q.toll,
+            TransferKind::Tax,
         );
         let routes = ctx.services.get::<RouteTable>();
         let route = q.route as usize;
@@ -443,15 +455,18 @@ impl Travel {
             return;
         }
         let config = &ctx.services.database.config;
-        let n = ctx.services.get::<NodeTable>();
         let node = player(ctx).node;
         let fc = q.fee_continent as usize;
         let value = if loss == LOSS_CASH {
-            let p = ctx.world.get_mut::<PlayerState>();
-            let value = config.encounter_cash_loss.mul_int(p.coins[fc].max(0));
-            p.coins[fc] -= value;
-            pay_households(&mut ctx.world, n, node, value);
-            value
+            let coins = ctx.world.get::<PlayerState>().coins[fc];
+            let value = config.encounter_cash_loss.mul_int(coins.max(0));
+            transfer(
+                &mut ctx.world,
+                Account::Player(fc as i32),
+                Account::Households(node),
+                value,
+                TransferKind::Seizure,
+            )
         } else {
             let lost = take_cargo(ctx.world.get_mut::<CargoTable>(), PLAYER_CART, cargo_share);
             let lost_quote = quote(
@@ -468,13 +483,11 @@ impl Travel {
             )
         };
         let refund = if self.insurance && loss == LOSS_CARGO {
-            config.insurance_refund.mul_int(value)
+            let promised = config.insurance_refund.mul_int(value);
+            settle_trip_claim(ctx, node, q.fee_continent, promised)
         } else {
             0
         };
-        ctx.world.get_mut::<PlayerState>().coins[fc] += refund;
-        let guild = insurance_guild(ctx.world.get::<GroupTable>(), n, node);
-        pay_from_group(&mut ctx.world, n, guild, node, refund);
         ctx.events.publish(TripEncounter {
             destination: self.destination,
             loss,
@@ -483,6 +496,33 @@ impl Travel {
             turn,
         });
     }
+}
+
+fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: i64) -> i64 {
+    let guild = insurance_guild(ctx.world.get::<GroupTable>(), nodes(ctx), node);
+    let player = Account::Player(continent);
+    let paid = pay_from_group(
+        &mut ctx.world,
+        guild,
+        node,
+        player,
+        promised,
+        TransferKind::Claim,
+    );
+    let payer = if guild >= 0 {
+        Account::Group(guild)
+    } else {
+        Account::Households(Account::Households(node).node(&ctx.world))
+    };
+    let week = ctx.turn();
+    ctx.world.journal.accrue(Accrual {
+        week,
+        payer,
+        payee: player,
+        amount: promised - paid,
+        kind: TransferKind::Claim,
+    });
+    paid
 }
 
 /// Takes the scripted raid waiting on `route` (scenarios only): its cargo loss in permille.

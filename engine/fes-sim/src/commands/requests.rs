@@ -1,12 +1,13 @@
 //! The player's side of the request board (economy-flow spec 6.6): take a lot with a bond, and
 //! let a facility post requests. Delivery needs no command: standing at the poster's node with the
 //! goods in the cart, the weekly step hands them over (`agents::requests::player`).
-use super::support::{change_local_coins, fail, local_coins, nodes, player};
+use super::support::{fail, local_coins, nodes, player};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::requests::player::PLAYER_GROUP;
 use crate::agents::requests::{settle, Poster, RequestBoard};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::{transfer_to_buffer, Account, Record, TransferKind};
 use crate::world::RoadDistances;
 
 /// Reserves a lot of `quantity` units of a request (by its stable id) and pledges the bond out of
@@ -86,15 +87,31 @@ impl Command for TakeRequest {
             return;
         };
         let continent = super::support::local_continent(ctx) as i32;
+        let node = ctx.world.get::<RequestBoard>().requests()[r].node;
         let took = ctx.world.get_mut::<RequestBoard>().take_lot(
             r,
             PLAYER_GROUP,
             self.quantity,
-            bond,
+            0,
             continent,
         );
         if took {
-            change_local_coins(ctx, -bond);
+            let turn = ctx.turn();
+            let mut held = 0;
+            transfer_to_buffer(
+                &mut ctx.world,
+                Record {
+                    payer: Account::Player(continent),
+                    payee: Account::request_pending(node),
+                    amount: bond,
+                    kind: TransferKind::Deposit,
+                    turn,
+                },
+                &mut held,
+            );
+            ctx.world
+                .get_mut::<RequestBoard>()
+                .set_lot_bond(PLAYER_GROUP, held);
         }
     }
 }

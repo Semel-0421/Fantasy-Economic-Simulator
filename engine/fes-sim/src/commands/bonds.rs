@@ -1,5 +1,5 @@
 //! The player's bond trades (C# `BondCommands.cs`, DEC-102).
-use super::support::{branch, change_local_coins, fail, local_coins, nodes};
+use super::support::{branch, fail, local_coins, local_continent, nodes};
 use crate::agents::asset_prices::facility_value;
 use crate::agents::bond_desk::{company_room, offered, offers_of, raise};
 use crate::agents::credit::{BondOffers, BondTable, CreditStats};
@@ -7,10 +7,11 @@ use crate::agents::credit_system::state_room;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::finance::{event_kind, FinanceState};
 use crate::agents::groups::GroupTable;
-use crate::agents::money_ledger::pay_nation_town_wages;
+use crate::agents::money_ledger::transfer_to_nation_town_wages;
 use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::database::GameDatabase;
 
@@ -128,27 +129,39 @@ impl Command for BuyBond {
 
     fn apply(&self, ctx: &mut SimContext) {
         let nation = nation_of(ctx, self.issuer);
-        change_local_coins(ctx, -self.amount);
+        let payer = Account::Player(local_continent(ctx) as i32);
+        let payee = if self.issuer < 0 {
+            Account::BankReserve(nation)
+        } else {
+            Account::Group(self.issuer)
+        };
+        let paid = transfer(
+            &mut ctx.world,
+            payer,
+            payee,
+            self.amount,
+            TransferKind::BondIssue,
+        );
         ctx.world
             .get_mut::<BondTable>()
-            .add(self.issuer, BOND_PLAYER_HOLDER, self.amount);
+            .add(self.issuer, BOND_PLAYER_HOLDER, paid);
         if self.issuer < 0 {
-            let n = ctx.services.get::<NodeTable>();
-            pay_nation_town_wages(
+            transfer_to_nation_town_wages(
                 &mut ctx.world,
-                n,
+                ctx.services.get::<NodeTable>(),
                 &ctx.services.database.config,
                 nation,
-                self.amount,
+                payee,
+                paid,
+                TransferKind::Wage,
             );
-            ctx.services.get_mut::<CreditStats>().state_raised += self.amount;
+            ctx.services.get_mut::<CreditStats>().state_raised += paid;
         } else {
-            ctx.world.get_mut::<GroupTable>().cash[self.issuer as usize] += self.amount;
-            ctx.services.get_mut::<CreditStats>().company_raised += self.amount;
+            ctx.services.get_mut::<CreditStats>().company_raised += paid;
         }
         ctx.events.publish(BondTraded {
             issuer: self.issuer,
-            face: self.amount,
+            face: paid,
         });
     }
 }
@@ -214,6 +227,7 @@ impl Command for SellBond {
     fn apply(&self, ctx: &mut SimContext) {
         let nation = nation_of(ctx, self.issuer);
         let turn = ctx.turn();
+        let payee = Account::Player(local_continent(ctx) as i32);
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let sold = raise(
             &mut ctx.world,
@@ -222,14 +236,13 @@ impl Command for SellBond {
             turn,
             self.issuer,
             nation,
-            self.amount,
+            (payee, self.amount),
         );
         *ctx.services.get_mut::<BondOffers>() = offers;
         let bonds = ctx.world.get_mut::<BondTable>();
         if let Some(r) = bond_row(bonds, self.issuer, BOND_PLAYER_HOLDER) {
             bonds.face[r] -= sold;
         }
-        change_local_coins(ctx, sold);
         ctx.events.publish(BondTraded {
             issuer: self.issuer,
             face: -sold,

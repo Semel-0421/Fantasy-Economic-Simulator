@@ -220,12 +220,10 @@ fn apply_boom(
         let cost = db.config.facility_value[tier]
             + db.config.facility_start_cash[tier]
             + land_price(&ctx.world, nodes, &db.config, node as usize);
-        ctx.world.get_mut::<GroupTable>().cash[group as usize] -= cost;
         let f = investment::found_facility(
             &mut ctx.world,
             &mut ctx.events,
             &db,
-            nodes,
             investment::Founding {
                 node,
                 group,

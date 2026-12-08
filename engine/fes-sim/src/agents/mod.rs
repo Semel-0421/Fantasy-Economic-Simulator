@@ -72,6 +72,7 @@ pub mod ventures;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::module::SimBuilder;
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, RouteTable};
 use std::sync::Arc;
 
@@ -124,6 +125,12 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
         b.world.get::<CurrencyState>(),
         db.config.bank_initial_reserve_share,
     );
+    let reserves = bank.reserve.iter_mut().map(std::mem::take).collect();
+    let international = bank
+        .international_reserve
+        .iter_mut()
+        .map(std::mem::take)
+        .collect();
     let purses = PurseState::new(nodes, banks);
     let floats = purses.count();
     let labor = LaborState::new(floats, db.config.labor_base_employment);
@@ -141,6 +148,8 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
     let migration = MigrationState::new(nodes, nations, &db.config);
     let nobles = NobleState::new(nodes);
     b.world.add(bank)?;
+    seeding::seed_column(&mut b.world, Account::BankReserve, reserves);
+    seeding::seed_column(&mut b.world, Account::InternationalReserve, international);
     b.world.add(LoanTable::default())?;
     b.world.add(MarginState::default())?;
     b.world.add(AuctionTable::default())?;

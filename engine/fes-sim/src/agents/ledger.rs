@@ -2,6 +2,7 @@
 use super::banks::BankState;
 use super::purses::PurseState;
 use crate::economy::{CurrencyState, HouseholdCash};
+use crate::stats::Account;
 use crate::world::NodeTable;
 use fes_data::SimulationConfig;
 
@@ -22,10 +23,11 @@ pub struct SeedInputs<'a> {
 /// nations) and its households (by population), so that the continent's money equals its coin supply.
 pub fn seed(
     inputs: &SeedInputs,
-    purses: &mut PurseState,
-    bank: &mut BankState,
-    households: &mut HouseholdCash,
-) {
+    purses: &PurseState,
+    bank: &BankState,
+    households: &HouseholdCash,
+) -> Vec<(Account, i64)> {
+    let mut payments = Vec::new();
     let nodes = inputs.nodes;
     let float_population = float_population(inputs, purses);
     let purse_continent: Vec<i32> = (0..purses.count())
@@ -33,29 +35,36 @@ pub fn seed(
         .collect();
     for c in 0..inputs.currency.continent_count() {
         let supply = inputs.currency.coin_supply[c];
-        bank.international_reserve[c] += inputs
+        let international = inputs
             .config
             .international_bank_reserve_share
             .mul_int(supply);
-        let rest = supply - continent_money(inputs, purses, bank, households, c);
+        let rest = supply - continent_money(inputs, purses, bank, households, c) - international;
         let floats = inputs.config.trader_float_share.mul_int(rest);
         let continent = c as i32;
-        split(floats, &mut purses.float, |p| {
+        payments.push((Account::InternationalReserve(continent), international));
+        split(floats, purses.count(), &mut payments, Account::Float, |p| {
             if purse_continent[p] == continent {
                 float_population[p]
             } else {
                 0
             }
         });
-        split(rest - floats, &mut households.cash, |node| {
-            if nodes.continent[node] == continent {
-                inputs.population[node]
-            } else {
-                0
-            }
-        });
+        split(
+            rest - floats,
+            households.cash.len(),
+            &mut payments,
+            Account::Households,
+            |node| {
+                if nodes.continent[node] == continent {
+                    inputs.population[node]
+                } else {
+                    0
+                }
+            },
+        );
     }
-    households.start_year();
+    payments
 }
 
 /// Traders work in nations; a continent's own float starts empty unless the continent has no nations.
@@ -105,17 +114,23 @@ fn continent_money(
 }
 
 /// Adds `amount` over the entries with weight, in proportion; the rounding remainder goes to the first.
-fn split(amount: i64, into: &mut [i64], weight: impl Fn(usize) -> i64) {
-    let weights: Vec<i64> = (0..into.len()).map(weight).collect();
+fn split(
+    amount: i64,
+    count: usize,
+    into: &mut Vec<(Account, i64)>,
+    account: impl Fn(i32) -> Account,
+    weight: impl Fn(usize) -> i64,
+) {
+    let weights: Vec<i64> = (0..count).map(weight).collect();
     let total: i64 = weights.iter().filter(|w| **w > 0).sum();
     let Some(first) = weights.iter().position(|w| *w > 0) else {
         return;
     };
     let mut given = 0i64;
-    for (slot, w) in into.iter_mut().zip(&weights).filter(|(_, w)| **w > 0) {
-        let share = amount.wrapping_mul(*w) / total;
-        *slot += share;
+    for (slot, &w) in weights.iter().enumerate().filter(|(_, w)| **w > 0) {
+        let share = amount.wrapping_mul(w) / total;
+        into.push((account(slot as i32), share));
         given += share;
     }
-    into[first] += amount - given;
+    into.push((account(first as i32), amount - given));
 }

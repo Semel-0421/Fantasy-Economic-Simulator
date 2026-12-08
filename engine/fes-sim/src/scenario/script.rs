@@ -11,13 +11,13 @@ use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
 use crate::agents::groups::GroupTable;
 use crate::agents::licenses::LicenseTable;
-use crate::agents::money_ledger::{pay_households, take_households};
 use crate::agents::player::PlayerState;
 use crate::agents::securities::ShareTable;
 use crate::commands::bonds::bond_held;
 use crate::context::SimContext;
 use crate::economy::modifiers::{MarketModifier, MarketModifierTable};
 use crate::event_record::SimEventRecord;
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, RouteTable};
 use fes_core::{Fx, QualityGrade};
 use fes_data::defs::ModifierTarget;
@@ -256,6 +256,17 @@ impl Script {
                 .get_mut::<CargoTable>()
                 .change(PLAYER_CART, c.good, -c.quantity);
             let (paid, continent) = pay_reward(ctx, c.node, c.reward);
+            record_goods(
+                &mut ctx.world,
+                GoodsRecord {
+                    seller: Account::Player(continent),
+                    buyer: Account::Households(c.node),
+                    good: c.good,
+                    qty: i64::from(c.quantity),
+                    value: paid,
+                    turn,
+                },
+            );
             c.delivered = true;
             self.paid.insert(c.id.clone(), paid);
             out.push(SimEventRecord::ScenarioDialog {
@@ -321,13 +332,13 @@ impl Script {
             } => {
                 let f = *facility as usize;
                 let node = ctx.world.get::<FacilityTable>().node[f];
-                let got = take_households(
+                transfer(
                     &mut ctx.world,
-                    ctx.services.get::<NodeTable>(),
-                    node,
+                    Account::Households(node),
+                    Account::Facility(*facility),
                     *coins,
+                    TransferKind::Purchase,
                 );
-                ctx.world.get_mut::<FacilityTable>().cash[f] += got;
                 (text.clone(), 0, -1)
             }
             Effect::Dividend {
@@ -398,19 +409,19 @@ impl Script {
 /// spent or written off there, not destroyed).
 fn company_news(ctx: &mut SimContext, facility: i32, percent: i32) {
     let f = facility as usize;
-    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let facilities = ctx.world.get::<FacilityTable>();
     let node = facilities.node[f];
     let cash = facilities.cash[f];
     if cash <= 0 {
         return;
     }
-    let kept = cash * i64::from(percent) / 100;
-    facilities.cash[f] = kept;
-    pay_households(
+    let kept = (i128::from(cash) * i128::from(percent) / 100) as i64;
+    transfer(
         &mut ctx.world,
-        ctx.services.get::<NodeTable>(),
-        node,
+        Account::Facility(facility),
+        Account::Households(node),
         cash - kept,
+        TransferKind::Transfer,
     );
 }
 
@@ -419,15 +430,25 @@ fn company_news(ctx: &mut SimContext, facility: i32, percent: i32) {
 fn pay_reward(ctx: &mut SimContext, node: i32, reward: i64) -> (i64, i32) {
     let nodes = ctx.services.get::<NodeTable>();
     let continent = nodes.continent[node as usize];
-    let mut paid = take_households(&mut ctx.world, nodes, node, reward);
+    let player = Account::Player(continent);
+    let mut paid = transfer(
+        &mut ctx.world,
+        Account::Households(node),
+        player,
+        reward,
+        TransferKind::Purchase,
+    );
     let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
     if nation >= 0 && paid < reward {
-        let bank = ctx.world.get_mut::<BankState>();
-        let more = (reward - paid).min(bank.spendable(nation as usize));
-        bank.reserve[nation as usize] -= more;
-        paid += more;
+        let budget = ctx.world.get::<BankState>().spendable(nation as usize);
+        paid += transfer(
+            &mut ctx.world,
+            Account::BankReserve(nation),
+            player,
+            (reward - paid).min(budget),
+            TransferKind::Purchase,
+        );
     }
-    ctx.world.get_mut::<PlayerState>().coins[continent as usize] += paid;
     (paid, continent)
 }
 
@@ -476,18 +497,24 @@ fn dividend(ctx: &mut SimContext, facility: i32, per_share: i64) -> (i64, i32) {
     let node = ctx.world.get::<FacilityTable>().node[f];
     let group = ctx.world.get::<FacilityTable>().group[f];
     let continent = ctx.services.get::<NodeTable>().continent[node as usize];
-    let due = held * per_share;
-    let facilities = ctx.world.get_mut::<FacilityTable>();
-    let from_facility = due.min(facilities.cash[f].max(0));
-    facilities.cash[f] -= from_facility;
-    let mut paid = from_facility;
+    let due = held.saturating_mul(per_share);
+    let player = Account::Player(continent);
+    let mut paid = transfer(
+        &mut ctx.world,
+        Account::Facility(facility),
+        player,
+        due,
+        TransferKind::Dividend,
+    );
     if group >= 0 {
-        let cash = &mut ctx.world.get_mut::<GroupTable>().cash[group as usize];
-        let from_group = (due - paid).min((*cash).max(0));
-        *cash -= from_group;
-        paid += from_group;
+        paid += transfer(
+            &mut ctx.world,
+            Account::Group(group),
+            player,
+            due - paid,
+            TransferKind::Dividend,
+        );
     }
-    ctx.world.get_mut::<PlayerState>().coins[continent as usize] += paid;
     (paid, continent)
 }
 
@@ -502,19 +529,20 @@ fn coupon(ctx: &mut SimContext, issuer: i32, percent: i32) -> (i64, i32) {
         ctx.world.get::<GroupTable>().node[issuer as usize]
     };
     let continent = nodes.continent[node as usize];
-    let due = face * i64::from(percent) / 100;
-    let paid = if issuer < 0 {
-        let bank = ctx.world.get_mut::<BankState>();
-        let paid = due.min(bank.spendable(!issuer as usize));
-        bank.reserve[!issuer as usize] -= paid;
-        paid
+    let due = (i128::from(face) * i128::from(percent) / 100).clamp(0, i128::from(i64::MAX)) as i64;
+    let (payer, due) = if issuer < 0 {
+        let budget = ctx.world.get::<BankState>().spendable(!issuer as usize);
+        (Account::BankReserve(!issuer), due.min(budget))
     } else {
-        let cash = &mut ctx.world.get_mut::<GroupTable>().cash[issuer as usize];
-        let paid = due.min((*cash).max(0));
-        *cash -= paid;
-        paid
+        (Account::Group(issuer), due)
     };
-    ctx.world.get_mut::<PlayerState>().coins[continent as usize] += paid;
+    let paid = transfer(
+        &mut ctx.world,
+        payer,
+        Account::Player(continent),
+        due,
+        TransferKind::Interest,
+    );
     (paid, continent)
 }
 

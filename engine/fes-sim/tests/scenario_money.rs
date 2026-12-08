@@ -9,6 +9,7 @@ use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::economy::HouseholdCash;
 use fes_sim::scenario::{ScenarioDef, Trigger};
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{CommandResult, SimEventRecord as E, Simulation, SimulationBuilder};
 
@@ -108,6 +109,25 @@ fn a_contract_reward_is_paid_by_someone() {
     });
     let paid = paid.expect("delivered");
     assert!(paid > 0 && paid < 1_000_000_000_000_000, "paid {paid}");
+    let node = sim
+        .context()
+        .services
+        .get::<NodeTable>()
+        .try_find(START)
+        .unwrap()
+        .0;
+    let continent = sim.context().services.get::<NodeTable>().continent[node as usize];
+    let recorded: i64 = sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|record| {
+            record.payee == Account::Player(continent) && record.kind == TransferKind::Purchase
+        })
+        .map(|record| record.amount)
+        .sum();
+    assert_eq!(recorded, paid);
     assert!(min_household_cash(&sim) >= 0);
     assert_conserved(&sim, "reward");
 }

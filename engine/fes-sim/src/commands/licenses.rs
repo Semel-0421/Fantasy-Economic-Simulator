@@ -2,22 +2,23 @@
 //! `LobbyCommand`).
 use super::facility::player_company;
 use super::support::{
-    change_local_coins, fail, known_good, local_coins, local_continent, needs_license, nodes,
-    player, player_nation_node, port_check,
+    fail, known_good, local_coins, local_continent, needs_license, nodes, player,
+    player_nation_node, port_check,
 };
-use crate::agents::banks::BankState;
 use crate::agents::groups::{GroupTable, GuildMembershipTable};
 use crate::agents::guidance::GuidanceSignal;
 use crate::agents::licenses::{
     LicenseTable, TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL,
 };
-use crate::agents::money_ledger::{pay_households, to_state};
+use crate::agents::money_ledger::state_account;
 use crate::agents::policy::{LobbyEntry, PolicyState};
 use crate::agents::policy_system::scale;
 use crate::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_MINTING};
 use crate::agents::ship::PlayerShip;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::economy::HouseholdCash;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{GoodId, GuidanceAxis, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -142,15 +143,9 @@ impl Command for BuyLicense {
         let nation = player_nation_node(ctx);
         let base = self.good / QualityGrade::COUNT as i32;
         let turn = ctx.turn();
-        change_local_coins(ctx, -price);
-        let n = ctx.services.get::<NodeTable>();
-        to_state(
-            &mut ctx.world,
-            n,
-            ctx.services.get::<NodeBanks>(),
-            nation,
-            price,
-        );
+        let payer = Account::Player(local_continent(ctx) as i32);
+        let payee = state_account(nodes(ctx), ctx.services.get::<NodeBanks>(), nation);
+        transfer(&mut ctx.world, payer, payee, price, TransferKind::Fee);
         let licenses = ctx.world.get_mut::<LicenseTable>();
         licenses.extend(base, nation, turn);
         let expires_turn = licenses
@@ -226,14 +221,9 @@ impl Command for BuyTradeLicense {
         let nation = player_nation_node(ctx);
         let price = self.price(ctx);
         let turn = ctx.turn();
-        change_local_coins(ctx, -price);
-        to_state(
-            &mut ctx.world,
-            ctx.services.get::<NodeTable>(),
-            ctx.services.get::<NodeBanks>(),
-            nation,
-            price,
-        );
+        let payer = Account::Player(local_continent(ctx) as i32);
+        let payee = state_account(nodes(ctx), ctx.services.get::<NodeBanks>(), nation);
+        transfer(&mut ctx.world, payer, payee, price, TransferKind::Fee);
         ctx.world
             .get_mut::<LicenseTable>()
             .extend(self.kind, nation, turn);
@@ -263,8 +253,13 @@ impl Command for BuyShip {
         let price = ctx.services.database.config.ship_price;
         let node = player(ctx).node;
         let continent = local_continent(ctx) as i32;
-        change_local_coins(ctx, -price);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), node, price);
+        transfer(
+            &mut ctx.world,
+            Account::Player(continent),
+            Account::Households(node),
+            price,
+            TransferKind::Purchase,
+        );
         let ship = ctx.world.get_mut::<PlayerShip>();
         ship.owned = true;
         ship.bought_continent = continent;
@@ -281,24 +276,32 @@ impl Command for SellShip {
         if let Some(e) = port_check(ctx) {
             return fail(e);
         }
-        if ctx.world.get::<PlayerShip>().available_at(player(ctx).node) {
-            CommandResult::Ok
-        } else {
-            fail("The ship is not docked here.")
+        let node = player(ctx).node;
+        if !ctx.world.get::<PlayerShip>().available_at(node) {
+            return fail("The ship is not docked here.");
         }
+        let config = &ctx.services.database.config;
+        let value = config.ship_resale_share.mul_int(config.ship_price);
+        let household = Account::Households(node).node(&ctx.world) as usize;
+        if ctx.world.get::<HouseholdCash>().cash[household] < value {
+            return fail("The local households cannot afford the ship.");
+        }
+        CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
         let config = &ctx.services.database.config;
         let value = config.ship_resale_share.mul_int(config.ship_price);
         let node = player(ctx).node;
-        change_local_coins(ctx, value);
-        pay_households(
+        let continent = local_continent(ctx) as i32;
+        let moved = transfer(
             &mut ctx.world,
-            ctx.services.get::<NodeTable>(),
-            node,
-            -value,
+            Account::Households(node),
+            Account::Player(continent),
+            value,
+            TransferKind::Purchase,
         );
+        debug_assert_eq!(moved, value);
         let ship = ctx.world.get_mut::<PlayerShip>();
         ship.owned = false;
         ship.docked_at = -1;
@@ -373,8 +376,14 @@ impl Command for Lobby {
             .services
             .get::<NodeBanks>()
             .nation_index(nodes(ctx), self.nation);
-        change_local_coins(ctx, -self.amount);
-        ctx.world.get_mut::<BankState>().reserve[nation as usize] += self.amount;
+        let payer = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::BankReserve(nation),
+            self.amount,
+            TransferKind::Fee,
+        );
         let group = player_company(ctx.world.get::<GroupTable>());
         ctx.world
             .get_mut::<PolicyState>()

@@ -1,18 +1,17 @@
 //! Guilds, land and roads (C# `Guilds.cs`, `Land.cs` and `Roads.cs` commands).
 use super::facility::coins_at;
 use super::support::{
-    change_local_coins, fail, known_good, load_capacity, local_coins, nodes, player,
+    fail, known_good, load_capacity, local_coins, local_continent, nodes, player,
 };
 use super::travel::find_route;
 use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
-use crate::agents::money_ledger::pay_households;
-use crate::agents::player::PlayerState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
 use crate::world::{NodeTable, RoadState, RouteTable};
 use fes_core::RouteTerrain;
@@ -86,8 +85,14 @@ impl Command for JoinGuild {
     fn apply(&self, ctx: &mut SimContext) {
         let fee = ctx.services.database.config.guild_fee;
         let turn = ctx.turn();
-        change_local_coins(ctx, -fee);
-        ctx.world.get_mut::<GroupTable>().cash[self.guild as usize] += fee;
+        let payer = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Group(self.guild),
+            fee,
+            TransferKind::Fee,
+        );
         let m = ctx.world.get_mut::<GuildMembershipTable>();
         m.extend(self.guild, turn);
         let expires_turn = m.find(self.guild).map_or(0, |r| m.expires_turn[r]);
@@ -193,11 +198,6 @@ fn plot_price(ctx: &SimContext, node: i32) -> i64 {
     )
 }
 
-fn change_coins_at(ctx: &mut SimContext, node: i32, delta: i64) {
-    let c = ctx.services.get::<NodeTable>().continent[node as usize] as usize;
-    ctx.world.get_mut::<PlayerState>().coins[c] += delta;
-}
-
 /// Buys a plot from the households where the player stands (C# `BuyPlotCommand`, DEC-128).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuyPlot;
@@ -221,8 +221,14 @@ impl Command for BuyPlot {
     fn apply(&self, ctx: &mut SimContext) {
         let n = player(ctx).node;
         let price = plot_price(ctx, n);
-        change_coins_at(ctx, n, -price);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), n, price);
+        let payer = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Households(n),
+            price,
+            TransferKind::Purchase,
+        );
         ctx.world.get_mut::<LandState>().player_plots[n as usize] += 1;
     }
 }
@@ -251,8 +257,14 @@ impl Command for SellPlot {
     fn apply(&self, ctx: &mut SimContext) {
         let n = player(ctx).node;
         let price = plot_price(ctx, n);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), n, -price);
-        change_coins_at(ctx, n, price);
+        let payee = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            Account::Households(n),
+            payee,
+            price,
+            TransferKind::Purchase,
+        );
         ctx.world.get_mut::<LandState>().player_plots[n as usize] -= 1;
     }
 }
@@ -312,8 +324,14 @@ impl Command for BuildRoad {
         }
         let back = find_route(routes, self.destination, node);
         let cost = Self::cost(ctx, route as usize);
-        change_local_coins(ctx, -cost);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), node, cost);
+        let payer = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Households(node),
+            cost,
+            TransferKind::Purchase,
+        );
         let done = ctx.turn() + ctx.services.database.config.road_build_weeks;
         let roads = ctx.world.get_mut::<RoadState>();
         roads.build_done_turn[route as usize] = done;

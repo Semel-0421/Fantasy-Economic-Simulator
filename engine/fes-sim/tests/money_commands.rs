@@ -10,7 +10,6 @@ use fes_sim::agents::cargo::PLAYER_CART;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::groups::{GroupTable, KIND_GUILD};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
-use fes_sim::agents::money_ledger::pay_households;
 use fes_sim::agents::policy_system::POLICY_TOLLS;
 use fes_sim::agents::production::bankruptcy::restart_facility;
 use fes_sim::agents::{BankState, CargoTable, IncomeTaxState, PlayerState, PurseState};
@@ -21,8 +20,14 @@ use fes_sim::commands::places::{BuildRoad, JoinGuild};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation, System, TurnReport};
+
+fn pay_households(world: &mut fes_sim::WorldState, _nodes: &NodeTable, node: i32, coins: i64) {
+    let at = Account::Households(node).node(world) as usize;
+    world.get_mut::<fes_sim::economy::HouseholdCash>().cash[at] += coins;
+}
 
 const CITY: &str = "aur_n1_r1_c1";
 

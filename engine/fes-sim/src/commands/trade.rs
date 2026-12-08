@@ -1,6 +1,6 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
-    change_local_coins, fail, known_good, load_capacity, local_coins, needs_license, nodes, player,
+    fail, known_good, load_capacity, local_coins, local_continent, needs_license, nodes, player,
     site_check, withdrawable,
 };
 use crate::agents::bank_seizure::trader_offer;
@@ -12,6 +12,7 @@ use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::WorldLevel;
 
@@ -142,20 +143,43 @@ impl Command for BuyGoods {
         let node = player(ctx).node;
         let price = ctx.world.get::<MarketStore>().price[cell];
         let cost = i64::from(filled) * i64::from(price);
-        let from_coins = cost.min(local_coins(ctx));
-        change_local_coins(ctx, -from_coins);
+        let player = Account::Player(local_continent(ctx) as i32);
+        let traders = Account::Float(ctx.world.get::<PurseState>().node_float[node as usize]);
+        let from_coins = transfer(
+            &mut ctx.world,
+            player,
+            traders,
+            cost,
+            TransferKind::Purchase,
+        );
         if cost > from_coins {
             let nation = ctx
                 .services
                 .get::<NodeBanks>()
                 .branch_nation(nodes(ctx), node) as usize;
-            let bank = ctx.world.get_mut::<BankState>();
-            bank.player_deposit[nation] -= cost - from_coins;
-            bank.reserve[nation] -= cost - from_coins;
+            let paid = transfer(
+                &mut ctx.world,
+                Account::BankReserve(nation as i32),
+                traders,
+                cost - from_coins,
+                TransferKind::Purchase,
+            );
+            ctx.world.get_mut::<BankState>().player_deposit[nation] -= paid;
             let turn = ctx.turn();
             ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
         }
-        ctx.world.get_mut::<PurseState>().change_float(node, cost);
+        let turn = ctx.turn();
+        record_goods(
+            &mut ctx.world,
+            GoodsRecord {
+                seller: traders,
+                buyer: player,
+                good: self.good,
+                qty: i64::from(filled),
+                value: cost,
+                turn,
+            },
+        );
         ctx.world
             .get_mut::<CargoTable>()
             .change(PLAYER_CART, self.good, filled);
@@ -272,8 +296,15 @@ impl Command for SellGoods {
             .iter()
             .map(|&(n, p)| i64::from(n) * i64::from(p))
             .sum();
-        change_local_coins(ctx, paid);
-        ctx.world.get_mut::<PurseState>().change_float(node, -paid);
+        let player = Account::Player(local_continent(ctx) as i32);
+        let traders = Account::Float(ctx.world.get::<PurseState>().node_float[node as usize]);
+        transfer(
+            &mut ctx.world,
+            traders,
+            player,
+            paid,
+            TransferKind::Purchase,
+        );
         ctx.world
             .get_mut::<CargoTable>()
             .change(PLAYER_CART, self.good, -filled);
@@ -282,6 +313,17 @@ impl Command for SellGoods {
         // One trade per price paid; a sale that filled nothing still reports the best offer.
         let shown = if filled == 0 { &parts[..1] } else { &parts[..] };
         for &(part, price) in shown.iter().filter(|p| p.0 > 0 || filled == 0) {
+            record_goods(
+                &mut ctx.world,
+                GoodsRecord {
+                    seller: player,
+                    buyer: traders,
+                    good: self.good,
+                    qty: i64::from(part),
+                    value: i64::from(price) * i64::from(part),
+                    turn,
+                },
+            );
             ctx.events.publish(GoodsTraded {
                 market: node,
                 good: self.good,

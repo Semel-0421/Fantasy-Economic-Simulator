@@ -1,7 +1,7 @@
 //! Shares, venture shares and short sales (C# `Shares.cs`, `Ventures.cs` and `Shorts.cs`
 //! commands; DEC-129, DEC-130, DEC-132, DEC-133).
 use super::facility::coins_at;
-use super::support::{fail, nodes, player, refs};
+use super::support::{fail, local_continent, nodes, player, refs};
 use crate::agents::asset_prices::{
     households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
     PLAYER_HOLDER,
@@ -11,8 +11,7 @@ use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
-use crate::agents::money_ledger::pay_nation_households;
-use crate::agents::player::PlayerState;
+use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
@@ -20,17 +19,12 @@ use crate::agents::shorts::{buy_back, short_bank, short_households, short_price,
 use crate::agents::ventures::household_shares;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 
 /// C# `AssetMarketKind` values a short licence names.
 pub const MARKET_STOCK: u8 = 0;
 pub const MARKET_VENTURE: u8 = 2;
-
-fn change_local(ctx: &mut SimContext, delta: i64) {
-    let node = player(ctx).node;
-    let c = ctx.services.get::<NodeTable>().continent[node as usize] as usize;
-    ctx.world.get_mut::<PlayerState>().coins[c] += delta;
-}
 
 /// C# `ShortRules.Market`: the asset market an asset trades on.
 pub fn short_market(world: &WorldState, r: Refs, venture: bool, asset: i32) -> i32 {
@@ -130,9 +124,15 @@ impl Command for BuyShare {
 
     fn apply(&self, ctx: &mut SimContext) {
         let cost = share_cost(ctx, self.facility, self.count);
-        change_local(ctx, -cost);
+        let payer = Account::Player(local_continent(ctx) as i32);
         let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        ctx.world.get_mut::<GroupTable>().cash[group as usize] += cost;
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Group(group),
+            cost,
+            TransferKind::ShareIssue,
+        );
         ctx.world
             .get_mut::<ShareTable>()
             .add(self.facility, PLAYER_HOLDER, self.count);
@@ -175,9 +175,15 @@ impl Command for SellShare {
 
     fn apply(&self, ctx: &mut SimContext) {
         let value = share_cost(ctx, self.facility, self.count);
-        change_local(ctx, value);
+        let payee = Account::Player(local_continent(ctx) as i32);
         let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        ctx.world.get_mut::<GroupTable>().cash[group as usize] -= value;
+        transfer(
+            &mut ctx.world,
+            Account::Group(group),
+            payee,
+            value,
+            TransferKind::Transfer,
+        );
         ctx.world
             .get_mut::<ShareTable>()
             .add(self.facility, PLAYER_HOLDER, -self.count);
@@ -229,9 +235,18 @@ impl Command for BuyVentureShare {
 
     fn apply(&self, ctx: &mut SimContext) {
         let cost = self.cost(ctx);
-        change_local(ctx, -cost);
+        let payer = Account::Player(local_continent(ctx) as i32);
         let nation = short_households(&ctx.world, refs(ctx), true, self.venture);
-        pay_nation_households(&mut ctx.world, nation, cost);
+        let paid = transfer_to_nation_households(
+            &mut ctx.world,
+            nation,
+            payer,
+            cost,
+            TransferKind::Transfer,
+        );
+        if paid != cost {
+            return;
+        }
         ctx.world.get_mut::<VentureTable>().player_shares[self.venture as usize] += self.count;
         traded(ctx, true, self.venture);
     }
@@ -263,7 +278,7 @@ impl Command for SellVentureShare {
     fn apply(&self, ctx: &mut SimContext) {
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
-        let raised = {
+        {
             let r = Refs {
                 db: &ctx.services.database,
                 nodes: ctx.services.get::<NodeTable>(),
@@ -276,10 +291,9 @@ impl Command for SellVentureShare {
                 turn,
                 self.venture as usize,
                 self.count,
-            )
+            );
         };
         *ctx.services.get_mut::<BondOffers>() = offers;
-        change_local(ctx, raised);
         traded(ctx, true, self.venture);
     }
 }
@@ -346,8 +360,14 @@ impl Command for BuyShortLicence {
             return;
         };
         let fee = ctx.services.database.config.short_licence_fee;
-        change_local(ctx, -fee);
-        ctx.world.get_mut::<BankState>().reserve[bank] += fee;
+        let payer = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::BankReserve(bank as i32),
+            fee,
+            TransferKind::Fee,
+        );
         ctx.world.get_mut::<ShortLicences>().licensed[market] = 1;
     }
 }
@@ -431,19 +451,20 @@ impl Command for SellShort {
             &ctx.services.database.config,
             turn,
             households,
-            i64::from(self.count) * price,
+            (
+                Account::BankReserve(bank),
+                i64::from(self.count) * price,
+                price,
+            ),
+            TransferKind::Transfer,
         );
         *ctx.services.get_mut::<BondOffers>() = offers;
         let sold = (taken / price) as i32;
-        if taken > i64::from(sold) * price {
-            pay_nation_households(&mut ctx.world, households, taken - i64::from(sold) * price);
-        }
         if sold <= 0 {
             return;
         }
         let state = ctx.world.get_mut::<BankState>();
-        state.player_deposit[bank as usize] += i64::from(sold) * price;
-        state.reserve[bank as usize] += i64::from(sold) * price;
+        state.player_deposit[bank as usize] += taken;
         if !self.venture {
             ctx.world
                 .get_mut::<ShareTable>()
@@ -513,7 +534,7 @@ impl Command for CoverShort {
             self.venture,
             self.asset,
             self.count,
-            true,
+            false,
         );
     }
 }

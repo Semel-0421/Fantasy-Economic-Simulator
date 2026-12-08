@@ -13,12 +13,14 @@ pub use rules::{Opening, ScenarioRules};
 pub use script::{ScenarioContract, Script};
 pub use statement::{StatementCosts, StatementLedger, StatementView};
 
-use crate::agents::money_ledger::{pay_households, take_households};
 use crate::agents::player::PlayerState;
 use crate::agents::policy::PolicyState;
 use crate::context::SimContext;
+use crate::economy::HouseholdCash;
 use crate::event_record::SimEventRecord;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
+use std::collections::HashSet;
 
 /// The scenario state a running simulation keeps beside the world (never saved: scenarios do not
 /// save, spec 9.2).
@@ -80,35 +82,72 @@ impl ScenarioRun {
     }
 }
 
-/// Moves the player to the start node with exactly the start coins; households give or take the
-/// difference so the world's money stays the same (taking only what they hold).
+/// Moves the player with exactly the requested start coins when local households can fund them.
 pub(crate) fn place_player(ctx: &mut SimContext, at: i32, start_coins: i64) -> Result<(), String> {
+    if start_coins < 0 {
+        return Err("The player's start coins must be nonnegative.".into());
+    }
     let nodes = ctx.services.get::<NodeTable>();
-    let continents = ctx.world.get::<PlayerState>().coins.len();
-    for c in 0..continents {
-        let held = ctx.world.get::<PlayerState>().coins[c];
-        let home = (0..nodes.count() as i32).find(|&n| nodes.continent[n as usize] as usize == c);
-        if let (true, Some(home)) = (held != 0, home) {
-            pay_households(&mut ctx.world, nodes, home, held);
-            ctx.world.get_mut::<PlayerState>().coins[c] = 0;
-        }
-    }
+    let world = &mut ctx.world;
     let local = nodes.continent[at as usize];
+    let player = world.get::<PlayerState>();
+    let returns: Vec<_> = player
+        .coins
+        .iter()
+        .enumerate()
+        .filter_map(|(c, &cash)| {
+            let home = (0..nodes.count() as i32)
+                .find(|&node| nodes.continent[node as usize] as usize == c)?;
+            (cash > 0).then(|| (c as i32, world.household_account_node(home), cash))
+        })
+        .collect();
     // The start node's households first, then the rest of the continent's, in node order.
-    let mut taken = take_households(&mut ctx.world, nodes, at, start_coins);
-    for n in (0..nodes.count() as i32).filter(|&n| nodes.continent[n as usize] == local) {
-        taken += take_households(&mut ctx.world, nodes, n, start_coins - taken);
-    }
-    if taken < start_coins {
-        pay_households(&mut ctx.world, nodes, at, taken);
+    let mut seen = HashSet::new();
+    let donors: Vec<_> = std::iter::once(at)
+        .chain((0..nodes.count() as i32).filter(|&node| nodes.continent[node as usize] == local))
+        .map(|node| world.household_account_node(node))
+        .filter(|&node| seen.insert(node))
+        .collect();
+    let local_return = returns.iter().find(|&&(c, _, _)| c == local);
+    let cash = &world.get::<HouseholdCash>().cash;
+    let available: i128 = donors
+        .iter()
+        .map(|&node| {
+            let refund = local_return
+                .filter(|&&(_, home, _)| home == node)
+                .map_or(0, |&(_, _, coins)| coins);
+            (i128::from(cash[node as usize]) + i128::from(refund)).max(0)
+        })
+        .sum();
+    if available < i128::from(start_coins) {
         return Err(format!(
             "The households of the start continent hold less than {} coins.",
             start_coins
         ));
     }
-    let p = ctx.world.get_mut::<PlayerState>();
-    p.node = at;
-    p.coins[local as usize] = start_coins;
+    for (continent, home, cash) in returns {
+        transfer(
+            world,
+            Account::Player(continent),
+            Account::Households(home),
+            cash,
+            TransferKind::Transfer,
+        );
+    }
+    let mut left = start_coins;
+    for node in donors {
+        if left == 0 {
+            break;
+        }
+        left -= transfer(
+            world,
+            Account::Households(node),
+            Account::Player(local),
+            left,
+            TransferKind::Transfer,
+        );
+    }
+    world.get_mut::<PlayerState>().node = at;
     Ok(())
 }
 
@@ -129,4 +168,59 @@ fn license_goods(ctx: &mut SimContext, list: &[LicensedGood]) -> Result<(), Stri
         policy.licensed[row] = 1;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SimulationBuilder;
+    use fes_core::testing::free_data_dir;
+    use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+    #[test]
+    fn arrival_moves_existing_coins_and_refuses_insufficient_funding_atomically() {
+        let source = FileDataSource::new(free_data_dir());
+        let mut db = GameDatabase::load(&source).unwrap();
+        db.config.world_prehistory_weeks = 0;
+        let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        let local_home = ctx.world.household_account_node(0) as usize;
+        ctx.world.get_mut::<HouseholdCash>().cash.fill(0);
+        ctx.world.get_mut::<HouseholdCash>().cash[local_home] = 2;
+        let player = ctx.world.get_mut::<PlayerState>();
+        player.coins.fill(0);
+        player.coins[0] = 1;
+        let before = player.clone();
+        ctx.world.journal.clear();
+
+        assert!(place_player(ctx, 0, 4).is_err());
+        assert_eq!(ctx.world.get::<PlayerState>(), &before);
+        assert_eq!(ctx.world.get::<HouseholdCash>().cash[local_home], 2);
+        assert!(ctx.world.journal.records().is_empty());
+
+        place_player(ctx, 0, 3).unwrap();
+        assert_eq!(ctx.world.get::<PlayerState>().coins[0], 3);
+        assert_eq!(ctx.world.get::<HouseholdCash>().cash[local_home], 0);
+        let [returned, funded] = ctx.world.journal.records() else {
+            panic!("expected one wallet refund and one arrival transfer");
+        };
+        let local = Account::Households(local_home as i32);
+        assert_eq!(
+            (
+                returned.payer,
+                returned.payee,
+                returned.amount,
+                returned.kind
+            ),
+            (Account::Player(0), local, 1, TransferKind::Transfer)
+        );
+        assert_eq!(
+            (funded.payer, funded.payee, funded.amount, funded.kind),
+            (local, Account::Player(0), 3, TransferKind::Transfer)
+        );
+    }
 }

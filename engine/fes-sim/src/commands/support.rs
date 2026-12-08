@@ -50,12 +50,6 @@ pub fn local_coins(ctx: &SimContext) -> i64 {
     player(ctx).coins[local_continent(ctx)]
 }
 
-/// Adds `delta` to the player's local coins.
-pub fn change_local_coins(ctx: &mut SimContext, delta: i64) {
-    let c = local_continent(ctx);
-    ctx.world.get_mut::<PlayerState>().coins[c] += delta;
-}
-
 /// C# `PlayerBank.Branch`: the nation of the branch the player stands at.
 pub fn branch(ctx: &SimContext) -> Result<usize, &'static str> {
     let p = player(ctx);

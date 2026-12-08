@@ -1,7 +1,6 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
-    branch, change_local_coins, fail, is_at, local_coins, local_continent, nodes, player, refs,
-    run_cap, short_margin,
+    branch, fail, is_at, local_coins, local_continent, nodes, player, refs, run_cap, short_margin,
 };
 use crate::agents::balance_sheet::credit_limit;
 use crate::agents::bank_system::{interest, LoanRepaid};
@@ -11,6 +10,7 @@ use crate::agents::finance::FinanceState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::Fx;
 
@@ -103,10 +103,26 @@ impl Command for BankTransfer {
 
     fn apply(&self, ctx: &mut SimContext) {
         let Ok(nation) = branch(ctx) else { return };
-        change_local_coins(ctx, -self.amount);
-        let bank = ctx.world.get_mut::<BankState>();
-        bank.player_deposit[nation] += self.amount;
-        bank.reserve[nation] += self.amount;
+        let player = Account::Player(local_continent(ctx) as i32);
+        let reserve = Account::BankReserve(nation as i32);
+        let change = if self.amount > 0 {
+            transfer(
+                &mut ctx.world,
+                player,
+                reserve,
+                self.amount,
+                TransferKind::Deposit,
+            )
+        } else {
+            -transfer(
+                &mut ctx.world,
+                reserve,
+                player,
+                -self.amount,
+                TransferKind::Withdraw,
+            )
+        };
+        ctx.world.get_mut::<BankState>().player_deposit[nation] += change;
         if self.amount < 0 {
             let turn = ctx.turn();
             ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
@@ -175,13 +191,23 @@ impl Command for Exchange {
 
     fn apply(&self, ctx: &mut SimContext) {
         let (received, fee) = self.quote(ctx);
-        let (from, to) = (self.from_continent as usize, self.to_continent as usize);
-        let p = ctx.world.get_mut::<crate::agents::player::PlayerState>();
-        p.coins[from] -= self.amount;
-        p.coins[to] += received;
-        let bank = ctx.world.get_mut::<BankState>();
-        bank.international_reserve[from] += self.amount;
-        bank.international_reserve[to] -= received;
+        let (from, to) = (self.from_continent, self.to_continent);
+        let first = ctx.world.journal.records().len();
+        transfer(
+            &mut ctx.world,
+            Account::Player(from),
+            Account::InternationalReserve(from),
+            self.amount,
+            TransferKind::Transfer,
+        );
+        let received = transfer(
+            &mut ctx.world,
+            Account::InternationalReserve(to),
+            Account::Player(to),
+            received,
+            TransferKind::Transfer,
+        );
+        ctx.world.journal.link_foreign(from, to, first);
         ctx.events.publish(CoinsExchanged {
             from_continent: self.from_continent,
             to_continent: self.to_continent,
@@ -231,8 +257,14 @@ impl Command for TakeLoan {
         let rate = Fx::from_raw(ctx.world.get::<FinanceState>().loan_rate[nation]);
         let balance = self.amount + interest(rate, self.amount, term);
         let weekly = (balance + i64::from(term) - 1) / i64::from(term);
-        ctx.world.get_mut::<BankState>().reserve[nation] -= self.amount;
-        change_local_coins(ctx, self.amount);
+        let player = Account::Player(local_continent(ctx) as i32);
+        transfer(
+            &mut ctx.world,
+            Account::BankReserve(nation as i32),
+            player,
+            self.amount,
+            TransferKind::Loan,
+        );
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.nation.push(nation as i32);
         loans.balance.push(balance);
@@ -279,8 +311,15 @@ impl Command for RepayLoan {
         let Some(r) = find_loan(ctx.world.get::<LoanTable>(), nation) else {
             return;
         };
-        let paid = self.amount.min(ctx.world.get::<LoanTable>().balance[r]);
-        change_local_coins(ctx, -paid);
+        let want = self.amount.min(ctx.world.get::<LoanTable>().balance[r]);
+        let player = Account::Player(local_continent(ctx) as i32);
+        let paid = transfer(
+            &mut ctx.world,
+            player,
+            Account::BankReserve(nation as i32),
+            want,
+            TransferKind::Repay,
+        );
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.balance[r] -= paid;
         loans.due[r] = (loans.due[r] - paid).max(0);
@@ -288,7 +327,6 @@ impl Command for RepayLoan {
             loans.overdue_weeks[r] = 0;
         }
         let left = loans.balance[r];
-        ctx.world.get_mut::<BankState>().reserve[nation] += paid;
         if left > 0 {
             return;
         }

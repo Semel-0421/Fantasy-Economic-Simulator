@@ -10,6 +10,7 @@ use fes_sim::agents::{
     AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, PurseState,
 };
 use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
 
@@ -45,6 +46,19 @@ fn residual_money(sim: &Simulation, continent: usize) -> i64 {
             .sum::<i64>()
 }
 
+fn opening_journal(sim: &Simulation) -> Vec<i64> {
+    let world = sim.world();
+    let nodes = sim.context().services.get::<NodeTable>();
+    let mut totals = vec![0; common::continent_count(sim)];
+    for record in world.journal.records() {
+        assert_eq!(record.payer, Account::Genesis);
+        assert_eq!(record.kind, TransferKind::Seeding);
+        let continent = nodes.continent[record.payee.node(world) as usize] as usize;
+        totals[continent] += record.amount;
+    }
+    totals
+}
+
 #[test]
 fn money_supply_unchanged_by_seeding() {
     let sim = sized(&[]);
@@ -70,7 +84,7 @@ fn money_supply_unchanged_by_seeding() {
     let purses = w.get::<PurseState>();
     let bank = w.get::<BankState>();
     let hh = w.get::<HouseholdCash>();
-    for c in 0..common::continent_count(&sim) {
+    for (c, opening) in opening_journal(&sim).into_iter().enumerate() {
         let at = |n: i32| nodes.continent[n as usize] as usize == c;
         let facility: i64 = (0..fs.count())
             .filter(|&f| at(fs.node[f]))
@@ -106,6 +120,7 @@ fn money_supply_unchanged_by_seeding() {
         let total = common::continent_money(&sim, c);
         println!("continent {c}: facility={facility}, nobles={noble}, merchants={merchant}, groups={group}, floats={float}, households={household}, bank={bank_coins}, player={player}, stock_value={stock}, total={total}");
         assert_eq!(total, db.config.initial_coin_supply);
+        assert_eq!(opening, total);
         assert_eq!(
             w.get::<CurrencyState>().coin_supply[c],
             db.config.initial_coin_supply
@@ -170,13 +185,23 @@ fn noble_purses_start_funded() {
     assert_eq!(config.start_noble_purse_weeks, 52);
     for n in 0..nodes.count() {
         let income = Fx::mul_int_raw(hh.population[n], hh.income_per_head[n]);
+        let amount = config.tax_household.mul_int(income);
+        let payer = Account::Player(nodes.continent[n]);
+        transfer(
+            &mut oracle.context_mut().world,
+            Account::Genesis,
+            payer,
+            amount,
+            TransferKind::Seeding,
+        );
         collect_tax(
             &mut oracle.context_mut().world,
             nodes,
             banks,
             config,
             n as i32,
-            config.tax_household.mul_int(income),
+            payer,
+            amount,
         );
     }
     let expected = oracle.world().get::<NobleState>();

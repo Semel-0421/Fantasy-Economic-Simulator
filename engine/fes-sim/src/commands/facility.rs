@@ -1,8 +1,7 @@
 //! The player's facilities (C# `FacilityCommands.cs`, `ExpandFacilityCommand`,
 //! `RepurposeFacilityCommand`).
-use super::support::{fail, is_at, local_coins, nodes, player, refs, site_check};
+use super::support::{fail, is_at, local_coins, local_continent, nodes, player, refs, site_check};
 use crate::agents::asset_prices::asking_price;
-use crate::agents::banks::BankState;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
@@ -13,11 +12,10 @@ use crate::agents::investment::{
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
-use crate::agents::money_ledger::pay_households;
-use crate::agents::player::PlayerState;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
 
@@ -33,9 +31,8 @@ pub fn coins_at(ctx: &SimContext, node: i32) -> i64 {
     player(ctx).coins[nodes(ctx).continent[node as usize] as usize]
 }
 
-fn change_coins_at(ctx: &mut SimContext, node: i32, delta: i64) {
-    let c = ctx.services.get::<NodeTable>().continent[node as usize] as usize;
-    ctx.world.get_mut::<PlayerState>().coins[c] += delta;
+fn player_at(ctx: &SimContext, node: i32) -> Account {
+    Account::Player(nodes(ctx).continent[node as usize])
 }
 
 /// C# `GroupTable.PlayerCompany`.
@@ -86,12 +83,29 @@ impl Command for MoveFacilityCash {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        super::support::change_local_coins(ctx, -self.amount);
+        let player = Account::Player(local_continent(ctx) as i32);
+        let facility = Account::Facility(self.facility);
+        let capital = if self.amount > 0 {
+            transfer(
+                &mut ctx.world,
+                player,
+                facility,
+                self.amount,
+                TransferKind::Transfer,
+            )
+        } else {
+            -transfer(
+                &mut ctx.world,
+                facility,
+                player,
+                -self.amount,
+                TransferKind::Transfer,
+            )
+        };
         let f = self.facility as usize;
-        ctx.world.get_mut::<FacilityTable>().cash[f] += self.amount;
         ctx.world
             .get_mut::<IncomeTaxState>()
-            .move_facility_capital(f, self.amount);
+            .move_facility_capital(f, capital);
     }
 }
 
@@ -171,30 +185,37 @@ impl Command for BuyFacility {
     fn apply(&self, ctx: &mut SimContext) {
         let f = self.facility as usize;
         let node = ctx.world.get::<FacilityTable>().node[f];
-        change_coins_at(ctx, node, -self.price);
+        let payer = player_at(ctx, node);
         // [Draft] The seller repays its bank loan from the price; the bank writes off the rest.
         let mut proceeds = self.price;
         let loans = ctx.world.get::<NpcLoanTable>();
         if let Some(loan) = loans.find(self.facility) {
             let repaid = self.price.min(loans.balance[loan]);
-            let nation = loans.nation[loan] as usize;
-            ctx.world.get_mut::<BankState>().reserve[nation] += repaid;
-            proceeds -= repaid;
+            let nation = loans.nation[loan];
+            proceeds -= transfer(
+                &mut ctx.world,
+                payer,
+                Account::BankReserve(nation),
+                repaid,
+                TransferKind::Repay,
+            );
             ctx.world
                 .get_mut::<NpcLoanTable>()
                 .remove_row_swap_back(loan);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
-        if seller >= 0 {
-            ctx.world.get_mut::<GroupTable>().cash[seller as usize] += proceeds;
+        let seller = if seller >= 0 {
+            Account::Group(seller)
         } else {
-            pay_households(
-                &mut ctx.world,
-                ctx.services.get::<NodeTable>(),
-                node,
-                proceeds,
-            );
-        }
+            Account::Households(node)
+        };
+        transfer(
+            &mut ctx.world,
+            payer,
+            seller,
+            proceeds,
+            TransferKind::Purchase,
+        );
         let turn = ctx.turn();
         leave_board(&mut ctx.world, &mut ctx.events, turn, f);
         let company = player_company(ctx.world.get::<GroupTable>());
@@ -252,13 +273,17 @@ impl Command for FoundCompany {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        change_coins_at(ctx, self.headquarters, -self.cost);
-        let company = ctx.world.get_mut::<GroupTable>().add(
-            KIND_COMPANY,
-            self.headquarters,
-            -1,
+        let payer = player_at(ctx, self.headquarters);
+        let company =
+            ctx.world
+                .get_mut::<GroupTable>()
+                .add(KIND_COMPANY, self.headquarters, -1, 0, true);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Group(company),
             self.cost,
-            true,
+            TransferKind::ShareIssue,
         );
         let facilities = ctx.world.get_mut::<FacilityTable>();
         for f in 0..facilities.count() {
@@ -315,8 +340,14 @@ impl Command for ExpandFacility {
             (t.node[f], t.def_index[f], t.level[f])
         };
         let cost = expansion_cost(&db.facilities[def_index as usize], level, &db.config);
-        change_coins_at(ctx, node, -cost);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), node, cost);
+        let payer = player_at(ctx, node);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Households(node),
+            cost,
+            TransferKind::Purchase,
+        );
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.level[f] += 1;
         let level = facilities.level[f];
@@ -376,8 +407,14 @@ impl Command for RepurposeFacility {
         let f = self.facility as usize;
         let node = ctx.world.get::<FacilityTable>().node[f];
         let cost = repurpose_cost(def, &db.config);
-        change_coins_at(ctx, node, -cost);
-        pay_households(&mut ctx.world, ctx.services.get::<NodeTable>(), node, cost);
+        let payer = player_at(ctx, node);
+        transfer(
+            &mut ctx.world,
+            payer,
+            Account::Households(node),
+            cost,
+            TransferKind::Purchase,
+        );
         ctx.world
             .get_mut::<FacilityTable>()
             .change_use(f, def.index);

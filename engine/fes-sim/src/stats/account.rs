@@ -25,6 +25,7 @@ pub enum Account {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Sector {
+    S2,
     S11,
     S12,
     S13,

@@ -8,7 +8,7 @@ use crate::SimulationBuilder;
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;
-use fes_save::{read_save, RawSection};
+use fes_save::{read_save_borrowed, RawSection, STATISTICS_SECTION_KEY};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -22,6 +22,14 @@ pub struct StepRecord {
     pub label: String,
     pub world_hash: u64,
     pub sections: Vec<RawSection>,
+}
+
+impl StepRecord {
+    fn world_sections(&self) -> impl Iterator<Item = &RawSection> {
+        self.sections
+            .iter()
+            .filter(|s| s.key != STATISTICS_SECTION_KEY)
+    }
 }
 
 /// A recorded turn: the save before it and every step's effect.
@@ -226,13 +234,25 @@ pub fn replay_turn_with(
     configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
 ) -> Result<ReplayReport, SimError> {
     let mut sim = Simulation::load_with(db.clone(), map.clone(), &step.save, configure)?;
-    let (_, sections) = read_save(&step.save)?;
-    let mut expected: BTreeMap<String, RawSection> =
-        sections.into_iter().map(|s| (s.key.clone(), s)).collect();
+    let (_, sections) = read_save_borrowed(&step.save)?;
+    let mut expected: BTreeMap<String, RawSection> = sections
+        .into_iter()
+        .filter(|s| s.key != STATISTICS_SECTION_KEY)
+        .map(|s| {
+            (
+                s.key.clone(),
+                RawSection {
+                    key: s.key,
+                    version: s.version,
+                    bytes: s.bytes.to_vec(),
+                },
+            )
+        })
+        .collect();
     let mut report = ReplayReport::default();
     let mut services = ServiceTracker::new(service_checks());
     for record in &step.records {
-        for s in &record.sections {
+        for s in record.world_sections() {
             expected.insert(s.key.clone(), s.clone());
         }
         let (result, took) = replay_record(&mut sim, record, &expected, ported, &mut services)?;
@@ -259,7 +279,7 @@ fn replay_record(
     ported: &[&str],
     services: &mut ServiceTracker,
 ) -> Result<(StepResult, Option<Duration>), SimError> {
-    let changed: Vec<&str> = record.sections.iter().map(|s| s.key.as_str()).collect();
+    let changed: Vec<&str> = record.world_sections().map(|s| s.key.as_str()).collect();
     let label = record.label.clone();
     let mut took = None;
     let runs_rust = match label.split_once(':') {
@@ -273,13 +293,13 @@ fn replay_record(
             true
         }
         _ if label == "clock" => {
-            sim.ctx.clock_mut().advance();
+            crate::pipeline::finish_turn(&mut sim.ctx);
             true
         }
         _ => return Err(invalid(format!("unknown record label '{label}'"))),
     };
     if !runs_rust {
-        for s in &record.sections {
+        for s in record.world_sections() {
             sim.ctx.world.load_section(s)?;
         }
         services.note(&label, &changed, false);

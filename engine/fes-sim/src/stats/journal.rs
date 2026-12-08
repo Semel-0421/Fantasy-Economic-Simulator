@@ -5,6 +5,8 @@ use crate::agents::{
 };
 use crate::economy::HouseholdCash;
 use crate::{SimClock, WorldState};
+use fes_core::Fx;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TransferKind {
@@ -92,13 +94,32 @@ pub struct ForeignFlow {
     pub received: Vec<usize>,
 }
 
+/// Exclusive record positions immediately before the engine changed its exchange rates.
+pub(super) struct RateSpan {
+    pub cash: usize,
+    pub goods: usize,
+    pub accruals: usize,
+    pub rates: Vec<Fx>,
+}
+
+/// The prior owning group for records before this facility changed hands.
+pub(super) struct OwnerChange {
+    pub facility: i32,
+    pub previous: i32,
+    pub cash: usize,
+    pub accruals: usize,
+}
+
 /// Transient world resource. Its records are excluded from saves and determinism hashes.
 #[derive(Default)]
 pub struct Journal {
-    records: Vec<Record>,
-    goods: Vec<GoodsRecord>,
-    accruals: Vec<Accrual>,
-    foreign: Vec<ForeignFlow>,
+    pub(super) records: Vec<Record>,
+    pub(super) goods: Vec<GoodsRecord>,
+    pub(super) accruals: Vec<Accrual>,
+    pub(super) foreign: Vec<ForeignFlow>,
+    pub(super) rate_spans: Vec<RateSpan>,
+    pub(super) ownership: Vec<OwnerChange>,
+    pub(super) goods_currencies: BTreeMap<usize, i32>,
 }
 
 impl Journal {
@@ -167,6 +188,7 @@ impl Journal {
 
     pub(crate) fn append(&mut self, mut other: Self) {
         let offset = self.records.len();
+        let goods_offset = self.goods.len();
         for flow in &mut other.foreign {
             for index in flow.paid.iter_mut().chain(&mut flow.received) {
                 *index += offset;
@@ -176,6 +198,14 @@ impl Journal {
         self.goods.append(&mut other.goods);
         self.accruals.append(&mut other.accruals);
         self.foreign.append(&mut other.foreign);
+        self.goods_currencies.extend(
+            other
+                .goods_currencies
+                .into_iter()
+                .map(|(index, currency)| (goods_offset + index, currency)),
+        );
+        // Buffered jobs run at a fixed ownership and exchange-rate boundary.
+        debug_assert!(other.ownership.is_empty() && other.rate_spans.is_empty());
     }
 
     pub(crate) fn record_goods(&mut self, record: GoodsRecord) {
@@ -184,11 +214,52 @@ impl Journal {
         }
     }
 
+    pub(crate) fn record_goods_in_currency(&mut self, record: GoodsRecord, currency: i32) {
+        if record.qty > 0 {
+            self.goods_currencies.insert(self.goods.len(), currency);
+            self.goods.push(record);
+        }
+    }
+
+    pub(crate) fn close_rate_span(&mut self, rates: &[Fx]) {
+        let (cash, goods, accruals) = (self.records.len(), self.goods.len(), self.accruals.len());
+        if self
+            .rate_spans
+            .last()
+            .map_or((0, 0, 0), |span| (span.cash, span.goods, span.accruals))
+            != (cash, goods, accruals)
+        {
+            self.rate_spans.push(RateSpan {
+                cash,
+                goods,
+                accruals,
+                rates: rates.to_vec(),
+            });
+        }
+    }
+
     pub fn clear(&mut self) {
         self.records.clear();
         self.goods.clear();
         self.accruals.clear();
         self.foreign.clear();
+        self.rate_spans.clear();
+        self.ownership.clear();
+        self.goods_currencies.clear();
+    }
+}
+
+pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group: i32) {
+    let current = &mut world.get_mut::<FacilityTable>().group[facility];
+    if *current != group {
+        let previous = std::mem::replace(current, group);
+        let journal = &mut world.journal;
+        journal.ownership.push(OwnerChange {
+            facility: facility as i32,
+            previous,
+            cash: journal.records.len(),
+            accruals: journal.accruals.len(),
+        });
     }
 }
 

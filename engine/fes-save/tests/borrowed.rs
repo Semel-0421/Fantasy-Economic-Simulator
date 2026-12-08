@@ -1,9 +1,9 @@
-use fes_save::{read_save, read_save_borrowed, write_save, RawSection, SaveHeader};
+use fes_save::{read_save, read_save_borrowed, write_save, RawSection, SaveHeader, FORMAT_VERSION};
 
 #[test]
 fn borrowed_sections_alias_input_and_match_owned_reader() {
     let header = SaveHeader {
-        format_version: 1,
+        format_version: FORMAT_VERSION,
         data_hash: 2,
         seed: 3,
         turn: 4,

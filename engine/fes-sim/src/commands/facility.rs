@@ -15,7 +15,7 @@ use crate::agents::loans::NpcLoanTable;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{set_facility_group, transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
 
@@ -223,7 +223,7 @@ impl Command for BuyFacility {
         facilities.owner[f] = OWNER_PLAYER;
         facilities.mode[f] = MODE_MANUAL;
         facilities.warehouse_claim_until[f] = -1;
-        facilities.group[f] = company;
+        set_facility_group(&mut ctx.world, f, company);
     }
 
     fn guidance(&self, ctx: &SimContext) -> Option<GuidanceSignal> {
@@ -285,10 +285,10 @@ impl Command for FoundCompany {
             self.cost,
             TransferKind::ShareIssue,
         );
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        for f in 0..facilities.count() {
-            if facilities.owner[f] == OWNER_PLAYER {
-                facilities.group[f] = company;
+        let count = ctx.world.get::<FacilityTable>().count();
+        for f in 0..count {
+            if ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER {
+                set_facility_group(&mut ctx.world, f, company);
             }
         }
     }

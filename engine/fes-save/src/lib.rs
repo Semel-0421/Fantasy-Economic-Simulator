@@ -6,7 +6,9 @@ use std::io::Write;
 
 const MAGIC: u32 = 0x5345_4646;
 /// The save container format this crate writes and reads.
-pub const FORMAT_VERSION: i32 = 1;
+pub const FORMAT_VERSION: i32 = 2;
+/// Save-only statistics, excluded from deterministic simulation hashes.
+pub const STATISTICS_SECTION_KEY: &str = "stats.history";
 
 /// The fixed-size save header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,10 +150,13 @@ fn read_section<'a>(r: &mut DotNetReader<'a>) -> Result<BorrowedSection<'a>, Sav
     })
 }
 
-/// FNV-1a over every section (sorted by key, ordinal): key string, version, bytes.
+/// FNV-1a over simulation sections (sorted by key, ordinal): key string, version, bytes.
 /// Equals C# `WorldState.ComputeHash`.
 pub fn world_hash(sections: &[RawSection]) -> u64 {
-    let mut sorted: Vec<&RawSection> = sections.iter().collect();
+    let mut sorted: Vec<&RawSection> = sections
+        .iter()
+        .filter(|s| s.key != STATISTICS_SECTION_KEY)
+        .collect();
     // C# StringComparer.Ordinal compares UTF-16 code units, not UTF-8 bytes.
     sorted.sort_by(|a, b| a.key.encode_utf16().cmp(b.key.encode_utf16()));
     let mut w = DotNetWriter::new(FnvSink::new());

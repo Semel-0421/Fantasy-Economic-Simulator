@@ -67,6 +67,7 @@ impl System for CurrencySystem {
         let mint = ctx.clock().is_new_year() && ctx.turn() > 0;
         let mut state =
             std::mem::replace(ctx.world.get_mut::<CurrencyState>(), CurrencyState::new(0));
+        ctx.world.journal.close_rate_span(&state.exchange_rate);
         let model = &ctx.services.get::<CurrencyModelService>().0;
         if mint {
             for c in 0..state.continent_count() {

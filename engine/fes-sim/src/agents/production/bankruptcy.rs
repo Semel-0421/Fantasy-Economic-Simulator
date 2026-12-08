@@ -12,7 +12,7 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{set_facility_group, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -94,9 +94,8 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     let node = facilities.node[f];
     if was_player {
         let family = family_at(&mut ctx.world, &db.config, node);
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.group[f] = family;
-        facilities.repurposable[f] = 1;
+        set_facility_group(&mut ctx.world, f, family);
+        ctx.world.get_mut::<FacilityTable>().repurposable[f] = 1;
     }
     let (group, old_cash) = {
         let facilities = ctx.world.get::<FacilityTable>();

@@ -1,6 +1,9 @@
 use fes_core::io::DotNetWriter;
 use fes_core::testing::{fixture_json, fixtures_dir};
-use fes_save::{read_save, section_hash, world_hash, write_save};
+use fes_save::{
+    read_save, section_hash, world_hash, write_save, RawSection, SaveError, SaveHeader,
+    FORMAT_VERSION,
+};
 
 const RUNS: [&str; 4] = [
     "Default_Seed1_ThirtyYears",
@@ -58,7 +61,7 @@ fn header_matches_data_hash() {
     for run in RUNS {
         let turns = fixture_json(&format!("runs/{run}/turns.json"));
         let (header, _) = read_save(&start_save(run)).unwrap();
-        assert_eq!(header.format_version, 1, "{run}");
+        assert_eq!(header.format_version, FORMAT_VERSION, "{run}");
         // A config override (NoBills) changes the data hash, so only default-config runs match.
         if turns["config"].as_array().unwrap().is_empty() {
             assert_eq!(header.data_hash, u(&hashes["data_hash"]), "{run}");
@@ -81,14 +84,29 @@ fn strings_use_seven_bit_lengths() {
 
 #[test]
 fn rejects_damaged_input() {
-    let bytes = start_save("NoBills");
+    let header = SaveHeader {
+        format_version: FORMAT_VERSION,
+        data_hash: 0,
+        seed: 1,
+        turn: 0,
+    };
+    let section = RawSection {
+        key: "core.clock".into(),
+        version: 1,
+        bytes: vec![7],
+    };
+    let bytes = write_save(&header, &[section]);
+    assert!(read_save(&bytes).is_ok());
     let mut bad_magic = bytes.clone();
     bad_magic[0] ^= 0xFF;
     assert!(read_save(&bad_magic).is_err());
 
     let mut bad_version = bytes.clone();
-    bad_version[4..8].copy_from_slice(&2i32.to_le_bytes());
-    assert!(read_save(&bad_version).is_err());
+    bad_version[4..8].copy_from_slice(&1i32.to_le_bytes());
+    assert_eq!(
+        read_save(&bad_version),
+        Err(SaveError::UnsupportedFormat(1))
+    );
 
     // First section: key length byte at 32, key, version i32, length i32.
     let key_len = bytes[32] as usize;
@@ -108,7 +126,7 @@ fn rejects_damaged_input() {
 fn world_hash_orders_keys_by_utf16_units() {
     use fes_core::io::FnvSink;
     // UTF-8 byte order puts U+FF61 first; UTF-16 code unit order puts U+1D504 (D835 DD04) first.
-    let sec = |k: &str| fes_save::RawSection {
+    let sec = |k: &str| RawSection {
         key: k.to_string(),
         version: 1,
         bytes: vec![7],
@@ -123,6 +141,22 @@ fn world_hash_orders_keys_by_utf16_units() {
     let expected = w.into_inner().hash();
     assert_eq!(world_hash(&[a.clone(), b.clone()]), expected);
     assert_eq!(world_hash(&[b, a]), expected);
+}
+
+#[test]
+fn world_hash_ignores_save_only_statistics() {
+    let clock = RawSection {
+        key: "core.clock".into(),
+        version: 1,
+        bytes: vec![7],
+    };
+    let stats = RawSection {
+        key: "stats.history".into(),
+        version: 1,
+        bytes: vec![13],
+    };
+    let expected = world_hash(std::slice::from_ref(&clock));
+    assert_eq!(world_hash(&[clock, stats]), expected);
 }
 
 #[test]

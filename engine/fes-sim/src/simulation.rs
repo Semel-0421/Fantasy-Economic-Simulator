@@ -9,7 +9,9 @@ use crate::scenario::{ObjectiveView, ScenarioContract, ScenarioRun, StatementVie
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 use fes_data::MapDef;
-use fes_save::{read_save_borrowed, write_save, SaveHeader, FORMAT_VERSION};
+use fes_save::{
+    read_save_borrowed, write_save, SaveHeader, FORMAT_VERSION, STATISTICS_SECTION_KEY,
+};
 
 /// What one turn did, as plain data: the turn that ran and every event delivered during it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,7 +97,12 @@ impl Simulation {
             seed: self.ctx.seed(),
             turn: self.turn(),
         };
-        write_save(&header, &self.ctx.world.sections())
+        let mut sections = self.ctx.world.sections();
+        let stats = crate::stats::save_section(&self.ctx.world);
+        let stats_at =
+            sections.partition_point(|s| s.key.encode_utf16().lt(stats.key.encode_utf16()));
+        sections.insert(stats_at, stats);
+        write_save(&header, &sections)
     }
 
     /// Builds a world from the definitions and the save's seed, then reads every section of the save
@@ -112,7 +119,15 @@ impl Simulation {
         bytes: &[u8],
         configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
     ) -> Result<Simulation, SimError> {
-        let (header, sections) = read_save_borrowed(bytes)?;
+        let (header, mut sections) = read_save_borrowed(bytes)?;
+        let stats_at = sections
+            .iter()
+            .position(|s| s.key == STATISTICS_SECTION_KEY)
+            .ok_or_else(|| SimError::MissingSection(STATISTICS_SECTION_KEY.into()))?;
+        let stats = sections.remove(stats_at);
+        if sections[stats_at..].iter().any(|s| s.key == stats.key) {
+            return Err(SimError::DuplicateKey(stats.key));
+        }
         let builder = SimulationBuilder::new(db, map, header.seed).with_default_modules()?;
         let mut sim = configure(builder).for_load().build()?;
         if header.data_hash != sim.data_hash {
@@ -122,6 +137,7 @@ impl Simulation {
             )));
         }
         sim.ctx.world.load_sections(&sections)?;
+        crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
         Ok(sim)

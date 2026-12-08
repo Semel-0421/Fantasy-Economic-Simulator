@@ -33,35 +33,52 @@ fn balances_match_journal_every_turn() {
     let mut opening = balances(sim.world());
     for _ in 0..104 {
         sim.context_mut().world.journal.clear();
-        sim.step().unwrap();
-        let world = sim.world();
-        let closing = balances(world);
-        for record in world.journal.records() {
-            assert!(record.amount > 0);
-            if record.payer == Account::Genesis {
-                assert!(matches!(
-                    record.kind,
-                    TransferKind::Seeding | TransferKind::Mint
-                ));
-            } else {
-                *opening.entry(record.payer).or_default() -= i128::from(record.amount);
-            }
-            if record.payee == Account::Genesis {
-                assert_eq!(record.kind, TransferKind::WriteOff);
-            } else {
-                *opening.entry(record.payee).or_default() += i128::from(record.amount);
-            }
+        let closing_week = sim.ctx.clock().is_quarter_end();
+        let mut reconciled = false;
+        sim.pipeline
+            .advance_observed(&mut sim.ctx, &mut |label, ctx| {
+                // Cleanup is the default pipeline's final phase. The journal still contains
+                // the week's transfers when its events have been dispatched.
+                if label == "dispatch:Cleanup" {
+                    reconcile(&mut opening, &ctx.world, ctx.turn());
+                    reconciled = true;
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(reconciled, "week {} was not reconciled", sim.turn() - 1);
+        if closing_week {
+            assert!(sim.world().journal.records().is_empty());
         }
-        for account in opening.keys().chain(closing.keys()) {
-            assert_eq!(
-                opening.get(account).copied().unwrap_or(0),
-                closing.get(account).copied().unwrap_or(0),
-                "week {}, account {account:?}",
-                sim.turn(),
-            );
-        }
-        opening = closing;
     }
+}
+
+fn reconcile(opening: &mut BTreeMap<Account, i128>, world: &WorldState, turn: i32) {
+    let closing = balances(world);
+    for record in world.journal.records() {
+        assert!(record.amount > 0);
+        if record.payer == Account::Genesis {
+            assert!(matches!(
+                record.kind,
+                TransferKind::Seeding | TransferKind::Mint
+            ));
+        } else {
+            *opening.entry(record.payer).or_default() -= i128::from(record.amount);
+        }
+        if record.payee == Account::Genesis {
+            assert_eq!(record.kind, TransferKind::WriteOff);
+        } else {
+            *opening.entry(record.payee).or_default() += i128::from(record.amount);
+        }
+    }
+    for account in opening.keys().chain(closing.keys()) {
+        assert_eq!(
+            opening.get(account).copied().unwrap_or(0),
+            closing.get(account).copied().unwrap_or(0),
+            "week {turn}, account {account:?}",
+        );
+    }
+    *opening = closing;
 }
 
 #[test]

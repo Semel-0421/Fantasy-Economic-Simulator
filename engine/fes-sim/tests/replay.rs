@@ -2,13 +2,13 @@ use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_save::RawSection;
+use fes_save::{read_save, write_save, RawSection};
 use fes_sim::agents::lod_system::evaluate_lod;
 use fes_sim::agents::LodState;
 use fes_sim::economy::modifier_fold::rebuild_flows;
 use fes_sim::economy::MarketFlows;
 use fes_sim::replay::{ReplayReport, StepFile, StepResult};
-use fes_sim::{SimClock, SimContext, SimError, SimPhase, System};
+use fes_sim::{SimClock, SimContext, SimError, SimPhase, Simulation, SimulationBuilder, System};
 use std::path::PathBuf;
 
 const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
@@ -38,6 +38,84 @@ fn definitions() -> (GameDatabase, MapDef) {
         GameDatabase::load(&source).expect("database"),
         MapDef::load(&source).expect("map"),
     )
+}
+
+#[test]
+fn replay_ignores_statistics_snapshot_in_the_start_save() {
+    let (db, map) = definitions();
+    let mut sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let step = StepFile::record(&mut sim).unwrap();
+    let (_, sections) = read_save(&step.save).unwrap();
+    assert!(sections.iter().any(|s| s.key == "stats.history"));
+    assert!(step
+        .records
+        .iter()
+        .all(|record| record.sections.iter().all(|s| s.key != "stats.history")));
+    let report = fes_sim::replay::replay_turn(&step, &db, &map, &[]).unwrap();
+    assert_eq!(report.first_difference(), None);
+}
+
+#[test]
+fn statistics_match_after_resuming_an_active_quarter() {
+    let (db, map) = definitions();
+    let mut continuous = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    for _ in 0..7 {
+        continuous.step().unwrap();
+    }
+    assert!(!continuous.world().journal.records().is_empty());
+    let save = continuous.save();
+    let mut resumed = Simulation::load(db, map, &save).unwrap();
+    assert_eq!(resumed.save(), save);
+
+    for _ in 7..13 {
+        continuous.step().unwrap();
+        resumed.step().unwrap();
+    }
+    let stats = &continuous.world().stats_history;
+    assert_eq!(stats.quarters.back().unwrap().quarter, 1);
+    assert_eq!(&resumed.world().stats_history, stats);
+    assert_eq!(resumed.world_hash(), continuous.world_hash());
+    assert!(resumed.world().journal.records().is_empty());
+}
+
+#[test]
+fn load_requires_exactly_one_statistics_section() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let stats_at = sections
+        .iter()
+        .position(|s| s.key == "stats.history")
+        .expect("statistics section");
+    let stats = sections.remove(stats_at);
+    let missing = write_save(&header, &sections);
+    assert!(matches!(
+        Simulation::load(db.clone(), map.clone(), &missing),
+        Err(SimError::MissingSection(key)) if key == stats.key
+    ));
+
+    sections.insert(0, stats.clone());
+    let reordered = write_save(&header, &sections);
+    assert!(Simulation::load(db.clone(), map.clone(), &reordered).is_ok());
+
+    sections.push(stats.clone());
+    let duplicate = write_save(&header, &sections);
+    assert!(matches!(
+        Simulation::load(db, map, &duplicate),
+        Err(SimError::DuplicateKey(key)) if key == stats.key
+    ));
 }
 
 #[test]

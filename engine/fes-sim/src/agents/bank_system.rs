@@ -461,12 +461,12 @@ impl Bank<'_> {
             family_at(self.world, config, node)
         };
         leave_board(self.world, self.events, self.turn, f);
+        crate::stats::set_facility_group(self.world, f, group);
         let facilities = self.world.get_mut::<FacilityTable>();
         facilities.owner[f] = if won { OWNER_PLAYER } else { OWNER_NPC };
         facilities.mode[f] = if won { MODE_MANUAL } else { MODE_AUTOMATED };
         facilities.repurposable[f] = 1; // taken over by others (DEC-125)
-        facilities.group[f] = group;
-        // What the player left in the warehouse stays theirs for a while (DEC-052).
+                                        // What the player left in the warehouse stays theirs for a while (DEC-052).
         if won {
             facilities.warehouse_claim_until[f] = -1;
         } else if for_player_loan {

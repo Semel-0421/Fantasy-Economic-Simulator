@@ -3,7 +3,7 @@
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
 use crate::economy::MarketStore;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{Account, GoodsRecord, TransferKind};
 use fes_core::Fx;
 
 impl DetailedJob<'_> {
@@ -254,12 +254,16 @@ impl DetailedJob<'_> {
         } else {
             proceeds = self.pay(buyer, merchant, units * price, TransferKind::Purchase);
         }
-        self.goods(
-            merchant,
-            buyer,
-            self.s.cargo_good[u(row)],
-            units,
-            units * price,
+        self.s.journal.record_goods_in_currency(
+            GoodsRecord {
+                seller: merchant,
+                buyer,
+                good: self.s.cargo_good[u(row)],
+                qty: units,
+                value: units * price,
+                turn: self.r.turn,
+            },
+            self.p.continent[u(node)],
         );
         self.count_import(a, node, units * price);
         self.s.cargo_quantity[u(row)] -= units as i32;

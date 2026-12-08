@@ -40,7 +40,9 @@ pub struct WorldState {
     components: Vec<Box<dyn Component>>,
     by_type: TypeMap<usize>,
     by_key: HashMap<&'static str, usize>,
+    /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
+    pub stats_history: crate::stats::aggregate::StatsHistory,
     household_core: Vec<i32>,
     nation_start: i32,
     continent_start: i32,

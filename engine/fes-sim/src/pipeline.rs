@@ -133,7 +133,7 @@ impl TurnPipeline {
             ctx.dispatch_events()?;
             times.push(("dispatch", now() - start));
         }
-        ctx.clock_mut().advance();
+        finish_turn(ctx);
         Ok(times)
     }
 
@@ -164,7 +164,7 @@ impl TurnPipeline {
             ctx.dispatch_events()?;
             observe(&format!("dispatch:{phase:?}"), ctx)?;
         }
-        ctx.clock_mut().advance();
+        finish_turn(ctx);
         observe("clock", ctx)
     }
 
@@ -179,7 +179,13 @@ impl TurnPipeline {
             }
             ctx.dispatch_events()?;
         }
-        ctx.clock_mut().advance();
+        finish_turn(ctx);
         Ok(())
     }
+}
+
+/// Close period statistics after the final dispatch while the clock still names this turn.
+pub(crate) fn finish_turn(ctx: &mut SimContext) {
+    crate::stats::finish_turn(ctx);
+    ctx.clock_mut().advance();
 }

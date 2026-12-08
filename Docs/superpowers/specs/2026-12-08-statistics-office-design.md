@@ -285,3 +285,45 @@ Carried from `Docs/GDD/reviews/ECONOMIC_ACTORS_2026-12-08.md` section 6, which t
 6. **Calendar.** Use the engine clock (`is_quarter_end`, `is_new_year`). It is global, so quarters align across nations. Build on the existing quarterly `FinanceState` records in `finance_system.rs` rather than adding a parallel cycle.
 7. **Saves (user, 2026-12-08).** No compatibility with old saves. Break the save format with no migration.
 8. **Investor-switch outcome.** A bad economic result from the quarterly lag is reported, not a blocker. Any tuning goes to a separate task. This is the planner's recommended default; the user has not chosen it.
+9. **Golden hashes (user, 2026-12-08).** Not verified for now. Explicit payers and payees will change results anyway. This replaces the hash-unchanged goals in sections 2, 7, 8 and 9: fixtures are re-recorded as needed, and the balance identity test is the gate.
+
+## 14. Final review additions (user, 2026-12-08)
+
+Real-economy research for this review:
+- [IMF QNA manual](https://www.imf.org/external/pubs/ft/qna/pdf/2017/chapterv2.pdf)
+- [UK statutory audit history](https://assets.publishing.service.gov.uk/media/5329db4140f0b60a76000016/development_of_the_statutory_financial_audit.pdf)
+- fraud red-flag guides
+- [Tadelis and Williamson TCE](https://escholarship.org/content/qt3gs768k8/qt3gs768k8.pdf)
+
+These items replace the matching text of sections 6 to 8.
+
+1. **Who must disclose.** Only groups with shares or bonds outstanding publish statements. This follows history: compulsory audit arrived in 1844, became voluntary in 1856, and was compulsory again in 1900. Other groups publish nothing.
+   - The player always sees the true figures of their own groups.
+   - Investors judge only these disclosing groups, which matches section 7.
+2. **Publication lag.** Office tables and statements appear `statistics.publish_lag_weeks` after the period ends (default 2). The journal is exact, so there are no revisions.
+3. **Depreciation.** Published statements depreciate facilities straight-line over `statistics.facility_life_years` (default 20). The journal is untouched.
+4. **Ratio red flags.** Each disclosing group's statement carries three flags:
+   - receivables growing faster than revenue
+   - falling input-stock turnover
+   - a quarter-end revenue spike
+
+   NPC investors add a risk premium per raised flag (config key). The player sees the same flags.
+5. **No direct fraud penalties.** Section 8's fine, forced share crash, credit penalty and loss of guild membership are removed.
+   - Detection keeps its three paths.
+   - On detection, the true figures are republished and the press reports it (item 6).
+   - The market reacts by itself (user choice "a").
+6. **Newspapers.**
+   - **Calendar.** Monthly, with quarters split 4-4-5 weeks so that months align with quarters. The engine has weeks only: 52 a year, 13 a quarter.
+   - **Three papers per continent:**
+     - **Public gazette.** Accurate and late. It reports published office tables, disclosures, confirmed fraud detections and big state decisions.
+     - **Two tabloids** with opposite economic leanings:
+       - optimistic: plays up good news and plays down bad news
+       - pessimistic: the reverse
+
+       They report earlier and from signals: ratio red flags, rumours of fraud (chance rising with a group's hidden gap), big contracts and bankruptcies. Some items are wrong (`news.tabloid_error_permille`).
+   - **Readers.** NPC households and investors read all three papers. Gazette items count fully. Tabloid items count with weight `news.tabloid_weight_permille`, which is small by default (user: weak effect at first).
+   - **The player** chooses which papers to read.
+   - **Visibility.** The same rule as office tables: contact with a node of village size or larger on that continent.
+   - Articles are generated from engine events only, never from hidden state, except the fraud-rumour roll. All rolls use the simulation RNG, so results stay deterministic.
+7. **Statistical discrepancy.** Real accounts carry one. Ours is zero by construction. This is an intended game convenience.
+8. **For project 3.** The make-or-buy rule should weigh asset specificity (hold-up risk), not only cost. Transaction cost economics finds specificity, not cost parity, drives integration.

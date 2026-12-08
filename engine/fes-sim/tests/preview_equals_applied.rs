@@ -285,7 +285,11 @@ fn a_preview_leaves_the_run_unchanged() {
         let mut sim = build(VILLAGE);
         sim.queue(buy.clone().into_command());
         if preview {
+            let before = sim.world().journal.records().to_vec();
+            let goods = sim.world().journal.goods().to_vec();
             sim.preview_queued(buy.clone().into_command().as_ref());
+            assert_eq!(sim.world().journal.records(), before);
+            assert_eq!(sim.world().journal.goods(), goods);
         }
         sim.queue(buy.clone().into_command());
         for _ in 0..3 {

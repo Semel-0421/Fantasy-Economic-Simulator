@@ -243,7 +243,8 @@ fn a_new_operators_bankruptcy_keeps_the_players_claim_on_the_warehouse() {
     let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     facilities.warehouse_claim_until[bakery] = until;
     facilities.owner[bakery] = OWNER_NPC;
-    facilities.cash[bakery] = -1_000_000_000;
+    // The replacement must be able to cover both the deficit and its opening capital.
+    facilities.cash[bakery] = -100;
     facilities.negative_cash_weeks[bakery] = weeks;
     let seen = collect_bankruptcies(&mut sim);
     sim.step().unwrap();
@@ -275,7 +276,7 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
     let lost_weeks = sim.context().services.database.config.lost_warehouse_weeks;
     let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     facilities.owner[bakery] = OWNER_PLAYER;
-    facilities.cash[bakery] = -1_000_000_000;
+    facilities.cash[bakery] = -100;
     facilities.negative_cash_weeks[bakery] = weeks;
     let holder = warehouse_holder(bakery as i32);
     sim.context_mut()

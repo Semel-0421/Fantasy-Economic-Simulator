@@ -4,13 +4,13 @@ mod common;
 
 use common::{assert_saved_and_loaded, build_sample};
 use fes_core::IndustryTier;
-use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::facilities::OWNER_BANK;
 use fes_sim::agents::input_store::sell_unused_store;
 use fes_sim::agents::production::lines::build_lines;
 use fes_sim::agents::production::FacilityBankrupt;
-use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
+use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore, NpcLoanTable};
 use fes_sim::economy::{MarketFlows, MarketStore};
-use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
+use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::Simulation;
 use std::sync::{Arc, Mutex};
 
@@ -194,7 +194,21 @@ fn store_follows_a_seized_facility() {
         .database
         .config
         .facility_bankrupt_weeks;
-    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+    // Give the bank a real claim so this exercises seizure. An unfunded replacement
+    // operator cannot acquire the facility solely because its old operator failed.
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = ctx.world.get::<FacilityTable>().node[bakery];
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
+    assert!(nation >= 0);
+    let loans = ctx.world.get_mut::<NpcLoanTable>();
+    loans.borrower.push(bakery as i32);
+    loans.nation.push(nation);
+    loans.balance.push(1000);
+    loans.weekly_payment.push(10);
+    loans.due.push(0);
+    loans.overdue_weeks.push(0);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.cash[bakery] = -1_000_000_000;
     facilities.negative_cash_weeks[bakery] = weeks;
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -208,7 +222,7 @@ fn store_follows_a_seized_facility() {
     sim.step().unwrap();
     assert!(seen.lock().unwrap().contains(&(bakery as i32)));
     let owner = sim.world().get::<FacilityTable>().owner[bakery];
-    assert!(owner == OWNER_NPC || owner == OWNER_BANK);
+    assert_eq!(owner, OWNER_BANK);
     // The new operator finds the store it was left (nothing is run for a broke facility).
     for good in goods {
         assert!(held(&sim, bakery, good) > 0, "good {good}");

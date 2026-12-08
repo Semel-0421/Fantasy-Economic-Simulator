@@ -55,7 +55,8 @@ fn repeated_previews_with_queued_orders_change_nothing() {
     // world (no better/worse ordering).
     // Bulk trade (DEC-139): wagons pay less per unit, the node cap counts processors only; the hash pins the changed
     // world (no better/worse ordering).
-    assert_eq!(hash, 18_108_096_360_838_148_322);
+    // The statistics-office migration changes the warm-up economy's cash settlements.
+    assert_eq!(hash, 8_783_302_686_254_285_031);
     let (first, _) = allocations::measure("queued preview", || sim.preview_queued(&probe));
     for _ in 0..3 {
         assert_eq!(sim.preview_queued(&probe), first);

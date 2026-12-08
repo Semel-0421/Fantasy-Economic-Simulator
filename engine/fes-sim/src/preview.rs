@@ -138,6 +138,8 @@ impl Simulation {
     /// is refreshed first, as `preview` refreshes it.
     pub fn preview_queued(&mut self, cmd: &dyn Command) -> CommandPreview {
         let ctx = &mut self.ctx;
+        // Previewed transactions belong to the hypothetical run.
+        let journal = std::mem::take(&mut ctx.world.journal);
         cmd.prepare(ctx);
         let queued = ctx.commands.queued().to_vec();
         let columns_only = PlayerCommand::from_command(cmd).is_some()
@@ -171,6 +173,7 @@ impl Simulation {
         }
         saved.put_back(ctx);
         ctx.events.truncate_pending(events);
+        ctx.world.journal = journal;
         out
     }
 }

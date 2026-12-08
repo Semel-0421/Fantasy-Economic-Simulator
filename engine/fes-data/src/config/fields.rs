@@ -398,6 +398,8 @@ config_fields! {
     market_decay_cover_weeks: i32,
     world_sized_start: bool,
     world_prehistory_weeks: i32,
+    statistics_publish_lag_weeks: u32,
+    statistics_facility_life_years: u32,
     start_facility_cash_weeks: i32,
     start_stock_weeks: i32,
     start_noble_purse_weeks: i32,

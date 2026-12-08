@@ -91,6 +91,11 @@ impl JobState {
         world.get_mut::<BankState>().international_reserve = s.international;
         world.get_mut::<BankState>().reserve = s.bank_reserve;
         world.journal.append(s.journal);
+        for (market, good, units) in s.household_deliveries {
+            world
+                .price_evidence
+                .record_delivery(market, market, good, units);
+        }
         *world.get_mut::<RequestBoard>() = s.board;
         *world.get_mut::<InputStore>() = s.input_store;
     }

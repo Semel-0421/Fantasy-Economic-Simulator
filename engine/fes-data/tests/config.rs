@@ -86,6 +86,22 @@ fn restated_default_hashes_like_the_default() {
     assert_eq!(restated.compute_hash(), defaults.compute_hash());
 }
 
+#[test]
+fn statistics_lag_keeps_default_saves_compatible() {
+    let default = SimulationConfig::defaults();
+    assert_eq!(default.statistics_publish_lag_weeks, 2);
+    assert_eq!(
+        load_rows("statistics.publish_lag_weeks,2\n")
+            .unwrap()
+            .compute_hash(),
+        default.compute_hash()
+    );
+    let immediate = load_rows("statistics.publish_lag_weeks,0\n").unwrap();
+    assert_eq!(immediate.statistics_publish_lag_weeks, 0);
+    assert_ne!(immediate.compute_hash(), default.compute_hash());
+    assert!(load_rows("statistics.publish_lag_weeks,-1\n").is_err());
+}
+
 /// One override per C# `FormatException`, with the exact message text from `SimulationConfigReader.cs`.
 const FAILURES: &[(&str, &str)] = &[
     ("households.village.population,0", "households.village.population and income must be positive."),
@@ -208,4 +224,16 @@ fn file_data_source_drops_a_leading_byte_order_mark() {
     let config = SimulationConfig::load(Some(&table)).unwrap();
     assert_eq!(config.min_price, 7);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn statement_asset_life_requires_positive_years() {
+    assert_eq!(load_rows("").unwrap().statistics_facility_life_years, 20);
+    assert_eq!(
+        load_rows("statistics.facility_life_years,7\n")
+            .unwrap()
+            .statistics_facility_life_years,
+        7
+    );
+    assert!(load_rows("statistics.facility_life_years,0\n").is_err());
 }

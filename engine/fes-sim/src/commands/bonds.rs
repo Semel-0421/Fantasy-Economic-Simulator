@@ -145,6 +145,12 @@ impl Command for BuyBond {
         ctx.world
             .get_mut::<BondTable>()
             .add(self.issuer, BOND_PLAYER_HOLDER, paid);
+        crate::stats::bond_evidence::record(
+            &mut ctx.world,
+            self.issuer,
+            crate::stats::bond_evidence::Change::Issue,
+            paid,
+        );
         if self.issuer < 0 {
             transfer_to_nation_town_wages(
                 &mut ctx.world,

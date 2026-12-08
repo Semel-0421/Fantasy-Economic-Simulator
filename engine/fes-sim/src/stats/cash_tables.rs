@@ -1,0 +1,143 @@
+//! Cash-settled postings, in the currency of the selected scope. The historical
+//! workbook groups by system and original account, neither retained in these
+//! lanes. A loan or escrow payment is a financial cash flow. A generic transfer
+//! can include a secondary asset sale and has no reliable income classification.
+//! Repay includes settlement of bills at face value and bank instalments.
+use super::aggregate::Flows;
+use super::office::CashTurnover;
+use super::{Sector, TransferKind};
+use std::collections::BTreeMap;
+
+pub(super) type Rows = Vec<(String, Vec<i128>)>;
+
+pub(super) const SECTORS: [Sector; 6] = [
+    Sector::S11,
+    Sector::S12,
+    Sector::S13,
+    Sector::S14,
+    Sector::S15,
+    Sector::S2,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Ordinary,
+    Financing,
+    Adjustment,
+}
+
+use Class::{Adjustment, Financing, Ordinary};
+use TransferKind::*;
+
+const LINES: &[(TransferKind, &str, Class)] = &[
+    (Purchase, "재화·서비스 매매", Ordinary),
+    (Construction, "시설 건설·개조", Ordinary),
+    (Wage, "임금", Ordinary),
+    (Rent, "임대료", Ordinary),
+    (Interest, "이자", Ordinary),
+    (Dividend, "배당", Ordinary),
+    (Tax, "조세", Ordinary),
+    (Subsidy, "보조금", Ordinary),
+    (Premium, "보험료", Ordinary),
+    (Claim, "보험금", Ordinary),
+    (Fee, "수수료", Ordinary),
+    (Seizure, "압류 대금", Ordinary),
+    (Transfer, "기타 이전", Ordinary),
+    (ShareIssue, "주식 발행", Financing),
+    (BondIssue, "채권 발행", Financing),
+    (BondRedeem, "채권 상환", Financing),
+    (Loan, "대출 실행", Financing),
+    (Repay, "채무 상환", Financing),
+    (Deposit, "예치", Financing),
+    (Withdraw, "인출", Financing),
+    (Seeding, "개장자본", Adjustment),
+    (Mint, "주조", Adjustment),
+    (WriteOff, "통화 상각", Adjustment),
+];
+
+fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {
+    let mut cash = BTreeMap::<_, CashTurnover>::new();
+    for (&(payer, payee, kind), &amount) in &flows.cash {
+        cash.entry((kind, payer)).or_default().paid += i128::from(amount);
+        cash.entry((kind, payee)).or_default().received += i128::from(amount);
+    }
+    cash
+}
+
+/// Gross receipts and payments for the identifiable financing kinds, including
+/// payments within a sector. The net is a cash movement, not net lending.
+pub(super) fn sector_financial(flows: &Flows) -> Rows {
+    let mut rows = Rows::new();
+    let mut net = [0; 6];
+    let turnover = turnover(flows);
+    for &(kind, name, class) in LINES {
+        if class != Financing {
+            continue;
+        }
+        let cash = SECTORS.map(|sector| turnover.get(&(kind, sector)).copied().unwrap_or_default());
+        for (balance, c) in net.iter_mut().zip(cash) {
+            *balance += c.received - c.paid;
+        }
+        rows.push((format!("{name} 수납"), cash.map(|c| c.received).to_vec()));
+        rows.push((format!("{name} 지급"), cash.map(|c| c.paid).to_vec()));
+    }
+    rows.push(("금융거래 순현금흐름".to_owned(), net.to_vec()));
+    rows
+}
+
+/// Signed sector columns offset across each transaction row, including S2.
+/// Their column sums are net posted movements. Independent opening and closing
+/// cash stocks, other assets and liabilities are unavailable in this history.
+pub(super) fn sfc(flows: &Flows) -> Rows {
+    let turnover = turnover(flows);
+    LINES
+        .iter()
+        .map(|&(kind, name, _)| {
+            let net = SECTORS.map(|sector| {
+                let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
+                cash.received - cash.paid
+            });
+            (name.to_owned(), net.to_vec())
+        })
+        .collect()
+}
+
+fn balance(flows: &Flows, sector: Sector) -> Rows {
+    let mut rows = Rows::new();
+    let mut total = [0; 3];
+    let turnover = turnover(flows);
+    for &(kind, name, class) in LINES {
+        let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
+        // External receipts are paid by S2. Government receipts are received by S13.
+        let (received, paid) = if sector == Sector::S2 {
+            (cash.paid, cash.received)
+        } else {
+            (cash.received, cash.paid)
+        };
+        let columns = [received, paid, received - paid];
+        if class != Adjustment {
+            for (sum, value) in total.iter_mut().zip(columns) {
+                *sum += value;
+            }
+        }
+        rows.push((name.to_owned(), columns.to_vec()));
+    }
+    rows.push(("개장·통화 조정 제외 합계".to_owned(), total.to_vec()));
+    rows
+}
+
+/// Both sides of transfers within S13 are visible. Genesis also maps to S13,
+/// so opening capital, minting and write-offs stay outside the reported total.
+pub(super) fn government_balance(flows: &Flows) -> Rows {
+    balance(flows, Sector::S13)
+}
+
+/// Cross-continent settlement from the resident side, in local coins. Purchase
+/// settlements can differ from the value of goods delivered in the same period.
+pub(super) fn external_balance(flows: &Flows) -> Rows {
+    balance(flows, Sector::S2)
+}
+
+#[cfg(test)]
+#[path = "cash_tables_tests.rs"]
+mod tests;

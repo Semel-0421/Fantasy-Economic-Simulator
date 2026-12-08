@@ -4,6 +4,7 @@ use super::lines::{input_grades, Lines, AID_LINE, INPUT_LINE};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{BillTable, InputStore};
 use crate::economy::MarketStore;
+use crate::stats::production_accounts::{Observation, ProductionClass};
 use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 
@@ -121,10 +122,16 @@ fn clamp(value: i64) -> i32 {
     MarketStore::clamp_to_non_negative_int(value)
 }
 
+type Observe<'a> = dyn FnMut(Observation) + 'a;
+
 impl ProductionJob<'_> {
     pub fn execute(&mut self) {
+        self.execute_observed(|_, _| {});
+    }
+
+    pub(crate) fn execute_observed(&mut self, mut observe: impl FnMut(usize, Observation)) {
         for f in 0..self.facility_node.len() {
-            self.run_facility(f);
+            self.run_facility(f, &mut |event| observe(f, event));
         }
     }
 
@@ -142,7 +149,7 @@ impl ProductionJob<'_> {
         r.start..end
     }
 
-    fn run_facility(&mut self, f: usize) {
+    fn run_facility(&mut self, f: usize, observe: &mut Observe) {
         let capacity = self.capacity_output(f);
         self.facility_output_capacity[f] = self
             .range(f)
@@ -173,7 +180,7 @@ impl ProductionJob<'_> {
         }
         let (aided, has_aids, aid) = self.try_aids(f, output, spend.total());
         let aided = aided && spend.total() + aid.total() <= self.facility_cash[f];
-        self.make_goods(f, output, detailed, aided, has_aids && !aided);
+        self.make_goods(f, output, aided, has_aids && !aided, observe);
     }
 
     /// Aggregate facilities use the expected output: no variance draw.
@@ -361,7 +368,14 @@ impl ProductionJob<'_> {
         aid_value < self.offer_on(output_worth) && cost + aid_value <= self.facility_cash[f]
     }
 
-    fn make_goods(&mut self, f: usize, output: Fx, detailed: bool, aided: bool, unaided: bool) {
+    fn make_goods(
+        &mut self,
+        f: usize,
+        output: Fx,
+        aided: bool,
+        unaided: bool,
+        observe: &mut Observe,
+    ) {
         let mut lowest = QualityGrade::Best;
         for k in self.range(f) {
             let quantity = self.units(k, output);
@@ -370,10 +384,10 @@ impl ProductionJob<'_> {
                 continue;
             }
             if kind == 0 {
-                self.make_output(f, k, quantity, detailed, unaided, lowest);
+                self.make_output(f, k, quantity, unaided, lowest, observe);
                 continue;
             }
-            let grade = self.use_input(f, k, quantity);
+            let grade = self.use_input(f, k, quantity, observe);
             if kind == INPUT_LINE {
                 lowest = lowest.min(grade);
             }
@@ -381,14 +395,35 @@ impl ProductionJob<'_> {
     }
 
     /// The store goes first; only the rest is bought from the market, then from the markets above.
-    fn use_input(&mut self, f: usize, k: usize, quantity: i64) -> QualityGrade {
+    fn use_input(
+        &mut self,
+        f: usize,
+        k: usize,
+        quantity: i64,
+        observe: &mut Observe,
+    ) -> QualityGrade {
         let mut lowest = QualityGrade::Best;
         let mut left = quantity;
         for good in input_grades(self.lines.good[k]) {
             let taken = self.store.take(f, good, left);
-            if taken > 0 {
-                lowest = lowest.min(GoodId(good).grade());
+            if taken == 0 {
+                continue;
             }
+            let quote = self.lines.inputs(k).find(|&(g, _, _)| g == good);
+            let cost = quote.map(|(_, cell, _)| i64::from(self.price[cell]) * taken);
+            observe(Observation::goods(
+                ProductionClass::input(self.lines.is_input[k] == AID_LINE, true),
+                good,
+                taken,
+                cost,
+            ));
+            if let Some((_, _, haul)) = quote.filter(|&(_, _, haul)| haul > 0) {
+                observe(Observation::coins(
+                    ProductionClass::StoredDeliveryQuote,
+                    i64::from(haul) * taken,
+                ));
+            }
+            lowest = lowest.min(GoodId(good).grade());
             left -= taken;
         }
         let lines = self.lines;
@@ -402,8 +437,15 @@ impl ProductionJob<'_> {
             self.stock[c] = self.stock[c].wrapping_sub(units as i32);
             self.supply[c] = clamp(i64::from(self.supply[c]) + units);
             self.demand[c] = clamp(i64::from(self.demand[c]) + units);
-            self.buy_input(f, good, units, units * i64::from(self.price[c]));
-            self.pay_haul(f, units * i64::from(haul));
+            let cost = units * i64::from(self.price[c]);
+            self.buy_input(f, good, units, cost);
+            observe(Observation::goods(
+                ProductionClass::input(self.lines.is_input[k] == AID_LINE, false),
+                good,
+                units,
+                Some(cost),
+            ));
+            self.pay_haul(f, units * i64::from(haul), observe);
             left -= units;
         }
         lowest
@@ -435,7 +477,7 @@ impl ProductionJob<'_> {
         });
     }
 
-    fn pay_haul(&mut self, f: usize, amount: i64) {
+    fn pay_haul(&mut self, f: usize, amount: i64, observe: &mut Observe) {
         if amount <= 0 {
             return;
         }
@@ -455,6 +497,7 @@ impl ProductionJob<'_> {
             &mut self.facility_cash[f],
             &mut self.household_cash[node as usize],
         );
+        Observation::haul(amount, paid, observe);
         self.journal.accrue(Accrual {
             week: turn,
             payer,
@@ -469,9 +512,9 @@ impl ProductionJob<'_> {
         f: usize,
         k: usize,
         quantity: i64,
-        detailed: bool,
         unaided: bool,
         lowest: QualityGrade,
+        observe: &mut Observe,
     ) {
         let player_owned = self.facility_owner[f] == OWNER_PLAYER;
         let mut quantity = Fx::mul_int_raw(quantity, self.lines.output_mul[k]);
@@ -480,7 +523,7 @@ impl ProductionJob<'_> {
         }
         let mut upgraded = 0;
         if self.lines.up_good[k] >= 0 {
-            if !detailed {
+            if self.node_detail[self.facility_node[f] as usize] != SimDetail::Detailed as u8 {
                 upgraded = Fx::mul_int_raw(quantity, self.p.grade_up_chance_raw);
             } else if DetRandom::for_key(
                 self.p.seed,
@@ -502,7 +545,7 @@ impl ProductionJob<'_> {
                 self.lines.up_haul[k],
             );
             let target = self.capped_output(k, (good, cell, modifier, haul), lowest);
-            self.emit(f, target, upgraded, player_owned);
+            self.emit(f, target, upgraded, player_owned, observe);
         }
         let (good, cell, modifier, haul) = (
             self.lines.good[k],
@@ -515,6 +558,7 @@ impl ProductionJob<'_> {
             self.capped_output(k, (good, cell, modifier, haul), lowest),
             quantity - upgraded,
             player_owned,
+            observe,
         );
     }
 
@@ -541,6 +585,7 @@ impl ProductionJob<'_> {
         (good, cell, modifier, haul): (i32, i32, i32, i32),
         mut quantity: i64,
         player_owned: bool,
+        observe: &mut Observe,
     ) {
         if cell >= 0 {
             quantity = Fx::mul_int_raw(quantity, self.modifier_mul[modifier as usize]);
@@ -555,6 +600,28 @@ impl ProductionJob<'_> {
         if cell >= 0 {
             self.cell_produced[cell as usize] += i64::from(clamped);
         }
+        let qty = i64::from(clamped);
+        let price = (cell >= 0).then(|| self.price[cell as usize]);
+        observe(Observation::goods(
+            ProductionClass::FacilityListOutput,
+            good,
+            qty,
+            price.map(|p| qty * i64::from(p)),
+        ));
+        if player_owned || cell < 0 {
+            let offer = price.map(|p| {
+                qty * i64::from(crate::economy::markets::trader_offer(
+                    Fx::from_raw(self.p.spread_raw),
+                    p,
+                ))
+            });
+            observe(Observation::goods(
+                ProductionClass::FacilityOutput,
+                good,
+                qty,
+                offer,
+            ));
+        }
         if player_owned {
             self.player_output.push(PlayerOutput {
                 facility: f as i32,
@@ -564,8 +631,8 @@ impl ProductionJob<'_> {
                 haul,
             });
         } else if cell >= 0 {
-            self.sell_to_market(f, good, cell as usize, clamped);
-            self.pay_haul(f, i64::from(clamped) * i64::from(haul));
+            self.sell_to_market(f, good, cell as usize, clamped, observe);
+            self.pay_haul(f, i64::from(clamped) * i64::from(haul), observe);
         }
     }
 
@@ -575,11 +642,24 @@ impl ProductionJob<'_> {
     }
 
     /// All of it reaches the market; the producer is paid as far as the float can (DEC-061).
-    fn sell_to_market(&mut self, f: usize, good: i32, cell: usize, clamped: i32) {
+    fn sell_to_market(
+        &mut self,
+        f: usize,
+        good: i32,
+        cell: usize,
+        clamped: i32,
+        observe: &mut Observe,
+    ) {
         let traders = self.node_float[self.facility_node[f] as usize] as usize;
         // C# `clamped * Price[cell]` is an `int` product, widened afterwards.
         let list = i64::from(clamped.wrapping_mul(self.price[cell]));
         let worth = self.offer_on(list);
+        observe(Observation::goods(
+            ProductionClass::FacilityOutput,
+            good,
+            i64::from(clamped),
+            Some(worth.max(0)),
+        ));
         let amount = worth.min((self.float[traders] - self.float_reserve[traders]).max(0));
         self.supply[cell] = clamp(i64::from(self.supply[cell]) + i64::from(clamped));
         self.facility_handed[f] += i64::from(clamped);
@@ -605,9 +685,19 @@ impl ProductionJob<'_> {
             value: worth.max(0),
             turn,
         });
-        if self.p.bill_producers && self.facility_owner[f] != OWNER_PLAYER {
-            self.take_bill(f, traders, worth - paid);
-        }
+        let face = if self.p.bill_producers && self.facility_owner[f] != OWNER_PLAYER {
+            self.take_bill(f, traders, worth - paid)
+        } else {
+            0
+        };
+        Observation::delivery(
+            good,
+            i64::from(clamped),
+            worth.max(0),
+            paid,
+            face,
+            &mut *observe,
+        );
         let rate = self.subsidy_rate[traders * self.p.good_count + good as usize];
         if rate <= 0 || traders >= self.bank_reserve.len() {
             return;
@@ -625,12 +715,15 @@ impl ProductionJob<'_> {
             &mut self.facility_cash[f],
         );
         self.subsidy_left[traders] -= paid;
+        if paid > 0 {
+            observe(Observation::coins(ProductionClass::ProductSubsidy, paid));
+        }
     }
 
-    fn take_bill(&mut self, f: usize, traders: usize, unpaid: i64) {
+    fn take_bill(&mut self, f: usize, traders: usize, unpaid: i64) -> i64 {
         let face = unpaid.min(self.bill_room[traders]);
         if face <= 0 {
-            return;
+            return 0;
         }
         self.bill_room[traders] -= face;
         let discounted = face - Fx::mul_int_raw(face, self.p.bill_discount_raw);
@@ -648,7 +741,7 @@ impl ProductionJob<'_> {
         self.bills.face.push(face);
         self.bills.due_turn.push(self.p.turn + self.p.bill_weeks);
         if !bank {
-            return;
+            return face;
         }
         self.bill_bank_room[traders] -= discounted;
         self.journal.transfer_buffered(
@@ -662,6 +755,7 @@ impl ProductionJob<'_> {
             &mut self.bank_reserve[traders],
             &mut self.facility_cash[f],
         );
+        face
     }
 }
 
@@ -671,7 +765,12 @@ mod tests {
     use fes_core::Fx;
 
     /// One NPC facility with one 100-unit output line whose specialty can come out a grade higher.
-    fn run(detailed: bool) -> (Vec<i32>, Vec<i64>, Vec<i64>) {
+    fn run(
+        detailed: bool,
+        funds: i64,
+        spread_raw: i64,
+        bill_room: i64,
+    ) -> (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>) {
         let lines = Lines {
             start: vec![0, 1],
             cell: vec![0],
@@ -698,21 +797,20 @@ mod tests {
             expansion_bonus_raw: 0,
             unaided_output_raw: Fx::ONE_RAW,
             output_wage_raw: Fx::ONE_RAW / 2,
-            spread_raw: 0,
-            bill_producers: false,
-            bill_discount_raw: 0,
+            spread_raw,
+            bill_producers: bill_room > 0,
+            bill_discount_raw: Fx::ONE_RAW / 2,
             bill_weeks: 0,
             store_cap_weeks: 8,
         };
         let (mut produced, mut wage, mut input_cost, mut cash) =
             (vec![0; 2], vec![0], vec![0], vec![0]);
-        let (mut float, mut left) = (vec![1_000_000], vec![0]);
+        let (mut float, mut left) = (vec![funds], vec![0]);
         let (mut stock, mut supply, mut demand, mut bid) =
             (vec![0; 2], vec![0; 2], vec![0; 2], vec![0; 2]);
-        let (mut room, mut bank_room) = (vec![0], vec![0]);
-        let mut bills = BillTable::default();
+        let (mut room, mut bank_room) = (vec![bill_room], vec![bill_room]);
         let mut player = Vec::new();
-        let mut store = InputStore::default();
+        let mut observed = Vec::new();
         ProductionJob {
             p,
             lines: &lines,
@@ -737,7 +835,7 @@ mod tests {
             facility_cash: &mut cash,
             float: &mut float,
             household_cash: &mut [0],
-            bank_reserve: &mut [0],
+            bank_reserve: &mut [bill_room],
             subsidy_left: &mut left,
             stock: &mut stock,
             supply: &mut supply,
@@ -745,27 +843,74 @@ mod tests {
             input_bid: &mut bid,
             bill_room: &mut room,
             bill_bank_room: &mut bank_room,
-            bills: &mut bills,
-            store: &mut store,
+            bills: &mut BillTable::default(),
+            store: &mut InputStore::default(),
             player_output: &mut player,
             journal: &mut Journal::default(),
         }
-        .execute();
-        (supply, cash, wage)
+        .execute_observed(|_, event| observed.push(event));
+        (supply, cash, wage, observed)
     }
 
     #[test]
     fn an_aggregate_facility_makes_the_expected_output_and_grade_up_share() {
         // No variance: 100 units; a quarter of them one grade higher.
-        let (supply, cash, wage) = run(false);
+        let (supply, cash, wage, _) = run(false, 1_000_000, 0, 0);
         assert_eq!(supply, vec![75, 25]);
         assert_eq!(cash, vec![75 * 10 + 25 * 20]);
         assert_eq!(wage, vec![25 * 8 / 2 + 75 * 4 / 2]);
     }
 
     #[test]
+    fn producer_offers_and_list_prices_follow_actual_graded_output_with_an_empty_float() {
+        let (_, cash, _, observations) = run(false, 0, Fx::ONE_RAW / 2, 0);
+        assert_eq!(cash, vec![0]);
+        for (good, units, list, offer) in [(0, 75, 750, 375), (1, 25, 500, 250)] {
+            assert!(observations.contains(&Observation::goods(
+                ProductionClass::FacilityOutput,
+                good,
+                units,
+                Some(offer)
+            )));
+            assert!(observations.contains(&Observation::goods(
+                ProductionClass::FacilityListOutput,
+                good,
+                units,
+                Some(list)
+            )));
+        }
+    }
+
+    #[test]
+    fn accepted_delivery_keeps_float_coins_and_the_face_of_a_discounted_bill_separate() {
+        let (_, cash, _, rows) = run(false, 10, 0, 100);
+        // Upgraded output is emitted first. Of its 500-coin offer, 10 is paid by the
+        // float and 100 is billed, discounted at the bank for 50 more coins in cash.
+        assert_eq!(cash, vec![60]);
+        for (class, value) in [
+            (ProductionClass::DeliveredOffer, 500),
+            (ProductionClass::DeliveryFloatCoins, 10),
+            (ProductionClass::DeliveryBillFace, 100),
+        ] {
+            assert!(rows.contains(&Observation::goods(class, 1, 25, Some(value))));
+        }
+        assert!(rows.contains(&Observation::goods(
+            ProductionClass::DeliveryFloatCoins,
+            0,
+            75,
+            Some(0)
+        )));
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.class == ProductionClass::DeliveryBillFace)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn a_detailed_facility_rolls_variance_and_grades_all_or_nothing() {
-        let (supply, _, _) = run(true);
+        let (supply, _, _, _) = run(true, 1_000_000, 0, 0);
         let total = supply[0] + supply[1];
         assert!((90..=110).contains(&total), "{total}");
         assert!(supply[0] == 0 || supply[1] == 0, "{supply:?}");

@@ -119,6 +119,7 @@ impl TurnPipeline {
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         let mut times = Vec::with_capacity(self.systems.len() + 9);
+        crate::stats::bond_evidence::begin(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -152,6 +153,7 @@ impl TurnPipeline {
         ctx: &mut SimContext,
         observe: &mut dyn FnMut(&str, &SimContext) -> Result<(), SimError>,
     ) -> Result<(), SimError> {
+        crate::stats::bond_evidence::begin(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -169,6 +171,7 @@ impl TurnPipeline {
     }
 
     pub fn advance(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        crate::stats::bond_evidence::begin(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -186,6 +189,7 @@ impl TurnPipeline {
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) {
+    crate::stats::bond_evidence::close(ctx);
     crate::stats::finish_turn(ctx);
     ctx.clock_mut().advance();
 }

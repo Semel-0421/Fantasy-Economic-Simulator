@@ -218,7 +218,7 @@ pub fn family_at(world: &mut WorldState, config: &SimulationConfig, node: i32) -
         .get_mut::<GroupTable>()
         .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
     let cash = config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
-    pay_from_group(
+    let stake = pay_from_group(
         world,
         -1,
         node,
@@ -226,6 +226,9 @@ pub fn family_at(world: &mut WorldState, config: &SimulationConfig, node: i32) -
         cash,
         TransferKind::Transfer,
     );
+    world
+        .group_statements
+        .record_founding(family as usize, stake, TransferKind::Transfer);
     family
 }
 

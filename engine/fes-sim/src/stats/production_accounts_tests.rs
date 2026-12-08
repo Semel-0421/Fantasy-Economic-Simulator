@@ -1,0 +1,143 @@
+use super::*;
+use crate::agents::{FacilityTable, InputStore, ProductionSystem};
+use crate::economy::{HouseholdCash, HouseholdState, PricingSystem};
+use crate::System;
+
+#[test]
+fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
+    let mut sim = super::super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let stores = ctx.world.get::<InputStore>();
+    let held = |stores: &InputStore, count| -> i64 {
+        (0..count)
+            .flat_map(|f| stores.slots(f))
+            .map(|s| s.qty)
+            .sum()
+    };
+    let count = facilities.count();
+    let before = held(stores, count);
+    ProductionSystem.execute(ctx).unwrap();
+    let after = held(ctx.world.get::<InputStore>(), count);
+    let nodes = ctx.services.get::<NodeTable>();
+    let totals = ctx
+        .world
+        .production_evidence
+        .current
+        .by_industry(nodes, Scope::World);
+    let class_sum = |class| {
+        totals
+            .iter()
+            .filter(|((_, c), _)| *c == class)
+            .map(|(_, amount)| amount.quantity)
+            .sum::<i64>()
+    };
+    let used = class_sum(ProductionClass::StoredInput) + class_sum(ProductionClass::StoredAid);
+    assert!(used > 0);
+    assert_eq!(used, before - after);
+    assert_eq!(
+        class_sum(ProductionClass::FacilityOutput),
+        class_sum(ProductionClass::FacilityListOutput)
+    );
+}
+
+#[test]
+fn home_output_is_incremental_even_when_the_households_hold_purchased_goods() {
+    let mut sim = super::super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let households = ctx.world.get_mut::<HouseholdState>();
+    households.population.fill(0);
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let (n, cell, rate) = (0..nodes.count())
+        .filter(|&n| nodes.level_of(n as i32) == WorldLevel::Village)
+        .find_map(|n| {
+            let outlet = if nodes.absorbed() {
+                nodes.core[n] as usize
+            } else {
+                n
+            };
+            ctx.services.database.goods.iter().find_map(|g| {
+                (g.traits.home_output > 0 && g.grade() == fes_core::QualityGrade::Low)
+                    .then(|| markets.try_find_cell(outlet, g.id.0))
+                    .flatten()
+                    .map(|cell| (n, cell, g.traits.home_output))
+            })
+        })
+        .unwrap();
+    let key = (
+        nodes.ancestor_at(n as i32, WorldLevel::Region),
+        -1,
+        markets.cell_good[cell],
+        ProductionClass::HomeOutput as u8,
+    );
+    let price = crate::economy::markets::trader_offer(
+        ctx.services.database.config.trader_spread,
+        markets.price[cell],
+    );
+    ctx.world.get_mut::<HouseholdState>().population[n] = 1000;
+    ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 700;
+    PricingSystem::default().execute(ctx).unwrap();
+    let row = ctx.world.production_evidence.current.totals[&key];
+    assert_eq!(row.quantity, i64::from(rate));
+    assert_eq!(row.local_value, i128::from(price) * i128::from(rate));
+}
+
+#[test]
+fn transport_and_unpriced_goods_retain_scope_event_fx_and_partial_year_coverage() {
+    let sim = super::super::journal_tests::fixture();
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = nodes.level_start(WorldLevel::Region);
+    let provider = nodes.level_start(WorldLevel::Nation);
+    let mut rates = vec![Fx::ONE; nodes.continent_count() as usize];
+    let mut data = ProductionEvidence::default();
+    for turn in [50, 51] {
+        rates.fill(if turn == 50 {
+            Fx::from_ratio(1, 2)
+        } else {
+            Fx::ONE
+        });
+        Observation::haul(15, 3, |e| {
+            data.current
+                .record_facility(nodes, &rates, node, provider, 3, e)
+        });
+        data.current.record(
+            nodes,
+            &rates,
+            node,
+            3,
+            Observation::goods(ProductionClass::StoredAid, 0, 2, None),
+        );
+        data.finish_week(&SimClock { turn, seed: 0 });
+    }
+    let annual = &data.yearly[0];
+    assert_eq!(annual.weeks, 2);
+    assert!(!annual.complete());
+    assert_eq!(data.quarters[0].totals, annual.totals);
+    let rows = annual.by_industry(nodes, Scope::World);
+    let unit = i128::from(Fx::ONE_RAW);
+    assert_eq!(
+        rows[&(-1, ProductionClass::TransportOutput)].value_q16,
+        45 * unit / 2
+    );
+    assert_eq!(
+        rows[&(3, ProductionClass::FacilityHaul)].value_q16,
+        45 * unit / 2
+    );
+    assert_eq!(
+        rows[&(-1, ProductionClass::TransportPaid)].value_q16,
+        9 * unit / 2
+    );
+    assert_eq!(rows[&(3, ProductionClass::StoredAid)].unpriced_quantity, 4);
+    let local = annual.by_industry(nodes, Scope::Region(node));
+    assert_eq!(
+        local[&(3, ProductionClass::FacilityHaul)].value_q16,
+        30 * unit
+    );
+    assert!(!local.contains_key(&(-1, ProductionClass::TransportOutput)));
+    assert!(data.valid_for(&ctx.world));
+    let row = data.yearly[0].totals.values_mut().next().unwrap();
+    row.reference_q16 = i128::MAX;
+    assert!(!data.valid_for(&ctx.world));
+}

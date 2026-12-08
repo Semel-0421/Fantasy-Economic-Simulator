@@ -28,6 +28,24 @@ fn balances(world: &WorldState) -> BTreeMap<Account, i128> {
 }
 
 #[test]
+fn seeded_opening_balances_reconcile_from_zero() {
+    let source = FileDataSource::new(free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.world_prehistory_weeks = 0;
+    let map = MapDef::load(&source).unwrap();
+    for seed in [1, 42, 623546] {
+        let sim = SimulationBuilder::new(db.clone(), map.clone(), seed)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let mut opening = BTreeMap::new();
+        reconcile(&mut opening, sim.world(), 0);
+        assert!(opening.values().any(|&amount| amount > 0));
+    }
+}
+
+#[test]
 fn balances_match_journal_every_turn() {
     let mut sim = fixture();
     let mut opening = balances(sim.world());

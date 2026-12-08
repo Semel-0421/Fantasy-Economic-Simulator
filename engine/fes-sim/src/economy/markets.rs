@@ -40,6 +40,8 @@ pub struct MarketStore {
     /// Per cell: units buyers wanted a week at its last price step (demand over the turns it
     /// covered); the households' consigned surplus is capped at a few weeks of it (spec 12.2).
     pub weekly_demand: Vec<i32>,
+    /// Exact demand at the last price clearing. Statistics consume this on that turn only.
+    pub(crate) cleared_demand: Vec<i32>,
 }
 
 /// C# `SimulationConfig.TraderOffer(int)`: the price less the traders' spread, truncated to int.
@@ -70,6 +72,7 @@ impl MarketStore {
             consigned: vec![0; cell_count],
             consigned_owed: vec![0; cell_count],
             weekly_demand: vec![0; cell_count],
+            cleared_demand: vec![0; cell_count],
         }
     }
 

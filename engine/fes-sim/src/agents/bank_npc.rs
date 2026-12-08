@@ -15,6 +15,7 @@ use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use crate::economy::MarketStore;
+use crate::stats::bond_evidence::record_npc_loan;
 use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
 use fes_core::Fx;
@@ -102,7 +103,17 @@ pub fn lend(
     world
         .get_mut::<NpcLoanTable>()
         .add(borrower, nation, balance, weekly);
+    record_npc_loan(world, nation, amount, balance - amount, 0, 0);
     amount
+}
+
+/// Retire the outstanding claim; collateral proceeds can exceed the debt.
+pub(crate) fn close_npc_loan(world: &mut WorldState, row: usize, proceeds: i64) {
+    let loans = world.get_mut::<NpcLoanTable>();
+    let (nation, balance) = (loans.nation[row], loans.balance[row]);
+    loans.remove_row_swap_back(row);
+    let recovered = proceeds.min(balance);
+    record_npc_loan(world, nation, 0, 0, recovered, balance - recovered);
 }
 
 impl Bank<'_> {
@@ -123,6 +134,7 @@ impl Bank<'_> {
             due,
             TransferKind::Repay,
         );
+        record_npc_loan(self.world, nation, 0, 0, paid, 0);
         if merchant {
             self.world
                 .get_mut::<IncomeTaxState>()
@@ -172,6 +184,7 @@ impl Bank<'_> {
             (agents.node[a], agents.home[a])
         };
         let continent = &self.r.nodes.continent;
+        let mut recovered = 0;
         for (good, quantity) in self.world.get::<CargoTable>().collect(holder) {
             if continent[node as usize] != continent[home as usize] {
                 break; // out of the bank's reach abroad
@@ -203,6 +216,7 @@ impl Bank<'_> {
                 worth,
                 TransferKind::Seizure,
             );
+            recovered += proceeds;
             record_goods(
                 self.world,
                 GoodsRecord {
@@ -216,7 +230,7 @@ impl Bank<'_> {
             );
         }
         self.world.get_mut::<AgentTable>().load_cost[a] = 0;
-        self.world.get_mut::<NpcLoanTable>().remove_row_swap_back(l);
+        close_npc_loan(self.world, l, recovered);
         let nation_node = self.r.banks.nation_node(self.r.nodes, nation);
         self.events.publish(NpcLoanDefaulted {
             facility: -1,

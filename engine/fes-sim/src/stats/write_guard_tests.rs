@@ -97,6 +97,12 @@ fn allowed(path: &str, line: &str) -> bool {
         "agents/requests/mod.rs" => matches!(line, "q.escrow -= coins;" | "q.escrow = 0;"),
         "agents/requests/flights.rs" => line == "q.escrow -= coins;",
         "agents/requests/post.rs" | "agents/requests/town.rs" => line == "request.escrow = 0;",
+        // Disclosure cash is a derived balance, built from immutable world components.
+        "stats/disclosure.rs" => matches!(
+            line,
+            "b.cash += convert(facilities.cash[f], continent(facilities.node[f]), g);"
+                | "b.cash += convert(merchants.cash[a], continent(merchants.home[a]), g);"
+        ),
         _ => false,
     }
 }
@@ -122,7 +128,7 @@ fn scan(root: &Path, directory: &Path, violations: &mut Vec<String>) {
         {
             continue;
         }
-        let source = fs::read_to_string(&path).unwrap();
+        let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
         let production = source.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
         for (index, line) in production.lines().enumerate() {
             let code = line.split("//").next().unwrap().trim();

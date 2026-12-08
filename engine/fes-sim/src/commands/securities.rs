@@ -6,6 +6,7 @@ use crate::agents::asset_prices::{
     households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
     PLAYER_HOLDER,
 };
+use crate::agents::banks::change_deposit;
 use crate::agents::banks::BankState;
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
@@ -463,8 +464,7 @@ impl Command for SellShort {
         if sold <= 0 {
             return;
         }
-        let state = ctx.world.get_mut::<BankState>();
-        state.player_deposit[bank as usize] += taken;
+        change_deposit(&mut ctx.world, bank, taken, false);
         if !self.venture {
             ctx.world
                 .get_mut::<ShareTable>()

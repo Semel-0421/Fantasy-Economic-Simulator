@@ -169,6 +169,7 @@ pub struct JobState {
     pub international: Vec<i64>,
     pub bank_reserve: Vec<i64>,
     pub journal: crate::stats::Journal,
+    pub household_deliveries: Vec<(i32, i32, i64)>,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,

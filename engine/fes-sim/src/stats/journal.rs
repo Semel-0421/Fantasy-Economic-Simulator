@@ -9,6 +9,7 @@ use fes_core::Fx;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum TransferKind {
     /// Purchases of goods and services.
     Purchase,
@@ -54,6 +55,8 @@ pub enum TransferKind {
     Mint,
     /// Coin write-offs.
     WriteOff,
+    /// Payments for facility construction, expansion or conversion, including its plot.
+    Construction,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

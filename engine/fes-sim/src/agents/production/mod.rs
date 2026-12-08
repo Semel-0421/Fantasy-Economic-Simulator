@@ -19,9 +19,10 @@ use super::{
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
-use crate::economy::{HouseholdCash, MarketFlows, MarketStore};
+use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::production_accounts::Observation;
 use crate::stats::{record_goods, transfer, Account, Accrual, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
@@ -118,6 +119,18 @@ struct Week {
     handed: Vec<i64>,
 }
 
+impl Week {
+    fn new(count: usize) -> Self {
+        Self {
+            player_output: Vec::new(),
+            input_cost: vec![0; count],
+            output_wage: vec![0; count],
+            output_capacity: vec![0; count],
+            handed: vec![0; count],
+        }
+    }
+}
+
 /// Market columns changed by the production job while it reads prices and demand plans.
 struct MarketActivity {
     stock: Vec<i32>,
@@ -178,21 +191,13 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
         .collect();
     let mut journal = std::mem::take(&mut w.journal);
     let mut left = std::mem::take(&mut w.get_mut::<DevelopmentState>().subsidy_left);
-    let r = w.get_mut::<BillRoom>();
-    let (mut room, mut bank_room) = (
-        std::mem::take(&mut r.room),
-        std::mem::take(&mut r.bank_room),
-    );
+    let mut remaining = std::mem::replace(w.get_mut::<BillRoom>(), BillRoom::new(0));
     let mut bills = std::mem::take(w.get_mut::<BillTable>());
     let mut store = std::mem::take(w.get_mut::<InputStore>());
-    let count = cash.len();
-    let mut week = Week {
-        player_output: Vec::new(),
-        input_cost: vec![0; count],
-        output_wage: vec![0; count],
-        output_capacity: vec![0; count],
-        handed: vec![0; count],
-    };
+    let mut week = Week::new(cash.len());
+    let mut production = std::mem::take(&mut w.production_evidence.current);
+    let nodes = ctx.services.get::<NodeTable>();
+    let rates = &w.get::<CurrencyState>().exchange_rate;
     let (markets, facilities) = (w.get::<MarketStore>(), w.get::<FacilityTable>());
     ProductionJob {
         p,
@@ -224,32 +229,56 @@ fn run_production(ctx: &mut SimContext, float_reserve: &[i64]) -> Week {
         supply: &mut market.supply,
         demand: &mut market.demand,
         input_bid: &mut market.bid,
-        bill_room: &mut room,
-        bill_bank_room: &mut bank_room,
+        bill_room: &mut remaining.room,
+        bill_bank_room: &mut remaining.bank_room,
         bills: &mut bills,
         store: &mut store,
         player_output: &mut week.player_output,
         journal: &mut journal,
     }
-    .execute();
+    .execute_observed(|f, event| {
+        let node = facilities.node[f];
+        production.record_facility(
+            nodes,
+            rates,
+            node,
+            household_account_node[node as usize],
+            facilities.def_index[f],
+            event,
+        );
+    });
+    w.production_evidence.current = production;
     market.restore(w);
     w.get_mut::<FacilityTable>().cash = cash;
     w.get_mut::<PurseState>().float = float;
     w.get_mut::<HouseholdCash>().cash = household_cash;
     w.get_mut::<BankState>().reserve = bank_reserve;
     w.get_mut::<DevelopmentState>().subsidy_left = left;
-    let r = w.get_mut::<BillRoom>();
-    (r.room, r.bank_room) = (room, bank_room);
+    *w.get_mut::<BillRoom>() = remaining;
     *w.get_mut::<BillTable>() = bills;
     *w.get_mut::<InputStore>() = store;
     w.journal = journal;
     week
 }
 
+fn warehouse_overflow(world: &mut WorldState, capacity: &CargoCapacity, o: &PlayerOutput) -> i32 {
+    let holder = warehouse_holder(o.facility);
+    let markets = world.get::<MarketStore>();
+    let (weight, size) = (&markets.good_weight, &markets.good_size);
+    let g = o.good as usize;
+    let load = world.get::<CargoTable>().load_of(holder, weight, size);
+    let stored = o
+        .quantity
+        .min(capacity.max_additional(load, weight[g], size[g]));
+    world.get_mut::<CargoTable>().change(holder, o.good, stored);
+    o.quantity - stored
+}
+
 /// Player-owned output, in facility order: into the warehouse, the overflow sold (DEC-005, DEC-029).
 fn store_player_output(
     world: &mut WorldState,
     db: &GameDatabase,
+    nodes: &NodeTable,
     output: &[PlayerOutput],
     handed: &mut [i64],
 ) {
@@ -258,16 +287,7 @@ fn store_player_output(
         max_size: db.config.warehouse_max_size,
     };
     for o in output {
-        let holder = warehouse_holder(o.facility);
-        let markets = world.get::<MarketStore>();
-        let (weight, size) = (&markets.good_weight, &markets.good_size);
-        let g = o.good as usize;
-        let load = world.get::<CargoTable>().load_of(holder, weight, size);
-        let stored = o
-            .quantity
-            .min(capacity.max_additional(load, weight[g], size[g]));
-        world.get_mut::<CargoTable>().change(holder, o.good, stored);
-        let mut overflow = o.quantity - stored;
+        let mut overflow = warehouse_overflow(world, &capacity, o);
         if overflow == 0 || o.cell < 0 {
             continue; // no market for the good: the overflow is lost
         }
@@ -313,6 +333,22 @@ fn store_player_output(
         let payee = Account::Households(world.household_account_node(node));
         let kind = TransferKind::Fee;
         let paid = transfer(world, seller, payee, charge, kind);
+        let industry = world.get::<FacilityTable>().def_index[o.facility as usize];
+        let provider = world.household_account_node(node);
+        let mut production = std::mem::take(&mut world.production_evidence.current);
+        let rates = &world.get::<CurrencyState>().exchange_rate;
+        let mut observe =
+            |event| production.record_facility(nodes, rates, node, provider, industry, event);
+        Observation::delivery(
+            o.good,
+            qty,
+            qty * i64::from(offer.max(0)),
+            value,
+            0,
+            &mut observe,
+        );
+        Observation::haul(charge, paid, observe);
+        world.production_evidence.current = production;
         world.journal.accrue(Accrual {
             week: turn,
             payer: seller,
@@ -375,7 +411,13 @@ impl System for ProductionSystem {
 
         open_subsidies(ctx);
         let mut week = run_production(ctx, &float_reserve);
-        store_player_output(&mut ctx.world, &db, &week.player_output, &mut week.handed);
+        store_player_output(
+            &mut ctx.world,
+            &db,
+            ctx.services.get::<NodeTable>(),
+            &week.player_output,
+            &mut week.handed,
+        );
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
         let nodes = ctx.services.get::<NodeTable>();

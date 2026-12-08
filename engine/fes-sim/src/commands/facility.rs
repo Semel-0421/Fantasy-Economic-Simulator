@@ -192,16 +192,15 @@ impl Command for BuyFacility {
         if let Some(loan) = loans.find(self.facility) {
             let repaid = self.price.min(loans.balance[loan]);
             let nation = loans.nation[loan];
-            proceeds -= transfer(
+            let paid = transfer(
                 &mut ctx.world,
                 payer,
                 Account::BankReserve(nation),
                 repaid,
                 TransferKind::Repay,
             );
-            ctx.world
-                .get_mut::<NpcLoanTable>()
-                .remove_row_swap_back(loan);
+            proceeds -= paid;
+            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
         let seller = if seller >= 0 {
@@ -278,7 +277,7 @@ impl Command for FoundCompany {
             ctx.world
                 .get_mut::<GroupTable>()
                 .add(KIND_COMPANY, self.headquarters, -1, 0, true);
-        transfer(
+        let stake = transfer(
             &mut ctx.world,
             payer,
             Account::Group(company),
@@ -291,6 +290,7 @@ impl Command for FoundCompany {
                 set_facility_group(&mut ctx.world, f, company);
             }
         }
+        crate::stats::record_company_founding(ctx, company as usize, stake);
     }
 
     fn guidance(&self, ctx: &SimContext) -> Option<GuidanceSignal> {
@@ -341,13 +341,15 @@ impl Command for ExpandFacility {
         };
         let cost = expansion_cost(&db.facilities[def_index as usize], level, &db.config);
         let payer = player_at(ctx, node);
-        transfer(
+        let paid = transfer(
             &mut ctx.world,
             payer,
             Account::Households(node),
             cost,
-            TransferKind::Purchase,
+            TransferKind::Construction,
         );
+        let turn = ctx.turn();
+        ctx.world.facility_basis.add(f, turn, paid);
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.level[f] += 1;
         let level = facilities.level[f];
@@ -413,8 +415,10 @@ impl Command for RepurposeFacility {
             payer,
             Account::Households(node),
             cost,
-            TransferKind::Purchase,
+            TransferKind::Construction,
         );
+        // Change of use resets the level; the remaining old building is not appraised.
+        ctx.world.facility_basis.reset(f);
         ctx.world
             .get_mut::<FacilityTable>()
             .change_use(f, def.index);

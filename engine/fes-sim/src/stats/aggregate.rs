@@ -24,11 +24,24 @@ pub struct Flows {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct NodeFlows {
+    #[cfg_attr(feature = "serde", serde(serialize_with = "posting_pairs"))]
     pub cash_received: BTreeMap<TransferKind, i64>,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "posting_pairs"))]
     pub cash_paid: BTreeMap<TransferKind, i64>,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "posting_pairs"))]
     pub accrued_income: BTreeMap<TransferKind, i64>,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "posting_pairs"))]
     pub accrued_expense: BTreeMap<TransferKind, i64>,
+}
+
+#[cfg(feature = "serde")]
+fn posting_pairs<S: serde::Serializer>(
+    values: &BTreeMap<TransferKind, i64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(values.iter())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -217,7 +230,7 @@ struct Posting {
 
 struct Fold<'a> {
     world: &'a WorldState,
-    nodes: &'a NodeTable,
+    places: Vec<Location>,
     journal: &'a Journal,
     owners: BTreeMap<i32, Vec<&'a OwnerChange>>,
 }
@@ -230,17 +243,41 @@ impl<'a> Fold<'a> {
         }
         Self {
             world,
-            nodes,
+            places: (0..nodes.count())
+                .map(|i| Location::new(nodes, i as i32))
+                .collect(),
             journal,
             owners,
         }
     }
 
+    fn quarter(&self) -> QuarterStats {
+        let clock = self.world.get::<SimClock>();
+        let mut stats = QuarterStats {
+            year: clock.year() + 1,
+            quarter: (clock.week() / WEEKS_PER_QUARTER + 1) as u8,
+            by_group: vec![GroupFlows::default(); self.world.get::<GroupTable>().count()],
+            ..Default::default()
+        };
+        self.collect(&mut stats);
+        stats
+    }
+
     fn party(&self, account: Account) -> Party {
+        let node = account.node(self.world);
         Party {
             account,
             sector: account.sector(self.world.get::<GroupTable>()),
-            place: Location::new(self.nodes, account.node(self.world)),
+            place: if node >= 0 {
+                self.places[node as usize]
+            } else {
+                Location {
+                    node,
+                    continent: None,
+                    nation: -1,
+                    region: -1,
+                }
+            },
         }
     }
 
@@ -278,10 +315,14 @@ impl<'a> Fold<'a> {
         usize::try_from(group).ok()
     }
 
-    fn add_group(&self, stats: &mut QuarterStats, party: Party, entry: &Posting, incoming: bool) {
-        let Some(group) = self.group_row(party.account, entry.index, entry.accrued) else {
-            return;
-        };
+    fn add_group(
+        &self,
+        stats: &mut QuarterStats,
+        group: usize,
+        party: Party,
+        entry: &Posting,
+        incoming: bool,
+    ) {
         let node = match entry.kind {
             TransferKind::Dividend
             | TransferKind::BondIssue
@@ -340,8 +381,16 @@ impl<'a> Fold<'a> {
                 );
             }
         }
-        self.add_group(stats, payer, &entry, false);
-        self.add_group(stats, payee, &entry, true);
+        let from = self.group_row(payer.account, entry.index, entry.accrued);
+        let to = self.group_row(payee.account, entry.index, entry.accrued);
+        if from != to {
+            if let Some(group) = from {
+                self.add_group(stats, group, payer, &entry, false);
+            }
+            if let Some(group) = to {
+                self.add_group(stats, group, payee, &entry, true);
+            }
+        }
     }
 
     fn add_goods(&self, stats: &mut QuarterStats, index: usize, entry: &GoodsRecord) {
@@ -432,24 +481,44 @@ fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
     currency.map_or(amount, |index| rates[index as usize].mul_int(amount))
 }
 
+pub(super) fn opening_flows(world: &WorldState, nodes: &NodeTable, stats: &mut QuarterStats) {
+    Fold::new(world, nodes, &world.journal).collect(stats);
+}
+
 /// Folds the journal using the recorded valuation and ownership boundaries, then clears it.
 pub fn fold_quarter(world: &mut WorldState, nodes: &NodeTable) -> QuarterStats {
-    let clock = world.get::<SimClock>();
-    let mut stats = QuarterStats {
-        year: clock.year() + 1,
-        quarter: (clock.week() / WEEKS_PER_QUARTER + 1) as u8,
-        by_group: vec![GroupFlows::default(); world.get::<GroupTable>().count()],
-        ..Default::default()
-    };
-    let mut journal = std::mem::take(&mut world.journal);
-    Fold::new(world, nodes, &journal).collect(&mut stats);
-    journal.clear();
-    world.journal = journal;
+    let stats = current_quarter(world, nodes);
+    world.journal.clear();
     stats
+}
+
+/// Statement basis at command time, including postings since the last close.
+pub(crate) fn current_quarter(world: &WorldState, nodes: &NodeTable) -> QuarterStats {
+    Fold::new(world, nodes, &world.journal).quarter()
 }
 
 /// Run after the last event dispatch on the closing week, before the clock advances.
 pub(crate) fn finish_turn(ctx: &mut SimContext) {
+    if ctx.services.try_get::<NodeTable>().is_some()
+        && ctx.world.try_get::<MarketStore>().is_some()
+        && ctx.world.try_get::<CurrencyState>().is_some()
+    {
+        let due = std::array::from_fn(|i| ctx.is_due(WorldLevel::ALL[i]));
+        // The section is held outside the component table to keep observations out of the world hash.
+        let mut prices = std::mem::take(&mut ctx.world.price_evidence);
+        let nodes = ctx.services.get::<NodeTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        let rates = &ctx.world.get::<CurrencyState>().exchange_rate;
+        prices.observe_week(ctx.clock(), nodes, markets, rates, due);
+        ctx.world.price_evidence = prices;
+        let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
+        regional.finish_week(&ctx.world, nodes);
+        ctx.world.regional_evidence = regional;
+        let clock = ctx.clock().clone();
+        ctx.world.loss_evidence.finish_week(&clock);
+        ctx.world.production_evidence.finish_week(&clock);
+        ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
+    }
     if !ctx.clock().is_quarter_end()
         || ctx.world.try_get::<GroupTable>().is_none()
         || ctx.world.try_get::<CurrencyState>().is_none()
@@ -457,7 +526,49 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         return;
     }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
-        let stats = fold_quarter(&mut ctx.world, nodes);
+        let fold = Fold::new(&ctx.world, nodes, &ctx.world.journal);
+        let mut closing_sales = vec![0; ctx.world.get::<GroupTable>().count()];
+        for (index, record) in ctx
+            .world
+            .journal
+            .records()
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, r)| r.turn == ctx.turn())
+        {
+            if record.kind != TransferKind::Purchase {
+                continue;
+            }
+            if let Some(g) = fold
+                .group_row(record.payee, index, false)
+                .filter(|&g| Some(g) != fold.group_row(record.payer, index, false))
+            {
+                closing_sales[g] += record.amount;
+            }
+        }
+        for (index, record) in ctx
+            .world
+            .journal
+            .accruals()
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, r)| r.week == ctx.turn())
+        {
+            if record.kind != TransferKind::Purchase {
+                continue;
+            }
+            if let Some(g) = fold
+                .group_row(record.payee, index, true)
+                .filter(|&g| Some(g) != fold.group_row(record.payer, index, true))
+            {
+                closing_sales[g] += record.amount;
+            }
+        }
+        let stats = fold.quarter();
+        ctx.world.journal.clear();
         ctx.world.stats_history.push(stats);
+        super::statement_history::close(ctx, &closing_sales);
     }
 }

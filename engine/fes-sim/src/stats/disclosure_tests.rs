@@ -1,0 +1,197 @@
+use super::*;
+use crate::stats::aggregate::GroupFlows;
+use crate::stats::journal_tests::fixture;
+
+#[test]
+fn equity_is_assets_minus_liabilities_when_the_basis_is_known() {
+    let mut b = Balance {
+        cash: 70,
+        inputs: Some(4),
+        receivables: 12,
+        facilities: Some(15),
+        ventures: Some(6),
+        loans: 17,
+        bonds: 5,
+        claims_due: 2,
+        contract_advances: 3,
+        bond_holdings: 11,
+        advances_received: 9,
+        equity: None,
+    };
+    assert_eq!(b.net_assets(), Some(88));
+    b.inputs = None;
+    assert_eq!(b.net_assets(), None);
+}
+
+#[test]
+fn red_flag_raised_when_receivables_outrun_revenue() {
+    let sim = fixture();
+    let ctx = sim.context();
+    let seat = ctx.world.get::<GroupTable>().node[0];
+    let mut postings = NodeFlows::default();
+    postings.cash_received.insert(TransferKind::Purchase, 110);
+    postings.cash_received.insert(TransferKind::BondIssue, 25);
+    postings.accrued_expense.insert(TransferKind::Claim, 3);
+    let mut prior = Statement::default();
+    prior
+        .income
+        .cash_received
+        .insert(TransferKind::Purchase, 100);
+    prior.balance.receivables = 10;
+    prior.balance.claims_due = 2;
+    let period = QuarterStats {
+        year: 1,
+        quarter: 2,
+        by_group: vec![GroupFlows {
+            by_node: [(seat, postings)].into(),
+        }],
+        ..Default::default()
+    };
+    let current = statement_from_balance(
+        ctx,
+        0,
+        &period,
+        Some(&prior),
+        Some(30),
+        Balance {
+            receivables: 12,
+            ..Default::default()
+        },
+    );
+    assert_eq!(current.flags.receivables_outrun_revenue, Some(true));
+    assert_eq!(current.flags.quarter_end_spike, Some(true));
+    assert_eq!(current.cash_flow.financing, 25);
+    assert_eq!(current.cash_flow.operating, 110);
+    assert_eq!(current.balance.claims_due, 5);
+}
+
+#[test]
+fn only_groups_with_shares_or_bonds_publish() {
+    let mut sim = fixture();
+    let w = &mut sim.context_mut().world;
+    let g = w.get_mut::<GroupTable>().add(0, 0, 0, 100, false) as usize;
+    assert!(!must_disclose(w, g));
+    w.get_mut::<BondTable>().add(g as i32, 0, 3);
+    assert!(must_disclose(w, g));
+    let bonds = w.get_mut::<BondTable>();
+    *bonds.face.last_mut().unwrap() = 0;
+    w.get_mut::<FacilityTable>().group[0] = g as i32;
+    let shares = w.get_mut::<ShareTable>();
+    shares.facility.push(0);
+    shares.holder.push(0);
+    shares.count.push(2);
+    assert!(must_disclose(w, g));
+}
+
+#[test]
+fn visible_only_with_presence_or_ownership() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let location = ctx.world.get::<PlayerState>().node;
+    let g = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(0, location, 0, 0, false) as usize;
+    assert!(can_see_group(ctx, g));
+    ctx.world.get_mut::<PlayerState>().travel_destination = location;
+    let f = ctx.world.get_mut::<FacilityTable>();
+    for owner in &mut f.owner {
+        if *owner == OWNER_PLAYER {
+            *owner = -1;
+        }
+    }
+    assert!(!can_see_group(ctx, g));
+    ctx.world.get_mut::<GroupTable>().is_player[g] = 1;
+    assert!(can_see_group(ctx, g));
+}
+
+#[test]
+fn cash_matches_journal_balance_and_seeding_enters_opening_capital() {
+    let sim = fixture();
+    let ctx = sim.context();
+    let groups = ctx.world.get::<GroupTable>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let agents = ctx.world.get::<AgentTable>();
+    let mut expected = groups.cash.clone();
+    let nodes = ctx.services.get::<NodeTable>();
+    let currency = ctx.world.get::<CurrencyState>();
+    for (account, amount) in super::super::Account::balances(&ctx.world) {
+        use super::super::Account::*;
+        let group = match account {
+            Facility(id) => facilities.group[id as usize],
+            Merchant(id) => agents.group[id as usize],
+            _ => continue,
+        };
+        if group >= 0 {
+            let node = account.node(&ctx.world) as usize;
+            expected[group as usize] += currency.convert(
+                amount,
+                nodes.continent[node] as usize,
+                nodes.continent[groups.node[group as usize] as usize] as usize,
+            );
+        }
+    }
+    for (g, &cash) in expected.iter().enumerate() {
+        let opening = ctx.world.group_statements.latest(g, false, 0, 2).unwrap();
+        assert_eq!(opening.balance.cash, cash);
+        assert_eq!(opening.cash_flow.operating, 0);
+        assert_eq!(opening.cash_flow.financing, cash);
+    }
+}
+
+#[test]
+fn player_bond_holdings_are_external_to_the_group() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let g = ctx.world.get_mut::<GroupTable>().add(0, 0, 0, 500, false) as usize;
+    ctx.world
+        .get_mut::<BondTable>()
+        .add(g as i32, BOND_PLAYER_HOLDER, 23);
+    let balance = balance_sheets(ctx).swap_remove(g);
+    assert_eq!((balance.bonds, balance.bond_holdings), (23, 0));
+}
+
+#[test]
+fn nonempty_uncosted_inventory_and_undated_facilities_keep_equity_unknown() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[0];
+    let g = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(0, node, 0, 100, false) as usize;
+    ctx.world.get_mut::<FacilityTable>().group[0] = g as i32;
+    ctx.world.get_mut::<FacilityTable>().level[0] = 1;
+    ctx.world.facility_basis.reset(0);
+    let store = ctx.world.get_mut::<InputStore>();
+    store.set_cap(0, 0, 5);
+    store.add(0, 0, 1);
+    let statement = true_statement(ctx, g, &QuarterStats::default(), None, None).unwrap();
+    assert_eq!(
+        (
+            statement.balance.facilities,
+            statement.balance.inputs,
+            statement.balance.equity
+        ),
+        (None, None, None)
+    );
+    assert!(true_statement(ctx, usize::MAX, &QuarterStats::default(), None, None).is_none());
+}
+
+#[test]
+fn depreciation_lowers_seeded_facility_value_without_a_journal_posting() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let node = facilities.node[0];
+    let seeded = crate::agents::asset_prices::facility_value(&ctx.services.database, facilities, 0);
+    let group = ctx.world.get_mut::<GroupTable>().add(0, node, 0, 25, false) as usize;
+    ctx.world.get_mut::<FacilityTable>().group[0] = group as i32;
+    let records = ctx.world.journal.records().to_vec();
+    let opening = balance_sheets_at(ctx, 0).swap_remove(group);
+    let halfway = balance_sheets_at(ctx, 520).swap_remove(group);
+    assert_eq!(opening.facilities, Some(seeded));
+    assert_eq!(halfway.facilities, Some(seeded / 2));
+    assert_eq!(halfway.cash, opening.cash);
+    assert_eq!(ctx.world.journal.records(), records);
+}

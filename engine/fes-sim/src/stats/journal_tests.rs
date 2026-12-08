@@ -5,7 +5,7 @@ use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
-pub(super) fn fixture() -> Simulation {
+pub(crate) fn fixture() -> Simulation {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;

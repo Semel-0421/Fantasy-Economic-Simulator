@@ -41,8 +41,12 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     }
     crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
     let w = &mut ctx.world;
-    w.get_mut::<NpcLoanTable>()
-        .write_off(MERCHANT_BORROWER_BASE + a as i32);
+    if let Some(row) = w
+        .get::<NpcLoanTable>()
+        .find(MERCHANT_BORROWER_BASE + a as i32)
+    {
+        crate::agents::bank_npc::close_npc_loan(w, row, 0);
+    }
     w.get_mut::<CargoTable>()
         .clear(MERCHANT_HOLDER_BASE + a as i32);
     let bills = w.get_mut::<BillTable>();

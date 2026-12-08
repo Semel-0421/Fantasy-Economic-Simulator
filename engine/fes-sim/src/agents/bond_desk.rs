@@ -287,6 +287,14 @@ pub fn raise(
             .add_issued(issuer, group_holder(g as i32), part, &mut rows);
         raised += part;
     }
+    if kind == TransferKind::BondIssue {
+        crate::stats::bond_evidence::record(
+            world,
+            issuer,
+            crate::stats::bond_evidence::Change::Issue,
+            raised,
+        );
+    }
     raised
 }
 

@@ -17,6 +17,7 @@ use super::purses::PurseState;
 use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
+use crate::agents::banks::change_deposit;
 use crate::economy::MarketStore;
 use crate::stats::{
     record_goods, settle_international_payment, transfer, Account, GoodsRecord, TransferKind,
@@ -171,8 +172,7 @@ impl Bank<'_> {
         let owed = self.owed(l);
         let value = self.repay_across(l, Account::Player(from), from, amount);
         if margin {
-            self.world.get_mut::<BankState>().player_deposit[nation as usize] +=
-                (value - owed).max(0);
+            change_deposit(self.world, nation, (value - owed).max(0), false);
         }
         self.publish_seized(l, kind, facility, value);
     }
@@ -225,7 +225,7 @@ impl Bank<'_> {
                 continue;
             }
             // The deposit's coins sit in its bank's reserve, as far as it has not lent them.
-            self.world.get_mut::<BankState>().player_deposit[n] -= take;
+            change_deposit(self.world, n as i32, -take, false);
             let value = self.repay_across(l, Account::BankReserve(n as i32), from, take);
             self.publish_seized(l, CollateralKind::Deposit, -1, value);
         }

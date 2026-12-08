@@ -16,6 +16,7 @@ use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
 use super::ventures::{household_shares, venture_fundamental};
 use super::{BankState, FinanceState};
+use crate::agents::banks::change_deposit;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, HouseholdState};
@@ -274,7 +275,7 @@ impl Run<'_> {
                 TransferKind::Rent,
             );
             if nation >= 0 {
-                self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid;
+                change_deposit(self.world, nation, paid, false);
             }
         }
     }

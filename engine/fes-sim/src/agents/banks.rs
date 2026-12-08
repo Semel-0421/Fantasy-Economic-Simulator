@@ -19,6 +19,16 @@ pub struct BankState {
     pub distributed_supply: Vec<i64>,
 }
 
+pub(crate) fn change_deposit(
+    world: &mut crate::world::WorldState,
+    nation: i32,
+    delta: i64,
+    interest: bool,
+) {
+    world.get_mut::<BankState>().player_deposit[nation as usize] += delta;
+    crate::stats::bond_evidence::record_deposit(world, nation, delta, interest);
+}
+
 impl BankState {
     pub fn new(nation_count: usize, continent_count: usize) -> Self {
         Self {

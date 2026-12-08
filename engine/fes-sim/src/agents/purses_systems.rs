@@ -5,13 +5,14 @@ use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
 use crate::context::SimContext;
-use crate::economy::{HouseholdCash, MarketStore};
+use crate::economy::household_cash::ConsumptionSale;
+use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{
     record_goods, transfer, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
 };
-use crate::world::{NodeBanks, NodeTable};
+use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 
 /// C# `HouseholdCash.LuxuryTax`: what a node paid beyond the week's necessities, taxed.
@@ -48,34 +49,7 @@ impl System for HouseholdSpendingSystem {
         let banks = ctx.services.get::<NodeBanks>();
         let opening = spent.clone();
         for sale in sales {
-            let purse = ctx.world.get::<PurseState>().node_float[sale.market as usize];
-            let seller = Account::Float(purse);
-            let buyer = Account::Households(sale.buyer);
-            if sale.buyer != sale.market {
-                let paid = transfer_from_buffer(
-                    &mut ctx.world,
-                    Record {
-                        payer: buyer,
-                        payee: seller,
-                        amount: sale.value,
-                        kind: TransferKind::Purchase,
-                        turn,
-                    },
-                    &mut spent[sale.buyer as usize],
-                );
-                ctx.world.get_mut::<LaborState>().quarter_spending[purse as usize] += paid;
-            }
-            record_goods(
-                &mut ctx.world,
-                GoodsRecord {
-                    seller,
-                    buyer,
-                    good: sale.good,
-                    qty: sale.quantity,
-                    value: sale.value,
-                    turn,
-                },
-            );
+            settle_sale(&mut ctx.world, sale, turn, &mut spent);
         }
         for (node, amount) in spent.iter_mut().enumerate() {
             if *amount == 0 {
@@ -119,6 +93,40 @@ impl System for HouseholdSpendingSystem {
     }
 }
 
+fn settle_sale(world: &mut WorldState, sale: ConsumptionSale, turn: i32, spent: &mut [i64]) {
+    world
+        .price_evidence
+        .record_delivery(sale.buyer, sale.market, sale.good, sale.quantity);
+    let purse = world.get::<PurseState>().node_float[sale.market as usize];
+    let seller = Account::Float(purse);
+    let buyer = Account::Households(sale.buyer);
+    if sale.buyer != sale.market {
+        let paid = transfer_from_buffer(
+            world,
+            Record {
+                payer: buyer,
+                payee: seller,
+                amount: sale.value,
+                kind: TransferKind::Purchase,
+                turn,
+            },
+            &mut spent[sale.buyer as usize],
+        );
+        world.get_mut::<LaborState>().quarter_spending[purse as usize] += paid;
+    }
+    record_goods(
+        world,
+        GoodsRecord {
+            seller,
+            buyer,
+            good: sale.good,
+            qty: sale.quantity,
+            value: sale.value,
+            turn,
+        },
+    );
+}
+
 /// `agents.home_surplus`: the traders' float pays the households what their consigned units earned
 /// when they sold (as far as it holds), then the households' uneaten home-grown goods go to their
 /// market on consignment (economy-flow spec 12.2): the float pays nothing for them now.
@@ -149,7 +157,7 @@ impl System for HomeSurplusSystem {
             };
             for cell in start..start + count {
                 pay_owed(ctx, node, cell);
-                consign_if_grown(ctx, cell);
+                consign_if_grown(ctx, node, cell);
             }
         }
         Ok(())
@@ -175,18 +183,39 @@ fn pay_owed(ctx: &mut SimContext, node: usize, cell: usize) {
 
 /// The surplus joins the market only up to `request.store_weeks` of the cell's weekly demand at
 /// its last price step; the rest is eaten or spoiled at home: no goods are made, no coins move.
-fn consign_if_grown(ctx: &mut SimContext, cell: usize) {
+fn consign_if_grown(ctx: &mut SimContext, node: usize, cell: usize) {
     let grown = ctx.world.get::<HouseholdCash>().home_grown[cell];
     if grown <= 0 {
         return;
     }
-    ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 0;
+    let cash = ctx.world.get_mut::<HouseholdCash>();
+    cash.home_grown[cell] = 0;
+    let before_harvest = i64::from(cash.before_harvest.get(cell).copied().unwrap_or(grown));
     let weeks = i64::from(ctx.services.database.config.request_store_weeks);
     let markets = ctx.world.get_mut::<MarketStore>();
     let cap = weeks * i64::from(markets.weekly_demand[cell]);
-    let room = (cap - markets.consigned[cell]).max(0);
+    let old = markets.consigned[cell];
+    let room = (cap - old).max(0);
     let put = i64::from(grown).min(room);
+    let good = markets.cell_good[cell];
+    let price = markets.price[cell];
     if put > 0 {
         markets.consign(cell, put as i32);
+        ctx.world
+            .loss_evidence
+            .consign(cell, old, put, before_harvest);
+    }
+    let left = i64::from(grown) - put;
+    if left > 0 {
+        let currency = ctx.services.get::<NodeTable>().continent[node] as usize;
+        let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency];
+        ctx.world.loss_evidence.record(
+            node as i32,
+            good,
+            crate::stats::losses::LossClass::UnclassifiedHomeSurplus,
+            left,
+            price,
+            rate,
+        );
     }
 }

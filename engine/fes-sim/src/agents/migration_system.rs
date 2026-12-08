@@ -12,10 +12,14 @@ use crate::economy::{HouseholdCash, HouseholdState};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::aggregate::Scope;
+use crate::stats::office::Period;
+use crate::stats::visibility::{can_receive_scope, EconomicActor};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// C# `FinanceOrder.Migration`.
 pub const ORDER: i32 = sim_order::LATE + 17;
@@ -70,7 +74,9 @@ impl System for MigrationSystem {
             self.jobs[facilities.node[f] as usize] += i64::from(jobs);
         }
         let (turn, year) = (ctx.turn(), ctx.clock().year());
+        let home_rates = published_home_rates(ctx);
         let mut m = Migrator {
+            home_rates: &home_rates,
             world: &mut ctx.world,
             events: &mut ctx.events,
             config,
@@ -88,6 +94,28 @@ impl System for MigrationSystem {
     }
 }
 
+// Each village uses only its own region's last released quarter for every destination.
+fn published_home_rates(ctx: &SimContext) -> BTreeMap<Scope, Fx> {
+    let lag = ctx.services.database.config.statistics_publish_lag_weeks;
+    let observation = ctx.world.regional_evidence.quarters.iter().rev().find(|p| {
+        p.complete()
+            && Period::Quarter(p.year, p.quarter)
+                .published(&ctx.world.stats_history, ctx.turn(), lag)
+                .is_some()
+    });
+    observation
+        .into_iter()
+        .flat_map(|p| &p.by_scope)
+        .filter_map(|(&scope, totals)| {
+            if !matches!(scope, Scope::Region(_)) {
+                return None;
+            }
+            let rate = i64::try_from(totals.employment_bps()?).ok()?;
+            Some((scope, Fx::from_ratio(rate, 10_000)))
+        })
+        .collect()
+}
+
 struct Migrator<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
@@ -95,6 +123,7 @@ struct Migrator<'a> {
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
     jobs: &'a [i64],
+    home_rates: &'a BTreeMap<Scope, Fx>,
     turn: i32,
     year: i32,
 }
@@ -174,9 +203,24 @@ impl Migrator<'_> {
         let rate = self.world.get::<LaborState>().rate(nation);
         for &village in &nodes {
             let people = self.world.get::<HouseholdState>().population[village as usize];
-            if !self.is_town(village) && people > 0 {
-                self.move_from(village, &nodes, rate);
+            if self.is_town(village) || people <= 0 {
+                continue;
             }
+            let home = if self.nodes.absorbed() {
+                self.nodes.core[village as usize]
+            } else {
+                village
+            };
+            let region = Scope::Region(self.nodes.ancestor_at(home, WorldLevel::Region));
+            let known = self.home_rates.get(&region).filter(|_| {
+                can_receive_scope(
+                    self.world,
+                    self.nodes,
+                    EconomicActor::Household(village),
+                    region,
+                )
+            });
+            self.move_from(village, &nodes, known.copied().unwrap_or(rate));
         }
     }
 
@@ -294,8 +338,8 @@ impl Migrator<'_> {
         Fx::from_ratio(income.max(0), people).raw()
     }
 
-    /// The wage here times the chance of a job: the jobs per head, at most one, times the nation's
-    /// employment rate.
+    /// The wage here times the chance of a job: the jobs per head, at most one, times the household's
+    /// expected employment rate.
     fn expected(&self, town: i32, rate: Fx) -> i64 {
         let people = self.world.get::<HouseholdState>().population[town as usize].max(1);
         let chance = Fx::min(Fx::ONE, Fx::from_ratio(self.jobs[town as usize], people));
@@ -307,5 +351,32 @@ impl Migrator<'_> {
         let open =
             self.jobs[town as usize] - self.world.get::<HouseholdState>().population[town as usize];
         (gain >> 6) * (1 + open.max(0) / 1000) + 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_only_uses_released_regional_employment() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..14 {
+            sim.step().unwrap();
+        }
+        assert!(published_home_rates(sim.context()).is_empty());
+        sim.step().unwrap();
+        let released = published_home_rates(sim.context());
+        assert!(!released.is_empty());
+        assert!(released
+            .keys()
+            .all(|scope| matches!(scope, Scope::Region(_))));
+        let p = sim.world().regional_evidence.quarters.back().unwrap();
+        for (scope, rate) in released {
+            assert_eq!(
+                rate,
+                Fx::from_ratio(p.by_scope[&scope].employment_bps().unwrap() as i64, 10_000)
+            );
+        }
     }
 }

@@ -17,6 +17,7 @@ use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::IncomeTaxState;
+use crate::agents::banks::change_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -159,9 +160,9 @@ impl Bank<'_> {
         let rate = self.r.db.config.deposit_interest_per_year;
         let nations = self.world.get::<BankState>().player_deposit.len();
         for nation in 0..nations {
-            let deposit = &mut self.world.get_mut::<BankState>().player_deposit[nation];
-            let amount = interest(rate, *deposit, 1);
-            *deposit += amount;
+            let deposit = self.world.get::<BankState>().player_deposit[nation];
+            let amount = interest(rate, deposit, 1);
+            change_deposit(self.world, nation as i32, amount, true);
             self.world.journal.accrue(Accrual {
                 week: self.turn,
                 payer: Account::BankReserve(nation as i32),
@@ -283,8 +284,8 @@ impl Bank<'_> {
         let (loans, bank) = self.world.get2_mut::<LoanTable, BankState>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
         let from_deposit = loans.due[l].min(bank.player_deposit[n]);
-        bank.player_deposit[n] -= from_deposit;
         let still = loans.due[l] - from_deposit;
+        change_deposit(self.world, nation, -from_deposit, false);
         let from_coins = transfer(
             self.world,
             Account::Player(continent),
@@ -314,6 +315,8 @@ impl Bank<'_> {
         let loans = self.world.get_mut::<LoanTable>();
         loans.balance[l] -= amount;
         loans.due[l] = (loans.due[l] - amount).max(0);
+        let nation = loans.nation[l];
+        crate::stats::bond_evidence::record_player_loan(self.world, nation, 0, 0, amount, 0);
     }
 
     fn publish_repaid(&mut self, nation: i32) {
@@ -528,7 +531,7 @@ impl Bank<'_> {
             } else {
                 transfer(self.world, payer, payee, take, TransferKind::Seizure)
             };
-            self.world.get_mut::<BankState>().player_deposit[n] -= paid;
+            change_deposit(self.world, n as i32, -paid, false);
             rest -= paid;
         }
         true

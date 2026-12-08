@@ -8,7 +8,7 @@ use super::money_ledger::transfer_to_nation_households;
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use super::securities::VentureTable;
-use super::BankState;
+use crate::agents::banks::change_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
@@ -203,7 +203,7 @@ impl Voyages<'_> {
             to_player,
             TransferKind::Dividend,
         );
-        self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid;
+        change_deposit(self.world, nation, paid, false);
     }
 
     fn fit_out(&mut self, v: usize) {

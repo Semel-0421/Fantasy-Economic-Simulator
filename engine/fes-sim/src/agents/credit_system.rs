@@ -16,6 +16,7 @@ use super::money_ledger::{
 };
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
+use crate::agents::banks::change_deposit;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -363,19 +364,34 @@ impl Credit<'_> {
         if bonds.face[r] <= 0 && bonds.interest[r] <= 0 {
             bonds.remove_row_swap_back(r);
         }
+        crate::stats::bond_evidence::record(
+            self.world,
+            issuer,
+            crate::stats::bond_evidence::Change::Redemption,
+            to_face,
+        );
     }
 
     fn default_company(&mut self, group: i32) {
         let bonds = self.world.get_mut::<BondTable>();
+        let mut lost = 0;
         let mut k = bonds.count();
         while k > 0 {
             k -= 1;
             if bonds.issuer[k] != group {
                 continue;
             }
+            lost += bonds.face[k];
             self.stats.bonds_lost += bonds.face[k];
             bonds.remove_row_swap_back(k);
         }
+        crate::stats::bond_evidence::record(
+            self.world,
+            group,
+            crate::stats::bond_evidence::Change::WriteOff,
+            lost,
+        );
+        self.world.group_statements.record_default(group as usize);
         self.stats.defaults += 1;
         self.events.publish(BondDefaulted {
             group,
@@ -420,7 +436,7 @@ impl Credit<'_> {
             let Account::BankReserve(nation) = payee else {
                 unreachable!()
             };
-            self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid.0 + paid.1;
+            change_deposit(self.world, nation, paid.0 + paid.1, false);
         } else if holder >= 0 {
             self.world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
         }

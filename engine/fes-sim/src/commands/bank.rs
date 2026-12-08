@@ -4,6 +4,7 @@ use super::support::{
 };
 use crate::agents::balance_sheet::credit_limit;
 use crate::agents::bank_system::{interest, LoanRepaid};
+use crate::agents::banks::change_deposit;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
@@ -122,7 +123,7 @@ impl Command for BankTransfer {
                 TransferKind::Withdraw,
             )
         };
-        ctx.world.get_mut::<BankState>().player_deposit[nation] += change;
+        change_deposit(&mut ctx.world, nation as i32, change, false);
         if self.amount < 0 {
             let turn = ctx.turn();
             ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
@@ -271,6 +272,14 @@ impl Command for TakeLoan {
         loans.weekly_payment.push(weekly);
         loans.due.push(0);
         loans.overdue_weeks.push(0);
+        crate::stats::bond_evidence::record_player_loan(
+            &mut ctx.world,
+            nation as i32,
+            self.amount,
+            balance - self.amount,
+            0,
+            0,
+        );
         let nation_node = nation_node(ctx, nation);
         ctx.events.publish(LoanTaken {
             nation_node,
@@ -327,6 +336,14 @@ impl Command for RepayLoan {
             loans.overdue_weeks[r] = 0;
         }
         let left = loans.balance[r];
+        crate::stats::bond_evidence::record_player_loan(
+            &mut ctx.world,
+            nation as i32,
+            0,
+            0,
+            paid,
+            0,
+        );
         if left > 0 {
             return;
         }

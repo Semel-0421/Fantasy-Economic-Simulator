@@ -140,6 +140,9 @@ impl Simulation {
         let ctx = &mut self.ctx;
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
+        let bonds = std::mem::take(&mut ctx.world.bond_evidence);
+        let filing_count = ctx.world.group_statements.len();
+        let basis = ctx.world.facility_basis.clone();
         cmd.prepare(ctx);
         let queued = ctx.commands.queued().to_vec();
         let columns_only = PlayerCommand::from_command(cmd).is_some()
@@ -174,6 +177,9 @@ impl Simulation {
         saved.put_back(ctx);
         ctx.events.truncate_pending(events);
         ctx.world.journal = journal;
+        ctx.world.facility_basis = basis;
+        ctx.world.bond_evidence = bonds;
+        ctx.world.group_statements.truncate(filing_count);
         out
     }
 }

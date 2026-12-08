@@ -12,7 +12,7 @@ use fes_save::{RawSection, STATISTICS_SECTION_KEY};
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
-const VERSION: i32 = 1;
+const VERSION: i32 = 6;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
@@ -20,10 +20,46 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
     let mut w = Writer::new(Vec::new());
     world.stats_history.write(&mut w).expect("writing to Vec");
     world.journal.write(&mut w).expect("writing to Vec");
+    world.price_evidence.write(&mut w).expect("writing to Vec");
+    world.loss_evidence.write(&mut w).expect("writing to Vec");
+    world
+        .regional_evidence
+        .write(&mut w)
+        .expect("writing to Vec");
+    world
+        .production_evidence
+        .write(&mut w)
+        .expect("writing to Vec");
+    world
+        .group_statements
+        .rows
+        .write(&mut w)
+        .expect("writing to Vec");
+    world.facility_basis.write(&mut w).expect("writing to Vec");
+    let bonds = world.bond_evidence != Default::default();
+    if bonds {
+        // Version 6 follows four collection lengths reserved by versions 4 and 5.
+        for _ in 0..4 {
+            0usize.write(&mut w).expect("writing to Vec");
+        }
+        world.bond_evidence.write(&mut w).expect("writing to Vec");
+    }
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
-        version: VERSION,
+        version: if bonds { VERSION } else { 3 },
         bytes: w.into_inner(),
+    }
+}
+
+fn read_since<T: Wire + Default>(
+    r: &mut Reader<'_>,
+    version: i32,
+    first: i32,
+) -> Result<T, SimError> {
+    if version >= first {
+        T::read(r)
+    } else {
+        Ok(T::default())
     }
 }
 
@@ -31,7 +67,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if section.version != VERSION {
+    if !(1..=VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -40,17 +76,138 @@ pub(crate) fn load_section(
     let mut r = Reader::new(section.bytes);
     let history = StatsHistory::read(&mut r)?;
     let journal = Journal::read(&mut r)?;
+    let prices: super::prices::PriceEvidence = read_since(&mut r, section.version, 2)?;
+    let losses: super::losses::LossEvidence = read_since(&mut r, section.version, 2)?;
+    let regional: super::regional::RegionalEvidence = read_since(&mut r, section.version, 2)?;
+    let production: super::production_accounts::ProductionEvidence =
+        read_since(&mut r, section.version, 2)?;
+    let statements = if section.version >= 3 {
+        super::statement_history::GroupStatements {
+            rows: Vec::read(&mut r)?,
+        }
+    } else {
+        Default::default()
+    };
+    let basis = if section.version >= 3 {
+        super::facility_basis::FacilityBasis::read(&mut r)?
+    } else {
+        Default::default()
+    };
+    // A nonempty reserved collection contains later features this build cannot preserve.
+    for first_version in [4, 4, 5, 5] {
+        if section.version >= first_version && usize::read(&mut r)? != 0 {
+            return Err(invalid(
+                "save contains unsupported disclosure or newspaper data",
+            ));
+        }
+    }
+    let bonds = if section.version >= 6 {
+        let evidence = super::bond_evidence::BondEvidence::read(&mut r)?;
+        if !evidence.valid_for(world) {
+            return Err(invalid("invalid bond principal observations"));
+        }
+        evidence
+    } else {
+        Default::default()
+    };
+    if !statement_save::valid_basis(&basis, world) {
+        return Err(invalid("invalid facility basis vintages"));
+    }
+    if !statements.valid_for(world.try_get::<GroupTable>().map_or(0, GroupTable::count)) {
+        return Err(invalid("invalid group statement history"));
+    }
     if r.remaining() != 0 {
         return Err(invalid("trailing bytes"));
     }
     validate(world, &history, &journal)?;
+    if !prices.valid_for(world.try_get::<MarketStore>()) {
+        return Err(invalid("invalid price observations"));
+    }
+    if !losses.valid_for(world.try_get::<MarketStore>()) {
+        return Err(invalid("invalid inventory loss observations"));
+    }
+    if !regional.valid_for(world) {
+        return Err(invalid("invalid historic money or employment observations"));
+    }
+    if !production.valid_for(world) {
+        return Err(invalid("invalid production observations"));
+    }
+    world.bond_evidence = bonds;
+    world.facility_basis = basis;
+    world.group_statements = statements;
+    world.production_evidence = production;
     world.stats_history = history;
     world.journal = journal;
+    world.price_evidence = prices;
+    world.loss_evidence = losses;
+    world.regional_evidence = regional;
     Ok(())
 }
 
 fn invalid(reason: &str) -> SimError {
     SimError::Invalid(format!("{STATISTICS_SECTION_KEY}: {reason}"))
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_nonempty_later_collections_before_replacing_state() {
+    let mut sim = super::journal_tests::fixture();
+    let world = &mut sim.context_mut().world;
+    world.bond_evidence = Default::default();
+    let base = save_section(world);
+    assert_eq!(base.version, 3);
+    let before = world.group_statements.clone();
+    for index in 0..4 {
+        let mut bytes = base.bytes.clone();
+        bytes.extend_from_slice(&[0; 16]);
+        bytes[base.bytes.len() + index * 4] = 1;
+        let section = RawSection {
+            key: base.key.clone(),
+            version: 6,
+            bytes: bytes.as_slice(),
+        };
+        let error = load_section(world, &section).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("unsupported disclosure or newspaper"));
+        assert_eq!(world.group_statements, before);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn v1_keeps_original_flows_and_starts_new_observations_at_load() {
+    let mut sim = super::journal_tests::fixture();
+    for _ in 0..7 {
+        sim.step().unwrap();
+    }
+    let world = &mut sim.context_mut().world;
+    let history = world.stats_history.clone();
+    let mut bytes = Writer::new(Vec::new());
+    history.write(&mut bytes).unwrap();
+    world.journal.write(&mut bytes).unwrap();
+    let bytes = bytes.into_inner();
+    let old = RawSection {
+        key: STATISTICS_SECTION_KEY.to_string(),
+        version: 1,
+        bytes: bytes.as_slice(),
+    };
+    load_section(world, &old).unwrap();
+    assert_eq!(world.stats_history, history);
+    assert_eq!(world.price_evidence, Default::default());
+    assert_eq!(world.facility_basis, Default::default());
+    for _ in 7..13 {
+        sim.step().unwrap();
+    }
+    assert_eq!(sim.world().price_evidence.quarters.back().unwrap().weeks, 6);
+    assert!(sim.world().price_evidence.first_quarter.is_none());
+    assert!(!sim
+        .world()
+        .regional_evidence
+        .quarters
+        .back()
+        .unwrap()
+        .complete());
 }
 
 trait Wire: Sized {
@@ -77,8 +234,21 @@ macro_rules! wire_primitive {
 }
 
 wire_primitive!(u8, 1, write_u8, read_u8);
+wire_primitive!(u32, 4, write_u32, read_u32);
 wire_primitive!(i32, 4, write_i32, read_i32);
 wire_primitive!(i64, 8, write_i64, read_i64);
+
+impl Wire for i128 {
+    const MIN_BYTES: usize = 16;
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        w.write_u64(*self as u64)?;
+        w.write_i64((*self >> 64) as i64)
+    }
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        let low = i128::from(r.read_u64()?);
+        Ok((i128::from(r.read_i64()?) << 64) | low)
+    }
+}
 
 impl Wire for usize {
     const MIN_BYTES: usize = 4;
@@ -160,6 +330,11 @@ wire_struct!(Journal {
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
 });
+
+#[path = "price_save.rs"]
+mod price_save;
+#[path = "statement_save.rs"]
+mod statement_save;
 
 wire_struct!(Flows {
     cash: BTreeMap<(Sector, Sector, TransferKind), i64>,
@@ -334,7 +509,7 @@ wire_enum!(TransferKind {
     0 => Purchase, 1 => Wage, 2 => Rent, 3 => Tax, 4 => Subsidy, 5 => Interest,
     6 => Dividend, 7 => ShareIssue, 8 => BondIssue, 9 => BondRedeem, 10 => Loan, 11 => Repay,
     12 => Deposit, 13 => Withdraw, 14 => Premium, 15 => Claim, 16 => Fee, 17 => Seizure,
-    18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff,
+    18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff, 22 => Construction,
 });
 
 fn in_range(id: i32, count: usize) -> bool {

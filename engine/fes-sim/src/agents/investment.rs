@@ -270,19 +270,21 @@ impl Investor<'_> {
                 return false;
             }
         }
-        if best.facility >= 0 {
+        let paid = if best.facility >= 0 {
             transfer(
                 self.world,
                 Account::Group(group),
                 Account::Households(node),
                 best.cost,
-                TransferKind::Purchase,
-            );
-        }
+                TransferKind::Construction,
+            )
+        } else {
+            0
+        };
         if best.repurpose {
             self.repurpose(&best);
         } else if best.facility >= 0 {
-            self.expand(&best);
+            self.expand(&best, paid);
         } else {
             self.found(node, group, &best);
         }
@@ -443,6 +445,7 @@ impl Investor<'_> {
 
     fn repurpose(&mut self, project: &Project) {
         let f = project.facility as usize;
+        self.world.facility_basis.reset(f);
         self.world
             .get_mut::<FacilityTable>()
             .change_use(f, project.def);
@@ -454,7 +457,10 @@ impl Investor<'_> {
         });
     }
 
-    fn expand(&mut self, project: &Project) {
+    fn expand(&mut self, project: &Project, paid: i64) {
+        self.world
+            .facility_basis
+            .add(project.facility as usize, self.turn, paid);
         let facilities = self.world.get_mut::<FacilityTable>();
         let f = project.facility as usize;
         facilities.level[f] += 1;
@@ -620,13 +626,16 @@ pub(crate) fn found_facility(
         let family = world
             .get_mut::<GroupTable>()
             .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
-        transfer(
+        let stake = transfer(
             world,
             payer,
             Account::Group(family),
             config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
             TransferKind::Seeding,
         );
+        world
+            .group_statements
+            .record_founding(family as usize, stake, TransferKind::Seeding);
     }
     let tier = db.facilities[def_index as usize].tier as usize;
     let start = config.facility_start_cash[tier];
@@ -634,12 +643,12 @@ pub(crate) fn found_facility(
     if land.free(node as usize) > 0 {
         land.used[node as usize] += 1;
     }
-    transfer(
+    let paid = transfer(
         world,
         payer,
         Account::Households(node),
         cost - start,
-        TransferKind::Purchase,
+        TransferKind::Construction,
     );
     let facilities = world.get_mut::<FacilityTable>();
     let id = facilities.add(NewFacility {
@@ -652,6 +661,13 @@ pub(crate) fn found_facility(
         cash: 0,
     });
     facilities.group[id] = group;
+    // This payment combines the building and land. A partial payment has no allocation.
+    if paid == cost - start {
+        let turn = world.get::<crate::SimClock>().turn;
+        world
+            .facility_basis
+            .found(id, turn, config.facility_value[tier]);
+    }
     transfer(
         world,
         payer,

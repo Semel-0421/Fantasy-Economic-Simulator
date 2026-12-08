@@ -14,6 +14,7 @@ use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketSto
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::production_accounts::{Observation, ProductionClass, ProductionPeriod};
 use crate::world::{NodeTable, RoadDistances};
 use crate::Simulation;
 use fes_core::{Fx, GoodId, NodeId, QualityGrade, WorldLevel};
@@ -66,6 +67,18 @@ impl System for PricingSystem {
         let mut wanted = std::mem::take(&mut households.necessity_wanted);
         let mut met = std::mem::take(&mut households.necessity_met);
 
+        cash.before_harvest.clone_from(&cash.home_grown);
+        let mut production = std::mem::take(&mut ctx.world.production_evidence.current);
+        grow_at_home(
+            &ctx.services.database,
+            ctx.services.get::<NodeTable>(),
+            &markets,
+            &mut cash,
+            ctx.world.get::<HouseholdState>(),
+            &ctx.world.get::<CurrencyState>().exchange_rate,
+            &mut production,
+        );
+        ctx.world.production_evidence.current = production;
         run(
             ctx,
             &mut markets,
@@ -75,6 +88,14 @@ impl System for PricingSystem {
             &mut self.curve,
         );
 
+        let nodes = ctx.services.get::<NodeTable>();
+        for loss in cash.spoilage.drain(..) {
+            let currency = nodes.continent[loss.market] as usize;
+            let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency];
+            ctx.world
+                .loss_evidence
+                .record_spoilage(loss, &markets, rate);
+        }
         let households = ctx.world.get_mut::<HouseholdState>();
         households.necessity_wanted = wanted;
         households.necessity_met = met;
@@ -93,9 +114,6 @@ fn run(
     curve: &mut CurveMemo,
 ) {
     let db = &ctx.services.database;
-    let nodes = ctx.services.get::<NodeTable>();
-    let households = ctx.world.get::<HouseholdState>();
-    grow_at_home(db, nodes, markets, cash, households);
     let scratch = scratch(ctx, cash);
     curve.prepare(&scratch.demand);
 
@@ -217,6 +235,8 @@ fn grow_at_home(
     markets: &MarketStore,
     cash: &mut HouseholdCash,
     households: &HouseholdState,
+    rates: &[Fx],
+    production: &mut ProductionPeriod,
 ) {
     let home_goods: Vec<&GoodDef> = db
         .goods
@@ -236,9 +256,27 @@ fn grow_at_home(
             let Some(cell) = lowest_cell(markets, market, good.id.base_index()) else {
                 continue;
             };
-            let grown = i64::from(cash.home_grown[cell])
-                + households.population[n] * i64::from(good.traits.home_output) / 1000;
+            let before = i64::from(cash.home_grown[cell]);
+            let grown =
+                before + households.population[n] * i64::from(good.traits.home_output) / 1000;
             cash.home_grown[cell] = MarketStore::clamp_to_non_negative_int(grown);
+            let units = i64::from(cash.home_grown[cell]) - before;
+            if units > 0 {
+                let price =
+                    super::markets::trader_offer(db.config.trader_spread, markets.price[cell]);
+                production.record(
+                    nodes,
+                    rates,
+                    n as i32,
+                    -1,
+                    Observation::goods(
+                        ProductionClass::HomeOutput,
+                        markets.cell_good[cell],
+                        units,
+                        Some(units * i64::from(price.max(0))),
+                    ),
+                );
+            }
         }
     }
 }

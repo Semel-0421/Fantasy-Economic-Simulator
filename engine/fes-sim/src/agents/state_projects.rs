@@ -490,11 +490,16 @@ impl Planner<'_> {
                 0,
                 false,
             );
-            transfer(
+            let stake = transfer(
                 self.world,
                 payer,
                 Account::Group(family),
                 config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
+                TransferKind::Subsidy,
+            );
+            self.world.group_statements.record_founding(
+                family as usize,
+                stake,
                 TransferKind::Subsidy,
             );
         }

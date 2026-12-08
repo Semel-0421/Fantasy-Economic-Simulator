@@ -7,6 +7,7 @@ use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
 use super::{BankState, FacilityTable, LoanTable, PlayerState};
+use crate::agents::banks::change_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::HouseholdState;
@@ -159,7 +160,7 @@ pub(crate) fn buy_back(
         cost.min(deposit),
         TransferKind::Withdraw,
     );
-    world.get_mut::<BankState>().player_deposit[bank as usize] -= withdrawn;
+    change_deposit(world, bank, -withdrawn, false);
     let borrowed = (cost - withdrawn - coins).max(0);
     let lent = transfer(world, payer, player, borrowed, TransferKind::Loan);
     let paid =
@@ -260,7 +261,7 @@ impl Desk<'_> {
                 transfer_to_nation_households(self.world, bank, payer, fee, TransferKind::Fee)
             }
         };
-        self.world.get_mut::<BankState>().player_deposit[bank as usize] -= paid;
+        change_deposit(self.world, bank, -paid, false);
     }
 
     fn margin(&mut self, bank: usize) {
@@ -324,6 +325,7 @@ impl Desk<'_> {
                     loans.overdue_weeks.push(0);
                 }
             }
+            crate::stats::bond_evidence::record_player_loan(self.world, bank as i32, lent, 0, 0, 0);
         }
         let turn = self.turn;
         self.events.publish(ShortsCovered {

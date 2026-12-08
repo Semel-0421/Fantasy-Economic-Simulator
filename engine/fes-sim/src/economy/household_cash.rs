@@ -56,6 +56,10 @@ pub struct HouseholdCash {
     /// same hand-over). Not saved.
     pub reach_out: Vec<i64>,
     pub(crate) consumption_sales: Vec<ConsumptionSale>,
+    /// Includes direct merchant purchases already owned by households. Snapshot before
+    /// this week's harvest, used only to bound the origin of later consignments.
+    pub(crate) before_harvest: Vec<i32>,
+    pub(crate) spoilage: Vec<crate::stats::losses::Spoilage>,
 }
 
 impl HouseholdCash {
@@ -76,6 +80,8 @@ impl HouseholdCash {
             reach_in: vec![0; node_count],
             reach_out: vec![0; node_count],
             consumption_sales: Vec::new(),
+            before_harvest: Vec::new(),
+            spoilage: Vec::new(),
         }
     }
 

@@ -302,6 +302,7 @@ impl Reprice {
         // What leaves the cell in this step is `min(demand, supply + stock)`; consigned units go first.
         let available = i64::from(m.supply[c]) + i64::from(m.stock[c]);
         m.sell_out(c, i64::from(m.demand[c]).min(available), self.params.spread);
+        m.cleared_demand[c] = m.demand[c];
         m.weekly_demand[c] = m.demand[c] / self.level_elapsed[level].max(1);
         let mut cell = PriceCell {
             price: m.price[c],
@@ -333,7 +334,18 @@ impl Reprice {
                 i64::from(self.params.decay_permille),
                 i64::from(self.level_elapsed[level]),
             );
-            m.spoil(c, loss);
+            let stock = m.stock[c];
+            let consigned = m.spoil(c, loss);
+            let quantity = i64::from(stock) - i64::from(m.stock[c]);
+            if quantity > 0 {
+                b.cash.spoilage.push(crate::stats::losses::Spoilage {
+                    market,
+                    cell: c,
+                    quantity,
+                    consigned,
+                    remaining_consigned: m.consigned[c],
+                });
+            }
         }
         // Units that left through paths that never took demand cannot stay consigned.
         m.consigned[c] = m.consigned[c].min(i64::from(cell.stock));

@@ -73,12 +73,34 @@ impl SimulationConfig {
         let mut reader = Reader::new(pairs);
         let mut config = Self::code_defaults();
         config.apply(&mut reader)?;
+        const LAG_KEY: &str = "statistics.publish_lag_weeks";
+        const DEFAULT_LAG: i32 = 2;
+        config.statistics_publish_lag_weeks = u32::try_from(reader.int(LAG_KEY, DEFAULT_LAG)?)
+            .map_err(|_| {
+                DataError::Format(format!("config.csv: {LAG_KEY} must be nonnegative."))
+            })?;
+        const LIFE_KEY: &str = "statistics.facility_life_years";
+        const DEFAULT_LIFE: i32 = 20;
+        let life = reader.int(LIFE_KEY, DEFAULT_LIFE)?;
+        if life <= 0 {
+            return Err(DataError::Format(format!(
+                "config.csv: {LIFE_KEY} must be positive."
+            )));
+        }
+        config.statistics_facility_life_years = life as u32;
         if let Some(key) = reader.unknown_key() {
             return Err(DataError::Format(format!(
                 "config.csv: unknown key '{key}'."
             )));
         }
         config.effective = reader.into_effective();
+        // A default publication delay must still load worlds saved before offices existed.
+        if config.statistics_publish_lag_weeks == DEFAULT_LAG as u32 {
+            config.effective.remove(LAG_KEY);
+        }
+        if life == DEFAULT_LIFE {
+            config.effective.remove(LIFE_KEY);
+        }
         Ok(config)
     }
 

@@ -153,10 +153,10 @@ pub fn seize_facility_in(
     f: usize,
 ) {
     let db = r.db;
-    let loans = world.get_mut::<NpcLoanTable>();
+    let loans = world.get::<NpcLoanTable>();
     let row = loans.find(f as i32).expect("a facility with a loan");
     let nation = loans.nation[row];
-    loans.remove_row_swap_back(row);
+    crate::agents::bank_npc::close_npc_loan(world, row, 0);
 
     leave_board(world, events, turn, f);
     let facilities = world.get_mut::<FacilityTable>();

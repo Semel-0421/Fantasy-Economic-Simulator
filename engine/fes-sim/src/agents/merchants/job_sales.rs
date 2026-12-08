@@ -188,6 +188,9 @@ impl DetailedJob<'_> {
         let merchant = Self::merchant(a);
         let paid = self.pay(household, merchant, units * price, TransferKind::Purchase);
         self.goods(merchant, household, self.s.cargo_good[u(row)], units, paid);
+        self.s
+            .household_deliveries
+            .push((node, self.s.cargo_good[u(row)], units));
         self.x.household_need[u(cell)] -= units;
         let grown = i64::from(self.s.home_grown[u(cell)]) + units;
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);

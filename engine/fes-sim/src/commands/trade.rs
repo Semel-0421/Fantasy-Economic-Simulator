@@ -4,6 +4,7 @@ use super::support::{
     site_check, withdrawable,
 };
 use crate::agents::bank_seizure::trader_offer;
+use crate::agents::banks::change_deposit;
 use crate::agents::banks::BankState;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::finance::FinanceState;
@@ -164,7 +165,7 @@ impl Command for BuyGoods {
                 cost - from_coins,
                 TransferKind::Purchase,
             );
-            ctx.world.get_mut::<BankState>().player_deposit[nation] -= paid;
+            change_deposit(&mut ctx.world, nation as i32, -paid, false);
             let turn = ctx.turn();
             ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
         }

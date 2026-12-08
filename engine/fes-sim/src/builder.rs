@@ -170,6 +170,7 @@ impl SimulationBuilder {
             }
             return Ok(sim);
         }
+        crate::stats::statement_history::initialize(&mut sim.ctx);
         if prehistory > 0 {
             let history = crate::agents::start::history::plan(&sim.ctx)?;
             sim.ctx.world.add(history)?;

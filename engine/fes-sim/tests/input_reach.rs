@@ -15,6 +15,7 @@ use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{BillTable, DevelopmentState, FacilityTable, InputStore};
 use fes_sim::economy::{MarketFlows, MarketStore};
+use fes_sim::stats::{Account, Journal, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::Simulation;
 
@@ -52,6 +53,7 @@ struct Week {
     cash: i64,
     haul: i64,
     float: i64,
+    journal: Journal,
 }
 
 /// One facility, 10 000 coins, the given stock in cells 0, 1, 2, 4, nothing in its store.
@@ -81,7 +83,8 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
     let (mut float, mut left) = (vec![1_000_000], vec![0]);
     let mut stock = vec![own_a, own_b, city_b, 0, city_a];
     let (mut supply, mut demand, mut bid) = (vec![0; 5], vec![0; 5], vec![0; 5]);
-    let (mut room, mut bank_room, mut spent) = (vec![0], vec![0], vec![0]);
+    let (mut room, mut bank_room) = (vec![0], vec![0]);
+    let mut journal = Journal::default();
     let mut bills = BillTable::default();
     let mut player = Vec::new();
     let mut store = InputStore::default();
@@ -95,6 +98,7 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
         facility_level: &[1],
         facility_efficiency: &[one],
         node_float: &[0],
+        household_account_node: &[0],
         float_reserve: &[0],
         subsidy_rate: &[0, 0, 0],
         node_detail: &[0],
@@ -105,9 +109,10 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
         facility_output_capacity: &mut [0],
         facility_handed: &mut [0],
         facility_input_cost: &mut input_cost,
-        facility_haul: &mut haul,
         facility_cash: &mut cash,
         float: &mut float,
+        household_cash: &mut haul,
+        bank_reserve: &mut [0],
         subsidy_left: &mut left,
         stock: &mut stock,
         supply: &mut supply,
@@ -115,10 +120,10 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
         input_bid: &mut bid,
         bill_room: &mut room,
         bill_bank_room: &mut bank_room,
-        bill_bank_spent: &mut spent,
         bills: &mut bills,
         store: &mut store,
         player_output: &mut player,
+        journal: &mut journal,
     }
     .execute();
     Week {
@@ -127,6 +132,7 @@ fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
         cash: cash[0],
         haul: haul[0],
         float: float[0],
+        journal,
     }
 }
 
@@ -142,6 +148,57 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
         1_000_000 + 250 - 700,
         w.float,
         "only the market purchase reaches the float"
+    );
+    assert_eq!(
+        w.journal
+            .records()
+            .iter()
+            .map(|record| (record.payer, record.payee, record.amount, record.kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                Account::Facility(0),
+                Account::Float(0),
+                100,
+                TransferKind::Purchase
+            ),
+            (
+                Account::Facility(0),
+                Account::Float(0),
+                150,
+                TransferKind::Purchase
+            ),
+            (
+                Account::Facility(0),
+                Account::Households(0),
+                20,
+                TransferKind::Fee
+            ),
+            (
+                Account::Float(0),
+                Account::Facility(0),
+                700,
+                TransferKind::Purchase
+            ),
+        ],
+    );
+    assert_eq!(
+        w.journal
+            .goods()
+            .iter()
+            .map(|record| (
+                record.seller,
+                record.buyer,
+                record.good,
+                record.qty,
+                record.value
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (Account::Float(0), Account::Facility(0), 0, 10, 100),
+            (Account::Float(0), Account::Facility(0), 1, 5, 150),
+            (Account::Facility(0), Account::Float(0), 2, 100, 700),
+        ],
     );
 
     // Own market first, the city for the rest: 3 at 20, then 2 at 30 plus the haul.

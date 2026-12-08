@@ -4,29 +4,36 @@
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{
-    pay_households, pay_nation_households, pay_nation_wages, to_state,
+    nation_wage_weights, state_account, transfer_to_nation_households,
 };
-use crate::agents::requests::{Poster, Refund, RequestBoard};
+use crate::agents::requests::{request_id, Poster, Refund, RequestBoard};
 use crate::agents::{BankState, FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable};
-use crate::economy::HouseholdCash;
+use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
+use std::collections::HashMap;
+
+#[cfg(test)]
+#[path = "upkeep_tests.rs"]
+mod tests;
 
 /// C# `ShareTable.PlayerHolder`.
 const PLAYER_HOLDER: i32 = i32::MIN;
 
+type NationWageWeights = HashMap<i32, (Vec<(i32, i64)>, i128)>;
+
 /// Per-turn upkeep inputs and outputs.
 pub struct Upkeep<'a> {
     pub db: &'a GameDatabase,
+    pub nodes: &'a NodeTable,
     /// Per node, raw Fx: the share of wages paid there that leaves for the nation's towns.
     pub node_wage_away: &'a [i64],
     pub input_cost: &'a [i64],
     pub output_wage: &'a [i64],
     pub output_capacity: &'a [i64],
     pub handed: &'a [i64],
-    /// Per node: this week's wages leaving it.
-    pub node_wages_away: &'a mut [i64],
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
@@ -35,32 +42,82 @@ pub struct Upkeep<'a> {
 }
 
 impl Upkeep<'_> {
-    fn take_escrow_back(
-        &mut self,
-        board: &mut RequestBoard,
-        facilities: &mut FacilityTable,
-        f: usize,
-    ) {
-        for refund in board.withdraw(Poster::Facility(f as i32)) {
-            facilities.cash[f] += refund.coins;
+    fn take_escrow_back(&mut self, world: &mut WorldState, f: usize) {
+        let turn = world.get::<SimClock>().turn;
+        for refund in world
+            .get_mut::<RequestBoard>()
+            .withdraw(Poster::Facility(f as i32))
+        {
+            let mut escrow = refund.coins;
+            transfer_from_buffer(
+                world,
+                Record {
+                    payer: Account::RequestEscrow(request_id(refund.poster, refund.good)),
+                    payee: Account::Facility(f as i32),
+                    amount: refund.coins,
+                    kind: TransferKind::Transfer,
+                    turn,
+                },
+                &mut escrow,
+            );
             self.refunds.push(refund);
         }
     }
 
+    fn away_wage_weights<'a>(
+        &self,
+        world: &WorldState,
+        weights: &'a mut NationWageWeights,
+        node: i32,
+        upkeep: i64,
+        away_share: i64,
+    ) -> (&'a [(i32, i64)], i128) {
+        if upkeep == 0 || away_share <= 0 {
+            return (&[], 0);
+        }
+        let nation = world.get::<PurseState>().node_float[node as usize];
+        let (recipients, total) = weights.entry(nation).or_insert_with(|| {
+            let recipients = nation_wage_weights(world, self.nodes, &self.db.config, nation);
+            let total = recipients
+                .iter()
+                .map(|&(_, weight)| i128::from(weight))
+                .sum();
+            (recipients, total)
+        });
+        (recipients, *total)
+    }
+
+    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, node: i32, amount: i64) {
+        let group = world.get::<FacilityTable>().group[f];
+        let payee = if group >= 0 {
+            Account::Group(group)
+        } else {
+            Account::Households(node)
+        };
+        let paid = transfer(
+            world,
+            Account::Facility(f as i32),
+            payee,
+            amount,
+            TransferKind::Dividend,
+        );
+        if group >= 0 {
+            self.group_dividend[group as usize] += paid;
+        }
+        world.get_mut::<IncomeTaxState>().facility_dividends[f] += paid;
+    }
+
     pub fn run(&mut self, world: &mut WorldState) {
         let config = &self.db.config;
-        let mut facilities = std::mem::take(world.get_mut::<FacilityTable>());
-        let mut dividends_year =
-            std::mem::take(&mut world.get_mut::<IncomeTaxState>().facility_dividends);
-        let mut board = std::mem::take(world.get_mut::<RequestBoard>());
-        let households = &mut world.get_mut::<HouseholdCash>().cash;
-        for (f, year) in dividends_year
-            .iter_mut()
-            .enumerate()
-            .take(facilities.count())
-        {
+        let mut wage_weights = HashMap::new();
+        let count = world
+            .get::<FacilityTable>()
+            .count()
+            .min(world.get::<IncomeTaxState>().facility_dividends.len());
+        for f in 0..count {
+            let facilities = world.get::<FacilityTable>();
             let tier = self.db.facilities[facilities.def_index[f] as usize].tier as usize;
-            let node = facilities.node[f] as usize;
+            let node = facilities.node[f];
             let base = config.facility_upkeep[tier] * i64::from(facilities.level[f]);
             let capacity = self.output_capacity[f];
             // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
@@ -69,28 +126,37 @@ impl Upkeep<'_> {
             } else {
                 0
             };
-            let upkeep = fixed + self.output_wage[f];
-            facilities.cash[f] -= upkeep;
-            let away = Fx::mul_int_raw(upkeep, self.node_wage_away[node]);
-            households[node] += upkeep - away;
-            self.node_wages_away[node] += away;
+            let upkeep = (fixed + self.output_wage[f]).max(0);
+            let short_before_refund = facilities.cash[f] < upkeep;
+            if short_before_refund {
+                self.take_escrow_back(world, f);
+            }
+            let cash = world.get::<FacilityTable>().cash[f];
+            let paid = upkeep.min(cash.max(0));
+            let unpaid = upkeep - paid;
+            let away_share = self.node_wage_away[node as usize];
+            let (recipients, total_weight) =
+                self.away_wage_weights(world, &mut wage_weights, node, upkeep, away_share);
+            settle_wages(
+                world,
+                f,
+                node,
+                (paid, unpaid),
+                away_share,
+                recipients,
+                total_weight,
+            );
+            let facilities = world.get::<FacilityTable>();
+            let owner = facilities.owner[f];
             let buffer = (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks);
-            if facilities.owner[f] == OWNER_NPC && facilities.cash[f] > buffer {
+            if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());
-                facilities.cash[f] -= dividend;
-                *year += dividend;
-                match facilities.group[f] {
-                    g if g >= 0 => self.group_dividend[g as usize] += dividend,
-                    _ => households[node] += dividend,
-                }
+                self.pay_dividend(world, f, node, dividend);
             }
-            // Short of cash, a facility takes its escrow back before a week below zero counts.
-            if facilities.cash[f] < 0 {
-                self.take_escrow_back(&mut board, &mut facilities, f);
-            }
-            // A facility held for auction has no operator to fail; its sale settles the arrears.
-            if facilities.cash[f] >= 0 || facilities.owner[f] == OWNER_BANK {
+            let facilities = world.get_mut::<FacilityTable>();
+            // Retain the persisted counter for legacy negative cash and incomplete payroll.
+            if (unpaid == 0 && facilities.cash[f] >= 0) || owner == OWNER_BANK {
                 facilities.negative_cash_weeks[f] = 0;
                 continue;
             }
@@ -99,9 +165,53 @@ impl Upkeep<'_> {
                 self.bankrupt.push(f);
             }
         }
-        *world.get_mut::<FacilityTable>() = facilities;
-        *world.get_mut::<RequestBoard>() = board;
-        world.get_mut::<IncomeTaxState>().facility_dividends = dividends_year;
+    }
+}
+
+fn settle_wages(
+    world: &mut WorldState,
+    facility: usize,
+    node: i32,
+    (paid, unpaid): (i64, i64),
+    away_share: i64,
+    recipients: &[(i32, i64)],
+    total_weight: i128,
+) {
+    let week = world.get::<SimClock>().turn;
+    let payer = Account::Facility(facility as i32);
+    for (amount, paid) in [(paid, true), (unpaid, false)] {
+        if amount == 0 {
+            continue;
+        }
+        let away = if total_weight > 0 {
+            Fx::mul_int_raw(amount, away_share)
+        } else {
+            0
+        };
+        let mut settle = |node, amount| {
+            let payee = Account::Households(world.household_account_node(node));
+            if paid {
+                transfer(world, payer, payee, amount, TransferKind::Wage);
+            } else {
+                world.journal.accrue(Accrual {
+                    week,
+                    payer,
+                    payee,
+                    amount,
+                    kind: TransferKind::Wage,
+                });
+            }
+        };
+        settle(node, amount - away);
+        if away > 0 {
+            let mut remainder = away;
+            for &(recipient, weight) in recipients {
+                let share = (i128::from(away) * i128::from(weight) / total_weight) as i64;
+                settle(recipient, share);
+                remainder -= share;
+            }
+            settle(recipients[0].0, remainder);
+        }
     }
 }
 
@@ -140,62 +250,44 @@ pub fn pay_holders(
                 .map(|r| (shares.holder[r], shares.count[r]))
                 .collect()
         };
-        let mut paid = 0;
+        let facilities = world.get::<FacilityTable>();
+        let node = facilities.node[f];
+        let group = facilities.group[f];
+        let payer = if group >= 0 {
+            Account::Group(group)
+        } else {
+            Account::Households(node)
+        };
         for (holder, count) in rows {
             let part = week * i64::from(count) / i64::from(db.config.facility_shares);
-            pay_holder(world, nodes, banks, f, holder, part);
-            paid += part;
-        }
-        let (group, node) = {
-            let facilities = world.get::<FacilityTable>();
-            (facilities.group[f], facilities.node[f])
-        };
-        if group >= 0 {
-            world.get_mut::<GroupTable>().cash[group as usize] -= paid;
-        } else {
-            pay_households(world, nodes, node, -paid);
+            pay_holder(world, banks.nation_of(nodes, node), payer, holder, part);
         }
     }
 }
 
-fn pay_holder(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    f: usize,
-    holder: i32,
-    amount: i64,
-) {
+fn pay_holder(world: &mut WorldState, nation: i32, payer: Account, holder: i32, amount: i64) {
     if amount <= 0 {
         return;
     }
-    let node = world.get::<FacilityTable>().node[f];
     if holder == PLAYER_HOLDER {
-        let nation = banks.nation_of(nodes, node) as usize;
-        let bank = world.get_mut::<BankState>();
-        bank.player_deposit[nation] += amount;
-        bank.reserve[nation] += amount;
+        let paid = transfer(
+            world,
+            payer,
+            Account::BankReserve(nation),
+            amount,
+            TransferKind::Dividend,
+        );
+        world.get_mut::<BankState>().player_deposit[nation as usize] += paid;
     } else if holder < 0 {
-        pay_nation_households(world, -1 - holder, amount);
+        transfer_to_nation_households(world, -1 - holder, payer, amount, TransferKind::Dividend);
     } else {
-        world.get_mut::<GroupTable>().cash[holder as usize] += amount;
-    }
-}
-
-/// Wages leaving villages go to their nation's households (C# `PayWagesAway`).
-pub fn pay_wages_away(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    db: &GameDatabase,
-    node_wages_away: &mut [i64],
-) {
-    for (n, away) in node_wages_away.iter_mut().enumerate() {
-        if *away == 0 {
-            continue;
-        }
-        let nation = world.get::<PurseState>().node_float[n];
-        pay_nation_wages(world, nodes, &db.config, nation, *away);
-        *away = 0;
+        transfer(
+            world,
+            payer,
+            Account::Group(holder),
+            amount,
+            TransferKind::Dividend,
+        );
     }
 }
 
@@ -222,12 +314,17 @@ pub fn pass_on_dividends(
         } else {
             db.config.group_payout_share
         };
-        let passed = share.mul_int(dividend);
-        if state {
-            to_state(world, nodes, banks, node, passed);
+        let payee = if state {
+            state_account(nodes, banks, node)
         } else {
-            pay_households(world, nodes, node, passed);
-        }
-        world.get_mut::<GroupTable>().cash[g] += dividend - passed;
+            Account::Households(node)
+        };
+        transfer(
+            world,
+            Account::Group(g as i32),
+            payee,
+            share.mul_int(dividend),
+            TransferKind::Dividend,
+        );
     }
 }

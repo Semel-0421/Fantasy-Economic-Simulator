@@ -82,12 +82,23 @@ pub struct Accrual {
     pub kind: TransferKind,
 }
 
+/// The cash legs of a cross-border payment. Indices refer to `Journal::records`.
+/// Each side remains in its own currency.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignFlow {
+    pub origin: i32,
+    pub destination: i32,
+    pub paid: Vec<usize>,
+    pub received: Vec<usize>,
+}
+
 /// Transient world resource. Its records are excluded from saves and determinism hashes.
 #[derive(Default)]
 pub struct Journal {
     records: Vec<Record>,
     goods: Vec<GoodsRecord>,
     accruals: Vec<Accrual>,
+    foreign: Vec<ForeignFlow>,
 }
 
 impl Journal {
@@ -103,9 +114,73 @@ impl Journal {
         &self.accruals
     }
 
+    pub fn foreign_flows(&self) -> &[ForeignFlow] {
+        &self.foreign
+    }
+
+    pub(crate) fn link_foreign(&mut self, origin: i32, destination: i32, start: usize) {
+        debug_assert_ne!(origin, destination);
+        let mut flow = ForeignFlow {
+            origin,
+            destination,
+            paid: Vec::new(),
+            received: Vec::new(),
+        };
+        for (offset, entry) in self.records[start..].iter().enumerate() {
+            if entry.payee == Account::InternationalReserve(origin) {
+                flow.paid.push(start + offset);
+            }
+            if entry.payer == Account::InternationalReserve(destination) {
+                flow.received.push(start + offset);
+            }
+        }
+        if !flow.paid.is_empty() || !flow.received.is_empty() {
+            self.foreign.push(flow);
+        }
+    }
+
     pub fn accrue(&mut self, entry: Accrual) {
         if entry.amount > 0 {
             self.accruals.push(entry);
+        }
+    }
+
+    /// Transfer between actual cash slots borrowed by a simulation job.
+    pub(crate) fn transfer_buffered(
+        &mut self,
+        mut entry: Record,
+        payer_balance: &mut i64,
+        payee_balance: &mut i64,
+    ) -> i64 {
+        if entry.payer == entry.payee {
+            return 0;
+        }
+        entry.amount = payable(entry.amount, *payer_balance);
+        if entry.amount == 0 {
+            return 0;
+        }
+        credit(payee_balance, entry.amount);
+        *payer_balance -= entry.amount;
+        self.records.push(entry);
+        entry.amount
+    }
+
+    pub(crate) fn append(&mut self, mut other: Self) {
+        let offset = self.records.len();
+        for flow in &mut other.foreign {
+            for index in flow.paid.iter_mut().chain(&mut flow.received) {
+                *index += offset;
+            }
+        }
+        self.records.append(&mut other.records);
+        self.goods.append(&mut other.goods);
+        self.accruals.append(&mut other.accruals);
+        self.foreign.append(&mut other.foreign);
+    }
+
+    pub(crate) fn record_goods(&mut self, record: GoodsRecord) {
+        if record.qty > 0 {
+            self.goods.push(record);
         }
     }
 
@@ -113,7 +188,44 @@ impl Journal {
         self.records.clear();
         self.goods.clear();
         self.accruals.clear();
+        self.foreign.clear();
     }
+}
+
+fn payable(want: i64, cash: i64) -> i64 {
+    want.max(0).min(cash.max(0))
+}
+
+fn credit(balance: &mut i64, amount: i64) {
+    *balance = balance.checked_add(amount).expect("cash balance overflow");
+}
+
+/// The payer is cash held temporarily by the caller on behalf of the named account.
+pub(crate) fn transfer_from_buffer(
+    world: &mut WorldState,
+    mut entry: Record,
+    payer_balance: &mut i64,
+) -> i64 {
+    entry.payer = entry.payer.canonical(world);
+    entry.payee = entry.payee.canonical(world);
+    let mut journal = std::mem::take(&mut world.journal);
+    let paid = journal.transfer_buffered(entry, payer_balance, balance_mut(world, entry.payee));
+    world.journal = journal;
+    paid
+}
+
+/// The payee is cash held temporarily by the caller on behalf of the named account.
+pub(crate) fn transfer_to_buffer(
+    world: &mut WorldState,
+    mut entry: Record,
+    payee_balance: &mut i64,
+) -> i64 {
+    entry.payer = entry.payer.canonical(world);
+    entry.payee = entry.payee.canonical(world);
+    let mut journal = std::mem::take(&mut world.journal);
+    let paid = journal.transfer_buffered(entry, balance_mut(world, entry.payer), payee_balance);
+    world.journal = journal;
+    paid
 }
 
 fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
@@ -143,6 +255,36 @@ pub fn transfer(
     want: i64,
     kind: TransferKind,
 ) -> i64 {
+    transfer_cash(world, payer, payee, want, kind, false)
+}
+
+/// Settle the destination-currency part of an existing international payment.
+/// The international clearing account can carry a debit balance.
+pub(crate) fn settle_international_payment(
+    world: &mut WorldState,
+    continent: i32,
+    payee: Account,
+    amount: i64,
+    kind: TransferKind,
+) -> i64 {
+    transfer_cash(
+        world,
+        Account::InternationalReserve(continent),
+        payee,
+        amount,
+        kind,
+        true,
+    )
+}
+
+fn transfer_cash(
+    world: &mut WorldState,
+    payer: Account,
+    payee: Account,
+    want: i64,
+    kind: TransferKind,
+    allow_clearing_debit: bool,
+) -> i64 {
     if want <= 0 {
         return 0;
     }
@@ -159,10 +301,10 @@ pub fn transfer(
         assert_eq!(kind, TransferKind::WriteOff);
     }
 
-    let amount = if payer == Account::Genesis {
+    let amount = if payer == Account::Genesis || allow_clearing_debit {
         want
     } else {
-        want.min((*balance_mut(world, payer)).max(0))
+        payable(want, *balance_mut(world, payer))
     };
     if amount == 0 {
         return 0;
@@ -174,7 +316,8 @@ pub fn transfer(
     });
     let turn = world.get::<SimClock>().turn;
     if payer != Account::Genesis {
-        *balance_mut(world, payer) -= amount;
+        let balance = balance_mut(world, payer);
+        *balance = balance.checked_sub(amount).expect("cash balance underflow");
     }
     if let Some(closing) = closing {
         *balance_mut(world, payee) = closing;
@@ -193,6 +336,6 @@ pub fn record_goods(world: &mut WorldState, mut record: GoodsRecord) {
     if record.qty > 0 {
         record.seller = record.seller.canonical(world);
         record.buyer = record.buyer.canonical(world);
-        world.journal.goods.push(record);
+        world.journal.record_goods(record);
     }
 }

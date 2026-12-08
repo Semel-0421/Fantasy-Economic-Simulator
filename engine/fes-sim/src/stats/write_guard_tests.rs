@@ -1,0 +1,147 @@
+use std::fs;
+use std::path::Path;
+
+const CASH_FIELDS: &[&str] = &[
+    "cash",
+    "coins",
+    "float",
+    "reserve",
+    "international_reserve",
+    "escrow",
+    "household_cash",
+    "facility_cash",
+    "group_cash",
+    "bank_reserve",
+];
+
+fn after_index(text: &str) -> Option<&str> {
+    if !text.starts_with('[') {
+        return None;
+    }
+    let mut depth = 0;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(text[index + 1..].trim_start());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn assignment(text: &str) -> bool {
+    text.starts_with("+=")
+        || text.starts_with("-=")
+        || text.starts_with("*=")
+        || text.starts_with("/=")
+        || (text.starts_with('=') && !text.starts_with("=="))
+}
+
+fn direct_write(line: &str) -> bool {
+    let key_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    CASH_FIELDS.iter().any(|field| {
+        line.match_indices(field).any(|(offset, _)| {
+            let before = &line[..offset];
+            let after = &line[offset + field.len()..];
+            if before.chars().next_back().is_some_and(key_char)
+                || after.chars().next().is_some_and(key_char)
+            {
+                return false;
+            }
+            let after = after.trim_start();
+            after_index(after).is_some_and(assignment)
+                || (before.ends_with('.') && assignment(after))
+                || [".push(", ".fill(", ".clear(", ".resize("]
+                    .iter()
+                    .any(|method| after.starts_with(method))
+        })
+    })
+}
+
+fn allowed(path: &str, line: &str) -> bool {
+    match path {
+        // Detached job columns are reattached after buffered transfers.
+        "agents/merchants/aggregate.rs"
+        | "agents/merchants/flow_requests.rs"
+        | "agents/merchants/state.rs"
+        | "agents/production/mod.rs" => {
+            !line.contains("+=")
+                && !line.contains("-=")
+                && !line.contains(".push(")
+                && !line.contains(".fill(")
+                && !line.contains(".clear(")
+        }
+        // Reattach the float slot after transferring from that actual balance.
+        "agents/merchants/flow_job.rs" => line == "self.float[payer] = balance;",
+        // Opening allocation held in a temporary table before it enters the world.
+        "agents/banks.rs" => matches!(
+            line,
+            "self.international_reserve[c] += amount;"
+                | "self.reserve[*n] += share;"
+                | "self.international_reserve[c] += amount - share * members.len() as i64;"
+        ),
+        "agents/facilities.rs" => line == "self.cash.push(new.cash);",
+        "agents/module.rs" => line == "facility_cash.clear();",
+        "agents/player.rs" => line == "player.coins[continent] = config.player_start_cash;",
+        "agents/groups.rs" | "agents/merchants/mod.rs" => line == "self.cash.push(cash);",
+        "agents/securities.rs" => line == "self.cash.push(0);",
+        // Save restoration and cash held in another slot of the same account.
+        "agents/nobles.rs" => line == "self.cash[n] = r.read_i64()?;",
+        "economy/household_cash.rs" => line == "self.cash[market] -= spent;",
+        // The settlement caller takes possession of these slots before paying them out.
+        "agents/requests/mod.rs" => matches!(line, "q.escrow -= coins;" | "q.escrow = 0;"),
+        "agents/requests/flights.rs" => line == "q.escrow -= coins;",
+        "agents/requests/post.rs" | "agents/requests/town.rs" => line == "request.escrow = 0;",
+        _ => false,
+    }
+}
+
+fn scan(root: &Path, directory: &Path, violations: &mut Vec<String>) {
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            scan(root, &path, violations);
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !relative.ends_with(".rs")
+            || relative.ends_with("_tests.rs")
+            || relative.starts_with("testing/")
+            || relative == "testing.rs"
+            || relative == "stats/journal.rs"
+            || relative == "stats/write_guard_tests.rs"
+        {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap();
+        let production = source.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        for (index, line) in production.lines().enumerate() {
+            let code = line.split("//").next().unwrap().trim();
+            if direct_write(code) && !allowed(&relative, code) {
+                violations.push(format!("{relative}:{}: {code}", index + 1));
+            }
+        }
+    }
+}
+
+#[test]
+fn cash_fields_have_no_direct_runtime_writes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut violations = Vec::new();
+    scan(&root, &root, &mut violations);
+    violations.sort_unstable();
+    assert!(
+        violations.is_empty(),
+        "cash writes outside transfer:\n{}",
+        violations.join("\n")
+    );
+}

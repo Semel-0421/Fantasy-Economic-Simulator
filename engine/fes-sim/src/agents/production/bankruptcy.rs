@@ -4,12 +4,15 @@
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
-use crate::agents::money_ledger::{family_at, fund_new_operator, pay_local_households};
+use crate::agents::money_ledger::{
+    family_at, family_at_node, fund_new_operator, group_payment_capacity, pay_from_group,
+};
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
+use crate::stats::{Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -67,8 +70,19 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
         });
         return;
     }
+    let facilities = ctx.world.get::<FacilityTable>();
+    let node = facilities.node[f];
+    let group = if was_player {
+        family_at_node(&ctx.world, node)
+    } else {
+        facilities.group[f]
+    };
+    let new_cash = start_cash(ctx, f);
+    let needed = new_cash.saturating_add(facilities.cash[f].saturating_neg().max(0));
+    if group_payment_capacity(&ctx.world, group, node) < needed {
+        return;
+    }
     leave_board(&mut ctx.world, &mut ctx.events, turn, f);
-    let nodes = ctx.services.get::<NodeTable>();
     let facilities = ctx.world.get_mut::<FacilityTable>();
     let claim_until = if was_player {
         turn + db.config.lost_warehouse_weeks
@@ -79,7 +93,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     facilities.mode[f] = MODE_AUTOMATED;
     let node = facilities.node[f];
     if was_player {
-        let family = family_at(&mut ctx.world, nodes, &db.config, node);
+        let family = family_at(&mut ctx.world, &db.config, node);
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.group[f] = family;
         facilities.repurposable[f] = 1;
@@ -88,12 +102,17 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
         let facilities = ctx.world.get::<FacilityTable>();
         (facilities.group[f], facilities.cash[f])
     };
-    let new_cash = start_cash(ctx, f);
-    let cash = fund_new_operator(&mut ctx.world, nodes, group, node, old_cash, new_cash);
-    let money = cash + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
+    fund_new_operator(
+        &mut ctx.world,
+        group,
+        node,
+        Account::Facility(f as i32),
+        old_cash,
+        new_cash,
+    );
+    let money = new_cash + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
     restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
     let facilities = ctx.world.get_mut::<FacilityTable>();
-    facilities.cash[f] = cash;
     facilities.negative_cash_weeks[f] = 0;
     facilities.loss_years[f] = 0;
     facilities.warehouse_claim_until[f] = claim_until;
@@ -141,16 +160,21 @@ pub fn seize_facility_in(
     loans.remove_row_swap_back(row);
 
     leave_board(world, events, turn, f);
-    let nodes = r.nodes;
     let facilities = world.get_mut::<FacilityTable>();
     facilities.owner[f] = OWNER_BANK;
     facilities.mode[f] = MODE_AUTOMATED;
     let (cash, node) = (facilities.cash[f], facilities.node[f]);
     if cash < 0 {
-        pay_local_households(world, nodes, node, cash);
+        pay_from_group(
+            world,
+            -1,
+            node,
+            Account::Facility(f as i32),
+            cash.saturating_neg(),
+            TransferKind::Transfer,
+        );
     }
     let facilities = world.get_mut::<FacilityTable>();
-    facilities.cash[f] = cash.max(0);
     facilities.negative_cash_weeks[f] = 0;
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let value = db.config.facility_value[tier] * i64::from(facilities.level[f]);
@@ -164,7 +188,7 @@ pub fn seize_facility_in(
     auctions.reserve_price.push(reserve);
     auctions.player_bid.push(0);
     auctions.for_player_loan.push(0);
-    let nation_node = r.banks.nation_node(nodes, nation);
+    let nation_node = r.banks.nation_node(r.nodes, nation);
     events.publish(NpcLoanDefaulted {
         facility: f as i32,
         merchant: -1,

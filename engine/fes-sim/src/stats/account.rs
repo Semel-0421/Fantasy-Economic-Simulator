@@ -71,12 +71,18 @@ impl Account {
                     world.account_continent_node(purses.continent_of(id as usize))
                 }
             }
+            Self::RequestEscrow(id) if id < 0 => !id,
             Self::RequestEscrow(id) => match crate::agents::requests::poster_for_request_id(id) {
                 Poster::Town(node) => node,
                 Poster::Facility(facility) => world.get::<FacilityTable>().node[facility as usize],
             },
             Self::Genesis => -1,
         }
+    }
+
+    /// Bond and settlement cash is pooled by posting node while the board holds it.
+    pub(crate) fn request_pending(node: i32) -> Self {
+        Self::RequestEscrow(!node)
     }
 
     pub(super) fn canonical(self, world: &WorldState) -> Self {
@@ -125,5 +131,10 @@ impl Account {
                     request.escrow,
                 )
             }))
+            .chain(
+                board
+                    .pending_coins_by_node()
+                    .map(|(node, amount)| (Self::request_pending(node), amount)),
+            )
     }
 }

@@ -5,7 +5,9 @@ use super::facilities::FacilityTable;
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use crate::economy::MarketStore;
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
@@ -206,8 +208,26 @@ pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &Node
         world.get_mut::<InputStore>().take(f, good, sold);
         let supply = &mut world.get_mut::<MarketStore>().supply[cell];
         *supply = MarketStore::clamp_to_non_negative_int(i64::from(*supply) + sold);
-        let paid = sold * i64::from(offer);
-        world.get_mut::<FacilityTable>().cash[f] += paid;
-        world.get_mut::<PurseState>().float[purse] -= paid;
+        let seller = Account::Facility(f as i32);
+        let buyer = Account::Float(purse as i32);
+        let value = transfer(
+            world,
+            buyer,
+            seller,
+            sold * i64::from(offer),
+            TransferKind::Purchase,
+        );
+        let turn = world.get::<SimClock>().turn;
+        record_goods(
+            world,
+            GoodsRecord {
+                seller,
+                buyer,
+                good,
+                qty: sold,
+                value,
+                turn,
+            },
+        );
     }
 }

@@ -1,0 +1,154 @@
+use super::*;
+use crate::agents::facilities::{NewFacility, MODE_AUTOMATED, OWNER_PLAYER};
+use crate::agents::requests::{NewRequest, Request};
+use crate::economy::HouseholdCash;
+use crate::stats::{Account, TransferKind};
+use fes_core::{testing::free_data_dir, QualityGrade};
+use fes_data::{FileDataSource, MapDef};
+
+fn payroll_world(household_count: usize, facility_cash: i64) -> WorldState {
+    let mut facilities = FacilityTable::default();
+    facilities.add(NewFacility {
+        node: 0,
+        def_index: 0,
+        owner: OWNER_PLAYER,
+        mode: MODE_AUTOMATED,
+        level: 1,
+        efficiency: Fx::ONE,
+        cash: facility_cash,
+    });
+    let mut world = WorldState::new();
+    world.add(crate::SimClock::default()).unwrap();
+    world.add(facilities).unwrap();
+    world.add(RequestBoard::default()).unwrap();
+    world.add(HouseholdCash::new(household_count, 0)).unwrap();
+    let mut tax = IncomeTaxState::new(1);
+    tax.facility_dividends.push(0);
+    world.add(tax).unwrap();
+    world
+}
+
+#[test]
+fn unpaid_wages_after_capped_payroll_count_toward_bankruptcy() {
+    let source = FileDataSource::new(free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
+    db.config.facility_bankrupt_weeks = 2;
+    let mut world = payroll_world(1, 3);
+    let mut bankrupt = Vec::new();
+    let mut upkeep = Upkeep {
+        db: &db,
+        nodes: &nodes,
+        node_wage_away: &[0],
+        input_cost: &[0],
+        output_wage: &[5],
+        output_capacity: &[0],
+        handed: &[0],
+        group_dividend: &mut [],
+        bankrupt: &mut bankrupt,
+        refunds: &mut Vec::new(),
+    };
+
+    upkeep.run(&mut world);
+    assert_eq!(world.get::<FacilityTable>().cash[0], 0);
+    assert_eq!(world.get::<HouseholdCash>().cash[0], 3);
+    assert_eq!(world.get::<FacilityTable>().negative_cash_weeks[0], 1);
+    assert!(upkeep.bankrupt.is_empty());
+    let [payment] = world.journal.records() else {
+        panic!("expected one payroll transfer");
+    };
+    assert_eq!(
+        (payment.payer, payment.payee),
+        (Account::Facility(0), Account::Households(0))
+    );
+    assert_eq!((payment.kind, payment.amount), (TransferKind::Wage, 3));
+    let [unpaid] = world.journal.accruals() else {
+        panic!("expected one unpaid wage accrual");
+    };
+    assert_eq!((unpaid.payer, unpaid.payee), (payment.payer, payment.payee));
+    assert_eq!((unpaid.kind, unpaid.amount), (TransferKind::Wage, 2));
+
+    world.get_mut::<FacilityTable>().cash[0] = 5;
+    upkeep.run(&mut world);
+    assert_eq!(world.get::<FacilityTable>().negative_cash_weeks[0], 0);
+    assert!(upkeep.bankrupt.is_empty());
+
+    upkeep.run(&mut world);
+    assert!(upkeep.bankrupt.is_empty());
+    upkeep.run(&mut world);
+    assert_eq!(upkeep.bankrupt.as_slice(), &[0]);
+    assert_eq!(world.get::<FacilityTable>().cash[0], 0);
+    assert_eq!(world.get::<HouseholdCash>().cash[0], 8);
+}
+
+#[test]
+fn recovered_escrow_can_cover_payroll_before_bankruptcy() {
+    let source = FileDataSource::new(free_data_dir());
+    let db = GameDatabase::load(&source).unwrap();
+    let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
+    let mut world = payroll_world(1, 3);
+    let poster = Poster::Facility(0);
+    world
+        .get_mut::<RequestBoard>()
+        .push(Request::new(NewRequest {
+            poster,
+            node: 0,
+            good: 0,
+            min_grade: QualityGrade::Low,
+            quantity: 1,
+            reward: 2,
+            posted: 0,
+            deadline: 1,
+        }));
+    let mut refunds = Vec::new();
+    Upkeep {
+        db: &db,
+        nodes: &nodes,
+        node_wage_away: &[0],
+        input_cost: &[0],
+        output_wage: &[5],
+        output_capacity: &[0],
+        handed: &[0],
+        group_dividend: &mut [],
+        bankrupt: &mut Vec::new(),
+        refunds: &mut refunds,
+    }
+    .run(&mut world);
+
+    assert_eq!(world.get::<FacilityTable>().cash, [0]);
+    assert_eq!(world.get::<FacilityTable>().negative_cash_weeks, [0]);
+    assert_eq!(world.get::<HouseholdCash>().cash, [5]);
+    assert_eq!(world.get::<RequestBoard>().escrow_of(0), 0);
+    assert_eq!(refunds[0].coins, 2);
+    assert!(world.journal.accruals().is_empty());
+    let [refund, wage] = world.journal.records() else {
+        panic!("expected one refund and one wage transfer");
+    };
+    assert_eq!(refund.payer, Account::RequestEscrow(request_id(poster, 0)));
+    assert_eq!((refund.payee, refund.amount), (wage.payer, 2));
+    assert_eq!((wage.payee, wage.amount), (Account::Households(0), 5));
+}
+
+#[test]
+fn away_payroll_preserves_cash_and_allocates_unpaid_wages() {
+    let mut world = payroll_world(3, 10);
+    let away_share = Fx::from_permille(500).raw();
+    settle_wages(&mut world, 0, 0, (10, 6), away_share, &[(1, 3), (2, 1)], 4);
+
+    assert_eq!(world.get::<FacilityTable>().cash, [0]);
+    assert_eq!(world.get::<HouseholdCash>().cash, [5, 4, 1]);
+    let mut unpaid = [0; 3];
+    for entry in world.journal.accruals() {
+        assert_eq!(entry.payer, Account::Facility(0));
+        let Account::Households(node) = entry.payee else {
+            panic!("expected household wage recipient");
+        };
+        unpaid[node as usize] += entry.amount;
+    }
+    assert_eq!(unpaid, [3, 3, 0]);
+
+    world.get_mut::<FacilityTable>().cash[0] = 10;
+    settle_wages(&mut world, 0, 0, (10, 0), away_share, &[(1, 0), (2, 0)], 0);
+    assert_eq!(world.get::<FacilityTable>().cash, [0]);
+    assert_eq!(world.get::<HouseholdCash>().cash, [15, 4, 1]);
+}

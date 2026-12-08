@@ -184,6 +184,11 @@ This table supersedes the account list in spec section 4. The engine has no sepa
 - **Cross-continent** (`money_ledger::across_continents`): money is conserved within each continent through the international reserves. Record the transfer as a rest-of-world flow. `international_reserve` can go negative; report it if the identity test shows it.
 - **`commands/bonds.rs` SellBond:** a sale of an existing holding. The claim moves, and the issuer is correctly not debited.
 
+**Planner answers to the builder's questions (2026-12-08, run 1).** These settle the gaps; follow them.
+1. **`Account::sector`.** The signature becomes `Account::sector(&self, groups: &GroupTable) -> Sector`. It reads `groups.kind[g]` for `Account::Group(g)` and ignores the table for other variants. `Account` stays a plain id with no kind copied into it, because a group's kind can change and the journal must not hold a stale copy.
+2. **Deposit interest is an accrual, not a cash `Record`.** Add `Journal.accruals: Vec<Accrual>` with `Accrual { week, payer: Account, payee: Account, amount: i64, kind: TransferKind }` and `Journal::accrue(..)`. It moves no balance and is excluded from `balances_match_journal_every_turn`. Statements (Task 5) read accruals as interest expense or income and as changes in deposit claims. Interest is `BankReserve → Player`, kind `Interest`.
+3. **D2 shortfall (`fund_new_operator` and other `pay_from_group` callers).** A purchase that cannot be paid in full is refused: check `group cash + household cash >= price` before any money moves, and on failure return without a transfer and without the takeover. No partial funding. Other callers that pay obligations rather than make purchases (upkeep, wages) pay what is available and record the shortfall as unpaid. Name each caller and the rule you applied in the report.
+
 - [ ] **Step 1: Write the failing identity test.** `balances_match_journal_every_turn` runs the standard 2-year fixture scenario. For every account and every turn, assert:
   - opening + inflows − outflows == closing
   - the only creation or destruction comes through `Genesis`, `Mint` and `WriteOff`

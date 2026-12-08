@@ -4,7 +4,7 @@
 use super::bank_seizure::trader_offer;
 use super::bond_desk::take_from_households;
 use super::credit::BondOffers;
-use super::money_ledger::{across_continents, pay_nation_households};
+use super::money_ledger::transfer_to_nation_households;
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use super::securities::VentureTable;
@@ -14,6 +14,9 @@ use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{
+    record_goods, settle_international_payment, transfer, Account, GoodsRecord, TransferKind,
+};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
@@ -126,12 +129,23 @@ impl Voyages<'_> {
                 store.supply[cell] = MarketStore::clamp_to_non_negative_int(
                     i64::from(store.supply[cell]) + i64::from(sold),
                 );
-                self.world
-                    .get_mut::<PurseState>()
-                    .change_float(port, -worth);
+                let seller = Account::Venture(v as i32);
+                let buyer =
+                    Account::Float(self.world.get::<PurseState>().node_float[port as usize]);
+                let proceeds = transfer(self.world, buyer, seller, worth, TransferKind::Purchase);
+                record_goods(
+                    self.world,
+                    GoodsRecord {
+                        seller,
+                        buyer,
+                        good,
+                        qty: i64::from(sold),
+                        value: proceeds,
+                        turn: self.turn,
+                    },
+                );
                 let ventures = self.world.get_mut::<VentureTable>();
-                ventures.cash[v] += worth;
-                ventures.proceeds[v] += worth;
+                ventures.proceeds[v] += proceeds;
                 ventures.units[v] -= sold;
             }
         }
@@ -171,14 +185,25 @@ impl Voyages<'_> {
     fn pay_out(&mut self, v: usize, amount: i64) {
         let nation = self.nation(v);
         let shares = i64::from(self.config.venture_shares);
-        let ventures = self.world.get_mut::<VentureTable>();
+        let ventures = self.world.get::<VentureTable>();
         let to_player = amount * i64::from(ventures.player_shares[v]) / shares;
         let to_households = amount * i64::from(household_shares(ventures, self.config, v)) / shares;
-        ventures.cash[v] -= to_player + to_households;
-        pay_nation_households(self.world, nation, to_households);
-        let bank = self.world.get_mut::<BankState>();
-        bank.player_deposit[nation as usize] += to_player;
-        bank.reserve[nation as usize] += to_player;
+        let payer = Account::Venture(v as i32);
+        transfer_to_nation_households(
+            self.world,
+            nation,
+            payer,
+            to_households,
+            TransferKind::Dividend,
+        );
+        let paid = transfer(
+            self.world,
+            payer,
+            Account::BankReserve(nation),
+            to_player,
+            TransferKind::Dividend,
+        );
+        self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid;
     }
 
     fn fit_out(&mut self, v: usize) {
@@ -187,9 +212,15 @@ impl Voyages<'_> {
         let cash = self.world.get::<VentureTable>().cash[v];
         if cash < config.venture_capital {
             let want = config.venture_capital - cash;
-            let taken =
-                take_from_households(self.world, self.offers, config, self.turn, nation, want);
-            self.world.get_mut::<VentureTable>().cash[v] += taken;
+            take_from_households(
+                self.world,
+                self.offers,
+                config,
+                self.turn,
+                nation,
+                (Account::Venture(v as i32), want, 1),
+                TransferKind::ShareIssue,
+            );
         }
         let ventures = self.world.get::<VentureTable>();
         if ventures.cash[v] < config.venture_capital / 2 {
@@ -225,14 +256,39 @@ impl Voyages<'_> {
         let back = currency.convert(cost, far_continent as usize, home as usize);
         let stake = cash.min(back.max(1));
         let good = store.cell_good[cell];
-        across_continents(
-            self.world.get_mut::<BankState>(),
-            home,
-            stake,
-            far_continent,
-            cost,
+        let seller = Account::Float(self.world.get::<PurseState>().node_float[far as usize]);
+        let buyer = Account::Venture(v as i32);
+        if home == far_continent {
+            transfer(self.world, buyer, seller, cost, TransferKind::Purchase);
+        } else {
+            let first = self.world.journal.records().len();
+            transfer(
+                self.world,
+                buyer,
+                Account::InternationalReserve(home),
+                stake,
+                TransferKind::Purchase,
+            );
+            settle_international_payment(
+                self.world,
+                far_continent,
+                seller,
+                cost,
+                TransferKind::Purchase,
+            );
+            self.world.journal.link_foreign(home, far_continent, first);
+        }
+        record_goods(
+            self.world,
+            GoodsRecord {
+                seller,
+                buyer,
+                good,
+                qty: i64::from(units),
+                value: cost,
+                turn: self.turn,
+            },
         );
-        self.world.get_mut::<PurseState>().change_float(far, cost);
         let store = self.world.get_mut::<MarketStore>();
         store.stock[cell] -= units;
         store.supply[cell] = MarketStore::clamp_to_non_negative_int(
@@ -244,7 +300,6 @@ impl Voyages<'_> {
         let mut rng = DetRandom::for_key(self.seed, self.turn, self.stream, v as i32, 0);
         let lost = rng.chance_permille(self.config.venture_loss_permille);
         let ventures = self.world.get_mut::<VentureTable>();
-        ventures.cash[v] -= stake;
         ventures.stake[v] = stake;
         ventures.good[v] = good;
         ventures.units[v] = units;

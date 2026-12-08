@@ -17,7 +17,9 @@ use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{record_goods, transfer, Account, Accrual, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
@@ -99,11 +101,11 @@ fn cash(world: &WorldState, party: i32) -> i64 {
     }
 }
 
-fn pay(world: &mut WorldState, party: i32, amount: i64) {
+fn account(party: i32) -> Account {
     if party < 0 {
-        world.get_mut::<AgentTable>().cash[!party as usize] += amount;
+        Account::Merchant(!party)
     } else {
-        world.get_mut::<GroupTable>().cash[party as usize] += amount;
+        Account::Group(party)
     }
 }
 
@@ -177,9 +179,17 @@ fn deliver(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, tur
         let (seller, buyer) = (c.seller[r], c.buyer[r]);
         if turn >= c.end_turn[r] {
             // What the seller did not deliver goes back, as far as it holds.
-            let back = c.prepaid[r].min(cash(world, seller).max(0));
-            pay(world, seller, -back);
-            pay(world, buyer, back);
+            let promised = c.prepaid[r];
+            let payer = account(seller);
+            let payee = account(buyer);
+            let back = transfer(world, payer, payee, promised, TransferKind::Withdraw);
+            world.journal.accrue(Accrual {
+                week: turn,
+                payer,
+                payee,
+                amount: promised - back,
+                kind: TransferKind::Withdraw,
+            });
             world.get_mut::<ContractTable>().remove_row_swap_back(r);
             continue;
         }
@@ -226,11 +236,45 @@ fn deliver_row(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase,
     markets.sell_out(from, units, config.trader_spread);
     markets.supply[to] =
         MarketStore::clamp_to_non_negative_int(i64::from(markets.supply[to]) + units);
-    let purses = world.get_mut::<PurseState>();
-    purses.change_float(from_node, units * buy);
-    purses.change_float(to_node, -units * sell);
-    pay(world, seller, units * (unit - buy) - from_deposit);
-    pay(world, buyer, units * (sell - unit) + from_deposit);
+    let good = markets.cell_good[from];
+    let purses = world.get::<PurseState>();
+    let source = Account::Float(purses.node_float[from_node as usize]);
+    let destination = Account::Float(purses.node_float[to_node as usize]);
+    let seller = account(seller);
+    let buyer = account(buyer);
+    transfer(world, seller, source, units * buy, TransferKind::Purchase);
+    transfer(
+        world,
+        destination,
+        buyer,
+        units * sell,
+        TransferKind::Purchase,
+    );
+    transfer(
+        world,
+        buyer,
+        seller,
+        units * unit - from_deposit,
+        TransferKind::Purchase,
+    );
+    let turn = world.get::<SimClock>().turn;
+    for (seller, buyer, value) in [
+        (source, seller, units * buy),
+        (seller, buyer, units * unit),
+        (buyer, destination, units * sell),
+    ] {
+        record_goods(
+            world,
+            GoodsRecord {
+                seller,
+                buyer,
+                good,
+                qty: units,
+                value,
+                turn,
+            },
+        );
+    }
 }
 
 fn refuse_key(from_cell: i32, to_cell: i32) -> i64 {
@@ -357,8 +401,13 @@ impl Signer<'_> {
             .config
             .contract_deposit_share
             .mul_int(i64::from(t.quantity) * t.unit * i64::from(t.term));
-        pay(self.world, buyer, -deposit);
-        pay(self.world, seller, deposit);
+        let deposit = transfer(
+            self.world,
+            account(buyer),
+            account(seller),
+            deposit,
+            TransferKind::Deposit,
+        );
         self.contracted
             .insert(route_key(route.from_cell, route.to_cell));
         // Delivery runs before signing, so the first week is next turn.

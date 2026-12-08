@@ -17,10 +17,11 @@
 use super::post::start_reward;
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::merchants::needs::household_wish;
-use crate::agents::nobles::{debit_house, fief_purse, NobleState};
+use crate::agents::nobles::{fief_purse, NobleState};
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
@@ -165,28 +166,41 @@ fn post_for_cell(
     if quantity <= 0 {
         return;
     }
-    debit_house(ctx.world.get_mut::<NobleState>(), payer, reward * quantity);
+    let escrow = Account::RequestEscrow(super::request_id(poster, good));
     let board = ctx.world.get_mut::<RequestBoard>();
     if let Some(r) = existing {
         board.update_request(r, |entry| {
             entry.open += quantity;
-            entry.escrow += reward * quantity;
         });
+        transfer(
+            &mut ctx.world,
+            Account::Noble(payer),
+            escrow,
+            reward * quantity,
+            TransferKind::Deposit,
+        );
         return;
     }
     let deadline = turn + db.config.request_deadline_weeks;
-    board.push(
-        Request::new(NewRequest {
-            poster,
-            node: node as i32,
-            good,
-            min_grade: GoodId(good).grade(),
-            quantity,
-            reward,
-            posted: turn,
-            deadline,
-        })
-        .paid_by(payer),
+    let mut request = Request::new(NewRequest {
+        poster,
+        node: node as i32,
+        good,
+        min_grade: GoodId(good).grade(),
+        quantity,
+        reward,
+        posted: turn,
+        deadline,
+    })
+    .paid_by(payer);
+    request.escrow = 0;
+    board.push(request);
+    transfer(
+        &mut ctx.world,
+        Account::Noble(payer),
+        escrow,
+        reward * quantity,
+        TransferKind::Deposit,
     );
     ctx.events.publish(RequestPosted {
         poster,
@@ -224,11 +238,15 @@ pub fn raise_reward(ctx: &mut SimContext, db: &GameDatabase, r: usize) {
         return;
     }
     let extra = (next - q.reward) * q.outstanding();
-    debit_house(ctx.world.get_mut::<NobleState>(), q.payer, extra);
+    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
+    transfer(
+        &mut ctx.world,
+        Account::Noble(q.payer),
+        escrow,
+        extra,
+        TransferKind::Deposit,
+    );
     ctx.world
         .get_mut::<RequestBoard>()
-        .update_request(r, |entry| {
-            entry.reward = next;
-            entry.escrow += extra;
-        });
+        .update_request(r, |entry| entry.reward = next);
 }

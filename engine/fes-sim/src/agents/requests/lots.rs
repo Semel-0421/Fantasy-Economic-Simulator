@@ -178,6 +178,14 @@ impl RequestBoard {
         std::mem::take(&mut self.owed)
     }
 
+    pub(crate) fn set_lot_bond(&mut self, group: i32, amount: i64) {
+        let i = self
+            .lots
+            .binary_search_by_key(&group, |lot| lot.group)
+            .expect("reserved lot");
+        self.lots[i].bond = amount;
+    }
+
     /// Ends every lot on request `r` with the bond going to the poster (`forfeit`) or back to the
     /// groups; the units are not released (the caller is ending the request).
     pub(super) fn drop_lots_of(&mut self, r: usize, forfeit: bool) {

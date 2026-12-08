@@ -372,16 +372,19 @@ impl RequestBoard {
     /// Each request's node and the coins the board holds for it (escrow, bonds, coins owed), for
     /// the money ledger.
     pub fn escrow_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
+        self.requests
+            .iter()
+            .map(|q| (q.node, q.escrow))
+            .chain(self.pending_coins_by_node())
+    }
+
+    pub(crate) fn pending_coins_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
         let lots = self
             .lots
             .iter()
             .map(|l| (self.requests[l.request].node, l.bond));
         let owed = self.owed.iter().map(|o| (o.node, o.coins));
-        self.requests
-            .iter()
-            .map(|q| (q.node, q.escrow))
-            .chain(lots)
-            .chain(owed)
+        lots.chain(owed)
     }
 }
 

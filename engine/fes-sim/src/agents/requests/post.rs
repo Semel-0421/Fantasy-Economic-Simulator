@@ -162,6 +162,8 @@ fn may_post(board: &RequestBoard, facilities: &FacilityTable, f: usize) -> bool 
 /// Unfilled rewards rise `weekly_rise_permille` a week up to the break-even cap. A request with a
 /// lot reserved keeps its reward (the taker judged the lot at it). The rise is escrowed from cash
 /// above the upkeep floor; with less than that the reward rises by what the cash covers.
+use crate::stats::{transfer, Account, TransferKind};
+
 fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
     let rise = i64::from(db.config.request_weekly_rise_permille);
     if rise == 0 {
@@ -193,13 +195,17 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
             continue;
         }
         let extra = (next - q.reward) * q.outstanding();
-        ctx.world.get_mut::<FacilityTable>().cash[f] -= extra;
+        let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
+        transfer(
+            &mut ctx.world,
+            Account::Facility(f as i32),
+            escrow,
+            extra,
+            TransferKind::Deposit,
+        );
         ctx.world
             .get_mut::<RequestBoard>()
-            .update_request(r, |entry| {
-                entry.reward = next;
-                entry.escrow += extra;
-            });
+            .update_request(r, |entry| entry.reward = next);
     }
 }
 
@@ -255,18 +261,24 @@ fn post_for_line(
     if quantity <= 0 {
         return;
     }
-    ctx.world.get_mut::<FacilityTable>().cash[f] -= reward * quantity;
+    let escrow = Account::RequestEscrow(super::request_id(poster, good));
     let node = ctx.world.get::<FacilityTable>().node[f];
     let board = ctx.world.get_mut::<RequestBoard>();
     if let Some(r) = existing {
         board.update_request(r, |entry| {
             entry.open += quantity;
-            entry.escrow += reward * quantity;
         });
+        transfer(
+            &mut ctx.world,
+            Account::Facility(f as i32),
+            escrow,
+            reward * quantity,
+            TransferKind::Deposit,
+        );
         return;
     }
     let deadline = turn + db.config.request_deadline_weeks;
-    board.push(Request::new(NewRequest {
+    let mut request = Request::new(NewRequest {
         poster,
         node,
         good,
@@ -275,7 +287,16 @@ fn post_for_line(
         reward,
         posted: turn,
         deadline,
-    }));
+    });
+    request.escrow = 0;
+    board.push(request);
+    transfer(
+        &mut ctx.world,
+        Account::Facility(f as i32),
+        escrow,
+        reward * quantity,
+        TransferKind::Deposit,
+    );
     ctx.events.publish(RequestPosted {
         poster,
         node,

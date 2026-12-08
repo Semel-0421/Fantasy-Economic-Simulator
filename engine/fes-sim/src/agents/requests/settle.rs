@@ -2,36 +2,55 @@
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
 use super::{Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
-use crate::agents::nobles::NobleState;
-use crate::agents::player::PlayerState;
-use crate::agents::{AgentTable, FacilityTable, InputStore};
+use crate::agents::{FacilityTable, InputStore};
 use crate::economy::MarketStore;
 use crate::events::EventBus;
+use crate::stats::{transfer_from_buffer, Account, Record, TransferKind};
 use crate::world::WorldState;
+use crate::SimClock;
 
-/// Coins go back to the poster that escrowed them.
-fn credit_poster(world: &mut WorldState, refund: &Refund) {
-    let (poster, node, coins) = (refund.poster, refund.node, refund.coins);
-    if coins == 0 {
+pub(crate) fn poster_account(poster: Poster, payer: i32) -> Account {
+    match poster {
+        Poster::Facility(f) => Account::Facility(f),
+        Poster::Town(node) => Account::Noble(if payer >= 0 { payer } else { node }),
+    }
+}
+
+/// Pay out coins that have already been detached from the board under its account.
+pub(crate) fn pay_detached(
+    world: &mut WorldState,
+    payer: Account,
+    payee: Account,
+    mut amount: i64,
+    kind: TransferKind,
+) {
+    if amount <= 0 {
         return;
     }
-    match poster {
-        Poster::Facility(f) => world.get_mut::<FacilityTable>().cash[f as usize] += coins,
-        // Back to the house whose purse paid, whoever holds the fief now.
-        Poster::Town(_) => {
-            let house = if refund.payer >= 0 {
-                refund.payer
-            } else {
-                node
-            };
-            world.get_mut::<NobleState>().cash[house as usize] += coins;
-        }
-    }
+    let turn = world.get::<SimClock>().turn;
+    transfer_from_buffer(
+        world,
+        Record {
+            payer,
+            payee,
+            amount,
+            kind,
+            turn,
+        },
+        &mut amount,
+    );
 }
 
 fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
     for r in &refunds {
-        credit_poster(world, r);
+        let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
+        pay_detached(
+            world,
+            escrow,
+            poster_account(r.poster, r.payer),
+            r.coins,
+            TransferKind::Withdraw,
+        );
     }
     announce_refunds(events, turn, refunds);
     pay_owed(world);
@@ -40,21 +59,18 @@ fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: V
 /// Pays the bond coins the board owes: back to the groups, or forfeited to the posters.
 pub fn pay_owed(world: &mut WorldState) {
     for owed in world.get_mut::<RequestBoard>().take_owed() {
-        match owed.to {
-            Payee::Group(g) => world.get_mut::<AgentTable>().cash[g as usize] += owed.coins,
-            Payee::Player(c) => world.get_mut::<PlayerState>().coins[c as usize] += owed.coins,
-            Payee::Poster { poster, payer } => credit_poster(
-                world,
-                &Refund {
-                    poster,
-                    payer,
-                    node: owed.node,
-                    good: -1,
-                    coins: owed.coins,
-                    units: 0,
-                },
-            ),
-        }
+        let payee = match owed.to {
+            Payee::Group(g) => Account::Merchant(g),
+            Payee::Player(c) => Account::Player(c),
+            Payee::Poster { poster, payer } => poster_account(poster, payer),
+        };
+        pay_detached(
+            world,
+            Account::request_pending(owed.node),
+            payee,
+            owed.coins,
+            TransferKind::Withdraw,
+        );
     }
 }
 

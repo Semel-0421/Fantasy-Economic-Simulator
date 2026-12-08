@@ -4,6 +4,7 @@
 use super::{lots::Lot, settle, RequestBoard};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
+use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
 
 /// The holder id of the player's lot (merchant groups count up from 0).
@@ -38,7 +39,7 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     if delivery.units == 0 {
         return;
     }
-    let continent = lot.source.max(0) as usize;
+    let player = Account::Player(lot.source.max(0));
     world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, q.good, -(delivery.units as i32));
@@ -46,5 +47,30 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     let back = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)
         .map_or(0, |end| end.back);
-    world.get_mut::<PlayerState>().coins[continent] += delivery.coins + back;
+    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
+    settle::pay_detached(
+        world,
+        escrow,
+        player,
+        delivery.coins,
+        TransferKind::Purchase,
+    );
+    settle::pay_detached(
+        world,
+        Account::request_pending(q.node),
+        player,
+        back,
+        TransferKind::Withdraw,
+    );
+    record_goods(
+        world,
+        GoodsRecord {
+            seller: player,
+            buyer: settle::poster_account(q.poster, q.payer),
+            good: q.good,
+            qty: delivery.units,
+            value: delivery.coins,
+            turn,
+        },
+    );
 }

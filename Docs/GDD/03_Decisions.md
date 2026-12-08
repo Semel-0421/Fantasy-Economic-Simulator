@@ -372,6 +372,23 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
+- Date: 2026-12-08
+- Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
+- Decision: [Confirmed, user 2026-12-08] Base of project 4 (finance and currency), after projects 1–3.
+  1. **Credit economy suppressed, in the spirit of the Chicago Plan.** Full reserve: no bank creates money by lending. Loans only move existing coins.
+  2. **Treasury and national bank.** Only the treasury and the national bank share a wallet. Only collective economic actors (companies, guilds and other groups) may use the national bank. Households and individuals do not.
+  3. **Two layers of money.**
+     - Layer 1, continental unit of account: prices, ledgers and statistics stay in the current continental currency. The **k% rule** targets the continental money stock in this unit.
+     - Layer 2, national coins: each nation holds minting rights and mints its own mined gold and silver at its own fineness. A coin's rate in the unit of account = metal content × issuer credibility. Coins circulate mixed across the continent; the engine tracks only each continent's composition by issuer and fineness, never single coins.
+  4. **Gold and silver mining and minting stay.** Metal beyond the k% path goes to a bullion reserve instead of circulation.
+  5. **National credibility** comes from fiscal soundness (treasury, bonds/revenue, run of deficits) and the fineness record. A long clean record earns a bonus: credibility builds slowly and falls fast.
+  6. **Standard coin.** The most credible coin becomes the continent's standard coin and the basis of exchange rates, with no separate hegemony rule. It can last centuries while its issuer keeps faith.
+  7. **Debasement.** A nation under fiscal pressure may lower fineness for seigniorage; its coin's rate and credibility fall. Gresham's law: good coins are hoarded or exported, bad ones stay in circulation.
+  8. **Recoinage reform.** A nation may buy back debased coin with its reserves and issue a new standard. It costs the treasury and restores credibility.
+  9. **Newspapers** (DEC-142 follow-up) report debasements, reforms and changes of the standard coin.
+- Impact: SYS-BANKING, SYS-CURRENCY, SYS-STATE (treasury), SYS-INTEREST-GROUPS, statistics (M0 by issuer), 02_Data_Formats, UI. No engine change until the project 4 spec.
+
 ### DEC-143 Economic actors refined: wholesalers, trading companies and carriers apart, two kinds of guild, statistics by scope
 - Date: 2026-12-08
 - Context: the proposal `Docs/GDD/reviews/ECONOMIC_ACTORS_2026-12-08.md`, based on the 2008 SNA sectors and on historical commerce.

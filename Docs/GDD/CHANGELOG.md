@@ -16,6 +16,11 @@
   - Trading companies and carriers are separate kinds.
   - Guilds split into craft and merchant guilds.
   - Statistics are published at world (with foreign trade), continent, nation and region scope.
+- DEC-144: money and finance, base of project 4.
+  - Credit suppressed (full reserve, Chicago Plan spirit); only groups may use the national bank, which shares a wallet with the treasury.
+  - Two layers: a continental unit of account under a k% rule, and national coins valued at metal content × issuer credibility.
+  - Mining and minting stay; debasement, Gresham's law, recoinage reform and an emergent standard coin follow the Roman and Byzantine record.
+- Statistics office plan: D4 (deposit interest) withdrawn; it is a valid accrual.
 
 ## 2026-12-05
 - DEC-139: bulk trade. A merchant's per-unit carriage is the route charge x vehicle cost / capacity (wagon 0.6, cart 1.0, pack 1.2 of a cart), the per-trip fee stays x cost; the investment cap counts processors, not primaries. Year-3 price convergence 92/95/90 of 140 (was 97/99/93), still OPEN against 80%; later-year bankruptcies worst 2.0/0.6/0.3%, carts by year 5 363/166/103, arrival gaps 45.0/43.6/36.4%. Wagon-share lever tried (5 runs), not adopted. Scenario 1 warm-up 6 to 11 weeks. New golden hashes and fixtures.

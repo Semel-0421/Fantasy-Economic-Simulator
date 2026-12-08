@@ -7,6 +7,7 @@ use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::GroupTable;
 use super::purses::PurseState;
 use crate::economy::HouseholdCash;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
@@ -69,34 +70,47 @@ fn sum_by_nation(offers: &mut BondOffers, purses: &PurseState, groups: &GroupTab
 }
 
 /// C# `TakeFromHouseholds`: up to `amount` from what a nation's households offer this week, in
-/// proportion. Returns the coins taken, which the caller pays on.
+/// proportion. Only complete units are charged to the buyers.
 pub fn take_from_households(
     world: &mut WorldState,
     offers: &mut BondOffers,
     config: &SimulationConfig,
     turn: i32,
     nation: i32,
-    amount: i64,
+    payment: (Account, i64, i64),
+    kind: TransferKind,
 ) -> i64 {
+    let (payee, amount, unit_price) = payment;
     offers_of(offers, world, config, turn);
-    let (purses, cash) = world.get2_mut::<PurseState, HouseholdCash>();
-    let nodes = &purses.nation_nodes[nation as usize];
+    let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
     let offered: i64 = nodes.iter().map(|&n| offers.houses[n as usize]).sum();
     let want = amount.min(offered);
     if want <= 0 {
         return 0;
     }
+    let part = |offer: i64| want / offered * offer + want % offered * offer / offered;
+    let mut remaining = if unit_price == 1 {
+        want
+    } else {
+        let cash = &world.get::<HouseholdCash>().cash;
+        let total: i64 = nodes
+            .iter()
+            .map(|&node| part(offers.houses[node as usize]).min(cash[node as usize].max(0)))
+            .sum();
+        total - total % unit_price
+    };
     let mut taken = 0;
-    for &node in nodes {
-        let n = node as usize;
-        let part = want / offered * offers.houses[n] + want % offered * offers.houses[n] / offered;
-        if part <= 0 {
-            continue;
+    for node in nodes {
+        if remaining == 0 {
+            break;
         }
+        let n = node as usize;
+        let planned = part(offers.houses[n]).min(remaining);
+        let part = transfer(world, Account::Households(node), payee, planned, kind);
         offers.houses[n] -= part;
         offers.nations[nation as usize] -= part;
-        cash.cash[n] -= part;
-        cash.saved_year[n] += part;
+        world.get_mut::<HouseholdCash>().saved_year[n] += part;
+        remaining -= part;
         taken += part;
     }
     taken
@@ -109,21 +123,24 @@ pub fn take_from_node(
     config: &SimulationConfig,
     turn: i32,
     households: usize,
-    amount: i64,
+    payment: (Account, i64),
+    kind: TransferKind,
 ) -> i64 {
+    let (payee, amount) = payment;
     offers_of(offers, world, config, turn);
-    let part = amount.min(offers.houses[households]);
-    if part <= 0 {
-        return 0;
-    }
+    let part = transfer(
+        world,
+        Account::Households(households as i32),
+        payee,
+        amount.min(offers.houses[households]),
+        kind,
+    );
     let nation = world.get::<PurseState>().node_float[households] as usize;
     offers.houses[households] -= part;
     if nation < offers.nations.len() {
         offers.nations[nation] -= part;
     }
-    let cash = world.get_mut::<HouseholdCash>();
-    cash.cash[households] -= part;
-    cash.saved_year[households] += part;
+    world.get_mut::<HouseholdCash>().saved_year[households] += part;
     part
 }
 
@@ -198,7 +215,7 @@ pub fn offered(
 }
 
 /// C# `BondDesk.Raise`: sells up to `amount` of bonds, in proportion to what holders offer.
-/// Returns the coins raised, which the caller receives.
+/// Returns the coins transferred to the payee.
 pub fn raise(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -206,8 +223,14 @@ pub fn raise(
     turn: i32,
     issuer: i32,
     nation: i32,
-    amount: i64,
+    payment: (Account, i64),
 ) -> i64 {
+    let (payee, amount) = payment;
+    let kind = if matches!(payee, Account::Player(_)) {
+        TransferKind::Transfer // The player is reselling a holding.
+    } else {
+        TransferKind::BondIssue
+    };
     let buyer = if issuer < 0 { -1 } else { issuer };
     let offered = offered(offers, world, config, turn, nation, buyer);
     let want = amount.min(offered);
@@ -221,15 +244,19 @@ pub fn raise(
     let mut raised = 0;
     for node in nodes {
         let n = node as usize;
-        let part = share(offers.houses[n]);
+        let part = transfer(
+            world,
+            Account::Households(node),
+            payee,
+            share(offers.houses[n]),
+            kind,
+        );
         if part <= 0 {
             continue;
         }
         offers.houses[n] -= part;
         offers.nations[nation as usize] -= part;
-        let cash = world.get_mut::<HouseholdCash>();
-        cash.cash[n] -= part;
-        cash.saved_year[n] += part;
+        world.get_mut::<HouseholdCash>().saved_year[n] += part;
         world
             .get_mut::<BondTable>()
             .add_issued(issuer, node, part, &mut rows);
@@ -243,13 +270,18 @@ pub fn raise(
             .collect()
     };
     for g in buyers {
-        let part = share(offers.groups[g]);
+        let part = transfer(
+            world,
+            Account::Group(g as i32),
+            payee,
+            share(offers.groups[g]),
+            kind,
+        );
         if part <= 0 {
             continue;
         }
         offers.groups[g] -= part;
         offers.nations[nation as usize] -= part;
-        world.get_mut::<GroupTable>().cash[g] -= part;
         world
             .get_mut::<BondTable>()
             .add_issued(issuer, group_holder(g as i32), part, &mut rows);

@@ -11,7 +11,9 @@ use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
 use super::groups::GroupTable;
 use super::merchants::AgentTable;
-use super::money_ledger::{pay_nation_households, pay_nation_town_wages, town_shortfall};
+use super::money_ledger::{
+    town_shortfall, transfer_to_nation_households, transfer_to_nation_town_wages,
+};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use crate::context::SimContext;
@@ -19,6 +21,7 @@ use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -181,12 +184,11 @@ impl Credit<'_> {
                 continue;
             }
             let purse = bills.purse[r] as usize;
-            let paid = bills.face[r].min(self.sys.float_pot[purse]);
-            if paid > 0 {
+            let want = bills.face[r].min(self.sys.float_pot[purse]);
+            if want > 0 {
                 let holder = bills.holder[r];
+                let paid = self.pay_bill_holder(holder, purse as i32, want);
                 self.sys.float_pot[purse] -= paid;
-                self.world.get_mut::<PurseState>().float[purse] -= paid;
-                self.pay_holder(holder, purse, paid);
                 self.world.get_mut::<BillTable>().face[r] -= paid;
                 self.stats.bills_paid += paid;
             }
@@ -201,17 +203,24 @@ impl Credit<'_> {
         }
     }
 
-    fn pay_holder(&mut self, holder: i32, purse: usize, coins: i64) {
-        if holder >= 0 {
-            self.world.get_mut::<AgentTable>().cash[holder as usize] += coins;
+    fn pay_bill_holder(&mut self, holder: i32, purse: i32, coins: i64) -> i64 {
+        let payer = Account::Float(purse);
+        let payee = if holder >= 0 {
+            Account::Merchant(holder)
         } else if holder == BILL_BANK {
-            self.world.get_mut::<BankState>().reserve[purse] += coins;
+            Account::BankReserve(purse)
         } else if holder == BILL_HOUSEHOLDS {
-            pay_nation_households(self.world, purse as i32, coins);
-        } else if holder <= BILL_FACILITY_BASE {
-            let f = (BILL_FACILITY_BASE - holder) as usize;
-            self.world.get_mut::<FacilityTable>().cash[f] += coins;
-        }
+            return transfer_to_nation_households(
+                self.world,
+                purse,
+                payer,
+                coins,
+                TransferKind::Repay,
+            );
+        } else {
+            Account::Facility(BILL_FACILITY_BASE - holder)
+        };
+        transfer(self.world, payer, payee, coins, TransferKind::Repay)
     }
 
     /// C# `SellBillsOfGroupsInTheRed` (DEC-122).
@@ -262,7 +271,8 @@ impl Credit<'_> {
             &self.db.config,
             self.turn,
             purse,
-            price,
+            (Account::Merchant(holder), price, 1),
+            TransferKind::Transfer,
         );
         if paid <= 0 {
             return;
@@ -283,7 +293,6 @@ impl Credit<'_> {
         } else {
             bills.holder[r] = BILL_HOUSEHOLDS;
         }
-        self.world.get_mut::<AgentTable>().cash[holder as usize] += paid;
         self.stats.bills_sold += paid;
         self.stats.bills_sold_face += sold;
     }
@@ -333,21 +342,16 @@ impl Credit<'_> {
         } else {
             self.world.get::<GroupTable>().cash[issuer as usize].max(0)
         };
-        let paid = due.min(funds);
-        if state {
-            self.world.get_mut::<BankState>().reserve[!issuer as usize] -= paid;
-        } else {
-            self.world.get_mut::<GroupTable>().cash[issuer as usize] -= paid;
-        }
+        let want = due.min(funds);
+        let interest = want.min(self.world.get::<BondTable>().interest[r]);
+        let holder = self.world.get::<BondTable>().holder[r];
+        let (to_interest, to_face) =
+            self.pay_bond_holder(holder, issuer, interest, want - interest);
+        let paid = to_interest + to_face;
         let bonds = self.world.get_mut::<BondTable>();
-        let to_interest = paid.min(bonds.interest[r]);
         bonds.interest[r] -= to_interest;
-        let to_face = paid - to_interest;
         bonds.face[r] -= to_face;
-        let holder = bonds.holder[r];
-        self.pay_bond_holder(holder, issuer, paid, to_face);
         self.stats.bonds_paid += paid;
-        let bonds = self.world.get_mut::<BondTable>();
         if paid >= due {
             bonds.behind_weeks[r] = 0;
         } else {
@@ -379,26 +383,48 @@ impl Credit<'_> {
         });
     }
 
-    fn pay_bond_holder(&mut self, holder: i32, issuer: i32, paid: i64, face: i64) {
-        if holder == BOND_PLAYER_HOLDER {
+    fn pay_bond_holder(
+        &mut self,
+        holder: i32,
+        issuer: i32,
+        interest: i64,
+        face: i64,
+    ) -> (i64, i64) {
+        let payer = if issuer < 0 {
+            Account::BankReserve(!issuer)
+        } else {
+            Account::Group(issuer)
+        };
+        let payee = if holder == BOND_PLAYER_HOLDER {
             let nation = if issuer < 0 {
                 !issuer
             } else {
                 let node = self.world.get::<GroupTable>().node[issuer as usize];
                 self.world.get::<PurseState>().node_float[node as usize]
-            } as usize;
-            let bank = self.world.get_mut::<BankState>();
-            bank.player_deposit[nation] += paid;
-            bank.reserve[nation] += paid;
-            return;
+            };
+            Account::BankReserve(nation)
+        } else if holder < 0 {
+            Account::Group(!holder)
+        } else {
+            Account::Households(holder)
+        };
+        let paid = if payer == payee {
+            (interest, face)
+        } else {
+            (
+                transfer(self.world, payer, payee, interest, TransferKind::Interest),
+                transfer(self.world, payer, payee, face, TransferKind::BondRedeem),
+            )
+        };
+        if holder == BOND_PLAYER_HOLDER {
+            let Account::BankReserve(nation) = payee else {
+                unreachable!()
+            };
+            self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid.0 + paid.1;
+        } else if holder >= 0 {
+            self.world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
         }
-        if holder < 0 {
-            self.world.get_mut::<GroupTable>().cash[!holder as usize] += paid;
-            return;
-        }
-        let cash = self.world.get_mut::<HouseholdCash>();
-        cash.cash[holder as usize] += paid;
-        cash.saved_year[holder as usize] -= face; // interest is income, the rest was theirs
+        paid
     }
 
     /// C# `KeepFacilitiesInCash`.
@@ -428,10 +454,15 @@ impl Credit<'_> {
         let config = &self.db.config;
         let groups = self.world.get::<GroupTable>();
         let keep = config.group_start_cash[groups.kind[group] as usize];
-        let own = gap.min((groups.cash[group] - keep).max(0));
+        let want = gap.min((groups.cash[group] - keep).max(0));
+        let own = transfer(
+            self.world,
+            Account::Group(group as i32),
+            Account::Facility(f as i32),
+            want,
+            TransferKind::Transfer,
+        );
         if own > 0 {
-            self.world.get_mut::<GroupTable>().cash[group] -= own;
-            self.world.get_mut::<FacilityTable>().cash[f] += own;
             self.world
                 .get_mut::<IncomeTaxState>()
                 .move_facility_capital(f, own);
@@ -458,10 +489,9 @@ impl Credit<'_> {
             self.turn,
             group as i32,
             nation,
-            amount,
+            (Account::Facility(f as i32), amount),
         );
         self.sys.rooms.add_debt(group, raised);
-        self.world.get_mut::<FacilityTable>().cash[f] += raised;
         self.world
             .get_mut::<IncomeTaxState>()
             .move_facility_capital(f, raised);
@@ -479,11 +509,18 @@ impl Credit<'_> {
             nodes: self.nodes,
             banks: self.banks,
         };
-        let raised = list_shares(self.world, self.offers, r, self.turn, f, nation, gap);
+        let raised = list_shares(
+            self.world,
+            self.offers,
+            r,
+            self.turn,
+            f,
+            nation,
+            (Account::Facility(f as i32), gap),
+        );
         if raised <= 0 {
             return 0;
         }
-        self.world.get_mut::<FacilityTable>().cash[f] += raised;
         self.world
             .get_mut::<IncomeTaxState>()
             .move_facility_capital(f, raised);
@@ -523,12 +560,20 @@ impl Credit<'_> {
                 self.turn,
                 !n,
                 n,
-                shortfall.min(room),
+                (Account::BankReserve(n), shortfall.min(room)),
             );
             if raised <= 0 {
                 continue;
             }
-            pay_nation_town_wages(self.world, self.nodes, config, n, raised);
+            transfer_to_nation_town_wages(
+                self.world,
+                self.nodes,
+                config,
+                n,
+                Account::BankReserve(n),
+                raised,
+                TransferKind::Wage,
+            );
             self.stats.state_raised += raised;
         }
     }

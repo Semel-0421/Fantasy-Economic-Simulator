@@ -234,7 +234,8 @@ fn groups_feed_their_facilities_from_their_own_money_then_from_bonds() {
     );
     assert_eq!(w.get::<GroupTable>().cash[g], start);
     let nation = purses.node_float[w.get::<GroupTable>().node[g] as usize] as usize;
-    let first = purses.nation_nodes[nation][0] as usize;
+    let first =
+        fes_sim::stats::Account::Households(purses.nation_nodes[nation][0]).node(w) as usize;
     let w = &mut sim.context_mut().world;
     let cash = w.get_mut::<HouseholdCash>();
     for &n in &purses.nation_nodes[nation] {

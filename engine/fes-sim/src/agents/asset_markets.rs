@@ -11,8 +11,7 @@ use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::groups::GroupTable;
 use super::land::LandState;
-use super::money_ledger::{lend_nation_households, pay_households, pay_nation_households};
-use super::player::PlayerState;
+use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
 use super::ventures::{household_shares, venture_fundamental};
@@ -23,6 +22,7 @@ use crate::economy::{HouseholdCash, HouseholdState};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
@@ -260,15 +260,21 @@ impl Run<'_> {
             if rent <= 0 {
                 continue;
             }
-            pay_households(self.world, nodes, n as i32, -rent);
             let nation = self.r.banks.nation_of(nodes, n as i32);
-            if nation < 0 {
-                let continent = nodes.continent[n] as usize;
-                self.world.get_mut::<PlayerState>().coins[continent] += rent;
+            let payee = if nation < 0 {
+                Account::Player(nodes.continent[n])
             } else {
-                let bank = self.world.get_mut::<BankState>();
-                bank.player_deposit[nation as usize] += rent;
-                bank.reserve[nation as usize] += rent;
+                Account::BankReserve(nation)
+            };
+            let paid = transfer(
+                self.world,
+                Account::Households(n as i32),
+                payee,
+                rent,
+                TransferKind::Rent,
+            );
+            if nation >= 0 {
+                self.world.get_mut::<BankState>().player_deposit[nation as usize] += paid;
             }
         }
     }
@@ -334,7 +340,6 @@ impl Run<'_> {
             let interest = rate.mul_int(debt) / i64::from(WEEKS_PER_YEAR);
             let principal = config.market_repay_share.mul_int(debt) / i64::from(WEEKS_PER_YEAR);
             let paid = self.take(m, interest + principal);
-            self.world.get_mut::<BankState>().reserve[nation] += paid;
             self.world.get_mut::<AssetMarkets>().debt[m] += interest - paid;
         }
         let markets = self.markets();
@@ -344,7 +349,6 @@ impl Run<'_> {
         if debt > config.margin_call_share.mul_int(value) {
             let excess = debt - allowed;
             let paid = self.take(m, excess);
-            self.world.get_mut::<BankState>().reserve[nation] += paid;
             let markets = self.world.get_mut::<AssetMarkets>();
             markets.debt[m] -= excess;
             markets.written_off[nation] += excess - paid; // what they cannot pay is lost
@@ -361,18 +365,29 @@ impl Run<'_> {
         if draw <= 0 {
             return 0;
         }
-        self.world.get_mut::<BankState>().reserve[nation] -= draw;
-        let markets = self.world.get_mut::<AssetMarkets>();
-        markets.debt[m] += draw;
-        if markets.nation_borrows(m) {
-            lend_nation_households(self.world, nation as i32, draw);
+        let payer = Account::BankReserve(nation as i32);
+        let drawn = if markets.nation_borrows(m) {
+            transfer_to_nation_households(
+                self.world,
+                nation as i32,
+                payer,
+                draw,
+                TransferKind::Loan,
+            )
         } else {
             let households = m - markets.nation_count;
-            let cash = self.world.get_mut::<HouseholdCash>();
-            cash.cash[households] += draw;
-            cash.saved_year[households] -= draw; // borrowed, not earned
-        }
-        draw
+            let drawn = transfer(
+                self.world,
+                payer,
+                Account::Households(households as i32),
+                draw,
+                TransferKind::Loan,
+            );
+            self.world.get_mut::<HouseholdCash>().saved_year[households] -= drawn;
+            drawn
+        };
+        self.world.get_mut::<AssetMarkets>().debt[m] += drawn;
+        drawn
     }
 
     fn take(&mut self, m: usize, amount: i64) -> i64 {
@@ -380,15 +395,17 @@ impl Run<'_> {
             return 0;
         }
         let markets = self.markets();
+        let nation = self.lender[m];
+        let payee = Account::BankReserve(nation);
         if markets.nation_borrows(m) {
-            let nation = self.lender[m];
             take_from_households(
                 self.world,
                 self.offers,
                 self.config,
                 self.turn,
                 nation,
-                amount,
+                (payee, amount, 1),
+                TransferKind::Repay,
             )
         } else {
             let households = m - markets.nation_count;
@@ -398,7 +415,8 @@ impl Run<'_> {
                 self.config,
                 self.turn,
                 households,
-                amount,
+                (payee, amount),
+                TransferKind::Repay,
             )
         }
     }
@@ -485,16 +503,15 @@ impl Run<'_> {
             return;
         }
         let amount = i64::from(room) * share_price(self.world, self.r, f);
-        let raised = list_shares(
+        list_shares(
             self.world,
             self.offers,
             self.r,
             self.turn,
             f,
             nation,
-            amount,
+            (Account::Group(group as i32), amount),
         );
-        self.world.get_mut::<GroupTable>().cash[group] += raised;
     }
 
     fn buy_back(&mut self, f: usize, group: usize, nation: i32) {
@@ -514,8 +531,16 @@ impl Run<'_> {
             return;
         }
         let paid = i64::from(count) * price;
-        self.world.get_mut::<GroupTable>().cash[group] -= paid;
-        pay_nation_households(self.world, nation, paid);
+        let transferred = transfer_to_nation_households(
+            self.world,
+            nation,
+            Account::Group(group as i32),
+            paid,
+            TransferKind::Transfer,
+        );
+        if transferred == 0 {
+            return;
+        }
         self.world
             .get_mut::<ShareTable>()
             .add(f as i32, holder, -count);

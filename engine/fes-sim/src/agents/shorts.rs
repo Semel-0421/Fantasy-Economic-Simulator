@@ -3,14 +3,17 @@
 //! exchange's bank; under the call share the bank calls for margin, and after the call's weeks it
 //! buys them all back, from the deposit, then the coins of its continent, and lends the rest.
 use super::asset_prices::{households_holder, share_price, venture_price, Refs};
-use super::money_ledger::pay_nation_households;
+use super::money_ledger::transfer_to_nation_households;
+use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
-use super::{BankState, FacilityTable, GroupTable, LoanTable, PlayerState};
+use super::{BankState, FacilityTable, LoanTable, PlayerState};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::HouseholdState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -112,28 +115,56 @@ pub fn short_value(world: &WorldState, r: Refs, bank: i32) -> i64 {
         .sum()
 }
 
-/// C# `ShortBuyBack.Run`: buys back shares sold short at the price, from the deposit at the bank
-/// as far as it pays, and returns them. Returns what the deposit could not pay.
-pub fn buy_back(
+/// Returns the cost of the shares covered and the amount borrowed for the purchase.
+pub(crate) fn buy_back(
     world: &mut WorldState,
     r: Refs,
     venture: bool,
     asset: i32,
     count: i32,
-    from_deposit: bool,
-) -> i64 {
-    let cost = i64::from(count) * short_price(world, r, venture, asset);
+    allow_financing: bool,
+) -> (i64, i64) {
     let bank = short_bank(world, r, venture, asset);
     let households = short_households(world, r, venture, asset);
-    let state = world.get_mut::<BankState>();
-    let paid = if from_deposit {
-        cost.min(state.payable_deposit(bank as usize))
+    if bank < 0
+        || households < 0
+        || !world.get::<PurseState>().nation_nodes[households as usize]
+            .iter()
+            .any(|&n| world.get::<HouseholdState>().population[n as usize] > 0)
+    {
+        return (0, 0);
+    }
+    let nation = r.banks.nation_node(r.nodes, bank);
+    let continent = r.nodes.continent[nation as usize];
+    let state = world.get::<BankState>();
+    let deposit = state.payable_deposit(bank as usize).max(0);
+    let coins = world.get::<PlayerState>().coins[continent as usize].max(0);
+    let available = if allow_financing {
+        state.reserve[bank as usize].max(0).saturating_add(coins)
     } else {
-        0
+        deposit
     };
-    state.player_deposit[bank as usize] -= paid;
-    state.reserve[bank as usize] -= paid;
-    pay_nation_households(world, households, cost); // what the deposit does not pay, the caller settles
+    let price = short_price(world, r, venture, asset);
+    let count = i64::from(count).min(available / price) as i32;
+    if count <= 0 {
+        return (0, 0);
+    }
+    let cost = i64::from(count) * price;
+    let payer = Account::BankReserve(bank);
+    let player = Account::Player(continent);
+    let withdrawn = transfer(
+        world,
+        payer,
+        player,
+        cost.min(deposit),
+        TransferKind::Withdraw,
+    );
+    world.get_mut::<BankState>().player_deposit[bank as usize] -= withdrawn;
+    let borrowed = (cost - withdrawn - coins).max(0);
+    let lent = transfer(world, payer, player, borrowed, TransferKind::Loan);
+    let paid =
+        transfer_to_nation_households(world, households, player, cost, TransferKind::Transfer);
+    debug_assert_eq!(paid, cost);
     if !venture {
         let shares = world.get_mut::<ShareTable>();
         let holder = households_holder(households);
@@ -143,7 +174,7 @@ pub fn buy_back(
     world
         .get_mut::<ShortTable>()
         .add(venture, asset, bank, -count);
-    cost - paid
+    (paid, lent)
 }
 
 /// `agents.shorts`.
@@ -206,24 +237,30 @@ impl Desk<'_> {
         );
         let worth = i64::from(shorts.shares[row]) * short_price(self.world, self.r, venture, asset);
         let fee = self.r.db.config.short_fee.mul_int(worth) / i64::from(WEEKS_PER_YEAR);
-        let state = self.world.get_mut::<BankState>();
+        let state = self.world.get::<BankState>();
         let fee = fee.min(state.payable_deposit(bank as usize));
         if fee <= 0 {
             return;
         }
-        state.player_deposit[bank as usize] -= fee;
-        state.reserve[bank as usize] -= fee;
-        if venture {
+        let payer = Account::BankReserve(bank);
+        let paid = if venture {
             let households = short_households(self.world, self.r, true, asset);
-            pay_nation_households(self.world, households, fee);
-            return;
-        }
-        let group = self.world.get::<FacilityTable>().group[asset as usize];
-        if group >= 0 {
-            self.world.get_mut::<GroupTable>().cash[group as usize] += fee;
+            transfer_to_nation_households(self.world, households, payer, fee, TransferKind::Fee)
         } else {
-            pay_nation_households(self.world, bank, fee);
-        }
+            let group = self.world.get::<FacilityTable>().group[asset as usize];
+            if group >= 0 {
+                transfer(
+                    self.world,
+                    payer,
+                    Account::Group(group),
+                    fee,
+                    TransferKind::Fee,
+                )
+            } else {
+                transfer_to_nation_households(self.world, bank, payer, fee, TransferKind::Fee)
+            }
+        };
+        self.world.get_mut::<BankState>().player_deposit[bank as usize] -= paid;
     }
 
     fn margin(&mut self, bank: usize) {
@@ -250,7 +287,8 @@ impl Desk<'_> {
             return;
         }
         licences.called_turn[bank] = -1;
-        let mut unpaid = 0;
+        let mut cost = 0;
+        let mut lent = 0;
         for row in (0..self.world.get::<ShortTable>().count()).rev() {
             let shorts = self.world.get::<ShortTable>();
             if shorts.bank[row] != bank as i32 {
@@ -261,21 +299,18 @@ impl Desk<'_> {
                 shorts.asset[row],
                 shorts.shares[row],
             );
-            unpaid += buy_back(self.world, self.r, venture, asset, shares, true);
+            let (paid, borrowed) = buy_back(self.world, self.r, venture, asset, shares, true);
+            cost += paid;
+            lent += borrowed;
         }
-        self.settle(bank, value, unpaid);
+        self.settle(bank, cost, lent);
     }
 
-    /// What the deposit could not pay comes from the coins of the bank's continent, and the bank
-    /// lends the rest.
-    fn settle(&mut self, bank: usize, cost: i64, unpaid: i64) {
+    fn settle(&mut self, bank: usize, cost: i64, lent: i64) {
+        if cost == 0 {
+            return;
+        }
         let nation = self.r.banks.nation_node(self.r.nodes, bank as i32);
-        let continent = self.r.nodes.continent[nation as usize] as usize;
-        let player = self.world.get_mut::<PlayerState>();
-        let from_coins = unpaid.min(player.coins[continent].max(0));
-        player.coins[continent] -= from_coins;
-        let lent = unpaid - from_coins;
-        self.world.get_mut::<BankState>().reserve[bank] -= lent;
         if lent > 0 {
             let term = i64::from(self.r.db.config.loan_term_weeks);
             let loans = self.world.get_mut::<LoanTable>();

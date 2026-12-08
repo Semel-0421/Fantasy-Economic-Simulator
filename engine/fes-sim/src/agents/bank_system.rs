@@ -8,7 +8,9 @@ use super::banks::{AuctionTable, BankState, LoanTable, MarginState};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_NPC, OWNER_PLAYER};
 use super::groups::GroupTable;
-use super::money_ledger::{across_continents, family_at, fund_new_operator, pay_from_group};
+use super::money_ledger::{
+    family_at, family_at_node, fund_new_operator, group_payment_capacity, pay_from_group,
+};
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::production::bankruptcy::restart_facility;
@@ -21,6 +23,7 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{settle_international_payment, transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
@@ -154,8 +157,18 @@ impl Bank<'_> {
         }
         // Weekly share of the yearly rate; small deposits round down to no interest.
         let rate = self.r.db.config.deposit_interest_per_year;
-        for deposit in &mut self.world.get_mut::<BankState>().player_deposit {
-            *deposit += rate.mul_int(*deposit) / i64::from(WEEKS_PER_YEAR);
+        let nations = self.world.get::<BankState>().player_deposit.len();
+        for nation in 0..nations {
+            let deposit = &mut self.world.get_mut::<BankState>().player_deposit[nation];
+            let amount = interest(rate, *deposit, 1);
+            *deposit += amount;
+            self.world.journal.accrue(Accrual {
+                week: self.turn,
+                payer: Account::BankReserve(nation as i32),
+                payee: Account::Player(nation_continent(self.r, nation as i32)),
+                amount,
+                kind: TransferKind::Interest,
+            });
         }
         for l in (0..self.loans().count()).rev() {
             self.service(l);
@@ -173,32 +186,74 @@ impl Bank<'_> {
     }
 
     fn distribute_minted(&mut self) {
-        let (bank, currency) = self.world.get2_mut::<BankState, CurrencyState>();
-        for c in 0..currency.continent_count() {
-            let minted = currency.coin_supply[c] - bank.distributed_supply[c];
+        let continents = self.world.get::<CurrencyState>().continent_count();
+        for c in 0..continents {
+            let supply = self.world.get::<CurrencyState>().coin_supply[c];
+            let minted = supply - self.world.get::<BankState>().distributed_supply[c];
             if minted <= 0 {
                 continue;
             }
-            bank.distribute(self.r.banks, self.r.nodes, c as i32, minted);
-            bank.distributed_supply[c] = currency.coin_supply[c];
+            self.distribute(c as i32, Account::Genesis, minted, TransferKind::Mint);
+            self.world.get_mut::<BankState>().distributed_supply[c] = supply;
         }
+    }
+
+    fn distribute(&mut self, continent: i32, payer: Account, amount: i64, kind: TransferKind) {
+        let members: Vec<i32> = (0..self.r.banks.nation_count(self.r.nodes))
+            .filter(|&nation| nation_continent(self.r, nation) == continent)
+            .collect();
+        let share = amount / (members.len() as i64).max(1);
+        for &nation in &members {
+            transfer(self.world, payer, Account::BankReserve(nation), share, kind);
+        }
+        transfer(
+            self.world,
+            payer,
+            Account::InternationalReserve(continent),
+            amount - share * members.len() as i64,
+            kind,
+        );
     }
 
     /// A continent's nations refill its international bank to its share of the coin supply and
     /// take back what it holds above twice that (DEC-096).
     fn balance_international(&mut self) {
         let share = self.r.db.config.international_bank_reserve_share;
-        let (bank, currency) = self.world.get2_mut::<BankState, CurrencyState>();
-        for c in 0..currency.continent_count() {
-            let target = share.mul_int(currency.coin_supply[c]);
-            let held = bank.international_reserve[c];
+        let continents = self.world.get::<CurrencyState>().continent_count();
+        for c in 0..continents {
+            let target = share.mul_int(self.world.get::<CurrencyState>().coin_supply[c]);
+            let held = self.world.get::<BankState>().international_reserve[c];
+            let international = Account::InternationalReserve(c as i32);
             if held > 2 * target {
-                bank.international_reserve[c] = 2 * target;
-                bank.distribute(self.r.banks, self.r.nodes, c as i32, held - 2 * target);
+                self.distribute(
+                    c as i32,
+                    international,
+                    held - 2 * target,
+                    TransferKind::Transfer,
+                );
                 continue;
             }
-            let need = target - held;
-            refill(self.r, bank, c, need);
+            self.refill_international(c as i32, target - held);
+        }
+    }
+
+    fn refill_international(&mut self, continent: i32, mut need: i64) {
+        let international = Account::InternationalReserve(continent);
+        for nation in 0..self.r.banks.nation_count(self.r.nodes) {
+            if need <= 0 {
+                break;
+            }
+            if nation_continent(self.r, nation) != continent {
+                continue;
+            }
+            let take = need.min(self.world.get::<BankState>().spendable(nation as usize));
+            need -= transfer(
+                self.world,
+                Account::BankReserve(nation),
+                international,
+                take,
+                TransferKind::Transfer,
+            );
         }
     }
 
@@ -224,17 +279,20 @@ impl Bank<'_> {
     fn service(&mut self, l: usize) {
         let nation = self.loans().nation[l];
         let n = nation as usize;
-        let continent = nation_continent(self.r, nation) as usize;
+        let continent = nation_continent(self.r, nation);
         let (loans, bank) = self.world.get2_mut::<LoanTable, BankState>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
         let from_deposit = loans.due[l].min(bank.player_deposit[n]);
         bank.player_deposit[n] -= from_deposit;
-        bank.reserve[n] -= from_deposit; // repay puts it back: the deposit already sat in the reserve
         let still = loans.due[l] - from_deposit;
-        let coins = &mut self.world.get_mut::<PlayerState>().coins[continent];
-        let from_coins = still.min((*coins).max(0));
-        *coins -= from_coins;
-        self.repay(l, from_deposit + from_coins);
+        let from_coins = transfer(
+            self.world,
+            Account::Player(continent),
+            Account::BankReserve(nation),
+            still,
+            TransferKind::Repay,
+        );
+        self.reduce_loan_balance(l, from_deposit + from_coins);
 
         if self.owed(l) == 0 {
             self.world.get_mut::<LoanTable>().remove_row_swap_back(l);
@@ -252,11 +310,10 @@ impl Bank<'_> {
         }
     }
 
-    pub(crate) fn repay(&mut self, l: usize, amount: i64) {
-        let (loans, bank) = self.world.get2_mut::<LoanTable, BankState>();
+    pub(super) fn reduce_loan_balance(&mut self, l: usize, amount: i64) {
+        let loans = self.world.get_mut::<LoanTable>();
         loans.balance[l] -= amount;
         loans.due[l] = (loans.due[l] - amount).max(0);
-        bank.reserve[loans.nation[l] as usize] += amount;
     }
 
     fn publish_repaid(&mut self, nation: i32) {
@@ -323,20 +380,54 @@ impl Bank<'_> {
         let (bid, reserve) = (auctions.player_bid[a], auctions.reserve_price[a]);
         let node = self.world.get::<FacilityTable>().node[f];
         let facility_continent = self.r.nodes.continent[node as usize];
-        let won = bid >= reserve && bid > 0 && self.pay(facility_continent, bid);
-        let price = if won { bid } else { reserve };
-        self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
-        self.hand_over(f, node, won, for_player_loan, price);
-
         let continent = nation_continent(self.r, nation);
+        let reserve_account = Account::BankReserve(nation);
+        let cross_continent = facility_continent != continent;
+        let payee = if cross_continent {
+            Account::InternationalReserve(facility_continent)
+        } else {
+            reserve_account
+        };
+        let first = self.world.journal.records().len();
+        let won = bid >= reserve && bid > 0 && self.pay(facility_continent, payee, bid);
+        let price = if won { bid } else { reserve };
+        if !won {
+            let facilities = self.world.get::<FacilityTable>();
+            let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
+            let start = self.r.db.config.facility_start_cash[tier];
+            let needed = price
+                .saturating_add(start)
+                .saturating_add(facilities.cash[f].saturating_neg().max(0));
+            let family = family_at_node(self.world, node);
+            if group_payment_capacity(self.world, family, node) < needed {
+                return;
+            }
+            let family = family_at(self.world, &self.r.db.config, node);
+            let paid = pay_from_group(
+                self.world,
+                family,
+                node,
+                payee,
+                price,
+                TransferKind::Seizure,
+            );
+            debug_assert_eq!(paid, price);
+        }
+        self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
+        self.hand_over(f, node, won, for_player_loan);
         let value = self.convert(price, facility_continent, continent);
-        across_continents(
-            self.world.get_mut::<BankState>(),
-            facility_continent,
-            price,
-            continent,
-            value,
-        );
+        if cross_continent {
+            settle_international_payment(
+                self.world,
+                continent,
+                reserve_account,
+                value,
+                TransferKind::Seizure,
+            );
+            self.world
+                .journal
+                .link_foreign(facility_continent, continent, first);
+        }
         let l = if for_player_loan {
             self.loans().nation.iter().position(|&n| n == nation)
         } else {
@@ -344,9 +435,8 @@ impl Bank<'_> {
         };
         let paid = l.map_or(0, |l| value.min(self.owed(l)));
         if paid > 0 {
-            self.repay(l.expect("a loan"), paid);
+            self.reduce_loan_balance(l.expect("a loan"), paid);
         }
-        self.world.get_mut::<BankState>().reserve[nation as usize] += value - paid;
         if let Some(l) = l.filter(|&l| self.owed(l) == 0) {
             self.world.get_mut::<LoanTable>().remove_row_swap_back(l);
             self.publish_repaid(nation);
@@ -359,7 +449,7 @@ impl Bank<'_> {
         });
     }
 
-    fn hand_over(&mut self, f: usize, node: i32, won: bool, for_player_loan: bool, price: i64) {
+    fn hand_over(&mut self, f: usize, node: i32, won: bool, for_player_loan: bool) {
         let config = &self.r.db.config;
         let group = if won {
             let groups = self.world.get::<GroupTable>();
@@ -368,7 +458,7 @@ impl Bank<'_> {
                 .map_or(-1, |g| g as i32)
         } else {
             // [Draft] Without a winning bid a local family buys it.
-            family_at(self.world, self.r.nodes, config, node)
+            family_at(self.world, config, node)
         };
         leave_board(self.world, self.events, self.turn, f);
         let facilities = self.world.get_mut::<FacilityTable>();
@@ -388,17 +478,22 @@ impl Bank<'_> {
         // The buyer pays the price, and its new manager's starting cash, from its cash (DEC-061).
         let old_cash = facilities.cash[f];
         let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
-        pay_from_group(self.world, self.r.nodes, group, node, price);
         let start = config.facility_start_cash[tier];
-        let cash = fund_new_operator(self.world, self.r.nodes, group, node, old_cash, start);
-        self.world.get_mut::<FacilityTable>().cash[f] = cash;
-        let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
+        fund_new_operator(
+            self.world,
+            group,
+            node,
+            Account::Facility(f as i32),
+            old_cash,
+            start,
+        );
+        let money = start + self.world.get::<RequestBoard>().escrow_of(f as i32);
         restart_facility(self.world.get_mut::<IncomeTaxState>(), f, money);
         self.world.get_mut::<FacilityTable>().negative_cash_weeks[f] = 0;
     }
 
     /// A winning bid is paid from the coins of the facility's continent, then deposits there.
-    fn pay(&mut self, continent: i32, amount: i64) -> bool {
+    fn pay(&mut self, continent: i32, payee: Account, amount: i64) -> bool {
         let nations = self.world.get::<BankState>().player_deposit.len();
         let mut deposits = 0;
         for n in 0..nations {
@@ -406,13 +501,18 @@ impl Bank<'_> {
                 deposits += self.world.get::<BankState>().payable_deposit(n);
             }
         }
-        let coins = &mut self.world.get_mut::<PlayerState>().coins[continent as usize];
-        if *coins + deposits < amount {
+        let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
+        if coins.saturating_add(deposits) < amount {
             return false;
         }
-        let from_coins = amount.min((*coins).max(0));
-        *coins -= from_coins;
-        let mut rest = amount - from_coins;
+        let paid = transfer(
+            self.world,
+            Account::Player(continent),
+            payee,
+            amount,
+            TransferKind::Seizure,
+        );
+        let mut rest = amount - paid;
         for n in 0..nations {
             if rest <= 0 {
                 break;
@@ -420,30 +520,18 @@ impl Bank<'_> {
             if nation_continent(self.r, n as i32) != continent {
                 continue;
             }
-            let bank = self.world.get_mut::<BankState>();
-            let take = rest.min(bank.payable_deposit(n));
-            bank.player_deposit[n] -= take;
-            bank.reserve[n] -= take;
-            rest -= take;
+            let take = rest.min(self.world.get::<BankState>().payable_deposit(n));
+            // A deposit with the lender can fund a bid without reserve coins changing hands.
+            let payer = Account::BankReserve(n as i32);
+            let paid = if payer == payee {
+                take
+            } else {
+                transfer(self.world, payer, payee, take, TransferKind::Seizure)
+            };
+            self.world.get_mut::<BankState>().player_deposit[n] -= paid;
+            rest -= paid;
         }
         true
-    }
-}
-
-/// The nations of continent `c`, in order, move up to `need` of their spendable reserve to its
-/// international bank.
-fn refill(r: Refs, bank: &mut BankState, c: usize, mut need: i64) {
-    for n in 0..r.banks.nation_count(r.nodes) {
-        if need <= 0 {
-            break;
-        }
-        if nation_continent(r, n) != c as i32 {
-            continue;
-        }
-        let take = need.min(bank.spendable(n as usize));
-        bank.reserve[n as usize] -= take;
-        bank.international_reserve[c] += take;
-        need -= take;
     }
 }
 
@@ -451,3 +539,7 @@ fn refill(r: Refs, bank: &mut BankState, c: usize, mut need: i64) {
 pub fn interest(yearly_rate: Fx, amount: i64, term_weeks: i32) -> i64 {
     yearly_rate.mul_int(amount) * i64::from(term_weeks) / i64::from(WEEKS_PER_YEAR)
 }
+
+#[cfg(test)]
+#[path = "bank_statistics_tests.rs"]
+mod statistics_tests;

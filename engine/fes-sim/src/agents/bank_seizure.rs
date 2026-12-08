@@ -11,7 +11,6 @@ use super::cargo::{guild_hall_of, warehouse_holder, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_BANK, OWNER_PLAYER};
 use super::groups::GroupTable;
 use super::land::LandState;
-use super::money_ledger::across_continents;
 use super::player::PlayerState;
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
@@ -19,15 +18,12 @@ use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::economy::MarketStore;
+use crate::stats::{
+    record_goods, settle_international_payment, transfer, Account, GoodsRecord, TransferKind,
+};
 use fes_core::Fx;
 
 impl PurseState {
-    /// C# `ChangeFloat`.
-    pub fn change_float(&mut self, node: i32, amount: i64) {
-        let purse = self.node_float[node as usize] as usize;
-        self.float[purse] += amount;
-    }
-
     /// C# `Sellable`: how many of `quantity` units at `price` the float of `node` can pay for.
     pub fn sellable(&self, node: i32, quantity: i32, price: i64) -> i32 {
         if price <= 0 {
@@ -172,24 +168,47 @@ impl Bank<'_> {
         margin: bool,
     ) {
         let nation = self.loans().nation[l];
-        let continent = nation_continent(self.r, nation);
-        let value = self.convert(amount, from, continent);
-        let paid = value.min(self.owed(l));
-        self.repay_across(l, from, amount, value, paid);
+        let owed = self.owed(l);
+        let value = self.repay_across(l, Account::Player(from), from, amount);
         if margin {
-            self.world.get_mut::<BankState>().player_deposit[nation as usize] += value - paid;
+            self.world.get_mut::<BankState>().player_deposit[nation as usize] +=
+                (value - owed).max(0);
         }
         self.publish_seized(l, kind, facility, value);
     }
 
-    /// Moves `amount` `from` coins worth `value` lender coins to the lender, repaying `paid`.
-    fn repay_across(&mut self, l: usize, from: i32, amount: i64, value: i64, paid: i64) {
+    /// Pays the lender from the sale proceeds, with a separate leg for each currency.
+    fn repay_across(&mut self, l: usize, payer: Account, from: i32, amount: i64) -> i64 {
         let nation = self.loans().nation[l];
         let continent = nation_continent(self.r, nation);
-        let bank = self.world.get_mut::<BankState>();
-        across_continents(bank, from, amount, continent, value);
-        self.repay(l, paid);
-        self.world.get_mut::<BankState>().reserve[nation as usize] += value - paid;
+        let reserve = Account::BankReserve(nation);
+        let value = if from != continent {
+            let first = self.world.journal.records().len();
+            let paid = transfer(
+                self.world,
+                payer,
+                Account::InternationalReserve(from),
+                amount,
+                TransferKind::Seizure,
+            );
+            let value = self.convert(paid, from, continent);
+            let received = settle_international_payment(
+                self.world,
+                continent,
+                reserve,
+                value,
+                TransferKind::Seizure,
+            );
+            self.world.journal.link_foreign(from, continent, first);
+            received
+        } else if payer == reserve {
+            // Applying the lender's own deposit only extinguishes claims.
+            amount
+        } else {
+            transfer(self.world, payer, reserve, amount, TransferKind::Seizure)
+        };
+        self.reduce_loan_balance(l, value.min(self.owed(l)));
+        value
     }
 
     fn seize_deposits(&mut self, l: usize) {
@@ -206,12 +225,8 @@ impl Bank<'_> {
                 continue;
             }
             // The deposit's coins sit in its bank's reserve, as far as it has not lent them.
-            let bank = self.world.get_mut::<BankState>();
-            bank.player_deposit[n] -= take;
-            bank.reserve[n] -= take;
-            let value = self.convert(take, from, continent);
-            let paid = value.min(self.owed(l));
-            self.repay_across(l, from, take, value, paid);
+            self.world.get_mut::<BankState>().player_deposit[n] -= take;
+            let value = self.repay_across(l, Account::BankReserve(n as i32), from, take);
             self.publish_seized(l, CollateralKind::Deposit, -1, value);
         }
     }
@@ -273,11 +288,15 @@ impl Bank<'_> {
         let price = config.auction_reserve_share.mul_int(config.ship_price);
         let value = self.convert(price, bought, nation_continent(self.r, nation));
         self.world.get_mut::<PlayerShip>().owned = false;
-        self.world.get_mut::<PurseState>().float[nation as usize] -= value;
-        let paid = value.min(self.owed(l));
-        self.repay(l, paid);
-        self.world.get_mut::<BankState>().reserve[nation as usize] += value - paid;
-        self.publish_seized(l, CollateralKind::Ship, -1, value);
+        let proceeds = transfer(
+            self.world,
+            Account::Float(nation),
+            Account::BankReserve(nation),
+            value,
+            TransferKind::Seizure,
+        );
+        self.reduce_loan_balance(l, proceeds.min(self.owed(l)));
+        self.publish_seized(l, CollateralKind::Ship, -1, proceeds);
     }
 
     fn seize_facilities(&mut self, l: usize) {
@@ -364,13 +383,20 @@ impl Bank<'_> {
                 .change(holder, good, -units);
             let supply = &mut self.world.get_mut::<MarketStore>().supply[cell];
             *supply = supply.wrapping_add(units);
-            self.world
-                .get_mut::<PurseState>()
-                .change_float(node, -worth);
-            let value = self.convert(worth, here, continent);
             // Proceeds beyond the debt go to the bank, not the former owner (DEC-039).
-            let paid = value.min(self.owed(l));
-            self.repay_across(l, here, worth, value, paid);
+            let buyer = Account::Float(self.world.get::<PurseState>().node_float[node as usize]);
+            let value = self.repay_across(l, buyer, here, worth);
+            record_goods(
+                self.world,
+                GoodsRecord {
+                    seller: Account::Player(here),
+                    buyer,
+                    good,
+                    qty: i64::from(units),
+                    value: worth,
+                    turn: self.turn,
+                },
+            );
             total += value;
         }
         total

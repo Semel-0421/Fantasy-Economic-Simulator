@@ -6,12 +6,12 @@ use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
 use super::land::LandState;
-use super::money_ledger::{pay_households, pay_nation_households};
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use crate::agents::production::lines::find_nearest_market;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -165,7 +165,13 @@ pub fn sell_land_for_player(
         if world.get::<HouseholdCash>().cash[households] < price {
             break;
         }
-        pay_households(world, nodes, n as i32, -price);
+        transfer(
+            world,
+            Account::Households(n as i32),
+            Account::Player(nodes.continent[n]),
+            price,
+            TransferKind::Purchase,
+        );
         world.get_mut::<LandState>().player_plots[n] -= 1;
         raised += price;
         count -= 1;
@@ -285,16 +291,6 @@ pub fn short_required(world: &WorldState, r: Refs, bank: i32, share: Fx) -> i64 
     share.mul_int(value)
 }
 
-/// Coins taken from the households beyond whole shares go back to them.
-fn whole_shares(world: &mut WorldState, nation: i32, taken: i64, price: i64) -> i32 {
-    let sold = (taken / price) as i32;
-    let kept = i64::from(sold) * price;
-    if taken > kept {
-        pay_nation_households(world, nation, taken - kept);
-    }
-    sold
-}
-
 /// C# `ShareBook.SellForPlayer` (DEC-130): the group buys back what it can pay for, the nation's
 /// households the rest. Returns the coins raised.
 pub fn sell_shares_for_player(
@@ -312,24 +308,36 @@ pub fn sell_shares_for_player(
         let facilities = world.get::<FacilityTable>();
         (facilities.group[f], facilities.node[f])
     };
+    let payee = Account::Player(r.nodes.continent[node as usize]);
     let back = if group >= 0 {
         let cash = world.get::<GroupTable>().cash[group as usize];
         i64::from(count).min(cash.max(0) / price) as i32
     } else {
         0
     };
-    if back > 0 {
-        world.get_mut::<GroupTable>().cash[group as usize] -= i64::from(back) * price;
-    }
+    let raised = transfer(
+        world,
+        Account::Group(group),
+        payee,
+        i64::from(back) * price,
+        TransferKind::Transfer,
+    );
     world.get_mut::<ShareTable>().add(fi, PLAYER_HOLDER, -back);
-    let raised = i64::from(back) * price;
     let nation = r.banks.nation_of(r.nodes, node);
     if count == back || nation < 0 {
         return raised;
     }
     let want = i64::from(count - back) * price;
-    let taken = take_from_households(world, offers, &r.db.config, turn, nation, want);
-    let sold = whole_shares(world, nation, taken, price);
+    let taken = take_from_households(
+        world,
+        offers,
+        &r.db.config,
+        turn,
+        nation,
+        (payee, want, price),
+        TransferKind::Transfer,
+    );
+    let sold = (taken / price) as i32;
     let shares = world.get_mut::<ShareTable>();
     shares.add(fi, PLAYER_HOLDER, -sold);
     shares.add(fi, households_holder(nation), sold);
@@ -345,14 +353,27 @@ pub fn sell_venture_shares_for_player(
     v: usize,
     count: i32,
 ) -> i64 {
-    let count = count.min(world.get::<VentureTable>().player_shares[v]);
+    let ventures = world.get::<VentureTable>();
+    let count = count.min(ventures.player_shares[v]);
+    let payee = Account::Player(ventures.continent[v]);
     let price = venture_price(world, &r.db.config, v);
     let nation = r
         .banks
         .nation_of(r.nodes, world.get::<VentureTable>().port[v]);
     let want = i64::from(count) * price;
-    let taken = take_from_households(world, offers, &r.db.config, turn, nation, want);
-    let sold = whole_shares(world, nation, taken, price);
+    if nation < 0 {
+        return 0;
+    }
+    let taken = take_from_households(
+        world,
+        offers,
+        &r.db.config,
+        turn,
+        nation,
+        (payee, want, price),
+        TransferKind::Transfer,
+    );
+    let sold = (taken / price) as i32;
     world.get_mut::<VentureTable>().player_shares[v] -= sold;
     i64::from(sold) * price
 }
@@ -366,8 +387,9 @@ pub fn list_shares(
     turn: i32,
     f: usize,
     nation: i32,
-    amount: i64,
+    payment: (Account, i64),
 ) -> i64 {
+    let (payee, amount) = payment;
     let fi = f as i32;
     let room = r.db.config.facility_max_listed_shares - world.get::<ShareTable>().outside(fi);
     let price = share_price(world, r, f);
@@ -377,20 +399,20 @@ pub fn list_shares(
         return 0;
     }
     let want = i64::from(wanted) * price;
-    let taken = take_from_households(world, offers, &r.db.config, turn, nation, want);
+    let taken = take_from_households(
+        world,
+        offers,
+        &r.db.config,
+        turn,
+        nation,
+        (payee, want, price),
+        TransferKind::ShareIssue,
+    );
     let sold = (taken / price) as i32;
-    if sold <= 0 {
-        if taken > 0 {
-            pay_nation_households(world, nation, taken); // too little for a share: back to them
-        }
-        return 0;
+    if sold > 0 {
+        world
+            .get_mut::<ShareTable>()
+            .add(fi, households_holder(nation), sold);
     }
-    let kept = i64::from(sold) * price;
-    if taken > kept {
-        pay_nation_households(world, nation, taken - kept);
-    }
-    world
-        .get_mut::<ShareTable>()
-        .add(fi, households_holder(nation), sold);
-    kept
+    taken
 }

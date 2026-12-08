@@ -2,14 +2,14 @@
 //! float pays the interest and a part of each loan, as far as a share of it allows; while it keeps
 //! up, households lend part of their spare cash and the bank part of its excess. A float beyond
 //! the weeks of trade it needs pays out to the nation's households.
-use super::banks::BankState;
 use super::loans::TraderLoans;
-use super::money_ledger::{pay_nation_households, state_excess};
+use super::money_ledger::{state_excess, transfer_to_nation_households};
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::SimulationConfig;
 
@@ -64,8 +64,13 @@ fn pay_out_excess(world: &mut WorldState, config: &SimulationConfig, nation: i32
         return;
     }
     let paid = config.trader_float_payout.mul_int(excess);
-    world.get_mut::<PurseState>().float[n] -= paid;
-    pay_nation_households(world, nation, paid);
+    transfer_to_nation_households(
+        world,
+        nation,
+        Account::Float(nation),
+        paid,
+        TransferKind::Dividend,
+    );
 }
 
 fn due(config: &SimulationConfig, owed: i64, interest: i64) -> i64 {
@@ -84,17 +89,21 @@ fn accrue(config: &SimulationConfig, owed: i64, interest: &mut i64) -> i64 {
 
 /// C# `Pay`: its share of what the float can pay, interest first.
 fn pay(
-    config: &SimulationConfig,
-    owed: &mut i64,
-    interest: &mut i64,
-    total: i64,
-    free: i64,
-) -> i64 {
-    let paid = due(config, *owed, *interest).wrapping_mul(free) / total;
-    let to_interest = paid.min(*interest);
-    *interest -= to_interest;
-    *owed -= paid - to_interest;
-    paid
+    world: &mut WorldState,
+    payer: Account,
+    payee: Account,
+    paid: i64,
+    interest: i64,
+) -> (i64, i64) {
+    let interest = transfer(
+        world,
+        payer,
+        payee,
+        paid.min(interest),
+        TransferKind::Interest,
+    );
+    let principal = transfer(world, payer, payee, paid - interest, TransferKind::Repay);
+    (principal, interest)
 }
 
 /// C# `Repay`: whether the float paid all that fell due.
@@ -119,35 +128,34 @@ fn repay(world: &mut WorldState, config: &SimulationConfig, nation: usize) -> bo
     if total <= 0 {
         return true;
     }
-    let free = total.min(config.trader_loan_repay_share.mul_int(float.max(0)));
-    let mut to_float = 0i64;
+    let free = total
+        .min(config.trader_loan_repay_share.mul_int(float.max(0)))
+        .min(float.max(0));
+    let payer = Account::Float(nation as i32);
     for &node in &nodes {
         let n = node as usize;
+        let loans = world.get::<TraderLoans>();
+        let interest = loans.interest_households[n];
+        let want = due(config, loans.owed_households[n], interest).wrapping_mul(free) / total;
+        let (principal, interest) = pay(world, payer, Account::Households(node), want, interest);
         let loans = world.get_mut::<TraderLoans>();
-        let before = loans.owed_households[n];
-        let paid = pay(
-            config,
-            &mut loans.owed_households[n],
-            &mut loans.interest_households[n],
-            total,
-            free,
-        );
-        let returned = before - loans.owed_households[n];
-        let cash = world.get_mut::<HouseholdCash>();
-        cash.cash[n] += paid;
-        cash.saved_year[n] -= returned; // interest is income, the rest was theirs
-        to_float += paid;
+        loans.owed_households[n] -= principal;
+        loans.interest_households[n] -= interest;
+        world.get_mut::<HouseholdCash>().saved_year[n] -= principal;
     }
-    let loans = world.get_mut::<TraderLoans>();
-    let to_bank = pay(
-        config,
-        &mut loans.owed_bank[nation],
-        &mut loans.interest_bank[nation],
-        total,
-        free,
+    let loans = world.get::<TraderLoans>();
+    let interest = loans.interest_bank[nation];
+    let want = due(config, loans.owed_bank[nation], interest).wrapping_mul(free) / total;
+    let (principal, interest) = pay(
+        world,
+        payer,
+        Account::BankReserve(nation as i32),
+        want,
+        interest,
     );
-    world.get_mut::<BankState>().reserve[nation] += to_bank;
-    world.get_mut::<PurseState>().float[nation] -= to_float + to_bank;
+    let loans = world.get_mut::<TraderLoans>();
+    loans.owed_bank[nation] -= principal;
+    loans.interest_bank[nation] -= interest;
     free >= total
 }
 
@@ -162,24 +170,30 @@ fn lend(
     let n = nation as usize;
     if config.trader_loan_share.raw() > 0 {
         let members = world.get::<PurseState>().nation_nodes[n].clone();
-        let mut lent_all = 0i64;
         for node in members {
             let i = node as usize;
-            let cash = world.get_mut::<HouseholdCash>();
+            let cash = world.get::<HouseholdCash>();
             let spare = cash.cash[i] - i64::from(config.trader_loan_keep_weeks) * cash.desired[i];
-            let lent = config.trader_loan_share.mul_int(spare.max(0));
-            cash.cash[i] -= lent;
-            cash.saved_year[i] += lent;
+            let lent = transfer(
+                world,
+                Account::Households(node),
+                Account::Float(nation),
+                config.trader_loan_share.mul_int(spare.max(0)),
+                TransferKind::Loan,
+            );
+            world.get_mut::<HouseholdCash>().saved_year[i] += lent;
             world.get_mut::<TraderLoans>().owed_households[i] += lent;
-            lent_all += lent;
         }
-        world.get_mut::<PurseState>().float[n] += lent_all;
     }
     if config.trader_bank_loan_share.raw() > 0 {
         let excess = state_excess(world, nodes, banks, config, nation).max(0);
-        let lent = config.trader_bank_loan_share.mul_int(excess);
-        world.get_mut::<BankState>().reserve[n] -= lent;
+        let lent = transfer(
+            world,
+            Account::BankReserve(nation),
+            Account::Float(nation),
+            config.trader_bank_loan_share.mul_int(excess),
+            TransferKind::Loan,
+        );
         world.get_mut::<TraderLoans>().owed_bank[n] += lent;
-        world.get_mut::<PurseState>().float[n] += lent;
     }
 }

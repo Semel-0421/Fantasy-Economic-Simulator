@@ -168,6 +168,22 @@ This table supersedes the account list in spec section 4. The engine has no sepa
   - Money fields are reachable for writing only through `stats::transfer`. Either make them `pub(crate)` inside `stats`, or add a crate-wide test that searches the source for direct writes. Builder's call; state which in the commit.
   - `record_goods` is called wherever goods change owner: market sale, input delivery, contract delivery and merchant purchase.
 
+
+**Known defects found on 2026-12-08 (checked in code).** These are not float-related, so project 2 will not remove them. Fix each while moving its call site, and give each a regression test in `identity_tests.rs`.
+
+| # | Site | Defect | Fix through `transfer` | Test |
+|---|---|---|---|---|
+| D1 | `commands/licenses.rs` SellShip `apply` (`pay_households(.., -value)`) | Households pay the ship price without a cash check and can go negative. | Households → Player, capped. Pay only what they hold, or refuse the sale at `validate` if node cash < value (builder's call; say which). | `sell_ship_never_drives_households_negative` |
+| D2 | `money_ledger::pay_from_group` (callers: `bank_system.rs:391`, `money_ledger.rs:197`, `commands/travel.rs:477`) | The household remainder is debited uncapped. | Group pays up to its cash, then households up to theirs. Return the amount paid; callers handle any shortfall. | `pay_from_group_caps_household_part` |
+| D3 | `bank_seizure.rs` `seize_ship` (`float[nation] -= value`) | The float is debited uncapped and can go negative. | Float → BankReserve, capped by the float. | `ship_seizure_caps_float` |
+| D4 | `bank_system.rs:158` deposit interest | `player_deposit` grows with no payer. | BankReserve → Player deposit, kind `Interest`. Deposits are bank liabilities, so record the claim; reserve cash is unchanged until withdrawal. If the builder treats deposits as an `Account`, the payer is `BankReserve`. | `deposit_interest_has_a_payer` |
+| D5 | `state_spending.rs` public wages and `money_ledger::pay_nation_wages` | The reserve is debited first; when no node of the nation has population, the function returns early and the money vanishes. Also, `total` can be 0 when every wage weight is 0, which would divide by zero. | Debit only what `pay_nation_wages` actually paid (return it). Skip the nation when nothing is payable. Guard `total == 0`. | `state_wages_without_population_destroy_nothing` |
+
+**Checked and not defects:**
+- **Absorbed-node bypass** (`production/upkeep.rs:73`, `merchants/flow_requests.rs:264`): NPC facilities are created at `nodes.core[node]` (`facilities.rs:176`) and markets exist only at cores, so these writes already land on core nodes. Keep the core resolution in `Account::Households` anyway. Player-built facilities at non-core nodes are covered by the identity test.
+- **Cross-continent** (`money_ledger::across_continents`): money is conserved within each continent through the international reserves. Record the transfer as a rest-of-world flow. `international_reserve` can go negative; report it if the identity test shows it.
+- **`commands/bonds.rs` SellBond:** a sale of an existing holding. The claim moves, and the issuer is correctly not debited.
+
 - [ ] **Step 1: Write the failing identity test.** `balances_match_journal_every_turn` runs the standard 2-year fixture scenario. For every account and every turn, assert:
   - opening + inflows − outflows == closing
   - the only creation or destruction comes through `Genesis`, `Mint` and `WriteOff`

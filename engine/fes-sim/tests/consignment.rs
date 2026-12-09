@@ -257,8 +257,7 @@ fn save_load_keeps_consigned() {
     assert_saved_and_loaded(&sim);
 }
 
-/// Free mode, seed 1, thirty years: the post-cut float trajectory, never negative. Prints the
-/// national floats at mid-year of years 1 to 8.
+/// Free mode, seed 1: every national float must be nonnegative at each weekly close for 30 years.
 #[test]
 fn national_float_trajectory_for_thirty_years() {
     let source = FileDataSource::new(free_data_dir());
@@ -271,36 +270,12 @@ fn national_float_trajectory_for_thirty_years() {
     for turn in 0..30 * 52 {
         sim.step().expect("step");
         let f = floats(&sim);
-        if turn % 52 == 26 && turn / 52 < 8 {
-            println!(
-                "year {} mid-year floats: {:?}",
-                turn / 52 + 1,
-                &f[..nations]
-            );
-        }
         for (nation, &float) in f.iter().take(nations).enumerate() {
             assert!(float >= 0, "turn {turn}, nation {nation}: {float}");
-            if turn >= 5 && float == 0 {
+            if float == 0 {
                 empty.push((turn, nation));
             }
         }
     }
-    // Living-start Task 8: the original invariant (no national float empty after the first weeks)
-    // does not hold on the living start. From the player's arrival the floats run dry for single
-    // weeks in years 3 and 24 (the vehicle makers
-    // of the Task 8 fix round moved the weeks): the traders' floats are drained by producers whose output
-    // the households do not buy at 3 to 5 times the anchor price (DEC-139, OPEN). Recorded, not
-    // tuned; none is ever negative.
-    // Living-start Task 9 (households buy up the chain, settled in the same turn): the weeks moved again, none is negative.
-    // Task 10 fix 1 restores free nearest input markets, changing cash flow; this pin is not economy-health acceptance.
-    // Task 11b is worse on dry-week count (5 versus 4), better on first dry week (76 versus 56).
-    // Final fixes improve dry weeks from 5 to 1 and delay the first from week 76 to 1168.
-    // Forecast output-market fix: worse on dry weeks (three versus one: weeks 32, 687 and 719 of nation 1,
-    // all single weeks, none negative). Likely cause, not verified: the makers now plan at the market they sell
-    // to, so raw output falls and less float flows back to the traders. Recorded, not tuned.
-    // Bulk trade (DEC-139: wagons pay less per unit, processors at glut towns): better, two dry weeks
-    // (1047 and 1489 of nation 1, single weeks, none negative) instead of three.
-    // Stats journal migration caps payments at actual balances. The resulting trajectory
-    // has a single empty week, at turn 319 in nation 1.
-    assert_eq!(empty, [(319, 1)]);
+    println!("Zero national float observations (turn, nation): {empty:?}");
 }

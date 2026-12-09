@@ -245,17 +245,29 @@ describe('warped partition', () => {
     }
   });
 
+  function shoreBracket(input: RasterInput, x: number, y: number): [number, number] | undefined {
+    const isWater = (px: number) => terrainAt(input, px, y)?.terrain === 'water';
+    let lo = x - 0.05, hi = x + 0.05;
+    const loWater = isWater(lo);
+    if (loWater === isWater(hi)) return;
+    for (let n = 0; n < 40; n++) {
+      const mid = (lo + hi) / 2;
+      if (isWater(mid) === loWater) lo = mid;
+      else hi = mid;
+    }
+    return [lo, hi];
+  }
+
   it('water_junction_blend_is_continuous', () => {
     // A (0,0) water, B (1,0) forest and C (0,1) mountain meet at A's corner (14, 8): the third terrain's weight must not jump where water meets land.
-    const input = flatInput(synth(40, [[0, 0, 'water'], [1, 0, 'forest'], [0, 1, 'mountain']])), side = (x: number, y: number): boolean => terrainAt(input, x, y)?.terrain === 'water';
+    const input = flatInput(synth(40, [[0, 0, 'water'], [1, 0, 'forest'], [0, 1, 'mountain']]));
     let checked = 0;
     for (const [key, points] of crossingsNear(input)) {
       if (!key.includes('water')) continue;
       for (const { x, y } of points.sort((a, b) => a.d - b.d).slice(0, 12)) {
-        let lo = x - 0.05, hi = x + 0.05;
-        const loWater = side(lo, y);
-        if (loWater === side(hi, y)) continue;
-        for (let n = 0; n < 40; n++) { const mid = (lo + hi) / 2; if (side(mid, y) === loWater) lo = mid; else hi = mid; }
+        const bracket = shoreBracket(input, x, y);
+        if (!bracket) continue;
+        const [lo, hi] = bracket;
         const a = weightsAt(input, lo - 1e-4, y).terrains, b = weightsAt(input, hi + 1e-4, y).terrains, third = key.includes('forest') ? 'mountain' : 'forest';
         expect(Math.abs((a[third] ?? 0) - (b[third] ?? 0))).toBeLessThan(0.01);
         expect(maxDiff(flatColour(input, lo - 1e-4, y), flatColour(input, hi + 1e-4, y))).toBeLessThanOrEqual(3);

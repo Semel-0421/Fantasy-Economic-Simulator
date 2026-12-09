@@ -213,7 +213,7 @@ function terrainWeights(c: Ctx, info: HexInfo): void {
     const feather = own === WATER || other === WATER ? WATER_FEATHER : landFeather, d = edgeDistanceXY(k, c.lx, c.ly);
     if (d >= feather) continue;
     const w = 1 - smoothstep(0, feather, d);
-    if (w > wt[other]!) wt[other] = w;
+    wt[other] = Math.max(wt[other]!, w);
   }
   let sum = 0;
   for (let t = 0; t < 7; t++) sum += wt[t]!;

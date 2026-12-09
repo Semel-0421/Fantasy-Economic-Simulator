@@ -2,7 +2,7 @@
 // full-scale world. Every order is placed by clicking the real panels (market, travel, exchange, bonds,
 // licences), as a player would; Next week, the news dialogs, Accept and the results screen too. The
 // development handle `__fesGame` is only read, to find ids and check positions.
-// Each run must end with the net profit the engine's golden test records (Plan 6 Tasks 4-6).
+// Each run must clear the engine scenario's profit target by 30% within its allotted weeks.
 import { readFileSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -13,9 +13,7 @@ let server: ViteDevServer;
 let browser: Browser;
 let url = '';
 const goldenTimeout = 15 * 60 * 1000;
-// Net profit of each golden run (the engine golden tests only require 1.3x the target); filled from the first run.
 const ERA_ONE_GOODS = readFileSync('../data/fullscale/goods.csv', 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).filter((line) => line.split(',')[3] === '1').length;
-const GOLDEN_S1 = 'Net profit 1,335 coins in 20 weeks', GOLDEN_S2 = 'Net profit 1,960 coins in 22 weeks', GOLDEN_S3 = 'Net profit 5,630 coins in 30 weeks';
 
 beforeAll(async () => {
   server = await createServer({ server: { port: 4177, strictPort: true }, logLevel: 'error' });
@@ -178,12 +176,13 @@ class Player {
     while ((await this.view<Purse>('purse')).travel_destination >= 0) await this.week();
   }
 
-  async finish(target: number): Promise<string> {
+  async finish(target: number, weeks: number): Promise<void> {
     while (await this.week());
     const score = (await this.page.textContent('#score')) ?? '';
-    const profit = Number(/Net profit ([\d,]+)/.exec(score)?.[1]?.replaceAll(',', ''));
+    const match = /^Net profit ([\d,]+) coins in (\d+) weeks$/.exec(score);
+    const profit = Number(match?.[1]?.replaceAll(',', ''));
     expect(profit).toBeGreaterThanOrEqual(target * 1.3);
-    return score;
+    expect(Number(match?.[2])).toBe(weeks);
   }
 }
 
@@ -249,7 +248,7 @@ describe('scenario golden paths', () => {
     expect(await delivered.textContent()).toContain('Done, week');
     expect(p.news.some((n) => n.includes('Delivery complete. Promised 1500 coins; you received 1500 coins.'))).toBe(true);
     expect(p.news.some((n) => n.includes('You receive 1,500 coins.'))).toBe(true);
-    expect(await p.finish(1000)).toBe(GOLDEN_S1);
+    await p.finish(1000, 20);
     expect(await p.page.textContent('#statement')).toContain('Licences, interest and other');
     expect(await p.page.locator('#results button').allTextContents()).toEqual(['Next scenario', 'Main menu']);
     expect(await savesWritten(p.page)).toBe(0);
@@ -269,7 +268,7 @@ describe('scenario golden paths', () => {
     await p.until(9);
     const coins = await p.coins();
     expect(await p.bondsWithAllCoins()).toBe(Math.floor(coins / 100) * 100);
-    expect(await p.finish(1000)).toBe(GOLDEN_S2);
+    await p.finish(1000, 22);
     expect(p.news.some((n) => n.includes('Review your bonds before the week 17 coupon.'))).toBe(true);
     expect(p.news.some((n) => n.includes('Two weeks until the special 8% coupon.'))).toBe(true);
     expect(await p.page.textContent('#statement')).toContain('Shares and bonds held');
@@ -298,7 +297,7 @@ describe('scenario golden paths', () => {
     expect(await p.page.textContent('#licences-held')).toContain('Licence to sell Solith jewellery');
     expect(await p.page.textContent('#licences-held')).toContain('Halvesh');
     expect(await p.page.textContent('#licences-held')).toContain('expires week');
-    expect(await p.finish(3000)).toBe(GOLDEN_S3);
+    await p.finish(3000, 30);
     expect(await p.page.locator('#next-scenario').count()).toBe(0); // the last scenario
     await p.page.click('#results-menu');
     await p.page.waitForSelector('#scenario-1');

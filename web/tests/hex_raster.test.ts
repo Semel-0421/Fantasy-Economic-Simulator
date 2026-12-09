@@ -109,12 +109,14 @@ describe('raster performance', () => {
     return { ms: performance.now() - start, hash };
   }
 
-  it('raster_reference_timing', () => {
+  it('raster_reference_timing', async () => {
     const layout = layoutHexMap(fullscaleMap, 'sample-5');
     const roads = roadMasks(roadRouteEdges(fullscaleMap, layout), (h) => wrapHex(layout, h), (h) => layout.hexes.get(hexKey(h))?.terrain === 'water');
     const ys = [...layout.hexes.values()].map((t) => 24 * t.r), top = Math.min(...ys) - 16, H = Math.max(...ys) + 16 - top, W = layout.width;
     const results: Record<string, unknown> = {};
     for (const worst of [false, true]) for (const res of [1, 2] as const) {
+      // Let Vitest deliver pending worker messages between timed samples.
+      await new Promise<void>((resolve) => setImmediate(resolve));
       const { ms, hash } = timeStrips({ layout, art: benchArt(res, worst), roads, res, top, height: H });
       const pixels = W * res * H * res;
       results[`${worst ? 'worst' : 'spec'}_res${res}`] = { cols: layout.cols, rows: layout.rows, W, H, pixels, ms: Math.round(ms), bytes: pixels * 4, hash };

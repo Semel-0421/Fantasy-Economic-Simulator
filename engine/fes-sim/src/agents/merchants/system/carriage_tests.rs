@@ -551,6 +551,94 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
 }
 
 #[test]
+fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
+    use crate::agents::{cargo::CargoLot, groups::KIND_WHOLESALER, CargoTable};
+    use crate::economy::{markets::InventoryBasis, HouseholdCash};
+    use crate::stats::{Account, TransferKind};
+
+    let mut rig = Rig::new();
+    let ctx = rig.sim.context_mut();
+    ctx.schedule = crate::schedule::TierSchedule::every_turn();
+    let (a, node) = (rig.group, rig.node);
+    let source = ctx.services.get::<RouteTable>().to[rig.route as usize];
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.home[a] = node;
+    agents.destination[a] = -1;
+    agents.vehicle[a] = PACK;
+    agents.cash[a] = -100;
+    let seller = Account::Merchant(a as i32);
+    let holder = MERCHANT_HOLDER_BASE + a as i32;
+
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cell = markets.market_cell_start[node as usize] as usize;
+    let good = markets.cell_good[cell];
+    for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+        assert_eq!(
+            markets.withdraw_owned(cell, lot.owner, lot.units),
+            lot.units
+        );
+    }
+    markets.price[cell] = 9;
+    let payer = ctx.world.household_account_node(node) as usize;
+    let households = ctx.world.get_mut::<HouseholdCash>();
+    households.cash[payer] = 100;
+    households.pending_units[cell] = 2;
+
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let dealer =
+        (0..groups.count()).find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == node);
+    let dealer = dealer.unwrap_or_else(|| groups.add_wholesaler(node) as usize);
+    groups.cash[dealer] = 8;
+    let buyer = Account::Group(dealer as i32);
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.change(holder, good, 2);
+    cargo.basis.add(
+        (holder, good),
+        0,
+        CargoLot::loaded(
+            2,
+            Some(InventoryBasis {
+                book: 10,
+                group: None,
+            }),
+            source,
+        ),
+    );
+    cargo.basis.mark_dispatched((holder, good), 2);
+    ctx.world.journal.clear();
+
+    super::go_bankrupt(ctx, a);
+
+    assert_eq!(ctx.world.get::<AgentTable>().cash[a], -92);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[dealer], 0);
+    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
+    let markets = ctx.world.get::<MarketStore>();
+    let lots: Vec<_> = markets
+        .titled_lots()
+        .filter(|&(at, _)| at == cell)
+        .map(|(_, lot)| (lot.owner, lot.units, lot.basis.unwrap().book))
+        .collect();
+    assert_eq!(lots, [(buyer, 1, 8), (seller, 1, 5)]);
+    let sale = &ctx.world.journal.goods()[0];
+    assert_eq!(
+        (sale.seller, sale.buyer, sale.qty, sale.value),
+        (seller, buyer, 1, 8)
+    );
+    let payment = &ctx.world.journal.records()[0];
+    assert_eq!(
+        (payment.payer, payment.payee, payment.amount, payment.kind),
+        (buyer, seller, 8, TransferKind::Purchase)
+    );
+    assert_eq!(ctx.world.journal.goods().len(), 1);
+    assert_eq!(ctx.world.journal.records().len(), 1);
+    assert_eq!(ctx.world.get::<HouseholdCash>().cash[payer], 100);
+    assert_eq!(
+        ctx.world.merchant_freight.quarter(1, 1).unwrap().delivered[&(source, node, good)],
+        2,
+    );
+}
+
+#[test]
 fn named_owner_alone_funds_a_replacement() {
     use crate::stats::Account;
     let mut rig = Rig::new();

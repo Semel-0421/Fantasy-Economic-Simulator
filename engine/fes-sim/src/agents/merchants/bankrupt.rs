@@ -1,11 +1,14 @@
 //! A group that spent too many weeks below zero is replaced by a new one at its home (C#
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
 use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
+use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::{
     BillTable, CargoTable, IncomeTaxState, MerchantGenetics, MerchantTripStats, NpcLoanTable,
 };
 use crate::context::SimContext;
-use crate::stats::{transfer, Account, TransferKind};
+use crate::economy::settlement::{acquisition_basis, settle_funded_purchase};
+use crate::economy::MarketStore;
+use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::DetRandom;
@@ -143,47 +146,10 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
         return true;
     }
     let owner = Account::Merchant(merchant);
-    let mut deliveries = Vec::new();
-    for (good, _) in cargo {
-        let (market, cargo) = ctx
-            .world
-            .get2_mut::<crate::economy::MarketStore, CargoTable>();
-        let Some((sale_node, cell)) =
-            crate::agents::production::lines::find_nearest_market(nodes, market, node, good)
-        else {
-            continue;
-        };
-        while let Some(lot) = cargo.first_lot(holder, good) {
-            let units = lot.units.min(market.consign_room(cell));
-            if units <= 0 {
-                break;
-            }
-            let basis = lot
-                .allocate(units)
-                .basis
-                .filter(|_| nodes.continent[sale_node] == nodes.continent[home as usize]);
-            let listed = match basis {
-                Some(basis) => market.consign_owned_with_basis(cell, owner, units, basis),
-                None => market.consign_owned(cell, owner, units),
-            };
-            if !listed {
-                break;
-            }
-            cargo.take_with_basis(holder, good, units);
-            if let Some(source) = lot.freight_source().filter(|&source| {
-                source == crate::stats::freight::UNKNOWN_SOURCE
-                    || (source as usize) < market.market_count()
-            }) {
-                deliveries.push((source, sale_node as i32, good, i64::from(units)));
-            }
-        }
+    for (good, quantity) in cargo {
+        list_cargo(ctx, a, good, quantity);
     }
-    let turn = ctx.turn();
-    for (source, destination, good, units) in deliveries {
-        ctx.world
-            .merchant_freight
-            .record(turn, source, destination, good, units);
-    }
+    let nodes = ctx.services.get::<NodeTable>();
     if let Some(good) =
         crate::agents::merchant_vehicles::vehicle_good(&ctx.services.database, vehicle)
     {
@@ -196,4 +162,96 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
         }
     }
     true
+}
+
+fn list_cargo(ctx: &mut SimContext, a: usize, good: i32, quantity: i32) {
+    let nodes = ctx.services.get::<NodeTable>();
+    let agents = ctx.world.get::<AgentTable>();
+    let owner = Account::Merchant(a as i32);
+    let holder = MERCHANT_HOLDER_BASE + a as i32;
+    let (node, group) = (agents.node[a], agents.group[a]);
+    let home_currency = nodes.continent[agents.home[a] as usize];
+    let Some((sale_node, cell)) = crate::agents::production::lines::find_nearest_market(
+        nodes,
+        ctx.world.get::<MarketStore>(),
+        node,
+        good,
+    ) else {
+        return;
+    };
+    let mut bid = (sale_node == node as usize)
+        .then(|| estate_bid(ctx, a, cell, quantity))
+        .flatten();
+    let turn = ctx.turn();
+    let same_currency = nodes.continent[sale_node] == home_currency;
+    while let Some(lot) = ctx.world.get::<CargoTable>().first_lot(holder, good) {
+        let mut units = lot
+            .units
+            .min(ctx.world.get::<MarketStore>().consign_room(cell));
+        if units <= 0 {
+            break;
+        }
+        let sale = bid.as_mut().filter(|bid| bid.units > 0).map(|bid| {
+            units = units.min(bid.units);
+            bid.units -= units;
+            GoodsRecord {
+                seller: owner,
+                buyer: bid.buyer,
+                good,
+                qty: i64::from(units),
+                value: i64::from(units) * bid.price,
+                turn,
+            }
+        });
+        let source_basis = lot.allocate(units).basis;
+        let (title, basis) = match sale {
+            Some(sale) => (
+                sale.buyer,
+                acquisition_basis(&ctx.world, sale, source_basis),
+            ),
+            None => (owner, source_basis.filter(|_| same_currency)),
+        };
+        let market = ctx.world.get_mut::<MarketStore>();
+        if !market.consign_owned_at(cell, title, units, basis, None) {
+            break;
+        }
+        if let Some(source) = lot.freight_source().filter(|&source| {
+            source == crate::stats::freight::UNKNOWN_SOURCE
+                || (source as usize) < market.market_count()
+        }) {
+            ctx.world.merchant_freight.record(
+                turn,
+                source,
+                sale_node as i32,
+                good,
+                i64::from(units),
+            );
+        }
+        ctx.world
+            .get_mut::<CargoTable>()
+            .take_with_basis(holder, good, units);
+        if let Some(sale) = sale {
+            if group >= 0 && sale.buyer != Account::Group(group) {
+                ctx.world
+                    .journal
+                    .note_external_inventory(group, home_currency, source_basis);
+            }
+            settle_funded_purchase(&mut ctx.world, sale);
+        }
+    }
+}
+
+fn estate_bid(ctx: &SimContext, a: usize, cell: usize, quantity: i32) -> Option<DealerBid> {
+    let agents = ctx.world.get::<AgentTable>();
+    let mut bid = dealer_bid(
+        &ctx.world,
+        &ctx.services,
+        &ctx.schedule,
+        agents.node[a],
+        cell,
+        quantity,
+    )?;
+    let receivable = i64::MAX.saturating_sub(agents.cash[a]) / bid.price;
+    bid.units = i64::from(bid.units).min(receivable) as i32;
+    Some(bid)
 }

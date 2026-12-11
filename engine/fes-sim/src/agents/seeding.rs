@@ -86,6 +86,16 @@ pub fn seed_money(world: &mut WorldState, nodes: &NodeTable, config: &Simulation
             );
         }
     }
+    // Reserves were seeded from the original budget. Only subsequent minting is distributable.
+    let issued: Vec<i64> = (0..nodes.continent_count() as usize)
+        .map(|c| continent_money(world, nodes, c))
+        .collect();
+    let (currency, bank) = world.get2_mut::<CurrencyState, BankState>();
+    currency.coin_supply.clone_from(&issued);
+    currency.baseline_coin_supply.clone_from(&issued);
+    currency.money_total.clone_from(&issued);
+    currency.baseline_money_total.clone_from(&issued);
+    bank.distributed_supply = issued;
     world.get_mut::<HouseholdCash>().start_year();
 }
 

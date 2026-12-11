@@ -2,22 +2,15 @@
 mod common;
 
 use common::{build, continent_count, continent_money, sample_config};
-use fes_core::{Fx, WorldLevel};
-use fes_sim::agents::credit_system::{
-    bill_price, bill_room, CreditSystem, BILL_BANK, BILL_HOUSEHOLDS,
-};
+use fes_core::WorldLevel;
+use fes_sim::agents::credit_system::{CreditSystem, BILL_BANK};
 use fes_sim::agents::facilities::OWNER_NPC;
-use fes_sim::agents::money_ledger::state_excess;
-use fes_sim::agents::trader_loans::TraderLoanSystem;
-use fes_sim::agents::TraderLoans;
 use fes_sim::agents::{
-    AgentTable, BankState, BillRoom, BillTable, BondTable, CreditStats, FacilityTable, GroupTable,
-    PurseState,
+    BankState, BillTable, BondTable, CreditStats, FacilityTable, GroupTable, PurseState,
 };
 use fes_sim::economy::HouseholdCash;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, System};
-use std::sync::Arc;
 
 const ALL_OFF: &[&str] = &[
     "credit.bill_cap_weeks,0",
@@ -70,63 +63,17 @@ fn debt_of(sim: &Simulation, issuer: i32) -> i64 {
 }
 
 #[test]
-fn bills_fall_due_and_are_paid_within_a_share_of_the_float() {
+fn legacy_paper_never_draws_a_new_counterparty_or_erases_the_old_claim() {
     let mut sim = build_with(&["credit.bill_cap_weeks,8"]);
-    Arc::make_mut(&mut sim.context_mut().services.database)
-        .config
-        .bill_repay_share = Fx::from_permille(500);
-    let turn = sim.context().turn();
+    let due = sim.turn() - sim.context().services.database.config.bill_default_weeks;
+    add_bill(&mut sim, BILL_BANK, 0, 300, due);
     sim.context_mut().world.get_mut::<PurseState>().float[0] = 1_000;
-    add_bill(&mut sim, BILL_BANK, 0, 300, turn);
-    add_bill(&mut sim, BILL_BANK, 0, 100_000, turn + 1);
-    let reserve = sim.context().world.get::<BankState>().reserve[0];
+    let reserve = sim.world().get::<BankState>().reserve[0];
     run(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<BillTable>().count(), 1);
-    assert_eq!(w.get::<BillTable>().face[0], 100_000);
-    assert_eq!(w.get::<PurseState>().float[0], 700);
-    assert_eq!(w.get::<BankState>().reserve[0], reserve + 300);
-    let w = &mut sim.context_mut().world;
-    w.get_mut::<BillTable>().due_turn[0] = turn;
-    w.get_mut::<PurseState>().float[0] = 1_000;
-    run(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<BillTable>().face[0], 99_500);
-    assert_eq!(w.get::<PurseState>().float[0], 500);
-}
-
-#[test]
-fn bills_long_overdue_are_lost_to_their_holder() {
-    let mut sim = build_with(&["credit.bill_cap_weeks,8"]);
-    sim.context_mut().world.get_mut::<PurseState>().float[0] = 0;
-    let due = sim.context().turn() - sim.context().services.database.config.bill_default_weeks;
-    add_bill(&mut sim, BILL_HOUSEHOLDS, 0, 500, due);
-    run(&mut sim);
-    assert_eq!(sim.context().world.get::<BillTable>().count(), 0);
-    assert_eq!(sim.context().services.get::<CreditStats>().bills_lost, 500);
-}
-
-#[test]
-fn bill_room_follows_wishes_less_what_is_owed_and_the_bank_keeps_a_floor() {
-    let mut sim = build_with(&["credit.bill_cap_weeks,8"]);
-    let t = town(&sim, 0);
-    let turn = sim.context().turn();
-    let w = &mut sim.context_mut().world;
-    let nodes = w.get::<PurseState>().nation_nodes[0].clone();
-    let cash = w.get_mut::<HouseholdCash>();
-    for n in nodes {
-        cash.desired[n as usize] = 0;
-    }
-    cash.desired[t as usize] = 1_000;
-    w.get_mut::<BankState>().reserve[0] = 0;
-    add_bill(&mut sim, BILL_BANK, 0, 3_000, turn + 5);
-    run(&mut sim);
-    let room = sim.context().world.get::<BillRoom>();
-    assert_eq!(room.room[0], 8 * 1_000 - 3_000);
-    assert_eq!(room.bank_room[0], 0);
-    sim.context_mut().world.get_mut::<BankState>().reserve[0] = i64::MAX / 4;
-    run(&mut sim);
-    assert!(sim.context().world.get::<BillRoom>().bank_room[0] > 0);
+    let w = sim.world();
+    assert_eq!(w.get::<BillTable>().face, [300]);
+    assert_eq!(w.get::<BankState>().reserve[0], reserve);
+    assert_eq!(w.get::<PurseState>().float[0], 1_000);
 }
 
 fn clear_nation(sim: &mut Simulation, nation: usize) {
@@ -270,79 +217,6 @@ fn group_too_long_behind_defaults_and_its_holders_lose_the_face() {
     assert_eq!(sim.context().services.get::<CreditStats>().defaults, 1);
 }
 
-// ---- BillMarketTests ----
-
-const PLENTY: i64 = 1_000_000_000;
-
-#[test]
-fn price_follows_what_the_traders_can_pay_and_stays_below_face() {
-    let d = Fx::from_permille(150);
-    assert_eq!(bill_price(1_000, PLENTY, 1_000, d), 850);
-    assert_eq!(bill_price(1_000, 500, 1_000, d), 425);
-    assert_eq!(bill_price(1_000, 0, 1_000, d), 0);
-    assert_eq!(bill_price(1_000, -5, 1_000, d), 0);
-}
-
-#[test]
-fn bill_room_never_exceeds_what_the_traders_hold() {
-    assert_eq!(bill_room(10_000, 500), 500);
-    assert_eq!(bill_room(10_000, -50), 0);
-    assert_eq!(bill_room(800, 10_000), 800);
-}
-
-/// C# `BillMarketTests.Scene`: one merchant group holding one bill; returns (sim, group, row).
-fn scene(cash: i64) -> (Simulation, usize, usize) {
-    let mut sim = build(&sample_config(&["credit.bill_cap_weeks,8"]), 1);
-    let turn = sim.context().turn();
-    let w = &mut sim.context_mut().world;
-    let purses = w.get::<PurseState>().clone();
-    let agents = w.get_mut::<AgentTable>();
-    agents.mode.fill(0);
-    let a = (0..agents.count())
-        .find(|&a| (purses.node_float[agents.home[a] as usize] as usize) < purses.nation_count)
-        .unwrap();
-    agents.cash[a] = cash;
-    let purse = purses.node_float[agents.home[a] as usize];
-    w.get_mut::<PurseState>().float[purse as usize] = PLENTY;
-    let households = w.get_mut::<HouseholdCash>();
-    for &n in &purses.nation_nodes[purse as usize] {
-        households.cash[n as usize] += PLENTY;
-    }
-    let row = w.get::<BillTable>().count();
-    add_bill(&mut sim, a as i32, purse, 1_000, turn + 8);
-    (sim, a, row)
-}
-
-fn held_by(sim: &Simulation, row: usize, holder: i32) -> i64 {
-    let b = sim.context().world.get::<BillTable>();
-    (row..b.count())
-        .filter(|&r| b.holder[r] == holder)
-        .map(|r| b.face[r])
-        .sum()
-}
-
-#[test]
-fn a_group_in_the_red_sells_its_bill_below_face() {
-    let (mut sim, a, row) = scene(-100);
-    sim.step().unwrap();
-    let households = held_by(&sim, row, BILL_HOUSEHOLDS);
-    let kept = held_by(&sim, row, a as i32);
-    assert!(households >= 990, "households {households} kept {kept}");
-    assert!(kept <= 10);
-    assert_eq!(households + kept, 1_000);
-    let cash = sim.context().world.get::<AgentTable>().cash[a];
-    assert!(cash > 0 && cash < -100 + 1_000, "{cash}");
-    assert!(sim.context().services.get::<CreditStats>().bills_sold > 0);
-}
-
-#[test]
-fn a_group_with_coins_keeps_its_bill() {
-    let (mut sim, a, row) = scene(100);
-    sim.step().unwrap();
-    assert_eq!(sim.context().world.get::<BillTable>().holder[row], a as i32);
-    assert_eq!(sim.context().world.get::<AgentTable>().cash[a], 100);
-}
-
 // ---- ShareTests (deferred "Listed" test) ----
 
 #[test]
@@ -370,181 +244,6 @@ fn a_group_short_of_cash_lists_shares_to_households() {
     assert!((0..count).all(|f| shares.outside(f as i32) <= max));
 }
 
-// ---- trader loans (TraderLoanTests) ----
-
-fn loans_sim() -> (Simulation, usize) {
-    let sim = common::build_sample(&["traders.float_keep_weeks,0"]);
-    let t = town(&sim, 0) as usize;
-    (sim, t)
-}
-
-fn cfg(sim: &mut Simulation) -> &mut fes_data::SimulationConfig {
-    &mut Arc::make_mut(&mut sim.context_mut().services.database).config
-}
-
-fn run_loans(sim: &mut Simulation) {
-    TraderLoanSystem.execute(sim.context_mut()).unwrap();
-}
-
-#[test]
-fn households_lend_only_what_they_can_spare() {
-    let (mut sim, node) = loans_sim();
-    cfg(&mut sim).trader_loan_share = Fx::from_permille(100);
-    cfg(&mut sim).trader_loan_keep_weeks = 26;
-    let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
-    cash.desired[node] = 100;
-    cash.cash[node] = 2_600;
-    let float_before = sim.context().world.get::<PurseState>().float[0];
-    run_loans(&mut sim);
-    assert_eq!(
-        sim.context().world.get::<TraderLoans>().owed_households[node],
-        0
-    );
-    sim.context_mut().world.get_mut::<HouseholdCash>().cash[node] = 12_600;
-    run_loans(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<TraderLoans>().owed_households[node], 1_000);
-    assert_eq!(w.get::<HouseholdCash>().cash[node], 11_600);
-    assert!(w.get::<PurseState>().float[0] > float_before);
-}
-
-#[test]
-fn traders_pay_interest_and_a_part_within_a_share_of_the_float() {
-    let (mut sim, node) = loans_sim();
-    let c = cfg(&mut sim);
-    c.trader_loan_share = Fx::ZERO;
-    c.trader_loan_interest = Fx::from_permille(520);
-    c.trader_loan_weeks = 10;
-    c.trader_loan_repay_share = Fx::from_permille(500);
-    let rate = c.trader_loan_interest;
-    let w = &mut sim.context_mut().world;
-    w.get_mut::<TraderLoans>().owed_households[node] = 100_000;
-    w.get_mut::<HouseholdCash>().cash[node] = 0;
-    w.get_mut::<PurseState>().float[0] = 1_000_000;
-    let interest = rate.mul_int(100_000) / 52;
-    run_loans(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<TraderLoans>().owed_households[node], 90_000);
-    assert_eq!(w.get::<TraderLoans>().interest_households[node], 0);
-    assert_eq!(w.get::<HouseholdCash>().cash[node], 10_000 + interest);
-    let w = &mut sim.context_mut().world;
-    w.get_mut::<PurseState>().float[0] = 2_000;
-    w.get_mut::<HouseholdCash>().cash[node] = 0;
-    let second = rate.mul_int(90_000) / 52;
-    run_loans(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<HouseholdCash>().cash[node], 1_000);
-    assert_eq!(w.get::<PurseState>().float[0], 1_000);
-    assert_eq!(w.get::<TraderLoans>().interest_households[node], 0);
-    assert_eq!(
-        w.get::<TraderLoans>().owed_households[node],
-        90_000 - (1_000 - second)
-    );
-    let w = &mut sim.context_mut().world;
-    w.get_mut::<PurseState>().float[0] = -500;
-    w.get_mut::<HouseholdCash>().cash[node] = 0;
-    let owed = w.get::<TraderLoans>().owed_households[node];
-    run_loans(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<HouseholdCash>().cash[node], 0);
-    assert_eq!(w.get::<TraderLoans>().owed_households[node], owed);
-    assert!(w.get::<TraderLoans>().interest_households[node] > 0);
-}
-
-#[test]
-fn households_stop_lending_while_traders_are_behind() {
-    let (mut sim, node) = loans_sim();
-    cfg(&mut sim).trader_loan_share = Fx::from_permille(100);
-    cfg(&mut sim).trader_loan_keep_weeks = 0;
-    let weeks = i64::from(cfg(&mut sim).trader_loan_weeks);
-    let w = &mut sim.context_mut().world;
-    w.get_mut::<HouseholdCash>().cash[node] = 100_000;
-    w.get_mut::<TraderLoans>().owed_households[node] = 1_000_000;
-    w.get_mut::<PurseState>().float[0] = 0;
-    run_loans(&mut sim);
-    let w = &sim.context().world;
-    assert_eq!(w.get::<TraderLoans>().owed_households[node], 1_000_000);
-    assert_eq!(w.get::<HouseholdCash>().cash[node], 100_000);
-    sim.context_mut().world.get_mut::<PurseState>().float[0] = 10_000_000;
-    run_loans(&mut sim);
-    let owed = sim.context().world.get::<TraderLoans>().owed_households[node];
-    assert!(
-        owed > 1_000_000 - 1_000_000 / weeks,
-        "paying up opens lending again"
-    );
-}
-
-/// `traders.bank_loan_share_permille` is 0 in the shipped data, so this path is reached only here.
-#[test]
-fn bank_lends_its_excess_and_is_paid_back() {
-    let (mut sim, _) = loans_sim();
-    cfg(&mut sim).trader_bank_loan_share = Fx::from_permille(100);
-    sim.context_mut().world.get_mut::<BankState>().reserve[0] += 1_000_000;
-    let reserve = sim.context().world.get::<BankState>().reserve[0];
-    let excess = {
-        let ctx = sim.context();
-        state_excess(
-            &ctx.world,
-            ctx.services.get::<NodeTable>(),
-            ctx.services.get::<fes_sim::world::NodeBanks>(),
-            &ctx.services.database.config,
-            0,
-        )
-    };
-    assert!(excess > 0);
-    run_loans(&mut sim);
-    let owed = sim.context().world.get::<TraderLoans>().owed_bank[0];
-    assert_eq!(owed, Fx::from_permille(100).mul_int(excess));
-    assert_eq!(
-        sim.context().world.get::<BankState>().reserve[0],
-        reserve - owed
-    );
-    cfg(&mut sim).trader_bank_loan_share = Fx::ZERO;
-    sim.context_mut().world.get_mut::<PurseState>().float[0] = 10_000_000;
-    let lower = sim.context().world.get::<BankState>().reserve[0];
-    run_loans(&mut sim);
-    assert!(sim.context().world.get::<BankState>().reserve[0] > lower);
-}
-
-/// Each continent's money less its coin supply.
-fn surplus(sim: &Simulation) -> Vec<i64> {
-    let supply = &sim
-        .context()
-        .world
-        .get::<fes_sim::economy::CurrencyState>()
-        .coin_supply;
-    (0..continent_count(sim))
-        .map(|c| continent_money(sim, c) - supply[c])
-        .collect()
-}
-
-#[test]
-fn selling_a_bill_keeps_the_coins() {
-    let (mut sim, _, row) = scene(-100);
-    let before = surplus(&sim);
-    sim.step().unwrap();
-    assert!(held_by(&sim, row, BILL_HOUSEHOLDS) > 0);
-    assert_eq!(before, surplus(&sim));
-}
-
-/// Keeps the traders' floats short, as they were before home surplus went on consignment (economy-flow
-/// 12.2): what a float holds above a little goes to the households of its nation's first node, so
-/// producers are paid short and bills are issued. The coins only move.
-fn drain_floats(sim: &mut Simulation) {
-    let world = &mut sim.context_mut().world;
-    let nations = world.get::<fes_sim::agents::PurseState>().nation_count;
-    for p in 0..nations {
-        let purses = world.get_mut::<fes_sim::agents::PurseState>();
-        let excess = purses.float[p] - 2_000;
-        if excess <= 0 {
-            continue;
-        }
-        purses.float[p] -= excess;
-        let node = purses.nation_nodes[p][0] as usize;
-        world.get_mut::<fes_sim::economy::HouseholdCash>().cash[node] += excess;
-    }
-}
-
 #[test]
 fn credit_conserves_coins() {
     let mut sim = build_with(&[
@@ -558,8 +257,8 @@ fn credit_conserves_coins() {
         "lod.mode,1",
     ]);
     for t in 0..6 * 52 {
-        drain_floats(&mut sim);
         sim.step().unwrap();
+        assert_eq!(sim.world().get::<BillTable>().count(), 0, "turn {t}");
         for c in 0..continent_count(&sim) {
             let supply = sim
                 .context()
@@ -569,5 +268,4 @@ fn credit_conserves_coins() {
             assert_eq!(supply, continent_money(&sim, c), "turn {t}");
         }
     }
-    assert!(sim.context().services.get::<CreditStats>().bills_issued > 0);
 }

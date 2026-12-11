@@ -219,12 +219,22 @@ impl Script {
     }
 
     /// Accepts an offered contract that is still open.
-    pub fn accept(&mut self, id: &str) -> Result<(), String> {
+    pub fn accept(&mut self, ctx: &mut SimContext, id: &str) -> Result<(), String> {
         let c = self
             .contracts
             .iter_mut()
             .find(|c| c.id == id && !c.delivered && !c.expired)
             .ok_or_else(|| format!("No open contract '{id}'."))?;
+        if c.accepted {
+            return Ok(());
+        }
+        if ctx.player_weeks() >= c.deadline_week {
+            return Err(format!("The deadline for contract '{id}' has passed."));
+        }
+        let node = ctx.world.household_account_node(c.node);
+        if !crate::stats::reserve_contract_cash(&mut ctx.world, node, c.reward) {
+            return Err("The contract buyer cannot fund the promised reward.".into());
+        }
         c.accepted = true;
         Ok(())
     }
@@ -234,11 +244,13 @@ impl Script {
     fn deliver(&mut self, ctx: &mut SimContext, week: i32, out: &mut Vec<SimEventRecord>) {
         let turn = ctx.turn();
         for c in self.contracts.iter_mut() {
-            if !c.accepted || c.delivered || c.expired {
+            if c.delivered || c.expired {
                 continue;
             }
-            if week > c.deadline_week {
-                c.expired = true;
+            if c.expire(ctx, week) {
+                continue;
+            }
+            if !c.accepted {
                 continue;
             }
             let p = ctx.world.get::<PlayerState>();
@@ -252,10 +264,20 @@ impl Script {
             {
                 continue;
             }
-            ctx.world
-                .get_mut::<CargoTable>()
-                .change(PLAYER_CART, c.good, -c.quantity);
-            let (paid, continent) = pay_reward(ctx, c.node, c.reward);
+            let sold =
+                ctx.world
+                    .get_mut::<CargoTable>()
+                    .take_with_basis(PLAYER_CART, c.good, c.quantity);
+            let node = release_reward(ctx, c.node, c.reward);
+            let continent = ctx.services.get::<NodeTable>().continent[c.node as usize];
+            let paid = transfer(
+                &mut ctx.world,
+                Account::Households(node),
+                Account::Player(continent),
+                c.reward,
+                TransferKind::Purchase,
+            );
+            assert_eq!(paid, c.reward);
             record_goods(
                 &mut ctx.world,
                 GoodsRecord {
@@ -267,6 +289,17 @@ impl Script {
                     turn,
                 },
             );
+            if paid > 0 {
+                ctx.world
+                    .journal
+                    .note_player_sale_costs(sold.into_iter().map(|lot| {
+                        let cost = lot
+                            .basis_currency
+                            .zip(lot.basis)
+                            .map(|(currency, basis)| (currency, basis.book));
+                        (i64::from(lot.units), cost)
+                    }));
+            }
             c.delivered = true;
             self.paid.insert(c.id.clone(), paid);
             out.push(SimEventRecord::ScenarioDialog {
@@ -425,31 +458,23 @@ fn company_news(ctx: &mut SimContext, facility: i32, percent: i32) {
     );
 }
 
-/// Pays a contract's reward at the destination: from its households first, the rest from its
-/// nation's reserve, never more than they hold. Returns (paid, continent).
-fn pay_reward(ctx: &mut SimContext, node: i32, reward: i64) -> (i64, i32) {
-    let nodes = ctx.services.get::<NodeTable>();
-    let continent = nodes.continent[node as usize];
-    let player = Account::Player(continent);
-    let mut paid = transfer(
-        &mut ctx.world,
-        Account::Households(node),
-        player,
-        reward,
-        TransferKind::Purchase,
-    );
-    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
-    if nation >= 0 && paid < reward {
-        let budget = ctx.world.get::<BankState>().spendable(nation as usize);
-        paid += transfer(
-            &mut ctx.world,
-            Account::BankReserve(nation),
-            player,
-            (reward - paid).min(budget),
-            TransferKind::Purchase,
-        );
+impl ScenarioContract {
+    fn expire(&mut self, ctx: &mut SimContext, week: i32) -> bool {
+        if week <= self.deadline_week {
+            return false;
+        }
+        if self.accepted {
+            release_reward(ctx, self.node, self.reward);
+        }
+        self.expired = true;
+        true
     }
-    (paid, continent)
+}
+
+fn release_reward(ctx: &mut SimContext, node: i32, reward: i64) -> i32 {
+    let owner = ctx.world.household_account_node(node);
+    crate::stats::release_contract_cash(&mut ctx.world, owner, reward);
+    owner
 }
 
 fn raid(ctx: &mut SimContext, from: &str, to: &str, loss_permille: i32) {

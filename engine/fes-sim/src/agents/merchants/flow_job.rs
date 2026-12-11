@@ -2,7 +2,7 @@
 //! route, each good both markets trade moves when the destination price beats the origin's plus
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
-use crate::economy::MarketStore;
+use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
 
@@ -18,6 +18,7 @@ pub struct FlowJob<'a> {
     pub coin_rate: &'a [i64],
     pub exchange_fee_raw: i64,
     pub international: &'a mut [i64],
+    pub national: &'a mut [i64],
     /// Share of a flow's margin the traders pay as wages at the origin (raw Fx, DEC-098).
     pub wage_raw: i64,
     pub household_cash: &'a mut [i64],
@@ -48,47 +49,160 @@ pub struct FlowJob<'a> {
     pub licensed: &'a [u8],
     pub price: &'a [i32],
     pub node_float: &'a [i32],
-    pub float: &'a mut [i64],
     pub imports: &'a mut [i64],
-    pub stock: &'a mut [i32],
-    pub supply: &'a mut [i32],
-    pub demand: &'a mut [i32],
 }
+
+mod imports;
 
 fn u(i: i32) -> usize {
     i as usize
 }
 
+pub struct OwnedFlow<'a> {
+    pub lots: &'a mut LotBook,
+    pub cutoff: u64,
+    pub sold: &'a mut [i32],
+    pub deposited: &'a mut [i32],
+    pub carriers: &'a mut [Vec<(usize, i64)>],
+    pub merchant_cash: &'a mut [i64],
+    pub merchant_home: &'a [i32],
+    pub facility_cash: &'a mut [i64],
+    pub group_cash: &'a mut [i64],
+    pub player_cash: &'a mut [i64],
+    pub merchant_group: &'a [i32],
+    pub facility_group: &'a [i32],
+}
+
 struct Settlement<'a> {
+    owners: OwnedFlow<'a>,
     journal: &'a mut Journal,
     turn: i32,
     household_core: Option<&'a [i32]>,
 }
 
-impl Settlement<'_> {
-    fn record(&self, payer: Account, payee: Account, amount: i64, kind: TransferKind) -> Record {
-        Record {
-            payer,
-            payee,
-            amount,
-            kind,
-            turn: self.turn,
+impl OwnedFlow<'_> {
+    fn group_of(&self, owner: Account) -> Option<i32> {
+        match owner {
+            Account::Merchant(id) => self.merchant_group.get(u(id)).copied(),
+            Account::Facility(id) => self.facility_group.get(u(id)).copied(),
+            Account::Group(id) => Some(id),
+            _ => None,
+        }
+        .filter(|&group| group >= 0)
+    }
+
+    fn acquired_basis(
+        &self,
+        buyer: Account,
+        fill: LotFill,
+        book: i64,
+        extra: i64,
+        origin_rate: Fx,
+    ) -> Option<InventoryBasis> {
+        let group = self.group_of(buyer);
+        let group_basis = match group.filter(|g| Some(*g) == self.group_of(fill.owner)) {
+            Some(group) => {
+                let prior = fill.basis?;
+                let cost = prior
+                    .group
+                    .filter(|&(owner, _)| owner == group)
+                    .map_or(prior.book, |(_, cost)| cost);
+                Some((group, origin_rate.mul_int(cost).saturating_add(extra)))
+            }
+            None => None,
+        };
+        Some(InventoryBasis {
+            book: book.saturating_add(extra),
+            group: group_basis,
+        })
+    }
+
+    fn domestic_quote(
+        &self,
+        carrier: usize,
+        source: usize,
+        max: i64,
+        landed_price: i64,
+        wage: Fx,
+    ) -> Vec<crate::economy::markets::LotFill> {
+        let funded =
+            domestic_affordable(self.merchant_cash[carrier].max(0), max, landed_price, wage);
+        self.lots.quote_before(
+            source,
+            Account::Merchant(carrier as i32),
+            funded,
+            self.cutoff,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pay_sellers(
+        &mut self,
+        market: i32,
+        source: usize,
+        fills: &[crate::economy::markets::LotFill],
+        buyer: Account,
+        payer: Account,
+        balance: &mut i64,
+        households: &mut [i64],
+        price: i64,
+        good: i32,
+        coin: i32,
+        turn: i32,
+        journal: &mut Journal,
+    ) {
+        assert!(self.lots.consume(source, fills));
+        for fill in fills {
+            let payee = match fill.owner {
+                Account::Facility(id) => &mut self.facility_cash[u(id)],
+                Account::Households(id) => &mut households[u(id)],
+                Account::Merchant(id) => &mut self.merchant_cash[u(id)],
+                Account::Group(id) => &mut self.group_cash[u(id)],
+                Account::Player(id) => &mut self.player_cash[u(id)],
+                _ => unreachable!("market lot owner"),
+            };
+            let amount = price * i64::from(fill.units);
+            let entry = Record {
+                payer,
+                payee: fill.owner,
+                amount,
+                kind: TransferKind::Purchase,
+                turn,
+            };
+            assert_eq!(journal.transfer_buffered(entry, balance, payee), amount);
+            let sale = GoodsRecord {
+                seller: fill.owner,
+                buyer,
+                good,
+                qty: i64::from(fill.units),
+                value: amount,
+                turn,
+            };
+            journal.record_consignment_sale(market, sale, amount, 0);
+            if let Some(group) = self
+                .group_of(fill.owner)
+                .filter(|&group| Some(group) != self.group_of(buyer))
+            {
+                journal.note_external_inventory(group, coin, fill.basis);
+            }
+            journal.record_goods_in_currency(sale, coin);
+            if matches!(fill.owner, Account::Player(_)) && amount > 0 {
+                journal.note_player_sale_costs([(sale.qty, fill.sale_cost())]);
+            }
         }
     }
 }
 
 impl FlowJob<'_> {
-    pub fn execute(&mut self) {
-        self.execute_recording(&mut Journal::default(), 0, None);
-    }
-
-    pub(crate) fn execute_recording(
+    pub fn execute_recording(
         &mut self,
         journal: &mut Journal,
         turn: i32,
         household_core: Option<&[i32]>,
+        owners: OwnedFlow<'_>,
     ) {
         let mut ledger = Settlement {
+            owners,
             journal,
             turn,
             household_core,
@@ -137,7 +251,7 @@ impl FlowJob<'_> {
         let first = u(self.out_start[n]);
         let last = first + u(self.out_count[n]);
         let mut k = first;
-        while k < last && self.stock[u(c)] > 0 {
+        while k < last && ledger.owners.lots.units_before(u(c), ledger.owners.cutoff) > 0 {
             let r = self.route_index[k];
             k += 1;
             if self.route_budget[u(r)] <= 0 {
@@ -193,48 +307,220 @@ impl FlowJob<'_> {
         let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(r)].wrapping_mul(vehicle));
         let toll = Fx::mul_int_raw(sell, self.toll_rate(to, good));
         let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
-        if margin_raw <= 0
-            || self.stock[u(from_cell)] <= 0
-            || margin_raw < self.min_margin_raw[u(from)] * buy
-        {
+        if margin_raw <= 0 || margin_raw < self.min_margin_raw[u(from)] * buy {
             return;
         }
-        let pay = self.pay_in_destination_coin(from, to, buy);
-        let quantity = self.flow_quantity(from, from_cell, to, sell, margin_raw, *budget);
-        let quantity = self.within_coins(from, to, quantity, buy, pay);
-        if quantity <= 0 {
+        if buy <= 0 || from_cell == to_cell {
             return;
         }
-        *budget -= quantity * i64::from(self.good_weight[u(good)]);
-        self.settle(from, to, quantity, buy, pay, ledger);
-        let seller = Account::Float(self.node_float[u(from)]);
-        let buyer = Account::Float(self.node_float[u(to)]);
-        if seller != buyer {
-            ledger.journal.record_goods(GoodsRecord {
-                seller,
+        let held = ledger
+            .owners
+            .lots
+            .units_before(u(from_cell), ledger.owners.cutoff);
+        let want = self.flow_quantity(
+            from,
+            from_cell,
+            to,
+            sell,
+            margin_raw,
+            *budget,
+            i64::from(held),
+        );
+        if want > 0 {
+            if cross {
+                self.import_owned(
+                    from,
+                    from_cell,
+                    to_cell,
+                    r,
+                    want,
+                    buy,
+                    per_unit_raw,
+                    budget,
+                    ledger,
+                );
+            } else {
+                self.move_owned(
+                    from, from_cell, to_cell, r, want, buy, margin_raw, budget, ledger,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn move_owned(
+        &mut self,
+        from: i32,
+        from_cell: i32,
+        to_cell: i32,
+        route: i32,
+        mut want: i64,
+        price: i64,
+        margin_raw: i64,
+        budget: &mut i64,
+        ledger: &mut Settlement,
+    ) {
+        let owners = &mut ledger.owners;
+        let n = u(from);
+        let source = u(from_cell);
+        let destination = u(to_cell);
+        let good = self.cell_good[source];
+        let weight = i64::from(self.good_weight[u(good)]);
+        let to = self.route_to[u(route)];
+        let toll_per_unit =
+            Fx::mul_int_raw(i64::from(self.price[destination]), self.toll_rate(to, good)).max(0);
+        let provider = ledger.household_core.map_or(from, |core| core[n]);
+        let loss_raw = Fx::round_shift(
+            self.route_expected_loss[u(route)].wrapping_mul(self.vehicle_danger_raw[n]),
+        );
+        let wage_per_unit = Fx::from_raw(margin_raw) * Fx::from_raw(self.wage_raw);
+        let wage_for = |units| wage_per_unit.mul_int(units).max(0);
+        for i in 0..owners.carriers[n].len() {
+            let (carrier, room) = owners.carriers[n][i];
+            if self.continent[u(owners.merchant_home[carrier])] != self.continent[n] {
+                continue;
+            }
+            let buyer = Account::Merchant(carrier as i32);
+            let max = want
+                .min(i64::from(owners.lots.consign_room(destination)))
+                .min(if weight > 0 { room / weight } else { want });
+            let fills =
+                owners.domestic_quote(carrier, source, max, price + toll_per_unit, wage_per_unit);
+            let units: i32 = fills.iter().map(|f| f.units).sum();
+            if units == 0 {
+                continue;
+            }
+            let arrived = units
+                - Fx::mul_int_raw(i64::from(units), loss_raw).clamp(0, i64::from(units)) as i32;
+            let mut balance = std::mem::take(&mut owners.merchant_cash[carrier]);
+            owners.pay_sellers(
+                from,
+                source,
+                &fills,
                 buyer,
+                buyer,
+                &mut balance,
+                self.household_cash,
+                price,
                 good,
-                qty: quantity,
-                value: quantity * buy,
-                turn: ledger.turn,
-            });
+                self.continent[n],
+                ledger.turn,
+                ledger.journal,
+            );
+            self.pay_freight_wage(
+                buyer,
+                &mut balance,
+                provider,
+                wage_for(i64::from(units)),
+                ledger.turn,
+                ledger.journal,
+            );
+            self.pay_toll(
+                to,
+                buyer,
+                &mut balance,
+                i64::from(units) * toll_per_unit,
+                ledger.turn,
+                ledger.journal,
+            );
+            owners.merchant_cash[carrier] = balance;
+            let charges = wage_for(i64::from(units)) + i64::from(units) * toll_per_unit;
+            let share = |prefix: i32| -> i64 {
+                (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
+            };
+            let mut prefix = 0;
+            for fill in fills {
+                let surviving = fill.units.min(arrived.saturating_sub(prefix));
+                let extra = share(prefix + fill.units) - share(prefix);
+                prefix += fill.units;
+                if surviving == 0 {
+                    continue;
+                }
+                let basis = owners.acquired_basis(
+                    buyer,
+                    fill,
+                    price * i64::from(fill.units),
+                    extra,
+                    Fx::ONE,
+                );
+                let intake = self.price[destination];
+                assert!(match basis {
+                    Some(cost) => owners.lots.consign_with_basis(
+                        destination,
+                        buyer,
+                        surviving,
+                        intake,
+                        cost.allocate(surviving, fill.units),
+                    ),
+                    None => owners
+                        .lots
+                        .consign_at(destination, buyer, surviving, intake),
+                });
+            }
+            owners.sold[source] = owners.sold[source].saturating_add(units);
+            owners.deposited[destination] = owners.deposited[destination].saturating_add(arrived);
+            let used = i64::from(units) * weight;
+            *budget -= used;
+            owners.carriers[n][i].1 -= used;
+            want -= i64::from(units);
+            if want == 0 {
+                break;
+            }
         }
-        if self.wage_raw > 0 {
-            let wage = Fx::mul_int_raw(Fx::mul_int_raw(quantity, margin_raw), self.wage_raw);
-            self.pay_wage(from, to, wage, ledger);
+    }
+
+    fn pay_freight_wage(
+        &mut self,
+        payer: Account,
+        balance: &mut i64,
+        provider: i32,
+        wage: i64,
+        turn: i32,
+        journal: &mut Journal,
+    ) {
+        journal.transfer_buffered(
+            Record {
+                payer,
+                payee: Account::Households(provider),
+                amount: wage,
+                kind: TransferKind::Wage,
+                turn,
+            },
+            balance,
+            &mut self.household_cash[u(provider)],
+        );
+    }
+
+    fn pay_toll(
+        &mut self,
+        node: i32,
+        payer: Account,
+        cash: &mut i64,
+        amount: i64,
+        turn: i32,
+        journal: &mut Journal,
+    ) {
+        if amount == 0 {
+            return;
         }
-        let danger = self.vehicle_danger_raw[u(from)];
-        let loss_raw = Fx::round_shift(self.route_expected_loss[u(r)].wrapping_mul(danger));
-        let fc = u(from_cell);
-        self.stock[fc] -= quantity as i32;
-        self.supply[fc] =
-            MarketStore::clamp_to_non_negative_int(i64::from(self.supply[fc]) + quantity);
-        self.demand[fc] =
-            MarketStore::clamp_to_non_negative_int(i64::from(self.demand[fc]) + quantity);
-        let arrived = quantity - Fx::mul_int_raw(quantity, loss_raw);
-        let tc = u(to_cell);
-        self.supply[tc] =
-            MarketStore::clamp_to_non_negative_int(i64::from(self.supply[tc]) + arrived);
+        let purse = self.node_float[u(node)];
+        let coin = self.continent[u(node)];
+        let (payee, reserve) = if u(purse) < self.national.len() {
+            (Account::BankReserve(purse), &mut self.national[u(purse)])
+        } else {
+            (
+                Account::InternationalReserve(coin),
+                &mut self.international[u(coin)],
+            )
+        };
+        let record = Record {
+            payer,
+            payee,
+            amount,
+            kind: TransferKind::Tax,
+            turn,
+        };
+        assert_eq!(journal.transfer_buffered(record, cash, reserve), amount);
     }
 
     /// A destination price in the origin's coin after the exchange fee.
@@ -250,18 +536,6 @@ impl FlowJob<'_> {
         value - Fx::mul_int_raw(value, self.exchange_fee_raw)
     }
 
-    fn pay_in_destination_coin(&self, from: i32, to: i32, buy: i64) -> i64 {
-        let (from_coin, to_coin) = (self.continent[u(from)], self.continent[u(to)]);
-        if from_coin == to_coin {
-            return buy;
-        }
-        let pay = Fx::mul_int_raw(
-            buy,
-            self.coin_rate[u(from_coin * self.continent_count + to_coin)],
-        );
-        pay + Fx::mul_int_raw(pay, self.exchange_fee_raw)
-    }
-
     fn toll_rate(&self, to: i32, good: i32) -> i64 {
         let mut rate = self.tariff[u(to)];
         let category = self.good_category[u(good)];
@@ -271,6 +545,7 @@ impl FlowJob<'_> {
         rate
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn flow_quantity(
         &self,
         from: i32,
@@ -279,9 +554,9 @@ impl FlowJob<'_> {
         sell: i64,
         margin_raw: i64,
         budget: i64,
+        stock: i64,
     ) -> i64 {
         let good = self.cell_good[u(from_cell)];
-        let stock = i64::from(self.stock[u(from_cell)]);
         let share = Fx::round_shift(self.flow_share_raw.wrapping_mul(self.spend_raw[u(from)]));
         let mut quantity = Fx::mul_int_raw(stock, share) * margin_raw / (sell << Fx::FRACTION_BITS);
         let row =
@@ -298,81 +573,13 @@ impl FlowJob<'_> {
         }
         quantity.min(stock) // good vehicles can ask for more than there is
     }
+}
 
-    fn within_coins(&self, from: i32, to: i32, quantity: i64, buy: i64, pay: i64) -> i64 {
-        let mut quantity = quantity;
-        if self.continent[u(from)] != self.continent[u(to)] && buy > 0 {
-            let bank = self.international[u(self.continent[u(from)])].max(0);
-            quantity = quantity.min(bank / buy);
-        }
-        let payer = self.node_float[u(to)];
-        if payer != self.node_float[u(from)] && pay > 0 {
-            quantity = quantity.min(self.float[u(payer)].max(0) / pay);
-        }
-        quantity
-    }
+fn domestic_affordable(cash: i64, max: i64, landed_price: i64, wage_per_unit: Fx) -> i32 {
+    let unit_raw =
+        (i128::from(landed_price) << Fx::FRACTION_BITS) + i128::from(wage_per_unit.raw().max(0));
 
-    fn settle(
-        &mut self,
-        from: i32,
-        to: i32,
-        quantity: i64,
-        buy: i64,
-        pay: i64,
-        ledger: &mut Settlement,
-    ) {
-        let (payer, payee) = (u(self.node_float[u(to)]), u(self.node_float[u(from)]));
-        if payer == payee {
-            return;
-        }
-        let (from_coin, to_coin) = (self.continent[u(from)], self.continent[u(to)]);
-        let buyer = Account::Float(payer as i32);
-        let seller = Account::Float(payee as i32);
-        let paid = if from_coin == to_coin {
-            let entry = ledger.record(buyer, seller, quantity * pay, TransferKind::Purchase);
-            let mut balance = std::mem::take(&mut self.float[payer]);
-            let paid =
-                ledger
-                    .journal
-                    .transfer_buffered(entry, &mut balance, &mut self.float[payee]);
-            self.float[payer] = balance;
-            paid
-        } else {
-            let first = ledger.journal.records().len();
-            let source = Account::InternationalReserve(to_coin);
-            let target = Account::InternationalReserve(from_coin);
-            let debit = ledger.record(buyer, source, quantity * pay, TransferKind::Purchase);
-            let credit = ledger.record(target, seller, quantity * buy, TransferKind::Purchase);
-            let paid = ledger.journal.transfer_buffered(
-                debit,
-                &mut self.float[payer],
-                &mut self.international[u(to_coin)],
-            );
-            ledger.journal.transfer_buffered(
-                credit,
-                &mut self.international[u(from_coin)],
-                &mut self.float[payee],
-            );
-            ledger.journal.link_foreign(to_coin, from_coin, first);
-            paid
-        };
-        self.imports[payer] += paid;
-    }
-
-    fn pay_wage(&mut self, from: i32, to: i32, wage: i64, ledger: &mut Settlement) {
-        let cross = self.continent[u(from)] != self.continent[u(to)];
-        let purse = self.node_float[u(if cross { from } else { to })];
-        let node = ledger.household_core.map_or(from, |core| core[u(from)]);
-        let entry = ledger.record(
-            Account::Float(purse),
-            Account::Households(node),
-            wage,
-            TransferKind::Wage,
-        );
-        ledger.journal.transfer_buffered(
-            entry,
-            &mut self.float[u(purse)],
-            &mut self.household_cash[u(node)],
-        );
-    }
+    ((i128::from(cash) * i128::from(Fx::ONE_RAW) + i128::from(Fx::ONE_RAW / 2) - 1) / unit_raw)
+        .min(i128::from(max))
+        .max(0) as i32
 }

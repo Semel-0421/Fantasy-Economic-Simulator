@@ -1,7 +1,7 @@
 use super::Account;
 use crate::agents::{
-    AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, PurseState,
-    RequestBoard, VentureTable,
+    AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, RequestBoard,
+    VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::{SimClock, WorldState};
@@ -53,10 +53,16 @@ pub enum TransferKind {
     Seeding,
     /// Coin issuance.
     Mint,
-    /// Coin write-offs.
+    /// Cash write-offs in the cash ledger, or debt relief in the accrual ledger.
     WriteOff,
     /// Payments for facility construction, expansion or conversion, including its plot.
     Construction,
+    /// Payment to the custodian for storage.
+    StorageFee,
+    /// Commission earned by the market operator on a funded consignment sale.
+    MarketCommission,
+    /// Explicit fee paid to the currency-clearing counterparty.
+    FxFee,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +81,18 @@ pub struct GoodsRecord {
     pub good: i32,
     pub qty: i64,
     pub value: i64,
+    pub turn: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerConsignmentSettled {
+    pub market: i32,
+    pub good: i32,
+    pub filled: i64,
+    pub proceeds: i64,
+    pub operator_fee: i64,
+    pub continent: i32,
     pub turn: i32,
 }
 
@@ -113,19 +131,58 @@ pub(super) struct OwnerChange {
     pub accruals: usize,
 }
 
-/// Transient world resource. Its records are excluded from saves and determinism hashes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerSaleCost {
+    pub units: i64,
+    /// Original acquisition currency and allocated book cost. Missing valuation retains the units.
+    pub valuation: Option<(i32, i64)>,
+}
+
+/// Active source postings and their audit metadata, kept outside determinism hashes.
 #[derive(Default)]
 pub struct Journal {
+    pub(crate) external_inventory_costs: Vec<super::inventory::ExternalInventoryCost>,
+    pub(super) player_sale_costs: BTreeMap<usize, Vec<PlayerSaleCost>>,
+    pub(crate) player_consignments: Vec<PlayerConsignmentSettled>,
     pub(super) records: Vec<Record>,
     pub(super) goods: Vec<GoodsRecord>,
     pub(super) accruals: Vec<Accrual>,
     pub(super) foreign: Vec<ForeignFlow>,
+    /// Foreign flow indexes priced from the destination's purchase consideration.
+    pub(super) quoted_purchases: Vec<usize>,
+    /// Home-currency fee retained from a linked foreign sale's gross proceeds.
+    pub(super) withheld_resale_fees: BTreeMap<usize, i64>,
     pub(super) rate_spans: Vec<RateSpan>,
     pub(super) ownership: Vec<OwnerChange>,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
 }
 
 impl Journal {
+    /// Keys index the actual goods postings in this journal, including on an archived quarter.
+    pub fn player_sale_costs(&self) -> &BTreeMap<usize, Vec<PlayerSaleCost>> {
+        &self.player_sale_costs
+    }
+
+    pub(crate) fn note_player_sale_costs(
+        &mut self,
+        costs: impl IntoIterator<Item = (i64, Option<(i32, i64)>)>,
+    ) {
+        let index = self
+            .goods
+            .len()
+            .checked_sub(1)
+            .expect("actual player goods posting");
+        let sale = &self.goods[index];
+        assert!(matches!(sale.seller, Account::Player(_)) && sale.value > 0);
+        let costs: Vec<_> = costs
+            .into_iter()
+            .map(|(units, valuation)| PlayerSaleCost { units, valuation })
+            .collect();
+        assert!(costs.iter().all(|line| line.units > 0));
+        assert_eq!(costs.iter().map(|line| line.units).sum::<i64>(), sale.qty);
+        assert!(self.player_sale_costs.insert(index, costs).is_none());
+    }
+
     pub fn records(&self) -> &[Record] {
         &self.records
     }
@@ -134,8 +191,49 @@ impl Journal {
         &self.goods
     }
 
+    pub fn external_inventory_costs(&self) -> &[super::inventory::ExternalInventoryCost] {
+        &self.external_inventory_costs
+    }
+
+    pub(crate) fn note_external_inventory(
+        &mut self,
+        group: i32,
+        continent: i32,
+        basis: Option<crate::economy::markets::InventoryBasis>,
+    ) {
+        if let Some(mut basis) = basis {
+            basis.group = basis.group.filter(|&(owner, _)| owner == group);
+            self.external_inventory_costs
+                .push(super::inventory::ExternalInventoryCost {
+                    goods_index: self.goods.len(),
+                    group,
+                    continent,
+                    basis: Some(basis),
+                });
+        }
+    }
+
     pub fn accruals(&self) -> &[Accrual] {
         &self.accruals
+    }
+
+    pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
+        let mut shortfalls = BTreeMap::<Account, i64>::new();
+        for entry in &self.accruals {
+            if entry.week == turn && entry.kind == TransferKind::Wage && entry.amount > 0 {
+                let total = shortfalls.entry(entry.payer).or_default();
+                *total = total.saturating_add(entry.amount);
+            }
+        }
+        if !shortfalls.is_empty() {
+            for receipt in &self.records {
+                if receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
+                {
+                    shortfalls.remove(&receipt.payee);
+                }
+            }
+        }
+        shortfalls
     }
 
     pub fn foreign_flows(&self) -> &[ForeignFlow] {
@@ -160,6 +258,22 @@ impl Journal {
         }
         if !flow.paid.is_empty() || !flow.received.is_empty() {
             self.foreign.push(flow);
+        }
+    }
+
+    pub(crate) fn link_quoted_purchase(&mut self, origin: i32, destination: i32, start: usize) {
+        let index = self.foreign.len();
+        self.link_foreign(origin, destination, start);
+        if index < self.foreign.len() {
+            self.quoted_purchases.push(index);
+        }
+    }
+
+    pub(crate) fn link_resale(&mut self, origin: i32, destination: i32, start: usize, fee: i64) {
+        let index = self.foreign.len();
+        self.link_foreign(origin, destination, start);
+        if index < self.foreign.len() {
+            self.withheld_resale_fees.insert(index, fee);
         }
     }
 
@@ -190,8 +304,21 @@ impl Journal {
     }
 
     pub(crate) fn append(&mut self, mut other: Self) {
+        self.player_consignments
+            .append(&mut other.player_consignments);
         let offset = self.records.len();
         let goods_offset = self.goods.len();
+        self.player_sale_costs.extend(
+            other
+                .player_sale_costs
+                .into_iter()
+                .map(|(index, costs)| (index + goods_offset, costs)),
+        );
+        for cost in &mut other.external_inventory_costs {
+            cost.goods_index += goods_offset;
+        }
+        self.external_inventory_costs
+            .append(&mut other.external_inventory_costs);
         for flow in &mut other.foreign {
             for index in flow.paid.iter_mut().chain(&mut flow.received) {
                 *index += offset;
@@ -200,6 +327,19 @@ impl Journal {
         self.records.append(&mut other.records);
         self.goods.append(&mut other.goods);
         self.accruals.append(&mut other.accruals);
+        let foreign_offset = self.foreign.len();
+        self.withheld_resale_fees.extend(
+            other
+                .withheld_resale_fees
+                .into_iter()
+                .map(|(i, fee)| (i + foreign_offset, fee)),
+        );
+        self.quoted_purchases.extend(
+            other
+                .quoted_purchases
+                .into_iter()
+                .map(|i| i + foreign_offset),
+        );
         self.foreign.append(&mut other.foreign);
         self.goods_currencies.extend(
             other
@@ -242,13 +382,38 @@ impl Journal {
     }
 
     pub fn clear(&mut self) {
+        self.player_sale_costs.clear();
+        self.external_inventory_costs.clear();
+        self.player_consignments.clear();
         self.records.clear();
         self.goods.clear();
         self.accruals.clear();
         self.foreign.clear();
+        self.quoted_purchases.clear();
+        self.withheld_resale_fees.clear();
         self.rate_spans.clear();
         self.ownership.clear();
         self.goods_currencies.clear();
+    }
+
+    pub(crate) fn record_consignment_sale(
+        &mut self,
+        market: i32,
+        sale: GoodsRecord,
+        proceeds: i64,
+        operator_fee: i64,
+    ) {
+        if let Account::Player(continent) = sale.seller {
+            self.player_consignments.push(PlayerConsignmentSettled {
+                market,
+                good: sale.good,
+                filled: sale.qty,
+                proceeds,
+                operator_fee,
+                continent,
+                turn: sale.turn,
+            });
+        }
     }
 }
 
@@ -302,6 +467,55 @@ pub(crate) fn transfer_to_buffer(
     paid
 }
 
+/// Restrict the named buyer's existing coins to an accepted scenario contract.
+pub(crate) fn reserve_contract_cash(world: &mut WorldState, node: i32, amount: i64) -> bool {
+    let held = balance_mut(world, Account::Households(node));
+    if amount < 0 || *held < amount {
+        return false;
+    }
+    if amount > 0 {
+        *held -= amount;
+        *world.contract_cash.entry(node).or_default() += amount;
+    }
+    true
+}
+
+pub(crate) fn release_contract_cash(world: &mut WorldState, node: i32, amount: i64) {
+    if amount == 0 {
+        return;
+    }
+    let held = world
+        .contract_cash
+        .get_mut(&node)
+        .expect("accepted contract reserve");
+    assert!((0..=*held).contains(&amount));
+    *held -= amount;
+    if *held == 0 {
+        world.contract_cash.remove(&node);
+    }
+    credit(balance_mut(world, Account::Households(node)), amount);
+}
+
+/// Earmarking funds changes neither ownership nor the account's net balance.
+pub(crate) fn reserve_opening_cash(
+    world: &mut WorldState,
+    bid: crate::scenario::rules::OpeningBid,
+) {
+    assert!(world.opening_reserve.is_none());
+    for (payer, amount) in bid.balances() {
+        let cash = balance_mut(world, payer);
+        assert!(amount <= (*cash).max(0));
+        *cash -= amount;
+    }
+    world.opening_reserve = Some(bid);
+}
+
+pub(crate) fn refund_opening_cash(world: &mut WorldState, bid: crate::scenario::rules::OpeningBid) {
+    for (payer, amount) in bid.balances() {
+        credit(balance_mut(world, payer), amount);
+    }
+}
+
 fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
     match account {
         Account::Households(id) => &mut world.get_mut::<HouseholdCash>().cash[id as usize],
@@ -311,13 +525,28 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::Venture(id) => &mut world.get_mut::<VentureTable>().cash[id as usize],
         Account::Noble(id) => &mut world.get_mut::<NobleState>().cash[id as usize],
         Account::Player(id) => &mut world.get_mut::<PlayerState>().coins[id as usize],
-        Account::Float(id) => &mut world.get_mut::<PurseState>().float[id as usize],
+        Account::Float(_) => unreachable!("historical pooled accounts cannot settle trades"),
         Account::BankReserve(id) => &mut world.get_mut::<BankState>().reserve[id as usize],
         Account::InternationalReserve(id) => {
             &mut world.get_mut::<BankState>().international_reserve[id as usize]
         }
         Account::RequestEscrow(id) => world.get_mut::<RequestBoard>().reward_escrow_mut(id),
         Account::Genesis => unreachable!("Genesis holds no balance"),
+    }
+}
+
+/// Earmark a standing order's cash without changing its beneficial owner.
+pub(crate) fn reserve_order_cash(world: &mut WorldState, payer: Account, amount: i64) -> bool {
+    if amount <= 0 || payer.spendable(world).is_none_or(|held| held < amount) {
+        return false;
+    }
+    *balance_mut(world, payer.canonical(world)) -= amount;
+    true
+}
+
+pub(crate) fn release_order_cash(world: &mut WorldState, payer: Account, amount: i64) {
+    if amount > 0 {
+        credit(balance_mut(world, payer.canonical(world)), amount);
     }
 }
 
@@ -329,39 +558,6 @@ pub fn transfer(
     want: i64,
     kind: TransferKind,
 ) -> i64 {
-    transfer_cash(world, payer, payee, want, kind, false)
-}
-
-/// Settle the destination-currency part of an existing international payment.
-/// The international clearing account can carry a debit balance.
-pub(crate) fn settle_international_payment(
-    world: &mut WorldState,
-    continent: i32,
-    payee: Account,
-    amount: i64,
-    kind: TransferKind,
-) -> i64 {
-    transfer_cash(
-        world,
-        Account::InternationalReserve(continent),
-        payee,
-        amount,
-        kind,
-        true,
-    )
-}
-
-fn transfer_cash(
-    world: &mut WorldState,
-    payer: Account,
-    payee: Account,
-    want: i64,
-    kind: TransferKind,
-    allow_clearing_debit: bool,
-) -> i64 {
-    if want <= 0 {
-        return 0;
-    }
     let payer = payer.canonical(world);
     let payee = payee.canonical(world);
     if payer == payee {
@@ -375,7 +571,7 @@ fn transfer_cash(
         assert_eq!(kind, TransferKind::WriteOff);
     }
 
-    let amount = if payer == Account::Genesis || allow_clearing_debit {
+    let amount = if payer == Account::Genesis {
         want
     } else {
         payable(want, *balance_mut(world, payer))
@@ -404,6 +600,51 @@ fn transfer_cash(
         turn,
     });
     amount
+}
+
+/// Settle the cash legs of a funded sale, paying its agreed charges and debt service first.
+pub(crate) fn distribute_sale_proceeds(
+    world: &mut WorldState,
+    sale: GoodsRecord,
+    legs: &[(Account, i64, TransferKind)],
+    buyer_funds: Option<&mut i64>,
+) {
+    let seller = sale.seller.canonical(world);
+    let buyer = sale.buyer.canonical(world);
+    assert!(seller != buyer && sale.value > 0 && sale.qty > 0);
+    let charges = legs.iter().fold(0_i128, |sum, &(to, amount, _)| {
+        assert!(amount >= 0 && to.canonical(world) != seller);
+        sum + i128::from(amount)
+    });
+    assert!(charges <= i128::from(sale.value));
+    let mut proceeds = 0;
+    let purchase = Record {
+        payer: buyer,
+        payee: seller,
+        amount: sale.value,
+        kind: TransferKind::Purchase,
+        turn: sale.turn,
+    };
+    let paid = if let Some(funds) = buyer_funds {
+        world
+            .journal
+            .transfer_buffered(purchase, funds, &mut proceeds)
+    } else {
+        assert!(*balance_mut(world, buyer) >= sale.value);
+        transfer_to_buffer(world, purchase, &mut proceeds)
+    };
+    assert_eq!(paid, sale.value);
+    for &(payee, amount, kind) in legs {
+        let leg = Record {
+            payer: seller,
+            payee,
+            amount,
+            kind,
+            turn: sale.turn,
+        };
+        assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
+    }
+    credit(balance_mut(world, seller), proceeds);
 }
 
 pub fn record_goods(world: &mut WorldState, mut record: GoodsRecord) {

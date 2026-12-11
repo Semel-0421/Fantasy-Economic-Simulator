@@ -66,6 +66,9 @@ pub enum Table {
     Employment,
     CoinStock,
     InventoryLosses,
+    AggregateFreight,
+    MerchantFreight,
+    VentureFreight,
     PriceIndices,
     BondPrincipal,
     PlayerDeposits,
@@ -100,6 +103,60 @@ pub fn office_table(
         | Table::NpcBankLoans => super::bond_evidence::table(ctx, nodes, scope, observation, table),
         Table::PriceIndices => price_index::table(ctx, nodes, scope, observation),
         Table::InventoryLosses => loss_table(ctx, nodes, scope, period, observation),
+        Table::AggregateFreight | Table::MerchantFreight | Table::VentureFreight => {
+            let evidence = match table {
+                Table::MerchantFreight => &ctx.world.merchant_freight,
+                Table::VentureFreight => &ctx.world.venture_freight,
+                _ => &ctx.world.freight_evidence,
+            };
+            let quarters = if observation.quarter == 0 {
+                1..=4
+            } else {
+                observation.quarter..=observation.quarter
+            };
+            let in_scope = |destination: i32| match scope {
+                Scope::World => true,
+                Scope::Continent(id) => nodes.continent[destination as usize] == id,
+                Scope::Nation(id) => {
+                    nodes.ancestor_at(destination, fes_core::WorldLevel::Nation) == id
+                }
+                Scope::Region(id) => {
+                    nodes.ancestor_at(destination, fes_core::WorldLevel::Region) == id
+                }
+            };
+            let mut delivered = BTreeMap::<_, i128>::new();
+            for quarter in quarters {
+                let quarter = evidence.quarter(observation.year, quarter)?;
+                if !quarter.complete() {
+                    return None;
+                }
+                for (&key, &qty) in quarter
+                    .delivered
+                    .iter()
+                    .filter(|&(&(_, destination, _), _)| in_scope(destination))
+                {
+                    *delivered.entry(key).or_default() += i128::from(qty);
+                }
+            }
+            let rows = delivered
+                .into_iter()
+                .map(|((source, destination, good), qty)| {
+                    let loading = if source == super::freight::UNKNOWN_SOURCE {
+                        "출발지 미확인"
+                    } else {
+                        nodes.key_of(source)
+                    };
+                    (
+                        format!("{loading} → {}", nodes.key_of(destination)),
+                        vec![i128::from(good), qty],
+                    )
+                })
+                .collect();
+            Some(TableView {
+                columns: vec!["품목·등급 ID", "실제 하역 수량"],
+                rows,
+            })
+        }
         Table::CoinStock | Table::Employment => {
             regional_table(ctx, scope, period, observation, table)
         }
@@ -239,6 +296,9 @@ fn cash_table(flows: &Flows, table: Table) -> Option<TableView> {
         Table::Employment
         | Table::CoinStock
         | Table::InventoryLosses
+        | Table::AggregateFreight
+        | Table::MerchantFreight
+        | Table::VentureFreight
         | Table::PriceIndices
         | Table::PlayerDeposits
         | Table::PlayerBankLoans

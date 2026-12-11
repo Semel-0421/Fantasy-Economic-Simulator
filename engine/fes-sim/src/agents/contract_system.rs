@@ -1,7 +1,6 @@
 //! `agents.contracts` (C# `ContractSystem`, DEC-087): supply contracts. Each week the seller buys
 //! the units from its market, the buyer pays the contract price and sells them into its own; each
 //! year in each nation the widest price gaps are signed. Off unless `contract.per_nation` is set.
-use super::bank_seizure::trader_offer;
 use super::contracts::ContractTable;
 use super::demand_forecast::at_anchor;
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -13,13 +12,15 @@ use super::policy::PolicyState;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::pricing::demand::DemandParams;
+use crate::economy::settlement::{
+    acquisition_basis, record_shelf_sale, settle_market_purchase, take_purchase,
+};
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{record_goods, transfer, Account, Accrual, GoodsRecord, TransferKind};
+use crate::stats::{transfer, Account, Accrual, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
-use crate::SimClock;
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
@@ -44,12 +45,15 @@ pub struct SupplyContractSigned {
     pub unit_price: i64,
 }
 
-/// A buyer could not pay and broke a contract (C# `SupplyContractBroken`).
+/// An accepted contract ended with unmet delivery or payment duties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SupplyContractBroken {
     pub seller: i32,
     pub buyer: i32,
+    pub responsible: i32,
+    pub undelivered: i64,
+    pub unpaid: i64,
 }
 
 /// C# `ContractParty`: a group's row, or a merchant's as its complement.
@@ -90,6 +94,7 @@ impl ContractTable {
         self.unit_price.push(new.unit_price);
         self.end_turn.push(new.end_turn);
         self.prepaid.push(new.prepaid);
+        self.undelivered.push(0);
     }
 }
 
@@ -130,13 +135,10 @@ impl System for ContractSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = &ctx.services.database;
-        if db.config.contracts_per_nation <= 0 {
-            return Ok(());
-        }
         let turn = ctx.turn();
         let seed = ctx.seed();
         deliver(&mut ctx.world, &mut ctx.events, db, turn);
-        if !ctx.clock().is_new_year() || turn == 0 {
+        if db.config.contracts_per_nation <= 0 || !ctx.clock().is_new_year() || turn == 0 {
             return Ok(());
         }
         self.refused.clear();
@@ -155,7 +157,7 @@ impl System for ContractSystem {
         };
         {
             let table = s.world.get::<ContractTable>();
-            for r in 0..table.count() {
+            for r in (0..table.count()).filter(|&r| table.quantity[r] > 0) {
                 s.contracted
                     .insert(route_key(table.from_cell[r], table.to_cell[r]));
             }
@@ -170,110 +172,151 @@ impl System for ContractSystem {
     }
 }
 
-/// C# `Deliver`.
-fn deliver(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, turn: i32) {
-    let mut r = world.get::<ContractTable>().count();
-    while r > 0 {
-        r -= 1;
-        let c = world.get::<ContractTable>();
-        let (seller, buyer) = (c.seller[r], c.buyer[r]);
-        if turn >= c.end_turn[r] {
-            // What the seller did not deliver goes back, as far as it holds.
-            let promised = c.prepaid[r];
-            let payer = account(seller);
-            let payee = account(buyer);
-            let back = transfer(world, payer, payee, promised, TransferKind::Withdraw);
+/// An expired or broken contract keeps its unreturned advance payable until it is refunded.
+fn return_advance(world: &mut WorldState, r: usize, turn: i32) {
+    let c = world.get::<ContractTable>();
+    let (payer, payee) = (account(c.seller[r]), account(c.buyer[r]));
+    let (promised, first) = (c.prepaid[r], c.quantity[r] > 0);
+    let back = transfer(world, payer, payee, promised, TransferKind::Withdraw);
+    let left = promised - back;
+    if left == 0 {
+        world.get_mut::<ContractTable>().remove_row_swap_back(r);
+    } else {
+        if first {
             world.journal.accrue(Accrual {
                 week: turn,
                 payer,
                 payee,
-                amount: promised - back,
+                amount: left,
                 kind: TransferKind::Withdraw,
             });
-            world.get_mut::<ContractTable>().remove_row_swap_back(r);
-            continue;
         }
-        deliver_row(world, events, db, r);
+        let c = world.get_mut::<ContractTable>();
+        c.quantity[r] = 0;
+        c.undelivered[r] = 0;
+        c.prepaid[r] = left;
+        c.end_turn[r] = turn;
     }
 }
 
-fn deliver_row(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, r: usize) {
-    let config = &db.config;
+fn deliver(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, turn: i32) {
+    for r in (0..world.get::<ContractTable>().count()).rev() {
+        let c = world.get::<ContractTable>();
+        if turn >= c.end_turn[r] {
+            if c.undelivered[r] > 0 {
+                events.publish(SupplyContractBroken {
+                    seller: c.seller[r],
+                    buyer: c.buyer[r],
+                    responsible: c.seller[r],
+                    undelivered: c.undelivered[r],
+                    unpaid: 0,
+                });
+            }
+            return_advance(world, r, turn);
+        } else {
+            deliver_row(world, events, db, r, turn);
+        }
+    }
+}
+
+fn deliver_row(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    db: &GameDatabase,
+    r: usize,
+    turn: i32,
+) {
     let c = world.get::<ContractTable>();
     let (from, to) = (c.from_cell[r] as usize, c.to_cell[r] as usize);
     let (seller, buyer, unit, prepaid) = (c.seller[r], c.buyer[r], c.unit_price[r], c.prepaid[r]);
-    let (from_node, to_node, quantity) = (c.from_node[r], c.to_node[r], c.quantity[r]);
-    let markets = world.get::<MarketStore>();
-    let buy = i64::from(markets.price[from]);
-    let sell = i64::from(trader_offer(config.trader_spread, markets.price[to]));
-    let mut units = i64::from(quantity).min(i64::from(markets.stock[from]));
-    if buy > 0 {
-        units = units.min(cash(world, seller).max(0) / buy);
-    }
-    if units <= 0 {
-        return;
-    }
-    let from_deposit = prepaid.min(config.contract_deposit_share.mul_int(units * unit));
-    if cash(world, buyer) + units * sell < units * unit - from_deposit {
-        events.publish(SupplyContractBroken { seller, buyer });
-        world.get_mut::<ContractTable>().remove_row_swap_back(r);
-        return;
-    }
-    // What the buyer's traders cannot pay for stays with the seller's market.
-    let purses = world.get::<PurseState>();
-    let float_there = purses.float[purses.node_float[to_node as usize] as usize].max(0);
-    if sell > 0 {
-        units = units.min(float_there / sell);
-    }
-    if units <= 0 {
-        return;
-    }
-    let from_deposit = prepaid.min(config.contract_deposit_share.mul_int(units * unit));
-    world.get_mut::<ContractTable>().prepaid[r] -= from_deposit;
-    let markets = world.get_mut::<MarketStore>();
-    markets.stock[from] -= units as i32;
-    // The units leave the seller's market with no demand step: its consigned units go first.
-    markets.sell_out(from, units, config.trader_spread);
-    markets.supply[to] =
-        MarketStore::clamp_to_non_negative_int(i64::from(markets.supply[to]) + units);
-    let good = markets.cell_good[from];
-    let purses = world.get::<PurseState>();
-    let source = Account::Float(purses.node_float[from_node as usize]);
-    let destination = Account::Float(purses.node_float[to_node as usize]);
-    let seller = account(seller);
-    let buyer = account(buyer);
-    transfer(world, seller, source, units * buy, TransferKind::Purchase);
-    transfer(
-        world,
-        destination,
-        buyer,
-        units * sell,
-        TransferKind::Purchase,
-    );
-    transfer(
-        world,
-        buyer,
-        seller,
-        units * unit - from_deposit,
-        TransferKind::Purchase,
-    );
-    let turn = world.get::<SimClock>().turn;
-    for (seller, buyer, value) in [
-        (source, seller, units * buy),
-        (seller, buyer, units * unit),
-        (buyer, destination, units * sell),
-    ] {
-        record_goods(
+    let (seller_account, buyer_account) = (account(seller), account(buyer));
+    let due = c.undelivered[r] + i64::from(c.quantity[r]);
+    let m = world.get::<MarketStore>();
+    let buy = i64::from(m.price[from].max(1));
+    let own = m.owned_by(from, seller_account);
+    let available = i64::from(m.owned_units(from) - own);
+    let attainable = i64::from(own) + available.min(cash(world, seller).max(0) / buy);
+    let offered = due.min(attainable).min(i64::from(m.consign_room(to))) as i32;
+    let deposit = |qty: i32| {
+        prepaid.min(
+            db.config
+                .contract_deposit_share
+                .mul_int(i64::from(qty) * unit),
+        )
+    };
+    let cost = |qty: i32| i64::from(qty) * unit - deposit(qty);
+    let funds = cash(world, buyer).max(0);
+    let units = crate::economy::settlement::funded_units(i64::from(offered), |qty| {
+        cost(qty as i32) <= funds
+    }) as i32;
+    if units > 0 {
+        let good = m.cell_good[from];
+        let markets = world.get_mut::<MarketStore>();
+        let mut lots = markets.withdraw_owned_with_basis(from, seller_account, units);
+        let own_used = lots.iter().map(|lot| lot.units).sum::<i32>();
+        let purchases = take_purchase(markets, from, seller_account, units - own_used);
+        for mut lot in purchases {
+            let purchase = GoodsRecord {
+                seller: lot.owner,
+                buyer: seller_account,
+                good,
+                qty: i64::from(lot.units),
+                value: i64::from(lot.units) * buy,
+                turn,
+            };
+            settle_market_purchase(world, from, purchase, lot);
+            lot.basis = acquisition_basis(world, purchase, lot.basis);
+            lot.basis_currency = None;
+            lots.push(lot);
+        }
+        let paid = transfer(
             world,
-            GoodsRecord {
+            buyer_account,
+            seller_account,
+            cost(units),
+            TransferKind::Purchase,
+        );
+        assert_eq!(paid, cost(units));
+        for lot in lots {
+            let units = i64::from(lot.units);
+            record_shelf_sale(
+                world,
+                from,
+                to,
+                GoodsRecord {
+                    seller: seller_account,
+                    buyer: buyer_account,
+                    good,
+                    qty: units,
+                    value: units * unit,
+                    turn,
+                },
+                lot,
+            );
+        }
+    }
+    let c = world.get_mut::<ContractTable>();
+    c.prepaid[r] -= deposit(units);
+    c.undelivered[r] = due - i64::from(units);
+    if units < offered {
+        let not_offered = due - i64::from(offered);
+        if not_offered > 0 {
+            events.publish(SupplyContractBroken {
                 seller,
                 buyer,
-                good,
-                qty: units,
-                value,
-                turn,
-            },
-        );
+                responsible: seller,
+                undelivered: not_offered,
+                unpaid: 0,
+            });
+        }
+        events.publish(SupplyContractBroken {
+            seller,
+            buyer,
+            responsible: buyer,
+            undelivered: i64::from(offered - units),
+            unpaid: cost(offered) - cost(units),
+        });
+        return_advance(world, r, turn);
     }
 }
 
@@ -527,7 +570,7 @@ impl Signer<'_> {
         for &a in nodes {
             let start = markets.market_cell_start[a as usize] as usize;
             let end = start + markets.market_cell_count[a as usize] as usize;
-            for c in (start..end).filter(|&c| markets.stock[c] >= min) {
+            for c in (start..end).filter(|&c| markets.owned_units(c) >= min) {
                 groups.push(GapGroup {
                     from_node: a,
                     from_cell: c,
@@ -556,7 +599,7 @@ impl Signer<'_> {
             let Some(d) = markets.try_find_cell(b as usize, good) else {
                 continue;
             };
-            if markets.stock[d] >= min {
+            if markets.owned_units(d) >= min {
                 continue;
             }
             out.push(GapTarget {
@@ -573,7 +616,8 @@ impl Signer<'_> {
     fn agree_terms(&self, route: ContractRoute, buyer: i32) -> Option<Terms> {
         let config = &self.db.config;
         let markets = self.markets();
-        let stock = markets.stock[route.from_cell as usize];
+        let from = route.from_cell as usize;
+        let stock = markets.owned_units(from);
         let to_cell = route.to_cell as usize;
         let quantity = (i64::from(stock / config.contract_stock_weeks)).min(
             config

@@ -71,11 +71,6 @@ fn continent_money(
             money += bank.reserve[n];
         }
     }
-    for p in 0..purses.count() {
-        if purses.continent_of(p) == continent {
-            money += purses.float[p];
-        }
-    }
     for node in 0..inputs.nodes.count() {
         if inputs.nodes.continent[node] == continent {
             money += households.cash[node] + households.spent[node];

@@ -132,8 +132,9 @@ merchants.cross_flow_permille,650
 merchants.judge_coin_units,20
 merchants.port_crossers,1
 bank.international_balance,1
-# Traders pay sellers the price less their margin and spend what they hold beyond eight weeks of trade; far flows pay carriers their margin as wages (DEC-098).
+# Legacy save data hash and C# config parity. The live engine does not use this spread.
 markets.trader_spread_permille,250
+# Historical float retention and the far-flow carrier wage (DEC-098).
 traders.float_keep_weeks,8
 merchants.flow_wage_permille,1000
 # Bills for what traders cannot pay, government and corporate bonds on idle money, groups keeping their facilities in working cash (DEC-097).

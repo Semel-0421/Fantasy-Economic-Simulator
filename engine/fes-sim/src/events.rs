@@ -72,6 +72,12 @@ impl EventBus {
         self.pending.len()
     }
 
+    pub(crate) fn pending_since<T: SimEvent>(&self, start: usize) -> impl Iterator<Item = &T> {
+        self.pending[start..]
+            .iter()
+            .filter_map(|event| event.as_ref().as_any().downcast_ref())
+    }
+
     /// Drops the events published after the first `len` (a preview's scratch events).
     pub(crate) fn truncate_pending(&mut self, len: usize) {
         self.pending.truncate(len);

@@ -165,6 +165,14 @@ fn commands_b() -> Vec<P> {
             good: 2,
             quantity: 7,
         },
+        P::ConsignGoods {
+            good: 2,
+            quantity: 7,
+        },
+        P::WithdrawConsignment {
+            good: 2,
+            quantity: 7,
+        },
         P::MoveCargo {
             facility: 3,
             good: 2,
@@ -187,6 +195,11 @@ fn commands_b() -> Vec<P> {
         P::TakeRequest {
             request: 8200,
             quantity: 6,
+        },
+        P::SetDisclosure {
+            group: 2,
+            method: fes_sim::stats::fraud::FraudMethod::InsuranceReserve,
+            amount: 3,
         },
         P::SetFacilityRequests {
             facility: 3,
@@ -219,6 +232,7 @@ fn events_a() -> Vec<E> {
             price: 900,
             turn: 4,
         }),
+        E::FraudDetected(fes_sim::stats::fraud::FraudDetected { group: 2, turn: 5 }),
         E::BondDefaulted(BondDefaulted { group: 2, turn: 5 }),
         E::BondTraded(BondTraded {
             issuer: 1,
@@ -294,6 +308,23 @@ fn events_b() -> Vec<E> {
             requested: 7,
             filled: 7,
             price: 33,
+            price_continent: None,
+            turn: 3,
+        }),
+        E::ConsignmentChanged(ConsignmentChanged {
+            market: 1,
+            good: 2,
+            requested: 7,
+            change: 4,
+            pending: 4,
+        }),
+        E::PlayerConsignmentSettled(fes_sim::stats::PlayerConsignmentSettled {
+            market: 1,
+            good: 2,
+            filled: 3,
+            proceeds: 99,
+            operator_fee: 0,
+            continent: 0,
             turn: 3,
         }),
         E::GuildJoined(GuildJoined {
@@ -440,6 +471,9 @@ fn events_c() -> Vec<E> {
         E::SupplyContractBroken(SupplyContractBroken {
             seller: 1,
             buyer: 2,
+            responsible: 2,
+            undelivered: 3,
+            unpaid: 12,
         }),
         E::SupplyContractSigned(SupplyContractSigned {
             seller: 1,
@@ -568,11 +602,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 36, "one sample per PlayerCommand variant");
+    assert_eq!(commands.len(), 39, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
-    // 52 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 52 + 4 + 3);
+    // 55 listed event types + 4 samples of the three generic variants + 3 scenario events.
+    assert_eq!(events.len(), 55 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -584,10 +618,14 @@ fn write_web_fixtures() {
     let ctx = sim.context();
     write("purse.json", &views::purse(ctx));
     write("cargo.json", &views::cargo(ctx));
+    write("consignments.json", &views::consignments(ctx));
+    write("playerBills.json", &views::player_bills(ctx));
     write("contracts.json", &views::contracts(ctx));
     write("shares.json", &views::shares(ctx));
     write("licences.json", &views::licences(ctx));
     write("caravans.json", &views::caravans(ctx));
+    write("companyFilings.json", &views::company_filings(ctx));
+    write("newspapers.json", &views::newspapers(ctx));
     write("statement.json", &views::statement(ctx));
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));

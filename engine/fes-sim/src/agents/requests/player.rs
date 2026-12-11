@@ -39,10 +39,12 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     if delivery.units == 0 {
         return;
     }
-    let player = Account::Player(lot.source.max(0));
-    world
-        .get_mut::<CargoTable>()
-        .change(PLAYER_CART, q.good, -(delivery.units as i32));
+    let currency = lot.source.max(0);
+    let player = Account::Player(currency);
+    let sold =
+        world
+            .get_mut::<CargoTable>()
+            .take_with_basis(PLAYER_CART, q.good, delivery.units as i32);
     let board = world.get_mut::<RequestBoard>();
     let back = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)
@@ -73,4 +75,15 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
             turn,
         },
     );
+    if delivery.coins > 0 {
+        world
+            .journal
+            .note_player_sale_costs(sold.into_iter().map(|lot| {
+                let basis = lot
+                    .basis_currency
+                    .zip(lot.basis)
+                    .map(|(currency, basis)| (currency, basis.book));
+                (i64::from(lot.units), basis)
+            }));
+    }
 }

@@ -1,7 +1,5 @@
 // Scenario 1 (spec 5.3): trading basics. Played and tuned in engine/fes-sim/tests/scenario_s1.rs.
-// The contract good is {hand_tools}, the catalogue's intended one. On the living start the town
-// k0n0r0c1 stocks ten to twenty a week from the first week (the village k0n0r0c1v2 stocks none), so
-// the order is for 6 and is filled in the town; the village sells produce.
+// The village noble funds the opening premium after annual tax collection. The town sells the tools.
 (
     id: "s1_first_venture",
     title: "First Venture",
@@ -10,7 +8,7 @@
     start_node: "k0n0r0c1v2",
     start_coins: 500,
     weeks: 20,
-    warmup_weeks: 11,
+    warmup_weeks: 33,
     protected_opening: true,
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(1)),
@@ -24,7 +22,7 @@
             fallback_week: 3,
             effects: [
                 OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r0c0",
-                    reward: 1500, deadline_week: 16,
+                    reward: 1600, deadline_week: 16,
                     text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r0c1; then travel through k0n0r0 to reach the destination."),
             ],
         ),

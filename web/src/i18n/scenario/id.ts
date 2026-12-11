@@ -30,13 +30,13 @@ export const scenarioId: Record<string, string> = {
   'Two weeks until the special 8% coupon. Buy more bonds, keep your cash, or sell. Check how much you can invest before placing an order.': 'Dua minggu lagi sebelum kupon khusus 8%. Beli lebih banyak obligasi, simpan uang tunaimu, atau jual. Periksa berapa banyak yang bisa kamu investasikan sebelum memesan.',
   'k0n0 pays the special 8% coupon on the bonds you still hold.': 'k0n0 membayar kupon khusus 8% untuk obligasi yang masih kamu pegang.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.': 'Tersisa dua minggu. Pertahankan investasimu atau jual untuk uang tunai. Kekayaan akhirmu menghitung saham dengan harga pasar dan obligasi dengan nilai nominal.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Mulai di k0n0r0c0 dengan 30.000 koin. Beli {solith_jewellery} di sini dan jual di k0n1r0c0, tempat barang itu langka. Pertama, beli lisensi dagang internasional di sini seharga 300 koin. Lewati k0n0r0, k0n0, k0, k0n1, dan k0n1r0 menuju k0n1r0c0, lalu beli lisensi negara itu untuk {solith_jewellery} sebelum menjual.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Mulai di k0n0r0c0 dengan 30.000 koin. Beli {solith_jewellery} di sini dan jual di k0n1r0c1, tempat barang itu langka. Pertama, beli lisensi dagang internasional di sini seharga 300 koin. Lewati k0n0r0, k0n0, k0, k0n1, dan k0n1r0 menuju k0n1r0c1, lalu beli lisensi negara itu untuk {solith_jewellery} sebelum menjual.',
   'Earn your first coin of net profit.': 'Raih koin pertamamu sebagai laba bersih.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Raih laba bersih 3.000 koin setelah biaya lisensi.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 kekurangan perhiasan ini dan akan membayar jauh lebih mahal dalam beberapa minggu ke depan. Para pedagang punya uang tunai terbatas: perkirakan hanya bisa menjual sekitar selusin unit per minggu.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 kekurangan perhiasan ini dan akan membayar jauh lebih mahal dalam beberapa minggu ke depan.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.': 'Perampok mengawasi jalan dari k0 ke k0n1. Pengawal mengurangi peluang serangan sebesar 70%. Asuransi mengganti 80% nilai kargo yang hilang.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':
     'Beli lisensi k0n1 untuk perhiasan ini sebelum menjual. Tanpa lisensi itu, para pedagang tidak bisa membeli barang ini darimu.',

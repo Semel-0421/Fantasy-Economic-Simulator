@@ -3,6 +3,7 @@
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
 use super::job::{u, DetailedJob};
 use crate::agents::merchants::VEHICLE_PACK;
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
 
@@ -148,6 +149,7 @@ impl DetailedJob<'_> {
         self.x.trip_stats[11] += toll;
         self.s.destination[a] = destination;
         self.s.arrival_turn[a] = self.r.turn + self.p.route_turns[u(route)];
+        self.mark_cargo_dispatched(a);
         let mut chance = self.encounter_chance(a, route, c.value);
         self.x.trip_stats[0] += 1;
         let insured = self.buy_protection(a, node, c.value, &mut chance);
@@ -219,11 +221,25 @@ impl DetailedJob<'_> {
             self.x.trip_stats[15] += paid;
             return;
         }
+        let owner = Self::merchant(a);
+        let group = self.group_of(owner);
+        let currency = self.p.continent[u(self.g.home[a])];
         for i in 0..self.x.rows.len() {
             let row = u(self.x.rows[i]);
             let quantity = self.s.cargo_quantity[row];
-            self.s.cargo_quantity[row] -=
-                Fx::mul_int_raw(i64::from(quantity), r.cargo_loss_raw) as i32;
+            let lost = Fx::mul_int_raw(i64::from(quantity), r.cargo_loss_raw) as i32;
+            let key = CarryingLossKey {
+                node,
+                good: self.s.cargo_good[row],
+                owner,
+                group,
+                currency,
+                cause: CarryingLossCause::RoadTheft,
+            };
+            let lots = self.take_cargo_at(row, lost);
+            self.s
+                .cargo_losses
+                .extend(lots.into_iter().map(|lot| (key, lot)));
         }
         self.s.hedge[a] -= Fx::mul_int_raw(self.s.hedge[a], r.cargo_loss_raw);
         if !insured {

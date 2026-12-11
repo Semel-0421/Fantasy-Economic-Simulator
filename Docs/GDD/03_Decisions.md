@@ -396,8 +396,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   1. **Part of the wholesaler system replaces the market trader float, but the wholesaler's power is limited.**
      - Cash stays with the parties that actually trade.
      - Sellers own their goods at the market on consignment, and buyers pay sellers directly.
-     - The wholesaler only runs the market: matching, storage, a fee. It holds no shared pot.
-     - Details are in section 6 of the proposal, which replaces section 5.
+     - The 2026-12-08 proposal (§6) established agency matching, custody and fees. Consigned goods and client money retain their owners.
+     - **User clarification, 2026-12-09.** The wholesaler administers inventory and currency in its jurisdictional market. Its main business connects itinerants to household demand through local purchase and resale, including purchase of residual merchandise from bankrupt traders. It trades voluntarily where it expects a local economic profit, pays from its own funds and takes title and resale risk when it buys. All parties must perform contracts they enter according to the agreed terms. See the [project 2 design](../superpowers/specs/2026-12-09-wholesaler-design.md).
+     - **User approval, 2026-12-09.** Ordinary business bills carry recourse by default. After actual collateral proceeds are credited, a deficiency remains a borrower liability and a matching creditor claim. Explicitly non-recourse instruments extinguish the remaining debt at liquidation, with the shortfall recognised by the lender.
   2. **Trading companies and carriers are separate kinds.** Groups and individuals differ in scope.
   3. **Guilds split in two:**
      - craft guilds: producing trades; quality, licences, entry

@@ -1,6 +1,7 @@
 //! Player commands (C# `Commands.cs`): validated and applied at the start of a turn, in order.
 pub mod bank;
 pub mod bonds;
+pub mod disclosure;
 pub mod facility;
 pub mod licenses;
 pub mod places;

@@ -14,8 +14,8 @@ const REGION: &str = "k0n0r0";
 /// The contract's destination: a town two weeks past the region.
 const DEST: &str = "k0n0r0c0";
 const ORDER: i32 = 6;
-/// Produce bought in the village and sold in the town.
-const PRODUCE: i32 = 75;
+/// A forty-unit load is fully covered by the opening fief and limits the town entry toll.
+const PRODUCE: i32 = 40;
 
 fn s1() -> Simulation {
     start(def("s1_first_venture"))
@@ -43,6 +43,11 @@ fn to_the_contract(sim: &mut Simulation) -> Vec<E> {
     go(sim, REGION, false, false);
     ev.extend(week(sim));
     arrive(sim, &mut ev);
+    assert_eq!(
+        held(sim, produce),
+        0,
+        "the town accepted the full first load"
+    );
     assert_eq!(held(sim, tools), ORDER);
     ev
 }
@@ -82,13 +87,13 @@ fn golden_path_reaches_three_times_the_starting_coins() {
     assert!(
         ev.iter().any(|e| matches!(e,
             E::ScenarioDialog { event, text, .. }
-            if event == "delivered" && text == "Delivery complete. Promised 1500 coins; you received 1500 coins."
+            if event == "delivered" && text == "Delivery complete. Promised 1600 coins; you received 1600 coins."
         )),
         "delivery dialog must fill both promise and actual payment"
     );
     assert!(
         ev.iter().any(|e| matches!(e,
-            E::ScenarioDialog { event, coins: 1500, .. } if event == "order"
+            E::ScenarioDialog { event, coins: 1600, .. } if event == "order"
         )),
         "the separate delivery payment keeps the actual amount"
     );
@@ -124,29 +129,32 @@ fn ignoring_everything_ends_with_an_honest_statement() {
 }
 
 #[test]
-fn the_first_sale_pays_one_and_a_half_times_the_price_paid_then_the_market() {
-    // Produce bought and sold back in the village at the start (the traders have money in week 0):
-    // the market's offer is below what was paid.
+fn the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guaranteed() {
+    use fes_sim::commands::trade::SellGoods;
+
     let mut sim = s1();
     let produce = good(&sim, "produce");
     buy(&mut sim, produce, 10);
     sell(&mut sim, produce, 5);
-    sell(&mut sim, produce, 5);
+    // Existing inventory in this village already satisfies its households' demand.
+    let rest = SellGoods {
+        good: produce,
+        quantity: 5,
+    };
+    assert!(sim.preview_queued(&rest).error.is_some());
     let ev = week(&mut sim);
     let trades: Vec<_> = ev
         .iter()
         .filter_map(|e| match e {
-            E::GoodsTraded(t) => Some((t.bought, t.price)),
+            E::GoodsTraded(t) => Some((t.bought, t.filled, t.price)),
             _ => None,
         })
         .collect();
-    let paid = trades[0].1;
-    assert!(trades[0].0);
-    assert_eq!(trades[1], (false, paid * 3 / 2), "first sale: 1.5x paid");
-    assert!(
-        trades[2].1 < paid,
-        "second sale: the market's offer, {trades:?}"
-    );
+    let [(true, 10, paid), (false, 5, received)] = trades[..] else {
+        panic!("expected a purchase and the protected sale: {trades:?}");
+    };
+    assert_eq!(received, paid * 3 / 2);
+    assert_eq!(held(&sim, produce), 5);
 }
 
 #[test]

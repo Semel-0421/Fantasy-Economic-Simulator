@@ -438,7 +438,32 @@ mod tests {
     use crate::world::NodeBanks;
     use crate::{Command, CommandResult};
 
-    fn exercise_claims(ctx: &mut SimContext) -> (i128, i128) {
+    fn reload_and_close_quarter(ctx: &mut SimContext) {
+        let saved = crate::stats::save_section(&ctx.world);
+        ctx.world.bond_evidence = Default::default();
+        crate::stats::load_section(
+            &mut ctx.world,
+            &fes_save::RawSection {
+                key: saved.key,
+                version: saved.version,
+                bytes: saved.bytes.as_slice(),
+            },
+        )
+        .unwrap();
+        ctx.clock_mut().turn = 12;
+        close(ctx);
+        let q = QuarterStats {
+            year: 1,
+            quarter: 1,
+            ..Default::default()
+        };
+        ctx.world.stats_history.quarters.push_back(q);
+    }
+
+    #[test]
+    fn bond_principal_reconciles_independent_register_and_survives_reload() {
+        let mut sim = fixture();
+        let ctx = sim.context_mut();
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         let branch = (0..nodes.count() as i32)
@@ -475,33 +500,7 @@ mod tests {
         assert_eq!(lend(&mut ctx.world, &config, 0, 0, 300), 300);
         let row = ctx.world.get::<NpcLoanTable>().find(0).unwrap();
         close_npc_loan(&mut ctx.world, row, 0);
-        (player_interest, npc_interest)
-    }
-
-    #[test]
-    fn bond_principal_reconciles_independent_register_and_survives_reload() {
-        let mut sim = fixture();
-        let ctx = sim.context_mut();
-        let (player_interest, npc_interest) = exercise_claims(ctx);
-        let saved = crate::stats::save_section(&ctx.world);
-        ctx.world.bond_evidence = Default::default();
-        crate::stats::load_section(
-            &mut ctx.world,
-            &fes_save::RawSection {
-                key: saved.key,
-                version: saved.version,
-                bytes: saved.bytes.as_slice(),
-            },
-        )
-        .unwrap();
-        ctx.clock_mut().turn = 12;
-        close(ctx);
-        let q = QuarterStats {
-            year: 1,
-            quarter: 1,
-            ..Default::default()
-        };
-        ctx.world.stats_history.quarters.push_back(q);
+        reload_and_close_quarter(ctx);
         let node = Account::BankReserve(0).node(&ctx.world);
         let actor = EconomicActor::Bank(0);
         let get = |ctx: &SimContext, table| {

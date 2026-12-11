@@ -47,14 +47,14 @@ export const scenarioAr: Record<string, string> = {
     'تدفع k0n0 القسيمة الخاصة بنسبة 8% على السندات التي ما زلت تملكها.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'بقي أسبوعان. احتفظ باستثماراتك أو بِعها مقابل النقد. تحسب ثروتك النهائية الأسهم بسعر السوق والسندات بقيمتها الاسمية.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'تبدأ في k0n0r0c0 ومعك 30,000 عملة. اشترِ هنا {solith_jewellery} وبِعه في k0n1r0c0 حيث يندر. اشترِ أولًا رخصة التجارة الدولية هنا مقابل 300 عملة. سافر عبر k0n0r0 ثم k0n0 ثم k0 ثم k0n1 ثم k0n1r0 إلى k0n1r0c0، ثم اشترِ رخصة تلك الدولة لبيع {solith_jewellery} قبل أن تبيع.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'تبدأ في k0n0r0c0 ومعك 30,000 عملة. اشترِ هنا {solith_jewellery} وبِعه في k0n1r0c1 حيث يندر. اشترِ أولًا رخصة التجارة الدولية هنا مقابل 300 عملة. سافر عبر k0n0r0 ثم k0n0 ثم k0 ثم k0n1 ثم k0n1r0 إلى k0n1r0c1، ثم اشترِ رخصة تلك الدولة لبيع {solith_jewellery} قبل أن تبيع.',
   'Earn your first coin of net profit.':
     'اكسب أول عملة من الربح الصافي.',
   'Earn 3,000 coins of net profit after licence costs.':
     'اكسب ربحًا صافيًا قدره 3,000 عملة بعد تكاليف التراخيص.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'تعاني k0n1 من نقص في هذه المجوهرات وستدفع ثمنًا أعلى بكثير مقابلها خلال الأسابيع المقبلة. التجار لديهم نقد محدود: توقع بيع نحو اثنتي عشرة وحدة فقط في الأسبوع.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'تعاني k0n1 من نقص في هذه المجوهرات وستدفع ثمنًا أعلى بكثير مقابلها خلال الأسابيع المقبلة.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'اللصوص يراقبون الطريق من k0 إلى k0n1. يقلّل الحرس احتمال الهجوم بنسبة 70%. يعوّض التأمين 80% من قيمة البضاعة المفقودة.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

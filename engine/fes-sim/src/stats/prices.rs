@@ -138,7 +138,7 @@ impl PriceEvidence {
             if due[nodes.level[market] as usize] {
                 obs.settled_demand += i64::from(markets.cleared_demand[cell]);
             }
-            obs.closing_pending = markets.demand[cell];
+            obs.closing_pending = markets.demand[cell].saturating_add(markets.sold_owned[cell]);
             let quote = i64::from(markets.price[cell]);
             if quote <= 0 {
                 continue;
@@ -148,7 +148,9 @@ impl PriceEvidence {
             obs.quoted_weeks += 1;
             obs.quote_sum += quote;
             obs.reference_quote_sum_q16 += reference;
-            if i64::from(markets.stock[cell]) + i64::from(markets.supply[cell])
+            if i64::from(markets.stock[cell])
+                + i64::from(markets.supply[cell])
+                + i64::from(markets.owned_units(cell))
                 > i64::from(markets.demand[cell])
             {
                 obs.available_weeks += 1;

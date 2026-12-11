@@ -50,14 +50,14 @@ export const scenarioTa: Record<string, string> = {
     'k0n0 என்ற நாடு நீங்கள் இன்னும் வைத்திருக்கும் பத்திரங்களுக்குச் சிறப்பு 8% கூப்பனை வழங்குகிறது.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'இரண்டு வாரங்கள் மீதம். முதலீடுகளை வைத்திருக்கலாம் அல்லது ரொக்கத்துக்காக விற்கலாம். இறுதிச் செல்வத்தில் பங்குகள் சந்தை விலையிலும் பத்திரங்கள் முகமதிப்பிலும் கணக்கிடப்படும்.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000 நாணயங்களுடன் k0n0r0c0 என்ற நகரத்தில் தொடங்குங்கள். இங்கே {solith_jewellery} வாங்கி, அது அரிதாக உள்ள k0n1r0c0 என்ற நகரத்தில் விற்கலாம். முதலில் இங்கே சர்வதேச வர்த்தக உரிமத்தை 300 நாணயங்களுக்கு வாங்குங்கள். k0n0r0, k0n0, k0, k0n1, k0n1r0 வழியாக k0n1r0c0 வரை பயணம் செய்து, விற்பதற்கு முன் அந்த நாட்டின் {solith_jewellery} உரிமத்தை வாங்குங்கள்.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '30,000 நாணயங்களுடன் k0n0r0c0 என்ற நகரத்தில் தொடங்குங்கள். இங்கே {solith_jewellery} வாங்கி, அது அரிதாக உள்ள k0n1r0c1 என்ற நகரத்தில் விற்கலாம். முதலில் இங்கே சர்வதேச வர்த்தக உரிமத்தை 300 நாணயங்களுக்கு வாங்குங்கள். k0n0r0, k0n0, k0, k0n1, k0n1r0 வழியாக k0n1r0c1 வரை பயணம் செய்து, விற்பதற்கு முன் அந்த நாட்டின் {solith_jewellery} உரிமத்தை வாங்குங்கள்.',
   'Earn your first coin of net profit.':
     'முதல் நிகர லாப நாணயத்தை ஈட்டுங்கள்.',
   'Earn 3,000 coins of net profit after licence costs.':
     'உரிமச் செலவுகளுக்குப் பிறகு 3,000 நாணயங்கள் நிகர லாபம் ஈட்டுங்கள்.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 என்ற நாட்டில் இந்த நகைகளுக்குப் பற்றாக்குறை உள்ளது; வரும் வாரங்களில் அவற்றுக்கு மிக அதிகம் கொடுப்பார்கள். வணிகர்களிடம் பணம் குறைவு: வாரத்துக்கு சுமார் ஒரு டஜன் அலகுகள் மட்டுமே விற்கலாம் என எதிர்பாருங்கள்.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 என்ற நாட்டில் இந்த நகைகளுக்குப் பற்றாக்குறை உள்ளது; வரும் வாரங்களில் அவற்றுக்கு மிக அதிகம் கொடுப்பார்கள்.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 என்ற கண்டத்திலிருந்து k0n1 என்ற நாட்டுக்குச் செல்லும் சாலையைக் கொள்ளையர்கள் கண்காணிக்கிறார்கள். காவலர்கள் தாக்குதல் வாய்ப்பை 70% குறைக்கிறார்கள். காப்பீடு இழந்த சரக்கு மதிப்பில் 80% திருப்பித் தருகிறது.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

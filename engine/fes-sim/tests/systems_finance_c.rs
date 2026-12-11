@@ -10,8 +10,9 @@ use fes_core::QualityGrade;
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::bank_seizure::trader_offer;
-use fes_sim::agents::contract_system::{ContractRoute, ContractSystem, NewContract};
+use fes_sim::agents::contract_system::{
+    ContractRoute, ContractSystem, NewContract, SupplyContractBroken,
+};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::{city_of, KIND_COMPANY, KIND_GUILD};
@@ -33,6 +34,7 @@ use fes_sim::agents::{DemandForecast, FacilityTable, PurseState};
 use fes_sim::economy::HouseholdState;
 use fes_sim::economy::MarketStore;
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, NodeTolls};
 use fes_sim::System;
 use fes_sim::{SimEvent, Simulation};
@@ -128,8 +130,8 @@ fn order_reserves_stock_then_is_collected_after_the_lead_time() {
         }
         (home, markets.try_find_cell(m as usize, cart).unwrap())
     };
+    common::set_market_offer(&mut sim, cell, 5);
     let world = &mut sim.context_mut().world;
-    world.get_mut::<MarketStore>().stock[cell] = 5;
     let agents = world.get_mut::<AgentTable>();
     agents.cash[0] = 1_000_000;
     agents.vehicle[0] = PACK;
@@ -156,7 +158,10 @@ fn at_quarter(lines: &[&str]) -> Simulation {
         }
     }
     let world = &mut sim.context_mut().world;
-    world.get_mut::<MarketStore>().stock.fill(0);
+    let markets = world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        common::clear_market_cell(markets, cell);
+    }
     let forecast = world.get_mut::<DemandForecast>();
     forecast.forecast.fill(0);
     forecast.stock_at_start.fill(0);
@@ -226,10 +231,9 @@ fn stock_all(sim: &mut Simulation, good: &str, grade: QualityGrade, quantity: i3
         .try_get_good(good, grade)
         .unwrap()
         .0;
-    let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    for c in 0..markets.cell_count() {
-        if markets.cell_good[c] == id {
-            markets.stock[c] = quantity;
+    for c in 0..sim.world().get::<MarketStore>().cell_count() {
+        if sim.world().get::<MarketStore>().cell_good[c] == id {
+            common::set_market_offer(sim, c, quantity);
         }
     }
 }
@@ -303,8 +307,12 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
         QualityGrade::Best,
     ] {
         let porridge = db.try_get_good("porridge", grade).unwrap().0;
-        if let Some(c) = markets.try_find_cell(node, porridge) {
-            markets.stock[c] = 10_000_000;
+        if let Some(c) = sim
+            .world()
+            .get::<MarketStore>()
+            .try_find_cell(node, porridge)
+        {
+            common::set_market_offer(&mut sim, c, 10_000_000);
         }
     }
     plan(&mut sim);
@@ -548,9 +556,13 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
 }
 
-#[test]
-fn contract_delivers_at_its_price() {
-    let mut sim = build_sample(&[]);
+fn supply_contract(
+    quantity: i32,
+    offered: i32,
+    buyer_cash: i64,
+    prepaid: i64,
+) -> (Simulation, usize, usize) {
+    let mut sim = build_sample(&["contract.per_nation,0"]);
     let db = sim.context().services.database.clone();
     let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
     let nodes = sim.context().services.get::<NodeTable>();
@@ -562,42 +574,141 @@ fn contract_delivers_at_its_price() {
     let markets = world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(from, grain).unwrap();
     let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
-    markets.stock[cell] = 1000;
-    let (buy, sell_list) = (i64::from(markets.price[cell]), markets.price[to_cell]);
-    let unit = buy + 1;
-    world.get_mut::<PurseState>().float.fill(1_000_000_000);
+    markets.stock[cell] = 0;
+    markets.price[cell] = 3;
+    markets.price[to_cell] = 6;
+    if offered > 0 {
+        assert!(markets.consign_owned(cell, Account::Facility(0), offered));
+    }
+    world.get_mut::<PurseState>().float.fill(0);
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 1_000_000;
-    groups.cash[1] = 1_000_000;
-    let route = ContractRoute {
-        from_cell: cell as i32,
-        to_cell: to_cell as i32,
-        from_node: from as i32,
-        to_node: to,
-    };
+    groups.node[0] = from as i32;
+    groups.node[1] = to;
+    groups.cash[0] = 12;
+    groups.cash[1] = buyer_cash;
     world.get_mut::<ContractTable>().add(NewContract {
         seller: 0,
         buyer: 1,
-        route,
-        quantity: 10,
-        unit_price: unit,
-        end_turn: 100,
-        prepaid: 0,
+        route: ContractRoute {
+            from_cell: cell as i32,
+            to_cell: to_cell as i32,
+            from_node: from as i32,
+            to_node: to,
+        },
+        quantity,
+        unit_price: 10,
+        end_turn: 2,
+        prepaid,
     });
+    (sim, cell, to_cell)
+}
+
+#[test]
+fn contract_delivers_at_its_price() {
+    let (mut sim, from, to) = supply_contract(4, 4, 40, 0);
+    let source_cash = sim.world().get::<FacilityTable>().cash[0];
     ContractSystem::default()
         .execute(sim.context_mut())
         .unwrap();
-    let sell = i64::from(trader_offer(db.config.trader_spread, sell_list));
-    let world = &sim.context().world;
-    assert_eq!(world.get::<MarketStore>().stock[cell], 990);
+    let world = sim.world();
+    let m = world.get::<MarketStore>();
+    assert_eq!(m.owned_units(from), 0);
+    assert_eq!(m.owned_by(to, Account::Group(1)), 4);
+    assert_eq!(world.get::<FacilityTable>().cash[0], source_cash + 12);
+    assert_eq!(&world.get::<GroupTable>().cash[..2], &[40, 0]);
+    assert!(world.get::<PurseState>().float.iter().all(|&x| x == 0));
+    assert!(world
+        .journal
+        .goods()
+        .iter()
+        .any(|g| g.seller == Account::Group(0)
+            && g.buyer == Account::Group(1)
+            && g.qty == 4
+            && g.value == 40));
+}
+
+#[test]
+fn contract_separates_supplier_shortfall_from_unpaid_tendered_units() {
+    let (mut sim, from, to) = supply_contract(4, 2, 15, 0);
+    ContractSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+    sim.context_mut().dispatch_events().unwrap();
+    let world = sim.world();
+    assert_eq!(world.get::<MarketStore>().owned_units(from), 1);
     assert_eq!(
-        world.get::<GroupTable>().cash[0],
-        1_000_000 + 10 * (unit - buy)
+        world.get::<MarketStore>().owned_by(to, Account::Group(1)),
+        1
     );
+    assert_eq!(&world.get::<GroupTable>().cash[..2], &[19, 5]);
+    assert_eq!(world.get::<ContractTable>().count(), 0);
+    let breaches: Vec<_> = sim
+        .context()
+        .events
+        .turn_log()
+        .iter()
+        .filter_map(|e| e.as_ref().as_any().downcast_ref::<SupplyContractBroken>())
+        .map(|e| (e.responsible, e.undelivered, e.unpaid))
+        .collect();
+    assert_eq!(breaches, [(0, 2, 0), (1, 1, 10)]);
+}
+
+#[test]
+fn contract_unfunded_buyer_returns_unused_advance_and_records_breach() {
+    let (mut sim, from, to) = supply_contract(4, 4, 0, 20);
+    ContractSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+    sim.context_mut().dispatch_events().unwrap();
+    let world = sim.world();
+    assert_eq!(world.get::<ContractTable>().prepaid, [8]);
+    assert_eq!(world.get::<ContractTable>().quantity, [0]);
+    assert_eq!(world.get::<MarketStore>().owned_units(from), 4);
     assert_eq!(
-        world.get::<GroupTable>().cash[1],
-        1_000_000 + 10 * (sell - unit)
+        world.get::<MarketStore>().owned_by(to, Account::Group(1)),
+        0
     );
+    assert_eq!(&world.get::<GroupTable>().cash[..2], &[0, 12]);
+    assert!(world
+        .journal
+        .accruals()
+        .iter()
+        .any(|a| a.payer == Account::Group(0) && a.payee == Account::Group(1) && a.amount == 8));
+    let breach = sim
+        .context()
+        .events
+        .turn_log()
+        .iter()
+        .find_map(|e| e.as_ref().as_any().downcast_ref::<SupplyContractBroken>())
+        .unwrap();
+    assert_eq!((breach.responsible, breach.undelivered), (1, 4));
+    assert!(breach.unpaid > 0);
+    sim.context_mut().world.get_mut::<GroupTable>().cash[0] = 8;
+    ContractSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+    assert_eq!(sim.world().get::<ContractTable>().count(), 0);
+    assert_eq!(sim.world().get::<GroupTable>().cash[1], 20);
+}
+
+#[test]
+fn contract_carries_unfilled_supplier_duty_until_the_following_delivery() {
+    let (mut sim, from, to) = supply_contract(4, 2, 80, 0);
+    let mut system = ContractSystem::default();
+    system.execute(sim.context_mut()).unwrap();
+    assert_eq!(sim.world().get::<ContractTable>().undelivered, [2]);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    assert!(m.consign_owned(from, Account::Group(0), 6));
+    sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn += 1;
+    system.execute(sim.context_mut()).unwrap();
+    assert_eq!(sim.world().get::<ContractTable>().undelivered, [0]);
+    assert_eq!(
+        sim.world()
+            .get::<MarketStore>()
+            .owned_by(to, Account::Group(1)),
+        8
+    );
+    assert_eq!(&sim.world().get::<GroupTable>().cash[..2], &[86, 0]);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----

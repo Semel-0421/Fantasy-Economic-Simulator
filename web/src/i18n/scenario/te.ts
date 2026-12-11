@@ -49,14 +49,14 @@ export const scenarioTe: Record<string, string> = {
     'k0n0 అనే దేశం మీ వద్ద ఉన్న బాండ్లపై ప్రత్యేక 8% కూపన్ చెల్లిస్తుంది.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'రెండు వారాలు మిగిలాయి. మీ పెట్టుబడులను ఉంచుకోండి లేదా నగదు కోసం అమ్మండి. తుది సంపదలో షేర్లు మార్కెట్ ధరతో, బాండ్లు ముఖ విలువతో లెక్కించబడతాయి.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000 నాణేలతో k0n0r0c0 అనే నగరంలో మొదలుపెట్టండి. ఇక్కడ {solith_jewellery} కొని, అది అరుదుగా ఉన్న k0n1r0c0 అనే నగరంలో అమ్మండి. ముందుగా ఇక్కడ అంతర్జాతీయ వాణిజ్య లైసెన్స్‌ను 300 నాణేలకు కొనండి. k0n0r0, k0n0, k0, k0n1, k0n1r0 గుండా k0n1r0c0 వరకు ప్రయాణించి, అమ్మే ముందు ఆ దేశపు {solith_jewellery} లైసెన్స్ కొనండి.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '30,000 నాణేలతో k0n0r0c0 అనే నగరంలో మొదలుపెట్టండి. ఇక్కడ {solith_jewellery} కొని, అది అరుదుగా ఉన్న k0n1r0c1 అనే నగరంలో అమ్మండి. ముందుగా ఇక్కడ అంతర్జాతీయ వాణిజ్య లైసెన్స్‌ను 300 నాణేలకు కొనండి. k0n0r0, k0n0, k0, k0n1, k0n1r0 గుండా k0n1r0c1 వరకు ప్రయాణించి, అమ్మే ముందు ఆ దేశపు {solith_jewellery} లైసెన్స్ కొనండి.',
   'Earn your first coin of net profit.':
     'మొదటి నికర లాభపు నాణెం సంపాదించండి.',
   'Earn 3,000 coins of net profit after licence costs.':
     'లైసెన్స్ ఖర్చుల తర్వాత 3,000 నాణేల నికర లాభం సంపాదించండి.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 అనే దేశంలో ఈ నగల కొరత ఉంది, రాబోయే వారాల్లో వాటికి చాలా ఎక్కువ చెల్లిస్తారు. వ్యాపారుల వద్ద నగదు పరిమితం: వారానికి సుమారు డజను యూనిట్లు మాత్రమే అమ్మగలరని ఆశించండి.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 అనే దేశంలో ఈ నగల కొరత ఉంది, రాబోయే వారాల్లో వాటికి చాలా ఎక్కువ చెల్లిస్తారు.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 అనే ఖండం నుండి k0n1 అనే దేశానికి వెళ్లే దారిని దొంగలు గమనిస్తున్నారు. కాపలా దాడి అవకాశాన్ని 70% తగ్గిస్తుంది. బీమా పోయిన సరుకు విలువలో 80% తిరిగి ఇస్తుంది.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

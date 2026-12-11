@@ -1,5 +1,5 @@
 //! Scenario 3 "Licences and Trade Abroad" (spec 5.5) played on the full-scale world: the golden
-//! path (trade licence, insured and guarded trip, the foreign licence, sales, home in time), the
+//! path (trade licence, insured and guarded trip, the foreign licence and profitable sales), the
 //! passive path, and the refusals without either licence.
 #![cfg(feature = "scenario")]
 mod scenario_play;
@@ -13,7 +13,7 @@ use scenario_play::*;
 
 /// The way abroad and, reversed, back.
 const ROUTE: [&str; 5] = ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
-const MARKET: &str = "k0n1r0c0";
+const MARKET: &str = "k0n1r0c1";
 const CARGO: i32 = 12;
 const INTERNATIONAL: i32 = -1;
 
@@ -58,17 +58,30 @@ fn golden_path_sells_abroad_under_licence() {
     let g = abroad(&mut sim, true, &mut ev);
     assert_eq!(held(&sim, g), CARGO, "guards beat the raid off");
     order(&mut sim, Box::new(BuyLicense { good: g }));
-    while held(&sim, g) > 0 {
-        until_traders_pay(&mut sim, g, &mut ev);
+    while held(&sim, g) > 0 && !sim.scenario_ended() {
         let left = held(&sim, g);
-        sell(&mut sim, g, left);
+        let sale = SellGoods {
+            good: g,
+            quantity: left,
+        };
+        if sim.preview_queued(&sale).error.is_none() {
+            sim.queue(Box::new(sale));
+        }
         ev.extend(week(&mut sim));
     }
-    let sales = ev
+    let units_sold: i32 = ev
         .iter()
-        .filter(|e| matches!(e, E::GoodsTraded(t) if !t.bought))
-        .count();
-    assert!(sales >= 1, "the cargo is sold");
+        .filter_map(|e| match e {
+            E::GoodsTraded(t) if !t.bought && t.good == g => Some(t.filled),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        units_sold,
+        CARGO,
+        "licensed cargo sold before the deadline: {:?}",
+        statement(&sim)
+    );
     let sold_week = statement(&sim).weeks;
     ev.extend(finish(&mut sim));
     let s = statement(&sim);

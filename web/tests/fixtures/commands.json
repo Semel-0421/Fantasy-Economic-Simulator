@@ -162,6 +162,18 @@
     }
   },
   {
+    "ConsignGoods": {
+      "good": 2,
+      "quantity": 7
+    }
+  },
+  {
+    "WithdrawConsignment": {
+      "good": 2,
+      "quantity": 7
+    }
+  },
+  {
     "MoveCargo": {
       "facility": 3,
       "good": 2,
@@ -192,6 +204,13 @@
     "TakeRequest": {
       "request": 8200,
       "quantity": 6
+    }
+  },
+  {
+    "SetDisclosure": {
+      "group": 2,
+      "method": "InsuranceReserve",
+      "amount": 3
     }
   },
   {

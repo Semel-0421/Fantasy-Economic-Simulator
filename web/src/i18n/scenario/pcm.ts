@@ -48,14 +48,14 @@ export const scenarioPcm: Record<string, string> = {
     'k0n0 dey pay the special 8% coupon on the bonds wey you still hold.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'Two weeks remain. Keep your investments or sell dem for cash. Your final wealth go count shares at market price and bonds at face value.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Start for k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell am for k0n1r0c0, where e scarce. First buy the international trade licence here for 300 coins. Travel pass k0n0r0, k0n0, k0, k0n1 and k0n1r0 reach k0n1r0c0, then buy that nation licence for {solith_jewellery} before you sell.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Start for k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell am for k0n1r0c1, where e scarce. First buy the international trade licence here for 300 coins. Travel pass k0n0r0, k0n0, k0, k0n1 and k0n1r0 reach k0n1r0c1, then buy that nation licence for {solith_jewellery} before you sell.',
   'Earn your first coin of net profit.':
     'Earn your first coin of net profit.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Earn 3,000 coins of net profit after you don pay licence costs.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'This jewellery no plenty for k0n1 and dem go pay far more for am for the next weeks. Traders no get plenty cash: expect to sell only about one dozen units for week.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'This jewellery no plenty for k0n1 and dem go pay far more for am for the next weeks.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'Robbers dey watch the road from k0 to k0n1. Guards go reduce the chance of attack by 70%. Insurance go refund 80% of the cargo value wey loss.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

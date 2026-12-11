@@ -132,7 +132,7 @@ describe('trading screens', () => {
     await page.click('#buy');
     await page.waitForFunction(() => !document.getElementById('trade-confirm')!.hidden);
     expect(await page.isHidden('#trade-error')).toBe(true);
-    expect(await page.textContent('#trade-preview')).toMatch(/^Buy 2 .* at \d+ each \(estimated, at today's price\): \d+ coins\.$/);
+    expect(await page.textContent('#trade-preview')).toMatch(/^Projected Buy 2 .* at \d+ each: \d+ coins \(.+\)\.$/);
     await page.click('#confirm');
     await page.waitForFunction(() => document.querySelector('#log .message')?.textContent?.startsWith('Order for this week'));
     const coinsBefore = await page.textContent('#coins');
@@ -141,6 +141,25 @@ describe('trading screens', () => {
     await page.waitForFunction((g) => document.querySelector(`#market-table tr[data-good="${g}"] td:last-child`)?.textContent === '2', good);
     expect(await page.textContent('#cart')).toContain(name!);
     expect(await page.textContent('#coins')).not.toBe(coinsBefore);
+    expect(await page.textContent('#trade-receipts')).toContain(`for 2 ${name}`);
+
+    await page.fill('#qty', '1');
+    await page.click('#consign');
+    await page.waitForSelector('#confirm:visible');
+    expect(await page.textContent('#trade-preview')).toContain('1 pending until a buyer pays');
+    await page.click('#confirm');
+    await page.waitForSelector('#confirm', { state: 'hidden' });
+    await page.click('#withdraw-consignment');
+    await page.waitForSelector('#confirm:visible');
+    expect(await page.textContent('#trade-preview')).toContain('0 still pending');
+    await page.click('#cancel');
+
+    await playWeek(page);
+    await page.waitForFunction((g) => document.querySelector(`#market-table tr[data-good="${g}"] td:last-child`)?.textContent === '1', good);
+    await page.waitForFunction((label) => document.querySelector('#trade-receipts')?.textContent?.includes(`Listed 1 ${label}`), name);
+    const posted = await page.textContent('#market-consignments');
+    const receipts = await page.textContent('#trade-receipts');
+    expect(posted?.includes('1 pending') || receipts?.includes(`for 1 ${name}`)).toBe(true);
     expect(errors).toEqual([]);
   }, 120000);
 
@@ -151,3 +170,76 @@ describe('trading screens', () => {
   }, 120000);
 });
 
+describe('financial reports', () => {
+  it('limits adjustment to owned groups and remembers the chosen printed paper', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(url);
+      await page.addScriptTag({ type: 'module', content: "import { reportsPanel } from '/src/ui/reports.ts'; window.reportsPanel = reportsPanel;" });
+      await page.waitForFunction(() => 'reportsPanel' in window);
+      const result = await page.evaluate(async () => {
+        const { reportsPanel } = window as unknown as typeof import('../../src/ui/reports');
+        const commands: unknown[] = [];
+        const panel = reportsPanel({
+          preview: async (cmd) => { commands.push(cmd); return { result: 'Ok' }; },
+          queue: async (cmd) => { commands.push(cmd); }, ordered: () => {},
+        }, { good: () => 'Wheat', town: () => 'Market Town', currency: () => 'East', marketCurrency: () => 0 });
+        document.body.append(panel.node);
+        const get = <T extends HTMLElement>(id: string) => panel.node.querySelector<T>('#' + id)!;
+        const date = (turn: number) => `Week ${turn}`;
+        panel.update([], [], [], date);
+        const initiallyHidden = get('group-statements').hidden && get('newspapers').hidden && get('secured-bills').hidden;
+        const quarterly = {
+          year: 1, quarter: 1,
+          balance: { cash: 60, inputs: null, receivables: 0, ventures: null, facilities: null, bond_holdings: 0,
+            contract_advances: 0, bonds: 0, loans: 0, claims_due: 0, advances_received: 0, equity: null },
+          income: { cash_received: [], cash_paid: [['FxFee', 7]] as [string, number][], accrued_income: [], accrued_expense: [] },
+          cash_flow: { operating: 60, investing: 0, financing: 0, unclassified: 0 },
+          flags: { receivables_outrun_revenue: null, input_turnover_falling: null, quarter_end_spike: null },
+        };
+        const quarterly_inventory = [{ continent: 0, known_units: 6, unknown_units: 1,
+          group_cost: '36', internal_margin: '24', evidenced_sale_units: 4, evidenced_cost_of_sales: '24' }];
+        const groups = [{ group: 1, owned: false, can_adjust: false, quarterly: null, annual: null,
+          quarterly_inventory: null, quarterly_inventory_losses: null, quarterly_intragroup_reconciliation: null },
+          { group: 2, owned: true, can_adjust: true, quarterly, annual: null, quarterly_inventory,
+            quarterly_intragroup_reconciliation: { unmatched: 1, missing_basis: 2 },
+            quarterly_inventory_losses: [{ continent: 0, known_units: 2, unknown_units: 1, group_cost: '12' }] }];
+        const issues = [
+          { continent: 0, paper: 'Gazette' as const, turn: 3, articles: [] },
+          { continent: 0, paper: 'Optimist' as const, turn: 3, articles: [{ kind: 'Contract' as const, subject: 1, tone: 'positive' as const }] },
+        ];
+        const bills = [{ market: 1, good: 2, outstanding: 60, due: 8, pledged: 4 }];
+        panel.update(groups, issues, bills, date);
+        const groupOptions = Array.from(get<HTMLSelectElement>('filing-group').options, (o) => o.value);
+        const amount = get<HTMLInputElement>('disclosure-amount');
+        amount.value = '2';
+        get('disclosure-preview-order').click();
+        await Promise.resolve();
+        get('disclosure-confirm').click();
+        await Promise.resolve();
+        const choice = get<HTMLSelectElement>('newspaper-choice');
+        choice.value = '0-Optimist';
+        choice.dispatchEvent(new Event('change'));
+        panel.update(groups, issues, bills, date);
+        return { initiallyHidden, groupOptions, commands, paper: choice.value,
+          filing: get('group-statements').textContent, issue: get('printed-issue').textContent, bill: get('secured-bills').textContent };
+      });
+      expect(result.initiallyHidden).toBe(true);
+      expect(result.groupOptions).toEqual(['2']);
+      expect(result.commands).toEqual(Array(2).fill({ SetDisclosure: { group: 2, method: 'FinancingAsOperating', amount: 2 } }));
+      expect(result.paper).toBe('0-Optimist');
+      expect(result.issue).toContain('Year 1, Week 4');
+      expect(result.issue).toContain('Contract signed');
+      expect(result.issue).toContain('Favourable');
+      expect(result.bill).toContain('60 outstanding · 4 units pledged · Due Week 8');
+      expect(result.filing).toContain('InventoryUnavailable');
+      expect(result.filing).toContain('East · Closing cost 36 (6 units valued, 1 unvalued) · Internal margin eliminated 24 · Verified cost of sales 24 for 4 units');
+      expect(result.filing).toContain('East · Inventory loss expense 12 (2 units valued, 1 unvalued)');
+      expect(result.filing).toContain('Of which, foreign exchange fees paid7');
+      expect(result.filing).toContain('Unmatched clearing entries: 1');
+      expect(result.filing).toContain('Missing reconciliation basis: 2');
+    } finally {
+      await page.close();
+    }
+  });
+});

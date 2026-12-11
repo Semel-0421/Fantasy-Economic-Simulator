@@ -135,8 +135,7 @@ pub fn arrive(sim: &mut Simulation, all: &mut Vec<E>) {
     panic!("still travelling");
 }
 
-/// Presses Next week until the traders here can pay for one unit of `good` (their purse is refilled
-/// every fourth week in the full-scale world and is empty in between); at most 8 weeks.
+/// Waits up to eight weeks for an executable bid for one unit of `good`.
 pub fn until_traders_pay(sim: &mut Simulation, good: i32, all: &mut Vec<E>) {
     for _ in 0..8 {
         if sim
@@ -148,7 +147,7 @@ pub fn until_traders_pay(sim: &mut Simulation, good: i32, all: &mut Vec<E>) {
         }
         all.extend(week(sim));
     }
-    panic!("the traders never had money");
+    panic!("no executable bid for good {good} in eight weeks");
 }
 
 /// Presses Next week until the scenario ends; returns the events.

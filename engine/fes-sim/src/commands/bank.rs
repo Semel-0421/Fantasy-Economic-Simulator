@@ -242,7 +242,7 @@ impl Command for TakeLoan {
         {
             return fail("A credit crunch: the bank makes no new loans.");
         }
-        if ctx.world.get::<BankState>().reserve[nation] < self.amount {
+        if ctx.world.get::<BankState>().spendable(nation) < self.amount {
             return fail("The bank has no coins left to lend.");
         }
         if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
@@ -259,13 +259,17 @@ impl Command for TakeLoan {
         let balance = self.amount + interest(rate, self.amount, term);
         let weekly = (balance + i64::from(term) - 1) / i64::from(term);
         let player = Account::Player(local_continent(ctx) as i32);
-        transfer(
+        if ctx.world.get::<BankState>().spendable(nation) < self.amount {
+            return;
+        }
+        let paid = transfer(
             &mut ctx.world,
             Account::BankReserve(nation as i32),
             player,
             self.amount,
             TransferKind::Loan,
         );
+        assert_eq!(paid, self.amount);
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.nation.push(nation as i32);
         loans.balance.push(balance);
@@ -347,7 +351,7 @@ impl Command for RepayLoan {
         if left > 0 {
             return;
         }
-        ctx.world.get_mut::<LoanTable>().remove_row_swap_back(r);
+        crate::agents::banks::retire_player_loan(&mut ctx.world, r);
         let nation_node = nation_node(ctx, nation);
         let turn = ctx.turn();
         ctx.events.publish(LoanRepaid { nation_node, turn });

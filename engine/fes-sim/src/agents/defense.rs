@@ -7,10 +7,11 @@ use super::development::DevelopmentState;
 use super::purses::PurseState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::settlement::{settle_market_purchase, take_purchase};
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
+use crate::stats::{Account, GoodsRecord};
 use crate::world::RouteTable;
 use fes_core::Fx;
 
@@ -26,7 +27,7 @@ pub struct DefenseSystem {
     value: Vec<i64>,
     carry: Vec<i64>,
     nation_routes: Vec<i64>,
-    purchases: Vec<GoodsRecord>,
+    purchases: Vec<(usize, GoodsRecord, crate::economy::markets::LotFill)>,
 }
 
 impl System for DefenseSystem {
@@ -79,17 +80,10 @@ impl System for DefenseSystem {
         let (purses, markets) = ctx.world.get2_mut::<PurseState, MarketStore>();
         self.purchase(&purses.node_float, markets, turn);
         for n in 0..self.paid.len() {
-            let paid = transfer(
-                &mut ctx.world,
-                Account::BankReserve(n as i32),
-                Account::Float(n as i32),
-                self.paid[n],
-                TransferKind::Purchase,
-            );
-            ctx.world.get_mut::<DevelopmentState>().defense_spent[n] += paid;
+            ctx.world.get_mut::<DevelopmentState>().defense_spent[n] += self.paid[n];
         }
-        for purchase in self.purchases.drain(..) {
-            record_goods(&mut ctx.world, purchase);
+        for (cell, purchase, lot) in self.purchases.drain(..) {
+            settle_market_purchase(&mut ctx.world, cell, purchase, lot);
         }
         Ok(())
     }
@@ -126,8 +120,14 @@ impl DefenseSystem {
                 continue;
             }
             for c in cells(m, node) {
-                self.value[nation] = self.value[nation]
-                    .wrapping_add(i64::from(m.stock[c]).wrapping_mul(i64::from(m.price[c])));
+                self.value[nation] = self.value[nation].wrapping_add(
+                    i64::from(m.eligible_owned_units(
+                        c,
+                        Account::BankReserve(nation as i32),
+                        |_| true,
+                    ))
+                    .wrapping_mul(i64::from(m.price[c])),
+                );
             }
         }
         for (node, &float) in node_float.iter().enumerate() {
@@ -144,20 +144,24 @@ impl DefenseSystem {
             if units <= 0 {
                 continue;
             }
-            // Through this turn's supply into its demand, like every purchase.
-            m.stock[c] = m.stock[c].wrapping_sub(units as i32);
-            m.supply[c] = MarketStore::clamp_to_non_negative_int(i64::from(m.supply[c]) + units);
-            m.demand[c] = MarketStore::clamp_to_non_negative_int(i64::from(m.demand[c]) + units);
-            let value = units * i64::from(m.price[c]);
-            self.paid[nation] += value;
-            self.purchases.push(GoodsRecord {
-                seller: Account::Float(nation as i32),
-                buyer: Account::BankReserve(nation as i32),
-                good: m.cell_good[c],
-                qty: units,
-                value,
-                turn,
-            });
+            let buyer = Account::BankReserve(nation as i32);
+            let sales = take_purchase(m, c, buyer, units as i32);
+            for lot in sales {
+                let value = i64::from(lot.units) * i64::from(m.price[c]);
+                self.paid[nation] += value;
+                self.purchases.push((
+                    c,
+                    GoodsRecord {
+                        seller: lot.owner,
+                        buyer,
+                        good: m.cell_good[c],
+                        qty: i64::from(lot.units),
+                        value,
+                        turn,
+                    },
+                    lot,
+                ));
+            }
         }
     }
 
@@ -165,9 +169,15 @@ impl DefenseSystem {
     fn units_at(&mut self, m: &MarketStore, c: usize, nation: usize) -> i64 {
         let (spend, value) = (self.spend[nation], self.value[nation]);
         if value <= spend {
-            return i64::from(m.stock[c]);
+            return i64::from(m.eligible_owned_units(
+                c,
+                Account::BankReserve(nation as i32),
+                |_| true,
+            ));
         }
-        let share = i64::from(m.stock[c]).wrapping_mul(spend);
+        let share =
+            i64::from(m.eligible_owned_units(c, Account::BankReserve(nation as i32), |_| true))
+                .wrapping_mul(spend);
         let mut units = share / value;
         self.carry[nation] += share % value;
         if self.carry[nation] >= value {

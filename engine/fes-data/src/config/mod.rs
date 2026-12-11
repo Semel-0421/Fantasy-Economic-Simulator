@@ -24,6 +24,7 @@ mod market_decay;
 mod merchant_judgement;
 mod merchant_traits;
 mod migration_and_investment;
+mod news;
 #[cfg(feature = "parity")]
 mod parity;
 mod policy;
@@ -32,6 +33,7 @@ mod reader;
 mod request;
 mod start;
 mod state_projects;
+mod statistics;
 mod tiers_and_terrain;
 mod traders_and_nobles;
 
@@ -45,6 +47,8 @@ pub use fields::SimulationConfig;
 
 /// The name of the config file in a data source.
 pub const CONFIG_FILE: &str = "config.csv";
+const MARKET_COMMISSION_KEY: &str = "market.commission_permille";
+const MARKET_STORAGE_KEY: &str = "market.storage_permille_per_week";
 
 impl Default for SimulationConfig {
     /// The code defaults, same as `SimulationConfig::defaults()`.
@@ -88,6 +92,8 @@ impl SimulationConfig {
             )));
         }
         config.statistics_facility_life_years = life as u32;
+        statistics::read(&mut config, &mut reader)?;
+        news::read(&mut config, &mut reader)?;
         if let Some(key) = reader.unknown_key() {
             return Err(DataError::Format(format!(
                 "config.csv: unknown key '{key}'."
@@ -101,6 +107,14 @@ impl SimulationConfig {
         if life == DEFAULT_LIFE {
             config.effective.remove(LIFE_KEY);
         }
+        if config.market_commission_permille == 0 {
+            config.effective.remove(MARKET_COMMISSION_KEY);
+        }
+        if config.market_storage_permille_per_week == 0 {
+            config.effective.remove(MARKET_STORAGE_KEY);
+        }
+        statistics::omit_defaults(&mut config);
+        news::omit_defaults(&mut config);
         Ok(config)
     }
 
@@ -130,6 +144,18 @@ impl SimulationConfig {
         start::apply(self, r)?;
         request::apply(self, r)?;
         market_decay::apply(self, r)?;
+        self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
+        if !(0..=1000).contains(&self.market_commission_permille) {
+            return Err(DataError::Format(format!(
+                "config.csv: {MARKET_COMMISSION_KEY} needs 0 to 1000 permille."
+            )));
+        }
+        self.market_storage_permille_per_week = r.int(MARKET_STORAGE_KEY, 0)?;
+        if !(0..=1000).contains(&self.market_storage_permille_per_week) {
+            return Err(DataError::Format(format!(
+                "config.csv: {MARKET_STORAGE_KEY} needs 0 to 1000 permille."
+            )));
+        }
         living_start::apply(self, r)
     }
 

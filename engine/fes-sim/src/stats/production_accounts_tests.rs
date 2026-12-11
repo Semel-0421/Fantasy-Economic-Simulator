@@ -71,10 +71,7 @@ fn home_output_is_incremental_even_when_the_households_hold_purchased_goods() {
         markets.cell_good[cell],
         ProductionClass::HomeOutput as u8,
     );
-    let price = crate::economy::markets::trader_offer(
-        ctx.services.database.config.trader_spread,
-        markets.price[cell],
-    );
+    let price = markets.price[cell];
     ctx.world.get_mut::<HouseholdState>().population[n] = 1000;
     ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 700;
     PricingSystem::default().execute(ctx).unwrap();

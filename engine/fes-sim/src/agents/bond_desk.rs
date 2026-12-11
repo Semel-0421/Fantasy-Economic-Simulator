@@ -4,7 +4,7 @@
 use super::asset_prices::facility_value;
 use super::credit::{BondOffers, BondTable};
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::groups::GroupTable;
+use super::groups::{GroupTable, KIND_WHOLESALER};
 use super::purses::PurseState;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
@@ -38,11 +38,11 @@ pub fn offers_of(
         offers.houses[n] = config.bond_buy_share.mul_int(spare.max(0));
     }
     for g in 0..groups.count() {
-        let keep = i64::from(config.bond_group_keep_times)
-            * config.group_start_cash[groups.kind[g] as usize];
-        offers.groups[g] = if groups.is_player[g] != 0 {
+        offers.groups[g] = if groups.is_player[g] != 0 || groups.kind[g] == KIND_WHOLESALER {
             0
         } else {
+            let keep = i64::from(config.bond_group_keep_times)
+                * config.group_start_cash[groups.kind[g] as usize];
             config
                 .bond_buy_share
                 .mul_int((groups.cash[g] - keep).max(0))
@@ -80,25 +80,73 @@ pub fn take_from_households(
     payment: (Account, i64, i64),
     kind: TransferKind,
 ) -> i64 {
+    take_for_security(world, offers, config, turn, nation, payment, (kind, 0))
+}
+
+/// The nation's security buyers read the edition where their cash is held.
+pub(super) fn buyer_sentiment(
+    world: &WorldState,
+    config: &SimulationConfig,
+    nation: i32,
+    subject: Option<i32>,
+) -> i32 {
+    let continent = world.get::<PurseState>().continent_of(nation as usize);
+    crate::stats::news_access::market_sentiment(
+        world,
+        continent,
+        subject,
+        config.news_tabloid_weight_permille,
+    )
+}
+
+// A neutral or favourable report leaves buyers willing to spend their whole existing offer.
+fn willing(amount: i64, sentiment: i32) -> i64 {
+    (i128::from(amount) * i128::from(1000 + sentiment.clamp(-1000, 0)) / 1000) as i64
+}
+
+pub(super) fn take_for_security(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
+    nation: i32,
+    payment: (Account, i64, i64),
+    decision: (TransferKind, i32),
+) -> i64 {
+    take_for_security_above(world, offers, config, turn, nation, payment, decision, 1)
+}
+
+/// A foreclosure can require a minimum sale to buy one unit of the lender's currency.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn take_for_security_above(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
+    nation: i32,
+    payment: (Account, i64, i64),
+    decision: (TransferKind, i32),
+    minimum: i64,
+) -> i64 {
+    let (kind, sentiment) = decision;
     let (payee, amount, unit_price) = payment;
     offers_of(offers, world, config, turn);
     let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
     let offered: i64 = nodes.iter().map(|&n| offers.houses[n as usize]).sum();
-    let want = amount.min(offered);
+    let want = amount.min(willing(offered, sentiment));
     if want <= 0 {
         return 0;
     }
     let part = |offer: i64| want / offered * offer + want % offered * offer / offered;
-    let mut remaining = if unit_price == 1 {
-        want
-    } else {
-        let cash = &world.get::<HouseholdCash>().cash;
-        let total: i64 = nodes
-            .iter()
-            .map(|&node| part(offers.houses[node as usize]).min(cash[node as usize].max(0)))
-            .sum();
-        total - total % unit_price
-    };
+    let cash = &world.get::<HouseholdCash>().cash;
+    let total: i64 = nodes
+        .iter()
+        .map(|&node| part(offers.houses[node as usize]).min(cash[node as usize].max(0)))
+        .sum();
+    let mut remaining = total - total % unit_price;
+    if remaining < minimum {
+        return 0;
+    }
     let mut taken = 0;
     for node in nodes {
         if remaining == 0 {
@@ -201,6 +249,14 @@ pub fn offered(
     issuer: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
+    let pool = bond_pool(offers, world, nation, issuer);
+    if issuer < 0 {
+        return pool;
+    }
+    willing(pool, buyer_sentiment(world, config, nation, Some(issuer)))
+}
+
+fn bond_pool(offers: &BondOffers, world: &WorldState, nation: i32, issuer: i32) -> i64 {
     let groups = world.get::<GroupTable>();
     let float = &world.get::<PurseState>().node_float;
     let issuer_buys = issuer >= 0
@@ -231,9 +287,14 @@ pub fn raise(
     } else {
         TransferKind::BondIssue
     };
-    let buyer = if issuer < 0 { -1 } else { issuer };
-    let offered = offered(offers, world, config, turn, nation, buyer);
-    let want = amount.min(offered);
+    offers_of(offers, world, config, turn);
+    let offered = bond_pool(offers, world, nation, issuer);
+    let sentiment = if issuer >= 0 {
+        buyer_sentiment(world, config, nation, Some(issuer))
+    } else {
+        0
+    };
+    let want = amount.min(willing(offered, sentiment));
     if want <= 0 {
         return 0;
     }
@@ -365,6 +426,90 @@ impl CompanyRooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wholesaler_cash_is_reserved_for_trade() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let node = groups.node[0];
+        let seller = groups.add_wholesaler(node) as usize;
+        assert_eq!(groups.cash[seller], 0);
+        groups.cash[seller] = 1_000_000;
+        let mut offers = BondOffers::default();
+        offers_of(&mut offers, &ctx.world, &ctx.services.database.config, 1);
+        assert_eq!(offers.groups[seller], 0);
+    }
+
+    #[test]
+    fn news_changes_bond_subscription_and_household_share_purchases() {
+        use crate::stats::news::{Article, ArticleKind, Issue, Paper};
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let world = &mut ctx.world;
+        let config = &ctx.services.database.config;
+        let purses = world.get::<PurseState>();
+        let nation = purses.node_float[world.get::<GroupTable>().node[0] as usize];
+        let continent = purses.continent_of(nation as usize);
+        let node = purses.nation_nodes[nation as usize]
+            .iter()
+            .copied()
+            .find(|&node| world.household_account_node(node) == node)
+            .unwrap() as usize;
+        let mut offers = BondOffers {
+            turn: 0,
+            houses: vec![0; world.get::<HouseholdCash>().cash.len()],
+            groups: vec![0; world.get::<GroupTable>().count()],
+            nations: vec![0; purses.nation_count],
+        };
+        offers.houses[node] = 100;
+        offers.nations[nation as usize] = 100;
+        world.get_mut::<HouseholdCash>().cash[node] = 100;
+        assert_eq!(offered(&mut offers, world, config, 0, nation, 0), 100);
+        let paper = Paper::Gazette;
+        let article = Article {
+            paper,
+            continent,
+            subject: Some(0),
+            kind: ArticleKind::Contract,
+            sentiment: -500,
+        };
+        world.newspapers.issues.insert(
+            (continent, paper),
+            Issue {
+                turn: 0,
+                articles: vec![article],
+            },
+        );
+        assert_eq!(offered(&mut offers, world, config, 0, nation, 0), 50);
+        assert_eq!(
+            raise(
+                world,
+                &mut offers,
+                config,
+                0,
+                0,
+                nation,
+                (Account::Group(0), 50)
+            ),
+            50
+        );
+        let sentiment = buyer_sentiment(world, config, nation, Some(0));
+        assert_eq!(
+            take_for_security(
+                world,
+                &mut offers,
+                config,
+                0,
+                nation,
+                (Account::Group(0), 100, 10),
+                (TransferKind::ShareIssue, sentiment)
+            ),
+            20
+        );
+        assert_eq!(world.get::<HouseholdCash>().cash[node], 30);
+        assert_eq!(offers.nations[nation as usize], 30);
+    }
 
     #[test]
     fn issue_index_matches_reverse_scan_and_rebuilds_after_removal() {

@@ -5,6 +5,7 @@
 //! fill them twice. A flight carries what it needs to land even when its request has been closed
 //! or swept away meanwhile.
 use super::{Poster, RequestBoard};
+use crate::economy::markets::InventoryBasis;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// Goods an aggregate flow has on the road to a request's node.
@@ -21,6 +22,7 @@ pub struct Flight {
     pub qty: i64,
     /// Coins the escrow already paid out for these units.
     pub paid: i64,
+    pub basis: Option<InventoryBasis>,
     pub arrives: i32,
 }
 
@@ -42,6 +44,17 @@ impl RequestBoard {
     /// escrow of their reward is paid out. Returns the coins paid (the caller moves them), or
     /// `None` when the request cannot give that many units.
     pub fn send_flight(&mut self, r: usize, qty: i64, source: i32, arrives: i32) -> Option<i64> {
+        self.send_flight_with_basis(r, qty, source, arrives, None)
+    }
+
+    pub(crate) fn send_flight_with_basis(
+        &mut self,
+        r: usize,
+        qty: i64,
+        source: i32,
+        arrives: i32,
+        basis: Option<InventoryBasis>,
+    ) -> Option<i64> {
         let q = self.requests.get_mut(r).filter(|q| !q.closed)?;
         if qty <= 0 || q.open < qty {
             return None;
@@ -59,6 +72,7 @@ impl RequestBoard {
             source,
             qty,
             paid: coins,
+            basis,
             arrives,
         };
         self.index.update(r, Some(before), Some(*q));
@@ -94,6 +108,15 @@ impl RequestBoard {
         out
     }
 
+    /// Already-paid goods with no storage room stay with their purchaser until the next landing.
+    pub(super) fn hold_undelivered(&mut self, flight: Flight, turn: i32) {
+        self.flights.push(Flight {
+            request: -1,
+            arrives: turn.saturating_add(1),
+            ..flight
+        });
+    }
+
     /// Flights follow their requests when the sweep removes entries.
     pub(super) fn remap_flights(&mut self, keep: &[bool]) {
         let mut new_index = Vec::with_capacity(keep.len());
@@ -123,10 +146,15 @@ impl RequestBoard {
             let _ = w.write_i64(f.qty);
             let _ = w.write_i64(f.paid);
             let _ = w.write_i32(f.arrives);
+            InventoryBasis::write(f.basis, w);
         }
     }
 
-    pub(super) fn read_flights(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+    pub(super) fn read_flights(
+        &mut self,
+        r: &mut DotNetReader,
+        version: i32,
+    ) -> Result<(), IoError> {
         let count = r.read_i32()?;
         if count < 0 {
             return Err(IoError::InvalidLength);
@@ -150,8 +178,27 @@ impl RequestBoard {
                 qty: r.read_i64()?,
                 paid: r.read_i64()?,
                 arrives: r.read_i32()?,
+                basis: if version >= 5 {
+                    InventoryBasis::read(r)?
+                } else {
+                    None
+                },
             });
         }
         Ok(())
+    }
+}
+
+impl Flight {
+    /// Costs move proportionally with units while the remainder stays in flight.
+    pub(super) fn unload(&mut self, units: i64) {
+        if units == 0 {
+            return;
+        }
+        if let Some(cost) = &mut self.basis {
+            cost.subtract(cost.allocate_quantity(units, self.qty));
+        }
+        self.paid -= (i128::from(self.paid) * i128::from(units) / i128::from(self.qty)) as i64;
+        self.qty -= units;
     }
 }

@@ -8,7 +8,7 @@ use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
-use super::input_store::sell_unused_store;
+use super::input_store::consign_unused_store;
 use super::land::LandState;
 use super::money_ledger::family_at_node;
 use super::orders::DemandForecast;
@@ -449,7 +449,7 @@ impl Investor<'_> {
         self.world
             .get_mut::<FacilityTable>()
             .change_use(f, project.def);
-        sell_unused_store(self.world, self.db, self.nodes, f);
+        consign_unused_store(self.world, self.db, self.nodes, f);
         withdraw_facility(self.world, self.events, self.turn, f);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
@@ -528,7 +528,7 @@ impl Investor<'_> {
         let mut margin = 0i64;
         for line in &recipe.outputs {
             let worth = i64::from(line.quantity) * self.price_of(node, line.good.0);
-            margin += worth - config.trader_spread.mul_int(worth);
+            margin += worth;
             let base = line
                 .quantity
                 .wrapping_mul(markets.good_base_price[line.good.0 as usize]);
@@ -566,7 +566,7 @@ impl Investor<'_> {
                 return false;
             }
             let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;
-            if i64::from(markets.stock[cell]) > enough {
+            if i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell)) > enough {
                 return false;
             }
         }
@@ -575,7 +575,7 @@ impl Investor<'_> {
                 return false;
             };
             let at_hand = scale.mul_int(i64::from(line.quantity)) * INPUT_WEEKS_AT_HAND;
-            if i64::from(markets.stock[cell]) < at_hand {
+            if i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell)) < at_hand {
                 return false;
             }
         }

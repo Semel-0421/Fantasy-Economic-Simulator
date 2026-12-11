@@ -1,0 +1,231 @@
+use super::{LotBook, LotFill, MarketStore};
+use crate::stats::Account;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Pledge {
+    pub(super) cell: usize,
+    owner: Account,
+    pub(super) fills: Vec<LotFill>,
+}
+
+impl MarketStore {
+    pub fn finance_candidates(
+        &self,
+        eligible: impl Fn(Account) -> bool,
+    ) -> Vec<(usize, Account, i32)> {
+        let mut candidates = Vec::new();
+        for (&cell, lots) in &self.lots.cells {
+            let mut owners = std::collections::BTreeMap::new();
+            let eligible_lots = lots
+                .entries
+                .iter()
+                .filter(|lot| eligible(lot.owner) && lot.intake_price > 0);
+            let free_units = eligible_lots.map(|lot| {
+                (
+                    lot.owner,
+                    lot.units - self.lots.held_units(cell, lot.sequence),
+                )
+            });
+            for (owner, free) in free_units.filter(|&(_, free)| free > 0) {
+                let (_, units) = owners
+                    .entry(super::owner_key(owner).unwrap())
+                    .or_insert((owner, 0));
+                *units += free;
+            }
+            candidates.extend(
+                owners
+                    .into_values()
+                    .map(|(owner, units)| (cell, owner, units)),
+            );
+        }
+        candidates
+    }
+    /// Value of the available collateral at the lower of intake and today's price.
+    pub fn collateral_value(&self, cell: usize, owner: Account, units: i32) -> i64 {
+        if cell >= self.cell_count() {
+            return 0;
+        }
+        self.lots
+            .select(cell, units, self.lots.next_sequence, |a| a == owner)
+            .iter()
+            .map(|f| i64::from(f.units) * i64::from(f.intake_price.min(self.price[cell]).max(0)))
+            .sum()
+    }
+
+    pub fn pledge(&mut self, cell: usize, owner: Account, units: i32, bill_id: u64) -> bool {
+        if units <= 0
+            || self.lots.pledges.contains_key(&bill_id)
+            || self.collateral_value(cell, owner, units) == 0
+        {
+            return false;
+        }
+        let mut fills = self
+            .lots
+            .select(cell, units, self.lots.next_sequence, |a| a == owner);
+        if fills.iter().map(|f| f.units).sum::<i32>() != units {
+            return false;
+        }
+        for fill in &mut fills {
+            fill.basis = None;
+            fill.basis_currency = None;
+        }
+        self.lots
+            .insert_pledge(bill_id, Pledge { cell, owner, fills });
+        true
+    }
+
+    pub fn pledges(&self) -> impl Iterator<Item = (u64, usize, Account)> + '_ {
+        self.lots
+            .pledges
+            .iter()
+            .map(|(&id, p)| (id, p.cell, p.owner))
+    }
+
+    pub fn pledged_units(&self, bill_id: u64) -> i32 {
+        self.lots
+            .pledges
+            .get(&bill_id)
+            .map_or(0, |p| p.fills.iter().map(|f| f.units).sum())
+    }
+
+    pub fn release_pledge(&mut self, bill_id: u64) {
+        if let Some(p) = self.lots.pledges.remove(&bill_id) {
+            let ids = self.lots.pledges_by_cell.get_mut(&p.cell).unwrap();
+            ids.remove(&bill_id);
+            if ids.is_empty() {
+                self.lots.pledges_by_cell.remove(&p.cell);
+            }
+        }
+    }
+
+    /// Consume only units encumbered by this bill on a funded sale. The debtor retains any remainder.
+    pub fn consume_pledge(&mut self, bill_id: u64, units: i32) -> bool {
+        self.consume_pledge_with_basis(bill_id, units).is_some()
+    }
+
+    pub fn consume_pledge_with_basis(&mut self, bill_id: u64, units: i32) -> Option<Vec<LotFill>> {
+        let pledge = self.lots.pledges.get(&bill_id)?;
+        let cell = pledge.cell;
+        if units <= 0 || units > self.pledged_units(bill_id) {
+            return None;
+        }
+        let mut left = units;
+        let mut fills = Vec::new();
+        for &f in &pledge.fills {
+            let take = f.units.min(left);
+            fills.push(self.lots.lot(cell, f.sequence)?.allocate(take));
+            left -= take;
+            if left == 0 {
+                break;
+            }
+        }
+        self.lots.remove(cell, &fills)?;
+        let pledged = &mut self.lots.pledges.get_mut(&bill_id).unwrap().fills;
+        for (f, sold) in pledged.iter_mut().zip(&fills) {
+            f.units -= sold.units;
+        }
+        pledged.retain(|f| f.units > 0);
+        self.sold_owned[cell] = self.sold_owned[cell].saturating_add(units);
+        Some(fills)
+    }
+}
+
+impl LotBook {
+    fn insert_pledge(&mut self, id: u64, pledge: Pledge) {
+        self.pledges_by_cell
+            .entry(pledge.cell)
+            .or_default()
+            .insert(id);
+        self.pledges.insert(id, pledge);
+    }
+
+    pub(super) fn cell_pledges(&self, cell: usize) -> impl Iterator<Item = &LotFill> {
+        self.pledges_by_cell
+            .get(&cell)
+            .into_iter()
+            .flatten()
+            .flat_map(|id| &self.pledges[id].fills)
+    }
+
+    pub(crate) fn write_pledges(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        w.write_u32(self.pledges.len() as u32).unwrap();
+        for (&id, pledge) in &self.pledges {
+            w.write_u64(id).unwrap();
+            w.write_u32(pledge.cell as u32).unwrap();
+            let (tag, owner) = super::owner_key(pledge.owner).unwrap();
+            w.write_u8(tag).unwrap();
+            w.write_i32(owner).unwrap();
+            w.write_u32(pledge.fills.len() as u32).unwrap();
+            for f in &pledge.fills {
+                w.write_u64(f.sequence).unwrap();
+                w.write_i32(f.units).unwrap();
+            }
+        }
+    }
+
+    pub(super) fn read_pledges(
+        &mut self,
+        r: &mut DotNetReader,
+        cells: usize,
+    ) -> Result<(), IoError> {
+        let count = r.read_u32()? as usize;
+        if count > r.remaining() / 21 {
+            return Err(IoError::InvalidLength);
+        }
+        for _ in 0..count {
+            let id = r.read_u64()?;
+            let cell = r.read_u32()? as usize;
+            let tag = r.read_u8()?;
+            let index = r.read_i32()?;
+            let owner = match tag {
+                0 => Account::Households(index),
+                1 => Account::Merchant(index),
+                2 => Account::Facility(index),
+                3 => Account::Group(index),
+                4 => Account::Player(index),
+                _ => return Err(IoError::InvalidLength),
+            };
+            let n = r.read_u32()? as usize;
+            if cell >= cells
+                || index < 0
+                || n > r.remaining() / 12
+                || self.pledges.contains_key(&id)
+            {
+                return Err(IoError::InvalidLength);
+            }
+            let fills = self.read_pledged_units(r, cell, owner, n)?;
+            self.insert_pledge(id, Pledge { cell, owner, fills });
+        }
+        Ok(())
+    }
+    fn read_pledged_units(
+        &self,
+        r: &mut DotNetReader,
+        cell: usize,
+        owner: Account,
+        n: usize,
+    ) -> Result<Vec<LotFill>, IoError> {
+        let mut fills = Vec::with_capacity(n);
+        for _ in 0..n {
+            let sequence = r.read_u64()?;
+            let units = r.read_i32()?;
+            let f = self.lot(cell, sequence).ok_or(IoError::InvalidLength)?;
+            if f.owner != owner
+                || fills
+                    .last()
+                    .is_some_and(|last: &LotFill| last.sequence >= sequence)
+                || !(1..=f.units - self.held_units(cell, sequence)).contains(&units)
+            {
+                return Err(IoError::InvalidLength);
+            }
+            fills.push(LotFill {
+                units,
+                basis: None,
+                basis_currency: None,
+                ..*f
+            });
+        }
+        Ok(fills)
+    }
+}

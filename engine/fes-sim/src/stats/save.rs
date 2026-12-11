@@ -17,7 +17,7 @@ use std::io;
 mod journal_archive;
 pub use journal_archive::{JournalArchive, JournalPeriod};
 
-const VERSION: i32 = 16;
+const VERSION: i32 = 17;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
@@ -151,7 +151,7 @@ pub(crate) fn load_section(
     } else {
         Default::default()
     };
-    let mut journal_archive = read_since::<JournalArchive>(&mut r, section.version, 8)?;
+    let mut journal_archive = JournalArchive::read_versioned(&mut r, section.version)?;
     journal.external_inventory_costs = read_since(&mut r, section.version, 9)?;
     let inventory_notes =
         read_since::<super::inventory::InventoryNotes>(&mut r, section.version, 10)?;

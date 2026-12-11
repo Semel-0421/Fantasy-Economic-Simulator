@@ -8,13 +8,113 @@ use crate::stats::aggregate::IntragroupReconciliation;
 use crate::stats::Journal;
 use crate::{SimContext, SimError};
 use fes_core::Fx;
+use flate2::{write::ZlibEncoder, Compression, Decompress, FlushDecompress, Status};
+use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Write};
+
+// An uncompressed period had to fit within the save container's signed section length.
+const MAX_RAW_PERIOD_LEN: usize = i32::MAX as usize;
+
+enum ArchivedPeriod {
+    Raw(Vec<u8>),
+    Deflate {
+        raw_len: usize,
+        sha256: [u8; 32],
+        bytes: Vec<u8>,
+    },
+}
+
+impl ArchivedPeriod {
+    fn read(r: &mut Reader, tagged: bool) -> Result<Self, SimError> {
+        let tag = if tagged { u8::read(r)? } else { 0 };
+        let stored_len = usize::read(r)?;
+        match tag {
+            0 => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
+            1 => {
+                let raw_len = usize::read(r)?;
+                if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
+                    return Err(invalid("invalid DEFLATE journal archive length"));
+                }
+                let mut sha256 = [0; 32];
+                sha256.copy_from_slice(r.read_bytes(32)?);
+                Ok(Self::Deflate {
+                    raw_len,
+                    sha256,
+                    bytes: r.read_bytes(stored_len)?.to_vec(),
+                })
+            }
+            _ => Err(invalid("unknown journal archive encoding")),
+        }
+    }
+
+    fn compress(raw: &[u8]) -> Self {
+        assert!(
+            raw.len() <= MAX_RAW_PERIOD_LEN,
+            "journal period exceeds save size limit"
+        );
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(6));
+        encoder.write_all(raw).expect("writing to Vec");
+        Self::Deflate {
+            raw_len: raw.len(),
+            sha256: Sha256::digest(raw).into(),
+            bytes: encoder.finish().expect("writing to Vec"),
+        }
+    }
+
+    fn raw_bytes(&self) -> Result<Cow<'_, [u8]>, SimError> {
+        let (raw_len, sha256, bytes) = match self {
+            Self::Raw(bytes) => return Ok(Cow::Borrowed(bytes)),
+            Self::Deflate {
+                raw_len,
+                sha256,
+                bytes,
+            } => (*raw_len, sha256, bytes),
+        };
+        let mut decoder = Decompress::new(true);
+        let mut chunk = [0; 32 * 1024];
+        let mut raw = Vec::new();
+        loop {
+            let offset = decoder.total_in() as usize;
+            let status = decoder
+                .decompress(&bytes[offset..], &mut chunk, FlushDecompress::None)
+                .map_err(|_| invalid("invalid DEFLATE journal archive"))?;
+            if decoder.total_out() > raw_len as u64 {
+                return Err(invalid("archived journal length mismatch"));
+            }
+            let required = decoder.total_out() as usize;
+            let produced = required - raw.len();
+            if required > raw.capacity() {
+                let capacity = required.max(raw.capacity() * 2).min(raw_len);
+                raw.try_reserve_exact(capacity - raw.len())
+                    .map_err(|_| invalid("cannot allocate archived journal"))?;
+            }
+            raw.extend_from_slice(&chunk[..produced]);
+            if status == Status::StreamEnd {
+                break;
+            }
+            if produced == 0 && decoder.total_in() as usize == offset {
+                return Err(invalid("incomplete DEFLATE journal archive"));
+            }
+        }
+        if decoder.total_in() != bytes.len() as u64 {
+            return Err(invalid("trailing DEFLATE journal archive bytes"));
+        }
+        if raw.len() != raw_len {
+            return Err(invalid("archived journal length mismatch"));
+        }
+        if Sha256::digest(&raw)[..] != sha256[..] {
+            return Err(invalid("archived journal SHA-256 mismatch"));
+        }
+        Ok(Cow::Owned(raw))
+    }
+}
 
 /// Closed periods stay encoded until an audit requests a specific closing turn.
 #[derive(Default)]
 pub struct JournalArchive {
-    periods: BTreeMap<i32, Vec<u8>>,
+    periods: BTreeMap<i32, ArchivedPeriod>,
     pub(super) reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
 }
 
@@ -88,7 +188,10 @@ impl JournalArchive {
             &inventory,
             &world.journal,
         );
-        world.journal_archive.periods.insert(turn, out.into_inner());
+        world
+            .journal_archive
+            .periods
+            .insert(turn, ArchivedPeriod::compress(&out.into_inner()));
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
         } else {
@@ -124,10 +227,11 @@ impl JournalArchive {
 
     /// Decode this period only. No raw rows are decoded during ordinary save loading.
     pub fn read_period(&self, closing_turn: i32) -> Result<Option<JournalPeriod>, SimError> {
-        let Some(bytes) = self.periods.get(&closing_turn) else {
+        let Some(archived) = self.periods.get(&closing_turn) else {
             return Ok(None);
         };
-        let mut r = Reader::new(bytes);
+        let bytes = archived.raw_bytes()?;
+        let mut r = Reader::new(bytes.as_ref());
         let mut period = JournalPeriod {
             journal: Journal::read(&mut r)?,
             closing_rates: Vec::read(&mut r)?,
@@ -163,16 +267,46 @@ impl Wire for JournalArchive {
 
     fn write(&self, w: &mut Writer) -> io::Result<()> {
         self.periods.len().write(w)?;
-        for (turn, bytes) in &self.periods {
+        for (turn, period) in &self.periods {
             turn.write(w)?;
-            bytes.len().write(w)?;
-            w.write_bytes(bytes)?;
+            match period {
+                ArchivedPeriod::Raw(bytes) => {
+                    0u8.write(w)?;
+                    bytes.len().write(w)?;
+                    w.write_bytes(bytes)?;
+                }
+                ArchivedPeriod::Deflate {
+                    raw_len,
+                    sha256,
+                    bytes,
+                } => {
+                    1u8.write(w)?;
+                    bytes.len().write(w)?;
+                    raw_len.write(w)?;
+                    w.write_bytes(sha256)?;
+                    w.write_bytes(bytes)?;
+                }
+            }
         }
         Ok(())
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES)?;
+        Self::read_periods(r, true)
+    }
+}
+
+impl JournalArchive {
+    pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
+        match version {
+            1..=7 => Ok(Self::default()),
+            8..=16 => Self::read_periods(r, false),
+            _ => Self::read(r),
+        }
+    }
+
+    fn read_periods(r: &mut Reader, tagged: bool) -> Result<Self, SimError> {
+        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + usize::from(tagged))?;
         let mut periods = BTreeMap::new();
         for _ in 0..count {
             let turn = i32::read(r)?;
@@ -183,8 +317,7 @@ impl Wire for JournalArchive {
             {
                 return Err(invalid("invalid journal archive closing turn"));
             }
-            let length = usize::read(r)?;
-            periods.insert(turn, r.read_bytes(length)?.to_vec());
+            periods.insert(turn, ArchivedPeriod::read(r, tagged)?);
         }
         Ok(Self {
             periods,
@@ -246,6 +379,128 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .records()
         .iter()
         .all(|r| r.turn > closing_turn + 13));
+
+    let later = sim
+        .context_mut()
+        .world
+        .journal_archive
+        .periods
+        .get_mut(&(closing_turn + 13))
+        .unwrap();
+    let ArchivedPeriod::Deflate { sha256, .. } = later else {
+        panic!("new quarter must be compressed");
+    };
+    sha256[0] ^= 1;
+    let services = &sim.context().services;
+    let loaded = crate::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap();
+    let archive = &loaded.world().journal_archive;
+    assert!(archive.read_period(closing_turn).unwrap().is_some());
+    let Err(error) = archive.read_period(closing_turn + 13) else {
+        panic!("corrupt quarter must fail when requested");
+    };
+    assert!(error.to_string().contains("SHA-256 mismatch"));
+}
+
+#[cfg(test)]
+#[test]
+fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
+    let original = vec![42; 96 * 1024];
+    let mut period = ArchivedPeriod::compress(&original);
+    assert_eq!(&*period.raw_bytes().unwrap(), original);
+    assert!(
+        matches!(&period, ArchivedPeriod::Deflate { bytes, .. } if bytes.len() < original.len())
+    );
+    for length in [original.len() - 1, original.len() + 1] {
+        let ArchivedPeriod::Deflate { raw_len, .. } = &mut period else {
+            unreachable!();
+        };
+        *raw_len = length;
+        assert!(period
+            .raw_bytes()
+            .unwrap_err()
+            .to_string()
+            .contains("length mismatch"));
+    }
+    let ArchivedPeriod::Deflate { raw_len, bytes, .. } = &mut period else {
+        unreachable!();
+    };
+    *raw_len = original.len();
+    bytes.push(0);
+    assert!(period
+        .raw_bytes()
+        .unwrap_err()
+        .to_string()
+        .contains("trailing DEFLATE"));
+    let ArchivedPeriod::Deflate { bytes, .. } = &mut period else {
+        unreachable!();
+    };
+    bytes.truncate(bytes.len() - 2);
+    assert!(period.raw_bytes().is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    while sim.turn() < 13 {
+        sim.step().unwrap();
+    }
+    let closing_turn = 12i32;
+    let archive = &mut sim.context_mut().world.journal_archive;
+    let encoded = archive.periods.get_mut(&closing_turn).unwrap();
+    let raw = encoded.raw_bytes().unwrap().into_owned();
+    *encoded = ArchivedPeriod::Raw(raw.clone());
+
+    let mut section = super::save_section(sim.world());
+    let mut pattern = Writer::new(Vec::new());
+    1usize.write(&mut pattern).unwrap();
+    closing_turn.write(&mut pattern).unwrap();
+    0u8.write(&mut pattern).unwrap();
+    raw.len().write(&mut pattern).unwrap();
+    pattern.write_bytes(&raw[..32]).unwrap();
+    let pattern = pattern.into_inner();
+    let mut matches = section
+        .bytes
+        .windows(pattern.len())
+        .enumerate()
+        .filter_map(|(index, bytes)| (bytes == pattern).then_some(index));
+    let index = matches.next().unwrap();
+    assert!(matches.next().is_none());
+    // Version 16 uses the same enclosing layout, without a per-quarter encoding tag.
+    section
+        .bytes
+        .remove(index + usize::MIN_BYTES + i32::MIN_BYTES);
+    let legacy = fes_save::RawSection {
+        key: section.key,
+        version: 16,
+        bytes: section.bytes.as_slice(),
+    };
+    super::load_section(&mut sim.context_mut().world, &legacy).unwrap();
+    while sim.turn() < 26 {
+        sim.step().unwrap();
+    }
+    let services = &sim.context().services;
+    let loaded = crate::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap();
+    let archive = &loaded.world().journal_archive;
+    assert!(
+        matches!(archive.periods.get(&closing_turn), Some(ArchivedPeriod::Raw(bytes)) if bytes == &raw)
+    );
+    assert!(matches!(
+        archive.periods.get(&25),
+        Some(ArchivedPeriod::Deflate { .. })
+    ));
+    assert!(archive.read_period(closing_turn).unwrap().is_some());
+    assert!(archive.read_period(25).unwrap().is_some());
 }
 
 #[cfg(test)]

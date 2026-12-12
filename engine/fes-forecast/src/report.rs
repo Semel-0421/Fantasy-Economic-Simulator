@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use fes_data::{database::GameDatabase, DataSource, FileDataSource, SimulationConfig};
 
 use crate::{
+    actuals::Actuals,
     as_float,
+    compare::{compare, Comparison, Inputs, Row},
     leontief::{cost_price, margins, turnover_multiplier},
     money::{mint_path, price_level_ceiling, MintRules},
     price_rules::{floor_ratio, resting_price, runaway_pressure, PriceRules},
@@ -28,28 +31,14 @@ pub struct CheckOutcome {
 }
 
 pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
-    let source = FileDataSource::new(options.data.clone());
-    let data_error =
-        |message: &str| ForecastError::Data(format!("{}: {message}", options.data.display()));
-    for file in [
-        "goods.csv",
-        "recipes.csv",
-        "facilities.csv",
-        "config.csv",
-        "eras.csv",
-    ] {
-        if !source.exists(file) {
-            return Err(data_error(&format!(
-                "required data file '{file}' is missing"
-            )));
-        }
-    }
+    let source = data_source(&options.data)?;
     let eras = match options.era {
         Some(era @ 1..=4) => era..=era,
         Some(era) => {
-            return Err(data_error(&format!(
-                "eras.csv: era {era} is outside 1 to 4"
-            )))
+            return Err(path_error(
+                &options.data,
+                format!("eras.csv: era {era} is outside 1 to 4"),
+            ))
         }
         None => 1..=4,
     };
@@ -63,8 +52,7 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
     let mut turnover = String::new();
     let mut config = SimulationConfig::default();
     for era in eras {
-        let db =
-            GameDatabase::load_at_era(&source, era).map_err(|err| data_error(&err.to_string()))?;
+        let db = load_database(&source, &options.data, Some(era))?;
         report_era(&mut out, &mut turnover, &db)?;
         config = db.config;
     }
@@ -74,11 +62,58 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
     out.text.push_str(&turnover);
     report_money(&mut out, &config);
 
-    if let Some(path) = &options.csv {
-        fs::write(path, &out.csv)
-            .map_err(|err| ForecastError::Data(format!("{}: {err}", path.display())))?;
-    }
+    write_csv(options.csv.as_deref(), &out.csv)?;
     Ok(out)
+}
+
+fn data_source(path: &Path) -> Result<FileDataSource, ForecastError> {
+    let source = FileDataSource::new(path.to_owned());
+    for file in [
+        "goods.csv",
+        "recipes.csv",
+        "facilities.csv",
+        "config.csv",
+        "eras.csv",
+    ] {
+        if !source.exists(file) {
+            return Err(path_error(
+                path,
+                format!("required data file '{file}' is missing"),
+            ));
+        }
+    }
+    Ok(source)
+}
+
+fn path_error(path: &Path, error: impl std::fmt::Display) -> ForecastError {
+    ForecastError::Data(format!("{}: {error}", path.display()))
+}
+
+fn load_database(
+    source: &FileDataSource,
+    path: &Path,
+    era: Option<u8>,
+) -> Result<GameDatabase, ForecastError> {
+    let loaded = match era {
+        Some(era) => GameDatabase::load_at_era(source, era),
+        None => GameDatabase::load(source),
+    };
+    loaded.map_err(|err| path_error(path, err))
+}
+
+fn write_csv(path: Option<&Path>, csv: &str) -> Result<(), ForecastError> {
+    if let Some(path) = path {
+        fs::write(path, csv).map_err(|err| path_error(path, err))?;
+    }
+    Ok(())
+}
+
+fn base_demand(db: &GameDatabase) -> Vec<f64> {
+    let mut demand = vec![0.0; db.base_good_count()];
+    for good in &db.goods {
+        demand[good.id.base_index() as usize] += f64::from(good.base_demand);
+    }
+    demand
 }
 
 fn report_era(
@@ -103,10 +138,7 @@ fn report_era(
                 out.warnings += 1;
             }
         }
-        let mut demand = vec![0.0; technology.goods.len()];
-        for good in &db.goods {
-            demand[good.id.base_index() as usize] += f64::from(good.base_demand);
-        }
+        let demand = base_demand(db);
         match turnover_multiplier(&coefficients.a, &demand, &technology.base_price) {
             Ok(multiplier) => writeln!(turnover, "era {era}: {multiplier:.4}x").unwrap(),
             Err(err) => {
@@ -241,5 +273,176 @@ fn report_money(out: &mut CheckOutcome, config: &SimulationConfig) {
             writeln!(out.text, "WARN price index unavailable ({err})").unwrap();
             out.warnings += 1;
         }
+    }
+}
+
+pub struct CompareOptions {
+    pub data: PathBuf,
+    pub actuals: PathBuf,
+    pub era: Option<u8>,
+    pub csv: Option<PathBuf>,
+}
+
+pub struct CompareOutcome {
+    pub text: String,
+    pub csv: String,
+}
+
+pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, ForecastError> {
+    let measurements =
+        fs::read_to_string(&options.actuals).map_err(|err| path_error(&options.actuals, err))?;
+    let actuals = Actuals::parse(&measurements)?;
+    let source = data_source(&options.data)?;
+    let db = load_database(&source, &options.data, options.era)?;
+    let technology = Technology::from_database(&db, true)?;
+    let coefficients = technology.coefficients();
+    let demand = base_demand(&db);
+    let turnover = turnover_multiplier(&coefficients.a, &demand, &technology.base_price);
+    let config = &db.config;
+    let elasticity = |key: &str| {
+        let id = db.try_get_good(key, fes_core::QualityGrade::Mid)?;
+        let good = db.good(id);
+        let necessity = !good.traits.is_luxury
+            && !good.traits.is_semi
+            && demand[id.base_index() as usize] > 0.0;
+        Some(as_float(if necessity {
+            config.necessity_elasticity
+        } else {
+            config.luxury_elasticity
+        }))
+    };
+    let inputs = Inputs {
+        price: &PriceRules::from_config(config),
+        mint: &MintRules::from_config(config),
+        turnover_multiplier: turnover.as_ref().copied().unwrap_or(f64::NAN),
+        elasticity: &elasticity,
+        choke: as_float(config.necessity_choke),
+    };
+    let comparison = compare(&inputs, &actuals);
+    let mut out = CompareOutcome {
+        text: format!("Forecast vs actual (era {})\n", db.era()),
+        csv: "seed,year,scope,metric,key,predicted,actual,error_pct\n".into(),
+    };
+    if let Err(err) = turnover {
+        writeln!(out.text, "velocity prediction unavailable: {err}").unwrap();
+    }
+    report_comparison(&mut out, &comparison);
+    let costs = cost_price(&coefficients, &technology.base_price);
+    report_wages(&mut out.text, &actuals, &technology, costs);
+    write_csv(options.csv.as_deref(), &out.csv)?;
+    Ok(out)
+}
+
+fn report_comparison(out: &mut CompareOutcome, comparison: &Comparison) {
+    let mut metrics = BTreeMap::<&str, Vec<(&Row, f64)>>::new();
+    for row in &comparison.rows {
+        let entries = metrics.entry(&row.metric).or_default();
+        if let Some(error) = row.error_pct {
+            entries.push((row, error));
+        }
+        let error = row
+            .error_pct
+            .map(|error| format!("{error:.6}"))
+            .unwrap_or_default();
+        writeln!(
+            out.csv,
+            "{},{},continent:{},{},{},{:.6},{:.6},{}",
+            row.slot.seed,
+            row.slot.year,
+            row.slot.continent,
+            row.metric,
+            csv_key(&row.key),
+            row.predicted,
+            row.actual,
+            error
+        )
+        .unwrap();
+    }
+    for (metric, mut entries) in metrics {
+        report_metric(&mut out.text, metric, &mut entries);
+    }
+    let summary_value =
+        |value: Option<f64>| value.map_or_else(|| "unavailable".into(), |n| format!("{n:.6}"));
+    writeln!(out.text, "\nv_max: {}", summary_value(comparison.v_max)).unwrap();
+    writeln!(
+        out.text,
+        "cash tightness vs bankruptcy correlation: {}",
+        summary_value(comparison.tightness_bankruptcy_corr)
+    )
+    .unwrap();
+    writeln!(out.text, "skipped: {}", comparison.skipped).unwrap();
+    if !comparison.unknown_goods.is_empty() {
+        writeln!(
+            out.text,
+            "unknown goods: {}",
+            comparison.unknown_goods.join(", ")
+        )
+        .unwrap();
+    }
+}
+
+fn report_metric(text: &mut String, metric: &str, entries: &mut [(&Row, f64)]) {
+    if entries.is_empty() {
+        writeln!(text, "{metric}: mean absolute error unavailable").unwrap();
+        return;
+    }
+    let count = entries.len() as f64;
+    let mean: f64 = entries.iter().map(|(_, error)| error.abs() / count).sum();
+    writeln!(text, "{metric}: mean absolute error {mean:.2}%").unwrap();
+    entries.sort_by(|(_, left), (_, right)| right.abs().total_cmp(&left.abs()));
+    for (row, error) in entries.iter().take(10) {
+        let key = if row.key.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", row.key)
+        };
+        writeln!(text, "  seed {}, year {}, continent {}{key}: predicted {:.6}, actual {:.6}, error {error:+.2}%",
+            row.slot.seed, row.slot.year, row.slot.continent, row.predicted, row.actual).unwrap();
+    }
+}
+
+fn report_wages(
+    text: &mut String,
+    actuals: &Actuals,
+    technology: &Technology,
+    costs: Result<Vec<f64>, ForecastError>,
+) {
+    text.push_str("\nWage-adjusted costs\n");
+    let (wage_bill, output_value) = actuals
+        .slots()
+        .into_iter()
+        .filter_map(|slot| {
+            Some((
+                actuals.value(&slot, "wage_bill")?,
+                actuals.value(&slot, "output_value")?,
+            ))
+        })
+        .fold((0.0, 0.0), |(wages, output), (w, o)| {
+            (wages + w, output + o)
+        });
+    let share = wage_bill / output_value;
+    if output_value <= 0.0 || !share.is_finite() {
+        text.push_str("wage share: unavailable\n");
+        return;
+    }
+    writeln!(text, "wage share: {:.2}%", share * 100.0).unwrap();
+    let Ok(mut costs) = costs else {
+        text.push_str("wage-adjusted costs unavailable for this production chain\n");
+        return;
+    };
+    for (cost, &base) in costs.iter_mut().zip(&technology.base_price) {
+        *cost += share * base;
+    }
+    for margin in margins(&costs, &technology.base_price)
+        .into_iter()
+        .filter(|m| m.cost > m.base_price)
+    {
+        let good = &technology.goods[margin.good];
+        writeln!(
+            text,
+            "  {good}: adjusted cost {:.2}, base price {:.2}",
+            margin.cost, margin.base_price
+        )
+        .unwrap();
     }
 }

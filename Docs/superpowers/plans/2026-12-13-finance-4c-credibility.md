@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Read `AGENTS.md` and `Docs/superpowers/agent-rules.md` first.
 
-**Goal:** Give each nation a credibility, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, and report all of it in the newspaper.
+**Goal:** Give each nation a credibility, press nations with emergencies they must pay for, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, and report all of it in the newspaper.
 
 **Architecture:** A new component `Credibility` holds per-nation credibility, fineness and fiscal history and per-continent standard coin, quality and counters. The yearly steps run inside 4b's `CoinageSystem` in the fixed order of spec D0; a small year-end system takes the fiscal snapshot in the last week. Formulas are pure functions in one file, tested without a world. Hoards are two new account kinds plus a hoarded column in 4b's coin ledger.
 
@@ -16,7 +16,7 @@
 - Only the mint creates coins (DEC-061). Extra pieces of a remint are `transfer(world, Account::Genesis, Account::BankReserve(nation), extra, TransferKind::Mint)`. Recoinage and hoard moves create none.
 - Standard-fineness minting happens only into room on the path. Coin supply = start supply + standard coins minted + extra pieces, every year.
 - No rule takes coins out of a wallet without a journal transfer its owner's rule asked for; a recoinage changes no wallet.
-- State bond rules and the shipped `credit.state_debt_permille` (300) are not changed.
+- State bond rules change only by spec T1 (targets and limits on the path target) and X3 (a sale for the emergency bill). The shipped `credit.state_debt_permille` (300) is not changed.
 - No lobby or command on debasement or recoinage.
 - Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
 - Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 7. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
@@ -42,6 +42,7 @@
 | `engine/fes-sim/src/economy/credibility.rs` (new) | `Credibility` component and its save section |
 | `engine/fes-sim/src/economy/credibility_math.rs` (new) | Pure formulas listed in Task 1 and later tasks |
 | `engine/fes-sim/src/economy/fiscal_year.rs` (new) | `FiscalYearEndSystem`: the year-end snapshot (V0, V2) |
+| `engine/fes-sim/src/economy/emergency.rs` (new) | Emergencies: start, weekly bill, sources of payment (X1–X6) |
 | `engine/fes-sim/src/economy/debasement.rs` (new) | Decision (D1), minting at lower fineness (D2), reminting (D3) |
 | `engine/fes-sim/src/economy/standard_coin.rs` (new) | Standard coin, quality, premiums (S1–S5) |
 | `engine/fes-sim/src/economy/hoards.rs` (new) | Hoard accounts, households' rule, ledger moves (H1–H4, H7) |
@@ -49,10 +50,10 @@
 | `engine/fes-sim/src/commands/hoard.rs` (new) | The player's two commands (H5) |
 | `economy/coinage.rs`, `coinage_system.rs` | Hoarded column, counters, the yearly order D0 |
 | `economy/currency.rs` | `update_rates` takes quality (S4) |
-| `agents/credit_system.rs` | Bond spread (V5) |
+| `agents/credit_system.rs`, `agents/money_ledger.rs` | Bond spread (V5); targets and limits on the path target (T1); the emergency bond sale (X3) |
 | `agents/finance_system.rs` | Hoards left out of the published money total (H1) |
 | `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs` | Two account kinds |
-| `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | Four article kinds (N1, N2) |
+| `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | Six article kinds (N1, N2) |
 | `views.rs`, `stats/publications.rs` | Figures of spec section 6 |
 | `engine/fes-sim/tests/credibility_*.rs`, `tests/common/credibility.rs` (new) | Tests named per task |
 
@@ -75,6 +76,11 @@ Config keys (all [Draft]):
 | `hoard.release_years` | 2 | H4 |
 | `hoard.fee_permille` | 10 | H5 |
 | `hoard.bank_share_permille` | 100 | H5 |
+| `hoard.risk_permille` | 100 | H5 |
+| `hoard.risk_debt_permille` | 800 | H5 |
+| `emergency.chance_permille` | 50 | X1 |
+| `emergency.years` | 3 | X1 |
+| `emergency.cost_permille` | 300 | X2 |
 | `recoin.sound_years` | 2 | R1 |
 | `recoin.min_cover_permille` | 250 | R1 |
 | `recoin.restored_permille` | 700 | R5 |
@@ -89,11 +95,15 @@ pub struct Credibility {
     pub fineness: Vec<i32>,            // current minting fineness, permille
     pub deficit_years: Vec<i32>, pub sound_years: Vec<i32>, pub clean_years: Vec<i32>,
     pub recoining: Vec<u8>,
+    pub emergency_kind: Vec<u8>,       // 0 none, 1 war, 2 disaster
+    pub emergency_weeks_left: Vec<i32>,
+    pub behind_at_year_end: Vec<u8>,   // V2a
     pub year_end_excess: Vec<i64>, pub year_end_target: Vec<i64>, pub year_end_debt_ratio: Vec<Fx>, // the snapshot
     pub remint_gain: Vec<i64>, pub recoin_metal: Vec<i64>,   // cumulative, for statistics
     // per continent
     pub standard_issuer: Vec<i32>, pub standard_fineness: Vec<i32>,
     pub quality: Vec<Fx>,
+    pub risk_markup: Vec<u8>,          // H5, fixed for the year
     pub start_supply: Vec<i64>, pub standard_minted: Vec<i64>, pub extra_pieces: Vec<i64>,
 }
 impl Credibility { pub fn of(&self, nation: usize) -> Fx; /* base + bonus */ }
@@ -125,7 +135,7 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 
 ### Task 1: Credibility, the value function and the bond spread
 
-Spec: V0–V5.
+Spec: V0–V5, V2a, T1.
 
 **Files:**
 - Create: `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/fiscal_year.rs`
@@ -137,7 +147,7 @@ Spec: V0–V5.
 
 ```rust
 // credibility_math.rs
-pub fn fiscal_score(debt_ratio: Fx, deficit_years: i32) -> Fx;            // 1 − ½·debt_ratio.min(1) − ½·deficit_years.min(4)/4
+pub fn fiscal_score(debt_ratio: Fx, deficit_years: i32, behind: bool) -> Fx;   // 0 when behind (V2a); else 1 − ½·debt_ratio.min(1) − ½·deficit_years.min(4)/4
 pub fn base_target(score: Fx, fineness: i32, standard: i32) -> Fx;        // score × fineness/standard
 pub fn step_base(base: Fx, target: Fx, rise: Fx, fall: Fx) -> Fx;         // toward target, capped each way
 pub fn bond_spread(credibility: Fx, spread: Fx) -> Fx;                    // (1 − credibility).max(0) × spread, in yearly rate
@@ -150,15 +160,17 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 ```
 
 - The snapshot stores the wallet's excess and target and the debt ratio (face of the nation's state bonds ÷ its limit, 0 when the limit is 0). `update_credibility` raises `deficit_years` when `year_end_excess < 0`, else sets it to 0 and raises `sound_years`.
+- T1: `state_excess` (wallet target), `state_room` (debt limit) and the bill floor read `Coinage::path_target[continent]` where they read `coin_supply[continent]` today. The snapshot also stores `behind_at_year_end` from `state_behind`; V2a sets the bonus to 0.
 - `service_bond` accrues `(state_bond_interest + bond_spread(credibility of the issuer)) × face / 52` on state bond rows only.
 
 - [ ] **Step 1: Write the failing pure tests** (`tests/credibility_math.rs`)
 
 ```rust
-#[test] fn sound_nation_scores_one()        { assert_eq!(fiscal_score(Fx::ZERO, 0), Fx::ONE); }
-#[test] fn worst_nation_scores_zero()       { assert_eq!(fiscal_score(Fx::ONE, 4), Fx::ZERO); }
-#[test] fn score_mixes_debt_and_deficits()  { assert_eq!(fiscal_score(Fx::from_permille(900), 2), Fx::from_permille(300)); }
-#[test] fn deficits_beyond_four_count_as_four() { assert_eq!(fiscal_score(Fx::ZERO, 9), Fx::from_permille(500)); }
+#[test] fn sound_nation_scores_one()        { assert_eq!(fiscal_score(Fx::ZERO, 0, false), Fx::ONE); }
+#[test] fn worst_nation_scores_zero()       { assert_eq!(fiscal_score(Fx::ONE, 4, false), Fx::ZERO); }
+#[test] fn score_mixes_debt_and_deficits()  { assert_eq!(fiscal_score(Fx::from_permille(900), 2, false), Fx::from_permille(300)); }
+#[test] fn deficits_beyond_four_count_as_four() { assert_eq!(fiscal_score(Fx::ZERO, 9, false), Fx::from_permille(500)); }
+#[test] fn a_nation_behind_scores_zero()    { assert_eq!(fiscal_score(Fx::ZERO, 0, true), Fx::ZERO); }
 #[test] fn target_scales_with_fineness()    { assert_eq!(base_target(Fx::ONE, 900, 1000), Fx::from_permille(900)); }
 #[test] fn base_falls_fast()                { assert_eq!(step_base(Fx::ONE, Fx::from_permille(270), Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(800)); }
 #[test] fn base_rises_slowly()              { assert_eq!(step_base(Fx::from_permille(500), Fx::ONE, Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(520)); }
@@ -178,6 +190,8 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 #[test] fn coin_value_is_fineness_times_credibility()           // fineness 900, base 0.8 → 0.72
 #[test] fn bond_interest_carries_the_spread()                   // face 5200, base 0.5: weekly accrual 9 (4% + 5 points)
 #[test] fn company_bonds_carry_no_spread()
+#[test] fn targets_follow_the_path_not_the_supply()             // coin_supply raised by 10% in set-up, path unchanged: state_excess and state_room of every nation unchanged
+#[test] fn missed_payment_zeroes_score_and_bonus()              // state_behind at the year's end: target 0, base falls by 0.2, bonus 0
 #[test] fn credibility_is_saved_and_loaded()
 ```
 
@@ -200,7 +214,7 @@ Spec: S1–S5.
 pub fn quality(rows: &[(i64 /*circulating*/, Fx /*value*/)]) -> Fx;   // weighted average; Fx::ONE when no coins circulate
 pub fn premium(value: Fx, quality: Fx) -> Fx;                          // (value / quality).max(Fx::ONE)
 // standard_coin.rs
-pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3; last minting step of the year (S3a); publishes StandardCoinChanged
+pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3 and the risk mark-up flag of H5; last minting step of the year (S3a); publishes StandardCoinChanged
 pub struct StandardCoinChanged { pub continent: i32, pub issuer: i32, pub fineness: i32, pub year: i32 }
 // currency.rs
 pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // effective index = price_index / quality; rate = average(effective) / effective
@@ -222,6 +236,60 @@ pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // effect
 ```
 
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report. Commit.
+
+### Task 2A: Emergency spending
+
+Spec: X1–X6.
+
+**Files:**
+- Create: `economy/emergency.rs`
+- Modify: `economy/coinage_system.rs` (the yearly draw), `agents/credit_system.rs` (the sale), `agents/state_spending.rs` (order), system registration, config files, `tests/common/credibility.rs`
+- Test: `tests/credibility_emergency.rs`
+
+**Interfaces:**
+- Produces:
+
+```rust
+// emergency.rs
+pub const EMERGENCY_STREAM: &str = "economy.emergency";
+pub fn weekly_bill(target: i64, cost: Fx) -> i64;                              // target × cost / 52, rounded down
+pub fn split_bill(bill: i64, excess: i64, room: i64, wallet: i64) -> (i64, i64, i64, i64);
+//   (from excess, from bonds, from the wallet under target, dropped); excess and room are taken as max(_, 0);
+//   from wallet <= wallet − from excess; the four parts sum to bill
+pub fn draw_emergencies(world: &mut WorldState, config: &SimulationConfig, year: i32);   // X1, at the new year before credibility; publishes EmergencyStarted
+pub fn pay_emergency_bills(...);                                               // X2–X4, weekly, before ordinary state spending; publishes EmergencyEnded when weeks_left reaches 0
+pub struct EmergencyStarted { pub nation: i32, pub kind: u8, pub year: i32 }
+pub struct EmergencyEnded { pub nation: i32, pub kind: u8, pub year: i32 }
+// tests/common/credibility.rs
+pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       // test set-up: sets kind 1 and weeks_left
+```
+
+- The bond part is raised by the call `sell_state_bonds` uses (`raise` into `BankReserve(nation)`); what the offer does not raise falls to the wallet part. When sales are blocked (credit crunch, `state_behind`) room counts as 0. All three paid parts leave by `transfer_to_nation_town_wages`.
+- Statistics per nation: bill paid from excess, from bonds, from the wallet, and dropped (cumulative).
+
+- [ ] **Step 1: Write the failing tests**
+
+```rust
+#[test] fn bill_examples()               { assert_eq!(weekly_bill(52_000, Fx::from_permille(300)), 300); }
+#[test] fn split_examples() {
+    assert_eq!(split_bill(300, 500, 0, 900), (300, 0, 0, 0));
+    assert_eq!(split_bill(300, 100, 500, 900), (100, 200, 0, 0));
+    assert_eq!(split_bill(300, 100, 50, 900), (100, 50, 150, 0));
+    assert_eq!(split_bill(300, -40, 0, 120), (0, 0, 120, 180));
+    assert_eq!(split_bill(300, 0, 0, 0), (0, 0, 0, 300));
+}
+#[test] fn rich_nation_pays_from_excess_and_sells_no_bond()
+#[test] fn bonds_are_sold_before_the_wallet_goes_under_target()
+#[test] fn blocked_sale_sends_the_bill_to_the_wallet()        // state_behind set: bonds part 0
+#[test] fn bill_reaches_the_towns_and_conserves_coins()       // towns' wage cash rises by what was paid; assert_conserved
+#[test] fn emergency_ends_after_its_weeks_and_publishes_both_events()
+#[test] fn no_second_emergency_while_one_lasts()
+#[test] fn draws_use_their_own_stream()                       // same seed, emergency.chance 0 vs 50: every other stream's draws identical for the first year
+#[test] fn sound_nation_survives_an_emergency_without_debasing()   // full wallet, no debt, 3 years: fineness stays 1000 (uses Task 3 once built; until then asserts deficit_years == 0)
+#[test] fn poor_nation_reaches_deficit_years_and_full_debt()  // start_emergency with an empty wallet: after 2 years deficit_years == 2 and its state debt is higher than at the start
+```
+
+- [ ] **Step 2–4:** Fail, implement, gates and bench, report (with how often an emergency starts in 30 years on seeds 1, 2, 3). Commit.
 
 ### Task 3: Debasement and reminting
 
@@ -247,7 +315,7 @@ pub fn remint(world: &mut WorldState, config: &SimulationConfig, year: i32);    
 pub struct Debased { pub nation: i32, pub old_fineness: i32, pub new_fineness: i32, pub year: i32 }
 // tests/common/credibility.rs
 pub fn assert_supply_accounts(sim: &Simulation, what: &str);  // D4: supply == start + standard_minted + extra_pieces, per continent
-pub fn press_nation(sim: &mut Simulation, nation: usize);     // test set-up: empties the wallet and fills the bond limit, for D1
+pub fn press_nation(sim: &mut Simulation, nation: usize);     // test set-up: empties the wallet and calls start_emergency (Task 2A) for 3 years
 ```
 
 - `CoinageSystem` runs the yearly steps in the order of D0. 4b's minting adds to `standard_minted`; a nation below standard fineness spends metal worth `metal_value_for(share, fineness, standard)` for its share (D2). 4b's `assert_on_or_under_path` is replaced in the long tests by `assert_supply_accounts` plus "standard minting only into room".
@@ -286,7 +354,7 @@ Spec: H1–H6. May split: households (Codex) and the player's commands (Claude);
 ```rust
 // hoards.rs
 pub fn idle_money(world: &WorldState, config: &SimulationConfig, node: i32) -> i64;      // (households' cash − bond_keep_weeks × desired).max(0)
-pub fn household_hoarding(world: &mut WorldState, config: &SimulationConfig);            // H2–H4, last yearly step (D0)
+pub fn household_hoarding(world: &mut WorldState, config: &SimulationConfig);            // H2–H4, weekly, before the households' time-deposit and fund placing of 4a
 pub fn hoard_in(world: &mut WorldState, from: Account, to: Account, continent: i32, row: (i32, i32), coins: i64) -> i64;  // journal transfer + ledger_hoarded += ; capped by the row's circulating coins
 pub fn hoard_out(world: &mut WorldState, from: Account, to: Account, continent: i32, row: (i32, i32), coins: i64) -> i64;
 pub struct PlayerHoards { continent: Vec<i32>, issuer: Vec<i32>, fineness: Vec<i32>, coins: Vec<i64> }   // "economy.player_hoards", version 1
@@ -298,7 +366,7 @@ PlayerCommand::SellHoard { bank: i32, issuer: i32, fineness: i32, coins: i64 }
 pub fn assert_hoard_identity(sim: &Simulation, what: &str);   // H1a: per continent Σ ledger_hoarded == Σ hoard account balances == Σ holdings
 ```
 
-- `BuyHoard` at a trade-bank branch on the player's node: price = coins × premium (fixed for the year), fee = price × fee permille; refused whole when the row's circulating coins < coins, when coins > `hoard.bank_share_permille` of the bank's free capital less what it sold this week, or when the player cannot pay. Transfers: `Player → Group(bank)` price + fee; then `hoard_in(Group(bank) → PlayerHoard)`.
+- `BuyHoard` at a trade-bank branch on the player's node: price = coins × premium × (1 + risk mark-up when `risk_markup[continent]` is set), both fixed for the year; fee = price × fee permille; refused whole when the row's circulating coins < coins, when coins > `hoard.bank_share_permille` of the bank's free capital less what it sold this week, or when the player cannot pay. Transfers: `Player → Group(bank)` price + fee; then `hoard_in(Group(bank) → PlayerHoard)`.
 - `SellHoard`: refused whole when the bank's free capital < payout. Transfers: `hoard_out(PlayerHoard → Group(bank))`; then `Group(bank) → Player` coins × premium − fee.
 - `MoneyTotals::recompute` skips both hoard accounts; `continent_money` (conservation) counts them.
 
@@ -306,6 +374,8 @@ pub fn assert_hoard_identity(sim: &Simulation, what: &str);   // H1a: per contin
 
 ```rust
 #[test] fn households_hoard_when_quality_is_low()          // idle 1000, quality 0.9, 500‰ → 50 moved to HouseholdHoard(node)
+#[test] fn hoarding_runs_before_deposits_and_funds()       // same week: time-deposit and fund placing see idle money less the hoarded part
+#[test] fn hoarding_lowers_new_lending_money()             // quality 0.8 vs 1.0, one year: term-bucket inflow from households is lower
 #[test] fn no_hoarding_at_full_quality()
 #[test] fn best_rows_are_hoarded_first()
 #[test] fn hoard_never_exceeds_a_rows_circulating_coins()
@@ -314,6 +384,8 @@ pub fn assert_hoard_identity(sim: &Simulation, what: &str);   // H1a: per contin
 #[test] fn hoards_are_conserved_but_not_published()        // assert_conserved; published money total falls by the hoarded amount
 #[test] fn hoard_identity_holds_every_turn()               // 10 years with a pressed nation
 #[test] fn player_buys_standard_coin_at_the_premium()      // premium 1.111, 900 coins, fee 10‰: pays 999 + 9; PlayerHoard +900, row hoarded +900
+#[test] fn near_debasement_adds_the_risk_markup()          // a nation with a deficit year, debt ratio 0.8, fineness 1000: buy price × 1.1, sell price unchanged
+#[test] fn no_markup_when_nobody_can_debase()              // the only pressed nation is at the lowest fineness: no mark-up
 #[test] fn buy_and_sell_in_one_year_loses_two_fees()
 #[test] fn hoard_keeps_value_through_a_debasement()        // bought at premium 1.0; after a debasement the sale pays more than was paid
 #[test] fn refused_trade_moves_nothing()                   // bank capital 0: SellHoard → Err, PlayerHoard and ledger unchanged
@@ -377,7 +449,7 @@ Spec: N1, N2, 6.
 
 **Interfaces:**
 - Produces:
-  - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, appended after the existing kinds so saved numbers keep their meaning. Sentiment: negative, positive, positive, neutral. `Article` gains `nation: Option<i32>`; the four kinds set it (the issuer for a standard change), other kinds leave it `None`.
+  - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`, appended after the existing kinds so saved numbers keep their meaning. Sentiment: negative, positive, positive, neutral, negative, positive. `Article` gains `nation: Option<i32>`; the six kinds set it (the issuer for a standard change), other kinds leave it `None`.
   - `CredibilityView { nations: Vec<NationCredibility>, continents: Vec<ContinentMoney>, player_hoards: Vec<HoardRow> }` with the figures of spec section 6; `HoardRow` carries coins, the year's premium and the value at it.
   - Published each year: the per-nation and per-continent figures of spec section 6.
   - `coinage_report` fills its Task 0 zero columns: credibility, fineness, extra pieces, hoards, standard coin, quality.
@@ -396,9 +468,9 @@ Spec: 7.
 - Create: `.superpowers/sdd/plan4c/measurement.md` (+ `.ko.md` for the user), `engine/fes-sim/tests/credibility_long.rs`
 
 - [ ] **Step 1:** `tests/credibility_long.rs`: 30 years, seeds 1, 2, 3; every turn `assert_conserved`, 4b's `assert_ledger_matches_supply`, `assert_hoard_identity`; every new year `assert_supply_accounts` and 4b's `assert_metal_identity`. It must pass before the rest of this task.
-- [ ] **Step 2:** Run `coinage_report` and 4a's `finance_report` on the three seeds, unscripted. Write `measurement.md` beside the Task 0 baseline: debasements and recoinages per seed and nation; inflation, quality and exchange rates around each; years a continent's standard minting stood still; households' hoards; trade banks' gain or loss on hoard trades; state bond spreads paid. Observations, not pass marks.
+- [ ] **Step 2:** Run `coinage_report` and 4a's `finance_report` on the three seeds, unscripted. Write `measurement.md` beside the Task 0 baseline: emergencies, debasements and recoinages per seed and nation, and emergencies that ended without a debasement; the fall in households' time-deposit and fund placing while they hoard; inflation, quality and exchange rates around each; years a continent's standard minting stood still; households' hoards; trade banks' gain or loss on hoard trades; state bond spreads paid. Observations, not pass marks.
 - [ ] **Step 3: User gate.** The Planner takes the measurement to the user with any proposed change of a [Draft] value or of `credit.state_debt_permille`. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`); list every file and the reason.
-- [ ] **Step 5:** Write the new decision for 4c (DEC number after 4b's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (two sections, two account kinds, four article kinds, eighteen keys) and the CHANGELOG.
+- [ ] **Step 5:** Write the new decision for 4c (DEC number after 4b's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (new sections, two account kinds, six article kinds, twenty-three keys) and the CHANGELOG.
 - [ ] **Step 6:** Full gates of agent rules section 4, bench, Copilot's pre-push gate. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Plan 2 baseline list (6 tests, 81 Clippy errors) with the user.
 - [ ] **Step 7:** Commit. Push only with the user's yes.

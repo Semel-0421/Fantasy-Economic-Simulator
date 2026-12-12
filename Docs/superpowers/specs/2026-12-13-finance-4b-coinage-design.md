@@ -94,7 +94,7 @@ Anti-goals
 - The price index follows the published money total (DEC-062); the rate between continents follows the price indices (DEC-030).
 - Exchange only at an international bank (DEC-031), its fee and its reserve rule.
 - 4a's rules. The state's wallet excess, which sets policy loans, now rises with the nation's own mint instead of an even share.
-- **[Proposal]** The per-nation targets that use an even share of the coin supply (the wallet target behind the excess, the state debt limit, the bill floor) keep using it. A nation that mints less than its neighbours therefore has less excess. The measurement report shows how far nations drift apart; a change of these targets is a decision for after that report.
+- **[Proposal]** The per-nation targets that use an even share of the coin supply (the wallet target behind the excess, the state debt limit, the bill floor) keep using it. A nation that mints less than its neighbours therefore has less excess. The measurement report shows how far nations drift apart; a change of these targets is a decision for after that report. (4c T1 moves them to the path target.)
 
 ## 6. Statistics and views
 
@@ -106,7 +106,7 @@ Anti-goals
 ## 7. What done looks like
 
 - 30-year runs on seeds 1, 2, 3: K4, L2 and M4 hold at every check; coin conservation holds every turn.
-- A report beside 4a's measurement: per continent and year, the path, the supply, bullion by nation, and the first year in which a continent ends under its path; inflation and the state wallets before and after 4b. Observations, not pass marks.
+- A report beside 4a's measurement: per continent and year, the path, the supply, bullion by nation, and the first year in which a continent ends under its path; inflation and the state wallets before and after 4b; and, added by the design review of 2026-12-13 **[User]**, the yearly growth of real output (goods produced, valued at the first year's prices) beside k, since the k% rule is meant to match money growth to real growth. Observations, not pass marks.
 - k and the endowment spread are tuned only with the user's approval after that report.
 - A new GDD decision records 4b and amends DEC-042 (mint distribution), DEC-058 and DEC-060 (minting lobby).
 

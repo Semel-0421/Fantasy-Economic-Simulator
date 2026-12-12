@@ -278,7 +278,7 @@ pub struct CoinageView {
 - 생성: `.superpowers/sdd/plan4b/measurement.md` (+ 사용자용 `.ko.md`), `engine/fes-sim/tests/coinage_long.rs`
 
 - [ ] **1단계:** `tests/coinage_long.rs`: 30년, 시드 1, 2, 3; 매 턴 `assert_conserved`, `assert_ledger_matches_supply`, `assert_on_or_under_path`; 매 새해 `assert_metal_identity`. 이 작업의 나머지에 앞서 통과해야 한다.
-- [ ] **2단계:** 세 시드에서 `coinage_report`와 4a의 `finance_report`를 실행한다. 작업 0의 기준선 옆에 `measurement.md`를 쓴다: 연도별 경로와 공급량, 국가별 비축 금속, 경로 아래로 처음 내려간 해, 인플레이션, 각 국가의 지갑과 지갑 초과분(국가들이 서로 얼마나 벌어지는지). 합격선이 아니라 관찰 기록이다.
+- [ ] **2단계:** 세 시드에서 `coinage_report`와 4a의 `finance_report`를 실행한다. 작업 0의 기준선 옆에 `measurement.md`를 쓴다: 연도별 경로와 공급량, 국가별 비축 금속, 경로 아래로 처음 내려간 해, 인플레이션, 각 국가의 지갑과 지갑 초과분(국가들이 서로 얼마나 벌어지는지), k 옆에 실질 생산(생산한 상품을 1년차 가격으로 평가)의 연간 증가율(`coinage_report`에 이 열이 더해진다). 합격선이 아니라 관찰 기록이다.
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를 사용자에게 가져가고, k, 매장량 분산(endowment spread), 명세 5.6의 균등 몫 목표에 대한 변경안이 있으면 함께 제시한다. 사용자가 승인한 것만 적용하며, 바뀐 뒤에는 1단계와 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 목록으로 적는다.
 - [ ] **5단계:** 4b의 새 결정(4a 다음 DEC 번호)을 쓰고, k와 분산에 [초안]을 붙인다. DEC-042의 주조 분배와 DEC-058, DEC-060의 주조 관련 부분은 대체됨으로 표시한다. 시스템 문서 둘, 데이터 형식(새 섹션, 키 셋, 삭제된 정책 종류), CHANGELOG를 갱신한다.

@@ -12,7 +12,7 @@ use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::labor_market::LaborMarketSystem;
 use fes_sim::agents::merchants::capital_start;
-use fes_sim::agents::roads::RoadLost;
+use fes_sim::agents::roads::{RoadLost, RoadSystem};
 use fes_sim::agents::{AgentTable, BankState, LaborState, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
@@ -152,7 +152,7 @@ fn city_nation(sim: &Simulation) -> usize {
 
 #[test]
 fn nation_roads_are_kept_from_the_reserve_or_decay() {
-    let mut sim = build_sample(ROADS_ONLY);
+    let mut sim = build_sample(&[]);
     let config = sim.context().services.database.config.clone();
     let nation = city_nation(&sim);
     let roads = sim.world().get::<RoadState>();
@@ -162,18 +162,19 @@ fn nation_roads_are_kept_from_the_reserve_or_decay() {
     assert_eq!(4, own);
 
     let reserve = sim.world().get::<BankState>().reserve[nation];
-    sim.step().expect("step");
+    RoadSystem.execute(sim.context_mut()).expect("roads");
     let after = sim.world().get::<BankState>().reserve[nation];
     assert_eq!(reserve - own * config.road_upkeep, after);
 
     let paved = route(&sim, "aur_n1_r1_c1", "aur_n1_r1_c2");
     sim.context_mut().world.get_mut::<BankState>().reserve[nation] = 0;
-    sim.step().expect("step");
+    RoadSystem.execute(sim.context_mut()).expect("roads");
     let condition = sim.world().get::<RoadState>().condition[paved];
     assert_eq!(MAX_CONDITION - config.road_decay_permille, condition);
 
     sim.context_mut().world.get_mut::<RoadState>().condition[paved] = config.road_decay_permille;
-    sim.step().expect("step");
+    RoadSystem.execute(sim.context_mut()).expect("roads");
+    sim.context_mut().dispatch_events().expect("road loss event");
     let roads = sim.world().get::<RoadState>();
     assert_eq!(0, roads.condition[paved]);
     assert_eq!(NO_OWNER, roads.owner[paved]);

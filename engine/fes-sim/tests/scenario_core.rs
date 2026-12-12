@@ -7,7 +7,8 @@ use fes_sim::agents::orders::MerchantTripStats;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
-use fes_sim::scenario::ScenarioRules;
+use fes_sim::economy::MarketStore;
+use fes_sim::scenario::{Opening, ScenarioRules};
 use fes_sim::world::RouteTable;
 use fes_sim::{Simulation, SimulationBuilder};
 
@@ -84,12 +85,24 @@ fn statement_ties_to_the_coin_change() {
     let mut sim = build(true);
     sim.step().expect("step");
     let good = first_buyable(&mut sim);
+    let node = sim.world().get::<PlayerState>().node;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node as usize, good)
+        .unwrap();
+    // A one-coin offer needs no noble premium on the funded opening bid.
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 1;
+    common::set_market_offer(&mut sim, cell, 3);
+    sim.context_mut()
+        .services
+        .get_mut::<ScenarioRules>()
+        .opening = Opening::Waiting;
     sim.queue(Box::new(BuyGoods {
         good,
         quantity: 3,
         pay_from_deposit: false,
     }));
-    let node = sim.context().world.get::<PlayerState>().node;
     let routes = sim.context().services.get::<RouteTable>();
     let route = routes.route_index[routes.out_start[node as usize] as usize] as usize;
     let destination = routes.to[route];

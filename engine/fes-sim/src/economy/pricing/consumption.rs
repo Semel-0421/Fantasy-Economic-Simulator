@@ -2,6 +2,7 @@
 //! every turn and by C# `ConsumptionJob` for the others (ported as a plain loop over markets in
 //! order).
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
+use super::foreign::MarketExchange;
 use crate::economy::markets::MODIFIER_TARGETS;
 use crate::economy::{HouseholdCash, MarketStore};
 use fes_core::Fx;
@@ -19,8 +20,6 @@ pub struct Scratch<'a> {
     pub need_memory_weeks: i32,
     /// Per node: level.
     pub level: &'a [u8],
-    pub account_world: &'a crate::world::WorldState,
-    pub continents: &'a [i32],
     /// Per node: currency price index of its continent (raw Q16).
     pub anchor_mul: Vec<i64>,
     pub necessity_weight: Vec<i64>,
@@ -41,6 +40,7 @@ pub struct Scratch<'a> {
 
 /// The mutable state a pricing job works on.
 pub struct Books<'a> {
+    pub(super) fx: MarketExchange<'a>,
     pub markets: &'a mut MarketStore,
     pub cash: &'a mut HouseholdCash,
     pub necessity_wanted: &'a mut [i64],
@@ -59,18 +59,16 @@ pub struct Tally {
 }
 
 impl Scratch<'_> {
-    fn offered(
-        &self,
+    fn domestic_offer(
+        fx: &MarketExchange<'_>,
         m: &MarketStore,
         cell: usize,
         buyer: crate::stats::Account,
-        market: usize,
     ) -> i64 {
-        i64::from(m.eligible_owned_units(cell, buyer, |owner| self.can_pay(market, owner)))
-    }
-
-    pub(super) fn can_pay(&self, buyer_node: usize, owner: crate::stats::Account) -> bool {
-        self.continents[buyer_node] == self.continents[owner.node(self.account_world) as usize]
+        i64::from(m.eligible_owned_units(cell, buyer, |owner| {
+            fx.pair(m.market_for_cell(cell), owner)
+                .is_some_and(|(from, to)| from == to)
+        }))
     }
 
     fn modifier_base(&self, market: usize, good: usize, markets: &MarketStore) -> usize {
@@ -103,8 +101,19 @@ impl Scratch<'_> {
 
     /// What the markets above `market` could deliver of `want` units of `good` now, nearest
     /// first, each as far as it holds: `(units, value at those markets' prices)`.
-    pub fn reach_offer(&self, m: &MarketStore, market: usize, good: i32, want: i64) -> (i64, i64) {
+    fn reach_offer(
+        &self,
+        fx: &MarketExchange<'_>,
+        m: &MarketStore,
+        market: usize,
+        good: i32,
+        want: i64,
+        domestic_only: bool,
+    ) -> (i64, i64) {
         let (mut units, mut value) = (0i64, 0i64);
+        let buyer =
+            crate::stats::Account::Households(fx.world.household_account_node(market as i32));
+        let mut supply = (!domestic_only && fx.has_foreign()).then(|| fx.supply_budget());
         for &a in self.ancestors(market) {
             if units == want {
                 break;
@@ -112,14 +121,51 @@ impl Scratch<'_> {
             let Some(cell) = m.try_find_cell(a as usize, good) else {
                 continue;
             };
-            let buyer = crate::stats::Account::Households(
-                self.account_world.household_account_node(market as i32),
-            );
-            let take = (want - units).min(self.offered(m, cell, buyer, market));
+            let take = if let Some(supply) = &mut supply {
+                fx.quote_stock(
+                    m,
+                    cell,
+                    buyer,
+                    MarketStore::clamp_to_non_negative_int(want - units),
+                    supply,
+                )
+            } else {
+                Self::domestic_offer(fx, m, cell, buyer).min(want - units)
+            };
             units += take;
             value += take.wrapping_mul(i64::from(m.price[cell]));
         }
         (units, value)
+    }
+
+    fn wish(
+        &self,
+        market: usize,
+        good: usize,
+        price: i32,
+        value_mul: i64,
+        m: &MarketStore,
+        curve: &mut CurveMemo,
+    ) -> super::demand::WeeklyWish {
+        let k = self.modifier_base(market, good, m);
+        let level = usize::from(self.level[market]);
+        let (weekly_base, anchor) = cell_base(
+            m.good_base_demand[good],
+            m.good_base_price[good],
+            self.level_weight[level],
+            self.modifier_mul[k + TARGET_DEMAND],
+            value_mul,
+        );
+        weekly_memo(
+            &self.demand,
+            curve,
+            weekly_base,
+            price,
+            anchor,
+            self.good_luxury_share[good],
+            self.necessity_weight[market],
+            self.luxury_weight[market],
+        )
     }
 
     /// Accumulate market wishes; only goods already eaten are fulfilled here.
@@ -134,31 +180,12 @@ impl Scratch<'_> {
         let m = &mut *b.markets;
         let cash = &mut *b.cash;
         let good = m.cell_good[c] as usize;
-        let k = self.modifier_base(market, good, m);
-        let level = usize::from(self.level[market]);
-        let (weekly_base, anchor) = cell_base(
-            m.good_base_demand[good],
-            m.good_base_price[good],
-            self.level_weight[level],
-            self.modifier_mul[k + TARGET_DEMAND],
-            value_mul,
-        );
         let price = m.price[c];
-        let wish = weekly_memo(
-            &self.demand,
-            b.curve,
-            weekly_base,
-            price,
-            anchor,
-            self.good_luxury_share[good],
-            self.necessity_weight[market],
-            self.luxury_weight[market],
-        );
+        let wish = self.wish(market, good, price, value_mul, m, b.curve);
         let home = i64::from(cash.home_grown[c]).min(wish.met);
         cash.home_grown[c] -= home as i32;
-        let buyer = crate::stats::Account::Households(
-            self.account_world.household_account_node(market as i32),
-        );
+        let buyer =
+            crate::stats::Account::Households(b.fx.world.household_account_node(market as i32));
         let withdrawn = if m.owned_units(c) > 0 {
             i64::from(m.withdraw_owned(
                 c,
@@ -171,28 +198,40 @@ impl Scratch<'_> {
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
         let luxuries = wish.units - home - withdrawn - to_buy;
-        let available = self.offered(m, c, buyer, market);
+        let domestic = Self::domestic_offer(&b.fx, m, c, buyer);
+        let available = if b.fx.has_foreign() {
+            b.fx.quote_stock(m, c, buyer, i32::MAX, &mut b.fx.supply_budget())
+        } else {
+            domestic
+        };
         let p = i64::from(price);
         let own_all = available.min(to_buy + luxuries);
-        let own_necessity = available.min(to_buy);
+        let own_necessity = domestic.min(to_buy);
         tally.desired += own_all.wrapping_mul(p);
         tally.desired_necessity += own_necessity.wrapping_mul(p);
         // What the own cell cannot deliver, the markets above it may (economy-flow 13.1).
         if own_all < to_buy + luxuries {
             tally.desired += self
-                .reach_offer(m, market, good as i32, to_buy + luxuries - own_all)
+                .reach_offer(
+                    &b.fx,
+                    m,
+                    market,
+                    good as i32,
+                    to_buy + luxuries - own_all,
+                    false,
+                )
                 .1;
         }
         if own_necessity < to_buy {
             tally.desired_necessity += self
-                .reach_offer(m, market, good as i32, to_buy - own_necessity)
+                .reach_offer(&b.fx, m, market, good as i32, to_buy - own_necessity, true)
                 .1;
         }
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
         if available + home + withdrawn > 0
-            || (wish.units > 0 && self.reach_offer(m, market, good as i32, 1).0 > 0)
+            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, good as i32, 1, false).0 > 0)
         {
             cash.last_offered[c] = self.turn;
         }

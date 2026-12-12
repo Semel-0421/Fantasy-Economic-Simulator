@@ -198,6 +198,7 @@ impl Simulation {
         }
         if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
             markets.validate_lot_owners(&sim.ctx)?;
+            crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
         }
         if let Some(cargo) = sim.ctx.world.try_get::<crate::agents::CargoTable>() {
             let good_count = sim.ctx.services.database.goods.len();

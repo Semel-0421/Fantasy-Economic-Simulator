@@ -17,7 +17,8 @@ use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::agents::banks::change_deposit;
-use crate::economy::MarketStore;
+use crate::economy::settlement::exchange::source_to_cover;
+use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{
     distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
 };
@@ -417,17 +418,11 @@ impl Bank<'_> {
         if from == to {
             return owed;
         }
-        let rates = &self
+        let rate = self
             .world
-            .get::<crate::economy::CurrencyState>()
-            .exchange_rate;
-        let rate = (rates[from as usize] / rates[to as usize]).raw();
-        if rate <= 0 {
-            return i64::MAX;
-        }
-        let half = i128::from(Fx::ONE_RAW / 2);
-        let scaled = i128::from(owed) * i128::from(Fx::ONE_RAW) - half;
-        ((scaled + i128::from(rate) - 1) / i128::from(rate)).clamp(0, i128::from(i64::MAX)) as i64
+            .get::<CurrencyState>()
+            .rate(from as usize, to as usize);
+        source_to_cover(owed, rate)
     }
 
     /// Largest source amount whose rounded destination leg has cash to settle.

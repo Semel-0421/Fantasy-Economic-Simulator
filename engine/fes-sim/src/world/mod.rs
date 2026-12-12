@@ -53,6 +53,7 @@ pub struct WorldState {
     /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
     pub journal_archive: crate::stats::JournalArchive,
+    pub(crate) exchange_budget: Option<(i32, crate::economy::settlement::exchange::ExchangeBudget)>,
     pub(crate) inventory_notes: crate::stats::inventory::InventoryNotes,
     /// Existing cash set aside by households for accepted scenario deliveries.
     pub(crate) contract_cash: std::collections::BTreeMap<i32, i64>,

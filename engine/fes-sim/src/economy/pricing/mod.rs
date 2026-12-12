@@ -5,6 +5,7 @@
 pub mod consumption;
 pub mod decay;
 pub mod demand;
+mod foreign;
 pub mod reprice;
 
 use self::consumption::{Books, Scratch};
@@ -152,7 +153,7 @@ impl System for PricingSystem {
 }
 
 fn run(
-    ctx: &SimContext,
+    ctx: &mut SimContext,
     markets: &mut MarketStore,
     cash: &mut HouseholdCash,
     wanted: &mut [i64],
@@ -160,7 +161,8 @@ fn run(
     curve: &mut CurveMemo,
 ) {
     let db = &ctx.services.database;
-    let scratch = scratch(ctx, cash);
+    let turn = ctx.turn();
+    let scratch = scratch(&ctx.services, &ctx.world, turn, cash);
     curve.prepare(&scratch.demand);
 
     let mut inline_mask = 0i32;
@@ -170,7 +172,16 @@ fn run(
         }
     }
     let slow_mask = ((1 << WorldLevel::COUNT) - 1) & !inline_mask;
+    let mut due_mask = 0i32;
+    let mut level_elapsed = vec![0i32; WorldLevel::COUNT];
+    for (l, level) in WorldLevel::ALL.iter().enumerate() {
+        if ctx.is_due(*level) {
+            due_mask |= 1 << l;
+            level_elapsed[l] = ctx.schedule.elapsed_turns(*level, turn);
+        }
+    }
     let mut books = Books {
+        fx: foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn),
         markets,
         cash,
         necessity_wanted: wanted,
@@ -181,18 +192,6 @@ fn run(
         scratch.consume(slow_mask, &mut books);
     }
 
-    let mut due_mask = 0i32;
-    let mut level_elapsed = vec![0i32; WorldLevel::COUNT];
-    for (l, level) in WorldLevel::ALL.iter().enumerate() {
-        if !ctx.is_due(*level) {
-            continue;
-        }
-        due_mask |= 1 << l;
-        level_elapsed[l] = ctx.schedule.elapsed_turns(*level, ctx.turn());
-    }
-    if due_mask == 0 {
-        return;
-    }
     let reprice = Reprice {
         params: PriceParams::from_config(&db.config),
         due_level_mask: due_mask,
@@ -200,26 +199,30 @@ fn run(
         level_elapsed,
     };
     reprice.run(&scratch, &mut books);
+    books.fx.finish();
 }
 
 /// Settles every node's households and derives the per-node weights and budgets of this turn.
-fn scratch<'a>(ctx: &'a SimContext, cash: &mut HouseholdCash) -> Scratch<'a> {
-    let db = &ctx.services.database;
+fn scratch<'a>(
+    services: &'a crate::Services,
+    world: &crate::WorldState,
+    turn: i32,
+    cash: &mut HouseholdCash,
+) -> Scratch<'a> {
+    let db = &services.database;
     let config = &db.config;
-    let nodes = ctx.services.get::<NodeTable>();
-    let flows = ctx.services.get::<MarketFlows>();
-    let currency = ctx.world.get::<CurrencyState>();
-    let households = ctx.world.get::<HouseholdState>();
+    let nodes = services.get::<NodeTable>();
+    let flows = services.get::<MarketFlows>();
+    let currency = world.get::<CurrencyState>();
+    let households = world.get::<HouseholdState>();
     let count = nodes.count();
     let mut s = Scratch {
         demand: DemandParams::from_config(config),
         category_count: flows.category_count,
         specialty_anchor_mul_raw: config.specialty_price_multiplier.raw(),
-        turn: ctx.turn(),
+        turn,
         need_memory_weeks: config.need_memory_weeks,
         level: &nodes.level,
-        account_world: &ctx.world,
-        continents: &nodes.continent,
         anchor_mul: vec![0; count],
         necessity_weight: vec![0; count],
         luxury_weight: vec![0; count],
@@ -235,7 +238,7 @@ fn scratch<'a>(ctx: &'a SimContext, cash: &mut HouseholdCash) -> Scratch<'a> {
         reach_start: Vec::with_capacity(count + 1),
         reach_market: Vec::new(),
     };
-    let roads = ctx.services.get::<RoadDistances>();
+    let roads = services.get::<RoadDistances>();
     for n in 0..count {
         // The markets above the node that its households can reach by road, nearest first.
         s.reach_start.push(s.reach_market.len() as u32);

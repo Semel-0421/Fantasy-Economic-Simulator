@@ -49,7 +49,16 @@ impl CurrencyState {
         if from == to {
             amount
         } else {
-            (self.exchange_rate[from] / self.exchange_rate[to]).mul_int(amount)
+            self.rate(from, to).mul_int(amount)
+        }
+    }
+
+    /// Rate in destination coins per source coin.
+    pub(crate) fn rate(&self, from: usize, to: usize) -> Fx {
+        if from == to {
+            Fx::ONE
+        } else {
+            self.exchange_rate[from] / self.exchange_rate[to]
         }
     }
 }

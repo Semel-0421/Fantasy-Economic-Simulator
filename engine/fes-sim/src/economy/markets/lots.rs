@@ -8,6 +8,43 @@ use crate::world::NodeTable;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Resolve a valid titled account to its cash currency, independently of the shelf's location.
+pub(crate) fn lot_owner_currency(
+    world: &crate::WorldState,
+    nodes: &NodeTable,
+    owner: Account,
+) -> Option<i32> {
+    let home = match owner {
+        Account::Player(currency) => {
+            return (0..nodes.continent_count())
+                .contains(&currency)
+                .then_some(currency)
+        }
+        Account::Households(id)
+            if (id as usize) < nodes.count() && world.household_account_node(id) == id =>
+        {
+            Some(id)
+        }
+        Account::Merchant(id) => world
+            .try_get::<AgentTable>()?
+            .home
+            .get(id as usize)
+            .copied(),
+        Account::Facility(id) => world
+            .try_get::<FacilityTable>()?
+            .node
+            .get(id as usize)
+            .copied(),
+        Account::Group(id) => world
+            .try_get::<GroupTable>()?
+            .node
+            .get(id as usize)
+            .copied(),
+        _ => None,
+    }?;
+    nodes.continent.get(home as usize).copied()
+}
+
 mod basis;
 mod pledges;
 mod reservations;
@@ -54,6 +91,8 @@ struct CellLots {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LotBook {
     cells: BTreeMap<usize, CellLots>,
+    // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
+    foreign_sales: BTreeSet<(usize, Account)>,
     next_sequence: u64,
     pledges: BTreeMap<u64, Pledge>,
     pledges_by_cell: BTreeMap<usize, BTreeSet<u64>>,
@@ -87,6 +126,24 @@ pub(super) fn decode_owner(tag: u8, id: i32) -> Result<Account, IoError> {
 }
 
 impl MarketStore {
+    pub(crate) fn refresh_sale_currencies(ctx: &mut SimContext) {
+        let Some(markets) = ctx.world.try_get::<Self>() else {
+            return;
+        };
+        let Some(nodes) = ctx.services.try_get::<NodeTable>() else {
+            return;
+        };
+        let foreign = markets
+            .titled_lots()
+            .filter_map(|(cell, lot)| {
+                let market = markets.market_for_cell(cell);
+                let currency = crate::world::node_currency(nodes, market);
+                (lot_owner_currency(&ctx.world, nodes, lot.owner) != Some(currency))
+                    .then_some((cell, lot.owner))
+            })
+            .collect();
+        ctx.world.get_mut::<Self>().lots.foreign_sales = foreign;
+    }
     /// Deposit already removed goods exactly once. No payment occurs at intake.
     pub fn consign_owned(&mut self, cell: usize, owner: Account, units: i32) -> bool {
         self.consign_owned_at(cell, owner, units, None, None)
@@ -191,8 +248,9 @@ impl MarketStore {
         buyer: Account,
         eligible: impl Fn(Account) -> bool,
     ) -> i32 {
-        self.lots
-            .units_where(cell, |owner| owner != buyer && eligible(owner))
+        self.lots.units_where(cell, |owner| {
+            owner != buyer && self.lots.local_sale(cell, owner) && eligible(owner)
+        })
     }
 
     pub(crate) fn has_title(&self, account: Account) -> bool {
@@ -206,35 +264,13 @@ impl MarketStore {
         crate::agents::order_system::validate_orders(ctx)?;
         self.lots.validate_orders(ctx)?;
         let nodes = ctx.services.get::<NodeTable>();
-        let facilities = ctx.world.try_get::<FacilityTable>();
-        let merchants = ctx.world.try_get::<AgentTable>();
         let groups = ctx.world.try_get::<GroupTable>();
-        let owner_currency = |owner| {
-            if let Account::Player(currency) = owner {
-                return Some(currency);
-            }
-            let home = match owner {
-                Account::Households(id)
-                    if (id as usize) < nodes.count()
-                        && ctx.world.household_account_node(id) == id =>
-                {
-                    Some(id)
-                }
-                Account::Merchant(id) => merchants.and_then(|m| m.home.get(id as usize)).copied(),
-                Account::Facility(id) => facilities.and_then(|f| f.node.get(id as usize)).copied(),
-                Account::Group(id) => groups.and_then(|g| g.node.get(id as usize)).copied(),
-                _ => None,
-            };
-            home.and_then(|node| nodes.continent.get(node as usize))
-                .copied()
-        };
+        let owner_currency = |owner| lot_owner_currency(&ctx.world, nodes, owner);
         for (&cell, lots) in &self.lots.cells {
-            let market = self.market_for_cell(cell) as usize;
-            let currency = nodes.continent[market];
             if let Some(lot) = lots
                 .entries
                 .iter()
-                .find(|lot| owner_currency(lot.owner) != Some(currency))
+                .find(|lot| owner_currency(lot.owner).is_none())
             {
                 return Err(SimError::Invalid(format!(
                     "Invalid market lot owner {:?} for cell {cell}.",
@@ -251,18 +287,13 @@ impl MarketStore {
             }
         }
         for &(market, owner) in self.commission_carry.keys() {
-            if owner_currency(owner) != Some(nodes.continent[market as usize]) {
+            if owner_currency(owner).is_none() {
                 return Err(SimError::Invalid(format!(
                     "Invalid commission owner {owner:?} for market {market}."
                 )));
             }
         }
-        self.validate_storage_owners(
-            ctx.turn(),
-            groups,
-            |market| nodes.continent[market as usize],
-            owner_currency,
-        )
+        self.validate_storage_owners(ctx.turn(), groups, owner_currency)
     }
 
     pub fn quote_owned(&self, cell: usize, buyer: Account, units: i32) -> Vec<LotFill> {
@@ -279,8 +310,25 @@ impl MarketStore {
     ) -> Vec<LotFill> {
         self.lots
             .select(cell, units, self.lots.next_sequence, |owner| {
-                owner != buyer && eligible(owner)
+                owner != buyer && self.lots.local_sale(cell, owner) && eligible(owner)
             })
+    }
+
+    pub(crate) fn quote_household(&self, cell: usize, buyer: Account, units: i32) -> Vec<LotFill> {
+        self.lots
+            .select(cell, units, self.lots.next_sequence, |owner| owner != buyer)
+    }
+
+    /// Reduce a quote using its original lot's basis, even when some stock is on hold.
+    pub(crate) fn clip_fill(&self, cell: usize, fill: LotFill, units: i32) -> LotFill {
+        if units == fill.units {
+            return fill;
+        }
+        let entries = &self.lots.cells[&cell].entries;
+        let index = entries
+            .binary_search_by_key(&fill.sequence, |lot| lot.sequence)
+            .unwrap();
+        entries[index].allocate(units)
     }
 
     /// Commit a funded quote, checking its complete allocation before changing any lot.
@@ -495,7 +543,14 @@ impl LotBook {
     }
 
     pub fn units(&self, cell: usize) -> i32 {
-        self.physical_units(cell) - self.reserved_total(cell)
+        if self.foreign_sales.is_empty() {
+            return self.physical_units(cell) - self.reserved_total(cell);
+        }
+        self.units_where(cell, |owner| self.local_sale(cell, owner))
+    }
+
+    fn local_sale(&self, cell: usize, owner: Account) -> bool {
+        !self.foreign_sales.contains(&(cell, owner))
     }
 
     pub(crate) fn physical_units(&self, cell: usize) -> i32 {
@@ -515,6 +570,7 @@ impl LotBook {
             lots.entries
                 .iter()
                 .take_while(|lot| lot.sequence < cutoff)
+                .filter(|lot| self.local_sale(cell, lot.owner))
                 .map(|lot| lot.units - self.held_units(cell, lot.sequence))
                 .sum()
         })
@@ -527,7 +583,9 @@ impl LotBook {
         units: i32,
         cutoff: u64,
     ) -> Vec<LotFill> {
-        self.select(cell, units, cutoff, |owner| owner != buyer)
+        self.select(cell, units, cutoff, |owner| {
+            owner != buyer && self.local_sale(cell, owner)
+        })
     }
 
     pub fn consume(&mut self, cell: usize, fills: &[LotFill]) -> bool {
@@ -661,6 +719,7 @@ impl LotBook {
         }
         let mut book = Self {
             cells,
+            foreign_sales: BTreeSet::new(),
             next_sequence,
             reservations: BTreeMap::new(),
             pledges: BTreeMap::new(),

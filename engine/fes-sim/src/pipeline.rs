@@ -1,6 +1,9 @@
 //! Phases, systems and the turn pipeline (C# `Core/Pipeline.cs`).
+use crate::agents::intermediation::{arrears::collect_toll_arrears, hiring::Conversion};
 use crate::context::SimContext;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::error::SimError;
+use crate::world::NodeTable;
 
 /// Fixed turn phases. Systems in a phase run in (order, id) order; events dispatch after each phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -119,7 +122,7 @@ impl TurnPipeline {
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         let mut times = Vec::with_capacity(self.systems.len() + 9);
-        crate::stats::bond_evidence::begin(ctx);
+        begin_turn(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -153,7 +156,7 @@ impl TurnPipeline {
         ctx: &mut SimContext,
         observe: &mut dyn FnMut(&str, &SimContext) -> Result<(), SimError>,
     ) -> Result<(), SimError> {
-        crate::stats::bond_evidence::begin(ctx);
+        begin_turn(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -171,7 +174,7 @@ impl TurnPipeline {
     }
 
     pub fn advance(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        crate::stats::bond_evidence::begin(ctx);
+        begin_turn(ctx);
         ctx.events.begin_turn();
         let mut i = 0;
         while i < self.systems.len() {
@@ -187,6 +190,11 @@ impl TurnPipeline {
     }
 }
 
+fn begin_turn(ctx: &mut SimContext) {
+    crate::economy::MarketStore::refresh_sale_currencies(ctx);
+    crate::stats::bond_evidence::begin(ctx);
+}
+
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     for sale in ctx.world.journal.player_consignments.drain(..) {
@@ -194,6 +202,18 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     }
     crate::stats::bond_evidence::close(ctx);
     crate::economy::settlement::accrue_storage(ctx)?;
+    if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        collect_toll_arrears(
+            &mut ctx.world,
+            nodes,
+            &mut Conversion {
+                budget: &mut budget,
+                fee_rate: ctx.services.database.config.exchange_fee,
+            },
+        );
+        budget.put_back(&mut ctx.world);
+    }
     crate::stats::finish_turn(ctx);
     if ctx.events.pending_len() > 0 {
         ctx.dispatch_events()?;

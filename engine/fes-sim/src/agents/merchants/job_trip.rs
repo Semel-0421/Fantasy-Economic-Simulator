@@ -11,6 +11,8 @@ use fes_core::{DetRandom, Fx};
 pub(super) struct Charges {
     pub fee: i64,
     pub tolls: i64,
+    /// The same tolls in the destination's coins, before any exchange.
+    pub toll_due: i64,
     pub value: i64,
 }
 
@@ -121,6 +123,7 @@ impl DetailedJob<'_> {
         Charges {
             fee,
             tolls: self.spend(a, destination, tolls),
+            toll_due: tolls,
             value: self.earn(a, destination, value),
         }
     }
@@ -144,9 +147,8 @@ impl DetailedJob<'_> {
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
         let fee = self.pay_there(a, node, household, c.fee, route_kind);
-        let toll = self.pay_there(a, destination, state, c.tolls, toll_kind);
+        let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
         self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
-        self.unpaid(Self::merchant(a), state, c.tolls - toll, toll_kind);
         self.x.trip_stats[10] += fee;
         self.x.trip_stats[11] += toll;
         self.s.destination[a] = destination;

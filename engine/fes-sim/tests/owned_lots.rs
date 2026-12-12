@@ -225,9 +225,20 @@ fn save_validates_the_actual_merchant_and_currency_of_its_lot() {
             .world
             .get_mut::<MarketStore>()
             .consign_owned(target, owner, 1));
-        assert!(
-            matches!(Simulation::load(db.clone(), map.clone(), &sim.save()), Err(SimError::Invalid(reason)) if reason.contains("market lot owner"))
-        );
+        let loaded = Simulation::load(db.clone(), map.clone(), &sim.save());
+        if owner == seller {
+            let loaded = loaded.expect("real owner in foreign currency");
+            let shelf = loaded.world().get::<MarketStore>();
+            assert_eq!(shelf.owned_by(target, seller), 1);
+            assert!(shelf
+                .quote_owned(target, Account::Genesis, i32::MAX)
+                .iter()
+                .all(|fill| fill.owner != seller));
+        } else {
+            assert!(
+                matches!(loaded, Err(SimError::Invalid(reason)) if reason.contains("market lot owner"))
+            );
+        }
         assert_eq!(
             sim.context_mut()
                 .world

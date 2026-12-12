@@ -1,12 +1,14 @@
 //! `agents.labor` (C# `LaborMarketSystem`, `Agents/LaborMarket.cs`): merchant groups pay wages
 //! from their cash above working capital; each quarter the employment rate follows real spending.
 use super::facilities::OWNER_NPC;
+use super::intermediation::hiring::{pay_weekly_wages_with, Conversion};
 use super::labor::LaborState;
 use super::merchants::{capital_start, AgentTable};
 use super::money_ledger::{merchant_settles_at, nation_wage_weights};
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
 use crate::context::SimContext;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdState};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -41,11 +43,18 @@ impl System for LaborMarketSystem {
         let purses = ctx.world.get::<PurseState>();
         self.wages.resize_with(purses.nation_count, Vec::new);
         self.people.resize(purses.count(), 0);
-        let paid = super::intermediation::hiring::pay_weekly_wages(
+        let config = &ctx.services.database.config;
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        let paid = pay_weekly_wages_with(
             &mut ctx.world,
             ctx.services.get::<NodeTable>(),
-            ctx.services.database.config.labor_weekly_wage,
+            config.labor_weekly_wage,
+            Some(&mut Conversion {
+                budget: &mut budget,
+                fee_rate: config.exchange_fee,
+            }),
         );
+        budget.put_back(&mut ctx.world);
         ctx.services.get_mut::<MerchantTripStats>().spent_wages += paid;
         self.pay_wages(ctx);
         if ctx.clock().is_quarter_end() {

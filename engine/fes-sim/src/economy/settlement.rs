@@ -8,7 +8,8 @@ use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeMap;
 
 mod charges;
-use charges::market_operator;
+pub(crate) mod exchange;
+pub(crate) use charges::market_operator;
 pub(crate) use charges::{accrue_storage, cash_market_sale, charges_seller};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +129,7 @@ pub(crate) fn check_market_receipts(
     fills: &[LotFill],
 ) -> Option<(i64, i64)> {
     let markets = world.get::<MarketStore>();
-    let operator = market_operator(world, markets.market_for_cell(cell));
+    let operator = market_operator(world, markets, markets.market_for_cell(cell));
     let mut total_by_seller = BTreeMap::new();
     for lot in fills {
         *total_by_seller
@@ -360,7 +361,7 @@ pub(crate) fn record_shelf_sale(
 }
 
 /// Largest whole quantity whose rounded cash legs fit in the paying accounts.
-pub(crate) fn funded_units(max: i64, affordable: impl Fn(i64) -> bool) -> i64 {
+pub(crate) fn funded_units(max: i64, mut affordable: impl FnMut(i64) -> bool) -> i64 {
     if max <= 0 {
         return 0;
     }

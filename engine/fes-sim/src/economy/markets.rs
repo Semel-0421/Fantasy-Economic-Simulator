@@ -11,6 +11,7 @@ use storage::StorageBook;
 mod commissions;
 mod lots;
 mod storage;
+pub(crate) use lots::lot_owner_currency;
 pub use lots::{InventoryBasis, LotBook, LotFill};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,

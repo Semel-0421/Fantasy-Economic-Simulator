@@ -1,5 +1,80 @@
 use super::*;
 
+pub(super) fn validate_foreign_household_sales(journal: &Journal) -> Result<(), SimError> {
+    let mut next_cash = 0;
+    let mut next_goods = 0;
+    for (&index, sale) in &journal.foreign_household_sales {
+        let invalid_link = || invalid("invalid foreign household sale link");
+        let flow = journal.foreign.get(index).ok_or_else(invalid_link)?;
+        let goods = journal.goods.get(sale.goods).ok_or_else(invalid_link)?;
+        let ([paid], [received]) = (&flow.paid[..], &flow.received[..]) else {
+            return Err(invalid_link());
+        };
+        let paid_leg = journal.records.get(*paid).ok_or_else(invalid_link)?;
+        let received_leg = journal.records.get(*received).ok_or_else(invalid_link)?;
+        if sale.goods < next_goods
+            || sale.first_charge < next_cash
+            || *received != *paid + 1
+            || journal.goods_currencies.get(&sale.goods) != Some(&flow.origin)
+            || journal.withheld_resale_fees.contains_key(&index)
+            || journal.quoted_purchases.binary_search(&index).is_ok()
+            || !matches!(goods.buyer, Account::Households(_))
+            || paid_leg.payer != goods.buyer
+            || paid_leg.payee != Account::InternationalReserve(flow.origin)
+            || received_leg.payer != Account::InternationalReserve(flow.destination)
+            || received_leg.payee != goods.seller
+            || [paid_leg, received_leg].iter().any(|leg| {
+                leg.kind != TransferKind::Purchase || leg.turn != goods.turn || leg.amount <= 0
+            })
+            || !(0..=received_leg.amount).contains(&sale.fee)
+        {
+            return Err(invalid_link());
+        }
+        let charges = journal
+            .records
+            .get(sale.first_charge..*paid)
+            .ok_or_else(invalid_link)?;
+        let rank = |kind| match kind {
+            TransferKind::Tax => Some(0),
+            TransferKind::MarketCommission => Some(1),
+            TransferKind::StorageFee => Some(2),
+            _ => None,
+        };
+        let mut charge_rank = None;
+        let gross = charges.iter().try_fold(paid_leg.amount, |gross, leg| {
+            let kind = rank(leg.kind)?;
+            if charge_rank.is_some_and(|previous| kind <= previous)
+                || leg.payer != goods.buyer
+                || leg.turn != goods.turn
+                || leg.amount <= 0
+            {
+                return None;
+            }
+            charge_rank = Some(kind);
+            gross.checked_add(leg.amount)
+        });
+        if gross != Some(goods.value) {
+            return Err(invalid_link());
+        }
+        next_cash = *received + 1;
+        next_goods = sale.goods + 1;
+        if sale.fee > 0 {
+            let expected = Record {
+                payer: goods.seller,
+                payee: Account::InternationalReserve(flow.destination),
+                amount: sale.fee,
+                turn: goods.turn,
+                kind: TransferKind::FxFee,
+            };
+            if journal.records.get(next_cash) != Some(&expected) {
+                return Err(invalid_link());
+            }
+            next_cash += 1;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_quoted_purchases(journal: &Journal) -> Result<(), SimError> {
     let quotes = &journal.quoted_purchases;
     if quotes

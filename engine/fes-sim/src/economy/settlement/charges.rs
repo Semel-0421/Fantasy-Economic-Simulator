@@ -8,8 +8,11 @@ use crate::stats::{
 use crate::{SimContext, SimError, WorldState};
 use std::collections::BTreeMap;
 
-pub(super) fn market_operator(world: &WorldState, market: i32) -> Option<Account> {
-    let store = world.get::<MarketStore>();
+pub(crate) fn market_operator(
+    world: &WorldState,
+    store: &MarketStore,
+    market: i32,
+) -> Option<Account> {
     if !store.commission_enabled() && !store.has_storage_charges() {
         return None;
     }
@@ -32,8 +35,8 @@ pub(crate) fn cash_market_sale(
 ) -> i64 {
     let market = world.get::<MarketStore>().market_for_cell(cell);
     let seller = sale.seller.canonical(world);
-    if let Some(operator) =
-        market_operator(world, market).filter(|&operator| charges_seller(world, operator, seller))
+    if let Some(operator) = market_operator(world, world.get::<MarketStore>(), market)
+        .filter(|&operator| charges_seller(world, operator, seller))
     {
         let markets = world.get_mut::<MarketStore>();
         let fee = markets.charge_commission(cell, seller, sale.value);

@@ -1,3 +1,4 @@
+use super::intermediation::validate_foreign_household_sales;
 use super::{
     invalid, read_count, validate_external_inventory_costs, validate_player_sale_costs,
     validate_quoted_purchases, Reader, Wire, Writer,
@@ -182,6 +183,13 @@ impl JournalArchive {
             .player_sale_costs
             .write(&mut out)
             .expect("writing to Vec");
+        if !world.journal.foreign_household_sales.is_empty() {
+            world
+                .journal
+                .foreign_household_sales
+                .write(&mut out)
+                .expect("writing to Vec");
+        }
         crate::stats::inventory::close_notes(
             &mut world.inventory_notes,
             turn,
@@ -253,8 +261,12 @@ impl JournalArchive {
         if r.remaining() != 0 {
             period.journal.player_sale_costs = BTreeMap::read(&mut r)?;
         }
+        if r.remaining() != 0 {
+            period.journal.foreign_household_sales = BTreeMap::read(&mut r)?;
+        }
         validate_player_sale_costs(&period.journal, period.closing_rates.len())?;
         validate_quoted_purchases(&period.journal)?;
+        validate_foreign_household_sales(&period.journal)?;
         if r.remaining() != 0 {
             return Err(invalid("trailing archived journal bytes"));
         }

@@ -168,6 +168,10 @@ pub struct JobState {
     pub international: Vec<i64>,
     pub bank_reserve: Vec<i64>,
     pub(crate) escrow_cash: std::collections::BTreeMap<i32, i64>,
+    /// The turn's shared conversion budget, lent to the job while it holds the reserves.
+    pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
+    /// Tolls left unpaid at departure, stored as the shipper's debts on restore.
+    pub(crate) toll_debts: Vec<crate::agents::intermediation::Debt>,
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,

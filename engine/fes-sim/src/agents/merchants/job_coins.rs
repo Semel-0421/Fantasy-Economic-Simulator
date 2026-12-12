@@ -1,7 +1,12 @@
 //! Coins, ranges and what traders can pay (C# `DetailedMerchantJob`: `Abroad`, `CoinsIn`, `Earn`,
 //! `Spend`, `PayThere`, `MayGo`, `TradersPay`, `OfferAt`).
-use super::job::{u, DetailedJob};
-use crate::stats::{Account, Accrual, GoodsRecord, Record, TransferKind};
+use super::job::{u, DetailedJob, JobState};
+use crate::agents::intermediation::{Debt, DebtKind};
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
+};
+use crate::economy::settlement::funded_units;
+use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, WorldLevel};
 
 /// Where a group may go from here, and whether it may sell licensed goods (C# `GroupReach`).
@@ -134,7 +139,8 @@ impl DetailedJob<'_> {
         });
     }
 
-    /// Pay in the group's currency or settle through the two international banks.
+    /// Pay in the group's currency or convert through the shared budget. Returns the row's debit,
+    /// any exchange fee included.
     pub(super) fn pay_there(
         &mut self,
         a: usize,
@@ -143,42 +149,110 @@ impl DetailedJob<'_> {
         own: i64,
         kind: TransferKind,
     ) -> i64 {
-        let merchant = Self::merchant(a);
-        if !self.abroad(a, node) {
-            return self.pay(merchant, payee, own, kind);
-        }
         let home = self.p.continent[u(self.g.home[a])];
-        let here = self.p.continent[u(node)];
-        let converted = |own| {
-            let gross = self.coins_in(own, home, here);
-            gross - Fx::mul_int_raw(gross, self.r.exchange_fee_raw)
+        let limit = Limit {
+            own,
+            local: i64::MAX,
         };
-        let mut low = 0;
-        let mut high = own.min(self.s.cash[a]).max(0);
-        let reserve = self.s.international[u(here)];
-        while low < high {
-            let mid = low + (high - low + 1) / 2;
-            if converted(mid) <= reserve {
-                low = mid;
+        let fill = self.convert_pay(Self::merchant(a), home, node, payee, limit, kind);
+        fill.source + fill.fee
+    }
+
+    /// Pay from any account holding currency `from` to a payee at `node`, within `limit`.
+    pub(super) fn convert_pay(
+        &mut self,
+        payer: Account,
+        from: i32,
+        node: i32,
+        payee: Account,
+        limit: Limit,
+        kind: TransferKind,
+    ) -> ExchangeFill {
+        let Limit { own, local } = limit;
+        let here = self.p.continent[u(node)];
+        let funds = job_balance(self.s, payer).unwrap_or(0);
+        let own = own.min(funds);
+        let none = ExchangeFill {
+            source: 0,
+            destination: 0,
+            fee: 0,
+        };
+        if own <= 0 || local <= 0 {
+            return none;
+        }
+        if from == here {
+            let paid = self.pay(payer, payee, own.min(local), kind);
+            return ExchangeFill {
+                source: paid,
+                destination: paid,
+                fee: 0,
+            };
+        }
+        let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
+        let payment = ExchangePayment {
+            pair: (from, here),
+            payer,
+            payee,
+            amount: principal_within(own, fee_rate),
+            destination_limit: local,
+            rate: self.rate(from, here),
+            fee_rate,
+            fee_payer: FeePayer::Payer,
+            kind,
+            turn: self.r.turn,
+        };
+        let mut budget = self
+            .s
+            .exchange
+            .take()
+            .expect("detailed jobs borrow the turn exchange budget");
+        let fill = budget.convert_and_pay(&mut *self.s, payment);
+        self.s.exchange = Some(budget);
+        fill.unwrap_or(none)
+    }
+
+    /// Destination coins per source coin on this turn, as the job's rate table holds them.
+    pub(super) fn rate(&self, from: i32, to: i32) -> Fx {
+        Fx::from_raw(self.p.coin_rate[u(from * self.r.continent_count + to)])
+    }
+
+    /// A route toll in the destination's coins: what conversion or cash leaves unpaid becomes
+    /// only the shipper's toll debt, and the trip still departs. Returns the row's debit.
+    pub(super) fn pay_toll(
+        &mut self,
+        a: usize,
+        destination: i32,
+        treasury: Account,
+        due: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        let shipper = Self::merchant(a);
+        let from = self.p.continent[u(self.g.home[a])];
+        let here = self.p.continent[u(destination)];
+        let limit = Limit {
+            own: i64::MAX,
+            local: due,
+        };
+        let fill = self.convert_pay(shipper, from, destination, treasury, limit, kind);
+        let unpaid = due - fill.destination;
+        if unpaid > 0 {
+            let own = if from == here {
+                unpaid
             } else {
-                high = mid - 1;
-            }
+                source_to_cover(unpaid, self.rate(from, here))
+            };
+            self.unpaid(shipper, treasury, own, kind);
+            self.s.toll_debts.push(Debt {
+                debtor: shipper,
+                creditor: treasury,
+                currency: here,
+                kind: DebtKind::Toll,
+                accrual_turn: self.r.turn,
+                row: Some(a as i32),
+                outstanding: unpaid,
+            });
         }
-        let local = converted(low);
-        if local <= 0 {
-            return 0;
-        }
-        let first = self.s.journal.records().len();
-        let paid = self.pay(merchant, Account::InternationalReserve(home), low, kind);
-        assert_eq!(paid, low);
-        if payee != Account::InternationalReserve(here) {
-            assert_eq!(
-                self.pay(Account::InternationalReserve(here), payee, local, kind),
-                local
-            );
-        }
-        self.s.journal.link_foreign(home, here, first);
-        paid
+        fill.source + fill.fee
     }
 
     /// The group's part of `may_go`, worked out once per search (C# evaluates it per route).
@@ -229,5 +303,60 @@ impl DetailedJob<'_> {
         !self.abroad(a, node)
             && self.x.household_need[u(cell)] >= units
             && self.s.household_cash[u(owner)] >= lot
+    }
+}
+
+/// Caps on one payment: `own` on the payer's debit including a payer-paid fee, `local` on the
+/// payee's credit in its own currency.
+#[derive(Clone, Copy)]
+pub(super) struct Limit {
+    pub own: i64,
+    pub local: i64,
+}
+
+/// The largest principal whose payer-paid fee still fits within `own`.
+fn principal_within(own: i64, fee_rate: Fx) -> i64 {
+    funded_units(own, |principal| {
+        principal
+            .checked_add(fee_rate.mul_int(principal))
+            .is_some_and(|debit| debit <= own)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn payer_fee_limit_accepts_the_largest_coin_balances() {
+    assert_eq!(principal_within(i64::MAX, Fx::ZERO), i64::MAX);
+    assert_eq!(principal_within(i64::MAX, Fx::ONE), i64::MAX / 2);
+}
+
+/// A detached cash slot of the job, or `None` for an account the job does not hold.
+fn job_balance(s: &JobState, account: Account) -> Option<i64> {
+    let at = |cash: &[i64], id: i32| usize::try_from(id).ok().and_then(|i| cash.get(i).copied());
+    match account {
+        Account::Merchant(id) => at(&s.cash, id),
+        Account::Households(id) => at(&s.household_cash, id),
+        Account::Facility(id) => at(&s.facility_cash, id),
+        Account::Group(id) => at(&s.group_cash, id),
+        Account::Player(id) => at(&s.player_cash, id),
+        Account::BankReserve(id) => at(&s.bank_reserve, id),
+        Account::InternationalReserve(id) => at(&s.international, id),
+        Account::ContractEscrow(id) => s.escrow_cash.get(&id).copied(),
+        _ => None,
+    }
+}
+
+/// The detached job settles conversions on its own cash slots and journal.
+impl ExchangeLedger for JobState {
+    fn balance(&mut self, account: Account) -> Option<i64> {
+        job_balance(self, account)
+    }
+
+    fn post(&mut self, entry: Record) -> i64 {
+        self.transfer(entry)
+    }
+
+    fn journal(&mut self) -> &mut Journal {
+        &mut self.journal
     }
 }

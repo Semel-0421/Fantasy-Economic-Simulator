@@ -125,6 +125,14 @@ pub struct ForeignFlow {
     pub received: Vec<usize>,
 }
 
+/// A gross goods sale and its local deductions, linked to a principal-only foreign flow.
+pub(super) struct ForeignHouseholdSale {
+    pub(super) goods: usize,
+    pub(super) first_charge: usize,
+    /// A positive fee is the separate cash record immediately after the destination principal.
+    pub(super) fee: i64,
+}
+
 /// Exclusive record positions immediately before the engine changed its exchange rates.
 pub(super) struct RateSpan {
     pub cash: usize,
@@ -162,6 +170,7 @@ pub struct Journal {
     pub(super) quoted_purchases: Vec<usize>,
     /// Home-currency fee retained from a linked foreign sale's gross proceeds.
     pub(super) withheld_resale_fees: BTreeMap<usize, i64>,
+    pub(super) foreign_household_sales: BTreeMap<usize, ForeignHouseholdSale>,
     pub(super) rate_spans: Vec<RateSpan>,
     pub(super) ownership: Vec<OwnerChange>,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
@@ -341,6 +350,17 @@ impl Journal {
         self.goods.append(&mut other.goods);
         self.accruals.append(&mut other.accruals);
         let foreign_offset = self.foreign.len();
+        self.foreign_household_sales
+            .extend(
+                other
+                    .foreign_household_sales
+                    .into_iter()
+                    .map(|(flow, mut sale)| {
+                        sale.goods += goods_offset;
+                        sale.first_charge += offset;
+                        (flow + foreign_offset, sale)
+                    }),
+            );
         self.withheld_resale_fees.extend(
             other
                 .withheld_resale_fees
@@ -377,6 +397,27 @@ impl Journal {
         }
     }
 
+    pub(crate) fn record_foreign_household_sale(
+        &mut self,
+        goods: GoodsRecord,
+        currency: i32,
+        first_charge: usize,
+        fee: i64,
+    ) {
+        let flow = self.foreign.len() - 1;
+        let index = self.goods.len();
+        self.record_goods_in_currency(goods, currency);
+        let previous = self.foreign_household_sales.insert(
+            flow,
+            ForeignHouseholdSale {
+                goods: index,
+                first_charge,
+                fee,
+            },
+        );
+        assert!(previous.is_none());
+    }
+
     pub(crate) fn close_rate_span(&mut self, rates: &[Fx]) {
         let (cash, goods, accruals) = (self.records.len(), self.goods.len(), self.accruals.len());
         if self
@@ -404,6 +445,7 @@ impl Journal {
         self.foreign.clear();
         self.quoted_purchases.clear();
         self.withheld_resale_fees.clear();
+        self.foreign_household_sales.clear();
         self.rate_spans.clear();
         self.ownership.clear();
         self.goods_currencies.clear();
@@ -554,6 +596,25 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         }
         Account::RequestEscrow(id) => world.get_mut::<RequestBoard>().reward_escrow_mut(id),
         Account::Genesis => unreachable!("Genesis holds no balance"),
+    }
+}
+
+impl crate::economy::settlement::exchange::ExchangeLedger for WorldState {
+    fn balance(&mut self, account: Account) -> Option<i64> {
+        let account = account.canonical(self);
+        match account {
+            Account::Genesis | Account::Float(_) => None,
+            _ => Some(*balance_mut(self, account)),
+        }
+    }
+
+    fn post(&mut self, entry: Record) -> i64 {
+        debug_assert_eq!(entry.turn, self.get::<SimClock>().turn);
+        transfer(self, entry.payer, entry.payee, entry.amount, entry.kind)
+    }
+
+    fn journal(&mut self) -> &mut Journal {
+        &mut self.journal
     }
 }
 

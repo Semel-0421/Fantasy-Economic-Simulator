@@ -14,6 +14,8 @@ const WAGON: u8 = 2;
 
 #[path = "detailed_freight_tests.rs"]
 mod detailed_freight_tests;
+#[path = "payment_tests.rs"]
+mod payment_tests;
 #[path = "wholesale_fx_tests.rs"]
 mod wholesale_fx_tests;
 

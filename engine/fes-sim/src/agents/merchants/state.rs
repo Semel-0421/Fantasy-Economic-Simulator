@@ -4,6 +4,7 @@ use super::job::JobState;
 use super::AgentTable;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{Account, Record};
 use crate::world::WorldState;
@@ -46,6 +47,7 @@ impl JobState {
         s.cargo_good = take(&mut cargo.good);
         s.cargo_quantity = take(&mut cargo.quantity);
         s.cargo_basis = take(&mut cargo.basis);
+        s.exchange = Some(ExchangeBudget::take(world));
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
         s.bank_reserve = take(&mut world.get_mut::<BankState>().reserve);
         s.escrow_cash = world
@@ -90,6 +92,9 @@ impl JobState {
         cargo.basis = s.cargo_basis;
         world.get_mut::<BankState>().international_reserve = s.international;
         world.get_mut::<BankState>().reserve = s.bank_reserve;
+        s.exchange
+            .expect("detailed jobs return the turn exchange budget")
+            .put_back(world);
         for (id, balance) in s.escrow_cash {
             world
                 .get_mut::<crate::agents::ContractTable>()
@@ -99,6 +104,7 @@ impl JobState {
                 .expect("detached escrow account")
                 .balance = balance;
         }
+        crate::agents::intermediation::arrears::record_toll_debts(world, s.toll_debts);
         world.journal.append(s.journal);
         for (market, good, units) in s.household_deliveries {
             world

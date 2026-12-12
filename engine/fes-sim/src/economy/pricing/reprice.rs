@@ -108,57 +108,63 @@ pub fn step(
 
 /// Reserve only whole units covered by the buyer's remaining coins. The pricing pass holds
 /// exclusive access to both books until settlement.
-fn buy(
-    scratch: &Scratch<'_>,
-    b: &mut Books,
-    buyer_node: usize,
-    market: usize,
-    cell: usize,
-    want: i64,
-) -> i64 {
+fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i64) -> i64 {
     use crate::stats::Account;
 
-    let payer = scratch
-        .account_world
-        .household_account_node(buyer_node as i32) as usize;
-    let m = &mut *b.markets;
-    let price = i64::from(m.price[cell]);
+    let payer = b.fx.world.household_account_node(buyer_node as i32);
+    let buyer = Account::Households(payer);
+    let price = i64::from(b.markets.price[cell]);
     if price <= 0 {
         return 0;
     }
-    let funded = want.min(b.cash.cash[payer].max(0) / price);
+    let funded = want.min(b.cash.cash[payer as usize].max(0) / price);
     if funded == 0 {
         return 0;
     }
-    let good = m.cell_good[cell];
-    let fills = m.quote_owned_where(
-        cell,
-        Account::Households(payer as i32),
-        MarketStore::clamp_to_non_negative_int(funded),
-        |owner| scratch.can_pay(buyer_node, owner),
-    );
-    let taken: i64 = fills.iter().map(|f| i64::from(f.units)).sum();
-    if !fills.is_empty() {
-        assert!(m.consume_owned(cell, &fills));
-    }
-    for fill in fills {
-        let seller = fill.owner;
-        let quantity = i64::from(fill.units);
+    let fills = if b.fx.has_foreign() {
+        b.markets.quote_household(cell, buyer, i32::MAX)
+    } else {
+        b.markets.quote_owned_where(
+            cell,
+            buyer,
+            MarketStore::clamp_to_non_negative_int(funded),
+            |owner| {
+                b.fx.pair(market as i32, owner)
+                    .is_some_and(|(from, to)| from == to)
+            },
+        )
+    };
+    let mut taken = 0;
+    for lot in fills {
+        let units = i64::from(lot.units).min(funded - taken);
+        if units == 0 {
+            break;
+        }
+        let lot = b.markets.clip_fill(cell, lot, units as i32);
+        let Some((from, to)) = b.fx.pair(market as i32, lot.owner) else {
+            continue;
+        };
+        if from != to {
+            taken += b.fx.buy(b.markets, b.cash, buyer_node as i32, cell, lot);
+            continue;
+        }
+        assert!(b.markets.consume_owned(cell, &[lot]));
+        let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
-            basis: fill.basis,
-            basis_currency: fill.basis_currency,
+            basis: lot.basis,
+            basis_currency: lot.basis_currency,
             buyer: buyer_node as i32,
-            seller,
+            seller: lot.owner,
             market: market as i32,
-            good,
-            quantity,
-            value: quantity * price,
+            good: b.markets.cell_good[cell],
+            quantity: units,
+            value,
         });
+        let reach = if buyer_node == market { 0 } else { value };
+        b.cash.reach_in[market] += reach;
+        b.cash.reserve_for_consumption(payer as usize, value, reach);
+        taken += units;
     }
-    let spent = taken * price;
-    let reach = if buyer_node == market { 0 } else { spent };
-    b.cash.reach_in[market] += reach;
-    b.cash.reserve_for_consumption(payer, spent, reach);
     taken
 }
 
@@ -202,9 +208,10 @@ impl Reprice {
         for short in &shorts {
             self.buy_up_chain(s, short, b);
         }
+        let mut supply = b.fx.supply_budget();
         for market in 0..count {
             if self.due(s, market) {
-                self.step_market(s, market, b);
+                self.step_market(s, market, b, &mut supply);
             }
         }
     }
@@ -228,7 +235,7 @@ impl Reprice {
                 continue;
             }
             b.markets.demand[c] = b.markets.demand[c].saturating_sub(pending).max(0);
-            let own = buy(s, b, market, market, c, i64::from(pending));
+            let own = buy(b, market, market, c, i64::from(pending));
             let own_met = own.min(necessities);
             tally.met += own_met;
             let units = i64::from(pending) - own;
@@ -270,7 +277,7 @@ impl Reprice {
             let Some(cell) = m.try_find_cell(a as usize, good) else {
                 continue;
             };
-            bought += buy(s, b, short.market, a as usize, cell, short.units - bought);
+            bought += buy(b, short.market, a as usize, cell, short.units - bought);
         }
         b.necessity_met[short.market] += bought.min(short.necessities);
         // Unfilled wishes influence the price but cannot remove goods from either inventory.
@@ -278,20 +285,39 @@ impl Reprice {
     }
 
     /// Price the observed supply and demand after reserving the actual purchases.
-    fn step_market(&self, s: &Scratch<'_>, market: usize, b: &mut Books) {
+    fn step_market(
+        &self,
+        s: &Scratch<'_>,
+        market: usize,
+        b: &mut Books,
+        supply: &mut super::foreign::SupplyBudget,
+    ) {
         let level = usize::from(s.level[market]);
         let start = b.markets.market_cell_start[market] as usize;
         let end = start + b.markets.market_cell_count[market] as usize;
         for c in start..end {
-            self.step_cell(s, market, c, level, b);
+            self.step_cell(s, market, c, level, b, supply);
         }
     }
 
-    fn step_cell(&self, s: &Scratch<'_>, market: usize, c: usize, level: usize, b: &mut Books) {
+    fn step_cell(
+        &self,
+        s: &Scratch<'_>,
+        market: usize,
+        c: usize,
+        level: usize,
+        b: &mut Books,
+        supply: &mut super::foreign::SupplyBudget,
+    ) {
         let value_mul = s.value_mul(market, c, b.markets);
         let m = &mut *b.markets;
         let sold = i64::from(std::mem::take(&mut m.sold_owned[c]));
-        let offered = i64::from(m.owned_units(c)) + sold;
+        let available = if b.fx.has_foreign() {
+            b.fx.quote_stock(m, c, crate::stats::Account::Genesis, i32::MAX, supply)
+        } else {
+            i64::from(m.owned_units(c))
+        };
+        let offered = available + sold;
         let deposits = i64::from(std::mem::take(&mut m.deposited_owned[c])).min(offered);
         m.cleared_demand[c] = MarketStore::clamp_to_non_negative_int(
             i64::from(m.cleared_demand[c]) + i64::from(m.demand[c]) + sold,
@@ -333,9 +359,7 @@ impl Reprice {
         let (_, lots) = m.spoil_with_owners(c, loss);
         let held = m.owned_by(
             c,
-            crate::stats::Account::Households(
-                s.account_world.household_account_node(market as i32),
-            ),
+            crate::stats::Account::Households(b.fx.world.household_account_node(market as i32)),
         );
         b.cash.spoilage.push(crate::stats::losses::MarketSpoilage {
             market,
@@ -345,3 +369,7 @@ impl Reprice {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "reprice/market_tests.rs"]
+mod tests;

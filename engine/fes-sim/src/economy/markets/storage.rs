@@ -162,7 +162,6 @@ impl MarketStore {
         &self,
         turn: i32,
         groups: Option<&GroupTable>,
-        currency_at: impl Fn(i32) -> i32,
         owner_currency: impl Fn(Account) -> Option<i32>,
     ) -> Result<(), SimError> {
         if self.storage.last_turn.is_some_and(|last| last > turn) {
@@ -172,7 +171,7 @@ impl MarketStore {
         }
         for (&(market, seller), balance) in &self.storage.balances {
             let operator = balance.operator as usize;
-            if owner_currency(seller) != Some(currency_at(market))
+            if owner_currency(seller).is_none()
                 || groups.is_none_or(|groups| {
                     groups.kind.get(operator) != Some(&KIND_WHOLESALER)
                         || groups.node.get(operator) != Some(&market)

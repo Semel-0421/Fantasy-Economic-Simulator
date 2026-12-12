@@ -2,13 +2,10 @@
 use super::aggregate::{
     Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
 };
-use super::journal::{OwnerChange, RateSpan};
+use super::journal::{ForeignHouseholdSale, OwnerChange, RateSpan};
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
-use crate::agents::requests::{poster_for_request_id, request_id, Poster};
-use crate::agents::{
-    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, PurseState, VentureTable,
-};
-use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::agents::{FacilityTable, GroupTable};
+use crate::economy::{CurrencyState, MarketStore};
 use crate::{SimError, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -17,9 +14,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
 mod journal_archive;
+mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
+pub(super) use validation::validate_metadata;
+use validation::{in_range, validate};
 
-const VERSION: i32 = 17;
+const VERSION: i32 = 18;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
@@ -92,6 +92,13 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .reconciliation
         .write(&mut w)
         .expect("writing to Vec");
+    if !world.journal.foreign_household_sales.is_empty() {
+        world
+            .journal
+            .foreign_household_sales
+            .write(&mut w)
+            .expect("writing to Vec");
+    }
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version: VERSION,
@@ -167,6 +174,9 @@ pub(crate) fn load_section(
     losses.carrying = read_since(&mut r, section.version, 14)?;
     journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
     journal_archive.reconciliation = read_since(&mut r, section.version, 16)?;
+    if section.version >= 18 && r.remaining() != 0 {
+        journal.foreign_household_sales = BTreeMap::read(&mut r)?;
+    }
     if !journal_archive
         .valid_reconciliation(world.try_get::<GroupTable>().map_or(0, GroupTable::count))
     {
@@ -475,6 +485,11 @@ wire_struct!(Accrual {
     kind: TransferKind
 });
 wire_struct!(ForeignFlow { origin: i32, destination: i32, paid: Vec<usize>, received: Vec<usize> });
+wire_struct!(ForeignHouseholdSale {
+    goods: usize,
+    first_charge: usize,
+    fee: i64
+});
 wire_struct!(RateSpan { cash: usize, goods: usize, accruals: usize, rates: Vec<Fx> });
 wire_struct!(OwnerChange {
     facility: i32,
@@ -490,7 +505,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales);
 
 mod intermediation;
 use intermediation::{
@@ -685,175 +700,3 @@ wire_enum!(TransferKind {
     26 => ShipperToll, 27 => LobbyFee, 28 => RouteFee, 29 => EscortFee, 30 => Upkeep, 31 => SurplusLevy,
     32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
 });
-
-fn in_range(id: i32, count: usize) -> bool {
-    usize::try_from(id).is_ok_and(|index| index < count)
-}
-
-fn validate(world: &WorldState, history: &StatsHistory, journal: &Journal) -> Result<(), SimError> {
-    let nodes = world
-        .try_get::<HouseholdCash>()
-        .map_or(0, |state| state.cash.len());
-    let currencies = world
-        .try_get::<CurrencyState>()
-        .map_or(0, CurrencyState::continent_count);
-    let markets = world.try_get::<MarketStore>();
-    let goods = markets.map_or(0, |state| state.good_category.len());
-    let merchants = world.try_get::<AgentTable>().map_or(0, AgentTable::count);
-    let facilities = world
-        .try_get::<FacilityTable>()
-        .map_or(0, FacilityTable::count);
-    let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
-    let ventures = world
-        .try_get::<VentureTable>()
-        .map_or(0, VentureTable::count);
-    let purses = world.try_get::<PurseState>().map_or(0, PurseState::count);
-    let banks = world
-        .try_get::<BankState>()
-        .map_or(0, |state| state.reserve.len());
-    let valid_account = |account| match account {
-        Account::Households(id) | Account::Noble(id) => in_range(id, nodes),
-        Account::Merchant(id) => in_range(id, merchants),
-        Account::Facility(id) => in_range(id, facilities),
-        Account::Group(id) => in_range(id, groups),
-        Account::Venture(id) => in_range(id, ventures),
-        Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
-        Account::Float(id) => in_range(id, purses),
-        Account::BankReserve(id) => in_range(id, banks),
-        Account::RequestEscrow(id) if id < 0 => in_range(!id, nodes),
-        Account::RequestEscrow(id) => {
-            let poster = poster_for_request_id(id);
-            let valid_poster = match poster {
-                Poster::Town(node) => in_range(node, nodes),
-                Poster::Facility(facility) => in_range(facility, facilities),
-            };
-            valid_poster && in_range(id - request_id(poster, 0), goods)
-        }
-        Account::ContractEscrow(id) => world
-            .try_get::<ContractTable>()
-            .is_some_and(|contracts| contracts.intermediation.escrows.contains_key(&id)),
-        Account::Genesis => true,
-    };
-    for record in &journal.records {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid cash record"));
-        }
-    }
-    for record in &journal.goods {
-        if !valid_account(record.seller)
-            || !valid_account(record.buyer)
-            || !in_range(record.good, goods)
-            || record.qty <= 0
-        {
-            return Err(invalid("invalid goods record"));
-        }
-    }
-    for record in &journal.accruals {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid accrual record"));
-        }
-    }
-
-    validate_metadata(journal, currencies, facilities, groups)?;
-    validate_player_sale_costs(journal, currencies)?;
-    validate_history(history, nodes, currencies, groups)
-}
-
-pub(super) fn validate_metadata(
-    journal: &Journal,
-    currencies: usize,
-    facilities: usize,
-    groups: usize,
-) -> Result<(), SimError> {
-    validate_foreign_rates(journal, currencies)?;
-    let valid_currency = |id| in_range(id, currencies);
-    let (mut cash, mut accrual) = (0, 0);
-    for change in &journal.ownership {
-        if !in_range(change.facility, facilities)
-            || (change.previous != -1 && !in_range(change.previous, groups))
-            || !(cash..=journal.records.len()).contains(&change.cash)
-            || !(accrual..=journal.accruals.len()).contains(&change.accruals)
-        {
-            return Err(invalid("invalid facility ownership change"));
-        }
-        (cash, accrual) = (change.cash, change.accruals);
-    }
-    if journal
-        .goods_currencies
-        .iter()
-        .any(|(&index, &currency)| index >= journal.goods.len() || !valid_currency(currency))
-    {
-        return Err(invalid("invalid goods currency override"));
-    }
-    Ok(())
-}
-
-fn validate_foreign_rates(journal: &Journal, currencies: usize) -> Result<(), SimError> {
-    let valid_currency = |id| in_range(id, currencies);
-    for flow in &journal.foreign {
-        let paid = Account::InternationalReserve(flow.origin);
-        let received = Account::InternationalReserve(flow.destination);
-        if !valid_currency(flow.origin)
-            || !valid_currency(flow.destination)
-            || flow.origin == flow.destination
-            || (flow.paid.is_empty() && flow.received.is_empty())
-            || !flow.paid.windows(2).all(|ids| ids[0] < ids[1])
-            || !flow.received.windows(2).all(|ids| ids[0] < ids[1])
-            || !flow.paid.iter().all(|&index| {
-                journal
-                    .records
-                    .get(index)
-                    .is_some_and(|record| record.payee == paid)
-            })
-            || !flow.received.iter().all(|&index| {
-                journal
-                    .records
-                    .get(index)
-                    .is_some_and(|record| record.payer == received)
-            })
-        {
-            return Err(invalid("invalid foreign cash leg"));
-        }
-    }
-
-    let (mut cash, mut good, mut accrual) = (0, 0, 0);
-    for span in &journal.rate_spans {
-        if !(cash..=journal.records.len()).contains(&span.cash)
-            || !(good..=journal.goods.len()).contains(&span.goods)
-            || !(accrual..=journal.accruals.len()).contains(&span.accruals)
-            || (span.cash, span.goods, span.accruals) == (cash, good, accrual)
-            || span.rates.len() != currencies
-            || span.rates.iter().any(|rate| rate.raw() <= 0)
-        {
-            return Err(invalid("invalid exchange rate span"));
-        }
-        (cash, good, accrual) = (span.cash, span.goods, span.accruals);
-    }
-    Ok(())
-}
-
-fn validate_history(
-    history: &StatsHistory,
-    nodes: usize,
-    currencies: usize,
-    groups: usize,
-) -> Result<(), SimError> {
-    for row in history.quarters.iter().chain(&history.yearly) {
-        let valid_scope = |scope| match scope {
-            Scope::World => true,
-            Scope::Continent(id) => in_range(id, currencies),
-            Scope::Nation(id) | Scope::Region(id) => in_range(id, nodes),
-        };
-        if row.by_group.len() > groups || row.by_scope.keys().any(|&scope| !valid_scope(scope)) {
-            return Err(invalid("invalid history scope or group"));
-        }
-        if row
-            .by_group
-            .iter()
-            .any(|group| group.by_node.keys().any(|&node| !in_range(node, nodes)))
-        {
-            return Err(invalid("invalid history node"));
-        }
-    }
-    Ok(())
-}

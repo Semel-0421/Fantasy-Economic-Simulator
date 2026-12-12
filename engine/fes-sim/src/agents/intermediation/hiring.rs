@@ -3,9 +3,20 @@ use super::{Debt, DebtKind};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
+};
+use crate::economy::CurrencyState;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimClock;
+use fes_core::Fx;
+
+/// The turn's shared conversion budget and the configured exchange fee fraction.
+pub(crate) struct Conversion<'a> {
+    pub(crate) budget: &'a mut ExchangeBudget,
+    pub(crate) fee_rate: Fx,
+}
 
 /// Explicit employment takes priority over the row's owning trading group.
 pub(crate) fn payroll_employer(world: &WorldState, row: i32) -> Option<i32> {
@@ -58,7 +69,109 @@ pub fn fund_group_cash(
     available
 }
 
-fn pay(world: &mut WorldState, nodes: &NodeTable, debt: &Debt) -> i64 {
+/// Pay up to the debt's outstanding coins in its currency from the debtor's tax unit (line 280):
+/// a group's cash, then its eligible rows in the group's currency; a row pays only from its own
+/// cash. A debt in another currency is converted through the shared budget; the debtor pays the
+/// fee.
+pub(crate) fn pay_from_unit(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: Option<&mut Conversion>,
+    debt: &Debt,
+    kind: TransferKind,
+) -> i64 {
+    let (debtor, payee, currency, due) =
+        (debt.debtor, debt.creditor, debt.currency, debt.outstanding);
+    let from = match debtor {
+        Account::Group(group) => match world.get::<GroupTable>().node.get(group as usize) {
+            Some(&node) => node_currency(nodes, node),
+            None => return 0,
+        },
+        Account::Merchant(row) => match world.get::<AgentTable>().home.get(row as usize) {
+            Some(&home) => node_currency(nodes, home),
+            None => return 0,
+        },
+        _ => return 0,
+    };
+    if due <= 0 {
+        return 0;
+    }
+    if from == currency {
+        let available = match debtor {
+            Account::Group(group) => fund_group_cash(world, nodes, group, currency, due),
+            _ => due,
+        };
+        return transfer(world, debtor, payee, available, kind);
+    }
+    let Some(conversion) = conversion else {
+        return 0;
+    };
+    let pair = (from, currency);
+    let rate = world
+        .get::<CurrencyState>()
+        .rate(from as usize, currency as usize);
+    let principal = source_to_cover(due, rate).min(conversion.budget.source_limit(pair, rate));
+    if principal <= 0 {
+        return 0;
+    }
+    if let Account::Group(group) = debtor {
+        let debit = principal.saturating_add(conversion.fee_rate.mul_int(principal));
+        fund_group_cash(world, nodes, group, from, debit);
+    }
+    let payment = ExchangePayment {
+        pair,
+        payer: debtor,
+        payee: payee.canonical(world),
+        amount: principal,
+        destination_limit: due,
+        rate,
+        fee_rate: conversion.fee_rate,
+        fee_payer: FeePayer::Payer,
+        kind,
+        turn: world.get::<SimClock>().turn,
+    };
+    conversion
+        .budget
+        .convert_and_pay(world, payment)
+        .map_or(0, |fill| fill.destination)
+}
+
+/// What conversion leaves unpaid comes only from eligible rows already holding the wage currency,
+/// in stable row order; the rest stays owed (line 286).
+fn pay_from_wage_currency_rows(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    group: i32,
+    debt: &Debt,
+    due: i64,
+) -> i64 {
+    let mut paid = 0;
+    for row in 0..world.get::<AgentTable>().count() {
+        if paid == due {
+            break;
+        }
+        if payroll_employer(world, row as i32) != Some(group)
+            || node_currency(nodes, world.get::<AgentTable>().home[row]) != debt.currency
+        {
+            continue;
+        }
+        paid += transfer(
+            world,
+            Account::Merchant(row as i32),
+            debt.creditor,
+            due - paid,
+            TransferKind::WeeklyWage,
+        );
+    }
+    paid
+}
+
+fn pay(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: Option<&mut Conversion>,
+    debt: &Debt,
+) -> i64 {
     let (Account::Group(group), Account::Households(home)) = (debt.debtor, debt.creditor) else {
         return 0;
     };
@@ -67,18 +180,29 @@ fn pay(world: &mut WorldState, nodes: &NodeTable, debt: &Debt) -> i64 {
     {
         return 0;
     }
-    let available = fund_group_cash(world, nodes, group, debt.currency, debt.outstanding);
-    transfer(
-        world,
-        debt.debtor,
-        debt.creditor,
-        available,
-        TransferKind::WeeklyWage,
-    )
+    let group_currency = node_currency(nodes, world.get::<GroupTable>().node[group as usize]);
+    if group_currency == debt.currency || conversion.is_none() {
+        return pay_from_unit(world, nodes, None, debt, TransferKind::WeeklyWage);
+    }
+    let converted = pay_from_unit(world, nodes, conversion, debt, TransferKind::WeeklyWage);
+    let due = debt.outstanding - converted;
+    converted + pay_from_wage_currency_rows(world, nodes, group, debt, due)
 }
 
-/// Accrue current obligations once per week and settle prior claims before new wages.
+/// Payroll without a conversion budget: wages in another currency stay owed.
+#[cfg(test)]
 pub(crate) fn pay_weekly_wages(world: &mut WorldState, nodes: &NodeTable, weekly_wage: i64) -> i64 {
+    pay_weekly_wages_with(world, nodes, weekly_wage, None)
+}
+
+/// Accrue current obligations once per week and settle prior claims before new wages. With the
+/// turn's budget, a group pays wages in another currency by conversion first.
+pub(crate) fn pay_weekly_wages_with(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    weekly_wage: i64,
+    mut conversion: Option<&mut Conversion>,
+) -> i64 {
     let turn = world.get::<SimClock>().turn;
     if weekly_wage <= 0
         && !world
@@ -105,7 +229,7 @@ pub(crate) fn pay_weekly_wages(world: &mut WorldState, nodes: &NodeTable, weekly
     let mut paid = 0;
     for (_, _, _, index) in order {
         let debt = &mut debts[index];
-        let payment = pay(world, nodes, debt);
+        let payment = pay(world, nodes, conversion.as_deref_mut(), debt);
         debt.outstanding -= payment;
         paid += payment;
     }
@@ -125,7 +249,7 @@ pub(crate) fn pay_weekly_wages(world: &mut WorldState, nodes: &NodeTable, weekly
                 row: Some(row as i32),
                 outstanding: weekly_wage,
             };
-            let payment = pay(world, nodes, &debt);
+            let payment = pay(world, nodes, conversion.as_deref_mut(), &debt);
             paid += payment;
             debt.outstanding -= payment;
             if debt.outstanding > 0 {
@@ -257,7 +381,7 @@ mod tests {
             row: Some(0),
             outstanding: 10,
         };
-        assert_eq!(pay(&mut world, &nodes, &debt), 10);
+        assert_eq!(pay(&mut world, &nodes, None, &debt), 10);
         assert_eq!(world.get::<AgentTable>().cash, [0, 2]);
         let funding: Vec<_> = world
             .journal
@@ -348,5 +472,122 @@ mod tests {
             nodes.continent[foreign]
         );
         assert_eq!(world.journal.accruals().len(), 1);
+    }
+
+    #[test]
+    fn reserve_blocked_payroll_falls_back_to_wage_currency_rows_and_keeps_the_rest_owed() {
+        use crate::agents::BankState;
+        use crate::economy::settlement::exchange::ExchangeBudget;
+        let (mut world, mut nodes, home) = rig(KIND_COMPANY, 100, &[3, 5, 50]);
+        let foreign = home + 1;
+        let (domestic, abroad) = (
+            nodes.continent[home as usize],
+            nodes.continent[home as usize] + 1,
+        );
+        nodes.continent[foreign as usize] = abroad;
+        world.get_mut::<AgentTable>().home = vec![foreign; 3];
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        for row in [0, 1] {
+            state.employment.insert(
+                row,
+                Employment {
+                    employer: 0,
+                    pre_hire_group: None,
+                },
+            );
+        }
+        let currencies = abroad as usize + 1;
+        world.add(CurrencyState::new(currencies)).unwrap();
+        let mut banks = BankState::new(0, currencies);
+        banks.international_reserve[abroad as usize] = 4;
+        world.add(banks).unwrap();
+        let mut budget = ExchangeBudget::new(&world.get::<BankState>().international_reserve);
+        let mut conversion = Conversion {
+            budget: &mut budget,
+            fee_rate: Fx::ZERO,
+        };
+
+        // Row 0's wage: 4 converted from group cash, then rows 0 and 1 in stable order. Row 1's
+        // wage: the reserve is spent, row 1's last 2 coins pay, 8 stays owed. Row 2 is unhired.
+        let paid = pay_weekly_wages_with(&mut world, &nodes, 10, Some(&mut conversion));
+        assert_eq!(paid, 12);
+        assert_eq!(world.get::<GroupTable>().cash[0], 96);
+        assert_eq!(world.get::<AgentTable>().cash, [0, 0, 50]);
+        assert_eq!(world.get::<HouseholdCash>().cash[foreign as usize], 12);
+        let reserves = &world.get::<BankState>().international_reserve;
+        assert_eq!(
+            (reserves[domestic as usize], reserves[abroad as usize]),
+            (4, 0)
+        );
+        let debts = &world.get::<ContractTable>().intermediation.debts;
+        assert_eq!(
+            debts
+                .iter()
+                .map(|debt| (debt.row, debt.currency, debt.outstanding))
+                .collect::<Vec<_>>(),
+            [(Some(1), abroad, 8)]
+        );
+        assert_eq!(world.journal.accruals().len(), 1);
+        assert_eq!(world.journal.accruals()[0].amount, 8);
+        let row_wages: Vec<_> = world
+            .journal
+            .records()
+            .iter()
+            .filter(|record| matches!(record.payer, Account::Merchant(_)))
+            .map(|record| (record.payer, record.amount, record.kind))
+            .collect();
+        assert_eq!(
+            row_wages,
+            [
+                (Account::Merchant(0), 3, TransferKind::WeeklyWage),
+                (Account::Merchant(1), 3, TransferKind::WeeklyWage),
+                (Account::Merchant(1), 2, TransferKind::WeeklyWage),
+            ]
+        );
+        assert_eq!(world.journal.foreign_flows().len(), 1);
+    }
+
+    #[test]
+    fn group_funded_conversion_pays_a_foreign_wage_and_the_group_bears_the_fee() {
+        use crate::agents::BankState;
+        use crate::economy::settlement::exchange::ExchangeBudget;
+        let (mut world, mut nodes, home) = rig(KIND_TRADING_COMPANY, 6, &[20]);
+        let foreign = home + 1;
+        let (domestic, abroad) = (
+            nodes.continent[home as usize],
+            nodes.continent[home as usize] + 1,
+        );
+        nodes.continent[foreign as usize] = abroad;
+        world.get_mut::<AgentTable>().home[0] = foreign;
+        let currencies = abroad as usize + 1;
+        let mut currency = CurrencyState::new(currencies);
+        currency.exchange_rate[domestic as usize] = Fx::from_int(2);
+        world.add(currency).unwrap();
+        let mut banks = BankState::new(0, currencies);
+        banks.international_reserve[abroad as usize] = 100;
+        world.add(banks).unwrap();
+        let mut budget = ExchangeBudget::new(&world.get::<BankState>().international_reserve);
+        let mut conversion = Conversion {
+            budget: &mut budget,
+            fee_rate: Fx::from_ratio(1, 5),
+        };
+        // 10 foreign coins cost 5 at home plus a fee of 1: group cash 6 covers it exactly.
+        assert_eq!(
+            pay_weekly_wages_with(&mut world, &nodes, 10, Some(&mut conversion)),
+            10
+        );
+        assert_eq!(world.get::<GroupTable>().cash[0], 0);
+        assert_eq!(world.get::<AgentTable>().cash[0], 20);
+        assert_eq!(world.get::<HouseholdCash>().cash[foreign as usize], 10);
+        assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+        let fee: Vec<_> = world
+            .journal
+            .records()
+            .iter()
+            .filter(|record| record.kind == TransferKind::FxFee)
+            .map(|record| (record.payer, record.amount))
+            .collect();
+        assert_eq!(fee, [(Account::Group(0), 1)]);
+        assert_eq!(budget.available((domestic, abroad)), 90);
     }
 }

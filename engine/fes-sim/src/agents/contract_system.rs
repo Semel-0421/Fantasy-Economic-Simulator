@@ -288,7 +288,7 @@ fn deliver_row(
     let m = world.get::<MarketStore>();
     let buy = i64::from(m.price[from].max(1));
     let own = m.owned_by(from, seller_account);
-    let available = i64::from(m.owned_units(from) - own);
+    let available = i64::from(m.eligible_owned_units(from, seller_account, |_| true));
     let attainable = i64::from(own) + available.min(cash(world, seller).max(0) / buy);
     let offered = due.min(attainable).min(i64::from(m.consign_room(to))) as i32;
     let deposit = |qty: i32| {

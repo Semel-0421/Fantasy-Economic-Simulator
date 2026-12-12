@@ -1,0 +1,286 @@
+# 플랜 4b: 국가 주화, k% 경로, 귀금속 비축 — 구현 계획 (한국어 사본)
+
+영문 원본은 `2026-12-13-finance-4b-coinage.md`이며 원본이 기준이다.
+
+> **에이전트 작업자용:** 필수 하위 스킬: 이 계획을 작업 단위로 구현하려면 superpowers:subagent-driven-development 또는 superpowers:executing-plans를 사용한다. 단계는 추적용 체크박스(`- [ ]`) 문법을 쓴다. 먼저 `AGENTS.md`와 `Docs/superpowers/agent-rules.md`를 읽는다.
+
+**목표:** 각 대륙의 주화 공급량이 고정된 k% 경로를 따르게 한다. 국가는 자기 금속을 채굴하고, 경로의 여유분만큼 주조하며, 나머지는 비축 금속으로 보관한다. 주화는 발행국과 순도별 장부에 기록한다.
+
+**구조:** 새 컴포넌트 `Coinage`가 국가별 금속, 대륙별 경로 목표, 주화 장부를 보관한다. 새 `CoinageSystem`은 `CurrencySystem` 바로 뒤에서 해마다 한 번 실행된다. `CurrencySystem`은 환율만 맡는다. 여유분의 분배와 금속 선택은 별도 파일의 순수 함수로 두며, 월드 없이 테스트한다. 주조 정책과 국제은행을 통한 신규 주화 배분은 삭제한다.
+
+**기술 스택:** Rust(`engine/fes-sim`, `engine/fes-data`), 고정소수점 `Fx`, `stats/journal.rs`의 저널. 새 의존성은 없다.
+
+**명세:** `Docs/superpowers/specs/2026-12-13-finance-4b-coinage-design.md` (한국어: `.ko.md`). 아래의 규칙 id(M4, K2, C2a ...)는 명세의 것이다.
+
+## 전역 제약
+
+- 기준: 플랜 4a가 끝난 커밋. 작업 0에서 고정한다. 그 전에는 아무것도 시작하지 않는다.
+- 주조만이 주화를 만든다(DEC-061): `transfer(world, Account::Genesis, Account::BankReserve(nation), coins, TransferKind::Mint)`.
+- 가격, 장부, 통계는 대륙 단위를 그대로 쓴다. `node_currency`는 바꾸지 않는다.
+- 어떤 규칙, 이벤트, 명령, 반올림도 대륙의 주화 공급량을 경로 목표 위로 올려서는 안 된다.
+- 모든 작업의 관문. `engine/`에서 실행한다: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`(알려진 기준선 목록 밖의 진단이 없어야 한다); `cargo test --all-features`(`.superpowers/sdd/plan3/known-baseline-failures.md` 밖의 실패가 없어야 한다); `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
+- 골든 해시 일치는 관문이 아니다. 기준 기록(fixture)은 작업 5에서만 다시 기록한다. 바이트를 고정한 테스트는 그 바이트를 바꾸는 작업에서 고치며, 보고서에 목록을 적는다.
+- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 엔진 작업마다 벤치(에이전트 규칙 16)를 돌려 보고하되, 관문은 아니다.
+- [초안]으로 표시한 값은 사용자의 승인을 받아 작업 5에서만 바꾼다.
+- `Assets/`, `Packages/`, `ProjectSettings/`는 건드리지 않는다. C# 패리티는 2026-11-15에 끝났다.
+- 작업마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공저자 트레일러와 함께 커밋한다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 보고서: `.superpowers/sdd/plan4b/task-N-report.md`. 사용자에게 할 질문은 먼저 기획자에게 보낸다.
+
+## 검토 초점
+
+1. **국가가 없는 대륙.** 그곳에서는 채굴도 주조도 없고, 경로 목표는 오르지 않으며, 시작 주화는 발행국 −1로 기록되고, 0으로 나누는 일이 없다. 작업 1(`continent_without_nations_mints_nothing`)과 작업 2(`nationless_continent_is_booked_to_issuer_minus_one`)에서 테스트한다.
+2. **금만 있고 몫이 홀수인 국가.** 몫이 주화 7개이고 은이 없으면 주조하지 않고 다음으로 넘기지도 않는다. 비축 금속이 남은 채 공급량은 경로 아래에서 끝난다. 작업 1(`gold_only_nation_leaves_the_odd_coins_unminted`)에서 테스트한다.
+3. **매장량 고갈.** 모든 국가의 채굴량이 0이고 비축 금속을 다 썼다면, 그 해의 주조량은 0이다. 경로 목표는 그래도 오르고, 가중치 합 0으로 나누지 않는다. 작업 1(`exhausted_metal_mints_nothing_and_does_not_panic`)에서 테스트한다.
+4. **국가가 하나뿐인 대륙.** min(여유분, 채굴량)을 받고, 이어서 min(남은 여유분, 비축 금속)을 받는다. 작업 1(`single_nation_takes_what_its_metal_allows`)에서 테스트한다.
+5. **쓸 수 있는 지갑이 없을 때의 국제은행 보충.** 모든 국가의 사용 가능액이 0이면 아무것도 가져오지 않고 패닉도 없다. 작업 1(`refill_with_empty_wallets_takes_nothing`)에서 테스트한다.
+
+---
+
+## 파일 맵
+
+| 파일 | 책임 |
+|---|---|
+| `engine/fes-sim/src/economy/coinage.rs` (신규) | `Coinage` 컴포넌트, 저장 섹션, `coin_value`, `mined_this_year`(국가가 금속을 얻는 유일한 곳) |
+| `engine/fes-sim/src/economy/coinage_split.rs` (신규) | 순수 함수: `split_room`, `metal_for`, `split_deposit` |
+| `engine/fes-sim/src/economy/coinage_system.rs` (신규) | `CoinageSystem`: 해마다 채굴, 경로 단계 진행, 주조; `NationMinted` |
+| `engine/fes-sim/src/economy/currency.rs`, `currency_system.rs` | 금속 비축, 배수, `mint_year`를 잃는다. 환율은 유지 |
+| `engine/fes-sim/src/agents/banks.rs`, `bank_system.rs` | `distributed_supply`와 `distribute_minted`를 잃는다. 보충은 비례 배분 |
+| `engine/fes-sim/src/agents/policy.rs`, `policy_system.rs`, `commands/licenses.rs`, `event_record.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts` | 주조 정책을 잃는다 |
+| `engine/fes-sim/src/agents/seeding.rs`, `agents/mod.rs` | `seed_money` 뒤에 주화 체계를 설정한다 |
+| `engine/fes-data/src/config/{fields,defaults,prices_and_currency,parity}.rs` | 새 키 세 개 |
+| `engine/fes-sim/src/views.rs`, `stats/publications.rs`, `stats/office.rs` | 명세 6절의 수치 |
+| `engine/fes-sim/tests/coinage_*.rs`, `tests/common/coinage.rs` (신규) | 작업별로 이름 붙인 테스트 |
+
+설정 키:
+
+| 키 | 값 | 출처 |
+|---|---|---|
+| `currency.k_permille` | 30 | [초안] |
+| `currency.nation_endowment_spread_permille` | 300 | [초안] |
+| `currency.standard_fineness_permille` | 1000 | 명세 L4 |
+
+공유 이름:
+
+```rust
+// economy/coinage.rs — 컴포넌트 키 "economy.coinage", 버전 1
+pub struct Coinage {
+    // 국가 인덱스별
+    pub start_gold: Vec<i64>,   pub start_silver: Vec<i64>,
+    pub deposit_gold: Vec<i64>, pub deposit_silver: Vec<i64>,
+    pub bullion_gold: Vec<i64>, pub bullion_silver: Vec<i64>,
+    pub minted_gold: Vec<i64>,  pub minted_silver: Vec<i64>,
+    // 대륙별
+    pub unassigned_gold: Vec<i64>, pub unassigned_silver: Vec<i64>, // 국가가 없는 대륙
+    pub path_target: Vec<i64>,
+    // 주화 장부 행 (작업 2)
+    pub ledger_continent: Vec<i32>, pub ledger_issuer: Vec<i32>, pub ledger_fineness: Vec<i32>, pub ledger_coins: Vec<i64>,
+}
+pub const NO_ISSUER: i32 = -1;
+```
+
+---
+
+### 작업 0: 기준 고정과 기준선 기록
+
+**파일:**
+- 생성: `.superpowers/sdd/plan4b/baseline.md`, `engine/fes-sim/examples/coinage_report.rs`, `engine/fes-sim/tests/common/coinage.rs`
+
+**인터페이스:**
+- 제공: `cargo run --release --example coinage_report -- --data ../data/free --seeds 1,2,3 --years 30`은 시드, 대륙, 연도별로 주화 공급량, 그해의 증가량, 발표된 인플레이션, 연말 각 국가의 지갑(`BankReserve`)을 출력한다. 작업 4에서 더하는 열(경로 목표, 격차, 비축 금속, 발행국별 주화)은 지금은 0으로 출력한다.
+
+- [ ] **1단계:** 플랜 4a가 끝난 커밋을 기획자와 확인한다. 그 커밋에서 `codex/plan4b-impl` 브랜치를 만들고, 커밋 id를 `baseline.md` 맨 위에 적는다.
+- [ ] **2단계:** 명세 8절의 모든 심볼을 그 커밋에서 다시 확인하고, 바로잡은 목록을 `baseline.md`에 쓴다. 파일 맵에 적힌 이음새가 사라졌다면 멈추고 기획자에게 보고한다.
+- [ ] **3단계:** 기존 상태로 `coinage_report.rs`를 쓴다. 이것과 관문을 실행하고, 표와 관문 결과 줄을 `baseline.md`에 붙인다.
+- [ ] **4단계:** 예제와 빈 헬퍼 모듈을 커밋한다.
+
+### 작업 1: 국가별 금속, 경로, 주조
+
+명세: M1–M5, K1–K4, C1–C7, R3.
+
+**파일:**
+- 생성: `economy/coinage.rs`, `economy/coinage_split.rs`, `economy/coinage_system.rs`
+- 수정: `economy/mod.rs`, `economy/currency.rs`, `economy/currency_system.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/seeding.rs`, `agents/mod.rs`, `pipeline.rs` 또는 시스템을 등록하는 모듈, `fes-data` 설정 파일 네 개
+- 테스트: `tests/coinage_split.rs`, `tests/coinage_mint.rs`, `tests/common/coinage.rs`; `tests/systems_banks.rs`(주조된 주화의 배분)와 `tests/start_money.rs`(`distributed_supply`)를 다시 쓴다
+
+**인터페이스:**
+- 제공:
+
+```rust
+// coinage_split.rs
+/// C2a. 항목마다 몫 하나를 돌려준다. Σ 몫 <= room; share[i] <= caps[i]; 가중치 0은 0을 받는다.
+pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64>;
+/// C3, C4. (금 단위, 은 단위)를 돌려준다. gold*per_gold + silver*per_silver <= share.
+pub fn metal_for(share: i64, gold: i64, silver: i64, per_gold: i64, per_silver: i64) -> (i64, i64);
+/// M1. 몫의 합이 정확히 `total`이 된다. 나머지는 인덱스 0에 간다.
+pub fn split_deposit(total: i64, spreads: &[Fx]) -> Vec<i64>;
+
+// coinage.rs
+impl Coinage {
+    pub fn new(nation_count: usize, continent_count: usize) -> Self;
+    /// M2: 국가가 금속을 얻는 유일한 곳. 매장량에서 비축 금속으로 옮긴 (금, 은)을 돌려준다.
+    pub fn mined_this_year(&mut self, nation: usize, rate: Fx) -> (i64, i64);
+    pub fn bullion_value(&self, nation: usize, per_gold: i64, per_silver: i64) -> i64;
+}
+/// 에이전트 설정에서 `seed_money` 바로 뒤에 호출한다. 매장량을 나누고
+/// (스트림 det_hash::of("economy.currency.nation_endowment")) path_target[c] = coin_supply[c]로 둔다.
+pub fn set_up_coinage(world: &mut WorldState, config: &SimulationConfig, seed: u64);
+
+// coinage_system.rs — id "economy.coinage", SimPhase::Finance, 순서 sim_order::DEFAULT + 1
+pub struct CoinageSystem;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NationMinted { pub nation: i32, pub continent: i32, pub year: i32, pub coins: i64, pub gold: i64, pub silver: i64 }
+// CurrencyMinted는 `pub coins: i64`(그 대륙의 연간 합계)를 더하고, CoinageSystem이 발행한다.
+
+// tests/common/coinage.rs
+pub fn assert_metal_identity(sim: &Simulation, what: &str);   // M4, 모든 국가와 금속
+pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, 모든 대륙
+```
+
+- `CoinageSystem`의 연간 순서(새해, turn > 0). 국가가 하나 이상인 대륙마다: 모든 국가를 채굴한다(M2); 목표를 올린다(K2); 여유분을 구한다(K3); 채굴한 주화 가치를 가중치로, 같은 값을 상한으로 두고 `split_room`을 돌린다(C1); C1 뒤에 남은 여유분을 비축 금속 주화 가치를 가중치로, 그 값을 상한으로 두고 `split_room`한다(C2); 국가마다 총 몫에 `metal_for`를 적용한 뒤, 한 함수 안에서 비축 금속에서 금속을 꺼내 `minted_*`에 더하고, `coin_supply`를 올리고, 이체를 저널에 기록하고(C7), `NationMinted`를 발행한다.
+- 여기서 삭제하는 것: `CurrencyState.gold_reserve`, `silver_reserve`; `mint_rate_multiplier`는 작업 3까지 남지만 더는 읽지 않는다; `CurrencyModel::mint_year`; `BankState.distributed_supply`; `BankSystem::distribute_minted`. `CurrencyState`와 `BankState`는 새 섹션 버전을 받는다.
+- `refill_international`: 필요액은 대륙의 국가들에서 `BankState::spendable`에 비례해 가져오되, 각 국가는 자기 사용 가능액까지만 낸다. 나눗셈의 나머지는 사용 가능액이 가장 큰 국가에서 가져오고, 같으면 번호가 낮은 쪽이다.
+
+- [ ] **1단계: 실패하는 순수 함수 테스트 작성** (`tests/coinage_split.rs`)
+
+```rust
+#[test] fn split_follows_weights_when_no_cap_binds()   { assert_eq!(split_room(100, &[60, 40], &[60, 40]), vec![60, 40]); }
+#[test] fn freed_room_goes_to_the_uncapped()           { assert_eq!(split_room(100, &[90, 10], &[30, 100]), vec![30, 70]); }
+#[test] fn remainder_goes_to_largest_weight_lowest_id(){ assert_eq!(split_room(10, &[1, 1, 1], &[9, 9, 9]), vec![4, 3, 3]); }
+#[test] fn zero_weights_get_nothing()                  { assert_eq!(split_room(10, &[0, 0, 0], &[5, 5, 5]), vec![0, 0, 0]); }
+#[test] fn room_beyond_all_caps_is_left()              { assert_eq!(split_room(100, &[1, 1], &[10, 20]), vec![10, 20]); }
+#[test] fn single_entry_is_capped()                    { assert_eq!(split_room(50, &[20], &[20]), vec![20]); }
+#[test] fn gold_only_cannot_make_odd_coins()           { assert_eq!(metal_for(7, 5, 0, 10, 1), (0, 0)); }
+#[test] fn silver_covers_a_small_share()               { assert_eq!(metal_for(27, 5, 100, 10, 1), (0, 27)); }
+#[test] fn gold_then_silver_then_nothing()             { assert_eq!(metal_for(25, 5, 3, 10, 1), (2, 3)); }
+#[test] fn more_gold_when_silver_runs_out()            { assert_eq!(metal_for(45, 5, 3, 10, 1), (4, 3)); }
+#[test] fn deposit_split_sums_exactly()                // 합계 1_000_001, 같은 spread 셋 → 합 == 합계, 나머지는 인덱스 0
+```
+
+- [ ] **2단계:** `cargo test --test coinage_split`를 실행한다. 모두 컴파일에 실패한다. `coinage_split.rs`를 구현하면 모두 통과한다.
+- [ ] **3단계: 실패하는 월드 테스트 작성** (`tests/coinage_mint.rs`)
+
+```rust
+#[test] fn nation_deposits_sum_to_the_continents_deposit()
+#[test] fn path_starts_at_the_seeded_supply_not_the_config_value()      // 턴 0에서 path_target[c] == coin_supply[c]
+#[test] fn target_steps_by_k_each_year()                                // k 30‰, 시작 T: 1년 뒤 == T + T*30/1000 (내림); 2년째도 그 값에서 같은 식
+#[test] fn supply_never_passes_the_path()                               // 30년, 시드 1..=3: 매 턴 assert_on_or_under_path
+#[test] fn metal_identity_holds_every_year()                            // 30년, 시드 1..=3: 매 새해 assert_metal_identity
+#[test] fn new_coins_land_in_the_minting_nations_wallet()               // BankReserve(n)이 NationMinted.coins만큼 오른다; InternationalReserve는 Genesis에서 받지 않는다
+#[test] fn metal_without_room_stays_as_bullion()                        // 기본값으로 1년: 채굴한 모든 국가의 비축 금속 가치 > 0
+#[test] fn bullion_is_drawn_when_mining_falls_short()                   // 매장량 0, 비축 금속이 여유분의 2배: 공급량이 목표에 닿는다
+#[test] fn exhausted_metal_mints_nothing_and_does_not_panic()           // 매장량과 비축 금속 0: 주조 0, 목표는 그래도 오른다
+#[test] fn gold_only_nation_leaves_the_odd_coins_unminted()             // 국가 하나, 은 0, 여유분 7: 공급량 그대로, 비축 금속 그대로
+#[test] fn single_nation_takes_what_its_metal_allows()
+#[test] fn continent_without_nations_mints_nothing()                    // 목표는 오르지 않는다; 미배정 금속은 그대로
+#[test] fn refill_is_pro_rata_to_what_wallets_can_spend()               // 사용 가능액 300과 100, 필요액 40 → 30과 10
+#[test] fn refill_with_empty_wallets_takes_nothing()
+#[test] fn coins_are_conserved_and_saved()                              // 5년 동안 매 턴 assert_conserved; assert_saved_and_loaded
+```
+
+- [ ] **4단계:** 실행하면 모두 실패한다. 설정 키, `Coinage`, `set_up_coinage`, `CoinageSystem`을 더한다. 통화 모델과 은행 시스템에서 주조를 걷어내고 보충을 바꾼다.
+- [ ] **5단계:** 옛 흐름을 고정했던 테스트를 다시 쓰고, 보고서에 목록을 적는다.
+- [ ] **6단계:** 관문과 벤치를 돌린다. `coinage_report`를 실행해 보고서에 기준선과 나란히 놓는다. 커밋한다.
+
+### 작업 2: 주화 장부와 가치 함수
+
+명세: L1–L5.
+
+**파일:**
+- 수정: `economy/coinage.rs`, `economy/coinage_system.rs`
+- 테스트: `tests/coinage_ledger.rs`, `tests/common/coinage.rs`
+
+**인터페이스:**
+- 사용: `Coinage`, 작업 1의 단일 주조 함수.
+- 제공:
+
+```rust
+impl Coinage {
+    pub fn book(&mut self, continent: i32, issuer: i32, fineness: i32, coins: i64); // 행에 더하며, 없으면 만든다; 행은 (continent, issuer, fineness) 순으로 정렬 유지
+    pub fn issued(&self, continent: i32) -> i64;                                     // 그 대륙 행의 coins 합
+    pub fn rows(&self, continent: i32) -> impl Iterator<Item = (i32, i32, i64)> + '_; // (issuer, fineness, coins)
+}
+/// L5: 계정 단위로 본 주화 한 개의 가치. 4b에서는 모든 행에 대해 Fx::ONE을 돌려준다.
+pub fn coin_value(issuer: i32, fineness: i32) -> Fx;
+pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/common/coinage.rs, L2
+```
+
+- `set_up_coinage`는 시작 공급량을 그 대륙의 국가들에 표준 순도로 고르게 기록하고, 나머지는 번호가 가장 낮은 국가에 준다. 국가가 없는 대륙은 `NO_ISSUER`로 기록한다(L3). 주조 함수는 각 국가의 신규 주화를 기록한다.
+
+- [ ] **1단계: 실패하는 테스트 작성**
+
+```rust
+#[test] fn start_supply_is_booked_evenly_to_the_nations()                // 국가 3개, 공급량 S: 행마다 S/3, 행 0은 S % 3을 더 가진다
+#[test] fn nationless_continent_is_booked_to_issuer_minus_one()
+#[test] fn ledger_equals_supply_every_turn()                             // 30년, 시드 1..=3
+#[test] fn minted_coins_are_booked_to_their_issuer()                     // 행(issuer n)이 NationMinted.coins만큼 늘어난다
+#[test] fn every_row_has_the_standard_fineness()
+#[test] fn every_coin_is_worth_one_unit()                                // 모든 행에서 coin_value(i, f) == Fx::ONE
+#[test] fn ledger_is_saved_and_loaded()
+```
+
+- [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문과 벤치를 돌리고, 보고한다. 커밋한다.
+
+### 작업 3: 주조 정책 삭제
+
+명세: R1, R2, R4, R5.
+
+**파일:**
+- 수정: `agents/policy.rs`, `agents/policy_system.rs`, `commands/licenses.rs`, `economy/currency.rs`, `event_record.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `tests/systems_finance_c.rs`, `tests/web_fixtures.rs`
+- 테스트: `tests/coinage_policy.rs`
+
+**인터페이스:**
+- 삭제: `POLICY_MINTING`, `PolicyState.mint_step`, `Votes.mint`, `Votes.mint_total`, `decide_minting`, `minting_opposition`, `MintingPolicyChanged`, `CurrencyState.mint_rate_multiplier`. `FinanceState.published_inflation`은 남긴다(뷰가 읽는다).
+- 남는 정책 종류는 번호를 유지하며, 3은 비워 둔다. 로비 명령의 상한은 남은 종류 중 가장 큰 번호다. `PolicyState`와 `CurrencyState`는 새 섹션 버전을 받는다.
+
+- [ ] **1단계: 실패하는 테스트 작성**
+
+```rust
+#[test] fn lobbying_for_minting_is_an_unknown_policy()      // Lobby { policy: 3, .. } → 정책 99와 같은 오류; 플레이어에게서 주화가 나가지 않는다
+#[test] fn other_policies_keep_their_numbers()              // 통행료 0.., 면허 상품: 각각에 로비하면 여전히 성공한다
+#[test] fn policy_review_publishes_no_minting_event()       // 10년: 이벤트 기록에 삭제된 종류의 이벤트가 없다
+#[test] fn mining_rate_is_the_config_value_every_year()     // 10년: 모든 국가에서 mined == 연초 매장량 × rate
+```
+
+- [ ] **2~4단계:** 실패를 확인하고, 구현하고(삭제한 뒤 컴파일러가 가리키는 사용처를 모두 고친다), 웹 타입 검사(`web/`에서 `npm run typecheck`)를 포함한 관문을 돌리고, 보고한다. 커밋한다.
+
+### 작업 4: 통계와 뷰
+
+명세: 6.
+
+**파일:**
+- 수정: `views.rs`, `stats/publications.rs`, `stats/office.rs`, `examples/coinage_report.rs`
+- 테스트: `tests/coinage_views.rs`, `tests/serde_roundtrip.rs` 확장
+
+**인터페이스:**
+- 제공:
+
+```rust
+pub struct CoinageView {
+    pub continents: Vec<ContinentCoinage>,  // path_target, coin_supply, gap (목표 − 공급량), issued: Vec<IssuedRow { issuer, fineness, coins }>
+    pub nations: Vec<NationCoinage>,        // nation, continent, deposit_gold/silver, bullion_gold/silver, mined_gold/silver (지난해), minted_coins (지난해)
+}
+```
+
+- 해마다 발표한다: 대륙별로 경로 목표, 공급량, 격차, 발행국별 주화; 국가별로 남은 매장량, 비축 금속, 채굴한 금속, 주조한 주화.
+- `coinage_report`는 작업 0의 0 열을 채우고, 대륙마다 경로 아래에서 끝난 첫 해를 출력한다.
+
+- [ ] **1단계:** 실패하는 테스트: `view_matches_the_coinage_state`, `issued_rows_sum_to_the_supply`, `view_round_trips_through_serde`.
+- [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문을 돌리고, 보고한다. 커밋한다.
+
+웹 화면은 이 계획에 없다. 4a와 함께 쓰는 UI 계획에 들어간다.
+
+### 작업 5: 측정, 조정, 기준 기록, 문서
+
+명세: 7.
+
+**파일:**
+- 수정: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/systems/SYS_INTEREST_GROUPS.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, `engine/fixtures` 아래의 기준 기록
+- 생성: `.superpowers/sdd/plan4b/measurement.md` (+ 사용자용 `.ko.md`), `engine/fes-sim/tests/coinage_long.rs`
+
+- [ ] **1단계:** `tests/coinage_long.rs`: 30년, 시드 1, 2, 3; 매 턴 `assert_conserved`, `assert_ledger_matches_supply`, `assert_on_or_under_path`; 매 새해 `assert_metal_identity`. 이 작업의 나머지에 앞서 통과해야 한다.
+- [ ] **2단계:** 세 시드에서 `coinage_report`와 4a의 `finance_report`를 실행한다. 작업 0의 기준선 옆에 `measurement.md`를 쓴다: 연도별 경로와 공급량, 국가별 비축 금속, 경로 아래로 처음 내려간 해, 인플레이션, 각 국가의 지갑과 지갑 초과분(국가들이 서로 얼마나 벌어지는지). 합격선이 아니라 관찰 기록이다.
+- [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를 사용자에게 가져가고, k, 매장량 분산(endowment spread), 명세 5.6의 균등 몫 목표에 대한 변경안이 있으면 함께 제시한다. 사용자가 승인한 것만 적용하며, 바뀐 뒤에는 1단계와 2단계를 다시 실행한다.
+- [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 목록으로 적는다.
+- [ ] **5단계:** 4b의 새 결정(4a 다음 DEC 번호)을 쓰고, k와 분산에 [초안]을 붙인다. DEC-042의 주조 분배와 DEC-058, DEC-060의 주조 관련 부분은 대체됨으로 표시한다. 시스템 문서 둘, 데이터 형식(새 섹션, 키 셋, 삭제된 정책 종류), CHANGELOG를 갱신한다.
+- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, 벤치, Copilot의 푸시 전 관문. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4b/review.md`를 쓴다.
+- [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다.

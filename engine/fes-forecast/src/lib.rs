@@ -1,4 +1,5 @@
 pub mod technology;
+pub mod viability;
 
 #[derive(Debug, PartialEq)]
 pub enum ForecastError {

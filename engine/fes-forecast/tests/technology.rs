@@ -61,3 +61,13 @@ fn free_data_loads_for_every_era() {
         assert!(!t.activities.is_empty());
     }
 }
+
+#[test]
+fn an_activity_with_no_output_value_is_left_out() {
+    let mut t = two_goods();
+    t.base_price[1] = 0.0;
+    let c = t.coefficients();
+    assert_eq!(c.chosen, vec![None, None]);
+    assert_eq!(c.left_out, vec![0]);
+    assert_eq!(c.a[0][1], 0.0);
+}

@@ -61,6 +61,9 @@ impl Technology {
         let mut best_cost = vec![f64::INFINITY; n];
         for (index, activity) in self.activities.iter().enumerate() {
             let total_value = self.value(&activity.outputs);
+            if total_value == 0.0 {
+                continue;
+            }
             let input_cost = self.value(&activity.inputs);
             for &(good, _) in &activity.outputs {
                 let per_unit = self.base_price[good] / total_value;

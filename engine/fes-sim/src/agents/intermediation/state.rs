@@ -307,6 +307,122 @@ saved_record!(CarriageTerms {
     settlements: Vec<Settlement>,
     closed_turn: Option<i32>,
 });
+saved_record!(
+    /// The destination price and its conversion into the principal currency at the deadline.
+    DeadlineValue {
+        unit_price: i64,
+        currency: i32,
+        to_principal_raw: i64,
+    }
+);
+saved_record!(
+    /// One detailed dispatch, keyed by carriage contract ID.
+    CarriageAssignment {
+        row: i32,
+        destination: i32,
+        good: i32,
+        deadline_value: Option<DeadlineValue>,
+        replacement_losses: Vec<Loss>,
+    }
+);
+
+impl CarriageAssignment {
+    pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
+        rows.write(writer);
+    }
+
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        BTreeMap::read(reader)
+    }
+}
+
+/// A receiving store agreed by the shipper. A shelf explicitly authorizes consignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarriageIntake {
+    FacilityInput(i32),
+    FacilityWarehouse(i32),
+    MarketShelf,
+}
+
+impl Wire for CarriageIntake {
+    fn write(&self, writer: &mut Writer) {
+        match *self {
+            Self::FacilityInput(id) => {
+                0u8.write(writer);
+                id.write(writer);
+            }
+            Self::FacilityWarehouse(id) => {
+                1u8.write(writer);
+                id.write(writer);
+            }
+            Self::MarketShelf => 2u8.write(writer),
+        }
+    }
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        match u8::read(reader)? {
+            0 => Ok(Self::FacilityInput(i32::read(reader)?)),
+            1 => Ok(Self::FacilityWarehouse(i32::read(reader)?)),
+            2 => Ok(Self::MarketShelf),
+            _ => Err(IoError::InvalidLength),
+        }
+    }
+}
+
+saved_record!(
+    /// An unpaid carriage toll keeps its own dispatch association until cash is paid.
+    CarriageTollArrear {
+        dispatch: i32,
+        debt: Debt,
+    }
+);
+
+saved_record!(
+    /// The signed intake, stable dispatch IDs and cumulative detailed-settlement state.
+    CarriageProgress {
+        intake: CarriageIntake,
+        dispatch: i32,
+        replacement_dispatch: i32,
+        departed: bool,
+        replacement_departed: bool,
+        replacement_source: Option<i32>,
+        fault_weeks: i32,
+        last_step: Option<i32>,
+        original_paid: i64,
+        original_refunded: i64,
+        penalties_paid: i64,
+        damages_paid: i64,
+        toll_arrears: Vec<CarriageTollArrear>,
+    }
+);
+
+impl CarriageProgress {
+    pub fn new(intake: CarriageIntake, dispatch: i32, replacement_dispatch: i32) -> Self {
+        Self {
+            intake,
+            dispatch,
+            replacement_dispatch,
+            departed: false,
+            replacement_departed: false,
+            replacement_source: None,
+            fault_weeks: 0,
+            last_step: None,
+            original_paid: 0,
+            original_refunded: 0,
+            penalties_paid: 0,
+            damages_paid: 0,
+            toll_arrears: Vec::new(),
+        }
+    }
+
+    pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
+        rows.write(writer);
+    }
+
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        BTreeMap::read(reader)
+    }
+}
 saved_record!(Shipment {
     contract: i32,
     lot: i32,

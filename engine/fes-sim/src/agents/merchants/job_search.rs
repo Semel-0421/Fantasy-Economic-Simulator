@@ -161,7 +161,7 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn capacity(&self, a: usize, at_level: i64) -> i64 {
+    pub(super) fn capacity(&self, a: usize, at_level: i64) -> i64 {
         let traited = Fx::mul_int_raw(
             at_level,
             self.g.traits.capacity_raw[usize::from(self.g.trait_id[a])],

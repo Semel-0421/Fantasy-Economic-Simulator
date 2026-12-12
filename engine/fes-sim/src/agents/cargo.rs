@@ -6,6 +6,8 @@ use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod carriage;
+
 /// One physical quantity row per holder and good; basis lots follow intake order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CargoTable {
@@ -22,6 +24,7 @@ pub struct CargoLot {
     pub basis_currency: Option<i32>,
     origin: Option<CargoOrigin>,
     pub(crate) title: Option<(Account, Option<i32>)>,
+    replacement: bool,
 }
 
 /// Title metadata for one physical FIFO lot, saved in `agents.contracts`.
@@ -33,6 +36,7 @@ pub(crate) struct TitledCargoLot {
     pub units: i32,
     pub owner: Account,
     pub contract_id: Option<i32>,
+    pub replacement: bool,
 }
 
 impl TitledCargoLot {
@@ -79,6 +83,7 @@ impl TitledCargoLot {
             units,
             owner,
             contract_id: (contract >= 0).then_some(contract),
+            replacement: false,
         })
     }
 }
@@ -118,6 +123,7 @@ impl CargoLot {
             basis_currency: None,
             origin: None,
             title: None,
+            replacement: false,
         }
     }
 
@@ -139,6 +145,7 @@ impl CargoLot {
             basis_currency: None,
             origin: Some(CargoOrigin::Loaded(node)),
             title: None,
+            replacement: false,
         }
     }
 
@@ -154,9 +161,7 @@ impl CargoLot {
         Self {
             units,
             basis: self.basis.map(|cost| cost.allocate(units, self.units)),
-            basis_currency: self.basis_currency,
-            origin: self.origin,
-            title: self.title,
+            ..self
         }
     }
 }
@@ -370,6 +375,7 @@ impl Component for CargoTable {
                     basis_currency,
                     origin,
                     title: None,
+                    replacement: false,
                 });
             }
             let key = (self.holder[i], self.good[i]);
@@ -407,7 +413,7 @@ pub fn guild_hall_of(holder: i32) -> Option<i32> {
 }
 
 /// A carrier's or store's limits (C# `CargoCapacity`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CargoCapacity {
     pub max_weight: i64,
     pub max_size: i64,
@@ -490,6 +496,7 @@ impl CargoTable {
                 && lot.units > 0
                 && lot.basis.is_none_or(InventoryBasis::is_valid)
                 && contract_id.is_none_or(|id| id >= 0)
+                && (!lot.replacement || contract_id.is_some())
         );
         lot.title = Some((owner, contract_id));
         self.add_lot(holder, good, lot);
@@ -508,6 +515,7 @@ impl CargoTable {
                         units: lot.units,
                         owner,
                         contract_id,
+                        replacement: lot.replacement,
                     })
                 })
             })
@@ -534,11 +542,14 @@ impl CargoTable {
         for lots in self.basis.0.values_mut() {
             for lot in lots {
                 lot.title = None;
+                lot.replacement = false;
             }
         }
         for title in titles {
-            self.basis.0.get_mut(&(title.holder, title.good)).unwrap()[title.ordinal as usize]
-                .title = Some((title.owner, title.contract_id));
+            let lot = &mut self.basis.0.get_mut(&(title.holder, title.good)).unwrap()
+                [title.ordinal as usize];
+            lot.title = Some((title.owner, title.contract_id));
+            lot.replacement = title.replacement;
         }
         Ok(())
     }
@@ -608,14 +619,8 @@ impl CargoTable {
         (0..self.count()).flat_map(|row| {
             let holder = self.holder[row];
             let good = self.good[row];
-            let lots = self.basis.0.get(&(holder, good));
-            let unknown = lots
-                .is_none()
-                .then(|| CargoLot::new(self.quantity[row], None));
-            lots.into_iter()
-                .flatten()
-                .copied()
-                .chain(unknown)
+            self.basis
+                .lots((holder, good), self.quantity[row])
                 .map(move |lot| (holder, good, lot))
         })
     }

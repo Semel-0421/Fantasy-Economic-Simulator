@@ -1,5 +1,5 @@
 //! Weekly group payroll, including claims retained after a row leaves employment.
-use super::{Debt, DebtKind};
+use super::{carriage, Debt, DebtKind, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
@@ -91,6 +91,16 @@ pub(crate) fn pay_from_unit(
             Some(&home) => node_currency(nodes, home),
             None => return 0,
         },
+        Account::Facility(id) => match world
+            .get::<crate::agents::FacilityTable>()
+            .node
+            .get(id as usize)
+        {
+            Some(&node) => node_currency(nodes, node),
+            None => return 0,
+        },
+        Account::Households(node) if (node as usize) < nodes.count() => node_currency(nodes, node),
+        Account::Player(currency) if (0..nodes.continent_count()).contains(&currency) => currency,
         _ => return 0,
     };
     if due <= 0 {
@@ -189,6 +199,123 @@ fn pay(
     converted + pay_from_wage_currency_rows(world, nodes, group, debt, due)
 }
 
+fn pay_current_carriage_wage(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: Option<&mut Conversion>,
+    debt: &Debt,
+) -> Option<i64> {
+    let (Some(row), Account::Group(group)) = (debt.row, debt.debtor) else {
+        return None;
+    };
+    let table = world.get::<ContractTable>();
+    if table.carriage_progress.is_empty() || world.get::<AgentTable>().destination[row as usize] < 0
+    {
+        return None;
+    }
+    let links: Vec<_> = table
+        .carriage_progress
+        .iter()
+        .filter(|(&id, _)| {
+            let terms = &table.intermediation.carriage[&id];
+            table.detailed_carriage[&id].row == row
+                && terms.carrier == debt.debtor
+                && terms.status != SettlementStatus::Closed
+        })
+        .filter_map(|(&id, progress)| carriage::dispatch_evidence(id, progress))
+        .collect();
+    if links.is_empty() {
+        return None;
+    }
+    Some(pay_linked_wage(
+        world,
+        nodes,
+        conversion,
+        debt,
+        (row, group),
+        &links,
+    ))
+}
+
+fn pay_linked_wage(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: Option<&mut Conversion>,
+    debt: &Debt,
+    (row, group): (i32, i32),
+    links: &[(i32, i32)],
+) -> i64 {
+    let first = world.journal.records().len();
+    let worker = Account::Merchant(row);
+    let grant = Debt {
+        creditor: worker,
+        ..debt.clone()
+    };
+    let funded = pay_from_unit(
+        world,
+        nodes,
+        conversion,
+        &grant,
+        TransferKind::InternalFunding,
+    );
+    let from = node_currency(nodes, world.get::<GroupTable>().node[group as usize]);
+    let extra = if from != debt.currency {
+        gather_carriage_wage_shortfall(world, nodes, &grant, group, funded)
+    } else {
+        0
+    };
+    let posted = transfer(
+        world,
+        worker,
+        debt.creditor,
+        funded + extra,
+        TransferKind::WeeklyWage,
+    );
+    let end = world.journal.records().len();
+    world.journal.link_carriage(first..end, links);
+    posted
+}
+
+fn gather_carriage_wage_shortfall(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    grant: &Debt,
+    group: i32,
+    funded: i64,
+) -> i64 {
+    let worker = grant.creditor;
+    let mut remainder = grant.outstanding - funded;
+    let initial_worker_cash = worker
+        .spendable(world)
+        .unwrap_or(0)
+        .saturating_sub(funded)
+        .max(0);
+    for row in 0..world.get::<AgentTable>().count() {
+        if remainder == 0 {
+            break;
+        }
+        if payroll_employer(world, row as i32) != Some(group)
+            || node_currency(nodes, world.get::<AgentTable>().home[row]) != grant.currency
+        {
+            continue;
+        }
+        let payer = Account::Merchant(row as i32);
+        let contribution = if payer == worker {
+            remainder.min(initial_worker_cash)
+        } else {
+            transfer(
+                world,
+                payer,
+                worker,
+                remainder,
+                TransferKind::InternalFunding,
+            )
+        };
+        remainder -= contribution;
+    }
+    grant.outstanding - funded - remainder
+}
+
 /// Payroll without a conversion budget: wages in another currency stay owed.
 #[cfg(test)]
 pub(crate) fn pay_weekly_wages(world: &mut WorldState, nodes: &NodeTable, weekly_wage: i64) -> i64 {
@@ -249,7 +376,8 @@ pub(crate) fn pay_weekly_wages_with(
                 row: Some(row as i32),
                 outstanding: weekly_wage,
             };
-            let payment = pay(world, nodes, conversion.as_deref_mut(), &debt);
+            let payment = pay_current_carriage_wage(world, nodes, conversion.as_deref_mut(), &debt)
+                .unwrap_or_else(|| pay(world, nodes, conversion.as_deref_mut(), &debt));
             paid += payment;
             debt.outstanding -= payment;
             if debt.outstanding > 0 {

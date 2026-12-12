@@ -19,11 +19,14 @@ pub use journal_archive::{JournalArchive, JournalPeriod};
 pub(super) use validation::validate_metadata;
 use validation::{in_range, validate};
 
-const VERSION: i32 = 18;
+const LEGACY_VERSION: i32 = 18;
+const CARRIAGE_LINKS_VERSION: i32 = 19;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
+    let has_carriage_links =
+        !world.journal.carriage_links.is_empty() || world.journal_archive.has_carriage_links();
     let mut w = Writer::new(Vec::new());
     world.stats_history.write(&mut w).expect("writing to Vec");
     world.journal.write(&mut w).expect("writing to Vec");
@@ -92,18 +95,30 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .reconciliation
         .write(&mut w)
         .expect("writing to Vec");
-    if !world.journal.foreign_household_sales.is_empty() {
-        world
-            .journal
-            .foreign_household_sales
-            .write(&mut w)
-            .expect("writing to Vec");
-    }
+    write_journal_links(&world.journal, has_carriage_links, &mut w).expect("writing to Vec");
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
-        version: VERSION,
+        version: if has_carriage_links {
+            CARRIAGE_LINKS_VERSION
+        } else {
+            LEGACY_VERSION
+        },
         bytes: w.into_inner(),
     }
+}
+
+fn write_journal_links(
+    journal: &Journal,
+    has_carriage_links: bool,
+    w: &mut Writer,
+) -> io::Result<()> {
+    if has_carriage_links || !journal.foreign_household_sales.is_empty() {
+        journal.foreign_household_sales.write(w)?;
+    }
+    if has_carriage_links {
+        journal.carriage_links.write(w)?;
+    }
+    Ok(())
 }
 
 fn read_since<T: Wire + Default>(
@@ -122,7 +137,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if !(1..=VERSION).contains(&section.version) {
+    if !(1..=CARRIAGE_LINKS_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -174,8 +189,11 @@ pub(crate) fn load_section(
     losses.carrying = read_since(&mut r, section.version, 14)?;
     journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
     journal_archive.reconciliation = read_since(&mut r, section.version, 16)?;
-    if section.version >= 18 && r.remaining() != 0 {
+    if section.version >= CARRIAGE_LINKS_VERSION || (section.version >= 18 && r.remaining() != 0) {
         journal.foreign_household_sales = BTreeMap::read(&mut r)?;
+    }
+    if section.version >= CARRIAGE_LINKS_VERSION {
+        read_carriage_links(&mut r, &mut journal)?;
     }
     if !journal_archive
         .valid_reconciliation(world.try_get::<GroupTable>().map_or(0, GroupTable::count))
@@ -232,8 +250,49 @@ pub(crate) fn load_section(
     Ok(())
 }
 
+fn read_carriage_links(r: &mut Reader<'_>, journal: &mut Journal) -> Result<(), SimError> {
+    journal.carriage_links = BTreeMap::read(r)?;
+    if journal.carriage_links.iter().any(|(&posting, ids)| {
+        posting >= journal.records.len()
+            || ids.is_empty()
+            || ids
+                .iter()
+                .any(|&(contract, dispatch)| contract < 0 || dispatch < 0)
+            || ids.windows(2).any(|pair| pair[0] >= pair[1])
+    }) {
+        return Err(invalid("invalid carriage posting links"));
+    }
+    Ok(())
+}
+
 fn invalid(reason: &str) -> SimError {
     SimError::Invalid(format!("{STATISTICS_SECTION_KEY}: {reason}"))
+}
+
+#[cfg(test)]
+#[test]
+fn carriage_links_reject_invalid_posting_or_ids() {
+    let mut journal = Journal::default();
+    journal.records.push(Record {
+        payer: Account::Genesis,
+        payee: Account::Households(0),
+        amount: 1,
+        kind: TransferKind::CarriageFreight,
+        turn: 0,
+    });
+    for (posting, ids) in [
+        (1usize, vec![(0i32, 0i32)]),
+        (0, vec![]),
+        (0, vec![(0, -1)]),
+        (0, vec![(1, 0), (0, 0)]),
+        (0, vec![(0, 0), (0, 0)]),
+    ] {
+        let mut w = Writer::new(Vec::new());
+        BTreeMap::from([(posting, ids)]).write(&mut w).unwrap();
+        let bytes = w.into_inner();
+        let result = read_carriage_links(&mut Reader::new(&bytes), &mut journal);
+        assert!(matches!(result, Err(SimError::Invalid(_))));
+    }
 }
 
 #[cfg(test)]
@@ -505,7 +564,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links);
 
 mod intermediation;
 use intermediation::{
@@ -699,4 +758,5 @@ wire_enum!(TransferKind {
     18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff, 22 => Construction, 23 => StorageFee, 24 => MarketCommission, 25 => FxFee,
     26 => ShipperToll, 27 => LobbyFee, 28 => RouteFee, 29 => EscortFee, 30 => Upkeep, 31 => SurplusLevy,
     32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
+    36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
 });

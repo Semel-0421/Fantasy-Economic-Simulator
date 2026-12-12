@@ -1,7 +1,8 @@
 use super::intermediation::validate_foreign_household_sales;
 use super::{
-    invalid, read_count, validate_external_inventory_costs, validate_player_sale_costs,
-    validate_quoted_purchases, Reader, Wire, Writer,
+    invalid, read_carriage_links, read_count, validate_external_inventory_costs,
+    validate_player_sale_costs, validate_quoted_purchases, write_journal_links, Reader, Wire,
+    Writer, CARRIAGE_LINKS_VERSION,
 };
 use crate::agents::{AgentTable, FacilityTable};
 use crate::economy::CurrencyState;
@@ -17,6 +18,9 @@ use std::io::{self, Write};
 
 // An uncompressed period had to fit within the save container's signed section length.
 const MAX_RAW_PERIOD_LEN: usize = i32::MAX as usize;
+const TAGGED_ARCHIVE_VERSION: i32 = 17;
+const DEFLATE_TAG: u8 = 1;
+const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 
 enum ArchivedPeriod {
     Raw(Vec<u8>),
@@ -24,16 +28,48 @@ enum ArchivedPeriod {
         raw_len: usize,
         sha256: [u8; 32],
         bytes: Vec<u8>,
+        has_carriage_links: bool,
     },
 }
 
 impl ArchivedPeriod {
-    fn read(r: &mut Reader, tagged: bool) -> Result<Self, SimError> {
-        let tag = if tagged { u8::read(r)? } else { 0 };
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        match self {
+            Self::Raw(bytes) => {
+                0u8.write(w)?;
+                bytes.len().write(w)?;
+                w.write_bytes(bytes)
+            }
+            Self::Deflate {
+                raw_len,
+                sha256,
+                bytes,
+                has_carriage_links,
+            } => {
+                let tag = if *has_carriage_links {
+                    DEFLATE_WITH_CARRIAGE_LINKS_TAG
+                } else {
+                    DEFLATE_TAG
+                };
+                tag.write(w)?;
+                bytes.len().write(w)?;
+                raw_len.write(w)?;
+                w.write_bytes(sha256)?;
+                w.write_bytes(bytes)
+            }
+        }
+    }
+
+    fn read(r: &mut Reader, version: i32) -> Result<Self, SimError> {
+        let tag = if version >= TAGGED_ARCHIVE_VERSION {
+            u8::read(r)?
+        } else {
+            0
+        };
         let stored_len = usize::read(r)?;
-        match tag {
-            0 => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
-            1 => {
+        match (tag, version >= CARRIAGE_LINKS_VERSION) {
+            (0, _) => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
+            (DEFLATE_TAG, _) | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, true) => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -44,13 +80,14 @@ impl ArchivedPeriod {
                     raw_len,
                     sha256,
                     bytes: r.read_bytes(stored_len)?.to_vec(),
+                    has_carriage_links: tag == DEFLATE_WITH_CARRIAGE_LINKS_TAG,
                 })
             }
             _ => Err(invalid("unknown journal archive encoding")),
         }
     }
 
-    fn compress(raw: &[u8]) -> Self {
+    fn compress(raw: &[u8], has_carriage_links: bool) -> Self {
         assert!(
             raw.len() <= MAX_RAW_PERIOD_LEN,
             "journal period exceeds save size limit"
@@ -61,7 +98,18 @@ impl ArchivedPeriod {
             raw_len: raw.len(),
             sha256: Sha256::digest(raw).into(),
             bytes: encoder.finish().expect("writing to Vec"),
+            has_carriage_links,
         }
+    }
+
+    fn has_carriage_links(&self) -> bool {
+        matches!(
+            self,
+            Self::Deflate {
+                has_carriage_links: true,
+                ..
+            }
+        )
     }
 
     fn raw_bytes(&self) -> Result<Cow<'_, [u8]>, SimError> {
@@ -71,6 +119,7 @@ impl ArchivedPeriod {
                 raw_len,
                 sha256,
                 bytes,
+                ..
             } => (*raw_len, sha256, bytes),
         };
         let mut decoder = Decompress::new(true);
@@ -183,23 +232,18 @@ impl JournalArchive {
             .player_sale_costs
             .write(&mut out)
             .expect("writing to Vec");
-        if !world.journal.foreign_household_sales.is_empty() {
-            world
-                .journal
-                .foreign_household_sales
-                .write(&mut out)
-                .expect("writing to Vec");
-        }
+        let has_carriage_links = !world.journal.carriage_links.is_empty();
+        write_journal_links(&world.journal, has_carriage_links, &mut out).expect("writing to Vec");
         crate::stats::inventory::close_notes(
             &mut world.inventory_notes,
             turn,
             &inventory,
             &world.journal,
         );
-        world
-            .journal_archive
-            .periods
-            .insert(turn, ArchivedPeriod::compress(&out.into_inner()));
+        world.journal_archive.periods.insert(
+            turn,
+            ArchivedPeriod::compress(&out.into_inner(), has_carriage_links),
+        );
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
         } else {
@@ -213,6 +257,12 @@ impl JournalArchive {
 
     pub fn closing_turns(&self) -> impl Iterator<Item = i32> + '_ {
         self.periods.keys().copied()
+    }
+
+    pub(super) fn has_carriage_links(&self) -> bool {
+        self.periods
+            .values()
+            .any(ArchivedPeriod::has_carriage_links)
     }
 
     pub(crate) fn reconciliation(
@@ -264,6 +314,12 @@ impl JournalArchive {
         if r.remaining() != 0 {
             period.journal.foreign_household_sales = BTreeMap::read(&mut r)?;
         }
+        if archived.has_carriage_links() {
+            read_carriage_links(&mut r, &mut period.journal)?;
+            if period.journal.carriage_links.is_empty() {
+                return Err(invalid("missing archived carriage posting links"));
+            }
+        }
         validate_player_sale_costs(&period.journal, period.closing_rates.len())?;
         validate_quoted_purchases(&period.journal)?;
         validate_foreign_household_sales(&period.journal)?;
@@ -281,30 +337,13 @@ impl Wire for JournalArchive {
         self.periods.len().write(w)?;
         for (turn, period) in &self.periods {
             turn.write(w)?;
-            match period {
-                ArchivedPeriod::Raw(bytes) => {
-                    0u8.write(w)?;
-                    bytes.len().write(w)?;
-                    w.write_bytes(bytes)?;
-                }
-                ArchivedPeriod::Deflate {
-                    raw_len,
-                    sha256,
-                    bytes,
-                } => {
-                    1u8.write(w)?;
-                    bytes.len().write(w)?;
-                    raw_len.write(w)?;
-                    w.write_bytes(sha256)?;
-                    w.write_bytes(bytes)?;
-                }
-            }
+            period.write(w)?;
         }
         Ok(())
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, true)
+        Self::read_periods(r, CARRIAGE_LINKS_VERSION)
     }
 }
 
@@ -312,13 +351,14 @@ impl JournalArchive {
     pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
         match version {
             1..=7 => Ok(Self::default()),
-            8..=16 => Self::read_periods(r, false),
+            8..CARRIAGE_LINKS_VERSION => Self::read_periods(r, version),
             _ => Self::read(r),
         }
     }
 
-    fn read_periods(r: &mut Reader, tagged: bool) -> Result<Self, SimError> {
-        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + usize::from(tagged))?;
+    fn read_periods(r: &mut Reader, version: i32) -> Result<Self, SimError> {
+        let tagged = usize::from(version >= TAGGED_ARCHIVE_VERSION);
+        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + tagged)?;
         let mut periods = BTreeMap::new();
         for _ in 0..count {
             let turn = i32::read(r)?;
@@ -329,13 +369,72 @@ impl JournalArchive {
             {
                 return Err(invalid("invalid journal archive closing turn"));
             }
-            periods.insert(turn, ArchivedPeriod::read(r, tagged)?);
+            periods.insert(turn, ArchivedPeriod::read(r, version)?);
         }
         Ok(Self {
             periods,
             reconciliation: BTreeMap::new(),
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    for _ in 0..12 {
+        sim.step().unwrap();
+    }
+    let closing_turn = sim.turn();
+    assert_eq!(super::save_section(sim.world()).version, 18);
+    let record = crate::stats::Record {
+        kind: crate::stats::TransferKind::CarriageFreight,
+        ..sim.world().journal.records()[0]
+    };
+    let mut buffered = Journal::default();
+    let (mut payer, mut payee) = (record.amount, 0);
+    assert_eq!(
+        buffered.transfer_buffered(record, &mut payer, &mut payee),
+        record.amount
+    );
+    buffered.link_carriage(0..1, &[(7, 12), (1, 3), (7, 12)]);
+    buffered.link_carriage(0..1, &[(5, 4), (1, 3)]);
+    let journal = &mut sim.context_mut().world.journal;
+    let index = journal.records().len();
+    journal.append(buffered);
+    assert_eq!(journal.records().len(), index + 1);
+    let expected = BTreeMap::from([(index, vec![(1, 3), (5, 4), (7, 12)])]);
+    assert_eq!(journal.carriage_links(), &expected);
+    assert_eq!(super::save_section(sim.world()).version, 19);
+
+    fn reload(sim: &crate::Simulation) -> crate::Simulation {
+        let services = &sim.context().services;
+        crate::Simulation::load(
+            (*services.database).clone(),
+            (*services.map).clone(),
+            &sim.save(),
+        )
+        .unwrap()
+    }
+
+    let mut loaded = reload(&sim);
+    assert_eq!(
+        loaded.world().journal.records(),
+        sim.world().journal.records()
+    );
+    assert_eq!(loaded.world().journal.carriage_links(), &expected);
+    loaded.step().unwrap();
+    assert!(loaded.world().journal.carriage_links().is_empty());
+    assert_eq!(super::save_section(loaded.world()).version, 19);
+    let loaded = reload(&loaded);
+    let period = loaded
+        .world()
+        .journal_archive
+        .read_period(closing_turn)
+        .unwrap()
+        .unwrap();
+    assert_eq!(period.journal.records()[index], record);
+    assert_eq!(period.journal.carriage_links(), &expected);
 }
 
 #[cfg(test)]
@@ -422,7 +521,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
 #[test]
 fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
     let original = vec![42; 96 * 1024];
-    let mut period = ArchivedPeriod::compress(&original);
+    let mut period = ArchivedPeriod::compress(&original, false);
     assert_eq!(&*period.raw_bytes().unwrap(), original);
     assert!(
         matches!(&period, ArchivedPeriod::Deflate { bytes, .. } if bytes.len() < original.len())

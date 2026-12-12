@@ -15,9 +15,9 @@ impl JobState {
         let mut s = Self::default();
         if world.try_get::<crate::agents::ContractTable>().is_some() {
             s.intermediation_rows = (0..world.get::<AgentTable>().count())
-                .filter(|&row| {
+                .filter_map(|row| {
                     crate::agents::intermediation::hiring::payroll_employer(world, row as i32)
-                        .is_some()
+                        .map(|employer| (row, employer))
                 })
                 .collect();
         }
@@ -50,8 +50,11 @@ impl JobState {
         s.exchange = Some(ExchangeBudget::take(world));
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
         s.bank_reserve = take(&mut world.get_mut::<BankState>().reserve);
-        s.escrow_cash = world
-            .get_mut::<crate::agents::ContractTable>()
+        let contracts = world.get_mut::<crate::agents::ContractTable>();
+        s.carriage_terms = take(&mut contracts.intermediation.carriage);
+        s.carriage_assignments = take(&mut contracts.detailed_carriage);
+        s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.escrow_cash = contracts
             .intermediation
             .escrows
             .iter_mut()
@@ -95,9 +98,12 @@ impl JobState {
         s.exchange
             .expect("detailed jobs return the turn exchange budget")
             .put_back(world);
+        let contracts = world.get_mut::<crate::agents::ContractTable>();
+        contracts.intermediation.carriage = s.carriage_terms;
+        contracts.detailed_carriage = s.carriage_assignments;
+        contracts.carriage_progress = s.carriage_progress;
         for (id, balance) in s.escrow_cash {
-            world
-                .get_mut::<crate::agents::ContractTable>()
+            contracts
                 .intermediation
                 .escrows
                 .get_mut(&id)
@@ -105,6 +111,10 @@ impl JobState {
                 .balance = balance;
         }
         crate::agents::intermediation::arrears::record_toll_debts(world, s.toll_debts);
+        super::job_trip::record_carriage_raids(
+            world.get_mut::<crate::agents::ContractTable>(),
+            s.carriage_raids,
+        );
         world.journal.append(s.journal);
         for (market, good, units) in s.household_deliveries {
             world

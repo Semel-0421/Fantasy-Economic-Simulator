@@ -315,12 +315,59 @@ pub(super) struct Limit {
 }
 
 /// The largest principal whose payer-paid fee still fits within `own`.
-fn principal_within(own: i64, fee_rate: Fx) -> i64 {
+pub(super) fn principal_within(own: i64, fee_rate: Fx) -> i64 {
     funded_units(own, |principal| {
         principal
             .checked_add(fee_rate.mul_int(principal))
             .is_some_and(|debit| debit <= own)
     })
+}
+
+/// The affected account slots for an atomic preflight using a cloned turn budget.
+#[derive(Default)]
+pub(super) struct CashPreview {
+    balances: std::collections::BTreeMap<Account, i64>,
+    journal: Journal,
+}
+
+impl CashPreview {
+    pub(super) fn new(
+        state: &JobState,
+        accounts: impl IntoIterator<Item = Account>,
+    ) -> Option<Self> {
+        let mut preview = Self::default();
+        for account in accounts {
+            preview
+                .balances
+                .insert(account, job_balance(state, account)?);
+        }
+        Some(preview)
+    }
+
+    pub(super) fn cash(&self, account: Account) -> i64 {
+        self.balances[&account]
+    }
+}
+
+impl ExchangeLedger for CashPreview {
+    fn balance(&mut self, account: Account) -> Option<i64> {
+        self.balances.get(&account).copied()
+    }
+
+    fn post(&mut self, entry: Record) -> i64 {
+        let mut payer = self.balances.remove(&entry.payer).unwrap();
+        let paid = self.journal.transfer_buffered(
+            entry,
+            &mut payer,
+            self.balances.get_mut(&entry.payee).unwrap(),
+        );
+        self.balances.insert(entry.payer, payer);
+        paid
+    }
+
+    fn journal(&mut self) -> &mut Journal {
+        &mut self.journal
+    }
 }
 
 #[cfg(test)]
@@ -331,7 +378,7 @@ fn payer_fee_limit_accepts_the_largest_coin_balances() {
 }
 
 /// A detached cash slot of the job, or `None` for an account the job does not hold.
-fn job_balance(s: &JobState, account: Account) -> Option<i64> {
+pub(super) fn job_balance(s: &JobState, account: Account) -> Option<i64> {
     let at = |cash: &[i64], id: i32| usize::try_from(id).ok().and_then(|i| cash.get(i).copied());
     match account {
         Account::Merchant(id) => at(&s.cash, id),

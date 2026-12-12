@@ -2,7 +2,12 @@
 //! `EncounterChance`, `TripCharges`, `Depart`, `BuyProtection`, `RollEncounter`, `TakePremium`,
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
 use super::job::{u, DetailedJob};
+use super::job_coins::{job_balance, principal_within, CashPreview, Limit};
+use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
+use crate::agents::intermediation::{Loss, LossCause};
 use crate::agents::merchants::VEHICLE_PACK;
+use crate::agents::ContractTable;
+use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
@@ -13,7 +18,60 @@ pub(super) struct Charges {
     pub tolls: i64,
     /// The same tolls in the destination's coins, before any exchange.
     pub toll_due: i64,
-    pub value: i64,
+}
+
+/// A load valued at its destination: the whole of it, and the part owned by the row or its
+/// groups, by owner.
+struct Load {
+    total: i64,
+    own: i64,
+    owners: Vec<(Account, i64)>,
+}
+
+/// Add a positive own value to its owner's sum.
+fn add_to(owners: &mut Vec<(Account, i64)>, owner: Account, value: i64) {
+    if value <= 0 {
+        return;
+    }
+    match owners.iter_mut().find(|(account, _)| *account == owner) {
+        Some((_, sum)) => *sum += value,
+        None => owners.push((owner, value)),
+    }
+}
+
+/// A raid loss on one carriage contract's lot, held until the job restores the contracts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CarriageRaid {
+    pub contract: i32,
+    pub replacement: bool,
+    pub units: i32,
+}
+
+/// Record each raid as its own fact (2-api.md "Builder ownership"): original-leg losses on the
+/// contract terms, replacement-leg losses on the detailed assignment.
+pub(crate) fn record_carriage_raids(contracts: &mut ContractTable, raids: Vec<CarriageRaid>) {
+    for raid in raids {
+        let loss = Loss {
+            cause: LossCause::Raid,
+            units: raid.units,
+        };
+        if raid.replacement {
+            contracts
+                .detailed_carriage
+                .get_mut(&raid.contract)
+                .expect("a replacement lot has a detailed assignment")
+                .replacement_losses
+                .push(loss);
+        } else {
+            contracts
+                .intermediation
+                .carriage
+                .get_mut(&raid.contract)
+                .expect("a contract lot has carriage terms")
+                .losses
+                .push(loss);
+        }
+    }
 }
 
 impl DetailedJob<'_> {
@@ -98,10 +156,10 @@ impl DetailedJob<'_> {
         chance.clamp(0, Fx::ONE_RAW)
     }
 
-    /// The fee, the tolls at the route's end and what the load is worth there.
+    /// The fee and the tolls at the route's end.
     pub(super) fn trip_charges(&self, a: usize, route: i32) -> Charges {
         let destination = self.p.route_to[u(route)];
-        let (mut units, mut tolls, mut value) = (0i64, 0i64, 0i64);
+        let (mut units, mut tolls) = (0i64, 0i64);
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             let quantity = i64::from(self.s.cargo_quantity[u(row)]);
@@ -112,7 +170,6 @@ impl DetailedJob<'_> {
             }
             let item_value = quantity * i64::from(self.p.price[u(cell)]);
             tolls += Fx::mul_int_raw(item_value, self.toll_rate(destination, good));
-            value += item_value;
         }
         let base = i64::from(self.p.route_base_fee[u(route)]);
         let per_unit_raw = Fx::round_shift(
@@ -124,7 +181,6 @@ impl DetailedJob<'_> {
             fee,
             tolls: self.spend(a, destination, tolls),
             toll_due: tolls,
-            value: self.earn(a, destination, value),
         }
     }
 
@@ -146,31 +202,78 @@ impl DetailedJob<'_> {
         let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
-        let fee = self.pay_there(a, node, household, c.fee, route_kind);
-        let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
-        self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
+        let (fee, toll) = if self.has_executable_carriage(a) {
+            self.pay_carriage_route(a, node, route, c.fee)
+        } else {
+            let fee = self.pay_there(a, node, household, c.fee, route_kind);
+            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
+            self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
+            (fee, toll)
+        };
         self.x.trip_stats[10] += fee;
         self.x.trip_stats[11] += toll;
         self.s.destination[a] = destination;
         self.s.arrival_turn[a] = self.r.turn + self.p.route_turns[u(route)];
         self.mark_cargo_dispatched(a);
-        let mut chance = self.encounter_chance(a, route, c.value);
+        // Plan 3 line 290: the whole load draws encounters and prices guards; only own cargo is
+        // insured or covered against a price fall.
+        let load = self.load_at(a, destination);
+        let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
-        let insured = self.buy_protection(a, node, c.value, &mut chance);
-        self.buy_cover(a, destination, c.value, self.r.hedge_chance_raw);
-        self.roll_encounter(a, node, c.value, chance, insured);
+        let insured = self.buy_protection(a, node, &load, &mut chance);
+        self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
+        self.roll_encounter(a, node, &load, chance, insured);
+    }
+
+    /// The collected rows valued at the destination in the row's coins, whole and own, with the
+    /// own part by legal owner (plan §2: the row, its owning group or its employer).
+    fn load_at(&self, a: usize, destination: i32) -> Load {
+        let (row, group) = (a as i32, self.group_of(Self::merchant(a)));
+        let employer = self.s.intermediation_rows.get(&a).copied();
+        let (mut total, mut owners) = (0i64, Vec::<(Account, i64)>::new());
+        for &r in &self.x.rows {
+            let (holder, good) = (self.s.cargo_holder[u(r)], self.s.cargo_good[u(r)]);
+            let cell = self.find_nearest_cell(destination, good);
+            let price = if cell < 0 {
+                0
+            } else {
+                i64::from(self.p.price[u(cell)])
+            };
+            let lots = self
+                .s
+                .cargo_basis
+                .lots((holder, good), self.s.cargo_quantity[u(r)]);
+            for lot in lots {
+                let value = load_values(row, group, employer, [(good, lot)], |_| price);
+                total += value.total;
+                add_to(
+                    &mut owners,
+                    lot.title().unwrap_or(Self::merchant(a)),
+                    value.own,
+                );
+            }
+        }
+        for (_, value) in &mut owners {
+            *value = self.earn(a, destination, *value);
+        }
+        Load {
+            total: self.earn(a, destination, total),
+            own: owners.iter().map(|&(_, value)| value).sum(),
+            owners,
+        }
     }
 
     /// The policy first, then guards for what the group still fears, weighed by its loss aversion
     /// (DEC-099). Returns whether it is insured.
-    fn buy_protection(&mut self, a: usize, node: i32, value: i64, chance: &mut i64) -> bool {
+    fn buy_protection(&mut self, a: usize, node: i32, load: &Load, chance: &mut i64) -> bool {
         let abroad = self.abroad(a, node);
         let r = self.r;
-        let mut expected = Fx::mul_int_raw(Fx::mul_int_raw(value, r.cargo_loss_raw), *chance) / 2;
+        let mut expected =
+            Fx::mul_int_raw(Fx::mul_int_raw(load.own, r.cargo_loss_raw), *chance) / 2;
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
         let vehicle = self.g.vehicle[a];
         let mut premium = Fx::mul_int_raw(
-            Fx::mul_int_raw(value, r.insurance_premium_raw),
+            Fx::mul_int_raw(load.own, r.insurance_premium_raw),
             self.g.vehicle_premium[usize::from(vehicle)],
         );
         if self.g.association[a] >= 0 && vehicle > VEHICLE_PACK {
@@ -178,7 +281,7 @@ impl DetailedJob<'_> {
         }
         let insured = !abroad
             && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
-            && self.s.cash[a] >= premium;
+            && self.fund_premium(a, load, premium);
         if insured {
             let insurer = self.insurer(node);
             let paid = self.pay(Self::merchant(a), insurer, premium, TransferKind::Premium);
@@ -186,7 +289,7 @@ impl DetailedJob<'_> {
             expected -= Fx::mul_int_raw(expected, r.insurance_refund_raw);
             self.x.trip_stats[2] += 1;
         }
-        let guard_cost = r.guard_base_cost + Fx::mul_int_raw(value, r.guard_cost_share_raw);
+        let guard_cost = r.guard_base_cost + Fx::mul_int_raw(load.total, r.guard_cost_share_raw);
         // The policy covers no coins: only guards keep them safe.
         let cash = self.s.cash[a].max(0);
         let coins_at_risk = Fx::mul_int_raw(Fx::mul_int_raw(cash, r.cash_loss_raw), *chance) / 2;
@@ -208,7 +311,82 @@ impl DetailedJob<'_> {
         insured
     }
 
-    fn roll_encounter(&mut self, a: usize, node: i32, value: i64, chance: i64, insured: bool) {
+    /// P7: fund the group's share only after the row can cover the entire premium.
+    fn fund_premium(&mut self, a: usize, load: &Load, premium: i64) -> bool {
+        let row = Self::merchant(a);
+        let orders = self.premium_orders(a, load, premium);
+        if orders.is_empty() {
+            return self.s.cash[a] >= premium;
+        }
+        let accounts = std::iter::once(row).chain(orders.iter().flat_map(|order| {
+            [
+                order.payer,
+                Account::InternationalReserve(order.pair.0),
+                Account::InternationalReserve(order.pair.1),
+            ]
+        }));
+        let Some(mut preview) = CashPreview::new(self.s, accounts) else {
+            return false;
+        };
+        let mut budget = self
+            .s
+            .exchange
+            .as_ref()
+            .expect("the detailed job has the turn FX budget")
+            .clone();
+        for &order in &orders {
+            budget.convert_and_pay(&mut preview, order);
+        }
+        if preview.cash(row) < premium {
+            return false;
+        }
+        let mut budget = self
+            .s
+            .exchange
+            .take()
+            .expect("the detailed job has the turn FX budget");
+        for order in orders {
+            budget.convert_and_pay(&mut *self.s, order);
+        }
+        self.s.exchange = Some(budget);
+        true
+    }
+
+    fn premium_orders(&self, a: usize, load: &Load, premium: i64) -> Vec<ExchangePayment> {
+        let mut orders = Vec::new();
+        let to = self.p.continent[u(self.g.home[a])];
+        let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
+        for &(owner, value) in &load.owners {
+            let Account::Group(group) = owner else {
+                continue;
+            };
+            let share = (i128::from(premium) * i128::from(value) / i128::from(load.own)) as i64;
+            if share <= 0 {
+                continue;
+            }
+            let from = self.p.continent[u(self.g.group_nodes[u(group)])];
+            let funds = job_balance(self.s, owner).unwrap_or(0);
+            orders.push(ExchangePayment {
+                pair: (from, to),
+                payer: owner,
+                payee: Self::merchant(a),
+                amount: if from == to {
+                    funds
+                } else {
+                    principal_within(funds, fee_rate)
+                },
+                destination_limit: share,
+                rate: self.rate(from, to),
+                fee_rate,
+                fee_payer: FeePayer::Payer,
+                kind: TransferKind::InternalFunding,
+                turn: self.r.turn,
+            });
+        }
+        orders
+    }
+
+    fn roll_encounter(&mut self, a: usize, node: i32, load: &Load, chance: i64, insured: bool) {
         let r = self.r;
         if r.encounters_off {
             return;
@@ -226,47 +404,87 @@ impl DetailedJob<'_> {
             self.x.trip_stats[15] += paid;
             return;
         }
-        let owner = Self::merchant(a);
-        let group = self.group_of(owner);
-        let currency = self.p.continent[u(self.g.home[a])];
         for i in 0..self.x.rows.len() {
-            let row = u(self.x.rows[i]);
-            let quantity = self.s.cargo_quantity[row];
-            let lost = Fx::mul_int_raw(i64::from(quantity), r.cargo_loss_raw) as i32;
-            let key = CarryingLossKey {
-                node,
-                good: self.s.cargo_good[row],
-                owner,
-                group,
-                currency,
-                cause: CarryingLossCause::RoadTheft,
-            };
-            let lots = self.take_cargo_at(row, lost);
-            self.s
-                .cargo_losses
-                .extend(lots.into_iter().map(|lot| (key, lot)));
+            self.raid_row(a, node, u(self.x.rows[i]));
         }
         self.s.hedge[a] -= Fx::mul_int_raw(self.s.hedge[a], r.cargo_loss_raw);
         if !insured {
             return;
         }
-        let claim = Fx::mul_int_raw(
-            Fx::mul_int_raw(value, r.cargo_loss_raw),
-            r.insurance_refund_raw,
-        );
+        // V37: each owner receives the claim on its own lost cargo; entrusted cargo has none.
         let insurer = self.insurer(node);
-        let refund = self.pay(insurer, Self::merchant(a), claim, TransferKind::Claim);
-        self.unpaid(
-            insurer,
-            Self::merchant(a),
-            claim - refund,
-            TransferKind::Claim,
-        );
-        self.x.trip_stats[17] += refund;
+        let from = self.p.continent[u(node)];
+        for &(owner, value) in &load.owners {
+            let claim = Fx::mul_int_raw(
+                Fx::mul_int_raw(value, r.cargo_loss_raw),
+                r.insurance_refund_raw,
+            );
+            let to = match owner {
+                Account::Group(group) => self.g.group_nodes[u(group)],
+                _ => self.g.home[a],
+            };
+            let limit = Limit {
+                own: claim,
+                local: i64::MAX,
+            };
+            let fill = self.convert_pay(insurer, from, to, owner, limit, TransferKind::Claim);
+            let refund = fill.source + fill.fee;
+            self.unpaid(insurer, owner, claim - refund, TransferKind::Claim);
+            self.x.trip_stats[17] += refund;
+        }
+    }
+
+    /// One good's raid loss, split by units over its contract buckets (plan line 290), taken
+    /// lot by lot and recorded under each lot's title, leg and basis.
+    fn raid_row(&mut self, a: usize, node: i32, row: usize) {
+        let key = (self.s.cargo_holder[row], self.s.cargo_good[row]);
+        let quantity = self.s.cargo_quantity[row];
+        let lost = Fx::mul_int_raw(i64::from(quantity), self.r.cargo_loss_raw) as i32;
+        let buckets: Vec<_> = self
+            .s
+            .cargo_basis
+            .lots(key, quantity)
+            .map(|lot| (lot.contract_id(), lot.units))
+            .collect();
+        let home = self.p.continent[u(self.g.home[a])];
+        for award in allocate_raid_loss(lost, buckets) {
+            let s = &mut *self.s;
+            let lots = s.cargo_basis.take_carriage(
+                key,
+                &mut s.cargo_quantity[row],
+                award.contract,
+                award.units,
+            );
+            // One fact per leg of the contract for this raid.
+            let mut legs = [0i32; 2];
+            for lot in lots {
+                let owner = lot.title().unwrap_or(Self::merchant(a));
+                let loss = CarryingLossKey {
+                    node,
+                    good: key.1,
+                    owner,
+                    group: self.group_of(owner),
+                    currency: lot.basis_currency.unwrap_or(home),
+                    cause: CarryingLossCause::RoadTheft,
+                };
+                legs[usize::from(lot.is_replacement())] += lot.units;
+                self.s.cargo_losses.push((loss, lot));
+            }
+            if let Some(contract) = award.contract {
+                let raids = legs.into_iter().enumerate().filter(|&(_, units)| units > 0);
+                self.s
+                    .carriage_raids
+                    .extend(raids.map(|(leg, units)| CarriageRaid {
+                        contract,
+                        replacement: leg == 1,
+                        units,
+                    }));
+            }
+        }
     }
 
     /// The origin city's guild runs the insurance (DEC-055, DEC-061); without one, its households.
-    fn insurer(&self, node: i32) -> Account {
+    pub(super) fn insurer(&self, node: i32) -> Account {
         let guild = self.p.node_insurer[u(node)];
         if guild >= 0 {
             Account::Group(guild)

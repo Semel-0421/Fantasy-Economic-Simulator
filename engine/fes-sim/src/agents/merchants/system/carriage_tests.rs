@@ -12,6 +12,8 @@ const PACK: u8 = 0;
 const CART: u8 = 1;
 const WAGON: u8 = 2;
 
+#[path = "carriage_delivery_tests.rs"]
+mod carriage_delivery_tests;
 #[path = "detailed_freight_tests.rs"]
 mod detailed_freight_tests;
 #[path = "payment_tests.rs"]

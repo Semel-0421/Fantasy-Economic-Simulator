@@ -495,7 +495,7 @@ impl LotBook {
         self.deposit(cell, owner, units, intake_price, Some(basis), None)
     }
 
-    fn deposit(
+    pub(crate) fn deposit(
         &mut self,
         cell: usize,
         owner: Account,
@@ -526,6 +526,10 @@ impl LotBook {
         });
         lots.units += units;
         true
+    }
+
+    pub(crate) fn reserve_for_foreign_settlement(&mut self, cell: usize, owner: Account) {
+        self.foreign_sales.insert((cell, owner));
     }
 
     pub fn owned_by(&self, cell: usize, owner: Account) -> i32 {

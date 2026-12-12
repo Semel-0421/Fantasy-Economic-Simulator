@@ -290,7 +290,7 @@ impl MoveCargo {
         } else {
             load_capacity(ctx)
         };
-        let held = cargo.quantity_of(from, self.good);
+        let held = cargo.owned_quantity(from, self.good);
         let g = self.good as usize;
         let room = capacity.max_additional(
             cargo.load_of(to, &markets.good_weight, &markets.good_size),

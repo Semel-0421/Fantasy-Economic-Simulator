@@ -1,0 +1,424 @@
+//! Sign a preagreed detailed carriage shipment and load the shipper's original stock.
+use super::{carriage_destination, room_for_carriage};
+use crate::agents::cargo::{
+    guild_hall_of, merchant_holder, warehouse_holder, CargoCapacity, PLAYER_CART,
+};
+use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
+use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::{
+    CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow, RiskTerms,
+    SettlementStatus,
+};
+use crate::agents::merchants::MerchantTraitTable;
+use crate::agents::requests::RequestBoard;
+use crate::agents::{
+    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore, LodState,
+    PlayerState,
+};
+use crate::economy::MarketStore;
+use crate::stats::{transfer, Account, TransferKind};
+use crate::world::{node_currency, NodeTable, RoadDistances, WorldState};
+use crate::{SimContext, SimError};
+use fes_core::{Fx, SimDetail};
+
+/// Agreed terms for one shipment. The carrier group supplies the named carrying row.
+/// Naming `MarketShelf` authorizes consignment at the final destination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetailedOrder {
+    pub shipper: Account,
+    pub carrier: i32,
+    pub row: i32,
+    pub source_holder: i32,
+    pub destination: i32,
+    pub intake: CarriageIntake,
+    pub good: i32,
+    pub units: i32,
+    pub unit_price: i64,
+    pub freight: i64,
+    pub risk: RiskTerms,
+}
+
+/// Sign and fund an order, leaving its original stock in the carrier row's custody.
+/// The actual dispatch validates that row's licences and retains the signed obligation.
+pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, SimError> {
+    let signing = preflight(ctx, &order)?;
+    let table = ctx.world.get_mut::<ContractTable>();
+    let state = &mut table.intermediation;
+    let id = state.allocate_contract_id();
+    let replacement_dispatch = state.allocate_contract_id();
+    state.escrows.insert(
+        id,
+        Escrow {
+            principal: order.shipper,
+            currency: signing.currency,
+            node: signing.principal_node,
+            balance: 0,
+        },
+    );
+    state.carriage.insert(
+        id,
+        CarriageTerms {
+            shipper: order.shipper,
+            carrier: Account::Group(order.carrier),
+            owner: order.shipper,
+            custodian: Account::Merchant(order.row),
+            lot: id,
+            signed_units: order.units,
+            delivered_units: 0,
+            losses: Vec::new(),
+            allowance_units: (i64::from(order.units) * i64::from(order.risk.allowance_permille)
+                / 1_000) as i32,
+            deadline_turn: signing.deadline,
+            replacement_deadline_turn: signing.replacement_deadline,
+            unit_price: order.unit_price,
+            freight: order.freight,
+            currency: signing.currency,
+            risk: order.risk,
+            replacement: None,
+            penalty: 0,
+            status: SettlementStatus::Open,
+            settlements: Vec::new(),
+            closed_turn: None,
+        },
+    );
+    table.detailed_carriage.insert(
+        id,
+        CarriageAssignment {
+            row: order.row,
+            destination: order.destination,
+            good: order.good,
+            deadline_value: None,
+            replacement_losses: Vec::new(),
+        },
+    );
+    table.carriage_progress.insert(
+        id,
+        CarriageProgress::new(order.intake, id, replacement_dispatch),
+    );
+
+    let start = ctx.world.journal.records().len();
+    let deposit = transfer(
+        &mut ctx.world,
+        order.shipper,
+        Account::ContractEscrow(id),
+        order.freight,
+        TransferKind::InternalFunding,
+    );
+    assert_eq!(deposit, order.freight, "preflight escrow funding");
+    let end = ctx.world.journal.records().len();
+    ctx.world.journal.link_carriage(start..end, &[(id, id)]);
+
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    for lot in
+        cargo.take_available_title(order.source_holder, order.good, order.shipper, order.units)
+    {
+        cargo.add_lot(
+            merchant_holder(order.row),
+            order.good,
+            lot.with_carriage_title(order.shipper, id, false)
+                .with_loading_node(signing.source),
+        );
+    }
+    Ok(id)
+}
+
+struct Signing {
+    source: i32,
+    principal_node: i32,
+    currency: i32,
+    deadline: i32,
+    replacement_deadline: i32,
+}
+
+fn preflight(ctx: &SimContext, order: &DetailedOrder) -> Result<Signing, SimError> {
+    if order.units <= 0
+        || order.unit_price < 0
+        || order.freight < 0
+        || !(0..=1_000).contains(&order.risk.allowance_permille)
+        || order.risk.deadline_margin < 0
+        || order.risk.replacement_weeks < 0
+        || order.risk.weekly_penalty_permille < 0
+    {
+        return Err(invalid(
+            "invalid detailed carriage quantity, money or risk terms",
+        ));
+    }
+    let world = &ctx.world;
+    let source = carrier_source(ctx, order.row, order.carrier)?;
+
+    validate_intake(ctx, order.destination, order.good, order.intake)?;
+    let nodes = ctx.services.get::<NodeTable>();
+    if (source as usize) >= nodes.count() || source == order.destination {
+        return Err(invalid("invalid loading node for the carriage route"));
+    }
+    let travel = ctx
+        .services
+        .get::<RoadDistances>()
+        .turns(source, order.destination)
+        .filter(|&weeks| weeks > 0)
+        .ok_or_else(|| invalid("no carriage route to the intake"))?;
+    let deadline = ctx
+        .turn()
+        .checked_add(travel)
+        .and_then(|turn| turn.checked_add(order.risk.deadline_margin))
+        .ok_or_else(|| invalid("carriage deadline overflows"))?;
+    let replacement_deadline = deadline
+        .checked_add(order.risk.replacement_weeks)
+        .ok_or_else(|| invalid("carriage replacement deadline overflows"))?;
+
+    let cargo = world.get::<CargoTable>();
+    if order.source_holder == merchant_holder(order.row)
+        || holder_node(world, order.source_holder) != Some(source)
+        || cargo.available_title(order.source_holder, order.good, order.shipper) < order.units
+    {
+        return Err(invalid(
+            "shipper does not have the available stock at the source",
+        ));
+    }
+    if detailed_load_room(ctx, order.row, order.destination, order.good) < order.units {
+        return Err(invalid(
+            "shared carrying row has insufficient room or another destination",
+        ));
+    }
+
+    let legal_shipper = matches!(
+        order.shipper,
+        Account::Households(_)
+            | Account::Merchant(_)
+            | Account::Facility(_)
+            | Account::Group(_)
+            | Account::Player(_)
+    );
+    if !legal_shipper
+        || order.shipper == Account::Group(order.carrier)
+        || order
+            .shipper
+            .spendable(world)
+            .is_none_or(|cash| cash.max(0) < order.freight)
+    {
+        return Err(invalid("shipper cannot fund the carriage escrow"));
+    }
+    let principal_node = order.shipper.node(world);
+    let table = world.get::<ContractTable>();
+    if (principal_node as usize) >= nodes.count()
+        || !(0..=i32::MAX - 2).contains(&table.intermediation.next_contract_id)
+    {
+        return Err(invalid("cannot allocate carriage escrow and dispatch IDs"));
+    }
+    Ok(Signing {
+        source,
+        principal_node,
+        currency: node_currency(nodes, principal_node),
+        deadline,
+        replacement_deadline,
+    })
+}
+
+fn carrier_source(ctx: &SimContext, row: i32, carrier: i32) -> Result<i32, SimError> {
+    let world = &ctx.world;
+    let agents = world.get::<AgentTable>();
+    let at = row as usize;
+    let source = agents
+        .node
+        .get(at)
+        .copied()
+        .ok_or_else(|| invalid("unknown carrying row"))?;
+    let detail = &ctx.services.get::<LodState>().detail;
+    if agents.mode[at] != MODE_AUTOMATED
+        || agents.destination[at] >= 0
+        || ![source, agents.home[at]]
+            .into_iter()
+            .any(|node| detail.get(node as usize) == Some(&(SimDetail::Detailed as u8)))
+        || !matches!(
+            world.get::<GroupTable>().kind.get(carrier as usize),
+            Some(&(KIND_TRADING_COMPANY | KIND_CARRIER))
+        )
+        || payroll_employer(world, row) != Some(carrier)
+        || world.get::<RequestBoard>().lot_of(row).is_some()
+    {
+        return Err(invalid("row is unavailable to the named carrier"));
+    }
+    let table = world.get::<ContractTable>();
+    if table.detailed_carriage.iter().any(|(&id, assignment)| {
+        let terms = &table.intermediation.carriage[&id];
+        assignment.row == row
+            && terms.status != SettlementStatus::Closed
+            && terms.carrier != Account::Group(carrier)
+    }) {
+        return Err(invalid("carrying row is committed to another carrier"));
+    }
+    Ok(source)
+}
+
+pub(crate) fn validate_intake(
+    ctx: &SimContext,
+    destination: i32,
+    good: i32,
+    intake: CarriageIntake,
+) -> Result<(), SimError> {
+    let markets = ctx.world.get::<MarketStore>();
+    if (destination as usize) >= ctx.services.get::<NodeTable>().count()
+        || (good as usize) >= markets.good_weight.len()
+    {
+        return Err(invalid("unknown carriage destination or good"));
+    }
+    let facility_at_destination = |facility: i32| {
+        let facilities = ctx.world.get::<FacilityTable>();
+        let id = facility as usize;
+        facilities.node.get(id) == Some(&destination) && facilities.level[id] > 0
+    };
+    let has_cell = match intake {
+        CarriageIntake::FacilityInput(facility) => {
+            facility_at_destination(facility)
+                && ctx
+                    .world
+                    .get::<InputStore>()
+                    .slots(facility as usize)
+                    .iter()
+                    .any(|slot| slot.good == good)
+        }
+        CarriageIntake::FacilityWarehouse(facility) => facility_at_destination(facility),
+        CarriageIntake::MarketShelf => markets.try_find_cell(destination as usize, good).is_some(),
+    };
+    if !has_cell {
+        return Err(invalid(
+            "carriage intake cannot receive this good at the destination",
+        ));
+    }
+    Ok(())
+}
+
+/// Remaining units for a detailed load of either title, including the same-good quantity limit.
+pub fn detailed_load_room(ctx: &SimContext, row: i32, destination: i32, good: i32) -> i32 {
+    let agents = ctx.world.get::<AgentTable>();
+    let at = row as usize;
+    let markets = ctx.world.get::<MarketStore>();
+    if at >= agents.count()
+        || (good as usize) >= markets.good_weight.len()
+        || (destination as usize) >= ctx.services.get::<NodeTable>().count()
+    {
+        return 0;
+    }
+    let cargo = ctx.world.get::<CargoTable>();
+    let holder = merchant_holder(row);
+    let load = cargo.load_of(holder, &markets.good_weight, &markets.good_size);
+    let table = ctx.world.get::<ContractTable>();
+    let assigned = carriage_destination(
+        &table.detailed_carriage,
+        &table.intermediation.carriage,
+        row,
+    )
+    .or_else(|| (agents.destination[at] >= 0).then_some(agents.destination[at]));
+    let config = &ctx.services.database.config;
+    let traits = MerchantTraitTable::new(config);
+    let level = agents.scale[at] as usize;
+    let trait_capacity = traits.capacity_raw[agents.trait_id[at] as usize];
+    let factor = config.merchant_vehicle_capacity[agents.vehicle[at] as usize];
+    let scaled = |limit| factor.mul_int(Fx::mul_int_raw(limit, trait_capacity));
+    let capacity = CargoCapacity {
+        max_weight: scaled(config.merchant_max_weight[level]),
+        max_size: scaled(config.merchant_max_size[level]),
+    };
+    let unit = (
+        markets.good_weight[good as usize],
+        markets.good_size[good as usize],
+    );
+    room_for_carriage(assigned, destination, capacity, load, unit)
+        .min(cargo.quantity_room(holder, good))
+}
+
+/// Load already-owned stock onto a stationary row committed to this destination.
+pub fn load_own_detailed(
+    ctx: &mut SimContext,
+    row: i32,
+    source_holder: i32,
+    destination: i32,
+    good: i32,
+    units: i32,
+    owner: Account,
+) -> Result<(), SimError> {
+    let world = &ctx.world;
+    let agents = world.get::<AgentTable>();
+    let at = row as usize;
+    let source = agents
+        .node
+        .get(at)
+        .copied()
+        .ok_or_else(|| invalid("unknown carrying row"))?;
+    let holder = merchant_holder(row);
+    let table = world.get::<ContractTable>();
+    if units <= 0
+        || agents.mode[at] != MODE_AUTOMATED
+        || agents.destination[at] >= 0
+        || source == destination
+        || source_holder == holder
+        || carriage_destination(
+            &table.detailed_carriage,
+            &table.intermediation.carriage,
+            row,
+        ) != Some(destination)
+        || detailed_load_room(ctx, row, destination, good) < units
+    {
+        return Err(invalid(
+            "own cargo requires room on a row committed to the destination",
+        ));
+    }
+    let own = match owner {
+        Account::Merchant(id) => id == row,
+        Account::Group(id) if id >= 0 => {
+            agents.group[at] == id || payroll_employer(world, row) == Some(id)
+        }
+        _ => false,
+    };
+    if !own
+        || holder_node(world, source_holder) != Some(source)
+        || world
+            .get::<CargoTable>()
+            .available_title(source_holder, good, owner)
+            < units
+    {
+        return Err(invalid(
+            "carrying row's own stock is unavailable at the source",
+        ));
+    }
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    for lot in cargo.take_available_title(source_holder, good, owner, units) {
+        cargo.add_lot(holder, good, lot.with_loading_node(source));
+    }
+    Ok(())
+}
+
+fn holder_node(world: &WorldState, holder: i32) -> Option<i32> {
+    if holder == PLAYER_CART {
+        let player = world.get::<PlayerState>();
+        return (!player.is_travelling()).then_some(player.node);
+    }
+    if let Some(group) = guild_hall_of(holder) {
+        let groups = world.get::<GroupTable>();
+        return (groups.kind.get(group as usize) == Some(&KIND_GUILD))
+            .then(|| groups.node[group as usize]);
+    }
+    if holder >= merchant_holder(0) {
+        let merchant = (holder - merchant_holder(0)) as usize;
+        let agents = world.get::<AgentTable>();
+        return agents
+            .node
+            .get(merchant)
+            .copied()
+            .filter(|_| agents.destination[merchant] < 0);
+    }
+    let facility = holder.checked_sub(warehouse_holder(0))?;
+    world
+        .get::<FacilityTable>()
+        .node
+        .get(facility as usize)
+        .copied()
+}
+
+fn invalid(message: &str) -> SimError {
+    SimError::Invalid(message.into())
+}
+
+#[cfg(test)]
+mod tests;

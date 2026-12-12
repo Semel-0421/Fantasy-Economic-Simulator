@@ -8,6 +8,7 @@ mod job;
 mod job_bids;
 mod job_carry;
 mod job_coins;
+mod job_freight;
 mod job_requests;
 mod job_sales;
 mod job_search;

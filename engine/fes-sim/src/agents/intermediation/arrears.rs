@@ -1,6 +1,6 @@
 //! The weekly collector of stored debts (plan line 206). Step 1b collects unpaid tolls only.
 use super::hiring::{pay_from_unit, payroll_employer, Conversion};
-use super::{Debt, DebtKind};
+use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
@@ -37,7 +37,8 @@ pub(crate) fn collect_toll_arrears(
     if world.try_get::<ContractTable>().is_none() {
         return 0;
     }
-    let mut debts = std::mem::take(&mut world.get_mut::<ContractTable>().intermediation.debts);
+    let (mut debts, links) = take_tolls(world.get_mut::<ContractTable>());
+    let ordinary = debts.len() - links.len();
     let mut order: Vec<_> = debts
         .iter()
         .enumerate()
@@ -56,17 +57,54 @@ pub(crate) fn collect_toll_arrears(
     let mut discharged = 0;
     for (_, _, _, _, index) in order {
         let debt = &mut debts[index];
-        let kind = match debt.debtor {
-            Account::Group(_) => TransferKind::ShipperToll,
-            _ => TransferKind::Tax,
+        let link = index
+            .checked_sub(ordinary)
+            .and_then(|offset| links.get(offset));
+        let kind = if link.is_some() || matches!(debt.debtor, Account::Group(_)) {
+            TransferKind::ShipperToll
+        } else {
+            TransferKind::Tax
         };
+        let first = world.journal.records().len();
         let principal = pay_from_unit(world, nodes, Some(conversion), debt, kind);
+        if let Some(link) = link {
+            let end = world.journal.records().len();
+            world.journal.link_carriage(first..end, &[*link]);
+        }
         debt.outstanding -= principal;
         discharged += principal;
     }
+    let tagged = debts.split_off(ordinary);
     debts.retain(|debt| debt.outstanding > 0);
-    world.get_mut::<ContractTable>().intermediation.debts = debts;
+    let table = world.get_mut::<ContractTable>();
+    table.intermediation.debts = debts;
+    restore_linked_tolls(table, tagged, links);
     discharged
+}
+
+fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
+    let mut debts = std::mem::take(&mut table.intermediation.debts);
+    let mut links = Vec::new();
+    for (&contract, progress) in &mut table.carriage_progress {
+        for arrear in progress.toll_arrears.drain(..) {
+            links.push((contract, arrear.dispatch));
+            debts.push(arrear.debt);
+        }
+    }
+    (debts, links)
+}
+
+fn restore_linked_tolls(table: &mut ContractTable, debts: Vec<Debt>, links: Vec<(i32, i32)>) {
+    for (debt, (contract, dispatch)) in debts.into_iter().zip(links) {
+        if debt.outstanding > 0 {
+            table
+                .carriage_progress
+                .get_mut(&contract)
+                .unwrap()
+                .toll_arrears
+                .push(CarriageTollArrear { dispatch, debt });
+        }
+    }
 }
 
 #[cfg(test)]

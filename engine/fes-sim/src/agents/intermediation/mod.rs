@@ -1,5 +1,6 @@
 //! Accounts, title and obligations for transport and intermediation.
 pub(crate) mod arrears;
+pub mod carriage;
 pub(crate) mod hiring;
 mod state;
 

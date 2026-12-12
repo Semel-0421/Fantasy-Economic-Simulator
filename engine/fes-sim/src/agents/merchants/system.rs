@@ -391,6 +391,10 @@ fn job_rules(ctx: &SimContext) -> JobRules {
             .category_count as i32,
         bankrupt_weeks: c.merchant_bankrupt_weeks,
         reserve_upkeep_weeks: c.merchant_reserve_upkeep_weeks,
+        warehouse_capacity: crate::agents::cargo::CargoCapacity {
+            max_weight: c.warehouse_max_weight,
+            max_size: c.warehouse_max_size,
+        },
         merchant_holder_base: MERCHANT_HOLDER_BASE,
         cash_loss_raw: c.encounter_cash_loss.raw(),
         cargo_loss_raw: c.encounter_cargo_loss.raw(),
@@ -429,6 +433,8 @@ fn groups_of<'a>(
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     JobGroups {
+        group_nodes: &ctx.world.get::<GroupTable>().node,
+        facility_nodes: &ctx.world.get::<crate::agents::FacilityTable>().node,
         home: &agents.home,
         companies: &agents.group,
         facility_companies: &ctx.world.get::<crate::agents::FacilityTable>().group,

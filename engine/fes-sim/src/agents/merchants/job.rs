@@ -40,6 +40,7 @@ pub struct JobRules {
     pub category_count: i32,
     pub bankrupt_weeks: i32,
     pub reserve_upkeep_weeks: i32,
+    pub warehouse_capacity: crate::agents::cargo::CargoCapacity,
     pub merchant_holder_base: i32,
     pub cash_loss_raw: i64,
     pub cargo_loss_raw: i64,
@@ -124,6 +125,9 @@ pub struct JobGroups<'a> {
     pub home: &'a [i32],
     pub companies: &'a [i32],
     pub facility_companies: &'a [i32],
+    /// Each group's node, whose currency its cash is held in.
+    pub group_nodes: &'a [i32],
+    pub facility_nodes: &'a [i32],
     pub association: &'a [i32],
     pub mode: &'a [u8],
     pub scale: &'a [u8],
@@ -141,7 +145,8 @@ pub struct JobGroups<'a> {
 /// The columns the job writes, moved out of the world for the job and back after it.
 #[derive(Default)]
 pub struct JobState {
-    pub(crate) intermediation_rows: std::collections::BTreeSet<usize>,
+    /// Rows under the intermediation payroll, with their employer group.
+    pub(crate) intermediation_rows: std::collections::BTreeMap<usize, i32>,
     pub memory: Vec<NodeMemory>,
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
@@ -168,6 +173,12 @@ pub struct JobState {
     pub international: Vec<i64>,
     pub bank_reserve: Vec<i64>,
     pub(crate) escrow_cash: std::collections::BTreeMap<i32, i64>,
+    pub(crate) carriage_terms:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageTerms>,
+    pub(crate) carriage_assignments:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageAssignment>,
+    pub(crate) carriage_progress:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
     /// The turn's shared conversion budget, lent to the job while it holds the reserves.
     pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
     /// Tolls left unpaid at departure, stored as the shipper's debts on restore.
@@ -176,6 +187,8 @@ pub struct JobState {
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
+    /// Raid losses of carriage contract lots, recorded on the contracts at restore.
+    pub(super) carriage_raids: Vec<super::job_trip::CarriageRaid>,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,
@@ -220,7 +233,7 @@ impl DetailedJob<'_> {
         ordinary: crate::stats::TransferKind,
         company: crate::stats::TransferKind,
     ) -> crate::stats::TransferKind {
-        if self.s.intermediation_rows.contains(&row) {
+        if self.s.intermediation_rows.contains_key(&row) {
             company
         } else {
             ordinary
@@ -267,6 +280,7 @@ impl DetailedJob<'_> {
         let detailed = SimDetail::Detailed as u8;
         if self.s.destination[a] < 0
             && self.s.board.lot_of(a as i32).is_none()
+            && !self.has_executable_carriage(a)
             && self.p.detail[u(self.s.node[a])] != detailed
             && self.p.detail[u(self.g.home[a])] != detailed
         {
@@ -276,10 +290,20 @@ impl DetailedJob<'_> {
     }
 
     fn step(&mut self, a: usize) {
+        let contracted = self.has_executable_carriage(a);
+        if contracted {
+            self.count_carriage_travel_delay(a);
+        }
         if self.s.destination[a] >= 0 && self.r.turn >= self.s.arrival_turn[a] {
             self.arrive(a);
         }
-        // Contracted dispatch is added in step 2; autonomous trade cannot redirect custody.
+        if contracted {
+            self.step_carriage(a);
+            if self.s.destination[a] >= 0 {
+                self.pay_carriage_upkeep(a);
+            }
+            return;
+        }
         if self.s.destination[a] < 0 && !self.has_client_cargo(a) {
             self.act(a);
         }

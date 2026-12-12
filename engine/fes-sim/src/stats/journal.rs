@@ -7,6 +7,7 @@ use crate::economy::HouseholdCash;
 use crate::{SimClock, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -73,6 +74,9 @@ pub enum TransferKind {
     StolenCash,
     CollateralSeizure,
     InternalFunding,
+    CarriageFreight,
+    CarriageDamages,
+    DelayPenalty,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +167,7 @@ pub struct Journal {
     pub(super) player_sale_costs: BTreeMap<usize, Vec<PlayerSaleCost>>,
     pub(crate) player_consignments: Vec<PlayerConsignmentSettled>,
     pub(super) records: Vec<Record>,
+    pub(super) carriage_links: BTreeMap<usize, Vec<(i32, i32)>>,
     pub(super) goods: Vec<GoodsRecord>,
     pub(super) accruals: Vec<Accrual>,
     pub(super) foreign: Vec<ForeignFlow>,
@@ -204,6 +209,27 @@ impl Journal {
 
     pub fn records(&self) -> &[Record] {
         &self.records
+    }
+
+    /// Cash record indices and their sorted (contract ID, dispatch ID) links.
+    pub fn carriage_links(&self) -> &BTreeMap<usize, Vec<(i32, i32)>> {
+        &self.carriage_links
+    }
+
+    pub(crate) fn link_carriage(&mut self, postings: Range<usize>, links: &[(i32, i32)]) {
+        assert!(postings.start <= postings.end && postings.end <= self.records.len());
+        if links.is_empty() {
+            return;
+        }
+        assert!(links
+            .iter()
+            .all(|&(contract, dispatch)| contract >= 0 && dispatch >= 0));
+        for posting in postings {
+            let tagged = self.carriage_links.entry(posting).or_default();
+            tagged.extend_from_slice(links);
+            tagged.sort_unstable();
+            tagged.dedup();
+        }
     }
 
     pub fn goods(&self) -> &[GoodsRecord] {
@@ -330,6 +356,12 @@ impl Journal {
             .append(&mut other.player_consignments);
         let offset = self.records.len();
         let goods_offset = self.goods.len();
+        self.carriage_links.extend(
+            other
+                .carriage_links
+                .into_iter()
+                .map(|(posting, links)| (posting + offset, links)),
+        );
         self.player_sale_costs.extend(
             other
                 .player_sale_costs
@@ -440,6 +472,7 @@ impl Journal {
         self.external_inventory_costs.clear();
         self.player_consignments.clear();
         self.records.clear();
+        self.carriage_links.clear();
         self.goods.clear();
         self.accruals.clear();
         self.foreign.clear();

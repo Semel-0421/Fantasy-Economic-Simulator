@@ -1,0 +1,139 @@
+//! Shared records and allocation for detailed carriage.
+
+use super::{CarriageAssignment, CarriageProgress, CarriageTerms, SettlementStatus};
+use crate::agents::cargo::{CargoCapacity, CargoLot};
+use crate::stats::Account;
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+pub mod dispatch;
+pub mod settlement;
+
+/// The dispatch currently attributed to shared row costs.
+pub(crate) fn dispatch_evidence(id: i32, progress: &CarriageProgress) -> Option<(i32, i32)> {
+    if progress.replacement_departed || progress.replacement_source.is_some() {
+        Some((id, progress.replacement_dispatch))
+    } else {
+        progress.departed.then_some((id, progress.dispatch))
+    }
+}
+
+/// The final destination of a row's open contracts. Contracts sharing a row share this destination.
+pub fn carriage_destination(
+    assignments: &BTreeMap<i32, CarriageAssignment>,
+    terms: &BTreeMap<i32, CarriageTerms>,
+    row: i32,
+) -> Option<i32> {
+    assignments.iter().find_map(|(&id, assignment)| {
+        (assignment.row == row && terms[&id].status != SettlementStatus::Closed)
+            .then_some(assignment.destination)
+    })
+}
+
+/// Remaining units of either title that fit an addition to the current load.
+/// Pass the final destination, even when the vehicle is moving through intermediate hops.
+pub fn room_for_carriage(
+    assigned_destination: Option<i32>,
+    destination: i32,
+    capacity: CargoCapacity,
+    load: (i64, i64),
+    unit: (i32, i32),
+) -> i32 {
+    if destination < 0
+        || assigned_destination.is_some_and(|assigned| assigned != destination)
+        || load.0 > capacity.max_weight
+        || load.1 > capacity.max_size
+    {
+        return 0;
+    }
+    capacity.max_additional(load, unit.0, unit.1)
+}
+
+/// The total load value for encounter and guard decisions, and the own portion for insurance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadValues {
+    pub total: i64,
+    pub own: i64,
+}
+
+/// Price the lots of one detailed row in the same currency. Legacy untitled goods belong to
+/// that row. An explicit title qualifies as own if the row, its owning group or its employer
+/// holds it.
+pub fn load_values(
+    row: i32,
+    group: Option<i32>,
+    employer: Option<i32>,
+    lots: impl IntoIterator<Item = (i32, CargoLot)>,
+    mut unit_price: impl FnMut(i32) -> i64,
+) -> LoadValues {
+    let mut values = LoadValues { total: 0, own: 0 };
+    for (good, lot) in lots {
+        let value = unit_price(good).max(0).saturating_mul(i64::from(lot.units));
+        let own = lot.title.is_none_or(|(owner, _)| match owner {
+            Account::Merchant(owner) => owner == row,
+            Account::Group(owner) => Some(owner) == group || Some(owner) == employer,
+            _ => false,
+        });
+        values.total = values.total.saturating_add(value);
+        if own {
+            values.own = values.own.saturating_add(value);
+        }
+    }
+    values
+}
+
+/// A physical loss for one title bucket of one good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaidLoss {
+    pub contract: Option<i32>,
+    pub units: i32,
+}
+
+/// Apportion one good's raid loss without mutating cargo. Repeated lots of the same contract
+/// share one bucket. Return positive awards in contract order, with uncontracted stock last.
+pub fn allocate_raid_loss(
+    loss: i32,
+    lots: impl IntoIterator<Item = (Option<i32>, i32)>,
+) -> Vec<RaidLoss> {
+    let mut by_contract = BTreeMap::new();
+    for (contract, units) in lots {
+        assert!(units >= 0, "negative cargo units");
+        *by_contract.entry(contract).or_insert(0i64) += i64::from(units);
+    }
+    let total: i64 = by_contract.values().sum();
+    // A holder has one i32 quantity column per good.
+    assert!(total <= i64::from(i32::MAX));
+    let loss = i64::from(loss).clamp(0, total);
+    if loss == 0 {
+        return Vec::new();
+    }
+    let mut awards: Vec<_> = by_contract
+        .into_iter()
+        .map(|(contract, units)| {
+            let numerator = loss * units;
+            let award = RaidLoss {
+                contract,
+                units: (numerator / total) as i32,
+            };
+            (award, numerator % total)
+        })
+        .collect();
+    let allocated: i64 = awards.iter().map(|(award, _)| i64::from(award.units)).sum();
+    awards.sort_by_key(|(award, remainder)| (Reverse(*remainder), tie_key(award.contract)));
+    for (award, _) in awards.iter_mut().take((loss - allocated) as usize) {
+        award.units += 1;
+    }
+    awards.sort_by_key(|(award, _)| tie_key(award.contract));
+    awards
+        .into_iter()
+        .map(|(award, _)| award)
+        .filter(|award| award.units > 0)
+        .collect()
+}
+
+fn tie_key(contract: Option<i32>) -> (bool, Option<i32>) {
+    (contract.is_none(), contract)
+}
+
+#[cfg(test)]
+mod tests;

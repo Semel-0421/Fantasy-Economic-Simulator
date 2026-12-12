@@ -1,11 +1,16 @@
 //! Standing supply contracts and the versioned intermediation extension.
-use super::cargo::TitledCargoLot;
+use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
-use super::intermediation::{read_count, IntermediationState, SupplyTerms};
+use super::intermediation::{
+    read_count, CarriageAssignment, CarriageProgress, IntermediationState, SettlementStatus,
+    SupplyTerms,
+};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::collections::BTreeMap;
 
-const VERSION: i32 = 4;
+const TITLE_VERSION: i32 = 4;
+const DETAILED_VERSION: i32 = 5;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,6 +27,10 @@ pub struct ContractTable {
     pub prepaid: Vec<i64>,
     pub undelivered: Vec<i64>,
     pub intermediation: IntermediationState,
+    /// Detailed route assignment and deadline valuation, keyed by carriage contract ID.
+    pub detailed_carriage: BTreeMap<i32, CarriageAssignment>,
+    /// Executable carriage consignments. Older detailed assignments can lack this extension.
+    pub carriage_progress: BTreeMap<i32, CarriageProgress>,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -90,9 +99,127 @@ impl ContractTable {
         writer
             .write_i32(i32::try_from(titles.len()).expect("saved title count"))
             .unwrap();
+        let detailed = self.version() == DETAILED_VERSION;
         for title in titles {
             title.write(writer);
+            if detailed {
+                writer.write_u8(u8::from(title.replacement)).unwrap();
+            } else {
+                assert!(
+                    !title.replacement,
+                    "replacement cargo needs a detailed assignment"
+                );
+            }
         }
+        if detailed {
+            CarriageAssignment::write_all(&self.detailed_carriage, writer);
+            if !self.carriage_progress.is_empty() {
+                CarriageProgress::write_all(&self.carriage_progress, writer);
+            }
+        }
+    }
+
+    fn read_titles(
+        reader: &mut DotNetReader,
+        version: i32,
+    ) -> Result<Vec<TitledCargoLot>, IoError> {
+        (0..read_count(reader)?)
+            .map(|_| {
+                let mut lot = TitledCargoLot::read(reader)?;
+                if version == DETAILED_VERSION {
+                    lot.replacement = match reader.read_u8()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(IoError::InvalidLength),
+                    };
+                }
+                Ok(lot)
+            })
+            .collect()
+    }
+
+    fn valid_assignments(&self) -> bool {
+        let mut active_destinations = BTreeMap::new();
+        for (&id, assignment) in &self.detailed_carriage {
+            let Some(terms) = self.intermediation.carriage.get(&id) else {
+                return false;
+            };
+            if assignment.row < 0
+                || assignment.destination < 0
+                || assignment.good < 0
+                || assignment.deadline_value.as_ref().is_some_and(|value| {
+                    value.unit_price < 0 || value.currency < 0 || value.to_principal_raw <= 0
+                })
+                || assignment
+                    .replacement_losses
+                    .iter()
+                    .any(|loss| loss.units <= 0)
+            {
+                return false;
+            }
+            if terms.status != SettlementStatus::Closed
+                && active_destinations
+                    .insert(assignment.row, assignment.destination)
+                    .is_some_and(|old| old != assignment.destination)
+            {
+                return false;
+            }
+        }
+        self.valid_carriage_progress()
+            && self
+                .loaded_titles
+                .iter()
+                .all(|lot| self.valid_carriage_title(lot))
+    }
+
+    fn valid_carriage_progress(&self) -> bool {
+        let mut dispatches = std::collections::BTreeSet::new();
+        self.carriage_progress.iter().all(|(&id, progress)| {
+            self.detailed_carriage.contains_key(&id)
+                && [progress.dispatch, progress.replacement_dispatch]
+                    .into_iter()
+                    .all(|dispatch| {
+                        (0..self.intermediation.next_contract_id).contains(&dispatch)
+                            && dispatches.insert(dispatch)
+                    })
+                && progress.fault_weeks >= 0
+                && progress.toll_arrears.iter().all(|arrear| {
+                    [progress.dispatch, progress.replacement_dispatch].contains(&arrear.dispatch)
+                        && arrear.debt.kind == super::intermediation::DebtKind::Toll
+                        && arrear.debt.outstanding > 0
+                        && arrear.debt.currency >= 0
+                })
+                && [
+                    progress.original_paid,
+                    progress.original_refunded,
+                    progress.penalties_paid,
+                    progress.damages_paid,
+                ]
+                .into_iter()
+                .all(|amount| amount >= 0)
+        })
+    }
+
+    fn valid_carriage_title(&self, lot: &TitledCargoLot) -> bool {
+        let Some((id, assignment)) = lot.contract_id.and_then(|id| {
+            self.detailed_carriage
+                .get(&id)
+                .map(|assignment| (id, assignment))
+        }) else {
+            return !lot.replacement;
+        };
+        let terms = &self.intermediation.carriage[&id];
+        let owner = if lot.replacement {
+            terms
+                .replacement
+                .as_ref()
+                .map(|replacement| replacement.owner)
+        } else {
+            Some(terms.owner)
+        };
+        lot.holder.checked_sub(merchant_holder(0)) == Some(assignment.row)
+            && lot.good == assignment.good
+            && Some(lot.owner) == owner
     }
 }
 
@@ -102,7 +229,11 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        VERSION
+        if self.detailed_carriage.is_empty() {
+            TITLE_VERSION
+        } else {
+            DETAILED_VERSION
+        }
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -110,17 +241,21 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=VERSION).contains(&version) {
+        if !(1..=DETAILED_VERSION).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
         table.read_supply(reader, version)?;
-        if version == VERSION {
+        if version >= TITLE_VERSION {
             table.intermediation = IntermediationState::read_extension(reader, table.count())?;
-            table.loaded_titles = (0..read_count(reader)?)
-                .map(|_| TitledCargoLot::read(reader))
-                .collect::<Result<_, _>>()?;
+            table.loaded_titles = Self::read_titles(reader, version)?;
+            if version == DETAILED_VERSION {
+                table.detailed_carriage = CarriageAssignment::read_all(reader)?;
+                table.carriage_progress = Self::read_progress(reader)?;
+            }
             if reader.remaining() != 0
+                || (version == DETAILED_VERSION
+                    && (table.detailed_carriage.is_empty() || !table.valid_assignments()))
                 || table
                     .loaded_titles
                     .iter()
@@ -145,6 +280,21 @@ impl Component for ContractTable {
         }
         *self = table;
         Ok(())
+    }
+}
+
+impl ContractTable {
+    fn read_progress(
+        reader: &mut DotNetReader,
+    ) -> Result<BTreeMap<i32, CarriageProgress>, IoError> {
+        if reader.remaining() == 0 {
+            return Ok(BTreeMap::new());
+        }
+        let progress = CarriageProgress::read_all(reader)?;
+        if progress.is_empty() {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(progress)
     }
 }
 

@@ -77,7 +77,6 @@ fn job_params() -> JobParams {
         expansion_bonus_raw: 0,
         unaided_output_raw: Fx::ONE_RAW / 2,
         output_wage_raw: 0,
-        spread_raw: 0,
         store_cap_weeks: 8,
     }
 }

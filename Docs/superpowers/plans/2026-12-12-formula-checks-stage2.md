@@ -316,7 +316,8 @@ Decisions:
 fn compares_the_small_fixture_against_free_data() {
     let out = compare_command(&CompareOptions { data: free_data_dir(), actuals: fixture("actuals_small.csv"), era: None, csv: None }).unwrap();
     assert!(out.csv.starts_with("seed,year,scope,metric,key,predicted,actual,error_pct\n"));
-    assert!(out.csv.contains("\n1,1,continent:0,price_index,,1.120000,1.100000,-1.785714\n"));
+    // The mint rate is the Q16 value of 30 permille (1966/65536), so the index is 1.119995, not 1.12.
+    assert!(out.csv.contains("\n1,1,continent:0,price_index,,1.119995,1.100000,-1.785286\n"));
     assert!(out.text.contains("wage share: 30.00%"));
     assert!(out.text.contains("skipped:"));
 }

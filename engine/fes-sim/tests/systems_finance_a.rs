@@ -106,27 +106,17 @@ fn defense_passes_what_it_buys_through_supply() {
     for c in 0..before.stock.len() {
         let units = before.owned_units(c) - after.owned_units(c);
         bought += units;
-        assert_eq!(before.sold_owned[c] + units, after.sold_owned[c], "sales {c}");
+        assert_eq!(
+            before.sold_owned[c] + units,
+            after.sold_owned[c],
+            "sales {c}"
+        );
         assert_eq!(before.stock[c], after.stock[c], "pooled stock {c}");
         assert_eq!(before.supply[c], after.supply[c], "pooled supply {c}");
         assert_eq!(before.demand[c], after.demand[c], "pooled demand {c}");
     }
     assert!(bought > 0);
 }
-
-/// C# `InfrastructureTests`: without state spending, dividends or the luxury tax, and with idle
-/// aggregate merchants paying no tolls, the reserve moves only by road upkeep.
-const ROADS_ONLY: &[&str] = &[
-    "bank.state_spending_permille,0",
-    "facility.dividend_permille,0",
-    "state.defense_permille,0",
-    "state.project_share_permille,0",
-    "households.luxury_tax_permille,0",
-    "market.credit_share_permille,0",
-    "market.momentum_permille,0",
-    "merchants.must_act,0",
-    "lod.mode,2",
-];
 
 fn node(sim: &Simulation, key: &str) -> i32 {
     let nodes = sim.context().services.get::<NodeTable>();
@@ -174,7 +164,9 @@ fn nation_roads_are_kept_from_the_reserve_or_decay() {
 
     sim.context_mut().world.get_mut::<RoadState>().condition[paved] = config.road_decay_permille;
     RoadSystem.execute(sim.context_mut()).expect("roads");
-    sim.context_mut().dispatch_events().expect("road loss event");
+    sim.context_mut()
+        .dispatch_events()
+        .expect("road loss event");
     let roads = sim.world().get::<RoadState>();
     assert_eq!(0, roads.condition[paved]);
     assert_eq!(NO_OWNER, roads.owner[paved]);
@@ -191,16 +183,20 @@ fn nation_roads_are_kept_from_the_reserve_or_decay() {
 
 #[test]
 fn nation_roads_are_not_kept_with_the_players_deposit() {
-    let mut sim = build_sample(ROADS_ONLY);
+    let mut sim = build_sample(&[]);
     let config = sim.context().services.database.config.clone();
     let nation = city_nation(&sim);
     let paved = route(&sim, "aur_n1_r1_c1", "aur_n1_r1_c2");
     let bank = sim.context_mut().world.get_mut::<BankState>();
     bank.reserve[nation] = 100_000;
     bank.player_deposit[nation] = 100_000;
-    sim.step().expect("step");
+    RoadSystem.execute(sim.context_mut()).expect("roads");
     let condition = sim.world().get::<RoadState>().condition[paved];
     assert_eq!(MAX_CONDITION - config.road_decay_permille, condition);
+    assert_eq!(
+        sim.world().get::<BankState>().player_deposit[nation],
+        100_000
+    );
 }
 
 /// C# `MoneyTests.Employment_FollowsRealSpending`, over the ported pipeline.

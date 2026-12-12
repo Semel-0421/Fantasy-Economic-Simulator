@@ -78,6 +78,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fes-forecast"
+version = "0.1.0"
+dependencies = [
+ "fes-core",
+ "fes-data",
+]
+
+[[package]]
 name = "fes-golden"
 version = "0.1.0"
 dependencies = [

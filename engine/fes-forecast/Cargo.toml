@@ -1,0 +1,15 @@
+[package]
+name = "fes-forecast"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fes-data = { path = "../fes-data" }
+fes-core = { path = "../fes-core" }
+
+[dev-dependencies]
+fes-core = { path = "../fes-core", features = ["testing"] }
+
+[lints]
+workspace = true

@@ -26,6 +26,8 @@ jobs:
       - run: cargo test --all-features
       - run: cargo check -p fes-sim --target wasm32-unknown-unknown
       - run: bash scripts/check_file_length.sh
+      - run: cargo run -p fes-forecast -- check --data ../data/free
+      - run: cargo run -p fes-forecast -- check --data ../data/fullscale
       - run: cargo run -p fes-golden -- check --fixtures fixtures
       - run: cargo run -p fes-golden -- check --fixtures fixtures --steps
       - run: |

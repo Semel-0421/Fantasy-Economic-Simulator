@@ -41,4 +41,12 @@ for en in $(echo "$staged" | grep -E '^Docs/GDD/reviews/.*\.md$' | grep -v '\.ko
     git cat-file -e "HEAD:$ko" 2>/dev/null && ! echo "$staged" | grep -qF "$ko" && refuse "$en staged without $ko"
 done
 
+# A data change must leave every production chain sustainable (formula checks, spec 5.7 L1).
+if git diff --cached --name-only -- data/ | grep -q .; then
+    for d in free fullscale; do
+        (cd engine && cargo run -q -p fes-forecast -- check --data "../data/$d" >/dev/null) \
+            || refuse "data/$d: formula check failed; run: cd engine && cargo run -p fes-forecast -- check --data ../data/$d"
+    done
+fi
+
 exit $fail

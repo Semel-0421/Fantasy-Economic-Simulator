@@ -58,21 +58,8 @@ impl Technology {
     pub fn coefficients(&self) -> Coefficients {
         let n = self.goods.len();
         let mut selected = vec![None; n];
-        let mut best_cost = vec![f64::INFINITY; n];
         for (index, activity) in self.activities.iter().enumerate() {
-            let total_value = self.value(&activity.outputs);
-            if total_value == 0.0 {
-                continue;
-            }
-            let input_cost = self.value(&activity.inputs);
-            for &(good, _) in &activity.outputs {
-                let per_unit = self.base_price[good] / total_value;
-                let cost = input_cost * per_unit;
-                if cost < best_cost[good] {
-                    best_cost[good] = cost;
-                    selected[good] = Some((index, per_unit));
-                }
-            }
+            self.consider_activity(&mut selected, index, activity);
         }
 
         let mut a = vec![vec![0.0; n]; n];
@@ -80,15 +67,16 @@ impl Technology {
         let mut chosen = vec![None; n];
         let mut used = vec![false; self.activities.len()];
         for (good, selection) in selected.into_iter().enumerate() {
-            if let Some((index, per_unit)) = selection {
-                let activity = &self.activities[index];
-                for &(input, quantity) in &activity.inputs {
-                    a[input][good] += quantity * per_unit;
-                }
-                upkeep[good] = activity.upkeep * per_unit;
-                chosen[good] = Some(index);
-                used[index] = true;
+            let Some((index, per_unit, _)) = selection else {
+                continue;
+            };
+            let activity = &self.activities[index];
+            for &(input, quantity) in &activity.inputs {
+                a[input][good] += quantity * per_unit;
             }
+            upkeep[good] = activity.upkeep * per_unit;
+            chosen[good] = Some(index);
+            used[index] = true;
         }
         let left_out = used
             .iter()
@@ -100,6 +88,27 @@ impl Technology {
             upkeep,
             chosen,
             left_out,
+        }
+    }
+
+    fn consider_activity(
+        &self,
+        selected: &mut [Option<(usize, f64, f64)>],
+        index: usize,
+        activity: &Activity,
+    ) {
+        let total_value = self.value(&activity.outputs);
+        if total_value == 0.0 {
+            return;
+        }
+        let input_cost = self.value(&activity.inputs);
+        for &(good, _) in &activity.outputs {
+            let per_unit = self.base_price[good] / total_value;
+            let cost = input_cost * per_unit;
+            let best_cost = selected[good].map_or(f64::INFINITY, |(_, _, cost)| cost);
+            if cost < best_cost {
+                selected[good] = Some((index, per_unit, cost));
+            }
         }
     }
 

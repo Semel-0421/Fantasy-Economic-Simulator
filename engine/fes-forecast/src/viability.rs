@@ -40,8 +40,14 @@ fn dominant(a: &[Vec<f64>]) -> (f64, Vec<f64>) {
         }
         let previous = estimate;
         estimate = normalize(&mut next);
+        // A transient maximum can repeat before the vector has settled.
+        let converged = (estimate - previous).abs() < 1e-12
+            && next
+                .iter()
+                .zip(&weights)
+                .all(|(x, y)| (x - y).abs() < 1e-12);
         std::mem::swap(&mut weights, &mut next);
-        if (estimate - previous).abs() < 1e-12 {
+        if converged {
             break;
         }
     }

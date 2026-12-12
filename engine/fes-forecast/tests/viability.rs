@@ -45,3 +45,14 @@ fn shipped_data_is_viable_in_every_era() {
         }
     }
 }
+
+#[test]
+fn a_transient_throughput_peak_does_not_block_a_viable_chain() {
+    let v = viability(&[
+        vec![0.0, 2.0, 0.0],
+        vec![0.0, 0.0, 2.0],
+        vec![0.0, 0.0, 0.25],
+    ]);
+    assert!(v.viable, "radius {}", v.radius);
+    assert!((v.radius - 0.25).abs() < 1e-9);
+}

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-12
+- Formula checks: `fes-forecast check --data <dir>` blocks unsustainable production chains and warns when cost exceeds base price or a recipe is left out of the matrix. The report includes resting prices, turnover and minting, with CSV output available via `--csv`.
+
 ## 2026-12-08
 - DEC-141: intermediaries for group-to-group trade.
   - A: companies run the trade in-house or outsource it, by cost; when the costs are equal they hire directly.

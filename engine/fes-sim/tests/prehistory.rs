@@ -39,6 +39,7 @@ use fes_data::database::GameDatabase;
 use fes_data::MapDef;
 use fes_sim::agents::PlayerState;
 use fes_sim::commands::trade::BuyGoods;
+use fes_sim::economy::MarketStore;
 use fes_sim::scenario::{Goal, ObjectiveDef, Opening, ScenarioDef, ScenarioRules};
 use fes_sim::{CommandResult, Simulation, SimulationBuilder};
 
@@ -123,20 +124,20 @@ fn opening_protection_starts_at_placement() {
         sim.context().services.get::<ScenarioRules>().opening,
         Opening::Waiting
     );
-    let good = (0..sim.context().services.database.goods.len() as i32)
-        .find(|&good| {
-            sim.preview(&BuyGoods {
-                good,
-                quantity: 1,
-                pay_from_deposit: false,
-            }) == CommandResult::Ok
-        })
-        .expect("stock after warm-up");
-    sim.queue(Box::new(BuyGoods {
+    let node = sim.world().get::<PlayerState>().node as usize;
+    let market = sim.world().get::<MarketStore>();
+    assert!(market.market_cell_count[node] > 0);
+    let cell = market.market_cell_start[node] as usize;
+    let good = market.cell_good[cell];
+    common::set_market_offer(&mut sim, cell, 1);
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 1;
+    let purchase = BuyGoods {
         good,
         quantity: 1,
         pay_from_deposit: false,
-    }));
+    };
+    assert_eq!(sim.preview(&purchase), CommandResult::Ok);
+    sim.queue(Box::new(purchase));
     sim.step().unwrap();
     assert!(matches!(
         sim.context().services.get::<ScenarioRules>().opening,

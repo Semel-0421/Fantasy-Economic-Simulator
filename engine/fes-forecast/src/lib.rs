@@ -1,4 +1,5 @@
 pub mod actuals;
+pub mod compare;
 pub mod leontief;
 pub mod money;
 pub mod price_rules;

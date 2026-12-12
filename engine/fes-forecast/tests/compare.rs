@@ -1,0 +1,147 @@
+use fes_forecast::{
+    actuals::Actuals,
+    compare::{compare, pearson, Comparison, Inputs, Row},
+    money::MintRules,
+    price_rules::{resting_price, PriceRules},
+};
+
+const RULES: PriceRules = PriceRules {
+    adjust: 0.25,
+    max_step: 0.15,
+    anchor: 0.02,
+    stock_pressure: 0.25,
+};
+const MINT: MintRules = MintRules {
+    baseline_money: 5e6,
+    mintable_coins: 2e7,
+    rate: 0.03,
+};
+const FIXTURE: &str = include_str!("fixtures/actuals_small.csv");
+
+fn run() -> Comparison {
+    run_with(FIXTURE)
+}
+
+fn run_with(text: &str) -> Comparison {
+    let a = Actuals::parse(text).unwrap();
+    compare(
+        &Inputs {
+            price: &RULES,
+            mint: &MINT,
+            turnover_multiplier: 1.5,
+            elasticity: &|g| (g == "bread").then_some(1.0),
+            choke: 5.0,
+        },
+        &a,
+    )
+}
+
+fn row<'a>(c: &'a Comparison, year: u32, metric: &str) -> &'a Row {
+    c.rows
+        .iter()
+        .find(|r| r.slot.year == year && r.metric == metric)
+        .unwrap()
+}
+
+#[test]
+fn price_index_is_set_against_the_mint_path() {
+    let c = run();
+    let r = row(&c, 1, "price_index");
+    assert!(
+        (r.predicted - 1.12).abs() < 1e-9 && r.actual == 1.10,
+        "predicted {}, actual {}",
+        r.predicted,
+        r.actual
+    );
+    assert!(
+        (r.error_pct.unwrap() + 1.785_714).abs() < 1e-4,
+        "error {:?}",
+        r.error_pct
+    );
+}
+
+#[test]
+fn velocity_is_set_against_the_required_velocity() {
+    let c = run();
+    let r = row(&c, 1, "velocity");
+    assert!(
+        (r.predicted - 1.2).abs() < 1e-9,
+        "predicted {}",
+        r.predicted
+    );
+    assert!((r.actual - 9.0 / 5.6).abs() < 1e-9, "actual {}", r.actual);
+    let predicted = row(&c, 2, "velocity").predicted;
+    assert!(
+        (predicted - 1.5).abs() < 1e-9,
+        "year 2 predicted {predicted}"
+    );
+    assert_eq!(c.v_max, Some(2.0));
+}
+
+#[test]
+fn price_ratio_uses_demand_recovered_at_the_anchor() {
+    let c = run();
+    let want = resting_price(&RULES, 1.2 * 1.3, 1.0, 1.0, 5.0);
+    assert_eq!(row(&c, 1, "price_ratio").predicted, want.ratio);
+    assert_eq!(row(&c, 1, "unmet_share").predicted, want.unmet_share);
+    assert_eq!(row(&c, 1, "unmet_share").actual, 0.04);
+}
+
+#[test]
+fn a_price_under_the_floor_shows_as_a_negative_error() {
+    let c = run();
+    let r = row(&c, 1, "floor");
+    assert!(
+        (r.predicted - 0.117_647).abs() < 1e-6 && r.actual == 0.10,
+        "predicted {}, actual {}",
+        r.predicted,
+        r.actual
+    );
+    assert!(r.error_pct.unwrap() < 0.0);
+}
+
+#[test]
+fn missing_inputs_skip_the_row_and_are_counted() {
+    let c = run();
+    assert!(!c
+        .rows
+        .iter()
+        .any(|r| r.slot.year == 2 && r.metric == "price_index"));
+    assert!(c.skipped >= 2);
+    assert!(c
+        .rows
+        .iter()
+        .all(|r| r.predicted.is_finite() && r.actual.is_finite()));
+}
+
+#[test]
+fn an_unknown_good_is_named_once() {
+    let text = format!(
+        "{FIXTURE}1,1,0,price_ratio,unobtainium,1.0\n1,1,0,demand_supply,unobtainium,1.0\n"
+    );
+    let c = run_with(&text);
+    assert_eq!(c.unknown_goods, vec!["unobtainium".to_string()]);
+}
+
+#[test]
+fn pearson_of_a_straight_line_is_one_and_needs_three_points() {
+    let value = pearson(&[1.0, 2.0, 3.0], &[0.1, 0.2, 0.3]).unwrap();
+    assert!((value - 1.0).abs() < 1e-12, "correlation {value}");
+    assert_eq!(pearson(&[1.0, 2.0], &[1.0, 2.0]), None);
+    assert_eq!(run().tightness_bankruptcy_corr, None);
+}
+
+#[test]
+fn zero_denominators_skip_dependent_rows() {
+    let text = FIXTURE
+        .replace(
+            "1,1,0,demand_supply,bread,1.20",
+            "1,1,0,demand_supply,bread,0",
+        )
+        .replace("1,1,0,money_total,,5600000", "1,1,0,money_total,,0");
+    let c = run_with(&text);
+    assert!(!c.rows.iter().any(|r| r.slot.year == 1
+        && ["velocity", "price_ratio", "unmet_share"].contains(&r.metric.as_str())));
+    assert_eq!(row(&c, 1, "floor").actual, 0.10);
+    assert_eq!(c.skipped, run().skipped + 3);
+}

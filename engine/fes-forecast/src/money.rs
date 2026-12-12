@@ -20,6 +20,27 @@ impl MintRules {
 }
 
 pub fn mint_path(rules: &MintRules, years: usize) -> Result<Vec<f64>, ForecastError> {
+    let reserve_ratio = reserve_ratio(rules)?;
+    let mut remaining = 1.0;
+    let mut path = vec![1.0];
+    for _ in 0..years {
+        remaining *= 1.0 - rules.rate;
+        path.push(index_from_remaining(reserve_ratio, remaining));
+    }
+    Ok(path)
+}
+
+pub(crate) fn mint_index(rules: &MintRules, year: u32) -> Result<f64, ForecastError> {
+    let reserve_ratio = reserve_ratio(rules)?;
+    let remaining = (1.0 - rules.rate).powf(f64::from(year));
+    Ok(index_from_remaining(reserve_ratio, remaining))
+}
+
+fn index_from_remaining(reserve_ratio: f64, remaining: f64) -> f64 {
+    1.0 + reserve_ratio * (1.0 - remaining)
+}
+
+fn reserve_ratio(rules: &MintRules) -> Result<f64, ForecastError> {
     if !rules.baseline_money.is_finite() || rules.baseline_money <= 0.0 {
         return Err(ForecastError::Domain(
             "baseline money must be positive".into(),
@@ -30,14 +51,7 @@ pub fn mint_path(rules: &MintRules, years: usize) -> Result<Vec<f64>, ForecastEr
             "mint rate must be between 0 and 1".into(),
         ));
     }
-    let reserve_ratio = rules.mintable_coins / rules.baseline_money;
-    let mut remaining = 1.0;
-    let mut path = vec![1.0];
-    for _ in 0..years {
-        remaining *= 1.0 - rules.rate;
-        path.push(1.0 + reserve_ratio * (1.0 - remaining));
-    }
-    Ok(path)
+    Ok(rules.mintable_coins / rules.baseline_money)
 }
 
 pub fn price_level_ceiling(rules: &MintRules) -> f64 {

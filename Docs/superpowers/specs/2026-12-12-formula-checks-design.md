@@ -131,7 +131,7 @@ This is a hypothesis until stage 2 confirms it, because prices lag their anchor 
 - **L1, chain viability.** Input coefficients `A` per era from `recipes.csv`. The chain is viable only if the spectral radius of `A` is below 1 (Hawkins–Simon). **This is the only blocking check.**
 - **L2, cost price.** `p = (I − Aᵀ)⁻¹ v`, with `v` the facility upkeep per unit in stage 1. Wages enter in stage 2 from the industry ledger. Compared with `base_price`. A good whose cost exceeds its base price is a warning.
 - **L3, demand shock.** `Δx = (I − A)⁻¹ Δf`. Report only.
-- **M1, default distance** (Merton). Stage 2.
+- **M1, default distance** (Merton). Later than stage 2 (section 6).
 
 ## 6. What gets built
 
@@ -146,11 +146,14 @@ This is a hypothesis until stage 2 confirms it, because prices lag their anchor 
 
 ### Stage 2: predicted against actual (after Plan 3)
 
-`fes-forecast compare --data <dir> --seeds 623546,875438,73057 --years 2-10 --csv <file>`
+`fes-forecast compare --data <dir> --actuals <file> --csv <file>`
 
-- Runs the simulation, reads the statistics office tables and writes `forecast_vs_actual.csv` with columns `seed, year, scope, metric, predicted, actual, error_pct`.
-- Metrics: price index (F3), price ratio per good (F1, F2), velocity against `V_required` (F4), output by industry (L3), bankruptcy rate (M1).
-- Run by hand, like `economy_health`.
+- A probe test in `fes-sim` runs seeds 623546, 875438 and 73057 for 10 years and writes what it measured to an actuals file. `compare` reads that file, so `fes-forecast` still does not depend on `fes-sim`.
+- `compare` writes `forecast_vs_actual.csv` with columns `seed, year, scope, metric, key, predicted, actual, error_pct`.
+- Metrics: price index (F3), coin in circulation against coin issued, price ratio and unmet demand per good (F1, F2), the price floor, velocity against `V_required` (F4), and the correlation between cash tightness and the bankruptcy rate.
+- The measured wage share enters the cost prices of L2.
+- The probe is run by hand, like `economy_health`. `compare` can be built before Plan 3 lands. The probe cannot.
+- Left for later: output by industry (L3) and the Merton default distance (M1). M1 needs a series of each firm's asset value, which the engine does not keep.
 
 ## 7. What the formulas already say
 

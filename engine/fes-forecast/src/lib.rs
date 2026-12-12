@@ -1,3 +1,4 @@
+pub mod leontief;
 pub mod technology;
 pub mod viability;
 

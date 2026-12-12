@@ -324,7 +324,7 @@ impl Review<'_> {
                 Account::Group(g as i32),
                 Account::BankReserve(nation),
                 spend,
-                TransferKind::Fee,
+                TransferKind::LobbyFee,
             );
         }
     }

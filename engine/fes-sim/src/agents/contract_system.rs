@@ -5,6 +5,7 @@ use super::contracts::ContractTable;
 use super::demand_forecast::at_anchor;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::GroupTable;
+use super::intermediation::{Debt, DebtKind, SupplyTerms};
 use super::merchants::AgentTable;
 use super::order_system::QUARTER_WEEKS;
 use super::orders::DemandForecast;
@@ -20,7 +21,7 @@ use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, Accrual, GoodsRecord, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
@@ -95,6 +96,11 @@ impl ContractTable {
         self.end_turn.push(new.end_turn);
         self.prepaid.push(new.prepaid);
         self.undelivered.push(0);
+        let id = self.intermediation.allocate_contract_id();
+        self.intermediation.supply_ids.push(id);
+        self.intermediation
+            .supply
+            .insert(id, SupplyTerms::default());
     }
 }
 
@@ -137,6 +143,8 @@ impl System for ContractSystem {
         let db = &ctx.services.database;
         let turn = ctx.turn();
         let seed = ctx.seed();
+        let nodes = ctx.services.get::<NodeTable>();
+        close_legacy_supply(&mut ctx.world, nodes, turn);
         deliver(&mut ctx.world, &mut ctx.events, db, turn);
         if db.config.contracts_per_nation <= 0 || !ctx.clock().is_new_year() || turn == 0 {
             return Ok(());
@@ -179,6 +187,9 @@ fn return_advance(world: &mut WorldState, r: usize, turn: i32) {
     let (promised, first) = (c.prepaid[r], c.quantity[r] > 0);
     let back = transfer(world, payer, payee, promised, TransferKind::Withdraw);
     let left = promised - back;
+    if first {
+        mark_supply_closed(world.get_mut::<ContractTable>(), r, turn);
+    }
     if left == 0 {
         world.get_mut::<ContractTable>().remove_row_swap_back(r);
     } else {
@@ -196,6 +207,49 @@ fn return_advance(world: &mut WorldState, r: usize, turn: i32) {
         c.undelivered[r] = 0;
         c.prepaid[r] = left;
         c.end_turn[r] = turn;
+    }
+}
+
+fn mark_supply_closed(table: &mut ContractTable, row: usize, turn: i32) {
+    let id = table.intermediation.supply_ids[row];
+    let terms = table
+        .intermediation
+        .supply
+        .get_mut(&id)
+        .expect("supply row terms");
+    terms.pending_legacy_close = false;
+    terms.closed_turn.get_or_insert(turn);
+}
+
+fn close_legacy_supply(world: &mut WorldState, nodes: &NodeTable, turn: i32) {
+    for row in (0..world.get::<ContractTable>().count()).rev() {
+        let table = world.get::<ContractTable>();
+        let id = table.intermediation.supply_ids[row];
+        if !table.intermediation.supply[&id].pending_legacy_close {
+            continue;
+        }
+        let debtor = account(table.seller[row]);
+        let creditor = account(table.buyer[row]);
+        let promised = table.prepaid[row];
+        let currency = node_currency(nodes, debtor.node(world));
+        let refund = transfer(world, debtor, creditor, promised, TransferKind::Withdraw);
+        let table = world.get_mut::<ContractTable>();
+        mark_supply_closed(table, row, turn);
+        table.remove_row_swap_back(row);
+        if refund < promised {
+            table.intermediation.debts.push(Debt {
+                debtor,
+                creditor,
+                currency,
+                kind: DebtKind::AdvanceRefund,
+                accrual_turn: turn,
+                row: match debtor {
+                    Account::Merchant(row) => Some(row),
+                    _ => None,
+                },
+                outstanding: promised - refund,
+            });
+        }
     }
 }
 

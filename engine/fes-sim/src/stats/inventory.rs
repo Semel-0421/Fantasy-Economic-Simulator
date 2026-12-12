@@ -4,7 +4,7 @@ use crate::agents::requests::Poster;
 use crate::agents::{AgentTable, CargoTable, FacilityTable, InputStore, RequestBoard};
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::Account;
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use std::collections::BTreeMap;
 
 /// Market inventory in the settlement currency.
@@ -143,39 +143,23 @@ pub(crate) fn group_inventory(
 ) -> BTreeMap<(i32, i32), MarketInventory> {
     let mut totals = market_inventory(world, nodes);
     let facilities = world.try_get::<FacilityTable>();
-    if let Some(cargo) = world.try_get::<CargoTable>() {
-        let merchants = world.try_get::<AgentTable>();
-        for (holder, _, lot) in cargo.basis_lots() {
-            if guild_hall_of(holder).is_some() {
-                continue;
-            }
-            let party = if holder >= merchant_holder(0) {
-                let a = (holder - merchant_holder(0)) as usize;
-                merchants
-                    .and_then(|table| table.group.get(a).zip(table.home.get(a)))
-                    .map(|(&g, &n)| (g, n))
-            } else if holder >= warehouse_holder(0) {
-                let f = (holder - warehouse_holder(0)) as usize;
-                facilities
-                    .and_then(|table| {
-                        table.group.get(f).zip(table.node.get(f)).filter(|_| {
-                            table.owner[f] != OWNER_PLAYER && table.warehouse_claim_until[f] < 0
-                        })
-                    })
-                    .map(|(&g, &n)| (g, n))
-            } else {
-                None
-            };
-            if let Some((group, node)) = party.filter(|&(group, _)| group >= 0) {
-                totals
-                    .entry((
-                        group,
-                        lot.basis_currency.unwrap_or(nodes.continent[node as usize]),
-                    ))
-                    .or_default()
-                    .add(group, i64::from(lot.units), lot.basis);
-            }
-        }
+    for (holder, _, lot) in world
+        .try_get::<CargoTable>()
+        .into_iter()
+        .flat_map(CargoTable::basis_lots)
+    {
+        let Some((group, node)) =
+            cargo_inventory_owner(world, holder, lot.title.map(|(owner, _)| owner))
+        else {
+            continue;
+        };
+        let currency = lot
+            .basis_currency
+            .unwrap_or_else(|| node_currency(nodes, node));
+        totals
+            .entry((group, currency))
+            .or_default()
+            .add(group, i64::from(lot.units), lot.basis);
     }
     if let (Some(facilities), Some(inputs)) = (facilities, world.try_get::<InputStore>()) {
         for (facility, (&group, &node)) in facilities.group.iter().zip(&facilities.node).enumerate()
@@ -206,4 +190,31 @@ pub(crate) fn group_inventory(
         }
     }
     totals
+}
+
+fn cargo_inventory_owner(
+    world: &WorldState,
+    holder: i32,
+    title: Option<Account>,
+) -> Option<(i32, i32)> {
+    if let Some(owner) = title {
+        return owner_group(world, owner).map(|group| (group, owner.node(world)));
+    }
+    if guild_hall_of(holder).is_some() {
+        return None;
+    }
+    if holder >= merchant_holder(0) {
+        let row = (holder - merchant_holder(0)) as usize;
+        let table = world.try_get::<AgentTable>()?;
+        let group = *table.group.get(row)?;
+        return (group >= 0).then_some((group, *table.home.get(row)?));
+    }
+    if holder < warehouse_holder(0) {
+        return None;
+    }
+    let row = (holder - warehouse_holder(0)) as usize;
+    let table = world.try_get::<FacilityTable>()?;
+    let group = *table.group.get(row)?;
+    (group >= 0 && table.owner[row] != OWNER_PLAYER && table.warehouse_claim_until[row] < 0)
+        .then_some((group, *table.node.get(row)?))
 }

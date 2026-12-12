@@ -95,6 +95,7 @@ config_fields! {
     labor_long_run_response: Fx,
     labor_merchant_wage: Fx,
     labor_merchant_buffer: Fx,
+    labor_weekly_wage: i64,
     tax_household: Fx,
     tax_company: Fx,
     defense_share: Fx,

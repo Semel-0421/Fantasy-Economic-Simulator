@@ -78,6 +78,7 @@ use std::sync::Arc;
 pub use banks::{AuctionTable, BankState, LoanTable, MarginState};
 pub use cargo::CargoTable;
 pub use contracts::ContractTable;
+pub mod intermediation;
 pub use credit::{BillRoom, BillTable, BondOffers, BondTable, CreditStats};
 pub use development::DevelopmentState;
 pub use facilities::FacilityTable;

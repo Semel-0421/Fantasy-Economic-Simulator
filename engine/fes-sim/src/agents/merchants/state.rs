@@ -12,6 +12,14 @@ use std::mem::take;
 impl JobState {
     pub fn take_from(world: &mut WorldState) -> Self {
         let mut s = Self::default();
+        if world.try_get::<crate::agents::ContractTable>().is_some() {
+            s.intermediation_rows = (0..world.get::<AgentTable>().count())
+                .filter(|&row| {
+                    crate::agents::intermediation::hiring::payroll_employer(world, row as i32)
+                        .is_some()
+                })
+                .collect();
+        }
         let agents = world.get_mut::<AgentTable>();
         s.memory = take(&mut agents.memory);
         s.node = take(&mut agents.node);
@@ -40,6 +48,13 @@ impl JobState {
         s.cargo_basis = take(&mut cargo.basis);
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
         s.bank_reserve = take(&mut world.get_mut::<BankState>().reserve);
+        s.escrow_cash = world
+            .get_mut::<crate::agents::ContractTable>()
+            .intermediation
+            .escrows
+            .iter_mut()
+            .map(|(&id, escrow)| (id, take(&mut escrow.balance)))
+            .collect();
         s.board = take(world.get_mut::<RequestBoard>());
         s.input_store = take(world.get_mut::<InputStore>());
         s
@@ -75,6 +90,15 @@ impl JobState {
         cargo.basis = s.cargo_basis;
         world.get_mut::<BankState>().international_reserve = s.international;
         world.get_mut::<BankState>().reserve = s.bank_reserve;
+        for (id, balance) in s.escrow_cash {
+            world
+                .get_mut::<crate::agents::ContractTable>()
+                .intermediation
+                .escrows
+                .get_mut(&id)
+                .expect("detached escrow account")
+                .balance = balance;
+        }
         world.journal.append(s.journal);
         for (market, good, units) in s.household_deliveries {
             world
@@ -106,6 +130,10 @@ impl JobState {
             Account::Player(id) => &mut self.player_cash[id as usize],
             Account::BankReserve(id) => &mut self.bank_reserve[id as usize],
             Account::InternationalReserve(id) => &mut self.international[id as usize],
+            Account::ContractEscrow(id) => self
+                .escrow_cash
+                .get_mut(&id)
+                .expect("contract escrow account"),
             _ => unreachable!("merchant job does not own this account"),
         }
     }
@@ -132,5 +160,130 @@ impl JobState {
         let paid = journal.transfer_buffered(entry, self.cash_slot(entry.payer), payee);
         self.journal = journal;
         paid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::cargo::{merchant_holder, CargoLot};
+    use crate::agents::intermediation::Escrow;
+    use crate::agents::merchants::system::MerchantSystem;
+    use crate::agents::ContractTable;
+    use crate::economy::markets::InventoryBasis;
+    use crate::stats::TransferKind;
+    use crate::{Simulation, SimulationBuilder};
+    use fes_core::testing::flat_free_data_dir;
+    use fes_data::{FileDataSource, MapDef};
+
+    fn world() -> Simulation {
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut db = fes_data::database::GameDatabase::load(&source).unwrap();
+        db.config.world_prehistory_weeks = 0;
+        SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_contract_escrow_transfers_restore_cash_and_journal_once() {
+        let mut sim = world();
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<AgentTable>().cash[0] = 20;
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .escrows
+            .insert(
+                4,
+                Escrow {
+                    principal: Account::Group(0),
+                    currency: 0,
+                    node: 0,
+                    balance: 11,
+                },
+            );
+        world.journal.clear();
+        let mut state = JobState::take_from(world);
+        assert_eq!(
+            world.get::<ContractTable>().intermediation.escrows[&4].balance,
+            0
+        );
+        assert_eq!(
+            state.transfer(Record {
+                payer: Account::Merchant(0),
+                payee: Account::ContractEscrow(4),
+                amount: 7,
+                kind: TransferKind::Transfer,
+                turn: 0
+            }),
+            7
+        );
+        assert_eq!(
+            state.transfer(Record {
+                payer: Account::ContractEscrow(4),
+                payee: Account::Merchant(0),
+                amount: 5,
+                kind: TransferKind::Transfer,
+                turn: 0
+            }),
+            5
+        );
+        state.restore(world);
+        assert_eq!(world.get::<AgentTable>().cash[0], 18);
+        assert_eq!(
+            world.get::<ContractTable>().intermediation.escrows[&4].balance,
+            13
+        );
+        assert_eq!(world.journal.records().len(), 2);
+    }
+
+    #[test]
+    fn detailed_job_preserves_client_title_on_a_mixed_load() {
+        let mut sim = world();
+        let ctx = sim.context_mut();
+        let markets = ctx.world.get::<MarketStore>();
+        let node = (0..markets.market_count())
+            .find(|&node| markets.market_cell_count[node] > 0)
+            .unwrap() as i32;
+        let cell = markets.market_cell_start[node as usize] as usize;
+        let good = markets.cell_good[cell];
+        let agents = ctx.world.get_mut::<AgentTable>();
+        agents.node[0] = node;
+        agents.home[0] = node;
+        agents.destination[0] = -1;
+        agents.cash[0] = 1_000_000;
+        let holder = merchant_holder(0);
+        let cargo = ctx.world.get_mut::<CargoTable>();
+        cargo.clear(holder);
+        cargo.add_with_basis(holder, good, 2, None);
+        cargo.add_titled_lot(
+            holder,
+            good,
+            Account::Group(0),
+            Some(9),
+            CargoLot::in_currency(
+                4,
+                Some(InventoryBasis {
+                    book: 41,
+                    group: None,
+                }),
+                Some(0),
+            ),
+        );
+        let titles = cargo.titles();
+        ctx.world.journal.clear();
+        MerchantSystem::default().run_detailed(ctx);
+        let cargo = ctx.world.get::<CargoTable>();
+        assert_eq!(cargo.quantity_of(holder, good), 6);
+        assert_eq!(cargo.titles(), titles);
+        assert!(!ctx
+            .world
+            .journal
+            .goods()
+            .iter()
+            .any(|sale| sale.seller == Account::Merchant(0)));
     }
 }

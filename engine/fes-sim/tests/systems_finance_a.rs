@@ -5,7 +5,7 @@
 mod common;
 
 use common::{build_sample, data_dir};
-use fes_core::testing::fixtures_dir;
+use fes_core::testing::{fixture_json, fixtures_dir};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -38,12 +38,19 @@ fn finance_a_matches_on_every_sampled_turn() {
     let source = FileDataSource::new(data_dir());
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
+    let registry = fixture_json("build/systems.json");
+    let systems: Vec<&str> = registry["systems"]
+        .as_array()
+        .expect("recorded systems")
+        .iter()
+        .map(|system| system["id"].as_str().expect("recorded system id"))
+        .collect();
     for t in TURNS {
         let path = fixtures_dir().join(format!(
             "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
         ));
         let step = StepFile::read(&path).expect("step file");
-        let report = replay_turn(&step, &db, &map, &NEW).expect("replay");
+        let report = replay_turn(&step, &db, &map, &systems).expect("replay");
         assert_eq!(report.first_difference(), None, "turn {t}");
         for id in NEW {
             let label = format!("system:{id}");

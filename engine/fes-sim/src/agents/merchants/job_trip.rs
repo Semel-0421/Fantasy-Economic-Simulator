@@ -141,10 +141,12 @@ impl DetailedJob<'_> {
         let c = self.trip_charges(a, route);
         let household = self.household(node);
         let state = self.state_account(destination);
-        let fee = self.pay_there(a, node, household, c.fee, TransferKind::Fee);
-        let toll = self.pay_there(a, destination, state, c.tolls, TransferKind::Tax);
-        self.unpaid(Self::merchant(a), household, c.fee - fee, TransferKind::Fee);
-        self.unpaid(Self::merchant(a), state, c.tolls - toll, TransferKind::Tax);
+        let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
+        let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
+        let fee = self.pay_there(a, node, household, c.fee, route_kind);
+        let toll = self.pay_there(a, destination, state, c.tolls, toll_kind);
+        self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
+        self.unpaid(Self::merchant(a), state, c.tolls - toll, toll_kind);
         self.x.trip_stats[10] += fee;
         self.x.trip_stats[11] += toll;
         self.s.destination[a] = destination;
@@ -195,7 +197,7 @@ impl DetailedJob<'_> {
                 Self::merchant(a),
                 self.household(node),
                 guard_cost,
-                TransferKind::Fee,
+                self.transport_kind(a, TransferKind::Fee, TransferKind::EscortFee),
             );
             self.x.trip_stats[12] += paid;
             *chance -= Fx::round_shift(chance.wrapping_mul(r.guard_reduction_raw));
@@ -217,7 +219,8 @@ impl DetailedJob<'_> {
         if rng.next_int(2) == 0 {
             // [Draft] Stolen coins end up spent where the trip began.
             let stolen = Fx::mul_int_raw(self.s.cash[a].max(0), r.cash_loss_raw);
-            let paid = self.pay_there(a, node, self.household(node), stolen, TransferKind::Seizure);
+            let kind = self.transport_kind(a, TransferKind::Seizure, TransferKind::StolenCash);
+            let paid = self.pay_there(a, node, self.household(node), stolen, kind);
             self.x.trip_stats[15] += paid;
             return;
         }

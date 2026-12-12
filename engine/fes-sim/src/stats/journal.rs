@@ -1,7 +1,7 @@
 use super::Account;
 use crate::agents::{
-    AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, RequestBoard,
-    VentureTable,
+    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
+    RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::{SimClock, WorldState};
@@ -63,6 +63,16 @@ pub enum TransferKind {
     MarketCommission,
     /// Explicit fee paid to the currency-clearing counterparty.
     FxFee,
+    ShipperToll,
+    LobbyFee,
+    RouteFee,
+    EscortFee,
+    Upkeep,
+    SurplusLevy,
+    WeeklyWage,
+    StolenCash,
+    CollateralSeizure,
+    InternalFunding,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +230,10 @@ impl Journal {
     pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
         let mut shortfalls = BTreeMap::<Account, i64>::new();
         for entry in &self.accruals {
-            if entry.week == turn && entry.kind == TransferKind::Wage && entry.amount > 0 {
+            if entry.week == turn
+                && matches!(entry.kind, TransferKind::Wage | TransferKind::Upkeep)
+                && entry.amount > 0
+            {
                 let total = shortfalls.entry(entry.payer).or_default();
                 *total = total.saturating_add(entry.amount);
             }
@@ -522,6 +535,15 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::Merchant(id) => &mut world.get_mut::<AgentTable>().cash[id as usize],
         Account::Facility(id) => &mut world.get_mut::<FacilityTable>().cash[id as usize],
         Account::Group(id) => &mut world.get_mut::<GroupTable>().cash[id as usize],
+        Account::ContractEscrow(id) => {
+            &mut world
+                .get_mut::<ContractTable>()
+                .intermediation
+                .escrows
+                .get_mut(&id)
+                .expect("existing contract escrow")
+                .balance
+        }
         Account::Venture(id) => &mut world.get_mut::<VentureTable>().cash[id as usize],
         Account::Noble(id) => &mut world.get_mut::<NobleState>().cash[id as usize],
         Account::Player(id) => &mut world.get_mut::<PlayerState>().coins[id as usize],

@@ -146,7 +146,7 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
         return true;
     }
     let owner = Account::Merchant(merchant);
-    for (good, quantity) in cargo {
+    for (good, quantity) in ctx.world.get::<CargoTable>().collect_owned(holder) {
         list_cargo(ctx, a, good, quantity);
     }
     let nodes = ctx.services.get::<NodeTable>();

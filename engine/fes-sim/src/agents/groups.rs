@@ -16,6 +16,18 @@ pub const KIND_GUILD: u8 = 1;
 pub const KIND_STATE_ENTERPRISE: u8 = 2;
 pub const KIND_PRIVATE_ENTERPRISE: u8 = 3;
 pub const KIND_WHOLESALER: u8 = 4;
+pub const KIND_TRADING_COMPANY: u8 = 5;
+pub const KIND_CARRIER: u8 = 6;
+
+/// Configured opening cash for established groups; unfunded kinds start at zero.
+pub fn group_start_cash(config: &SimulationConfig, kind: u8) -> i64 {
+    match kind {
+        KIND_COMPANY | KIND_GUILD | KIND_STATE_ENTERPRISE | KIND_PRIVATE_ENTERPRISE => {
+            config.group_start_cash[kind as usize]
+        }
+        _ => 0,
+    }
+}
 
 native_table! {
     /// Economic interest groups (C# `GroupTable`, version 1). Rows are never removed.
@@ -298,5 +310,27 @@ impl crate::pipeline::System for GroupSystem {
             ctx.events.publish(GuildMembershipExpired { guild, turn });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_cash_preserves_configured_kinds_and_unfunded_groups() {
+        let mut config = SimulationConfig::defaults();
+        config.group_start_cash = [11, 22, 33, 44];
+        for (kind, expected) in [
+            (KIND_COMPANY, 11),
+            (KIND_GUILD, 22),
+            (KIND_STATE_ENTERPRISE, 33),
+            (KIND_PRIVATE_ENTERPRISE, 44),
+            (KIND_WHOLESALER, 0),
+            (KIND_TRADING_COMPANY, 0),
+            (KIND_CARRIER, 0),
+        ] {
+            assert_eq!(group_start_cash(&config, kind), expected);
+        }
     }
 }

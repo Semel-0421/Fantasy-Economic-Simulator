@@ -517,7 +517,7 @@ impl FlowJob<'_> {
             payer,
             payee,
             amount,
-            kind: TransferKind::Tax,
+            kind: TransferKind::ShipperToll,
             turn,
         };
         assert_eq!(journal.transfer_buffered(record, cash, reserve), amount);

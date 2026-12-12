@@ -5,7 +5,9 @@ use super::aggregate::{
 use super::journal::{OwnerChange, RateSpan};
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
-use crate::agents::{AgentTable, BankState, FacilityTable, GroupTable, PurseState, VentureTable};
+use crate::agents::{
+    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, PurseState, VentureTable,
+};
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::{SimError, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -490,141 +492,11 @@ wire_struct!(Journal {
     goods_currencies: BTreeMap<usize, i32>,
 } defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees);
 
-fn validate_quoted_purchases(journal: &Journal) -> Result<(), SimError> {
-    let quotes = &journal.quoted_purchases;
-    if quotes
-        .last()
-        .is_some_and(|&index| index >= journal.foreign.len())
-        || !quotes.windows(2).all(|pair| pair[0] < pair[1])
-    {
-        return Err(invalid("invalid foreign purchase quote link"));
-    }
-    if journal.withheld_resale_fees.iter().any(|(&flow, &fee)| {
-        fee < 0
-            || quotes.binary_search(&flow).is_ok()
-            || !journal.foreign.get(flow).is_some_and(|flow| {
-                flow.paid.len() == 1
-                    && flow.received.len() == 1
-                    && journal
-                        .records
-                        .get(flow.paid[0])
-                        .is_some_and(|leg| leg.kind == TransferKind::Purchase)
-                    && journal.records.get(flow.received[0]).is_some_and(|leg| {
-                        leg.kind == TransferKind::Purchase
-                            && leg.amount > 0
-                            && leg.amount.checked_add(fee).is_some()
-                    })
-            })
-    }) {
-        return Err(invalid("invalid foreign resale fee link"));
-    }
-    Ok(())
-}
-
-use super::inventory::{ExternalInventoryCost, InventoryNote, MarketInventory};
-use crate::economy::markets::InventoryBasis;
-wire_struct!(MarketInventory {
-    known_units: i64,
-    unknown_units: i64,
-    legal_cost: i128,
-    group_cost: i128
-});
-wire_struct!(InventoryNote {
-    continent: i32,
-    inventory: MarketInventory,
-    evidenced_sale_units: i64,
-    evidenced_cost_of_sales: i128,
-});
-wire_struct!(IntragroupReconciliation {
-    unmatched: usize,
-    missing_basis: usize
-});
-
-fn validate_inventory_notes(
-    world: &WorldState,
-    notes: &super::inventory::InventoryNotes,
-) -> Result<(), SimError> {
-    let now = world
-        .try_get::<crate::SimClock>()
-        .map_or(0, |clock| clock.turn);
-    let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
-    let currencies = world
-        .try_get::<CurrencyState>()
-        .map_or(0, CurrencyState::continent_count);
-    let quarter = crate::clock::WEEKS_PER_QUARTER;
-    if notes.len() > 5
-        || notes.iter().any(|(&turn, rows)| {
-            !(0..=now).contains(&turn)
-                || turn % quarter != quarter - 1
-                || rows.iter().any(|(&group, values)| {
-                    !in_range(group, groups)
-                        || !values.windows(2).all(|w| w[0].continent < w[1].continent)
-                        || values.iter().any(|row| {
-                            !in_range(row.continent, currencies)
-                                || row.inventory.known_units < 0
-                                || row.inventory.unknown_units < 0
-                                || row.inventory.legal_cost < 0
-                                || row.inventory.group_cost < 0
-                                || row.evidenced_sale_units < 0
-                                || row.evidenced_cost_of_sales < 0
-                        })
-                })
-        })
-    {
-        return Err(invalid("invalid inventory filing note"));
-    }
-    Ok(())
-}
-wire_struct!(InventoryBasis { book: i64, group: Option<(i32, i64)> });
-wire_struct!(ExternalInventoryCost { goods_index: usize, group: i32, continent: i32, basis: Option<InventoryBasis> });
-wire_struct!(super::PlayerSaleCost { units: i64, valuation: Option<(i32, i64)> });
-
-fn validate_player_sale_costs(journal: &Journal, currencies: usize) -> Result<(), SimError> {
-    for (&index, lines) in &journal.player_sale_costs {
-        let Some(sale) = journal.goods.get(index) else {
-            return Err(invalid("invalid player sale cost link"));
-        };
-        let units = lines.iter().try_fold(0i64, |sum, row| {
-            if row.units <= 0
-                || row
-                    .valuation
-                    .is_some_and(|(id, cost)| !in_range(id, currencies) || cost < 0)
-            {
-                return None;
-            }
-            sum.checked_add(row.units)
-        });
-        if !matches!(sale.seller, Account::Player(id) if in_range(id, currencies))
-            || sale.value <= 0
-            || sale.qty <= 0
-            || units != Some(sale.qty)
-        {
-            return Err(invalid("invalid player sale cost link"));
-        }
-    }
-    Ok(())
-}
-
-fn validate_external_inventory_costs(journal: &Journal) -> Result<(), SimError> {
-    if !journal
-        .external_inventory_costs
-        .windows(2)
-        .all(|w| w[0].goods_index < w[1].goods_index)
-        || journal.external_inventory_costs.iter().any(|cost| {
-            cost.goods_index >= journal.goods.len()
-                || cost.group < 0
-                || cost.continent < 0
-                || !cost.basis.is_some_and(|b| {
-                    b.book >= 0
-                        && b.group
-                            .is_none_or(|(g, value)| g == cost.group && value >= 0)
-                })
-        })
-    {
-        return Err(invalid("invalid external inventory cost link"));
-    }
-    Ok(())
-}
+mod intermediation;
+use intermediation::{
+    validate_external_inventory_costs, validate_inventory_notes, validate_player_sale_costs,
+    validate_quoted_purchases,
+};
 
 mod freight;
 #[path = "price_save.rs"]
@@ -801,6 +673,7 @@ wire_enum!(Account {
     0 => Households(id), 1 => Merchant(id), 2 => Facility(id), 3 => Group(id),
     4 => Venture(id), 5 => Noble(id), 6 => Player(id), 7 => Float(id),
     8 => BankReserve(id), 9 => InternationalReserve(id), 10 => RequestEscrow(id), 11 => Genesis,
+    12 => ContractEscrow(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });
 wire_enum!(Sector { 0 => S2, 1 => S11, 2 => S12, 3 => S13, 4 => S14, 5 => S15 });
@@ -809,6 +682,8 @@ wire_enum!(TransferKind {
     6 => Dividend, 7 => ShareIssue, 8 => BondIssue, 9 => BondRedeem, 10 => Loan, 11 => Repay,
     12 => Deposit, 13 => Withdraw, 14 => Premium, 15 => Claim, 16 => Fee, 17 => Seizure,
     18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff, 22 => Construction, 23 => StorageFee, 24 => MarketCommission, 25 => FxFee,
+    26 => ShipperToll, 27 => LobbyFee, 28 => RouteFee, 29 => EscortFee, 30 => Upkeep, 31 => SurplusLevy,
+    32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
 });
 
 fn in_range(id: i32, count: usize) -> bool {
@@ -854,6 +729,9 @@ fn validate(world: &WorldState, history: &StatsHistory, journal: &Journal) -> Re
             };
             valid_poster && in_range(id - request_id(poster, 0), goods)
         }
+        Account::ContractEscrow(id) => world
+            .try_get::<ContractTable>()
+            .is_some_and(|contracts| contracts.intermediation.escrows.contains_key(&id)),
         Account::Genesis => true,
     };
     for record in &journal.records {

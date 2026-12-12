@@ -185,6 +185,7 @@ fn part3(c: &SimulationConfig, m: &mut Fields) {
     put(m, "LaborLongRunResponse", fx_str(c.labor_long_run_response));
     put(m, "LaborMerchantWage", fx_str(c.labor_merchant_wage));
     put(m, "LaborMerchantBuffer", fx_str(c.labor_merchant_buffer));
+    put(m, "LaborWeeklyWage", long_str(c.labor_weekly_wage));
     put(m, "TaxHousehold", fx_str(c.tax_household));
     put(m, "TaxCompany", fx_str(c.tax_company));
     put(m, "DefenseShare", fx_str(c.defense_share));

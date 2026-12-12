@@ -492,7 +492,7 @@ impl Bank<'_> {
             .flatten()
             .map(|lot| (board.requests()[lot.request].good, lot.units));
         let mut total = 0;
-        for (good, quantity) in self.world.get::<CargoTable>().collect(holder) {
+        for (good, quantity) in self.world.get::<CargoTable>().collect_owned(holder) {
             let reserved = committed
                 .filter(|(pledged, _)| *pledged == good)
                 .map_or(0, |(_, units)| units);
@@ -545,7 +545,7 @@ impl Bank<'_> {
             distribute_sale_proceeds(
                 self.world,
                 sale,
-                &[(recipient, applied, TransferKind::Seizure)],
+                &[(recipient, applied, TransferKind::CollateralSeizure)],
                 None,
             );
             record_goods(self.world, sale);
@@ -564,7 +564,7 @@ impl Bank<'_> {
                     Account::InternationalReserve(continent),
                     reserve,
                     value,
-                    TransferKind::Seizure,
+                    TransferKind::CollateralSeizure,
                 );
                 assert_eq!(received, value);
                 self.world.journal.link_foreign(here, continent, first + 1);

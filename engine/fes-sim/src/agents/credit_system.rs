@@ -6,7 +6,7 @@ use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
-use super::groups::GroupTable;
+use super::groups::{group_start_cash, GroupTable};
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
@@ -312,7 +312,7 @@ impl Credit<'_> {
     fn top_up(&mut self, f: usize, group: usize, mut gap: i64) {
         let config = &self.db.config;
         let groups = self.world.get::<GroupTable>();
-        let keep = config.group_start_cash[groups.kind[group] as usize];
+        let keep = group_start_cash(config, groups.kind[group]);
         let want = gap.min((groups.cash[group] - keep).max(0));
         let own = transfer(
             self.world,

@@ -32,7 +32,7 @@ pub fn cargo_value(world: &WorldState, r: Refs, holder: i32, node: i32) -> i64 {
     let markets = world.get::<MarketStore>();
     world
         .get::<CargoTable>()
-        .collect(holder)
+        .collect_owned(holder)
         .iter()
         .filter_map(|&(good, quantity)| {
             find_nearest_market(r.nodes, markets, node, good)

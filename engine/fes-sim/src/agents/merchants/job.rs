@@ -141,6 +141,7 @@ pub struct JobGroups<'a> {
 /// The columns the job writes, moved out of the world for the job and back after it.
 #[derive(Default)]
 pub struct JobState {
+    pub(crate) intermediation_rows: std::collections::BTreeSet<usize>,
     pub memory: Vec<NodeMemory>,
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
@@ -166,6 +167,7 @@ pub struct JobState {
     pub(crate) cargo_basis: CargoBasis,
     pub international: Vec<i64>,
     pub bank_reserve: Vec<i64>,
+    pub(crate) escrow_cash: std::collections::BTreeMap<i32, i64>,
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
@@ -208,6 +210,19 @@ pub struct DetailedJob<'a> {
 }
 
 impl DetailedJob<'_> {
+    pub(super) fn transport_kind(
+        &self,
+        row: usize,
+        ordinary: crate::stats::TransferKind,
+        company: crate::stats::TransferKind,
+    ) -> crate::stats::TransferKind {
+        if self.s.intermediation_rows.contains(&row) {
+            company
+        } else {
+            ordinary
+        }
+    }
+
     /// C# `Execute`.
     pub fn execute(&mut self) {
         self.reset_scratch();
@@ -260,7 +275,8 @@ impl DetailedJob<'_> {
         if self.s.destination[a] >= 0 && self.r.turn >= self.s.arrival_turn[a] {
             self.arrive(a);
         }
-        if self.s.destination[a] < 0 {
+        // Contracted dispatch is added in step 2; autonomous trade cannot redirect custody.
+        if self.s.destination[a] < 0 && !self.has_client_cargo(a) {
             self.act(a);
         }
         self.pay_upkeep(a);
@@ -360,6 +376,24 @@ impl DetailedJob<'_> {
         false
     }
 
+    fn has_client_cargo(&self, a: usize) -> bool {
+        let mut row = self.x.first_row[a];
+        while row >= 0 {
+            let r = u(row);
+            let key = (self.s.cargo_holder[r], self.s.cargo_good[r]);
+            if self
+                .s
+                .cargo_basis
+                .owned_units(key, self.s.cargo_quantity[r])
+                < self.s.cargo_quantity[r]
+            {
+                return true;
+            }
+            row = self.x.next_row[r];
+        }
+        false
+    }
+
     pub(super) fn group_of(&self, account: Account) -> Option<i32> {
         match account {
             Account::Group(id) => Some(id),
@@ -371,9 +405,13 @@ impl DetailedJob<'_> {
     }
 
     pub(super) fn take_cargo_at(&mut self, row: usize, units: i32) -> Vec<CargoLot> {
-        assert!((0..=self.s.cargo_quantity[row]).contains(&units));
-        self.s.cargo_quantity[row] -= units;
         let key = (self.s.cargo_holder[row], self.s.cargo_good[row]);
+        assert!((0..=self
+            .s
+            .cargo_basis
+            .owned_units(key, self.s.cargo_quantity[row]))
+            .contains(&units));
+        self.s.cargo_quantity[row] -= units;
         self.s.cargo_basis.take(key, units)
     }
 
@@ -426,13 +464,13 @@ impl DetailedJob<'_> {
         let upkeep = self.upkeep(a);
         let node = self.s.node[a];
         let household = self.household(node);
-        let paid = self.pay_there(a, node, household, upkeep, crate::stats::TransferKind::Wage);
-        self.unpaid(
-            Self::merchant(a),
-            household,
-            upkeep - paid,
+        let kind = self.transport_kind(
+            a,
             crate::stats::TransferKind::Wage,
+            crate::stats::TransferKind::Upkeep,
         );
+        let paid = self.pay_there(a, node, household, upkeep, kind);
+        self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
         self.x.trip_stats[14] += paid;
         if paid == upkeep && self.s.cash[a] >= 0 {
             self.s.negative_weeks[a] = 0;

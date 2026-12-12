@@ -288,9 +288,19 @@ impl<'a> Fold<'a> {
 
     fn party(&self, account: Account) -> Party {
         let node = account.node(self.world);
+        let represented = match account {
+            Account::ContractEscrow(id) => {
+                self.world
+                    .get::<crate::agents::ContractTable>()
+                    .intermediation
+                    .escrows[&id]
+                    .principal
+            }
+            _ => account,
+        };
         Party {
             account,
-            sector: account.sector(self.world.get::<GroupTable>()),
+            sector: represented.sector(self.world.get::<GroupTable>()),
             place: if node >= 0 {
                 self.places[node as usize]
             } else {
@@ -313,6 +323,14 @@ impl<'a> Fold<'a> {
 
     fn group_row(&self, account: Account, index: usize, accrued: bool) -> Option<usize> {
         let account = match account {
+            Account::ContractEscrow(id) => {
+                self.world
+                    .get::<crate::agents::ContractTable>()
+                    .intermediation
+                    .escrows
+                    .get(&id)?
+                    .principal
+            }
             Account::RequestEscrow(id) if id >= 0 => match poster_for_request_id(id) {
                 Poster::Facility(id) => Account::Facility(id),
                 Poster::Town(_) => return None,
@@ -336,7 +354,19 @@ impl<'a> Fold<'a> {
                         .map_or(current, |change| change.previous)
                 })
             }
-            Account::Merchant(id) => *self.merchant_groups.get(id as usize)?,
+            Account::Merchant(id) => {
+                let current = *self.merchant_groups.get(id as usize)?;
+                let turn = if accrued {
+                    self.journal.accruals().get(index)?.week
+                } else {
+                    self.journal.records().get(index)?.turn
+                };
+                self.world
+                    .try_get::<crate::agents::ContractTable>()
+                    .and_then(|contracts| contracts.intermediation.membership.get(&id))
+                    .and_then(|changes| changes.iter().find(|change| change.turn > turn))
+                    .map_or(current, |change| change.previous_group)
+            }
             _ => return None,
         };
         usize::try_from(group).ok()
@@ -432,7 +462,7 @@ impl<'a> Fold<'a> {
         if entry.amount == 0 {
             return;
         }
-        if from != to {
+        if from != to && entry.kind != TransferKind::InternalFunding {
             if let Some(group) = from {
                 self.add_group(stats, group, payer, &entry, false);
             }

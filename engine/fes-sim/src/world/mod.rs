@@ -6,8 +6,13 @@ pub mod roads;
 pub mod routes;
 pub mod start_mark;
 
+use crate::agents::{
+    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
+};
+use crate::economy::{CurrencyState, HouseholdCash};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::stats::Account;
 use crate::stats::Journal;
 use crate::type_map::TypeMap;
 use fes_core::io::{DotNetReader, DotNetWriter, FnvSink, IoError};
@@ -23,6 +28,11 @@ pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use routes::{build_routes, RouteTable};
 pub use start_mark::StartMark;
+
+/// The coin denomination for a location, including higher-level nodes.
+pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
+    nodes.continent[node as usize]
+}
 
 /// State that is saved, loaded and included in the determinism hash.
 pub trait Component: Any + Send {
@@ -68,6 +78,102 @@ pub struct WorldState {
 }
 
 impl WorldState {
+    fn write_component(&self, component: &dyn Component, writer: &mut DotNetWriter<Vec<u8>>) {
+        if component.key() == "agents.contracts" {
+            if let Some(cargo) = self.try_get::<CargoTable>() {
+                self.get::<ContractTable>()
+                    .write_with_titles(writer, &cargo.titles());
+                return;
+            }
+        }
+        component.write(writer);
+    }
+
+    fn restore_cargo_titles(&mut self) -> Result<(), SimError> {
+        let Some(contracts) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        if self.try_get::<CargoTable>().is_none() {
+            if contracts.loaded_titles.is_empty() {
+                return Ok(());
+            }
+            return Err(SimError::MissingSection("agents.cargo".into()));
+        }
+        if contracts
+            .loaded_titles
+            .iter()
+            .any(|title| !self.is_title_owner(title.owner))
+        {
+            return Err(SimError::Invalid("invalid titled cargo owner".into()));
+        }
+        let (cargo, contracts) = self.get2_mut::<CargoTable, ContractTable>();
+        cargo.restore_titles(&contracts.loaded_titles)?;
+        contracts.loaded_titles.clear();
+        Ok(())
+    }
+
+    fn is_title_owner(&self, account: Account) -> bool {
+        let valid = |id: i32, count: usize| (id as usize) < count;
+        match account {
+            Account::Merchant(id) => self
+                .try_get::<AgentTable>()
+                .is_some_and(|a| valid(id, a.count())),
+            Account::Facility(id) => self
+                .try_get::<FacilityTable>()
+                .is_some_and(|f| valid(id, f.count())),
+            Account::Group(id) => self
+                .try_get::<GroupTable>()
+                .is_some_and(|g| valid(id, g.count())),
+            Account::Households(id) => self
+                .try_get::<HouseholdCash>()
+                .is_some_and(|h| valid(id, h.cash.len())),
+            Account::Player(id) => self
+                .try_get::<PlayerState>()
+                .is_some_and(|p| valid(id, p.coins.len())),
+            _ => false,
+        }
+    }
+
+    fn validate_contract_accounts(&self) -> Result<(), SimError> {
+        let Some(table) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        let state = &table.intermediation;
+        let currencies = self
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        let nodes = self
+            .try_get::<HouseholdCash>()
+            .map_or(0, |cash| cash.cash.len());
+        let valid_creditor = |account| {
+            self.is_title_owner(account)
+                || match account {
+                    Account::BankReserve(id) => self
+                        .try_get::<crate::agents::BankState>()
+                        .is_some_and(|bank| (id as usize) < bank.reserve.len()),
+                    _ => false,
+                }
+        };
+        if state.escrows.values().any(|escrow| {
+            !self.is_title_owner(escrow.principal)
+                || escrow.node as usize >= nodes
+                || escrow.currency as usize >= currencies
+        }) || state.debts.iter().any(|debt| {
+            !valid_creditor(debt.debtor)
+                || !valid_creditor(debt.creditor)
+                || debt.currency as usize >= currencies
+                || debt
+                    .row
+                    .is_some_and(|row| !self.is_title_owner(Account::Merchant(row)))
+        }) || state.employment.iter().any(|(&row, employment)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || !self.is_title_owner(Account::Group(employment.employer))
+        }) {
+            return Err(SimError::Invalid("invalid saved contract account".into()));
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -171,7 +277,7 @@ impl WorldState {
             .iter()
             .map(|c| {
                 let mut w = DotNetWriter::new(Vec::new());
-                c.write(&mut w);
+                self.write_component(c.as_ref(), &mut w);
                 RawSection {
                     key: c.key().to_string(),
                     version: c.version(),
@@ -190,7 +296,7 @@ impl WorldState {
             .filter(|c| !skip.contains(&c.key()))
             .map(|c| {
                 let mut w = DotNetWriter::new(Vec::new());
-                c.write(&mut w);
+                self.write_component(c.as_ref(), &mut w);
                 RawSection {
                     key: c.key().to_string(),
                     version: c.version(),
@@ -206,8 +312,15 @@ impl WorldState {
             .by_key
             .get(s.key.as_str())
             .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
+        let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
         let mut r = DotNetReader::new(&s.bytes);
         self.components[index].read(&mut r, s.version)?;
+        if s.key == "agents.contracts" {
+            self.restore_cargo_titles()?;
+        } else if let Some(titles) = previous_titles {
+            // A snapshot with changed title coordinates also carries agents.contracts.
+            let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
+        }
         Ok(())
     }
 
@@ -230,7 +343,10 @@ impl WorldState {
             Some(i) => Err(SimError::MissingSection(
                 self.components[i].key().to_string(),
             )),
-            None => Ok(()),
+            None => {
+                self.validate_contract_accounts()?;
+                self.restore_cargo_titles()
+            }
         }
     }
 
@@ -243,7 +359,7 @@ impl WorldState {
         for c in sorted {
             bytes.clear();
             let mut section = DotNetWriter::new(bytes);
-            c.write(&mut section);
+            self.write_component(c.as_ref(), &mut section);
             bytes = section.into_inner();
             // FnvSink cannot fail. Reuse one section buffer instead of retaining the whole world.
             let _ = hash.write_string(c.key());

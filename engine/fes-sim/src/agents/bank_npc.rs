@@ -196,7 +196,7 @@ impl Bank<'_> {
             .lot_of(a as i32)
             .filter(|lot| lot.source < 0)
             .map(|lot| (board.requests()[lot.request].good, lot.units));
-        let cargo = self.world.get::<CargoTable>().collect(holder);
+        let cargo = self.world.get::<CargoTable>().collect_owned(holder);
         let mut carried: i64 = cargo.iter().map(|&(_, qty)| i64::from(qty)).sum();
         let opening = self.world.get::<NpcLoanTable>().balance[l];
         let seller_group = (agents.group[a] >= 0).then_some(agents.group[a]);
@@ -231,7 +231,11 @@ impl Bank<'_> {
             distribute_sale_proceeds(
                 self.world,
                 sale,
-                &[(Account::BankReserve(nation), payment, TransferKind::Seizure)],
+                &[(
+                    Account::BankReserve(nation),
+                    payment,
+                    TransferKind::CollateralSeizure,
+                )],
                 None,
             );
             let market = self.world.get::<MarketStore>();
@@ -393,5 +397,132 @@ impl Bank<'_> {
                 tax.move_facility_capital(borrower as usize, lent);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::asset_prices::Refs;
+    use crate::agents::cargo::CargoLot;
+    use crate::agents::credit::BondOffers;
+    use crate::agents::GroupTable;
+    use crate::economy::HouseholdCash;
+    use crate::world::{NodeBanks, NodeTable};
+    use crate::SimulationBuilder;
+    use fes_core::testing::flat_free_data_dir;
+    use fes_data::{FileDataSource, MapDef};
+
+    #[test]
+    fn overdue_vehicle_excludes_shipper_title_from_collateral_inventory_and_seizure() {
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut db = fes_data::database::GameDatabase::load(&source).unwrap();
+        db.config.world_prehistory_weeks = 0;
+        let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        let turn = ctx.turn();
+        let world = &mut ctx.world;
+        let market = world.get::<MarketStore>();
+        let node = (0..market.market_count())
+            .find(|&node| market.market_cell_count[node] > 0)
+            .unwrap() as i32;
+        let cell = market.market_cell_start[node as usize] as usize;
+        let good = market.cell_good[cell];
+        let nation = r.banks.nation_of(r.nodes, node);
+        let shipper = world.get_mut::<GroupTable>().add(
+            super::super::groups::KIND_PRIVATE_ENTERPRISE,
+            node,
+            -1,
+            0,
+            false,
+        );
+        let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
+        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
+        let payer = world.household_account_node(node);
+        let households = world.get_mut::<HouseholdCash>();
+        households.pending_units[cell] = 100_000;
+        households.cash[payer as usize] = 1_000_000;
+        world.get_mut::<MarketStore>().price[cell] = 20;
+        let agents = world.get_mut::<AgentTable>();
+        agents.node[0] = node;
+        agents.home[0] = node;
+        agents.destination[0] = -1;
+        agents.cash[0] = 0;
+        agents.load_cost[0] = 20;
+        let holder = merchant_holder(0);
+        world.get_mut::<CargoTable>().clear(holder);
+        let cargo = world.get_mut::<CargoTable>();
+        cargo.add_titled_lot(
+            holder,
+            good,
+            Account::Group(shipper),
+            Some(7),
+            CargoLot::in_currency(
+                5,
+                Some(InventoryBasis {
+                    book: 55,
+                    group: None,
+                }),
+                Some(r.nodes.continent[node as usize]),
+            ),
+        );
+        cargo.add_with_basis(
+            holder,
+            good,
+            2,
+            Some(InventoryBasis {
+                book: 20,
+                group: None,
+            }),
+        );
+        assert_eq!(cargo_value(world, r, holder, node), 40);
+        let inventory = crate::stats::inventory::group_inventory(world, r.nodes);
+        assert_eq!(
+            inventory[&(shipper, r.nodes.continent[node as usize])].legal_cost,
+            55
+        );
+        let loans = world.get_mut::<NpcLoanTable>();
+        let row = loans.borrower.len();
+        loans.add(merchant_borrower(0), nation, 200, 200);
+        loans.overdue_weeks[row] = r.db.config.loan_grace_weeks;
+        let reserve = world.get::<BankState>().reserve[nation as usize];
+        world.journal.clear();
+        Bank {
+            world,
+            events: &mut ctx.events,
+            offers: &mut BondOffers::default(),
+            r,
+            services: &ctx.services,
+            schedule: &ctx.schedule,
+            turn,
+            spent_loans: 0,
+        }
+        .service_npc(row);
+        assert_eq!(
+            world.get::<BankState>().reserve[nation as usize],
+            reserve + 38
+        );
+        assert_eq!(world.get::<NpcLoanTable>().balance[row], 162);
+        assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 5);
+        assert_eq!(world.get::<CargoTable>().titles()[0].units, 5);
+        assert_eq!(cargo_value(world, r, holder, node), 0);
+        assert_eq!(
+            world
+                .journal
+                .goods()
+                .iter()
+                .map(|sale| sale.qty)
+                .sum::<i64>(),
+            2
+        );
     }
 }

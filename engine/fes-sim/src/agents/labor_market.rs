@@ -41,6 +41,12 @@ impl System for LaborMarketSystem {
         let purses = ctx.world.get::<PurseState>();
         self.wages.resize_with(purses.nation_count, Vec::new);
         self.people.resize(purses.count(), 0);
+        let paid = super::intermediation::hiring::pay_weekly_wages(
+            &mut ctx.world,
+            ctx.services.get::<NodeTable>(),
+            ctx.services.database.config.labor_weekly_wage,
+        );
+        ctx.services.get_mut::<MerchantTripStats>().spent_wages += paid;
         self.pay_wages(ctx);
         if ctx.clock().is_quarter_end() {
             self.update_employment(ctx);
@@ -61,6 +67,9 @@ impl LaborMarketSystem {
         let count = ctx.world.get::<AgentTable>().count();
         let mut spent = 0i64;
         for a in 0..count {
+            if super::intermediation::hiring::payroll_employer(&ctx.world, a as i32).is_some() {
+                continue;
+            }
             let (owner, cash, node, home) = {
                 let agents = ctx.world.get::<AgentTable>();
                 (
@@ -103,7 +112,7 @@ impl LaborMarketSystem {
                     Account::Merchant(a as i32),
                     Account::Households(node),
                     wage,
-                    TransferKind::Wage,
+                    TransferKind::SurplusLevy,
                 );
             }
         }
@@ -185,7 +194,7 @@ fn pay_pooled_wages(
                 Account::Merchant(*merchant),
                 Account::Households(node),
                 amount,
-                TransferKind::Wage,
+                TransferKind::SurplusLevy,
             );
             due -= amount;
             *left -= amount;

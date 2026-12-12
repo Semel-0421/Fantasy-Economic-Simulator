@@ -4,7 +4,9 @@
 use super::asset_prices::facility_value;
 use super::credit::{BondOffers, BondTable};
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::groups::{GroupTable, KIND_WHOLESALER};
+use super::groups::{
+    group_start_cash, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+};
 use super::purses::PurseState;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
@@ -38,11 +40,15 @@ pub fn offers_of(
         offers.houses[n] = config.bond_buy_share.mul_int(spare.max(0));
     }
     for g in 0..groups.count() {
-        offers.groups[g] = if groups.is_player[g] != 0 || groups.kind[g] == KIND_WHOLESALER {
+        offers.groups[g] = if groups.is_player[g] != 0
+            || matches!(
+                groups.kind[g],
+                KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
+            ) {
             0
         } else {
-            let keep = i64::from(config.bond_group_keep_times)
-                * config.group_start_cash[groups.kind[g] as usize];
+            let keep =
+                i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[g]);
             config
                 .bond_buy_share
                 .mul_int((groups.cash[g] - keep).max(0))
@@ -426,6 +432,20 @@ impl CompanyRooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intermediation_group_cash_is_reserved_for_operations() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let node = groups.node[0];
+        let trading = groups.add(KIND_TRADING_COMPANY, node, -1, 1_000_000, false) as usize;
+        let carrier = groups.add(KIND_CARRIER, node, -1, 1_000_000, false) as usize;
+        let mut offers = BondOffers::default();
+        offers_of(&mut offers, &ctx.world, &ctx.services.database.config, 1);
+        assert_eq!(offers.groups[trading], 0);
+        assert_eq!(offers.groups[carrier], 0);
+    }
 
     #[test]
     fn wholesaler_cash_is_reserved_for_trade() {

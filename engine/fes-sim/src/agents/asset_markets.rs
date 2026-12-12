@@ -9,7 +9,7 @@ use super::bond_desk::{take_from_households, take_from_node};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
-use super::groups::GroupTable;
+use super::groups::{group_start_cash, GroupTable};
 use super::land::LandState;
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
@@ -520,8 +520,8 @@ impl Run<'_> {
         let holder = households_holder(nation);
         let held = self.world.get::<ShareTable>().held(f as i32, holder);
         let groups = self.world.get::<GroupTable>();
-        let keep = i64::from(config.bond_group_keep_times)
-            * config.group_start_cash[groups.kind[group] as usize];
+        let keep =
+            i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[group]);
         let spare = groups.cash[group] - keep;
         if held <= 0 || spare <= 0 {
             return;

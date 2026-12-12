@@ -120,6 +120,11 @@ fn load_requires_exactly_one_statistics_section() {
 
 #[test]
 fn step_files_parse() {
+    let registry = fes_core::testing::fixture_json("build/systems.json");
+    let systems = registry["systems"]
+        .as_array()
+        .expect("recorded systems")
+        .len();
     for t in TURNS {
         let step = StepFile::read(&step_path(t)).expect("parse");
         assert_eq!(step.turn, t);
@@ -138,8 +143,8 @@ fn step_files_parse() {
         let clock = step.records.last().unwrap();
         assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
         assert_eq!(clock.world_hash, recorded_hash(t + 1), "turn {t}");
-        // 41 systems + 9 phase dispatches + the clock.
-        assert_eq!(step.records.len(), 51, "turn {t}");
+        // Every registered system, nine phase dispatches and the clock.
+        assert_eq!(step.records.len(), systems + 9 + 1, "turn {t}");
     }
 }
 

@@ -1,8 +1,8 @@
 use crate::agents::groups::{KIND_GUILD, KIND_STATE_ENTERPRISE};
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
-    AgentTable, BankState, FacilityTable, GroupTable, NobleState, PlayerState, PurseState,
-    RequestBoard, VentureTable,
+    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
+    PurseState, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::world::WorldState;
@@ -20,6 +20,7 @@ pub enum Account {
     BankReserve(i32),
     InternationalReserve(i32),
     RequestEscrow(i32),
+    ContractEscrow(i32),
     Genesis,
 }
 
@@ -41,9 +42,11 @@ impl Account {
                 KIND_STATE_ENTERPRISE => Sector::S13,
                 _ => Sector::S11,
             },
-            Self::Merchant(_) | Self::Facility(_) | Self::Venture(_) | Self::RequestEscrow(_) => {
-                Sector::S11
-            }
+            Self::Merchant(_)
+            | Self::Facility(_)
+            | Self::Venture(_)
+            | Self::RequestEscrow(_)
+            | Self::ContractEscrow(_) => Sector::S11,
             Self::InternationalReserve(_) => Sector::S12,
             Self::BankReserve(_) | Self::Genesis => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
@@ -77,6 +80,9 @@ impl Account {
                 Poster::Town(node) => node,
                 Poster::Facility(facility) => world.get::<FacilityTable>().node[facility as usize],
             },
+            Self::ContractEscrow(id) => {
+                world.get::<ContractTable>().intermediation.escrows[&id].node
+            }
             Self::Genesis => -1,
         }
     }
@@ -111,6 +117,12 @@ impl Account {
             Self::InternationalReserve(n) => {
                 world.get::<BankState>().international_reserve.get(id(n)?)
             }
+            Self::ContractEscrow(id) => world
+                .try_get::<ContractTable>()?
+                .intermediation
+                .escrows
+                .get(&id)
+                .map(|escrow| &escrow.balance),
             _ => None,
         }
         .copied()
@@ -171,6 +183,18 @@ impl Account {
                 board
                     .pending_coins_by_node()
                     .map(|(node, amount)| (Self::request_pending(node), amount)),
+            )
+            .chain(
+                world
+                    .try_get::<ContractTable>()
+                    .into_iter()
+                    .flat_map(|contracts| {
+                        contracts
+                            .intermediation
+                            .escrows
+                            .iter()
+                            .map(|(&id, escrow)| (Self::ContractEscrow(id), escrow.balance))
+                    }),
             )
     }
 }

@@ -2,13 +2,13 @@ use fes_core::testing::fixtures_dir;
 use fes_core::testing::free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
-use fes_save::read_save;
+use fes_save::{read_save, RawSection};
 use fes_sim::economy::{
     CurrencyState, EconomyModule, HouseholdCash, HouseholdState, MarketModifierTable, MarketStore,
 };
 use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::WorldModule;
-use fes_sim::{Component, Module, Services, SimBuilder, SimClock, WorldState};
+use fes_sim::{Component, Module, Services, SimBuilder, SimClock, SimulationBuilder, WorldState};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -83,6 +83,15 @@ fn fresh<C: Component + Clone>() -> C {
 
 /// Builds each run's world and compares section `key` with the one in its `start.save`.
 fn assert_build_matches(key: &str) {
+    assert_build_matches_with(key, |source, seed| {
+        registered(source, seed).world.sections()
+    });
+}
+
+fn assert_build_matches_with(
+    key: &str,
+    build_sections: impl Fn(&dyn DataSource, u64) -> Vec<RawSection>,
+) {
     let runs = fixtures_dir().join("runs");
     let mut checked = 0;
     for entry in std::fs::read_dir(&runs).expect("runs dir") {
@@ -93,8 +102,7 @@ fn assert_build_matches(key: &str) {
         }
         let data = std::fs::read(&save_path).expect("start.save");
         let (header, saved) = read_save(&data).expect("save");
-        let builder = registered(&overridden_source(&dir), header.seed);
-        let built = builder.world.sections();
+        let built = build_sections(&overridden_source(&dir), header.seed);
         let ours = built.iter().find(|s| s.key == key).expect("built section");
         let expected = saved.iter().find(|s| s.key == key).expect("saved section");
         assert_eq!(
@@ -136,7 +144,13 @@ fn economy_currency_round_trips_start_save() {
 
 #[test]
 fn economy_currency_build_matches_start_save() {
-    assert_build_matches("economy.currency");
+    assert_build_matches_with("economy.currency", |source, seed| {
+        let sim = SimulationBuilder::from_data(source, seed)
+            .unwrap()
+            .build()
+            .unwrap();
+        sim.world().sections()
+    });
 }
 
 #[test]

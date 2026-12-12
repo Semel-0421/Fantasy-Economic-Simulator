@@ -231,7 +231,15 @@ fn regional_table(
         let wage = |lanes: &BTreeMap<_, i64>| {
             lanes
                 .iter()
-                .filter(|((_, _, kind), _)| *kind == super::TransferKind::Wage)
+                .filter(|((_, _, kind), _)| {
+                    matches!(
+                        kind,
+                        super::TransferKind::Wage
+                            | super::TransferKind::WeeklyWage
+                            | super::TransferKind::Upkeep
+                            | super::TransferKind::SurplusLevy
+                    )
+                })
                 .map(|(_, value)| i128::from(*value))
                 .sum()
         };

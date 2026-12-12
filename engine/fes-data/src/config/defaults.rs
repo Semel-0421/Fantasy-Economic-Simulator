@@ -135,6 +135,7 @@ fn part3(c: &mut SimulationConfig) {
     c.labor_long_run_response = Fx::from_permille(125);
     c.labor_merchant_wage = Fx::from_permille(100);
     c.labor_merchant_buffer = Fx::from_permille(1000);
+    c.labor_weekly_wage = 0;
     c.tax_household = Fx::from_permille(100);
     c.tax_company = Fx::from_permille(100);
     c.defense_share = Fx::from_permille(50);

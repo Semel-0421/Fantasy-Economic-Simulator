@@ -585,6 +585,7 @@ Spec: 8.
 - Create: `.superpowers/sdd/plan4a/measurement.md` (+ `.ko.md` for the user)
 
 - [ ] **Step 1:** Add `tests/private_banks_long.rs`: 30 years, seeds 1, 2, 3, every turn `assert_full_reserve` and `assert_conserved`. It must pass before anything else in this task.
+- [ ] **Step 1a (user request 2026-12-13):** Add `tests/unpriced_inventory_finance.rs` for lots whose book cost is unknown (start stock, inputs from another continent, short production runs; Plan 3 R-21 lets such a lot carry a tax cost beside an unknown book cost). With seed 1 it checks: (a) pledged to a private bank, such a lot is valued like any lot, at min(intake price, market price), and after release or a paid loan its tax cost and unknown book cost are unchanged; (b) seized and auctioned, it books the sale with no cost error and no invented book cost; (c) every 4a statement or decision that reads inventory (bank investing in Task 8, share value and recapitalisation in Task 10, views and statistics in Task 11) reports its book cost as unknown, never as zero and never as an invented value. It must pass before Step 2.
 - [ ] **Step 2:** Run `finance_report` on the three seeds; write `measurement.md` with the baseline of Task 0 beside it. Observations, not pass marks.
 - [ ] **Step 3: User gate.** The Planner takes the measurement and any proposed change of a [Draft] value to the user. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`), list every file and the reason in the report.

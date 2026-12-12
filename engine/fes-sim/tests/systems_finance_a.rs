@@ -92,9 +92,11 @@ fn rich_merchant_pays_wages_scaled_by_employment() {
 #[test]
 fn defense_passes_what_it_buys_through_supply() {
     let mut sim = build_sample(&[]);
+    let city = node(&sim, "aur_n1_r1_c1") as usize;
+    let cell = sim.world().get::<MarketStore>().market_cell_start[city] as usize;
+    common::set_market_offer(&mut sim, cell, 1000);
     let world = &mut sim.context_mut().world;
     world.get_mut::<BankState>().reserve.fill(1_000_000_000_000);
-    world.get_mut::<MarketStore>().stock.fill(1000);
     let before = world.get::<MarketStore>().clone();
     let mut defense = DefenseSystem::default();
     defense.initialize(sim.context_mut()).expect("init");
@@ -102,10 +104,12 @@ fn defense_passes_what_it_buys_through_supply() {
     let after = sim.world().get::<MarketStore>();
     let mut bought = 0;
     for c in 0..before.stock.len() {
-        let units = before.stock[c] - after.stock[c];
+        let units = before.owned_units(c) - after.owned_units(c);
         bought += units;
-        assert_eq!(before.supply[c] + units, after.supply[c], "supply {c}");
-        assert_eq!(before.demand[c] + units, after.demand[c], "demand {c}");
+        assert_eq!(before.sold_owned[c] + units, after.sold_owned[c], "sales {c}");
+        assert_eq!(before.stock[c], after.stock[c], "pooled stock {c}");
+        assert_eq!(before.supply[c], after.supply[c], "pooled supply {c}");
+        assert_eq!(before.demand[c], after.demand[c], "pooled demand {c}");
     }
     assert!(bought > 0);
 }

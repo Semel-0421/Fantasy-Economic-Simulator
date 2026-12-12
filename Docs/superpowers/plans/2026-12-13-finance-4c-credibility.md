@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Read `AGENTS.md` and `Docs/superpowers/agent-rules.md` first.
 
-**Goal:** Give each nation a credibility, press nations with emergencies they must pay for, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, and report all of it in the newspaper.
+**Goal:** Give each nation a coin credibility and a separate fiscal credit, press nations with emergencies they must pay for, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, and report all of it in the newspaper.
 
-**Architecture:** A new component `Credibility` holds per-nation credibility, fineness and fiscal history and per-continent standard coin, quality and counters. The yearly steps run inside 4b's `CoinageSystem` in the fixed order of spec D0; a small year-end system takes the fiscal snapshot in the last week. Formulas are pure functions in one file, tested without a world. Hoards are two new account kinds plus a hoarded column in 4b's coin ledger.
+**Architecture:** A new component `Credibility` holds per-nation coin credibility, fiscal credit, fineness and fiscal history and per-continent standard coin, quality, trust and counters. The yearly steps run inside 4b's `CoinageSystem` in the fixed order of spec D0; a small year-end system takes the fiscal snapshot in the last week. Formulas are pure functions in one file, tested without a world. Hoards are two new account kinds plus a hoarded column in 4b's coin ledger.
 
 **Tech Stack:** Rust (`engine/fes-sim`, `engine/fes-data`), fixed-point `Fx`, the journal in `stats/journal.rs`. No new dependency.
 
@@ -91,7 +91,8 @@ Shared names:
 // economy/credibility.rs — component key "economy.credibility", version 1
 pub struct Credibility {
     // per nation index
-    pub base: Vec<Fx>, pub bonus: Vec<Fx>,
+    pub base: Vec<Fx>, pub bonus: Vec<Fx>,   // coin credibility (V1)
+    pub fiscal: Vec<Fx>,                     // fiscal credit (V1)
     pub fineness: Vec<i32>,            // current minting fineness, permille
     pub deficit_years: Vec<i32>, pub sound_years: Vec<i32>, pub clean_years: Vec<i32>,
     pub recoining: Vec<u8>,
@@ -103,10 +104,11 @@ pub struct Credibility {
     // per continent
     pub standard_issuer: Vec<i32>, pub standard_fineness: Vec<i32>,
     pub quality: Vec<Fx>,
+    pub trust: Vec<Fx>,                // S3b, for exchange rates
     pub risk_markup: Vec<u8>,          // H5, fixed for the year
     pub start_supply: Vec<i64>, pub standard_minted: Vec<i64>, pub extra_pieces: Vec<i64>,
 }
-impl Credibility { pub fn of(&self, nation: usize) -> Fx; /* base + bonus */ }
+impl Credibility { pub fn coin(&self, nation: usize) -> Fx; /* base + bonus */ }
 
 // stats/account.rs — next two free wire tags, in this order
 Account::HouseholdHoard(i32 /*node*/)
@@ -135,7 +137,7 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 
 ### Task 1: Credibility, the value function and the bond spread
 
-Spec: V0–V5, V2a, T1.
+Spec: V0–V6, V2a, T1.
 
 **Files:**
 - Create: `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/fiscal_year.rs`
@@ -148,11 +150,11 @@ Spec: V0–V5, V2a, T1.
 ```rust
 // credibility_math.rs
 pub fn fiscal_score(debt_ratio: Fx, deficit_years: i32, behind: bool) -> Fx;   // 0 when behind (V2a); else 1 − ½·debt_ratio.min(1) − ½·deficit_years.min(4)/4
-pub fn base_target(score: Fx, fineness: i32, standard: i32) -> Fx;        // score × fineness/standard
+pub fn coin_target(fineness: i32, standard: i32) -> Fx;                   // fineness/standard; the fiscal credit's target is fiscal_score
 pub fn step_base(base: Fx, target: Fx, rise: Fx, fall: Fx) -> Fx;         // toward target, capped each way
-pub fn bond_spread(credibility: Fx, spread: Fx) -> Fx;                    // (1 − credibility).max(0) × spread, in yearly rate
+pub fn bond_spread(fiscal: Fx, spread: Fx) -> Fx;                         // (1 − fiscal).max(0) × spread, in yearly rate
 // coinage.rs — replaces 4b's constant
-pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> Fx; // fineness/standard × credibility; issuer −1 → fineness/standard
+pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> Fx; // fineness/standard × coin credibility; issuer −1 → fineness/standard
 // fiscal_year.rs — id "economy.fiscal_year_end", SimPhase::Finance, after every system that pays from the wallet; runs in the year's last week
 pub struct FiscalYearEndSystem;
 // credibility.rs
@@ -161,7 +163,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 - The snapshot stores the wallet's excess and target and the debt ratio (face of the nation's state bonds ÷ its limit, 0 when the limit is 0). `update_credibility` raises `deficit_years` when `year_end_excess < 0`, else sets it to 0 and raises `sound_years`.
 - T1: `state_excess` (wallet target), `state_room` (debt limit) and the bill floor read `Coinage::path_target[continent]` where they read `coin_supply[continent]` today. The snapshot also stores `behind_at_year_end` from `state_behind`; V2a sets the bonus to 0.
-- `service_bond` accrues `(state_bond_interest + bond_spread(credibility of the issuer)) × face / 52` on state bond rows only.
+- `service_bond` accrues `(state_bond_interest + bond_spread(fiscal credit of the issuer)) × face / 52` on state bond rows only.
 
 - [ ] **Step 1: Write the failing pure tests** (`tests/credibility_math.rs`)
 
@@ -171,27 +173,29 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 #[test] fn score_mixes_debt_and_deficits()  { assert_eq!(fiscal_score(Fx::from_permille(900), 2, false), Fx::from_permille(300)); }
 #[test] fn deficits_beyond_four_count_as_four() { assert_eq!(fiscal_score(Fx::ZERO, 9, false), Fx::from_permille(500)); }
 #[test] fn a_nation_behind_scores_zero()    { assert_eq!(fiscal_score(Fx::ZERO, 0, true), Fx::ZERO); }
-#[test] fn target_scales_with_fineness()    { assert_eq!(base_target(Fx::ONE, 900, 1000), Fx::from_permille(900)); }
+#[test] fn target_scales_with_fineness()    { assert_eq!(coin_target(900, 1000), Fx::from_permille(900)); }
 #[test] fn base_falls_fast()                { assert_eq!(step_base(Fx::ONE, Fx::from_permille(270), Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(800)); }
 #[test] fn base_rises_slowly()              { assert_eq!(step_base(Fx::from_permille(500), Fx::ONE, Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(520)); }
 #[test] fn base_stops_at_the_target()       { assert_eq!(step_base(Fx::from_permille(990), Fx::ONE, Fx::from_permille(20), Fx::from_permille(200)), Fx::ONE); }
 #[test] fn spread_is_five_points_at_half()  { assert_eq!(bond_spread(Fx::from_permille(500), Fx::from_permille(100)), Fx::from_permille(50)); }
-#[test] fn bonus_gives_no_negative_spread() { assert_eq!(bond_spread(Fx::from_permille(1100), Fx::from_permille(100)), Fx::ZERO); }
+#[test] fn full_credit_pays_no_spread()     { assert_eq!(bond_spread(Fx::ONE, Fx::from_permille(100)), Fx::ZERO); }
 ```
 
 - [ ] **Step 2:** Run; fail. Implement `credibility_math.rs`; pass.
 - [ ] **Step 3: Write the failing world tests** (`tests/credibility_state.rs`)
 
 ```rust
-#[test] fn every_nation_starts_fully_credible()                 // base 1.0, bonus 0, fineness 1000
+#[test] fn every_nation_starts_fully_credible()                 // base 1.0, bonus 0, fiscal credit 1.0, fineness 1000
 #[test] fn snapshot_is_taken_before_the_new_years_mint()        // wallet set to target − 10 in the last week: deficit_years == 1 after the new year even though the mint then fills the wallet
 #[test] fn deficit_run_resets_on_a_sound_year()
 #[test] fn clean_years_earn_the_bonus_up_to_a_tenth()           // 30 sound years: bonus == min(30 × 5‰, 100‰)
 #[test] fn coin_value_is_fineness_times_credibility()           // fineness 900, base 0.8 → 0.72
-#[test] fn bond_interest_carries_the_spread()                   // face 5200, base 0.5: weekly accrual 9 (4% + 5 points)
+#[test] fn bond_interest_carries_the_spread()                   // face 5200, fiscal credit 0.5: weekly accrual 9 (4% + 5 points)
 #[test] fn company_bonds_carry_no_spread()
 #[test] fn targets_follow_the_path_not_the_supply()             // coin_supply raised by 10% in set-up, path unchanged: state_excess and state_room of every nation unchanged
-#[test] fn missed_payment_zeroes_score_and_bonus()              // state_behind at the year's end: target 0, base falls by 0.2, bonus 0
+#[test] fn missed_payment_zeroes_the_fiscal_score()             // state_behind at the year's end: fiscal credit falls by 0.2; coin credibility unchanged
+#[test] fn debt_alone_leaves_the_coin_at_full_value()            // debt ratio 1.0, 4 deficit years, fineness 1000: coin credibility 1.0, coin_value 1.0, fiscal credit below 1
+#[test] fn debasement_alone_leaves_the_spread_at_zero()          // fineness 900, no debt, no deficit: fiscal credit 1.0, weekly accrual at the plain 4%
 #[test] fn credibility_is_saved_and_loaded()
 ```
 
@@ -199,7 +203,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 ### Task 2: Standard coin, quality and the exchange rate
 
-Spec: S1–S5.
+Spec: S1–S5, S3b.
 
 **Files:**
 - Create: `economy/standard_coin.rs`
@@ -214,10 +218,11 @@ Spec: S1–S5.
 pub fn quality(rows: &[(i64 /*circulating*/, Fx /*value*/)]) -> Fx;   // weighted average; Fx::ONE when no coins circulate
 pub fn premium(value: Fx, quality: Fx) -> Fx;                          // (value / quality).max(Fx::ONE)
 // standard_coin.rs
-pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3 and the risk mark-up flag of H5; last minting step of the year (S3a); publishes StandardCoinChanged
+pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3, S3b and the risk mark-up flag of H5; last minting step of the year (S3a); publishes StandardCoinChanged
 pub struct StandardCoinChanged { pub continent: i32, pub issuer: i32, pub fineness: i32, pub year: i32 }
 // currency.rs
-pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // effective index = price_index / quality; rate = average(effective) / effective
+pub fn trust(rows: &[(i64 /*circulating*/, Fx /*issuer's coin credibility*/)]) -> Fx;   // credibility_math.rs; weighted average, capped at Fx::ONE; Fx::ONE when no coins circulate
+pub fn update_rates(state: &mut CurrencyState, trust: &[Fx]);          // effective index = price_index / trust; rate = average(effective) / effective
 ```
 
 - [ ] **Step 1: Write the failing tests**
@@ -229,8 +234,10 @@ pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // effect
 #[test] fn standard_starts_at_the_lowest_numbered_nation()
 #[test] fn standard_needs_a_minimum_share()         // a row with value 1.1 and 4% of circulating coins is not chosen
 #[test] fn standard_changes_only_past_the_margin()  // rival value higher by 40‰: no change; by 60‰: change and event
-#[test] fn quality_weakens_the_exchange_rate()      // two continents, price index 1.0 both, quality 1.0 and 0.8 → rates 1.125 and 0.9
-#[test] fn full_quality_leaves_rates_as_before()    // quality 1.0 everywhere: rates equal the pre-4c formula
+#[test] fn trust_is_the_weighted_credibility()     { /* (600, 1.0), (400, 0.5) → 0.8; (100, 1.1) → 1.0 */ }
+#[test] fn lost_trust_weakens_the_exchange_rate()   // two continents, price index 1.0 both, trust 1.0 and 0.8 → rates 1.125 and 0.9
+#[test] fn fineness_alone_does_not_move_the_rate()  // a row at fineness 900 whose issuer has coin credibility 1.0, same coin count: rates unchanged
+#[test] fn full_trust_leaves_rates_as_before()      // trust 1.0 everywhere: rates equal the pre-4c formula
 #[test] fn nationless_continent_has_quality_one()
 #[test] fn standard_and_quality_hold_for_the_year() // a mid-year change of a row's hoarded count does not move them
 ```
@@ -334,7 +341,7 @@ pub fn press_nation(sim: &mut Simulation, nation: usize);     // test set-up: em
 #[test] fn remint_leaves_other_nations_rows_alone()
 #[test] fn supply_passes_the_path_only_by_extra_pieces()     // 10 years with one pressed nation: assert_supply_accounts every year
 #[test] fn nobody_mints_standard_coin_over_the_path()        // while supply > target: standard_minted unchanged, every nation's bullion grows by what it mined
-#[test] fn debasement_drops_the_bonus_and_then_the_base()    // bonus 0.1, base 1.0 → after the step: bonus 0, base 0.8 or the target if higher
+#[test] fn debasement_drops_the_bonus_and_then_the_base()    // bonus 0.1, base 1.0, one step to 900: bonus 0 at once; base 0.9 at the next new year; fiscal credit untouched by the step itself
 ```
 
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report (with `coinage_report` on a pressed-nation script). Commit.
@@ -431,7 +438,7 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 #[test] fn recoinage_changes_no_wallet_and_no_supply()       // every account balance and coin_supply equal before and after the step
 #[test] fn metal_identity_holds_through_a_recoinage()         // 4b assert_metal_identity
 #[test] fn short_bullion_spreads_the_recoinage_over_years()
-#[test] fn completion_restores_credibility_to_seven_tenths()  // base 0.4 → 0.7; base 0.8 stays; clean_years 0
+#[test] fn completion_restores_coin_credibility_to_seven_tenths()  // base 0.4 → 0.7; base 0.8 stays; clean_years 0
 #[test] fn deficit_pauses_the_recoinage()
 #[test] fn players_hoard_follows_the_recoinage()              // holding of (nation, 900) becomes (nation, 1000), same count, and sells
 #[test] fn pressed_then_sound_nation_goes_full_circle()       // script of spec section 7: Debased → wallet gain → base falls → households hoard → StandardCoinChanged → RecoinageStarted → RecoinageCompleted, in this order
@@ -452,7 +459,7 @@ Spec: N1, N2, 6.
   - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`, appended after the existing kinds so saved numbers keep their meaning. Sentiment: negative, positive, positive, neutral, negative, positive. `Article` gains `nation: Option<i32>`; the six kinds set it (the issuer for a standard change), other kinds leave it `None`.
   - `CredibilityView { nations: Vec<NationCredibility>, continents: Vec<ContinentMoney>, player_hoards: Vec<HoardRow> }` with the figures of spec section 6; `HoardRow` carries coins, the year's premium and the value at it.
   - Published each year: the per-nation and per-continent figures of spec section 6.
-  - `coinage_report` fills its Task 0 zero columns: credibility, fineness, extra pieces, hoards, standard coin, quality.
+  - `coinage_report` fills its Task 0 zero columns: coin credibility, fiscal credit, fineness, extra pieces, hoards, standard coin, quality.
 
 - [ ] **Step 1:** Failing tests: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `view_round_trips_through_serde`.
 - [ ] **Step 2–4:** Fail, implement, gates including the web type check (`npm run typecheck` in `web/`), report. Commit.

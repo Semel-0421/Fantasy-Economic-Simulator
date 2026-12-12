@@ -4,9 +4,9 @@
 
 > **에이전트 작업자용:** 필수 하위 스킬: 이 계획을 작업 단위로 구현할 때는 superpowers:subagent-driven-development 또는 superpowers:executing-plans를 사용한다. 단계는 추적용 체크박스(`- [ ]`) 문법을 쓴다. 먼저 `AGENTS.md`와 `Docs/superpowers/agent-rules.md`를 읽는다.
 
-**목표:** 각 국가에 신뢰도를 부여한다. 반드시 지불해야 하는 비상사태로 국가를 압박한다. 몰린 국가가 실제 비용을 치르고 실제 이득을 얻으며 주화의 순도를 낮추고 다시 찍을 수 있게 한다. 가계와 플레이어가 좋은 주화를 비축할 수 있게 한다. 건전한 국가가 재주조할 수 있게 한다. 이 모두를 신문에 보도한다.
+**목표:** 각 국가에 주화 신뢰도와 별개의 재정 신용도를 부여한다. 반드시 지불해야 하는 비상사태로 국가를 압박한다. 몰린 국가가 실제 비용을 치르고 실제 이득을 얻으며 주화의 순도를 낮추고 다시 찍을 수 있게 한다. 가계와 플레이어가 좋은 주화를 비축할 수 있게 한다. 건전한 국가가 재주조할 수 있게 한다. 이 모두를 신문에 보도한다.
 
-**구조:** 새 컴포넌트 `Credibility`가 국가별 신뢰도·순도·재정 이력과 대륙별 표준 주화·주화 품질·카운터를 담는다. 매년 하는 단계는 4b의 `CoinageSystem` 안에서 명세 D0의 고정 순서로 실행한다. 작은 연말 시스템이 마지막 주에 재정 연말 기록을 남긴다. 공식은 한 파일의 순수 함수로 두고 월드 없이 테스트한다. 비축은 계정 종류 두 개와 4b의 주화 장부에 추가하는 비축 열로 구현한다.
+**구조:** 새 컴포넌트 `Credibility`가 국가별 주화 신뢰도·재정 신용도·순도·재정 이력과 대륙별 표준 주화·주화 품질·통화 신뢰·카운터를 담는다. 매년 하는 단계는 4b의 `CoinageSystem` 안에서 명세 D0의 고정 순서로 실행한다. 작은 연말 시스템이 마지막 주에 재정 연말 기록을 남긴다. 공식은 한 파일의 순수 함수로 두고 월드 없이 테스트한다. 비축은 계정 종류 두 개와 4b의 주화 장부에 추가하는 비축 열로 구현한다.
 
 **기술 스택:** Rust (`engine/fes-sim`, `engine/fes-data`), 고정소수점 `Fx`, `stats/journal.rs`의 저널. 새 의존성은 없다.
 
@@ -93,7 +93,8 @@
 // economy/credibility.rs — 컴포넌트 키 "economy.credibility", 버전 1
 pub struct Credibility {
     // 국가 인덱스별
-    pub base: Vec<Fx>, pub bonus: Vec<Fx>,
+    pub base: Vec<Fx>, pub bonus: Vec<Fx>,   // 주화 신뢰도 (V1)
+    pub fiscal: Vec<Fx>,                     // 재정 신용도 (V1)
     pub fineness: Vec<i32>,            // 현재 주조 순도, 퍼밀
     pub deficit_years: Vec<i32>, pub sound_years: Vec<i32>, pub clean_years: Vec<i32>,
     pub recoining: Vec<u8>,
@@ -105,10 +106,11 @@ pub struct Credibility {
     // 대륙별
     pub standard_issuer: Vec<i32>, pub standard_fineness: Vec<i32>,
     pub quality: Vec<Fx>,
+    pub trust: Vec<Fx>,                // S3b, 환율용
     pub risk_markup: Vec<u8>,          // H5, 그해에는 고정
     pub start_supply: Vec<i64>, pub standard_minted: Vec<i64>, pub extra_pieces: Vec<i64>,
 }
-impl Credibility { pub fn of(&self, nation: usize) -> Fx; /* base + bonus */ }
+impl Credibility { pub fn coin(&self, nation: usize) -> Fx; /* base + bonus */ }
 
 // stats/account.rs — 비어 있는 다음 와이어 태그 두 개, 이 순서로
 Account::HouseholdHoard(i32 /*node*/)
@@ -137,7 +139,7 @@ pub ledger_hoarded: Vec<i64>   // 장부 행별; 유통 = ledger_coins − ledge
 
 ### 작업 1: 신뢰도, 가치 함수, 국채 가산 금리
 
-명세: V0–V5, V2a, T1.
+명세: V0–V6, V2a, T1.
 
 **파일:**
 - 생성: `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/fiscal_year.rs`
@@ -150,11 +152,11 @@ pub ledger_hoarded: Vec<i64>   // 장부 행별; 유통 = ledger_coins − ledge
 ```rust
 // credibility_math.rs
 pub fn fiscal_score(debt_ratio: Fx, deficit_years: i32, behind: bool) -> Fx;   // 지급 연체면 0 (V2a); 아니면 1 − ½·debt_ratio.min(1) − ½·deficit_years.min(4)/4
-pub fn base_target(score: Fx, fineness: i32, standard: i32) -> Fx;        // score × fineness/standard
+pub fn coin_target(fineness: i32, standard: i32) -> Fx;                   // fineness/standard; 재정 신용도의 목표는 fiscal_score
 pub fn step_base(base: Fx, target: Fx, rise: Fx, fall: Fx) -> Fx;         // 목표를 향해, 양쪽 방향 모두 상한이 있다
-pub fn bond_spread(credibility: Fx, spread: Fx) -> Fx;                    // (1 − credibility).max(0) × spread, 연 금리
+pub fn bond_spread(fiscal: Fx, spread: Fx) -> Fx;                         // (1 − fiscal).max(0) × spread, 연 금리
 // coinage.rs — 4b의 상수를 대체한다
-pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> Fx; // fineness/standard × credibility; 발행국 −1 → fineness/standard
+pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> Fx; // fineness/standard × 주화 신뢰도; 발행국 −1 → fineness/standard
 // fiscal_year.rs — id "economy.fiscal_year_end", SimPhase::Finance, 지갑에서 지급하는 모든 시스템 뒤; 해의 마지막 주에 실행
 pub struct FiscalYearEndSystem;
 // credibility.rs
@@ -163,7 +165,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 - 연말 기록은 지갑의 초과분과 목표, 부채 비율(그 국가 국채의 액면 ÷ 한도, 한도가 0이면 0)을 저장한다. `update_credibility`는 `year_end_excess < 0`이면 `deficit_years`를 올리고, 아니면 0으로 되돌리고 `sound_years`를 올린다.
 - T1: `state_excess`(지갑 목표), `state_room`(부채 한도), 지출 하한은 지금 `coin_supply[continent]`를 읽는 곳에서 `Coinage::path_target[continent]`를 읽는다. 연말 기록은 `state_behind`에서 가져온 `behind_at_year_end`도 저장한다. V2a는 가산점을 0으로 만든다.
-- `service_bond`는 국채 행에만 `(state_bond_interest + bond_spread(발행국의 신뢰도)) × face / 52`를 발생시킨다.
+- `service_bond`는 국채 행에만 `(state_bond_interest + bond_spread(fiscal credit of the issuer)) × face / 52`를 발생시킨다.
 
 - [ ] **1단계: 실패하는 순수 테스트 작성** (`tests/credibility_math.rs`)
 
@@ -173,27 +175,29 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 #[test] fn score_mixes_debt_and_deficits()  { assert_eq!(fiscal_score(Fx::from_permille(900), 2, false), Fx::from_permille(300)); }
 #[test] fn deficits_beyond_four_count_as_four() { assert_eq!(fiscal_score(Fx::ZERO, 9, false), Fx::from_permille(500)); }
 #[test] fn a_nation_behind_scores_zero()    { assert_eq!(fiscal_score(Fx::ZERO, 0, true), Fx::ZERO); }
-#[test] fn target_scales_with_fineness()    { assert_eq!(base_target(Fx::ONE, 900, 1000), Fx::from_permille(900)); }
+#[test] fn target_scales_with_fineness()    { assert_eq!(coin_target(900, 1000), Fx::from_permille(900)); }
 #[test] fn base_falls_fast()                { assert_eq!(step_base(Fx::ONE, Fx::from_permille(270), Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(800)); }
 #[test] fn base_rises_slowly()              { assert_eq!(step_base(Fx::from_permille(500), Fx::ONE, Fx::from_permille(20), Fx::from_permille(200)), Fx::from_permille(520)); }
 #[test] fn base_stops_at_the_target()       { assert_eq!(step_base(Fx::from_permille(990), Fx::ONE, Fx::from_permille(20), Fx::from_permille(200)), Fx::ONE); }
 #[test] fn spread_is_five_points_at_half()  { assert_eq!(bond_spread(Fx::from_permille(500), Fx::from_permille(100)), Fx::from_permille(50)); }
-#[test] fn bonus_gives_no_negative_spread() { assert_eq!(bond_spread(Fx::from_permille(1100), Fx::from_permille(100)), Fx::ZERO); }
+#[test] fn full_credit_pays_no_spread()     { assert_eq!(bond_spread(Fx::ONE, Fx::from_permille(100)), Fx::ZERO); }
 ```
 
 - [ ] **2단계:** 실행해 실패를 확인한다. `credibility_math.rs`를 구현하고 통과시킨다.
 - [ ] **3단계: 실패하는 월드 테스트 작성** (`tests/credibility_state.rs`)
 
 ```rust
-#[test] fn every_nation_starts_fully_credible()                 // base 1.0, bonus 0, fineness 1000
+#[test] fn every_nation_starts_fully_credible()                 // base 1.0, bonus 0, 재정 신용도 1.0, fineness 1000
 #[test] fn snapshot_is_taken_before_the_new_years_mint()        // 마지막 주에 지갑을 target − 10으로 설정: 새해의 조폐가 지갑을 채워도 새해가 지나면 deficit_years == 1
 #[test] fn deficit_run_resets_on_a_sound_year()
 #[test] fn clean_years_earn_the_bonus_up_to_a_tenth()           // 건전한 해 30년: bonus == min(30 × 5‰, 100‰)
 #[test] fn coin_value_is_fineness_times_credibility()           // fineness 900, base 0.8 → 0.72
-#[test] fn bond_interest_carries_the_spread()                   // face 5200, base 0.5: 주간 발생액 9 (4% + 5포인트)
+#[test] fn bond_interest_carries_the_spread()                   // face 5200, 재정 신용도 0.5: 주간 발생액 9 (4% + 5포인트)
 #[test] fn company_bonds_carry_no_spread()
 #[test] fn targets_follow_the_path_not_the_supply()             // 준비 단계에서 coin_supply를 10% 올려도 경로는 그대로: 모든 국가의 state_excess와 state_room은 불변
-#[test] fn missed_payment_zeroes_score_and_bonus()              // 연말에 state_behind: 목표 0, 기본값은 0.2 하락, 가산점 0
+#[test] fn missed_payment_zeroes_the_fiscal_score()             // 연말에 state_behind: 재정 신용도는 0.2 하락; 주화 신뢰도는 불변
+#[test] fn debt_alone_leaves_the_coin_at_full_value()           // 부채 비율 1.0, 적자 연도 4년, 순도 1000: 주화 신뢰도 1.0, coin_value 1.0, 재정 신용도는 1 미만
+#[test] fn debasement_alone_leaves_the_spread_at_zero()          // 순도 900, 부채 없음, 적자 없음: 재정 신용도 1.0, 주간 발생액은 평범한 4%
 #[test] fn credibility_is_saved_and_loaded()
 ```
 
@@ -201,7 +205,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 ### 작업 2: 표준 주화, 주화 품질, 환율
 
-명세: S1–S5.
+명세: S1–S5, S3b.
 
 **파일:**
 - 생성: `economy/standard_coin.rs`
@@ -216,10 +220,11 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 pub fn quality(rows: &[(i64 /*circulating*/, Fx /*value*/)]) -> Fx;   // 가중 평균; 유통 주화가 없으면 Fx::ONE
 pub fn premium(value: Fx, quality: Fx) -> Fx;                          // (value / quality).max(Fx::ONE)
 // standard_coin.rs
-pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3와 H5의 위험 가산 표시; 그해의 마지막 주조 단계 (S3a); StandardCoinChanged를 공표한다
+pub fn refresh_standard(world: &mut WorldState, config: &SimulationConfig); // S1, S2, S3, S3b와 H5의 위험 가산 표시; 그해의 마지막 주조 단계 (S3a); StandardCoinChanged를 공표한다
 pub struct StandardCoinChanged { pub continent: i32, pub issuer: i32, pub fineness: i32, pub year: i32 }
 // currency.rs
-pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // 유효 지수 = price_index / quality; 환율 = average(유효 지수) / 유효 지수
+pub fn trust(rows: &[(i64 /*유통*/, Fx /*발행국의 주화 신뢰도*/)]) -> Fx;   // credibility_math.rs; 가중 평균, Fx::ONE로 상한; 유통 주화가 없으면 Fx::ONE
+pub fn update_rates(state: &mut CurrencyState, trust: &[Fx]);          // 유효 지수 = price_index / trust; 환율 = average(유효 지수) / 유효 지수
 ```
 
 - [ ] **1단계: 실패하는 테스트 작성**
@@ -231,8 +236,10 @@ pub fn update_rates(state: &mut CurrencyState, quality: &[Fx]);        // 유효
 #[test] fn standard_starts_at_the_lowest_numbered_nation()
 #[test] fn standard_needs_a_minimum_share()         // 가치 1.1에 유통 주화의 4%인 행은 선택되지 않는다
 #[test] fn standard_changes_only_past_the_margin()  // 경쟁 행의 가치가 40‰ 높으면 변화 없음; 60‰ 높으면 변화와 이벤트
-#[test] fn quality_weakens_the_exchange_rate()      // 대륙 둘, 물가지수 둘 다 1.0, 주화 품질 1.0과 0.8 → 환율 1.125와 0.9
-#[test] fn full_quality_leaves_rates_as_before()    // 주화 품질이 모두 1.0이면 환율은 4c 이전 공식과 같다
+#[test] fn trust_is_the_weighted_credibility()     { /* (600, 1.0), (400, 0.5) → 0.8; (100, 1.1) → 1.0 */ }
+#[test] fn lost_trust_weakens_the_exchange_rate()   // 대륙 둘, 물가지수 둘 다 1.0, 통화 신뢰 1.0과 0.8 → 환율 1.125와 0.9
+#[test] fn fineness_alone_does_not_move_the_rate()  // 순도 900인 행인데 발행국의 주화 신뢰도는 1.0, 주화 수 같음: 환율 불변
+#[test] fn full_trust_leaves_rates_as_before()      // 통화 신뢰가 모두 1.0이면 환율은 4c 이전 공식과 같다
 #[test] fn nationless_continent_has_quality_one()
 #[test] fn standard_and_quality_hold_for_the_year() // 한 해 중간에 행의 비축 수가 바뀌어도 이들은 움직이지 않는다
 ```
@@ -336,7 +343,7 @@ pub fn press_nation(sim: &mut Simulation, nation: usize);     // 테스트 준�
 #[test] fn remint_leaves_other_nations_rows_alone()
 #[test] fn supply_passes_the_path_only_by_extra_pieces()     // 몰린 국가 하나로 10년: 매년 assert_supply_accounts
 #[test] fn nobody_mints_standard_coin_over_the_path()        // 공급량 > 목표인 동안: standard_minted 불변, 모든 국가의 비축 금속은 채굴한 만큼 늘어난다
-#[test] fn debasement_drops_the_bonus_and_then_the_base()    // 가산점 0.1, 기본값 1.0 → 단계 후: 가산점 0, 기본값 0.8 또는 목표가 더 높으면 목표
+#[test] fn debasement_drops_the_bonus_and_then_the_base()    // 가산점 0.1, 기본값 1.0, 900으로 한 단계: 가산점은 즉시 0; 기본값은 다음 새해에 0.9; 재정 신용도는 그 단계 자체로는 불변
 ```
 
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문과 벤치를 돌리고, 보고한다(몰린 국가 스크립트로 `coinage_report` 포함). 커밋한다.
@@ -433,7 +440,7 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 #[test] fn recoinage_changes_no_wallet_and_no_supply()       // 단계 전후로 모든 계정 잔액과 coin_supply가 같다
 #[test] fn metal_identity_holds_through_a_recoinage()         // 4b assert_metal_identity
 #[test] fn short_bullion_spreads_the_recoinage_over_years()
-#[test] fn completion_restores_credibility_to_seven_tenths()  // 기본값 0.4 → 0.7; 기본값 0.8은 그대로; clean_years 0
+#[test] fn completion_restores_coin_credibility_to_seven_tenths()  // 기본값 0.4 → 0.7; 기본값 0.8은 그대로; clean_years 0
 #[test] fn deficit_pauses_the_recoinage()
 #[test] fn players_hoard_follows_the_recoinage()              // (nation, 900)의 보유분이 같은 수로 (nation, 1000)이 되고 팔 수 있다
 #[test] fn pressed_then_sound_nation_goes_full_circle()       // 명세 7절의 스크립트: Debased → 지갑 이득 → 기본값 하락 → 가계 비축 → StandardCoinChanged → RecoinageStarted → RecoinageCompleted, 이 순서로
@@ -454,7 +461,7 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
   - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`를 기존 종류 뒤에 덧붙여 저장된 번호의 의미가 유지되게 한다. 감정: 부정, 긍정, 긍정, 중립, 부정, 긍정. `Article`에 `nation: Option<i32>`를 추가한다. 이 여섯 종류는 값을 채우고(표준 주화 변경은 발행국), 다른 종류는 `None`으로 둔다.
   - `CredibilityView { nations: Vec<NationCredibility>, continents: Vec<ContinentMoney>, player_hoards: Vec<HoardRow> }`에 명세 6절의 수치를 담는다. `HoardRow`는 주화 수, 그해의 웃돈, 그 웃돈으로 계산한 가치를 담는다.
   - 매년 공표: 명세 6절의 국가별·대륙별 수치.
-  - `coinage_report`는 작업 0에서 0으로 둔 열을 채운다. 신뢰도, 순도, 추가 주화, 비축, 표준 주화, 주화 품질.
+  - `coinage_report`는 작업 0에서 0으로 둔 열을 채운다. 주화 신뢰도, 재정 신용도, 순도, 추가 주화, 비축, 표준 주화, 주화 품질.
 
 - [ ] **1단계:** 실패하는 테스트: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `view_round_trips_through_serde`.
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 웹 타입 검사(`web/`에서 `npm run typecheck`)를 포함한 관문을 돌리고, 보고한다. 커밋한다.

@@ -2,12 +2,72 @@
 
 use super::{CarriageAssignment, CarriageProgress, CarriageTerms, SettlementStatus};
 use crate::agents::cargo::{CargoCapacity, CargoLot};
+use crate::agents::ContractTable;
 use crate::stats::Account;
+use crate::world::{RoadDistances, RouteTable};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub mod dispatch;
 pub mod settlement;
+
+/// The signed and in-transit weight unavailable to an aggregate row this week.
+pub(crate) fn aggregate_commitments(
+    contracts: &ContractTable,
+    good_weights: &[i32],
+) -> BTreeMap<i32, i64> {
+    let mut commitments = BTreeMap::new();
+    for shipment in contracts.intermediation.shipments.values() {
+        add_weight(
+            &mut commitments,
+            shipment.carrying_row,
+            shipment.reserved_capacity,
+        );
+    }
+    for &id in contracts.aggregate_carriage.keys() {
+        let terms = &contracts.intermediation.carriage[&id];
+        if !contracts.carriage_progress[&id].departed && terms.status != SettlementStatus::Closed {
+            let assignment = &contracts.detailed_carriage[&id];
+            let weight =
+                i64::from(terms.signed_units) * i64::from(good_weights[assignment.good as usize]);
+            add_weight(&mut commitments, assignment.row, weight);
+        }
+    }
+    commitments
+}
+
+fn add_weight(commitments: &mut BTreeMap<i32, i64>, row: i32, weight: i64) {
+    let reserved = commitments.entry(row).or_insert(0);
+    *reserved = reserved.saturating_add(weight.max(0));
+}
+
+/// A route followed by an aggregate shipment. The same path determines arrival and raid exposure.
+pub(crate) struct AggregateRoute {
+    pub roads: Vec<i32>,
+    pub weeks: i32,
+}
+
+impl AggregateRoute {
+    pub(crate) fn between(
+        distances: &RoadDistances,
+        routes: &RouteTable,
+        mut origin: i32,
+        destination: i32,
+    ) -> Option<Self> {
+        let weeks = distances.turns(origin, destination)?.max(1);
+        let mut roads = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        while origin != destination {
+            if !seen.insert(origin) {
+                return None;
+            }
+            let road = distances.next_hop(routes, origin, destination)?;
+            roads.push(road);
+            origin = routes.to[road as usize];
+        }
+        Some(Self { roads, weeks })
+    }
+}
 
 /// The dispatch currently attributed to shared row costs.
 pub(crate) fn dispatch_evidence(id: i32, progress: &CarriageProgress) -> Option<(i32, i32)> {

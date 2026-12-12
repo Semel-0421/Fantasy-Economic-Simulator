@@ -1,5 +1,5 @@
 //! Sign a preagreed detailed carriage shipment and load the shipper's original stock.
-use super::{carriage_destination, room_for_carriage};
+use super::{aggregate_commitments, carriage_destination, room_for_carriage, AggregateRoute};
 use crate::agents::cargo::{
     guild_hall_of, merchant_holder, warehouse_holder, CargoCapacity, PLAYER_CART,
 };
@@ -7,8 +7,8 @@ use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::{
-    CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow, RiskTerms,
-    SettlementStatus,
+    AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow,
+    RiskTerms, SettlementStatus,
 };
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::requests::RequestBoard;
@@ -18,7 +18,7 @@ use crate::agents::{
 };
 use crate::economy::MarketStore;
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{node_currency, NodeTable, RoadDistances, WorldState};
+use crate::world::{node_currency, NodeTable, RoadDistances, RouteTable, WorldState};
 use crate::{SimContext, SimError};
 use fes_core::{Fx, SimDetail};
 
@@ -42,7 +42,16 @@ pub struct DetailedOrder {
 /// Sign and fund an order, leaving its original stock in the carrier row's custody.
 /// The actual dispatch validates that row's licences and retains the signed obligation.
 pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, SimError> {
-    let signing = preflight(ctx, &order)?;
+    sign(ctx, order, false)
+}
+
+/// Reserve signed stock at the origin for an aggregate dispatch and deposit its freight.
+pub fn sign_aggregate(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, SimError> {
+    sign(ctx, order, true)
+}
+
+fn sign(ctx: &mut SimContext, order: DetailedOrder, aggregate: bool) -> Result<i32, SimError> {
+    let signing = preflight(ctx, &order, aggregate)?;
     let table = ctx.world.get_mut::<ContractTable>();
     let state = &mut table.intermediation;
     let id = state.allocate_contract_id();
@@ -62,7 +71,11 @@ pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, 
             shipper: order.shipper,
             carrier: Account::Group(order.carrier),
             owner: order.shipper,
-            custodian: Account::Merchant(order.row),
+            custodian: if aggregate {
+                order.shipper
+            } else {
+                Account::Merchant(order.row)
+            },
             lot: id,
             signed_units: order.units,
             delivered_units: 0,
@@ -74,7 +87,7 @@ pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, 
             unit_price: order.unit_price,
             freight: order.freight,
             currency: signing.currency,
-            risk: order.risk,
+            risk: order.risk.clone(),
             replacement: None,
             penalty: 0,
             status: SettlementStatus::Open,
@@ -96,7 +109,36 @@ pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, 
         id,
         CarriageProgress::new(order.intake, id, replacement_dispatch),
     );
+    let holder = if aggregate {
+        table.aggregate_carriage.insert(
+            id,
+            AggregateCarriage {
+                source_holder: order.source_holder,
+                origin: signing.source,
+                replacement_ready: None,
+            },
+        );
+        order.source_holder
+    } else {
+        merchant_holder(order.row)
+    };
+    fund_and_stage(
+        ctx,
+        &order,
+        id,
+        holder,
+        (!aggregate).then_some(signing.source),
+    );
+    Ok(id)
+}
 
+fn fund_and_stage(
+    ctx: &mut SimContext,
+    order: &DetailedOrder,
+    id: i32,
+    holder: i32,
+    loading_node: Option<i32>,
+) {
     let start = ctx.world.journal.records().len();
     let deposit = transfer(
         &mut ctx.world,
@@ -113,14 +155,13 @@ pub fn sign_detailed(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32, 
     for lot in
         cargo.take_available_title(order.source_holder, order.good, order.shipper, order.units)
     {
+        let titled = lot.with_carriage_title(order.shipper, id, false);
         cargo.add_lot(
-            merchant_holder(order.row),
+            holder,
             order.good,
-            lot.with_carriage_title(order.shipper, id, false)
-                .with_loading_node(signing.source),
+            loading_node.map_or(titled, |node| titled.with_loading_node(node)),
         );
     }
-    Ok(id)
 }
 
 struct Signing {
@@ -131,7 +172,11 @@ struct Signing {
     replacement_deadline: i32,
 }
 
-fn preflight(ctx: &SimContext, order: &DetailedOrder) -> Result<Signing, SimError> {
+fn preflight(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+) -> Result<Signing, SimError> {
     if order.units <= 0
         || order.unit_price < 0
         || order.freight < 0
@@ -145,18 +190,14 @@ fn preflight(ctx: &SimContext, order: &DetailedOrder) -> Result<Signing, SimErro
         ));
     }
     let world = &ctx.world;
-    let source = carrier_source(ctx, order.row, order.carrier)?;
+    let source = carrier_source(ctx, order.row, order.carrier, aggregate)?;
 
     validate_intake(ctx, order.destination, order.good, order.intake)?;
     let nodes = ctx.services.get::<NodeTable>();
     if (source as usize) >= nodes.count() || source == order.destination {
         return Err(invalid("invalid loading node for the carriage route"));
     }
-    let travel = ctx
-        .services
-        .get::<RoadDistances>()
-        .turns(source, order.destination)
-        .filter(|&weeks| weeks > 0)
+    let travel = carriage_weeks(ctx, source, order.destination, aggregate)
         .ok_or_else(|| invalid("no carriage route to the intake"))?;
     let deadline = ctx
         .turn()
@@ -176,7 +217,12 @@ fn preflight(ctx: &SimContext, order: &DetailedOrder) -> Result<Signing, SimErro
             "shipper does not have the available stock at the source",
         ));
     }
-    if detailed_load_room(ctx, order.row, order.destination, order.good) < order.units {
+    let room = if aggregate {
+        aggregate_load_room(ctx, order)
+    } else {
+        detailed_load_room(ctx, order.row, order.destination, order.good)
+    };
+    if room < order.units {
         return Err(invalid(
             "shared carrying row has insufficient room or another destination",
         ));
@@ -215,7 +261,26 @@ fn preflight(ctx: &SimContext, order: &DetailedOrder) -> Result<Signing, SimErro
     })
 }
 
-fn carrier_source(ctx: &SimContext, row: i32, carrier: i32) -> Result<i32, SimError> {
+fn carriage_weeks(ctx: &SimContext, source: i32, destination: i32, aggregate: bool) -> Option<i32> {
+    let roads = ctx.services.get::<RoadDistances>();
+    if aggregate {
+        return AggregateRoute::between(
+            roads,
+            ctx.services.get::<RouteTable>(),
+            source,
+            destination,
+        )
+        .map(|route| route.weeks);
+    }
+    roads.turns(source, destination).filter(|&weeks| weeks > 0)
+}
+
+fn carrier_source(
+    ctx: &SimContext,
+    row: i32,
+    carrier: i32,
+    aggregate: bool,
+) -> Result<i32, SimError> {
     let world = &ctx.world;
     let agents = world.get::<AgentTable>();
     let at = row as usize;
@@ -227,9 +292,10 @@ fn carrier_source(ctx: &SimContext, row: i32, carrier: i32) -> Result<i32, SimEr
     let detail = &ctx.services.get::<LodState>().detail;
     if agents.mode[at] != MODE_AUTOMATED
         || agents.destination[at] >= 0
-        || ![source, agents.home[at]]
-            .into_iter()
-            .any(|node| detail.get(node as usize) == Some(&(SimDetail::Detailed as u8)))
+        || aggregate
+            == [source, agents.home[at]]
+                .into_iter()
+                .any(|node| detail.get(node as usize) == Some(&(SimDetail::Detailed as u8)))
         || !matches!(
             world.get::<GroupTable>().kind.get(carrier as usize),
             Some(&(KIND_TRADING_COMPANY | KIND_CARRIER))
@@ -244,11 +310,56 @@ fn carrier_source(ctx: &SimContext, row: i32, carrier: i32) -> Result<i32, SimEr
         let terms = &table.intermediation.carriage[&id];
         assignment.row == row
             && terms.status != SettlementStatus::Closed
-            && terms.carrier != Account::Group(carrier)
+            && (terms.carrier != Account::Group(carrier)
+                || table.aggregate_carriage.contains_key(&id) != aggregate)
     }) {
         return Err(invalid("carrying row is committed to another carrier"));
     }
     Ok(source)
+}
+
+fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
+    let world = &ctx.world;
+    let agents = world.get::<AgentTable>();
+    let markets = world.get::<MarketStore>();
+    let table = world.get::<ContractTable>();
+    let row = order.row as usize;
+    let commitments = aggregate_commitments(table, &markets.good_weight);
+    let reserved = commitments.get(&order.row).copied().unwrap_or(0);
+    let config = &ctx.services.database.config;
+    let traits = MerchantTraitTable::new(config);
+    let capacity =
+        config.merchant_vehicle_capacity[agents.vehicle[row] as usize].mul_int(Fx::mul_int_raw(
+            config.merchant_max_weight[agents.scale[row] as usize],
+            traits.capacity_raw[agents.trait_id[row] as usize],
+        ));
+    let good = order.good as usize;
+    let unit = i64::from(markets.good_weight[good]);
+    let cargo = world.get::<CargoTable>();
+    let holder = merchant_holder(order.row);
+    let own_weight: i64 = cargo
+        .collect_owned(holder)
+        .into_iter()
+        .map(|(good, units)| i64::from(markets.good_weight[good as usize]) * i64::from(units))
+        .sum();
+    let free = capacity
+        .saturating_sub(reserved)
+        .saturating_sub(own_weight)
+        .max(0);
+    let pending: i64 = table
+        .aggregate_carriage
+        .keys()
+        .filter(|&&id| {
+            let assignment = &table.detailed_carriage[&id];
+            assignment.row == order.row
+                && assignment.good == order.good
+                && !table.carriage_progress[&id].departed
+                && table.intermediation.carriage[&id].status != SettlementStatus::Closed
+        })
+        .map(|&id| i64::from(table.intermediation.carriage[&id].signed_units))
+        .sum();
+    let quantity_room = (i64::from(cargo.quantity_room(holder, order.good)) - pending).max(0);
+    quantity_room.min(if unit > 0 { free / unit } else { quantity_room }) as i32
 }
 
 pub(crate) fn validate_intake(
@@ -389,7 +500,7 @@ pub fn load_own_detailed(
     Ok(())
 }
 
-fn holder_node(world: &WorldState, holder: i32) -> Option<i32> {
+pub(crate) fn holder_node(world: &WorldState, holder: i32) -> Option<i32> {
     if holder == PLAYER_CART {
         let player = world.get::<PlayerState>();
         return (!player.is_travelling()).then_some(player.node);

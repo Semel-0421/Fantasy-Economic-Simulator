@@ -3,6 +3,7 @@ use crate::agents::cargo::{CargoCapacity, CargoLot};
 use crate::agents::intermediation::carriage::settlement::{
     choose_replacement, freight_share, ReplacementQuote, ReplacementTerms,
 };
+use crate::agents::intermediation::carriage::AggregateRoute;
 use crate::agents::intermediation::{LossCause, Replacement, SettlementStatus};
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::stats::{Account, GoodsRecord, TransferKind};
@@ -47,13 +48,13 @@ impl DetailedJob<'_> {
         }
         let destination = self.s.carriage_assignments[&id].destination;
         if destination == node {
-            let accepted = self.accept_freight(row, id);
+            let accepted = self.accept_freight(id);
             self.settle_carriage_week(id, accepted);
         }
         Some(destination)
     }
 
-    pub(super) fn select_replacement(
+    pub(in crate::agents::merchants) fn select_replacement(
         &self,
         row: usize,
         id: i32,
@@ -71,13 +72,20 @@ impl DetailedJob<'_> {
         } else {
             terms.carrier
         };
-        if self.replacement_room(row, assignment.good) < units {
+        let aggregate = self.s.aggregate_carriage.contains_key(&id);
+        let room = if aggregate {
+            self.aggregate_replacement_room(row, assignment.good)
+        } else {
+            self.replacement_room(row, assignment.good)
+        };
+        if room < units {
             return None;
         }
-        let held = self
-            .carriage_ids(row)
-            .into_iter()
-            .any(|other| self.original_held(other) > 0 || self.replacement_held(other) > 0);
+        let held = !aggregate
+            && self
+                .carriage_ids(row)
+                .into_iter()
+                .any(|other| self.original_held(other) > 0 || self.replacement_held(other) > 0);
         let reposition = if held {
             0
         } else {
@@ -88,6 +96,11 @@ impl DetailedJob<'_> {
             .into_iter()
             .chain(reachable.iter().copied())
             .filter_map(|(source, travel)| {
+                let travel = if aggregate && source != node {
+                    AggregateRoute::between(self.p.roads, self.p.routes, node, source)?.weeks
+                } else {
+                    travel
+                };
                 self.quote_replacement(
                     row,
                     payer,
@@ -147,8 +160,13 @@ impl DetailedJob<'_> {
         if !self.carriage_licence(row, source, assignment.destination, assignment.good) {
             return None;
         }
-        let arrival_turn =
-            reaches_source.checked_add(self.p.roads.turns(source, assignment.destination)?)?;
+        let travel = if self.s.aggregate_carriage.contains_key(&id) {
+            AggregateRoute::between(self.p.roads, self.p.routes, source, assignment.destination)?
+                .weeks
+        } else {
+            self.p.roads.turns(source, assignment.destination)?
+        };
+        let arrival_turn = reaches_source.checked_add(travel)?;
         if arrival_turn > self.s.carriage_terms[&id].replacement_deadline_turn {
             return None;
         }
@@ -190,7 +208,7 @@ impl DetailedJob<'_> {
             .min(i32::MAX - quantity)
     }
 
-    fn buy_replacement(
+    pub(in crate::agents::merchants) fn buy_replacement(
         &mut self,
         row: usize,
         id: i32,

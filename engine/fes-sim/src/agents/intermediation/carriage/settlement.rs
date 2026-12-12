@@ -10,6 +10,21 @@ pub fn freight_share(deposit: i64, eligible: i32, signed: i32) -> i64 {
     (i128::from(deposit) * i128::from(eligible) / i128::from(signed)) as i64
 }
 
+/// Exact fixed-cost component of an aggregate quote, as a numerator and denominator.
+/// The utilization fraction must already include the V45 floor or the opening observation.
+pub fn aggregate_fixed_cost(
+    weekly_wage: i64,
+    weekly_upkeep: i64,
+    travel_weeks: i32,
+    (utilized, available): (i64, i64),
+) -> (i128, i64) {
+    assert!(weekly_wage >= 0 && weekly_upkeep >= 0 && travel_weeks >= 0);
+    assert!(0 < utilized && utilized <= available);
+    let wage = i128::from(weekly_wage) * i128::from(available);
+    let upkeep = i128::from(weekly_upkeep) * i128::from(utilized);
+    ((wage + upkeep) * i128::from(travel_weeks), utilized)
+}
+
 /// The cumulative capped penalty for an original or replacement leg.
 /// Pass the cause of the underlying shortfall. V43 exempts both raid legs.
 pub fn delay_penalty(freight: i64, weekly_permille: i32, late_weeks: i32, cause: LossCause) -> i64 {

@@ -167,7 +167,11 @@ impl WorldState {
                     .deadline_value
                     .as_ref()
                     .is_some_and(|value| value.currency as usize >= currencies)
-        }) {
+        }) || table
+            .aggregate_carriage
+            .values()
+            .any(|load| load.origin as usize >= nodes)
+        {
             return Err(SimError::Invalid(
                 "invalid detailed carriage assignment".into(),
             ));

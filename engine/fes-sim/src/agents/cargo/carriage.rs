@@ -17,6 +17,11 @@ impl CargoLot {
         self
     }
 
+    pub(crate) fn with_dispatch_node(mut self, node: i32) -> Self {
+        self.origin = Some(CargoOrigin::Dispatched(node));
+        self
+    }
+
     /// Keep the cargo owner's title and cost after handover.
     pub(crate) fn with_delivery_title(mut self, owner: Account) -> Self {
         assert!(legal_title(owner));

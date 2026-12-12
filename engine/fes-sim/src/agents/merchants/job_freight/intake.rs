@@ -4,11 +4,11 @@ use crate::agents::intermediation::{CarriageAssignment, CarriageIntake};
 use crate::stats::Account;
 
 impl DetailedJob<'_> {
-    pub(super) fn original_held(&self, id: i32) -> i32 {
+    pub(in crate::agents::merchants) fn original_held(&self, id: i32) -> i32 {
         self.held_on_leg(id, false)
     }
 
-    pub(super) fn replacement_held(&self, id: i32) -> i32 {
+    pub(in crate::agents::merchants) fn replacement_held(&self, id: i32) -> i32 {
         self.held_on_leg(id, true)
     }
 
@@ -37,7 +37,7 @@ impl DetailedJob<'_> {
         None
     }
 
-    pub(super) fn accept_freight(&mut self, row: usize, id: i32) -> (i32, i32) {
+    pub(in crate::agents::merchants) fn accept_freight(&mut self, id: i32) -> (i32, i32) {
         let Some(cargo) = self.carriage_cargo_row(id) else {
             return (0, 0);
         };
@@ -56,7 +56,7 @@ impl DetailedJob<'_> {
             units,
         );
         let owner = self.s.carriage_terms[&id].owner;
-        let destination = self.s.node[row];
+        let destination = assignment.destination;
         let mut original = 0;
         let mut replacement = 0;
         for lot in lots {

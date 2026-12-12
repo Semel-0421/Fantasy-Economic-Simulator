@@ -209,10 +209,10 @@ fn pay_current_carriage_wage(
         return None;
     };
     let table = world.get::<ContractTable>();
-    if table.carriage_progress.is_empty() || world.get::<AgentTable>().destination[row as usize] < 0
-    {
+    if table.carriage_progress.is_empty() {
         return None;
     }
+    let detailed_travel = world.get::<AgentTable>().destination[row as usize] >= 0;
     let links: Vec<_> = table
         .carriage_progress
         .iter()
@@ -222,7 +222,26 @@ fn pay_current_carriage_wage(
                 && terms.carrier == debt.debtor
                 && terms.status != SettlementStatus::Closed
         })
-        .filter_map(|(&id, progress)| carriage::dispatch_evidence(id, progress))
+        .filter_map(|(&id, progress)| {
+            let link = carriage::dispatch_evidence(id, progress)?;
+            let traveling = table
+                .aggregate_carriage
+                .get(&id)
+                .map_or(detailed_travel, |load| {
+                    table
+                        .intermediation
+                        .shipments
+                        .get(&link.1)
+                        .is_some_and(|shipment| {
+                            (shipment.dispatch_turn..shipment.arrival_turn)
+                                .contains(&debt.accrual_turn)
+                        })
+                        || load
+                            .replacement_ready
+                            .is_some_and(|ready| debt.accrual_turn < ready)
+                });
+            traveling.then_some(link)
+        })
         .collect();
     if links.is_empty() {
         return None;

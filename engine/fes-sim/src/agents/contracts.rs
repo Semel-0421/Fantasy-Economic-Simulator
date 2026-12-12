@@ -2,8 +2,8 @@
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
 use super::intermediation::{
-    read_count, CarriageAssignment, CarriageProgress, IntermediationState, SettlementStatus,
-    SupplyTerms,
+    read_count, AggregateCarriage, CarriageAssignment, CarriageProgress, IntermediationState,
+    SettlementStatus, SupplyTerms,
 };
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 const TITLE_VERSION: i32 = 4;
 const DETAILED_VERSION: i32 = 5;
+const AGGREGATE_VERSION: i32 = 6;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub struct ContractTable {
     pub detailed_carriage: BTreeMap<i32, CarriageAssignment>,
     /// Executable carriage consignments. Older detailed assignments can lack this extension.
     pub carriage_progress: BTreeMap<i32, CarriageProgress>,
+    /// Signed aggregate consignments share the carriage terms and have independent routes.
+    pub aggregate_carriage: BTreeMap<i32, AggregateCarriage>,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -99,7 +102,7 @@ impl ContractTable {
         writer
             .write_i32(i32::try_from(titles.len()).expect("saved title count"))
             .unwrap();
-        let detailed = self.version() == DETAILED_VERSION;
+        let detailed = self.version() >= DETAILED_VERSION;
         for title in titles {
             title.write(writer);
             if detailed {
@@ -116,6 +119,9 @@ impl ContractTable {
             if !self.carriage_progress.is_empty() {
                 CarriageProgress::write_all(&self.carriage_progress, writer);
             }
+            if !self.aggregate_carriage.is_empty() {
+                AggregateCarriage::write_all(&self.aggregate_carriage, writer);
+            }
         }
     }
 
@@ -126,7 +132,7 @@ impl ContractTable {
         (0..read_count(reader)?)
             .map(|_| {
                 let mut lot = TitledCargoLot::read(reader)?;
-                if version == DETAILED_VERSION {
+                if version >= DETAILED_VERSION {
                     lot.replacement = match reader.read_u8()? {
                         0 => false,
                         1 => true,
@@ -158,6 +164,7 @@ impl ContractTable {
                 return false;
             }
             if terms.status != SettlementStatus::Closed
+                && !self.aggregate_carriage.contains_key(&id)
                 && active_destinations
                     .insert(assignment.row, assignment.destination)
                     .is_some_and(|old| old != assignment.destination)
@@ -166,6 +173,7 @@ impl ContractTable {
             }
         }
         self.valid_carriage_progress()
+            && self.valid_aggregate_shipments()
             && self
                 .loaded_titles
                 .iter()
@@ -174,7 +182,12 @@ impl ContractTable {
 
     fn valid_carriage_progress(&self) -> bool {
         let mut dispatches = std::collections::BTreeSet::new();
-        self.carriage_progress.iter().all(|(&id, progress)| {
+        self.aggregate_carriage.iter().all(|(&id, shipment)| {
+            shipment.origin >= 0
+                && shipment.source_holder >= 0
+                && shipment.replacement_ready.is_none_or(|turn| turn >= 0)
+                && self.carriage_progress.contains_key(&id)
+        }) && self.carriage_progress.iter().all(|(&id, progress)| {
             self.detailed_carriage.contains_key(&id)
                 && [progress.dispatch, progress.replacement_dispatch]
                     .into_iter()
@@ -217,9 +230,45 @@ impl ContractTable {
         } else {
             Some(terms.owner)
         };
-        lot.holder.checked_sub(merchant_holder(0)) == Some(assignment.row)
-            && lot.good == assignment.good
-            && Some(lot.owner) == owner
+        let source = self
+            .aggregate_carriage
+            .get(&id)
+            .filter(|_| !lot.replacement && !self.carriage_progress[&id].departed)
+            .map(|load| load.source_holder);
+        let correct_holder = source.map_or_else(
+            || lot.holder.checked_sub(merchant_holder(0)) == Some(assignment.row),
+            |source| lot.holder == source,
+        );
+        correct_holder && lot.good == assignment.good && Some(lot.owner) == owner
+    }
+
+    fn valid_aggregate_shipments(&self) -> bool {
+        self.intermediation
+            .shipments
+            .iter()
+            .all(|(&dispatch, shipment)| {
+                let id = shipment.contract;
+                if !self.aggregate_carriage.contains_key(&id) {
+                    return true;
+                }
+                let progress = &self.carriage_progress[&id];
+                let terms = &self.intermediation.carriage[&id];
+                let owner = if dispatch == progress.dispatch && progress.departed {
+                    Some(terms.owner)
+                } else if dispatch == progress.replacement_dispatch && progress.replacement_departed
+                {
+                    terms.replacement.as_ref().map(|extra| extra.owner)
+                } else {
+                    None
+                };
+                Some(shipment.owner) == owner
+                    && shipment.lot == terms.lot
+                    && shipment.carrying_row == self.detailed_carriage[&id].row
+                    && shipment.dispatch_turn < shipment.arrival_turn
+                    && shipment.units >= 0
+                    && shipment.loss_applied >= 0
+                    && (0..=shipment.weight).contains(&shipment.reserved_capacity)
+            })
     }
 }
 
@@ -229,7 +278,9 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if self.detailed_carriage.is_empty() {
+        if !self.aggregate_carriage.is_empty() {
+            AGGREGATE_VERSION
+        } else if self.detailed_carriage.is_empty() {
             TITLE_VERSION
         } else {
             DETAILED_VERSION
@@ -241,7 +292,7 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=DETAILED_VERSION).contains(&version) {
+        if !(1..=AGGREGATE_VERSION).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
@@ -249,12 +300,16 @@ impl Component for ContractTable {
         if version >= TITLE_VERSION {
             table.intermediation = IntermediationState::read_extension(reader, table.count())?;
             table.loaded_titles = Self::read_titles(reader, version)?;
-            if version == DETAILED_VERSION {
+            if version >= DETAILED_VERSION {
                 table.detailed_carriage = CarriageAssignment::read_all(reader)?;
                 table.carriage_progress = Self::read_progress(reader)?;
             }
+            if version == AGGREGATE_VERSION {
+                table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
+            }
             if reader.remaining() != 0
-                || (version == DETAILED_VERSION
+                || (version == AGGREGATE_VERSION && table.aggregate_carriage.is_empty())
+                || (version >= DETAILED_VERSION
                     && (table.detailed_carriage.is_empty() || !table.valid_assignments()))
                 || table
                     .loaded_titles

@@ -7,14 +7,18 @@ use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::carriage::aggregate_commitments;
 use crate::agents::{
-    BankState, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState, PurseState,
+    BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
+    PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::world::{NodeTable, NodeTolls, RouteTable};
 use fes_core::{Fx, SimDetail};
 use std::mem::take;
+
+mod carriage;
 
 /// Per node: the pooled capacity of its idle groups and their averaged traits; per route: the
 /// weight still to move this week.
@@ -62,6 +66,10 @@ impl Pool {
         self.carriers.clear();
         self.carriers.resize_with(nodes, Vec::new);
         let agents = ctx.world.get::<AgentTable>();
+        let commitments = aggregate_commitments(
+            ctx.world.get::<ContractTable>(),
+            &ctx.world.get::<MarketStore>().good_weight,
+        );
         let detail = &ctx.services.get::<LodState>().detail;
         let detailed = |n: i32| detail[n as usize] == SimDetail::Detailed as u8;
         let max_weight = &ctx.services.database.config.merchant_max_weight;
@@ -83,7 +91,12 @@ impl Pool {
                 max_weight[usize::from(agents.scale[a])],
                 traits.capacity_raw[t],
             );
-            let capacity = Fx::mul_int_raw(base, statics.vehicle_capacity[v]);
+            let reserved = commitments.get(&(a as i32)).copied().unwrap_or(0);
+            let capacity =
+                Fx::mul_int_raw(base, statics.vehicle_capacity[v]).saturating_sub(reserved);
+            if reserved > 0 && capacity <= 0 {
+                continue;
+            }
             self.vehicles[n] += statics.vehicle_capacity[v];
             if self.groups[n] == 0 {
                 self.vehicle_cost[n] = 0;

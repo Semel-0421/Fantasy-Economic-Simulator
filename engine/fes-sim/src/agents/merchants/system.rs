@@ -324,6 +324,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         route_base_fee: &routes.base_fee,
         route_cost_raw: &caches.route_cost,
         route_danger_raw: &caches.route_danger,
+        route_expected_loss: &caches.route_expected_loss,
         cell_start: &markets.market_cell_start,
         cell_count: &markets.market_cell_count,
         cell_good: &markets.cell_good,
@@ -455,3 +456,5 @@ fn groups_of<'a>(
 
 #[cfg(test)]
 mod carriage_tests;
+#[cfg(test)]
+mod custody_transit_tests;

@@ -1,0 +1,739 @@
+use super::*;
+use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::Shipment;
+use crate::agents::ContractTable;
+use crate::stats::Account;
+use crate::{SimClock, SimulationBuilder};
+use fes_core::{testing::flat_free_data_dir, Fx, SimDetail};
+use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+#[test]
+fn outstanding_shipments_reserve_capacity_in_consecutive_weeks() {
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.lod_mode = 2;
+    let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let ctx = sim.context_mut();
+    ctx.services
+        .get_mut::<LodState>()
+        .detail
+        .fill(SimDetail::Aggregate as u8);
+    let agents = ctx.world.get::<AgentTable>();
+    let row = (0..agents.count())
+        .find(|&row| agents.destination[row] < 0 && agents.mode[row] == MODE_AUTOMATED)
+        .unwrap();
+    let node = agents.node[row] as usize;
+    let statics = Statics::new(ctx);
+    let traits = MerchantTraitTable::new(&ctx.services.database.config);
+    let mut pool = Pool::default();
+    let row_capacity = |pool: &Pool| {
+        pool.carriers[node]
+            .iter()
+            .find(|&&(candidate, _)| candidate == row)
+            .unwrap()
+            .1
+    };
+    pool.pool_idle_groups(ctx, &traits, &statics);
+    let opening = row_capacity(&pool);
+    assert!(opening > 15);
+    let turn = ctx.turn();
+    let shipments = &mut ctx
+        .world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .shipments;
+    for (id, weight) in [(1, 6), (2, 9)] {
+        shipments.insert(
+            id,
+            Shipment {
+                contract: id,
+                lot: id,
+                owner: Account::Households(node as i32),
+                facility_title: None,
+                agency: None,
+                carrying_row: row as i32,
+                weight,
+                dispatch_turn: turn,
+                arrival_turn: turn + 3,
+                reserved_capacity: weight,
+                units: 1,
+                loss_applied: 0,
+            },
+        );
+    }
+    for week in [turn + 1, turn + 2] {
+        ctx.world.get_mut::<SimClock>().turn = week;
+        pool.pool_idle_groups(ctx, &traits, &statics);
+        assert_eq!(row_capacity(&pool), opening - 15, "week {week}");
+    }
+}
+
+use crate::agents::cargo::{merchant_holder, CargoLot};
+use crate::agents::facilities::OWNER_NPC;
+use crate::agents::groups::KIND_CARRIER;
+use crate::agents::intermediation::carriage::dispatch::{sign_aggregate, DetailedOrder};
+use crate::agents::intermediation::{CarriageIntake, Loss, LossCause, RiskTerms, SettlementStatus};
+use crate::agents::CargoTable;
+use crate::stats::TransferKind;
+use crate::Simulation;
+
+struct DispatchRig {
+    sim: Simulation,
+    database: GameDatabase,
+    map: MapDef,
+    system: MerchantSystem,
+    origin: i32,
+    destinations: [(i32, i32); 2],
+    row: i32,
+    carrier: i32,
+    shipper: i32,
+}
+
+impl DispatchRig {
+    fn new() -> Self {
+        let data = FileDataSource::new(flat_free_data_dir());
+        let mut database = GameDatabase::load(&data).unwrap();
+        let config = &mut database.config;
+        config.lod_mode = 2;
+        config.merchant_traits_enabled = false;
+        config.merchant_upkeep.fill(2);
+        config.merchant_vehicle_danger.fill(Fx::ONE);
+        config.merchant_vehicle_cost.fill(Fx::ONE);
+        config.merchant_flow_share = Fx::ZERO;
+        config.encounter_cargo_loss = Fx::ONE;
+        config.road_danger_reduction = Fx::ZERO;
+        config.licensed_merchant_permille = 1_000;
+        let map = MapDef::load(&data).unwrap();
+        let mut sim = SimulationBuilder::new(database.clone(), map.clone(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        let (short, long) = two_roads(ctx);
+        let routes = ctx.services.get_mut::<RouteTable>();
+        let origin = routes.from[short];
+        let target = [routes.to[short], routes.to[long]];
+        routes.travel_turns.fill(9);
+        routes.travel_turns[short] = 2;
+        routes.travel_turns[long] = 4;
+        for route in 0..routes.count() {
+            if routes.from[route] == target[0] && routes.to[route] == origin {
+                routes.travel_turns[route] = 2;
+            }
+        }
+        let roads = RoadDistances::build(ctx.services.get(), ctx.services.get(), 8);
+        *ctx.services.get_mut::<RoadDistances>() = roads;
+        let markets = ctx.world.get::<MarketStore>();
+        let destinations = target.map(|node| (node, traded_good(markets, origin, node).unwrap()));
+        let hazards = ctx.services.get_mut::<RouteHazards>();
+        hazards.base_danger.fill(0);
+        hazards.base_danger[short] = Fx::from_permille(400).raw();
+        ctx.world.get_mut::<DevelopmentState>().security.fill(0);
+        ctx.services
+            .get_mut::<LodState>()
+            .detail
+            .fill(SimDetail::Aggregate as u8);
+        let carrier =
+            ctx.world
+                .get_mut::<GroupTable>()
+                .add(KIND_CARRIER, origin, -1, 10_000, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+        agents.group[row] = carrier;
+        let shipper = agents.add(origin, OWNER_NPC, 0, 0, 1_000);
+        ctx.world.journal.clear();
+        Self {
+            sim,
+            database,
+            map,
+            system: MerchantSystem::default(),
+            origin,
+            destinations,
+            row: row as i32,
+            carrier,
+            shipper: shipper as i32,
+        }
+    }
+
+    fn sign(&mut self, target: usize, units: i32, freight: i64) -> i32 {
+        self.sign_with(
+            target,
+            units,
+            freight,
+            CarriageIntake::MarketShelf,
+            RiskTerms {
+                allowance_permille: 1_000,
+                ..RiskTerms::default()
+            },
+        )
+    }
+
+    fn sign_with(
+        &mut self,
+        target: usize,
+        units: i32,
+        freight: i64,
+        intake: CarriageIntake,
+        risk: RiskTerms,
+    ) -> i32 {
+        let (destination, good) = self.destinations[target];
+        let source_holder = merchant_holder(self.shipper);
+        let ctx = self.sim.context_mut();
+        ctx.world.get_mut::<CargoTable>().add_lot(
+            source_holder,
+            good,
+            CargoLot::loaded(units, None, self.origin),
+        );
+        sign_aggregate(
+            ctx,
+            DetailedOrder {
+                shipper: Account::Merchant(self.shipper),
+                carrier: self.carrier,
+                row: self.row,
+                source_holder,
+                destination,
+                intake,
+                good,
+                units,
+                unit_price: 10,
+                freight,
+                risk,
+            },
+        )
+        .unwrap()
+    }
+
+    fn run(&mut self, turn: i32) {
+        let ctx = self.sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = turn;
+        self.system.execute(ctx).unwrap();
+        ctx.world.get_mut::<SimClock>().turn = turn + 1;
+    }
+
+    fn restore(&mut self) {
+        self.sim =
+            Simulation::load(self.database.clone(), self.map.clone(), &self.sim.save()).unwrap();
+        self.system = MerchantSystem::default();
+    }
+}
+
+fn traded_good(markets: &MarketStore, origin: i32, destination: i32) -> Option<i32> {
+    let start = markets.market_cell_start[destination as usize] as usize;
+    let end = start + markets.market_cell_count[destination as usize] as usize;
+    markets.cell_good[start..end]
+        .iter()
+        .copied()
+        .find(|&good| markets.try_find_cell(origin as usize, good).is_some())
+}
+
+fn two_roads(ctx: &SimContext) -> (usize, usize) {
+    let routes = ctx.services.get::<RouteTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
+    for short in 0..routes.count() {
+        let origin = routes.from[short] as usize;
+        let first_dest = routes.to[short] as usize;
+        if origin == first_dest
+            || nodes.continent[origin] != nodes.continent[first_dest]
+            || traded_good(markets, origin as i32, first_dest as i32).is_none()
+            || !(0..routes.count())
+                .any(|r| routes.from[r] == first_dest as i32 && routes.to[r] == origin as i32)
+        {
+            continue;
+        }
+        let first = routes.out_start[origin] as usize;
+        let last = first + routes.out_count[origin] as usize;
+        for &long in &routes.route_index[first..last] {
+            let next = routes.to[long as usize] as usize;
+            if next != origin
+                && next != first_dest
+                && nodes.continent[next] == nodes.continent[origin]
+                && traded_good(markets, origin as i32, next as i32).is_some()
+            {
+                return (short, long as usize);
+            }
+        }
+    }
+    panic!("the free map has two domestic roads from at least one origin");
+}
+
+#[test]
+fn aggregate_raid_and_freight_survive_reload_and_settle_once() {
+    let mut rig = DispatchRig::new();
+    let id = rig.sign(0, 100, 50);
+    let good = rig.destinations[0].1;
+    let holder = merchant_holder(rig.shipper);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<CargoTable>()
+            .quantity_of(holder, good),
+        100
+    );
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<CargoTable>()
+            .owned_quantity(holder, good),
+        0
+    );
+    rig.run(0);
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 0);
+    assert_eq!(
+        table.intermediation.carriage[&id].losses,
+        [Loss {
+            cause: LossCause::Raid,
+            units: 20
+        }]
+    );
+    let shipment = &table.intermediation.shipments[&id];
+    assert_eq!(
+        (shipment.units, shipment.loss_applied, shipment.arrival_turn),
+        (80, 20, 2)
+    );
+    assert_eq!(shipment.owner, Account::Merchant(rig.shipper));
+    let before_restore = rig.sim.save();
+    rig.restore();
+    assert_eq!(rig.sim.save(), before_restore);
+
+    rig.run(1);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .shipments[&id]
+            .units,
+        80
+    );
+    rig.run(2);
+    let table = rig.sim.world().get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(terms.status, SettlementStatus::Closed);
+    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
+    assert_eq!(
+        (progress.original_paid, progress.original_refunded),
+        (40, 10)
+    );
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    assert_eq!(table.intermediation.shipments[&id].reserved_capacity, 0);
+    let records = rig.sim.world().journal.records().len();
+    let settled = table.intermediation.carriage[&id].clone();
+    rig.run(2);
+    assert_eq!(rig.sim.world().journal.records().len(), records);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .carriage[&id],
+        settled
+    );
+}
+
+#[test]
+fn aggregate_dispatches_charge_upkeep_by_route_with_one_payment_for_shared_loads() {
+    let mut rig = DispatchRig::new();
+    let first = rig.sign(0, 5, 10);
+    let same = rig.sign(0, 6, 10);
+    let longer = rig.sign(1, 5, 10);
+    rig.run(0);
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    assert_eq!(table.intermediation.shipments[&first].arrival_turn, 2);
+    assert_eq!(table.intermediation.shipments[&longer].arrival_turn, 4);
+    let mut upkeep: Vec<_> = world
+        .journal
+        .records()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            (record.kind == TransferKind::Upkeep && record.payer == Account::Merchant(rig.row))
+                .then(|| {
+                    let earmark = &world.journal.records()[index - 1];
+                    assert_eq!(
+                        (earmark.kind, earmark.payer, earmark.payee, earmark.amount),
+                        (
+                            TransferKind::InternalFunding,
+                            Account::Group(rig.carrier),
+                            record.payer,
+                            record.amount,
+                        )
+                    );
+                    assert_eq!(
+                        world.journal.carriage_links()[&(index - 1)],
+                        world.journal.carriage_links()[&index]
+                    );
+                    (
+                        record.amount,
+                        record.payee,
+                        world.journal.carriage_links()[&index].clone(),
+                    )
+                })
+        })
+        .collect();
+    upkeep.sort_unstable_by_key(|(amount, _, _)| *amount);
+    let nodes = rig.sim.context().services.get::<NodeTable>();
+    let origin = Account::Households(if nodes.absorbed() {
+        nodes.core[rig.origin as usize]
+    } else {
+        rig.origin
+    });
+    assert_eq!(
+        upkeep,
+        [
+            (4, origin, vec![(first, first), (same, same)]),
+            (8, origin, vec![(longer, longer)])
+        ]
+    );
+    let ctx = rig.sim.context_mut();
+    crate::agents::intermediation::hiring::pay_weekly_wages(
+        &mut ctx.world,
+        ctx.services.get::<NodeTable>(),
+        10,
+    );
+    let wages: Vec<_> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            (record.kind == TransferKind::WeeklyWage && record.payer == Account::Merchant(rig.row))
+                .then(|| {
+                    (
+                        record.amount,
+                        ctx.world.journal.carriage_links()[&index].clone(),
+                    )
+                })
+        })
+        .collect();
+    assert_eq!(
+        wages,
+        [(10, vec![(first, first), (same, same), (longer, longer)])]
+    );
+    rig.run(1);
+    assert_eq!(
+        rig.sim
+            .world()
+            .journal
+            .records()
+            .iter()
+            .filter(|record| {
+                record.payer == Account::Merchant(rig.row) && record.kind == TransferKind::Upkeep
+            })
+            .map(|record| record.amount)
+            .sum::<i64>(),
+        12
+    );
+}
+
+#[test]
+fn v45_scales_the_aggregate_wage_but_not_its_travel_upkeep() {
+    use crate::agents::intermediation::carriage::settlement::aggregate_fixed_cost;
+    let profitable = |utilized| {
+        let (numerator, denominator) = aggregate_fixed_cost(10, 2, 2, (utilized, 13));
+        numerator / i128::from(denominator) + 6 + 1
+    };
+    assert_eq!((profitable(2), profitable(8)), (141, 43));
+}
+
+#[test]
+fn aggregate_capacity_counts_signed_stock_until_the_licensed_dispatch() {
+    use crate::agents::intermediation::carriage::aggregate_commitments;
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    let routes = ctx.services.get_mut::<RouteTable>();
+    let short = (0..routes.count())
+        .find(|&r| {
+            routes.from[r] == rig.origin
+                && routes.to[r] == rig.destinations[0].0
+                && routes.travel_turns[r] == 2
+        })
+        .unwrap();
+    routes.travel_turns[short] = 3;
+    let roads = RoadDistances::build(ctx.services.get(), ctx.services.get(), 8);
+    *ctx.services.get_mut::<RoadDistances>() = roads;
+    let dispatched = rig.sign(0, 100, 50);
+    rig.run(0);
+    let waiting = rig.sign(1, 25, 10);
+    let world = &mut rig.sim.context_mut().world;
+    world.get_mut::<PolicyState>().licensed.fill(1);
+    let weights = world.get::<MarketStore>().good_weight.clone();
+    let first_weight = i64::from(weights[rig.destinations[0].1 as usize]);
+    let extra_weight = i64::from(weights[rig.destinations[1].1 as usize]);
+    let ctx = rig.sim.context_mut();
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .licensed_merchant_permille = 0;
+    for week in [1, 2] {
+        rig.run(week);
+        let table = rig.sim.world().get::<ContractTable>();
+        assert_eq!(
+            aggregate_commitments(table, &weights)[&rig.row],
+            80 * first_weight + 25 * extra_weight
+        );
+        assert!(!table.intermediation.shipments.contains_key(&waiting));
+        assert_eq!(table.intermediation.shipments[&dispatched].loss_applied, 20);
+    }
+    let ctx = rig.sim.context_mut();
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .licensed_merchant_permille = 1_000;
+    rig.run(3);
+    let table = rig.sim.world().get::<ContractTable>();
+    assert_eq!(
+        table.intermediation.shipments[&dispatched].reserved_capacity,
+        0
+    );
+    assert_eq!(
+        aggregate_commitments(table, &weights)[&rig.row],
+        25 * extra_weight
+    );
+    assert_eq!(table.intermediation.shipments[&waiting].arrival_turn, 7);
+}
+
+#[test]
+fn aggregate_blocked_intake_retries_after_reload_without_penalty() {
+    use crate::agents::{FacilityTable, InputStore};
+    let mut rig = DispatchRig::new();
+    let (destination, good) = rig.destinations[1];
+    let ctx = rig.sim.context_mut();
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let receiver = (0..facilities.count())
+        .find(|&id| facilities.level[id] > 0)
+        .unwrap();
+    facilities.node[receiver] = destination;
+    ctx.world.get_mut::<InputStore>().set_cap(receiver, good, 2);
+    let id = rig.sign_with(
+        1,
+        5,
+        10,
+        CarriageIntake::FacilityInput(receiver as i32),
+        RiskTerms {
+            weekly_penalty_permille: 500,
+            ..RiskTerms::default()
+        },
+    );
+    rig.run(0);
+    rig.run(4);
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    assert_eq!(table.intermediation.carriage[&id].delivered_units, 2);
+    assert_eq!(table.intermediation.shipments[&id].units, 3);
+    assert_eq!(table.carriage_progress[&id].original_paid, 4);
+    rig.restore();
+    rig.run(5);
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    assert_eq!(table.intermediation.carriage[&id].penalty, 0);
+    assert_eq!(table.carriage_progress[&id].fault_weeks, 0);
+    assert_eq!(table.intermediation.shipments[&id].units, 3);
+    let held = world
+        .get::<CargoTable>()
+        .basis_lots()
+        .find(|(_, _, lot)| lot.contract_id() == Some(id))
+        .unwrap();
+    assert_eq!(
+        (held.0, held.2.title()),
+        (
+            merchant_holder(rig.row),
+            Some(Account::Merchant(rig.shipper))
+        )
+    );
+    rig.sim
+        .context_mut()
+        .world
+        .get_mut::<InputStore>()
+        .set_cap(receiver, good, 5);
+    rig.run(6);
+    let table = rig.sim.world().get::<ContractTable>();
+    assert_eq!(table.intermediation.carriage[&id].delivered_units, 5);
+    assert_eq!(table.intermediation.shipments[&id].units, 0);
+    assert_eq!(table.carriage_progress[&id].original_paid, 10);
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+}
+
+#[test]
+fn aggregate_raid_replacement_reuses_deadline_selection_and_waives_repeat_loss() {
+    for (window, expected) in [(3, None), (4, Some((20, 16, 4)))] {
+        let mut rig = DispatchRig::new();
+        let (destination, good) = rig.destinations[0];
+        let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
+        let source_cell = markets.try_find_cell(rig.origin as usize, good).unwrap();
+        let destination_cell = markets.try_find_cell(destination as usize, good).unwrap();
+        markets.lots = Default::default();
+        markets.price[source_cell] = 9;
+        markets.price[destination_cell] = 12;
+        assert!(markets.consign_owned(source_cell, Account::Households(rig.origin), 20));
+        let id = rig.sign_with(
+            0,
+            100,
+            50,
+            CarriageIntake::MarketShelf,
+            RiskTerms {
+                replacement_weeks: window,
+                weekly_penalty_permille: 500,
+                ..RiskTerms::default()
+            },
+        );
+        for week in 0..=7 {
+            rig.run(week);
+        }
+        let table = rig.sim.world().get::<ContractTable>();
+        let terms = &table.intermediation.carriage[&id];
+        let progress = &table.carriage_progress[&id];
+        assert_eq!(terms.status, SettlementStatus::Closed);
+        assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
+        assert_eq!(
+            (progress.original_paid, progress.original_refunded),
+            (40, 10)
+        );
+        assert_eq!(table.intermediation.escrows[&id].balance, 0);
+        assert_eq!(
+            terms.replacement.as_ref().map(|extra| (
+                extra.ordered_units,
+                extra.delivered_units,
+                extra.waived_units,
+            )),
+            expected
+        );
+        if let Some(extra) = &terms.replacement {
+            assert_eq!(
+                (
+                    extra.freight_deposited,
+                    extra.freight_paid,
+                    extra.freight_refunded
+                ),
+                (10, 8, 2)
+            );
+            assert_eq!(
+                table.intermediation.shipments[&progress.replacement_dispatch].arrival_turn,
+                6
+            );
+            assert_eq!(
+                terms.signed_units + extra.ordered_units,
+                terms.delivered_units + extra.delivered_units + 20 + extra.waived_units
+            );
+        }
+    }
+}
+
+#[test]
+fn aggregate_dispatch_uses_the_two_road_path_for_loss_and_arrival() {
+    let mut rig = DispatchRig::new();
+    let middle = rig.destinations[0].0;
+    let ctx = rig.sim.context_mut();
+    let routes = ctx.services.get::<RouteTable>();
+    let first = (0..routes.count())
+        .find(|&r| {
+            routes.from[r] == rig.origin && routes.to[r] == middle && routes.travel_turns[r] == 2
+        })
+        .unwrap();
+    let second = (0..routes.count())
+        .find(|&r| routes.from[r] == middle && routes.to[r] == rig.origin)
+        .unwrap();
+    let (end, good) = rig.destinations[1];
+    let routes = ctx.services.get_mut::<RouteTable>();
+    routes.to[second] = end;
+    routes.travel_turns.fill(9);
+    routes.travel_turns[first] = 2;
+    routes.travel_turns[second] = 3;
+    ctx.services.get_mut::<RouteHazards>().base_danger[second] = Fx::from_permille(600).raw();
+    let roads = RoadDistances::build(ctx.services.get(), ctx.services.get(), 8);
+    *ctx.services.get_mut::<RoadDistances>() = roads;
+    rig.destinations[0] = (end, good);
+    let id = rig.sign(0, 100, 50);
+    rig.run(0);
+    let table = rig.sim.world().get::<ContractTable>();
+    let shipment = &table.intermediation.shipments[&id];
+    assert_eq!(
+        (shipment.loss_applied, shipment.units, shipment.arrival_turn),
+        (44, 56, 5)
+    );
+    rig.run(4);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .carriage[&id]
+            .delivered_units,
+        0
+    );
+    rig.run(5);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .carriage[&id]
+            .delivered_units,
+        56
+    );
+}
+
+#[test]
+fn an_unlicensed_aggregate_order_waits_with_title_and_pays_for_actual_delay() {
+    let mut rig = DispatchRig::new();
+    let id = rig.sign_with(
+        1,
+        5,
+        10,
+        CarriageIntake::MarketShelf,
+        RiskTerms {
+            weekly_penalty_permille: 100,
+            ..RiskTerms::default()
+        },
+    );
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<PolicyState>().licensed.fill(1);
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .licensed_merchant_permille = 0;
+    for turn in 0..=5 {
+        rig.run(turn);
+    }
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    assert!(!table.intermediation.shipments.contains_key(&id));
+    assert_eq!(table.intermediation.escrows[&id].balance, 10);
+    let source = merchant_holder(rig.shipper);
+    assert!(world
+        .get::<CargoTable>()
+        .basis_lots()
+        .any(|(holder, _, lot)| {
+            holder == source && lot.contract_id() == Some(id) && lot.units == 5
+        }));
+
+    let ctx = rig.sim.context_mut();
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .licensed_merchant_permille = 1_000;
+    for turn in 6..=10 {
+        rig.run(turn);
+    }
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(
+        table.intermediation.carriage[&id].status,
+        SettlementStatus::Closed
+    );
+    assert_eq!(
+        (
+            progress.fault_weeks,
+            progress.penalties_paid,
+            progress.original_paid
+        ),
+        (6, 6, 10)
+    );
+}

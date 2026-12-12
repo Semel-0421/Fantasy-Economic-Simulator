@@ -6,6 +6,10 @@ use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
 
+pub(super) fn road_loss_raw(expected: i64, vehicle_danger: i64) -> i64 {
+    Fx::round_shift(expected.wrapping_mul(vehicle_danger))
+}
+
 /// The flow job's inputs and outputs, as slices of the C# job's arrays.
 pub struct FlowJob<'a> {
     pub category_count: i32,
@@ -370,9 +374,9 @@ impl FlowJob<'_> {
         let toll_per_unit =
             Fx::mul_int_raw(i64::from(self.price[destination]), self.toll_rate(to, good)).max(0);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
-        let loss_raw = Fx::round_shift(
-            self.route_expected_loss[u(route)].wrapping_mul(self.vehicle_danger_raw[n]),
-        );
+        let road_loss = self.route_expected_loss[u(route)];
+        let danger = self.vehicle_danger_raw[n];
+        let loss_raw = road_loss_raw(road_loss, danger);
         let wage_per_unit = Fx::from_raw(margin_raw) * Fx::from_raw(self.wage_raw);
         let wage_for = |units| wage_per_unit.mul_int(units).max(0);
         for i in 0..owners.carriers[n].len() {

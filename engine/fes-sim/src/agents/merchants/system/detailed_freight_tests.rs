@@ -231,6 +231,7 @@ mod raids {
         let danger = vec![Fx::ONE_RAW; base.route_danger_raw.len()];
         let places = JobPlaces {
             route_danger_raw: &danger,
+            route_expected_loss: &[],
             ..base
         };
         let groups = groups_of(ctx, statics, &traits);

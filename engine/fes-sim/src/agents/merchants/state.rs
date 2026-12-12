@@ -21,6 +21,15 @@ impl JobState {
                 })
                 .collect();
         }
+        s.aggregate_origin_ready = world
+            .get::<crate::agents::ContractTable>()
+            .aggregate_carriage
+            .iter()
+            .filter_map(|(&id, load)| {
+                use crate::agents::intermediation::carriage::dispatch::holder_node;
+                (holder_node(world, load.source_holder) == Some(load.origin)).then_some(id)
+            })
+            .collect();
         let agents = world.get_mut::<AgentTable>();
         s.memory = take(&mut agents.memory);
         s.node = take(&mut agents.node);
@@ -54,6 +63,8 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.aggregate_carriage = take(&mut contracts.aggregate_carriage);
+        s.shipments = take(&mut contracts.intermediation.shipments);
         s.escrow_cash = contracts
             .intermediation
             .escrows
@@ -102,6 +113,8 @@ impl JobState {
         contracts.intermediation.carriage = s.carriage_terms;
         contracts.detailed_carriage = s.carriage_assignments;
         contracts.carriage_progress = s.carriage_progress;
+        contracts.aggregate_carriage = s.aggregate_carriage;
+        contracts.intermediation.shipments = s.shipments;
         for (id, balance) in s.escrow_cash {
             contracts
                 .intermediation

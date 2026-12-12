@@ -100,6 +100,7 @@ pub struct JobPlaces<'a> {
     pub route_base_fee: &'a [i32],
     pub route_cost_raw: &'a [i64],
     pub route_danger_raw: &'a [i64],
+    pub route_expected_loss: &'a [i64],
     pub cell_start: &'a [i32],
     pub cell_count: &'a [i32],
     pub cell_good: &'a [i32],
@@ -179,6 +180,10 @@ pub struct JobState {
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageAssignment>,
     pub(crate) carriage_progress:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
+    pub(crate) aggregate_carriage:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::AggregateCarriage>,
+    pub(crate) aggregate_origin_ready: std::collections::BTreeSet<i32>,
+    pub(crate) shipments: std::collections::BTreeMap<i32, crate::agents::intermediation::Shipment>,
     /// The turn's shared conversion budget, lent to the job while it holds the reserves.
     pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
     /// Tolls left unpaid at departure, stored as the shipper's debts on restore.
@@ -243,8 +248,9 @@ impl DetailedJob<'_> {
     /// C# `Execute`.
     pub fn execute(&mut self) {
         self.reset_scratch();
+        let aggregate_rows = self.step_aggregate_carriage();
         for a in 0..self.s.node.len() {
-            if self.is_stepped(a) {
+            if !aggregate_rows.contains(&a) && self.is_stepped(a) {
                 self.step(a);
             }
         }

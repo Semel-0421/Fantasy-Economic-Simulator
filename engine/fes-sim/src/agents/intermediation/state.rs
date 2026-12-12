@@ -437,6 +437,21 @@ saved_record!(Shipment {
     units: i32,
     loss_applied: i32,
 });
+saved_record!(AggregateCarriage {
+    source_holder: i32,
+    origin: i32,
+    replacement_ready: Option<i32>,
+});
+
+impl AggregateCarriage {
+    pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
+        rows.write(writer);
+    }
+
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        BTreeMap::read(reader)
+    }
+}
 saved_enum!(LoadingState { 0 => Pending, 1 => Loaded, 2 => Unloaded });
 saved_record!(AgencySale {
     turn: i32,

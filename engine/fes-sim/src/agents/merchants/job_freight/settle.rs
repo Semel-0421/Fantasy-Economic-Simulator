@@ -28,7 +28,10 @@ impl DetailedJob<'_> {
     }
 
     /// The outstanding units eligible to be sourced, after the signed allowance.
-    pub(super) fn replacement_request(&self, id: i32) -> Option<(LossCause, i32)> {
+    pub(in crate::agents::merchants) fn replacement_request(
+        &self,
+        id: i32,
+    ) -> Option<(LossCause, i32)> {
         let terms = &self.s.carriage_terms[&id];
         if terms.replacement.is_some()
             || self.r.turn < terms.deadline_turn
@@ -47,7 +50,11 @@ impl DetailedJob<'_> {
         (raid > 0).then_some((LossCause::Raid, raid))
     }
 
-    pub(super) fn settle_carriage_week(&mut self, id: i32, (original, replacement): (i32, i32)) {
+    pub(in crate::agents::merchants) fn settle_carriage_week(
+        &mut self,
+        id: i32,
+        (original, replacement): (i32, i32),
+    ) {
         let replacement_raided = self.s.carriage_assignments[&id]
             .replacement_losses
             .iter()
@@ -105,7 +112,11 @@ impl DetailedJob<'_> {
                     .select_replacement(
                         self.s.carriage_assignments[&id].row as usize,
                         id,
-                        self.s.node[self.s.carriage_assignments[&id].row as usize],
+                        if self.s.aggregate_carriage.contains_key(&id) {
+                            self.aggregate_replacement_location(id)
+                        } else {
+                            self.s.node[self.s.carriage_assignments[&id].row as usize]
+                        },
                     )
                     .is_none()
             || terms.delivered_units == terms.signed_units

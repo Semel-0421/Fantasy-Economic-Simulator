@@ -171,17 +171,19 @@ impl DetailedJob<'_> {
             let item_value = quantity * i64::from(self.p.price[u(cell)]);
             tolls += Fx::mul_int_raw(item_value, self.toll_rate(destination, good));
         }
-        let base = i64::from(self.p.route_base_fee[u(route)]);
-        let per_unit_raw = Fx::round_shift(
-            self.p.route_cost_raw[u(route)].wrapping_mul(self.vehicle_unit_cost(a)),
-        );
-        let fee =
-            Fx::mul_int_raw(base, self.vehicle_cost(a)) + Fx::mul_int_raw(units, per_unit_raw);
         Charges {
-            fee,
+            fee: self.route_fee(a, route, units),
             tolls: self.spend(a, destination, tolls),
             toll_due: tolls,
         }
+    }
+
+    pub(super) fn route_fee(&self, row: usize, route: i32, units: i64) -> i64 {
+        let base = i64::from(self.p.route_base_fee[u(route)]);
+        let per_unit_raw = Fx::round_shift(
+            self.p.route_cost_raw[u(route)].wrapping_mul(self.vehicle_unit_cost(row)),
+        );
+        Fx::mul_int_raw(base, self.vehicle_cost(row)) + Fx::mul_int_raw(units, per_unit_raw)
     }
 
     pub(super) fn vehicle_cost(&self, a: usize) -> i64 {

@@ -11,6 +11,7 @@ impl DetailedJob<'_> {
     fn active_carriage(&self, id: i32, row: usize) -> bool {
         self.s.carriage_assignments[&id].row == row as i32
             && self.s.carriage_terms[&id].status != SettlementStatus::Closed
+            && !self.s.aggregate_carriage.contains_key(&id)
     }
 
     pub(super) fn has_executable_carriage(&self, row: usize) -> bool {
@@ -68,7 +69,7 @@ impl DetailedJob<'_> {
         progress.replacement_source.is_some() && self.required_fault_replacement(id) > 0
     }
 
-    fn count_carrier_fault(&mut self, id: i32) {
+    pub(super) fn count_carrier_fault(&mut self, id: i32) {
         let progress = self.s.carriage_progress.get_mut(&id).unwrap();
         if progress.last_step == Some(self.r.turn) {
             return;
@@ -77,7 +78,7 @@ impl DetailedJob<'_> {
         progress.fault_weeks += 1;
     }
 
-    fn observe_deadline(&mut self, id: i32) {
+    pub(super) fn observe_deadline(&mut self, id: i32) {
         let terms = &self.s.carriage_terms[&id];
         let assignment = &self.s.carriage_assignments[&id];
         if self.r.turn < terms.deadline_turn || assignment.deadline_value.is_some() {
@@ -113,7 +114,7 @@ impl DetailedJob<'_> {
         for &id in &ids {
             self.observe_deadline(id);
             if self.s.carriage_assignments[&id].destination == node {
-                let accepted = self.accept_freight(row, id);
+                let accepted = self.accept_freight(id);
                 self.settle_carriage_week(id, accepted);
             }
         }
@@ -155,12 +156,12 @@ impl DetailedJob<'_> {
         self.depart(row, node, route);
     }
 
-    fn carriage_licence(&self, row: usize, from: i32, to: i32, good: i32) -> bool {
+    pub(super) fn carriage_licence(&self, row: usize, from: i32, to: i32, good: i32) -> bool {
         !(self.needs_license(from, good) || self.needs_license(to, good))
             || self.holds_trade_license(row, self.r.license_stream, self.r.licensed_permille)
     }
 
-    fn progress(&self, id: i32) -> &CarriageProgress {
+    pub(super) fn progress(&self, id: i32) -> &CarriageProgress {
         &self.s.carriage_progress[&id]
     }
 }

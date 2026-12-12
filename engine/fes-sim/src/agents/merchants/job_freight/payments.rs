@@ -128,17 +128,28 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let links = self.carriage_links(row);
         let id = self.carriage_ids(row)[0];
+        self.pay_linked_carriage_cost(row, node, amount, kind, (id, &links))
+    }
+
+    pub(in crate::agents::merchants) fn pay_linked_carriage_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        amount: i64,
+        kind: TransferKind,
+        (id, links): (i32, &[(i32, i32)]),
+    ) -> i64 {
         let Account::Group(group) = self.s.carriage_terms[&id].carrier else {
             unreachable!("a signed carriage row represents its carrier group");
         };
         let merchant = Self::merchant(row);
         let carrier = Account::Group(group);
         let initial = self.s.cash[row];
-        let funded = self.fund_carriage_row(row, group, amount, &links);
+        let funded = self.fund_carriage_row(row, group, amount, links);
         let first = self.s.journal.records().len();
         let household = self.household(node);
         let paid = self.pay_there(row, node, household, funded, kind);
-        self.link_carriage_from(first, &links);
+        self.link_carriage_from(first, links);
         if funded > paid {
             let currency = self.carriage_currency(merchant);
             let spare = (self.s.cash[row] - initial).clamp(0, funded - paid);
@@ -146,7 +157,7 @@ impl DetailedJob<'_> {
                 (merchant, carrier),
                 (spare, currency),
                 TransferKind::InternalFunding,
-                &links,
+                links,
             );
         }
         self.unpaid(carrier, household, amount - paid, kind);
@@ -205,7 +216,7 @@ impl DetailedJob<'_> {
         paid
     }
 
-    fn pay_contract_toll(
+    pub(in crate::agents::merchants) fn pay_contract_toll(
         &mut self,
         id: i32,
         replacement: bool,

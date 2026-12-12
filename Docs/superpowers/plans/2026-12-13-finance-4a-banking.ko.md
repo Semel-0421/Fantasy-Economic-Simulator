@@ -576,7 +576,7 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 - [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`.
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
-새 명령용 웹 화면은 별도 계획("4a UI")으로, 이 작업 뒤에 사용자와 함께 쓴다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절).
+새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마, wasm 조회 이름, 위 목록 외에 화면에 필요한 필드는 UI 계획의 작업 1이 맡는다.
 
 ### 작업 12: 측정, 조정, 기준 기록, 문서
 

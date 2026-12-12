@@ -574,7 +574,7 @@ Spec: 7, E3.
 - [ ] **Step 1:** Failing tests: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`.
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
-The web screens for the new commands are a separate plan ("4a UI"), written with the user after this task, because the layout is theirs to decide (spec section 10).
+The web screens for the new commands are a separate plan (`2026-12-13-finance-ui.md`), because the layout is the user's to decide (spec section 10). This task still keeps the web type test passing: update `web/src/sim/types.ts` and `engine/fes-sim/tests/web_fixtures.rs` for every command and event 4a adds or changes, and run `npm test` in `web/`. The web schema of `PrivateBanksView`, its wasm view name and any field the screens need beyond the list above belong to Task 1 of the UI plan.
 
 ### Task 12: Measurement, tuning, fixtures, documents
 

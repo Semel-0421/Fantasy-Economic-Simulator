@@ -8,7 +8,7 @@ use fes_data::{database::GameDatabase, DataSource, FileDataSource, SimulationCon
 use crate::{
     actuals::Actuals,
     as_float,
-    compare::{compare, Comparison, Inputs, Row},
+    compare::{compare, AidRow, Comparison, Inputs, Row},
     leontief::{break_even, cost_price, margins, turnover_multiplier},
     money::{mint_path, price_level_ceiling, MintRules},
     price_rules::{
@@ -530,28 +530,8 @@ fn report_break_even(text: &mut String, comparison: &Comparison) {
 }
 
 fn report_aid(out: &mut CompareOutcome, comparison: &Comparison) {
-    out.text.push_str("\nAid (F7)\n");
-    if comparison.aid.is_empty() {
-        out.text.push_str("unavailable\n");
-    }
-    let profit =
-        |value: Option<f64>| value.map_or_else(|| "unavailable".into(), |n| format!("{n:.2}"));
+    report_aid_text(&mut out.text, &comparison.aid);
     for aid in &comparison.aid {
-        let flag = if aid.dilemma { ", DILEMMA" } else { "" };
-        writeln!(
-            out.text,
-            "  seed {}, year {}, continent {}, {}: aided share {:.2}, price factor {:.6}, sector revenue factor {:.6}, profit aided {}, profit unaided {}{flag}",
-            aid.slot.seed,
-            aid.slot.year,
-            aid.slot.continent,
-            aid.key,
-            aid.aided_share,
-            aid.effect.price_factor,
-            aid.effect.sector_revenue_factor,
-            profit(aid.profit_aided),
-            profit(aid.profit_unaided),
-        )
-        .unwrap();
         writeln!(
             out.csv,
             "{},{},continent:{},aid_sector_revenue,{},{:.6},{:.6},",
@@ -563,6 +543,60 @@ fn report_aid(out: &mut CompareOutcome, comparison: &Comparison) {
             aid.aided_share,
         )
         .unwrap();
+    }
+}
+
+/// The text keeps the dilemmas and the worst rows; the CSV has every row.
+fn report_aid_text(text: &mut String, aid: &[AidRow]) {
+    const SHOWN: usize = 10;
+    text.push_str("\nAid (F7)\n");
+    if aid.is_empty() {
+        text.push_str("rows: 0\n");
+        return;
+    }
+    let below = aid
+        .iter()
+        .filter(|row| row.effect.sector_revenue_factor < 1.0)
+        .count();
+    let dilemmas = aid.iter().filter(|row| row.dilemma).count();
+    writeln!(
+        text,
+        "rows: {}, sector revenue below 1: {below}, DILEMMA: {dilemmas}",
+        aid.len()
+    )
+    .unwrap();
+    let mut rows: Vec<_> = aid.iter().collect();
+    rows.sort_by(|left, right| {
+        right
+            .dilemma
+            .cmp(&left.dilemma)
+            .then_with(|| {
+                let factor = |row: &AidRow| row.effect.sector_revenue_factor;
+                factor(left).total_cmp(&factor(right))
+            })
+            .then_with(|| (&left.slot, &left.key).cmp(&(&right.slot, &right.key)))
+    });
+    let profit =
+        |value: Option<f64>| value.map_or_else(|| "unavailable".into(), |n| format!("{n:.2}"));
+    for row in rows.iter().take(SHOWN) {
+        let flag = if row.dilemma { ", DILEMMA" } else { "" };
+        writeln!(
+            text,
+            "  seed {}, year {}, continent {}, {}: aided share {:.2}, price factor {:.6}, sector revenue factor {:.6}, profit aided {}, profit unaided {}{flag}",
+            row.slot.seed,
+            row.slot.year,
+            row.slot.continent,
+            row.key,
+            row.aided_share,
+            row.effect.price_factor,
+            row.effect.sector_revenue_factor,
+            profit(row.profit_aided),
+            profit(row.profit_unaided),
+        )
+        .unwrap();
+    }
+    if rows.len() > SHOWN {
+        writeln!(text, "... {} more rows in the CSV", rows.len() - SHOWN).unwrap();
     }
 }
 

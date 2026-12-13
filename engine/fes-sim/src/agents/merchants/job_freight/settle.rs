@@ -4,7 +4,7 @@ use crate::agents::intermediation::carriage::settlement::{
     deadline_damages, delay_penalty, freight_settlement, freight_share, FreightSettlement,
 };
 use crate::agents::intermediation::{
-    CarriageTerms, LossCause, Replacement, Settlement, SettlementStatus,
+    CarriageTerms, LoadingState, LossCause, Replacement, Settlement, SettlementStatus,
 };
 use crate::economy::markets::InventoryBasis;
 use crate::stats::freight::FreightDelivery;
@@ -37,7 +37,8 @@ impl DetailedJob<'_> {
         id: i32,
     ) -> Option<(LossCause, i32)> {
         let terms = &self.s.carriage_terms[&id];
-        if terms.replacement.is_some()
+        if self.own_agency(id)
+            || terms.replacement.is_some()
             || self.r.turn < terms.deadline_turn
             || self.original_held(id) > 0
         {
@@ -46,6 +47,9 @@ impl DetailedJob<'_> {
         let fault = self.required_fault_replacement(id);
         if fault > 0 {
             return Some((LossCause::Spoilage, fault));
+        }
+        if self.s.carriage_agencies.contains_key(&id) {
+            return None;
         }
         let nonraid =
             (terms.signed_units - terms.delivered_units - self.original_raid_losses(id)).max(0);
@@ -74,6 +78,11 @@ impl DetailedJob<'_> {
         }
         self.count_deadline_fault(id);
         let close = self.carriage_cargo_closed(id);
+        if close {
+            if let Some(agency) = self.s.carriage_agencies.get(&id) {
+                self.s.agency_terms.get_mut(agency).unwrap().loading = LoadingState::Unloaded;
+            }
+        }
         let claims_done = !close || self.pay_carriage_liability(id);
         let original_done = self.settle_original_freight(id, original, close);
         let replacement_done = self.settle_replacement_freight(id, replacement, close);
@@ -92,7 +101,10 @@ impl DetailedJob<'_> {
     /// tax basis in the week of the original cargo loss.
     pub(super) fn carriage_tax_basis(&self, id: i32, mut lot: CargoLot, accepted: i32) -> CargoLot {
         let terms = &self.s.carriage_terms[&id];
-        if self.s.aggregate_carriage.contains_key(&id) && !lot.is_replacement() {
+        if !lot.is_replacement()
+            && (self.s.aggregate_carriage.contains_key(&id)
+                || self.s.carriage_agencies.contains_key(&id))
+        {
             return lot;
         }
         let Some(group) = self.group_of(terms.owner) else {
@@ -158,7 +170,10 @@ impl DetailedJob<'_> {
             return false;
         }
         let terms = &self.s.carriage_terms[&id];
-        terms.replacement.is_some()
+        self.own_agency(id)
+            || self.s.carriage_agencies.contains_key(&id)
+                && self.required_fault_replacement(id) == 0
+            || terms.replacement.is_some()
             || self.r.turn > terms.replacement_deadline_turn
             || self.r.turn == terms.replacement_deadline_turn
                 && self
@@ -177,6 +192,9 @@ impl DetailedJob<'_> {
     }
 
     fn pay_carriage_liability(&mut self, id: i32) -> bool {
+        if self.own_agency(id) {
+            return true;
+        }
         let terms = &self.s.carriage_terms[&id];
         let replaced = terms
             .replacement
@@ -206,13 +224,14 @@ impl DetailedJob<'_> {
         let due_damages = damages - progress.damages_paid;
         let due_penalty = penalty - progress.penalties_paid;
         let currency = terms.currency;
+        let damages_currency = self.carriage_damages_currency(id);
         let carrier = terms.carrier;
         let owner = terms.owner;
         let shipper = terms.shipper;
         let link = [(id, progress.dispatch)];
         let damages_paid = self.carriage_payment(
             (carrier, owner),
-            (due_damages, currency),
+            (due_damages, damages_currency),
             TransferKind::CarriageDamages,
             &link,
         );
@@ -228,6 +247,41 @@ impl DetailedJob<'_> {
             progress.penalties_paid += penalty_paid;
         }
         self.s.carriage_terms.get_mut(&id).unwrap().penalty = penalty;
+        self.record_cash_relief(id, claim_units);
+        self.record_liability_settlement(
+            id,
+            (currency, damages_currency),
+            (damages_paid, penalty_paid),
+        );
+        damages_paid == due_damages && penalty_paid == due_penalty
+    }
+
+    fn record_cash_relief(&mut self, id: i32, claim_units: i32) {
+        let Some(agency) = self.s.carriage_agencies.get(&id) else {
+            return;
+        };
+        let compensated = self.funded_damage_units(id, claim_units);
+        let terms = self.s.agency_terms.get_mut(agency).unwrap();
+        if terms.closed_turn.is_none() {
+            terms.cash_compensated_units = terms.cash_compensated_units.max(compensated);
+        }
+    }
+
+    fn record_liability_settlement(
+        &mut self,
+        id: i32,
+        (currency, damages_currency): (i32, i32),
+        (damages_paid, penalty_paid): (i64, i64),
+    ) {
+        if damages_currency != currency && damages_paid > 0 {
+            self.record_carriage_settlement(
+                id,
+                Settlement {
+                    damages: damages_paid,
+                    ..cash_and_acceptance(self.r.turn, damages_currency, 0, 0, 0)
+                },
+            );
+        }
         self.record_carriage_settlement(
             id,
             Settlement {
@@ -236,11 +290,21 @@ impl DetailedJob<'_> {
                 units: 0,
                 payment: 0,
                 refund: 0,
-                damages: damages_paid,
+                damages: if damages_currency == currency {
+                    damages_paid
+                } else {
+                    0
+                },
                 penalty: penalty_paid,
             },
         );
-        damages_paid == due_damages && penalty_paid == due_penalty
+    }
+
+    pub(super) fn carriage_damages_currency(&self, id: i32) -> i32 {
+        self.s.carriage_agencies.get(&id).map_or_else(
+            || self.s.carriage_terms[&id].currency,
+            |agency| self.s.agency_terms[agency].currency,
+        )
     }
 
     fn settle_original_freight(&mut self, id: i32, accepted: i32, close: bool) -> bool {
@@ -296,7 +360,17 @@ impl DetailedJob<'_> {
             .filter(|extra| extra.cause != LossCause::Raid)
             .map_or(0, |extra| extra.delivered_units);
         let due_units = (nonraid_missing - allowed - replaced).max(0);
-        let compensated = self.s.carriage_assignments[&id]
+        let compensated = self.funded_damage_units(id, due_units);
+        let fulfilled = terms.delivered_units + replaced;
+        (
+            fulfilled + allowed + compensated,
+            fulfilled,
+            compensated == due_units,
+        )
+    }
+
+    fn funded_damage_units(&self, id: i32, due_units: i32) -> i32 {
+        self.s.carriage_assignments[&id]
             .deadline_value
             .as_ref()
             .map_or(0, |value| {
@@ -304,13 +378,7 @@ impl DetailedJob<'_> {
                     deadline_damages(units as i32, value)
                         .is_some_and(|claim| claim <= self.progress(id).damages_paid)
                 }) as i32
-            });
-        let fulfilled = terms.delivered_units + replaced;
-        (
-            fulfilled + allowed + compensated,
-            fulfilled,
-            compensated == due_units,
-        )
+            })
     }
 
     fn settle_replacement_freight(&mut self, id: i32, accepted: i32, close: bool) -> bool {

@@ -1,6 +1,59 @@
 use super::*;
 use crate::world::Component;
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn stored_lot_fits_the_pre_agency_layout() {
+    assert!(size_of::<StoredLot>() <= 112);
+}
+
+#[test]
+fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let seller = Account::Group(0);
+    let buyer = Account::Merchant(1);
+    let custody = ShelfCustody {
+        contract: 1,
+        custodian: buyer,
+    };
+    assert!(market.consign_owned(0, seller, 2));
+    assert_eq!(
+        market.consign_agency(0, (seller, 4, None, None), custody),
+        Some(1)
+    );
+    assert_eq!(market.version(), 12);
+    assert_eq!(market.owned_units(0), 2);
+
+    let (_, losses) = market.spoil_with_owners(0, 3);
+    assert_eq!(losses[1].agency, Some(custody));
+    assert_eq!(losses[1].units, 2);
+
+    let mut writer = DotNetWriter::new(Vec::new());
+    market.write(&mut writer);
+    let mut loaded = MarketStore::new(1, 1, 1);
+    loaded
+        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
+        .unwrap();
+    assert_eq!(
+        loaded.titled_lots().collect::<Vec<_>>(),
+        market.titled_lots().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        loaded.recall_agency(0, custody.contract, 2)[0].agency,
+        Some(custody)
+    );
+    assert!(!loaded.has_agency_stock(0));
+    assert_eq!(loaded.owned_units(0), 1);
+    assert_eq!(loaded.version(), 11);
+
+    let stale = market.quote_shelf(0, buyer, 2, |lot| lot.agency.is_some());
+    market.release_agency(0, custody.contract);
+    assert!(!market.consume_owned(0, &stale));
+    assert!(!market.has_agency_stock(0));
+    assert_eq!(market.owned_units(0), 3);
+    assert_eq!(market.version(), 11);
+}
+
 #[test]
 fn lot_basis_reconciles_through_spoilage_withdrawal_and_reload() {
     let mut market = MarketStore::new(1, 1, 1);

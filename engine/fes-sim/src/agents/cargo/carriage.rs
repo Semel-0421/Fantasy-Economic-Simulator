@@ -78,11 +78,20 @@ impl CargoBasis {
 impl CargoTable {
     /// Uncommitted stock titled to this shipper, including stock that inherits the holder's title.
     pub(crate) fn available_title(&self, holder: i32, good: i32, owner: Account) -> i32 {
-        self.basis
-            .lots((holder, good), self.quantity_of(holder, good))
-            .filter(|lot| available_title(*lot, holder, owner))
+        self.available_title_lots(holder, good, owner)
             .map(|lot| lot.units)
             .sum()
+    }
+
+    pub(crate) fn available_title_lots(
+        &self,
+        holder: i32,
+        good: i32,
+        owner: Account,
+    ) -> impl Iterator<Item = CargoLot> + '_ {
+        self.basis
+            .lots((holder, good), self.quantity_of(holder, good))
+            .filter(move |lot| available_title(*lot, holder, owner))
     }
 
     pub(crate) fn take_available_title(

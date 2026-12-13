@@ -47,6 +47,18 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             "config.csv: carriage replacement weeks, weekly penalty and deadline margin must be nonnegative.",
         ));
     }
+    c.agency_contract_weeks = r.int("agency.contract_weeks", c.agency_contract_weeks)?;
+    c.agency_penalty_permille = r.int("agency.penalty_permille", c.agency_penalty_permille)?;
+    if c.agency_contract_weeks < 0 {
+        return Err(bad(
+            "config.csv: agency.contract_weeks must be nonnegative.",
+        ));
+    }
+    if !(0..=1_000).contains(&c.agency_penalty_permille) {
+        return Err(bad(
+            "config.csv: agency.penalty_permille needs 0 to 1000 permille.",
+        ));
+    }
     c.strategic_subsidy_share = r.permille(
         "state.strategic_subsidy_permille",
         c.strategic_subsidy_share,

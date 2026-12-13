@@ -1,4 +1,5 @@
 //! Sign a preagreed detailed carriage shipment and load the shipper's original stock.
+use super::quote::{licensed_for_load, CarriageLoad};
 use super::{aggregate_commitments, carriage_destination, room_for_carriage, AggregateRoute};
 use crate::agents::cargo::{
     guild_hall_of, merchant_holder, warehouse_holder, CargoCapacity, PLAYER_CART,
@@ -8,7 +9,7 @@ use crate::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::{
     AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow,
-    RiskTerms, SettlementStatus,
+    LoadingState, RiskTerms, SettlementStatus,
 };
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::requests::RequestBoard;
@@ -55,12 +56,109 @@ pub(super) fn screen_order(
     order: &DetailedOrder,
     aggregate: bool,
 ) -> Result<(i32, i32), SimError> {
-    let signing = preflight(ctx, order, aggregate)?;
+    let signing = preflight(ctx, order, aggregate, order.shipper, false)?;
     Ok((signing.deadline, signing.currency))
 }
 
+pub(crate) fn screen_agency_leg(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+    owner: Account,
+    own_vehicle: bool,
+) -> Result<(i32, i32), SimError> {
+    let signing = preflight_agency_leg(ctx, order, aggregate, owner, own_vehicle)?;
+    Ok((signing.deadline, signing.currency))
+}
+
+/// Attach one transport leg to a signed agency agreement and stage the original title.
+pub(crate) fn sign_agency_leg(
+    ctx: &mut SimContext,
+    order: DetailedOrder,
+    aggregate: bool,
+    agency: i32,
+    owner: Account,
+    own_vehicle: bool,
+) -> Result<i32, SimError> {
+    let signing = preflight_agency_leg(ctx, &order, aggregate, owner, own_vehicle)?;
+    let contracts = ctx.world.get::<ContractTable>();
+    let valid_agreement = contracts
+        .intermediation
+        .agencies
+        .get(&agency)
+        .zip(contracts.agency_shelf.get(&agency))
+        .is_some_and(|(terms, shelf)| {
+            terms.signed_turn == ctx.turn()
+                && terms.closed_turn.is_none()
+                && terms.loading == LoadingState::Pending
+                && terms.transport_contract.is_none()
+                && terms.consignor == owner
+                && terms.custodian == order.shipper
+                && terms.destination == order.destination
+                && terms.original_units == order.units
+                && terms.eta == signing.deadline - order.risk.deadline_margin
+                && shelf.good == order.good
+                && shelf.arrived.is_none()
+        });
+    if !valid_agreement {
+        return Err(invalid("carriage order does not match the signed agency"));
+    }
+    Ok(stage(ctx, order, aggregate, owner, Some(agency), signing))
+}
+
+fn preflight_agency_leg(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+    owner: Account,
+    own_vehicle: bool,
+) -> Result<Signing, SimError> {
+    let carrier = Account::Group(order.carrier);
+    let trading_company = matches!(order.shipper, Account::Group(id)
+        if ctx.world.get::<GroupTable>().kind.get(id as usize) == Some(&KIND_TRADING_COMPANY));
+    if !trading_company
+        || order.intake != CarriageIntake::MarketShelf
+        || owner == order.shipper
+        || owner == carrier
+        || own_vehicle != (order.shipper == carrier)
+        || own_vehicle && (order.freight != 0 || order.risk != RiskTerms::default())
+    {
+        return Err(invalid("invalid agency carrier or intake"));
+    }
+    let signing = preflight(ctx, order, aggregate, owner, own_vehicle)?;
+    let load = CarriageLoad {
+        shipper: order.shipper,
+        source_holder: order.source_holder,
+        origin: signing.source,
+        destination: order.destination,
+        intake: order.intake,
+        good: order.good,
+        units: order.units,
+        unit_value: order.unit_price,
+        latest_deadline: signing.deadline,
+    };
+    if !licensed_for_load(ctx, order.row, load) || agency_destination_conflict(ctx, order) {
+        return Err(invalid(
+            "agency carrying row lacks a licence or has another destination",
+        ));
+    }
+    Ok(signing)
+}
+
 fn sign(ctx: &mut SimContext, order: DetailedOrder, aggregate: bool) -> Result<i32, SimError> {
-    let signing = preflight(ctx, &order, aggregate)?;
+    let owner = order.shipper;
+    let signing = preflight(ctx, &order, aggregate, owner, false)?;
+    Ok(stage(ctx, order, aggregate, owner, None, signing))
+}
+
+fn stage(
+    ctx: &mut SimContext,
+    order: DetailedOrder,
+    aggregate: bool,
+    owner: Account,
+    agency: Option<i32>,
+    signing: Signing,
+) -> i32 {
     let table = ctx.world.get_mut::<ContractTable>();
     let state = &mut table.intermediation;
     let id = state.allocate_contract_id();
@@ -74,36 +172,9 @@ fn sign(ctx: &mut SimContext, order: DetailedOrder, aggregate: bool) -> Result<i
             balance: 0,
         },
     );
-    state.carriage.insert(
-        id,
-        CarriageTerms {
-            shipper: order.shipper,
-            carrier: Account::Group(order.carrier),
-            owner: order.shipper,
-            custodian: if aggregate {
-                order.shipper
-            } else {
-                Account::Merchant(order.row)
-            },
-            lot: id,
-            signed_units: order.units,
-            delivered_units: 0,
-            losses: Vec::new(),
-            allowance_units: (i64::from(order.units) * i64::from(order.risk.allowance_permille)
-                / 1_000) as i32,
-            deadline_turn: signing.deadline,
-            replacement_deadline_turn: signing.replacement_deadline,
-            unit_price: order.unit_price,
-            freight: order.freight,
-            currency: signing.currency,
-            risk: order.risk.clone(),
-            replacement: None,
-            penalty: 0,
-            status: SettlementStatus::Open,
-            settlements: Vec::new(),
-            closed_turn: None,
-        },
-    );
+    state
+        .carriage
+        .insert(id, signed_terms(&order, &signing, id, owner, aggregate));
     table.detailed_carriage.insert(
         id,
         CarriageAssignment {
@@ -131,40 +202,86 @@ fn sign(ctx: &mut SimContext, order: DetailedOrder, aggregate: bool) -> Result<i
     } else {
         merchant_holder(order.row)
     };
+    if let Some(agency) = agency {
+        let terms = state.agencies.get_mut(&agency).expect("signed agency");
+        terms.transport_contract = Some(id);
+        terms.carrying_row = Some(order.row);
+        if !aggregate {
+            terms.loading = LoadingState::Loaded;
+        }
+    }
     fund_and_stage(
         ctx,
         &order,
+        owner,
         id,
         holder,
         (!aggregate).then_some(signing.source),
     );
-    Ok(id)
+    id
+}
+
+fn signed_terms(
+    order: &DetailedOrder,
+    signing: &Signing,
+    id: i32,
+    owner: Account,
+    aggregate: bool,
+) -> CarriageTerms {
+    CarriageTerms {
+        shipper: order.shipper,
+        carrier: Account::Group(order.carrier),
+        owner,
+        custodian: if aggregate {
+            order.shipper
+        } else {
+            Account::Merchant(order.row)
+        },
+        lot: id,
+        signed_units: order.units,
+        delivered_units: 0,
+        losses: Vec::new(),
+        allowance_units: (i64::from(order.units) * i64::from(order.risk.allowance_permille) / 1_000)
+            as i32,
+        deadline_turn: signing.deadline,
+        replacement_deadline_turn: signing.replacement_deadline,
+        unit_price: order.unit_price,
+        freight: order.freight,
+        currency: signing.currency,
+        risk: order.risk.clone(),
+        replacement: None,
+        penalty: 0,
+        status: SettlementStatus::Open,
+        settlements: Vec::new(),
+        closed_turn: None,
+    }
 }
 
 fn fund_and_stage(
     ctx: &mut SimContext,
     order: &DetailedOrder,
+    owner: Account,
     id: i32,
     holder: i32,
     loading_node: Option<i32>,
 ) {
-    let start = ctx.world.journal.records().len();
-    let deposit = transfer(
-        &mut ctx.world,
-        order.shipper,
-        Account::ContractEscrow(id),
-        order.freight,
-        TransferKind::InternalFunding,
-    );
-    assert_eq!(deposit, order.freight, "preflight escrow funding");
-    let end = ctx.world.journal.records().len();
-    ctx.world.journal.link_carriage(start..end, &[(id, id)]);
+    if order.freight > 0 {
+        let start = ctx.world.journal.records().len();
+        let deposit = transfer(
+            &mut ctx.world,
+            order.shipper,
+            Account::ContractEscrow(id),
+            order.freight,
+            TransferKind::InternalFunding,
+        );
+        assert_eq!(deposit, order.freight, "preflight escrow funding");
+        let end = ctx.world.journal.records().len();
+        ctx.world.journal.link_carriage(start..end, &[(id, id)]);
+    }
 
     let cargo = ctx.world.get_mut::<CargoTable>();
-    for lot in
-        cargo.take_available_title(order.source_holder, order.good, order.shipper, order.units)
-    {
-        let titled = lot.with_carriage_title(order.shipper, id, false);
+    for lot in cargo.take_available_title(order.source_holder, order.good, owner, order.units) {
+        let titled = lot.with_carriage_title(owner, id, false);
         cargo.add_lot(
             holder,
             order.good,
@@ -185,6 +302,8 @@ fn preflight(
     ctx: &SimContext,
     order: &DetailedOrder,
     aggregate: bool,
+    owner: Account,
+    own_vehicle: bool,
 ) -> Result<Signing, SimError> {
     if order.units <= 0
         || order.unit_price < 0
@@ -220,7 +339,7 @@ fn preflight(
     let cargo = world.get::<CargoTable>();
     if order.source_holder == merchant_holder(order.row)
         || holder_node(world, order.source_holder) != Some(source)
-        || cargo.available_title(order.source_holder, order.good, order.shipper) < order.units
+        || cargo.available_title(order.source_holder, order.good, owner) < order.units
     {
         return Err(invalid(
             "shipper does not have the available stock at the source",
@@ -246,7 +365,7 @@ fn preflight(
             | Account::Player(_)
     );
     if !legal_shipper
-        || order.shipper == Account::Group(order.carrier)
+        || !own_vehicle && order.shipper == Account::Group(order.carrier)
         || order
             .shipper
             .spendable(world)
@@ -369,6 +488,30 @@ fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
         .sum();
     let quantity_room = (i64::from(cargo.quantity_room(holder, order.good)) - pending).max(0);
     quantity_room.min(if unit > 0 { free / unit } else { quantity_room }) as i32
+}
+
+fn agency_destination_conflict(ctx: &SimContext, order: &DetailedOrder) -> bool {
+    let table = ctx.world.get::<ContractTable>();
+    carriage_destination(
+        &table.detailed_carriage,
+        &table.intermediation.carriage,
+        order.row,
+    )
+    .is_some_and(|destination| destination != order.destination)
+}
+
+/// Available units on the named row for an agency shipment to this destination.
+pub(crate) fn agency_leg_room(ctx: &SimContext, order: &DetailedOrder, aggregate: bool) -> i32 {
+    if !aggregate {
+        return detailed_load_room(ctx, order.row, order.destination, order.good);
+    }
+    if (order.row as usize) >= ctx.world.get::<AgentTable>().count()
+        || (order.good as usize) >= ctx.world.get::<MarketStore>().good_weight.len()
+        || agency_destination_conflict(ctx, order)
+    {
+        return 0;
+    }
+    aggregate_load_room(ctx, order)
 }
 
 pub(crate) fn validate_intake(

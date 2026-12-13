@@ -1,7 +1,7 @@
 //! Contracted aggregate dispatches use a saved shipment clock and the common carriage settlement.
 use crate::agents::cargo::merchant_holder;
 use crate::agents::intermediation::carriage::{expected_raid_loss, AggregateRoute};
-use crate::agents::intermediation::{Loss, LossCause, SettlementStatus, Shipment};
+use crate::agents::intermediation::{LoadingState, LossCause, SettlementStatus, Shipment};
 use crate::agents::merchants::flow_job::road_loss_raw;
 use crate::agents::merchants::job::{u, DetailedJob};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
@@ -60,7 +60,38 @@ impl DetailedJob<'_> {
         rows
     }
 
+    fn release_aggregate_agency_origin(&mut self, id: i32) {
+        let assignment = &self.s.carriage_assignments[&id];
+        let key = (
+            self.s.aggregate_carriage[&id].source_holder,
+            assignment.good,
+        );
+        let terms = &self.s.carriage_terms[&id];
+        let units = terms.signed_units;
+        let owner = terms.owner;
+        let row = self.cargo_at(key).expect("undispatched agency stock");
+        let lots =
+            self.s
+                .cargo_basis
+                .take_carriage(key, &mut self.s.cargo_quantity[row], Some(id), units);
+        for lot in lots {
+            self.s.cargo_basis.add(
+                key,
+                self.s.cargo_quantity[row],
+                lot.with_delivery_title(owner),
+            );
+            self.s.cargo_quantity[row] += lot.units;
+        }
+        let agency = self.s.carriage_agencies[&id];
+        self.s.agency_shelf.get_mut(&agency).unwrap().returned += units;
+        self.settle_carriage_week(id, (units, 0));
+    }
+
     fn queue_original(&mut self, row: usize, id: i32, dispatches: &mut Dispatches) {
+        if self.returning_agency(id) {
+            self.release_aggregate_agency_origin(id);
+            return;
+        }
         let assignment = &self.s.carriage_assignments[&id];
         let origin = self.s.aggregate_carriage[&id].origin;
         let destination = assignment.destination;
@@ -350,12 +381,18 @@ impl DetailedJob<'_> {
             .map_or(terms.owner, |extra| extra.owner);
         let unit_weight = i64::from(self.p.good_weight[u(good)]);
         let units = load.units - lost;
+        let agency = self.s.carriage_agencies.get(&id).copied();
+        if let Some(agency) = agency {
+            let terms = self.s.agency_terms.get_mut(&agency).unwrap();
+            terms.shipment = Some(dispatch);
+            terms.loading = LoadingState::Loaded;
+        }
         let shipment = Shipment {
             contract: id,
             lot: terms.lot,
             owner,
             facility_title: None,
-            agency: None,
+            agency,
             carrying_row: row as i32,
             weight: i64::from(load.units) * unit_weight,
             dispatch_turn: self.r.turn,
@@ -425,20 +462,7 @@ impl DetailedJob<'_> {
                 lot,
             ));
         }
-        let losses = if replacement {
-            &mut self
-                .s
-                .carriage_assignments
-                .get_mut(&id)
-                .unwrap()
-                .replacement_losses
-        } else {
-            &mut self.s.carriage_terms.get_mut(&id).unwrap().losses
-        };
-        losses.push(Loss {
-            cause: LossCause::Raid,
-            units: lost,
-        });
+        self.record_carriage_raid(id, replacement, lost);
     }
 }
 

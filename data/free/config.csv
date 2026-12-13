@@ -108,6 +108,10 @@ carriage.allowance_permille,50
 carriage.replacement_weeks,4
 carriage.weekly_penalty_permille,15
 carriage.deadline_margin_weeks,1
+
+# Plan 3 V47 agency terms (U-5).
+agency.contract_weeks,12
+agency.penalty_permille,200
 # Food grades: dearer and scarcer at the top (DEC-090).
 food.low.price_permille,700
 food.mid.price_permille,1000

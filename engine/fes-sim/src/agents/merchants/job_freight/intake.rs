@@ -1,6 +1,6 @@
 use super::{u, DetailedJob};
 use crate::agents::cargo::{warehouse_holder, CargoLot};
-use crate::agents::intermediation::{CarriageAssignment, CarriageIntake};
+use crate::agents::intermediation::{agency, CarriageIntake};
 use crate::stats::Account;
 
 impl DetailedJob<'_> {
@@ -38,14 +38,25 @@ impl DetailedJob<'_> {
     }
 
     pub(in crate::agents::merchants) fn accept_freight(&mut self, id: i32) -> (i32, i32) {
+        self.accept_freight_at(id, self.s.carriage_assignments[&id].destination)
+    }
+
+    pub(super) fn accept_freight_at(&mut self, id: i32, node: i32) -> (i32, i32) {
         let Some(cargo) = self.carriage_cargo_row(id) else {
             return (0, 0);
         };
-        let assignment = &self.s.carriage_assignments[&id];
-        let intake = self.progress(id).intake;
-        let key = (self.s.cargo_holder[cargo], assignment.good);
+        let good = self.s.carriage_assignments[&id].good;
+        let intake = if self.returning_agency(id) && self.find_cell(node, good) < 0 {
+            let Some(facility) = self.return_warehouse(node, good) else {
+                return (0, 0);
+            };
+            CarriageIntake::FacilityWarehouse(facility)
+        } else {
+            self.progress(id).intake
+        };
+        let key = (self.s.cargo_holder[cargo], good);
         let units = (self.original_held(id) + self.replacement_held(id))
-            .min(self.intake_room(intake, assignment));
+            .min(self.intake_room(id, intake, node, good));
         if units <= 0 {
             return (0, 0);
         }
@@ -56,7 +67,6 @@ impl DetailedJob<'_> {
             units,
         );
         let owner = self.s.carriage_terms[&id].owner;
-        let destination = assignment.destination;
         let mut original = 0;
         let mut replacement = 0;
         for lot in lots {
@@ -67,15 +77,14 @@ impl DetailedJob<'_> {
             };
             let lot = self.carriage_tax_basis(id, lot, *delivered);
             *delivered += lot.units;
-            self.observe_unload(destination, key.1, lot);
-            self.deposit_carriage(intake, destination, key.1, owner, lot);
+            self.observe_unload(node, good, lot);
+            self.deposit_carriage(id, intake, node, good, owner, lot);
         }
         (original, replacement)
     }
 
-    fn intake_room(&self, intake: CarriageIntake, assignment: &CarriageAssignment) -> i32 {
-        let good = assignment.good;
-        if !self.intake_is_at_destination(intake, assignment.destination) {
+    fn intake_room(&self, id: i32, intake: CarriageIntake, node: i32, good: i32) -> i32 {
+        if !self.intake_is_at_destination(intake, node) {
             return 0;
         }
         match intake {
@@ -86,14 +95,33 @@ impl DetailedJob<'_> {
             }
             CarriageIntake::FacilityWarehouse(facility) => self.warehouse_room(facility, good),
             CarriageIntake::MarketShelf => {
-                let cell = self.find_cell(assignment.destination, good);
+                let cell = self.find_cell(node, good);
                 if cell < 0 {
                     0
+                } else if self
+                    .s
+                    .carriage_agencies
+                    .get(&id)
+                    .is_some_and(|agency| self.s.agency_terms[agency].closed_turn.is_none())
+                {
+                    self.s.lots.agency_room(u(cell))
                 } else {
                     self.s.lots.consign_room(u(cell))
                 }
             }
         }
+    }
+
+    fn return_warehouse(&self, node: i32, good: i32) -> Option<i32> {
+        self.g
+            .facility_nodes
+            .iter()
+            .zip(self.g.facility_levels)
+            .enumerate()
+            .find_map(|(facility, (&at, &level))| {
+                (at == node && level > 0 && self.warehouse_room(facility as i32, good) > 0)
+                    .then_some(facility as i32)
+            })
     }
 
     fn intake_is_at_destination(&self, intake: CarriageIntake, destination: i32) -> bool {
@@ -130,6 +158,7 @@ impl DetailedJob<'_> {
 
     fn deposit_carriage(
         &mut self,
+        id: i32,
         intake: CarriageIntake,
         node: i32,
         good: i32,
@@ -147,18 +176,33 @@ impl DetailedJob<'_> {
                 assert_eq!(spill, 0);
             }
             CarriageIntake::FacilityWarehouse(facility) => {
-                self.deposit_warehouse(facility, good, lot.with_delivery_title(owner))
+                self.deposit_warehouse(facility, good, lot.with_delivery_title(owner));
+                if let Some(agency) = self.s.carriage_agencies.get(&id) {
+                    self.s.agency_shelf.get_mut(agency).unwrap().returned += lot.units;
+                }
             }
             CarriageIntake::MarketShelf => {
                 let cell = u(self.find_cell(node, good));
-                assert!(self.s.lots.deposit(
-                    cell,
-                    owner,
-                    lot.units,
-                    self.p.price[cell],
-                    lot.basis,
-                    lot.basis_currency
-                ));
+                let accepted = if let Some(&agency) = self.s.carriage_agencies.get(&id) {
+                    agency::deposit_arrival(
+                        &mut self.s.lots,
+                        self.s.agency_terms.get_mut(&agency).unwrap(),
+                        self.s.agency_shelf.get_mut(&agency).unwrap(),
+                        agency,
+                        (cell, self.p.price[cell], self.r.turn),
+                        lot,
+                    )
+                } else {
+                    self.s.lots.deposit(
+                        cell,
+                        owner,
+                        lot.units,
+                        self.p.price[cell],
+                        lot.basis,
+                        lot.basis_currency,
+                    )
+                };
+                assert!(accepted, "carriage intake room was checked");
                 self.s.deposited_owned[cell] =
                     self.s.deposited_owned[cell].saturating_add(lot.units);
                 if self.carriage_currency(owner) != self.p.continent[u(node)] {

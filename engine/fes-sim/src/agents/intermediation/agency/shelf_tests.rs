@@ -61,6 +61,64 @@ fn posted(world: &WorldState, payer: Account, payee: Account, kind: TransferKind
         .sum()
 }
 
+#[test]
+fn expiry_returns_only_the_part_of_the_load_that_reached_the_shelf() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    let market = ctx.world.get::<MarketStore>();
+    let cell = 0;
+    let destination = market.market_for_cell(cell);
+    let good = market.cell_good[cell];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let consignor = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 0, false));
+    let custodian = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    set_market(ctx, cell, 0, 12);
+    let id = sign(
+        ctx,
+        ShelfAgreement {
+            consignor,
+            custodian,
+            destination,
+            good,
+            units: 10,
+            eta: 2,
+            weeks: 12,
+            unit_floor: 10,
+            minimum_units: 0,
+            minimum_revenue: 0,
+            commission_permille: 100,
+            penalty_permille: 200,
+            waive_penalty: false,
+        },
+        gain(),
+        gain(),
+    )
+    .unwrap();
+    set_market(ctx, cell, 10, 12);
+    let lot = ctx
+        .world
+        .get_mut::<MarketStore>()
+        .consign_agency(
+            cell,
+            (consignor, 4, None, None),
+            ShelfCustody {
+                contract: id,
+                custodian,
+            },
+        )
+        .unwrap();
+    let table = ctx.world.get_mut::<ContractTable>();
+    let terms = table.intermediation.agencies.get_mut(&id).unwrap();
+    terms.lot = lot;
+    terms.loading = LoadingState::Loaded;
+    table.agency_shelf.get_mut(&id).unwrap().arrived = Some(10);
+
+    set_market(ctx, cell, 11, 12);
+    finish_week(ctx);
+    let table = ctx.world.get::<ContractTable>();
+    assert_eq!(table.agency_shelf[&id].returned, 4);
+}
+
 fn exercise_shelf(mode: i32, early_recall: bool) {
     let mut sim = fixture(mode);
     let ctx = sim.context_mut();

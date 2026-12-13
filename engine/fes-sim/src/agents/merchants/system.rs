@@ -419,12 +419,14 @@ fn groups_of<'a>(
     traits: &'a MerchantTraitTable,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
+    let facilities = ctx.world.get::<crate::agents::FacilityTable>();
     JobGroups {
         group_nodes: &ctx.world.get::<GroupTable>().node,
-        facility_nodes: &ctx.world.get::<crate::agents::FacilityTable>().node,
+        facility_nodes: &facilities.node,
+        facility_levels: &facilities.level,
         home: &agents.home,
         companies: &agents.group,
-        facility_companies: &ctx.world.get::<crate::agents::FacilityTable>().group,
+        facility_companies: &facilities.group,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

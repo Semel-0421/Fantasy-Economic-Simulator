@@ -4,8 +4,9 @@ use super::expected_profit::ExpectedProfit;
 use super::{
     AgencySale, AgencyShelf, AgencyTerms, Debt, DebtKind, LoadingState, Loss, LossCause, RiskTerms,
 };
+use crate::agents::cargo::CargoLot;
 use crate::agents::ContractTable;
-use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotFill, ShelfCustody};
+use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
@@ -13,7 +14,9 @@ use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::{Services, SimContext, SimError, WorldState};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub mod offer;
 
 fn money_share(amount: i64, rate_permille: i32) -> i64 {
     (i128::from(amount) * i128::from(rate_permille) / 1_000) as i64
@@ -159,7 +162,8 @@ pub fn place_shelf(
     else {
         return false;
     };
-    if terms.closed_turn.is_some()
+    if terms.transport_contract.is_some()
+        || terms.closed_turn.is_some()
         || shelf.arrived.is_some()
         || now >= terms.end_turn
         || units != unaccounted_units(terms)
@@ -186,6 +190,39 @@ pub fn place_shelf(
     terms.lot = lot;
     terms.loading = LoadingState::Unloaded;
     contracts.agency_shelf.get_mut(&id).unwrap().arrived = Some(now);
+    true
+}
+
+/// Accept a slice of a linked shipment, keeping its title and cost basis.
+/// Closed contracts receive ordinary stock wherever their transport leg may unload.
+pub(crate) fn deposit_arrival(
+    lots: &mut LotBook,
+    terms: &mut AgencyTerms,
+    shelf: &mut AgencyShelf,
+    id: i32,
+    (cell, price, turn): (usize, i32, i32),
+    lot: CargoLot,
+) -> bool {
+    let owner = terms.consignor;
+    if terms.closed_turn.is_some() {
+        if !lots.deposit(cell, owner, lot.units, price, lot.basis, lot.basis_currency) {
+            return false;
+        }
+        shelf.returned += lot.units;
+    } else {
+        let custody = ShelfCustody {
+            contract: id,
+            custodian: terms.custodian,
+        };
+        let stock = (owner, lot.units, lot.basis, lot.basis_currency);
+        let Some(sequence) = lots.deposit_agency(cell, stock, price, custody) else {
+            return false;
+        };
+        if shelf.arrived.is_none() {
+            terms.lot = sequence;
+            shelf.arrived = Some(turn);
+        }
+    }
     true
 }
 
@@ -221,14 +258,15 @@ pub fn recall(ctx: &mut SimContext, id: i32, consignor: Account, units: i32) -> 
     recalled
 }
 
-/// Relief for actual losses. In-kind replacement delivers the original
-/// obligation, so its units are never posted as a cash-compensated loss.
+/// Relief for actual losses without a linked transport leg. Linked legs
+/// record relief from their own cash settlement.
 pub fn record_cash_settled_units(world: &mut WorldState, id: i32, units: i32) -> bool {
     let contracts = world.get_mut::<ContractTable>();
     let Some(terms) = contracts.intermediation.agencies.get_mut(&id) else {
         return false;
     };
-    if terms.closed_turn.is_some()
+    if terms.transport_contract.is_some()
+        || terms.closed_turn.is_some()
         || terms.loading == LoadingState::Unloaded
         || !(1..=unaccounted_units(terms)).contains(&units)
     {
@@ -513,12 +551,6 @@ fn finish_agency(ctx: &mut SimContext, budget: &mut ExchangeBudget, id: i32, tur
     let shelf = &contracts.agency_shelf[&id];
     let (agent, owner) = (terms.custodian, terms.consignor);
     let currency = terms.currency;
-    let remaining = unaccounted_units(terms);
-    let releasable = if shelf.arrived.is_some() {
-        remaining
-    } else {
-        0
-    };
     let penalty = if terms.waived {
         0
     } else {
@@ -536,16 +568,16 @@ fn finish_agency(ctx: &mut SimContext, budget: &mut ExchangeBudget, id: i32, tur
         (penalty, currency),
         TransferKind::AgencyPenalty,
     );
+    let released = cell.map_or(0, |cell| {
+        ctx.world.get_mut::<MarketStore>().release_agency(cell, id)
+    });
     let contracts = ctx.world.get_mut::<ContractTable>();
     let terms = contracts.intermediation.agencies.get_mut(&id).unwrap();
     terms.penalty = penalty;
     terms.penalty_balance = penalty - paid;
     terms.closed_turn = Some(turn);
-    contracts.agency_shelf.get_mut(&id).unwrap().returned = releasable;
+    contracts.agency_shelf.get_mut(&id).unwrap().returned += released;
     add_claim(contracts, agent, owner, currency, turn, penalty - paid);
-    if let Some(cell) = cell {
-        ctx.world.get_mut::<MarketStore>().release_agency(cell, id);
-    }
 }
 
 fn expiry_penalty(terms: &AgencyTerms) -> i64 {
@@ -571,9 +603,10 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
         return Ok(());
     };
     let nodes = ctx.services.get::<NodeTable>();
+    let mut transports = BTreeSet::new();
     for (&id, shelf) in &contracts.agency_shelf {
         let terms = &contracts.intermediation.agencies[&id];
-        let physical = i64::from(held.get(&id).copied().unwrap_or(0));
+        let physical = held.get(&id).copied().unwrap_or(0);
         let sales = terms
             .sales
             .iter()
@@ -592,6 +625,9 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
             + i64::from(shelf.returned);
         if invalid_signed_terms(terms, shelf, ctx.turn())
             || invalid_shelf_activity(terms, shelf, accounted, ctx.turn())
+            || terms.transport_contract.is_some_and(|id| {
+                !transports.insert(id) || !matches_transport(contracts, terms, shelf.good, id)
+            })
             || terms.consignor == terms.custodian
             || lot_owner_currency(&ctx.world, nodes, terms.consignor) != Some(terms.currency)
             || lot_owner_currency(&ctx.world, nodes, terms.custodian).is_none()
@@ -604,6 +640,26 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
         }
     }
     Ok(())
+}
+
+fn matches_transport(contracts: &ContractTable, terms: &AgencyTerms, good: i32, id: i32) -> bool {
+    contracts
+        .intermediation
+        .carriage
+        .get(&id)
+        .zip(contracts.detailed_carriage.get(&id))
+        .is_some_and(|(carriage, assignment)| {
+            carriage.shipper == terms.custodian
+                && carriage.owner == terms.consignor
+                && carriage.signed_units == terms.original_units
+                && carriage
+                    .deadline_turn
+                    .checked_sub(carriage.risk.deadline_margin)
+                    == Some(terms.eta)
+                && assignment.destination == terms.destination
+                && assignment.good == good
+                && Some(assignment.row) == terms.carrying_row
+        })
 }
 
 fn invalid_signed_terms(terms: &AgencyTerms, shelf: &AgencyShelf, now: i32) -> bool {
@@ -650,12 +706,15 @@ fn invalid_shelf_activity(
                     .is_none_or(|arrival| sale.turn < arrival || sale.turn > now)
         })
         || accounted > i64::from(terms.original_units)
-        || (shelf.arrived.is_some() && accounted != i64::from(terms.original_units))
+        || (terms.transport_contract.is_none()
+            && shelf.arrived.is_some()
+            && accounted != i64::from(terms.original_units))
         || shelf.arrived.is_some_and(|arrival| {
             !(terms.signed_turn..terms.end_turn).contains(&arrival)
                 || arrival > now
                 || terms.lot < 0
-                || terms.loading != LoadingState::Unloaded
+                || terms.loading == LoadingState::Pending
+                || (terms.transport_contract.is_none() && terms.loading != LoadingState::Unloaded)
         })
         || shelf.storage_withheld < 0
         || !(0..=shelf.reimbursement_due).contains(&shelf.reimbursement_paid)
@@ -669,7 +728,7 @@ fn invalid_shelf_activity(
 fn validate_held_lots(
     markets: &MarketStore,
     contracts: Option<&ContractTable>,
-    held: &mut BTreeMap<i32, i32>,
+    held: &mut BTreeMap<i32, i64>,
 ) -> Result<(), SimError> {
     let reject = || SimError::Invalid("Invalid agency shelf custody in the save.".into());
     for (cell, lot) in markets.titled_lots() {
@@ -686,15 +745,16 @@ fn validate_held_lots(
             .ok_or_else(reject)?;
         if terms.closed_turn.is_some()
             || shelf.arrived.is_none()
-            || lot.sequence != terms.lot as u64
+            || lot.sequence < terms.lot as u64
+            || (terms.transport_contract.is_none() && lot.sequence != terms.lot as u64)
             || lot.owner != terms.consignor
             || custody.custodian != terms.custodian
             || terms.destination != markets.market_for_cell(cell)
             || shelf.good != markets.cell_good[cell]
-            || held.insert(custody.contract, lot.units).is_some()
         {
             return Err(reject());
         }
+        *held.entry(custody.contract).or_default() += i64::from(lot.units);
     }
     Ok(())
 }
@@ -712,3 +772,7 @@ mod tests {
 #[cfg(test)]
 #[path = "agency/shelf_tests.rs"]
 mod shelf_tests;
+
+#[cfg(test)]
+#[path = "agency/transport_tests.rs"]
+mod transport_tests;

@@ -1,7 +1,7 @@
 //! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–10)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
-use crate::agents::demand_forecast::{retail_queue_at, wholesale_retail, RetailPrice, RetailQueue};
+use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
 use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
@@ -120,23 +120,17 @@ impl WholesaleBids {
         if intake_price <= 1 || markets.consign_room(cell) <= 0 {
             return None;
         }
-        let nodes = ctx.services.get::<NodeTable>();
-        let cadence = ctx.schedule.cadence(nodes.level_of(node));
         let turn = ctx.turn();
-        let next_clearance = (-(i64::from(turn) + i64::from(cadence.offset)))
-            .rem_euclid(i64::from(cadence.period)) as i32;
-        let queue = retail_queue_at(
-            &ctx.world,
-            &ctx.services,
-            &ctx.schedule,
-            node,
-            cell,
-            turn.saturating_add(next_clearance),
-        );
+        let RetailProjection {
+            queue,
+            price: retail,
+            funded_sales,
+            next_clearance,
+            period,
+        } = RetailProjection::at(ctx, node, cell);
         if queue.units <= 0 {
             return None;
         }
-        let retail = wholesale_retail(ctx, node as usize, cell);
         let config = &ctx.services.database.config;
         let good = markets.cell_good[cell] as usize;
         let groups = ctx.world.get::<GroupTable>();
@@ -144,11 +138,6 @@ impl WholesaleBids {
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
             == Some(dealer as usize);
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
-        let observed_units = i64::from(markets.weekly_demand[cell]) * i64::from(cadence.period);
-        let funded_sales = match retail {
-            RetailPrice::Anchor(_) => queue.units,
-            RetailPrice::Observed(_) => queue.units.min(observed_units),
-        };
         Some(
             WholesaleProjection {
                 funded_sales,
@@ -156,7 +145,7 @@ impl WholesaleBids {
                 retail,
                 intake_price,
                 next_clearance,
-                period: cadence.period,
+                period,
                 turn,
                 storage_permille: if own_shelf {
                     0

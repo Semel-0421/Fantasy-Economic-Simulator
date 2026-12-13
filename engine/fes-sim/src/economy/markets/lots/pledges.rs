@@ -17,10 +17,12 @@ impl MarketStore {
         let mut candidates = Vec::new();
         for (&cell, lots) in &self.lots.cells {
             let mut owners = std::collections::BTreeMap::new();
-            let eligible_lots = lots
-                .entries
-                .iter()
-                .filter(|lot| lot.agency.is_none() && eligible(lot.owner) && lot.intake_price > 0);
+            let custody = self.lots.custody.get(&cell);
+            let eligible_lots = lots.entries.iter().filter(|lot| {
+                custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                    && eligible(lot.owner)
+                    && lot.intake_price > 0
+            });
             let free_units = eligible_lots.map(|lot| {
                 (
                     lot.owner,
@@ -228,7 +230,7 @@ impl LotBook {
                 units,
                 basis: None,
                 basis_currency: None,
-                ..*f
+                ..f
             });
         }
         Ok(fills)

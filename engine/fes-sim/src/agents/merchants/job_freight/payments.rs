@@ -226,13 +226,15 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let terms = &self.s.carriage_terms[&id];
         let progress = self.progress(id);
-        let (shipper, dispatch) = if replacement {
-            (
-                terms.replacement.as_ref().unwrap().owner,
-                progress.replacement_dispatch,
-            )
+        let dispatch = if replacement {
+            progress.replacement_dispatch
         } else {
-            (terms.shipper, progress.dispatch)
+            progress.dispatch
+        };
+        let shipper = if replacement && !self.s.carriage_agencies.contains_key(&id) {
+            terms.replacement.as_ref().unwrap().owner
+        } else {
+            terms.shipper
         };
         let from = self.carriage_currency(shipper);
         let here = self.p.continent[u(destination)];

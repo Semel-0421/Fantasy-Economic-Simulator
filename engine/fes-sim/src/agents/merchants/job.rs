@@ -129,6 +129,7 @@ pub struct JobGroups<'a> {
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],
+    pub facility_levels: &'a [i32],
     pub association: &'a [i32],
     pub mode: &'a [u8],
     pub scale: &'a [u8],
@@ -193,8 +194,11 @@ pub struct JobState {
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
-    /// Raid losses of carriage contract lots, recorded on the contracts at restore.
-    pub(super) carriage_raids: Vec<super::job_trip::CarriageRaid>,
+    pub(crate) agency_terms:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyTerms>,
+    pub(crate) agency_shelf:
+        std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyShelf>,
+    pub(super) carriage_agencies: std::collections::BTreeMap<i32, i32>,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,

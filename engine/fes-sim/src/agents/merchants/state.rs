@@ -66,6 +66,13 @@ impl JobState {
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);
         s.shipments = take(&mut contracts.intermediation.shipments);
+        s.agency_terms = take(&mut contracts.intermediation.agencies);
+        s.agency_shelf = take(&mut contracts.agency_shelf);
+        s.carriage_agencies = s
+            .agency_terms
+            .iter()
+            .filter_map(|(&agency, terms)| terms.transport_contract.map(|id| (id, agency)))
+            .collect();
         s.escrow_cash = contracts
             .intermediation
             .escrows
@@ -117,6 +124,8 @@ impl JobState {
         contracts.earned_freight_unpaid = s.earned_freight_unpaid;
         contracts.aggregate_carriage = s.aggregate_carriage;
         contracts.intermediation.shipments = s.shipments;
+        contracts.intermediation.agencies = s.agency_terms;
+        contracts.agency_shelf = s.agency_shelf;
         for (id, balance) in s.escrow_cash {
             contracts
                 .intermediation
@@ -126,10 +135,6 @@ impl JobState {
                 .balance = balance;
         }
         crate::agents::intermediation::arrears::record_toll_debts(world, s.toll_debts);
-        super::job_trip::record_carriage_raids(
-            world.get_mut::<crate::agents::ContractTable>(),
-            s.carriage_raids,
-        );
         world.journal.append(s.journal);
         for (market, good, units) in s.household_deliveries {
             world

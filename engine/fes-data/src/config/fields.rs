@@ -163,6 +163,8 @@ config_fields! {
     carriage_replacement_weeks: i32,
     carriage_weekly_penalty_permille: i32,
     carriage_deadline_margin_weeks: i32,
+    agency_contract_weeks: i32,
+    agency_penalty_permille: i32,
     strategic_subsidy_share: Fx,
     merchant_join_share: Fx,
     merchant_member_fee: Fx,

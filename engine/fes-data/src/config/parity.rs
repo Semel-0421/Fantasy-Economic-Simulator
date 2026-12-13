@@ -313,6 +313,8 @@ fn part6(c: &SimulationConfig, m: &mut Fields) {
         "CarriageDeadlineMarginWeeks",
         json!(c.carriage_deadline_margin_weeks),
     );
+    put(m, "AgencyContractWeeks", json!(c.agency_contract_weeks));
+    put(m, "AgencyPenaltyPermille", json!(c.agency_penalty_permille));
     put(
         m,
         "StrategicSubsidyShare",

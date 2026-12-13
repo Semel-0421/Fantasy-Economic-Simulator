@@ -4,9 +4,7 @@
 use super::job::{u, DetailedJob};
 use super::job_coins::{job_balance, principal_within, CashPreview, Limit};
 use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
-use crate::agents::intermediation::{Loss, LossCause};
 use crate::agents::merchants::VEHICLE_PACK;
-use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
@@ -36,41 +34,6 @@ fn add_to(owners: &mut Vec<(Account, i64)>, owner: Account, value: i64) {
     match owners.iter_mut().find(|(account, _)| *account == owner) {
         Some((_, sum)) => *sum += value,
         None => owners.push((owner, value)),
-    }
-}
-
-/// A raid loss on one carriage contract's lot, held until the job restores the contracts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CarriageRaid {
-    pub contract: i32,
-    pub replacement: bool,
-    pub units: i32,
-}
-
-/// Record each raid as its own fact (2-api.md "Builder ownership"): original-leg losses on the
-/// contract terms, replacement-leg losses on the detailed assignment.
-pub(crate) fn record_carriage_raids(contracts: &mut ContractTable, raids: Vec<CarriageRaid>) {
-    for raid in raids {
-        let loss = Loss {
-            cause: LossCause::Raid,
-            units: raid.units,
-        };
-        if raid.replacement {
-            contracts
-                .detailed_carriage
-                .get_mut(&raid.contract)
-                .expect("a replacement lot has a detailed assignment")
-                .replacement_losses
-                .push(loss);
-        } else {
-            contracts
-                .intermediation
-                .carriage
-                .get_mut(&raid.contract)
-                .expect("a contract lot has carriage terms")
-                .losses
-                .push(loss);
-        }
     }
 }
 
@@ -250,10 +213,14 @@ impl DetailedJob<'_> {
             for lot in lots {
                 let value = load_values(row, group, employer, [(good, lot)], |_| price);
                 total += value.total;
+                let insurable = lot
+                    .contract_id()
+                    .and_then(|id| self.s.carriage_agencies.get(&id))
+                    .map_or(value.own, |_| 0);
                 add_to(
                     &mut owners,
                     lot.title().unwrap_or(Self::merchant(a)),
-                    value.own,
+                    insurable,
                 );
             }
         }
@@ -475,14 +442,8 @@ impl DetailedJob<'_> {
                 self.s.cargo_losses.push((loss, lot));
             }
             if let Some(contract) = award.contract {
-                let raids = legs.into_iter().enumerate().filter(|&(_, units)| units > 0);
-                self.s
-                    .carriage_raids
-                    .extend(raids.map(|(leg, units)| CarriageRaid {
-                        contract,
-                        replacement: leg == 1,
-                        units,
-                    }));
+                self.record_carriage_raid(contract, false, legs[0]);
+                self.record_carriage_raid(contract, true, legs[1]);
             }
         }
     }

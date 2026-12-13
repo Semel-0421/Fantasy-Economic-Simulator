@@ -20,12 +20,12 @@ fn retain_backed_units(fills: &mut Vec<LotFill>, sequence: u64, remaining: &mut 
 }
 
 impl LotBook {
-    pub(super) fn lot(&self, cell: usize, sequence: u64) -> Option<&LotFill> {
+    pub(super) fn lot(&self, cell: usize, sequence: u64) -> Option<LotFill> {
         let lots = &self.cells.get(&cell)?.entries;
         let i = lots
             .binary_search_by_key(&sequence, |lot| lot.sequence)
             .ok()?;
-        Some(&lots[i])
+        Some(lots[i].fill(self.custody.get(&cell)))
     }
 
     pub(super) fn cell_reservations(&self, cell: usize) -> impl Iterator<Item = &LotFill> {
@@ -219,7 +219,7 @@ impl LotBook {
                 units,
                 basis: None,
                 basis_currency: None,
-                ..*lot
+                ..lot
             });
         }
         Ok(fills)

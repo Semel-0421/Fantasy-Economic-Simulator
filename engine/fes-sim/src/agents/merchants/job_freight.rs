@@ -1,6 +1,8 @@
 //! Detailed contracted carriage. The ordinary merchant path remains available after handover.
 use super::job::{u, DetailedJob};
-use crate::agents::intermediation::{CarriageProgress, DeadlineValue, LossCause, SettlementStatus};
+use crate::agents::intermediation::{
+    CarriageProgress, DeadlineValue, Loss, LossCause, SettlementStatus,
+};
 
 mod intake;
 mod payments;
@@ -8,6 +10,51 @@ mod replacement;
 mod settle;
 
 impl DetailedJob<'_> {
+    pub(super) fn own_agency(&self, id: i32) -> bool {
+        let terms = &self.s.carriage_terms[&id];
+        self.s.carriage_agencies.contains_key(&id) && terms.shipper == terms.carrier
+    }
+
+    pub(super) fn returning_agency(&self, id: i32) -> bool {
+        self.own_agency(id)
+            && self.s.agency_terms[&self.s.carriage_agencies[&id]]
+                .closed_turn
+                .is_some()
+    }
+
+    pub(super) fn record_carriage_raid(&mut self, id: i32, replacement: bool, units: i32) {
+        if units == 0 {
+            return;
+        }
+        let loss = Loss {
+            cause: LossCause::Raid,
+            units,
+        };
+        if replacement {
+            self.s
+                .carriage_assignments
+                .get_mut(&id)
+                .expect("replacement carriage assignment")
+                .replacement_losses
+                .push(loss);
+        } else {
+            self.s
+                .carriage_terms
+                .get_mut(&id)
+                .expect("original carriage terms")
+                .losses
+                .push(loss.clone());
+            if let Some(agency) = self.s.carriage_agencies.get(&id) {
+                self.s
+                    .agency_terms
+                    .get_mut(agency)
+                    .unwrap()
+                    .losses
+                    .push(loss);
+            }
+        }
+    }
+
     fn active_carriage(&self, id: i32, row: usize) -> bool {
         self.s.carriage_assignments[&id].row == row as i32
             && self.s.carriage_terms[&id].status != SettlementStatus::Closed
@@ -70,6 +117,9 @@ impl DetailedJob<'_> {
     }
 
     pub(super) fn count_carrier_fault(&mut self, id: i32) {
+        if self.own_agency(id) {
+            return;
+        }
         let progress = self.s.carriage_progress.get_mut(&id).unwrap();
         if progress.last_step == Some(self.r.turn) {
             return;
@@ -79,9 +129,12 @@ impl DetailedJob<'_> {
     }
 
     pub(super) fn observe_deadline(&mut self, id: i32) {
-        let terms = &self.s.carriage_terms[&id];
         let assignment = &self.s.carriage_assignments[&id];
-        if self.r.turn < terms.deadline_turn || assignment.deadline_value.is_some() {
+        let terms = &self.s.carriage_terms[&id];
+        if self.r.turn < terms.deadline_turn
+            || assignment.deadline_value.is_some()
+            || self.own_agency(id)
+        {
             return;
         }
         let cell = self.find_nearest_cell(assignment.destination, assignment.good);
@@ -92,10 +145,11 @@ impl DetailedJob<'_> {
             .copied()
             .unwrap_or(self.p.good_base_price[u(assignment.good)]);
         let currency = self.p.continent[u(assignment.destination)];
+        let claim_currency = self.carriage_damages_currency(id);
         let value = DeadlineValue {
             unit_price: i64::from(price.max(0)),
             currency,
-            to_principal_raw: self.rate(currency, terms.currency).raw(),
+            to_principal_raw: self.rate(currency, claim_currency).raw(),
         };
         self.s
             .carriage_assignments
@@ -113,10 +167,17 @@ impl DetailedJob<'_> {
         let ids = self.carriage_ids(row);
         for &id in &ids {
             self.observe_deadline(id);
-            if self.s.carriage_assignments[&id].destination == node {
-                let accepted = self.accept_freight(id);
+            if self.returning_agency(id) || self.s.carriage_assignments[&id].destination == node {
+                let accepted = self.accept_freight_at(id, node);
                 self.settle_carriage_week(id, accepted);
             }
+        }
+        // The next reached node remains the return location while its intake is full.
+        if ids
+            .iter()
+            .any(|&id| self.returning_agency(id) && self.original_held(id) > 0)
+        {
+            return;
         }
         if let Some(target) = self.carriage_hop_target(row, node) {
             self.carriage_hop(row, node, target);

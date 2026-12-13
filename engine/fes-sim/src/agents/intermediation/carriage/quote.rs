@@ -11,11 +11,12 @@ use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::{CarriageIntake, RiskTerms};
 use crate::agents::merchants::statics::unit_factor;
 use crate::agents::merchants::MerchantTraitTable;
+use crate::agents::production::lines::find_nearest_market;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{AgentTable, ContractTable, GroupTable, LodState, PolicyState};
-use crate::economy::CurrencyState;
+use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::Account;
-use crate::world::{node_currency, NodeBanks, NodeTable};
+use crate::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, SimError};
 use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
@@ -27,11 +28,11 @@ pub enum CarriageMode {
 }
 
 impl CarriageMode {
-    fn aggregate(self) -> bool {
+    pub(crate) fn aggregate(self) -> bool {
         self == Self::Aggregate
     }
 
-    fn for_row(ctx: &SimContext, row: i32) -> Option<Self> {
+    pub(crate) fn for_row(ctx: &SimContext, row: i32) -> Option<Self> {
         let agents = ctx.world.get::<AgentTable>();
         let home = *agents.home.get(row as usize)? as usize;
         let node = agents.node[row as usize] as usize;
@@ -164,7 +165,7 @@ pub fn quote_carriage(
     })
 }
 
-fn approved_terms(config: &SimulationConfig) -> RiskTerms {
+pub(crate) fn approved_terms(config: &SimulationConfig) -> RiskTerms {
     RiskTerms {
         allowance_permille: config.carriage_allowance_permille,
         replacement_weeks: config.carriage_replacement_weeks,
@@ -174,7 +175,7 @@ fn approved_terms(config: &SimulationConfig) -> RiskTerms {
     }
 }
 
-fn licensed_for_load(ctx: &SimContext, row: i32, load: CarriageLoad) -> bool {
+pub(crate) fn licensed_for_load(ctx: &SimContext, row: i32, load: CarriageLoad) -> bool {
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     let config = &ctx.services.database.config;
@@ -204,6 +205,28 @@ fn freight_forecast(
     (deadline, currency): (i32, i32),
     fault: CarriageFaultForecast,
 ) -> Option<FreightForecast> {
+    let route = route_for(ctx, load)?;
+    operating_forecast(ctx, order, mode, load, (deadline, currency), fault, &route)
+}
+
+fn route_for(ctx: &SimContext, load: CarriageLoad) -> Option<AggregateRoute> {
+    AggregateRoute::between(
+        ctx.services.get(),
+        ctx.services.get(),
+        load.origin,
+        load.destination,
+    )
+}
+
+fn operating_forecast(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    mode: CarriageMode,
+    load: CarriageLoad,
+    (deadline, currency): (i32, i32),
+    fault: CarriageFaultForecast,
+    route: &AggregateRoute,
+) -> Option<FreightForecast> {
     let row = order.row as usize;
     let agents = ctx.world.get::<AgentTable>();
     let nodes = ctx.services.get::<NodeTable>();
@@ -212,12 +235,6 @@ fn freight_forecast(
     let owner = node_currency(nodes, groups.node[order.carrier as usize]);
     let fx = ctx.world.get::<CurrencyState>();
     let config = &ctx.services.database.config;
-    let route = AggregateRoute::between(
-        ctx.services.get(),
-        ctx.services.get(),
-        load.origin,
-        load.destination,
-    )?;
     let vehicle = VehicleCosts::new(ctx, row);
     let cargo_value = fx.convert(
         load.unit_value.checked_mul(i64::from(load.units))?,
@@ -276,6 +293,85 @@ fn freight_forecast(
     })
 }
 
+pub(crate) struct AgencyLegEconomics {
+    pub cost: TaxAmount,
+    pub delivery_ratio: i128,
+}
+
+/// The carrier and the sales agent price the same route, costs and raid exposure.
+/// The agency also projects its own toll bill and any unused freight refund.
+pub(crate) fn agency_leg_economics(
+    ctx: &SimContext,
+    order: &mut DetailedOrder,
+    mode: CarriageMode,
+    load: CarriageLoad,
+    (deadline, currency): (i32, i32),
+    own_vehicle: bool,
+) -> Option<AgencyLegEconomics> {
+    let route = route_for(ctx, load)?;
+    let forecast = operating_forecast(
+        ctx,
+        order,
+        mode,
+        load,
+        (deadline, currency),
+        CarriageFaultForecast::default(),
+        &route,
+    )?;
+    let haul = if own_vehicle {
+        forecast.costs
+    } else {
+        order.freight = forecast.minimum_freight(order.shipper.spendable(&ctx.world)?)?;
+        freight_revenue(order.freight, forecast.risk)
+    };
+    Some(AgencyLegEconomics {
+        cost: TaxAmount::from_raw(haul.raw() + route_tolls(ctx, load, &route, currency)),
+        delivery_ratio: freight_revenue(1, forecast.risk).raw(),
+    })
+}
+
+fn route_tolls(
+    ctx: &SimContext,
+    load: CarriageLoad,
+    route: &AggregateRoute,
+    currency: i32,
+) -> i128 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let routes = ctx.services.get::<RouteTable>();
+    let tolls = ctx.services.get::<NodeTolls>();
+    let specialties = ctx.services.get::<NodeSpecialties>();
+    let markets = ctx.world.get::<MarketStore>();
+    let fx = ctx.world.get::<CurrencyState>();
+    let category = markets.good_category[load.good as usize];
+    let config = &ctx.services.database.config;
+    route
+        .roads
+        .iter()
+        .filter_map(|&road| {
+            let node = routes.to[road as usize];
+            let (_, cell) = find_nearest_market(nodes, markets, node, load.good)?;
+            let at = node as usize;
+            let start = specialties.start[at] as usize;
+            let stop = start + specialties.count[at] as usize;
+            let surcharge = specialties.base_good[start..stop].iter().any(|&base| {
+                markets.good_category[base as usize * QualityGrade::COUNT] == category
+            });
+            let toll_rate = tolls.tariff[at] + i64::from(surcharge) * tolls.specialty_surcharge[at];
+            let value = i64::from(load.units) * i64::from(markets.price[cell]);
+            let due = Fx::mul_int_raw(value, toll_rate);
+            let toll_currency = node_currency(nodes, node);
+            let rate = fx.rate(toll_currency as usize, currency as usize).raw();
+            let cost = i128::from(due) * i128::from(rate);
+            let fee = if toll_currency == currency {
+                0
+            } else {
+                cost * i128::from(config.exchange_fee.raw()) / i128::from(Fx::ONE_RAW)
+            };
+            Some(cost + fee)
+        })
+        .sum()
+}
+
 struct VehicleCosts {
     upkeep: i64,
     cost: i64,
@@ -313,7 +409,7 @@ impl VehicleCosts {
     }
 }
 
-fn company_rate(ctx: &SimContext, group: i32, week: i32) -> i32 {
+pub(crate) fn company_rate(ctx: &SimContext, group: i32, week: i32) -> i32 {
     if quarterly_taxpayer(&ctx.world, Account::Group(group), week).is_none() {
         return 0;
     }

@@ -458,6 +458,47 @@ pub(crate) enum RetailPrice {
     Observed(i64),
 }
 
+/// The same funded retail queue and price signal used by wholesale and agency.
+pub(crate) struct RetailProjection {
+    pub queue: RetailQueue,
+    pub price: RetailPrice,
+    pub funded_sales: i64,
+    pub next_clearance: i32,
+    pub period: i32,
+}
+
+impl RetailProjection {
+    pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize) -> Self {
+        let markets = ctx.world.get::<MarketStore>();
+        let nodes = ctx.services.get::<NodeTable>();
+        let cadence = ctx.schedule.cadence(nodes.level_of(node));
+        let turn = ctx.turn();
+        let next_clearance = (-(i64::from(turn) + i64::from(cadence.offset)))
+            .rem_euclid(i64::from(cadence.period)) as i32;
+        let queue = retail_queue_at(
+            &ctx.world,
+            &ctx.services,
+            &ctx.schedule,
+            node,
+            cell,
+            turn.saturating_add(next_clearance),
+        );
+        let price = wholesale_retail(ctx, node as usize, cell);
+        let observed_units = i64::from(markets.weekly_demand[cell]) * i64::from(cadence.period);
+        let funded_sales = match price {
+            RetailPrice::Anchor(_) => queue.units,
+            RetailPrice::Observed(_) => queue.units.min(observed_units),
+        };
+        Self {
+            queue,
+            price,
+            funded_sales,
+            next_clearance,
+            period: cadence.period,
+        }
+    }
+}
+
 /// Retail price input for the wholesale forecast. A zero demand observation
 /// leaves the market on its configured anchor and modeled household demand.
 pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> RetailPrice {

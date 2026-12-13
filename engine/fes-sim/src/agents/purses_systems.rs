@@ -6,6 +6,7 @@ use super::money_ledger::state_account;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::household_cash::ConsumptionSale;
+use crate::economy::pricing::MarketReservations;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -37,7 +38,7 @@ impl System for HouseholdSpendingSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        settle_spending(ctx);
+        settle_spending(ctx, None);
         let cash = ctx.world.get_mut::<HouseholdCash>();
         cash.reach_in.fill(0);
         cash.reach_out.fill(0);
@@ -45,7 +46,10 @@ impl System for HouseholdSpendingSystem {
     }
 }
 
-pub(crate) fn settle_spending(ctx: &mut SimContext) {
+pub(crate) fn settle_spending(
+    ctx: &mut SimContext,
+    mut reservations: Option<&mut MarketReservations>,
+) {
     let turn = ctx.turn();
     let rate = ctx.services.database.config.luxury_tax.raw();
     let cash = ctx.world.get_mut::<HouseholdCash>();
@@ -64,7 +68,19 @@ pub(crate) fn settle_spending(ctx: &mut SimContext) {
     }
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
-    for (node, &amount) in tax.iter().enumerate() {
+    let mut domestic_tax = tax.clone();
+    let sales: Vec<_> = sales
+        .into_iter()
+        .map(|sale| {
+            let node = ctx.world.household_account_node(sale.buyer) as usize;
+            let withheld = apportion_tax(sale, &mut local[node], &mut tax[node]);
+            if sale.exchange.is_some() {
+                domestic_tax[node] -= withheld;
+            }
+            (sale, node, withheld)
+        })
+        .collect();
+    for (node, amount) in domestic_tax.into_iter().enumerate() {
         if amount > 0 {
             transfer_from_buffer(
                 &mut ctx.world,
@@ -79,33 +95,46 @@ pub(crate) fn settle_spending(ctx: &mut SimContext) {
             );
         }
     }
-    for sale in sales {
-        let node = ctx.world.household_account_node(sale.buyer) as usize;
-        // The luxury tax is withheld from local receipts. Carry the remainder to the last sale.
-        let withheld = if sale.buyer == sale.market && local[node] > 0 {
-            let part =
-                (i128::from(tax[node]) * i128::from(sale.value) / i128::from(local[node])) as i64;
-            tax[node] -= part;
-            local[node] -= sale.value;
-            part
+    for (sale, node, withheld) in sales {
+        if sale.exchange.is_some() {
+            reservations
+                .as_deref_mut()
+                .expect("cleared household FX reservations")
+                .settle(
+                    ctx,
+                    sale,
+                    Account::Households(node as i32),
+                    &mut spent[node],
+                    withheld,
+                );
         } else {
-            0
-        };
-        let continent = nodes.continent[sale.market as usize];
-        settle_sale(
-            &mut ctx.world,
-            sale,
-            turn,
-            &mut spent[node],
-            withheld,
-            continent,
-        );
+            let continent = ctx.services.get::<NodeTable>().continent[sale.market as usize];
+            settle_sale(
+                &mut ctx.world,
+                sale,
+                turn,
+                &mut spent[node],
+                withheld,
+                continent,
+            );
+        }
     }
     assert!(
         spent.iter().all(|&amount| amount == 0),
         "unsettled household sale"
     );
     ctx.world.get_mut::<HouseholdCash>().spent = spent;
+}
+
+/// Withhold from local receipts, carrying rounding remainders to the last sale.
+fn apportion_tax(sale: ConsumptionSale, local: &mut i64, tax: &mut i64) -> i64 {
+    if sale.buyer != sale.market || *local <= 0 {
+        return 0;
+    }
+    let part = (i128::from(*tax) * i128::from(sale.value) / i128::from(*local)) as i64;
+    *tax -= part;
+    *local -= sale.value;
+    part
 }
 
 fn settle_sale(

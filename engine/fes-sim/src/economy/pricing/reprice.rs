@@ -140,14 +140,17 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         if units == 0 {
             break;
         }
-        let lot = b.markets.clip_fill(cell, lot, units as i32);
         let Some((from, to)) = b.fx.pair(market as i32, lot.owner) else {
             continue;
         };
-        if from != to {
-            taken += b.fx.buy(b.markets, b.cash, buyer_node as i32, cell, lot);
+        let exchange = (from != to).then_some((from, to));
+        let units = exchange.map_or(units, |pair| {
+            b.fx.reserve_fill(b.cash, buyer, lot.owner, pair, price, units)
+        });
+        if units == 0 {
             continue;
         }
+        let lot = b.markets.clip_fill(cell, lot, units as i32);
         assert!(b.markets.consume_owned(cell, &[lot]));
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
@@ -159,6 +162,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
             good: b.markets.cell_good[cell],
             quantity: units,
             value,
+            exchange,
         });
         let reach = if buyer_node == market { 0 } else { value };
         b.cash.reach_in[market] += reach;
@@ -290,7 +294,7 @@ impl Reprice {
         s: &Scratch<'_>,
         market: usize,
         b: &mut Books,
-        supply: &mut super::foreign::SupplyBudget,
+        supply: &mut crate::economy::settlement::exchange::ExchangeBudget,
     ) {
         let level = usize::from(s.level[market]);
         let start = b.markets.market_cell_start[market] as usize;
@@ -307,7 +311,7 @@ impl Reprice {
         c: usize,
         level: usize,
         b: &mut Books,
-        supply: &mut super::foreign::SupplyBudget,
+        supply: &mut crate::economy::settlement::exchange::ExchangeBudget,
     ) {
         let value_mul = s.value_mul(market, c, b.markets);
         let m = &mut *b.markets;

@@ -10,6 +10,7 @@ pub mod reprice;
 
 use self::consumption::{Books, Scratch};
 use self::demand::{CurveMemo, DemandParams};
+pub(crate) use self::foreign::MarketReservations;
 use self::reprice::{PriceParams, Reprice};
 use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::context::SimContext;
@@ -83,7 +84,7 @@ impl System for PricingSystem {
             &mut production,
         );
         ctx.world.production_evidence.current = production;
-        run(
+        let mut reservations = run(
             ctx,
             &mut markets,
             &mut cash,
@@ -149,7 +150,8 @@ impl System for PricingSystem {
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
         // Titled inventory and its reserved consideration become final in the same system.
-        crate::agents::purses_systems::settle_spending(ctx);
+        crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
+        reservations.finish(&mut ctx.world);
         Ok(())
     }
 }
@@ -161,7 +163,7 @@ fn run(
     wanted: &mut [i64],
     met: &mut [i64],
     curve: &mut CurveMemo,
-) {
+) -> MarketReservations {
     let db = &ctx.services.database;
     let turn = ctx.turn();
     let scratch = scratch(&ctx.services, &ctx.world, turn, cash);
@@ -201,7 +203,7 @@ fn run(
         level_elapsed,
     };
     reprice.run(&scratch, &mut books);
-    books.fx.finish();
+    books.fx.finish()
 }
 
 /// Settles every node's households and derives the per-node weights and budgets of this turn.

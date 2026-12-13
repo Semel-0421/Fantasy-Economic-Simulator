@@ -23,6 +23,8 @@ pub(crate) struct ConsumptionSale {
     pub good: i32,
     pub quantity: i64,
     pub value: i64,
+    /// The reserved FX pair when the seller holds title in another currency.
+    pub exchange: Option<super::settlement::exchange::CurrencyPair>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

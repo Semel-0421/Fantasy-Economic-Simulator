@@ -1,49 +1,37 @@
 //! Household purchases of stock titled in another currency area.
+use crate::agents::intermediation::{
+    tax::{TaxAmount, TaxEntryKind},
+    tax_books,
+};
 use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
-use crate::economy::markets::{lot_owner_currency, LotFill};
+use crate::economy::household_cash::ConsumptionSale;
+use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
-use crate::economy::settlement::{charges_seller, funded_units, market_operator};
+use crate::economy::settlement::{charges_seller, market_operator};
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
-use crate::stats::{
-    transfer_from_buffer, transfer_to_buffer, Account, GoodsRecord, Journal, Record, TransferKind,
-};
+use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Journal, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
-use crate::{Services, WorldState};
+use crate::{Services, SimContext, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
 pub(super) struct MarketExchange<'a> {
     pub world: &'a mut WorldState,
     nodes: &'a NodeTable,
-    banks: &'a NodeBanks,
-    budget: ExchangeBudget,
-    pairs: BTreeMap<CurrencyPair, i64>,
-    luxury_rate: i64,
+    available: ExchangeBudget,
+    reservations: MarketReservations,
     fee_rate: Fx,
     turn: i32,
 }
 
-struct Withholding {
-    gross: i64,
-    tax: i64,
-    commission: i64,
-    storage: i64,
-}
-
-impl Withholding {
-    fn net(&self) -> i64 {
-        self.gross - self.tax - self.commission - self.storage
-    }
-}
-
-/// Temporary spending and charge balances used by non-mutating supply quotes.
-pub(super) struct SupplyBudget {
+/// Pair reservations shared by market clearing and weekly household settlement.
+pub(crate) struct MarketReservations {
     budget: ExchangeBudget,
-    charges: BTreeMap<(i32, Account), (i64, i64)>,
+    pairs: Vec<CurrencyPair>,
 }
 
 impl<'a> MarketExchange<'a> {
@@ -53,69 +41,56 @@ impl<'a> MarketExchange<'a> {
         markets: &MarketStore,
         turn: i32,
     ) -> Self {
-        let budget = ExchangeBudget::take(world);
-        let mut fx = Self {
-            world,
-            nodes: services.get::<NodeTable>(),
-            banks: services.get::<NodeBanks>(),
-            budget,
-            pairs: BTreeMap::new(),
-            luxury_rate: services.database.config.luxury_tax.raw(),
-            fee_rate: services.database.config.exchange_fee,
-            turn,
-        };
+        let nodes = services.get::<NodeTable>();
+        let mut budget = ExchangeBudget::take(world);
+        let mut pairs = BTreeMap::<CurrencyPair, i64>::new();
         for (cell, lot) in markets.titled_lots() {
             let market = markets.market_for_cell(cell);
-            let Some(pair) = fx.pair(market, lot.owner) else {
+            let Some(pair) = currency_pair(world, nodes, market, lot.owner) else {
                 continue;
             };
             if pair.0 == pair.1 {
                 continue;
             }
-            let rate = fx.rate(pair);
-            let max_source = fx.budget.source_limit(pair, rate);
-            let liability = rate.mul_int(
-                (i64::from(markets.price[cell]).max(0) * i64::from(lot.units)).min(max_source),
-            );
-            let total = fx.pairs.entry(pair).or_default();
-            // The gross shelf value is an upper bound even if charges round separately.
+            let rate = exchange_rate(world, pair);
+            let max_source = budget.source_limit(pair, rate);
+            let gross = i64::from(markets.price[cell]).max(0) * i64::from(lot.units);
+            let total = pairs.entry(pair).or_default();
+            // Separate fills can round the same gross value differently.
             *total = total
-                .saturating_add(liability)
+                .saturating_add(rate.mul_int(gross.min(max_source)))
                 .saturating_add(i64::from(lot.units));
         }
-        for (&pair, &want) in &fx.pairs {
-            fx.budget.reserve(pair, want);
+        for (&pair, &want) in &pairs {
+            budget.reserve(pair, want);
         }
-        fx
+        Self {
+            world,
+            nodes,
+            available: budget.clone(),
+            reservations: MarketReservations {
+                budget,
+                pairs: pairs.into_keys().collect(),
+            },
+            fee_rate: services.database.config.exchange_fee,
+            turn,
+        }
     }
 
-    pub(super) fn finish(mut self) {
-        for &pair in self.pairs.keys() {
-            self.budget.release(pair);
-        }
-        self.budget.put_back(self.world);
+    pub(super) fn finish(self) -> MarketReservations {
+        self.reservations
     }
 
     pub(super) fn pair(&self, market: i32, owner: Account) -> Option<CurrencyPair> {
-        let from = self.nodes.continent[market as usize];
-        lot_owner_currency(self.world, self.nodes, owner).map(|to| (from, to))
+        currency_pair(self.world, self.nodes, market, owner)
     }
 
-    fn rate(&self, (from, to): CurrencyPair) -> Fx {
-        self.world
-            .get::<CurrencyState>()
-            .rate(from as usize, to as usize)
-    }
-
-    pub(super) fn supply_budget(&self) -> SupplyBudget {
-        SupplyBudget {
-            budget: self.budget.clone(),
-            charges: BTreeMap::new(),
-        }
+    pub(super) fn supply_budget(&self) -> ExchangeBudget {
+        self.available.clone()
     }
 
     pub(super) fn has_foreign(&self) -> bool {
-        !self.pairs.is_empty()
+        !self.reservations.pairs.is_empty()
     }
 
     pub(super) fn quote_stock(
@@ -124,7 +99,7 @@ impl<'a> MarketExchange<'a> {
         cell: usize,
         buyer: Account,
         want: i32,
-        supply: &mut SupplyBudget,
+        supply: &mut ExchangeBudget,
     ) -> i64 {
         let market = markets.market_for_cell(cell);
         let price = i64::from(markets.price[cell]);
@@ -145,293 +120,278 @@ impl<'a> MarketExchange<'a> {
             if price <= 0 {
                 continue;
             }
-            let rate = self.rate(pair);
-            let limit = supply.budget.source_limit(pair, rate);
-            let operator = self.operator(markets, market, lot.owner);
-            let prior = supply.charges.entry((market, lot.owner)).or_default();
-            let quote = |units| {
-                household_withholding(
-                    markets,
-                    cell,
-                    lot.owner,
-                    operator,
-                    price * units,
-                    self.luxury_rate,
-                    *prior,
-                )
-            };
-            let units = funded_units(units, |units| quote(units).net() <= limit);
-            let amounts = quote(units);
-            let converted = rate.mul_int(amounts.net());
-            if converted > 0 {
-                supply.budget.use_capacity(pair, converted);
-                prior.0 = prior.0.saturating_add(amounts.gross - amounts.tax);
-                prior.1 = prior.1.saturating_add(amounts.storage);
+            let rate = exchange_rate(self.world, pair);
+            let units = units.min(supply.source_limit(pair, rate) / price);
+            let gross = rate.mul_int(price * units);
+            if gross > 0 {
+                supply.use_capacity(pair, gross);
                 total += units;
             }
         }
         total
     }
 
-    fn operator(&self, markets: &MarketStore, market: i32, seller: Account) -> Option<Account> {
-        market_operator(self.world, markets, market)
-            .filter(|&operator| charges_seller(self.world, operator, seller))
-    }
-
-    fn request(
-        &self,
+    /// Commit gross capacity for a whole-unit fill in the clearing pass only.
+    /// Weekly settlement spends the actual net from the original reservations.
+    pub(super) fn reserve_fill(
+        &mut self,
+        cash: &HouseholdCash,
+        buyer: Account,
+        seller: Account,
         pair: CurrencyPair,
-        rate: Fx,
-        payer: Account,
-        payee: Account,
-    ) -> ExchangePayment {
-        ExchangePayment {
+        price: i64,
+        units: i64,
+    ) -> i64 {
+        let Account::Households(node) = buyer else {
+            unreachable!("household fill");
+        };
+        let rate = exchange_rate(self.world, pair);
+        let mut ledger = HouseholdLedger {
+            world: self.world,
+            buyer,
+            funds: cash.cash[node as usize],
+            household_cash: &cash.cash,
+        };
+        let payment = ExchangePayment {
             pair,
-            payer,
-            payee,
-            amount: 0,
+            payer: buyer,
+            payee: seller,
+            amount: price * units,
             destination_limit: i64::MAX,
             rate,
             fee_rate: self.fee_rate,
             fee_payer: FeePayer::Recipient,
             kind: TransferKind::Purchase,
             turn: self.turn,
-        }
-    }
-
-    /// Pay a whole-lot fill from the detached household cash and book every leg immediately.
-    pub(super) fn buy(
-        &mut self,
-        markets: &mut MarketStore,
-        cash: &mut HouseholdCash,
-        buyer_node: i32,
-        cell: usize,
-        lot: LotFill,
-    ) -> i64 {
-        let market = markets.market_for_cell(cell);
-        let payer = self.world.household_account_node(buyer_node);
-        let buyer = Account::Households(payer);
-        let pair = self.pair(market, lot.owner).expect("eligible lot owner");
-        let rate = self.rate(pair);
-        let price = i64::from(markets.price[cell]);
-        let tax_account = state_account(self.nodes, self.banks, market);
-        let operator = self.operator(markets, market, lot.owner);
-        let payment = self.request(pair, rate, buyer, lot.owner);
-        let request = |amount| ExchangePayment { amount, ..payment };
-        let mut ledger = HouseholdLedger {
-            world: &mut *self.world,
-            cash: &mut cash.cash,
         };
-        let limit = self.budget.source_limit(pair, rate);
-        let amounts_for = |units| {
-            let gross = units * price;
-            household_withholding(
-                markets,
-                cell,
-                lot.owner,
-                operator,
-                gross,
-                self.luxury_rate,
-                (0, 0),
-            )
+        let Some(fill) = self.available.quote_payment(&mut ledger, payment) else {
+            return 0;
         };
-        let units = funded_units(i64::from(lot.units), |units| {
-            let amounts = amounts_for(units);
-            ledger.can_fund(request(amounts.net()), tax_account, operator, &amounts)
-                && amounts.net() <= limit
-                && (rate.mul_int(amounts.net()) == 0
-                    || self
-                        .budget
-                        .quote_payment(&mut ledger, request(amounts.net()))
-                        .is_some_and(|fill| fill.source == amounts.net()))
-        });
-        let amounts = amounts_for(units);
-        if units == 0 || rate.mul_int(amounts.net()) == 0 {
+        let units = fill.source / price;
+        let gross = rate.mul_int(price * units);
+        if gross == 0 {
             return 0;
         }
-        let fill = markets.clip_fill(cell, lot, units as i32);
-        assert!(markets.consume_owned(cell, &[fill]));
-        let first = ledger.journal().records().len();
-        let payment = request(amounts.net());
-        ledger.post_withholding(payment, tax_account, operator, &amounts);
-        if operator.is_some() {
-            assert_eq!(
-                markets.charge_commission(cell, lot.owner, amounts.gross - amounts.tax),
-                amounts.commission
-            );
-            markets.record_storage_payment(cell, lot.owner, amounts.storage);
-        }
-        let converted = self
-            .budget
-            .convert_and_pay(&mut ledger, payment)
-            .expect("preflighted foreign household purchase");
-        assert_eq!(converted.source, amounts.net());
-        let goods = GoodsRecord {
-            seller: lot.owner,
-            buyer,
-            good: markets.cell_good[cell],
-            qty: units,
-            value: amounts.gross,
-            turn: self.turn,
-        };
-        let evidence = SaleEvidence {
-            goods,
-            fill,
-            pair,
-            converted,
-            first,
-            operator_fee: amounts.commission + amounts.storage,
-        };
-        record_sale(ledger.world, market, buyer_node, evidence);
-        cash.spent_year[payer as usize] += amounts.gross;
-        if buyer_node != market {
-            cash.reach_in[market as usize] += amounts.gross;
-        }
+        self.available.use_capacity(pair, gross);
         units
     }
 }
 
-struct SaleEvidence {
-    goods: GoodsRecord,
-    fill: LotFill,
-    pair: CurrencyPair,
-    converted: ExchangeFill,
-    first: usize,
-    operator_fee: i64,
+impl MarketReservations {
+    pub(crate) fn settle(
+        &mut self,
+        ctx: &mut SimContext,
+        sale: ConsumptionSale,
+        buyer: Account,
+        funds: &mut i64,
+        tax: i64,
+    ) {
+        let pair = sale.exchange.expect("foreign household fill");
+        let turn = ctx.turn();
+        let rate = exchange_rate(&ctx.world, pair);
+        let mut ledger = HouseholdLedger {
+            world: &mut ctx.world,
+            buyer,
+            funds: *funds,
+            household_cash: &[],
+        };
+        let first = ledger.world.journal.records().len();
+        let tax_account = state_account(
+            ctx.services.get::<NodeTable>(),
+            ctx.services.get::<NodeBanks>(),
+            sale.market,
+        );
+        ledger.pay(tax_account, tax, TransferKind::Tax, turn);
+        let (commission, storage) = operator_charges(&mut ledger, sale, tax, turn);
+        let net = sale.value - tax - commission - storage;
+        let payment = ExchangePayment {
+            pair,
+            payer: buyer,
+            payee: sale.seller,
+            amount: net,
+            destination_limit: i64::MAX,
+            rate,
+            fee_rate: ctx.services.database.config.exchange_fee,
+            fee_payer: FeePayer::Recipient,
+            kind: TransferKind::Purchase,
+            turn,
+        };
+        let converted = self.settle_net(&mut ledger, payment);
+        *funds = ledger.funds;
+        let goods = GoodsRecord {
+            seller: sale.seller,
+            buyer,
+            good: sale.good,
+            qty: sale.quantity,
+            value: sale.value,
+            turn,
+        };
+        if let Some(fill) = &converted {
+            ledger
+                .world
+                .journal
+                .record_foreign_household_sale(goods, pair.0, first, fill.fee);
+        } else {
+            ledger.world.journal.record_goods_in_currency(goods, pair.0);
+            // There is no two-sided FX link from which the weekly collector can recover this fee.
+            tax_books::book(
+                ledger.world,
+                sale.seller,
+                TaxEntryKind::Fee,
+                pair.0,
+                TaxAmount::from_coins(commission),
+                Vec::new(),
+            );
+        }
+        record_delivery(
+            ledger.world,
+            sale,
+            goods,
+            pair,
+            converted.as_ref(),
+            commission + storage,
+        );
+    }
+
+    fn settle_net(
+        &mut self,
+        ledger: &mut HouseholdLedger<'_>,
+        payment: ExchangePayment,
+    ) -> Option<ExchangeFill> {
+        if payment.rate.mul_int(payment.amount) > 0 {
+            let fill = self
+                .budget
+                .convert_and_pay(ledger, payment)
+                .expect("the gross household fill reserved the net conversion");
+            assert_eq!(fill.source, payment.amount);
+            return Some(fill);
+        }
+        if payment.amount > 0 {
+            // The rounded home receipt and recipient-paid fee are both zero.
+            let first = ledger.world.journal.records().len();
+            ledger.pay(
+                Account::InternationalReserve(payment.pair.0),
+                payment.amount,
+                payment.kind,
+                payment.turn,
+            );
+            ledger
+                .world
+                .journal
+                .link_foreign(payment.pair.0, payment.pair.1, first);
+        }
+        None
+    }
+
+    pub(crate) fn finish(mut self, world: &mut WorldState) {
+        for pair in self.pairs {
+            self.budget.release(pair);
+        }
+        self.budget.put_back(world);
+    }
 }
 
-fn record_sale(world: &mut WorldState, market: i32, buyer_node: i32, sale: SaleEvidence) {
-    let SaleEvidence {
-        goods,
-        fill,
-        pair,
-        converted,
-        first,
-        operator_fee,
-    } = sale;
-    let purse = world.get::<PurseState>().node_float[market as usize];
+fn currency_pair(
+    world: &WorldState,
+    nodes: &NodeTable,
+    market: i32,
+    owner: Account,
+) -> Option<CurrencyPair> {
+    let from = nodes.continent[market as usize];
+    lot_owner_currency(world, nodes, owner).map(|to| (from, to))
+}
+
+fn exchange_rate(world: &WorldState, (from, to): CurrencyPair) -> Fx {
+    world
+        .get::<CurrencyState>()
+        .rate(from as usize, to as usize)
+}
+
+fn operator_charges(
+    ledger: &mut HouseholdLedger<'_>,
+    sale: ConsumptionSale,
+    tax: i64,
+    turn: i32,
+) -> (i64, i64) {
+    let markets = ledger.world.get::<MarketStore>();
+    let Some(operator) = market_operator(ledger.world, markets, sale.market)
+        .filter(|&operator| charges_seller(ledger.world, operator, sale.seller))
+    else {
+        return (0, 0);
+    };
+    let cell = markets
+        .try_find_cell(sale.market as usize, sale.good)
+        .expect("cleared household market");
+    let untaxed = sale.value - tax;
+    let markets = ledger.world.get_mut::<MarketStore>();
+    let commission = markets
+        .charge_commission(cell, sale.seller, untaxed)
+        .min(untaxed);
+    let storage = markets
+        .storage_owed(cell, sale.seller)
+        .clamp(0, untaxed - commission);
+    markets.record_storage_payment(cell, sale.seller, storage);
+    ledger.pay(operator, commission, TransferKind::MarketCommission, turn);
+    ledger.pay(operator, storage, TransferKind::StorageFee, turn);
+    (commission, storage)
+}
+
+fn record_delivery(
+    world: &mut WorldState,
+    sale: ConsumptionSale,
+    goods: GoodsRecord,
+    pair: CurrencyPair,
+    converted: Option<&ExchangeFill>,
+    operator_fee: i64,
+) {
+    let purse = world.get::<PurseState>().node_float[sale.market as usize];
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += goods.value;
     world
         .price_evidence
-        .record_delivery(buyer_node, market, goods.good, goods.qty);
+        .record_delivery(sale.buyer, sale.market, goods.good, goods.qty);
     if let Some(group) = crate::stats::inventory::owner_group(world, goods.seller) {
         world.journal.note_external_inventory(
             group,
-            fill.basis_currency.unwrap_or(pair.1),
-            fill.basis,
+            sale.basis_currency.unwrap_or(pair.1),
+            sale.basis,
         );
     }
-    world
-        .journal
-        .record_foreign_household_sale(goods, pair.0, first, converted.fee);
     if matches!(goods.seller, Account::Player(_)) {
         let receipt_fee =
             world
                 .get::<CurrencyState>()
                 .convert(operator_fee, pair.0 as usize, pair.1 as usize);
-        world.journal.record_consignment_sale(
-            market,
-            goods,
-            converted.destination - converted.fee,
-            receipt_fee,
-        );
+        let proceeds = converted.map_or(0, |fill| fill.destination - fill.fee);
         world
             .journal
-            .note_player_sale_costs([(goods.qty, fill.sale_cost())]);
-    }
-}
-
-fn household_withholding(
-    markets: &MarketStore,
-    cell: usize,
-    seller: Account,
-    operator: Option<Account>,
-    gross: i64,
-    rate: i64,
-    prior: (i64, i64),
-) -> Withholding {
-    let tax = Fx::mul_int_raw(gross, rate).clamp(0, gross);
-    let untaxed = gross - tax;
-    let (commission, storage) = if operator.is_some() {
-        let commission =
-            (markets.preview_commission(cell, seller, prior.0.saturating_add(untaxed))
-                - markets.preview_commission(cell, seller, prior.0))
-            .min(untaxed);
-        let storage = markets
-            .storage_owed(cell, seller)
-            .saturating_sub(prior.1)
-            .clamp(0, untaxed - commission);
-        (commission, storage)
-    } else {
-        (0, 0)
-    };
-    Withholding {
-        gross,
-        tax,
-        commission,
-        storage,
+            .record_consignment_sale(sale.market, goods, proceeds, receipt_fee);
+        world.journal.note_player_sale_costs([(
+            goods.qty,
+            sale.basis_currency
+                .zip(sale.basis.and_then(|basis| basis.book_cost())),
+        )]);
     }
 }
 
 struct HouseholdLedger<'a> {
     world: &'a mut WorldState,
-    cash: &'a mut [i64],
+    buyer: Account,
+    funds: i64,
+    /// Cash belonging to other households while the pricing pass holds their table.
+    household_cash: &'a [i64],
 }
 
 impl HouseholdLedger<'_> {
-    fn can_fund(
-        &mut self,
-        payment: ExchangePayment,
-        tax: Account,
-        operator: Option<Account>,
-        amounts: &Withholding,
-    ) -> bool {
-        if !self
-            .balance(payment.payer)
-            .is_some_and(|balance| balance >= amounts.gross)
-        {
-            return false;
-        }
-        let tax_credit = if tax == Account::InternationalReserve(payment.pair.0) {
-            amounts.tax + amounts.net()
-        } else {
-            amounts.tax
-        };
-        (tax_credit == 0
-            || self
-                .balance(tax)
-                .and_then(|cash| cash.checked_add(tax_credit))
-                .is_some())
-            && operator.is_none_or(|operator| {
-                self.balance(operator)
-                    .and_then(|cash| cash.checked_add(amounts.commission + amounts.storage))
-                    .is_some()
-            })
-    }
-
-    fn post_withholding(
-        &mut self,
-        payment: ExchangePayment,
-        tax: Account,
-        operator: Option<Account>,
-        amounts: &Withholding,
-    ) {
-        let mut post = |payee, amount, kind| {
-            if amount > 0 {
-                let entry = Record {
-                    payer: payment.payer,
-                    payee,
-                    amount,
-                    kind,
-                    turn: payment.turn,
-                };
-                assert_eq!(self.post(entry), amount);
-            }
-        };
-        post(tax, amounts.tax, TransferKind::Tax);
-        if let Some(operator) = operator {
-            post(operator, amounts.commission, TransferKind::MarketCommission);
-            post(operator, amounts.storage, TransferKind::StorageFee);
+    fn pay(&mut self, payee: Account, amount: i64, kind: TransferKind, turn: i32) {
+        if amount > 0 {
+            let entry = Record {
+                payer: self.buyer,
+                payee,
+                amount,
+                kind,
+                turn,
+            };
+            assert_eq!(self.post(entry), amount);
         }
     }
 }
@@ -439,20 +399,21 @@ impl HouseholdLedger<'_> {
 impl ExchangeLedger for HouseholdLedger<'_> {
     fn balance(&mut self, account: Account) -> Option<i64> {
         match account {
-            Account::Households(node) => self.cash.get(node as usize).copied(),
+            Account::Households(_) if account == self.buyer => Some(self.funds),
+            Account::Households(node) => self
+                .household_cash
+                .get(node as usize)
+                .copied()
+                .or_else(|| self.world.balance(account)),
             _ => self.world.balance(account),
         }
     }
 
     fn post(&mut self, entry: Record) -> i64 {
-        match (entry.payer, entry.payee) {
-            (Account::Households(node), _) => {
-                transfer_from_buffer(self.world, entry, &mut self.cash[node as usize])
-            }
-            (_, Account::Households(node)) => {
-                transfer_to_buffer(self.world, entry, &mut self.cash[node as usize])
-            }
-            _ => self.world.post(entry),
+        if entry.payer == self.buyer {
+            transfer_from_buffer(self.world, entry, &mut self.funds)
+        } else {
+            self.world.post(entry)
         }
     }
 

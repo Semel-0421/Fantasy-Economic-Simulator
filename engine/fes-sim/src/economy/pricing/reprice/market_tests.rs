@@ -101,10 +101,11 @@ impl MarketFixture {
             curve: &mut CurveMemo::default(),
         };
         let bought = buy(&mut books, self.market, self.market, self.cell, units);
-        books.fx.finish();
+        let mut reservations = books.fx.finish();
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
-        crate::agents::purses_systems::settle_spending(ctx);
+        crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
+        reservations.finish(&mut ctx.world);
         bought
     }
 }
@@ -130,7 +131,9 @@ fn posted(ctx: &SimContext, kind: TransferKind) -> i64 {
 
 #[test]
 fn foreign_household_lots_share_the_destination_reserve() {
-    let mut rig = MarketFixture::new(160, 120, 0);
+    // Five units require 200 H of gross capacity. After the 20 M allowance,
+    // the 8 M tax, 5 M commission and 5 M storage leave 82 M to convert.
+    let mut rig = MarketFixture::new(200, 120, 20);
     let first = rig.seller(true, 3, 20);
     let second = rig.seller(true, 3, 14);
     let ctx = rig.sim.context_mut();
@@ -155,7 +158,7 @@ fn foreign_household_lots_share_the_destination_reserve() {
     assert_eq!(ctx.world.get::<HouseholdCash>().cash[rig.payer], 20);
     assert_eq!(money(ctx), opening);
     let reserves = &ctx.world.get::<BankState>().international_reserve;
-    assert_eq!(reserves, &[market_reserve + 80, 8]);
+    assert_eq!(reserves, &[market_reserve + 82, 44]);
     let tax_account = state_account(
         ctx.services.get::<NodeTable>(),
         ctx.services.get::<NodeBanks>(),
@@ -170,7 +173,7 @@ fn foreign_household_lots_share_the_destination_reserve() {
     {
         assert_eq!(leg.payee, tax_account);
     }
-    assert_eq!(posted(ctx, TransferKind::Tax), 10);
+    assert_eq!(posted(ctx, TransferKind::Tax), 8);
     assert_eq!(posted(ctx, TransferKind::MarketCommission), 5);
     assert_eq!(posted(ctx, TransferKind::StorageFee), 5);
     assert_eq!(posted(ctx, TransferKind::FxFee), 8);
@@ -208,11 +211,13 @@ fn foreign_household_lots_share_the_destination_reserve() {
 }
 
 #[test]
-fn r7_taxes_foreign_fills_on_gross_and_leaves_domestic_allowance() {
-    for (reserve, expected) in [(35, 0), (36, 1)] {
+fn foreign_household_admission_uses_gross_and_settlement_shares_weekly_tax() {
+    // The assessed foreign receipt converts 19 M for 38 H, but admission
+    // requires 40 H to cover the gross price of 20 M.
+    for (reserve, expected) in [(39, 0), (40, 1)] {
         let mut rig = MarketFixture::new(reserve, 40, 20);
         let foreign = rig.seller(true, 1, 20);
-        rig.seller(false, 1, 20);
+        let domestic = rig.seller(false, 1, 20);
         assert_eq!(rig.buy(2), expected + 1);
         let ctx = rig.sim.context();
         assert_eq!(posted(ctx, TransferKind::Tax), 2 * expected);
@@ -220,7 +225,132 @@ fn r7_taxes_foreign_fills_on_gross_and_leaves_domestic_allowance() {
             ctx.world.get::<MarketStore>().owned_by(rig.cell, foreign),
             1 - expected as i32
         );
+        let journal = &ctx.world.journal;
+        let domestic_receipt = journal
+            .records()
+            .iter()
+            .find(|record| record.payee == domestic && record.kind == TransferKind::Purchase)
+            .unwrap();
+        assert_eq!(domestic_receipt.amount, 20 - expected);
+        assert_eq!(journal.foreign_flows().len(), expected as usize);
+        if let Some(flow) = journal.foreign_flows().first() {
+            assert_eq!(flow.paid.len(), 1);
+            assert_eq!(journal.records()[flow.paid[0]].amount, 19);
+        }
     }
+}
+
+#[test]
+fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
+    for (foreign, reserve, expected) in [
+        (false, 0, 20),
+        (true, 40, 20),
+        (true, 39, 0),
+        (true, 80, 40),
+    ] {
+        let mut rig = MarketFixture::new(reserve, 40, 0);
+        let seller = rig.seller(foreign, 1, 20);
+        let ctx = rig.sim.context_mut();
+        let mut markets = std::mem::replace(
+            ctx.world.get_mut::<MarketStore>(),
+            MarketStore::new(0, 0, 0),
+        );
+        let mut cash = std::mem::replace(
+            ctx.world.get_mut::<HouseholdCash>(),
+            HouseholdCash::new(0, 0),
+        );
+        let good = markets.cell_good[rig.cell] as usize;
+        markets.good_base_demand[good] = 2;
+        markets.good_base_price[good] = 20;
+        let mut scratch = super::super::scratch(&ctx.services, &ctx.world, 0, &mut cash);
+        scratch.level_weight.fill(Fx::ONE.raw());
+        scratch.necessity_weight[rig.market] = Fx::ONE.raw();
+        scratch.good_luxury_share[good] = 0;
+        if foreign {
+            let nodes = ctx.services.get::<NodeTable>();
+            let (ancestor, shelf) = nodes
+                .continent
+                .iter()
+                .enumerate()
+                .filter(|&(node, currency)| node != rig.market && *currency == 0)
+                .find_map(|(node, _)| {
+                    markets
+                        .try_find_cell(node, good as i32)
+                        .map(|cell| (node, cell))
+                })
+                .unwrap();
+            markets.price[shelf] = 20;
+            assert!(markets.consign_owned(shelf, seller, 1));
+            scratch.reach_market = vec![ancestor as i32];
+            scratch.reach_start[..=rig.market].fill(0);
+            scratch.reach_start[rig.market + 1..].fill(1);
+        }
+        let mut curve = CurveMemo::default();
+        curve.prepare(&scratch.demand);
+        let mut books = Books {
+            fx: MarketExchange::new(&mut ctx.world, &ctx.services, &markets, 0),
+            markets: &mut markets,
+            cash: &mut cash,
+            necessity_wanted: &mut [],
+            necessity_met: &mut [],
+            curve: &mut curve,
+        };
+        let mut tally = Tally::default();
+        scratch.consume_cell(rig.market, rig.cell, Fx::ONE.raw(), &mut books, &mut tally);
+        assert_eq!(tally.desired_necessity, expected);
+        books.fx.finish().finish(&mut ctx.world);
+    }
+}
+
+#[test]
+fn gross_funded_foreign_sale_posts_only_actual_cash_when_home_receipt_is_zero() {
+    for (intake, net) in [(6, 1), (8, 0)] {
+        let mut rig = MarketFixture::new(1, 4, 4);
+        let seller = rig.seller(true, 1, intake);
+        let ctx = rig.sim.context_mut();
+        ctx.world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(4);
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.price[rig.cell] = 4;
+        markets.storage_permille_per_week = 500;
+        markets
+            .assess_storage_week(0, |_, _| Some(rig.operator))
+            .unwrap();
+        let opening = money(ctx);
+        let market_reserve = ctx.world.get::<BankState>().international_reserve[0];
+        assert_eq!(rig.buy(1), 1);
+        let ctx = rig.sim.context();
+        assert_eq!(posted(ctx, TransferKind::StorageFee), 4 - net);
+        assert_eq!(seller.spendable(&ctx.world), Some(0));
+        assert_eq!(money(ctx), opening);
+        assert_eq!(
+            ctx.world.get::<BankState>().international_reserve,
+            [market_reserve + net, 1]
+        );
+        assert_eq!(ctx.world.journal.goods_currency(0), Some(0));
+        assert_eq!(ctx.world.journal.foreign_flows().len(), net as usize);
+        if let Some(flow) = ctx.world.journal.foreign_flows().first() {
+            assert!(flow.received.is_empty());
+            assert_eq!(ctx.world.journal.records()[flow.paid[0]].amount, net);
+        }
+    }
+}
+
+#[test]
+fn foreign_player_consignment_keeps_the_gross_goods_and_sale_cost_link() {
+    let mut rig = MarketFixture::new(40, 20, 20);
+    let seller = Account::Player(1);
+    let ctx = rig.sim.context_mut();
+    assert!(ctx
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(rig.cell, seller, 1));
+    let before = seller.spendable(&ctx.world).unwrap();
+    assert_eq!(rig.buy(1), 1);
+    let ctx = rig.sim.context();
+    assert_eq!(seller.spendable(&ctx.world), Some(before + 38));
+    assert_eq!(ctx.world.journal.goods()[0].seller, seller);
+    assert_eq!(ctx.world.journal.goods()[0].value, 20);
+    assert_eq!(ctx.world.journal.goods_currency(0), Some(0));
 }
 
 #[test]

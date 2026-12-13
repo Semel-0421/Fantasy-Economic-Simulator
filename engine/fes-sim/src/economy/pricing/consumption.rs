@@ -4,6 +4,7 @@
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::MarketExchange;
 use crate::economy::markets::MODIFIER_TARGETS;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{HouseholdCash, MarketStore};
 use fes_core::Fx;
 
@@ -108,12 +109,12 @@ impl Scratch<'_> {
         market: usize,
         good: i32,
         want: i64,
-        domestic_only: bool,
+        supply: Option<ExchangeBudget>,
     ) -> (i64, i64) {
         let (mut units, mut value) = (0i64, 0i64);
         let buyer =
             crate::stats::Account::Households(fx.world.household_account_node(market as i32));
-        let mut supply = (!domestic_only && fx.has_foreign()).then(|| fx.supply_budget());
+        let mut supply = supply.or_else(|| fx.has_foreign().then(|| fx.supply_budget()));
         for &a in self.ancestors(market) {
             if units == want {
                 break;
@@ -198,15 +199,15 @@ impl Scratch<'_> {
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
         let luxuries = wish.units - home - withdrawn - to_buy;
-        let domestic = Self::domestic_offer(&b.fx, m, c, buyer);
-        let available = if b.fx.has_foreign() {
-            b.fx.quote_stock(m, c, buyer, i32::MAX, &mut b.fx.supply_budget())
+        let mut own_supply = b.fx.has_foreign().then(|| b.fx.supply_budget());
+        let available = if let Some(supply) = &mut own_supply {
+            b.fx.quote_stock(m, c, buyer, i32::MAX, supply)
         } else {
-            domestic
+            Self::domestic_offer(&b.fx, m, c, buyer)
         };
         let p = i64::from(price);
         let own_all = available.min(to_buy + luxuries);
-        let own_necessity = domestic.min(to_buy);
+        let own_necessity = available.min(to_buy);
         tally.desired += own_all.wrapping_mul(p);
         tally.desired_necessity += own_necessity.wrapping_mul(p);
         // What the own cell cannot deliver, the markets above it may (economy-flow 13.1).
@@ -218,20 +219,28 @@ impl Scratch<'_> {
                     market,
                     good as i32,
                     to_buy + luxuries - own_all,
-                    false,
+                    None,
                 )
                 .1;
         }
         if own_necessity < to_buy {
+            // The allowance quotes one basket of this good over own and ancestor shelves.
             tally.desired_necessity += self
-                .reach_offer(&b.fx, m, market, good as i32, to_buy - own_necessity, true)
+                .reach_offer(
+                    &b.fx,
+                    m,
+                    market,
+                    good as i32,
+                    to_buy - own_necessity,
+                    own_supply,
+                )
                 .1;
         }
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
         if available + home + withdrawn > 0
-            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, good as i32, 1, false).0 > 0)
+            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, good as i32, 1, None).0 > 0)
         {
             cash.last_offered[c] = self.turn;
         }

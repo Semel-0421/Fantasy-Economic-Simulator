@@ -21,11 +21,13 @@ Goals
 - Two private banks per nation, a new kind of interest group, with branches in every city.
 - Private-bank products: demand deposits, maturity-matched time deposits, loans, household margin loans, bill discounting, public funds, price cover, and the bank's own investing in shares and bonds.
 - The player can buy bank shares, take control with a majority and receive dividends. The player cannot found a bank.
+- The share count of a bank, a facility or a venture changes only by a paid issue, a bonus issue, a consolidation or a cancellation, each a separate event.
 
 Non-goals (later work)
 - National coins, minting rules, exchange and the international bank: 4b. The international bank and the exchange command stay as they are.
 - Credibility, debasement, recoinage, newspapers on money: 4c.
 - New insurance products beyond the existing price cover. Guild trip insurance is unchanged.
+- Shares of a whole company or group and a right of earlier holders to take up new shares.
 - Founding, merging or closing banks by the player. **[User]**: this changes only with a later finance update.
 - Repair of the six baseline test failures and 81 Clippy errors left by Plan 2. **[User]**: re-checked after Plan 4 is complete, so after 4c.
 
@@ -82,7 +84,7 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
   - the fund (the public fund's coins).
 - **[Proposal]** A branch exists at every city-level node of the nation. Villages have none, so DEC-040 (a new player cannot borrow at first) still holds.
 - **[Proposal]** Start capital: the national wallet keeps today's start share (10% of the continent's coin supply, split over its nations). The private banks of a continent together start with the same amount again (`bank.private_start_capital_permille`, 100), split evenly over the banks. The trade bank's capital and half of the postal bank's are taken from the part that today goes to households; the other half of the postal bank's comes from the national wallet's start share. So lending money at the start is about what the reserve offers today, and it is a number to tune from the measurement in section 8. Total coins at world start are unchanged.
-- **[Proposal]** At the start the nation's households hold all 100 shares of the trade bank and 50 of the postal bank, as one holder per nation (the existing nation-households holder), and receive dividends by population as they do for facility shares. The treasury holds the other 50 shares of the postal bank and never sells them; their dividends go to the national wallet.
+- **[Proposal]** At the start each bank has 10,000 shares (`bank.shares`). The nation's households hold all of the trade bank's and half of the postal bank's, as one holder per nation (the existing nation-households holder), and receive dividends by population as they do for facility shares. The treasury holds the other half of the postal bank's shares and never sells them; their dividends go to the national wallet.
 - **[Proposal]** A bank's **book capital** is its cash, plus the outstanding principal of loans, bills and margin debt it funded itself, plus its bonds at remaining face value, plus its shares at their fundamental price (no exchange premium). A change in the exchange premium alone never changes it.
 - **[Proposal]** A bank is not an ordinary group in these respects: it owns no facilities and founds none; it does not follow the groups' rule for buying bonds (rule I2 replaces it); it issues no bonds and lists no shares for working cash; it does not lobby and receives no subsidy or state project; it is no merchant guild or member. Its start cash is the start capital above, not `group_start_cash`. Its profit is taxed by the existing company tax rule.
 
@@ -149,15 +151,24 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 ### 6.8 Ownership and the player
 
 - O1 **[User]** The player gains control of a bank only by buying its shares, and receives its profits as a shareholder.
-- O2 **[Proposal]** A bank has 100 shares, all tradable. The price is the bank's book capital per share times the premium of the nation's stock exchange. The player buys from and sells to the nation's households at a branch of that bank, with a new pair of commands. A sale by the player is filled only as far as the households' idle money goes that week; the rest is refused.
+- O2 **[User]** A bank's shares are small units, so that a holding can be built up in steps. **[Proposal]** A bank starts with 10,000 shares (`bank.shares`), all tradable; with a capital of about 500,000 one share is about 50 coins, a tenth of the player's starting cash. The price of a share is the bank's book capital over its shares outstanding, times the premium of the nation's stock exchange; it is a fraction, not a whole number of coins. The player buys from and sells to the nation's households at a branch of that bank, with a new pair of commands. A sale by the player is filled only as far as the households' idle money goes that week; the rest is refused. Facility shares keep their own count (`facility.shares`, 100).
 - O3 **[Proposal]** A bank pays out a share of each quarter's profit as dividends by share (`bank.dividend_permille`).
-- O4 **[Proposal]** With more than 50 shares the player controls the bank and may set, within config bounds: the time-deposit margin, an offset on the loan rate, the dividend share and the investing share. Without a controlling player the config defaults apply.
+- O4 **[Proposal]** With more than half of a bank's shares outstanding the player controls the bank and may set, within config bounds: the time-deposit margin, an offset on the loan rate, the dividend share and the investing share. Without a controlling player the config defaults apply.
 - O5 **[User]** The player uses the national bank only after founding a company. Before that, national-bank commands are refused.
+- O6 **[User]** The number of a bank's shares changes in three ways, which are kept apart: an issue, a consolidation and a cancellation. An issue is either a paid issue or a bonus issue. Each is its own event and is shown to the player. The same holds for ordinary companies (6.14).
+- O7 **[Proposal]** Paid issue. The bank sells new shares for coins, and the coins enter its capital. Earlier holders keep their shares; their part of the bank shrinks. In 4a a bank's paid issue happens only under B2.
+- O7a **[Proposal]** Bonus issue. Every holder receives new shares without payment: `share.regroup_ratio` − 1 (9) for each share held. No coins move and no holder's part changes; the price of a share falls to a tenth. A bank makes one in the week its price without the premium reaches `share.regroup_ratio` (10) times its price at founding.
+- O8 **[Proposal]** Consolidation. For every holder at once, `share.regroup_ratio` (10) shares become one. No holder's part changes. A remainder under one new share is paid to its holder in coins from the bank's capital, at the price without the exchange premium. In 4a it happens only under B2.
+- O9 **[Proposal]** Cancellation. Shares cease to exist, in one of two ways.
+  - Buy-back: at the end of a quarter, after dividends, a trade bank whose book capital is above `bank.buyback_above_permille` (1500 **[Draft]**) of its start capital spends `bank.buyback_permille` (200 **[Draft]**) of the quarter's profit, as far as its cash above the liquidity floor goes, on shares of the nation's households at the price with the premium, and cancels them. The remaining holders' parts rise. The postal bank never buys back, because that would lift a holder over N7's half.
+  - Write-off: under B2, when the capital is gone, every share is cancelled without payment.
 
 ### 6.9 A bank in trouble
 
 - B1 **[Proposal]** A bank whose book capital is below a floor (`bank.min_capital_permille` of its start capital, 100) stops new loans, new investing and new price cover. Customers' accounts are untouched: deposits can be withdrawn, buckets pay out, the fund redeems.
-- B2 **[Proposal]** After `bank.resolution_weeks` below the floor the bank is recapitalised: its shares are cancelled, the nation's households pay in the start capital (as far as their idle money goes) and receive the new shares. Group rows are never removed, so the bank continues under the same number. A player who held shares loses them.
+- B2 **[Proposal]** After `bank.resolution_weeks` below the floor the bank is recapitalised, in the mildest way that works. Group rows are never removed, so the bank continues under the same number.
+  - Book capital above zero: if the price of a share without the premium is under a tenth of its price at founding, the shares are consolidated first (O8). Then the bank issues (O7), at that price, as many shares as bring its book capital back to the start capital; the nation's households take them as far as their idle money goes. A player who held shares keeps them, with a smaller part.
+  - Book capital zero or less: every share is cancelled without payment (O9), the player's included, and 10,000 new shares are issued to the households for the start capital, as far as their idle money goes.
 
 ### 6.10 Financial events
 
@@ -179,8 +190,8 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 - N4 **[Proposal]** Postal money order. Anyone, the player included, may hand coins in at one post office and have them paid out at another post office of the same nation, for a fee (`post.order_fee_permille`) that is income of the postal bank. The coins are held in full in a postal transit account until paid out (F2 applies). An order across nations or continents is not offered in 4a.
 - N5 **[Proposal]** Bills payable at the post. A bill may name a post office as its place of payment; the postal bank collects from the issuer there on the due date and pays the holder at the holder's post office, for the money-order fee. It collects only; it does not guarantee.
 - N6 **[Proposal]** When the postal bank invests its own capital (I2) it takes state bonds of its own nation first.
-- N7 **[Proposal]** The player can hold at most 50 shares of the postal bank and so cannot control it (O4 does not apply to it). The config defaults set its policy.
-- N8 **[Proposal]** When the postal bank is recapitalised (B2), the national wallet and the households each pay in half, as far as the wallet's excess and the households' idle money go.
+- N7 **[Proposal]** The player can hold at most half of the postal bank's shares outstanding and so cannot control it (O4 does not apply to it). The config defaults set its policy.
+- N8 **[Proposal]** When the postal bank is recapitalised (B2), the national wallet and the households each take half of the new shares and pay for them, as far as the wallet's excess and the households' idle money go.
 
 ### 6.13 The trade bank and bill guarantees
 
@@ -191,6 +202,28 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 - G5 **[Proposal]** Large bills go through the bank. A bill whose face is above a threshold (`bills.guarantee_required_face`) may be issued only with a guarantee. Smaller bills may still be issued without one, with recourse, as today.
 - G6 **[Proposal]** A guaranteed bill is discounted without the borrower's own collateral check, at the lender's ordinary discount; the guarantee stands in its place.
 - G7 The player's bills stay closed (DEC-102). The player takes part as a shareholder of the trade bank.
+
+### 6.14 Share capital of ordinary companies
+
+- K1 **[User]** The changes of a share count (issue, consolidation, cancellation) hold for ordinary companies as they do for banks, and a paid issue is kept apart from a bonus issue.
+- K2 **[Proposal]** The ordinary companies are the two kinds whose shares the exchanges trade today: a facility (DEC-129) and a venture (DEC-132). Each gets a count of shares outstanding, which starts at today's fixed 100 (`facility.shares`, `venture.shares`). A facility's group still holds the shares no one else does. No share of a whole company or group is introduced.
+- K3 **[Proposal]** Reference price. For a facility it is its price without the premium when its shares are first counted (at the start of the world, or when it is founded). For a venture it is `venture.capital` over `venture.shares`. It never changes afterwards.
+- K4 **[Proposal]** Paid issue of a facility. Today a group feeding a facility short of working cash lists shares to the nation's households, and the coins go to the facility. That becomes a paid issue: new shares are created and sold through the same offers at the price; the group's own shares are not sold. At a premium of one, the price without the premium is the same before and after. Holders other than the group may hold at most `facility.max_outside_permille` (490) of the shares outstanding, which replaces the count of 49. Two things stay trades in existing shares and change no count: a group selling its own shares when the exchange premium is high and buying them back when it is low (DEC-131), and the player buying from the group and selling back to it (DEC-129).
+- K5 **[Proposal]** Paid issue of a venture. Today a venture in port fills its capital up from the households' idle money and gives no shares for it. From 4a it issues shares for those coins, at the price, to the households of its port's nation. The player's shares stay and their part shrinks, so a wreck is borne by every holder in proportion.
+- K6 **[Proposal]** Bonus issue and consolidation. In the week a facility's or venture's price without the premium reaches `share.regroup_ratio` (10) times its reference price, every holder, the group included, receives 9 new shares for each share held. In the week it is a tenth of the reference price or less, 10 shares become one; the same check is made before a paid issue. No holder's part changes. A remainder under one new share is bought by the facility's group (for a venture, by the venture) at the price without the premium; a consolidation waits for a week in which every remainder can be paid. The new count outstanding is the sum of the new holdings; a remainder of the group's own shares is dropped without payment, so every part holds to within one new share.
+- K7 **[Proposal]** What follows a count. Every holder's row and every short position change by the same ratio; a short's remainder is settled in coins from its deposit at the price without the premium. Dividends and payouts go by shares held over shares outstanding. A limit given as a number of shares (`short.max_lent_shares`) is read as a part of the starting count. The households' row already holds the shares sold short to them (DEC-133), so today the facility's owner pays dividends on shares that do not exist; from 4a the dividend on shares sold short is paid by the short seller from the deposit.
+- K8 **[Proposal]** Cancellation by buy-back. At the end of a quarter a facility with outside holders whose cash is above `share.buyback_cash_permille` (2000 **[Draft]**) of the working cash asked of it (DEC-097) spends `share.buyback_permille` (500 **[Draft]**) of that excess on the nation's households' shares at the price, and cancels them. The coins come from the facility, as the coins of a paid issue go to it. A venture pays its whole profit out and never buys back.
+- K9 **[User]** When a facility is lost in bankruptcy, what is left of its value is paid to its holders and then every share is cancelled. This replaces DEC-129's rule that shares stay with a facility through bankruptcy and auction. **[Proposal]** The three cases of today's code:
+  - Seized by the bank and sold at auction. The loan is repaid from the proceeds as today. The rest, which today goes wholly to the previous group, is the residual: it is paid to every holder by shares held over shares outstanding, the group for the shares it holds itself. A remainder from rounding goes to the largest holder. Then every share is cancelled, and the facility starts again with `facility.shares` shares, all held by the buyer; its reference price (K3) is set anew.
+  - A player's facility taken over by a family of its node. Nothing is sold, so the residual is zero; every share is cancelled and the family holds the new ones.
+  - An NPC facility that its own group refills. The facility is not lost. The coins the group pays in become a paid issue to the group at the price, after a consolidation if K6 asks for one; nothing is cancelled, and the other holders' part shrinks.
+- K9a **[User]** Where shares were sold short, the holders' loss is a gain of the short seller. **[Proposal]** The households' count already holds the shares sold short to them, so they are paid the residual on those too; that part is paid by the short seller from the deposit, not by the proceeds. This closes the short position. The short seller's gain is the price at the start of the week of the bankruptcy less the residual per share, times the shares sold short; the holders of those shares lose the same amount, and both figures are recorded together. The residual per share is the residual over the shares outstanding. If the deposit cannot pay, the bank lends the rest as in today's forced buy-back. The price is the one at the start of the week of the seizure or takeover and is kept until the write-off; a facility waiting for its auction keeps its shares until it is sold. In the record the holders' loss counts the shares outstanding and the shares sold short together, so that loss less the short seller's gain is the loss on the shares outstanding.
+- K9b **[Proposal]** Debt secured on cancelled shares. The households' margin debt and the player's loans are called by today's rules in the same week. What a lender cannot collect is a write-off against its capital with the creditor named (L7).
+- K10 **[Proposal]** Each change is recorded as an event that names the company and the kind, and the coins it paid to or took from the player. The player's shares view gives, for each holding, the shares outstanding and the latest change this year.
+- K11 **[User]** A loss by cancellation and a gain by short sale can be traced in what is published. **[Proposal]**
+  - A group's filing lists the changes of the share counts of its facilities in the quarter: the kind, the shares, the coins raised or paid, and for a write-off the proceeds, the loan repaid, the residual paid, the holders' loss at the price of K9a, the shares that were sold short and the short seller's gain.
+  - A filing's balance shows, beside equity, the part of it that belongs to holders outside the group (their shares, without those sold short, at the price without the premium). Today there is no such line, so that part is counted both in the group's equity and in the holders' wealth.
+  - A group whose facility's shares were written off publishes for the four quarters after it, even with no shares or bonds outstanding, so the loss cannot leave the record with the shares.
 
 ## 7. Statistics
 
@@ -203,6 +236,8 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 ## 8. What done looks like
 
 - F2 holds every turn in the 30-year runs on three seeds.
+- For every bank, facility and venture the holdings sum to the shares outstanding on every turn, and every change of a count is one of the five kinds (paid issue, bonus issue, consolidation, buy-back, write-off).
+- For every write-off the residual paid equals the proceeds less the loan repaid, the short seller's gain equals the loss on the shares sold short, and coins are conserved.
 - Coin conservation and the balance identity hold every turn.
 - A focused test for each rule group in section 6, written first.
 - A 30-year report on three seeds, as observations and not as pass marks: loans by lender, time-deposit and fund balances, bank capital paths, recapitalisations, facility bankruptcies, household consumption met, write-offs by bearer. The same figures from the base commit are shown beside them.
@@ -231,7 +266,7 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 3. Loans, margin credit, bills and price cover moved to the private banks, funded from capital only.
 4. Time deposits with maturity matching, and their use in loans.
 5. The bank's own investing, then public funds.
-6. Bank shares, dividends, control and recapitalisation; player commands and views.
+6. Bank shares, dividends, control and recapitalisation; player commands and views. Then the share counts of facilities and ventures (6.14).
 7. Statistics, measurement report, fixtures, GDD.
 
 Steps 1 to 3 each leave a working game. The economy may change at each step; the change is measured and reported, not held to the old figures. The web screens for the new commands are part of step 6; their layout is settled with the user when that step is planned.

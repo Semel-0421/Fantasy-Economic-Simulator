@@ -125,6 +125,8 @@ pub ledger_hoarded: Vec<i64>   // 장부 행별; 유통 = ledger_coins − ledge
 
 ### 작업 0: 기준을 확정하고 기준선을 기록한다
 
+**목표:** 이 계획이 시작하는 정확한 커밋과 그 시점의 각 국가의 화폐와 예산 상태를 알아 둔다. 기준 커밋, 기준선 실패 목록, 기준선 보고서(4c가 더하는 항목의 열은 0으로 둔다)가 기록되면 끝난다.
+
 **파일:**
 - 생성: `.superpowers/sdd/plan4c/baseline.md`, `engine/fes-sim/tests/common/credibility.rs`
 - 수정: `engine/fes-sim/examples/coinage_report.rs`
@@ -138,6 +140,8 @@ pub ledger_hoarded: Vec<i64>   // 장부 행별; 유통 = ledger_coins − ledge
 - [ ] **4단계:** 커밋한다.
 
 ### 작업 1: 신뢰도, 가치 함수, 국채 가산 금리
+
+**목표:** 각 국가에 서로 다른 이유로 움직이는 두 가지 평판을 준다. 주화 신뢰도는 순도 기록에서, 재정 신용도는 부채, 적자, 지급 불이행에서 움직인다. 둘 다 해마다 목표를 향해 한 걸음씩 움직이고, 주화의 가치는 순도 비율에 주화 신뢰도를 곱한 값이며, 국채 가산 금리는 재정 신용도에서만 나오고, 국가의 목표가 경로 목표를 기준으로 측정되면 끝난다.
 
 명세: V0–V6, V2a, T1.
 
@@ -205,6 +209,8 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 ### 작업 2: 표준 주화, 주화 품질, 환율
 
+**목표:** 각 대륙의 표준 주화를 정하고, 그 화폐가 얼마나 좋은지 재고, 잃어버린 신뢰가 환율에 드러나게 한다. 표준 주화, 주화 품질, 통화 신뢰가 해마다 한 번 확정되고, 환율이 순도를 빼고 통화 신뢰에 대한 물가 지수를 쓰면 끝난다.
+
 명세: S1–S5, S3b.
 
 **파일:**
@@ -247,6 +253,8 @@ pub fn update_rates(state: &mut CurrencyState, trust: &[Fx]);          // 유효
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문과 벤치를 돌리고, 보고한다. 커밋한다.
 
 ### 작업 2A: 비상 지출
+
+**목표:** 순도 인하에 이유가 생기도록 실제 재정 수요를 만든다. 국가가 청구서를 치러야 하는 전쟁과 재해가 그것이다. 비상 사태가 확률로 시작해 그 햇수만큼 이어지고, 해마다 청구서가 초과분, 국채, 지갑의 순서로 치러지며, 남은 금액은 버려지고 기록되면 끝난다.
 
 명세: X1–X6.
 
@@ -302,6 +310,8 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
 
 ### 작업 3: 순도 인하와 다시 찍기
 
+**목표:** 재정이 어려운 국가가 추가 주화를 얻으려고 주화의 순도를 낮출 수 있게 하되, 주화 신뢰도에 오래가는 대가를 치르게 한다. 순도 인하가 D1의 조건에서만 일어나고 하한 아래로는 내려가지 않으며, 옛 주화의 일부가 해마다 다시 찍혀 지갑으로 들어가고, 모든 단계 뒤에 공급 항등식이 성립하면 끝난다.
+
 명세: D0–D8.
 
 **파일:**
@@ -349,6 +359,8 @@ pub fn press_nation(sim: &mut Simulation, nation: usize);     // 테스트 준�
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문과 벤치를 돌리고, 보고한다(몰린 국가 스크립트로 `coinage_report` 포함). 커밋한다.
 
 ### 작업 4: 비축
+
+**목표:** 화폐가 나빠질 때 가계와 플레이어가 좋은 주화를 유통에서 빼 두게 하고, 그것을 값이 있는 거래로 만든다. 비축이 자기 계정에 놓이고(주화 보존에는 세고 화폐 총량에서는 뺀다), 가계가 저축하기 전에 비축하며, 플레이어가 그해의 프리미엄에 수수료와 위험 가산을 더한 값으로 거래 은행에서 사고팔면 끝난다.
 
 명세: H1–H6. 나눌 수 있다. 가계(Codex)와 플레이어의 명령(Claude)으로 나누고, `economy/hoards.rs`는 통합자의 몫이다.
 
@@ -407,6 +419,8 @@ pub fn assert_hoard_identity(sim: &Simulation, what: &str);   // H1a: 대륙별�
 
 ### 작업 5: 재주조
 
+**목표:** 국가에 되돌아갈 길을 준다. 국가가 자기 비용으로 나쁜 주화를 사들여 주화를 회복한다. 재주조가 충분한 준비를 갖춘 건전한 해가 지난 뒤에만 시작되고, 재주조된 행을 일대일로 교환하며(비축 포함), 주화 신뢰도가 회복된 수준에서 끝나면 끝난다.
+
 명세: R1–R7, H7.
 
 **파일:**
@@ -450,25 +464,70 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 
 ### 작업 6: 신문, 통계, 뷰
 
+**목표:** 화폐에 무슨 일이 일어나는지 플레이어에게 알린다. 일어난 달에 소식을 전하고 화면에 쓸 수치를 준다. 화폐 사건마다 국가 이름을 밝히는 제 종류의 기사가 하나씩 나오고, 화폐 카드와 비축 계수기가 보여 주는 모든 수치를 뷰 하나가 담으면 끝난다.
+
 명세: N1, N2, 6.
 
 **파일:**
-- 수정: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
+- 생성: `views/credibility.rs`
+- 수정: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
 - 테스트: `tests/credibility_news.rs`, `tests/credibility_views.rs`, `tests/serde_roundtrip.rs` 확장
 
 **인터페이스:**
 - 제공:
   - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`를 기존 종류 뒤에 덧붙여 저장된 번호의 의미가 유지되게 한다. 감정: 부정, 긍정, 긍정, 중립, 부정, 긍정. `Article`에 `nation: Option<i32>`를 추가한다. 이 여섯 종류는 값을 채우고(표준 주화 변경은 발행국), 다른 종류는 `None`으로 둔다.
-  - `CredibilityView { nations: Vec<NationCredibility>, continents: Vec<ContinentMoney>, player_hoards: Vec<HoardRow> }`에 명세 6절의 수치를 담는다. `HoardRow`는 주화 수, 그해의 웃돈, 그 웃돈으로 계산한 가치를 담는다.
+  - 화폐 카드와 비축 계수기가 읽는 뷰. 수치는 명세 6절의 것이며, 비율에는 `Fx`를 쓴다.
+
+```rust
+// views/credibility.rs
+pub struct CredibilityView {
+    pub nations: Vec<NationCredibility>,
+    pub continents: Vec<ContinentMoney>,
+    pub player_hoards: Vec<HoardRow>,
+    pub hoard_fee_permille: i32,
+    pub risk_permille: i32,              // `risk_markup`이 true일 때 가산 폭
+}
+pub struct NationCredibility {
+    pub nation: i32, pub continent: i32,
+    pub coin: Fx, pub coin_target: Fx,   // 주화 신뢰도(기본 + 보너스)와 그 목표
+    pub bonus: Fx,
+    pub fiscal: Fx, pub fiscal_score: Fx,
+    pub bond_spread: Fx,
+    pub fineness: i32,
+    pub deficit_years: i32, pub clean_years: i32,
+    pub debased_this_year: bool,
+    pub recoining: bool,
+    pub emergency_kind: u8,              // 0 없음, 1 전쟁, 2 재해
+    pub emergency_year: i32,             // 첫해는 1, 비상 사태가 없으면 0
+    pub bill_from_excess: i64, pub bill_from_bonds: i64, pub bill_from_wallet: i64, pub bill_dropped: i64,   // 지난해 비상 청구서를 출처별로 나눈 값 (X3–X6)
+    pub remint_gain: i64, pub recoin_metal: i64,   // 누적
+}
+pub struct ContinentMoney {
+    pub continent: i32,
+    pub standard_issuer: i32, pub standard_fineness: i32,
+    pub standard_premium: Fx,            // 표준 주화 행의 그해 웃돈 (H5)
+    pub quality: Fx, pub trust: Fx,
+    pub risk_markup: bool,
+    pub rows: Vec<MoneyRow>,
+    pub over_path: i64,                  // 공급 − 경로 목표, 경로 이하이면 0
+}
+pub struct MoneyRow { pub issuer: i32, pub fineness: i32, pub circulating: i64, pub hoarded: i64, pub premium: Fx }
+pub struct HoardRow { pub continent: i32, pub issuer: i32, pub fineness: i32, pub coins: i64, pub premium: Fx, pub value: i64 }   // value = 수수료를 떼기 전에 올해 판매가 치르는 값
+pub fn credibility(ctx: ViewContext) -> CredibilityView;   // 다른 뷰가 받는 것과 같은 컨텍스트 타입
+```
+
+  - `Credibility`는 뷰에 필요하지만 상태에 없는 것을 더한다. 국가별로 `debased_this_year: Vec<u8>`과 지난해 청구서의 네 부분이다. 4c가 이 구역을 만들므로 구역 버전은 1로 둔다.
   - 매년 공표: 명세 6절의 국가별·대륙별 수치.
   - `coinage_report`는 작업 0에서 0으로 둔 열을 채운다. 주화 신뢰도, 재정 신용도, 순도, 추가 주화, 비축, 표준 주화, 주화 품질.
 
-- [ ] **1단계:** 실패하는 테스트: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `view_round_trips_through_serde`.
+- [ ] **1단계:** 실패하는 테스트: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `emergency_year_counts_from_one`, `over_path_is_zero_on_or_under_the_path`, `view_round_trips_through_serde`.
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 웹 타입 검사(`web/`에서 `npm run typecheck`)를 포함한 관문을 돌리고, 보고한다. 커밋한다.
 
 웹 화면은 이 계획에 들어 있지 않다. 4a, 4b와 함께 쓰는 UI 계획에 넣는다.
 
 ### 작업 7: 측정, 조정, 기준 기록, 문서
+
+**목표:** 4c가 긴 실행에서도 성립함을 증명하고, 건전한 국가는 벌받지 않고 압박받는 국가는 벌받음을 보이며, [Draft] 값 23개에 필요한 수치를 사용자에게 준다. 긴 테스트와 시나리오 테스트가 통과하고, 측정 보고서가 사용자에게 전달되고, 승인된 값이 적용되고, 기준 기록이 다시 만들어지고, 문서가 갱신되면 끝난다.
 
 명세: 7.
 

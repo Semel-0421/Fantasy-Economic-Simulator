@@ -59,19 +59,19 @@ Sections are the game's folding cards. A section the counter does not sell is ab
 | Fund | no | yes | yes | no |
 | Money order | no | yes | no | yes |
 | Coin hoard | no | no | yes (4c) | no |
-| Bank shares | no | yes (at most 50) | yes | no |
+| Bank shares | no | yes (at most half) | yes | no |
 | Policy (controlling holder) | no | no | yes | no |
 | Main bank choice | no | yes | yes | no |
 
 - C1 Counter heading: bank and branch; one line with the bank's capital, for the trade bank the money held for guarantees, and the player's shares.
 - C2 Deposits: balance; an amount field; put in and take out.
-- C3 Time deposits: a table of terms with the advertised rate and the share now out on loan; a term chooser, an amount and "open"; the player's open deposits with their maturity week. Fixed wording beside it: no withdrawal before maturity; the rate is an estimate; loan losses are shared by depositors.
+- C3 Time deposits: a table of terms with the advertised rate; one line with the share of the bank's time deposits now out on loan; a term chooser, an amount and "open"; the player's open deposits with their maturity week. Fixed wording beside it: no withdrawal before maturity; the rate is an estimate; loan losses are shared by depositors.
 - C4 Loans: the rate, how much the player's collateral allows, the balance owed with the weekly instalment; borrow and repay. A lender in a credit crunch or under its capital floor says so in place of the borrow button.
 - C5 Fund: unit value, yearly fee, units held and their value; buy by coins, redeem by units. Fixed wording: value moves; nothing is guaranteed.
 - C6 Money order: destination (a post office of the same nation), amount, the fee; orders waiting for the player with where to collect them.
 - C7 Coin hoard: the standard coin with its issuer and fineness, the premium, the risk mark-up when it applies (in the warning colour, with the word that a debasement is near), the fee; a coin count with the total the purchase takes from the purse, read from the engine's preview; the player's hoard by row with this year's selling value; sell. Fixed wording: a hoard earns nothing.
-- C8 Bank shares: price, last dividend per share, shares held; buy and sell; a sale that was only partly filled says how many were sold.
-- C9 Policy: shown only to a holder of more than 50 shares; the four settings of 4a O4 with their allowed ranges.
+- C8 Bank shares: the price of a share, the shares outstanding, the shares held and the player's part in percent, the last dividend (the bank's and the player's part of it); buy and sell; a sale that was only partly filled says how many were sold. When the share count changed this year, one line says how: a paid issue (the player's part is smaller), a bonus issue (unchanged), a consolidation (unchanged), a buy-back (larger) or a write-off (4a O6–O9).
+- C9 Policy: shown only to a holder of more than half of the shares; the four settings of 4a O4 with their allowed ranges.
 - C10 Main bank: a control that makes this bank the player's main bank in this nation (4a D4).
 - C11 Every action shows, before it is sent, what it will cost or pay: the change in the player's coins and deposits between the purse now and the engine's preview of the queued order (the path the market already uses). A refusal shows the engine's reason in words.
 
@@ -88,6 +88,8 @@ Sections are the game's folding cards. A section the counter does not sell is ab
 - E1 Purse: deposits by bank, time deposits, fund units at value, hoard at this year's value, loans by lender. Totals stay.
 - E2 Market: "pay from deposit" names the bank the payment comes from (4a D5) and is absent where that bank has no branch.
 - E3 Newspaper: a filter for money news, covering the six kinds of 4c.
+- E4 Exchange (the finance tab's list of facility and venture shares): each holding also shows the shares outstanding and the player's part in percent, and the same line as C8 when the company's share count changed this year (4a 6.14). A write-off in a bankruptcy is told in the log, with what the player was paid, or for a short sale what the player paid to close it.
+- E5 Company filings: a table of the quarter's changes of share counts, and for a write-off the proceeds, the residual, the holders' loss and the short seller's gain; the balance shows the outside holders' part beside equity (4a K11).
 
 ## 5. Rules for every screen
 
@@ -96,7 +98,7 @@ Sections are the game's folding cards. A section the counter does not sell is ab
 - R3 Controls are at least 44 px high on phones, reachable by keyboard, and labelled for screen readers; the folding cards are the game's `details`.
 - R4 Colour never carries meaning alone: a warning figure also has a word or a mark.
 - R5 The screens use the existing tokens. One known shortfall is recorded, not fixed here: dark text on the gold primary button measures 4.1:1 against the 4.5:1 guideline.
-- R6 The screens read only the views the engine plans define (`PrivateBanksView`, `CoinageView`, `CredibilityView`, the purse) and send only their commands. A figure a screen needs and a view lacks is added to the view on the engine side, not worked out in the screen. Each stage begins by carrying its view across to the web: the view's name in the wasm layer, its schema in `web/src/sim/types.ts`, and a sample written by `engine/fes-sim/tests/web_fixtures.rs`.
+- R6 The screens read only the views the engine plans define (`PrivateBanksView`, `CoinageView`, `CredibilityView`, the purse, the shares view) and send only their commands. A figure a screen needs and a view lacks is added to the view on the engine side, not worked out in the screen. Each stage begins by carrying its view across to the web: the view's name in the wasm layer, its schema in `web/src/sim/types.ts`, and a sample written by `engine/fes-sim/tests/web_fixtures.rs`.
 
 ## 6. Stages
 

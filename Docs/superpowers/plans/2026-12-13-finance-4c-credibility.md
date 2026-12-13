@@ -123,6 +123,8 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 
 ### Task 0: Fix the base and record the baseline
 
+**Goal:** Know the exact commit this plan starts from and how each nation's money and budget stand there. Done when the base commit, the baseline failure list and the baseline report (with zero columns for what 4c adds) are written down.
+
 **Files:**
 - Create: `.superpowers/sdd/plan4c/baseline.md`, `engine/fes-sim/tests/common/credibility.rs`
 - Modify: `engine/fes-sim/examples/coinage_report.rs`
@@ -136,6 +138,8 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 - [ ] **Step 4:** Commit.
 
 ### Task 1: Credibility, the value function and the bond spread
+
+**Goal:** Give each nation two reputations that move for different reasons: coin credibility from its fineness record, fiscal credit from debt, deficits and missed payments. Done when both move by yearly steps toward their targets, a coin is worth its fineness ratio times coin credibility, the bond spread comes from fiscal credit alone, and a nation's targets are measured on the path target.
 
 Spec: V0–V6, V2a, T1.
 
@@ -203,6 +207,8 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 ### Task 2: Standard coin, quality and the exchange rate
 
+**Goal:** Name each continent's standard coin, measure how good its money is, and let lost trust show in the exchange rate. Done when the standard coin, quality and trust are fixed once a year, and exchange rates use the price index over trust with fineness left out.
+
 Spec: S1–S5, S3b.
 
 **Files:**
@@ -245,6 +251,8 @@ pub fn update_rates(state: &mut CurrencyState, trust: &[Fx]);          // effect
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report. Commit.
 
 ### Task 2A: Emergency spending
+
+**Goal:** Create real fiscal need, so that debasement has a cause: wars and disasters whose bills the state must pay. Done when an emergency starts by chance and lasts its years, and each year's bill is paid from excess, then from bonds, then from the wallet, with the rest dropped and recorded.
 
 Spec: X1–X6.
 
@@ -300,6 +308,8 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
 
 ### Task 3: Debasement and reminting
 
+**Goal:** Let a state in fiscal trouble lower its coin's fineness for extra pieces, at a lasting cost to its coin credibility. Done when a debasement happens only under the conditions of D1 and never below the floor, a share of the old coin is reminted each year into the wallet, and the supply identity holds after every step.
+
 Spec: D0–D8.
 
 **Files:**
@@ -347,6 +357,8 @@ pub fn press_nation(sim: &mut Simulation, nation: usize);     // test set-up: em
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report (with `coinage_report` on a pressed-nation script). Commit.
 
 ### Task 4: Hoarding
+
+**Goal:** Let households and the player keep good coin out of circulation when money turns bad, and make that a trade with a price. Done when hoards sit in their own accounts (counted in coin conservation, left out of the money total), households hoard before they save, and the player buys and sells at the trade bank at the year's premium with the fee and the risk mark-up.
 
 Spec: H1–H6. May split: households (Codex) and the player's commands (Claude); `economy/hoards.rs` belongs to the integrator.
 
@@ -405,6 +417,8 @@ pub fn assert_hoard_identity(sim: &Simulation, what: &str);   // H1a: per contin
 
 ### Task 5: Recoinage
 
+**Goal:** Give a state a way back: it restores its coin by buying in the bad pieces at its own cost. Done when a recoinage starts only after sound years with enough cover, exchanges the recoined rows one for one (hoards included), and ends with coin credibility at the restored level.
+
 Spec: R1–R7, H7.
 
 **Files:**
@@ -448,25 +462,70 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 
 ### Task 6: Newspapers, statistics and views
 
+**Goal:** Tell the player what is happening to money: news in the month it happens and figures for the screens. Done when each money event makes one article of its own kind that names the nation, and one view carries every figure the money card and the hoard counter show.
+
 Spec: N1, N2, 6.
 
 **Files:**
-- Modify: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
+- Create: `views/credibility.rs`
+- Modify: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
 - Test: `tests/credibility_news.rs`, `tests/credibility_views.rs`, extend `tests/serde_roundtrip.rs`
 
 **Interfaces:**
 - Produces:
   - `ArticleKind::Debasement`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`, appended after the existing kinds so saved numbers keep their meaning. Sentiment: negative, positive, positive, neutral, negative, positive. `Article` gains `nation: Option<i32>`; the six kinds set it (the issuer for a standard change), other kinds leave it `None`.
-  - `CredibilityView { nations: Vec<NationCredibility>, continents: Vec<ContinentMoney>, player_hoards: Vec<HoardRow> }` with the figures of spec section 6; `HoardRow` carries coins, the year's premium and the value at it.
+  - The view the money card and the hoard counter read. Figures are those of spec section 6; `Fx` for ratios.
+
+```rust
+// views/credibility.rs
+pub struct CredibilityView {
+    pub nations: Vec<NationCredibility>,
+    pub continents: Vec<ContinentMoney>,
+    pub player_hoards: Vec<HoardRow>,
+    pub hoard_fee_permille: i32,
+    pub risk_permille: i32,              // the size of the mark-up where `risk_markup` is true
+}
+pub struct NationCredibility {
+    pub nation: i32, pub continent: i32,
+    pub coin: Fx, pub coin_target: Fx,   // coin credibility (base + bonus) and its target
+    pub bonus: Fx,
+    pub fiscal: Fx, pub fiscal_score: Fx,
+    pub bond_spread: Fx,
+    pub fineness: i32,
+    pub deficit_years: i32, pub clean_years: i32,
+    pub debased_this_year: bool,
+    pub recoining: bool,
+    pub emergency_kind: u8,              // 0 none, 1 war, 2 disaster
+    pub emergency_year: i32,             // 1 in its first year; 0 when there is none
+    pub bill_from_excess: i64, pub bill_from_bonds: i64, pub bill_from_wallet: i64, pub bill_dropped: i64,   // the last year's emergency bill by source (X3–X6)
+    pub remint_gain: i64, pub recoin_metal: i64,   // cumulative
+}
+pub struct ContinentMoney {
+    pub continent: i32,
+    pub standard_issuer: i32, pub standard_fineness: i32,
+    pub standard_premium: Fx,            // the standard row's premium of the year (H5)
+    pub quality: Fx, pub trust: Fx,
+    pub risk_markup: bool,
+    pub rows: Vec<MoneyRow>,
+    pub over_path: i64,                  // supply − path target, 0 when on or under the path
+}
+pub struct MoneyRow { pub issuer: i32, pub fineness: i32, pub circulating: i64, pub hoarded: i64, pub premium: Fx }
+pub struct HoardRow { pub continent: i32, pub issuer: i32, pub fineness: i32, pub coins: i64, pub premium: Fx, pub value: i64 }   // value = what a sale pays this year before the fee
+pub fn credibility(ctx: ViewContext) -> CredibilityView;   // the context type the other views take
+```
+
+  - `Credibility` gains what the view needs and the state lacks: `debased_this_year: Vec<u8>` and the four bill parts of the last year, per nation; the section version stays 1 because 4c creates it.
   - Published each year: the per-nation and per-continent figures of spec section 6.
   - `coinage_report` fills its Task 0 zero columns: coin credibility, fiscal credit, fineness, extra pieces, hoards, standard coin, quality.
 
-- [ ] **Step 1:** Failing tests: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `view_round_trips_through_serde`.
+- [ ] **Step 1:** Failing tests: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `hoard_value_uses_the_years_premium`, `emergency_year_counts_from_one`, `over_path_is_zero_on_or_under_the_path`, `view_round_trips_through_serde`.
 - [ ] **Step 2–4:** Fail, implement, gates including the web type check (`npm run typecheck` in `web/`), report. Commit.
 
 Web screens are not in this plan; they go into the UI plan shared with 4a and 4b.
 
 ### Task 7: Measurement, tuning, fixtures, documents
+
+**Goal:** Prove that 4c holds over long runs, show that a sound nation is not punished and a pressed one is, and give the user the numbers the 23 [Draft] values need. Done when the long test and the scripted case pass, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 
 Spec: 7.
 

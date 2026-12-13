@@ -80,6 +80,8 @@ pub const NO_ISSUER: i32 = -1;
 
 ### Task 0: Fix the base and record the baseline
 
+**Goal:** Know the exact commit this plan starts from and how money grows there, so that the effect of the path can be measured. Done when the base commit, the baseline failure list and the baseline report (with zero columns for what 4b adds) are written down.
+
 **Files:**
 - Create: `.superpowers/sdd/plan4b/baseline.md`, `engine/fes-sim/examples/coinage_report.rs`, `engine/fes-sim/tests/common/coinage.rs`
 
@@ -92,6 +94,8 @@ pub const NO_ISSUER: i32 = -1;
 - [ ] **Step 4:** Commit the example and the empty helper module.
 
 ### Task 1: Metal by nation, the path and the mint
+
+**Goal:** Replace discretionary minting by a fixed path: a continent's coin supply may grow by k a year and no faster, from metal each nation mines itself. Done when the mint runs once a year, mints only up to the path target and the bullion on hand, and the new coin enters the minting state's wallet.
 
 Spec: M1–M5, K1–K4, C1–C7, R3.
 
@@ -181,6 +185,8 @@ pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, every conti
 
 ### Task 2: The coin ledger and the value function
 
+**Goal:** Record who issued every coin and at what fineness, so that 4c can tell good coin from bad. Done when the ledger rows of a continent sum to its coin supply on every turn and the value function gives each row its value.
+
 Spec: L1–L5.
 
 **Files:**
@@ -220,6 +226,8 @@ pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/com
 
 ### Task 3: Remove the minting policy
 
+**Goal:** Take the mint out of politics: no lobby and no policy can change how much is minted. Done when the minting policy, its lobby path and its events are gone from the engine, the saves and the web types, and the tests that pinned them are rewritten or deleted with the rule.
+
 Spec: R1, R2, R4, R5.
 
 **Files:**
@@ -242,6 +250,8 @@ Spec: R1, R2, R4, R5.
 - [ ] **Step 2–4:** Fail, implement (delete, then fix every user the compiler names), gates including the web type check (`npm run typecheck` in `web/`), report. Commit.
 
 ### Task 4: Statistics and views
+
+**Goal:** Show the path, the supply and each nation's metal to the statistics office and to the screens. Done when `CoinageView` matches the coinage state and the issued rows of a continent sum to its supply.
 
 Spec: 6.
 
@@ -268,6 +278,8 @@ pub struct CoinageView {
 Web screens are not in this plan; they go into the UI plan shared with 4a.
 
 ### Task 5: Measurement, tuning, fixtures, documents
+
+**Goal:** Prove that supply stays on or under the path for 30 years and give the user the numbers for k and the endowment spread. Done when the long test passes on three seeds, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 
 Spec: 7.
 

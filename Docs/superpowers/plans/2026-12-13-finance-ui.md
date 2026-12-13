@@ -20,7 +20,7 @@
 - No rule in the screens (spec section 2, R6): TypeScript works out no rate, price, fee, limit or eligibility. A figure that a screen needs and a view lacks is added to the view in the stage's bridge task.
 - The fixed warnings of spec 4.2 (time deposit, fund, hoard) keep their meaning in every language. Their English text is given in the tasks.
 - R2–R4: numbers through `formatNumber`; rates per year; controls at least 44 px high on phones, reachable by keyboard and labelled; a warning figure carries a word or a mark as well as its colour.
-- The view field names are fixed by the engine plans' builds, not by this plan. Tests here name the behaviour and the exact words; the builder takes inputs from the fixture JSON the bridge task writes.
+- The views are the structs of Plan 4a Task 11 (`PrivateBanksView`), Plan 4b Task 4 (`CoinageView`) and Plan 4c Task 6 (`CredibilityView`); this plan names their fields as written there. On the web a tuple is an array and an `Fx` is a raw number with 65,536 for 1.0. One helper, `percent(raw: number): string` in `bank_words.ts`, turns a raw rate into a percentage with one decimal (`0.036` gives `"3.6"`); `ratio(raw: number): string` gives two decimals (`"1.08"`).
 - The layout is a draft (spec section 3): spacing, order inside a section and wording may change; no element the spec lists is dropped. A question for the user goes to the Planner.
 - No new dependency. No in-game AI or network call.
 - Commit by path (`git commit -- <paths>`); never `git add -A`; never stage `Packages/`, `ProjectSettings/`, `.serena/` or build output. A push needs Copilot's gate and the user's yes.
@@ -91,27 +91,27 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 
 ### Task 1: Carry the banks view to the web
 
-Spec: R6, and every figure of 4.1 and 4.2.
+**Goal:** Let the web read the banks view without guessing its shape: the same shape on both sides, checked by a sample the engine writes. Done when `view('privateBanks')` returns the struct of Plan 4a Task 11 and the type test passes on a sample with no empty list.
+
+Spec: R6.
 
 **Files:**
-- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/src/views/private_banks.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `engine/fes-sim/tests/private_banks_views.rs`, `web/src/sim/types.ts`
+- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`
 - Create: `web/tests/fixtures/privateBanks.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
 - Consumes: 4a's `PrivateBanksView` and its view function.
 - Produces: the wasm view `privateBanks`; `viewSchemas.privateBanks`; `Views['privateBanks']`.
-- Checklist. The view must give each of these as a field; add what 4a did not ship:
-  - for the player's node: which counters are there (national branch, postal branch, post office, trade branch), whether national custody is open to the player (4a O5), the player's main bank in this nation (4a D4), and the bank whose deposit can pay for goods here (4a D5, none when there is none);
-  - for the national bank here: the player's custody balance, the policy loan rate and what can be lent;
-  - per private bank: capital; money held for guarantees; loan rate; whether it is lending or the reason it is not (credit crunch, under its capital floor); how much the player's collateral allows; per term the advertised rate and the share now out on loan; fund unit value and yearly fee; share price, last dividend per share and the most shares the player may hold; the policy settings with their bounds; the money-order fee and the nodes an order can be sent to from here;
-  - for the player per bank: demand deposit, open time deposits with maturity week, fund units and their value, shares, money orders waiting with the node to collect them.
+- The view's shape is fixed in Plan 4a Task 11. If a field named there is missing from what 4a shipped, add it here on the engine side with its test.
 
-- [ ] **Step 1: Failing tests.** In `private_banks_views.rs`: `here_lists_the_counters_of_the_players_node` (a city gives national, postal, post office and trade; a village gives the post office only), `national_custody_opens_with_a_company` (false at the start, true after `FoundCompany`). In `web/`: add `privateBanks` to `viewSchemas` as an empty object schema, so that the existing loop in `tests/types.test.ts` fails on the missing fixture.
-- [ ] **Step 2:** Run `cargo test --all-features --test private_banks_views` in `engine/` and `npx vitest run tests/types.test.ts` in `web/`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add the missing checklist fields to the view. Add `"privateBanks"` to the `match` in `WasmSim::view`. In `web_fixtures.rs` write the view from a world where the player holds a demand deposit, a time deposit, fund units, a bank share and a waiting money order, so that no list in the sample is empty. Write the schema in `types.ts` from that JSON.
+- [ ] **Step 1: Failing tests.** In `web/`: add `privateBanks` to `viewSchemas` as an empty object schema, so that the existing loop in `tests/types.test.ts` fails on the missing fixture.
+- [ ] **Step 2:** Run `npx vitest run tests/types.test.ts` in `web/`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Add `"privateBanks"` to the `match` in `WasmSim::view`. In `web_fixtures.rs` write the view from a world where the player holds a demand deposit, a time deposit, fund units, a bank share and a waiting money order, so that no list in the sample is empty. Write the schema in `types.ts` from that JSON.
 - [ ] **Step 4:** Run the engine gates, the bench and the web gates. Expected: PASS. Commit.
 
 ### Task 2: The bank tab and the counter list
+
+**Goal:** Give the player one place that answers "what can I do with money here?". Done when the bank tab lists the counters of the player's node in a fixed order with the figures that let two banks be compared, says why a counter is closed, and says so plainly where there is none.
 
 Spec: B1–B4, R3, R4. Review Focus 1, 2, 5.
 
@@ -124,19 +124,21 @@ Spec: B1–B4, R3, R4. Review Focus 1, 2, 5.
 - Produces: `CounterKind`, `CounterRow`, `counterRows`, `purseLine`, `bankPanel` as in Shared names. `Tab` gains `'bank'`, placed after `'finance'`; on phones it is hidden from the tab row and reached through "more", as `finance` and `log` are.
 - `main.ts` fetches `game.view('privateBanks')`; an "Unknown view" error becomes `null`, as `legacyReportView` does for reports.
 
-- [ ] **Step 1: Failing tests** in `bank.test.ts`, with inputs taken from `tests/fixtures/privateBanks.json`:
-  - `lists the national, postal and trade counters in that order at a city`
-  - `closes the national row with its reason without a company`: `open` is false and `detail` is `"Open after you found a company · custody deposit, policy loans"`
-  - `shows only the post office at a village`: one row, `detail` is `"Money orders only"`
-  - `gives no row where there is no counter`
-  - `marks the main bank`
-  - `words a private bank row`: `"Time deposit (52 weeks) about 3.6% a year · loans 6.9% a year · your deposits 3,000"`
-  - `words the purse line`: `"Coins 12,400 · deposits 3,000 · loans 1,200"`
+- [ ] **Step 1: Failing tests** in `bank.test.ts`. Each input is `tests/fixtures/privateBanks.json` with the named fields of `here` and `banks[]` set:
+  - `lists the national, postal and trade counters in that order at a city`: `national_branch`, `postal_branch`, `trade_branch` true
+  - `closes the national row with its reason without a company`: `national_open` false gives `open` false and `detail` is `"Open after you found a company · custody deposit, policy loans"`
+  - `shows only the post office at a village`: only `post_office` true gives one row, `detail` is `"Money orders only"`
+  - `gives no row where there is no counter`: `nation` −1
+  - `marks the main bank`: the row whose `bank` equals `here.main_bank` has `main` true
+  - `words a private bank row`: `terms` `[[26, 1442], [52, 2359], [104, 2621]]`, `loan_rate` 4522, `player.deposit` 3000 give `"Time deposit (52 weeks) about 3.6% a year · loans 6.9% a year · your deposits 3,000"` (the row quotes the 52-week term, or the longest term when there is none of 52 weeks)
+  - `words the purse line`: local coins 12,400, `here.custody` 0, the banks' `player.deposit` 3,000 in sum and loans of 1,200 give `"Coins 12,400 · deposits 3,000 · loans 1,200"`
 - [ ] **Step 2:** `npx vitest run tests/ui/bank.test.ts`. Expected: FAIL, the module does not exist.
 - [ ] **Step 3: Implement.** `counterRows` and `purseLine` in `bank_words.ts`. `bankPanel` builds the heading (the node's name), the purse line and one button per row (B4); a closed row is a disabled button that still shows its reason. With no row it shows `"There is no bank or post office here."`; with `banks === null` it shows `"Banks are not available in this save."`. Opening a row replaces the list with an empty counter that has a back control; Tasks 3 and 4 fill it.
 - [ ] **Step 4:** Run the web gates. Expected: PASS. Commit.
 
 ### Task 3: Deposits, time deposits, loans, main bank
+
+**Goal:** Let the player keep, save and borrow money, and see what an order costs before sending it. Done when deposits, time deposits, loans and the main-bank choice work from the counter, each shows the cost from the engine's preview or the engine's reason for a refusal, and the time-deposit warning is on screen.
 
 Spec: C1–C4, C10, C11. Review Focus 3.
 
@@ -153,8 +155,8 @@ Spec: C1–C4, C10, C11. Review Focus 3.
 - [ ] **Step 1: Failing tests** in `bank.test.ts`:
   - `cost line reads the change in coins from the preview`: coins 12,400 before and 11,321 after give `"You pay 1,079 coins."`; 12,400 and 14,400 give `"You receive 2,000 coins."`
   - `cost line counts a payment from a deposit`: coins unchanged and deposits 3,000 to 2,500 give `"You pay 500 coins from your deposit."`
-  - `term rows come from the view`: three rows for a view with terms 26, 52 and 104, two rows for a view with two terms
-  - `a lender that is not lending shows its reason in place of the borrow button`
+  - `term rows come from the view`: three rows for `terms` of 26, 52 and 104 weeks, two rows for two terms; `term_lent_permille` 740 gives the line `"74% of this bank's time deposits are out on loan."`
+  - `a lender that is not lending shows its reason in place of the borrow button`: `lending` 1 gives `"This bank has stopped lending in the credit crunch."`, `lending` 2 gives `"This bank is under its capital floor and is not lending."`; `loan_room` 0 with `lending` 0 gives `"Your collateral allows no loan here."`
   - `an empty or zero amount leaves the action disabled`
 - [ ] **Step 2:** `npx vitest run tests/ui/bank.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the four sections and `costLine`. The counter heading (C1) shows capital, money held for guarantees (trade bank) and the player's shares. The national counter has the deposit section (custody) and the loan section (policy loan) only.
@@ -162,6 +164,8 @@ Spec: C1–C4, C10, C11. Review Focus 3.
 - [ ] **Step 5:** Run the web gates. Expected: PASS. Commit.
 
 ### Task 4: Fund, money order, bank shares, policy
+
+**Goal:** Let the player invest, send money and own a bank from the same counters. Done when fund units, money orders, bank shares and (for a controlling holder) the policy settings work, each counter shows exactly the sections of its kind, and a partly filled share sale says how many were sold.
 
 Spec: C5, C6, C8, C9. Review Focus 3.
 
@@ -177,11 +181,14 @@ Spec: C5, C6, C8, C9. Review Focus 3.
 
 - [ ] **Step 1: Failing tests** in `bank.test.ts`:
   - `a counter has exactly the sections of its kind`: national 2, postal 7 (deposits, time deposits, loans, fund, money order, shares, main bank), trade 6 before 4c (deposits, time deposits, loans, fund, shares, main bank) or 7 with the policy section for a controlling holder, post office 1
-  - `the policy section appears only above 50 shares`
+  - `the policy section appears only above half of the shares`: `shares_outstanding` 10,000 with `player.shares` 5,000 gives none, 5,001 gives it, with each input limited by `policy_min` and `policy_max`
   - `the postal bank has no policy section at any holding`
-  - `a share purchase above the view's limit is refused before it is sent`
+  - `a share purchase above the view's limit is refused before it is sent`: `share_cap` 5,000 and `player.shares` 4,998 allow 2 and refuse 3
+  - `words the holding as a part of the bank`: `player.shares` 1,200 of `shares_outstanding` 10,000 at `share_price` 550502 give `"You hold 1,200 of 10,000 shares (12.0%). A share costs 8.40."`
+  - `words the last dividend`: `last_dividend` 1,260 and `player.last_dividend` 151 give `"Last quarter's dividend: 1,260 in all, 151 to you."`
+  - `says how the share count changed this year`: `share_event` 1 gives `"This bank sold new shares this year. Your part of it is smaller."`; 2 gives `"This bank gave its holders new shares at no cost this year. Your part of it is unchanged."`; 3 gives `"This bank's shares were consolidated this year. Your part of it is unchanged."`; 4 gives `"This bank bought back and cancelled shares this year. Your part of it is larger."`; 5 gives `"This bank's shares were cancelled this year when its capital was gone."`; 0 gives no line
   - `a partly filled sale says how many were sold`: asked 10, held 30 before and 24 after give `"6 of 10 shares were sold. Households had no more money this week."`; held 20 after gives `null`
-  - `a money order offers only the destinations the view gives`
+  - `a money order offers only the destinations the view gives`: the options are `here.order_destinations`, and the fee line reads `here.order_fee_permille` 10 as `"Fee 1.0%"`
   - `orders waiting name the node to collect them`
 - [ ] **Step 2:** `npx vitest run tests/ui/bank.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the four sections on the path of Task 3. The share section remembers the last sale it sent and shows `soldLine` at the next `update`. The policy section shows the four settings of 4a O4 as inputs limited to the view's bounds.
@@ -190,16 +197,18 @@ Spec: C5, C6, C8, C9. Review Focus 3.
 
 ### Task 5: Purse, market, and the stage gate
 
-Spec: E1, E2, section 7. Review Focus 4.
+**Goal:** Make the purse and the market agree with the new accounts, and put the real screens in front of the user. Done when the purse lists holdings by bank, paying from a deposit names the bank, the captures are with the user and what the user asked for is applied.
+
+Spec: E1, E2, E4, E5, section 7. Review Focus 4.
 
 **Files:**
-- Modify: `web/src/ui/purse.ts`, `web/src/ui/market.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- Modify: `web/src/ui/purse.ts`, `web/src/ui/market.ts`, `web/src/ui/finance.ts`, `web/src/ui/reports.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 
 **Interfaces:**
-- Consumes: `Views['privateBanks']`.
+- Consumes: `Views['privateBanks']`; `Views['shares']`, whose holdings carry `outstanding` and `change` after Plan 4a Task 10A; the event `ShareCountChanged` with `player_coins`; `Views['companyFilings']` with `quarterly_share_changes` and the balance's `outside_equity`.
 - Produces: `pursePanel(...).update(purse, banks)` with rows per bank; the market's "pay from deposit" label names the paying bank.
 
-- [ ] **Step 1: Failing tests:** `purse lists deposits by bank, time deposits, fund units at value and loans by lender`; `purse totals are unchanged by the new rows`; `pay from deposit names the bank`; `pay from deposit is absent where that bank has no branch`.
+- [ ] **Step 1: Failing tests:** `purse lists deposits by bank, time deposits, fund units at value and loans by lender`; `purse totals are unchanged by the new rows`; `pay from deposit names the bank`; `pay from deposit is absent where that bank has no branch`. For the exchange list: `a holding shows its part of the company` (`count` 12 of `outstanding` 120 gives `"12 of 120 shares (10.0%)"`); `a holding says how the share count changed this year` (`change` 1 gives `"This company sold new shares this year. Your part of it is smaller."`, 2 `"This company gave its holders new shares at no cost this year. Your part of it is unchanged."`, 3 `"This company's shares were consolidated this year. Your part of it is unchanged."`, 4 `"This company bought back and cancelled shares this year. Your part of it is larger."`, 0 no line). For the log: `a write-off tells what the player was paid` (`ShareCountChanged` with `change` 5 and `player_coins` 100 gives `"The shares of this company were cancelled in its bankruptcy. You were paid 100."`; `player_coins` −120 gives `"The shares you sold short were cancelled in the company's bankruptcy. You paid 120 to close the sale."`). For the filings: `a filing lists the quarter's share changes` (a row with `change` 5, `proceeds` 3,000, `loan_repaid` 2,000, `residual` 1,000, `holders_loss` 7,480, `short_shares` 10 and `short_gain` 680 shows each figure under its heading); `a filing shows the outside holders' part beside equity`.
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Captures.** In `tests/e2e/bank.test.ts`, `captures the 4a screens`: the counter list at a city and at a village, the postal, trade and national counters, and the purse; at 1280×800 and 375×812; in `en` and `ko` (`localStorage['fes-lang']`); saved to `test-results/bank/4a-<screen>-<lang>-<width>.png`. In `de` and `ar` at 375×812 assert no horizontal overflow, as `screen()` in `ui.test.ts` does.
@@ -212,6 +221,8 @@ Spec: E1, E2, section 7. Review Focus 4.
 ## Stage UI-4b
 
 ### Task 6: The money card
+
+**Goal:** Show the player why prices move: how much money there is against the path it may follow. Done when the money card shows supply and path target for the player's continent, says when supply is over the path, lists each nation's bullion and last mint, and the user has seen the captures.
 
 Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Review Focus 4, 5.
 
@@ -243,23 +254,25 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
 
 ### Task 7: The coin hoard
 
+**Goal:** Let the player protect savings from a debasement, with the price and the risk in view. Done when the trade counter sells and buys back hoard coin, shows the premium, the risk mark-up with its words and the fee, takes the cost from the engine's preview, and the purse shows the hoard at this year's value.
+
 Spec: C7, the premium in B2, R4, R6. Review Focus 3.
 
 **Files:**
-- Modify: `engine/fes-wasm/src/lib.rs`, the 4c view file, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 - Create: `web/src/ui/bank_hoard.ts`, `web/tests/fixtures/credibility.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
 - Consumes: 4c's `CredibilityView { nations, continents, player_hoards }`; the commands `BuyHoard { bank, coins }` and `SellHoard { bank, issuer, fineness, coins }`.
 - Produces: the wasm view `credibility`; `viewSchemas.credibility`; `hoardSection`; `counterRows` adds the premium to the trade bank's row when `money` is given.
-- Checklist. The view must give, per continent: the standard coin (issuer and fineness), its premium this year, the risk mark-up in force (0 when none) and the hoard fee; per hoard row of the player: issuer, fineness, coins, and this year's selling value. Add what 4c did not ship.
+- The view's shape is fixed in Plan 4c Task 6. If a field named there is missing from what 4c shipped, add it here on the engine side with its test.
 - Fixed words, English: `"A hoard earns nothing."` and `"Risk mark-up +{arg1}%: a debasement is near."`
 
 - [ ] **Step 1: Failing tests** in `bank.test.ts`:
-  - `the trade bank's row shows the premium`: the detail ends with `" · standard coin premium 1.08"`
+  - `the trade bank's row shows the premium`: `standard_premium` 70779 for the player's continent makes the detail end with `" · standard coin premium 1.08"`
   - `only the trade counter has the hoard section`
-  - `the risk line appears only above zero and carries its words`
-  - `hoard rows show this year's selling value from the view`
+  - `the risk line appears only with the mark-up and carries its words`: `risk_markup` true and `risk_permille` 100 give `"Risk mark-up +10%: a debasement is near."`; `risk_markup` false gives no line
+  - `hoard rows show this year's selling value from the view`: a row of 400 coins with `value` 432 reads 432
   - `the cost of a purchase is the preview's change in coins`
 - [ ] **Step 2:** Run them and `tests/types.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the bridge as in Task 1 and the section on the path of Task 3. `pursePanel(...).update` takes `money` as a third argument and the purse (E1) gains the hoard at this year's value.
@@ -267,6 +280,8 @@ Spec: C7, the premium in B2, R4, R6. Review Focus 3.
 - [ ] **Step 5:** Run the engine gates, the bench and the web gates. Expected: PASS. Commit.
 
 ### Task 8: Money card for 4c, money news, and the stage gate
+
+**Goal:** Show the player whose money is failing and why, and let them find the news about it. Done when the money card shows the standard coin, quality and trust, each nation's fineness and two reputations with a word beside every warning, what is happening now, and the newspaper can be narrowed to the six kinds of money news; the user has seen the captures.
 
 Spec: M1, M3 (fineness, coin credibility, fiscal credit), M4, E3, section 7. Review Focus 4.
 
@@ -286,9 +301,9 @@ export function moneyNews(articles: Issue['articles']): Issue['articles'];      
 
 - [ ] **Step 1: Failing tests** in `money_card.test.ts`:
   - `the head shows the standard coin, quality and trust`
-  - `a figure under 1.0 is marked as a warning and has a word beside it`
-  - `a clean-record bonus is marked as good`
-  - `happening now lists emergencies with their year, this year's debasements and recoinages under way`
+  - `a figure under 1.0 is marked as a warning and has a word beside it`: `quality` 60948 reads `"0.93"` with `warn` true and the word `"weak"`; 65536 reads `"1.00"` with `warn` false
+  - `a clean-record bonus is marked as good`: `bonus` above 0 marks the nation's coin credibility as good
+  - `happening now lists emergencies with their year, this year's debasements and recoinages under way`: `emergency_kind` 1 with `emergency_year` 2 gives the mark `"War"` and a text that ends `"year 2"`; `debased_this_year` and `recoining` give one row each
   - `nothing happening says so`: `"Nothing out of the ordinary."`
   - `the filter keeps exactly the six kinds`
 - [ ] **Step 2:** Run them. Expected: FAIL.

@@ -60,6 +60,7 @@ impl System for PricingSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        crate::agents::intermediation::agency::observe_week(ctx);
         let mut markets = std::mem::replace(
             ctx.world.get_mut::<MarketStore>(),
             MarketStore::new(0, 0, 0),
@@ -93,57 +94,7 @@ impl System for PricingSystem {
             &mut self.curve,
         );
 
-        let nodes = ctx.services.get::<NodeTable>();
-        for loss in cash.spoilage.drain(..) {
-            let node = loss.market as i32;
-            let good = markets.cell_good[loss.cell];
-            let currency = nodes.continent[loss.market];
-            let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency as usize];
-            let mut observation = Spoilage {
-                market: loss.market,
-                cell: loss.cell,
-                quantity: 0,
-                consigned: 0,
-                remaining_consigned: loss.remaining_consigned,
-            };
-            let mut facilities = 0;
-            for lot in loss.lots {
-                let units = i64::from(lot.units);
-                match lot.owner {
-                    Account::Facility(_) => facilities += units,
-                    Account::Households(_) => observation.consigned += units,
-                    _ => (),
-                }
-                observation.quantity += units;
-                let group = owner_group(&ctx.world, lot.owner);
-                // V48: spoiled company stock releases its tax cost in the week of loss.
-                crate::agents::intermediation::tax_books::record_carrying_loss(
-                    &mut ctx.world,
-                    CarryingLossKey {
-                        node,
-                        good,
-                        owner: lot.owner,
-                        group,
-                        currency: lot.basis_currency.unwrap_or(currency),
-                        cause: CarryingLossCause::MarketSpoilage,
-                    },
-                    units,
-                    lot.basis,
-                );
-            }
-            observation.quantity -= facilities;
-            ctx.world
-                .loss_evidence
-                .record_spoilage(observation, &markets, rate);
-            ctx.world.loss_evidence.record(
-                node,
-                good,
-                LossClass::ProducerSpoilage,
-                facilities,
-                markets.price[loss.cell],
-                rate,
-            );
-        }
+        close_spoilage(ctx, &markets, &mut cash);
         let households = ctx.world.get_mut::<HouseholdState>();
         households.necessity_wanted = wanted;
         households.necessity_met = met;
@@ -153,6 +104,61 @@ impl System for PricingSystem {
         crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
         reservations.finish(&mut ctx.world);
         Ok(())
+    }
+}
+
+fn close_spoilage(ctx: &mut SimContext, markets: &MarketStore, cash: &mut HouseholdCash) {
+    let nodes = ctx.services.get::<NodeTable>();
+    for loss in cash.spoilage.drain(..) {
+        let node = loss.market as i32;
+        let good = markets.cell_good[loss.cell];
+        let currency = nodes.continent[loss.market];
+        let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency as usize];
+        let mut observation = Spoilage {
+            market: loss.market,
+            cell: loss.cell,
+            quantity: 0,
+            consigned: 0,
+            remaining_consigned: loss.remaining_consigned,
+        };
+        let mut facilities = 0;
+        for lot in loss.lots {
+            crate::agents::intermediation::agency::note_spoilage(&mut ctx.world, lot);
+            let units = i64::from(lot.units);
+            match lot.owner {
+                Account::Facility(_) => facilities += units,
+                Account::Households(_) => observation.consigned += units,
+                _ => (),
+            }
+            observation.quantity += units;
+            let group = owner_group(&ctx.world, lot.owner);
+            // V48: spoiled company stock releases its tax cost in the week of loss.
+            crate::agents::intermediation::tax_books::record_carrying_loss(
+                &mut ctx.world,
+                CarryingLossKey {
+                    node,
+                    good,
+                    owner: lot.owner,
+                    group,
+                    currency: lot.basis_currency.unwrap_or(currency),
+                    cause: CarryingLossCause::MarketSpoilage,
+                },
+                units,
+                lot.basis,
+            );
+        }
+        observation.quantity -= facilities;
+        ctx.world
+            .loss_evidence
+            .record_spoilage(observation, markets, rate);
+        ctx.world.loss_evidence.record(
+            node,
+            good,
+            LossClass::ProducerSpoilage,
+            facilities,
+            markets.price[loss.cell],
+            rate,
+        );
     }
 }
 

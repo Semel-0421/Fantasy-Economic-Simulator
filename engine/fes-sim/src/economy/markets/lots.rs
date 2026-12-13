@@ -64,6 +64,48 @@ pub struct LotFill {
     pub intake_price: i32,
     pub basis: Option<InventoryBasis>,
     pub basis_currency: Option<i32>,
+    pub agency: Option<ShelfCustody>,
+}
+
+/// The signed agency and its custodian. The lot's owner remains the consignor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShelfCustody {
+    pub contract: i32,
+    pub custodian: Account,
+}
+
+impl ShelfCustody {
+    fn read_lot(
+        r: &mut DotNetReader,
+        owner: Account,
+        version: i32,
+    ) -> Result<Option<Self>, IoError> {
+        if version < 12 || !r.read_bool()? {
+            return Ok(None);
+        }
+        let contract = r.read_i32()?;
+        let custodian = decode_owner(r.read_u8()?, r.read_i32()?)?;
+        if contract < 0 || custodian == owner {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(Some(Self {
+            contract,
+            custodian,
+        }))
+    }
+
+    fn write_lot(custody: Option<Self>, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
+        if version < 12 {
+            return;
+        }
+        w.write_bool(custody.is_some()).unwrap();
+        if let Some(agency) = custody {
+            let (tag, id) = owner_key(agency.custodian).expect("a valid custodian");
+            w.write_i32(agency.contract).unwrap();
+            w.write_u8(tag).unwrap();
+            w.write_i32(id).unwrap();
+        }
+    }
 }
 
 impl LotFill {
@@ -90,6 +132,7 @@ struct CellLots {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LotBook {
     cells: BTreeMap<usize, CellLots>,
+    agency_cells: BTreeSet<usize>,
     // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
     foreign_sales: BTreeSet<(usize, Account)>,
     next_sequence: u64,
@@ -181,6 +224,22 @@ impl MarketStore {
         true
     }
 
+    pub(crate) fn consign_agency(
+        &mut self,
+        cell: usize,
+        stock: (Account, i32, Option<InventoryBasis>, Option<i32>),
+        agency: ShelfCustody,
+    ) -> Option<i32> {
+        let id = i32::try_from(self.lots.next_sequence).ok()?;
+        let (owner, units, basis, currency) = stock;
+        if !self.consign_owned_at(cell, owner, units, basis, currency) {
+            return None;
+        }
+        self.lots.cells.get_mut(&cell)?.entries.last_mut()?.agency = Some(agency);
+        self.lots.agency_cells.insert(cell);
+        Some(id)
+    }
+
     pub fn consign_room(&self, cell: usize) -> i32 {
         if cell < self.cell_count() {
             self.lots.consign_room(cell)
@@ -191,6 +250,10 @@ impl MarketStore {
 
     pub fn owned_units(&self, cell: usize) -> i32 {
         self.lots.units(cell)
+    }
+
+    pub(crate) fn has_agency_stock(&self, cell: usize) -> bool {
+        self.lots.agency_cells.contains(&cell)
     }
 
     pub fn owned_by(&self, cell: usize, owner: Account) -> i32 {
@@ -247,8 +310,11 @@ impl MarketStore {
         buyer: Account,
         eligible: impl Fn(Account) -> bool,
     ) -> i32 {
-        self.lots.units_where(cell, |owner| {
-            owner != buyer && self.lots.local_sale(cell, owner) && eligible(owner)
+        self.lots.units_where(cell, |lot| {
+            lot.agency.is_none()
+                && lot.owner != buyer
+                && self.lots.local_sale(cell, lot.owner)
+                && eligible(lot.owner)
         })
     }
 
@@ -292,7 +358,13 @@ impl MarketStore {
                 )));
             }
         }
-        self.validate_storage_owners(ctx.turn(), groups, owner_currency)
+        crate::agents::intermediation::agency::validate_shelf(ctx, self)?;
+        self.validate_storage_owners(
+            ctx.turn(),
+            groups,
+            ctx.world.try_get::<crate::agents::ContractTable>(),
+            owner_currency,
+        )
     }
 
     pub fn quote_owned(&self, cell: usize, buyer: Account, units: i32) -> Vec<LotFill> {
@@ -308,14 +380,25 @@ impl MarketStore {
         eligible: impl Fn(Account) -> bool,
     ) -> Vec<LotFill> {
         self.lots
-            .select(cell, units, self.lots.next_sequence, |owner| {
-                owner != buyer && self.lots.local_sale(cell, owner) && eligible(owner)
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.agency.is_none()
+                    && lot.owner != buyer
+                    && self.lots.local_sale(cell, lot.owner)
+                    && eligible(lot.owner)
             })
     }
 
-    pub(crate) fn quote_household(&self, cell: usize, buyer: Account, units: i32) -> Vec<LotFill> {
+    pub(crate) fn quote_shelf(
+        &self,
+        cell: usize,
+        buyer: Account,
+        units: i32,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
         self.lots
-            .select(cell, units, self.lots.next_sequence, |owner| owner != buyer)
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.owner != buyer && eligible(lot)
+            })
     }
 
     /// Reduce a quote using its original lot's basis, even when some stock is on hold.
@@ -358,11 +441,35 @@ impl MarketStore {
     ) -> Vec<LotFill> {
         let fills = self
             .lots
-            .select(cell, units, self.lots.next_sequence, |seller| {
-                seller == owner
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.owner == owner && lot.agency.is_none()
             });
         self.lots.remove(cell, &fills).expect("fresh withdrawal");
         fills
+    }
+
+    pub(crate) fn recall_agency(&mut self, cell: usize, id: i32, units: i32) -> Vec<LotFill> {
+        let fills = self
+            .lots
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.agency.is_some_and(|agency| agency.contract == id)
+            });
+        self.lots.remove(cell, &fills).expect("fresh agency recall");
+        fills
+    }
+
+    pub(crate) fn release_agency(&mut self, cell: usize, id: i32) {
+        let Some(lots) = self.lots.cells.get_mut(&cell) else {
+            return;
+        };
+        for lot in lots
+            .entries
+            .iter_mut()
+            .filter(|lot| lot.agency.is_some_and(|agency| agency.contract == id))
+        {
+            lot.agency = None;
+        }
+        self.lots.refresh_agency_cell(cell);
     }
 
     /// Apportion one physical loss by largest remainder; earlier lots win integer ties.
@@ -450,6 +557,7 @@ impl CellLots {
             } else {
                 None
             };
+            let agency = ShelfCustody::read_lot(r, owner, version)?;
             lots.units = lots
                 .units
                 .checked_add(units)
@@ -461,6 +569,7 @@ impl CellLots {
                 intake_price,
                 basis,
                 basis_currency,
+                agency,
             });
         }
         Ok(lots)
@@ -468,6 +577,10 @@ impl CellLots {
 }
 
 impl LotBook {
+    pub(super) fn has_agency_custody(&self) -> bool {
+        !self.agency_cells.is_empty()
+    }
+
     pub fn consign_room(&self, cell: usize) -> i32 {
         let sequence_room = (u64::MAX - self.next_sequence).min(i32::MAX as u64) as i32;
         sequence_room.min(i32::MAX - self.physical_units(cell))
@@ -522,6 +635,7 @@ impl LotBook {
             sequence,
             basis,
             basis_currency,
+            agency: None,
         });
         lots.units += units;
         true
@@ -532,24 +646,26 @@ impl LotBook {
     }
 
     pub fn owned_by(&self, cell: usize, owner: Account) -> i32 {
-        self.units_where(cell, |seller| seller == owner)
+        self.units_where(cell, |lot| lot.owner == owner && lot.agency.is_none())
     }
 
-    fn units_where(&self, cell: usize, eligible: impl Fn(Account) -> bool) -> i32 {
+    fn units_where(&self, cell: usize, eligible: impl Fn(&LotFill) -> bool) -> i32 {
         self.cells.get(&cell).map_or(0, |lots| {
             lots.entries
                 .iter()
-                .filter(|lot| eligible(lot.owner))
+                .filter(|lot| eligible(lot))
                 .map(|lot| lot.units - self.held_units(cell, lot.sequence))
                 .sum()
         })
     }
 
     pub fn units(&self, cell: usize) -> i32 {
-        if self.foreign_sales.is_empty() {
+        if self.foreign_sales.is_empty() && !self.agency_cells.contains(&cell) {
             return self.physical_units(cell) - self.reserved_total(cell);
         }
-        self.units_where(cell, |owner| self.local_sale(cell, owner))
+        self.units_where(cell, |lot| {
+            lot.agency.is_none() && self.local_sale(cell, lot.owner)
+        })
     }
 
     fn local_sale(&self, cell: usize, owner: Account) -> bool {
@@ -573,7 +689,7 @@ impl LotBook {
             lots.entries
                 .iter()
                 .take_while(|lot| lot.sequence < cutoff)
-                .filter(|lot| self.local_sale(cell, lot.owner))
+                .filter(|lot| lot.agency.is_none() && self.local_sale(cell, lot.owner))
                 .map(|lot| lot.units - self.held_units(cell, lot.sequence))
                 .sum()
         })
@@ -586,8 +702,8 @@ impl LotBook {
         units: i32,
         cutoff: u64,
     ) -> Vec<LotFill> {
-        self.select(cell, units, cutoff, |owner| {
-            owner != buyer && self.local_sale(cell, owner)
+        self.select(cell, units, cutoff, |lot| {
+            lot.agency.is_none() && lot.owner != buyer && self.local_sale(cell, lot.owner)
         })
     }
 
@@ -606,7 +722,7 @@ impl LotBook {
         cell: usize,
         mut units: i32,
         cutoff: u64,
-        eligible: impl Fn(Account) -> bool,
+        eligible: impl Fn(&LotFill) -> bool,
     ) -> Vec<LotFill> {
         let mut fills = Vec::new();
         let Some(lots) = self.cells.get(&cell) else {
@@ -619,7 +735,7 @@ impl LotBook {
             if units <= 0 {
                 break;
             }
-            if !eligible(lot.owner) {
+            if !eligible(lot) {
                 continue;
             }
             let take = (lot.units - self.held_units(cell, lot.sequence)).min(units);
@@ -646,6 +762,7 @@ impl LotBook {
                 || !(1..=lot.units).contains(&fill.units)
                 || lot.allocate(fill.units).basis != fill.basis
                 || lot.basis_currency != fill.basis_currency
+                || lot.agency != fill.agency
             {
                 return None;
             }
@@ -669,10 +786,23 @@ impl LotBook {
         } else {
             lots.entries.retain(|lot| lot.units > 0);
         }
+        if self.agency_cells.contains(&cell) {
+            self.refresh_agency_cell(cell);
+        }
         Some(())
     }
 
-    pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+    fn refresh_agency_cell(&mut self, cell: usize) {
+        if self
+            .cells
+            .get(&cell)
+            .is_none_or(|lots| lots.entries.iter().all(|lot| lot.agency.is_none()))
+        {
+            self.agency_cells.remove(&cell);
+        }
+    }
+
+    pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         w.write_u64(self.next_sequence).unwrap();
         w.write_u32(self.cells.len() as u32).unwrap();
         for (&cell, lots) in &self.cells {
@@ -689,6 +819,7 @@ impl LotBook {
                 if lot.basis.is_some() {
                     w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
                 }
+                ShelfCustody::write_lot(lot.agency, w, version);
             }
         }
     }
@@ -720,8 +851,14 @@ impl LotBook {
             let lots = CellLots::read(r, length, version, next_sequence, &mut seen)?;
             cells.insert(cell, lots);
         }
+        let agency_cells = cells
+            .iter()
+            .filter(|(_, lots)| lots.entries.iter().any(|lot| lot.agency.is_some()))
+            .map(|(&cell, _)| cell)
+            .collect();
         let mut book = Self {
             cells,
+            agency_cells,
             foreign_sales: BTreeSet::new(),
             next_sequence,
             reservations: BTreeMap::new(),

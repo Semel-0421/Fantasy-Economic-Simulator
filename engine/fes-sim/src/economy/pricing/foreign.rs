@@ -1,5 +1,6 @@
 //! Household purchases of stock titled in another currency area.
 use crate::agents::intermediation::{
+    agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
     tax_books,
 };
@@ -7,11 +8,11 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::lot_owner_currency;
+use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
-use crate::economy::settlement::{charges_seller, market_operator};
+use crate::economy::settlement::take_operator_charges;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Journal, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
@@ -50,6 +51,9 @@ impl<'a> MarketExchange<'a> {
                 continue;
             };
             if pair.0 == pair.1 {
+                continue;
+            }
+            if !agency::listed_at(world, &lot, pair.0, i64::from(markets.price[cell])) {
                 continue;
             }
             let rate = exchange_rate(world, pair);
@@ -93,6 +97,20 @@ impl<'a> MarketExchange<'a> {
         !self.reservations.pairs.is_empty()
     }
 
+    pub(super) fn quote_shelf(
+        &self,
+        markets: &MarketStore,
+        cell: usize,
+        buyer: Account,
+        want: i32,
+    ) -> Vec<LotFill> {
+        let currency = self.nodes.continent[markets.market_for_cell(cell) as usize];
+        let price = i64::from(markets.price[cell]);
+        markets.quote_shelf(cell, buyer, want, |lot| {
+            agency::listed_at(self.world, lot, currency, price)
+        })
+    }
+
     pub(super) fn quote_stock(
         &self,
         markets: &MarketStore,
@@ -104,7 +122,7 @@ impl<'a> MarketExchange<'a> {
         let market = markets.market_for_cell(cell);
         let price = i64::from(markets.price[cell]);
         let mut total = 0;
-        for lot in markets.quote_household(cell, buyer, i32::MAX) {
+        for lot in self.quote_shelf(markets, cell, buyer, i32::MAX) {
             let remaining = i64::from(want) - total;
             if remaining <= 0 {
                 break;
@@ -185,7 +203,7 @@ impl MarketReservations {
         buyer: Account,
         funds: &mut i64,
         tax: i64,
-    ) {
+    ) -> i64 {
         let pair = sale.exchange.expect("foreign household fill");
         let turn = ctx.turn();
         let rate = exchange_rate(&ctx.world, pair);
@@ -251,6 +269,7 @@ impl MarketReservations {
             converted.as_ref(),
             commission + storage,
         );
+        storage
     }
 
     fn settle_net(
@@ -283,10 +302,21 @@ impl MarketReservations {
         None
     }
 
-    pub(crate) fn finish(mut self, world: &mut WorldState) {
-        for pair in self.pairs {
+    pub(crate) fn settle_agency(&mut self, ctx: &mut SimContext, sales: Vec<ShelfSale>) {
+        self.release_sales();
+        for sale in sales {
+            agency::settle_sale(&mut ctx.world, &ctx.services, &mut self.budget, sale);
+        }
+    }
+
+    fn release_sales(&mut self) {
+        for pair in self.pairs.drain(..) {
             self.budget.release(pair);
         }
+    }
+
+    pub(crate) fn finish(mut self, world: &mut WorldState) {
+        self.release_sales();
         self.budget.put_back(world);
     }
 }
@@ -314,26 +344,28 @@ fn operator_charges(
     turn: i32,
 ) -> (i64, i64) {
     let markets = ledger.world.get::<MarketStore>();
-    let Some(operator) = market_operator(ledger.world, markets, sale.market)
-        .filter(|&operator| charges_seller(ledger.world, operator, sale.seller))
-    else {
-        return (0, 0);
-    };
     let cell = markets
         .try_find_cell(sale.market as usize, sale.good)
         .expect("cleared household market");
     let untaxed = sale.value - tax;
-    let markets = ledger.world.get_mut::<MarketStore>();
-    let commission = markets
-        .charge_commission(cell, sale.seller, untaxed)
-        .min(untaxed);
-    let storage = markets
-        .storage_owed(cell, sale.seller)
-        .clamp(0, untaxed - commission);
-    markets.record_storage_payment(cell, sale.seller, storage);
-    ledger.pay(operator, commission, TransferKind::MarketCommission, turn);
-    ledger.pay(operator, storage, TransferKind::StorageFee, turn);
-    (commission, storage)
+    let Some(charges) =
+        take_operator_charges(ledger.world, cell, sale.seller, sale.agency, untaxed)
+    else {
+        return (0, 0);
+    };
+    ledger.pay(
+        charges.operator,
+        charges.commission,
+        TransferKind::MarketCommission,
+        turn,
+    );
+    ledger.pay(
+        charges.operator,
+        charges.storage,
+        TransferKind::StorageFee,
+        turn,
+    );
+    (charges.commission, charges.storage)
 }
 
 fn record_delivery(

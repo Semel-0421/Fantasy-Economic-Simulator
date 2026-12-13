@@ -781,7 +781,12 @@ impl<'a> Fold<'a> {
                         .journal
                         .freight_services
                         .get(&index)
-                        .map(|delivery| delivery.currency),
+                        .map(|delivery| delivery.currency)
+                        .or_else(|| {
+                            (entry.kind == TransferKind::StorageFee)
+                                .then(|| self.party(entry.payee).place.continent)
+                                .flatten()
+                        }),
                     foreign: None,
                 },
             );

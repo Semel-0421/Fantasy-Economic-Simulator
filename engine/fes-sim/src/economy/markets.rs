@@ -18,7 +18,7 @@ mod commissions;
 mod lots;
 mod storage;
 pub(crate) use lots::lot_owner_currency;
-pub use lots::{InventoryBasis, LotBook, LotFill, LotTax};
+pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
 /// sorted by good id. Supply and demand are accumulators since the market's last price update.
@@ -486,7 +486,11 @@ impl Component for MarketStore {
     }
 
     fn version(&self) -> i32 {
-        11
+        if self.lots.has_agency_custody() || self.storage.has_agency_balances() {
+            12
+        } else {
+            11
+        }
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -502,14 +506,15 @@ impl Component for MarketStore {
         write_i32s(w, &self.deposited_owned);
         write_i32s(w, &self.sold_owned);
         self.write_commissions(w);
-        self.storage.write(w);
-        self.lots.write(w);
+        let version = self.version();
+        self.storage.write(w, version);
+        self.lots.write(w, version);
         self.lots.write_reservations(w);
         self.lots.write_pledges(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=11).contains(&version) {
+        if !(1..=12).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         read_i32s(r, &mut self.price)?;
@@ -549,7 +554,7 @@ impl Component for MarketStore {
                 BTreeMap::new()
             };
             self.storage = if version >= 10 {
-                StorageBook::read(r, self)?
+                StorageBook::read(r, self, version)?
             } else {
                 StorageBook::default()
             };

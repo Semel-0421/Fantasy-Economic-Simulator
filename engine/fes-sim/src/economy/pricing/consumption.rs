@@ -66,6 +66,17 @@ impl Scratch<'_> {
         cell: usize,
         buyer: crate::stats::Account,
     ) -> i64 {
+        if m.has_agency_stock(cell) {
+            return fx
+                .quote_shelf(m, cell, buyer, i32::MAX)
+                .iter()
+                .filter(|lot| {
+                    fx.pair(m.market_for_cell(cell), lot.owner)
+                        .is_some_and(|(from, to)| from == to)
+                })
+                .map(|lot| i64::from(lot.units))
+                .sum();
+        }
         i64::from(m.eligible_owned_units(cell, buyer, |owner| {
             fx.pair(m.market_for_cell(cell), owner)
                 .is_some_and(|(from, to)| from == to)

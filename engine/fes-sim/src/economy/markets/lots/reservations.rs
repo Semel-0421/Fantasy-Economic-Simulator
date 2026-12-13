@@ -64,6 +64,10 @@ impl LotBook {
     ) {
         if !fills.is_empty() {
             for fill in &mut fills {
+                assert!(
+                    fill.agency.is_none(),
+                    "ordinary orders cannot hold agency custody"
+                );
                 fill.basis = None;
                 fill.basis_currency = None;
             }
@@ -205,7 +209,10 @@ impl LotBook {
             let seq = r.read_u64()?;
             let units = r.read_i32()?;
             let lot = self.lot(cell, seq).ok_or(IoError::InvalidLength)?;
-            if !seen.insert(seq) || !(1..=lot.units - self.held_units(cell, seq)).contains(&units) {
+            if lot.agency.is_some()
+                || !seen.insert(seq)
+                || !(1..=lot.units - self.held_units(cell, seq)).contains(&units)
+            {
                 return Err(IoError::InvalidLength);
             }
             fills.push(LotFill {

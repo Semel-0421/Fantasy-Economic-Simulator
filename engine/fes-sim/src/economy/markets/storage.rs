@@ -1,9 +1,9 @@
 //! Storage liability accrues at weekly boundaries and is reduced only by collected coins or write-off.
 
 use super::commissions::PERMILLE;
-use super::lots::{decode_owner, owner_key};
+use super::lots::{decode_owner, owner_key, ShelfCustody};
 use super::MarketStore;
-use crate::agents::{groups::KIND_WHOLESALER, GroupTable};
+use crate::agents::{groups::KIND_WHOLESALER, ContractTable, GroupTable};
 use crate::clock::SimClock;
 use crate::error::SimError;
 use crate::stats::{Account, Accrual, TransferKind};
@@ -17,10 +17,76 @@ struct StorageBalance {
     scaled: i128,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct StorageKey {
+    market: i32,
+    owner: Account,
+    payer: Account,
+    agency: Option<i32>,
+}
+
+impl StorageKey {
+    fn for_lot(market: i32, owner: Account, custody: Option<ShelfCustody>) -> Self {
+        Self {
+            market,
+            owner,
+            payer: custody.map_or(owner, |agency| agency.custodian),
+            agency: custody.map(|agency| agency.contract),
+        }
+    }
+
+    fn valid_custody(self, contracts: Option<&ContractTable>) -> bool {
+        self.agency.is_none_or(|id| {
+            contracts
+                .and_then(|c| c.intermediation.agencies.get(&id))
+                .is_some_and(|terms| {
+                    (terms.consignor, terms.custodian, terms.destination)
+                        == (self.owner, self.payer, self.market)
+                })
+        })
+    }
+
+    fn read(r: &mut DotNetReader, version: i32) -> Result<Self, IoError> {
+        let market = r.read_i32()?;
+        let owner = decode_owner(r.read_u8()?, r.read_i32()?)?;
+        let agency = if version >= 12 { r.read_i32()? } else { -1 };
+        if agency < -1 {
+            return Err(IoError::InvalidLength);
+        }
+        if agency == -1 {
+            return Ok(Self::for_lot(market, owner, None));
+        }
+        let custodian = decode_owner(r.read_u8()?, r.read_i32()?)?;
+        if custodian == owner {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(Self::for_lot(
+            market,
+            owner,
+            Some(ShelfCustody {
+                contract: agency,
+                custodian,
+            }),
+        ))
+    }
+
+    fn write_custody(self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
+        if version < 12 {
+            return;
+        }
+        w.write_i32(self.agency.unwrap_or(-1)).unwrap();
+        if self.agency.is_some() {
+            let (tag, id) = owner_key(self.payer).expect("a valid custodian");
+            w.write_u8(tag).unwrap();
+            w.write_i32(id).unwrap();
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StorageBook {
     last_turn: Option<i32>,
-    balances: BTreeMap<(i32, Account), StorageBalance>,
+    balances: BTreeMap<StorageKey, StorageBalance>,
 }
 
 impl MarketStore {
@@ -45,27 +111,26 @@ impl MarketStore {
         let mut additions = BTreeMap::new();
         for (cell, lot) in self.titled_lots() {
             let market = self.market_for_cell(cell);
-            let Some(Account::Group(operator)) = operator_at(market, lot.owner) else {
+            let key = StorageKey::for_lot(market, lot.owner, lot.agency);
+            let Some(Account::Group(operator)) = operator_at(market, key.payer) else {
                 continue;
             };
-            if lot.owner == Account::Group(operator) || lot.intake_price == 0 {
+            if key.payer == Account::Group(operator) || lot.intake_price == 0 {
                 continue;
             }
             let charge = i128::from(lot.intake_price)
                 * i128::from(lot.units)
                 * i128::from(self.storage_permille_per_week);
-            let balance = additions
-                .entry((market, lot.owner))
-                .or_insert(StorageBalance {
-                    operator,
-                    scaled: 0,
-                });
+            let balance = additions.entry(key).or_insert(StorageBalance {
+                operator,
+                scaled: 0,
+            });
             balance.scaled += charge;
         }
 
         let mut accrued = Vec::new();
-        for (&(market, seller), balance) in &mut additions {
-            let previous = self.storage.balances.get(&(market, seller));
+        for (&key, balance) in &mut additions {
+            let previous = self.storage.balances.get(&key);
             if previous.is_some_and(|previous| previous.operator != balance.operator) {
                 return Err(SimError::Invalid("Storage creditor changed.".into()));
             }
@@ -76,7 +141,7 @@ impl MarketStore {
             })?;
             let added = whole - (old / PERMILLE) as i64;
             if added > 0 {
-                accrued.push((market, seller, added));
+                accrued.push((key.market, key.payer, added));
             }
         }
         self.storage.balances.extend(additions);
@@ -85,22 +150,41 @@ impl MarketStore {
     }
 
     pub(crate) fn storage_owed(&self, cell: usize, seller: Account) -> i64 {
+        self.storage_owed_for(cell, seller, None)
+    }
+
+    pub(crate) fn storage_owed_for(
+        &self,
+        cell: usize,
+        seller: Account,
+        custody: Option<ShelfCustody>,
+    ) -> i64 {
         if self.storage.balances.is_empty() {
             return 0;
         }
-        let market = self.market_for_cell(cell);
+        let key = StorageKey::for_lot(self.market_for_cell(cell), seller, custody);
         self.storage
             .balances
-            .get(&(market, seller))
+            .get(&key)
             .map_or(0, |balance| (balance.scaled / PERMILLE) as i64)
     }
 
     pub(crate) fn record_storage_payment(&mut self, cell: usize, seller: Account, paid: i64) {
+        self.record_storage_payment_for(cell, seller, None, paid);
+    }
+
+    pub(crate) fn record_storage_payment_for(
+        &mut self,
+        cell: usize,
+        seller: Account,
+        custody: Option<ShelfCustody>,
+        paid: i64,
+    ) {
         if paid == 0 {
             return;
         }
-        assert!(paid > 0 && paid <= self.storage_owed(cell, seller));
-        let key = (self.market_for_cell(cell), seller);
+        assert!(paid > 0 && paid <= self.storage_owed_for(cell, seller, custody));
+        let key = StorageKey::for_lot(self.market_for_cell(cell), seller, custody);
         let balance = self
             .storage
             .balances
@@ -118,20 +202,22 @@ impl MarketStore {
     }
 
     pub(crate) fn storage_claims(&self) -> impl Iterator<Item = (i32, Account, Account, i64)> + '_ {
-        self.storage
-            .balances
-            .iter()
-            .filter_map(|(&(market, seller), balance)| {
-                let amount = (balance.scaled / PERMILLE) as i64;
-                (amount > 0).then_some((market, seller, Account::Group(balance.operator), amount))
-            })
+        self.storage.balances.iter().filter_map(|(key, balance)| {
+            let amount = (balance.scaled / PERMILLE) as i64;
+            (amount > 0).then_some((
+                key.market,
+                key.payer,
+                Account::Group(balance.operator),
+                amount,
+            ))
+        })
     }
 
     pub(super) fn remove_market_fee_account(&mut self, seller: Account) -> Vec<(i32, i64)> {
         self.close_commission_account(seller);
         let mut debts = Vec::new();
-        self.storage.balances.retain(|&(_, owner), balance| {
-            if owner != seller {
+        self.storage.balances.retain(|key, balance| {
+            if key.payer != seller {
                 return true;
             }
             let debt = (balance.scaled / PERMILLE) as i64;
@@ -162,6 +248,7 @@ impl MarketStore {
         &self,
         turn: i32,
         groups: Option<&GroupTable>,
+        contracts: Option<&ContractTable>,
         owner_currency: impl Fn(Account) -> Option<i32>,
     ) -> Result<(), SimError> {
         if self.storage.last_turn.is_some_and(|last| last > turn) {
@@ -169,16 +256,24 @@ impl MarketStore {
                 "Storage assessed in a future week.".into(),
             ));
         }
-        for (&(market, seller), balance) in &self.storage.balances {
+        for (key, balance) in &self.storage.balances {
+            let StorageKey {
+                market,
+                owner,
+                payer,
+                ..
+            } = *key;
             let operator = balance.operator as usize;
-            if owner_currency(seller).is_none()
+            if owner_currency(owner).is_none()
+                || owner_currency(payer).is_none()
+                || !key.valid_custody(contracts)
                 || groups.is_none_or(|groups| {
                     groups.kind.get(operator) != Some(&KIND_WHOLESALER)
                         || groups.node.get(operator) != Some(&market)
                 })
             {
                 return Err(SimError::Invalid(format!(
-                    "Invalid storage counterparties for {seller:?} at market {market}."
+                    "Invalid storage counterparties for {owner:?} at market {market}."
                 )));
             }
         }
@@ -187,21 +282,30 @@ impl MarketStore {
 }
 
 impl StorageBook {
-    pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+    pub(super) fn has_agency_balances(&self) -> bool {
+        self.balances.keys().any(|key| key.agency.is_some())
+    }
+
+    pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         w.write_i32(self.last_turn.unwrap_or(-1)).unwrap();
         w.write_u32(self.balances.len() as u32).unwrap();
-        for (&(market, seller), balance) in &self.balances {
-            let (tag, id) = owner_key(seller).expect("a real goods owner");
-            w.write_i32(market).unwrap();
+        for (key, balance) in &self.balances {
+            let (tag, id) = owner_key(key.owner).expect("a real goods owner");
+            w.write_i32(key.market).unwrap();
             w.write_u8(tag).unwrap();
             w.write_i32(id).unwrap();
+            key.write_custody(w, version);
             w.write_i32(balance.operator).unwrap();
             w.write_u64(balance.scaled as u128 as u64).unwrap();
             w.write_u64((balance.scaled >> 64) as u64).unwrap();
         }
     }
 
-    pub(super) fn read(r: &mut DotNetReader, markets: &MarketStore) -> Result<Self, IoError> {
+    pub(super) fn read(
+        r: &mut DotNetReader,
+        markets: &MarketStore,
+        version: i32,
+    ) -> Result<Self, IoError> {
         let turn = r.read_i32()?;
         let count = r.read_u32()? as usize;
         if turn < -1 || count > r.remaining() / 29 || (count > 0 && turn == -1) {
@@ -209,21 +313,20 @@ impl StorageBook {
         }
         let mut balances = BTreeMap::new();
         for _ in 0..count {
-            let market = r.read_i32()?;
-            let seller = decode_owner(r.read_u8()?, r.read_i32()?)?;
+            let key = StorageKey::read(r, version)?;
             let operator = r.read_i32()?;
             let low = i128::from(r.read_u64()?);
             let scaled = (i128::from(r.read_u64()?) << 64) | low;
             if markets
                 .market_cell_count
-                .get(market as usize)
+                .get(key.market as usize)
                 .is_none_or(|&n| n <= 0)
                 || operator < 0
-                || seller == Account::Group(operator)
+                || key.payer == Account::Group(operator)
                 || scaled <= 0
                 || scaled / PERMILLE > i128::from(i64::MAX)
                 || balances
-                    .insert((market, seller), StorageBalance { operator, scaled })
+                    .insert(key, StorageBalance { operator, scaled })
                     .is_some()
             {
                 return Err(IoError::InvalidLength);

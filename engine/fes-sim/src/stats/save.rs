@@ -816,4 +816,5 @@ wire_enum!(TransferKind {
     32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
     39 => CompanyTax, 40 => CompanyTaxRefund,
+    41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
 });

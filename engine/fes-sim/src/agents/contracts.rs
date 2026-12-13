@@ -3,8 +3,8 @@ use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
-    read_count, AggregateCarriage, CarriageAssignment, CarriageProgress, IntermediationState,
-    SettlementStatus, SupplyTerms,
+    read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress,
+    IntermediationState, SettlementStatus, SupplyTerms,
 };
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -14,6 +14,7 @@ const TITLE_VERSION: i32 = 4;
 const DETAILED_VERSION: i32 = 5;
 const AGGREGATE_VERSION: i32 = 6;
 const BOOKS_VERSION: i32 = 7;
+const AGENCY_VERSION: i32 = 8;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,6 +41,7 @@ pub struct ContractTable {
     pub(crate) earned_freight_unpaid: BTreeMap<i32, i64>,
     /// Tax evidence, attached separately so legacy contract bodies retain their wire layout.
     pub company_tax: CompanyTaxLedger,
+    pub(crate) agency_shelf: BTreeMap<i32, AgencyShelf>,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -123,14 +125,18 @@ impl ContractTable {
         }
         if detailed {
             CarriageAssignment::write_all(&self.detailed_carriage, writer);
-            if version == BOOKS_VERSION || !self.carriage_progress.is_empty() {
+            if version >= BOOKS_VERSION || !self.carriage_progress.is_empty() {
                 CarriageProgress::write_all(&self.carriage_progress, writer);
             }
-            if version == BOOKS_VERSION || !self.aggregate_carriage.is_empty() {
+            if version >= BOOKS_VERSION || !self.aggregate_carriage.is_empty() {
                 AggregateCarriage::write_all(&self.aggregate_carriage, writer);
             }
         }
-        if version == BOOKS_VERSION {
+        // The company-tax extension decodes its optional fields through section end.
+        if version >= AGENCY_VERSION {
+            AgencyShelf::write_all(&self.agency_shelf, writer);
+        }
+        if version >= BOOKS_VERSION {
             CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
             self.company_tax.write_extension(writer);
         }
@@ -324,7 +330,9 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
+        if !self.agency_shelf.is_empty() {
+            AGENCY_VERSION
+        } else if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
             BOOKS_VERSION
         } else if !self.aggregate_carriage.is_empty() {
             AGGREGATE_VERSION
@@ -340,7 +348,7 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=BOOKS_VERSION).contains(&version) {
+        if !(1..=AGENCY_VERSION).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
@@ -355,7 +363,10 @@ impl Component for ContractTable {
             if version >= AGGREGATE_VERSION {
                 table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
             }
-            if version == BOOKS_VERSION {
+            if version >= AGENCY_VERSION {
+                table.read_agency_shelf(reader)?;
+            }
+            if version >= BOOKS_VERSION {
                 table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
                 table.company_tax = CompanyTaxLedger::read_extension(reader)?;
             }
@@ -395,11 +406,24 @@ impl Component for ContractTable {
 }
 
 impl ContractTable {
+    fn read_agency_shelf(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
+        let shelf = AgencyShelf::read_all(reader)?;
+        if shelf.is_empty()
+            || shelf
+                .keys()
+                .any(|id| !self.intermediation.agencies.contains_key(id))
+        {
+            return Err(IoError::InvalidLength);
+        }
+        self.agency_shelf = shelf;
+        Ok(())
+    }
+
     fn read_progress(
         reader: &mut DotNetReader,
         version: i32,
     ) -> Result<BTreeMap<i32, CarriageProgress>, IoError> {
-        if version == BOOKS_VERSION {
+        if version >= BOOKS_VERSION {
             return CarriageProgress::read_all(reader);
         }
         if reader.remaining() == 0 {

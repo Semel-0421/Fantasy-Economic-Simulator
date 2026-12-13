@@ -1,5 +1,6 @@
 use super::markets::{InventoryBasis, LotFill};
 use super::{CurrencyState, MarketStore};
+use crate::agents::intermediation::agency::{self, ShelfSale};
 use crate::agents::PurseState;
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
@@ -10,7 +11,7 @@ use std::collections::BTreeMap;
 mod charges;
 pub(crate) mod exchange;
 pub(crate) use charges::market_operator;
-pub(crate) use charges::{accrue_storage, cash_market_sale, charges_seller};
+pub(crate) use charges::{accrue_storage, cash_market_sale, charges_seller, take_operator_charges};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarketOrder {
@@ -89,13 +90,7 @@ pub(crate) fn quote_with_funds(
     if units == 0 {
         return None;
     }
-    let fills = markets.quote_owned_where(order.cell, buyer, units, |seller| {
-        let seller = seller.canonical(world);
-        seller != buyer
-            && (local || seller != local_reserve)
-            && seller.spendable(world).is_some()
-            && nodes.continent.get(seller.node(world) as usize) == Some(&market_currency)
-    });
+    let fills = quote_settling_shelf(ctx, order.cell, buyer, units, (market_currency, local));
     let filled: i32 = fills.iter().map(|lot| lot.units).sum();
     let gross = amount(i64::from(filled));
     let (principal, exchange_fee, buyer_debit) = debit(gross)?;
@@ -122,12 +117,43 @@ pub(crate) fn quote_with_funds(
     })
 }
 
+fn quote_settling_shelf(
+    ctx: &SimContext,
+    cell: usize,
+    buyer: Account,
+    units: i32,
+    (market_currency, local): (i32, bool),
+) -> Vec<LotFill> {
+    let world = &ctx.world;
+    let markets = world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let unit_price = markets.price[cell];
+    let eligible = |seller: Account| {
+        let seller = seller.canonical(world);
+        seller != buyer
+            && (local || seller != Account::InternationalReserve(market_currency))
+            && seller.spendable(world).is_some()
+            && nodes.continent.get(seller.node(world) as usize) == Some(&market_currency)
+    };
+    if markets.has_agency_stock(cell) {
+        markets.quote_shelf(cell, buyer, units, |lot| {
+            eligible(lot.owner)
+                && agency::listed_at(world, lot, market_currency, i64::from(unit_price))
+        })
+    } else {
+        markets.quote_owned_where(cell, buyer, units, eligible)
+    }
+}
+
 pub(crate) fn check_market_receipts(
     world: &WorldState,
     cell: usize,
     unit_price: i32,
     fills: &[LotFill],
 ) -> Option<(i64, i64)> {
+    if fills.iter().any(|lot| lot.agency.is_some()) {
+        return check_agency_receipts(world, cell, unit_price, fills);
+    }
     let markets = world.get::<MarketStore>();
     let operator = market_operator(world, markets, markets.market_for_cell(cell));
     let mut total_by_seller = BTreeMap::new();
@@ -163,6 +189,55 @@ pub(crate) fn check_market_receipts(
     Some((commission, storage))
 }
 
+fn check_agency_receipts(
+    world: &WorldState,
+    cell: usize,
+    unit_price: i32,
+    fills: &[LotFill],
+) -> Option<(i64, i64)> {
+    let markets = world.get::<MarketStore>();
+    let operator = market_operator(world, markets, markets.market_for_cell(cell));
+    let mut sale_value = BTreeMap::<Account, i64>::new();
+    let mut withheld = BTreeMap::<(Account, Option<i32>), i64>::new();
+    let mut credits = BTreeMap::<Account, i64>::new();
+    let mut commission = 0;
+    let mut storage = 0;
+    for lot in fills {
+        let seller = lot.owner.canonical(world);
+        let value = i64::from(unit_price) * i64::from(lot.units);
+        let mut fee = 0;
+        let mut rent = 0;
+        if let Some(operator) = operator {
+            if charges_seller(world, operator, seller) {
+                let sold = sale_value.entry(seller).or_default();
+                fee = markets.preview_commission(cell, seller, *sold + value)
+                    - markets.preview_commission(cell, seller, *sold);
+                *sold += value;
+            }
+            if charges_seller(
+                world,
+                operator,
+                lot.agency.map_or(seller, |agency| agency.custodian),
+            ) {
+                let used = withheld
+                    .entry((seller, lot.agency.map(|agency| agency.contract)))
+                    .or_default();
+                rent =
+                    (markets.storage_owed_for(cell, seller, lot.agency) - *used).min(value - fee);
+                *used += rent;
+            }
+            *credits.entry(operator).or_default() += fee + rent;
+        }
+        *credits.entry(seller).or_default() += value - fee - rent;
+        commission += fee;
+        storage += rent;
+    }
+    for (payee, credit) in credits {
+        payee.spendable(world)?.checked_add(credit)?;
+    }
+    Some((commission, storage))
+}
+
 /// Requote live funds and title before clearing. A refused order leaves every book untouched.
 pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<MarketOrderQuote> {
     let quote = quote_market_order(ctx, order)?;
@@ -194,8 +269,10 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
             principal
         );
     }
+    let mut shelf_sales = Vec::new();
     for lot in &quote.fills {
-        settle_market_fill(
+        let gross = i64::from(lot.units) * i64::from(quote.unit_price);
+        let storage = settle_market_fill(
             world,
             order.cell,
             payer,
@@ -204,11 +281,20 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
                 buyer: order.buyer,
                 good,
                 qty: i64::from(lot.units),
-                value: i64::from(lot.units) * i64::from(quote.unit_price),
+                value: gross,
                 turn,
             },
             *lot,
         );
+        if let Some(custody) = lot.agency {
+            shelf_sales.push(ShelfSale {
+                custody,
+                units: lot.units,
+                currency: quote.market_currency,
+                gross,
+                storage,
+            });
+        }
     }
     if foreign {
         world
@@ -224,6 +310,13 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
             ),
             quote.exchange_fee
         );
+    }
+    if !shelf_sales.is_empty() {
+        let mut budget = exchange::ExchangeBudget::take(world);
+        for sale in shelf_sales {
+            agency::settle_sale(world, &ctx.services, &mut budget, sale);
+        }
+        budget.put_back(world);
     }
     Some(quote)
 }
@@ -259,6 +352,10 @@ pub(crate) fn settle_market_purchase(
     goods: GoodsRecord,
     lot: LotFill,
 ) {
+    debug_assert!(
+        lot.agency.is_none(),
+        "agency fills require the shelf settlement"
+    );
     settle_market_fill(world, cell, goods.buyer, goods, lot);
 }
 
@@ -268,13 +365,13 @@ fn settle_market_fill(
     payer: Account,
     goods: GoodsRecord,
     lot: LotFill,
-) {
+) -> i64 {
     note_market_cost(world, cell, goods, lot.basis);
     let payment = GoodsRecord {
         buyer: payer,
         ..goods
     };
-    let net = cash_market_sale(world, cell, payment, None);
+    let (net, storage) = cash_market_sale(world, cell, payment, None, lot.agency);
     record_goods(world, goods);
     note_player_market_cost(world, goods, lot);
     if matches!(goods.seller, Account::Player(_)) {
@@ -283,6 +380,7 @@ fn settle_market_fill(
             .journal
             .record_consignment_sale(market, goods, net, goods.value - net);
     }
+    storage
 }
 
 fn note_player_market_cost(world: &mut WorldState, sale: GoodsRecord, lot: LotFill) {

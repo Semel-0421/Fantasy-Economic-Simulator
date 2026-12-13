@@ -1,12 +1,14 @@
 //! `agents.household_spending` and `agents.home_surplus` (C# `HouseholdSpendingSystem` and
 //! `HomeSurplusSystem`, `Agents/Purses.cs`): what households paid for consumption goes to the
 //! actual sellers, and what they made at home and did not eat goes to market.
+use super::intermediation::agency::{self, ShelfSale};
 use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::pricing::MarketReservations;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -95,8 +97,26 @@ pub(crate) fn settle_spending(
             );
         }
     }
+    let shelf_sales = pay_household_sales(ctx, &mut reservations, &mut spent, sales);
+    assert!(
+        spent.iter().all(|&amount| amount == 0),
+        "unsettled household sale"
+    );
+    ctx.world.get_mut::<HouseholdCash>().spent = spent;
+    pay_shelf_sales(ctx, reservations, shelf_sales);
+}
+
+fn pay_household_sales(
+    ctx: &mut SimContext,
+    reservations: &mut Option<&mut MarketReservations>,
+    spent: &mut [i64],
+    sales: Vec<(ConsumptionSale, usize, i64)>,
+) -> Vec<ShelfSale> {
+    let turn = ctx.turn();
+    let mut shelf_sales = Vec::new();
     for (sale, node, withheld) in sales {
-        if sale.exchange.is_some() {
+        let currency = ctx.services.get::<NodeTable>().continent[sale.market as usize];
+        let storage = if sale.exchange.is_some() {
             reservations
                 .as_deref_mut()
                 .expect("cleared household FX reservations")
@@ -106,24 +126,46 @@ pub(crate) fn settle_spending(
                     Account::Households(node as i32),
                     &mut spent[node],
                     withheld,
-                );
+                )
         } else {
-            let continent = ctx.services.get::<NodeTable>().continent[sale.market as usize];
             settle_sale(
                 &mut ctx.world,
                 sale,
                 turn,
                 &mut spent[node],
                 withheld,
-                continent,
-            );
+                currency,
+            )
+        };
+        if let Some(custody) = sale.agency {
+            shelf_sales.push(ShelfSale {
+                custody,
+                currency,
+                units: sale.quantity as i32,
+                gross: sale.value,
+                storage,
+            });
         }
     }
-    assert!(
-        spent.iter().all(|&amount| amount == 0),
-        "unsettled household sale"
-    );
-    ctx.world.get_mut::<HouseholdCash>().spent = spent;
+    shelf_sales
+}
+
+fn pay_shelf_sales(
+    ctx: &mut SimContext,
+    reservations: Option<&mut MarketReservations>,
+    shelf_sales: Vec<ShelfSale>,
+) {
+    if !shelf_sales.is_empty() {
+        if let Some(reservations) = reservations {
+            reservations.settle_agency(ctx, shelf_sales);
+        } else {
+            let mut budget = ExchangeBudget::take(&mut ctx.world);
+            for sale in shelf_sales {
+                agency::settle_sale(&mut ctx.world, &ctx.services, &mut budget, sale);
+            }
+            budget.put_back(&mut ctx.world);
+        }
+    }
 }
 
 /// Withhold from local receipts, carrying rounding remainders to the last sale.
@@ -144,7 +186,7 @@ fn settle_sale(
     reserve: &mut i64,
     tax: i64,
     continent: i32,
-) {
+) -> i64 {
     let purse = world.get::<PurseState>().node_float[sale.market as usize];
     let seller = sale.seller;
     let buyer = Account::Households(sale.buyer);
@@ -158,7 +200,7 @@ fn settle_sale(
         value: sale.value,
         turn,
     };
-    let paid = if markets.commission_enabled() || markets.has_storage_charges() {
+    let (paid, storage) = if markets.commission_enabled() || markets.has_storage_charges() {
         let cell = markets
             .try_find_cell(sale.market as usize, sale.good)
             .expect("cleared consumption market");
@@ -170,6 +212,7 @@ fn settle_sale(
                 ..goods
             },
             Some(reserve),
+            sale.agency,
         )
     } else {
         let paid = transfer_from_buffer(
@@ -184,7 +227,7 @@ fn settle_sale(
             reserve,
         );
         assert_eq!(paid, untaxed, "household purchase was fully reserved");
-        paid
+        (paid, 0)
     };
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += sale.value;
     world
@@ -206,6 +249,7 @@ fn settle_sale(
                 .zip(sale.basis.and_then(|basis| basis.book_cost())),
         )]);
     }
+    storage
 }
 
 /// Lists uneaten household produce under its owner's title.

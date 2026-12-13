@@ -204,6 +204,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     }
     crate::stats::bond_evidence::close(ctx);
     crate::economy::settlement::accrue_storage(ctx)?;
+    crate::agents::intermediation::agency::finish_week(ctx);
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
         let tax = settle_weekly_company_tax(

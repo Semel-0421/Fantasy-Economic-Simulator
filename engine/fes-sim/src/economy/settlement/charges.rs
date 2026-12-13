@@ -1,4 +1,5 @@
 use crate::agents::{groups::KIND_WHOLESALER, AgentTable, FacilityTable, GroupTable};
+use crate::economy::markets::ShelfCustody;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
@@ -26,21 +27,60 @@ pub(crate) fn charges_seller(world: &WorldState, operator: Account, seller: Acco
     owner_group(world, operator) != owner_group(world, seller)
 }
 
+pub(crate) struct SaleCharges {
+    pub operator: Account,
+    pub commission: i64,
+    pub storage: i64,
+}
+
+pub(crate) fn take_operator_charges(
+    world: &mut WorldState,
+    cell: usize,
+    seller: Account,
+    custody: Option<ShelfCustody>,
+    value: i64,
+) -> Option<SaleCharges> {
+    let markets = world.get::<MarketStore>();
+    let operator = market_operator(world, markets, markets.market_for_cell(cell))?;
+    let charge_commission = charges_seller(world, operator, seller);
+    let payer = custody.map_or(seller, |agency| agency.custodian);
+    let charge_storage = charges_seller(world, operator, payer);
+    let markets = world.get_mut::<MarketStore>();
+    let commission = if charge_commission {
+        markets.charge_commission(cell, seller, value)
+    } else {
+        0
+    };
+    let storage = if charge_storage {
+        markets
+            .storage_owed_for(cell, seller, custody)
+            .min(value - commission)
+    } else {
+        0
+    };
+    markets.record_storage_payment_for(cell, seller, custody, storage);
+    Some(SaleCharges {
+        operator,
+        commission,
+        storage,
+    })
+}
+
 /// Pays the seller's actual proceeds, using only the agreed gross payment to cover charges.
 pub(crate) fn cash_market_sale(
     world: &mut WorldState,
     cell: usize,
     sale: GoodsRecord,
     buyer_funds: Option<&mut i64>,
-) -> i64 {
-    let market = world.get::<MarketStore>().market_for_cell(cell);
+    custody: Option<ShelfCustody>,
+) -> (i64, i64) {
     let seller = sale.seller.canonical(world);
-    if let Some(operator) = market_operator(world, world.get::<MarketStore>(), market)
-        .filter(|&operator| charges_seller(world, operator, seller))
-    {
-        let markets = world.get_mut::<MarketStore>();
-        let fee = markets.charge_commission(cell, seller, sale.value);
-        let rent = markets.storage_owed(cell, seller).min(sale.value - fee);
+    if let Some(charges) = take_operator_charges(world, cell, seller, custody, sale.value) {
+        let SaleCharges {
+            operator,
+            commission: fee,
+            storage: rent,
+        } = charges;
         if fee + rent > 0 {
             distribute_sale_proceeds(
                 world,
@@ -51,12 +91,7 @@ pub(crate) fn cash_market_sale(
                 ],
                 buyer_funds,
             );
-            if rent > 0 {
-                world
-                    .get_mut::<MarketStore>()
-                    .record_storage_payment(cell, seller, rent);
-            }
-            return sale.value - fee - rent;
+            return (sale.value - fee - rent, rent);
         }
     }
     let paid = if let Some(funds) = buyer_funds {
@@ -84,7 +119,7 @@ pub(crate) fn cash_market_sale(
         paid, sale.value,
         "committed market sale exceeded its funding"
     );
-    paid
+    (paid, 0)
 }
 
 pub(crate) fn accrue_storage(ctx: &mut SimContext) -> Result<(), SimError> {

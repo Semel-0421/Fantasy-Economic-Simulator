@@ -82,6 +82,12 @@ pub enum TransferKind {
     CompanyTax,
     /// The original treasury's return of prepaid company tax.
     CompanyTaxRefund,
+    /// Commission paid by the consignor to the named sales agent.
+    AgencyCommission,
+    /// Expiry shortfall paid by the sales agent to the consignor.
+    AgencyPenalty,
+    /// Agency storage already paid to the market by withholding the consignor's cash.
+    StorageReimbursement,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

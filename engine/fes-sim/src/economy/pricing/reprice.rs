@@ -121,8 +121,8 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
     if funded == 0 {
         return 0;
     }
-    let fills = if b.fx.has_foreign() {
-        b.markets.quote_household(cell, buyer, i32::MAX)
+    let fills = if b.fx.has_foreign() || b.markets.has_agency_stock(cell) {
+        b.fx.quote_shelf(b.markets, cell, buyer, i32::MAX)
     } else {
         b.markets.quote_owned_where(
             cell,
@@ -154,6 +154,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         assert!(b.markets.consume_owned(cell, &[lot]));
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
+            agency: lot.agency,
             basis: lot.basis,
             basis_currency: lot.basis_currency,
             buyer: buyer_node as i32,
@@ -316,7 +317,7 @@ impl Reprice {
         let value_mul = s.value_mul(market, c, b.markets);
         let m = &mut *b.markets;
         let sold = i64::from(std::mem::take(&mut m.sold_owned[c]));
-        let available = if b.fx.has_foreign() {
+        let available = if b.fx.has_foreign() || m.has_agency_stock(c) {
             b.fx.quote_stock(m, c, crate::stats::Account::Genesis, i32::MAX, supply)
         } else {
             i64::from(m.owned_units(c))

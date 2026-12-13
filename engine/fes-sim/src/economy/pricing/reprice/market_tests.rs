@@ -130,6 +130,113 @@ fn posted(ctx: &SimContext, kind: TransferKind) -> i64 {
 }
 
 #[test]
+fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
+    use crate::agents::intermediation::agency::{self, ShelfAgreement};
+    use crate::agents::intermediation::expected_profit::{
+        expected_profit, ExpectedProfit, ProfitForecast,
+    };
+    use crate::agents::intermediation::tax::TaxAmount;
+    use crate::agents::intermediation::DebtKind;
+    use crate::agents::ContractTable;
+
+    let mut rig = MarketFixture::new(120, 60, 0);
+    let consignor = rig.seller(true, 1, 20);
+    let ctx = rig.sim.context_mut();
+    let custodian = Account::Group(ctx.world.get_mut::<GroupTable>().add(
+        KIND_PRIVATE_ENTERPRISE,
+        rig.market as i32,
+        -1,
+        6,
+        false,
+    ));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.storage_permille_per_week = 100;
+    markets.commission_permille = 50;
+    let good = markets.cell_good[rig.cell];
+    let gain = expected_profit(
+        ProfitForecast {
+            revenue: TaxAmount::from_coins(1),
+            ..ProfitForecast::default()
+        },
+        0,
+        ExpectedProfit::ZERO,
+    );
+    let id = agency::sign(
+        ctx,
+        ShelfAgreement {
+            consignor,
+            custodian,
+            destination: rig.market as i32,
+            good,
+            units: 4,
+            eta: 0,
+            weeks: 10,
+            unit_floor: 30,
+            minimum_units: 0,
+            minimum_revenue: 0,
+            commission_permille: 100,
+            penalty_permille: 0,
+            waive_penalty: false,
+        },
+        gain,
+        gain,
+    )
+    .unwrap();
+    assert!(agency::place_shelf(ctx, id, 4, None, None));
+    // Remove the earlier ordinary lot from sale for this fill without transferring
+    // the prior week's arrears to the separate agency custody.
+    crate::economy::settlement::accrue_storage(ctx).unwrap();
+    assert_eq!(
+        ctx.world
+            .get_mut::<MarketStore>()
+            .withdraw_owned(rig.cell, consignor, 1),
+        1
+    );
+    let before = money(ctx);
+    ctx.world.get_mut::<MarketStore>().price[rig.cell] = 14;
+    assert_eq!(rig.buy(3), 0);
+    let ctx = rig.sim.context_mut();
+    assert_eq!(money(ctx), before);
+    ctx.world.get_mut::<MarketStore>().price[rig.cell] = 20;
+    assert_eq!(rig.buy(3), 3);
+    let ctx = rig.sim.context();
+    assert_eq!(money(ctx), before);
+    assert_eq!(posted(ctx, TransferKind::Tax), 6);
+    assert_eq!(posted(ctx, TransferKind::MarketCommission), 2);
+    assert_eq!(posted(ctx, TransferKind::StorageFee), 8);
+    assert_eq!(posted(ctx, TransferKind::FxFee), 5);
+    assert_eq!(
+        ctx.world
+            .get::<MarketStore>()
+            .storage_owed(rig.cell, consignor),
+        2
+    );
+    assert_eq!(consignor.spendable(&ctx.world), Some(83));
+    assert_eq!(custodian.spendable(&ctx.world), Some(6));
+    let contracts = ctx.world.get::<ContractTable>();
+    let shelf = &contracts.agency_shelf[&id];
+    assert_eq!(
+        (
+            shelf.storage_withheld,
+            shelf.reimbursement_due,
+            shelf.reimbursement_paid
+        ),
+        (8, 16, 12)
+    );
+    assert!(contracts
+        .intermediation
+        .debts
+        .iter()
+        .any(|debt| debt.kind == DebtKind::Consignor
+            && debt.debtor == custodian
+            && debt.creditor == consignor
+            && debt.currency == 1
+            && debt.outstanding == 4));
+    let sale = &contracts.intermediation.agencies[&id].sales[0];
+    assert_eq!((sale.gross, sale.commission), (120, 12));
+}
+
+#[test]
 fn foreign_household_lots_share_the_destination_reserve() {
     // Five units require 200 H of gross capacity. After the 20 M allowance,
     // the 8 M tax, 5 M commission and 5 M storage leave 82 M to convert.

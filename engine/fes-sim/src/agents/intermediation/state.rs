@@ -511,6 +511,24 @@ saved_record!(AgencyTerms {
     penalty_balance: i64,
     closed_turn: Option<i32>,
 });
+saved_record!(AgencyShelf {
+    good: i32,
+    arrived: Option<i32>,
+    returned: i32,
+    storage_withheld: i64,
+    reimbursement_due: i64,
+    reimbursement_paid: i64,
+});
+
+impl AgencyShelf {
+    pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
+        rows.write(writer);
+    }
+
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        BTreeMap::read(reader)
+    }
+}
 saved_record!(
     #[derive(Default)]
     TripWeeks {

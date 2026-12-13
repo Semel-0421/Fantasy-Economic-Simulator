@@ -20,7 +20,7 @@ impl MarketStore {
             let eligible_lots = lots
                 .entries
                 .iter()
-                .filter(|lot| eligible(lot.owner) && lot.intake_price > 0);
+                .filter(|lot| lot.agency.is_none() && eligible(lot.owner) && lot.intake_price > 0);
             let free_units = eligible_lots.map(|lot| {
                 (
                     lot.owner,
@@ -47,7 +47,9 @@ impl MarketStore {
             return 0;
         }
         self.lots
-            .select(cell, units, self.lots.next_sequence, |a| a == owner)
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.owner == owner && lot.agency.is_none()
+            })
             .iter()
             .map(|f| i64::from(f.units) * i64::from(f.intake_price.min(self.price[cell]).max(0)))
             .sum()
@@ -62,7 +64,9 @@ impl MarketStore {
         }
         let mut fills = self
             .lots
-            .select(cell, units, self.lots.next_sequence, |a| a == owner);
+            .select(cell, units, self.lots.next_sequence, |lot| {
+                lot.owner == owner && lot.agency.is_none()
+            });
         if fills.iter().map(|f| f.units).sum::<i32>() != units {
             return false;
         }
@@ -212,6 +216,7 @@ impl LotBook {
             let units = r.read_i32()?;
             let f = self.lot(cell, sequence).ok_or(IoError::InvalidLength)?;
             if f.owner != owner
+                || f.agency.is_some()
                 || fills
                     .last()
                     .is_some_and(|last: &LotFill| last.sequence >= sequence)

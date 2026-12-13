@@ -156,7 +156,26 @@ r_be(i) = (Σ_j a_ji · base_j + upkeep_i) / base_i + w
 - **Meaning.** Between the floor (F2) and `r_be` a good's makers lose money on every unit. A glut that rests there predicts which goods' facilities go bankrupt.
 - A hypothesis until stage 2 compares the bankruptcy rate of goods below and above their break-even.
 
-### 5.9 Textbook formulas kept
+### 5.9 F7: net effect of aid inputs
+
+Added 2026-12-13. An aid input raises a facility's output from `u` of the full amount to all of it (`u` is `facility_unaided_output`, 0.7, a placeholder the user will replace). More supply moves the price down the demand curve, so the gain is not `1/u`.
+
+```
+k              = 1 + s · (1/u − 1)        (supply factor; s = share of the good's supply made with aid)
+price factor   = r*(x) / r*(x · k)        (x = measured demand ÷ supply; r* from F1 and F2)
+sector revenue = k · price factor
+aided facility's revenue against nobody aiding = (1/u) · price factor
+```
+
+Where the price clears (a glut), the price factor is `k^(−1/ε)`.
+
+- **Meaning.** At `u` 0.7 and every facility aided, a necessity (`ε` 0.6) sells 43% more at a 45% lower price: sector revenue falls 21% before the aid is paid for. A luxury (`ε` 1.5) gains 13%, not 43%. From a balanced market the necessity still loses 13%, because without aid it would earn a shortage premium (F1).
+- A single small facility (`s` near 0) gains `1/u` at an unchanged price, so each buys aid while all lose together. For a necessity, once 56% of supply is aided even the aided facilities earn less than if nobody aided.
+- This holds for any `u` below 1 while aid works by raising output. Aid that cut costs or raised grade would not pass through the demand curve.
+- Intermediate goods have no elasticity of their own. The tool uses the luxury value for them, so their figures are rough.
+- A hypothesis until stage 2 measures the aided share and the profit of aided and unaided facilities per good.
+
+### 5.10 Textbook formulas kept
 
 - **L1, chain viability.** Input coefficients `A` per era from `recipes.csv`. The chain is viable only if the spectral radius of `A` is below 1 (Hawkins–Simon). **This is the only blocking check.**
 - **L2, cost price.** `p = (I − Aᵀ)⁻¹ v`, with `v` the facility upkeep per unit in stage 1. Wages enter in stage 2 from the industry ledger. Compared with `base_price`. A good whose cost exceeds its base price is a warning.
@@ -183,6 +202,7 @@ r_be(i) = (Σ_j a_ji · base_j + upkeep_i) / base_i + w
 - Metrics: price index (F3), coin in circulation against coin issued, price ratio and unmet demand per good (F1, F2), the price floor, velocity against `V_required` (F4), and the correlation between cash tightness and the bankruptcy rate.
 - The measured wage share enters the cost prices of L2.
 - Added 2026-12-13: the slowest-adjusting good (F5), and per good the break-even ratio beside the measured price ratio with the bankruptcy rate of goods below and above it (F6). The probe also measures facilities and bankruptcies per good.
+- Added 2026-12-13: per good the aid's predicted price factor and sector revenue factor (F7) beside the measured aided share and the mean profit of aided and unaided facilities.
 - The probe is run by hand, like `economy_health`. `compare` can be built before Plan 3 lands. The probe cannot.
 - Left for later: output by industry (L3) and the Merton default distance (M1). M1 needs a series of each firm's asset value, which the engine does not keep.
 
@@ -199,6 +219,8 @@ Computed at the configured values on 2026-12-12. The price formulas were checked
 | Demand 50% above supply, elasticity 1 | price 1.43 times the anchor, 5% of demand still unmet |
 | Half of a price gap closes in (necessity, luxury) | 6.9 weeks, 3.0 weeks |
 | Price gap left a year after the anchor jumps (necessity) | 0.6% |
+| Every maker of a necessity buys aid (output +43%) | price −45%, sector revenue −21% |
+| The same for a luxury | price −21%, sector revenue +13% |
 | Demand 3 times supply, elasticity 0.3 | price 23 times the anchor, so the necessity choke (5 times) stops it first |
 
 The free-mode figure assumes all minted coin circulates. If the first stage-1 report confirms 12%, the free mode's coin supply and reserves are far out of proportion to the fullscale ones.

@@ -17,6 +17,11 @@ fn free_and_fullscale_pass() {
         .unwrap();
         assert!(out.viable);
         assert!(out.text.contains("era 4: radius"));
+        assert!(out.text.contains("half-life 6.94 weeks"));
+        assert!(out
+            .csv
+            .lines()
+            .any(|line| line.starts_with("adjust,,necessity,")));
         assert!(out
             .csv
             .starts_with("section,era,key,year,value_a,value_b,value_c,flag\n"));

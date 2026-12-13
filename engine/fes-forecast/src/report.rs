@@ -11,7 +11,10 @@ use crate::{
     compare::{compare, Comparison, Inputs, Row},
     leontief::{cost_price, margins, turnover_multiplier},
     money::{mint_path, price_level_ceiling, MintRules},
-    price_rules::{floor_ratio, resting_price, runaway_pressure, PriceRules},
+    price_rules::{
+        adjustment_rate, floor_ratio, half_life_weeks, mean_gap, remaining_gap, resting_price,
+        runaway_pressure, PriceRules,
+    },
     technology::Technology,
     viability::viability,
     ForecastError,
@@ -57,6 +60,7 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
         config = db.config;
     }
     report_prices(&mut out, &config);
+    report_adjustment(&mut out, &config);
     out.text
         .push_str("\nTurnover multiplier at base demand and prices\n");
     out.text.push_str(&turnover);
@@ -255,6 +259,31 @@ fn report_prices(out: &mut CheckOutcome, config: &SimulationConfig) {
     }
 }
 
+fn report_adjustment(out: &mut CheckOutcome, config: &SimulationConfig) {
+    let rules = PriceRules::from_config(config);
+    out.text.push_str("\nAdjustment speed\n");
+    for (class, elasticity) in [
+        ("necessity", config.necessity_elasticity),
+        ("luxury", config.luxury_elasticity),
+    ] {
+        let Some(rate) = adjustment_rate(&rules, 1.0, as_float(elasticity)) else {
+            writeln!(out.text, "{class}: unavailable").unwrap();
+            continue;
+        };
+        let half_life = half_life_weeks(rate).unwrap();
+        let gap = remaining_gap(rate, 52);
+        let mean = mean_gap(rate, 52);
+        writeln!(
+            out.text,
+            "{class}: rate {rate:.4}, half-life {half_life:.2} weeks, gap after 52 weeks {:.2}%, year mean {:.2}%",
+            gap * 100.0,
+            mean * 100.0,
+        )
+        .unwrap();
+        writeln!(out.csv, "adjust,,{class},,{rate},{half_life},{gap},").unwrap();
+    }
+}
+
 fn report_money(out: &mut CheckOutcome, config: &SimulationConfig) {
     out.text
         .push_str("\nMoney and price index (minting, per continent)\n");
@@ -371,6 +400,16 @@ fn report_comparison(out: &mut CompareOutcome, comparison: &Comparison) {
     )
     .unwrap();
     writeln!(out.text, "skipped: {}", comparison.skipped).unwrap();
+    if let Some((good, gap)) = &comparison.slowest {
+        writeln!(
+            out.text,
+            "slowest adjustment: {good}, {:.2}% of a gap left after 52 weeks",
+            gap * 100.0
+        )
+        .unwrap();
+    } else {
+        out.text.push_str("slowest adjustment: unavailable\n");
+    }
     if !comparison.unknown_goods.is_empty() {
         writeln!(
             out.text,

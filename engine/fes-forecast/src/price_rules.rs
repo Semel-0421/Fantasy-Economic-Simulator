@@ -80,6 +80,32 @@ pub fn resting_price(
     }
 }
 
+pub fn adjustment_rate(rules: &PriceRules, resting_ratio: f64, elasticity: f64) -> Option<f64> {
+    if !resting_ratio.is_finite() || resting_ratio < 1.0 || rules.adjust <= 0.0 {
+        return None;
+    }
+    let step = rules.anchor * (1.0 - 1.0 / resting_ratio);
+    if step.abs() >= rules.max_step {
+        return None;
+    }
+    let rate = 1.0 + step
+        - rules.anchor
+        - rules.adjust * elasticity * (1.0 - (step / rules.adjust).powi(2)) / 2.0;
+    (rate > 0.0 && rate < 1.0).then_some(rate)
+}
+
+pub fn half_life_weeks(rate: f64) -> Option<f64> {
+    (rate > 0.0 && rate < 1.0).then(|| 0.5_f64.ln() / rate.ln())
+}
+
+pub fn remaining_gap(rate: f64, weeks: u32) -> f64 {
+    rate.powf(f64::from(weeks))
+}
+
+pub fn mean_gap(rate: f64, weeks: u32) -> f64 {
+    (1.0 - remaining_gap(rate, weeks)) / (f64::from(weeks) * (1.0 - rate))
+}
+
 pub fn simulate_ratio(
     rules: &PriceRules,
     d0: f64,
@@ -88,7 +114,19 @@ pub fn simulate_ratio(
     choke: f64,
     turns: usize,
 ) -> f64 {
-    let mut ratio: f64 = 1.0;
+    simulate_from(rules, 1.0, d0, supply, elasticity, choke, turns)
+}
+
+pub fn simulate_from(
+    rules: &PriceRules,
+    start: f64,
+    d0: f64,
+    supply: f64,
+    elasticity: f64,
+    choke: f64,
+    turns: usize,
+) -> f64 {
+    let mut ratio = start;
     let mut stock = 0.0;
     for _ in 0..turns {
         let demand = if ratio < choke {

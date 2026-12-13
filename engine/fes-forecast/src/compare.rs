@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     actuals::{Actuals, Slot},
     money::{mint_index, MintRules},
-    price_rules::{floor_ratio, resting_price, PriceRules, Resting},
+    price_rules::{
+        adjustment_rate, floor_ratio, remaining_gap, resting_price, PriceRules, Resting,
+    },
 };
 
 pub struct Row {
@@ -30,6 +32,7 @@ pub struct Comparison {
     pub unknown_goods: Vec<String>,
     pub v_max: Option<f64>,
     pub tightness_bankruptcy_corr: Option<f64>,
+    pub slowest: Option<(String, f64)>,
 }
 
 pub fn compare(inputs: &Inputs<'_>, actuals: &Actuals) -> Comparison {
@@ -104,6 +107,7 @@ fn compare_goods(
         };
         let ratio = ratio.get(good).copied();
         let resting = resting_at_anchor(inputs, ratio, supply.get(good).copied(), elasticity);
+        let before = comparison.rows.len();
         comparison.record(
             slot,
             "price_ratio",
@@ -111,6 +115,16 @@ fn compare_goods(
             resting.as_ref().map(|r| r.ratio),
             ratio,
         );
+        let gap = resting
+            .as_ref()
+            .filter(|r| !r.runaway && comparison.rows.len() > before)
+            .and_then(|r| adjustment_rate(inputs.price, r.ratio, elasticity))
+            .map(|rate| remaining_gap(rate, 52));
+        if let Some(gap) =
+            gap.filter(|gap| comparison.slowest.as_ref().is_none_or(|(_, max)| gap > max))
+        {
+            comparison.slowest = Some((good.clone(), gap));
+        }
         comparison.record(
             slot,
             "unmet_share",

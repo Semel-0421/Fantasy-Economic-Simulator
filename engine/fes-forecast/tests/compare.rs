@@ -2,7 +2,7 @@ use fes_forecast::{
     actuals::Actuals,
     compare::{compare, pearson, Comparison, Inputs, Row},
     money::MintRules,
-    price_rules::{resting_price, PriceRules},
+    price_rules::{adjustment_rate, remaining_gap, resting_price, PriceRules},
 };
 
 const RULES: PriceRules = PriceRules {
@@ -41,6 +41,32 @@ fn row<'a>(c: &'a Comparison, year: u32, metric: &str) -> &'a Row {
         .iter()
         .find(|r| r.slot.year == year && r.metric == metric)
         .unwrap()
+}
+
+#[test]
+fn the_slowest_adjustment_leaves_the_largest_year_end_gap() {
+    let actuals = Actuals::parse(&format!(
+        "{FIXTURE}1,1,0,price_ratio,silk,1.30\n1,1,0,demand_supply,silk,1.20\n"
+    ))
+    .unwrap();
+    let c = compare(
+        &Inputs {
+            price: &RULES,
+            mint: &MINT,
+            turnover_multiplier: 1.5,
+            elasticity: &|good| match good {
+                "bread" => Some(0.6),
+                "silk" => Some(1.5),
+                _ => None,
+            },
+            choke: 5.0,
+        },
+        &actuals,
+    );
+    let bread = row(&c, 1, "price_ratio");
+    assert_eq!(bread.key, "bread");
+    let rate = adjustment_rate(&RULES, bread.predicted, 0.6).unwrap();
+    assert_eq!(c.slowest, Some(("bread".into(), remaining_gap(rate, 52))));
 }
 
 #[test]

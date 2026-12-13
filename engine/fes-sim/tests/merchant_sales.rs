@@ -120,9 +120,7 @@ impl Scene {
                 .unwrap_or_else(|| groups.add_wholesaler(node) as usize);
             groups.cash[g] = PLENTY;
         }
-        let cell = self.cell(here);
         let household = self.sim.context_mut().world.get_mut::<HouseholdCash>();
-        household.pending_units[cell] = 200_000;
         household.cash.fill(10_000_000);
     }
 
@@ -193,19 +191,27 @@ impl Scene {
         w.get_mut::<AgentTable>().load_cost[a] = cost;
     }
 
-    /// The price of the good here, and in every market a route from here reaches.
+    /// Observed retail prices and funded orders at the local and reachable markets.
     fn prices(&mut self, here: i32, elsewhere: i32) {
         let routes = self.sim.context().services.get::<RouteTable>().clone();
         let first = routes.out_start[self.here as usize] as usize;
         for k in first..first + routes.out_count[self.here as usize] as usize {
             let to = routes.to[routes.route_index[k] as usize] as usize;
-            let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+            let markets = self.sim.world().get::<MarketStore>();
             if let Some(cell) = markets.try_find_cell(to, self.good) {
-                markets.price[cell] = elsewhere;
+                self.retail_order(cell, elsewhere);
             }
         }
         let own = self.cell(self.here);
-        self.sim.context_mut().world.get_mut::<MarketStore>().price[own] = here;
+        self.retail_order(own, here);
+    }
+
+    fn retail_order(&mut self, cell: usize, price: i32) {
+        let world = &mut self.sim.context_mut().world;
+        let markets = world.get_mut::<MarketStore>();
+        markets.price[cell] = price;
+        markets.weekly_demand[cell] = 200_000;
+        world.get_mut::<HouseholdCash>().pending_units[cell] = 200_000;
     }
 
     fn run(&mut self) {
@@ -327,6 +333,12 @@ fn traders_who_cannot_pay_are_not_worth_a_trip() {
         .get_mut::<GroupTable>()
         .cash
         .fill(0);
+    s.sim
+        .context_mut()
+        .world
+        .get_mut::<HouseholdCash>()
+        .cash
+        .fill(0);
     let cash = s.agents().cash[s.a];
     s.run();
     assert!(
@@ -444,10 +456,11 @@ fn the_executable_bid_counts_when_judging_a_market() {
     for (retail, buys) in [(11, false), (19, true)] {
         let mut s = Scene::new(DEFAULT);
         let good = s.good;
-        let markets = s.sim.context_mut().world.get_mut::<MarketStore>();
-        for n in 0..markets.market_count() {
-            if let Some(cell) = markets.try_find_cell(n, good) {
-                markets.price[cell] = retail;
+        let count = s.sim.world().get::<MarketStore>().market_count();
+        for n in 0..count {
+            let cell = s.sim.world().get::<MarketStore>().try_find_cell(n, good);
+            if let Some(cell) = cell {
+                s.retail_order(cell, retail);
             }
         }
         s.prices(10, retail);

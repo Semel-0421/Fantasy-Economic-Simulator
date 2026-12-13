@@ -290,7 +290,9 @@ fn unsold_cargo_is_sold_once_the_traders_can_pay() {
     let payer = fes_sim::stats::Account::Households(node as i32).node(w) as usize;
     w.get_mut::<HouseholdCash>().pending_units[cell] = 10_000;
     w.get_mut::<HouseholdCash>().cash[payer] = 1_000_000;
-    w.get_mut::<MarketStore>().price[cell] = 100;
+    let markets = w.get_mut::<MarketStore>();
+    markets.price[cell] = 100;
+    markets.weekly_demand[cell] = 10_000;
     w.get_mut::<AgentTable>()
         .mode
         .fill(fes_sim::agents::facilities::MODE_AUTOMATED + 1);

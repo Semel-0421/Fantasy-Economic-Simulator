@@ -3,17 +3,14 @@ use super::{local_continent, nodes, player, GoodsTraded, SellGoods};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, KIND_WHOLESALER};
 use crate::context::{Services, SimContext};
-use crate::economy::markets::dealer_offer;
-use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
-use crate::economy::pricing::luxury_share;
+use crate::economy::markets::{dealer_offer, WholesaleBids};
 use crate::economy::settlement::settle_funded_purchase;
-use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
+use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::rules::{opening_bid, release_opening, OpeningBid};
 use crate::schedule::TierSchedule;
 use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
-use crate::world::{NodeTable, RoadDistances, WorldState};
-use fes_core::{Fx, WorldLevel};
-use std::collections::BTreeMap;
+use crate::world::WorldState;
+use fes_core::WorldLevel;
 
 pub(super) struct Bid {
     buyer: Account,
@@ -68,104 +65,7 @@ impl Bid {
     }
 }
 
-/// This week's consumption of household-owned title and remaining market order, in units.
-fn weekly_order(
-    world: &WorldState,
-    services: &Services,
-    node: usize,
-    cell: usize,
-    buyer: Account,
-) -> (i64, i64) {
-    let markets = world.get::<MarketStore>();
-    let cash = world.get::<HouseholdCash>();
-    let price = markets.price[cell];
-    let config = &services.database.config;
-    let level = usize::from(services.get::<NodeTable>().level[node]);
-    let good = markets.cell_good[cell] as usize;
-    let population = world.get::<HouseholdState>();
-    let index = world.get::<CurrencyState>().price_index
-        [services.get::<NodeTable>().continent[node] as usize]
-        .raw();
-    let modifiers = services.get::<MarketFlows>();
-    let category = markets.good_category[good] as usize;
-    let demand_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 1)];
-    let value_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 2)];
-    let mut value = Fx::from_raw(value_mul) * Fx::from_raw(index);
-    if markets.cell_specialty[cell] != 0 {
-        value = value * config.specialty_price_multiplier;
-    }
-    let (base, anchor) = cell_base(
-        markets.good_base_demand[good],
-        markets.good_base_price[good],
-        config.level_demand_weight[level].raw(),
-        demand_mul,
-        value.raw(),
-    );
-    let weekly_income = Fx::mul_int_raw(
-        population.population[node],
-        population.income_per_head[node],
-    );
-    let wealth = cash.luxury_wealth_mul(
-        node,
-        weekly_income,
-        config.luxury_wealth_per_year.raw(),
-        config.luxury_wealth_cap.raw(),
-    );
-    let wish = weekly(
-        &DemandParams::from_config(config),
-        base,
-        price,
-        anchor,
-        luxury_share(config, &services.database.goods[good]).raw(),
-        population.necessity_weight(node, level, config).raw(),
-        (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
-    );
-    let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
-    let owned = i64::from(markets.owned_by(cell, buyer))
-        .min(wish.units - home)
-        .max(0);
-    let necessity = (wish.met - home - owned).max(0);
-    let luxury = (wish.units - home - owned - necessity).max(0);
-    let funded = Fx::mul_int_raw(
-        necessity,
-        cash.necessity_budget_factor(
-            node,
-            config.household_budget_weeks,
-            config.household_alms_share.raw(),
-        ),
-    ) + Fx::mul_int_raw(
-        luxury,
-        cash.luxury_budget_factor(node, config.household_budget_weeks),
-    );
-    let due = funded.saturating_add(i64::from(cash.pending_units[cell]));
-    (
-        owned,
-        i64::from(MarketStore::clamp_to_non_negative_int(due)),
-    )
-}
-
-fn allocate_shelf(
-    shelf: &mut [crate::economy::markets::LotFill],
-    buyer: Account,
-    funded: i64,
-    owned: i64,
-) -> i64 {
-    let mut left = funded;
-    let mut home = owned;
-    for lot in shelf {
-        let available = if lot.owner == buyer {
-            &mut home
-        } else {
-            &mut left
-        };
-        let units = (*available).min(i64::from(lot.units));
-        *available -= units;
-        lot.units -= units as i32;
-    }
-    left
-}
-
-/// Allocate only this good's shelves and household wallets; each unit and coin can be used once.
+/// Funded retail purchases left after competing stock at this week's clearing.
 pub(crate) fn resale_room(ctx: &SimContext, target: i32, cell: usize) -> i32 {
     resale_room_at(&ctx.world, &ctx.services, &ctx.schedule, target, cell)
 }
@@ -177,87 +77,15 @@ pub(crate) fn resale_room_at(
     target: i32,
     cell: usize,
 ) -> i32 {
-    let markets = world.get::<MarketStore>();
-    let households = world.get::<HouseholdCash>();
-    let nodes = services.get::<NodeTable>();
-    let is_due = |level| schedule.is_due(level, world.get::<crate::SimClock>().turn);
-    if !is_due(nodes.level_of(target)) {
-        return 0;
-    }
-    let currency = nodes.continent[target as usize];
-    let roads = services.get::<RoadDistances>();
-    let good = markets.cell_good[cell];
-    let mut descendants = Vec::new();
-    nodes.collect_subtree(target, &mut descendants);
-    // Villages may report directly to a region. Pricing serves all origins in node order.
-    descendants.sort_unstable();
-    let mut shelves = BTreeMap::new();
-    let mut wallets = BTreeMap::new();
-    let mut shorts = Vec::new();
-    let mut room = 0;
-    // Mirror pricing's own-market pass before routing shortfalls to due, reachable ancestors.
-    let mut serve = |at: usize, payer: i32, want: i64, owned: i64| {
-        let price = i64::from(markets.price[at]);
-        if price <= 0 {
-            return want;
-        }
-        let buyer = Account::Households(payer);
-        let shelf = shelves.entry(at).or_insert_with(|| {
-            markets.quote_owned_where(at, Account::Genesis, i32::MAX, |owner| {
-                nodes.continent[owner.node(world) as usize] == currency
-            })
-        });
-        let wallet = wallets
-            .entry(payer)
-            .or_insert(households.cash[payer as usize].max(0));
-        let funded = want.min(*wallet / price);
-        let mut left = allocate_shelf(shelf, buyer, funded, owned);
-        if at == cell {
-            room += left; // New dealer stock sells behind the competing stock.
-            left = 0;
-        }
-        let taken = funded - left;
-        *wallet -= price * taken;
-        want - taken
-    };
-    for node in descendants {
-        if node != target && (!is_due(nodes.level_of(node)) || roads.cost(node, target).is_none()) {
-            continue;
-        }
-        let Some(own) = markets.try_find_cell(node as usize, good) else {
-            continue;
-        };
-        let payer = world.household_account_node(node);
-        let (owned, order) = weekly_order(
-            world,
-            services,
-            node as usize,
-            own,
-            Account::Households(payer),
-        );
-        let short = serve(own, payer, order, owned);
-        if short > 0 && node != target {
-            shorts.push((node, payer, short));
-        }
-    }
-    for (node, payer, mut short) in shorts {
-        let mut ancestor = nodes.parent[node as usize];
-        while short > 0 {
-            let at = if is_due(nodes.level_of(ancestor)) && roads.cost(node, ancestor).is_some() {
-                markets.try_find_cell(ancestor as usize, good)
-            } else {
-                None
-            };
-            if let Some(at) = at {
-                short = serve(at, payer, short, 0);
-            }
-            if ancestor == target {
-                break;
-            }
-            ancestor = nodes.parent[ancestor as usize];
-        }
-    }
-    MarketStore::clamp_to_non_negative_int(room)
+    crate::agents::demand_forecast::retail_queue_at(
+        world,
+        services,
+        schedule,
+        target,
+        cell,
+        world.get::<crate::SimClock>().turn,
+    )
+    .room
 }
 
 impl SellGoods {
@@ -268,7 +96,7 @@ impl SellGoods {
     fn ordinary_bids(
         ctx: &SimContext,
         local: i32,
-        offer: i32,
+        cell: usize,
         quantity: i32,
         contract: Option<OpeningBid>,
         bids: &mut Vec<Bid>,
@@ -290,19 +118,46 @@ impl SellGoods {
             if !local_dealer(g) && !fallback.is_some_and(|bid| bid.buyer == buyer) {
                 continue;
             }
-            let units = i64::from(ordinary).min(groups.cash[g].max(0) / i64::from(offer)) as i32;
-            if units > 0 {
-                bids.push(Bid {
-                    buyer,
-                    continent: local,
-                    units,
-                    price: offer,
-                    premium: None,
-                });
-                ordinary -= units;
-            }
+            ordinary -= Self::offer_from_dealer(ctx, cell, g, ordinary, bids);
         }
         quantity - ordinary
+    }
+
+    fn offer_from_dealer(
+        ctx: &SimContext,
+        cell: usize,
+        dealer: usize,
+        quantity: i32,
+        bids: &mut Vec<Bid>,
+    ) -> i32 {
+        let mut cash = ctx.world.get::<GroupTable>().cash[dealer];
+        if cash <= 0 {
+            return 0;
+        }
+        let Some(mut schedule) = WholesaleBids::at(ctx, player(ctx).node, cell, dealer as i32)
+        else {
+            return 0;
+        };
+        let offered = quantity.min(schedule.ready_room());
+        let mut room = offered;
+        while room > 0 && cash > 0 {
+            let fill = schedule.quote(i64::from(room), cash);
+            if fill.units <= 0 {
+                break;
+            }
+            let units = fill.units as i32;
+            bids.push(Bid {
+                buyer: Account::Group(dealer as i32),
+                continent: local_continent(ctx) as i32,
+                units,
+                price: fill.price as i32,
+                premium: None,
+            });
+            schedule.record_fill(fill.units);
+            cash -= fill.units * fill.price;
+            room -= units;
+        }
+        offered - room
     }
 
     pub(super) fn bids(&self, ctx: &SimContext, cell: usize) -> Vec<Bid> {
@@ -334,11 +189,12 @@ impl SellGoods {
             }
         }
         if wanted > 0 && room > 0 && offer > 0 {
-            let available = resale_room(ctx, player(ctx).node, cell).saturating_sub(protected_here);
+            let available =
+                super::resale_room(ctx, player(ctx).node, cell).saturating_sub(protected_here);
             wanted -= Self::ordinary_bids(
                 ctx,
                 local,
-                offer,
+                cell,
                 wanted.min(room).min(available),
                 contract,
                 &mut bids,
@@ -425,5 +281,206 @@ impl SellGoods {
                 turn,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::PlayerState;
+    use crate::economy::HouseholdCash;
+    use crate::{Simulation, SimulationBuilder};
+    use fes_core::{testing::flat_free_data_dir, QualityGrade};
+    use fes_data::FileDataSource;
+
+    fn dealer_market(cash: i64) -> (Simulation, SellGoods, usize, i32) {
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut sim = SimulationBuilder::from_data(&source, 42)
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        let node = nodes(ctx).try_find("aur_n1_r1_c1").unwrap().0;
+        let good = ctx
+            .services
+            .database
+            .try_get_good("produce", QualityGrade::Mid)
+            .unwrap()
+            .0;
+        ctx.world.get_mut::<PlayerState>().node = node;
+        let groups = ctx.world.get_mut::<GroupTable>();
+        for (g, &market) in groups.node.iter().enumerate() {
+            if market == node && groups.kind[g] == KIND_WHOLESALER {
+                groups.cash[g] = 0;
+            }
+        }
+        let dealer = groups.add_wholesaler(node);
+        groups.cash[dealer as usize] = cash;
+        let house = ctx.world.household_account_node(node) as usize;
+        ctx.world.get_mut::<HouseholdCash>().cash[house] = 500;
+        ctx.world
+            .get_mut::<CargoTable>()
+            .change(PLAYER_CART, good, 1);
+        let markets = ctx.world.get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(node as usize, good).unwrap();
+        markets.good_base_demand[good as usize] = 100;
+        markets.good_base_price[good as usize] = 10;
+        markets.price[cell] = 10;
+        for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+        assert!(resale_room(ctx, node, cell) > 0);
+        let sale = SellGoods { good, quantity: 1 };
+        (sim, sale, cell, dealer)
+    }
+
+    fn posting_counts(sim: &Simulation) -> (usize, usize, usize) {
+        let journal = &sim.world().journal;
+        (
+            journal.records().len(),
+            journal.goods().len(),
+            journal.accruals().len(),
+        )
+    }
+
+    #[test]
+    fn funded_dealer_lowers_its_bid_to_its_last_coin() {
+        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let ctx = sim.context_mut();
+        let currency = local_continent(ctx);
+        let seller_coins = player(ctx).coins[currency];
+        let bids = sale.bids(ctx, cell);
+        assert_eq!(
+            bids.first().map(|bid| (bid.buyer, bid.units, bid.price)),
+            Some((Account::Group(dealer), 1, 5))
+        );
+        sale.settle(ctx, cell);
+        let debit = 5 - ctx.world.get::<GroupTable>().cash[dealer as usize];
+        assert_eq!((debit, player(ctx).coins[currency] - seller_coins), (5, 5));
+        assert_eq!(
+            ctx.world
+                .get::<CargoTable>()
+                .quantity_of(PLAYER_CART, sale.good),
+            0
+        );
+        assert_eq!(
+            ctx.world
+                .get::<MarketStore>()
+                .owned_by(cell, Account::Group(dealer)),
+            1
+        );
+    }
+
+    #[test]
+    fn rejected_wholesale_sale_leaves_title_and_postings_intact() {
+        let (mut sim, sale, cell, _) = dealer_market(0);
+        let before = sim.save();
+        let postings = posting_counts(&sim);
+        sale.settle(sim.context_mut(), cell);
+        assert_eq!(sim.save(), before);
+        assert_eq!(posting_counts(&sim), postings);
+    }
+
+    #[test]
+    fn detailed_merchant_sells_at_the_precomputed_cash_limited_bid() {
+        use crate::agents::cargo::merchant_holder;
+        use crate::agents::facilities::MODE_AUTOMATED;
+        use crate::agents::merchants::MerchantSystem;
+        use crate::agents::{AgentTable, LodSystem};
+        use crate::System;
+
+        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let ctx = sim.context_mut();
+        let market = player(ctx).node;
+        let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+        config.merchant_sell_to_households = false;
+        config.merchant_weigh_sales = false;
+        let merchants = ctx.world.get_mut::<AgentTable>();
+        merchants.mode.fill(0);
+        merchants.mode[0] = MODE_AUTOMATED;
+        merchants.home[0] = market;
+        merchants.node[0] = market;
+        merchants.destination[0] = -1;
+        ctx.world
+            .get_mut::<CargoTable>()
+            .change(merchant_holder(0), sale.good, 1);
+
+        LodSystem.execute(ctx).unwrap();
+        MerchantSystem::default().run_detailed(ctx);
+        let sold = ctx.world.journal.goods().iter().find(|trade| {
+            trade.seller == Account::Merchant(0) && trade.buyer == Account::Group(dealer)
+        });
+        assert_eq!(sold.map(|trade| (trade.qty, trade.value)), Some((1, 5)));
+        assert_eq!(ctx.world.get::<GroupTable>().cash[dealer as usize], 0);
+        assert_eq!(
+            ctx.world
+                .get::<MarketStore>()
+                .owned_by(cell, Account::Group(dealer)),
+            1
+        );
+        assert_eq!(
+            ctx.world
+                .get::<CargoTable>()
+                .quantity_of(merchant_holder(0), sale.good),
+            0
+        );
+    }
+
+    #[test]
+    fn mode_two_forecast_and_dealer_quote_are_read_only() {
+        use crate::agents::intermediation::expected_profit::{
+            expected_profit, freight_revenue, ExpectedProfit, FreightRisk, ProfitForecast,
+        };
+        use crate::agents::intermediation::tax::TaxAmount;
+        use crate::agents::lod_system::{DefaultLodPolicy, LodPolicy};
+        use fes_core::{Fx, SimDetail};
+
+        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let ctx = sim.context_mut();
+        std::sync::Arc::make_mut(&mut ctx.services.database)
+            .config
+            .lod_mode = 2;
+        let mut detail = vec![SimDetail::Detailed as u8; nodes(ctx).count()];
+        DefaultLodPolicy.evaluate(ctx, &mut detail);
+        assert!(detail
+            .iter()
+            .all(|&node| node == SimDetail::Aggregate as u8));
+        let before = sim.save();
+        let postings = posting_counts(&sim);
+        let revenue = freight_revenue(
+            80,
+            FreightRisk::Aggregate {
+                route_loss: Fx::from_permille(250),
+            },
+        );
+        assert_eq!(revenue, TaxAmount::from_coins(60));
+        let alternative = expected_profit(
+            ProfitForecast {
+                revenue: TaxAmount::from_coins(14),
+                purchase_cost: TaxAmount::from_coins(5),
+                ..ProfitForecast::default()
+            },
+            200,
+            ExpectedProfit::ZERO,
+        );
+        assert!(
+            expected_profit(
+                ProfitForecast {
+                    revenue,
+                    purchase_cost: TaxAmount::from_coins(5),
+                    operating_costs: TaxAmount::from_coins(45),
+                    ..ProfitForecast::default()
+                },
+                200,
+                alternative
+            ) > ExpectedProfit::ZERO
+        );
+        let bids = sale.bids(sim.context(), cell);
+        assert_eq!(
+            bids.first().map(|bid| (bid.buyer, bid.units, bid.price)),
+            Some((Account::Group(dealer), 1, 5))
+        );
+        assert_eq!(sim.save(), before);
+        assert_eq!(posting_counts(&sim), postings);
     }
 }

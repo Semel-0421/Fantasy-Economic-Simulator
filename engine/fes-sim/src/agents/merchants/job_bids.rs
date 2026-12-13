@@ -111,7 +111,9 @@ impl DetailedJob<'_> {
             let start = u(self.p.cell_start[node]);
             for c in start..start + u(self.p.cell_count[node]) {
                 let i = continent * goods + u(self.p.cell_good[c]);
-                self.x.bid_best[i] = self.x.bid_best[i].max(self.offer_at(c as i32));
+                let needed = self.x.household_need.get(c).copied().unwrap_or(0);
+                let direct = i64::from(needed > 0) * i64::from(self.p.price[c]);
+                self.x.bid_best[i] = self.x.bid_best[i].max(self.offer_at(c as i32).max(direct));
                 self.x.bid_top_price = self.x.bid_top_price.max(i64::from(self.p.price[c]));
             }
             if self.r.cross_level >= 0 {
@@ -196,7 +198,7 @@ impl DetailedJob<'_> {
             if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
                 continue;
             }
-            let there = self.earn(a, to, self.offer_at(to_cell));
+            let there = self.earn(a, to, self.sale_unit_price(a, to, to_cell));
             let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search) else {
                 continue;
             };

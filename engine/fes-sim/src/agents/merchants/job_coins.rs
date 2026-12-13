@@ -23,9 +23,47 @@ pub struct GroupReach {
 }
 
 impl DetailedJob<'_> {
-    /// The dealer's unit offer before checking available cash and resale demand.
+    /// The next marginal unit's bid from the schedule prepared with the world intact.
     pub(super) fn offer_at(&self, cell: i32) -> i64 {
-        i64::from(crate::economy::markets::dealer_offer(self.p.price[u(cell)]))
+        self.x.wholesale_bids.get(&u(cell)).map_or(0, |schedule| {
+            schedule
+                .quote(1, self.s.group_cash[u(schedule.dealer)])
+                .price
+        })
+    }
+
+    pub(super) fn wholesale_value(&self, cell: i32, ahead: i64, units: i64, cash: i64) -> i64 {
+        self.x
+            .wholesale_bids
+            .get(&u(cell))
+            .map_or(0, |schedule| schedule.proceeds(ahead, units, cash))
+    }
+
+    pub(super) fn household_units(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
+        let price = i64::from(self.p.price[u(cell)]);
+        if price <= 0 || self.abroad(a, node) {
+            return 0;
+        }
+        let Account::Households(owner) = self.household(node) else {
+            unreachable!()
+        };
+        units
+            .min(self.x.household_need.get(u(cell)).copied().unwrap_or(0))
+            .min(self.s.household_cash[u(owner)].max(0) / price)
+    }
+
+    pub(super) fn local_sale_value(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
+        let retail = self.household_units(a, node, cell, units);
+        retail * i64::from(self.p.price[u(cell)])
+            + self.wholesale_value(cell, retail, units - retail, self.trader_cash(node))
+    }
+
+    pub(super) fn sale_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.household_units(a, node, cell, 1) > 0 {
+            i64::from(self.p.price[u(cell)])
+        } else {
+            self.offer_at(cell)
+        }
     }
 
     pub(super) fn abroad(&self, a: usize, node: i32) -> bool {

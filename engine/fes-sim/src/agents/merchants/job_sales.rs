@@ -73,16 +73,9 @@ impl DetailedJob<'_> {
                 .min(household_cash / price);
             household_cash -= home * price;
             value += home * price;
-            let offer = self.offer_at(cell);
-            if offer <= 0 || offer >= price {
-                continue;
-            }
-            let room = i64::from(*self.x.resale_room.get(&c).unwrap_or(&0));
-            let units = (qty - home)
-                .min((room - home).max(0))
-                .min(dealer_cash / offer);
-            dealer_cash -= units * offer;
-            value += units * offer;
+            let offered = self.wholesale_value(cell, home, qty - home, dealer_cash);
+            dealer_cash -= offered;
+            value += offered;
         }
         let proceeds = self.earn(a, node, value);
         if self.abroad(a, node) {
@@ -195,8 +188,16 @@ impl DetailedJob<'_> {
                 continue;
             }
             self.sell_to_households(a, node, row, cell, &mut carried);
+            self.sell_to_dealer(a, node, row, cell, &mut carried);
+        }
+    }
+
+    fn sell_to_dealer(&mut self, a: usize, node: i32, row: i32, cell: i32, carried: &mut i64) {
+        loop {
             let price = self.offer_at(cell);
-            self.sell_for_coins(a, node, row, cell, price, &mut carried);
+            if self.sell_for_coins(a, node, row, cell, price, carried) <= 0 {
+                break;
+            }
         }
     }
 
@@ -239,6 +240,9 @@ impl DetailedJob<'_> {
         if let Some(room) = self.x.resale_room.get_mut(&u(cell)) {
             *room = room.saturating_sub(units as i32).max(0);
         }
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&u(cell)) {
+            bids.record_fill(units);
+        }
         let grown = i64::from(self.s.home_grown[u(cell)]) + units;
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);
         self.count_import(a, node, paid);
@@ -256,20 +260,32 @@ impl DetailedJob<'_> {
         cell: i32,
         price: i64,
         carried: &mut i64,
-    ) {
+    ) -> i64 {
         let purse = self.p.node_float[u(node)];
         let c = u(cell);
-        if price <= 0 || price >= i64::from(self.p.price[c]) {
-            return;
+        if price <= 0
+            || (!self.x.wholesale_bids.contains_key(&c) && price >= i64::from(self.p.price[c]))
+        {
+            return 0;
         }
         let dealer = self.p.dealer[u(node)];
         if dealer < 0 {
-            return;
+            return 0;
         }
-        let mut units = i64::from(self.s.cargo_quantity[u(row)])
-            .min(self.trader_cash(node) / price)
-            .min(i64::from(self.s.lots.consign_room(c)))
-            .min(i64::from(*self.x.resale_room.get(&c).unwrap_or(&0)));
+        let cash = self.trader_cash(node);
+        let capacity =
+            i64::from(self.s.cargo_quantity[u(row)]).min(i64::from(self.s.lots.consign_room(c)));
+        let mut units = if let Some(bids) = self.x.wholesale_bids.get(&c) {
+            let fill = bids.quote(capacity, cash);
+            if fill.price != price {
+                return 0;
+            }
+            fill.units
+        } else {
+            capacity
+                .min(cash / price)
+                .min(i64::from(*self.x.resale_room.get(&c).unwrap_or(&0)))
+        };
         let abroad = self.abroad(a, node);
         let home = self.p.continent[u(self.g.home[a])];
         // Apply the same rounded quote to every candidate when the paying reserve is short.
@@ -281,11 +297,15 @@ impl DetailedJob<'_> {
         }
         let mut proceeds = self.earn(a, node, units * price);
         if units <= 0 || proceeds <= 0 {
-            return;
+            return 0;
         }
         let buyer = Account::Group(dealer);
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
-        *self.x.resale_room.get_mut(&c).unwrap() -= units as i32;
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            bids.record_fill(units);
+        } else if let Some(room) = self.x.resale_room.get_mut(&c) {
+            *room -= units as i32;
+        }
         let merchant = Self::merchant(a);
         if abroad {
             let here = self.p.continent[u(node)];
@@ -370,6 +390,7 @@ impl DetailedJob<'_> {
         self.x.trip_stats[SOLD] += proceeds;
         self.claim_cover(a, purse, units, *carried, proceeds, abroad);
         self.book_sale(a, units, proceeds, carried);
+        units
     }
 
     /// A sale to traders outside the group's home nation is their import.

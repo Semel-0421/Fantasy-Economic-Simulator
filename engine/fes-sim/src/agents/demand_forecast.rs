@@ -8,17 +8,20 @@ use super::order_system::QUARTER_WEEKS;
 use super::orders::{DemandForecast, OrderTable};
 use super::production::lines::{find_nearest_market, output_cells, Lines};
 use super::purses::PurseState;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
 use crate::economy::pricing::luxury_share;
-use crate::economy::{CurrencyState, HouseholdState, MarketStore};
+use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::{NodeTable, WorldState};
+use crate::schedule::TierSchedule;
+use crate::stats::Account;
+use crate::world::{NodeTable, RoadDistances, WorldState};
 use fes_core::{Fx, IndustryTier};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{GoodDef, RecipeLine};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// C# `FinanceOrder.DemandForecast`.
 pub const ORDER: i32 = sim_order::LATE + 24;
@@ -438,5 +441,279 @@ impl DemandForecastSystem {
                 Fx::mul_int_raw(i64::from(input.quantity), planned);
         }
         line + lines.len()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RetailQueue {
+    pub room: i32,
+    pub units: i64,
+    pub ahead: i64,
+    pub taxed: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RetailPrice {
+    Anchor(i64),
+    Observed(i64),
+}
+
+/// Retail price input for the wholesale forecast. A zero demand observation
+/// leaves the market on its configured anchor and modeled household demand.
+pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> RetailPrice {
+    let markets = ctx.world.get::<MarketStore>();
+    if ctx.turn() > 0 && markets.weekly_demand[cell] > 0 {
+        return RetailPrice::Observed(i64::from(markets.price[cell]));
+    }
+    let nodes = ctx.services.get::<NodeTable>();
+    let good = markets.cell_good[cell] as usize;
+    let category = markets.good_category[good] as usize;
+    let flows = ctx.services.get::<MarketFlows>();
+    let index = ctx.world.get::<CurrencyState>().price_index[nodes.continent[node] as usize];
+    let mut value =
+        Fx::from_raw(flows.multipliers[flows.multiplier_index(node, category, 2)]) * index;
+    if markets.cell_specialty[cell] != 0 {
+        value = value * ctx.services.database.config.specialty_price_multiplier;
+    }
+    RetailPrice::Anchor(Fx::round_shift(
+        i64::from(markets.good_base_price[good]) * value.raw(),
+    ))
+}
+
+/// This week's consumption of household-owned title and remaining market order, in units.
+fn weekly_order(
+    world: &WorldState,
+    services: &Services,
+    node: usize,
+    cell: usize,
+    buyer: Account,
+) -> (i64, i64, i64) {
+    let markets = world.get::<MarketStore>();
+    let cash = world.get::<HouseholdCash>();
+    let price = markets.price[cell];
+    let config = &services.database.config;
+    let level = usize::from(services.get::<NodeTable>().level[node]);
+    let good = markets.cell_good[cell] as usize;
+    let population = world.get::<HouseholdState>();
+    let index = world.get::<CurrencyState>().price_index
+        [services.get::<NodeTable>().continent[node] as usize]
+        .raw();
+    let modifiers = services.get::<MarketFlows>();
+    let category = markets.good_category[good] as usize;
+    let demand_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 1)];
+    let value_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 2)];
+    let mut value = Fx::from_raw(value_mul) * Fx::from_raw(index);
+    if markets.cell_specialty[cell] != 0 {
+        value = value * config.specialty_price_multiplier;
+    }
+    let (base, anchor) = cell_base(
+        markets.good_base_demand[good],
+        markets.good_base_price[good],
+        config.level_demand_weight[level].raw(),
+        demand_mul,
+        value.raw(),
+    );
+    let weekly_income = Fx::mul_int_raw(
+        population.population[node],
+        population.income_per_head[node],
+    );
+    let wealth = cash.luxury_wealth_mul(
+        node,
+        weekly_income,
+        config.luxury_wealth_per_year.raw(),
+        config.luxury_wealth_cap.raw(),
+    );
+    let wish = weekly(
+        &DemandParams::from_config(config),
+        base,
+        price,
+        anchor,
+        luxury_share(config, &services.database.goods[good]).raw(),
+        population.necessity_weight(node, level, config).raw(),
+        (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
+    );
+    let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
+    let owned = i64::from(markets.owned_by(cell, buyer))
+        .min(wish.units - home)
+        .max(0);
+    let necessity = (wish.met - home - owned).max(0);
+    let luxury = (wish.units - home - owned - necessity).max(0);
+    let necessities = Fx::mul_int_raw(
+        necessity,
+        cash.necessity_budget_factor(
+            node,
+            config.household_budget_weeks,
+            config.household_alms_share.raw(),
+        ),
+    );
+    let luxuries = Fx::mul_int_raw(
+        luxury,
+        cash.luxury_budget_factor(node, config.household_budget_weeks),
+    );
+    let due = (necessities + luxuries).saturating_add(i64::from(cash.pending_units[cell]));
+    (
+        owned,
+        i64::from(MarketStore::clamp_to_non_negative_int(due)),
+        luxuries,
+    )
+}
+
+fn allocate_shelf(
+    shelf: &mut [crate::economy::markets::LotFill],
+    buyer: Account,
+    funded: i64,
+    owned: i64,
+) -> i64 {
+    let mut left = funded;
+    let mut home = owned;
+    for lot in shelf {
+        let available = if lot.owner == buyer {
+            &mut home
+        } else {
+            &mut left
+        };
+        let units = (*available).min(i64::from(lot.units));
+        *available -= units;
+        lot.units -= units as i32;
+    }
+    left
+}
+
+/// Allocate only this good's shelves and household wallets; each unit and coin can be used once.
+pub(crate) fn retail_queue_at(
+    world: &WorldState,
+    services: &Services,
+    schedule: &TierSchedule,
+    target: i32,
+    cell: usize,
+    turn: i32,
+) -> RetailQueue {
+    let markets = world.get::<MarketStore>();
+    let nodes = services.get::<NodeTable>();
+    let is_due = |level| schedule.is_due(level, turn);
+    if !is_due(nodes.level_of(target)) {
+        return RetailQueue::default();
+    }
+    let roads = services.get::<RoadDistances>();
+    let good = markets.cell_good[cell];
+    let mut descendants = Vec::new();
+    nodes.collect_subtree(target, &mut descendants);
+    // Villages may report directly to a region. Pricing serves all origins in node order.
+    descendants.sort_unstable();
+    let mut service = RetailService {
+        world,
+        nodes,
+        markets,
+        target,
+        cell,
+        shelves: BTreeMap::new(),
+        wallets: BTreeMap::new(),
+        room: 0,
+        units: 0,
+        taxed: 0,
+    };
+    let mut shorts = Vec::new();
+    // Mirror pricing's own-market pass before routing shortfalls to reachable ancestors.
+    for node in descendants {
+        if node != target && (!is_due(nodes.level_of(node)) || roads.cost(node, target).is_none()) {
+            continue;
+        }
+        let Some(own) = markets.try_find_cell(node as usize, good) else {
+            continue;
+        };
+        let payer = world.household_account_node(node);
+        let (owned, order, luxury) = weekly_order(
+            world,
+            services,
+            node as usize,
+            own,
+            Account::Households(payer),
+        );
+        let short = service.serve(own, payer, order, owned, luxury);
+        if short > 0 && node != target {
+            shorts.push((node, payer, short));
+        }
+    }
+    for (node, payer, mut short) in shorts {
+        let mut ancestor = nodes.parent[node as usize];
+        while short > 0 {
+            let at = if is_due(nodes.level_of(ancestor)) && roads.cost(node, ancestor).is_some() {
+                markets.try_find_cell(ancestor as usize, good)
+            } else {
+                None
+            };
+            if let Some(at) = at {
+                short = service.serve(at, payer, short, 0, 0);
+            }
+            if ancestor == target {
+                break;
+            }
+            ancestor = nodes.parent[ancestor as usize];
+        }
+    }
+
+    service.finish()
+}
+
+struct RetailService<'a> {
+    world: &'a WorldState,
+    nodes: &'a NodeTable,
+    markets: &'a MarketStore,
+    target: i32,
+    cell: usize,
+    shelves: BTreeMap<usize, Vec<crate::economy::markets::LotFill>>,
+    wallets: BTreeMap<i32, i64>,
+    room: i64,
+    units: i64,
+    taxed: i64,
+}
+
+impl RetailService<'_> {
+    fn serve(&mut self, at: usize, payer: i32, want: i64, owned: i64, luxury: i64) -> i64 {
+        let price = i64::from(self.markets.price[at]);
+        if price <= 0 {
+            return want;
+        }
+        let buyer = Account::Households(payer);
+        let currency = self.nodes.continent[self.target as usize];
+        let shelf = self.shelves.entry(at).or_insert_with(|| {
+            self.markets
+                .quote_owned_where(at, Account::Genesis, i32::MAX, |owner| {
+                    self.nodes.continent[owner.node(self.world) as usize] == currency
+                })
+        });
+        let wallet = self
+            .wallets
+            .entry(payer)
+            .or_insert_with(|| self.world.get::<HouseholdCash>().cash[payer as usize].max(0));
+        let funded = want.min(*wallet / price);
+        let mut left = allocate_shelf(shelf, buyer, funded, owned);
+        if at == self.cell {
+            self.units += funded;
+            if payer == self.target {
+                self.taxed += (funded - (want - luxury)).max(0);
+            }
+            self.room += left;
+            left = 0;
+        }
+        let taken = funded - left;
+        *wallet -= price * taken;
+        want - taken
+    }
+
+    fn finish(self) -> RetailQueue {
+        let shelf_left = self
+            .shelves
+            .get(&self.cell)
+            .into_iter()
+            .flatten()
+            .map(|lot| i64::from(lot.units))
+            .sum::<i64>();
+        RetailQueue {
+            room: MarketStore::clamp_to_non_negative_int(self.room),
+            units: self.units,
+            ahead: self.units - self.room + shelf_left,
+            taxed: self.taxed,
+        }
     }
 }

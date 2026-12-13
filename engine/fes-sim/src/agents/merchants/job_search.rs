@@ -241,14 +241,12 @@ impl DetailedJob<'_> {
         if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
             return;
         }
-        // A node nobody told the group about is judged at the anchor price.
-        let there = if !self.r.rumors || search.memory.knows(to) || self.p.core_strength[u(to)] > 0
-        {
-            self.earn(a, to, self.offer_at(to_cell))
-        } else {
+        let mut direct = self.sale_unit_price(a, to, to_cell);
+        if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
             let base = i64::from(self.p.good_base_price[u(offer.good)]);
-            Fx::round_shift(base.wrapping_mul(search.index_raw))
-        };
+            direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
+        }
+        let there = self.earn(a, to, direct.max(self.offer_at(to_cell)));
         let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search) else {
             return;
         };
@@ -510,7 +508,7 @@ impl DetailedJob<'_> {
             }
             let cell = self.find_cell(next, good);
             let here = if cell >= 0 {
-                self.earn(a, next, self.offer_at(cell))
+                self.earn(a, next, self.sale_unit_price(a, next, cell))
             } else {
                 0
             };

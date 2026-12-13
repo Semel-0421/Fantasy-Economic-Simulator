@@ -284,50 +284,53 @@ fn player_resale_is_capped_by_the_local_wholesalers_cash() {
         10
     );
 
-    // Three bids at 99, one coin short of funding the fourth.
+    // Three units at 99 and the fourth at 98 spend all 395 coins.
     let world = &mut sim.context_mut().world;
     assert_eq!(
         transfer(world, counterparty, buyer, 395, TransferKind::Transfer),
         395
     );
-    let (cash_count, goods_count) = assert_three_unit_preview(&mut sim, &sale);
-
-    sale.apply(sim.context_mut());
-    assert_eq!(local_coins(&sim), 297);
-    let world = sim.world();
-    assert_eq!(world.get::<GroupTable>().cash[local as usize], 98);
-    assert_eq!(world.get::<CargoTable>().quantity_of(PLAYER_CART, bread), 7);
-    assert_eq!(world.get::<MarketStore>().owned_by(cell, buyer), 3);
-    let [payment] = &world.journal.records()[cash_count..] else {
-        panic!("expected one payment from the wholesaler");
-    };
-    assert_eq!(
-        (payment.payer, payment.payee, payment.amount, payment.kind),
-        (buyer, player, 297, TransferKind::Purchase)
-    );
-    let [lot] = &world.journal.goods()[goods_count..] else {
-        panic!("expected one transfer of title to the wholesaler");
-    };
-    assert_eq!(
-        (lot.seller, lot.buyer, lot.good, lot.qty, lot.value),
-        (player, buyer, bread, 3, 297)
-    );
-    assert_conserved(&sim, "partial player sale");
-}
-
-fn assert_three_unit_preview(sim: &mut Simulation, sale: &SellGoods) -> (usize, usize) {
     let saved = sim.save();
     let cash_records = sim.world().journal.records().to_vec();
     let goods = sim.world().journal.goods().to_vec();
-    let preview = sim.preview_queued(sale);
+    let preview = sim.preview_queued(&sale);
     assert_eq!(preview.error, None);
-    assert_eq!(preview.purse.coins[local_continent(sim)], 297);
-    assert!(preview.cargo.cart.contains(&(sale.good, 7)));
+    assert_eq!(preview.purse.coins[local_continent(&sim)], 395);
+    assert!(preview.cargo.cart.contains(&(bread, 6)));
     assert_eq!(sim.save(), saved);
     assert_eq!(sim.world().journal.records(), cash_records);
     assert_eq!(sim.world().journal.goods(), goods);
 
-    (cash_records.len(), goods.len())
+    sale.apply(sim.context_mut());
+    assert_eq!(
+        local_coins(&sim),
+        preview.purse.coins[local_continent(&sim)]
+    );
+    let world = sim.world();
+    assert_eq!(world.get::<GroupTable>().cash[local as usize], 0);
+    let remaining = world.get::<CargoTable>().quantity_of(PLAYER_CART, bread);
+    assert!(preview.cargo.cart.contains(&(bread, remaining)));
+    assert_eq!(world.get::<MarketStore>().owned_by(cell, buyer), 4);
+
+    let payments = &world.journal.records()[cash_records.len()..];
+    let titles = &world.journal.goods()[goods.len()..];
+    let expected_legs = [(3, 297), (1, 98)];
+    assert_eq!(payments.len(), expected_legs.len());
+    assert_eq!(titles.len(), expected_legs.len());
+    let mut dealer_cash = 395;
+    for ((payment, lot), (units, amount)) in payments.iter().zip(titles).zip(expected_legs) {
+        assert_eq!(
+            (payment.payer, payment.payee, payment.amount, payment.kind),
+            (buyer, player, amount, TransferKind::Purchase)
+        );
+        assert_eq!(
+            (lot.seller, lot.buyer, lot.good, lot.qty, lot.value),
+            (player, buyer, bread, units, amount)
+        );
+        dealer_cash -= payment.amount;
+        assert!(dealer_cash >= 0);
+    }
+    assert_conserved(&sim, "partial player sale");
 }
 
 fn buy_then_empty_dealer(sim: &mut Simulation, city: i32, bread: i32) -> (i32, usize) {

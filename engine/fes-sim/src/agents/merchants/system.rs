@@ -131,47 +131,7 @@ impl MerchantSystem {
         self.prepare_scratch(ctx);
         refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
         self.caches.refresh_insurers(ctx);
-        self.scratch.resale_room.clear();
-        let agents = ctx.world.get::<AgentTable>();
-        let cargo = ctx.world.get::<crate::agents::CargoTable>();
-        let markets = ctx.world.get::<MarketStore>();
-        for (r, &holder) in cargo.holder.iter().enumerate() {
-            let a = holder.wrapping_sub(MERCHANT_HOLDER_BASE) as usize;
-            if a >= agents.count()
-                || cargo.quantity[r] <= 0
-                || agents.mode[a] != crate::agents::facilities::MODE_AUTOMATED
-                || (agents.destination[a] >= 0 && agents.arrival_turn[a] > ctx.turn())
-            {
-                continue;
-            }
-            let node = if agents.destination[a] >= 0 {
-                agents.destination[a]
-            } else {
-                agents.node[a]
-            };
-            let dealer = self.caches.dealer[node as usize];
-            if dealer < 0 {
-                continue;
-            }
-            let detail = &ctx.services.get::<LodState>().detail;
-            if agents.destination[a] < 0
-                && detail[node as usize] != fes_core::SimDetail::Detailed as u8
-                && detail[agents.home[a] as usize] != fes_core::SimDetail::Detailed as u8
-                && ctx
-                    .world
-                    .get::<crate::agents::requests::RequestBoard>()
-                    .lot_of(a as i32)
-                    .is_none()
-            {
-                continue;
-            }
-            if let Some(cell) = markets.try_find_cell(node as usize, cargo.good[r]) {
-                self.scratch
-                    .resale_room
-                    .entry(cell)
-                    .or_insert_with(|| crate::commands::trade::resale_room(ctx, node, cell));
-            }
-        }
+        self.prepare_wholesale_bids(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
         let rules = job_rules(ctx);
         {
@@ -239,6 +199,30 @@ impl Caches {
 }
 
 impl MerchantSystem {
+    fn prepare_wholesale_bids(&mut self, ctx: &SimContext) {
+        use crate::economy::markets::WholesaleBids;
+
+        self.scratch.resale_room.clear();
+        self.scratch.wholesale_bids.clear();
+        if ctx.services.database.config.lod_mode == 2 {
+            return;
+        }
+        let groups = ctx.world.get::<GroupTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        for (node, &dealer) in self.caches.dealer.iter().enumerate() {
+            if dealer < 0 || groups.cash[dealer as usize] <= 0 {
+                continue;
+            }
+            let start = markets.market_cell_start[node] as usize;
+            let end = start + markets.market_cell_count[node] as usize;
+            self.scratch
+                .wholesale_bids
+                .extend((start..end).filter_map(|cell| {
+                    WholesaleBids::at(ctx, node as i32, cell, dealer).map(|bids| (cell, bids))
+                }));
+        }
+    }
+
     fn prepare_scratch(&mut self, ctx: &SimContext) {
         let db = &ctx.services.database;
         let nodes = ctx.services.get::<NodeTable>().count();

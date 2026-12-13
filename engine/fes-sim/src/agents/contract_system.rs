@@ -14,7 +14,7 @@ use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::pricing::demand::DemandParams;
 use crate::economy::settlement::{
-    acquisition_basis, record_shelf_sale, settle_market_purchase, take_purchase,
+    acquisition_basis, funded_units, record_shelf_sale, settle_market_purchase, take_purchase,
 };
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
@@ -383,6 +383,7 @@ struct Terms {
     quantity: i32,
     unit: i64,
     term: i32,
+    deposit: i64,
 }
 
 struct Signer<'a> {
@@ -493,16 +494,11 @@ impl Signer<'_> {
                 .insert(refuse_key(route.from_cell, route.to_cell));
             return true;
         };
-        let deposit = self
-            .db
-            .config
-            .contract_deposit_share
-            .mul_int(i64::from(t.quantity) * t.unit * i64::from(t.term));
         let deposit = transfer(
             self.world,
             account(buyer),
             account(seller),
-            deposit,
+            t.deposit,
             TransferKind::Deposit,
         );
         self.contracted
@@ -689,10 +685,10 @@ impl Signer<'_> {
             .max(sell - discount.mul_int(sell));
         let weekly = i64::from(quantity) * unit;
         let held = cash(self.world, buyer);
-        let afford = held.max(0) / config.contract_deposit_share.mul_int(weekly).max(1);
-        let term = i64::from(stock / quantity)
-            .min(afford)
-            .min(i64::from(config.contract_max_weeks)) as i32;
+        let max_term = i64::from((stock / quantity).min(config.contract_max_weeks));
+        // Signing debits the deposit rounded once for the entire term.
+        let deposit = |weeks| config.contract_deposit_share.mul_int(weekly * weeks);
+        let term = funded_units(max_term, |weeks| deposit(weeks) <= held) as i32;
         let ok = unit < sell
             && term >= config.contract_min_weeks
             && held >= weekly * i64::from(config.contract_credit_weeks);
@@ -701,6 +697,7 @@ impl Signer<'_> {
             quantity,
             unit,
             term,
+            deposit: deposit(i64::from(term)),
         })
     }
 

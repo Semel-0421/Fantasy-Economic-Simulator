@@ -1,8 +1,14 @@
 //! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–10)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
+use crate::agents::demand_forecast::{retail_queue_at, wholesale_retail, RetailPrice, RetailQueue};
+use crate::agents::groups::KIND_WHOLESALER;
+use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
+use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
+use crate::agents::{ContractTable, GroupTable};
 use crate::stats::Account;
-use crate::world::{Component, NodeTable};
+use crate::world::{Component, NodeBanks, NodeTable};
+use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -64,6 +70,330 @@ pub struct MarketStore {
 /// Callers still check unfilled retail demand, carrying capacity and spendable dealer cash.
 pub fn dealer_offer(retail: i32) -> i32 {
     retail.saturating_sub(1).max(0)
+}
+
+/// One price band of the marginal schedule, in local whole coins.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct WholesaleFill {
+    pub units: i64,
+    pub price: i64,
+}
+
+/// A dealer's precomputed sale prices by cumulative marginal quantity. Only
+/// actual fills advance the schedule. Current cash and shelf space can lower
+/// the executable quantity or cash bid without recomputing the forecast.
+#[derive(Clone, Debug)]
+pub(crate) struct WholesaleBids {
+    pub dealer: i32,
+    room: i32,
+    bands: Vec<WholesaleBand>,
+    filled: i64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WholesaleBand {
+    end: i64,
+    price: i64,
+}
+
+struct WholesaleProjection {
+    queue: RetailQueue,
+    retail: RetailPrice,
+    funded_sales: i64,
+    intake_price: i64,
+    next_clearance: i32,
+    period: i32,
+    turn: i32,
+    storage_permille: i32,
+    decay_permille: i32,
+    decay_cover: i64,
+    luxury_rate_raw: i64,
+    initial_rate: i32,
+    rates: Vec<NationalTaxRate>,
+    capacity: i64,
+}
+
+impl WholesaleBids {
+    pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
+        let markets = ctx.world.get::<MarketStore>();
+        let intake_price = i64::from(markets.price[cell]);
+        if intake_price <= 1 || markets.consign_room(cell) <= 0 {
+            return None;
+        }
+        let nodes = ctx.services.get::<NodeTable>();
+        let cadence = ctx.schedule.cadence(nodes.level_of(node));
+        let turn = ctx.turn();
+        let next_clearance = (-(i64::from(turn) + i64::from(cadence.offset)))
+            .rem_euclid(i64::from(cadence.period)) as i32;
+        let queue = retail_queue_at(
+            &ctx.world,
+            &ctx.services,
+            &ctx.schedule,
+            node,
+            cell,
+            turn.saturating_add(next_clearance),
+        );
+        if queue.units <= 0 {
+            return None;
+        }
+        let retail = wholesale_retail(ctx, node as usize, cell);
+        let config = &ctx.services.database.config;
+        let good = markets.cell_good[cell] as usize;
+        let groups = ctx.world.get::<GroupTable>();
+        let own_shelf = (0..groups.count())
+            .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
+            == Some(dealer as usize);
+        let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
+        let observed_units = i64::from(markets.weekly_demand[cell]) * i64::from(cadence.period);
+        let funded_sales = match retail {
+            RetailPrice::Anchor(_) => queue.units,
+            RetailPrice::Observed(_) => queue.units.min(observed_units),
+        };
+        Some(
+            WholesaleProjection {
+                funded_sales,
+                queue,
+                retail,
+                intake_price,
+                next_clearance,
+                period: cadence.period,
+                turn,
+                storage_permille: if own_shelf {
+                    0
+                } else {
+                    markets.storage_permille_per_week
+                },
+                decay_permille: config.market_decay_permille
+                    * i32::from(markets.good_raw[good] == 1),
+                decay_cover: i64::from(config.market_decay_cover_weeks),
+                luxury_rate_raw: config.luxury_tax.raw(),
+                initial_rate,
+                rates,
+                capacity: i64::from(markets.consign_room(cell)),
+            }
+            .schedule(dealer),
+        )
+    }
+
+    pub(crate) fn ready_room(&self) -> i32 {
+        self.room
+    }
+
+    pub(crate) fn record_fill(&mut self, units: i64) {
+        self.filled += units;
+    }
+
+    pub(crate) fn quote(&self, units: i64, cash: i64) -> WholesaleFill {
+        self.quote_after(0, units, cash)
+    }
+
+    pub(crate) fn proceeds(&self, mut ahead: i64, mut units: i64, mut cash: i64) -> i64 {
+        let mut value = 0;
+        while units > 0 && cash > 0 {
+            let band = self.quote_after(ahead, units, cash);
+            if band.units <= 0 {
+                break;
+            }
+            let cost = band.units * band.price;
+            value += cost;
+            cash -= cost;
+            units -= band.units;
+            ahead += band.units;
+        }
+        value
+    }
+
+    fn quote_after(&self, prior: i64, units: i64, cash: i64) -> WholesaleFill {
+        let offered = prior + self.filled;
+        let band = self.bands.partition_point(|band| band.end <= offered);
+        let Some(band) = self.bands.get(band) else {
+            return WholesaleFill::default();
+        };
+        let price = band.price.min(cash);
+        if units <= 0 || price <= 0 {
+            return WholesaleFill::default();
+        }
+        WholesaleFill {
+            units: units.min(band.end - offered).min(cash / price),
+            price,
+        }
+    }
+}
+
+impl WholesaleProjection {
+    fn schedule(self, dealer: i32) -> WholesaleBids {
+        let cap = self.queue.units.min(self.capacity);
+        let mut bands: Vec<WholesaleBand> = Vec::new();
+        let mut filled = 0;
+        while filled < cap {
+            let next = self.price_band(filled);
+            if next.units <= 0 {
+                break;
+            }
+            filled = (filled + next.units).min(cap);
+            match bands.last_mut() {
+                Some(last) if last.price == next.price => last.end = filled,
+                _ => bands.push(WholesaleBand {
+                    end: filled,
+                    price: next.price,
+                }),
+            }
+        }
+        WholesaleBids {
+            dealer,
+            room: if self.next_clearance == 0 {
+                self.queue.room
+            } else {
+                0
+            },
+            bands,
+            filled: 0,
+        }
+    }
+
+    fn price_band(&self, offered: i64) -> WholesaleFill {
+        let in_line = self.queue.ahead + offered;
+        let weeks =
+            i64::from(self.next_clearance) + (in_line / self.funded_sales) * i64::from(self.period);
+        let cover = (self.funded_sales / i64::from(self.period)).max(1) * self.decay_cover;
+        let decay = if in_line >= cover {
+            (i64::from(self.decay_permille) * weeks).min(1_000)
+        } else {
+            0
+        };
+        let retail = match self.retail {
+            RetailPrice::Anchor(price) | RetailPrice::Observed(price) => price,
+        }
+        .clamp(0, i64::from(i32::MAX));
+        let gross = i128::from(retail) * i128::from(Fx::ONE_RAW);
+        let revenue = gross * i128::from(1_000 - decay) / 1_000;
+        let luxury = revenue * i128::from(self.luxury_rate_raw) * i128::from(self.queue.taxed)
+            / (i128::from(Fx::ONE_RAW) * i128::from(self.queue.units));
+        let storage = i128::from(self.intake_price)
+            * i128::from(Fx::ONE_RAW)
+            * i128::from(self.storage_permille)
+            * i128::from(weeks)
+            / 1_000;
+        let sale_turn = i64::from(self.turn) + weeks;
+        let effective = self
+            .rates
+            .partition_point(|rate| i64::from(rate.effective_turn) <= sale_turn);
+        let rate_permille = self.rates[..effective]
+            .last()
+            .map_or(self.initial_rate, |rate| rate.rate_permille);
+        // The delivered wholesale purchase requires only local cash. The dealer
+        // has no firm alternative purchase order on these funds at this shelf.
+        let price = marginal_bid(
+            WholesaleMargin {
+                revenue: TaxAmount::from_raw(revenue),
+                operating_costs: TaxAmount::from_raw(luxury + storage),
+                rate_permille,
+            },
+            retail,
+            weeks.min(i64::from(i32::MAX)) as i32,
+            &[],
+        );
+        if price <= 0 {
+            return WholesaleFill::default();
+        }
+        if self.storage_permille == 0 && self.decay_permille == 0 && self.rates.is_empty() {
+            return WholesaleFill {
+                units: self.queue.units,
+                price,
+            };
+        }
+        let mut band = self.funded_sales - in_line % self.funded_sales;
+        if self.decay_permille > 0 && in_line < cover {
+            band = band.min(cover - in_line);
+        }
+        WholesaleFill { units: band, price }
+    }
+}
+
+fn wholesale_tax_rates(ctx: &SimContext, dealer: i32) -> (i32, Vec<NationalTaxRate>) {
+    let turn = ctx.turn();
+    if quarterly_taxpayer(&ctx.world, Account::Group(dealer), turn).is_none() {
+        return (0, Vec::new());
+    }
+    let contracts = ctx.world.get::<ContractTable>();
+    let groups = ctx.world.get::<GroupTable>();
+    let hq = contracts
+        .intermediation
+        .groups
+        .get(&dealer)
+        .map_or(groups.node[dealer as usize], |metadata| {
+            metadata.headquarters
+        });
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, hq);
+    if nation < 0 {
+        return (0, Vec::new());
+    }
+    let rates = contracts
+        .company_tax
+        .national_rates()
+        .get(&nation)
+        .into_iter()
+        .flatten()
+        .copied()
+        .take_while(|rate| rate.announced_turn <= turn)
+        .collect();
+    let initial = ctx.services.database.config.tax_company.mul_int(1_000) as i32;
+    (initial, rates)
+}
+
+#[cfg(test)]
+mod wholesale_tests {
+    use super::*;
+
+    fn queued_sale() -> WholesaleProjection {
+        WholesaleProjection {
+            funded_sales: 2,
+            queue: RetailQueue {
+                room: 0,
+                units: 2,
+                ahead: 1,
+                taxed: 0,
+            },
+            retail: RetailPrice::Anchor(10),
+            intake_price: 10,
+            next_clearance: 1,
+            period: 1,
+            turn: 0,
+            storage_permille: 0,
+            decay_permille: 0,
+            decay_cover: 0,
+            luxury_rate_raw: 0,
+            initial_rate: 0,
+            rates: Vec::new(),
+            capacity: 2,
+        }
+    }
+
+    #[test]
+    fn storage_lowers_the_bid_for_each_additional_week() {
+        assert_eq!(queued_sale().schedule(0).proceeds(0, 2, 100), 18);
+        let mut projection = queued_sale();
+        projection.storage_permille = 100;
+        let mut sale = projection.schedule(0);
+        let first = sale.quote(2, 100);
+        assert_eq!((first.units, first.price), (1, 8));
+        sale.record_fill(first.units);
+        let next = sale.quote(1, 100);
+        assert_eq!((next.units, next.price), (1, 7));
+    }
+
+    #[test]
+    fn spoilage_reduces_retail_revenue_for_the_unit_above_cover() {
+        let mut projection = queued_sale();
+        projection.decay_permille = 200;
+        projection.decay_cover = 1;
+        let mut sale = projection.schedule(0);
+        let first = sale.quote(2, 100);
+        assert_eq!((first.units, first.price), (1, 9));
+        sale.record_fill(first.units);
+        assert_eq!(sale.quote(1, 100).price, 5);
+    }
 }
 
 impl MarketStore {

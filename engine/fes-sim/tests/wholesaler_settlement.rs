@@ -266,7 +266,9 @@ fn foreign_trade_requires_local_reserves_and_separately_pays_exchange_fee() {
 
 #[test]
 fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
-    for (opening, units, closing) in [(20, 2, 22), (8, 1, 9)] {
+    // With no observations, the anchor of 10 yields bids of 9 + 9 for
+    // two units. The dealer with 8 coins can fund one unit at 8.
+    for (opening, units, purchase) in [(20, 2, 18), (8, 1, 8)] {
         let mut sim = build_sample(&["markets.trader_spread_permille,200"]);
         let node = sim
             .context()
@@ -303,24 +305,30 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
         markets.good_base_price[good as usize] = 10;
         markets.good_base_demand[good as usize] = 100;
         SellGoods { good, quantity: 2 }.apply(ctx);
-        assert_eq!(cash(&sim, dealer), opening - 8 * i64::from(units));
+        assert_eq!(cash(&sim, dealer), opening - purchase);
+        assert_eq!(
+            sim.world()
+                .get::<CargoTable>()
+                .quantity_of(PLAYER_CART, good),
+            2 - units
+        );
         assert_eq!(
             sim.world().get::<MarketStore>().owned_by(cell, dealer),
             units
         );
         let ctx = sim.context_mut();
-        ctx.world.get_mut::<MarketStore>().price[cell] = 10;
+        ctx.world.get_mut::<MarketStore>().price[cell] = 11;
         let resale = clear_market_order(
             ctx,
             MarketOrder {
                 buyer: household,
                 cell,
                 units,
-                limit: 10,
+                limit: 11,
             },
         )
         .unwrap();
-        assert_eq!(resale.gross, 10 * i64::from(units));
+        assert_eq!(resale.gross, 11 * i64::from(units));
         assert_eq!(
             transfer(
                 &mut ctx.world,
@@ -331,7 +339,9 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
             ),
             i64::from(units)
         );
-        assert_eq!(cash(&sim, dealer), closing);
+        let net_margin = resale.gross - purchase - i64::from(units);
+        assert!(net_margin > 0);
+        assert_eq!(cash(&sim, dealer), opening + net_margin);
         assert_eq!(sim.world().get::<MarketStore>().owned_by(cell, dealer), 0);
     }
 }

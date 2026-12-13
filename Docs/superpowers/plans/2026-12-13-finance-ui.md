@@ -231,7 +231,7 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
 - Create: `web/src/ui/money_card.ts`, `web/tests/ui/money_card.test.ts`, `web/tests/fixtures/coinage.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
-- Consumes: 4b's `CoinageView`: per continent `path_target`, `coin_supply`, `gap` (target − supply), `issued`; per nation `nation`, `continent`, `bullion_gold`, `bullion_silver`, `minted_coins`, and the deposit and mined figures.
+- Consumes: 4b's `CoinageView`: per continent `path_target`, `coin_supply`, `gap` (target − supply), `issued`; per nation `nation`, `continent`, `bullion_solith`, `bullion_argen`, `bullion_target`, `struck_solith`, `struck_argen`, `minted_coins`.
 - Produces: the wasm view `coinage`; `viewSchemas.coinage`; `moneyCard` as in Shared names; pure functions `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
 
 - [ ] **Step 1: Failing tests** in `money_card.test.ts`:
@@ -239,7 +239,7 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
   - `supply under the path has no warning line`: `overPathLine` is `null` when `gap` is 0 or more
   - `supply over the path says so`: `gap` −420,000 gives `"Supply is 420,000 over the path. No standard coin is minted until it is back under."`
   - `rows are the nations of the player's continent only`
-  - `a row shows gold and silver bullion and the coins minted at the last mint`
+  - `a row shows solith and argen bullion and the coins minted at the last mint`
   - `a missing view says so`: with `coinage === null` the card's text is `"Money figures are not available in this save."`
 - [ ] **Step 2:** Run them and `tests/types.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** The bridge as in Task 1 (view name, fixture, schema). The card: heading with the continent's name, the supply bar with the path target marked, `supplyLine`, `overPathLine` in the warning colour with its words, and the nation table. `main.ts` fetches `coinage`; an "Unknown view" error becomes `null`.

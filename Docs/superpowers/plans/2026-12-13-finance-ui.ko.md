@@ -233,7 +233,7 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 - 생성: `web/src/ui/money_card.ts`, `web/tests/ui/money_card.test.ts`, `web/tests/fixtures/coinage.json`(`web_fixtures.rs`가 쓴다)
 
 **인터페이스:**
-- 사용: 4b의 `CoinageView`: 대륙마다 `path_target`, `coin_supply`, `gap`(목표 − 공급), `issued`; 국가마다 `nation`, `continent`, `bullion_gold`, `bullion_silver`, `minted_coins`, 그리고 매장량과 채굴 수치.
+- 사용: 4b의 `CoinageView`: 대륙마다 `path_target`, `coin_supply`, `gap`(목표 − 공급), `issued`; 국가마다 `nation`, `continent`, `bullion_solith`, `bullion_argen`, `bullion_target`, `struck_solith`, `struck_argen`, `minted_coins`.
 - 산출: wasm 조회 `coinage`; `viewSchemas.coinage`; 공유 이름에 있는 `moneyCard`; 순수 함수 `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
 
 - [ ] **1단계: 실패하는 테스트.** `money_card.test.ts`에:
@@ -241,7 +241,7 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
   - `supply under the path has no warning line`: `gap`이 0 이상이면 `overPathLine`은 `null`이다
   - `supply over the path says so`: `gap`이 −420,000이면 `"Supply is 420,000 over the path. No standard coin is minted until it is back under."`
   - `rows are the nations of the player's continent only`
-  - `a row shows gold and silver bullion and the coins minted at the last mint`
+  - `a row shows solith and argen bullion and the coins minted at the last mint`
   - `a missing view says so`: `coinage === null`이면 카드의 텍스트는 `"Money figures are not available in this save."`이다
 - [ ] **2단계:** 실행하고 `tests/types.test.ts`도 실행한다. 기대: FAIL.
 - [ ] **3단계: 구현.** 작업 1처럼 연결한다(조회 이름, 픽스처, 스키마). 카드: 대륙 이름이 있는 제목, 경로 목표를 표시한 공급 막대, `supplyLine`, 경고 색에 문구를 단 `overPathLine`, 국가 표. `main.ts`는 `coinage`를 가져온다. "Unknown view" 오류는 `null`이 된다.

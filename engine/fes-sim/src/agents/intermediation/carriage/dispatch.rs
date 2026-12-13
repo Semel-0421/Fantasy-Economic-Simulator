@@ -50,6 +50,15 @@ pub fn sign_aggregate(ctx: &mut SimContext, order: DetailedOrder) -> Result<i32,
     sign(ctx, order, true)
 }
 
+pub(super) fn screen_order(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+) -> Result<(i32, i32), SimError> {
+    let signing = preflight(ctx, order, aggregate)?;
+    Ok((signing.deadline, signing.currency))
+}
+
 fn sign(ctx: &mut SimContext, order: DetailedOrder, aggregate: bool) -> Result<i32, SimError> {
     let signing = preflight(ctx, &order, aggregate)?;
     let table = ctx.world.get_mut::<ContractTable>();

@@ -208,6 +208,10 @@ fn part6(c: &mut SimulationConfig) {
     c.contract_base_discount = Fx::from_permille(50);
     c.contract_discount_per_unit = Fx::from_permille(1);
     c.contract_max_discount = Fx::from_permille(250);
+    c.carriage_allowance_permille = 50;
+    c.carriage_replacement_weeks = 4;
+    c.carriage_weekly_penalty_permille = 15;
+    c.carriage_deadline_margin_weeks = 1;
     c.strategic_subsidy_share = Fx::ZERO;
     c.merchant_join_share = Fx::ZERO;
     c.merchant_member_fee = Fx::from_permille(50);

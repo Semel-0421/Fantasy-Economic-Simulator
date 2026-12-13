@@ -10,7 +10,7 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
 use crate::stats::Account;
 use crate::world::{RoadDistances, RouteTable};
-use fes_core::{DetRandom, Fx, SimDetail};
+use fes_core::{DetRandom, SimDetail};
 
 /// Index of `TripStats[8]`, the coins from sales, which `MustAct` compares before and after `Act`.
 pub const SOLD: usize = 8;
@@ -521,11 +521,11 @@ impl DetailedJob<'_> {
 
     pub(super) fn upkeep(&self, a: usize) -> i64 {
         let level = self.g.levels[usize::from(self.g.scale[a])].upkeep;
-        let traited = Fx::mul_int_raw(
+        crate::agents::intermediation::carriage::vehicle_upkeep(
             level,
             self.g.traits.upkeep_raw[usize::from(self.g.trait_id[a])],
-        );
-        Fx::mul_int_raw(traited, self.g.vehicle_cost[usize::from(self.g.vehicle[a])])
+            self.g.vehicle_cost[usize::from(self.g.vehicle[a])],
+        )
     }
 
     /// The home's ancestor at the personality's level, or the home itself above that level.

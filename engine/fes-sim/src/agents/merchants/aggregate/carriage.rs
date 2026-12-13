@@ -1,6 +1,6 @@
 //! Contracted aggregate dispatches use a saved shipment clock and the common carriage settlement.
 use crate::agents::cargo::merchant_holder;
-use crate::agents::intermediation::carriage::AggregateRoute;
+use crate::agents::intermediation::carriage::{expected_raid_loss, AggregateRoute};
 use crate::agents::intermediation::{Loss, LossCause, SettlementStatus, Shipment};
 use crate::agents::merchants::flow_job::road_loss_raw;
 use crate::agents::merchants::job::{u, DetailedJob};
@@ -318,7 +318,7 @@ impl DetailedJob<'_> {
         let index = self
             .cargo_at(key)
             .expect("contracted stock is ready to load");
-        let lost = expected_loss(load.units, rates.iter().copied());
+        let lost = expected_raid_loss(load.units, rates.iter().copied());
         let lost_lots = self.s.cargo_basis.take_carriage(
             key,
             &mut self.s.cargo_quantity[index],
@@ -442,29 +442,6 @@ impl DetailedJob<'_> {
     }
 }
 
-fn expected_loss(units: i32, rates: impl IntoIterator<Item = i64>) -> i32 {
-    // Multiply in base 2^16 so even a long path retains the full fractional product.
-    let scale = Fx::ONE_RAW as u64;
-    let quantity = u64::try_from(units).expect("nonnegative shipment units");
-    let mut product = vec![quantity % scale, quantity / scale];
-    for rate in rates {
-        let surviving = (Fx::ONE_RAW - rate.clamp(0, Fx::ONE_RAW)) as u64;
-        let mut carry = 0;
-        for digit in &mut product {
-            let value = *digit * surviving + carry;
-            *digit = value % scale;
-            carry = value / scale;
-        }
-        product.push(carry);
-    }
-    let (fractional, whole) = product.split_last_chunk::<2>().unwrap();
-    let rounded_up = fractional.split_last().is_some_and(|(&top, lower)| {
-        top > scale / 2 || top == scale / 2 && lower.iter().any(|&digit| digit != 0)
-    });
-    // Half a surviving unit rounds down, which rounds half a lost unit away from zero.
-    units - (whole[0] + whole[1] * scale + u64::from(rounded_up)) as i32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,7 +451,7 @@ mod tests {
         let raw = Fx::from_permille(200).raw();
         for units in [1, 2, 3, 5, 100, i32::MAX] {
             assert_eq!(
-                expected_loss(units, [raw]),
+                expected_raid_loss(units, [raw]),
                 Fx::mul_int_raw(i64::from(units), raw) as i32
             );
         }
@@ -483,7 +460,7 @@ mod tests {
     #[test]
     fn independent_roads_apply_one_loss_to_the_shipment() {
         let rates = [200, 300].map(|rate| Fx::from_permille(rate).raw());
-        assert_eq!(expected_loss(100, rates), 44);
-        assert_eq!(expected_loss(2, rates), 1);
+        assert_eq!(expected_raid_loss(100, rates), 44);
+        assert_eq!(expected_raid_loss(2, rates), 1);
     }
 }

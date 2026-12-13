@@ -1,4 +1,5 @@
 //! Phases, systems and the turn pipeline (C# `Core/Pipeline.cs`).
+use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::{hiring::Conversion, tax::settle_weekly_company_tax};
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -221,6 +222,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.dispatch_events()?;
     }
     crate::stats::news::finish_week(ctx);
+    utilisation::finish_quarter(ctx);
     ctx.clock_mut().advance();
     Ok(())
 }

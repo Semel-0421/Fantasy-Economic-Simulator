@@ -103,6 +103,11 @@ merchants.join_permille,300
 # Strategic grants and take-or-pay supply contracts (DEC-087).
 state.strategic_subsidy_permille,200
 contract.per_nation,8
+# Plan 3 V47 carriage terms (U-4).
+carriage.allowance_permille,50
+carriage.replacement_weeks,4
+carriage.weekly_penalty_permille,15
+carriage.deadline_margin_weeks,1
 # Food grades: dearer and scarcer at the top (DEC-090).
 food.low.price_permille,700
 food.mid.price_permille,1000

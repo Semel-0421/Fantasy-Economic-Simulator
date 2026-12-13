@@ -5,11 +5,36 @@ use crate::agents::cargo::{CargoCapacity, CargoLot};
 use crate::agents::ContractTable;
 use crate::stats::Account;
 use crate::world::{RoadDistances, RouteTable};
+use fes_core::Fx;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub mod dispatch;
+mod quote;
 pub mod settlement;
+pub mod utilisation;
+pub use quote::*;
+
+pub(crate) fn route_fee(
+    base: i32,
+    unit_raw: i64,
+    cost_raw: i64,
+    factor_raw: i64,
+    units: i64,
+) -> i64 {
+    let unit = Fx::round_shift(unit_raw.wrapping_mul(factor_raw));
+    Fx::mul_int_raw(i64::from(base), cost_raw) + Fx::mul_int_raw(units, unit)
+}
+
+pub(crate) fn vehicle_upkeep(base: i64, trait_raw: i64, cost_raw: i64) -> i64 {
+    Fx::mul_int_raw(Fx::mul_int_raw(base, trait_raw), cost_raw)
+}
+
+pub(crate) fn encounter_chance_at(danger: i64, vehicle: i64, value: i64, scale: i64) -> i64 {
+    let scaled = Fx::ONE_RAW + value.wrapping_shl(Fx::FRACTION_BITS) / scale;
+    let chance = danger.wrapping_mul(scaled) >> Fx::FRACTION_BITS;
+    Fx::round_shift(chance.wrapping_mul(vehicle)).clamp(0, Fx::ONE_RAW)
+}
 
 /// The signed and in-transit weight unavailable to an aggregate row this week.
 pub(crate) fn aggregate_commitments(
@@ -193,6 +218,29 @@ pub fn allocate_raid_loss(
 
 fn tie_key(contract: Option<i32>) -> (bool, Option<i32>) {
     (contract.is_none(), contract)
+}
+
+pub(crate) fn expected_raid_loss(units: i32, rates: impl IntoIterator<Item = i64>) -> i32 {
+    // Multiply in base 2^16 so even a long path retains the full fractional product.
+    let scale = Fx::ONE_RAW as u64;
+    let quantity = u64::try_from(units).expect("nonnegative shipment units");
+    let mut product = vec![quantity % scale, quantity / scale];
+    for rate in rates {
+        let surviving = (Fx::ONE_RAW - rate.clamp(0, Fx::ONE_RAW)) as u64;
+        let mut carry = 0;
+        for digit in &mut product {
+            let value = *digit * surviving + carry;
+            *digit = value % scale;
+            carry = value / scale;
+        }
+        product.push(carry);
+    }
+    let (fractional, whole) = product.split_last_chunk::<2>().unwrap();
+    let rounded_up = fractional.split_last().is_some_and(|(&top, lower)| {
+        top > scale / 2 || top == scale / 2 && lower.iter().any(|&digit| digit != 0)
+    });
+    // Half a surviving unit rounds down, which rounds half a lost unit away from zero.
+    units - (whole[0] + whole[1] * scale + u64::from(rounded_up)) as i32
 }
 
 #[cfg(test)]

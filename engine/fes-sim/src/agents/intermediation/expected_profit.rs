@@ -131,6 +131,61 @@ pub fn freight_revenue(whole_coin_quote: i64, risk: FreightRisk) -> TaxAmount {
     TaxAmount::from_raw(i128::from(whole_coin_quote) * i128::from(delivered.raw()))
 }
 
+/// Route costs and fault exposure in the principal's currency. Fault weeks
+/// exclude raids and time waiting for a valid intake to accept goods.
+pub(crate) struct FreightForecast {
+    pub risk: FreightRisk,
+    pub costs: TaxAmount,
+    pub fault_damages: TaxAmount,
+    pub fault_weeks: i32,
+    pub weekly_penalty_permille: i32,
+    pub receipt_fee: Fx,
+    pub tax_permille: i32,
+}
+
+impl FreightForecast {
+    pub(crate) fn profit_at(&self, freight: i64) -> ExpectedProfit {
+        let revenue = freight_revenue(freight, self.risk);
+        let unit = freight_revenue(1, self.risk).raw();
+        let scale = i128::from(Fx::ONE_RAW);
+        let receipt_fee = unit * i128::from(self.receipt_fee.raw()) / scale;
+        let penalty =
+            (i64::from(self.fault_weeks) * i64::from(self.weekly_penalty_permille)).clamp(0, 1_000);
+        // Retain expected fractional liability in the forecast. Settlement floors
+        // the actual penalty only after the incurred fault weeks are known.
+        let unit_cost = receipt_fee + i128::from(penalty) * scale / 1_000;
+        expected_profit(
+            ProfitForecast {
+                revenue,
+                operating_costs: TaxAmount::from_raw(
+                    self.costs.raw() + self.fault_damages.raw() + i128::from(freight) * unit_cost,
+                ),
+                ..ProfitForecast::default()
+            },
+            self.tax_permille,
+            ExpectedProfit::ZERO,
+        )
+    }
+
+    /// Minimum affordable whole-coin freight giving strictly positive after-tax profit.
+    pub(crate) fn minimum_freight(&self, cash: i64) -> Option<i64> {
+        if cash <= 0 || self.profit_at(cash) <= ExpectedProfit::ZERO {
+            return None;
+        }
+        let mut lower = 1;
+        let mut upper = cash;
+        while lower < upper {
+            let freight = lower + (upper - lower) / 2;
+            if self.profit_at(freight) > ExpectedProfit::ZERO {
+                upper = freight;
+            } else {
+                lower = freight + 1;
+            }
+        }
+        Some(lower)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +291,25 @@ mod tests {
         };
         assert_eq!(freight_revenue(80, detailed), TaxAmount::from_coins(70));
         assert_eq!(freight_revenue(80, aggregate), TaxAmount::from_coins(60));
+    }
+
+    #[test]
+    fn freight_search_finds_the_first_profitable_coin_after_fees_and_liability() {
+        let forecast = FreightForecast {
+            risk: FreightRisk::Aggregate {
+                route_loss: Fx::from_permille(250),
+            },
+            costs: TaxAmount::from_coins(30),
+            fault_damages: TaxAmount::from_coins(10),
+            fault_weeks: 2,
+            weekly_penalty_permille: 15,
+            receipt_fee: Fx::from_permille(50),
+            tax_permille: 200,
+        };
+        let freight = forecast.minimum_freight(100).unwrap();
+        assert_eq!(freight, 59);
+        assert!(forecast.profit_at(freight) > ExpectedProfit::ZERO);
+        assert!(forecast.profit_at(freight - 1) <= ExpectedProfit::ZERO);
+        assert_eq!(forecast.minimum_freight(freight - 1), None);
     }
 }

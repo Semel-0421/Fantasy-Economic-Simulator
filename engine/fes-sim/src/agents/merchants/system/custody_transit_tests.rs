@@ -74,8 +74,10 @@ fn outstanding_shipments_reserve_capacity_in_consecutive_weeks() {
 
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::KIND_CARRIER;
-use crate::agents::intermediation::carriage::dispatch::{sign_aggregate, DetailedOrder};
+use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE};
+use crate::agents::intermediation::carriage::dispatch::{
+    sign_aggregate, sign_detailed, DetailedOrder,
+};
 use crate::agents::intermediation::{CarriageIntake, Loss, LossCause, RiskTerms, SettlementStatus};
 use crate::agents::CargoTable;
 use crate::stats::TransferKind;
@@ -189,7 +191,14 @@ impl DispatchRig {
             good,
             CargoLot::loaded(units, None, self.origin),
         );
-        sign_aggregate(
+        let sign = if ctx.services.get::<LodState>().detail[self.origin as usize]
+            == SimDetail::Detailed as u8
+        {
+            sign_detailed
+        } else {
+            sign_aggregate
+        };
+        sign(
             ctx,
             DetailedOrder {
                 shipper: Account::Merchant(self.shipper),
@@ -212,6 +221,7 @@ impl DispatchRig {
         let ctx = self.sim.context_mut();
         ctx.world.get_mut::<SimClock>().turn = turn;
         self.system.execute(ctx).unwrap();
+        utilisation::finish_quarter(ctx);
         ctx.world.get_mut::<SimClock>().turn = turn + 1;
     }
 
@@ -433,6 +443,141 @@ fn aggregate_dispatches_charge_upkeep_by_route_with_one_payment_for_shared_loads
             .map(|record| record.amount)
             .sum::<i64>(),
         12
+    );
+}
+
+#[test]
+fn v45_counts_overlapping_dispatches_once_per_entrusted_row_week() {
+    let mut rig = DispatchRig::new();
+    rig.sign(0, 5, 10);
+    rig.sign(1, 5, 10);
+    for week in 0..=4 {
+        rig.run(week);
+    }
+    let state = &rig.sim.world().get::<ContractTable>().intermediation;
+    assert_eq!(
+        state
+            .row_trip_weeks
+            .get(&rig.row)
+            .map_or(0, |weeks| weeks.current),
+        4
+    );
+}
+
+#[test]
+fn v45_detailed_entrusted_weeks_roll_over_at_the_boundary() {
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = 11;
+    ctx.services
+        .get_mut::<LodState>()
+        .detail
+        .fill(SimDetail::Detailed as u8);
+    ctx.services.get_mut::<RouteHazards>().base_danger.fill(0);
+    rig.sign(0, 5, 10);
+    rig.run(11);
+    let state = &rig.sim.world().get::<ContractTable>().intermediation;
+    assert_eq!(state.row_trip_weeks[&rig.row].current, 1);
+    rig.run(12);
+    rig.restore();
+    let state = &rig.sim.world().get::<ContractTable>().intermediation;
+    let record = &state.row_trip_weeks[&rig.row];
+    assert_eq!(
+        (record.current, record.previous, record.observed),
+        (0, 2, true)
+    );
+    assert_eq!(
+        utilisation::group_utilisation(rig.sim.context(), rig.carrier),
+        (2, 13)
+    );
+}
+
+#[test]
+fn v54_counts_distinct_rows_for_new_carriers_after_reload() {
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<GroupTable>().kind[rig.carrier as usize] = KIND_PRIVATE_ENTERPRISE;
+    utilisation::record_compared_load(ctx, rig.origin, 13);
+    rig.run(12);
+
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<GroupTable>().kind[rig.carrier as usize] = KIND_CARRIER;
+    let rows = ctx.world.get_mut::<AgentTable>();
+    let second = rows.add(rig.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+    rows.group[second] = rig.carrier;
+    assert_eq!(utilisation::group_utilisation(ctx, rig.carrier), (13, 26));
+
+    let incumbent = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, rig.origin, -1, 0, false);
+    let rows = ctx.world.get_mut::<AgentTable>();
+    for _ in 0..2 {
+        let row = rows.add(rig.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+        rows.group[row] = incumbent;
+    }
+    rig.restore();
+    let ctx = rig.sim.context();
+    assert_eq!(utilisation::group_utilisation(ctx, rig.carrier), (13, 52));
+    assert_eq!(
+        utilisation::entrant_utilisation(ctx, rig.origin, &[rig.row, rig.row, second as i32]),
+        (13, 52)
+    );
+}
+
+#[test]
+fn v54_observed_weeks_take_priority_over_compared_loads() {
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    let entrant = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, rig.origin, -1, 0, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let mut carrier_rows = vec![rig.row];
+    for _ in 0..2 {
+        let row = agents.add(rig.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+        agents.group[row] = rig.carrier;
+        carrier_rows.push(row as i32);
+    }
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    for (row, weeks) in carrier_rows.into_iter().zip([6, 4, 8]) {
+        state.row_trip_weeks.entry(row).or_default().current = weeks;
+    }
+    utilisation::record_compared_load(ctx, rig.origin, 38);
+    rig.run(12);
+    assert_eq!(
+        utilisation::group_utilisation(rig.sim.context(), entrant),
+        (18, 39)
+    );
+}
+
+#[test]
+fn v54_opening_evidence_stays_fixed_as_rows_are_assigned() {
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let nation = banks.nation_of(nodes, rig.origin);
+    let home_rows = ctx
+        .world
+        .get::<AgentTable>()
+        .home
+        .iter()
+        .filter(|&&home| banks.nation_of(nodes, home) == nation)
+        .count() as i64;
+    utilisation::record_opening_utilisation(ctx, [(nation, 2 * home_rows)]);
+    let opening = (2 * home_rows, 13 * home_rows);
+    assert_eq!(utilisation::group_utilisation(ctx, rig.carrier), opening);
+
+    let rows = ctx.world.get_mut::<AgentTable>();
+    let extra = rows.add(rig.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+    rows.group[extra] = rig.carrier;
+    utilisation::record_opening_utilisation(ctx, [(nation, 10 * home_rows)]);
+    rig.restore();
+    assert_eq!(
+        utilisation::group_utilisation(rig.sim.context(), rig.carrier),
+        opening
     );
 }
 

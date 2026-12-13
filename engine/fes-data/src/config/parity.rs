@@ -295,6 +295,26 @@ fn part6(c: &SimulationConfig, m: &mut Fields) {
     put(m, "ContractMaxDiscount", fx_str(c.contract_max_discount));
     put(
         m,
+        "CarriageAllowancePermille",
+        json!(c.carriage_allowance_permille),
+    );
+    put(
+        m,
+        "CarriageReplacementWeeks",
+        json!(c.carriage_replacement_weeks),
+    );
+    put(
+        m,
+        "CarriageWeeklyPenaltyPermille",
+        json!(c.carriage_weekly_penalty_permille),
+    );
+    put(
+        m,
+        "CarriageDeadlineMarginWeeks",
+        json!(c.carriage_deadline_margin_weeks),
+    );
+    put(
+        m,
         "StrategicSubsidyShare",
         fx_str(c.strategic_subsidy_share),
     );

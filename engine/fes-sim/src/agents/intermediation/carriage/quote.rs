@@ -1,0 +1,463 @@
+//! Read-only carriage offers and the selection of a signed shipment.
+use super::dispatch::{screen_order, sign_aggregate, sign_detailed, DetailedOrder};
+use super::settlement::aggregate_fixed_cost;
+use super::utilisation::group_utilisation;
+use super::{encounter_chance_at, expected_raid_loss, route_fee, vehicle_upkeep, AggregateRoute};
+use crate::agents::intermediation::expected_profit::{
+    freight_revenue, FreightForecast, FreightRisk,
+};
+use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
+use crate::agents::intermediation::{CarriageIntake, RiskTerms};
+use crate::agents::merchants::statics::unit_factor;
+use crate::agents::merchants::MerchantTraitTable;
+use crate::agents::travel_costs::TravelCosts;
+use crate::agents::{AgentTable, ContractTable, GroupTable, LodState, PolicyState};
+use crate::economy::CurrencyState;
+use crate::stats::Account;
+use crate::world::{node_currency, NodeBanks, NodeTable};
+use crate::{SimContext, SimError};
+use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
+use fes_data::SimulationConfig;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarriageMode {
+    Detailed,
+    Aggregate,
+}
+
+impl CarriageMode {
+    fn aggregate(self) -> bool {
+        self == Self::Aggregate
+    }
+
+    fn for_row(ctx: &SimContext, row: i32) -> Option<Self> {
+        let agents = ctx.world.get::<AgentTable>();
+        let home = *agents.home.get(row as usize)? as usize;
+        let node = agents.node[row as usize] as usize;
+        let detail = &ctx.services.get::<LodState>().detail;
+        let detailed = SimDetail::Detailed as u8;
+        Some(
+            if detail.get(node) == Some(&detailed) || detail.get(home) == Some(&detailed) {
+                Self::Detailed
+            } else {
+                Self::Aggregate
+            },
+        )
+    }
+}
+
+/// Compare identical titled goods and a named intake against a common latest deadline.
+/// `unit_value` is the forecast destination value in the principal's currency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarriageLoad {
+    pub shipper: Account,
+    pub source_holder: i32,
+    pub origin: i32,
+    pub destination: i32,
+    pub intake: CarriageIntake,
+    pub good: i32,
+    pub units: i32,
+    pub unit_value: i64,
+    pub latest_deadline: i32,
+}
+
+/// A forecast of known carrier-fault exposure. A feasible uninterrupted trip
+/// has zero fault exposure. Raid risk and an intake wait do not form part of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CarriageFaultForecast {
+    /// Expected carrier-funded claims in the principal currency, after allowance.
+    pub damages: TaxAmount,
+    /// Expected carrier-fault weeks. Use only delay after the quoted deadline.
+    pub weeks_late: i32,
+}
+
+/// A non-binding quote. No money, title or vehicle capacity is committed until accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarriageQuote {
+    load: CarriageLoad,
+    order: DetailedOrder,
+    mode: CarriageMode,
+    issued: i32,
+    currency: i32,
+    deadline: i32,
+}
+
+impl CarriageQuote {
+    pub fn order(&self) -> &DetailedOrder {
+        &self.order
+    }
+
+    pub fn deadline(&self) -> i32 {
+        self.deadline
+    }
+
+    pub fn currency(&self) -> i32 {
+        self.currency
+    }
+
+    /// Commit the same terms and row. Recheck the current cash, title, licence,
+    /// accepted intake and capacity before creating the escrow.
+    pub fn accept(self, ctx: &mut SimContext) -> Result<i32, SimError> {
+        let row = self.order.row;
+        let aggregate = self.mode.aggregate();
+        if self.issued != ctx.turn()
+            || CarriageMode::for_row(ctx, row) != Some(self.mode)
+            || ctx.world.get::<AgentTable>().node[row as usize] != self.load.origin
+            || screen_order(ctx, &self.order, aggregate)? != (self.deadline, self.currency)
+            || !licensed_for_load(ctx, row, self.load)
+        {
+            return Err(SimError::Invalid(
+                "the carriage quote is no longer feasible".into(),
+            ));
+        }
+        if aggregate {
+            sign_aggregate(ctx, self.order)
+        } else {
+            sign_detailed(ctx, self.order)
+        }
+    }
+}
+
+/// Quote the minimum profitable whole-coin freight for this particular row.
+/// This query does not record comparison evidence or mutate the simulation.
+pub fn quote_carriage(
+    ctx: &SimContext,
+    load: CarriageLoad,
+    row: i32,
+    fault: CarriageFaultForecast,
+) -> Option<CarriageQuote> {
+    let mode = CarriageMode::for_row(ctx, row)?;
+    let carrier = payroll_employer(&ctx.world, row)?;
+    if ctx.world.get::<AgentTable>().node[row as usize] != load.origin
+        || fault.weeks_late < 0
+        || fault.damages.raw() < 0
+    {
+        return None;
+    }
+    let mut order = DetailedOrder {
+        shipper: load.shipper,
+        carrier,
+        row,
+        source_holder: load.source_holder,
+        destination: load.destination,
+        intake: load.intake,
+        good: load.good,
+        units: load.units,
+        unit_price: load.unit_value,
+        freight: 0,
+        risk: approved_terms(&ctx.services.database.config),
+    };
+    let (deadline, currency) = screen_order(ctx, &order, mode.aggregate()).ok()?;
+    if deadline > load.latest_deadline || !licensed_for_load(ctx, row, load) {
+        return None;
+    }
+    let forecast = freight_forecast(ctx, &order, mode, load, (deadline, currency), fault)?;
+    order.freight = forecast.minimum_freight(load.shipper.spendable(&ctx.world)?)?;
+    Some(CarriageQuote {
+        load,
+        order,
+        mode,
+        issued: ctx.turn(),
+        currency,
+        deadline,
+    })
+}
+
+fn approved_terms(config: &SimulationConfig) -> RiskTerms {
+    RiskTerms {
+        allowance_permille: config.carriage_allowance_permille,
+        replacement_weeks: config.carriage_replacement_weeks,
+        weekly_penalty_permille: config.carriage_weekly_penalty_permille,
+        deadline_margin: config.carriage_deadline_margin_weeks,
+        ..RiskTerms::default()
+    }
+}
+
+fn licensed_for_load(ctx: &SimContext, row: i32, load: CarriageLoad) -> bool {
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let config = &ctx.services.database.config;
+    let policy = ctx.world.get::<PolicyState>();
+    let goods = ctx.services.database.base_good_count();
+    let needs_licence = [load.origin, load.destination].into_iter().any(|node| {
+        let nation = banks.nation_of(nodes, node);
+        let index = usize::try_from(nation).unwrap_or(policy.nation_count);
+        policy.licensed[index * goods + load.good as usize / QualityGrade::COUNT] != 0
+    });
+    !needs_licence
+        || DetRandom::for_key(
+            ctx.seed(),
+            0,
+            det_hash::of("agents.licenses.merchants"),
+            row,
+            0,
+        )
+        .chance_permille(config.licensed_merchant_permille)
+}
+
+fn freight_forecast(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    mode: CarriageMode,
+    load: CarriageLoad,
+    (deadline, currency): (i32, i32),
+    fault: CarriageFaultForecast,
+) -> Option<FreightForecast> {
+    let row = order.row as usize;
+    let agents = ctx.world.get::<AgentTable>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let groups = ctx.world.get::<GroupTable>();
+    let home = node_currency(nodes, agents.home[row]);
+    let owner = node_currency(nodes, groups.node[order.carrier as usize]);
+    let fx = ctx.world.get::<CurrencyState>();
+    let config = &ctx.services.database.config;
+    let route = AggregateRoute::between(
+        ctx.services.get(),
+        ctx.services.get(),
+        load.origin,
+        load.destination,
+    )?;
+    let vehicle = VehicleCosts::new(ctx, row);
+    let cargo_value = fx.convert(
+        load.unit_value.checked_mul(i64::from(load.units))?,
+        currency as usize,
+        home as usize,
+    );
+    let travel = TravelCosts {
+        config,
+        routes: ctx.services.get(),
+        hazards: ctx.services.get(),
+        roads: ctx.world.get(),
+        development: ctx.world.get(),
+        purses: ctx.world.get(),
+    };
+    let route_cost = route
+        .roads
+        .iter()
+        .map(|&road| vehicle.road_cost(&travel, road as usize, load.units))
+        .sum::<i64>();
+    let risk = route_risk(
+        ctx,
+        mode,
+        &travel,
+        &route.roads,
+        vehicle.danger,
+        cargo_value,
+    );
+    let ratio = group_utilisation(ctx, order.carrier);
+    let cost = projected_cost(
+        mode,
+        config.labor_weekly_wage,
+        vehicle.upkeep,
+        route.weeks,
+        ratio,
+        route_cost,
+    );
+    let to_principal = fx.rate(home as usize, currency as usize);
+    let raw = cost * i128::from(to_principal.raw()) / i128::from(Fx::ONE_RAW);
+    let funding_fee = if owner == home {
+        0
+    } else {
+        raw * i128::from(config.exchange_fee.raw()) / i128::from(Fx::ONE_RAW)
+    };
+    Some(FreightForecast {
+        risk,
+        costs: TaxAmount::from_raw(raw + funding_fee),
+        fault_damages: fault.damages,
+        fault_weeks: fault.weeks_late,
+        weekly_penalty_permille: order.risk.weekly_penalty_permille,
+        receipt_fee: if owner == currency {
+            Fx::ZERO
+        } else {
+            config.exchange_fee
+        },
+        tax_permille: company_rate(ctx, order.carrier, deadline),
+    })
+}
+
+struct VehicleCosts {
+    upkeep: i64,
+    cost: i64,
+    unit_factor: i64,
+    danger: i64,
+}
+
+impl VehicleCosts {
+    fn new(ctx: &SimContext, row: usize) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let config = &ctx.services.database.config;
+        let vehicle = agents.vehicle[row] as usize;
+        let traits = MerchantTraitTable::new(config);
+        let cost = config.merchant_vehicle_cost[vehicle].raw();
+        Self {
+            upkeep: vehicle_upkeep(
+                config.merchant_upkeep[agents.scale[row] as usize],
+                traits.upkeep_raw[agents.trait_id[row] as usize],
+                cost,
+            ),
+            cost,
+            unit_factor: unit_factor(cost, config.merchant_vehicle_capacity[vehicle].raw()),
+            danger: config.merchant_vehicle_danger[vehicle].raw(),
+        }
+    }
+
+    fn road_cost(&self, travel: &TravelCosts, road: usize, units: i32) -> i64 {
+        route_fee(
+            travel.routes.base_fee[road],
+            travel.per_unit_charge(road).raw(),
+            self.cost,
+            self.unit_factor,
+            i64::from(units),
+        )
+    }
+}
+
+fn company_rate(ctx: &SimContext, group: i32, week: i32) -> i32 {
+    if quarterly_taxpayer(&ctx.world, Account::Group(group), week).is_none() {
+        return 0;
+    }
+    let contracts = ctx.world.get::<ContractTable>();
+    let groups = ctx.world.get::<GroupTable>();
+    let home = contracts
+        .intermediation
+        .groups
+        .get(&group)
+        .map_or(groups.node[group as usize], |metadata| {
+            metadata.headquarters
+        });
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get(), home);
+    if nation < 0 {
+        return 0;
+    }
+    let initial = ctx.services.database.config.tax_company.mul_int(1_000) as i32;
+    contracts.company_tax.rate_at(nation, week, initial)
+}
+
+fn route_risk(
+    ctx: &SimContext,
+    mode: CarriageMode,
+    travel: &TravelCosts,
+    roads: &[i32],
+    vehicle: i64,
+    value: i64,
+) -> FreightRisk {
+    let share = travel.config.encounter_cargo_loss;
+    let rates = roads.iter().map(|&road| {
+        let danger = travel.route_danger(road as usize);
+        match mode {
+            CarriageMode::Aggregate => {
+                Fx::round_shift(((danger * share).raw() / 2).wrapping_mul(vehicle))
+            }
+            CarriageMode::Detailed if crate::scenario::rules::encounters_off(&ctx.services) => 0,
+            CarriageMode::Detailed => {
+                let chance = encounter_chance_at(
+                    danger.raw(),
+                    vehicle,
+                    value,
+                    travel.config.danger_value_scale,
+                );
+                (i128::from(Fx::ONE_RAW)
+                    - freight_revenue(
+                        1,
+                        FreightRisk::Detailed {
+                            encounter_chance: Fx::from_raw(chance),
+                            cargo_loss_share: share,
+                        },
+                    )
+                    .raw()) as i64
+            }
+        }
+    });
+    let route_loss = Fx::from_raw(i64::from(expected_raid_loss(Fx::ONE_RAW as i32, rates)));
+    FreightRisk::Aggregate { route_loss }
+}
+
+fn projected_cost(
+    mode: CarriageMode,
+    wage: i64,
+    upkeep: i64,
+    travel: i32,
+    ratio: (i64, i64),
+    route: i64,
+) -> i128 {
+    let (numerator, denominator) = match mode {
+        CarriageMode::Detailed => (
+            (i128::from(wage) + i128::from(upkeep)) * i128::from(travel) * i128::from(ratio.1),
+            ratio.0,
+        ),
+        CarriageMode::Aggregate => aggregate_fixed_cost(wage, upkeep, travel, ratio),
+    };
+    let scale = i128::from(Fx::ONE_RAW);
+    let denominator = i128::from(denominator);
+    (numerator * scale + denominator - 1) / denominator + i128::from(route) * scale
+}
+
+/// Full-quarter operating cost for a feasible direct hire, in principal currency.
+/// `route_costs` covers the same planned loads as the competing outside quotes.
+pub fn direct_hire_cost(
+    mode: CarriageMode,
+    wage: TaxAmount,
+    upkeep: TaxAmount,
+    travel_weeks: i32,
+    route_costs: TaxAmount,
+) -> TaxAmount {
+    let quarter = i128::from(crate::clock::WEEKS_PER_QUARTER);
+    let charge_weeks = if mode.aggregate() {
+        i128::from(travel_weeks)
+    } else {
+        quarter
+    };
+    TaxAmount::from_raw(quarter * wage.raw() + charge_weeks * upkeep.raw() + route_costs.raw())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CarriageChoice {
+    DirectHire,
+    Outside(CarriageQuote),
+}
+
+/// Compare a single load. The optional direct hire must fit the same shipment
+/// and covers the full quarter. Equal outside offers use carrier and row ID.
+pub fn select_carriage(
+    load: CarriageLoad,
+    offers: &[CarriageQuote],
+    currency: i32,
+    direct: Option<TaxAmount>,
+) -> Option<CarriageChoice> {
+    let outside = offers
+        .iter()
+        .filter(|quote| {
+            quote.currency == currency
+                && quote.deadline <= load.latest_deadline
+                && (CarriageLoad {
+                    latest_deadline: load.latest_deadline,
+                    ..quote.load
+                }) == load
+        })
+        .min_by_key(|quote| (quote.order.freight, quote.order.carrier, quote.order.row));
+    if direct.is_some_and(|hire| {
+        outside.is_none_or(|quote| prefer_direct_hire(hire, std::slice::from_ref(quote), currency))
+    }) {
+        return Some(CarriageChoice::DirectHire);
+    }
+    outside.cloned().map(CarriageChoice::Outside)
+}
+
+/// Compare a direct hire with a feasible quarterly schedule of outside quotes
+/// in the same currency. Callers establish feasibility for all dated loads.
+pub fn prefer_direct_hire(hire: TaxAmount, outside: &[CarriageQuote], currency: i32) -> bool {
+    outside.iter().all(|quote| quote.currency == currency)
+        && hire.raw()
+            <= outside
+                .iter()
+                .map(|quote| TaxAmount::from_coins(quote.order.freight).raw())
+                .sum()
+}
+
+#[cfg(test)]
+#[path = "quote_tests.rs"]
+mod tests;

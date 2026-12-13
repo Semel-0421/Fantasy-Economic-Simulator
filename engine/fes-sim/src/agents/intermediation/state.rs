@@ -511,11 +511,14 @@ saved_record!(AgencyTerms {
     penalty_balance: i64,
     closed_turn: Option<i32>,
 });
-saved_record!(TripWeeks {
-    current: i64,
-    previous: i64,
-    observed: bool
-});
+saved_record!(
+    #[derive(Default)]
+    TripWeeks {
+        current: i64,
+        previous: i64,
+        observed: bool
+    }
+);
 saved_record!(OpeningUtilisation {
     numerator: i64,
     denominator: i64

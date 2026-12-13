@@ -147,13 +147,13 @@ impl DetailedJob<'_> {
 
     /// The chance of an encounter with a load of this value; bigger vehicles draw more (DEC-085).
     pub(super) fn encounter_chance(&self, a: usize, route: i32, value: i64) -> i64 {
-        let scaled =
-            Fx::ONE_RAW + value.wrapping_shl(Fx::FRACTION_BITS) / self.r.danger_value_scale;
-        let mut chance =
-            self.p.route_danger_raw[u(route)].wrapping_mul(scaled) >> Fx::FRACTION_BITS;
         let vehicle = self.g.vehicle_danger[usize::from(self.g.vehicle[a])];
-        chance = Fx::round_shift(chance.wrapping_mul(vehicle));
-        chance.clamp(0, Fx::ONE_RAW)
+        crate::agents::intermediation::carriage::encounter_chance_at(
+            self.p.route_danger_raw[u(route)],
+            vehicle,
+            value,
+            self.r.danger_value_scale,
+        )
     }
 
     /// The fee and the tolls at the route's end.
@@ -179,11 +179,13 @@ impl DetailedJob<'_> {
     }
 
     pub(super) fn route_fee(&self, row: usize, route: i32, units: i64) -> i64 {
-        let base = i64::from(self.p.route_base_fee[u(route)]);
-        let per_unit_raw = Fx::round_shift(
-            self.p.route_cost_raw[u(route)].wrapping_mul(self.vehicle_unit_cost(row)),
-        );
-        Fx::mul_int_raw(base, self.vehicle_cost(row)) + Fx::mul_int_raw(units, per_unit_raw)
+        crate::agents::intermediation::carriage::route_fee(
+            self.p.route_base_fee[u(route)],
+            self.p.route_cost_raw[u(route)],
+            self.vehicle_cost(row),
+            self.vehicle_unit_cost(row),
+            units,
+        )
     }
 
     pub(super) fn vehicle_cost(&self, a: usize) -> i64 {

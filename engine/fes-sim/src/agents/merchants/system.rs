@@ -9,6 +9,7 @@ use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
+use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
     BankState, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PurseState,
@@ -93,6 +94,7 @@ impl System for MerchantSystem {
             route_expected_loss: &self.caches.route_expected_loss,
         };
         run_flow(ctx, &mut self.pool, &inputs);
+        utilisation::record_week(ctx);
         Ok(())
     }
 

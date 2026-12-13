@@ -224,6 +224,11 @@ fn part4(c: &SimulationConfig, m: &mut Fields) {
     put(m, "StateHighwayBonus", fx_str(c.state_highway_bonus));
     put(m, "StateFacilityLevy", fx_str(c.state_facility_levy));
     put(m, "PolicyStep", fx_str(c.policy_step));
+    put(
+        m,
+        "PolicyCompanyTaxStepPermille",
+        json!(c.policy_company_tax_step_permille),
+    );
     put(m, "PolicyMaxSteps", json!(c.policy_max_steps));
     put(m, "PolicyMoveThreshold", fx_str(c.policy_move_threshold));
     put(m, "PolicyResistance", fx_str(c.policy_resistance));

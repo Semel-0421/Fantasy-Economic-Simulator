@@ -12,7 +12,7 @@ mod commissions;
 mod lots;
 mod storage;
 pub(crate) use lots::lot_owner_currency;
-pub use lots::{InventoryBasis, LotBook, LotFill};
+pub use lots::{InventoryBasis, LotBook, LotFill, LotTax};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
 /// sorted by good id. Supply and demand are accumulators since the market's last price update.

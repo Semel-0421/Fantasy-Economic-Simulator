@@ -113,6 +113,9 @@ impl SimulationConfig {
         if config.market_storage_permille_per_week == 0 {
             config.effective.remove(MARKET_STORAGE_KEY);
         }
+        if config.policy_company_tax_step_permille == 0 {
+            config.effective.remove(policy::COMPANY_TAX_STEP_KEY);
+        }
         statistics::omit_defaults(&mut config);
         news::omit_defaults(&mut config);
         Ok(config)

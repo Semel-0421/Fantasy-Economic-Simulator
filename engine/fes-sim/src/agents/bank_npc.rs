@@ -246,18 +246,26 @@ impl Bank<'_> {
                 let qty = i64::from(lot.units);
                 let book = qty * bid.price;
                 let basis = if let Some(group) = internal_group {
-                    lot.basis.map(|prior| InventoryBasis {
-                        book,
-                        group: Some((
-                            group,
-                            prior
-                                .group
-                                .filter(|&(id, _)| id == group)
-                                .map_or(prior.book, |(_, cost)| cost),
-                        )),
+                    lot.basis.map(|prior| {
+                        let Some(prior_book) = prior.book_cost() else {
+                            return prior;
+                        };
+                        let cost = prior
+                            .group
+                            .filter(|&(id, _)| id == group)
+                            .map_or(prior_book, |(_, cost)| cost);
+                        InventoryBasis {
+                            book,
+                            group: Some((group, cost)),
+                            tax: prior.carried_tax(group, cost, cost, 0),
+                        }
                     })
                 } else {
-                    Some(InventoryBasis { book, group: None })
+                    Some(InventoryBasis {
+                        book,
+                        group: None,
+                        tax: None,
+                    })
                 };
                 let market = self.world.get_mut::<MarketStore>();
                 assert!(match basis {
@@ -471,6 +479,7 @@ mod tests {
                 Some(InventoryBasis {
                     book: 55,
                     group: None,
+                    tax: None,
                 }),
                 Some(r.nodes.continent[node as usize]),
             ),
@@ -482,6 +491,7 @@ mod tests {
             Some(InventoryBasis {
                 book: 20,
                 group: None,
+                tax: None,
             }),
         );
         assert_eq!(cargo_value(world, r, holder, node), 40);

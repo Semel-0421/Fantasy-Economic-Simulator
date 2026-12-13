@@ -123,6 +123,7 @@ config_fields! {
     state_highway_bonus: Fx,
     state_facility_levy: Fx,
     policy_step: Fx,
+    policy_company_tax_step_permille: i32,
     policy_max_steps: i32,
     policy_move_threshold: Fx,
     policy_resistance: Fx,

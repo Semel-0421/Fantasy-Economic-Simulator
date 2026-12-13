@@ -45,6 +45,19 @@ impl InputStore {
             .map_or(&[], |slot| slot.lots.as_slice())
     }
 
+    pub(crate) fn for_each_basis(
+        &mut self,
+        facility: usize,
+        mut visit: impl FnMut(&mut Option<InventoryBasis>),
+    ) {
+        let Some(slots) = self.rows.get_mut(facility) else {
+            return;
+        };
+        for lot in slots.iter_mut().flat_map(|slot| &mut slot.lots) {
+            visit(&mut lot.basis);
+        }
+    }
+
     /// Units of `good` the facility holds.
     pub fn held(&self, facility: usize, good: i32) -> i64 {
         self.slots(facility)

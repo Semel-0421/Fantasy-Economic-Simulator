@@ -18,14 +18,16 @@ pub struct MarketInventory {
 
 impl MarketInventory {
     pub(crate) fn add(&mut self, group: i32, units: i64, basis: Option<InventoryBasis>) {
-        if let Some(basis) = basis {
+        if let Some((basis, book)) =
+            basis.and_then(|basis| basis.book_cost().map(|book| (basis, book)))
+        {
             self.known_units += units;
-            self.legal_cost += i128::from(basis.book);
+            self.legal_cost += i128::from(book);
             self.group_cost += i128::from(
                 basis
                     .group
                     .filter(|&(owner, _)| owner == group)
-                    .map_or(basis.book, |(_, cost)| cost),
+                    .map_or(book, |(_, cost)| cost),
             );
         } else {
             self.unknown_units += units;
@@ -70,7 +72,12 @@ pub(crate) fn close_notes(
         );
     }
     for line in journal.external_inventory_costs() {
-        let Some(basis) = line.basis else { continue };
+        let Some((basis, book)) = line
+            .basis
+            .and_then(|basis| basis.book_cost().map(|book| (basis, book)))
+        else {
+            continue;
+        };
         let note = by_group
             .entry(line.group)
             .or_default()
@@ -80,8 +87,7 @@ pub(crate) fn close_notes(
                 ..Default::default()
             });
         note.evidenced_sale_units += journal.goods()[line.goods_index].qty;
-        note.evidenced_cost_of_sales +=
-            i128::from(basis.group.map_or(basis.book, |(_, cost)| cost));
+        note.evidenced_cost_of_sales += i128::from(basis.group.map_or(book, |(_, cost)| cost));
     }
     notes.insert(
         turn,

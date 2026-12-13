@@ -463,20 +463,27 @@ impl DetailedJob<'_> {
         here: i32,
         home: i32,
     ) -> Option<InventoryBasis> {
-        let group = if let Some(company) = self
+        let (group, tax) = if let Some(company) = self
             .group_of(buyer)
             .filter(|&id| Some(id) == self.group_of(fill.owner))
         {
             let prior = fill.basis?;
+            let Some(prior_book) = prior.book_cost() else {
+                return Some(prior.carry_tax_only(company, self.rate(here, home), fee));
+            };
             let cost = prior
                 .group
                 .filter(|&(id, _)| id == company)
-                .map_or(prior.book, |(_, cost)| cost);
-            Some((company, self.coins_in(cost, here, home) + fee))
+                .map_or(prior_book, |(_, cost)| cost);
+            let converted = self.coins_in(cost, here, home);
+            (
+                Some((company, converted + fee)),
+                prior.carried_tax(company, cost, converted, fee),
+            )
         } else {
-            None
+            (None, None)
         };
-        Some(InventoryBasis { book, group })
+        Some(InventoryBasis { book, group, tax })
     }
 
     /// What a unit brings past a node within the hops left, after each hop's charge and toll

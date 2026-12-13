@@ -1,4 +1,5 @@
 use super::{u, Account, FlowJob, Fx, Record, Settlement, TransferKind};
+use crate::economy::markets::LotFill;
 
 struct ImportRoute {
     from: i32,
@@ -13,6 +14,12 @@ struct ImportRoute {
     tariff: i64,
     freight_raw: i64,
     loss_raw: i64,
+}
+
+impl ImportRoute {
+    fn goods_cost(&self, units: i64, principal: i64) -> i64 {
+        Fx::mul_int_raw(units * self.price, self.rate.raw()).min(principal)
+    }
 }
 
 struct ImportSettlement {
@@ -178,9 +185,7 @@ impl FlowJob<'_> {
         let first = ledger.journal.records().len();
         let reserve = Account::InternationalReserve(route.here);
         let destination_reserve = Account::InternationalReserve(route.there);
-        let value =
-            |units| Fx::mul_int_raw(units * route.price, route.rate.raw()).min(trade.principal);
-        let goods_cost = value(trade.units);
+        let goods_cost = route.goods_cost(trade.units, trade.principal);
         // Preserve the rounded combined quote, assigning its remainder to freight.
         let freight_cost = trade.principal - goods_cost;
         for (amount, kind) in [
@@ -260,14 +265,34 @@ impl FlowJob<'_> {
             ledger.journal,
         );
         let extra = freight_cost + trade.exchange_fee + tariff;
+        self.land_import(route, &trade, fills, extra, ledger);
+        let owners = &mut ledger.owners;
+        let source = u(route.from_cell);
+        owners.sold[source] = owners.sold[source].saturating_add(trade.units as i32);
+        owners.deposited[route.dest] =
+            owners.deposited[route.dest].saturating_add(trade.arrived as i32);
+        self.imports[u(self.node_float[u(route.to)])] += trade.principal + trade.exchange_fee;
+    }
+
+    fn land_import(
+        &self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        fills: Vec<LotFill>,
+        extra: i64,
+        ledger: &mut Settlement,
+    ) {
+        let owners = &mut ledger.owners;
+        let buyer = Account::Merchant(trade.importer as i32);
+        let good = self.cell_good[u(route.from_cell)];
+        let key = owners.road_loss_key(buyer, route.from, good, route.there);
+        let value = |units| route.goods_cost(units, trade.principal);
         let charges =
             |units| (i128::from(extra) * i128::from(units) / i128::from(trade.units)) as i64;
+        let price = self.price[route.dest];
         let mut shipped = 0;
         for fill in fills {
-            let surviving = i64::from(fill.units).min(trade.arrived - shipped) as i32;
-            if surviving <= 0 {
-                break;
-            }
+            let surviving = fill.units.min((trade.arrived - shipped).max(0) as i32);
             let next = shipped + i64::from(fill.units);
             let basis = owners.acquired_basis(
                 buyer,
@@ -275,25 +300,13 @@ impl FlowJob<'_> {
                 value(next) - value(shipped),
                 charges(next) - charges(shipped),
                 route.rate,
+                ledger.in_company_tax,
             );
-            let price = self.price[route.dest];
-            assert!(match basis {
-                Some(cost) => owners.lots.consign_with_basis(
-                    route.dest,
-                    buyer,
-                    surviving,
-                    price,
-                    cost.allocate(surviving, fill.units),
-                ),
-                None => owners.lots.consign_at(route.dest, buyer, surviving, price),
-            });
+            ledger
+                .losses
+                .extend(owners.land_fill(route.dest, price, key, fill.units, surviving, basis));
             shipped = next;
         }
-        let source = u(route.from_cell);
-        owners.sold[source] = owners.sold[source].saturating_add(trade.units as i32);
-        owners.deposited[route.dest] =
-            owners.deposited[route.dest].saturating_add(trade.arrived as i32);
-        self.imports[u(self.node_float[u(route.to)])] += trade.principal + trade.exchange_fee;
     }
 }
 

@@ -40,6 +40,8 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Interest, "이자", Ordinary),
     (Dividend, "배당", Ordinary),
     (Tax, "조세", Ordinary),
+    (CompanyTax, "기업세", Ordinary),
+    (CompanyTaxRefund, "기업세 환급", Ordinary),
     (ShipperToll, "화물 통행세", Ordinary),
     (Subsidy, "보조금", Ordinary),
     (Premium, "보험료", Ordinary),

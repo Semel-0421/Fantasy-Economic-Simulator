@@ -130,7 +130,8 @@ fn scene_with_config(extra: &[&str]) -> Scene {
         10,
         InventoryBasis {
             book: 80,
-            group: None
+            group: None,
+            tax: None
         },
     ));
     let room = ctx.world.get_mut::<BillRoom>();

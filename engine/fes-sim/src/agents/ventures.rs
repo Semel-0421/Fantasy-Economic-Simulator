@@ -130,6 +130,7 @@ impl Voyages<'_> {
                 crate::economy::markets::InventoryBasis {
                     book: ventures.stake[v],
                     group: None,
+                    tax: None,
                 },
             );
             let units = i64::from(ventures.units[v]);
@@ -172,7 +173,8 @@ impl Voyages<'_> {
                 sold,
                 crate::economy::markets::InventoryBasis {
                     book: worth,
-                    group: None
+                    group: None,
+                    tax: None
                 },
             ));
         let proceeds = transfer(self.world, buyer, seller, worth, TransferKind::Purchase);

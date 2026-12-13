@@ -91,6 +91,23 @@ fn restated_default_hashes_like_the_default() {
 }
 
 #[test]
+fn company_tax_policy_step_uses_whole_permille_and_defaults_to_zero() {
+    let defaults = SimulationConfig::defaults();
+    let zero = load_rows("policy.company_tax_step_permille,0\n").unwrap();
+    let candidate = load_rows("policy.company_tax_step_permille,5\n").unwrap();
+    assert_eq!(defaults.policy_company_tax_step_permille, 0);
+    assert_eq!(shipped_config().policy_company_tax_step_permille, 0);
+    assert_eq!(candidate.policy_company_tax_step_permille, 5);
+    assert_eq!(zero.compute_hash(), defaults.compute_hash());
+    assert_eq!(
+        candidate.effective_values()["policy.company_tax_step_permille"],
+        "5"
+    );
+    assert_ne!(candidate.compute_hash(), defaults.compute_hash());
+    assert!(load_rows("policy.company_tax_step_permille,-1\n").is_err());
+}
+
+#[test]
 fn market_fees_load_whole_permille_in_range() {
     assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
     assert_eq!(

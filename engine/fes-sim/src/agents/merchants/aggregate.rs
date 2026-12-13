@@ -7,13 +7,14 @@ use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::facilities::MODE_AUTOMATED;
-use crate::agents::intermediation::carriage::aggregate_commitments;
+use crate::agents::intermediation::{carriage::aggregate_commitments, tax_books};
 use crate::agents::{
     BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
     PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::Account;
 use crate::world::{NodeTable, NodeTolls, RouteTable};
 use fes_core::{Fx, SimDetail};
 use std::mem::take;
@@ -151,7 +152,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     let tolls = ctx.services.get::<NodeTolls>();
     let policy = ctx.world.get::<PolicyState>();
     pool.route_budget.resize(routes.count(), 0);
-    FlowJob {
+    let losses = FlowJob {
         category_count: inputs.statics.category_count as i32,
         flow_share_raw: config.merchant_flow_share.raw(),
         licensed_share_raw: Fx::from_permille(i64::from(config.licensed_merchant_permille)).raw(),
@@ -193,10 +194,14 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         node_float: &ctx.world.get::<PurseState>().node_float,
         imports: &mut balances.imports,
     }
-    .execute_recording(
+    .execute_with_losses(
         &mut balances.journal,
         ctx.turn(),
         nodes.absorbed().then_some(&nodes.core),
+        &|buyer, group| {
+            tax_books::company_period(&ctx.world, buyer, ctx.turn())
+                .is_some_and(|period| period.taxpayer == Account::Group(group))
+        },
         OwnedFlow {
             cutoff: lots.arrival_cutoff(),
             lots: &mut lots,
@@ -218,6 +223,9 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     markets.lots = lots;
     markets.sold_owned = sold;
     markets.deposited_owned = deposited;
+    for (key, units, basis) in losses {
+        tax_books::record_carrying_loss(w, key, units, basis);
+    }
 }
 
 struct FlowAccounts {
@@ -250,7 +258,8 @@ impl FlowAccounts {
     fn restore(self, w: &mut crate::world::WorldState) {
         w.get_mut::<DevelopmentState>().imports = self.imports;
         w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
-        w.journal.append(self.journal);
+        // V48: the flow job's freight wage, tolls and import fees are in its lots' cost basis.
+        tax_books::append_capitalized(w, self.journal);
         w.get_mut::<BankState>().reserve = self.national;
         w.get_mut::<BankState>().international_reserve = self.international;
         w.get_mut::<HouseholdCash>().cash = self.household_cash;

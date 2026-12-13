@@ -320,17 +320,26 @@ impl DetailedJob<'_> {
             let book = units * price;
             let basis = if internal {
                 lot.basis.map(|prior| {
+                    let Some(prior_book) = prior.book_cost() else {
+                        return prior.carry_tax_only(dealer, self.rate(home, here), 0);
+                    };
                     let cost = prior
                         .group
                         .filter(|&(group, _)| group == dealer)
-                        .map_or(prior.book, |(_, cost)| cost);
+                        .map_or(prior_book, |(_, cost)| cost);
+                    let converted = self.coins_in(cost, home, here);
                     InventoryBasis {
                         book,
-                        group: Some((dealer, self.coins_in(cost, home, here))),
+                        group: Some((dealer, converted)),
+                        tax: prior.carried_tax(dealer, cost, converted, 0),
                     }
                 })
             } else {
-                Some(InventoryBasis { book, group: None })
+                Some(InventoryBasis {
+                    book,
+                    group: None,
+                    tax: None,
+                })
             };
             assert!(match basis {
                 Some(basis) =>

@@ -115,7 +115,9 @@ impl System for PricingSystem {
                 }
                 observation.quantity += units;
                 let group = owner_group(&ctx.world, lot.owner);
-                ctx.world.loss_evidence.carrying.record(
+                // V48: spoiled company stock releases its tax cost in the week of loss.
+                crate::agents::intermediation::tax_books::record_carrying_loss(
+                    &mut ctx.world,
                     CarryingLossKey {
                         node,
                         good,

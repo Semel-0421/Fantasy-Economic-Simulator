@@ -154,7 +154,8 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
         6_000,
         InventoryBasis {
             book: 87,
-            group: Some((group, 51))
+            group: Some((group, 51)),
+            tax: None
         },
     ));
     m.weekly_demand[cell] = 1000;

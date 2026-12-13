@@ -183,6 +183,7 @@ impl Command for BuyGoods {
                 Some(crate::economy::markets::InventoryBasis {
                     book: sale.buyer_debit,
                     group: None,
+                    tax: None,
                 }),
                 Some(sale.buyer_currency),
             ),

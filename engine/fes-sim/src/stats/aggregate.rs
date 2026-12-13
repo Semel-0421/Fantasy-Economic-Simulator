@@ -238,6 +238,7 @@ struct Posting {
     kind: TransferKind,
     index: usize,
     accrued: bool,
+    currency: Option<i32>,
     foreign: Option<ForeignPosting>,
 }
 
@@ -385,7 +386,12 @@ impl<'a> Fold<'a> {
             | TransferKind::BondIssue
             | TransferKind::BondRedeem
             | TransferKind::ShareIssue => self.world.get::<GroupTable>().node[group],
-            _ => party.place.node,
+            _ => entry
+                .currency
+                .filter(|&currency| Some(currency) != party.place.continent)
+                .map_or(party.place.node, |currency| {
+                    self.world.account_continent_node(currency)
+                }),
         };
         let flows = stats.by_group[group].by_node.entry(node).or_default();
         let target = match (incoming, entry.accrued) {
@@ -419,24 +425,7 @@ impl<'a> Fold<'a> {
                     write(scope, (Sector::S2, payee.sector, entry.kind), entry.amount);
                 }
             }
-            None => {
-                for scope in local_scopes(payer, payee) {
-                    let (from, to) = local_sectors(scope, payer, payee);
-                    write(scope, (from, to, entry.kind), entry.amount);
-                }
-                let lane = if entry.accrued {
-                    Lane::Accrual
-                } else {
-                    Lane::Cash
-                };
-                let currency = payer.place.continent.or(payee.place.continent);
-                let value = reference_value(self.rates(lane, entry.index), currency, entry.amount);
-                write(
-                    Scope::World,
-                    (payer.sector, payee.sector, entry.kind),
-                    value,
-                );
-            }
+            None => self.write_local_posting(payer, payee, &entry, write),
         }
         let from = self.group_row(payer.account, entry.index, entry.accrued);
         let to = self.group_row(payee.account, entry.index, entry.accrued);
@@ -470,6 +459,46 @@ impl<'a> Fold<'a> {
                 self.add_group(stats, group, payee, &entry, true);
             }
         }
+    }
+
+    fn write_local_posting(
+        &self,
+        payer: Party,
+        payee: Party,
+        entry: &Posting,
+        mut write: impl FnMut(Scope, (Sector, Sector, TransferKind), i64),
+    ) {
+        let lane = if entry.accrued {
+            Lane::Accrual
+        } else {
+            Lane::Cash
+        };
+        let rates = self.rates(lane, entry.index);
+        for scope in local_scopes(payer, payee) {
+            let (from, to) = local_sectors(scope, payer, payee);
+            let local = if payer.place.inside(scope) {
+                payer
+            } else {
+                payee
+            };
+            let amount = match (entry.currency, local.place.continent) {
+                (Some(from), Some(to)) if from != to => {
+                    (rates[from as usize] / rates[to as usize]).mul_int(entry.amount)
+                }
+                _ => entry.amount,
+            };
+            write(scope, (from, to, entry.kind), amount);
+        }
+        let currency = entry
+            .currency
+            .or(payer.place.continent)
+            .or(payee.place.continent);
+        let value = reference_value(rates, currency, entry.amount);
+        write(
+            Scope::World,
+            (payer.sector, payee.sector, entry.kind),
+            value,
+        );
     }
 
     fn add_goods(&self, stats: &mut QuarterStats, index: usize, entry: &GoodsRecord) {
@@ -733,6 +762,7 @@ impl<'a> Fold<'a> {
                     kind: entry.kind,
                     index,
                     accrued: false,
+                    currency: None,
                     foreign: foreign[index],
                 },
             );
@@ -747,6 +777,11 @@ impl<'a> Fold<'a> {
                     kind: entry.kind,
                     index,
                     accrued: true,
+                    currency: self
+                        .journal
+                        .freight_services
+                        .get(&index)
+                        .map(|delivery| delivery.currency),
                     foreign: None,
                 },
             );
@@ -886,6 +921,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         ctx.world.regional_evidence = regional;
         let clock = ctx.clock().clone();
         ctx.world.loss_evidence.finish_week(&clock);
+        super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
         ctx.world.production_evidence.finish_week(&clock);
         ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
     }
@@ -928,7 +964,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
             .rev()
             .take_while(|(_, r)| r.week == ctx.turn())
         {
-            if record.kind != TransferKind::Purchase {
+            if !matches!(
+                record.kind,
+                TransferKind::Purchase | TransferKind::CarriageFreight
+            ) {
                 continue;
             }
             if let Some(g) = fold

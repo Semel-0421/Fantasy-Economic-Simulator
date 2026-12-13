@@ -2,6 +2,7 @@
 use super::aggregate::{
     Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
 };
+use super::freight::FreightDelivery;
 use super::journal::{ForeignHouseholdSale, OwnerChange, RateSpan};
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::{FacilityTable, GroupTable};
@@ -21,12 +22,26 @@ use validation::{in_range, validate};
 
 const LEGACY_VERSION: i32 = 18;
 const CARRIAGE_LINKS_VERSION: i32 = 19;
+const FREIGHT_SERVICES_VERSION: i32 = 20;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
+fn stats_version(world: &WorldState) -> i32 {
+    if !world.journal.freight_services.is_empty()
+        || world.journal_archive.has_freight_services()
+        || world.production_evidence.has_transport_intermediate()
+    {
+        FREIGHT_SERVICES_VERSION
+    } else if !world.journal.carriage_links.is_empty() || world.journal_archive.has_carriage_links()
+    {
+        CARRIAGE_LINKS_VERSION
+    } else {
+        LEGACY_VERSION
+    }
+}
+
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
-    let has_carriage_links =
-        !world.journal.carriage_links.is_empty() || world.journal_archive.has_carriage_links();
+    let version = stats_version(world);
     let mut w = Writer::new(Vec::new());
     world.stats_history.write(&mut w).expect("writing to Vec");
     world.journal.write(&mut w).expect("writing to Vec");
@@ -55,11 +70,7 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
     world.newspapers.write(&mut w).expect("writing to Vec");
     world.bond_evidence.write(&mut w).expect("writing to Vec");
     world.journal_archive.write(&mut w).expect("writing to Vec");
-    world
-        .journal
-        .external_inventory_costs
-        .write(&mut w)
-        .expect("writing to Vec");
+    write_external_inventory_costs(&world.journal, &mut w).expect("writing to Vec");
     world.inventory_notes.write(&mut w).expect("writing to Vec");
     world
         .journal
@@ -95,28 +106,23 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .reconciliation
         .write(&mut w)
         .expect("writing to Vec");
-    write_journal_links(&world.journal, has_carriage_links, &mut w).expect("writing to Vec");
+    write_journal_links(&world.journal, version, &mut w).expect("writing to Vec");
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
-        version: if has_carriage_links {
-            CARRIAGE_LINKS_VERSION
-        } else {
-            LEGACY_VERSION
-        },
+        version,
         bytes: w.into_inner(),
     }
 }
 
-fn write_journal_links(
-    journal: &Journal,
-    has_carriage_links: bool,
-    w: &mut Writer,
-) -> io::Result<()> {
-    if has_carriage_links || !journal.foreign_household_sales.is_empty() {
+fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::Result<()> {
+    if version >= CARRIAGE_LINKS_VERSION || !journal.foreign_household_sales.is_empty() {
         journal.foreign_household_sales.write(w)?;
     }
-    if has_carriage_links {
+    if version >= CARRIAGE_LINKS_VERSION {
         journal.carriage_links.write(w)?;
+    }
+    if version >= FREIGHT_SERVICES_VERSION {
+        journal.freight_services.write(w)?;
     }
     Ok(())
 }
@@ -137,7 +143,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if !(1..=CARRIAGE_LINKS_VERSION).contains(&section.version) {
+    if !(1..=FREIGHT_SERVICES_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -193,7 +199,7 @@ pub(crate) fn load_section(
         journal.foreign_household_sales = BTreeMap::read(&mut r)?;
     }
     if section.version >= CARRIAGE_LINKS_VERSION {
-        read_carriage_links(&mut r, &mut journal)?;
+        read_active_carriage_links(&mut r, &mut journal, world, section.version)?;
     }
     if !journal_archive
         .valid_reconciliation(world.try_get::<GroupTable>().map_or(0, GroupTable::count))
@@ -247,6 +253,49 @@ pub(crate) fn load_section(
     world.price_evidence = prices;
     world.loss_evidence = losses;
     world.regional_evidence = regional;
+    Ok(())
+}
+
+fn read_active_carriage_links(
+    r: &mut Reader<'_>,
+    journal: &mut Journal,
+    world: &WorldState,
+    version: i32,
+) -> Result<(), SimError> {
+    read_carriage_links(r, journal)?;
+    if version >= FREIGHT_SERVICES_VERSION {
+        journal.freight_services = BTreeMap::read(r)?;
+        let currencies = world
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        let nodes = world
+            .try_get::<MarketStore>()
+            .map_or(0, MarketStore::market_count);
+        validate_freight_services(journal, currencies, nodes)?;
+    }
+    Ok(())
+}
+
+fn validate_freight_services(
+    journal: &Journal,
+    currencies: usize,
+    nodes: usize,
+) -> Result<(), SimError> {
+    if journal.freight_services.iter().any(|(&index, delivery)| {
+        delivery.contract < 0
+            || delivery.dispatch < 0
+            || delivery.currency as usize >= currencies
+            || delivery.destination as usize >= nodes
+            || journal.accruals().get(index).is_none_or(|entry| {
+                entry.kind != TransferKind::CarriageFreight
+                    || !matches!(entry.payee, Account::Group(_))
+                    || entry.payer == entry.payee
+                    || entry.amount <= 0
+                    || !(0..=entry.amount).contains(&delivery.unallocated_fee)
+            })
+    }) {
+        return Err(invalid("invalid freight service evidence"));
+    }
     Ok(())
 }
 
@@ -549,6 +598,13 @@ wire_struct!(ForeignHouseholdSale {
     first_charge: usize,
     fee: i64
 });
+wire_struct!(FreightDelivery {
+    contract: i32,
+    dispatch: i32,
+    destination: i32,
+    currency: i32,
+    unallocated_fee: i64
+});
 wire_struct!(RateSpan { cash: usize, goods: usize, accruals: usize, rates: Vec<Fx> });
 wire_struct!(OwnerChange {
     facility: i32,
@@ -564,12 +620,12 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services);
 
 mod intermediation;
 use intermediation::{
     validate_external_inventory_costs, validate_inventory_notes, validate_player_sale_costs,
-    validate_quoted_purchases,
+    validate_quoted_purchases, write_external_inventory_costs,
 };
 
 mod freight;
@@ -759,4 +815,5 @@ wire_enum!(TransferKind {
     26 => ShipperToll, 27 => LobbyFee, 28 => RouteFee, 29 => EscortFee, 30 => Upkeep, 31 => SurplusLevy,
     32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
+    39 => CompanyTax, 40 => CompanyTaxRefund,
 });

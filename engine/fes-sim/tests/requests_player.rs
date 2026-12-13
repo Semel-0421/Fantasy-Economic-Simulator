@@ -152,6 +152,7 @@ fn player_takes_and_delivers_a_request() {
         Some(InventoryBasis {
             book: 17,
             group: None,
+            tax: None,
         }),
     );
     cargo.change(PLAYER_CART, s.good, UNITS as i32 - 3);

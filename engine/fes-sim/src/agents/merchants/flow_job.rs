@@ -3,6 +3,7 @@
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
 
@@ -56,6 +57,8 @@ pub struct FlowJob<'a> {
     pub imports: &'a mut [i64],
 }
 
+#[cfg(test)]
+mod aggregate_tests;
 mod imports;
 
 fn u(i: i32) -> usize {
@@ -82,7 +85,11 @@ struct Settlement<'a> {
     journal: &'a mut Journal,
     turn: i32,
     household_core: Option<&'a [i32]>,
+    in_company_tax: &'a dyn Fn(Account, i32) -> bool,
+    losses: Vec<FlowLoss>,
 }
+
+type FlowLoss = (CarryingLossKey, i64, Option<InventoryBasis>);
 
 impl OwnedFlow<'_> {
     fn group_of(&self, owner: Account) -> Option<i32> {
@@ -102,23 +109,83 @@ impl OwnedFlow<'_> {
         book: i64,
         extra: i64,
         origin_rate: Fx,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
     ) -> Option<InventoryBasis> {
         let group = self.group_of(buyer);
-        let group_basis = match group.filter(|g| Some(*g) == self.group_of(fill.owner)) {
+        let (group_basis, tax) = match group.filter(|g| Some(*g) == self.group_of(fill.owner)) {
             Some(group) => {
-                let prior = fill.basis?;
+                let prior = fill
+                    .basis
+                    .unwrap_or_else(|| InventoryBasis::tax_only(group, 0));
+                let Some(prior_book) = prior.book_cost() else {
+                    return in_company_tax(buyer, group)
+                        .then(|| prior.carry_tax_only(group, origin_rate, extra));
+                };
                 let cost = prior
                     .group
                     .filter(|&(owner, _)| owner == group)
-                    .map_or(prior.book, |(_, cost)| cost);
-                Some((group, origin_rate.mul_int(cost).saturating_add(extra)))
+                    .map_or(prior_book, |(_, cost)| cost);
+                let converted = origin_rate.mul_int(cost);
+                (
+                    Some((group, converted.saturating_add(extra))),
+                    prior.carried_tax(group, cost, converted, extra),
+                )
             }
-            None => None,
+            None => (None, None),
         };
         Some(InventoryBasis {
             book: book.saturating_add(extra),
             group: group_basis,
+            tax,
         })
+    }
+
+    fn road_loss_key(
+        &self,
+        owner: Account,
+        node: i32,
+        good: i32,
+        currency: i32,
+    ) -> CarryingLossKey {
+        CarryingLossKey {
+            group: self.group_of(owner),
+            node,
+            good,
+            owner,
+            currency,
+            cause: CarryingLossCause::RoadTheft,
+        }
+    }
+
+    fn land_fill(
+        &mut self,
+        destination: usize,
+        price: i32,
+        key: CarryingLossKey,
+        units: i32,
+        surviving: i32,
+        basis: Option<InventoryBasis>,
+    ) -> Option<FlowLoss> {
+        let landed = basis.map(|cost| cost.allocate(surviving, units));
+        let owner = key.owner;
+        if surviving > 0 {
+            assert!(match landed {
+                Some(cost) =>
+                    self.lots
+                        .consign_with_basis(destination, owner, surviving, price, cost),
+                None => self.lots.consign_at(destination, owner, surviving, price),
+            });
+        }
+        let lost = units - surviving;
+        if lost == 0 {
+            return None;
+        }
+        // The lost units retain the remainder of the split basis.
+        let lost_basis = basis.zip(landed).map(|(mut cost, kept)| {
+            cost.subtract(kept);
+            cost
+        });
+        Some((key, i64::from(lost), lost_basis))
     }
 
     fn domestic_quote(
@@ -205,11 +272,24 @@ impl FlowJob<'_> {
         household_core: Option<&[i32]>,
         owners: OwnedFlow<'_>,
     ) {
+        self.execute_with_losses(journal, turn, household_core, &|_, _| false, owners);
+    }
+
+    pub(super) fn execute_with_losses(
+        &mut self,
+        journal: &mut Journal,
+        turn: i32,
+        household_core: Option<&[i32]>,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+        owners: OwnedFlow<'_>,
+    ) -> Vec<FlowLoss> {
         let mut ledger = Settlement {
             owners,
             journal,
             turn,
             household_core,
+            in_company_tax,
+            losses: Vec::new(),
         };
         for n in 0..self.detail.len() {
             if self.detail[n] == SimDetail::Detailed as u8
@@ -223,6 +303,7 @@ impl FlowJob<'_> {
                 self.move_cell(n, c, &mut ledger);
             }
         }
+        ledger.losses
     }
 
     /// Each route open to the node's groups gets its part of their capacity, less the longer it
@@ -432,34 +513,28 @@ impl FlowJob<'_> {
             let share = |prefix: i32| -> i64 {
                 (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
             };
+            let key = owners.road_loss_key(buyer, from, good, self.continent[n]);
             let mut prefix = 0;
             for fill in fills {
-                let surviving = fill.units.min(arrived.saturating_sub(prefix));
+                let surviving = fill.units.min((arrived - prefix).max(0));
                 let extra = share(prefix + fill.units) - share(prefix);
                 prefix += fill.units;
-                if surviving == 0 {
-                    continue;
-                }
                 let basis = owners.acquired_basis(
                     buyer,
                     fill,
                     price * i64::from(fill.units),
                     extra,
                     Fx::ONE,
+                    ledger.in_company_tax,
                 );
-                let intake = self.price[destination];
-                assert!(match basis {
-                    Some(cost) => owners.lots.consign_with_basis(
-                        destination,
-                        buyer,
-                        surviving,
-                        intake,
-                        cost.allocate(surviving, fill.units),
-                    ),
-                    None => owners
-                        .lots
-                        .consign_at(destination, buyer, surviving, intake),
-                });
+                ledger.losses.extend(owners.land_fill(
+                    destination,
+                    self.price[destination],
+                    key,
+                    fill.units,
+                    surviving,
+                    basis,
+                ));
             }
             owners.sold[source] = owners.sold[source].saturating_add(units);
             owners.deposited[destination] = owners.deposited[destination].saturating_add(arrived);

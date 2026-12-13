@@ -149,7 +149,8 @@ fn consignment_receipt_reports_paid_operator_fee() {
         1,
         fes_sim::economy::markets::InventoryBasis {
             book: 17,
-            group: None
+            group: None,
+            tax: None
         }
     ));
     clear_market_order(ctx, m.order).unwrap();

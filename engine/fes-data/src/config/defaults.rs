@@ -166,6 +166,7 @@ fn part4(c: &mut SimulationConfig) {
     c.state_highway_bonus = Fx::from_permille(200);
     c.state_facility_levy = Fx::from_permille(500);
     c.policy_step = Fx::from_permille(100);
+    c.policy_company_tax_step_permille = 0;
     c.policy_max_steps = 5;
     c.policy_move_threshold = Fx::from_permille(100);
     c.policy_resistance = Fx::ONE;

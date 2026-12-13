@@ -4,8 +4,17 @@ use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
 
+pub(super) const COMPANY_TAX_STEP_KEY: &str = "policy.company_tax_step_permille";
+
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.policy_step = r.permille("policy.step_permille", c.policy_step)?;
+    c.policy_company_tax_step_permille =
+        r.int(COMPANY_TAX_STEP_KEY, c.policy_company_tax_step_permille)?;
+    if c.policy_company_tax_step_permille < 0 {
+        return Err(bad(
+            "config.csv: policy.company_tax_step_permille must be nonnegative.",
+        ));
+    }
     c.policy_max_steps = r.int("policy.max_steps", c.policy_max_steps)?;
     if c.policy_max_steps < 0 || c.policy_step.mul_int(i64::from(c.policy_max_steps) * 1000) >= 1000
     {

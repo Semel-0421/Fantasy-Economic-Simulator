@@ -295,8 +295,7 @@ impl Script {
                     .note_player_sale_costs(sold.into_iter().map(|lot| {
                         let cost = lot
                             .basis_currency
-                            .zip(lot.basis)
-                            .map(|(currency, basis)| (currency, basis.book));
+                            .zip(lot.basis.and_then(|basis| basis.book_cost()));
                         (i64::from(lot.units), cost)
                     }));
             }

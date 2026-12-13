@@ -182,7 +182,8 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
         w.output_basis,
         Some(InventoryBasis {
             book: 270,
-            group: Some((1, 270))
+            group: Some((1, 270)),
+            tax: None
         })
     );
     assert_eq!(10_000 - 100 - 150 - 20, w.cash);
@@ -300,6 +301,7 @@ fn production_preserves_group_cost_for_owned_and_internal_market_inputs() {
                 Some(InventoryBasis {
                     book: 6,
                     group: None,
+                    tax: None,
                 }),
             ),
             (
@@ -309,6 +311,7 @@ fn production_preserves_group_cost_for_owned_and_internal_market_inputs() {
                 Some(InventoryBasis {
                     book: 40,
                     group: Some((1, 24)),
+                    tax: None,
                 }),
             ),
         ],
@@ -318,7 +321,8 @@ fn production_preserves_group_cost_for_owned_and_internal_market_inputs() {
         w.output_basis,
         Some(InventoryBasis {
             book: 76,
-            group: Some((1, 27))
+            group: Some((1, 27)),
+            tax: None
         })
     );
 }

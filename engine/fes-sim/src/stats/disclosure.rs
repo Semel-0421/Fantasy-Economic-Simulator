@@ -387,6 +387,11 @@ fn sales(income: &NodeFlows) -> i64 {
             .get(&TransferKind::Purchase)
             .copied()
             .unwrap_or_default()
+        + income
+            .accrued_income
+            .get(&TransferKind::CarriageFreight)
+            .copied()
+            .unwrap_or_default()
 }
 
 pub fn true_statement(

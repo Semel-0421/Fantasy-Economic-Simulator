@@ -63,6 +63,7 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);
         s.shipments = take(&mut contracts.intermediation.shipments);
         s.escrow_cash = contracts
@@ -113,6 +114,7 @@ impl JobState {
         contracts.intermediation.carriage = s.carriage_terms;
         contracts.detailed_carriage = s.carriage_assignments;
         contracts.carriage_progress = s.carriage_progress;
+        contracts.earned_freight_unpaid = s.earned_freight_unpaid;
         contracts.aggregate_carriage = s.aggregate_carriage;
         contracts.intermediation.shipments = s.shipments;
         for (id, balance) in s.escrow_cash {
@@ -141,10 +143,13 @@ impl JobState {
                 .record(turn, source, destination, good, units);
         }
         for (key, lot) in s.cargo_losses {
-            world
-                .loss_evidence
-                .carrying
-                .record(key, i64::from(lot.units), lot.basis);
+            // V37, V48: a stolen lot releases its company-tax cost in the week of loss.
+            crate::agents::intermediation::tax_books::record_carrying_loss(
+                world,
+                key,
+                i64::from(lot.units),
+                lot.basis,
+            );
         }
         *world.get_mut::<RequestBoard>() = s.board;
         *world.get_mut::<InputStore>() = s.input_store;
@@ -298,6 +303,7 @@ mod tests {
                 Some(InventoryBasis {
                     book: 41,
                     group: None,
+                    tax: None,
                 }),
                 Some(0),
             ),

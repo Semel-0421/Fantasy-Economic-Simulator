@@ -1,0 +1,323 @@
+use super::*;
+use crate::agents::groups::KIND_TRADING_COMPANY;
+use crate::agents::intermediation::tax::{
+    TaxAccrual, TaxAmount, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey,
+};
+use crate::agents::{AgentTable, BankState, ContractTable, GroupTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::stats::{transfer, Account};
+use crate::world::Component;
+use crate::SimClock;
+use fes_core::io::{DotNetReader, DotNetWriter};
+use fes_core::{testing::flat_free_data_dir, Fx, WorldLevel};
+use fes_data::{FileDataSource, MapDef, SimulationConfig};
+
+fn fixture(cash: i64) -> (WorldState, NodeTable) {
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut nodes = crate::world::build_nodes(
+        &MapDef::load(&source).unwrap(),
+        &SimulationConfig::defaults(),
+    )
+    .unwrap();
+    nodes.continent.fill(0);
+    let mut groups = GroupTable::default();
+    groups.add(
+        KIND_TRADING_COMPANY,
+        nodes.level_start(WorldLevel::Nation),
+        -1,
+        cash,
+        false,
+    );
+    let mut world = WorldState::new();
+    world.add(SimClock::default()).unwrap();
+    world.add(AgentTable::default()).unwrap();
+    world.add(groups).unwrap();
+    world.add(ContractTable::default()).unwrap();
+    world.add(BankState::new(2, 1)).unwrap();
+    (world, nodes)
+}
+
+fn open(world: &mut WorldState, start_turn: i32, nation: i32, rate: i32) -> TaxPeriodKey {
+    let key = TaxPeriodKey {
+        taxpayer: Account::Group(0),
+        start_turn,
+    };
+    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    assert!(ledger.open_period(
+        key,
+        TaxJurisdictionPeriod {
+            nation,
+            currency: 0,
+            rate_permille: rate,
+            end_turn: None,
+        },
+    ));
+    key
+}
+
+fn enter(world: &mut WorldState, period: TaxPeriodKey, week: i32, profit: i64) {
+    world.get_mut::<SimClock>().turn = week;
+    assert!(world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .accrue(TaxAccrual {
+            actor: period.taxpayer,
+            week,
+            period,
+            currency: 0,
+            to_jurisdiction_raw: Fx::ONE_RAW,
+            kind: if profit > 0 {
+                TaxEntryKind::GoodsRevenue
+            } else {
+                TaxEntryKind::CostOfGoodsSold
+            },
+            amount: TaxAmount::from_coins(profit.abs()),
+            links: Vec::new(),
+        }));
+}
+
+fn settle_with_fee(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
+    let mut budget = ExchangeBudget::take(world);
+    settle_weekly_company_tax(
+        world,
+        nodes,
+        &mut Conversion {
+            budget: &mut budget,
+            fee_rate,
+        },
+    )
+    .unwrap();
+    budget.put_back(world);
+}
+
+fn settle(world: &mut WorldState, nodes: &NodeTable) {
+    settle_with_fee(world, nodes, Fx::ZERO);
+}
+
+#[test]
+fn quarterly_company_tax_keeps_the_old_treasurys_refund_separate() {
+    let (mut world, nodes) = fixture(200);
+    let opening = world.get::<BankState>().reserve.clone();
+    let old = open(&mut world, 0, 0, 200);
+    enter(&mut world, old, 0, 100);
+    settle(&mut world, &nodes);
+    assert_eq!(world.get::<BankState>().reserve[0] - opening[0], 20);
+    enter(&mut world, old, 1, -200);
+    settle(&mut world, &nodes);
+    assert!(world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .close_period(old, 2));
+
+    let new = open(&mut world, 2, 1, 300);
+    enter(&mut world, new, 12, 300);
+    settle(&mut world, &nodes);
+    assert_eq!(world.get::<BankState>().reserve[0] - opening[0], 20);
+    assert_eq!(world.get::<BankState>().reserve[1] - opening[1], 90);
+    let table = world.get::<ContractTable>();
+    let refund = &table.intermediation.debts[0];
+    assert_eq!(
+        (
+            refund.debtor,
+            refund.creditor,
+            refund.currency,
+            refund.outstanding
+        ),
+        (Account::BankReserve(0), Account::Group(0), 0, 20)
+    );
+    let entries = world.journal.records().len();
+    let mut writer = DotNetWriter::new(Vec::new());
+    world.get::<ContractTable>().write(&mut writer);
+    let bytes = writer.into_inner();
+    let mut loaded = ContractTable::default();
+    loaded.read(&mut DotNetReader::new(&bytes), 7).unwrap();
+    *world.get_mut::<ContractTable>() = loaded;
+    settle(&mut world, &nodes);
+    assert_eq!(world.journal.records().len(), entries);
+    world.get_mut::<SimClock>().turn = 13;
+    settle(&mut world, &nodes);
+    assert_eq!(world.get::<BankState>().reserve[0], opening[0]);
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    assert_eq!(world.get::<GroupTable>().cash[0], 110);
+}
+
+#[test]
+fn company_tax_and_tolls_share_age_and_treasury_order() {
+    let (mut world, nodes) = fixture(10);
+    let state = &mut world.get_mut::<ContractTable>().intermediation;
+    let debtor = Account::Group(0);
+    let mut toll = tax_debt(debtor, 1, 0, 2, 7);
+    toll.kind = DebtKind::Toll;
+    state.debts.extend([
+        toll,
+        tax_debt(debtor, 0, 0, 2, 6),
+        tax_debt(debtor, 1, 0, 1, 4),
+    ]);
+    world.get_mut::<SimClock>().turn = 3;
+    settle(&mut world, &nodes);
+    let debts = &world.get::<ContractTable>().intermediation.debts;
+    assert_eq!(debts.len(), 1);
+    assert_eq!((debts[0].kind, debts[0].outstanding), (DebtKind::Toll, 7));
+    let payments: Vec<_> = world
+        .journal
+        .records()
+        .iter()
+        .map(|record| (record.kind, record.payee, record.amount))
+        .collect();
+    assert_eq!(
+        payments,
+        [
+            (TransferKind::CompanyTax, Account::BankReserve(1), 4),
+            (TransferKind::CompanyTax, Account::BankReserve(0), 6),
+        ]
+    );
+}
+
+#[test]
+fn arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close() {
+    let (mut world, nodes) = fixture(10);
+    let opening = world.get::<BankState>().reserve[0];
+    let period = open(&mut world, 0, 0, 200);
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(tax_debt(period.taxpayer, 0, 0, 0, 5));
+    enter(&mut world, period, 11, 40);
+    settle(&mut world, &nodes);
+    let key = TaxQuarterKey { quarter: 0, period };
+    let table = world.get::<ContractTable>();
+    assert!(table.intermediation.debts.is_empty());
+    assert_eq!(table.company_tax.quarter_payments[&key].advances_paid, 5);
+    assert_eq!(world.get::<BankState>().reserve[0] - opening, 10);
+
+    world.get_mut::<SimClock>().turn = 12;
+    settle(&mut world, &nodes);
+    settle(&mut world, &nodes);
+    let table = world.get::<ContractTable>();
+    assert_eq!(table.company_tax.quarter_payments[&key].assessment, Some(8));
+    assert_eq!(table.intermediation.debts.len(), 1);
+    assert_eq!(table.intermediation.debts[0].outstanding, 3);
+    assert_eq!(world.get::<BankState>().reserve[0] - opening, 10);
+}
+
+#[test]
+fn reserve_blockage_keeps_old_currency_refund_due_and_recipient_pays_the_fee() {
+    let (mut world, mut nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation) + 1;
+    nodes.continent[home as usize] = 1;
+    world.get_mut::<GroupTable>().node[0] = home;
+    *world.get_mut::<BankState>() = BankState::new(2, 2);
+    world.add(CurrencyState::new(2)).unwrap();
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::BankReserve(0),
+        20,
+        TransferKind::Seeding,
+    );
+    let opening_records = world.journal.records().len();
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(Debt {
+            debtor: Account::BankReserve(0),
+            creditor: Account::Group(0),
+            currency: 0,
+            kind: DebtKind::TaxRefund,
+            accrual_turn: 0,
+            row: None,
+            outstanding: 20,
+        });
+    world.get_mut::<SimClock>().turn = 1;
+    settle_with_fee(&mut world, &nodes, Fx::from_permille(100));
+    assert_eq!(
+        world.get::<ContractTable>().intermediation.debts[0].outstanding,
+        20
+    );
+    assert_eq!(world.journal.records().len(), opening_records);
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::InternationalReserve(1),
+        20,
+        TransferKind::Seeding,
+    );
+    world.get_mut::<SimClock>().turn = 2;
+    settle_with_fee(&mut world, &nodes, Fx::from_permille(100));
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    assert_eq!(world.get::<BankState>().reserve[0], 0);
+    assert_eq!(world.get::<BankState>().international_reserve, [20, 2]);
+    assert_eq!(world.get::<GroupTable>().cash[0], 18);
+    let fee = world.journal.records().last().unwrap();
+    assert_eq!(
+        (fee.kind, fee.payer, fee.payee, fee.amount),
+        (
+            TransferKind::FxFee,
+            Account::Group(0),
+            Account::InternationalReserve(1),
+            2
+        )
+    );
+}
+
+#[test]
+fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_once() {
+    let (mut world, mut nodes) = fixture(200);
+    let home = nodes.level_start(WorldLevel::Nation) + 1;
+    nodes.continent[home as usize] = 1;
+    world.get_mut::<GroupTable>().node[0] = home;
+    *world.get_mut::<BankState>() = BankState::new(2, 2);
+    world.add(CurrencyState::new(2)).unwrap();
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::InternationalReserve(0),
+        100,
+        TransferKind::Seeding,
+    );
+    let old = open(&mut world, 0, 0, 200);
+    enter(&mut world, old, 11, 100);
+    world.get_mut::<SimClock>().turn = 12;
+    settle_with_fee(&mut world, &nodes, Fx::from_permille(100));
+    let old_key = TaxQuarterKey {
+        quarter: 0,
+        period: old,
+    };
+    assert_eq!(world.get::<BankState>().reserve[0], 20);
+    assert_eq!(world.journal.records().last().unwrap().amount, 2);
+
+    let mut writer = DotNetWriter::new(Vec::new());
+    world.get::<ContractTable>().write(&mut writer);
+    let mut restored = ContractTable::default();
+    restored
+        .read(&mut DotNetReader::new(&writer.into_inner()), 7)
+        .unwrap();
+    *world.get_mut::<ContractTable>() = restored;
+    assert!(world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .close_period(old, 13));
+    let new = open(&mut world, 13, 1, 200);
+    world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_ratio(1, 2);
+    enter(&mut world, new, 13, 100);
+    settle(&mut world, &nodes);
+    settle(&mut world, &nodes);
+
+    let ledger = &world.get::<ContractTable>().company_tax;
+    assert_eq!(ledger.quarter_payments[&old_key].assessment, Some(20));
+    assert_eq!(world.get::<BankState>().reserve[1], 19);
+    let mut expenses = ledger
+        .accruals()
+        .iter()
+        .filter(|entry| entry.kind == TaxEntryKind::ExchangeFee);
+    let expense = expenses.next().unwrap();
+    assert!(expenses.next().is_none());
+    assert_eq!(
+        (expense.week, expense.period, expense.currency),
+        (13, new, 1)
+    );
+    assert_eq!(expense.to_jurisdiction_raw, Fx::ONE_RAW);
+    assert_eq!(expense.amount, TaxAmount::from_coins(2));
+}

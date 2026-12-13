@@ -1,0 +1,288 @@
+//! V48 and V49: the company-tax cost of stock, at entry, loss, replacement and exit.
+use super::{account_currency, book, company_period, taxpayer_group};
+use crate::agents::intermediation::tax::{TaxAmount, TaxEntryKind};
+use crate::agents::{
+    AgentTable, CargoTable, ContractTable, FacilityTable, InputStore, RequestBoard,
+};
+use crate::clock::SimClock;
+use crate::economy::markets::InventoryBasis;
+use crate::economy::MarketStore;
+use crate::stats::losses::CarryingLossKey;
+use crate::stats::Account;
+use crate::world::{NodeTable, WorldState};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The group's own stock and vehicles enter company tax at zero tax cost (V48, R7). Book
+/// costs are unchanged and annual tax is not reopened. Call when the group's first company-tax
+/// period opens, before any activity of that turn.
+pub fn enter_company_tax(world: &mut WorldState, group: i32) {
+    let owned = Ownership::of(world, group);
+    world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .vehicle_books
+        .retain(|row, _| !owned.rows.contains(row));
+    visit_stock(
+        world,
+        &owned,
+        Some(InventoryBasis::tax_only(group, 0)),
+        |_, basis| {
+            *basis = basis.with_tax(group, 0);
+        },
+    );
+}
+
+/// V48 exit: deduct the unsold post-entry tax cost once, per basis currency, then hold the
+/// stock at zero tax cost. Returns the deducted totals.
+pub fn exit_inventory(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    group: i32,
+) -> Vec<(i32, TaxAmount)> {
+    let owned = Ownership::of(world, group);
+    let mut owners = BTreeMap::<Account, i32>::new();
+    for &row in &owned.rows {
+        let owner = Account::Merchant(row);
+        owners.extend(account_currency(world, nodes, owner).map(|currency| (owner, currency)));
+    }
+    for owner in std::iter::once(Account::Group(group))
+        .chain(owned.facilities.iter().map(|&id| Account::Facility(id)))
+    {
+        owners.extend(account_currency(world, nodes, owner).map(|currency| (owner, currency)));
+    }
+    let mut totals = BTreeMap::<i32, i128>::new();
+    visit_stock(world, &owned, None, |(owner, currency), basis| {
+        let cost = basis.tax_cost_raw(group);
+        if let Some(currency) = currency.or_else(|| owners.get(&owner).copied()) {
+            *totals.entry(currency).or_default() += cost;
+            *basis = basis.with_tax(group, 0);
+        }
+    });
+    let mut deducted = Vec::new();
+    for (currency, raw) in totals.into_iter().filter(|&(_, raw)| raw > 0) {
+        let amount = TaxAmount::from_raw(raw);
+        if book(
+            world,
+            Account::Group(group),
+            TaxEntryKind::InventoryExit,
+            currency,
+            amount,
+            Vec::new(),
+        ) {
+            deducted.push((currency, amount));
+        }
+    }
+    deducted
+}
+
+/// Record carrying-loss evidence and release the lost lot's tax cost in the same week.
+pub(crate) fn record_carrying_loss(
+    world: &mut WorldState,
+    key: CarryingLossKey,
+    units: i64,
+    lost: Option<InventoryBasis>,
+) {
+    world.loss_evidence.carrying.record(key, units, lost);
+    if units > 0 {
+        record_lost_lot(world, key.owner, key.currency, lost);
+    }
+}
+
+/// Release a lost lot's tax cost in the week of loss (V37 stolen cargo at cost, V48).
+pub fn record_lost_lot(
+    world: &mut WorldState,
+    owner: Account,
+    currency: i32,
+    lost: Option<InventoryBasis>,
+) {
+    let (Some(group), Some(lost)) = (taxpayer_group(world, owner), lost) else {
+        return;
+    };
+    let cost = TaxAmount::from_raw(lost.tax_cost_raw(group));
+    book(
+        world,
+        owner,
+        TaxEntryKind::CargoLoss,
+        currency,
+        cost,
+        Vec::new(),
+    );
+}
+
+/// V49 with cash damages: the cargo owner deducts the lost goods' tax cost once, when the
+/// damages settle the shortfall. The damages themselves are compensation income.
+pub fn settle_carrier_fault_damages(
+    world: &mut WorldState,
+    owner: Account,
+    currency: i32,
+    lost: Option<InventoryBasis>,
+) {
+    record_lost_lot(world, owner, currency, lost);
+}
+
+/// V49 with replacement in kind: goods received in replacement of a carrier-fault shortfall
+/// carry the lost goods' tax cost, and the owner deducts no loss. The carrier's purchase
+/// price stays the lot's book cost.
+pub fn carry_replacement_cost(
+    world: &WorldState,
+    owner: Account,
+    lost: Option<InventoryBasis>,
+    received: Option<InventoryBasis>,
+) -> Option<InventoryBasis> {
+    let turn = world.get::<SimClock>().turn;
+    let group = taxpayer_group(world, owner);
+    let (Some(group), Some(_)) = (group, company_period(world, owner, turn)) else {
+        return received;
+    };
+    let carried = lost.map_or(0, |lost| lost.tax_cost_raw(group));
+    let received = received.unwrap_or(InventoryBasis {
+        book: 0,
+        group: None,
+        tax: None,
+    });
+    Some(received.with_tax(group, carried))
+}
+
+/// The group, its member rows and its facilities.
+struct Ownership {
+    group: i32,
+    rows: BTreeSet<i32>,
+    facilities: BTreeSet<i32>,
+}
+
+impl Ownership {
+    fn of(world: &WorldState, group: i32) -> Self {
+        let members = |column: &[i32]| {
+            (0..column.len() as i32)
+                .filter(|&id| column[id as usize] == group)
+                .collect()
+        };
+        Self {
+            group,
+            rows: (0..world.get::<AgentTable>().group.len() as i32)
+                .filter(|&row| taxpayer_group(world, Account::Merchant(row)) == Some(group))
+                .collect(),
+            facilities: world
+                .try_get::<FacilityTable>()
+                .map_or_else(BTreeSet::new, |facilities| members(&facilities.group)),
+        }
+    }
+
+    fn owns(&self, owner: Account) -> bool {
+        match owner {
+            Account::Group(id) => id == self.group,
+            Account::Merchant(id) => self.rows.contains(&id),
+            Account::Facility(id) => self.facilities.contains(&id),
+            _ => false,
+        }
+    }
+}
+
+/// Visit recorded bases of the group's own lots on shelves, in cargo and at facilities.
+fn visit_stock(
+    world: &mut WorldState,
+    owned: &Ownership,
+    unvalued_at_entry: Option<InventoryBasis>,
+    mut visit: impl FnMut((Account, Option<i32>), &mut InventoryBasis),
+) {
+    if world.try_get::<MarketStore>().is_some() {
+        let markets = world.get_mut::<MarketStore>();
+        markets.lots.for_each_basis(|owner, currency, basis| {
+            if owned.owns(owner) {
+                visit((owner, currency), basis);
+            }
+        });
+    }
+    if world.try_get::<CargoTable>().is_some() {
+        let cargo = world.get_mut::<CargoTable>();
+        cargo.for_each_basis(|owner, currency, basis| {
+            if owned.owns(owner) {
+                visit((owner, currency), basis);
+            }
+        });
+    }
+    let mut visit_facility_basis = |facility, basis: &mut Option<InventoryBasis>| {
+        *basis = basis.or(unvalued_at_entry);
+        if let Some(basis) = basis {
+            visit((Account::Facility(facility), None), basis);
+        }
+    };
+    if world.try_get::<InputStore>().is_some() {
+        let inputs = world.get_mut::<InputStore>();
+        for &facility in &owned.facilities {
+            inputs.for_each_basis(facility as usize, |basis| {
+                visit_facility_basis(facility, basis);
+            });
+        }
+    }
+    if world.try_get::<RequestBoard>().is_some() {
+        let board = world.get_mut::<RequestBoard>();
+        board.for_each_facility_flight_basis(|facility, basis| {
+            if owned.facilities.contains(&facility) {
+                visit_facility_basis(facility, basis);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::facilities::{NewFacility, OWNER_NPC};
+    use crate::agents::intermediation::tax_books::tests::{rig, TRADER};
+    use crate::agents::requests::{NewRequest, Poster, Request};
+    use crate::agents::GroupTable;
+    use fes_core::{Fx, QualityGrade};
+
+    #[test]
+    fn facility_request_flights_follow_company_tax_regime() {
+        let (mut world, nodes, currency) = rig();
+        let node = world.get::<GroupTable>().node[TRADER as usize];
+        let mut facilities = FacilityTable::default();
+        let facility = facilities.add(NewFacility {
+            node,
+            def_index: 0,
+            owner: OWNER_NPC,
+            mode: 0,
+            level: 1,
+            efficiency: Fx::ONE,
+            cash: 0,
+        });
+        facilities.group[facility] = TRADER;
+        world.add(facilities).unwrap();
+        let mut board = RequestBoard::default();
+        let request = board.push(Request::new(NewRequest {
+            poster: Poster::Facility(facility as i32),
+            node,
+            good: 0,
+            min_grade: QualityGrade::Mid,
+            quantity: 2,
+            reward: 60,
+            posted: 0,
+            deadline: 8,
+        }));
+        let basis = InventoryBasis {
+            book: 60,
+            group: None,
+            tax: None,
+        };
+        assert_eq!(
+            board.send_flight_with_basis(request, 1, node, 2, Some(basis)),
+            Some(60)
+        );
+        world.add(board).unwrap();
+        enter_company_tax(&mut world, TRADER);
+        let board = world.get_mut::<RequestBoard>();
+        assert_eq!(board.flights()[0].basis, Some(basis.with_tax(TRADER, 0)));
+
+        assert_eq!(
+            board.send_flight_with_basis(request, 1, node, 2, Some(basis)),
+            Some(60)
+        );
+        assert_eq!(
+            exit_inventory(&mut world, &nodes, TRADER),
+            [(currency, TaxAmount::from_coins(60))]
+        );
+        assert!(exit_inventory(&mut world, &nodes, TRADER).is_empty());
+    }
+}

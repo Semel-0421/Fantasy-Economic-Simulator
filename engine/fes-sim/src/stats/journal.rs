@@ -1,3 +1,4 @@
+use super::freight::FreightDelivery;
 use super::Account;
 use crate::agents::{
     AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
@@ -77,6 +78,10 @@ pub enum TransferKind {
     CarriageFreight,
     CarriageDamages,
     DelayPenalty,
+    /// Actual company-tax advances and payments to the national treasury.
+    CompanyTax,
+    /// The original treasury's return of prepaid company tax.
+    CompanyTaxRefund,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +175,7 @@ pub struct Journal {
     pub(super) carriage_links: BTreeMap<usize, Vec<(i32, i32)>>,
     pub(super) goods: Vec<GoodsRecord>,
     pub(super) accruals: Vec<Accrual>,
+    pub(super) freight_services: BTreeMap<usize, FreightDelivery>,
     pub(super) foreign: Vec<ForeignFlow>,
     /// Foreign flow indexes priced from the destination's purchase consideration.
     pub(super) quoted_purchases: Vec<usize>,
@@ -234,6 +240,26 @@ impl Journal {
 
     pub fn goods(&self) -> &[GoodsRecord] {
         &self.goods
+    }
+
+    /// Currency explicitly recorded for a goods posting whose value uses market units.
+    pub(crate) fn goods_currency(&self, index: usize) -> Option<i32> {
+        self.goods_currencies.get(&index).copied()
+    }
+
+    /// Commission withheld in market currency on behalf of a foreign lot owner.
+    pub(crate) fn foreign_household_commissions(
+        &self,
+    ) -> impl Iterator<Item = (&GoodsRecord, i32, i64)> {
+        self.foreign_household_sales
+            .iter()
+            .filter_map(|(&index, sale)| {
+                let flow = &self.foreign[index];
+                let commission = self.records[sale.first_charge..flow.paid[0]]
+                    .iter()
+                    .find(|entry| entry.kind == TransferKind::MarketCommission)?;
+                Some((&self.goods[sale.goods], flow.origin, commission.amount))
+            })
     }
 
     pub fn external_inventory_costs(&self) -> &[super::inventory::ExternalInventoryCost] {
@@ -331,6 +357,25 @@ impl Journal {
         }
     }
 
+    /// Book freight when earned. The shipper purchases the service from the carrier group
+    /// in the contract currency. Cash transfers from escrow remain separate records.
+    pub fn accrue_freight(&mut self, entry: Accrual, delivery: FreightDelivery) {
+        assert_eq!(entry.kind, TransferKind::CarriageFreight);
+        assert!(matches!(entry.payee, Account::Group(_)) && entry.payer != entry.payee);
+        if entry.amount > 0 {
+            assert!((0..=entry.amount).contains(&delivery.unallocated_fee));
+            self.freight_services.insert(self.accruals.len(), delivery);
+            self.accrue(entry);
+        }
+    }
+
+    /// Earned freight in posting order, including original currency and dispatch evidence.
+    pub fn freight_services(&self) -> impl Iterator<Item = (&Accrual, &FreightDelivery)> {
+        self.freight_services
+            .iter()
+            .map(|(&index, delivery)| (&self.accruals[index], delivery))
+    }
+
     /// Transfer between actual cash slots borrowed by a simulation job.
     pub(crate) fn transfer_buffered(
         &mut self,
@@ -356,6 +401,13 @@ impl Journal {
             .append(&mut other.player_consignments);
         let offset = self.records.len();
         let goods_offset = self.goods.len();
+        let accrual_offset = self.accruals.len();
+        self.freight_services.extend(
+            other
+                .freight_services
+                .into_iter()
+                .map(|(index, delivery)| (index + accrual_offset, delivery)),
+        );
         self.carriage_links.extend(
             other
                 .carriage_links
@@ -475,6 +527,7 @@ impl Journal {
         self.carriage_links.clear();
         self.goods.clear();
         self.accruals.clear();
+        self.freight_services.clear();
         self.foreign.clear();
         self.quoted_purchases.clear();
         self.withheld_resale_fees.clear();

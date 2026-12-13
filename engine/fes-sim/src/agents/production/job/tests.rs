@@ -126,7 +126,7 @@ fn run_recipe(
         },
         journal: &mut Journal::default(),
     }
-    .execute_observed(|_, event| observed.push(event));
+    .execute_observed(|_| None, |_, event| observed.push(event));
     assert_eq!(markets.supply, vec![0; good_count]);
     let owned = (0..good_count).map(|c| markets.owned_units(c)).collect();
     (
@@ -188,6 +188,7 @@ fn production_carries_paid_stored_input_cost_and_marks_legacy_input_unknown() {
         Some(InventoryBasis {
             book: 71,
             group: None,
+            tax: None,
         }),
         None,
     ] {

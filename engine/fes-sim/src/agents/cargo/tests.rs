@@ -14,6 +14,7 @@ fn ordinary_take_leaves_same_good_client_title_and_basis_untouched() {
             Some(InventoryBasis {
                 book: 41,
                 group: None,
+                tax: None,
             }),
         ),
     );
@@ -24,6 +25,7 @@ fn ordinary_take_leaves_same_good_client_title_and_basis_untouched() {
         Some(InventoryBasis {
             book: 23,
             group: None,
+            tax: None,
         }),
     );
     let sold = cargo.take_with_basis(holder, 1, 2);
@@ -51,6 +53,7 @@ fn title_extension_restores_same_good_owners_without_changing_cargo_wire() {
             Some(InventoryBasis {
                 book: 41,
                 group: None,
+                tax: None,
             }),
         ),
     );
@@ -107,6 +110,7 @@ fn legacy_cargo_and_partial_known_lots_round_trip() {
         Some(InventoryBasis {
             book: 41,
             group: Some((3, 25)),
+            tax: None,
         }),
     );
 
@@ -119,7 +123,8 @@ fn legacy_cargo_and_partial_known_lots_round_trip() {
                 1,
                 Some(InventoryBasis {
                     book: 10,
-                    group: Some((3, 6))
+                    group: Some((3, 6)),
+                    tax: None
                 })
             )
         ]
@@ -137,7 +142,8 @@ fn legacy_cargo_and_partial_known_lots_round_trip() {
             3,
             Some(InventoryBasis {
                 book: 31,
-                group: Some((3, 19))
+                group: Some((3, 19)),
+                tax: None
             })
         )]
     );
@@ -151,6 +157,7 @@ fn a_player_warehouse_round_trip_preserves_acquisition_currency_and_remainder() 
     let basis = InventoryBasis {
         book: 23,
         group: None,
+        tax: None,
     };
     let good = 1;
     cargo.add_lot(
@@ -174,7 +181,8 @@ fn a_player_warehouse_round_trip_preserves_acquisition_currency_and_remainder() 
                 1,
                 Some(InventoryBasis {
                     book: 8,
-                    group: None
+                    group: None,
+                    tax: None
                 }),
                 Some(0)
             ),
@@ -182,7 +190,8 @@ fn a_player_warehouse_round_trip_preserves_acquisition_currency_and_remainder() 
                 2,
                 Some(InventoryBasis {
                     book: 15,
-                    group: None
+                    group: None,
+                    tax: None
                 }),
                 Some(0)
             ),
@@ -212,6 +221,7 @@ fn dispatched_origin_survives_save_and_partial_unload() {
         Some(InventoryBasis {
             book: 8,
             group: None,
+            tax: None,
         }),
         &mut legacy,
     );

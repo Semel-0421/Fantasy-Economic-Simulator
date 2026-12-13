@@ -226,7 +226,8 @@ fn resale_reconciles(internal: bool) {
         10,
         InventoryBasis {
             book: 90,
-            group: None
+            group: None,
+            tax: None
         }
     ));
     ctx.world.journal.clear();
@@ -249,7 +250,8 @@ fn resale_reconciles(internal: bool) {
         sold[0].basis.unwrap(),
         InventoryBasis {
             book: 32,
-            group: internal.then_some((dealer, 36))
+            group: internal.then_some((dealer, 36)),
+            tax: None
         }
     );
     let cargo = ctx.world.get::<CargoTable>();
@@ -259,7 +261,8 @@ fn resale_reconciles(internal: bool) {
         retained.basis.unwrap(),
         InventoryBasis {
             book: 60,
-            group: Some((company, 54))
+            group: Some((company, 54)),
+            tax: None
         }
     );
     let costs = ctx.world.journal.external_inventory_costs();
@@ -280,6 +283,7 @@ fn resale_reconciles(internal: bool) {
             Some(InventoryBasis {
                 book: 40,
                 group: Some((company, 36)),
+                tax: None
             })
         );
     }

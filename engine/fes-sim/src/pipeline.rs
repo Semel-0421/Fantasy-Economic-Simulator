@@ -1,5 +1,5 @@
 //! Phases, systems and the turn pipeline (C# `Core/Pipeline.cs`).
-use crate::agents::intermediation::{arrears::collect_toll_arrears, hiring::Conversion};
+use crate::agents::intermediation::{hiring::Conversion, tax::settle_weekly_company_tax};
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::error::SimError;
@@ -191,6 +191,7 @@ impl TurnPipeline {
 }
 
 fn begin_turn(ctx: &mut SimContext) {
+    crate::agents::intermediation::tax::prepare_company_tax_periods(ctx);
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
 }
@@ -204,7 +205,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     crate::economy::settlement::accrue_storage(ctx)?;
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
-        collect_toll_arrears(
+        let tax = settle_weekly_company_tax(
             &mut ctx.world,
             nodes,
             &mut Conversion {
@@ -213,6 +214,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             },
         );
         budget.put_back(&mut ctx.world);
+        tax?;
     }
     crate::stats::finish_turn(ctx);
     if ctx.events.pending_len() > 0 {

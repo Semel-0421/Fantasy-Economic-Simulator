@@ -2,10 +2,10 @@ use crate::stats::Account;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
-type Reader<'a> = DotNetReader<'a>;
-type Writer = DotNetWriter<Vec<u8>>;
+pub(super) type Reader<'a> = DotNetReader<'a>;
+pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
-trait Wire: Sized {
+pub(super) trait Wire: Sized {
     fn write(&self, writer: &mut Writer);
     fn read(reader: &mut Reader) -> Result<Self, IoError>;
 }
@@ -27,6 +27,18 @@ macro_rules! integer {
 integer!(u8, read_u8, write_u8);
 integer!(i32, read_i32, write_i32);
 integer!(i64, read_i64, write_i64);
+integer!(u64, read_u64, write_u64);
+
+impl Wire for (i32, i32) {
+    fn write(&self, writer: &mut Writer) {
+        self.0.write(writer);
+        self.1.write(writer);
+    }
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        Ok((i32::read(reader)?, i32::read(reader)?))
+    }
+}
 
 impl Wire for bool {
     fn write(&self, writer: &mut Writer) {
@@ -184,6 +196,8 @@ macro_rules! saved_enum {
         }
     };
 }
+
+pub(super) use {saved_enum, saved_record};
 
 saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
@@ -420,6 +434,14 @@ impl CarriageProgress {
     }
 
     pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        BTreeMap::read(reader)
+    }
+
+    pub(crate) fn write_unpaid_freight(rows: &BTreeMap<i32, i64>, writer: &mut Writer) {
+        rows.write(writer);
+    }
+
+    pub(crate) fn read_unpaid_freight(reader: &mut Reader) -> Result<BTreeMap<i32, i64>, IoError> {
         BTreeMap::read(reader)
     }
 }

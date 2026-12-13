@@ -7,6 +7,9 @@ use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use std::collections::{BTreeMap, VecDeque};
 
+mod carriage;
+pub(super) use carriage::record_carriage_week;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum ProductionClass {
@@ -30,10 +33,12 @@ pub enum ProductionClass {
     DeliveryBillFace,
     /// Facility consignments valued at the market's intake quote; title remains with the producer.
     ConsignedOutput,
+    /// Services consumed in providing contract transport. Wages are compensation.
+    TransportIntermediate,
 }
 
 impl ProductionClass {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::FacilityOutput,
         Self::FacilityListOutput,
         Self::PurchasedInput,
@@ -50,6 +55,7 @@ impl ProductionClass {
         Self::DeliveryFloatCoins,
         Self::DeliveryBillFace,
         Self::ConsignedOutput,
+        Self::TransportIntermediate,
     ];
 
     pub(crate) fn input(aid: bool, stored: bool) -> Self {
@@ -62,7 +68,10 @@ impl ProductionClass {
     }
 
     pub(crate) fn is_transport_provider(self) -> bool {
-        matches!(self, Self::TransportOutput | Self::TransportPaid)
+        matches!(
+            self,
+            Self::TransportOutput | Self::TransportPaid | Self::TransportIntermediate
+        )
     }
 
     fn has_good(self) -> bool {
@@ -161,6 +170,13 @@ pub struct ProductionPeriod {
 }
 
 impl ProductionPeriod {
+    /// Transport output less its purchased inputs, in the scope's Q16 value units.
+    pub fn transport_gross_value_added(&self, nodes: &NodeTable, scope: Scope) -> i128 {
+        let rows = self.by_industry(nodes, scope);
+        let value = |class| rows.get(&(-1, class)).map_or(0, |row| row.value_q16);
+        value(ProductionClass::TransportOutput) - value(ProductionClass::TransportIntermediate)
+    }
+
     pub fn complete(&self) -> bool {
         self.weeks
             == if self.quarter == 0 {
@@ -225,12 +241,31 @@ impl ProductionPeriod {
         industry: i32,
         event: Observation,
     ) {
+        let currency = nodes.continent[node as usize];
+        self.record_in_currency(nodes, rates, (node, industry), currency, event);
+    }
+
+    fn record_in_currency(
+        &mut self,
+        nodes: &NodeTable,
+        rates: &[Fx],
+        (node, industry): (i32, i32),
+        currency: i32,
+        event: Observation,
+    ) {
         if event.quantity == 0 && event.value.unwrap_or(0) == 0 {
             return;
         }
         let region = nodes.ancestor_at(node, WorldLevel::Region);
         let place = if region >= 0 { region } else { node };
-        let local = i128::from(event.value.unwrap_or(0));
+        let value = event.value.unwrap_or(0);
+        let local_currency = nodes.continent[node as usize];
+        let value_rate = rates[currency as usize];
+        let local = if currency == local_currency {
+            value
+        } else {
+            (value_rate / rates[local_currency as usize]).mul_int(value)
+        };
         self.totals
             .entry((place, industry, event.good, event.class as u8))
             .or_default()
@@ -241,9 +276,8 @@ impl ProductionPeriod {
                 } else {
                     0
                 },
-                local_value: local,
-                reference_q16: local
-                    * i128::from(rates[nodes.continent[node as usize] as usize].raw()),
+                local_value: i128::from(local),
+                reference_q16: i128::from(value) * i128::from(value_rate.raw()),
             });
     }
 }
@@ -256,6 +290,18 @@ pub struct ProductionEvidence {
 }
 
 impl ProductionEvidence {
+    pub(super) fn has_transport_intermediate(&self) -> bool {
+        std::iter::once(&self.current)
+            .chain(&self.quarters)
+            .chain(&self.yearly)
+            .any(|period| {
+                period
+                    .totals
+                    .keys()
+                    .any(|&(_, _, _, class)| class == ProductionClass::TransportIntermediate as u8)
+            })
+    }
+
     pub(crate) fn finish_week(&mut self, clock: &SimClock) {
         self.current.year = clock.year() + 1;
         self.current.quarter = (clock.week() / WEEKS_PER_QUARTER + 1) as u8;
@@ -340,7 +386,7 @@ fn valid_rows(p: &ProductionPeriod, markets: &MarketStore) -> bool {
         let valid_good = if class.has_good() {
             (good as usize) < markets.good_base_price.len() && row.quantity > 0
         } else {
-            good == -1 && row.quantity == 0 && row.local_value > 0
+            good == -1 && row.quantity == 0 && (row.local_value > 0 || row.reference_q16 > 0)
         };
         // Leave room for subsequent postings, annual sums and local-to-Q16 display.
         quantity = quantity.saturating_add(row.quantity);

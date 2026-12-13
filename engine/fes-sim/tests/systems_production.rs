@@ -338,6 +338,7 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
         Some(fes_sim::economy::markets::InventoryBasis {
             book: 12,
             group: None,
+            tax: None,
         }),
     );
     cargo.change(holder, 0, 1);

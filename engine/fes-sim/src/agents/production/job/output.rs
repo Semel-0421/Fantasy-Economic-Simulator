@@ -1,4 +1,6 @@
-use super::{clamp, InventoryBasis, Observation, Observe, ProductionClass, ProductionJob};
+use super::{
+    clamp, InventoryBasis, Observation, Observe, ProductionClass, ProductionCost, ProductionJob,
+};
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::lines::OutputMarket;
@@ -126,7 +128,63 @@ impl ProductionJob<'_> {
         }
     }
 
-    pub(super) fn emit(
+    pub(super) fn emit_costed(
+        &mut self,
+        f: usize,
+        outputs: Vec<Output>,
+        joint: bool,
+        cost: ProductionCost,
+        tax_group: Option<i32>,
+        observe: &mut Observe,
+    ) {
+        let total = (cost.financial.is_some() || tax_group.is_some())
+            .then(|| {
+                outputs.iter().try_fold(0i64, |total, out| {
+                    let weight = self.output_cost_weight(f, out.cell, joint)?;
+                    total.checked_add(i64::from(out.units) * weight)
+                })
+            })
+            .flatten();
+        let group = self.group_of(Account::Facility(f as i32));
+        let player_owned = self.facility_owner[f] == OWNER_PLAYER;
+        let mut start = 0;
+        for out in outputs {
+            let weight = total
+                .and_then(|_| self.output_cost_weight(f, out.cell, joint))
+                .unwrap_or(0);
+            let stored = i64::from(out.stored) * weight;
+            let stored_basis =
+                total.and_then(|total| cost.allocate(start, stored, total, group, tax_group, 0));
+            let handed = i64::from(out.handed());
+            let haul = handed * i64::from(out.haul.max(0));
+            let market_basis = total
+                .filter(|_| handed > 0 && self.local_market(f, out.cell as usize))
+                .and_then(|total| {
+                    cost.allocate(
+                        start + stored,
+                        handed * weight,
+                        total,
+                        group,
+                        tax_group,
+                        haul,
+                    )
+                });
+            start += i64::from(out.units) * weight;
+            self.emit(f, out, player_owned, (stored_basis, market_basis), observe);
+        }
+    }
+
+    fn output_cost_weight(&self, f: usize, cell: i32, joint: bool) -> Option<i64> {
+        if !joint {
+            return Some(1);
+        }
+        // Use relative sales values at production in the facility's currency for joint products.
+        let cell = usize::try_from(cell).ok()?;
+        let price = self.markets.price[cell];
+        (price > 0 && self.local_market(f, cell)).then_some(i64::from(price))
+    }
+
+    fn emit(
         &mut self,
         f: usize,
         out: Output,

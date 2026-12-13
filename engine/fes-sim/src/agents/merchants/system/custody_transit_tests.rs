@@ -560,6 +560,21 @@ fn aggregate_blocked_intake_retries_after_reload_without_penalty() {
     assert_eq!(table.intermediation.shipments[&id].units, 0);
     assert_eq!(table.carriage_progress[&id].original_paid, 10);
     assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    let services: Vec<_> = rig
+        .sim
+        .world()
+        .journal
+        .freight_services()
+        .map(|(entry, delivery)| {
+            (
+                entry.week,
+                delivery.contract,
+                delivery.dispatch,
+                entry.amount,
+            )
+        })
+        .collect();
+    assert_eq!(services, [(4, id, id, 4), (6, id, id, 6)]);
 }
 
 #[test]

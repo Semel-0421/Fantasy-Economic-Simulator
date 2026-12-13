@@ -316,7 +316,11 @@ impl DetailedJob<'_> {
             .record_consignment_sale(quote.node, goods, value, 0);
         let lot = CargoLot::loaded(
             fill.units,
-            Some(InventoryBasis { book, group: None }),
+            Some(InventoryBasis {
+                book,
+                group: None,
+                tax: None,
+            }),
             quote.node,
         );
         let mut lot = lot.with_carriage_title(owner, id, true);

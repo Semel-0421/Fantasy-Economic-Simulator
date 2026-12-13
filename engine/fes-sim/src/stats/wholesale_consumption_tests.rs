@@ -45,6 +45,7 @@ fn funded_market_purchase_releases_only_external_cost() {
         InventoryBasis {
             book: 100,
             group: Some((group, 60)),
+            tax: None
         }
     ));
     for buyer in [Account::Group(group), Account::Group(outside)] {
@@ -121,7 +122,8 @@ fn retail_sale_releases_consolidated_cost_and_archives_the_remaining_stock() {
         10,
         InventoryBasis {
             book: 100,
-            group: Some((group, 60))
+            group: Some((group, 60)),
+            tax: None
         }
     ));
     let mut retail = TurnPipeline::new(vec![
@@ -137,7 +139,8 @@ fn retail_sale_releases_consolidated_cost_and_archives_the_remaining_stock() {
         entry.basis,
         Some(InventoryBasis {
             book: 40,
-            group: Some((group, 24))
+            group: Some((group, 24)),
+            tax: None
         })
     );
     for _ in 1..WEEKS_PER_QUARTER {
@@ -228,7 +231,8 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         1,
         Some(InventoryBasis {
             book: 7,
-            group: None
+            group: None,
+            tax: None
         }),
         None
     ));
@@ -238,7 +242,8 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         5,
         Some(InventoryBasis {
             book: 23,
-            group: None
+            group: None,
+            tax: None
         }),
         Some(acquisition_currency)
     ));

@@ -507,6 +507,7 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
             Some(InventoryBasis {
                 book: 25,
                 group: None,
+                tax: None,
             }),
             source,
         ),
@@ -604,6 +605,7 @@ fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
             Some(InventoryBasis {
                 book: 10,
                 group: None,
+                tax: None,
             }),
             source,
         ),

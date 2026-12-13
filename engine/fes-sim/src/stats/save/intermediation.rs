@@ -163,9 +163,25 @@ pub(super) fn validate_inventory_notes(
     }
     Ok(())
 }
-wire_struct!(InventoryBasis { book: i64, group: Option<(i32, i64)> });
+wire_struct!(InventoryBasis { book: i64, group: Option<(i32, i64)> } defaulting tax);
 wire_struct!(ExternalInventoryCost { goods_index: usize, group: i32, continent: i32, basis: Option<InventoryBasis> });
 wire_struct!(PlayerSaleCost { units: i64, valuation: Option<(i32, i64)> });
+
+/// Inventory filings retain financial valuations only. Tax cost is already in the tax ledger.
+pub(super) fn write_external_inventory_costs(
+    journal: &Journal,
+    writer: &mut Writer,
+) -> io::Result<()> {
+    let financial = journal
+        .external_inventory_costs
+        .iter()
+        .filter(|cost| cost.basis.and_then(InventoryBasis::book_cost).is_some());
+    financial.clone().count().write(writer)?;
+    for cost in financial {
+        cost.write(writer)?;
+    }
+    Ok(())
+}
 
 pub(super) fn validate_player_sale_costs(
     journal: &Journal,

@@ -9,6 +9,7 @@ fn lot_basis_reconciles_through_spoilage_withdrawal_and_reload() {
     let basis = InventoryBasis {
         book: 101,
         group: Some((0, 61)),
+        tax: None,
     };
     market.price[0] = 20;
     assert!(market.consign_owned_with_basis(0, seller, 10, basis));
@@ -49,6 +50,7 @@ fn holds_allocate_basis_from_physical_title_when_consumed() {
     let basis = InventoryBasis {
         book: 101,
         group: None,
+        tax: None,
     };
     assert!(market.consign_owned_with_basis(0, seller, 10, basis));
     let held = market.quote_owned(0, Account::Merchant(1), 3);
@@ -70,6 +72,7 @@ fn a_foreign_player_consignment_retains_its_book_currency_after_reload() {
     let basis = InventoryBasis {
         book: 23,
         group: None,
+        tax: None,
     };
     assert!(market.consign_owned_at(0, seller, 3, Some(basis), Some(0)));
     let mut stale = market.quote_owned(0, Account::Player(0), 1);

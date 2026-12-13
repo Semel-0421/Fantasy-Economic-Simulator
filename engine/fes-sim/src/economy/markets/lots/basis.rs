@@ -1,10 +1,37 @@
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::Fx;
+
+const UNKNOWN_BOOK_COST: i64 = -1;
 
 /// Total acquisition cost and any evidenced carrying cost of the controlling group, in local coins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InventoryBasis {
     pub book: i64,
     pub group: Option<(i32, i64)>,
+    /// Plan 3 V48: an explicit company-tax cost that departs from the group's cost basis.
+    pub tax: Option<LotTax>,
+}
+
+/// A lot's company-tax cost for one taxpayer group, in Q16 coins of the lot's basis currency.
+///
+/// Without a record the lot's tax cost is its cost basis: the group's carried cost when
+/// the record names that group, else the book cost. An explicit record is written only where
+/// the two differ, such as stock that entered company tax at zero cost (V48, R7) or goods
+/// received in replacement that carry the lost goods' cost (V49).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LotTax {
+    pub group: i32,
+    pub raw: i128,
+}
+
+impl LotTax {
+    fn share(self, units: i64, from_units: i64) -> Self {
+        let (units, from) = (i128::from(units), i128::from(from_units));
+        Self {
+            raw: (self.raw / from) * units + (self.raw % from) * units / from,
+            ..self
+        }
+    }
 }
 
 impl InventoryBasis {
@@ -15,6 +42,82 @@ impl InventoryBasis {
             _ => Err(IoError::InvalidLength),
         }
     }
+
+    /// A known company-tax basis without a financial book valuation.
+    pub fn tax_only(group: i32, raw: i128) -> Self {
+        Self {
+            book: UNKNOWN_BOOK_COST,
+            group: None,
+            tax: None,
+        }
+        .with_tax(group, raw)
+    }
+
+    /// The valuation used in financial accounts, if the original cost is known.
+    pub fn book_cost(self) -> Option<i64> {
+        (self.book >= 0).then_some(self.book)
+    }
+
+    /// The company-tax cost of this lot for `group`, in Q16 coins of its basis currency.
+    pub fn tax_cost_raw(self, group: i32) -> i128 {
+        match self.tax {
+            Some(tax) if tax.group == group => tax.raw,
+            _ => {
+                let cost = self
+                    .group
+                    .filter(|&(id, _)| id == group)
+                    .map_or_else(|| self.book_cost().unwrap_or(0), |(_, cost)| cost);
+                i128::from(cost) * i128::from(Fx::ONE_RAW)
+            }
+        }
+    }
+
+    /// Revalue a tax-only basis and add costs that were capitalized in the receiving currency.
+    pub(crate) fn carry_tax_only(self, group: i32, rate: Fx, extra: i64) -> Self {
+        let scale = i128::from(Fx::ONE_RAW);
+        let raw = self.tax_cost_raw(group);
+        let rate = i128::from(rate.raw());
+        let converted = (raw / scale)
+            .saturating_mul(rate)
+            .saturating_add(raw % scale * rate / scale);
+        Self::tax_only(
+            group,
+            converted.saturating_add(i128::from(extra) * scale).max(0),
+        )
+    }
+
+    /// The same lot with an explicit company-tax cost for `group`.
+    pub fn with_tax(self, group: i32, raw: i128) -> Self {
+        assert!(group >= 0 && raw >= 0);
+        Self {
+            tax: Some(LotTax { group, raw }),
+            ..self
+        }
+    }
+
+    /// The explicit tax cost `group` keeps when it moves this lot to another of its own
+    /// accounts: scaled like its carried cost from `cost` to `converted` coins (an exchange or
+    /// a revaluation), plus `extra` coins capitalized on the way. None without a record.
+    pub(crate) fn carried_tax(
+        self,
+        group: i32,
+        cost: i64,
+        converted: i64,
+        extra: i64,
+    ) -> Option<LotTax> {
+        let tax = self.tax.filter(|tax| tax.group == group)?;
+        let raw = if cost > 0 && converted != cost {
+            tax.raw * i128::from(converted) / i128::from(cost)
+        } else {
+            tax.raw
+        };
+        let raw = raw.saturating_add(i128::from(extra) * i128::from(Fx::ONE_RAW));
+        Some(LotTax {
+            group,
+            raw: raw.max(0),
+        })
+    }
+
     /// Allocate a proportional integer cost. The units left in the lot retain any remainder.
     pub fn allocate(self, units: i32, from_units: i32) -> Self {
         self.allocate_quantity(i64::from(units), i64::from(from_units))
@@ -24,58 +127,145 @@ impl InventoryBasis {
         assert!(from_units > 0 && (0..=from_units).contains(&units));
         let share = |cost| (i128::from(cost) * i128::from(units) / i128::from(from_units)) as i64;
         Self {
-            book: share(self.book),
+            book: self.book_cost().map_or(UNKNOWN_BOOK_COST, share),
             group: self.group.map(|(id, cost)| (id, share(cost))),
+            tax: self.tax.map(|tax| tax.share(units, from_units)),
         }
     }
 
     pub(crate) fn is_valid(self) -> bool {
-        self.book >= 0 && self.group.is_none_or(|(id, cost)| id >= 0 && cost >= 0)
+        (self.book_cost().is_some()
+            || self.book == UNKNOWN_BOOK_COST && self.group.is_none() && self.tax.is_some())
+            && self.group.is_none_or(|(id, cost)| id >= 0 && cost >= 0)
+            && self.tax.is_none_or(|tax| tax.group >= 0 && tax.raw >= 0)
     }
 
     pub(crate) fn subtract(&mut self, allocated: Self) {
-        self.book -= allocated.book;
+        if self.book_cost().is_some() {
+            self.book -= allocated.book;
+        }
         if let (Some((_, original)), Some((_, part))) = (&mut self.group, allocated.group) {
             *original -= part;
         }
+        if let (Some(original), Some(part)) = (&mut self.tax, allocated.tax) {
+            original.raw -= part.raw;
+        }
     }
 
+    /// Tags 0–2 keep the legacy layout. Tags 3 and 4 add an explicit tax cost, which only a
+    /// company taxpayer's lot can carry. Tag 5 stores tax cost without book cost.
     pub(crate) fn write(basis: Option<Self>, w: &mut DotNetWriter<Vec<u8>>) {
-        match basis {
-            None => w.write_u8(0).unwrap(),
-            Some(Self { book, group: None }) => {
-                w.write_u8(1).unwrap();
-                w.write_i64(book).unwrap();
-            }
-            Some(Self {
-                book,
-                group: Some((id, cost)),
-            }) => {
-                w.write_u8(2).unwrap();
-                w.write_i64(book).unwrap();
-                w.write_i32(id).unwrap();
-                w.write_i64(cost).unwrap();
-            }
+        let Some(basis) = basis else {
+            w.write_u8(0).unwrap();
+            return;
+        };
+        debug_assert!(basis.is_valid());
+        if let (None, Some(tax)) = (basis.book_cost(), basis.tax) {
+            w.write_u8(5).unwrap();
+            w.write_i32(tax.group).unwrap();
+            w.write_bytes(&tax.raw.to_le_bytes()).unwrap();
+            return;
+        }
+        let tag = match (basis.group, basis.tax) {
+            (None, None) => 1,
+            (Some(_), None) => 2,
+            (None, Some(_)) => 3,
+            (Some(_), Some(_)) => 4,
+        };
+        w.write_u8(tag).unwrap();
+        w.write_i64(basis.book).unwrap();
+        if let Some((id, cost)) = basis.group {
+            w.write_i32(id).unwrap();
+            w.write_i64(cost).unwrap();
+        }
+        if let Some(tax) = basis.tax {
+            w.write_i32(tax.group).unwrap();
+            w.write_bytes(&tax.raw.to_le_bytes()).unwrap();
         }
     }
 
     pub(crate) fn read(r: &mut DotNetReader) -> Result<Option<Self>, IoError> {
         let tag = r.read_u8()?;
-        let basis = match tag {
-            0 => return Ok(None),
-            1 => Self {
-                book: r.read_i64()?,
-                group: None,
-            },
-            2 => Self {
-                book: r.read_i64()?,
-                group: Some((r.read_i32()?, r.read_i64()?)),
-            },
-            _ => return Err(IoError::InvalidLength),
+        if tag == 0 {
+            return Ok(None);
+        }
+        if tag > 5 {
+            return Err(IoError::InvalidLength);
+        }
+        let book = if tag == 5 {
+            UNKNOWN_BOOK_COST
+        } else {
+            r.read_i64()?
         };
-        if !basis.is_valid() {
+        let group = if tag == 2 || tag == 4 {
+            Some((r.read_i32()?, r.read_i64()?))
+        } else {
+            None
+        };
+        let tax = if tag >= 3 {
+            let group = r.read_i32()?;
+            let bytes = r.read_bytes(16)?.try_into().unwrap();
+            Some(LotTax {
+                group,
+                raw: i128::from_le_bytes(bytes),
+            })
+        } else {
+            None
+        };
+        let basis = Self { book, group, tax };
+        if (tag != 5 && basis.book_cost().is_none()) || !basis.is_valid() {
             return Err(IoError::InvalidLength);
         }
         Ok(Some(basis))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::inventory::MarketInventory;
+
+    #[test]
+    fn tax_only_basis_survives_split_and_reload_without_valuing_the_book() {
+        let mut remaining = InventoryBasis::tax_only(2, 101);
+        let sold = remaining.allocate(1, 3);
+        remaining.subtract(sold);
+        assert_eq!((sold.tax_cost_raw(2), remaining.tax_cost_raw(2)), (33, 68));
+        assert_eq!(sold.tax_cost_raw(9), 0);
+
+        let mut writer = DotNetWriter::new(Vec::new());
+        InventoryBasis::write(Some(remaining), &mut writer);
+        let bytes = writer.into_inner();
+        assert_eq!(bytes[0], 5);
+        let restored = InventoryBasis::read(&mut DotNetReader::new(&bytes)).unwrap();
+        assert_eq!(restored, Some(remaining));
+        assert_eq!(restored.and_then(InventoryBasis::book_cost), None);
+        let mut inventory = MarketInventory::default();
+        inventory.add(2, 2, restored);
+        assert_eq!(
+            inventory,
+            MarketInventory {
+                unknown_units: 2,
+                ..MarketInventory::default()
+            }
+        );
+    }
+}
+
+impl super::LotBook {
+    /// Visit every shelf lot's basis with its owner and basis currency.
+    pub(crate) fn for_each_basis(
+        &mut self,
+        mut visit: impl FnMut(crate::stats::Account, Option<i32>, &mut InventoryBasis),
+    ) {
+        let lots = self
+            .cells
+            .values_mut()
+            .flat_map(|cell| cell.entries.iter_mut());
+        for lot in lots {
+            if let Some(basis) = &mut lot.basis {
+                visit(lot.owner, lot.basis_currency, basis);
+            }
+        }
     }
 }

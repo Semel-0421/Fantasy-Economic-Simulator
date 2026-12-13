@@ -242,3 +242,4 @@ start.noble_purse_weeks,52
 start.balance_spread_permille,250
 start.history_events_min,2
 start.history_events_max,4
+policy.company_tax_step_permille,0

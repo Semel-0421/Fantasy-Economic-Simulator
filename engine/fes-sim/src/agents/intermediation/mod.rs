@@ -3,6 +3,8 @@ pub(crate) mod arrears;
 pub mod carriage;
 pub(crate) mod hiring;
 mod state;
+pub mod tax;
+pub mod tax_books;
 
 pub use hiring::fund_group_cash;
 pub use state::*;

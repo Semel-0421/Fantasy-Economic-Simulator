@@ -1,0 +1,103 @@
+use super::{
+    taxable_actor, CompanyTaxLedger, NationalTaxRate, TaxJurisdictionPeriod, TaxPeriodKey,
+};
+use crate::agents::intermediation::state::{Reader, Wire, Writer};
+use fes_core::io::IoError;
+use std::collections::BTreeMap;
+
+impl CompanyTaxLedger {
+    pub(crate) fn write_extension(&self, writer: &mut Writer) {
+        self.rates.write(writer);
+        self.periods.write(writer);
+        self.accruals.write(writer);
+        self.vehicle_books.write(writer);
+        self.quarter_payments.write(writer);
+        if self.settled_week.is_some() || !self.pending_fx_fees.is_empty() {
+            self.settled_week.write(writer);
+        }
+        if !self.pending_fx_fees.is_empty() {
+            self.pending_fx_fees.write(writer);
+        }
+    }
+
+    pub(crate) fn read_extension(reader: &mut Reader) -> Result<Self, IoError> {
+        let ledger = Self {
+            rates: Wire::read(reader)?,
+            periods: Wire::read(reader)?,
+            accruals: Wire::read(reader)?,
+            vehicle_books: Wire::read(reader)?,
+            quarter_payments: Wire::read(reader)?,
+            capitalized: Default::default(),
+            settled_week: if reader.remaining() == 0 {
+                None
+            } else {
+                Wire::read(reader)?
+            },
+            pending_fx_fees: if reader.remaining() == 0 {
+                Vec::new()
+            } else {
+                Wire::read(reader)?
+            },
+        };
+        if ledger.valid_wire() {
+            Ok(ledger)
+        } else {
+            Err(IoError::InvalidLength)
+        }
+    }
+
+    fn valid_wire(&self) -> bool {
+        self.settled_week.is_none_or(|week| week >= 0)
+            && self.pending_fx_fees.iter().all(|fee| {
+                taxable_actor(fee.payer)
+                    && fee.week >= 0
+                    && (fee.currency as usize) < fee.reference_rates.len()
+                    && fee.reference_rates.iter().all(|&rate| rate > 0)
+                    && fee.amount > 0
+            })
+            && valid_schedules(&self.rates)
+            && valid_periods(&self.periods)
+            && self.accruals.iter().all(|entry| {
+                self.valid_entry(entry) && entry.links.windows(2).all(|pair| pair[0] < pair[1])
+            })
+            && self.valid_books()
+            && self.quarter_payments.iter().all(|(key, payments)| {
+                key.quarter >= 0
+                    && self.periods.contains_key(&key.period)
+                    && payments.advances_paid >= 0
+                    && payments.assessment.is_none_or(|assessed| assessed >= 0)
+            })
+    }
+
+    fn valid_books(&self) -> bool {
+        self.vehicle_books
+            .iter()
+            .all(|(&row, book)| row >= 0 && book.is_valid())
+    }
+}
+
+fn valid_schedules(rates: &BTreeMap<i32, Vec<NationalTaxRate>>) -> bool {
+    rates.iter().all(|(&nation, schedule)| {
+        nation >= 0
+            && !schedule.is_empty()
+            && schedule.iter().all(|rate| rate.is_valid())
+            && schedule.windows(2).all(|pair| pair[1].follows(pair[0]))
+    })
+}
+
+fn valid_periods(periods: &BTreeMap<TaxPeriodKey, TaxJurisdictionPeriod>) -> bool {
+    let mut previous: Option<(TaxPeriodKey, TaxJurisdictionPeriod)> = None;
+    for (&key, &period) in periods {
+        if !key.is_valid() || !period.is_valid(key) {
+            return false;
+        }
+        if previous.is_some_and(|(past_key, past)| {
+            past_key.taxpayer == key.taxpayer
+                && past.end_turn.is_none_or(|end| end > key.start_turn)
+        }) {
+            return false;
+        }
+        previous = Some((key, period));
+    }
+    true
+}

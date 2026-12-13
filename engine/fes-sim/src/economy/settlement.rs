@@ -320,21 +320,26 @@ pub(crate) fn acquisition_basis(
 ) -> Option<InventoryBasis> {
     let group = owner_group(world, sale.seller)
         .filter(|&group| Some(group) == owner_group(world, sale.buyer));
-    let carried = if let Some(group) = group {
+    let (carried, tax) = if let Some(group) = group {
         let source = source?;
-        Some((
-            group,
-            source
-                .group
-                .filter(|&(id, _)| id == group)
-                .map_or(source.book, |(_, cost)| cost),
-        ))
+        let Some(book) = source.book_cost() else {
+            return Some(source);
+        };
+        let cost = source
+            .group
+            .filter(|&(id, _)| id == group)
+            .map_or(book, |(_, cost)| cost);
+        (
+            Some((group, cost)),
+            source.carried_tax(group, cost, cost, 0),
+        )
     } else {
-        None
+        (None, None)
     };
     Some(InventoryBasis {
         book: sale.value,
         group: carried,
+        tax,
     })
 }
 

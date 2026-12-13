@@ -2,6 +2,7 @@
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
 use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
+use crate::agents::intermediation::tax_books;
 use crate::agents::{
     BillTable, CargoTable, IncomeTaxState, MerchantGenetics, MerchantTripStats, NpcLoanTable,
 };
@@ -107,6 +108,8 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
         agents.trait_id[a] = genetics.draw(&mut rng, continent, config.merchant_mutation_share);
     }
     agents.vehicle[a] = VEHICLE_PACK; // sold off with the old group
+    let nodes = ctx.services.get::<NodeTable>();
+    tax_books::dispose_vehicle(&mut ctx.world, nodes, merchant);
     ctx.events.publish(MerchantBankrupt {
         merchant: a as i32,
         turn,
@@ -159,6 +162,8 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
                 .is_some_and(|(_, cell)| market.consign_owned(cell, owner, 1));
         if listed {
             ctx.world.get_mut::<AgentTable>().vehicle[a] = VEHICLE_PACK;
+            // R7: listed at zero lot cost, the vehicle leaves the company-tax book here.
+            tax_books::dispose_vehicle(&mut ctx.world, nodes, merchant);
         }
     }
     true
@@ -255,3 +260,6 @@ fn estate_bid(ctx: &SimContext, a: usize, cell: usize, quantity: i32) -> Option<
     bid.units = i64::from(bid.units).min(receivable) as i32;
     Some(bid)
 }
+
+#[cfg(test)]
+mod tax_tests;

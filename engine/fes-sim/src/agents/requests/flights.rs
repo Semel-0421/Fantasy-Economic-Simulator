@@ -31,6 +31,17 @@ impl RequestBoard {
         &self.flights
     }
 
+    pub(crate) fn for_each_facility_flight_basis(
+        &mut self,
+        mut visit: impl FnMut(i32, &mut Option<InventoryBasis>),
+    ) {
+        for flight in &mut self.flights {
+            if let Poster::Facility(id) = flight.poster {
+                visit(id, &mut flight.basis);
+            }
+        }
+    }
+
     /// Units of `good` in flight to `poster`.
     pub fn in_flight_to(&self, poster: Poster, good: i32) -> i64 {
         self.flights

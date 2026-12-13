@@ -1,9 +1,11 @@
-//! The weekly collector of stored debts (plan line 206). Step 1b collects unpaid tolls only.
+//! Collect stored toll and company-tax claims in stable weekly order (plan line 206).
 use super::hiring::{pay_from_unit, payroll_employer, Conversion};
+use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
+use crate::SimClock;
 
 /// Store tolls a detached job left unpaid. A row paying for its employer owes them as the group.
 pub(crate) fn record_toll_debts(world: &mut WorldState, debts: Vec<Debt>) {
@@ -26,10 +28,9 @@ pub(crate) fn record_toll_debts(world: &mut WorldState, debts: Vec<Debt>) {
         .extend(debts);
 }
 
-/// Collect each debtor's unpaid tolls, oldest accrual turn first, then by creditor treasury.
-/// Funding follows line 280; reserve-blocked amounts remain due. Returns the principal discharged
-/// in the obligations' currencies. Treasury receipts are the actual journal postings.
-pub(crate) fn collect_toll_arrears(
+/// Collect each debtor's prior claims, oldest accrual first, then by creditor treasury.
+/// Returns principal discharged in the obligations' currencies.
+pub(crate) fn collect_arrears(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
@@ -37,12 +38,20 @@ pub(crate) fn collect_toll_arrears(
     if world.try_get::<ContractTable>().is_none() {
         return 0;
     }
+    let week = world.get::<SimClock>().turn;
     let (mut debts, links) = take_tolls(world.get_mut::<ContractTable>());
     let ordinary = debts.len() - links.len();
     let mut order: Vec<_> = debts
         .iter()
         .enumerate()
-        .filter(|(_, debt)| debt.kind == DebtKind::Toll && debt.outstanding > 0)
+        .filter(|(_, debt)| {
+            debt.outstanding > 0
+                && match debt.kind {
+                    DebtKind::Toll => true,
+                    DebtKind::Tax | DebtKind::TaxRefund => debt.accrual_turn < week,
+                    _ => false,
+                }
+        })
         .map(|(index, debt)| {
             (
                 debt.debtor,
@@ -60,13 +69,8 @@ pub(crate) fn collect_toll_arrears(
         let link = index
             .checked_sub(ordinary)
             .and_then(|offset| links.get(offset));
-        let kind = if link.is_some() || matches!(debt.debtor, Account::Group(_)) {
-            TransferKind::ShipperToll
-        } else {
-            TransferKind::Tax
-        };
         let first = world.journal.records().len();
-        let principal = pay_from_unit(world, nodes, Some(conversion), debt, kind);
+        let principal = pay_claim(world, nodes, conversion, debt, link.is_some());
         if let Some(link) = link {
             let end = world.journal.records().len();
             world.journal.link_carriage(first..end, &[*link]);
@@ -80,6 +84,28 @@ pub(crate) fn collect_toll_arrears(
     table.intermediation.debts = debts;
     restore_linked_tolls(table, tagged, links);
     discharged
+}
+
+#[cfg(test)]
+pub(crate) use collect_arrears as collect_toll_arrears;
+
+fn pay_claim(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+    linked_toll: bool,
+) -> i64 {
+    let kind = match debt.kind {
+        DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
+        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt),
+        DebtKind::Toll if linked_toll || matches!(debt.debtor, Account::Group(_)) => {
+            TransferKind::ShipperToll
+        }
+        DebtKind::Toll => TransferKind::Tax,
+        _ => unreachable!("claim outside the weekly collector"),
+    };
+    pay_from_unit(world, nodes, Some(conversion), debt, kind)
 }
 
 fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {

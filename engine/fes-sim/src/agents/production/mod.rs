@@ -11,17 +11,19 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
 use super::development::SubsidyPolicy;
+use super::intermediation::tax_books::company_period;
 use super::money_ledger::state_excess;
 use super::requests::settle;
 use super::{
-    AgentTable, BankState, CargoTable, DemandForecast, DevelopmentState, FacilityTable, GroupTable,
-    IncomeTaxState, InputStore, LodState, PurseState,
+    AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
+    FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, PurseState,
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
 use fes_core::WorldLevel;
@@ -172,6 +174,9 @@ fn run_production(ctx: &mut SimContext) -> Week {
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
     let db = &ctx.services.database;
+    let has_company_tax = w
+        .try_get::<ContractTable>()
+        .is_some_and(|contracts| !contracts.company_tax.periods().is_empty());
     let base_wages: Vec<_> = (0..facilities
         .count()
         .min(w.get::<IncomeTaxState>().facility_dividends.len()))
@@ -217,17 +222,23 @@ fn run_production(ctx: &mut SimContext) -> Week {
         group_cash: &mut group_cash,
         journal: &mut journal,
     }
-    .execute_observed(|f, event| {
-        let node = facilities.node[f];
-        production.record_facility(
-            nodes,
-            rates,
-            node,
-            household_account_node[node as usize],
-            facilities.def_index[f],
-            event,
-        );
-    });
+    .execute_observed(
+        |f| {
+            (has_company_tax && company_period(w, Account::Facility(f as i32), p.turn).is_some())
+                .then(|| facilities.group[f])
+        },
+        |f, event| {
+            let node = facilities.node[f];
+            production.record_facility(
+                nodes,
+                rates,
+                node,
+                household_account_node[node as usize],
+                facilities.def_index[f],
+                event,
+            );
+        },
+    );
     w.production_evidence.current = production;
     *w.get_mut::<MarketStore>() = markets;
     w.get_mut::<DemandForecast>().produced = produced;

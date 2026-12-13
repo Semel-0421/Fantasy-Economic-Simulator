@@ -8,6 +8,17 @@ const COMPLETE: u32 = (1 << WEEKS_PER_QUARTER) - 1;
 const QUARTERS_PER_YEAR: i32 = WEEKS_PER_YEAR / WEEKS_PER_QUARTER;
 pub(crate) const UNKNOWN_SOURCE: i32 = -1;
 
+/// Delivery evidence for a freight-service accrual (the journal entry names the parties).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FreightDelivery {
+    pub contract: i32,
+    pub dispatch: i32,
+    pub destination: i32,
+    pub currency: i32,
+    /// Freight newly earned on allowed or compensated losses, with no lot to capitalize.
+    pub unallocated_fee: i64,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FreightEvidence {
     pub(crate) quarters: BTreeMap<i32, FreightQuarter>,

@@ -39,6 +39,7 @@ fn order(ctx: &mut SimContext) -> DetailedOrder {
             Some(InventoryBasis {
                 book: 17,
                 group: None,
+                tax: None,
             }),
             source,
         ),
@@ -153,6 +154,7 @@ fn own_stock_and_each_contract_share_one_destination_and_capacity() {
             Some(InventoryBasis {
                 book: 11,
                 group: None,
+                tax: None,
             }),
             Some(0),
         ),

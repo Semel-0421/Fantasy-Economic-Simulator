@@ -184,6 +184,7 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
             let basis = (coins > 0).then_some(InventoryBasis {
                 book: coins,
                 group: None,
+                tax: None,
             });
             let spill = world
                 .get_mut::<InputStore>()

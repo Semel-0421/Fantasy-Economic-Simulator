@@ -41,7 +41,8 @@ fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
         4,
         InventoryBasis {
             book: 24,
-            group: None
+            group: None,
+            tax: None
         },
     ));
     let db = std::sync::Arc::make_mut(&mut ctx.services.database);

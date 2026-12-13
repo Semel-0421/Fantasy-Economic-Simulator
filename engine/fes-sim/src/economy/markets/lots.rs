@@ -51,7 +51,7 @@ mod reservations;
 mod succession;
 #[cfg(test)]
 mod tests;
-pub use basis::InventoryBasis;
+pub use basis::{InventoryBasis, LotTax};
 use pledges::Pledge;
 use reservations::Reservation;
 
@@ -69,8 +69,7 @@ pub struct LotFill {
 impl LotFill {
     pub(crate) fn sale_cost(self) -> Option<(i32, i64)> {
         self.basis_currency
-            .zip(self.basis)
-            .map(|(currency, basis)| (currency, basis.book))
+            .zip(self.basis.and_then(InventoryBasis::book_cost))
     }
 
     fn allocate(self, units: i32) -> Self {

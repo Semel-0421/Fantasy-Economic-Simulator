@@ -335,6 +335,7 @@ fn group_statement_values_inventory_in_seat_currency_without_counting_internal_m
     let basis = InventoryBasis {
         book: 20,
         group: Some((group, 11)),
+        tax: None,
     };
     assert_eq!(inputs.add_with_basis(0, 0, 2, Some(basis)), 0);
     let markets = ctx.world.get_mut::<MarketStore>();
@@ -351,6 +352,7 @@ fn group_statement_values_inventory_in_seat_currency_without_counting_internal_m
         Some(InventoryBasis {
             book: 3,
             group: None,
+            tax: None,
         }),
     );
     let balance = true_statement(ctx, group as usize, &QuarterStats::default(), None, None)
@@ -445,7 +447,8 @@ fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
         10,
         InventoryBasis {
             book: 60,
-            group: None
+            group: None,
+            tax: None
         },
     ));
     let lots = markets.withdraw_owned_with_basis(cell, producer, 10);

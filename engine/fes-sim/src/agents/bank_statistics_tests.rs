@@ -325,6 +325,7 @@ fn seed_foreign_collateral(
                     Some(InventoryBasis {
                         book: 7,
                         group: None,
+                        tax: None,
                     }),
                     Some(nation_continent(r, 0)),
                 ),
@@ -517,6 +518,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
             Some(InventoryBasis {
                 book: 30,
                 group: None,
+                tax: None,
             }),
             source,
         ),

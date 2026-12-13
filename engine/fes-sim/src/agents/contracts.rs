@@ -1,6 +1,7 @@
 //! Standing supply contracts and the versioned intermediation extension.
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
+use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
     read_count, AggregateCarriage, CarriageAssignment, CarriageProgress, IntermediationState,
     SettlementStatus, SupplyTerms,
@@ -12,6 +13,7 @@ use std::collections::BTreeMap;
 const TITLE_VERSION: i32 = 4;
 const DETAILED_VERSION: i32 = 5;
 const AGGREGATE_VERSION: i32 = 6;
+const BOOKS_VERSION: i32 = 7;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,6 +36,10 @@ pub struct ContractTable {
     pub carriage_progress: BTreeMap<i32, CarriageProgress>,
     /// Signed aggregate consignments share the carriage terms and have independent routes.
     pub aggregate_carriage: BTreeMap<i32, AggregateCarriage>,
+    /// Freight already accrued but still unpaid, keyed by dispatch ID.
+    pub(crate) earned_freight_unpaid: BTreeMap<i32, i64>,
+    /// Tax evidence, attached separately so legacy contract bodies retain their wire layout.
+    pub company_tax: CompanyTaxLedger,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -102,7 +108,8 @@ impl ContractTable {
         writer
             .write_i32(i32::try_from(titles.len()).expect("saved title count"))
             .unwrap();
-        let detailed = self.version() >= DETAILED_VERSION;
+        let version = self.version();
+        let detailed = version >= DETAILED_VERSION;
         for title in titles {
             title.write(writer);
             if detailed {
@@ -116,12 +123,16 @@ impl ContractTable {
         }
         if detailed {
             CarriageAssignment::write_all(&self.detailed_carriage, writer);
-            if !self.carriage_progress.is_empty() {
+            if version == BOOKS_VERSION || !self.carriage_progress.is_empty() {
                 CarriageProgress::write_all(&self.carriage_progress, writer);
             }
-            if !self.aggregate_carriage.is_empty() {
+            if version == BOOKS_VERSION || !self.aggregate_carriage.is_empty() {
                 AggregateCarriage::write_all(&self.aggregate_carriage, writer);
             }
+        }
+        if version == BOOKS_VERSION {
+            CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
+            self.company_tax.write_extension(writer);
         }
     }
 
@@ -210,6 +221,41 @@ impl ContractTable {
                 ]
                 .into_iter()
                 .all(|amount| amount >= 0)
+                && self.valid_unpaid_freight(id, progress)
+        }) && self
+            .earned_freight_unpaid
+            .keys()
+            .all(|dispatch| dispatches.contains(dispatch))
+    }
+
+    fn valid_unpaid_freight(&self, id: i32, progress: &CarriageProgress) -> bool {
+        let terms = &self.intermediation.carriage[&id];
+        let remaining = |principal: i64, paid: i64, refunded: i64| {
+            principal.saturating_sub(paid).saturating_sub(refunded)
+        };
+        let original = remaining(
+            terms.freight,
+            progress.original_paid,
+            progress.original_refunded,
+        );
+        let replacement = terms.replacement.as_ref().map_or(0, |extra| {
+            remaining(
+                extra.freight_deposited,
+                extra.freight_paid,
+                extra.freight_refunded,
+            )
+        });
+        [
+            (progress.dispatch, original),
+            (progress.replacement_dispatch, replacement),
+        ]
+        .into_iter()
+        .all(|(dispatch, limit)| {
+            self.earned_freight_unpaid
+                .get(&dispatch)
+                .is_none_or(|amount| {
+                    terms.status != SettlementStatus::Closed && (1..=limit).contains(amount)
+                })
         })
     }
 
@@ -278,7 +324,9 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.aggregate_carriage.is_empty() {
+        if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
+            BOOKS_VERSION
+        } else if !self.aggregate_carriage.is_empty() {
             AGGREGATE_VERSION
         } else if self.detailed_carriage.is_empty() {
             TITLE_VERSION
@@ -292,7 +340,7 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=AGGREGATE_VERSION).contains(&version) {
+        if !(1..=BOOKS_VERSION).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
@@ -302,15 +350,23 @@ impl Component for ContractTable {
             table.loaded_titles = Self::read_titles(reader, version)?;
             if version >= DETAILED_VERSION {
                 table.detailed_carriage = CarriageAssignment::read_all(reader)?;
-                table.carriage_progress = Self::read_progress(reader)?;
+                table.carriage_progress = Self::read_progress(reader, version)?;
             }
-            if version == AGGREGATE_VERSION {
+            if version >= AGGREGATE_VERSION {
                 table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
+            }
+            if version == BOOKS_VERSION {
+                table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
+                table.company_tax = CompanyTaxLedger::read_extension(reader)?;
             }
             if reader.remaining() != 0
                 || (version == AGGREGATE_VERSION && table.aggregate_carriage.is_empty())
-                || (version >= DETAILED_VERSION
-                    && (table.detailed_carriage.is_empty() || !table.valid_assignments()))
+                || (version == BOOKS_VERSION
+                    && table.company_tax.is_empty()
+                    && table.earned_freight_unpaid.is_empty())
+                || ((DETAILED_VERSION..BOOKS_VERSION).contains(&version)
+                    && table.detailed_carriage.is_empty())
+                || (version >= DETAILED_VERSION && !table.valid_assignments())
                 || table
                     .loaded_titles
                     .iter()
@@ -341,7 +397,11 @@ impl Component for ContractTable {
 impl ContractTable {
     fn read_progress(
         reader: &mut DotNetReader,
+        version: i32,
     ) -> Result<BTreeMap<i32, CarriageProgress>, IoError> {
+        if version == BOOKS_VERSION {
+            return CarriageProgress::read_all(reader);
+        }
         if reader.remaining() == 0 {
             return Ok(BTreeMap::new());
         }

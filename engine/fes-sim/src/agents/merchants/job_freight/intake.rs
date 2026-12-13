@@ -60,13 +60,15 @@ impl DetailedJob<'_> {
         let mut original = 0;
         let mut replacement = 0;
         for lot in lots {
+            let delivered = if lot.is_replacement() {
+                &mut replacement
+            } else {
+                &mut original
+            };
+            let lot = self.carriage_tax_basis(id, lot, *delivered);
+            *delivered += lot.units;
             self.observe_unload(destination, key.1, lot);
             self.deposit_carriage(intake, destination, key.1, owner, lot);
-            if lot.is_replacement() {
-                replacement += lot.units;
-            } else {
-                original += lot.units;
-            }
         }
         (original, replacement)
     }

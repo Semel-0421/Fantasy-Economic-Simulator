@@ -143,6 +143,14 @@ impl WorldState {
         let currencies = self
             .try_get::<CurrencyState>()
             .map_or(0, CurrencyState::continent_count);
+        if !table
+            .company_tax
+            .deferred_rates_match_currencies(currencies)
+        {
+            return Err(SimError::Invalid(
+                "invalid saved company-tax FX rates".into(),
+            ));
+        }
         let nodes = self
             .try_get::<HouseholdCash>()
             .map_or(0, |cash| cash.cash.len());

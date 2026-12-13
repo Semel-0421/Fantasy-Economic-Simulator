@@ -10,6 +10,9 @@ use crate::stats::{Account, TransferKind};
 use crate::world::node_currency;
 use crate::SimClock;
 
+#[path = "carriage_delivery_tax_tests.rs"]
+mod tax_tests;
+
 #[test]
 fn intake_wait_preserves_title_freight_and_units_across_reload() {
     let mut rig = Rig::new();
@@ -224,6 +227,18 @@ fn replacement_at_the_cheapest_feasible_market_waives_the_second_raid() {
             extra.freight_refunded
         ),
         (9, 7, 2)
+    );
+    let services: Vec<_> = world
+        .journal
+        .freight_services()
+        .map(|(entry, delivery)| (delivery.contract, delivery.dispatch, entry.amount))
+        .collect();
+    assert_eq!(
+        services,
+        [
+            (id, progress.dispatch, 40),
+            (id, progress.replacement_dispatch, 7)
+        ]
     );
     assert_eq!(table.intermediation.escrows[&id].balance, 0);
     assert_eq!(

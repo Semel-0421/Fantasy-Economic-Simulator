@@ -174,8 +174,7 @@ fn settle_sale(
         world.journal.note_player_sale_costs([(
             goods.qty,
             sale.basis_currency
-                .zip(sale.basis)
-                .map(|(currency, basis)| (currency, basis.book)),
+                .zip(sale.basis.and_then(|basis| basis.book_cost())),
         )]);
     }
 }

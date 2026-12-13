@@ -83,7 +83,9 @@ impl System for OrderSystem {
                 } else if orders.ready_turn[r] < 0 {
                     reserve_goods(&mut ctx.world, r, turn, lead);
                 } else if turn >= orders.ready_turn[r] {
-                    spent += collect(&mut ctx.world, &mut ctx.events, r, turn);
+                    let wear = ctx.services.database.config.merchant_vehicle_wear;
+                    let place = (nodes, wear);
+                    spent += collect(&mut ctx.world, &mut ctx.events, place, r, turn);
                 }
             }
             if ctx.world.get::<OrderTable>().count() < order_at_row.len() {
@@ -377,7 +379,13 @@ fn remove_order(orders: &mut OrderTable, markets: &mut MarketStore, row: usize) 
 }
 
 /// C# `Collect`; returns what a merchant group paid.
-fn collect(world: &mut WorldState, events: &mut EventBus, r: usize, turn: i32) -> i64 {
+fn collect(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    (nodes, wear): (&NodeTable, fes_core::Fx),
+    r: usize,
+    turn: i32,
+) -> i64 {
     let orders = world.get::<OrderTable>();
     let cell = orders.cell[r] as usize;
     let quantity = orders.quantity[r];
@@ -418,6 +426,14 @@ fn collect(world: &mut WorldState, events: &mut EventBus, r: usize, turn: i32) -
                 agent: buyer,
                 vehicle,
             });
+            // R7: a company taxpayer's row capitalizes the price and derecognizes the old book.
+            let tax =
+                crate::agents::intermediation::tax_books::account_currency(world, nodes, payer);
+            if let Some(currency) = tax {
+                crate::agents::intermediation::tax_books::buy_vehicle(
+                    world, nodes, buyer, vehicle, cost, currency, wear,
+                );
+            }
         }
     }
     spent

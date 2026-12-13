@@ -7,6 +7,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod carriage;
+mod tax;
 
 /// One physical quantity row per holder and good; basis lots follow intake order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -1,11 +1,15 @@
 use super::DetailedJob;
+use crate::agents::cargo::CargoLot;
 use crate::agents::intermediation::carriage::settlement::{
-    deadline_damages, delay_penalty, freight_settlement,
+    deadline_damages, delay_penalty, freight_settlement, freight_share, FreightSettlement,
 };
 use crate::agents::intermediation::{
     CarriageTerms, LossCause, Replacement, Settlement, SettlementStatus,
 };
-use crate::stats::{Account, TransferKind};
+use crate::economy::markets::InventoryBasis;
+use crate::stats::freight::FreightDelivery;
+use crate::stats::{Account, Accrual, TransferKind};
+use fes_core::Fx;
 
 impl DetailedJob<'_> {
     pub(super) fn original_raid_losses(&self, id: i32) -> i32 {
@@ -81,6 +85,55 @@ impl DetailedJob<'_> {
                 extra.status = SettlementStatus::Closed;
             }
         }
+    }
+
+    /// Freight for received units follows the lot to its sale, with the same cumulative
+    /// rounding as escrow settlement. A carrier-funded replacement has already lost its
+    /// tax basis in the week of the original cargo loss.
+    pub(super) fn carriage_tax_basis(&self, id: i32, mut lot: CargoLot, accepted: i32) -> CargoLot {
+        let terms = &self.s.carriage_terms[&id];
+        if self.s.aggregate_carriage.contains_key(&id) && !lot.is_replacement() {
+            return lot;
+        }
+        let Some(group) = self.group_of(terms.owner) else {
+            return lot;
+        };
+        let mut basis = lot
+            .basis
+            .unwrap_or_else(|| InventoryBasis::tax_only(group, 0));
+        let (principal, signed, delivered) = if lot.is_replacement() {
+            let extra = terms.replacement.as_ref().expect("replacement cargo");
+            if extra.cause != LossCause::Raid {
+                lot.basis = Some(basis.with_tax(group, 0));
+                return lot;
+            }
+            if self.s.aggregate_carriage.contains_key(&id) {
+                return lot;
+            }
+            (
+                extra.freight_deposited,
+                extra.ordered_units,
+                extra.delivered_units,
+            )
+        } else {
+            (terms.freight, terms.signed_units, terms.delivered_units)
+        };
+        let prior = delivered + accepted;
+        let freight = freight_share(principal, prior + lot.units, signed)
+            - freight_share(principal, prior, signed);
+        if freight > 0 {
+            let basis_currency = lot.basis_currency.unwrap_or(terms.currency);
+            let rate = if basis_currency == terms.currency {
+                Fx::ONE_RAW
+            } else {
+                self.rate(terms.currency, basis_currency).raw()
+            };
+            let added = i128::from(freight) * i128::from(rate);
+            basis = basis.with_tax(group, basis.tax_cost_raw(group).saturating_add(added));
+            lot.basis = Some(basis);
+            lot.basis_currency = Some(basis_currency);
+        }
+        lot
     }
 
     fn count_deadline_fault(&mut self, id: i32) {
@@ -193,7 +246,7 @@ impl DetailedJob<'_> {
     fn settle_original_freight(&mut self, id: i32, accepted: i32, close: bool) -> bool {
         let terms = &self.s.carriage_terms[&id];
         let progress = self.progress(id);
-        let (eligible, settled_units) = self.original_freight_units(id, close);
+        let (eligible, fulfilled, settled_units) = self.original_freight_units(id, close);
         let close = close && settled_units;
         let delta = freight_settlement(
             terms.freight,
@@ -204,9 +257,21 @@ impl DetailedJob<'_> {
             close,
         )
         .expect("original freight balance matches settlement history");
-        let (paid, refunded) =
-            self.post_escrow_share(id, progress.dispatch, (delta.pay, delta.refund));
-        let currency = self.s.carriage_terms[&id].currency;
+        let previously_delivered = freight_share(
+            terms.freight,
+            terms.delivered_units - accepted,
+            terms.signed_units,
+        );
+        let freight_with_delivery = freight_share(terms.freight, fulfilled, terms.signed_units);
+        let currency = terms.currency;
+        let (paid, refunded) = self.settle_earned_freight(
+            id,
+            progress.dispatch,
+            delta,
+            progress.original_paid,
+            previously_delivered,
+            freight_with_delivery,
+        );
         let progress = self.s.carriage_progress.get_mut(&id).unwrap();
         progress.original_paid += paid;
         progress.original_refunded += refunded;
@@ -217,10 +282,10 @@ impl DetailedJob<'_> {
         settled_units && paid == delta.pay && refunded == delta.refund
     }
 
-    fn original_freight_units(&self, id: i32, close: bool) -> (i32, bool) {
+    fn original_freight_units(&self, id: i32, close: bool) -> (i32, i32, bool) {
         let terms = &self.s.carriage_terms[&id];
         if !close {
-            return (terms.delivered_units, false);
+            return (terms.delivered_units, terms.delivered_units, false);
         }
         let nonraid_missing =
             terms.signed_units - self.original_raid_losses(id) - terms.delivered_units;
@@ -240,8 +305,10 @@ impl DetailedJob<'_> {
                         .is_some_and(|claim| claim <= self.progress(id).damages_paid)
                 }) as i32
             });
+        let fulfilled = terms.delivered_units + replaced;
         (
-            terms.delivered_units + allowed + replaced + compensated,
+            fulfilled + allowed + compensated,
+            fulfilled,
             compensated == due_units,
         )
     }
@@ -260,10 +327,18 @@ impl DetailedJob<'_> {
             close,
         )
         .expect("replacement freight balance matches settlement history");
-        let (paid, refunded) = self.post_escrow_share(
+        let previously_delivered = freight_share(
+            replacement.freight_deposited,
+            replacement.delivered_units - accepted,
+            replacement.ordered_units,
+        );
+        let (paid, refunded) = self.settle_earned_freight(
             id,
             self.progress(id).replacement_dispatch,
-            (delta.pay, delta.refund),
+            delta,
+            replacement.freight_paid,
+            previously_delivered,
+            replacement.freight_paid + delta.pay,
         );
         let terms = self.s.carriage_terms.get_mut(&id).unwrap();
         let currency = terms.currency;
@@ -275,6 +350,54 @@ impl DetailedJob<'_> {
             cash_and_acceptance(self.r.turn, currency, accepted, paid, refunded),
         );
         paid == delta.pay && refunded == delta.refund
+    }
+
+    fn settle_earned_freight(
+        &mut self,
+        id: i32,
+        dispatch: i32,
+        delta: FreightSettlement,
+        previously_paid: i64,
+        previously_delivered: i64,
+        freight_with_delivery: i64,
+    ) -> (i64, i64) {
+        let unpaid = self
+            .s
+            .earned_freight_unpaid
+            .get(&dispatch)
+            .copied()
+            .unwrap_or(0);
+        // The delivered share also covers carriage saved before earnings were journaled.
+        let recorded = (previously_paid + unpaid).max(previously_delivered);
+        let earned = previously_paid + delta.pay;
+        let new_earnings = earned - recorded;
+        if new_earnings > 0 {
+            let terms = &self.s.carriage_terms[&id];
+            self.s.journal.accrue_freight(
+                Accrual {
+                    week: self.r.turn,
+                    payer: terms.shipper,
+                    payee: terms.carrier,
+                    amount: new_earnings,
+                    kind: TransferKind::CarriageFreight,
+                },
+                FreightDelivery {
+                    contract: id,
+                    dispatch,
+                    destination: self.s.carriage_assignments[&id].destination,
+                    currency: terms.currency,
+                    unallocated_fee: earned - recorded.max(freight_with_delivery),
+                },
+            );
+        }
+        let (paid, refunded) = self.post_escrow_share(id, dispatch, (delta.pay, delta.refund));
+        let unpaid = delta.pay - paid;
+        if unpaid > 0 {
+            self.s.earned_freight_unpaid.insert(dispatch, unpaid);
+        } else {
+            self.s.earned_freight_unpaid.remove(&dispatch);
+        }
+        (paid, refunded)
     }
 
     fn post_escrow_share(

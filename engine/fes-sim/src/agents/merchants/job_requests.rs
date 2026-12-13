@@ -367,20 +367,25 @@ impl DetailedJob<'_> {
             if let Poster::Facility(f) = q.poster {
                 let basis =
                     if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
-                        lot.basis.map(|basis| InventoryBasis {
-                            book: value,
-                            group: Some((
-                                group,
-                                basis
-                                    .group
-                                    .filter(|&(id, _)| id == group)
-                                    .map_or(basis.book, |(_, cost)| cost),
-                            )),
+                        lot.basis.map(|basis| {
+                            let Some(prior_book) = basis.book_cost() else {
+                                return basis;
+                            };
+                            let cost = basis
+                                .group
+                                .filter(|&(id, _)| id == group)
+                                .map_or(prior_book, |(_, cost)| cost);
+                            InventoryBasis {
+                                book: value,
+                                group: Some((group, cost)),
+                                tax: basis.carried_tax(group, cost, cost, 0),
+                            }
                         })
                     } else {
                         (paid > 0).then_some(InventoryBasis {
                             book: value,
                             group: None,
+                            tax: None,
                         })
                     };
                 let spill = self

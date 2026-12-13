@@ -1,8 +1,9 @@
 use super::intermediation::validate_foreign_household_sales;
 use super::{
     invalid, read_carriage_links, read_count, validate_external_inventory_costs,
-    validate_player_sale_costs, validate_quoted_purchases, write_journal_links, Reader, Wire,
-    Writer, CARRIAGE_LINKS_VERSION,
+    validate_freight_services, validate_player_sale_costs, validate_quoted_purchases,
+    write_external_inventory_costs, write_journal_links, Reader, Wire, Writer,
+    CARRIAGE_LINKS_VERSION, FREIGHT_SERVICES_VERSION,
 };
 use crate::agents::{AgentTable, FacilityTable};
 use crate::economy::CurrencyState;
@@ -21,6 +22,19 @@ const MAX_RAW_PERIOD_LEN: usize = i32::MAX as usize;
 const TAGGED_ARCHIVE_VERSION: i32 = 17;
 const DEFLATE_TAG: u8 = 1;
 const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
+const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
+
+fn write_archive_links(journal: &Journal, out: &mut Writer) -> u8 {
+    let (tag, version) = if !journal.freight_services.is_empty() {
+        (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION)
+    } else if !journal.carriage_links.is_empty() {
+        (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION)
+    } else {
+        (DEFLATE_TAG, super::LEGACY_VERSION)
+    };
+    write_journal_links(journal, version, out).expect("writing to Vec");
+    tag
+}
 
 enum ArchivedPeriod {
     Raw(Vec<u8>),
@@ -28,7 +42,7 @@ enum ArchivedPeriod {
         raw_len: usize,
         sha256: [u8; 32],
         bytes: Vec<u8>,
-        has_carriage_links: bool,
+        tag: u8,
     },
 }
 
@@ -44,13 +58,8 @@ impl ArchivedPeriod {
                 raw_len,
                 sha256,
                 bytes,
-                has_carriage_links,
+                tag,
             } => {
-                let tag = if *has_carriage_links {
-                    DEFLATE_WITH_CARRIAGE_LINKS_TAG
-                } else {
-                    DEFLATE_TAG
-                };
                 tag.write(w)?;
                 bytes.len().write(w)?;
                 raw_len.write(w)?;
@@ -67,9 +76,11 @@ impl ArchivedPeriod {
             0
         };
         let stored_len = usize::read(r)?;
-        match (tag, version >= CARRIAGE_LINKS_VERSION) {
+        match (tag, version) {
             (0, _) => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
-            (DEFLATE_TAG, _) | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, true) => {
+            (DEFLATE_TAG, _)
+            | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION..)
+            | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..) => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -80,14 +91,14 @@ impl ArchivedPeriod {
                     raw_len,
                     sha256,
                     bytes: r.read_bytes(stored_len)?.to_vec(),
-                    has_carriage_links: tag == DEFLATE_WITH_CARRIAGE_LINKS_TAG,
+                    tag,
                 })
             }
             _ => Err(invalid("unknown journal archive encoding")),
         }
     }
 
-    fn compress(raw: &[u8], has_carriage_links: bool) -> Self {
+    fn compress(raw: &[u8], tag: u8) -> Self {
         assert!(
             raw.len() <= MAX_RAW_PERIOD_LEN,
             "journal period exceeds save size limit"
@@ -98,7 +109,7 @@ impl ArchivedPeriod {
             raw_len: raw.len(),
             sha256: Sha256::digest(raw).into(),
             bytes: encoder.finish().expect("writing to Vec"),
-            has_carriage_links,
+            tag,
         }
     }
 
@@ -106,7 +117,17 @@ impl ArchivedPeriod {
         matches!(
             self,
             Self::Deflate {
-                has_carriage_links: true,
+                tag: DEFLATE_WITH_CARRIAGE_LINKS_TAG | DEFLATE_WITH_FREIGHT_SERVICES_TAG,
+                ..
+            }
+        )
+    }
+
+    fn has_freight_services(&self) -> bool {
+        matches!(
+            self,
+            Self::Deflate {
+                tag: DEFLATE_WITH_FREIGHT_SERVICES_TAG,
                 ..
             }
         )
@@ -204,11 +225,7 @@ impl JournalArchive {
                 group.write(&mut out).expect("writing to Vec");
             }
         }
-        world
-            .journal
-            .external_inventory_costs
-            .write(&mut out)
-            .expect("writing to Vec");
+        write_external_inventory_costs(&world.journal, &mut out).expect("writing to Vec");
         let inventory: Vec<_> = crate::stats::inventory::group_inventory(
             world,
             ctx.services.get::<crate::world::NodeTable>(),
@@ -232,18 +249,17 @@ impl JournalArchive {
             .player_sale_costs
             .write(&mut out)
             .expect("writing to Vec");
-        let has_carriage_links = !world.journal.carriage_links.is_empty();
-        write_journal_links(&world.journal, has_carriage_links, &mut out).expect("writing to Vec");
+        let tag = write_archive_links(&world.journal, &mut out);
         crate::stats::inventory::close_notes(
             &mut world.inventory_notes,
             turn,
             &inventory,
             &world.journal,
         );
-        world.journal_archive.periods.insert(
-            turn,
-            ArchivedPeriod::compress(&out.into_inner(), has_carriage_links),
-        );
+        world
+            .journal_archive
+            .periods
+            .insert(turn, ArchivedPeriod::compress(&out.into_inner(), tag));
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
         } else {
@@ -263,6 +279,12 @@ impl JournalArchive {
         self.periods
             .values()
             .any(ArchivedPeriod::has_carriage_links)
+    }
+
+    pub(super) fn has_freight_services(&self) -> bool {
+        self.periods
+            .values()
+            .any(ArchivedPeriod::has_freight_services)
     }
 
     pub(crate) fn reconciliation(
@@ -316,9 +338,20 @@ impl JournalArchive {
         }
         if archived.has_carriage_links() {
             read_carriage_links(&mut r, &mut period.journal)?;
-            if period.journal.carriage_links.is_empty() {
+            if !archived.has_freight_services() && period.journal.carriage_links.is_empty() {
                 return Err(invalid("missing archived carriage posting links"));
             }
+        }
+        if archived.has_freight_services() {
+            period.journal.freight_services = BTreeMap::read(&mut r)?;
+            if period.journal.freight_services.is_empty() {
+                return Err(invalid("missing archived freight service evidence"));
+            }
+            validate_freight_services(
+                &period.journal,
+                period.closing_rates.len(),
+                i32::MAX as usize,
+            )?;
         }
         validate_player_sale_costs(&period.journal, period.closing_rates.len())?;
         validate_quoted_purchases(&period.journal)?;
@@ -343,7 +376,7 @@ impl Wire for JournalArchive {
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, CARRIAGE_LINKS_VERSION)
+        Self::read_periods(r, FREIGHT_SERVICES_VERSION)
     }
 }
 
@@ -351,7 +384,7 @@ impl JournalArchive {
     pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
         match version {
             1..=7 => Ok(Self::default()),
-            8..CARRIAGE_LINKS_VERSION => Self::read_periods(r, version),
+            8..FREIGHT_SERVICES_VERSION => Self::read_periods(r, version),
             _ => Self::read(r),
         }
     }
@@ -439,6 +472,71 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
 
 #[cfg(test)]
 #[test]
+fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_saves() {
+    use crate::stats::freight::FreightDelivery;
+    use crate::stats::{Account, Accrual, TransferKind};
+
+    let mut sim = crate::stats::journal_tests::fixture();
+    for _ in 0..12 {
+        sim.step().unwrap();
+    }
+    let week = sim.turn();
+    let entry = Accrual {
+        week,
+        payer: Account::Group(0),
+        payee: Account::Group(1),
+        amount: 20,
+        kind: TransferKind::CarriageFreight,
+    };
+    let delivery = FreightDelivery {
+        contract: 7,
+        dispatch: 12,
+        destination: 0,
+        currency: 1,
+        unallocated_fee: 3,
+    };
+    let journal = &mut sim.context_mut().world.journal;
+    let cash = journal.records().len();
+    journal.accrue_freight(entry, delivery);
+    assert_eq!(journal.records().len(), cash);
+    assert_eq!(super::save_section(sim.world()).version, 20);
+
+    let reload = |sim: &crate::Simulation| {
+        let services = &sim.context().services;
+        crate::Simulation::load(
+            (*services.database).clone(),
+            (*services.map).clone(),
+            &sim.save(),
+        )
+        .unwrap()
+    };
+    let mut loaded = reload(&sim);
+    assert_eq!(
+        loaded
+            .world()
+            .journal
+            .freight_services()
+            .collect::<Vec<_>>(),
+        [(&entry, &delivery)]
+    );
+    loaded.step().unwrap();
+    let loaded = reload(&loaded);
+    assert_eq!(super::save_section(loaded.world()).version, 20);
+    assert_eq!(loaded.world().journal.freight_services().count(), 0);
+    let period = loaded
+        .world()
+        .journal_archive
+        .read_period(week)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        period.journal.freight_services().collect::<Vec<_>>(),
+        [(&entry, &delivery)]
+    );
+}
+
+#[cfg(test)]
+#[test]
 fn closed_journal_survives_save_without_entering_the_next_quarter() {
     let mut sim = crate::stats::journal_tests::fixture();
     for _ in 0..12 {
@@ -521,7 +619,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
 #[test]
 fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
     let original = vec![42; 96 * 1024];
-    let mut period = ArchivedPeriod::compress(&original, false);
+    let mut period = ArchivedPeriod::compress(&original, DEFLATE_TAG);
     assert_eq!(&*period.raw_bytes().unwrap(), original);
     assert!(
         matches!(&period, ArchivedPeriod::Deflate { bytes, .. } if bytes.len() < original.len())

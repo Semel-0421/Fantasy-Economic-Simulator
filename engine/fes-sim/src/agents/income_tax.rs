@@ -3,6 +3,7 @@
 //! money is split between the nobles and the state (DEC-076, DEC-107).
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
+use super::intermediation::tax::quarterly_taxpayer;
 use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, transfer_to_nation_households};
@@ -150,6 +151,63 @@ impl System for IncomeTaxSystem {
     }
 }
 
+/// Close one former NPC annual tax window at a regime boundary, before that week's activity.
+/// The after-payment opening reference makes another close with no activity add zero tax.
+pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let snapshot = with_books(&mut ctx.world, |books, facilities, agents, board| {
+        books.ensure_rows(facilities, agents);
+        if !books.opened {
+            books.open_books(facilities, agents, board);
+        }
+        match actor {
+            Account::Merchant(row) if agents.owner.get(row as usize) == Some(&OWNER_NPC) => {
+                let row = row as usize;
+                let node = merchant_settles_at(nodes, agents.node[row], agents.home[row]);
+                let cash = agents.cash[row];
+                Some((node, cash - books.merchant_start[row], cash))
+            }
+            Account::Facility(id) if facilities.owner.get(id as usize) == Some(&OWNER_NPC) => {
+                let row = id as usize;
+                let cash = facilities.cash[row];
+                let profit = books.facility_profit(row, cash + board.escrow_of(id));
+                Some((facilities.node[row], profit, cash))
+            }
+            _ => None,
+        }
+    });
+    let Some((node, profit, cash)) = snapshot else {
+        return 0;
+    };
+    let mut taxer = Taxer {
+        turn: ctx.turn(),
+        world: &mut ctx.world,
+        events: &mut ctx.events,
+        db: Arc::clone(&ctx.services.database),
+        nodes,
+        banks: ctx.services.get::<NodeBanks>(),
+    };
+    let paid = taxer.pay(actor, node, profit, cash);
+    with_books(
+        taxer.world,
+        |books, facilities, agents, board| match actor {
+            Account::Merchant(row) => {
+                books.merchant_start[row as usize] = agents.cash[row as usize]
+            }
+            Account::Facility(row) => {
+                books.facility_start[row as usize] =
+                    facilities.cash[row as usize] + board.escrow_of(row);
+                books.facility_dividends[row as usize] = 0;
+            }
+            _ => unreachable!("annual facility or merchant window"),
+        },
+    );
+    if matches!(actor, Account::Merchant(_)) {
+        ctx.services.get_mut::<MerchantTripStats>().spent_tax += paid;
+    }
+    paid
+}
+
 struct Taxer<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
@@ -199,17 +257,23 @@ impl Taxer<'_> {
             let (node, cash) = (facilities.node[f], facilities.cash[f]);
             let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
             let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
-            let paid = self.pay(Account::Facility(f as i32), node, profit, cash);
-            companies += paid;
+            let actor = Account::Facility(f as i32);
+            if quarterly_taxpayer(self.world, actor, self.turn - 1).is_none() {
+                companies += self.pay(actor, node, profit, cash);
+            }
             self.close_after_losses(f, profit);
         }
         let mut spent = 0i64;
         for a in 0..self.world.get::<AgentTable>().count() {
+            let actor = Account::Merchant(a as i32);
+            if quarterly_taxpayer(self.world, actor, self.turn - 1).is_some() {
+                continue;
+            }
             let agents = self.world.get::<AgentTable>();
             let node = merchant_settles_at(self.nodes, agents.node[a], agents.home[a]);
             let cash = agents.cash[a];
             let profit = cash - self.world.get::<IncomeTaxState>().merchant_start[a];
-            let paid = self.pay(Account::Merchant(a as i32), node, profit, cash);
+            let paid = self.pay(actor, node, profit, cash);
             spent += paid;
             companies += paid;
         }
@@ -292,4 +356,89 @@ pub(crate) fn close_facility(
         facility: f as i32,
         turn,
     });
+}
+
+#[cfg(test)]
+mod regime_tests {
+    use super::*;
+    use crate::agents::groups::KIND_TRADING_COMPANY;
+    use crate::agents::intermediation::{GroupMetadata, TaxRegime};
+    use crate::agents::{ContractTable, GroupTable};
+    use crate::SimClock;
+
+    #[test]
+    fn q3_boundary_closes_only_the_old_annual_window_once() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let row = (0..ctx.world.get::<AgentTable>().count())
+            .find(|&row| ctx.world.get::<AgentTable>().owner[row] == OWNER_NPC)
+            .unwrap();
+        let home = ctx.world.get::<AgentTable>().home[row];
+        let group = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(KIND_TRADING_COMPANY, home, -1, 0, false);
+        ctx.world.get_mut::<AgentTable>().group[row] = group;
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .groups
+            .insert(
+                group,
+                GroupMetadata {
+                    headquarters: home,
+                    tax_regime: TaxRegime::Quarterly,
+                    regime_effective_quarter: 2,
+                },
+            );
+        let actor = Account::Merchant(row as i32);
+        let opening = ctx.world.get::<AgentTable>().cash[row];
+        transfer(
+            &mut ctx.world,
+            actor,
+            Account::Genesis,
+            opening,
+            TransferKind::WriteOff,
+        );
+        transfer(
+            &mut ctx.world,
+            Account::Genesis,
+            actor,
+            40,
+            TransferKind::Seeding,
+        );
+        with_books(&mut ctx.world, |books, facilities, agents, board| {
+            books.ensure_rows(facilities, agents);
+            books.open_books(facilities, agents, board);
+            books.merchant_start[row] = 0;
+        });
+        ctx.world.get_mut::<SimClock>().turn = 26;
+        assert_eq!(quarterly_taxpayer(&ctx.world, actor, 25), None);
+        assert_eq!(
+            quarterly_taxpayer(&ctx.world, actor, 26),
+            Some(Account::Group(group))
+        );
+        let due = ctx.services.database.config.tax_company.mul_int(40);
+        let first = close_annual_tax_window(ctx, actor);
+        assert_eq!(first, due);
+        assert_eq!(
+            ctx.world.get::<IncomeTaxState>().merchant_start[row],
+            40 - first
+        );
+        let records = ctx.world.journal.records().len();
+        assert_eq!(close_annual_tax_window(ctx, actor), 0);
+        assert_eq!(ctx.world.journal.records().len(), records);
+        transfer(
+            &mut ctx.world,
+            Account::Genesis,
+            actor,
+            100,
+            TransferKind::Seeding,
+        );
+        ctx.world.get_mut::<SimClock>().turn = 52;
+        IncomeTaxSystem.execute(ctx).unwrap();
+        assert!(!ctx.world.journal.records()[records..]
+            .iter()
+            .any(|record| { record.kind == TransferKind::Tax && record.payer == actor }));
+    }
 }

@@ -327,20 +327,29 @@ impl Fill<'_> {
             let seller_group = owner_group(w, seller);
             let basis = if buyer_group.is_some() && buyer_group == carrier_group && margin > wage {
                 // shortcut: the carrier's own cost is unknown on internal aggregate freight.
-                None
+                fill.basis
+                    .filter(|basis| basis.book_cost().is_none() && buyer_group == seller_group)
             } else if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
                 fill.basis.and_then(|basis| {
+                    let Some(prior_book) = basis.book_cost() else {
+                        return Some(basis.carry_tax_only(group, Fx::ONE, book - value));
+                    };
                     let carried = basis
                         .group
                         .filter(|&(id, _)| id == group)
-                        .map_or(basis.book, |(_, cost)| cost);
+                        .map_or(prior_book, |(_, cost)| cost);
                     Some(InventoryBasis {
                         book,
                         group: Some((group, carried.checked_add(book - value)?)),
+                        tax: basis.carried_tax(group, carried, carried, book - value),
                     })
                 })
             } else {
-                Some(InventoryBasis { book, group: None })
+                Some(InventoryBasis {
+                    book,
+                    group: None,
+                    tax: None,
+                })
             };
             let mut proceeds_buffer = self
                 .board

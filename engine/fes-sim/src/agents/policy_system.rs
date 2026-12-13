@@ -5,10 +5,16 @@
 use super::asset_prices::facility_value;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::finance::FinanceState;
-use super::groups::{city_of, GroupTable, KIND_GUILD, KIND_STATE_ENTERPRISE, KIND_WHOLESALER};
+use super::groups::{
+    city_of, GroupTable, KIND_CARRIER, KIND_GUILD, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY,
+    KIND_WHOLESALER,
+};
+use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
 use super::requests::RequestBoard;
+use super::ContractTable;
+use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
 use crate::error::SimError;
@@ -153,6 +159,7 @@ struct Holding {
 struct Votes {
     goods: usize,
     total: Vec<i64>,
+    company_tax: Vec<i64>,
     tolls: Vec<i64>,
     prices: Vec<i64>,
     all_goods: Vec<i64>,
@@ -339,6 +346,7 @@ impl Review<'_> {
         let mut votes = Votes {
             goods,
             total: vec![0; nations],
+            company_tax: vec![0; nations],
             tolls: vec![0; nations],
             prices: vec![0; nations],
             all_goods: vec![0; nations],
@@ -377,6 +385,11 @@ impl Review<'_> {
         let n = h.nation as usize;
         let continent = self.continent_of_nation(h.nation);
         votes.total[n] += influence;
+        votes.company_tax[n] += match groups.kind[g] {
+            KIND_STATE_ENTERPRISE => influence,
+            KIND_TRADING_COMPANY | KIND_CARRIER => -influence,
+            _ => 0,
+        };
         votes.mint_total[continent] += influence;
         if groups.kind[g] == KIND_STATE_ENTERPRISE {
             // Up on tolls, wider and dearer licenses, more minting (DEC-059).
@@ -447,6 +460,18 @@ impl Review<'_> {
     fn decide_nation(&mut self, n: usize, year: i32, votes: &Votes) {
         let config = self.config;
         let threshold = config.policy_move_threshold.mul_int(votes.total[n]);
+        let turn = self.world.get::<crate::SimClock>().turn;
+        if self.world.try_get::<ContractTable>().is_some() {
+            let contracts = self.world.get_mut::<ContractTable>();
+            review_company_tax_rate(
+                config,
+                &mut contracts.company_tax,
+                n as i32,
+                turn,
+                votes.company_tax[n],
+                threshold,
+            );
+        }
         let change = licensed_change(self.world.get::<PolicyState>(), n);
         let resisted = resisted(config, threshold, change);
         let policy = self.world.get_mut::<PolicyState>();
@@ -629,11 +654,78 @@ fn step(config: &SimulationConfig, step: i32, net: i64, threshold: i64) -> i32 {
     step
 }
 
+/// Bounds for the configured yearly company-tax review, in whole permille.
+pub fn company_tax_rate_bounds(config: &SimulationConfig) -> (i32, i32) {
+    let base = config.tax_company.mul_int(1_000);
+    let span =
+        i64::from(config.policy_max_steps) * i64::from(config.policy_company_tax_step_permille);
+    (
+        base.saturating_sub(span).clamp(0, 1_000) as i32,
+        base.saturating_add(span).clamp(0, 1_000) as i32,
+    )
+}
+
+fn review_company_tax_rate(
+    config: &SimulationConfig,
+    ledger: &mut CompanyTaxLedger,
+    nation: i32,
+    turn: i32,
+    net: i64,
+    threshold: i64,
+) {
+    let size = config.policy_company_tax_step_permille;
+    if size == 0 || net == 0 {
+        return;
+    }
+    let base = config.tax_company.mul_int(1_000).clamp(0, 1_000) as i32;
+    let current = ledger.rate_at(nation, turn, base);
+    let from_base = current - base;
+    let distance = from_base.unsigned_abs().div_ceil(size as u32) as i32;
+    let threshold = resisted(config, threshold, distance);
+    if net.unsigned_abs() < threshold.max(0) as u64 {
+        return;
+    }
+    let (lower, upper) = company_tax_rate_bounds(config);
+    let candidate = current
+        .saturating_add(size * net.signum() as i32)
+        .clamp(lower, upper);
+    if candidate != current {
+        ledger.announce_rate(
+            nation,
+            NationalTaxRate {
+                announced_turn: turn,
+                effective_turn: turn + WEEKS_PER_QUARTER,
+                rate_permille: candidate,
+            },
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::agents::groups::{KIND_COMPANY, KIND_GUILD};
     use crate::agents::subsidies::guild_of;
+
+    #[test]
+    fn r17_company_rate_takes_one_resisted_step_at_the_next_quarter() {
+        use crate::agents::intermediation::tax::CompanyTaxLedger;
+        let mut config = SimulationConfig::defaults();
+        config.tax_company = Fx::from_permille(995);
+        config.policy_company_tax_step_permille = 10;
+        config.policy_max_steps = 2;
+        let mut ledger = CompanyTaxLedger::default();
+        review_company_tax_rate(&config, &mut ledger, 0, 52, 10, 10);
+        assert_eq!(ledger.rate_at(0, 64, 995), 995);
+        assert_eq!(ledger.rate_at(0, 65, 995), 1_000);
+        review_company_tax_rate(&config, &mut ledger, 0, 104, -10, 10);
+        assert_eq!(ledger.national_rates()[&0].len(), 1);
+        for turn in [156, 208, 260, 312, 364] {
+            review_company_tax_rate(&config, &mut ledger, 0, turn, -100, 10);
+        }
+        assert_eq!(ledger.rate_at(0, 377, 995), 975);
+        assert_eq!(ledger.rate_at(1, 377, 995), 995);
+    }
 
     #[test]
     fn guild_index_matches_reverse_scan_after_group_changes() {

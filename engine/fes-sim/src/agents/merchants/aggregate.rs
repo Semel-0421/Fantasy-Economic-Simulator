@@ -67,10 +67,9 @@ impl Pool {
         self.carriers.clear();
         self.carriers.resize_with(nodes, Vec::new);
         let agents = ctx.world.get::<AgentTable>();
-        let commitments = aggregate_commitments(
-            ctx.world.get::<ContractTable>(),
-            &ctx.world.get::<MarketStore>().good_weight,
-        );
+        let contracts = ctx.world.get::<ContractTable>();
+        let commitments =
+            aggregate_commitments(contracts, &ctx.world.get::<MarketStore>().good_weight);
         let detail = &ctx.services.get::<LodState>().detail;
         let detailed = |n: i32| detail[n as usize] == SimDetail::Detailed as u8;
         let max_weight = &ctx.services.database.config.merchant_max_weight;
@@ -80,6 +79,7 @@ impl Pool {
                 || detailed(agents.home[a])
                 || agents.destination[a] >= 0
                 || agents.mode[a] != MODE_AUTOMATED
+                || contracts.custody.pending_rows.contains_key(&(a as i32))
             {
                 continue;
             }

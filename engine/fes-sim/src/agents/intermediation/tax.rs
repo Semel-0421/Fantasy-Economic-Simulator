@@ -9,7 +9,9 @@ mod weekly;
 
 pub use records::*;
 pub(crate) use scope::{prepare_company_tax_periods, quarterly_taxpayer};
-pub(crate) use weekly::{pay_company_refund, pay_company_tax, settle_weekly_company_tax};
+pub(crate) use weekly::{
+    defer_tax_fx_fee, pay_company_refund, pay_company_tax, settle_weekly_company_tax,
+};
 
 use crate::stats::Account;
 use fes_core::Fx;

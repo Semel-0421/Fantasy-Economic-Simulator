@@ -76,6 +76,22 @@ impl CargoBasis {
 }
 
 impl CargoTable {
+    pub(crate) fn take_carriage_leg(
+        &mut self,
+        holder: i32,
+        good: i32,
+        contract: i32,
+        replacement: bool,
+        units: i32,
+    ) -> Vec<CargoLot> {
+        let lots = self.basis.take_where((holder, good), units, |lot| {
+            lot.contract_id() == Some(contract) && lot.is_replacement() == replacement
+        });
+        assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), units);
+        self.change_quantity(holder, good, -units);
+        lots
+    }
+
     /// Uncommitted stock titled to this shipper, including stock that inherits the holder's title.
     pub(crate) fn available_title(&self, holder: i32, good: i32, owner: Account) -> i32 {
         self.available_title_lots(holder, good, owner)

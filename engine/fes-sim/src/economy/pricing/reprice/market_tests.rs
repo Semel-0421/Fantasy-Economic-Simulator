@@ -137,18 +137,28 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
     };
     use crate::agents::intermediation::tax::TaxAmount;
     use crate::agents::intermediation::DebtKind;
-    use crate::agents::ContractTable;
+    use crate::agents::{AgentTable, ContractTable};
 
     let mut rig = MarketFixture::new(120, 60, 0);
     let consignor = rig.seller(true, 1, 20);
     let ctx = rig.sim.context_mut();
-    let custodian = Account::Group(ctx.world.get_mut::<GroupTable>().add(
-        KIND_PRIVATE_ENTERPRISE,
+    let group = ctx.world.get_mut::<GroupTable>().add(
+        crate::agents::groups::KIND_TRADING_COMPANY,
         rig.market as i32,
         -1,
         6,
         false,
-    ));
+    );
+    let custodian = Account::Group(group);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(
+        rig.market as i32,
+        crate::agents::facilities::OWNER_NPC,
+        0,
+        0,
+        0,
+    );
+    agents.group[row] = group;
     let markets = ctx.world.get_mut::<MarketStore>();
     markets.storage_permille_per_week = 100;
     markets.commission_permille = 50;
@@ -166,6 +176,7 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
         ShelfAgreement {
             consignor,
             custodian,
+            agent_row: row as i32,
             destination: rig.market as i32,
             good,
             units: 4,
@@ -224,14 +235,15 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
         (8, 16, 12)
     );
     assert!(contracts
-        .intermediation
-        .debts
+        .custody
+        .claims
         .iter()
-        .any(|debt| debt.kind == DebtKind::Consignor
-            && debt.debtor == custodian
-            && debt.creditor == consignor
-            && debt.currency == 1
-            && debt.outstanding == 4));
+        .any(|claim| claim.contract == id
+            && claim.debt.kind == DebtKind::Consignor
+            && claim.debt.debtor == custodian
+            && claim.debt.creditor == consignor
+            && claim.debt.currency == 1
+            && claim.debt.outstanding == 4));
     let sale = &contracts.intermediation.agencies[&id].sales[0];
     assert_eq!((sale.gross, sale.commission), (120, 12));
 }

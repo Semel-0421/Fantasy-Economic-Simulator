@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER};
-use crate::agents::GroupTable;
+use crate::agents::{AgentTable, GroupTable};
 use crate::economy::settlement::accrue_storage;
 use crate::economy::{clear_market_order, quote_market_order, MarketOrder};
 use crate::SimClock;
@@ -51,6 +51,16 @@ fn set_market(ctx: &mut SimContext, cell: usize, week: i32, price: i32) {
     ctx.world.get_mut::<MarketStore>().price[cell] = price;
 }
 
+fn agent_row(ctx: &mut SimContext, custodian: Account, node: i32) -> i32 {
+    let Account::Group(group) = custodian else {
+        unreachable!()
+    };
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(node, crate::agents::facilities::OWNER_NPC, 0, 0, 0);
+    agents.group[row] = group;
+    row as i32
+}
+
 fn posted(world: &WorldState, payer: Account, payee: Account, kind: TransferKind) -> i64 {
     world
         .journal
@@ -72,12 +82,14 @@ fn expiry_returns_only_the_part_of_the_load_that_reached_the_shelf() {
     let groups = ctx.world.get_mut::<GroupTable>();
     let consignor = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 0, false));
     let custodian = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    let agent_row = agent_row(ctx, custodian, destination);
     set_market(ctx, cell, 0, 12);
     let id = sign(
         ctx,
         ShelfAgreement {
             consignor,
             custodian,
+            agent_row,
             destination,
             good,
             units: 10,
@@ -140,6 +152,7 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
     let agreement = ShelfAgreement {
         consignor,
         custodian,
+        agent_row: agent_row(ctx, custodian, destination),
         destination,
         good,
         units: 80,
@@ -358,6 +371,7 @@ fn only_cash_settled_carrier_loss_reduces_both_minima() {
     let agreement = ShelfAgreement {
         consignor,
         custodian,
+        agent_row: agent_row(ctx, custodian, destination),
         destination,
         good,
         units: 80,

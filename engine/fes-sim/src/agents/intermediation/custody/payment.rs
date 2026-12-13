@@ -1,0 +1,317 @@
+use super::{ClaimCause, Debt, DebtKind};
+use crate::agents::{AgentTable, ContractTable};
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
+};
+use crate::economy::CurrencyState;
+use crate::stats::{transfer, Account, Accrual, TransferKind};
+use crate::world::{node_currency, NodeTable};
+use crate::SimContext;
+
+pub(super) fn currency(ctx: &SimContext, account: Account) -> i32 {
+    match account {
+        Account::ContractEscrow(id) => {
+            ctx.world.get::<ContractTable>().intermediation.escrows[&id].currency
+        }
+        Account::InternationalReserve(currency) => currency,
+        _ => node_currency(ctx.services.get::<NodeTable>(), account.node(&ctx.world)),
+    }
+}
+
+pub(super) fn pay(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    (payer, payee): (Account, Account),
+    (due, nominal): (i64, i32),
+    kind: TransferKind,
+    fee_payer: FeePayer,
+) -> i64 {
+    if due <= 0 || payer == payee {
+        return 0;
+    }
+    let (from, to) = (currency(ctx, payer), currency(ctx, payee));
+    let rates = ctx.world.get::<CurrencyState>();
+    let local_due = if nominal == from || nominal == to {
+        due
+    } else {
+        rates.convert(due, nominal as usize, to as usize)
+    };
+    let received = if from == to {
+        transfer(&mut ctx.world, payer, payee, local_due, kind)
+    } else {
+        let rate = rates.rate(from as usize, to as usize);
+        let terms = ExchangePayment {
+            pair: (from, to),
+            payer,
+            payee,
+            amount: if nominal == from {
+                local_due
+            } else {
+                source_to_cover(local_due, rate)
+            },
+            destination_limit: if nominal == from { i64::MAX } else { local_due },
+            rate,
+            fee_rate: ctx.services.database.config.exchange_fee,
+            fee_payer,
+            kind,
+            turn: ctx.turn(),
+        };
+        budget
+            .convert_and_pay(&mut ctx.world, terms)
+            .map_or(0, |fill| {
+                if nominal == from {
+                    fill.source
+                } else {
+                    fill.destination
+                }
+            })
+    };
+    if nominal == from || nominal == to {
+        received
+    } else {
+        ctx.world
+            .get::<CurrencyState>()
+            .convert(received, to as usize, nominal as usize)
+            .min(due)
+    }
+}
+
+pub(super) fn group_payer(ctx: &SimContext, row: i32) -> Option<Account> {
+    let group = super::super::hiring::payroll_employer(&ctx.world, row)
+        .unwrap_or_else(|| ctx.world.get::<AgentTable>().group[row as usize]);
+    (group >= 0).then_some(Account::Group(group))
+}
+
+pub(super) fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Debt) -> bool {
+    if debt.kind != kind {
+        return false;
+    }
+    let group = group_payer(ctx, row);
+    match kind {
+        DebtKind::Wage => {
+            debt.row == Some(row)
+                && super::super::hiring::payroll_employer(&ctx.world, row).map(Account::Group)
+                    == Some(debt.debtor)
+        }
+        DebtKind::Tax => debt.debtor == Account::Merchant(row) || group == Some(debt.debtor),
+        _ => false,
+    }
+}
+
+pub(super) fn settle_debts(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: i32,
+    rank: DebtKind,
+) {
+    let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
+    let mut selected: Vec<_> = debts
+        .iter_mut()
+        .filter(|debt| due_for_row(ctx, row, rank, debt))
+        .collect();
+    selected.sort_by_key(|debt| (debt.accrual_turn, debt.creditor, debt.currency));
+    for debt in selected {
+        let paid = if rank == DebtKind::Wage {
+            fund_wage_from_row(ctx, budget, row, debt);
+            pay(
+                ctx,
+                budget,
+                (debt.debtor, debt.creditor),
+                (debt.outstanding, debt.currency),
+                TransferKind::WeeklyWage,
+                FeePayer::Payer,
+            )
+        } else {
+            let first = ctx.world.journal.records().len();
+            let paid = pay_from_estate(
+                ctx,
+                budget,
+                row,
+                debt,
+                TransferKind::CompanyTax,
+                FeePayer::Payer,
+            );
+            super::super::tax::defer_tax_fx_fee(&mut ctx.world, first);
+            paid
+        };
+        debt.outstanding -= paid;
+    }
+    debts.retain(|debt| debt.outstanding > 0);
+    ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
+}
+
+fn fund_wage_from_row(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i32, debt: &Debt) {
+    let group_currency = currency(ctx, debt.debtor);
+    let rate = ctx
+        .world
+        .get::<CurrencyState>()
+        .rate(group_currency as usize, debt.currency as usize);
+    let principal = source_to_cover(debt.outstanding, rate);
+    let funding = if group_currency == debt.currency {
+        principal
+    } else {
+        principal.saturating_add(ctx.services.database.config.exchange_fee.mul_int(principal))
+    };
+    pay(
+        ctx,
+        budget,
+        (Account::Merchant(row), debt.debtor),
+        (funding, group_currency),
+        TransferKind::InternalFunding,
+        FeePayer::Payer,
+    );
+}
+
+fn pay_from_estate(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: i32,
+    debt: &Debt,
+    kind: TransferKind,
+    fee_payer: FeePayer,
+) -> i64 {
+    let merchant = Account::Merchant(row);
+    let paid = pay(
+        ctx,
+        budget,
+        (merchant, debt.creditor),
+        (debt.outstanding, debt.currency),
+        kind,
+        fee_payer,
+    );
+    let group = match debt.debtor {
+        Account::Group(_) => Some(debt.debtor),
+        _ => group_payer(ctx, row),
+    };
+    paid + group.map_or(0, |group| {
+        pay(
+            ctx,
+            budget,
+            (group, debt.creditor),
+            (debt.outstanding - paid, debt.currency),
+            kind,
+            fee_payer,
+        )
+    })
+}
+
+pub(super) fn settle_claims(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i32) {
+    let mut claims = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().custody.claims);
+    let mut selected: Vec<_> = claims
+        .iter_mut()
+        .filter(|claim| claim.debt.row == Some(row) && claim.remaining() > 0)
+        .collect();
+    selected.sort_by_key(|claim| (claim.debt.accrual_turn, claim.contract, claim.debt.creditor));
+    for claim in selected {
+        let mut debt = claim.debt.clone();
+        debt.outstanding = claim.remaining();
+        let first = ctx.world.journal.records().len();
+        let paid = pay_from_estate(
+            ctx,
+            budget,
+            row,
+            &debt,
+            claim.cause.transfer_kind(),
+            FeePayer::Recipient,
+        );
+        claim.paid += paid;
+        let written_off = claim.remaining();
+        claim.written_off += written_off;
+        if debt.kind == DebtKind::Shipper {
+            let dispatch =
+                ctx.world.get::<ContractTable>().carriage_progress[&claim.contract].dispatch;
+            let end = ctx.world.journal.records().len();
+            ctx.world
+                .journal
+                .link_carriage(first..end, &[(claim.contract, dispatch)]);
+        }
+        if written_off > 0 {
+            let week = ctx.turn();
+            ctx.world.journal.accrue(Accrual {
+                week,
+                payer: debt.debtor,
+                payee: debt.creditor,
+                amount: written_off,
+                kind: TransferKind::WriteOff,
+            });
+        }
+        update_paid_claim(ctx, claim, paid);
+        if claim.cause == ClaimCause::Damages && paid > 0 {
+            update_agency_relief(ctx.world.get_mut::<ContractTable>(), claim.contract);
+        }
+    }
+    ctx.world.get_mut::<ContractTable>().custody.claims = claims;
+}
+
+fn update_agency_relief(table: &mut ContractTable, id: i32) {
+    let Some(agency) = super::freight::agency_for_carriage(table, id) else {
+        return;
+    };
+    let Some(value) = table.detailed_carriage[&id].deadline_value.as_ref() else {
+        return;
+    };
+    let Some(record) = table.custody.returns.get(&id) else {
+        return;
+    };
+    let paid = table.carriage_progress[&id].damages_paid;
+    let units = crate::economy::settlement::funded_units(i64::from(record.claim_units), |units| {
+        crate::agents::intermediation::carriage::settlement::deadline_damages(units as i32, value)
+            .is_some_and(|amount| amount <= paid)
+    }) as i32;
+    let terms = table.intermediation.agencies.get_mut(&agency).unwrap();
+    if terms.closed_turn.is_none() {
+        terms.cash_compensated_units = terms.cash_compensated_units.max(units);
+    }
+}
+
+fn update_paid_claim(ctx: &mut SimContext, claim: &super::CustodyClaim, paid: i64) {
+    let turn = ctx.turn();
+    let table = ctx.world.get_mut::<ContractTable>();
+    match claim.cause {
+        ClaimCause::Storage => {
+            table
+                .agency_shelf
+                .get_mut(&claim.contract)
+                .unwrap()
+                .reimbursement_paid += paid
+        }
+        ClaimCause::AgencyPenalty => {
+            table
+                .intermediation
+                .agencies
+                .get_mut(&claim.contract)
+                .unwrap()
+                .penalty_balance = 0
+        }
+        cause => {
+            let progress = table.carriage_progress.get_mut(&claim.contract).unwrap();
+            let (damages, penalty) = match cause {
+                ClaimCause::Damages => {
+                    progress.damages_paid += paid;
+                    (paid, 0)
+                }
+                _ => {
+                    progress.penalties_paid += paid;
+                    (0, paid)
+                }
+            };
+            if paid > 0 {
+                table
+                    .intermediation
+                    .carriage
+                    .get_mut(&claim.contract)
+                    .unwrap()
+                    .settlements
+                    .push(super::super::Settlement {
+                        turn,
+                        currency: claim.debt.currency,
+                        units: 0,
+                        payment: 0,
+                        refund: 0,
+                        damages,
+                        penalty,
+                    });
+            }
+        }
+    }
+}

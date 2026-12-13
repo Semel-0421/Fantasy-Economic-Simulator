@@ -131,6 +131,15 @@ impl MerchantSystem {
         self.caches.prepare_routes(ctx);
         self.caches.prepare_coins(ctx);
         self.prepare_scratch(ctx);
+        self.scratch.insolvent.clear();
+        self.scratch.insolvent.extend(
+            ctx.world
+                .get::<crate::agents::ContractTable>()
+                .custody
+                .pending_rows
+                .keys()
+                .copied(),
+        );
         refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
         self.caches.refresh_insurers(ctx);
         self.prepare_wholesale_bids(ctx);
@@ -150,7 +159,11 @@ impl MerchantSystem {
             .execute();
         }
         state.restore(&mut ctx.world);
-        for a in std::mem::take(&mut self.scratch.bankrupt) {
+        let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
+        bankrupt.extend_from_slice(&self.scratch.insolvent);
+        bankrupt.sort_unstable();
+        bankrupt.dedup();
+        for a in bankrupt {
             go_bankrupt(ctx, a as usize);
         }
         self.record_trip_stats(ctx);

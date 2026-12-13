@@ -483,6 +483,7 @@ saved_record!(AgencySale {
 });
 saved_record!(AgencyTerms {
     lot: i32,
+    agent_row: i32,
     transport_contract: Option<i32>,
     shipment: Option<i32>,
     carrying_row: Option<i32>,

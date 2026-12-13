@@ -157,6 +157,7 @@ impl<'a> Negotiation<'a> {
             || !(0..markets.good_base_price.len() as i32).contains(&load.good)
             || groups.kind.get(group as usize) != Some(&KIND_TRADING_COMPANY)
             || agents.mode.get(agent_row as usize) != Some(&MODE_AUTOMATED)
+            || contracts.custody.pending_rows.contains_key(&agent_row)
             || agents.node[agent_row as usize] != load.origin
             || load.consignor.canonical(&ctx.world) == agent
             || holder_node(&ctx.world, load.source_holder) != Some(load.origin)
@@ -421,6 +422,7 @@ impl<'a> Negotiation<'a> {
             ShelfAgreement {
                 consignor: self.load.consignor,
                 custodian: self.agent,
+                agent_row: self.agent_row,
                 destination: order.destination,
                 good: order.good,
                 units: order.units,

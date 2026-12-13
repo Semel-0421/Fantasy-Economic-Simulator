@@ -16,6 +16,9 @@ use fes_core::testing::{flat_free_data_dir, fullscale_data_dir};
 use fes_core::{DetRandom, Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
+#[path = "transport_tests/bankruptcy_tests.rs"]
+mod bankruptcy;
+
 const SEED: u64 = 42;
 const FREIGHT: i64 = 1_000;
 const PRICE: i32 = 13;
@@ -93,6 +96,7 @@ struct Rig {
     merchants: MerchantSystem,
     lane: Lane,
     row: i32,
+    agent_row: i32,
     source_holder: i32,
     owner: Account,
     agent: Account,
@@ -173,6 +177,13 @@ impl Rig {
         agents.mode[row] = MODE_AUTOMATED;
         agents.vehicle[row] = 2;
         agents.group[row] = carrier;
+        let agent_row = if own_vehicle {
+            row
+        } else {
+            let agent_row = agents.add(lane.origin, OWNER_NPC, 0, 0, 0);
+            agents.group[agent_row] = agent_id;
+            agent_row
+        };
         let markets = ctx.world.get_mut::<MarketStore>();
         markets.lots = Default::default();
         let destination_cell = markets
@@ -190,6 +201,7 @@ impl Rig {
             merchants: MerchantSystem::default(),
             lane,
             row: row as i32,
+            agent_row: agent_row as i32,
             source_holder: merchant_holder(source_row as i32),
             owner: Account::Group(owner_id),
             agent: Account::Group(agent_id),
@@ -254,6 +266,7 @@ impl Rig {
             ShelfAgreement {
                 consignor: self.owner,
                 custodian: self.agent,
+                agent_row: self.agent_row,
                 destination: self.lane.destination,
                 good: self.lane.good,
                 units,

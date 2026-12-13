@@ -91,7 +91,7 @@ fn recognize_tax_fx_fees(world: &mut WorldState, week: i32) {
     world.get_mut::<ContractTable>().company_tax.pending_fx_fees = fees;
 }
 
-fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
+pub(crate) fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
     // The exchange primitive posts the fee as the last cash leg of a filled payment.
     let Some(last) = world
         .journal

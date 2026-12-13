@@ -72,6 +72,59 @@ fn outstanding_shipments_reserve_capacity_in_consecutive_weeks() {
     }
 }
 
+#[test]
+fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
+    let mut rig = DispatchRig::new();
+    rig.sim
+        .context_mut()
+        .services
+        .get_mut::<LodState>()
+        .detail
+        .fill(SimDetail::Detailed as u8);
+    let id = rig.sign(0, 10, 100);
+    let owner = Account::Merchant(rig.shipper);
+    let good = rig.destinations[0].1;
+    let holder = merchant_holder(rig.row);
+    let row = rig.row as usize;
+    let borrower = crate::agents::bank_npc::merchant_borrower(rig.row);
+    let ctx = rig.sim.context_mut();
+    ctx.world
+        .get_mut::<CargoTable>()
+        .add_lot(holder, good, CargoLot::loaded(3, None, rig.origin));
+    ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
+    ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
+
+    let loans = ctx.world.get_mut::<crate::agents::NpcLoanTable>();
+    let loan = loans.borrower.len();
+    loans.add(borrower, 0, 10, 10);
+    go_bankrupt(ctx, row);
+    assert_eq!(
+        ctx.world.get::<ContractTable>().intermediation.escrows[&id].balance,
+        100
+    );
+    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 13);
+    ctx.world
+        .get_mut::<crate::agents::NpcLoanTable>()
+        .remove_row_swap_back(loan);
+
+    go_bankrupt(ctx, row);
+
+    let markets = ctx.world.get::<MarketStore>();
+    let cell = markets.try_find_cell(rig.origin as usize, good).unwrap();
+    assert_eq!(markets.owned_by(cell, owner), 10);
+    let table = ctx.world.get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    assert_eq!(terms.delivered_units, 0);
+    assert_eq!(terms.status, SettlementStatus::Closed);
+    assert_eq!(table.carriage_progress[&id].original_paid, 0);
+    assert_eq!(table.carriage_progress[&id].original_refunded, 100);
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    assert!(ctx.world.get::<AgentTable>().cash[row] <= 0);
+}
+
+#[path = "custody_transit_tests/insolvency_tests.rs"]
+mod insolvency;
+
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE};

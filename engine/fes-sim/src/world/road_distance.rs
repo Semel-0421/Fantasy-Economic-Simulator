@@ -24,6 +24,19 @@ pub struct RoadDistances {
 }
 
 impl RoadDistances {
+    /// Reach from one node for an obligation with no configured trip horizon.
+    /// Equal distances are ordered by stable node ID.
+    pub(crate) fn return_reach(routes: &RouteTable, node_count: usize, from: i32) -> Vec<i32> {
+        let mut best = vec![(i32::MAX, i32::MAX); node_count];
+        best[from as usize] = (0, 0);
+        let mut touched = Vec::new();
+        let mut heap = BinaryHeap::from([Reverse((0, 0, from))]);
+        search(routes, i32::MAX, &mut best, &mut touched, &mut heap);
+        touched.push(from as usize);
+        touched.sort_unstable_by_key(|&node| (best[node].0, node));
+        touched.into_iter().map(|node| node as i32).collect()
+    }
+
     /// Dijkstra from every node, cut off at `max_turns`.
     pub fn build(nodes: &NodeTable, routes: &RouteTable, max_turns: i32) -> Self {
         let n = nodes.count();
@@ -163,10 +176,10 @@ fn search(
         let last = first + routes.out_count[node as usize] as usize;
         for &route in &routes.route_index[first..last] {
             let r = route as usize;
-            let next = (
-                turns + routes.travel_turns[r],
-                cost + routes.cost_per_unit[r],
-            );
+            let Some(next_turns) = turns.checked_add(routes.travel_turns[r]) else {
+                continue;
+            };
+            let next = (next_turns, cost.saturating_add(routes.cost_per_unit[r]));
             let to = routes.to[r] as usize;
             if next.0 > max_turns || next >= best[to] {
                 continue;

@@ -189,7 +189,32 @@ impl WorldState {
             !self.is_title_owner(escrow.principal)
                 || escrow.node as usize >= nodes
                 || escrow.currency as usize >= currencies
-        }) || state
+        }) || Self::contract_debts(table).any(|debt| {
+            !valid_creditor(debt.debtor)
+                || !valid_creditor(debt.creditor)
+                || debt.currency as usize >= currencies
+                || debt
+                    .row
+                    .is_some_and(|row| !self.is_title_owner(Account::Merchant(row)))
+        }) || state.employment.iter().any(|(&row, employment)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || !self.is_title_owner(Account::Group(employment.employer))
+        }) || table
+            .custody
+            .pending_rows
+            .iter()
+            .any(|(&row, &turn)| turn < 0 || !self.is_title_owner(Account::Merchant(row)))
+        {
+            return Err(SimError::Invalid("invalid saved contract account".into()));
+        }
+        Ok(())
+    }
+
+    fn contract_debts(
+        table: &ContractTable,
+    ) -> impl Iterator<Item = &crate::agents::intermediation::Debt> {
+        table
+            .intermediation
             .debts
             .iter()
             .chain(
@@ -198,22 +223,7 @@ impl WorldState {
                     .values()
                     .flat_map(|progress| progress.toll_arrears.iter().map(|arrear| &arrear.debt)),
             )
-            .any(|debt| {
-                !valid_creditor(debt.debtor)
-                    || !valid_creditor(debt.creditor)
-                    || debt.currency as usize >= currencies
-                    || debt
-                        .row
-                        .is_some_and(|row| !self.is_title_owner(Account::Merchant(row)))
-            })
-            || state.employment.iter().any(|(&row, employment)| {
-                !self.is_title_owner(Account::Merchant(row))
-                    || !self.is_title_owner(Account::Group(employment.employer))
-            })
-        {
-            return Err(SimError::Invalid("invalid saved contract account".into()));
-        }
-        Ok(())
+            .chain(table.custody.claims.iter().map(|claim| &claim.debt))
     }
 
     fn validate_carriage_intakes(&self, table: &ContractTable) -> Result<(), SimError> {

@@ -418,8 +418,10 @@ fn carrier_source(
         .copied()
         .ok_or_else(|| invalid("unknown carrying row"))?;
     let detail = &ctx.services.get::<LodState>().detail;
+    let table = world.get::<ContractTable>();
     if agents.mode[at] != MODE_AUTOMATED
         || agents.destination[at] >= 0
+        || table.custody.pending_rows.contains_key(&row)
         || aggregate
             == [source, agents.home[at]]
                 .into_iter()
@@ -433,7 +435,6 @@ fn carrier_source(
     {
         return Err(invalid("row is unavailable to the named carrier"));
     }
-    let table = world.get::<ContractTable>();
     if table.detailed_carriage.iter().any(|(&id, assignment)| {
         let terms = &table.intermediation.carriage[&id];
         assignment.row == row

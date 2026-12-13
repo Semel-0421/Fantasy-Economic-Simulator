@@ -2,9 +2,10 @@
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
 use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
-use crate::agents::intermediation::tax_books;
+use crate::agents::intermediation::{custody, tax_books};
 use crate::agents::{
-    BillTable, CargoTable, IncomeTaxState, MerchantGenetics, MerchantTripStats, NpcLoanTable,
+    BillTable, CargoTable, ContractTable, IncomeTaxState, MerchantGenetics, MerchantTripStats,
+    NpcLoanTable,
 };
 use crate::context::SimContext;
 use crate::economy::settlement::{acquisition_basis, settle_funded_purchase};
@@ -31,12 +32,24 @@ pub struct MerchantBankrupt {
 pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
-    crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
-    crate::agents::order_system::cancel_merchant_orders(&mut ctx.world, merchant);
-    if has_unsettled_business(ctx, merchant) {
+    let turn = ctx.turn();
+    if ctx
+        .world
+        .get::<ContractTable>()
+        .custody
+        .pending_rows
+        .get(&merchant)
+        == Some(&turn)
+    {
         return;
     }
-    if list_remaining_assets(ctx, a)
+    crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
+    crate::agents::order_system::cancel_merchant_orders(&mut ctx.world, merchant);
+    if has_unsettled_business(ctx, merchant) || !custody::close(ctx, merchant) {
+        return;
+    }
+    if has_unsettled_business(ctx, merchant)
+        || list_remaining_assets(ctx, a)
         || ctx
             .world
             .get::<crate::economy::MarketStore>()
@@ -44,6 +57,11 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     {
         return;
     }
+    recapitalize(ctx, a);
+}
+
+fn recapitalize(ctx: &mut SimContext, a: usize) {
+    let merchant = a as i32;
     let db = Arc::clone(&ctx.services.database);
     let config = &db.config;
     let (seed, turn) = (ctx.seed(), ctx.turn());
@@ -96,6 +114,11 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     ctx.world
         .get_mut::<IncomeTaxState>()
         .restart_merchant(a, start);
+    ctx.world
+        .get_mut::<ContractTable>()
+        .custody
+        .pending_rows
+        .remove(&merchant);
     let continent = nodes.continent[home as usize];
     let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
     agents.negative_cash_weeks[a] = 0;

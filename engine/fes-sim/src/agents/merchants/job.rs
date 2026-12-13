@@ -227,6 +227,7 @@ pub struct Scratch {
     pub hedge_room: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,
+    pub insolvent: Vec<i32>,
 }
 
 /// One run of the detailed merchant job.
@@ -257,11 +258,19 @@ impl DetailedJob<'_> {
         self.reset_scratch();
         let aggregate_rows = self.step_aggregate_carriage();
         for a in 0..self.s.node.len() {
-            if !aggregate_rows.contains(&a) && self.is_stepped(a) {
+            if self.x.insolvent.binary_search(&(a as i32)).is_ok() {
+                self.finish_insolvent_trip(a);
+            } else if !aggregate_rows.contains(&a) && self.is_stepped(a) {
                 self.step(a);
             }
         }
         self.remove_empty_rows();
+    }
+
+    fn finish_insolvent_trip(&mut self, row: usize) {
+        if self.s.destination[row] >= 0 && self.r.turn >= self.s.arrival_turn[row] {
+            self.arrive(row);
+        }
     }
 
     fn reset_scratch(&mut self) {
@@ -513,6 +522,10 @@ impl DetailedJob<'_> {
         let paid = self.pay_there(a, node, household, upkeep, kind);
         self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
         self.x.trip_stats[14] += paid;
+        self.observe_upkeep(a, paid, upkeep);
+    }
+
+    pub(super) fn observe_upkeep(&mut self, a: usize, paid: i64, upkeep: i64) {
         if paid == upkeep && self.s.cash[a] >= 0 {
             self.s.negative_weeks[a] = 0;
             return;

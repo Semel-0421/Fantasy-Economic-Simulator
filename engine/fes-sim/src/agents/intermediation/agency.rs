@@ -1,5 +1,6 @@
 //! Agency contracts retain the consignor's title throughout shelf custody.
 
+use super::custody::ClaimCause;
 use super::expected_profit::ExpectedProfit;
 use super::{
     AgencySale, AgencyShelf, AgencyTerms, Debt, DebtKind, LoadingState, Loss, LossCause, RiskTerms,
@@ -28,6 +29,7 @@ fn money_share(amount: i64, rate_permille: i32) -> i64 {
 pub struct ShelfAgreement {
     pub consignor: Account,
     pub custodian: Account,
+    pub agent_row: i32,
     pub destination: i32,
     pub good: i32,
     pub units: i32,
@@ -45,6 +47,7 @@ impl ShelfAgreement {
     fn terms(self, now: i32, end: i32, currency: i32) -> AgencyTerms {
         AgencyTerms {
             lot: -1,
+            agent_row: self.agent_row,
             transport_contract: None,
             shipment: None,
             carrying_row: None,
@@ -102,7 +105,8 @@ pub fn sign(
         .ok_or_else(reject)?;
     let currency = lot_owner_currency(&ctx.world, nodes, agreement.consignor).ok_or_else(reject)?;
     let market_currency = node_currency(nodes, agreement.destination);
-    if agreement.consignor.canonical(&ctx.world) == agreement.custodian.canonical(&ctx.world)
+    if !is_signing_row(&ctx.world, agreement.agent_row, agreement.custodian)
+        || agreement.consignor.canonical(&ctx.world) == agreement.custodian.canonical(&ctx.world)
         || lot_owner_currency(&ctx.world, nodes, agreement.custodian).is_none()
         || agreement.units <= 0
         || !(now..end).contains(&agreement.eta)
@@ -141,6 +145,16 @@ pub fn sign(
         },
     );
     Ok(id)
+}
+
+fn is_signing_row(world: &WorldState, row: i32, agent: Account) -> bool {
+    matches!(agent, Account::Group(group)
+        if super::hiring::payroll_employer(world, row) == Some(group))
+        && !world
+            .get::<ContractTable>()
+            .custody
+            .pending_rows
+            .contains_key(&row)
 }
 
 /// Deposit the contract's already removed goods into custody at its fixed destination.
@@ -446,9 +460,8 @@ pub(crate) fn settle_sale(
     terms.commission_balance += commission - paid;
     add_claim(
         contracts,
-        agent,
-        owner,
-        currency,
+        id,
+        ClaimCause::Storage,
         turn,
         reimbursement - reimbursed,
     );
@@ -499,22 +512,26 @@ fn pay(
 
 fn add_claim(
     contracts: &mut ContractTable,
-    debtor: Account,
-    creditor: Account,
-    currency: i32,
+    id: i32,
+    cause: ClaimCause,
     turn: i32,
     outstanding: i64,
 ) {
     if outstanding > 0 {
-        contracts.intermediation.debts.push(Debt {
-            debtor,
-            creditor,
-            currency,
-            kind: DebtKind::Consignor,
-            accrual_turn: turn,
-            row: None,
-            outstanding,
-        });
+        let terms = &contracts.intermediation.agencies[&id];
+        contracts.custody.add_claim(
+            id,
+            cause,
+            Debt {
+                debtor: terms.custodian,
+                creditor: terms.consignor,
+                currency: terms.currency,
+                kind: DebtKind::Consignor,
+                accrual_turn: turn,
+                row: Some(terms.agent_row),
+                outstanding,
+            },
+        );
     }
 }
 
@@ -577,7 +594,39 @@ fn finish_agency(ctx: &mut SimContext, budget: &mut ExchangeBudget, id: i32, tur
     terms.penalty_balance = penalty - paid;
     terms.closed_turn = Some(turn);
     contracts.agency_shelf.get_mut(&id).unwrap().returned += released;
-    add_claim(contracts, agent, owner, currency, turn, penalty - paid);
+    add_claim(
+        contracts,
+        id,
+        ClaimCause::AgencyPenalty,
+        turn,
+        penalty - paid,
+    );
+}
+
+/// End a failed agent's agreement and release the actual shelf stock in place.
+/// A still-running outside leg uses the ordinary-stock intake for a closed agreement.
+pub(crate) fn close_insolvent(ctx: &mut SimContext, id: i32) {
+    let turn = ctx.turn();
+    let table = ctx.world.get::<ContractTable>();
+    let terms = &table.intermediation.agencies[&id];
+    let good = table.agency_shelf[&id].good;
+    let node = terms.destination;
+    let penalty = if !terms.waived && terms.end_turn <= turn.saturating_add(1) {
+        expiry_penalty(terms)
+    } else {
+        0
+    };
+    let market = ctx.world.get_mut::<MarketStore>();
+    let released = market
+        .try_find_cell(node as usize, good)
+        .map_or(0, |cell| market.release_agency(cell, id));
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.agency_shelf.get_mut(&id).unwrap().returned += released;
+    let terms = table.intermediation.agencies.get_mut(&id).unwrap();
+    terms.closed_turn = Some(turn);
+    terms.penalty = penalty;
+    terms.penalty_balance = penalty;
+    add_claim(table, id, ClaimCause::AgencyPenalty, turn, penalty);
 }
 
 fn expiry_penalty(terms: &AgencyTerms) -> i64 {
@@ -625,6 +674,12 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
             + i64::from(shelf.returned);
         if invalid_signed_terms(terms, shelf, ctx.turn())
             || invalid_shelf_activity(terms, shelf, accounted, ctx.turn())
+            || ctx
+                .world
+                .get::<crate::agents::AgentTable>()
+                .home
+                .get(terms.agent_row as usize)
+                .is_none()
             || terms.transport_contract.is_some_and(|id| {
                 !transports.insert(id) || !matches_transport(contracts, terms, shelf.good, id)
             })
@@ -719,7 +774,7 @@ fn invalid_shelf_activity(
         || shelf.storage_withheld < 0
         || !(0..=shelf.reimbursement_due).contains(&shelf.reimbursement_paid)
         || shelf.returned < 0
-        || (shelf.returned > 0 && terms.closed_turn.is_none())
+        || (shelf.returned > 0 && terms.closed_turn.is_none() && terms.transport_contract.is_none())
         || terms
             .closed_turn
             .is_some_and(|week| week >= now || week < terms.signed_turn)

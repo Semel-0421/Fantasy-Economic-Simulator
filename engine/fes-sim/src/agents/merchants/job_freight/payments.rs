@@ -165,13 +165,11 @@ impl DetailedJob<'_> {
     }
 
     pub(in crate::agents::merchants) fn pay_carriage_upkeep(&mut self, row: usize) {
-        let paid = self.pay_carriage_operating_cost(
-            row,
-            self.s.node[row],
-            self.upkeep(row),
-            TransferKind::Upkeep,
-        );
+        let upkeep = self.upkeep(row);
+        let paid =
+            self.pay_carriage_operating_cost(row, self.s.node[row], upkeep, TransferKind::Upkeep);
         self.x.trip_stats[14] += paid;
+        self.observe_upkeep(row, paid, upkeep);
     }
 
     pub(in crate::agents::merchants) fn pay_carriage_route(

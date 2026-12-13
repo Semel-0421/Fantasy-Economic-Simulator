@@ -14,7 +14,7 @@ const TITLE_VERSION: i32 = 4;
 const DETAILED_VERSION: i32 = 5;
 const AGGREGATE_VERSION: i32 = 6;
 const BOOKS_VERSION: i32 = 7;
-const AGENCY_VERSION: i32 = 8;
+const CUSTODY_VERSION: i32 = 9;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,6 +42,7 @@ pub struct ContractTable {
     /// Tax evidence, attached separately so legacy contract bodies retain their wire layout.
     pub company_tax: CompanyTaxLedger,
     pub(crate) agency_shelf: BTreeMap<i32, AgencyShelf>,
+    pub(crate) custody: super::intermediation::custody::CustodyLedger,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -133,8 +134,9 @@ impl ContractTable {
             }
         }
         // The company-tax extension decodes its optional fields through section end.
-        if version >= AGENCY_VERSION {
+        if version >= CUSTODY_VERSION {
             AgencyShelf::write_all(&self.agency_shelf, writer);
+            self.custody.write_all(writer);
         }
         if version >= BOOKS_VERSION {
             CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
@@ -260,7 +262,9 @@ impl ContractTable {
             self.earned_freight_unpaid
                 .get(&dispatch)
                 .is_none_or(|amount| {
-                    terms.status != SettlementStatus::Closed && (1..=limit).contains(amount)
+                    (terms.status != SettlementStatus::Closed
+                        || self.custody.returns.contains_key(&id))
+                        && (1..=limit).contains(amount)
                 })
         })
     }
@@ -330,8 +334,8 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.agency_shelf.is_empty() {
-            AGENCY_VERSION
+        if !self.agency_shelf.is_empty() || !self.custody.is_empty() {
+            CUSTODY_VERSION
         } else if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
             BOOKS_VERSION
         } else if !self.aggregate_carriage.is_empty() {
@@ -348,7 +352,8 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=AGENCY_VERSION).contains(&version) {
+        // Version 8 did not identify the agency's signing row.
+        if !(1..=BOOKS_VERSION).contains(&version) && version != CUSTODY_VERSION {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
@@ -363,14 +368,17 @@ impl Component for ContractTable {
             if version >= AGGREGATE_VERSION {
                 table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
             }
-            if version >= AGENCY_VERSION {
+            if version >= CUSTODY_VERSION {
                 table.read_agency_shelf(reader)?;
+                table.custody = super::intermediation::custody::CustodyLedger::read_all(reader)?;
             }
             if version >= BOOKS_VERSION {
                 table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
                 table.company_tax = CompanyTaxLedger::read_extension(reader)?;
             }
             if reader.remaining() != 0
+                || (version < CUSTODY_VERSION && !table.intermediation.agencies.is_empty())
+                || !table.custody.valid(&table)
                 || (version == AGGREGATE_VERSION && table.aggregate_carriage.is_empty())
                 || (version == BOOKS_VERSION
                     && table.company_tax.is_empty()
@@ -408,7 +416,7 @@ impl Component for ContractTable {
 impl ContractTable {
     fn read_agency_shelf(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         let shelf = AgencyShelf::read_all(reader)?;
-        if shelf.is_empty()
+        if shelf.len() != self.intermediation.agencies.len()
             || shelf
                 .keys()
                 .any(|id| !self.intermediation.agencies.contains_key(id))

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust, no new external dependencies.
 
-**Spec:** `Docs/superpowers/specs/2026-12-12-formula-checks-design.md`, section 6 "Stage 2" and sections 5.3 to 5.8.
+**Spec:** `Docs/superpowers/specs/2026-12-12-formula-checks-design.md`, section 6 "Stage 2" and sections 5.3 to 5.9.
 
 Korean version of this plan: `2026-12-12-formula-checks-stage2.ko.md`.
 
@@ -44,6 +44,10 @@ Header, fixed: `seed,year,continent,metric,key,value`. One row per measurement. 
 | `unmet_share` | good | (demand − traded) ÷ demand over the year |
 | `good_facilities` | good | facilities alive at the start of the year whose recipe's first output is this good (added 2026-12-13) |
 | `good_bankruptcies` | good | `FacilityBankrupt` events in the year among those facilities (added 2026-12-13) |
+| `aided_share` | good | units of the good made in the year by aided production ÷ all units made. Written only for goods whose recipe has an `aid` input (added 2026-12-13) |
+| `aid_spend` | good | coins the good's makers paid for aid inputs in the year (added 2026-12-13) |
+| `profit_aided` | good | mean over facility-weeks with aid of sales − inputs − aid − upkeep − wages, in coins (added 2026-12-13) |
+| `profit_unaided` | good | the same over facility-weeks without aid (added 2026-12-13) |
 
 The anchor of a cell is `good_base_price × anchor_mul` as the pricing system computes it (price index and specialty multiplier included).
 
@@ -55,6 +59,7 @@ The anchor of a cell is `good_base_price × anchor_mul` as the pricing system co
 4. A good in the actuals that the data does not know: skipped and named once in the summary. (Task A2)
 5. A probe run where a continent has no trade in a good for a whole year: the probe writes no row for it rather than a zero. (Task B1)
 6. A resting ratio below 1, or a rate outside 0 to 1: no adjustment figure, never a `NaN` or negative half-life. (Task A4)
+8. A good with no aided weeks or no unaided weeks in a year: the probe writes no `profit_aided` or `profit_unaided` row for it, and `compare` prints `unavailable` there. An `aided_share` outside 0 to 1 is an error naming the line. (Tasks A6, B1)
 7. A good with `good_facilities` of 0 or missing: left out of both bankruptcy rates. A group with no facilities reports `unavailable`. (Task A5)
 
 ---
@@ -514,6 +519,59 @@ git commit -m "Forecast: break-even price ratio" -- engine/fes-forecast Docs/GDD
 
 Commit hashes, gate results with test counts, the `Adjustment speed` and `Wage room` sections of both `check` reports, the text of `compare` on the small fixture, choices made.
 
+### Task A6: Net effect of aid (F7)
+
+Added 2026-12-13. Spec section 5.9. Not dispatched yet: start when the Planner says so.
+
+**Files:**
+- Modify: `engine/fes-forecast/src/price_rules.rs`, `engine/fes-forecast/src/compare.rs`, `engine/fes-forecast/src/report.rs`, `engine/fes-forecast/src/actuals.rs` (range check), `engine/fes-forecast/tests/fixtures/actuals_small.csv`, `Docs/GDD/CHANGELOG.md`
+- Test: `engine/fes-forecast/tests/price_rules.rs`, `engine/fes-forecast/tests/compare.rs`, `engine/fes-forecast/tests/compare_command.rs`, `engine/fes-forecast/tests/actuals.rs`
+
+**Interfaces:**
+- Consumes: `resting_price` (stage 1), `Inputs`, `Comparison`, `Actuals::by_good`.
+- Produces:
+
+```rust
+pub struct AidEffect { pub supply_factor: f64, pub price_factor: f64, pub sector_revenue_factor: f64 }
+/// demand_supply is measured with the aided share as it was. None when unaided is outside (0, 1] or aided_share outside [0, 1].
+pub fn aid_effect(rules: &PriceRules, demand_supply: f64, aided_share: f64, unaided: f64, elasticity: f64, choke: f64) -> Option<AidEffect>;
+// Inputs gains:
+pub unaided: f64,                    // config facility_unaided_output
+// Comparison gains:
+pub aid: Vec<AidRow>,
+pub struct AidRow { pub slot: Slot, pub key: String, pub aided_share: f64, pub effect: AidEffect, pub profit_aided: Option<f64>, pub profit_unaided: Option<f64>, pub dilemma: bool }
+```
+
+- `price_factor = resting(demand_supply) ÷ resting(demand_supply × supply_factor)`, both through `resting_price` with supply 1.
+- `dilemma` is true when `sector_revenue_factor < 1` and both profits are measured and `profit_aided > profit_unaided`.
+- CSV rows, one per `AidRow`: metric `aid_sector_revenue`, `predicted` the sector revenue factor, `actual` the aided share, `error_pct` empty. Text section `Aid (F7)`: per good the aided share, the price factor, the sector revenue factor, the two profits or `unavailable`, and `DILEMMA` where it holds. These rows stay out of the per-metric error list.
+- Append to the fixture: `1,1,0,aided_share,bread,1.0`, `1,1,0,aid_spend,bread,1000`, `1,1,0,profit_aided,bread,40`.
+
+- [ ] **Step 1: Write the failing tests**
+
+With the `rules()` of Task A4 and choke 5.0, to 1e-5:
+
+| `demand_supply` | `aided_share` | `unaided` | `elasticity` | supply | price | sector revenue |
+|---|---|---|---|---|---|---|
+| 0.7 | 1.0 | 0.7 | 0.6 | 1.428571 | 0.551861 | 0.788374 |
+| 1.0 | 1.0 | 0.7 | 0.6 | 1.428571 | 0.612034 | 0.874334 |
+| 1.0 | 0.5 | 0.7 | 1.5 | 1.214286 | 0.889050 | 1.079560 |
+| 0.7 | 1.0 | 0.7 | 1.5 | 1.428571 | 0.788374 | 1.126248 |
+
+`aid_effect` with `unaided` 0.0 or `aided_share` 1.2 is `None`. With `aided_share` 0.0 all three factors are 1.
+In `tests/compare.rs`: a good with `aided_share` 1.0, `demand_supply` 0.7, elasticity 0.6, `profit_aided` 40 and `profit_unaided` 30 gives one `AidRow` with `dilemma` true. Without `profit_unaided` the row is there and `dilemma` is false.
+In `tests/actuals.rs`: `aided_share` of 1.2 is an error naming its line.
+In `tests/compare_command.rs`: the small fixture's text contains `Aid (F7)` and `bread`.
+
+- [ ] **Step 2: Run them and see them fail**, **Step 3: Implement**, **Step 4: Run the gates** (the four commands of Task A3 Step 4)
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add engine/fes-forecast Docs/GDD/CHANGELOG.md
+git commit -m "Forecast: net effect of aid inputs" -- engine/fes-forecast Docs/GDD/CHANGELOG.md
+```
+
 ---
 
 ## Part B: the probe (after Plan 3 merges)
@@ -532,7 +590,7 @@ The test `write_forecast_actuals` is `#[ignore]`. It reads the output path from 
 
 - [ ] **Step 1: Write the test with its probes**
 
-Probe systems before and after pricing collect demand, supply, traded units and price ÷ anchor per cell. A subscriber counts `FacilityBankrupt`, in total and by the first output good of the facility's recipe. Year-end values are read from `CurrencyState` and the statistics office.
+Probe systems before and after pricing collect demand, supply, traded units and price ÷ anchor per cell. A subscriber counts `FacilityBankrupt`, in total and by the first output good of the facility's recipe. For recipes with an `aid` input the probe records, per facility and week, whether production was aided, the units made, the coins paid for aid and the week's cash profit, and sums them into `aided_share`, `aid_spend`, `profit_aided` and `profit_unaided` by first output good. If the public API does not show whether a week was aided, stop and ask the Planner rather than editing `engine/fes-sim/src`. Year-end values are read from `CurrencyState` and the statistics office.
 
 - [ ] **Step 2: Check the file on a short run first**
 

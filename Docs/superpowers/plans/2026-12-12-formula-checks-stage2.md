@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust, no new external dependencies.
 
-**Spec:** `Docs/superpowers/specs/2026-12-12-formula-checks-design.md`, section 6 "Stage 2" and sections 5.3 to 5.6.
+**Spec:** `Docs/superpowers/specs/2026-12-12-formula-checks-design.md`, section 6 "Stage 2" and sections 5.3 to 5.8.
 
 Korean version of this plan: `2026-12-12-formula-checks-stage2.ko.md`.
 
@@ -42,6 +42,8 @@ Header, fixed: `seed,year,continent,metric,key,value`. One row per measurement. 
 | `min_ratio` | good | lowest price ÷ anchor of any cell and week |
 | `demand_supply` | good | year's demand ÷ year's supply, both taken just before each price step |
 | `unmet_share` | good | (demand − traded) ÷ demand over the year |
+| `good_facilities` | good | facilities alive at the start of the year whose recipe's first output is this good (added 2026-12-13) |
+| `good_bankruptcies` | good | `FacilityBankrupt` events in the year among those facilities (added 2026-12-13) |
 
 The anchor of a cell is `good_base_price × anchor_mul` as the pricing system computes it (price index and specialty multiplier included).
 
@@ -52,6 +54,8 @@ The anchor of a cell is `good_base_price × anchor_mul` as the pricing system co
 3. `demand_supply` of 0 or `money_total` of 0: the row is skipped the same way. No division by zero, no `NaN` or `inf` in the CSV. (Task A2)
 4. A good in the actuals that the data does not know: skipped and named once in the summary. (Task A2)
 5. A probe run where a continent has no trade in a good for a whole year: the probe writes no row for it rather than a zero. (Task B1)
+6. A resting ratio below 1, or a rate outside 0 to 1: no adjustment figure, never a `NaN` or negative half-life. (Task A4)
+7. A good with `good_facilities` of 0 or missing: left out of both bankruptcy rates. A group with no facilities reports `unavailable`. (Task A5)
 
 ---
 
@@ -355,6 +359,161 @@ git commit -m "Forecast: compare command and report" -- engine/fes-forecast Docs
 
 Commit hashes, gate results, the text output for the small fixture, choices made.
 
+### Task A4: Adjustment speed (F5)
+
+Added 2026-12-13. Spec section 5.7.
+
+**Files:**
+- Modify: `engine/fes-forecast/src/price_rules.rs`, `engine/fes-forecast/src/compare.rs`, `engine/fes-forecast/src/report.rs`
+- Test: `engine/fes-forecast/tests/price_rules.rs`, `engine/fes-forecast/tests/compare.rs`, `engine/fes-forecast/tests/check.rs`, `engine/fes-forecast/tests/compare_command.rs`
+
+**Interfaces:**
+- Consumes: `PriceRules`, `resting_price`, `simulate_ratio` (stage 1), `Comparison`, `compare` (Task A2).
+- Produces:
+
+```rust
+/// λ of spec 5.7. None when resting_ratio < 1.0 or the step at rest reaches max_step.
+pub fn adjustment_rate(rules: &PriceRules, resting_ratio: f64, elasticity: f64) -> Option<f64>;
+/// None unless 0 < rate < 1.
+pub fn half_life_weeks(rate: f64) -> Option<f64>;
+pub fn remaining_gap(rate: f64, weeks: u32) -> f64;   // rate^weeks
+pub fn mean_gap(rate: f64, weeks: u32) -> f64;        // (1 − rate^weeks) / (weeks · (1 − rate))
+/// simulate_ratio from a chosen starting ratio. simulate_ratio becomes simulate_from(.., 1.0, ..).
+pub fn simulate_from(rules: &PriceRules, start: f64, d0: f64, supply: f64, elasticity: f64, choke: f64, turns: usize) -> f64;
+// Comparison gains:
+pub slowest: Option<(String, f64)>,   // good key and remaining_gap(.., 52), the largest among price_ratio rows that have a rate
+```
+
+- `check` text gains a section `Adjustment speed` with one line each for the necessity and the luxury elasticity at resting ratio 1, in this form: `necessity: rate 0.9050, half-life 6.94 weeks, gap after 52 weeks 0.56%, year mean 20.13%`. Stage 1 CSV gains rows with section `adjust`, key `necessity` or `luxury`, `value_a` the rate, `value_b` the half-life, `value_c` the gap after 52 weeks.
+- `compare` text gains the line `slowest adjustment: <good>, <n>% of a gap left after 52 weeks`, or `slowest adjustment: unavailable`.
+
+- [ ] **Step 1: Write the failing tests**
+
+With `rules` = adjust 0.25, max_step 0.15, anchor 0.02, stock_pressure 0.25:
+
+```rust
+#[test]
+fn rate_at_balance_follows_the_closed_form() {
+    assert!((adjustment_rate(&rules(), 1.0, 0.6).unwrap() - 0.905).abs() < 1e-9);
+    assert!((adjustment_rate(&rules(), 1.0, 1.5).unwrap() - 0.7925).abs() < 1e-9);
+}
+#[test]
+fn rate_matches_the_simulated_step() {
+    for (d0, supply) in [(100.0, 100.0), (150.0, 100.0)] {
+        let rest = resting_price(&rules(), d0, supply, 0.6, 5.0).ratio;
+        let start = rest * 0.99;
+        let end = simulate_from(&rules(), start, d0, supply, 0.6, 5.0, 10);
+        let measured = ((end - rest) / (start - rest)).powf(0.1);
+        assert!((measured - adjustment_rate(&rules(), rest, 0.6).unwrap()).abs() < 1e-3);
+    }
+}
+#[test]
+fn half_life_and_gaps() {
+    assert!((half_life_weeks(0.905).unwrap() - 6.9440).abs() < 1e-3);
+    assert!((remaining_gap(0.905, 52) - 0.005568).abs() < 1e-6);
+    assert!((mean_gap(0.905, 52) - 0.201302).abs() < 1e-5);
+    assert!(half_life_weeks(1.0).is_none() && half_life_weeks(0.0).is_none());
+}
+#[test]
+fn no_rate_below_the_anchor() {
+    assert!(adjustment_rate(&rules(), 0.5, 0.6).is_none());
+}
+```
+
+In `tests/compare.rs`: two goods in one slot with elasticities 0.6 and 1.5, both with `demand_supply` above 1. `slowest` names the 0.6 good and its value equals `remaining_gap(adjustment_rate(rules, <its predicted ratio>, 0.6).unwrap(), 52)`.
+In `tests/check.rs`: the free report contains `half-life 6.94 weeks`.
+In `tests/compare_command.rs`: the small fixture's text contains `slowest adjustment: bread`.
+
+- [ ] **Step 2: Run them and see them fail**
+
+Run: `cargo test -p fes-forecast --test price_rules`
+Expected: does not compile.
+
+- [ ] **Step 3: Implement**
+
+- [ ] **Step 4: Run the gates** (the four commands of Task A3 Step 4)
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add engine/fes-forecast
+git commit -m "Forecast: price adjustment speed" -- engine/fes-forecast
+```
+
+### Task A5: Break-even price ratio (F6)
+
+Added 2026-12-13. Spec section 5.8.
+
+**Files:**
+- Modify: `engine/fes-forecast/src/leontief.rs`, `engine/fes-forecast/src/compare.rs`, `engine/fes-forecast/src/report.rs`, `engine/fes-forecast/tests/fixtures/actuals_small.csv`, `Docs/GDD/CHANGELOG.md`
+- Test: `engine/fes-forecast/tests/leontief.rs`, `engine/fes-forecast/tests/compare.rs`, `engine/fes-forecast/tests/check.rs`, `engine/fes-forecast/tests/compare_command.rs`
+
+**Interfaces:**
+- Consumes: `Coefficients` (`a` is input good by row, output good by column), `Inputs`, `Comparison`, `Row`, `Actuals::by_good`.
+- Produces:
+
+```rust
+/// Per good: (Σ_j a[j][i] · base[j] + upkeep[i]) / base[i] + wage_share.
+/// None for a good with no chosen recipe or a base price of 0 or less.
+pub fn break_even(c: &Coefficients, base_price: &[f64], wage_share: f64) -> Result<Vec<Option<f64>>, ForecastError>;
+// Inputs gains:
+pub break_even: &'a dyn Fn(&str) -> Option<f64>,   // already includes the measured wage share
+// Comparison gains:
+pub below_break_even: usize,                 // break_even rows whose actual is below predicted
+pub bankruptcy_rate_below: Option<f64>,      // Σ good_bankruptcies ÷ Σ good_facilities over those rows
+pub bankruptcy_rate_above: Option<f64>,      // the same over the other break_even rows
+```
+
+- One `break_even` row per `price_ratio` actual whose good has a break-even: `predicted` the break-even, `actual` the measured `price_ratio`. Its `error_pct` is the headroom over break-even. The rows go into the CSV like any other.
+- `compare_command` computes the wage share (0 when unavailable) before it builds `Inputs`. The text keeps `break_even` out of the per-metric error list and prints a `Break-even` section: `below break-even: <n> of <N>`, `bankruptcy rate below: <pct or unavailable>`, `bankruptcy rate above: <pct or unavailable>`, then the 10 rows with the least headroom.
+- `check` text gains a section `Wage room` per era: the 5 goods with the smallest `1 − break_even` at wage share 0, and a `WARN` for each good whose break-even at wage share 0 is 1 or more. Stage 1 CSV gains rows with section `break_even`, key the good, `value_a` the ratio.
+- Append to the fixture: `1,1,0,good_facilities,bread,50` and `1,1,0,good_bankruptcies,bread,10`. Earlier tests that count the fixture's rows may be updated for these two rows.
+- If the new `WARN` lines change a warning count an existing test asserts, stop and report the goods and their ratios before changing that test. It is a finding about the data.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/leontief.rs`, with its `coeffs()` and base prices `[10.0, 12.0]`:
+
+```rust
+#[test]
+fn bread_breaks_even_at_its_inputs_upkeep_and_wages() {
+    let r = break_even(&coeffs(), &[10.0, 12.0], 0.3).unwrap();
+    assert!(r[0].is_none());
+    assert!((r[1].unwrap() - 0.883_333_333).abs() < 1e-6);
+    assert!((break_even(&coeffs(), &[10.0, 12.0], 0.0).unwrap()[1].unwrap() - 0.583_333_333).abs() < 1e-6);
+}
+#[test]
+fn break_even_rejects_mismatched_prices() {
+    assert!(matches!(break_even(&coeffs(), &[10.0], 0.0), Err(ForecastError::Domain(_))));
+}
+```
+
+In `tests/compare.rs`: bread with `price_ratio` 1.30, `good_facilities` 50, `good_bankruptcies` 10 and a `break_even` lookup returning 1.5. Expect a `break_even` row with predicted 1.5, actual 1.3, `error_pct` −13.333333 (to 1e-4), `below_break_even` 1, `bankruptcy_rate_below` 0.2, `bankruptcy_rate_above` `None`. A second case with the lookup returning 1.0: `below_break_even` 0, `bankruptcy_rate_above` 0.2. A third without `good_facilities`: both rates `None`.
+In `tests/check.rs`: the free report contains `Wage room`.
+In `tests/compare_command.rs`: the small fixture's text contains `below break-even:` and `bankruptcy rate`.
+
+- [ ] **Step 2: Run them and see them fail**
+
+Run: `cargo test -p fes-forecast --test leontief`
+Expected: does not compile.
+
+- [ ] **Step 3: Implement**
+
+- [ ] **Step 4: Run the gates** (the four commands of Task A3 Step 4), then `cargo run -q -p fes-forecast -- check --data ../data/free` and the same for `../data/fullscale`: both exit 0.
+
+- [ ] **Step 5: Commit**
+
+Add one `Docs/GDD/CHANGELOG.md` entry for the two formulas.
+
+```bash
+git add engine/fes-forecast Docs/GDD/CHANGELOG.md
+git commit -m "Forecast: break-even price ratio" -- engine/fes-forecast Docs/GDD/CHANGELOG.md
+```
+
+- [ ] **Step 6: Report to the planner**
+
+Commit hashes, gate results with test counts, the `Adjustment speed` and `Wage room` sections of both `check` reports, the text of `compare` on the small fixture, choices made.
+
 ---
 
 ## Part B: the probe (after Plan 3 merges)
@@ -373,7 +532,7 @@ The test `write_forecast_actuals` is `#[ignore]`. It reads the output path from 
 
 - [ ] **Step 1: Write the test with its probes**
 
-Probe systems before and after pricing collect demand, supply, traded units and price ÷ anchor per cell. A subscriber counts `FacilityBankrupt`. Year-end values are read from `CurrencyState` and the statistics office.
+Probe systems before and after pricing collect demand, supply, traded units and price ÷ anchor per cell. A subscriber counts `FacilityBankrupt`, in total and by the first output good of the facility's recipe. Year-end values are read from `CurrencyState` and the statistics office.
 
 - [ ] **Step 2: Check the file on a short run first**
 

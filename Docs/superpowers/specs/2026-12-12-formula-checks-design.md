@@ -124,9 +124,39 @@ Y_max      = M0 · V_max
 - `V_max` is the highest velocity the payment cycle allows. Stage 2 estimates it from the statistics office's velocity table.
 - **Meaning.** Minting cannot relieve a shortage of cash, because prices rise in step. Real growth must come from velocity. When `V_required` exceeds `V_max`, facilities stop for lack of cash.
 
-This is a hypothesis until stage 2 confirms it, because prices lag their anchor (`κ` is 2% a turn).
+This is a hypothesis until stage 2 confirms it. The lag of prices behind their anchor is short (F5), so it does not weaken the claim at year ends.
 
-### 5.7 Textbook formulas kept
+### 5.7 F5: adjustment speed
+
+Added 2026-12-13. F1 gives where a price rests. F5 gives how fast it gets there. Near a resting ratio `r*` of 1 or more, with no stock carried over, the gap `x = r − r*` shrinks by a fixed factor each turn:
+
+```
+s* = κ · (1 − 1/r*)                         (the step at rest, from F1)
+λ  = 1 + s* − κ − a·ε·(1 − (s*/a)²) / 2
+x(t+1) = λ · x(t)
+half-life      = ln 0.5 / ln λ
+gap left       = λ^t
+mean gap share = (1 − λ^T) / (T · (1 − λ))   (average over T turns)
+```
+
+- Checked against the float model of the price step on 2026-12-13: `λ` matched to 3 decimals at four resting points.
+- **Meaning.** The anchor jumps once a year with the money stock. At the configured values a necessity (`ε` 0.6) closes half the gap in 6.9 weeks and keeps 0.6% of it after a year. A luxury (`ε` 1.5) needs 3.0 weeks. Year-end comparisons are therefore fair, and real balances (F4) are constant at year ends.
+- The yearly mean lags more: a necessity's mean price over the year sits 20% of that year's jump below its resting point. In free mode (12% jump) that is about 2% of the price.
+- Not covered: resting ratios below 1, where carried stock sets the pace, and a step at the clamp `m`.
+
+### 5.8 F6: break-even price ratio
+
+Added 2026-12-13. A facility that makes good `i` and buys its inputs at their anchor prices covers its costs only when its price ratio is at least
+
+```
+r_be(i) = (Σ_j a_ji · base_j + upkeep_i) / base_i + w
+```
+
+- `w` is the wage share of output value, measured in stage 2. Stage 1 reports `1 − r_be` at `w = 0` as the good's wage room.
+- **Meaning.** Between the floor (F2) and `r_be` a good's makers lose money on every unit. A glut that rests there predicts which goods' facilities go bankrupt.
+- A hypothesis until stage 2 compares the bankruptcy rate of goods below and above their break-even.
+
+### 5.9 Textbook formulas kept
 
 - **L1, chain viability.** Input coefficients `A` per era from `recipes.csv`. The chain is viable only if the spectral radius of `A` is below 1 (Hawkins–Simon). **This is the only blocking check.**
 - **L2, cost price.** `p = (I − Aᵀ)⁻¹ v`, with `v` the facility upkeep per unit in stage 1. Wages enter in stage 2 from the industry ledger. Compared with `base_price`. A good whose cost exceeds its base price is a warning.
@@ -152,6 +182,7 @@ This is a hypothesis until stage 2 confirms it, because prices lag their anchor 
 - `compare` writes `forecast_vs_actual.csv` with columns `seed, year, scope, metric, key, predicted, actual, error_pct`.
 - Metrics: price index (F3), coin in circulation against coin issued, price ratio and unmet demand per good (F1, F2), the price floor, velocity against `V_required` (F4), and the correlation between cash tightness and the bankruptcy rate.
 - The measured wage share enters the cost prices of L2.
+- Added 2026-12-13: the slowest-adjusting good (F5), and per good the break-even ratio beside the measured price ratio with the bankruptcy rate of goods below and above it (F6). The probe also measures facilities and bankruptcies per good.
 - The probe is run by hand, like `economy_health`. `compare` can be built before Plan 3 lands. The probe cannot.
 - Left for later: output by industry (L3) and the Merton default distance (M1). M1 needs a series of each firm's asset value, which the engine does not keep.
 
@@ -166,6 +197,8 @@ Computed at the configured values on 2026-12-12. The price formulas were checked
 | Lowest resting price of any good | 11.8% of its anchor |
 | Pressure beyond which a price runs away | 8% |
 | Demand 50% above supply, elasticity 1 | price 1.43 times the anchor, 5% of demand still unmet |
+| Half of a price gap closes in (necessity, luxury) | 6.9 weeks, 3.0 weeks |
+| Price gap left a year after the anchor jumps (necessity) | 0.6% |
 | Demand 3 times supply, elasticity 0.3 | price 23 times the anchor, so the necessity choke (5 times) stops it first |
 
 The free-mode figure assumes all minted coin circulates. If the first stage-1 report confirms 12%, the free mode's coin supply and reserves are far out of proportion to the fullscale ones.

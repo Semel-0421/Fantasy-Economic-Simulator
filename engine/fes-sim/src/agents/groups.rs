@@ -56,6 +56,17 @@ impl GroupTable {
         self.add(KIND_WHOLESALER, node, -1, 0, false)
     }
 
+    /// Find a home private enterprise without seeding any cash.
+    pub(crate) fn unfunded_private_at(&self, node: i32) -> Option<i32> {
+        (0..self.count())
+            .rfind(|&id| {
+                self.kind[id] == KIND_PRIVATE_ENTERPRISE
+                    && self.node[id] == node
+                    && self.is_player[id] == 0
+            })
+            .map(|id| id as i32)
+    }
+
     /// C# `GroupTable.Add`; returns the new row.
     pub fn add(&mut self, kind: u8, node: i32, category: i32, cash: i64, player: bool) -> i32 {
         self.kind.push(kind);

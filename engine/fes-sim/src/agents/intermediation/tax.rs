@@ -3,12 +3,14 @@
 mod records;
 mod save;
 mod scope;
+mod severance;
 #[cfg(test)]
 mod tests;
 mod weekly;
 
 pub use records::*;
 pub(crate) use scope::{prepare_company_tax_periods, quarterly_taxpayer};
+pub(crate) use severance::settle_severance;
 pub(crate) use weekly::{
     defer_tax_fx_fee, pay_company_refund, pay_company_tax, settle_weekly_company_tax,
 };

@@ -11,7 +11,7 @@ mod freight;
 mod payment;
 mod returns;
 
-pub(crate) use close::close;
+pub(crate) use close::{close, retry_returns};
 
 saved_enum!(ClaimCause {
     0 => Storage, 1 => AgencyPenalty, 2 => Damages, 3 => Delay,

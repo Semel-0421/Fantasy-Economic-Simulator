@@ -13,7 +13,13 @@ use std::mem::take;
 impl JobState {
     pub fn take_from(world: &mut WorldState) -> Self {
         let mut s = Self::default();
-        if world.try_get::<crate::agents::ContractTable>().is_some() {
+        if let Some(contracts) = world.try_get::<crate::agents::ContractTable>() {
+            s.direct_hires = contracts
+                .intermediation
+                .employment
+                .keys()
+                .map(|&row| row as usize)
+                .collect();
             s.intermediation_rows = (0..world.get::<AgentTable>().count())
                 .filter_map(|row| {
                     crate::agents::intermediation::hiring::payroll_employer(world, row as i32)
@@ -134,7 +140,7 @@ impl JobState {
                 .expect("detached escrow account")
                 .balance = balance;
         }
-        crate::agents::intermediation::arrears::record_toll_debts(world, s.toll_debts);
+        crate::agents::intermediation::arrears::record_job_debts(world, s.job_debts);
         world.journal.append(s.journal);
         for (market, good, units) in s.household_deliveries {
             world

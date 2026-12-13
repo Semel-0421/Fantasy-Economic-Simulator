@@ -1,22 +1,25 @@
-//! Collect stored toll and company-tax claims in stable weekly order (plan line 206).
+//! Collect toll, tax and employer operating claims in their weekly order.
 use super::hiring::{pay_from_unit, payroll_employer, Conversion};
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
+use std::collections::BTreeMap;
 
-/// Store tolls a detached job left unpaid. A row paying for its employer owes them as the group.
-pub(crate) fn record_toll_debts(world: &mut WorldState, debts: Vec<Debt>) {
+/// Save the detached job's unpaid bills. A company row's remaining toll belongs to its group.
+pub(crate) fn record_job_debts(world: &mut WorldState, debts: Vec<Debt>) {
     if debts.is_empty() || world.try_get::<ContractTable>().is_none() {
         return;
     }
     let debts: Vec<_> = debts
         .into_iter()
         .map(|mut debt| {
-            if let Some(group) = debt.row.and_then(|row| payroll_employer(world, row)) {
-                debt.debtor = Account::Group(group);
+            if debt.kind == DebtKind::Toll && matches!(debt.debtor, Account::Merchant(_)) {
+                if let Some(group) = debt.row.and_then(|row| payroll_employer(world, row)) {
+                    debt.debtor = Account::Group(group);
+                }
             }
             debt
         })
@@ -48,7 +51,9 @@ pub(crate) fn collect_arrears(
             debt.outstanding > 0
                 && match debt.kind {
                     DebtKind::Toll => true,
-                    DebtKind::Tax | DebtKind::TaxRefund => debt.accrual_turn < week,
+                    DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
+                        debt.accrual_turn < week
+                    }
                     _ => false,
                 }
         })
@@ -99,6 +104,11 @@ fn pay_claim(
     let kind = match debt.kind {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
         DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt),
+        DebtKind::SeveranceTax => {
+            return crate::agents::income_tax::pay_severance_tax_arrears(
+                world, nodes, conversion, debt,
+            );
+        }
         DebtKind::Toll if linked_toll || matches!(debt.debtor, Account::Group(_)) => {
             TransferKind::ShipperToll
         }
@@ -106,6 +116,70 @@ fn pay_claim(
         _ => unreachable!("claim outside the weekly collector"),
     };
     pay_from_unit(world, nodes, Some(conversion), debt, kind)
+}
+
+pub(super) fn operating_cost_kind(kind: DebtKind) -> Option<TransferKind> {
+    match kind {
+        DebtKind::EmployerUpkeep => Some(TransferKind::Upkeep),
+        DebtKind::EmployerRouteFee => Some(TransferKind::RouteFee),
+        _ => None,
+    }
+}
+
+/// R-38 follows current payroll and the toll and tax collectors. The order of entries in the
+/// saved debt ledger breaks same-week ties. Expense principal was recognized at accrual.
+pub(crate) fn collect_operating_arrears(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+) {
+    let week = world.get::<SimClock>().turn;
+    if world.try_get::<ContractTable>().is_none() {
+        return;
+    }
+    let table = world.get_mut::<ContractTable>();
+    let mut debts = std::mem::take(&mut table.intermediation.debts);
+    let mut order: Vec<_> = debts
+        .iter_mut()
+        .filter_map(|debt| {
+            let kind = operating_cost_kind(debt.kind)?;
+            (debt.accrual_turn < week && debt.outstanding > 0).then_some((debt, kind))
+        })
+        .collect();
+    order.sort_by_key(|(debt, _)| debt.accrual_turn);
+    for (debt, kind) in order {
+        let first = world.journal.records().len();
+        debt.outstanding -= pay_from_unit(world, nodes, Some(conversion), debt, kind);
+        super::tax::defer_tax_fx_fee(world, first);
+    }
+    debts.retain(|debt| debt.outstanding > 0);
+    world.get_mut::<ContractTable>().intermediation.debts = debts;
+}
+
+/// Clear the residue after final employer liquidation has paid each priority rank.
+pub fn write_off_operating_arrears(world: &mut WorldState, group: i32) {
+    let debtor = Account::Group(group);
+    let week = world.get::<SimClock>().turn;
+    let debts = &mut world.get_mut::<ContractTable>().intermediation.debts;
+    let mut write_offs = BTreeMap::<_, i64>::new();
+    debts.retain(|debt| {
+        if debt.debtor != debtor || operating_cost_kind(debt.kind).is_none() {
+            return true;
+        }
+        *write_offs
+            .entry((debt.creditor, debt.currency))
+            .or_default() += debt.outstanding;
+        false
+    });
+    for ((payee, _), amount) in write_offs {
+        world.journal.accrue(Accrual {
+            week,
+            payer: debtor,
+            payee,
+            amount,
+            kind: TransferKind::WriteOff,
+        });
+    }
 }
 
 fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
@@ -146,6 +220,89 @@ mod tests {
     use fes_data::{FileDataSource, MapDef, SimulationConfig};
 
     #[test]
+    fn operating_arrears_follow_senior_toll_and_survive_exit_until_final_write_off() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let world = &mut ctx.world;
+        let home = nodes.level_start(WorldLevel::City);
+        let group = world
+            .get_mut::<GroupTable>()
+            .add(KIND_TRADING_COMPANY, home, -1, 6, false);
+        let debtor = Account::Group(group);
+        let household = Account::Households(world.household_account_node(home));
+        let currency = node_currency(nodes, home);
+        let claim = |kind, accrual_turn, outstanding| Debt {
+            debtor,
+            creditor: household,
+            currency,
+            kind,
+            accrual_turn,
+            row: Some(0),
+            outstanding,
+        };
+        let toll = Debt {
+            creditor: Account::InternationalReserve(currency),
+            ..claim(DebtKind::Toll, 0, 4)
+        };
+        // The earlier claim and then the first-inserted same-week claim have priority.
+        world.get_mut::<ContractTable>().intermediation.debts = vec![
+            claim(DebtKind::EmployerRouteFee, 1, 3),
+            claim(DebtKind::EmployerUpkeep, 0, 1),
+            claim(DebtKind::EmployerUpkeep, 1, 3),
+            toll,
+            claim(DebtKind::EmployerRouteFee, 2, 3),
+        ];
+        world.get_mut::<SimClock>().turn = 2;
+        world.journal.clear();
+        let mut budget = ExchangeBudget::take(world);
+        let mut conversion = Conversion {
+            budget: &mut budget,
+            fee_rate: Fx::ZERO,
+        };
+        assert_eq!(collect_arrears(world, nodes, &mut conversion), 4);
+        collect_operating_arrears(world, nodes, &mut conversion);
+        let remaining = &world.get::<ContractTable>().intermediation.debts;
+        assert_eq!(
+            remaining,
+            &[
+                claim(DebtKind::EmployerRouteFee, 1, 2),
+                claim(DebtKind::EmployerUpkeep, 1, 3),
+                claim(DebtKind::EmployerRouteFee, 2, 3),
+            ]
+        );
+        let kinds: Vec<_> = world
+            .journal
+            .records()
+            .iter()
+            .map(|entry| entry.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                TransferKind::ShipperToll,
+                TransferKind::Upkeep,
+                TransferKind::RouteFee
+            ]
+        );
+
+        write_off_operating_arrears(world, group);
+        write_off_operating_arrears(world, group);
+        assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+        assert_eq!(
+            world.journal.accruals(),
+            &[Accrual {
+                week: 2,
+                payer: debtor,
+                payee: household,
+                amount: 8,
+                kind: TransferKind::WriteOff,
+            }]
+        );
+        budget.put_back(world);
+    }
+
+    #[test]
     fn member_row_toll_is_owed_and_collected_by_its_company() {
         let source = FileDataSource::new(flat_free_data_dir());
         let nodes = crate::world::build_nodes(
@@ -182,7 +339,7 @@ mod tests {
             row: Some(1),
             outstanding: 7,
         };
-        record_toll_debts(&mut world, vec![toll.clone()]);
+        record_job_debts(&mut world, vec![toll.clone()]);
         let debts = &world.get::<ContractTable>().intermediation.debts;
         assert_eq!(debts[0].debtor, Account::Group(0));
 

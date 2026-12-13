@@ -1,9 +1,10 @@
 use super::intermediation::validate_foreign_household_sales;
+use super::validation::validate_merchant_ownership;
 use super::{
     invalid, read_carriage_links, read_count, validate_external_inventory_costs,
     validate_freight_services, validate_player_sale_costs, validate_quoted_purchases,
     write_external_inventory_costs, write_journal_links, Reader, Wire, Writer,
-    CARRIAGE_LINKS_VERSION, FREIGHT_SERVICES_VERSION,
+    CARRIAGE_LINKS_VERSION, FREIGHT_SERVICES_VERSION, MERCHANT_OWNERSHIP_VERSION,
 };
 use crate::agents::{AgentTable, FacilityTable};
 use crate::economy::CurrencyState;
@@ -23,9 +24,15 @@ const TAGGED_ARCHIVE_VERSION: i32 = 17;
 const DEFLATE_TAG: u8 = 1;
 const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
+const DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG: u8 = 4;
 
 fn write_archive_links(journal: &Journal, out: &mut Writer) -> u8 {
-    let (tag, version) = if !journal.freight_services.is_empty() {
+    let (tag, version) = if !journal.merchant_ownership.is_empty() {
+        (
+            DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG,
+            MERCHANT_OWNERSHIP_VERSION,
+        )
+    } else if !journal.freight_services.is_empty() {
         (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION)
     } else if !journal.carriage_links.is_empty() {
         (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION)
@@ -80,7 +87,8 @@ impl ArchivedPeriod {
             (0, _) => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
             (DEFLATE_TAG, _)
             | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION..)
-            | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..) => {
+            | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..)
+            | (DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG, MERCHANT_OWNERSHIP_VERSION..) => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -113,24 +121,22 @@ impl ArchivedPeriod {
         }
     }
 
-    fn has_carriage_links(&self) -> bool {
-        matches!(
-            self,
+    fn links_version(&self) -> i32 {
+        match self {
             Self::Deflate {
-                tag: DEFLATE_WITH_CARRIAGE_LINKS_TAG | DEFLATE_WITH_FREIGHT_SERVICES_TAG,
+                tag: DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG,
                 ..
-            }
-        )
-    }
-
-    fn has_freight_services(&self) -> bool {
-        matches!(
-            self,
+            } => MERCHANT_OWNERSHIP_VERSION,
             Self::Deflate {
                 tag: DEFLATE_WITH_FREIGHT_SERVICES_TAG,
                 ..
-            }
-        )
+            } => FREIGHT_SERVICES_VERSION,
+            Self::Deflate {
+                tag: DEFLATE_WITH_CARRIAGE_LINKS_TAG,
+                ..
+            } => CARRIAGE_LINKS_VERSION,
+            _ => super::LEGACY_VERSION,
+        }
     }
 
     fn raw_bytes(&self) -> Result<Cow<'_, [u8]>, SimError> {
@@ -278,13 +284,19 @@ impl JournalArchive {
     pub(super) fn has_carriage_links(&self) -> bool {
         self.periods
             .values()
-            .any(ArchivedPeriod::has_carriage_links)
+            .any(|period| period.links_version() >= CARRIAGE_LINKS_VERSION)
     }
 
     pub(super) fn has_freight_services(&self) -> bool {
         self.periods
             .values()
-            .any(ArchivedPeriod::has_freight_services)
+            .any(|period| period.links_version() >= FREIGHT_SERVICES_VERSION)
+    }
+
+    pub(super) fn has_merchant_ownership(&self) -> bool {
+        self.periods
+            .values()
+            .any(|period| period.links_version() >= MERCHANT_OWNERSHIP_VERSION)
     }
 
     pub(crate) fn reconciliation(
@@ -336,21 +348,36 @@ impl JournalArchive {
         if r.remaining() != 0 {
             period.journal.foreign_household_sales = BTreeMap::read(&mut r)?;
         }
-        if archived.has_carriage_links() {
+        let links_version = archived.links_version();
+        if links_version >= CARRIAGE_LINKS_VERSION {
             read_carriage_links(&mut r, &mut period.journal)?;
-            if !archived.has_freight_services() && period.journal.carriage_links.is_empty() {
+            if links_version == CARRIAGE_LINKS_VERSION && period.journal.carriage_links.is_empty() {
                 return Err(invalid("missing archived carriage posting links"));
             }
         }
-        if archived.has_freight_services() {
+        if links_version >= FREIGHT_SERVICES_VERSION {
             period.journal.freight_services = BTreeMap::read(&mut r)?;
-            if period.journal.freight_services.is_empty() {
+            if links_version == FREIGHT_SERVICES_VERSION
+                && period.journal.freight_services.is_empty()
+            {
                 return Err(invalid("missing archived freight service evidence"));
             }
             validate_freight_services(
                 &period.journal,
                 period.closing_rates.len(),
                 i32::MAX as usize,
+            )?;
+        }
+        if links_version >= MERCHANT_OWNERSHIP_VERSION {
+            period.journal.merchant_ownership = Vec::read(&mut r)?;
+            if period.journal.merchant_ownership.is_empty() {
+                return Err(invalid("missing archived merchant ownership changes"));
+            }
+            validate_merchant_ownership(
+                &period.journal,
+                &period.merchant_groups,
+                i32::MAX as usize,
+                closing_turn,
             )?;
         }
         validate_player_sale_costs(&period.journal, period.closing_rates.len())?;
@@ -376,7 +403,7 @@ impl Wire for JournalArchive {
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, FREIGHT_SERVICES_VERSION)
+        Self::read_periods(r, MERCHANT_OWNERSHIP_VERSION)
     }
 }
 
@@ -384,7 +411,7 @@ impl JournalArchive {
     pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
         match version {
             1..=7 => Ok(Self::default()),
-            8..FREIGHT_SERVICES_VERSION => Self::read_periods(r, version),
+            8..MERCHANT_OWNERSHIP_VERSION => Self::read_periods(r, version),
             _ => Self::read(r),
         }
     }

@@ -171,6 +171,10 @@ impl DetailedJob<'_> {
         let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
         let (fee, toll) = if self.has_executable_carriage(a) {
             self.pay_carriage_route(a, node, route, c.fee)
+        } else if let Some(&employer) = self.s.intermediation_rows.get(&a) {
+            let fee = self.pay_employer_operating_cost(a, node, c.fee, route_kind, (employer, &[]));
+            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
+            (fee, toll)
         } else {
             let fee = self.pay_there(a, node, household, c.fee, route_kind);
             let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
@@ -247,15 +251,23 @@ impl DetailedJob<'_> {
             Fx::mul_int_raw(load.own, r.insurance_premium_raw),
             self.g.vehicle_premium[usize::from(vehicle)],
         );
-        if self.g.association[a] >= 0 && vehicle > VEHICLE_PACK {
+        if self.g.association[a] >= 0
+            && !self.s.intermediation_rows.contains_key(&a)
+            && vehicle > VEHICLE_PACK
+        {
             premium = Fx::mul_int_raw(premium, r.member_premium_raw);
         }
         let insured = !abroad
             && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
             && self.fund_premium(a, load, premium);
         if insured {
+            let first = self.s.journal.records().len();
             let insurer = self.insurer(node);
             let paid = self.pay(Self::merchant(a), insurer, premium, TransferKind::Premium);
+            if self.s.intermediation_rows.contains_key(&a) {
+                let links = self.carriage_links(a);
+                self.link_carriage_from(first, &links);
+            }
             self.x.trip_stats[13] += paid;
             expected -= Fx::mul_int_raw(expected, r.insurance_refund_raw);
             self.x.trip_stats[2] += 1;
@@ -267,14 +279,19 @@ impl DetailedJob<'_> {
         if !abroad
             && Fx::mul_int_raw(expected + coins_at_risk, r.guard_reduction_raw) * aversion
                 > guard_cost
-            && self.s.cash[a] >= guard_cost
+            && self.fund_guards(a, guard_cost)
         {
+            let first = self.s.journal.records().len();
             let paid = self.pay(
                 Self::merchant(a),
                 self.household(node),
                 guard_cost,
                 self.transport_kind(a, TransferKind::Fee, TransferKind::EscortFee),
             );
+            if self.s.intermediation_rows.contains_key(&a) {
+                let links = self.carriage_links(a);
+                self.link_carriage_from(first, &links);
+            }
             self.x.trip_stats[12] += paid;
             *chance -= Fx::round_shift(chance.wrapping_mul(r.guard_reduction_raw));
             self.x.trip_stats[1] += 1;
@@ -284,10 +301,22 @@ impl DetailedJob<'_> {
 
     /// P7: fund the group's share only after the row can cover the entire premium.
     fn fund_premium(&mut self, a: usize, load: &Load, premium: i64) -> bool {
-        let row = Self::merchant(a);
         let orders = self.premium_orders(a, load, premium);
+        self.fund_protection(a, premium, orders)
+    }
+
+    fn fund_guards(&mut self, a: usize, guard_cost: i64) -> bool {
+        let Some(&employer) = self.s.intermediation_rows.get(&a) else {
+            return self.s.cash[a] >= guard_cost;
+        };
+        let order = self.protection_order(a, employer, guard_cost);
+        self.fund_protection(a, guard_cost, vec![order])
+    }
+
+    fn fund_protection(&mut self, a: usize, amount: i64, orders: Vec<ExchangePayment>) -> bool {
+        let row = Self::merchant(a);
         if orders.is_empty() {
-            return self.s.cash[a] >= premium;
+            return self.s.cash[a] >= amount;
         }
         let accounts = std::iter::once(row).chain(orders.iter().flat_map(|order| {
             [
@@ -308,7 +337,7 @@ impl DetailedJob<'_> {
         for &order in &orders {
             budget.convert_and_pay(&mut preview, order);
         }
-        if preview.cash(row) < premium {
+        if preview.cash(row) < amount {
             return false;
         }
         let mut budget = self
@@ -316,17 +345,20 @@ impl DetailedJob<'_> {
             .exchange
             .take()
             .expect("the detailed job has the turn FX budget");
+        let first = self.s.journal.records().len();
         for order in orders {
             budget.convert_and_pay(&mut *self.s, order);
         }
         self.s.exchange = Some(budget);
+        if self.s.intermediation_rows.contains_key(&a) {
+            let links = self.carriage_links(a);
+            self.link_carriage_from(first, &links);
+        }
         true
     }
 
     fn premium_orders(&self, a: usize, load: &Load, premium: i64) -> Vec<ExchangePayment> {
         let mut orders = Vec::new();
-        let to = self.p.continent[u(self.g.home[a])];
-        let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
         for &(owner, value) in &load.owners {
             let Account::Group(group) = owner else {
                 continue;
@@ -335,26 +367,33 @@ impl DetailedJob<'_> {
             if share <= 0 {
                 continue;
             }
-            let from = self.p.continent[u(self.g.group_nodes[u(group)])];
-            let funds = job_balance(self.s, owner).unwrap_or(0);
-            orders.push(ExchangePayment {
-                pair: (from, to),
-                payer: owner,
-                payee: Self::merchant(a),
-                amount: if from == to {
-                    funds
-                } else {
-                    principal_within(funds, fee_rate)
-                },
-                destination_limit: share,
-                rate: self.rate(from, to),
-                fee_rate,
-                fee_payer: FeePayer::Payer,
-                kind: TransferKind::InternalFunding,
-                turn: self.r.turn,
-            });
+            orders.push(self.protection_order(a, group, share));
         }
         orders
+    }
+
+    fn protection_order(&self, row: usize, group: i32, amount: i64) -> ExchangePayment {
+        let from = self.p.continent[u(self.g.group_nodes[u(group)])];
+        let to = self.p.continent[u(self.g.home[row])];
+        let payer = Account::Group(group);
+        let funds = job_balance(self.s, payer).unwrap_or(0);
+        let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
+        ExchangePayment {
+            pair: (from, to),
+            payer,
+            payee: Self::merchant(row),
+            amount: if from == to {
+                funds
+            } else {
+                principal_within(funds, fee_rate)
+            },
+            destination_limit: amount,
+            rate: self.rate(from, to),
+            fee_rate,
+            fee_payer: FeePayer::Payer,
+            kind: TransferKind::InternalFunding,
+            turn: self.r.turn,
+        }
     }
 
     fn roll_encounter(&mut self, a: usize, node: i32, load: &Load, chance: i64, insured: bool) {

@@ -3,17 +3,19 @@
 use super::asset_prices::{
     facility_value, land_price, share_price, short_required, venture_price, Refs, PLAYER_HOLDER,
 };
+use super::bank_npc::merchant_borrower;
 use super::banks::{BankState, LoanTable};
 use super::cargo::{guild_hall_of, warehouse_holder, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::groups::GroupTable;
 use super::land::LandState;
+use super::loans::NpcLoanTable;
 use super::player::PlayerState;
 use super::production::lines::find_nearest_market;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::economy::{CurrencyState, MarketStore};
-use crate::world::WorldState;
+use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 
 /// C# `NationContinent`.
 pub fn nation_continent(r: Refs, nation: i32) -> i32 {
@@ -39,6 +41,20 @@ pub fn cargo_value(world: &WorldState, r: Refs, holder: i32, node: i32) -> i64 {
                 .map(|(_, cell)| i64::from(quantity) * i64::from(markets.price[cell]))
         })
         .sum()
+}
+
+/// Outstanding secured row loan in the lender's currency. Moving the row between
+/// groups leaves the borrower and the security intact.
+pub(crate) fn merchant_loan(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    row: i32,
+) -> Option<(i32, i64)> {
+    let loans = world.try_get::<NpcLoanTable>()?;
+    let loan = loans.find(merchant_borrower(row))?;
+    let bank_node = banks.nation_node(nodes, loans.nation[loan]);
+    Some((node_currency(nodes, bank_node), loans.balance[loan]))
 }
 
 /// C# `CollateralValue`: deposits beyond the short margin, player facilities and their warehouses,

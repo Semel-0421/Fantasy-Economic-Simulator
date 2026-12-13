@@ -3,7 +3,7 @@ use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
-    read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress,
+    read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Dismissal,
     IntermediationState, SettlementStatus, SupplyTerms,
 };
 use crate::world::Component;
@@ -15,6 +15,7 @@ const DETAILED_VERSION: i32 = 5;
 const AGGREGATE_VERSION: i32 = 6;
 const BOOKS_VERSION: i32 = 7;
 const CUSTODY_VERSION: i32 = 9;
+const DISMISSAL_VERSION: i32 = 10;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,6 +44,7 @@ pub struct ContractTable {
     pub company_tax: CompanyTaxLedger,
     pub(crate) agency_shelf: BTreeMap<i32, AgencyShelf>,
     pub(crate) custody: super::intermediation::custody::CustodyLedger,
+    pub(crate) dismissals: BTreeMap<i32, Dismissal>,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -137,6 +139,9 @@ impl ContractTable {
         if version >= CUSTODY_VERSION {
             AgencyShelf::write_all(&self.agency_shelf, writer);
             self.custody.write_all(writer);
+        }
+        if version >= DISMISSAL_VERSION {
+            Dismissal::write_all(&self.dismissals, writer);
         }
         if version >= BOOKS_VERSION {
             CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
@@ -334,7 +339,9 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.agency_shelf.is_empty() || !self.custody.is_empty() {
+        if !self.dismissals.is_empty() {
+            DISMISSAL_VERSION
+        } else if !self.agency_shelf.is_empty() || !self.custody.is_empty() {
             CUSTODY_VERSION
         } else if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
             BOOKS_VERSION
@@ -353,7 +360,9 @@ impl Component for ContractTable {
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         // Version 8 did not identify the agency's signing row.
-        if !(1..=BOOKS_VERSION).contains(&version) && version != CUSTODY_VERSION {
+        if !(1..=BOOKS_VERSION).contains(&version)
+            && !(CUSTODY_VERSION..=DISMISSAL_VERSION).contains(&version)
+        {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
@@ -371,6 +380,9 @@ impl Component for ContractTable {
             if version >= CUSTODY_VERSION {
                 table.read_agency_shelf(reader)?;
                 table.custody = super::intermediation::custody::CustodyLedger::read_all(reader)?;
+            }
+            if version >= DISMISSAL_VERSION {
+                table.dismissals = Dismissal::read_all(reader)?;
             }
             if version >= BOOKS_VERSION {
                 table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
@@ -699,6 +711,69 @@ mod tests {
             both.by_group[1].by_node[&node].cash_paid[&TransferKind::Purchase],
             7
         );
+    }
+
+    #[test]
+    fn opening_payments_keep_their_owner_through_membership_change() {
+        use fes_core::testing::free_data_dir;
+        use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+        for mode in [1, 2] {
+            let source = FileDataSource::new(free_data_dir());
+            let mut database = GameDatabase::load(&source).unwrap();
+            database.config.world_prehistory_weeks = 0;
+            database.config.lod_mode = mode;
+            let mut sim =
+                crate::SimulationBuilder::new(database, MapDef::load(&source).unwrap(), 42)
+                    .with_default_modules()
+                    .unwrap()
+                    .build()
+                    .unwrap();
+            let ctx = sim.context_mut();
+            let world = &mut ctx.world;
+            let payer = Account::Merchant(0);
+            let node = payer.node(world);
+            let payee = Account::Households(node);
+            world.get_mut::<AgentTable>().group[0] = 0;
+            world.get_mut::<AgentTable>().cash[0] = 20;
+            world.journal.clear();
+            world.get_mut::<SimClock>().turn = 13;
+            assert_eq!(transfer(world, payer, payee, 5, TransferKind::Purchase), 5);
+            assert!(set_member_group(world, 0, 1).is_err());
+            super::super::intermediation::set_opening_member_group(world, 0, 1).unwrap();
+            assert_eq!(transfer(world, payer, payee, 7, TransferKind::Purchase), 7);
+            let check = |quarter: &crate::stats::aggregate::QuarterStats| {
+                assert_eq!(
+                    quarter.by_group[0].by_node[&node].cash_paid[&TransferKind::Purchase],
+                    5
+                );
+                assert_eq!(
+                    quarter.by_group[1].by_node[&node].cash_paid[&TransferKind::Purchase],
+                    7
+                );
+            };
+            let current = |sim: &Simulation| {
+                let ctx = sim.context();
+                crate::stats::aggregate::current_quarter(
+                    &ctx.world,
+                    ctx.services.get::<NodeTable>(),
+                )
+            };
+            check(&current(&sim));
+            let mut restored = reload(&sim, &sim.save());
+            check(&current(&restored));
+            let ctx = restored.context_mut();
+            ctx.world.get_mut::<SimClock>().turn = 25;
+            crate::stats::finish_turn(ctx);
+            let restored = reload(&restored, &restored.save());
+            let world = restored.world();
+            check(world.stats_history.quarters.back().unwrap());
+            let period = world.journal_archive.read_period(25).unwrap().unwrap();
+            check(
+                &crate::stats::aggregate::fold_archived_quarter(restored.context(), &period, 25)
+                    .unwrap(),
+            );
+        }
     }
 
     #[test]

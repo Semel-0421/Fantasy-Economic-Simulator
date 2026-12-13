@@ -1,5 +1,6 @@
 use super::{u, DetailedJob};
 use crate::agents::intermediation::{CarriageTollArrear, Debt, DebtKind};
+use crate::agents::merchants::job_coins::Limit;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeFill, ExchangePayment, FeePayer,
 };
@@ -8,7 +9,7 @@ use fes_core::Fx;
 use std::collections::BTreeMap;
 
 impl DetailedJob<'_> {
-    pub(super) fn carriage_currency(&self, account: Account) -> i32 {
+    pub(in crate::agents::merchants) fn carriage_currency(&self, account: Account) -> i32 {
         let node = match account {
             Account::Households(node) => node,
             Account::Group(group) => self.g.group_nodes[u(group)],
@@ -23,7 +24,7 @@ impl DetailedJob<'_> {
 
     /// Settle up to a nominal obligation in one of the parties' currencies. A zero
     /// conversion fill retains the claim and consumes no reserve budget.
-    pub(super) fn carriage_payment(
+    pub(in crate::agents::merchants) fn carriage_payment(
         &mut self,
         parties: (Account, Account),
         obligation: (i64, i32),
@@ -144,14 +145,19 @@ impl DetailedJob<'_> {
         };
         let merchant = Self::merchant(row);
         let carrier = Account::Group(group);
+        let currency = self.carriage_currency(merchant);
         let initial = self.s.cash[row];
         let funded = self.fund_carriage_row(row, group, amount, links);
         let first = self.s.journal.records().len();
         let household = self.household(node);
-        let paid = self.pay_there(row, node, household, funded, kind);
+        let limit = Limit {
+            own: funded,
+            local: i64::MAX,
+        };
+        let fill = self.convert_pay(merchant, currency, node, household, limit, kind);
+        let paid = fill.source + fill.fee;
         self.link_carriage_from(first, links);
         if funded > paid {
-            let currency = self.carriage_currency(merchant);
             let spare = (self.s.cash[row] - initial).clamp(0, funded - paid);
             self.carriage_payment(
                 (merchant, carrier),
@@ -160,7 +166,12 @@ impl DetailedJob<'_> {
                 links,
             );
         }
-        self.unpaid(carrier, household, amount - paid, kind);
+        if self.s.intermediation_rows.get(&row) == Some(&group) {
+            let due = self.cost_in_local_coins(row, node, amount);
+            self.accrue_employer_operating_cost(row, node, group, due - fill.destination, kind);
+        } else {
+            self.unpaid(carrier, household, amount - paid, kind);
+        }
         paid
     }
 

@@ -254,6 +254,127 @@ impl DetailedJob<'_> {
         Fx::from_raw(self.p.coin_rate[u(from * self.r.continent_count + to)])
     }
 
+    /// Top up the row only for the payable outlay and return any unused funding to the group.
+    fn pay_funded_outlay(
+        &mut self,
+        row: usize,
+        node: i32,
+        payee: Account,
+        due: i64,
+        kind: TransferKind,
+        (group, links): (i32, &[(i32, i32)]),
+    ) -> ExchangeFill {
+        let merchant = Self::merchant(row);
+        let from = self.p.continent[u(self.g.home[row])];
+        let to = self.p.continent[u(node)];
+        let initial = self.s.cash[row];
+        let own = if from == to {
+            due
+        } else {
+            let rate = self.rate(from, to);
+            let fx = self.s.exchange.as_ref().expect("turn exchange budget");
+            let principal =
+                source_to_cover(due.max(0), rate).min(fx.source_limit((from, to), rate));
+            principal.saturating_add(Fx::mul_int_raw(principal, self.r.exchange_fee_raw))
+        };
+        let shortfall = own.saturating_sub(initial.max(0));
+        let funded = self.fund_carriage_row(row, group, shortfall, links);
+        let first = self.s.journal.records().len();
+        let fill = self.convert_pay(merchant, from, node, payee, Limit { own, local: due }, kind);
+        self.link_carriage_from(first, links);
+        let spare = self.s.cash[row].saturating_sub(initial).clamp(0, funded);
+        if spare > 0 {
+            self.carriage_payment(
+                (merchant, Account::Group(group)),
+                (spare, from),
+                TransferKind::InternalFunding,
+                links,
+            );
+        }
+        fill
+    }
+
+    /// Set the local obligation at the week of service, preserving the full trip budget in the
+    /// row's coins including the existing payer-side FX fee. Store the recipient's unpaid coins.
+    pub(super) fn pay_employer_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        amount: i64,
+        kind: TransferKind,
+        (employer, links): (i32, &[(i32, i32)]),
+    ) -> i64 {
+        if amount <= 0 {
+            return 0;
+        }
+        let due = self.cost_in_local_coins(row, node, amount);
+        let creditor = self.household(node);
+        let fill = self.pay_funded_outlay(row, node, creditor, due, kind, (employer, links));
+        self.accrue_employer_operating_cost(row, node, employer, due - fill.destination, kind);
+        fill.source + fill.fee
+    }
+
+    pub(super) fn cost_in_local_coins(&self, row: usize, node: i32, amount: i64) -> i64 {
+        let from = self.p.continent[u(self.g.home[row])];
+        let to = self.p.continent[u(node)];
+        if from == to {
+            return amount;
+        }
+        let principal = principal_within(amount, Fx::from_raw(self.r.exchange_fee_raw));
+        self.coins_in(principal, from, to)
+    }
+
+    pub(super) fn accrue_employer_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        employer: i32,
+        outstanding: i64,
+        kind: TransferKind,
+    ) {
+        if outstanding <= 0 {
+            return;
+        }
+        let debt_kind = match kind {
+            TransferKind::Upkeep => DebtKind::EmployerUpkeep,
+            TransferKind::RouteFee => DebtKind::EmployerRouteFee,
+            _ => unreachable!("the employer accrues upkeep and route fees"),
+        };
+        self.accrue_job_debt(
+            row,
+            Account::Group(employer),
+            self.household(node),
+            (self.p.continent[u(node)], outstanding),
+            (debt_kind, kind),
+        );
+    }
+
+    fn accrue_job_debt(
+        &mut self,
+        row: usize,
+        debtor: Account,
+        creditor: Account,
+        (currency, outstanding): (i32, i64),
+        (kind, transfer_kind): (DebtKind, TransferKind),
+    ) {
+        let from = self.carriage_currency(debtor);
+        let own = if from == currency {
+            outstanding
+        } else {
+            source_to_cover(outstanding, self.rate(from, currency))
+        };
+        self.unpaid(debtor, creditor, own, transfer_kind);
+        self.s.job_debts.push(Debt {
+            debtor,
+            creditor,
+            currency,
+            kind,
+            accrual_turn: self.r.turn,
+            row: Some(row as i32),
+            outstanding,
+        });
+    }
+
     /// A route toll in the destination's coins: what conversion or cash leaves unpaid becomes
     /// only the shipper's toll debt, and the trip still departs. Returns the row's debit.
     pub(super) fn pay_toll(
@@ -267,28 +388,22 @@ impl DetailedJob<'_> {
         let shipper = Self::merchant(a);
         let from = self.p.continent[u(self.g.home[a])];
         let here = self.p.continent[u(destination)];
-        let limit = Limit {
-            own: i64::MAX,
-            local: due,
+        let (debtor, fill) = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
+            let links = self.carriage_links(a);
+            let fill =
+                self.pay_funded_outlay(a, destination, treasury, due, kind, (employer, &links));
+            (Account::Group(employer), fill)
+        } else {
+            let limit = Limit {
+                own: i64::MAX,
+                local: due,
+            };
+            let fill = self.convert_pay(shipper, from, destination, treasury, limit, kind);
+            (shipper, fill)
         };
-        let fill = self.convert_pay(shipper, from, destination, treasury, limit, kind);
         let unpaid = due - fill.destination;
         if unpaid > 0 {
-            let own = if from == here {
-                unpaid
-            } else {
-                source_to_cover(unpaid, self.rate(from, here))
-            };
-            self.unpaid(shipper, treasury, own, kind);
-            self.s.toll_debts.push(Debt {
-                debtor: shipper,
-                creditor: treasury,
-                currency: here,
-                kind: DebtKind::Toll,
-                accrual_turn: self.r.turn,
-                row: Some(a as i32),
-                outstanding: unpaid,
-            });
+            self.accrue_job_debt(a, debtor, treasury, (here, unpaid), (DebtKind::Toll, kind));
         }
         fill.source + fill.fee
     }

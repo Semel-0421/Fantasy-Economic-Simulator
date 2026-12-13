@@ -1,7 +1,10 @@
 use super::{Sector, TransferKind};
 use std::collections::{BTreeMap, VecDeque};
 
+mod merchant_ownership;
 mod reconciliation;
+#[cfg(test)]
+pub(crate) use merchant_ownership::fold_archived_quarter;
 pub use reconciliation::IntragroupReconciliation;
 
 pub const YEAR_HISTORY: usize = 10;
@@ -247,6 +250,7 @@ struct Fold<'a> {
     places: Vec<Location>,
     journal: &'a Journal,
     owners: BTreeMap<i32, Vec<&'a OwnerChange>>,
+    merchant_owners: merchant_ownership::MerchantOwners<'a>,
     closing_rates: &'a [Fx],
     facility_groups: &'a [i32],
     merchant_groups: &'a [i32],
@@ -265,6 +269,7 @@ impl<'a> Fold<'a> {
                 .collect(),
             journal,
             owners,
+            merchant_owners: merchant_ownership::MerchantOwners::new(journal),
             closing_rates: &world.get::<CurrencyState>().exchange_rate,
             facility_groups: world
                 .try_get::<FacilityTable>()
@@ -356,17 +361,8 @@ impl<'a> Fold<'a> {
                 })
             }
             Account::Merchant(id) => {
-                let current = *self.merchant_groups.get(id as usize)?;
-                let turn = if accrued {
-                    self.journal.accruals().get(index)?.week
-                } else {
-                    self.journal.records().get(index)?.turn
-                };
-                self.world
-                    .try_get::<crate::agents::ContractTable>()
-                    .and_then(|contracts| contracts.intermediation.membership.get(&id))
-                    .and_then(|changes| changes.iter().find(|change| change.turn > turn))
-                    .map_or(current, |change| change.previous_group)
+                let lane = if accrued { Lane::Accrual } else { Lane::Cash };
+                self.merchant_group(id, lane, index)?
             }
             _ => return None,
         };
@@ -839,32 +835,7 @@ pub fn foreign_eliminations(
     period: &super::JournalPeriod,
 ) -> Result<Vec<ForeignElimination>, crate::SimError> {
     let journal = &period.journal;
-    let groups = ctx.world.get::<GroupTable>().count();
-    super::save::validate_metadata(
-        journal,
-        period.closing_rates.len(),
-        period.facility_groups.len(),
-        groups,
-    )?;
-    if period.closing_rates.iter().any(|rate| rate.raw() <= 0) {
-        return Err(crate::SimError::Invalid(
-            "invalid archived closing exchange rate".into(),
-        ));
-    }
-    if period
-        .facility_groups
-        .iter()
-        .chain(&period.merchant_groups)
-        .any(|&group| group != -1 && group as usize >= groups)
-    {
-        return Err(crate::SimError::Invalid(
-            "invalid archived group owner".into(),
-        ));
-    }
-    let mut fold = Fold::new(&ctx.world, ctx.services.get::<NodeTable>(), journal);
-    fold.closing_rates = &period.closing_rates;
-    fold.facility_groups = &period.facility_groups;
-    fold.merchant_groups = &period.merchant_groups;
+    let fold = Fold::archived(ctx, period)?;
     let postings = fold.foreign_postings();
     let mut rows = BTreeMap::new();
     for (flow_index, flow) in journal.foreign_flows().iter().enumerate() {

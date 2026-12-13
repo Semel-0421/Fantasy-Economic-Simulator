@@ -57,7 +57,8 @@ migration.emancipation_earliest_years,5
 migration.vacancy_permille,300
 groups.payout_permille,500
 # Group payroll remains disabled until wage approval (Plan 3).
-labor.weekly_wage,0
+labor.weekly_wage,2
+labor.forced_dismissal_weeks,13
 # Wages follow output and the state pays towns short of money; weights from a 30-year grid (DEC-082).
 facility.output_wage_permille,25
 state.public_wage_permille,30

@@ -149,6 +149,7 @@ pub struct JobGroups<'a> {
 pub struct JobState {
     /// Rows under the intermediation payroll, with their employer group.
     pub(crate) intermediation_rows: std::collections::BTreeMap<usize, i32>,
+    pub(crate) direct_hires: std::collections::BTreeSet<usize>,
     pub memory: Vec<NodeMemory>,
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
@@ -188,8 +189,8 @@ pub struct JobState {
     pub(crate) shipments: std::collections::BTreeMap<i32, crate::agents::intermediation::Shipment>,
     /// The turn's shared conversion budget, lent to the job while it holds the reserves.
     pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
-    /// Tolls left unpaid at departure, stored as the shipper's debts on restore.
-    pub(crate) toll_debts: Vec<crate::agents::intermediation::Debt>,
+    /// Unpaid tolls and employer operating costs, moved to the debt ledger on restore.
+    pub(crate) job_debts: Vec<crate::agents::intermediation::Debt>,
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
@@ -268,8 +269,8 @@ impl DetailedJob<'_> {
     }
 
     fn finish_insolvent_trip(&mut self, row: usize) {
-        if self.s.destination[row] >= 0 && self.r.turn >= self.s.arrival_turn[row] {
-            self.arrive(row);
+        if let Some(scheduled) = self.arrive(row) {
+            self.hold_arrival(row, scheduled);
         }
     }
 
@@ -299,37 +300,53 @@ impl DetailedJob<'_> {
     }
 
     fn is_stepped(&self, a: usize) -> bool {
-        let detailed = SimDetail::Detailed as u8;
         if self.s.destination[a] < 0
             && self.s.board.lot_of(a as i32).is_none()
             && !self.has_executable_carriage(a)
-            && self.p.detail[u(self.s.node[a])] != detailed
-            && self.p.detail[u(self.g.home[a])] != detailed
+            && !self.is_detailed(a)
         {
             return false;
         }
         self.g.mode[a] == MODE_AUTOMATED
     }
 
+    fn is_detailed(&self, row: usize) -> bool {
+        let detailed = SimDetail::Detailed as u8;
+        self.p.detail[u(self.s.node[row])] == detailed
+            || self.p.detail[u(self.g.home[row])] == detailed
+    }
+
     fn step(&mut self, a: usize) {
         let contracted = self.has_executable_carriage(a);
-        if contracted {
+        if contracted && self.s.node[a] != self.s.destination[a] {
             self.count_carriage_travel_delay(a);
         }
-        if self.s.destination[a] >= 0 && self.r.turn >= self.s.arrival_turn[a] {
-            self.arrive(a);
-        }
+        let blocked_at = self.arrive(a);
         if contracted {
-            self.step_carriage(a);
+            self.step_carriage(a, blocked_at.is_none());
             if self.s.destination[a] >= 0 {
                 self.pay_carriage_upkeep(a);
             }
-            return;
+        } else {
+            let detailed = self.is_detailed(a);
+            let act_here = detailed
+                || self.s.board.lot_of(a as i32).is_some()
+                || !self.s.intermediation_rows.contains_key(&a);
+            if act_here
+                && !self.s.direct_hires.contains(&a)
+                && blocked_at.is_none()
+                && self.s.destination[a] < 0
+                && !self.has_client_cargo(a)
+            {
+                self.act(a);
+            }
+            if detailed || self.s.destination[a] >= 0 || act_here && blocked_at.is_none() {
+                self.pay_upkeep(a);
+            }
         }
-        if self.s.destination[a] < 0 && !self.has_client_cargo(a) {
-            self.act(a);
+        if let Some(scheduled) = blocked_at {
+            self.hold_arrival(a, scheduled);
         }
-        self.pay_upkeep(a);
     }
 
     fn act(&mut self, a: usize) {
@@ -404,15 +421,84 @@ impl DetailedJob<'_> {
         self.x.rows[at] = r;
     }
 
-    fn arrive(&mut self, a: usize) {
+    fn arrive(&mut self, a: usize) -> Option<i32> {
+        let (node, scheduled) = (self.s.destination[a], self.s.arrival_turn[a]);
+        if node < 0 || self.r.turn < scheduled {
+            return None;
+        }
         self.mark_cargo_dispatched(a);
-        let node = self.s.destination[a];
         self.s.node[a] = node;
         self.s.destination[a] = -1;
         self.s.arrival_turn[a] = -1;
         if self.r.rumors || self.r.must_act {
             self.s.memory[a].learn(node);
         }
+        self.unload_own_group_cargo(a).then_some(scheduled)
+    }
+
+    fn hold_arrival(&mut self, row: usize, scheduled: i32) {
+        // Keep the reached node fixed and the completed trip pending until the shelf fits.
+        self.s.destination[row] = self.s.node[row];
+        self.s.arrival_turn[row] = scheduled;
+    }
+
+    /// A direct load follows its recorded owner on arrival, including after row reassignment.
+    /// The carrying row keeps any units that the receiving shelf cannot yet hold.
+    fn unload_own_group_cargo(&mut self, row: usize) -> bool {
+        let node = self.s.node[row];
+        let eligible = |lot: &CargoLot| {
+            lot.contract_id().is_none()
+                && matches!(lot.title(), Some(Account::Group(_) | Account::Facility(_)))
+        };
+        let mut cargo = self.x.first_row[row];
+        let mut blocked = false;
+        while cargo >= 0 {
+            let r = u(cargo);
+            cargo = self.x.next_row[r];
+            let good = self.s.cargo_good[r];
+            let key = (self.s.cargo_holder[r], good);
+            let due = self
+                .s
+                .cargo_basis
+                .lots(key, self.s.cargo_quantity[r])
+                .filter(eligible)
+                .map(|lot| lot.units)
+                .sum::<i32>();
+            if due == 0 {
+                continue;
+            }
+            let cell = self.find_cell(node, good);
+            if cell < 0 || self.p.price[u(cell)] < 0 {
+                blocked = true;
+                continue;
+            }
+            let cell = u(cell);
+            let units = self.s.lots.consign_room(cell).min(due);
+            let lots = self.s.cargo_basis.take_where(key, units, eligible);
+            self.s.cargo_quantity[r] -= units;
+            for lot in lots {
+                self.deposit_direct_cargo(node, good, cell, lot);
+            }
+            self.s.deposited_owned[cell] = self.s.deposited_owned[cell].saturating_add(units);
+            blocked |= units < due;
+        }
+        blocked
+    }
+
+    fn deposit_direct_cargo(&mut self, node: i32, good: i32, cell: usize, lot: CargoLot) {
+        let owner = lot.title().expect("direct load has title");
+        assert!(self.s.lots.deposit(
+            cell,
+            owner,
+            lot.units,
+            self.p.price[cell],
+            lot.basis,
+            lot.basis_currency
+        ));
+        if self.carriage_currency(owner) != self.p.continent[u(node)] {
+            self.s.lots.reserve_for_foreign_settlement(cell, owner);
+        }
+        self.observe_unload(node, good, lot);
     }
 
     pub(super) fn has_cargo(&self, a: usize) -> bool {
@@ -510,23 +596,26 @@ impl DetailedJob<'_> {
     }
 
     /// A new group replaces one that cannot cover its wages for consecutive weeks.
-    fn pay_upkeep(&mut self, a: usize) {
+    pub(super) fn pay_upkeep(&mut self, a: usize) {
+        use crate::stats::TransferKind;
+
         let upkeep = self.upkeep(a);
         let node = self.s.node[a];
-        let household = self.household(node);
-        let kind = self.transport_kind(
-            a,
-            crate::stats::TransferKind::Wage,
-            crate::stats::TransferKind::Upkeep,
-        );
-        let paid = self.pay_there(a, node, household, upkeep, kind);
-        self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
+        let paid = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
+            self.pay_employer_operating_cost(a, node, upkeep, TransferKind::Upkeep, (employer, &[]))
+        } else {
+            let household = self.household(node);
+            let kind = TransferKind::Wage;
+            let paid = self.pay_there(a, node, household, upkeep, kind);
+            self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
+            paid
+        };
         self.x.trip_stats[14] += paid;
         self.observe_upkeep(a, paid, upkeep);
     }
 
     pub(super) fn observe_upkeep(&mut self, a: usize, paid: i64, upkeep: i64) {
-        if paid == upkeep && self.s.cash[a] >= 0 {
+        if self.s.intermediation_rows.contains_key(&a) || paid == upkeep && self.s.cash[a] >= 0 {
             self.s.negative_weeks[a] = 0;
             return;
         }

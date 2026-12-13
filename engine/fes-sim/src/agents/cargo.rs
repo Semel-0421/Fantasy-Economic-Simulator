@@ -224,7 +224,7 @@ impl CargoBasis {
                 .sum::<i32>()
     }
 
-    fn take_where(
+    pub(crate) fn take_where(
         &mut self,
         key: (i32, i32),
         mut units: i32,

@@ -1,6 +1,6 @@
 //! V48 and V49: the company-tax cost of stock, at entry, loss, replacement and exit.
 use super::{account_currency, book, company_period, taxpayer_group};
-use crate::agents::intermediation::tax::{TaxAmount, TaxEntryKind};
+use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, InputStore, RequestBoard,
 };
@@ -10,6 +10,7 @@ use crate::economy::MarketStore;
 use crate::stats::losses::CarryingLossKey;
 use crate::stats::Account;
 use crate::world::{NodeTable, WorldState};
+use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The group's own stock and vehicles enter company tax at zero tax cost (V48, R7). Book
@@ -30,6 +31,55 @@ pub fn enter_company_tax(world: &mut WorldState, group: i32) {
             *basis = basis.with_tax(group, 0);
         },
     );
+}
+
+/// V07 cost in the lot's basis currency. Annual windows use acquisition cost and
+/// quarterly taxpayers use the stock's company-tax basis.
+pub(crate) fn lot_basis(basis: Option<InventoryBasis>, quarterly: bool, group: i32) -> i128 {
+    basis.map_or(0, |basis| {
+        if quarterly {
+            basis.tax_cost_raw(group)
+        } else {
+            i128::from(basis.book_cost().unwrap_or(0)) * i128::from(Fx::ONE_RAW)
+        }
+    })
+}
+
+/// Follow the row's legal stock and vehicle into the receiving group and carry
+/// their tax bases with them without booking another taxable event.
+pub(crate) fn transfer_row_tax_bases(
+    world: &mut WorldState,
+    row: i32,
+    previous_group: i32,
+    receiving_group: i32,
+) {
+    if previous_group == receiving_group {
+        return;
+    }
+    let turn = world.get::<SimClock>().turn;
+    let previous = Account::Group(previous_group);
+    let receiving = Account::Group(receiving_group);
+    let quarterly = quarterly_taxpayer(world, previous, turn).is_some();
+    let receiver_quarterly = quarterly_taxpayer(world, receiving, turn).is_some();
+    let books = &mut world.get_mut::<ContractTable>().company_tax.vehicle_books;
+    if receiver_quarterly {
+        if let Some(vehicle) = books.get_mut(&row) {
+            vehicle.taxpayer = receiving;
+        }
+    } else {
+        books.remove(&row);
+        return;
+    }
+
+    let merchant = Account::Merchant(row);
+    let update = |owner, _, basis: &mut InventoryBasis| {
+        if owner == merchant {
+            let raw = lot_basis(Some(*basis), quarterly, previous_group);
+            *basis = basis.with_tax(receiving_group, raw);
+        }
+    };
+    world.get_mut::<MarketStore>().lots.for_each_basis(update);
+    world.get_mut::<CargoTable>().for_each_basis(update);
 }
 
 /// V48 exit: deduct the unsold post-entry tax cost once, per basis currency, then hold the

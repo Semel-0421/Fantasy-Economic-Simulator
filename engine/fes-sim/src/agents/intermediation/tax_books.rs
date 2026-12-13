@@ -11,11 +11,11 @@ mod vehicles;
 
 pub(crate) use postings::append_capitalized;
 pub use postings::{accrue_week, mark_capitalized, CapitalizedPostings};
-pub(crate) use stock::record_carrying_loss;
 pub use stock::{
     carry_replacement_cost, enter_company_tax, exit_inventory, record_lost_lot,
     settle_carrier_fault_damages,
 };
+pub(crate) use stock::{lot_basis, record_carrying_loss, transfer_row_tax_bases};
 pub use vehicles::{accrue_vehicle_depreciation, buy_vehicle, dispose_vehicle, vehicle_life_weeks};
 
 use super::tax::{TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey};

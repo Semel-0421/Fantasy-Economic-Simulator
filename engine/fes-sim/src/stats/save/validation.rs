@@ -1,6 +1,7 @@
 use super::*;
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
 use crate::agents::{AgentTable, BankState, ContractTable, PurseState, VentureTable};
+use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::HouseholdCash;
 
 pub(super) fn in_range(id: i32, count: usize) -> bool {
@@ -76,8 +77,51 @@ pub(super) fn validate(
     }
 
     validate_metadata(journal, currencies, facilities, groups)?;
+    validate_merchant_ownership(
+        journal,
+        world
+            .try_get::<AgentTable>()
+            .map_or(&[], |table| table.group.as_slice()),
+        groups,
+        world.try_get::<SimClock>().map_or(0, |clock| clock.turn),
+    )?;
     validate_player_sale_costs(journal, currencies)?;
     validate_history(history, nodes, currencies, groups)
+}
+
+pub(in crate::stats) fn validate_merchant_ownership(
+    journal: &Journal,
+    closing_groups: &[i32],
+    groups: usize,
+    last_turn: i32,
+) -> Result<(), SimError> {
+    let mut receiving = BTreeMap::new();
+    let (mut turn, mut cash, mut accrued, mut goods) = (0, 0, 0, 0);
+    for change in &journal.merchant_ownership {
+        if !in_range(change.merchant, closing_groups.len())
+            || !(turn..=last_turn).contains(&change.turn)
+            || change.turn % WEEKS_PER_QUARTER != 0
+            || (change.previous != -1 && !in_range(change.previous, groups))
+            || !in_range(change.receiving, groups)
+            || change.receiving == change.previous
+            || !(cash..=journal.records.len()).contains(&change.cash)
+            || !(accrued..=journal.accruals.len()).contains(&change.accruals)
+            || !(goods..=journal.goods.len()).contains(&change.goods)
+            || receiving
+                .insert(change.merchant, change.receiving)
+                .is_some_and(|group| group != change.previous)
+        {
+            return Err(invalid("invalid merchant ownership change"));
+        }
+        (turn, cash, accrued, goods) = (change.turn, change.cash, change.accruals, change.goods);
+    }
+    if receiving
+        .into_iter()
+        .any(|(merchant, group)| closing_groups[merchant as usize] != group)
+    {
+        return Err(invalid("invalid closing merchant owner"));
+    }
+    Ok(())
 }
 
 pub(in crate::stats) fn validate_metadata(

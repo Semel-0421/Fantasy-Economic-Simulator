@@ -364,6 +364,79 @@ mod raids {
     }
 
     #[test]
+    fn hired_row_gets_p7_funds_for_premium_and_guards_and_employer_receives_claim() {
+        use crate::agents::intermediation::Employment;
+
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let contract = sign(&mut rig, &trip, 40);
+        let employer = Account::Group(trip.group);
+        let customer = Account::Group(trip.customer);
+        let row = Account::Merchant(rig.group as i32);
+        let ctx = rig.sim.context_mut();
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .employment
+            .insert(
+                rig.group as i32,
+                Employment {
+                    employer: trip.group,
+                    pre_hire_group: None,
+                },
+            );
+        let rules = |rules: &mut JobRules, a| {
+            raid_rules(rules, a);
+            rules.guard_base_cost = 5;
+            rules.guard_cost_share_raw = 0;
+            rules.guard_reduction_raw = Fx::from_permille(400).raw();
+            rules.seed = (0..)
+                .find(|&seed| {
+                    let mut rng =
+                        DetRandom::for_key(seed, rules.turn, rules.encounter_stream, a as i32, 1);
+                    rng.next_fx01().raw() < Fx::ONE_RAW / 2 && rng.next_int(2) != 0
+                })
+                .unwrap();
+        };
+        let (insurer, household, premium) = with_raid_job(&mut rig, &trip, rules, |job, a| {
+            let (node, good) = (trip.node, trip.good);
+            job.add_cargo(a, good, own_lot(60, employer, node));
+            job.add_cargo(
+                a,
+                good,
+                CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false),
+            );
+            job.s.group_cash[trip.group as usize] = 1_000;
+            job.s.cash[a] = 0;
+            job.depart(a, node, trip.route);
+            assert_eq!(job.s.cash[a], 0);
+            let factor = job.g.vehicle_premium[usize::from(job.g.vehicle[a])];
+            let premium =
+                Fx::mul_int_raw(Fx::mul_int_raw(600, job.r.insurance_premium_raw), factor);
+            (job.insurer(node), job.household(node), premium)
+        });
+        let records = rig.sim.world().journal.records();
+        for (kind, payee, amount) in [
+            (TransferKind::Premium, insurer, premium),
+            (TransferKind::EscortFee, household, 5),
+        ] {
+            let index = records
+                .iter()
+                .position(|record| {
+                    record.kind == kind && record.payee == payee && record.amount == amount
+                })
+                .unwrap();
+            let funding = &records[index - 1];
+            assert_eq!(
+                (funding.kind, funding.payer, funding.payee, funding.amount),
+                (TransferKind::InternalFunding, employer, row, amount)
+            );
+        }
+        assert!(paid(records, TransferKind::Claim, employer) > 0);
+        assert_eq!(paid(records, TransferKind::Claim, customer), 0);
+    }
+
+    #[test]
     fn a_foreign_owner_group_funds_and_receives_through_the_turn_budget() {
         let mut rig = Rig::new();
         let trip = prepare(&mut rig);

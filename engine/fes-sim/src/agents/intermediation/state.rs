@@ -202,6 +202,7 @@ pub(super) use {saved_enum, saved_record};
 saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
+    8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -213,6 +214,45 @@ saved_record!(Debt {
     outstanding: i64,
 });
 saved_record!(Employment { employer: i32, pre_hire_group: Option<i32> });
+
+saved_record!(
+    /// V06/V53 arrears history and the latched obligation to release a row.
+    Dismissal {
+        employer: i32,
+        weeks: i32,
+        last_week: i32,
+        reserve_only_weeks: i32,
+        trigger: Option<i32>,
+        pending: bool,
+    }
+);
+
+impl Dismissal {
+    pub(crate) fn write_all(values: &BTreeMap<i32, Self>, writer: &mut Writer) {
+        values.write(writer);
+    }
+
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+        let values = BTreeMap::<i32, Self>::read(reader)?;
+        if values.is_empty()
+            || values.iter().any(|(&row, value)| {
+                row < 0
+                    || value.employer < 0
+                    || value.last_week < 0
+                    || value.weeks < 0
+                    || !(0..=value.weeks).contains(&value.reserve_only_weeks)
+                    || value
+                        .trigger
+                        .is_some_and(|turn| !(0..=value.last_week).contains(&turn))
+                    || (value.trigger.is_none() && (value.pending || value.weeks == 0))
+            })
+        {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(values)
+    }
+}
+
 saved_record!(MembershipChange {
     turn: i32,
     previous_group: i32

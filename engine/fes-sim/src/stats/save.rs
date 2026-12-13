@@ -3,7 +3,7 @@ use super::aggregate::{
     Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
 };
 use super::freight::FreightDelivery;
-use super::journal::{ForeignHouseholdSale, OwnerChange, RateSpan};
+use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, RateSpan};
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::{FacilityTable, GroupTable};
 use crate::economy::{CurrencyState, MarketStore};
@@ -17,17 +17,22 @@ use std::io;
 mod journal_archive;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
-pub(super) use validation::validate_metadata;
 use validation::{in_range, validate};
+pub(super) use validation::{validate_merchant_ownership, validate_metadata};
 
 const LEGACY_VERSION: i32 = 18;
 const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
+const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
 fn stats_version(world: &WorldState) -> i32 {
-    if !world.journal.freight_services.is_empty()
+    if !world.journal.merchant_ownership.is_empty()
+        || world.journal_archive.has_merchant_ownership()
+    {
+        MERCHANT_OWNERSHIP_VERSION
+    } else if !world.journal.freight_services.is_empty()
         || world.journal_archive.has_freight_services()
         || world.production_evidence.has_transport_intermediate()
     {
@@ -124,6 +129,9 @@ fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::R
     if version >= FREIGHT_SERVICES_VERSION {
         journal.freight_services.write(w)?;
     }
+    if version >= MERCHANT_OWNERSHIP_VERSION {
+        journal.merchant_ownership.write(w)?;
+    }
     Ok(())
 }
 
@@ -143,7 +151,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if !(1..=FREIGHT_SERVICES_VERSION).contains(&section.version) {
+    if !(1..=MERCHANT_OWNERSHIP_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -199,7 +207,7 @@ pub(crate) fn load_section(
         journal.foreign_household_sales = BTreeMap::read(&mut r)?;
     }
     if section.version >= CARRIAGE_LINKS_VERSION {
-        read_active_carriage_links(&mut r, &mut journal, world, section.version)?;
+        read_active_journal_links(&mut r, &mut journal, world, section.version)?;
     }
     if !journal_archive
         .valid_reconciliation(world.try_get::<GroupTable>().map_or(0, GroupTable::count))
@@ -256,7 +264,7 @@ pub(crate) fn load_section(
     Ok(())
 }
 
-fn read_active_carriage_links(
+fn read_active_journal_links(
     r: &mut Reader<'_>,
     journal: &mut Journal,
     world: &WorldState,
@@ -273,6 +281,7 @@ fn read_active_carriage_links(
             .map_or(0, MarketStore::market_count);
         validate_freight_services(journal, currencies, nodes)?;
     }
+    journal.merchant_ownership = read_since(r, version, MERCHANT_OWNERSHIP_VERSION)?;
     Ok(())
 }
 
@@ -612,6 +621,15 @@ wire_struct!(OwnerChange {
     cash: usize,
     accruals: usize
 });
+wire_struct!(MerchantOwnerChange {
+    merchant: i32,
+    turn: i32,
+    previous: i32,
+    receiving: i32,
+    cash: usize,
+    accruals: usize,
+    goods: usize,
+});
 wire_struct!(Journal {
     records: Vec<Record>,
     goods: Vec<GoodsRecord>,
@@ -620,7 +638,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership);
 
 mod intermediation;
 use intermediation::{

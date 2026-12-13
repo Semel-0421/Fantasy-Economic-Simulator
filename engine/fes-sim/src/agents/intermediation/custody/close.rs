@@ -1,5 +1,7 @@
 use super::freight::{begin_return, return_legs, settle_escrow};
-use super::payment::{due_for_row, settle_claims, settle_debts};
+use super::payment::{
+    due_for_row, operating_cost_for_row, settle_claims, settle_debts, settle_operating_costs,
+};
 use super::DebtKind;
 use crate::agents::intermediation::{agency, SettlementStatus};
 use crate::agents::ContractTable;
@@ -18,13 +20,7 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
             (terms.agent_row == row && terms.closed_turn.is_none()).then_some(id)
         })
         .collect();
-    let transports: Vec<_> = table
-        .detailed_carriage
-        .iter()
-        .filter_map(|(&id, assignment)| {
-            is_closing_transport(table, id, assignment.row, row).then_some(id)
-        })
-        .collect();
+    let transports = closing_transports(table, row);
     if agencies.is_empty()
         && transports.is_empty()
         && !has_payable_debt(ctx, row)
@@ -47,8 +43,25 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
     settle_debts(ctx, &mut budget, row, DebtKind::Wage);
     settle_claims(ctx, &mut budget, row);
     settle_debts(ctx, &mut budget, row, DebtKind::Tax);
+    settle_operating_costs(ctx, &mut budget, row);
     budget.put_back(&mut ctx.world);
     returned && escrow_clear
+}
+
+/// Retry only physical returns while a mandatory release waits for the next opening.
+pub(crate) fn retry_returns(ctx: &mut SimContext, row: i32) {
+    let transports = closing_transports(ctx.world.get::<ContractTable>(), row);
+    return_transports(ctx, &transports);
+}
+
+fn closing_transports(table: &ContractTable, row: i32) -> Vec<i32> {
+    table
+        .detailed_carriage
+        .iter()
+        .filter_map(|(&id, assignment)| {
+            is_closing_transport(table, id, assignment.row, row).then_some(id)
+        })
+        .collect()
 }
 
 fn is_closing_transport(table: &ContractTable, id: i32, assigned_row: i32, failed: i32) -> bool {
@@ -75,6 +88,7 @@ fn has_payable_debt(ctx: &SimContext, row: i32) -> bool {
         || table.intermediation.debts.iter().any(|debt| {
             due_for_row(ctx, row, DebtKind::Wage, debt)
                 || due_for_row(ctx, row, DebtKind::Tax, debt)
+                || operating_cost_for_row(ctx, row, debt).is_some()
         })
 }
 

@@ -158,7 +158,7 @@ impl DetailedJob<'_> {
             .deadline_value = Some(value);
     }
 
-    pub(super) fn step_carriage(&mut self, row: usize) {
+    pub(super) fn step_carriage(&mut self, row: usize, may_depart: bool) {
         if self.s.destination[row] >= 0 {
             return;
         }
@@ -173,9 +173,10 @@ impl DetailedJob<'_> {
             }
         }
         // The next reached node remains the return location while its intake is full.
-        if ids
-            .iter()
-            .any(|&id| self.returning_agency(id) && self.original_held(id) > 0)
+        if !may_depart
+            || ids
+                .iter()
+                .any(|&id| self.returning_agency(id) && self.original_held(id) > 0)
         {
             return;
         }

@@ -199,6 +199,10 @@ impl WorldState {
         }) || state.employment.iter().any(|(&row, employment)| {
             !self.is_title_owner(Account::Merchant(row))
                 || !self.is_title_owner(Account::Group(employment.employer))
+        }) || table.dismissals.iter().any(|(&row, obligation)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || !self.is_title_owner(Account::Group(obligation.employer))
+                || (obligation.pending && !table.custody.pending_rows.contains_key(&row))
         }) || table
             .custody
             .pending_rows

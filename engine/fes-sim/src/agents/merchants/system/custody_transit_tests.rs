@@ -122,6 +122,9 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
     assert!(ctx.world.get::<AgentTable>().cash[row] <= 0);
 }
 
+#[path = "custody_transit_tests/employment_tests.rs"]
+mod employment_tests;
+
 #[path = "custody_transit_tests/insolvency_tests.rs"]
 mod insolvency;
 

@@ -1,7 +1,7 @@
 //! `agents.labor` (C# `LaborMarketSystem`, `Agents/LaborMarket.cs`): merchant groups pay wages
 //! from their cash above working capital; each quarter the employment rate follows real spending.
 use super::facilities::OWNER_NPC;
-use super::intermediation::hiring::{pay_weekly_wages_with, Conversion};
+use super::intermediation::hiring::{run_payroll, Conversion};
 use super::labor::LaborState;
 use super::merchants::{capital_start, AgentTable};
 use super::money_ledger::{merchant_settles_at, nation_wage_weights};
@@ -45,7 +45,7 @@ impl System for LaborMarketSystem {
         self.people.resize(purses.count(), 0);
         let config = &ctx.services.database.config;
         let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let paid = pay_weekly_wages_with(
+        let paid = run_payroll(
             &mut ctx.world,
             ctx.services.get::<NodeTable>(),
             config.labor_weekly_wage,
@@ -53,6 +53,7 @@ impl System for LaborMarketSystem {
                 budget: &mut budget,
                 fee_rate: config.exchange_fee,
             }),
+            Some(config.labor_forced_dismissal_weeks),
         );
         budget.put_back(&mut ctx.world);
         ctx.services.get_mut::<MerchantTripStats>().spent_wages += paid;

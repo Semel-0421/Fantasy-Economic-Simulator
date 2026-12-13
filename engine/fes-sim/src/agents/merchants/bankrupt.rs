@@ -32,6 +32,16 @@ pub struct MerchantBankrupt {
 pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
+    if ctx
+        .world
+        .get::<ContractTable>()
+        .dismissals
+        .get(&merchant)
+        .is_some_and(|obligation| obligation.pending)
+    {
+        custody::retry_returns(ctx, merchant);
+        return;
+    }
     let turn = ctx.turn();
     if ctx
         .world

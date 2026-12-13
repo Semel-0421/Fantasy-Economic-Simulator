@@ -96,6 +96,7 @@ config_fields! {
     labor_merchant_wage: Fx,
     labor_merchant_buffer: Fx,
     labor_weekly_wage: i64,
+    labor_forced_dismissal_weeks: i32,
     tax_household: Fx,
     tax_company: Fx,
     defense_share: Fx,

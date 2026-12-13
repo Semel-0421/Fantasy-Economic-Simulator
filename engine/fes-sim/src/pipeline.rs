@@ -123,8 +123,8 @@ impl TurnPipeline {
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         let mut times = Vec::with_capacity(self.systems.len() + 9);
-        begin_turn(ctx);
         ctx.events.begin_turn();
+        begin_turn(ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -157,8 +157,8 @@ impl TurnPipeline {
         ctx: &mut SimContext,
         observe: &mut dyn FnMut(&str, &SimContext) -> Result<(), SimError>,
     ) -> Result<(), SimError> {
-        begin_turn(ctx);
         ctx.events.begin_turn();
+        begin_turn(ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -175,8 +175,8 @@ impl TurnPipeline {
     }
 
     pub fn advance(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        begin_turn(ctx);
         ctx.events.begin_turn();
+        begin_turn(ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -191,10 +191,11 @@ impl TurnPipeline {
     }
 }
 
-fn begin_turn(ctx: &mut SimContext) {
+pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     crate::agents::intermediation::tax::prepare_company_tax_periods(ctx);
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
+    crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
@@ -207,14 +208,18 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     crate::agents::intermediation::agency::finish_week(ctx);
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let tax = settle_weekly_company_tax(
-            &mut ctx.world,
-            nodes,
-            &mut Conversion {
-                budget: &mut budget,
-                fee_rate: ctx.services.database.config.exchange_fee,
-            },
-        );
+        let mut conversion = Conversion {
+            budget: &mut budget,
+            fee_rate: ctx.services.database.config.exchange_fee,
+        };
+        let tax = settle_weekly_company_tax(&mut ctx.world, nodes, &mut conversion);
+        if tax.is_ok() {
+            crate::agents::intermediation::arrears::collect_operating_arrears(
+                &mut ctx.world,
+                nodes,
+                &mut conversion,
+            );
+        }
         budget.put_back(&mut ctx.world);
         tax?;
     }

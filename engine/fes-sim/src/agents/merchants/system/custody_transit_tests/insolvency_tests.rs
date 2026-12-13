@@ -70,6 +70,93 @@ fn aggregate_custody_retries_held_returns_after_reload() {
     assert_eq!(table.carriage_progress[&id].original_refunded, 100);
 }
 
+#[test]
+fn mandatory_release_waits_for_customer_title_and_reloads_the_latch() {
+    use crate::agents::intermediation::{hiring::payroll_employer, opening_employment, Dismissal};
+    use crate::world::node_currency;
+
+    for mode in [SimDetail::Detailed, SimDetail::Aggregate] {
+        let mut rig = DispatchRig::new();
+        rig.sim
+            .context_mut()
+            .services
+            .get_mut::<LodState>()
+            .detail
+            .fill(mode as u8);
+        rig.sim
+            .context_mut()
+            .services
+            .get_mut::<RouteHazards>()
+            .base_danger
+            .fill(0);
+        let id = rig.sign(0, 10, 100);
+        if mode == SimDetail::Aggregate {
+            rig.run(0);
+        }
+        let (row, owner, good) = (rig.row, rig.carrier, rig.destinations[0].1);
+        block_returns(&mut rig, good);
+        let ctx = rig.sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = 26;
+        ctx.world.journal.clear();
+        let currency = node_currency(ctx.services.get::<NodeTable>(), rig.origin);
+        let table = ctx.world.get_mut::<ContractTable>();
+        table.dismissals.insert(
+            row,
+            Dismissal {
+                employer: owner,
+                weeks: 14,
+                reserve_only_weeks: 0,
+                last_week: 25,
+                trigger: Some(20),
+                pending: false,
+            },
+        );
+        table.intermediation.debts.push(Debt {
+            debtor: Account::Group(owner),
+            creditor: Account::Households(rig.origin),
+            currency,
+            kind: DebtKind::Wage,
+            accrual_turn: 25,
+            row: Some(row),
+            outstanding: 3,
+        });
+        crate::pipeline::begin_turn(ctx).unwrap();
+        assert_eq!(opening_employment(ctx).forced_releases, 0);
+        assert_eq!(opening_employment(ctx).insolvent_pending, 1);
+        assert_eq!(payroll_employer(&ctx.world, row), Some(owner));
+        assert!(ctx.world.get::<ContractTable>().dismissals[&row].pending);
+
+        rig.restore();
+        let ctx = rig.sim.context_mut();
+        assert!(ctx.world.get::<ContractTable>().dismissals[&row].pending);
+        ctx.world.get_mut::<SimClock>().turn = 27;
+        ctx.world.journal.clear();
+        let market = ctx.world.get_mut::<MarketStore>();
+        let cell = market.try_find_cell(rig.origin as usize, good).unwrap();
+        assert_eq!(
+            market.withdraw_owned(cell, Account::Households(rig.origin), 10),
+            10
+        );
+        go_bankrupt(ctx, row as usize);
+        let table = ctx.world.get::<ContractTable>();
+        assert_eq!(table.custody.returns[&id].original_returned, 10);
+        assert!(table.dismissals[&row].pending);
+        assert_eq!(payroll_employer(&ctx.world, row), Some(owner));
+
+        ctx.world.get_mut::<SimClock>().turn = 39;
+        ctx.world.journal.clear();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        assert_eq!(opening_employment(ctx).forced_releases, 1);
+        assert_eq!(opening_employment(ctx).insolvent_pending, 0);
+        assert_eq!(payroll_employer(&ctx.world, row), None);
+        let table = ctx.world.get::<ContractTable>();
+        assert!(!table.dismissals.contains_key(&row));
+        assert!(table.intermediation.debts.iter().any(|d| {
+            d.kind == DebtKind::Wage && d.debtor == Account::Group(owner) && d.outstanding == 3
+        }));
+    }
+}
+
 fn block_returns(rig: &mut DispatchRig, good: i32) {
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[rig.row as usize] = -10_000;

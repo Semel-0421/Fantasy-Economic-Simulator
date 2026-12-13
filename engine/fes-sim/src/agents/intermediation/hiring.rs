@@ -1,5 +1,7 @@
 //! Weekly group payroll, including claims retained after a row leaves employment.
-use super::{carriage, Debt, DebtKind, SettlementStatus};
+pub mod lifecycle;
+mod valuation;
+use super::{carriage, Debt, DebtKind, Dismissal, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
@@ -11,6 +13,7 @@ use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::Fx;
+use std::collections::BTreeMap;
 
 /// The turn's shared conversion budget and the configured exchange fee fraction.
 pub(crate) struct Conversion<'a> {
@@ -343,11 +346,22 @@ pub(crate) fn pay_weekly_wages(world: &mut WorldState, nodes: &NodeTable, weekly
 
 /// Accrue current obligations once per week and settle prior claims before new wages. With the
 /// turn's budget, a group pays wages in another currency by conversion first.
+#[cfg(test)]
 pub(crate) fn pay_weekly_wages_with(
     world: &mut WorldState,
     nodes: &NodeTable,
     weekly_wage: i64,
+    conversion: Option<&mut Conversion>,
+) -> i64 {
+    run_payroll(world, nodes, weekly_wage, conversion, None)
+}
+
+pub(crate) fn run_payroll(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    weekly_wage: i64,
     mut conversion: Option<&mut Conversion>,
+    dismissal_weeks: Option<i32>,
 ) -> i64 {
     let turn = world.get::<SimClock>().turn;
     if weekly_wage <= 0
@@ -373,11 +387,15 @@ pub(crate) fn pay_weekly_wages_with(
         .collect();
     order.sort();
     let mut paid = 0;
+    let mut missed = BTreeMap::new();
     for (_, _, _, index) in order {
         let debt = &mut debts[index];
+        let reserve_only = dismissal_weeks.is_some()
+            && payable_without_reserve_limit(world, nodes, conversion.as_deref(), debt);
         let payment = pay(world, nodes, conversion.as_deref_mut(), debt);
         debt.outstanding -= payment;
         paid += payment;
+        observe_missed(world, debt, reserve_only, &mut missed);
     }
     if weekly_wage > 0 {
         let count = world.get::<AgentTable>().count();
@@ -395,11 +413,14 @@ pub(crate) fn pay_weekly_wages_with(
                 row: Some(row as i32),
                 outstanding: weekly_wage,
             };
+            let reserve_only = dismissal_weeks.is_some()
+                && payable_without_reserve_limit(world, nodes, conversion.as_deref(), &debt);
             let payment = pay_current_carriage_wage(world, nodes, conversion.as_deref_mut(), &debt)
                 .unwrap_or_else(|| pay(world, nodes, conversion.as_deref_mut(), &debt));
             paid += payment;
             debt.outstanding -= payment;
             if debt.outstanding > 0 {
+                observe_missed(world, &debt, reserve_only, &mut missed);
                 let payee = debt.creditor.canonical(world);
                 world.journal.accrue(Accrual {
                     week: turn,
@@ -414,7 +435,113 @@ pub(crate) fn pay_weekly_wages_with(
     }
     debts.retain(|debt| debt.outstanding > 0);
     world.get_mut::<ContractTable>().intermediation.debts = debts;
+    if let Some(threshold) = dismissal_weeks {
+        update_dismissals(world, turn, threshold, missed);
+    }
     paid
+}
+
+fn payable_without_reserve_limit(
+    world: &WorldState,
+    nodes: &NodeTable,
+    conversion: Option<&Conversion>,
+    debt: &Debt,
+) -> bool {
+    let (Some(conversion), Account::Group(group), Account::Households(node)) =
+        (conversion, debt.debtor, debt.creditor)
+    else {
+        return false;
+    };
+    let groups = world.get::<GroupTable>();
+    let currency = node_currency(nodes, groups.node[group as usize]);
+    let pair = (currency, debt.currency);
+    if currency == debt.currency
+        || node_currency(nodes, world.household_account_node(node)) != debt.currency
+    {
+        return false;
+    }
+    let rate = world
+        .get::<CurrencyState>()
+        .rate(currency as usize, debt.currency as usize);
+    let agents = world.get::<AgentTable>();
+    let mut source_cash = groups.cash[group as usize].max(0);
+    let mut local_cash = 0i64;
+    for row in 0..agents.count() {
+        if payroll_employer(world, row as i32) != Some(group) {
+            continue;
+        }
+        let current = node_currency(nodes, agents.home[row]);
+        if current == currency {
+            source_cash = source_cash.saturating_add(agents.cash[row].max(0));
+        } else if current == debt.currency {
+            local_cash = local_cash.saturating_add(agents.cash[row].max(0));
+        }
+    }
+    let due = debt.outstanding.saturating_sub(local_cash);
+    let principal = source_to_cover(due, rate);
+    due > 0
+        && rate > Fx::ZERO
+        && principal > conversion.budget.source_limit(pair, rate)
+        && principal.saturating_add(conversion.fee_rate.mul_int(principal)) <= source_cash
+}
+
+fn observe_missed(
+    world: &WorldState,
+    debt: &Debt,
+    reserve_only: bool,
+    missed: &mut BTreeMap<i32, (i32, bool)>,
+) {
+    if debt.outstanding > 0 {
+        if let (Some(row), Account::Group(group)) = (debt.row, debt.debtor) {
+            if payroll_employer(world, row) == Some(group) {
+                missed
+                    .entry(row)
+                    .and_modify(|(_, blocked)| *blocked &= reserve_only)
+                    .or_insert((group, reserve_only));
+            }
+        }
+    }
+}
+
+fn update_dismissals(
+    world: &mut WorldState,
+    turn: i32,
+    threshold: i32,
+    missed: BTreeMap<i32, (i32, bool)>,
+) {
+    let dismissals = &mut world.get_mut::<ContractTable>().dismissals;
+    dismissals.retain(|row, state| {
+        if missed.contains_key(row) {
+            return true;
+        }
+        if state.trigger.is_some() {
+            state.weeks = 0;
+            state.reserve_only_weeks = 0;
+            state.last_week = turn;
+            return true;
+        }
+        false
+    });
+    for (row, (employer, reserve_only)) in missed {
+        let initial = Dismissal {
+            employer,
+            weeks: 0,
+            last_week: turn - 1,
+            reserve_only_weeks: 0,
+            trigger: None,
+            pending: false,
+        };
+        let state = dismissals.entry(row).or_insert_with(|| initial.clone());
+        if state.employer != employer || state.last_week + 1 != turn {
+            *state = initial;
+        }
+        state.weeks = state.weeks.saturating_add(1);
+        state.reserve_only_weeks += i32::from(reserve_only);
+        state.last_week = turn;
+        if state.weeks > threshold {
+            state.trigger.get_or_insert(turn);
+        }
+    }
 }
 
 #[cfg(test)]

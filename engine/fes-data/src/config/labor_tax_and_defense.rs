@@ -21,6 +21,15 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     if c.labor_weekly_wage < 0 {
         return Err(bad("config.csv: labor.weekly_wage must be >= 0."));
     }
+    c.labor_forced_dismissal_weeks = r.int(
+        "labor.forced_dismissal_weeks",
+        c.labor_forced_dismissal_weeks,
+    )?;
+    if c.labor_forced_dismissal_weeks < 1 {
+        return Err(bad(
+            "config.csv: labor.forced_dismissal_weeks must be >= 1.",
+        ));
+    }
     c.tax_household = r.permille("tax.household_permille", c.tax_household)?;
     c.tax_company = r.permille("tax.company_permille", c.tax_company)?;
     c.defense_share = r.permille("state.defense_permille", c.defense_share)?;

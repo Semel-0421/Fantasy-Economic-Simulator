@@ -164,6 +164,17 @@ pub(super) struct OwnerChange {
     pub accruals: usize,
 }
 
+/// First posting index for the receiving group in each lane.
+pub(super) struct MerchantOwnerChange {
+    pub merchant: i32,
+    pub turn: i32,
+    pub previous: i32,
+    pub receiving: i32,
+    pub cash: usize,
+    pub accruals: usize,
+    pub goods: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerSaleCost {
     pub units: i64,
@@ -190,10 +201,29 @@ pub struct Journal {
     pub(super) foreign_household_sales: BTreeMap<usize, ForeignHouseholdSale>,
     pub(super) rate_spans: Vec<RateSpan>,
     pub(super) ownership: Vec<OwnerChange>,
+    pub(super) merchant_ownership: Vec<MerchantOwnerChange>,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
 }
 
 impl Journal {
+    pub(crate) fn note_merchant_owner(
+        &mut self,
+        merchant: i32,
+        turn: i32,
+        previous: i32,
+        receiving: i32,
+    ) {
+        self.merchant_ownership.push(MerchantOwnerChange {
+            merchant,
+            turn,
+            previous,
+            receiving,
+            cash: self.records.len(),
+            accruals: self.accruals.len(),
+            goods: self.goods.len(),
+        });
+    }
+
     /// Keys index the actual goods postings in this journal, including on an archived quarter.
     pub fn player_sale_costs(&self) -> &BTreeMap<usize, Vec<PlayerSaleCost>> {
         &self.player_sale_costs
@@ -297,10 +327,9 @@ impl Journal {
     pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
         let mut shortfalls = BTreeMap::<Account, i64>::new();
         for entry in &self.accruals {
-            if entry.week == turn
-                && matches!(entry.kind, TransferKind::Wage | TransferKind::Upkeep)
-                && entry.amount > 0
-            {
+            let wage = entry.kind == TransferKind::Wage
+                || entry.kind == TransferKind::Upkeep && !matches!(entry.payer, Account::Group(_));
+            if entry.week == turn && wage && entry.amount > 0 {
                 let total = shortfalls.entry(entry.payer).or_default();
                 *total = total.saturating_add(entry.amount);
             }
@@ -471,7 +500,11 @@ impl Journal {
                 .map(|(index, currency)| (goods_offset + index, currency)),
         );
         // Buffered jobs run at a fixed ownership and exchange-rate boundary.
-        debug_assert!(other.ownership.is_empty() && other.rate_spans.is_empty());
+        debug_assert!(
+            other.ownership.is_empty()
+                && other.merchant_ownership.is_empty()
+                && other.rate_spans.is_empty()
+        );
     }
 
     pub(crate) fn record_goods(&mut self, record: GoodsRecord) {
@@ -540,6 +573,7 @@ impl Journal {
         self.foreign_household_sales.clear();
         self.rate_spans.clear();
         self.ownership.clear();
+        self.merchant_ownership.clear();
         self.goods_currencies.clear();
     }
 

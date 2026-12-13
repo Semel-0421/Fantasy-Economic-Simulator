@@ -83,6 +83,9 @@ pub(super) fn group_payer(ctx: &SimContext, row: i32) -> Option<Account> {
 }
 
 pub(super) fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Debt) -> bool {
+    if kind == DebtKind::Tax && debt.kind == DebtKind::SeveranceTax {
+        return debt.debtor == Account::Merchant(row);
+    }
     if debt.kind != kind {
         return false;
     }
@@ -121,6 +124,16 @@ pub(super) fn settle_debts(
                 TransferKind::WeeklyWage,
                 FeePayer::Payer,
             )
+        } else if debt.kind == DebtKind::SeveranceTax {
+            let fee_rate = ctx.services.database.config.exchange_fee;
+            let nodes = ctx.services.get::<NodeTable>();
+            let mut conversion = super::super::hiring::Conversion { budget, fee_rate };
+            crate::agents::income_tax::pay_severance_tax_arrears(
+                &mut ctx.world,
+                nodes,
+                &mut conversion,
+                debt,
+            )
         } else {
             let first = ctx.world.journal.records().len();
             let paid = pay_from_estate(
@@ -135,6 +148,39 @@ pub(super) fn settle_debts(
             paid
         };
         debt.outstanding -= paid;
+    }
+    debts.retain(|debt| debt.outstanding > 0);
+    ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
+}
+
+pub(super) fn operating_cost_for_row(
+    ctx: &SimContext,
+    row: i32,
+    debt: &Debt,
+) -> Option<TransferKind> {
+    let kind = super::super::arrears::operating_cost_kind(debt.kind)?;
+    let employer = super::super::hiring::payroll_employer(&ctx.world, row).map(Account::Group);
+    (debt.row == Some(row) && employer == Some(debt.debtor)).then_some(kind)
+}
+
+/// R-38 reimburses the accrued operating claims after the four senior ranks.
+pub(super) fn settle_operating_costs(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i32) {
+    let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
+    let mut selected: Vec<_> = debts
+        .iter_mut()
+        .filter_map(|debt| Some((operating_cost_for_row(ctx, row, debt)?, debt)))
+        .collect();
+    selected.sort_by_key(|(_, debt)| debt.accrual_turn);
+    for (kind, debt) in selected {
+        let first = ctx.world.journal.records().len();
+        debt.outstanding -= pay_from_estate(ctx, budget, row, debt, kind, FeePayer::Payer);
+        let end = ctx.world.journal.records().len();
+        for index in first..end {
+            if ctx.world.journal.records()[index].kind == kind {
+                // These payments reconcile existing accrued expense principal.
+                super::super::tax_books::mark_capitalized(&mut ctx.world, index..index + 1);
+            }
+        }
     }
     debts.retain(|debt| debt.outstanding > 0);
     ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;

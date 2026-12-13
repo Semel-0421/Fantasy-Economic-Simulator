@@ -9,7 +9,12 @@ mod state;
 pub mod tax;
 pub mod tax_books;
 
+pub use arrears::write_off_operating_arrears;
 pub use hiring::fund_group_cash;
+pub use hiring::lifecycle::{
+    opening_employment, queue_quarter_hire, queue_quarter_release, DatedHireLoad, HireRequest,
+    OpeningEmployment,
+};
 pub use state::*;
 
 use crate::agents::{AgentTable, ContractTable, GroupTable};
@@ -19,12 +24,11 @@ use crate::{SimError, WorldState};
 /// Change the working account's owner before the first posting of the new quarter.
 pub fn set_member_group(world: &mut WorldState, row: i32, group: i32) -> Result<(), SimError> {
     let turn = world.get::<SimClock>().turn;
-    if turn % WEEKS_PER_QUARTER != 0
-        || world
-            .journal
-            .records()
-            .last()
-            .is_some_and(|record| record.turn >= turn)
+    if world
+        .journal
+        .records()
+        .last()
+        .is_some_and(|record| record.turn >= turn)
         || world
             .journal
             .accruals()
@@ -40,6 +44,21 @@ pub fn set_member_group(world: &mut WorldState, row: i32, group: i32) -> Result<
             "membership changes precede quarterly postings".into(),
         ));
     }
+    set_opening_member_group(world, row, group)
+}
+
+/// Change ownership after the old owner's settlement in the opening transaction.
+pub(crate) fn set_opening_member_group(
+    world: &mut WorldState,
+    row: i32,
+    group: i32,
+) -> Result<(), SimError> {
+    let turn = world.get::<SimClock>().turn;
+    if turn < 0 || turn % WEEKS_PER_QUARTER != 0 {
+        return Err(SimError::Invalid(
+            "membership changes precede quarterly postings".into(),
+        ));
+    }
     if group < 0 || group as usize >= world.get::<GroupTable>().count() {
         return Err(SimError::Invalid("invalid receiving group".into()));
     }
@@ -50,6 +69,9 @@ pub fn set_member_group(world: &mut WorldState, row: i32, group: i32) -> Result<
         .ok_or_else(|| SimError::Invalid("invalid member row".into()))?;
     if *previous != group {
         let previous_group = std::mem::replace(previous, group);
+        world
+            .journal
+            .note_merchant_owner(row, turn, previous_group, group);
         world
             .get_mut::<ContractTable>()
             .intermediation

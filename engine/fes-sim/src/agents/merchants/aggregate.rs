@@ -68,6 +68,7 @@ impl Pool {
         self.carriers.resize_with(nodes, Vec::new);
         let agents = ctx.world.get::<AgentTable>();
         let contracts = ctx.world.get::<ContractTable>();
+        let employment = &contracts.intermediation.employment;
         let commitments =
             aggregate_commitments(contracts, &ctx.world.get::<MarketStore>().good_weight);
         let detail = &ctx.services.get::<LodState>().detail;
@@ -80,14 +81,13 @@ impl Pool {
                 || agents.destination[a] >= 0
                 || agents.mode[a] != MODE_AUTOMATED
                 || contracts.custody.pending_rows.contains_key(&(a as i32))
+                || employment.contains_key(&(a as i32))
             {
                 continue;
             }
-            let (n, t, v) = (
-                n as usize,
-                usize::from(agents.trait_id[a]),
-                usize::from(agents.vehicle[a]),
-            );
+            let n = n as usize;
+            let t = usize::from(agents.trait_id[a]);
+            let v = usize::from(agents.vehicle[a]);
             let base = Fx::mul_int_raw(
                 max_weight[usize::from(agents.scale[a])],
                 traits.capacity_raw[t],

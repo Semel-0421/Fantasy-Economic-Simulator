@@ -3,22 +3,26 @@
 //! money is split between the nobles and the state (DEC-076, DEC-107).
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
-use super::intermediation::tax::quarterly_taxpayer;
+use super::intermediation::hiring::{pay_from_unit, Conversion};
+use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
+use super::intermediation::{Debt, DebtKind};
 use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
-use super::money_ledger::{merchant_settles_at, transfer_to_nation_households};
+use super::money_ledger::{merchant_settles_at, state_account, transfer_to_nation_households};
 use super::nobles::collect_tax;
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
+use super::ContractTable;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
 
@@ -204,6 +208,79 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
     );
     if matches!(actor, Account::Merchant(_)) {
         ctx.services.get_mut::<MerchantTripStats>().spent_tax += paid;
+    }
+    paid
+}
+
+/// Assess a V40 award in the annual row's currency and keep any unpaid principal with
+/// the original treasury. Open the next annual window on the after-payment cash.
+pub(crate) fn assess_severance_tax(ctx: &mut SimContext, row: i32, award: TaxAmount) {
+    let debtor = Account::Merchant(row);
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let agents = ctx.world.get::<AgentTable>();
+    let index = row as usize;
+    let home = agents.home[index];
+    let node = merchant_settles_at(nodes, agents.node[index], home);
+    let due = annual_severance_due(award, ctx.services.database.config.tax_company);
+    let mut debt = Debt {
+        debtor,
+        creditor: state_account(nodes, banks, node),
+        currency: node_currency(nodes, home),
+        kind: DebtKind::SeveranceTax,
+        accrual_turn: ctx.turn(),
+        row: Some(row),
+        outstanding: due,
+    };
+    let paid = pay_from_unit(&mut ctx.world, nodes, None, &debt, TransferKind::Tax);
+    debt.outstanding -= paid;
+    if debt.outstanding > 0 {
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(debt);
+    }
+    with_books(&mut ctx.world, |books, facilities, agents, board| {
+        books.ensure_rows(facilities, agents);
+        if !books.opened {
+            books.open_books(facilities, agents, board);
+        }
+        books.merchant_start[index] = agents.cash[index];
+    });
+}
+
+fn annual_severance_due(award: TaxAmount, rate: Fx) -> i64 {
+    // With fractional book values round once, using annual tax's half-away arithmetic.
+    let scale = i128::from(Fx::ONE_RAW).pow(2);
+    let rate = i128::from(rate.raw());
+    let raw = award.raw().max(0);
+    let due = raw / scale * rate + (raw % scale * rate + scale / 2) / scale;
+    i64::try_from(due).expect("annual severance assessment fits whole treasury coins")
+}
+
+/// A later payment is principal only. Neutralize its actual row-currency debit in
+/// the annual cash window so the income used to fund it remains taxable.
+pub(crate) fn pay_severance_tax_arrears(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+) -> i64 {
+    let Account::Merchant(row) = debt.debtor else {
+        return 0;
+    };
+    let first = world.journal.records().len();
+    let paid = pay_from_unit(world, nodes, Some(conversion), debt, TransferKind::Tax);
+    if paid > 0 {
+        let debit: i64 = world.journal.records()[first..]
+            .iter()
+            .filter(|record| record.payer == debt.debtor && record.kind == TransferKind::Tax)
+            .map(|record| record.amount)
+            .sum();
+        world
+            .get_mut::<IncomeTaxState>()
+            .move_merchant_capital(row as usize, -debit);
     }
     paid
 }

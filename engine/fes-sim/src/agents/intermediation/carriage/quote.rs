@@ -97,6 +97,25 @@ impl CarriageQuote {
         self.currency
     }
 
+    pub(crate) fn covers(
+        &self,
+        load: CarriageLoad,
+        currency: i32,
+        opening: i32,
+        departure: i32,
+    ) -> bool {
+        self.currency == currency
+            && self.issued == opening
+            && self
+                .deadline
+                .saturating_add(departure.saturating_sub(opening))
+                <= load.latest_deadline
+            && CarriageLoad {
+                latest_deadline: load.latest_deadline,
+                ..self.load
+            } == load
+    }
+
     /// Commit the same terms and row. Recheck the current cash, title, licence,
     /// accepted intake and capacity before creating the escrow.
     pub fn accept(self, ctx: &mut SimContext) -> Result<i32, SimError> {
@@ -370,6 +389,10 @@ fn route_tolls(
             Some(cost + fee)
         })
         .sum()
+}
+
+pub(crate) fn hire_row_upkeep(ctx: &SimContext, row: usize) -> i64 {
+    VehicleCosts::new(ctx, row).upkeep
 }
 
 struct VehicleCosts {

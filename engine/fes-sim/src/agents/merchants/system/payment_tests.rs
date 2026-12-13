@@ -4,7 +4,7 @@ use super::*;
 use crate::agents::cargo::CargoLot;
 use crate::agents::intermediation::arrears::collect_toll_arrears;
 use crate::agents::intermediation::hiring::Conversion;
-use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::intermediation::{Debt, DebtKind, Employment};
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::stats::{Account, TransferKind};
@@ -254,6 +254,94 @@ fn depart(rig: &mut Rig, trip: &TollTrip) -> Account {
         job.depart(a, job.s.node[a], route);
         treasury
     })
+}
+
+#[test]
+fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_fee() {
+    let mut rig = Rig::new();
+    let trip = prepare_toll_trip(&mut rig);
+    let row = rig.group;
+    let ctx = rig.sim.context_mut();
+    let config = &mut Arc::make_mut(&mut ctx.services.database).config;
+    config.merchant_upkeep.fill(10);
+    config.merchant_traits_enabled = false;
+    config.merchant_vehicle_cost.fill(Fx::ONE);
+    rig.system.statics = Some(Statics::new(ctx));
+    ctx.services.get_mut::<RouteTable>().base_fee[trip.route as usize] = 7;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let home = agents.home[row];
+    agents.cash[row] = 1;
+    agents.negative_cash_weeks[row] = 5;
+    let group = ctx.world.get_mut::<GroupTable>().add(0, home, -1, 3, false);
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .employment
+        .insert(
+            row as i32,
+            Employment {
+                employer: group,
+                pre_hire_group: None,
+            },
+        );
+    ctx.world.get_mut::<BankState>().international_reserve[trip.to as usize] = 4;
+
+    let (local, origin) = rig.with_job(CART, None, false, |job, a| {
+        let origin = job.household(home);
+        let local = job.household(trip.destination);
+        job.s.node[a] = trip.destination;
+        job.pay_upkeep(a);
+        assert_eq!(job.s.negative_weeks[a], 0);
+        assert_eq!(job.s.cash[a], 0);
+        assert_eq!(job.s.group_cash[group as usize], 0);
+        job.s.node[a] = home;
+        job.depart(a, home, trip.route);
+        (local, origin)
+    });
+    let world = rig.sim.world();
+    let debtor = Account::Group(group);
+    let close = world.get::<ContractTable>();
+    let debts = &close.intermediation.debts;
+    assert_eq!(
+        debts,
+        &[
+            Debt {
+                debtor,
+                creditor: local,
+                currency: trip.to,
+                kind: DebtKind::EmployerUpkeep,
+                accrual_turn: rig.sim.context().turn(),
+                row: Some(row as i32),
+                outstanding: 6,
+            },
+            Debt {
+                debtor,
+                creditor: origin,
+                currency: trip.from,
+                kind: DebtKind::EmployerRouteFee,
+                accrual_turn: rig.sim.context().turn(),
+                row: Some(row as i32),
+                outstanding: 7,
+            },
+        ]
+    );
+    assert!(world.journal.records().iter().any(|record| {
+        record.kind == TransferKind::InternalFunding && record.payer == debtor && record.amount == 3
+    }));
+    assert!(world.journal.records().iter().any(|record| {
+        record.kind == TransferKind::Upkeep && record.payee == local && record.amount == 4
+    }));
+    let ctx = rig.sim.context();
+    let restored = Simulation::load(
+        (*ctx.services.database).clone(),
+        (*ctx.services.map).clone(),
+        &rig.sim.save(),
+    )
+    .unwrap();
+    assert_eq!(
+        &restored.world().get::<ContractTable>().intermediation.debts,
+        debts
+    );
 }
 
 #[test]

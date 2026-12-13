@@ -130,6 +130,7 @@ fn step_files_parse() {
         assert_eq!(step.turn, t);
         assert!(!step.save.is_empty());
         let labels: Vec<&str> = step.records.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels.first(), Some(&"opening"), "turn {t}");
         assert_eq!(labels.last(), Some(&"clock"), "turn {t}");
         assert!(
             labels.iter().any(|l| l.starts_with("system:")),
@@ -143,9 +144,23 @@ fn step_files_parse() {
         let clock = step.records.last().unwrap();
         assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
         assert_eq!(clock.world_hash, recorded_hash(t + 1), "turn {t}");
-        // Every registered system, nine phase dispatches and the clock.
-        assert_eq!(step.records.len(), systems + 9 + 1, "turn {t}");
+        // Every registered system, nine phase dispatches, the opening and the clock.
+        assert_eq!(step.records.len(), systems + 9 + 2, "turn {t}");
     }
+}
+
+#[test]
+fn replay_accepts_a_legacy_step_without_an_opening_record() {
+    let (db, map) = definitions();
+    let mut step = StepFile::read(&step_path(1)).unwrap();
+    let opening = step.records.remove(0);
+    assert_eq!(opening.label, "opening");
+    assert!(opening.sections.is_empty());
+
+    let legacy = StepFile::parse(&step.encode()).unwrap();
+    assert_eq!(legacy.records[0].label, "system:core.commands");
+    let report = fes_sim::replay::replay_turn(&legacy, &db, &map, &["core.commands"]).unwrap();
+    assert_eq!(report.first_difference(), None);
 }
 
 #[test]

@@ -318,6 +318,7 @@ impl Rig {
             agency,
             self.owner,
             self.own_vehicle,
+            None,
         )
         .unwrap();
         (agency, carriage)

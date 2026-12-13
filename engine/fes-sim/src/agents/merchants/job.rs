@@ -257,8 +257,12 @@ impl DetailedJob<'_> {
     /// C# `Execute`.
     pub fn execute(&mut self) {
         self.reset_scratch();
+        let facility_rows = self.step_facility_shipments();
         let aggregate_rows = self.step_aggregate_carriage();
         for a in 0..self.s.node.len() {
+            if facility_rows.contains(&a) {
+                continue;
+            }
             if self.x.insolvent.binary_search(&(a as i32)).is_ok() {
                 self.finish_insolvent_trip(a);
             } else if !aggregate_rows.contains(&a) && self.is_stepped(a) {
@@ -310,7 +314,7 @@ impl DetailedJob<'_> {
         self.g.mode[a] == MODE_AUTOMATED
     }
 
-    fn is_detailed(&self, row: usize) -> bool {
+    pub(super) fn is_detailed(&self, row: usize) -> bool {
         let detailed = SimDetail::Detailed as u8;
         self.p.detail[u(self.s.node[row])] == detailed
             || self.p.detail[u(self.g.home[row])] == detailed
@@ -421,7 +425,7 @@ impl DetailedJob<'_> {
         self.x.rows[at] = r;
     }
 
-    fn arrive(&mut self, a: usize) -> Option<i32> {
+    pub(super) fn arrive(&mut self, a: usize) -> Option<i32> {
         let (node, scheduled) = (self.s.destination[a], self.s.arrival_turn[a]);
         if node < 0 || self.r.turn < scheduled {
             return None;
@@ -436,7 +440,7 @@ impl DetailedJob<'_> {
         self.unload_own_group_cargo(a).then_some(scheduled)
     }
 
-    fn hold_arrival(&mut self, row: usize, scheduled: i32) {
+    pub(super) fn hold_arrival(&mut self, row: usize, scheduled: i32) {
         // Keep the reached node fixed and the completed trip pending until the shelf fits.
         self.s.destination[row] = self.s.node[row];
         self.s.arrival_turn[row] = scheduled;

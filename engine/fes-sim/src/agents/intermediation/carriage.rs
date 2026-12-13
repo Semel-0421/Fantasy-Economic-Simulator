@@ -10,9 +10,14 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub mod dispatch;
+mod facility_direct;
+mod market_load;
 mod quote;
 pub mod settlement;
 pub mod utilisation;
+pub(crate) use facility_direct::{
+    direct_facility_room, dispatch_facility_direct, facility_vehicle_room,
+};
 pub use quote::*;
 
 pub(crate) fn route_fee(

@@ -426,6 +426,59 @@ impl MarketStore {
             })
     }
 
+    /// Select this ordinary lot only, preserving its sequence and allocating its original basis.
+    pub(crate) fn quote_named_lot(
+        &self,
+        cell: usize,
+        owner: Account,
+        sequence: u64,
+        units: i32,
+    ) -> Option<LotFill> {
+        let lot = self.lots.lot(cell, sequence)?;
+        let available = lot.units - self.lots.held_units(cell, sequence);
+        let units = units.min(available);
+        (lot.owner == owner && lot.agency.is_none() && units > 0).then(|| lot.allocate(units))
+    }
+
+    pub(crate) fn withdraw_named_lot(&mut self, cell: usize, fill: LotFill) -> bool {
+        self.quote_named_lot(cell, fill.owner, fill.sequence, fill.units) == Some(fill)
+            && self.lots.consume(cell, &[fill])
+    }
+
+    /// Space remaining once the paid units have left the shelf under their original title.
+    pub(super) fn replacement_room(&self, cell: usize, released: i32) -> i32 {
+        let sequence_room = (u64::MAX - self.lots.next_sequence).min(i32::MAX as u64) as i32;
+        let remaining = (self.lots.physical_units(cell) - released.max(0)).max(0);
+        sequence_room.min(i32::MAX - remaining)
+    }
+
+    /// Retitle paid goods on the shelf without counting new production or retail consumption.
+    pub(crate) fn replace_named_lot(
+        &mut self,
+        cell: usize,
+        fill: LotFill,
+        buyer: Account,
+        basis: InventoryBasis,
+        currency: i32,
+    ) -> bool {
+        let Some(&price) = self.price.get(cell) else {
+            return false;
+        };
+        if price < 0
+            || fill.units > self.replacement_room(cell, fill.units)
+            || owner_key(buyer).is_none()
+            || !basis.is_valid()
+            || currency < 0
+            || !self.withdraw_named_lot(cell, fill)
+        {
+            return false;
+        }
+        assert!(self
+            .lots
+            .deposit(cell, buyer, fill.units, price, Some(basis), Some(currency)));
+        true
+    }
+
     /// Reduce a quote using its original lot's basis, even when some stock is on hold.
     pub(crate) fn clip_fill(&self, cell: usize, fill: LotFill, units: i32) -> LotFill {
         if units == fill.units {

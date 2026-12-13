@@ -279,6 +279,42 @@ impl DetailedJob<'_> {
         }
         paid
     }
+
+    pub(in crate::agents::merchants) fn pay_facility_toll(
+        &mut self,
+        owner: Account,
+        destination: i32,
+        due: i64,
+    ) -> i64 {
+        let treasury = self.state_account(destination);
+        let from = self.carriage_currency(owner);
+        let here = self.p.continent[u(destination)];
+        let paid = self.carriage_payment_at(
+            (owner, treasury),
+            (from, here),
+            (due, here),
+            (TransferKind::ShipperToll, FeePayer::Payer),
+            &[],
+        );
+        if paid < due {
+            self.unpaid(
+                owner,
+                treasury,
+                source_to_cover(due - paid, self.rate(from, here)),
+                TransferKind::ShipperToll,
+            );
+            self.s.job_debts.push(Debt {
+                debtor: owner,
+                creditor: treasury,
+                currency: here,
+                kind: DebtKind::Toll,
+                accrual_turn: self.r.turn,
+                row: None,
+                outstanding: due - paid,
+            });
+        }
+        paid
+    }
 }
 
 fn obligation_currency(fill: ExchangeFill, source: bool) -> i64 {

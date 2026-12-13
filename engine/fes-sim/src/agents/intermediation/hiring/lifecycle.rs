@@ -5,25 +5,26 @@ use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
-    direct_hire_cost, hire_row_upkeep, prefer_direct_hire, CarriageLoad, CarriageMode,
-    CarriageQuote,
+    direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
 use crate::agents::intermediation::tax::{quarterly_taxpayer, settle_severance, TaxAmount};
 use crate::agents::intermediation::{custody, set_opening_member_group, tax_books, Employment};
 use crate::agents::orders::MerchantTripStats;
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
+use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
-use crate::stats::{Account, TransferKind};
-use crate::world::{node_currency, NodeTable, RoadDistances};
+use crate::stats::{Account, Record, TransferKind};
+use crate::world::{node_currency, NodeTable, RoadDistances, StartMark};
 use crate::{SimContext, SimError};
 use fes_save::RawSection;
 use std::collections::BTreeSet;
 
-/// One load and its occupied interval. Trip costs exclude wages and weekly upkeep.
+/// One load and its occupied interval. Trip costs are in employer currency
+/// and exclude wages and weekly upkeep. An outside quote is in shipper currency.
 pub struct DatedHireLoad {
     pub load: CarriageLoad,
     pub departure: i32,
@@ -53,27 +54,46 @@ struct OpeningRequests {
     outcome: OpeningEmployment,
 }
 
-fn requests(ctx: &mut SimContext) -> Result<&mut OpeningRequests, SimError> {
-    if ctx.turn() % WEEKS_PER_QUARTER != 0
-        || ctx
+fn request_window_is_open(ctx: &SimContext, facility_opening: bool) -> bool {
+    let turn = ctx.turn();
+    if turn % WEEKS_PER_QUARTER != 0 {
+        return false;
+    }
+    let journal = &ctx.world.journal;
+    let placement_turn = facility_opening
+        && ctx
             .world
-            .journal
+            .try_get::<StartMark>()
+            .is_some_and(|mark| mark.turn == turn);
+    let has_postings = if placement_turn {
+        journal
+            .records()
+            .iter()
+            .any(|entry| entry.turn >= turn && !placement_transfer(entry, turn))
+            || journal.accruals().iter().any(|entry| entry.week >= turn)
+            || journal.goods().iter().any(|entry| entry.turn >= turn)
+    } else {
+        journal
             .records()
             .last()
-            .is_some_and(|r| r.turn >= ctx.turn())
-        || ctx
-            .world
-            .journal
-            .accruals()
-            .last()
-            .is_some_and(|r| r.week >= ctx.turn())
-        || ctx
-            .world
-            .journal
-            .goods()
-            .last()
-            .is_some_and(|r| r.turn >= ctx.turn())
-    {
+            .is_some_and(|entry| entry.turn >= turn)
+            || journal
+                .accruals()
+                .last()
+                .is_some_and(|entry| entry.week >= turn)
+            || journal
+                .goods()
+                .last()
+                .is_some_and(|entry| entry.turn >= turn)
+    };
+    !has_postings
+}
+
+fn requests(
+    ctx: &mut SimContext,
+    facility_opening: bool,
+) -> Result<&mut OpeningRequests, SimError> {
+    if !request_window_is_open(ctx, facility_opening) {
         return Err(SimError::Invalid(
             "employment requests must precede the quarter opening".into(),
         ));
@@ -84,16 +104,39 @@ fn requests(ctx: &mut SimContext) -> Result<&mut OpeningRequests, SimError> {
     Ok(ctx.services.get_mut::<OpeningRequests>())
 }
 
+fn placement_transfer(entry: &Record, turn: i32) -> bool {
+    entry.turn == turn
+        && entry.kind == TransferKind::Transfer
+        && matches!(
+            (entry.payer, entry.payee),
+            (Account::Households(_), Account::Player(_))
+                | (Account::Player(_), Account::Households(_))
+        )
+}
+
 /// Supply a new-quarter candidate immediately before running the opening transaction.
 /// The caller retains the schedule until the opening; this input is transient.
 pub fn queue_quarter_hire(ctx: &mut SimContext, request: HireRequest) -> Result<(), SimError> {
-    requests(ctx)?.hires.push(request);
+    requests(ctx, false)?.hires.push(request);
+    Ok(())
+}
+
+pub(crate) fn facility_hire_window_is_open(ctx: &SimContext) -> bool {
+    request_window_is_open(ctx, true)
+}
+
+/// R-48 allows only the initial placement transfers before an R-42 hire request.
+pub(crate) fn queue_facility_opening_hire(
+    ctx: &mut SimContext,
+    request: HireRequest,
+) -> Result<(), SimError> {
+    requests(ctx, true)?.hires.push(request);
     Ok(())
 }
 
 /// Supply an ordinary release for the next opening transaction on this turn.
 pub fn queue_quarter_release(ctx: &mut SimContext, row: i32) -> Result<(), SimError> {
-    requests(ctx)?.releases.push(row);
+    requests(ctx, false)?.releases.push(row);
     Ok(())
 }
 
@@ -381,22 +424,23 @@ fn eligible_hire(ctx: &SimContext, hire: &HireRequest) -> bool {
     let config = &ctx.services.database.config;
     let rates = ctx.world.get::<CurrencyState>();
     let home_currency = node_currency(nodes, agents.home[row]) as usize;
-    let convert = |coins| rates.convert(coins, home_currency, group_currency as usize);
+    let rate = i128::from(rates.rate(home_currency, group_currency as usize).raw());
+    let convert = |coins| TaxAmount::from_raw(i128::from(coins) * rate);
     let cost = direct_hire_cost(
         CarriageMode::for_row(ctx, hire.row).unwrap(),
-        TaxAmount::from_coins(convert(config.labor_weekly_wage)),
-        TaxAmount::from_coins(convert(hire_row_upkeep(ctx, row))),
+        convert(config.labor_weekly_wage),
+        convert(hire_row_upkeep(ctx, row)),
         schedule.weeks,
         TaxAmount::from_raw(schedule.cost),
     );
-    schedule.outside.len() < hire.loads.len()
-        || prefer_direct_hire(cost, &schedule.outside, group_currency)
+    schedule.quotes < hire.loads.len() || cost.raw() <= schedule.outside
 }
 
 struct HireSchedule {
     weeks: i32,
     cost: i128,
-    outside: Vec<CarriageQuote>,
+    quotes: usize,
+    outside: i128,
 }
 
 fn affordable_schedule(ctx: &SimContext, hire: &HireRequest, now: i32) -> Option<HireSchedule> {
@@ -406,24 +450,30 @@ fn affordable_schedule(ctx: &SimContext, hire: &HireRequest, now: i32) -> Option
         return None;
     }
     let group_currency = currency(ctx, hire.employer);
+    let nodes = ctx.services.get::<NodeTable>();
+    let rates = ctx.world.get::<CurrencyState>();
     let mut end = now;
     let mut schedule = HireSchedule {
         weeks: 0,
         cost: 0,
-        outside: Vec::new(),
+        quotes: 0,
+        outside: 0,
     };
     for load in dated {
         if !fits_hire_window(ctx, hire.employer, load, end, now + WEEKS_PER_QUARTER) {
             return None;
         }
-        if load
-            .outside
-            .as_ref()
-            .is_some_and(|quote| !quote.covers(load.load, group_currency, now, load.departure))
-        {
-            return None;
+        if let Some(quote) = &load.outside {
+            let shipper = lot_owner_currency(&ctx.world, nodes, load.load.shipper)?;
+            if !quote.covers(load.load, shipper, now, load.departure) {
+                return None;
+            }
+            let rate = rates.rate(shipper as usize, group_currency as usize).raw();
+            schedule.outside = schedule
+                .outside
+                .checked_add(i128::from(quote.order().freight) * i128::from(rate))?;
+            schedule.quotes += 1;
         }
-        schedule.outside.extend(load.outside.clone());
         end = load.available_again;
         schedule.weeks += end - load.departure;
         schedule.cost = schedule.cost.checked_add(load.trip_cost.raw())?;

@@ -162,6 +162,9 @@ fn has_unsettled_business(ctx: &SimContext, merchant: i32) -> bool {
         || ctx.world.get::<BillTable>().holder.contains(&merchant)
         || contracts.buyer.contains(&!merchant)
         || contracts.seller.contains(&!merchant)
+        || contracts.intermediation.shipments.values().any(|shipment| {
+            shipment.carrying_row == merchant && shipment.direct_facility().is_some()
+        })
 }
 
 fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {

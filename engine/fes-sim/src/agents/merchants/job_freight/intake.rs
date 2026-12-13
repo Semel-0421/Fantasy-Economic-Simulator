@@ -41,7 +41,11 @@ impl DetailedJob<'_> {
         self.accept_freight_at(id, self.s.carriage_assignments[&id].destination)
     }
 
-    pub(super) fn accept_freight_at(&mut self, id: i32, node: i32) -> (i32, i32) {
+    pub(in crate::agents::merchants) fn accept_freight_at(
+        &mut self,
+        id: i32,
+        node: i32,
+    ) -> (i32, i32) {
         let Some(cargo) = self.carriage_cargo_row(id) else {
             return (0, 0);
         };

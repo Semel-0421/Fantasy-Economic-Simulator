@@ -1,7 +1,8 @@
-use super::markets::{InventoryBasis, LotFill};
+use super::markets::{lot_owner_currency, InventoryBasis, LotFill, WholesaleBids};
 use super::{CurrencyState, MarketStore};
+use crate::agents::groups::KIND_TRADING_COMPANY;
 use crate::agents::intermediation::agency::{self, ShelfSale};
-use crate::agents::PurseState;
+use crate::agents::{FacilityTable, GroupTable, PurseState};
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
 use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
@@ -34,6 +35,126 @@ pub struct MarketOrderQuote {
     pub market_currency: i32,
     pub buyer_debit: i64,
     pub exchange_fee: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FacilityWholesaleQuote {
+    pub buyer: i32,
+    pub units: i32,
+    pub gross: i64,
+    pub net: i64,
+    cell: usize,
+    lot: LotFill,
+    requested: i32,
+    currency: i32,
+    turn: i32,
+}
+
+/// A cash-only bid for one ordinary facility lot already delivered to the market.
+pub(crate) fn quote_facility_wholesale(
+    ctx: &SimContext,
+    cell: usize,
+    seller: Account,
+    sequence: u64,
+    units: i32,
+    buyer: i32,
+) -> Option<FacilityWholesaleQuote> {
+    let Account::Facility(facility) = seller else {
+        return None;
+    };
+    let world = &ctx.world;
+    let facilities = world.get::<FacilityTable>();
+    if *facilities.owner.get(facility as usize)? != crate::agents::facilities::OWNER_NPC
+        || owner_group(world, seller) == Some(buyer)
+    {
+        return None;
+    }
+    let markets = world.get::<MarketStore>();
+    let lot = markets.quote_named_lot(cell, seller, sequence, units)?;
+    let market = markets.market_for_cell(cell);
+    let groups = world.get::<GroupTable>();
+    let company = buyer as usize;
+    if *groups.kind.get(company)? != KIND_TRADING_COMPANY || groups.node[company] != market {
+        return None;
+    }
+    let nodes = ctx.services.get::<NodeTable>();
+    let currency = lot_owner_currency(world, nodes, seller)?;
+    if crate::world::node_currency(nodes, market) != currency {
+        return None;
+    }
+    let mut cash = Account::Group(buyer).spendable(world)?;
+    if cash <= 0 {
+        return None;
+    }
+    let mut schedule = WholesaleBids::for_shelf_transfer(ctx, market, cell, buyer, lot.units)?;
+    let mut remaining = lot.units;
+    let mut gross = 0;
+    while remaining > 0 {
+        let fill = schedule.quote(i64::from(remaining), cash);
+        if fill.units <= 0 {
+            break;
+        }
+        let value = fill.units * fill.price;
+        gross += value;
+        cash -= value;
+        remaining -= fill.units as i32;
+        schedule.record_fill(fill.units);
+    }
+    let lot = markets.quote_named_lot(cell, seller, sequence, lot.units - remaining)?;
+    let (commission, storage) = check_ordinary_receipts(world, cell, [(seller, gross)])?;
+    Some(FacilityWholesaleQuote {
+        buyer,
+        units: lot.units,
+        gross,
+        net: gross - commission - storage,
+        cell,
+        lot,
+        requested: units,
+        currency,
+        turn: ctx.turn(),
+    })
+}
+
+/// Refuse a stale offer before changing cash, title, or the journal.
+pub(crate) fn accept_facility_wholesale(
+    ctx: &mut SimContext,
+    quote: FacilityWholesaleQuote,
+) -> bool {
+    let seller = quote.lot.owner;
+    if quote_facility_wholesale(
+        ctx,
+        quote.cell,
+        seller,
+        quote.lot.sequence,
+        quote.requested,
+        quote.buyer,
+    ) != Some(quote)
+    {
+        return false;
+    }
+    let world = &mut ctx.world;
+    let buyer = Account::Group(quote.buyer);
+    let sale = GoodsRecord {
+        seller,
+        buyer,
+        good: world.get::<MarketStore>().cell_good[quote.cell],
+        qty: i64::from(quote.units),
+        value: quote.gross,
+        turn: quote.turn,
+    };
+    let basis = acquisition_basis(world, sale, quote.lot.basis)
+        .expect("an external purchase establishes a cash basis");
+    if !world.get_mut::<MarketStore>().replace_named_lot(
+        quote.cell,
+        quote.lot,
+        buyer,
+        basis,
+        quote.currency,
+    ) {
+        return false;
+    }
+    settle_market_purchase(world, quote.cell, sale, quote.lot);
+    true
 }
 
 pub fn quote_market_order(ctx: &SimContext, order: MarketOrder) -> Option<MarketOrderQuote> {
@@ -154,14 +275,22 @@ pub(crate) fn check_market_receipts(
     if fills.iter().any(|lot| lot.agency.is_some()) {
         return check_agency_receipts(world, cell, unit_price, fills);
     }
-    let markets = world.get::<MarketStore>();
-    let operator = market_operator(world, markets, markets.market_for_cell(cell));
     let mut total_by_seller = BTreeMap::new();
     for lot in fills {
         *total_by_seller
             .entry(lot.owner.canonical(world))
             .or_insert(0) += i64::from(unit_price) * i64::from(lot.units);
     }
+    check_ordinary_receipts(world, cell, total_by_seller)
+}
+
+fn check_ordinary_receipts(
+    world: &WorldState,
+    cell: usize,
+    total_by_seller: impl IntoIterator<Item = (Account, i64)>,
+) -> Option<(i64, i64)> {
+    let markets = world.get::<MarketStore>();
+    let operator = market_operator(world, markets, markets.market_for_cell(cell));
     let mut commission = 0;
     let mut storage = 0;
     let mut operator_proceeds = 0;

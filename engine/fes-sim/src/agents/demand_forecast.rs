@@ -459,6 +459,7 @@ pub(crate) enum RetailPrice {
 }
 
 /// The same funded retail queue and price signal used by wholesale and agency.
+#[derive(Clone, Copy)]
 pub(crate) struct RetailProjection {
     pub queue: RetailQueue,
     pub price: RetailPrice,

@@ -231,9 +231,11 @@ pub(in crate::agents) fn record_week(ctx: &mut SimContext) {
         }
     }
     for shipment in contracts.intermediation.shipments.values() {
-        if contracts
+        let aggregate = contracts
             .aggregate_carriage
-            .contains_key(&shipment.contract)
+            .contains_key(&shipment.contract);
+        let direct = shipment.direct_facility().is_some() && turn > shipment.dispatch_turn;
+        if (aggregate || direct)
             && shipment.units > 0
             && (shipment.dispatch_turn..shipment.arrival_turn).contains(&turn)
         {

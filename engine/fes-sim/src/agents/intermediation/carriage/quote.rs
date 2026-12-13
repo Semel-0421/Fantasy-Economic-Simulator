@@ -1,10 +1,10 @@
 //! Read-only carriage offers and the selection of a signed shipment.
-use super::dispatch::{screen_order, sign_aggregate, sign_detailed, DetailedOrder};
+use super::dispatch::{agency_leg_room, screen_order, sign, DetailedOrder};
 use super::settlement::aggregate_fixed_cost;
 use super::utilisation::group_utilisation;
 use super::{encounter_chance_at, expected_raid_loss, route_fee, vehicle_upkeep, AggregateRoute};
 use crate::agents::intermediation::expected_profit::{
-    freight_revenue, FreightForecast, FreightRisk,
+    freight_revenue, FreightForecast, FreightRisk, RetailDelivery,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
@@ -14,12 +14,24 @@ use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{AgentTable, ContractTable, GroupTable, LodState, PolicyState};
-use crate::economy::{CurrencyState, MarketStore};
+use crate::economy::{markets::LotFill, CurrencyState, MarketStore};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, SimError};
 use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
+
+const FACILITY_MARKET_HOLDER: i32 = 4 << 28;
+
+/// Temporary quote stock at the actual shelf can be above the producer's own node.
+pub(crate) fn facility_market_holder(node: i32) -> i32 {
+    FACILITY_MARKET_HOLDER + node
+}
+
+pub(super) fn facility_market_node(holder: i32) -> Option<i32> {
+    let node = holder.checked_sub(FACILITY_MARKET_HOLDER)?;
+    (0..(1 << 28)).contains(&node).then_some(node)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CarriageMode {
@@ -97,6 +109,28 @@ impl CarriageQuote {
         self.currency
     }
 
+    pub(crate) fn facility_delivery(&self, ctx: &SimContext) -> Option<RetailDelivery> {
+        let route = route_for(ctx, self.load)?;
+        let forecast = operating_forecast(
+            ctx,
+            &self.order,
+            self.mode,
+            self.load,
+            (self.deadline, self.currency),
+            CarriageFaultForecast::default(),
+            &route,
+        )?;
+        Some(RetailDelivery {
+            market: self.load.destination,
+            weeks: route.weeks + 1,
+            surviving_share: freight_revenue(1, forecast.risk).raw(),
+            freight: TaxAmount::from_raw(
+                freight_revenue(self.order.freight, forecast.risk).raw()
+                    + route_tolls(ctx, self.load, &route, self.currency),
+            ),
+        })
+    }
+
     pub(crate) fn covers(
         &self,
         load: CarriageLoad,
@@ -119,6 +153,18 @@ impl CarriageQuote {
     /// Commit the same terms and row. Recheck the current cash, title, licence,
     /// accepted intake and capacity before creating the escrow.
     pub fn accept(self, ctx: &mut SimContext) -> Result<i32, SimError> {
+        self.accept_order(ctx, None)
+    }
+
+    pub(crate) fn accept_market_fill(
+        self,
+        ctx: &mut SimContext,
+        fill: LotFill,
+    ) -> Result<i32, SimError> {
+        self.accept_order(ctx, Some(fill))
+    }
+
+    fn accept_order(self, ctx: &mut SimContext, fill: Option<LotFill>) -> Result<i32, SimError> {
         let row = self.order.row;
         let aggregate = self.mode.aggregate();
         if self.issued != ctx.turn()
@@ -131,11 +177,7 @@ impl CarriageQuote {
                 "the carriage quote is no longer feasible".into(),
             ));
         }
-        if aggregate {
-            sign_aggregate(ctx, self.order)
-        } else {
-            sign_detailed(ctx, self.order)
-        }
+        sign(ctx, self.order, aggregate, fill)
     }
 }
 
@@ -181,6 +223,98 @@ pub fn quote_carriage(
         issued: ctx.turn(),
         currency,
         deadline,
+    })
+}
+
+pub(crate) fn facility_carriage_room(ctx: &SimContext, load: CarriageLoad, row: i32) -> i32 {
+    let Some(carrier) = payroll_employer(&ctx.world, row) else {
+        return 0;
+    };
+    let Some(mode) = CarriageMode::for_row(ctx, row) else {
+        return 0;
+    };
+    let order = DetailedOrder {
+        shipper: load.shipper,
+        carrier,
+        row,
+        source_holder: load.source_holder,
+        destination: load.destination,
+        intake: load.intake,
+        good: load.good,
+        units: load.units,
+        unit_price: load.unit_value,
+        freight: 0,
+        risk: approved_terms(&ctx.services.database.config),
+    };
+    agency_leg_room(ctx, &order, mode.aggregate())
+}
+
+pub(crate) struct FacilityTrip {
+    pub delivery: RetailDelivery,
+    pub quarter_cost: TaxAmount,
+    pub opening_cost: TaxAmount,
+}
+
+/// Compare direct hire using the route's actual costs plus the V45 quarter
+/// commitment. Tolls enter the facility's sale forecast outside the V45 costs.
+pub(crate) fn facility_direct_forecast(
+    ctx: &SimContext,
+    load: CarriageLoad,
+    row: i32,
+    employer: i32,
+) -> Option<FacilityTrip> {
+    let mode = CarriageMode::for_row(ctx, row)?;
+    let route = route_for(ctx, load)?;
+    let nodes = ctx.services.get::<NodeTable>();
+    let agents = ctx.world.get::<AgentTable>();
+    let shipper = node_currency(nodes, load.shipper.node(&ctx.world));
+    let employer = node_currency(nodes, ctx.world.get::<GroupTable>().node[employer as usize]);
+    let home = node_currency(nodes, agents.home[row as usize]);
+    let fx = ctx.world.get::<CurrencyState>();
+    let value = fx.convert(
+        load.unit_value.checked_mul(i64::from(load.units))?,
+        shipper as usize,
+        home as usize,
+    );
+    let vehicle = VehicleCosts::new(ctx, row as usize);
+    let config = &ctx.services.database.config;
+    let travel = TravelCosts {
+        config,
+        routes: ctx.services.get(),
+        hazards: ctx.services.get(),
+        roads: ctx.world.get(),
+        development: ctx.world.get(),
+        purses: ctx.world.get(),
+    };
+    let route_cost: i64 = route
+        .roads
+        .iter()
+        .map(|&road| vehicle.road_cost(&travel, road as usize, load.units))
+        .sum();
+    let money = |coins, to| {
+        TaxAmount::from_raw(
+            i128::from(coins) * i128::from(fx.rate(home as usize, to as usize).raw()),
+        )
+    };
+    let quarter_cost = direct_hire_cost(
+        mode,
+        money(config.labor_weekly_wage, shipper),
+        money(vehicle.upkeep, shipper),
+        route.weeks,
+        money(route_cost, shipper),
+    );
+    let risk = route_risk(ctx, mode, &travel, &route.roads, vehicle.danger, value);
+    Some(FacilityTrip {
+        delivery: RetailDelivery {
+            market: load.destination,
+            weeks: route.weeks + 1,
+            surviving_share: freight_revenue(1, risk).raw(),
+            freight: TaxAmount::from_raw(
+                quarter_cost.raw() + route_tolls(ctx, load, &route, shipper),
+            ),
+        },
+        quarter_cost,
+        opening_cost: money(route_cost, employer),
     })
 }
 

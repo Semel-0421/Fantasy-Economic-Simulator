@@ -24,6 +24,19 @@ pub struct ExpectedProfit(i128);
 
 impl ExpectedProfit {
     pub const ZERO: Self = Self(0);
+
+    pub(crate) fn net_of(self, baseline: Self) -> Self {
+        Self(self.0 - baseline.0)
+    }
+}
+
+/// A retail intake forecast in the stock owner's currency.
+#[derive(Clone, Copy)]
+pub(crate) struct RetailDelivery {
+    pub market: i32,
+    pub weeks: i32,
+    pub surviving_share: i128,
+    pub freight: TaxAmount,
 }
 
 /// Apply the company's announced rate at the forecast's taxable date. Use

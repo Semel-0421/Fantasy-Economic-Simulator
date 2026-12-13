@@ -18,6 +18,7 @@ use crate::{Services, SimContext, SimError, WorldState};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod offer;
+pub(crate) use offer::FacilityRetailQuotes;
 
 fn money_share(amount: i64, rate_permille: i32) -> i64 {
     (i128::from(amount) * i128::from(rate_permille) / 1_000) as i64

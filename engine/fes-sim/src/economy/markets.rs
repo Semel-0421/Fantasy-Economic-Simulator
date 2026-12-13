@@ -105,6 +105,7 @@ struct WholesaleProjection {
     period: i32,
     turn: i32,
     storage_permille: i32,
+    commission_permille: i32,
     decay_permille: i32,
     decay_cover: i64,
     luxury_rate_raw: i64,
@@ -115,9 +116,35 @@ struct WholesaleProjection {
 
 impl WholesaleBids {
     pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
+        let capacity = ctx.world.get::<MarketStore>().consign_room(cell);
+        Self::for_capacity(ctx, node, cell, dealer, capacity, 0)
+    }
+
+    pub(crate) fn for_shelf_transfer(
+        ctx: &SimContext,
+        node: i32,
+        cell: usize,
+        dealer: i32,
+        released: i32,
+    ) -> Option<Self> {
+        let markets = ctx.world.get::<MarketStore>();
+        let capacity = markets.replacement_room(cell, released);
+        let commission = super::settlement::market_operator(&ctx.world, markets, node)
+            .map_or(0, |_| markets.commission_permille);
+        Self::for_capacity(ctx, node, cell, dealer, capacity, commission)
+    }
+
+    fn for_capacity(
+        ctx: &SimContext,
+        node: i32,
+        cell: usize,
+        dealer: i32,
+        capacity: i32,
+        commission_permille: i32,
+    ) -> Option<Self> {
         let markets = ctx.world.get::<MarketStore>();
         let intake_price = i64::from(markets.price[cell]);
-        if intake_price <= 1 || markets.consign_room(cell) <= 0 {
+        if intake_price <= 1 || capacity <= 0 {
             return None;
         }
         let turn = ctx.turn();
@@ -152,13 +179,14 @@ impl WholesaleBids {
                 } else {
                     markets.storage_permille_per_week
                 },
+                commission_permille,
                 decay_permille: config.market_decay_permille
                     * i32::from(markets.good_raw[good] == 1),
                 decay_cover: i64::from(config.market_decay_cover_weeks),
                 luxury_rate_raw: config.luxury_tax.raw(),
                 initial_rate,
                 rates,
-                capacity: i64::from(markets.consign_room(cell)),
+                capacity: i64::from(capacity),
             }
             .schedule(dealer),
         )
@@ -258,6 +286,7 @@ impl WholesaleProjection {
         let revenue = gross * i128::from(1_000 - decay) / 1_000;
         let luxury = revenue * i128::from(self.luxury_rate_raw) * i128::from(self.queue.taxed)
             / (i128::from(Fx::ONE_RAW) * i128::from(self.queue.units));
+        let commission = revenue * i128::from(self.commission_permille) / 1_000;
         let storage = i128::from(self.intake_price)
             * i128::from(Fx::ONE_RAW)
             * i128::from(self.storage_permille)
@@ -275,7 +304,7 @@ impl WholesaleProjection {
         let price = marginal_bid(
             WholesaleMargin {
                 revenue: TaxAmount::from_raw(revenue),
-                operating_costs: TaxAmount::from_raw(luxury + storage),
+                operating_costs: TaxAmount::from_raw(luxury + storage + commission),
                 rate_permille,
             },
             retail,
@@ -350,6 +379,7 @@ mod wholesale_tests {
             period: 1,
             turn: 0,
             storage_permille: 0,
+            commission_permille: 0,
             decay_permille: 0,
             decay_cover: 0,
             luxury_rate_raw: 0,

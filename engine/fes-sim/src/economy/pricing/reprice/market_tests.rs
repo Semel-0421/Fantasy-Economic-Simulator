@@ -360,6 +360,76 @@ fn foreign_household_admission_uses_gross_and_settlement_shares_weekly_tax() {
 }
 
 #[test]
+fn foreign_household_basis_and_next_local_sale_round_trip() {
+    use crate::economy::markets::InventoryBasis;
+
+    for rounded_to_zero in [false, true] {
+        let mut rig = MarketFixture::new(40, 50, 20);
+        let foreign = rig.seller(true, 1, 20);
+        let ctx = rig.sim.context_mut();
+        let markets = ctx.world.get_mut::<MarketStore>();
+        assert_eq!(markets.withdraw_owned(rig.cell, foreign, 1), 1);
+        let foreign_basis = InventoryBasis {
+            book: 11,
+            group: None,
+            tax: None,
+        };
+        if rounded_to_zero {
+            markets.price[rig.cell] = 80;
+            markets.storage_permille_per_week = 250;
+        }
+        assert!(markets.consign_owned_at(rig.cell, foreign, 1, Some(foreign_basis), Some(1)));
+        markets.price[rig.cell] = 20;
+        if rounded_to_zero {
+            markets
+                .assess_storage_week(0, |_, _| Some(rig.operator))
+                .unwrap();
+        }
+        assert_eq!(rig.buy(1), 1);
+
+        let local = rig.seller(false, 1, 20);
+        let ctx = rig.sim.context_mut();
+        let markets = ctx.world.get_mut::<MarketStore>();
+        assert_eq!(markets.withdraw_owned(rig.cell, local, 1), 1);
+        let local_basis = InventoryBasis {
+            book: 7,
+            ..foreign_basis
+        };
+        assert!(markets.consign_owned_at(rig.cell, local, 1, Some(local_basis), Some(0)));
+        assert_eq!(rig.buy(1), 1);
+
+        assert_eq!(
+            foreign.spendable(rig.sim.world()) == Some(0),
+            rounded_to_zero
+        );
+        crate::pipeline::finish_turn(rig.sim.context_mut()).unwrap();
+        let ctx = rig.sim.context();
+        let bytes = rig.sim.save();
+        let loaded = Simulation::load(
+            (*ctx.services.database).clone(),
+            (*ctx.services.map).clone(),
+            &bytes,
+        )
+        .unwrap();
+        assert_eq!(loaded.save(), bytes);
+        let journal = &loaded.world().journal;
+        let [foreign_cost, local_cost] = journal.external_inventory_costs() else {
+            panic!("both sales carry their own external inventory cost");
+        };
+        for (index, cost, owner, currency, basis) in [
+            (0, foreign_cost, foreign, 1, foreign_basis),
+            (1, local_cost, local, 0, local_basis),
+        ] {
+            assert_eq!(cost.goods_index, index);
+            assert_eq!(journal.goods()[index].seller, owner);
+            assert_eq!(Account::Group(cost.group), owner);
+            assert_eq!(cost.continent, currency);
+            assert_eq!(cost.basis, Some(basis));
+        }
+    }
+}
+
+#[test]
 fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
     for (foreign, reserve, expected) in [
         (false, 0, 20),

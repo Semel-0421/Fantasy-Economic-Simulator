@@ -244,6 +244,14 @@ impl MarketReservations {
             value: sale.value,
             turn,
         };
+        // External inventory costs refer to the next goods row.
+        if let Some(group) = crate::stats::inventory::owner_group(ledger.world, goods.seller) {
+            ledger.world.journal.note_external_inventory(
+                group,
+                sale.basis_currency.unwrap_or(pair.1),
+                sale.basis,
+            );
+        }
         if let Some(fill) = &converted {
             ledger
                 .world
@@ -381,13 +389,6 @@ fn record_delivery(
     world
         .price_evidence
         .record_delivery(sale.buyer, sale.market, goods.good, goods.qty);
-    if let Some(group) = crate::stats::inventory::owner_group(world, goods.seller) {
-        world.journal.note_external_inventory(
-            group,
-            sale.basis_currency.unwrap_or(pair.1),
-            sale.basis,
-        );
-    }
     if matches!(goods.seller, Account::Player(_)) {
         let receipt_fee =
             world

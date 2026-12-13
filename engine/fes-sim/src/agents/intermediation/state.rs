@@ -499,6 +499,16 @@ saved_record!(Shipment {
     units: i32,
     loss_applied: i32,
 });
+
+impl Shipment {
+    pub(crate) const DIRECT_FACILITY: i32 = -1;
+
+    pub(crate) fn direct_facility(&self) -> Option<i32> {
+        self.facility_title
+            .filter(|_| self.contract == Self::DIRECT_FACILITY)
+    }
+}
+
 saved_record!(AggregateCarriage {
     source_holder: i32,
     origin: i32,
@@ -665,10 +675,24 @@ impl IntermediationState {
                     || escrow.currency < 0
                     || escrow.node < 0
             })
-            || state
-                .shipments
-                .values()
-                .any(|shipment| !state.has_contract(shipment.contract))
+            || state.shipments.iter().any(|(&dispatch, shipment)| {
+                if let Some(facility) = shipment.direct_facility() {
+                    dispatch < 0
+                        || dispatch >= state.next_contract_id
+                        || state.has_contract(dispatch)
+                        || shipment.lot != dispatch
+                        || facility < 0
+                        || shipment.owner != Account::Facility(facility)
+                        || shipment.agency.is_some()
+                        || shipment.carrying_row < 0
+                        || shipment.dispatch_turn >= shipment.arrival_turn
+                        || shipment.units < 0
+                        || shipment.loss_applied < 0
+                        || !(0..=shipment.weight).contains(&shipment.reserved_capacity)
+                } else {
+                    !state.has_contract(shipment.contract)
+                }
+            })
             || state
                 .agencies
                 .values()

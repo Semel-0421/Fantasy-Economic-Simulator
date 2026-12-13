@@ -421,6 +421,8 @@ fn association_helps_a_member_running_short() {
 
 #[test]
 fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
+    use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
     step(&mut sim);
     while !sim.context().clock().is_new_year() {
@@ -437,8 +439,21 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
     let nodes = ctx.services.get::<NodeTable>();
     let agents = ctx.world.get::<AgentTable>();
     let groups = ctx.world.get::<GroupTable>();
+    let employment = &ctx.world.get::<ContractTable>().intermediation.employment;
+    let mut joined = 0;
+    let mut excluded = 0;
     for a in 0..agents.count() {
         if agents.owner[a] != OWNER_NPC {
+            continue;
+        }
+        let payroll = employment.contains_key(&(a as i32))
+            || matches!(
+                groups.kind.get(agents.group[a] as usize),
+                Some(&(KIND_TRADING_COMPANY | KIND_CARRIER))
+            );
+        if payroll {
+            assert_eq!(agents.association[a], -1, "payroll agent {a}");
+            excluded += 1;
             continue;
         }
         let home = agents.home[a];
@@ -459,7 +474,12 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
             }
         });
         assert_eq!(agents.association[a], expected, "agent {a}");
+        if expected >= 0 {
+            joined += 1;
+        }
     }
+    assert!(joined > 0, "the fixture must exercise joining");
+    assert!(excluded > 0, "the fixture must exercise V09 exclusion");
 }
 
 // ---- contracts (ContractRuleTests, InvestmentTests) ----

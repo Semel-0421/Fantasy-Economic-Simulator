@@ -150,8 +150,8 @@ impl TurnPipeline {
             .collect()
     }
 
-    /// Like `advance`, calling `observe` after each system (`system:<id>`), each phase's event
-    /// dispatch (`dispatch:<phase>`) and the clock advance (`clock`). Used to record step files.
+    /// Like `advance`, calling `observe` after the turn opening (`opening`), each system
+    /// (`system:<id>`), each phase's event dispatch (`dispatch:<phase>`) and the clock (`clock`).
     pub fn advance_observed(
         &mut self,
         ctx: &mut SimContext,
@@ -159,6 +159,7 @@ impl TurnPipeline {
     ) -> Result<(), SimError> {
         ctx.events.begin_turn();
         begin_turn(ctx)?;
+        observe("opening", ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -195,6 +196,7 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     crate::agents::intermediation::tax::prepare_company_tax_periods(ctx);
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
+    crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
     crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)
 }
 

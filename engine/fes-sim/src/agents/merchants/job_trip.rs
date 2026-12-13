@@ -162,6 +162,14 @@ impl DetailedJob<'_> {
 
     /// The same trip cost as the player's (DEC-015): merchants need no ship (DEC-034).
     pub(super) fn depart(&mut self, a: usize, node: i32, route: i32) {
+        self.depart_with_owner(a, node, route, None);
+    }
+
+    pub(super) fn depart_facility(&mut self, a: usize, node: i32, route: i32, owner: Account) {
+        self.depart_with_owner(a, node, route, Some(owner));
+    }
+
+    fn depart_with_owner(&mut self, a: usize, node: i32, route: i32, facility: Option<Account>) {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
         let c = self.trip_charges(a, route);
@@ -169,7 +177,11 @@ impl DetailedJob<'_> {
         let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
-        let (fee, toll) = if self.has_executable_carriage(a) {
+        let (fee, toll) = if let Some(owner) = facility {
+            let fee = self.facility_route_fee(a, node, c.fee);
+            let toll = self.pay_facility_toll(owner, destination, c.toll_due);
+            (fee, toll)
+        } else if self.has_executable_carriage(a) {
             self.pay_carriage_route(a, node, route, c.fee)
         } else if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             let fee = self.pay_employer_operating_cost(a, node, c.fee, route_kind, (employer, &[]));
@@ -188,17 +200,19 @@ impl DetailedJob<'_> {
         self.mark_cargo_dispatched(a);
         // Plan 3 line 290: the whole load draws encounters and prices guards; only own cargo is
         // insured or covered against a price fall.
-        let load = self.load_at(a, destination);
+        let load = self.load_at(a, destination, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
         let insured = self.buy_protection(a, node, &load, &mut chance);
-        self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
+        if facility.is_none() {
+            self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
+        }
         self.roll_encounter(a, node, &load, chance, insured);
     }
 
     /// The collected rows valued at the destination in the row's coins, whole and own, with the
     /// own part by legal owner (plan §2: the row, its owning group or its employer).
-    fn load_at(&self, a: usize, destination: i32) -> Load {
+    fn load_at(&self, a: usize, destination: i32, facility: Option<Account>) -> Load {
         let (row, group) = (a as i32, self.group_of(Self::merchant(a)));
         let employer = self.s.intermediation_rows.get(&a).copied();
         let (mut total, mut owners) = (0i64, Vec::<(Account, i64)>::new());
@@ -217,10 +231,13 @@ impl DetailedJob<'_> {
             for lot in lots {
                 let value = load_values(row, group, employer, [(good, lot)], |_| price);
                 total += value.total;
+                let own = facility
+                    .filter(|&owner| lot.title() == Some(owner))
+                    .map_or(value.own, |_| value.total);
                 let insurable = lot
                     .contract_id()
                     .and_then(|id| self.s.carriage_agencies.get(&id))
-                    .map_or(value.own, |_| 0);
+                    .map_or(own, |_| 0);
                 add_to(
                     &mut owners,
                     lot.title().unwrap_or(Self::merchant(a)),
@@ -309,7 +326,7 @@ impl DetailedJob<'_> {
         let Some(&employer) = self.s.intermediation_rows.get(&a) else {
             return self.s.cash[a] >= guard_cost;
         };
-        let order = self.protection_order(a, employer, guard_cost);
+        let order = self.protection_order(a, Account::Group(employer), guard_cost);
         self.fund_protection(a, guard_cost, vec![order])
     }
 
@@ -360,22 +377,21 @@ impl DetailedJob<'_> {
     fn premium_orders(&self, a: usize, load: &Load, premium: i64) -> Vec<ExchangePayment> {
         let mut orders = Vec::new();
         for &(owner, value) in &load.owners {
-            let Account::Group(group) = owner else {
+            if !matches!(owner, Account::Group(_) | Account::Facility(_)) {
                 continue;
-            };
+            }
             let share = (i128::from(premium) * i128::from(value) / i128::from(load.own)) as i64;
             if share <= 0 {
                 continue;
             }
-            orders.push(self.protection_order(a, group, share));
+            orders.push(self.protection_order(a, owner, share));
         }
         orders
     }
 
-    fn protection_order(&self, row: usize, group: i32, amount: i64) -> ExchangePayment {
-        let from = self.p.continent[u(self.g.group_nodes[u(group)])];
+    fn protection_order(&self, row: usize, payer: Account, amount: i64) -> ExchangePayment {
+        let from = self.carriage_currency(payer);
         let to = self.p.continent[u(self.g.home[row])];
-        let payer = Account::Group(group);
         let funds = job_balance(self.s, payer).unwrap_or(0);
         let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
         ExchangePayment {
@@ -431,6 +447,7 @@ impl DetailedJob<'_> {
             );
             let to = match owner {
                 Account::Group(group) => self.g.group_nodes[u(group)],
+                Account::Facility(facility) => self.g.facility_nodes[u(facility)],
                 _ => self.g.home[a],
             };
             let limit = Limit {

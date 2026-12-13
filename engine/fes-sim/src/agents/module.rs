@@ -97,6 +97,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::ventures::VentureSystem))?;
     b.add_system(Box::new(super::asset_markets::AssetMarketSystem::default()))?;
     b.add_system(Box::new(super::finance_system::FinanceSystem))?;
+    b.add_system(Box::new(super::facilities::remote_sale::FacilityRemoteSale))?;
     b.add_system(Box::new(super::shorts::ShortSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;

@@ -113,8 +113,8 @@ impl StepFile {
     }
 
     /// Runs one turn of `sim` step by step and records each step: the save before the turn, then
-    /// per system, phase dispatch and the clock advance the world hash and the sections whose bytes
-    /// changed.
+    /// at the opening, per system, at phase dispatch and at the clock advance, the world hash
+    /// and the sections whose bytes changed.
     pub fn record(sim: &mut Simulation) -> Result<StepFile, SimError> {
         let turn = sim.turn();
         let save = sim.save();
@@ -215,7 +215,7 @@ impl ReplayReport {
 }
 
 /// Replays `step` with the default systems. `ported` lists the system ids (without the `system:`
-/// prefix) that run in Rust; every `dispatch:` and `clock` record also runs in Rust.
+/// prefix) that run in Rust; every `opening`, `dispatch:` and `clock` record also runs in Rust.
 pub fn replay_turn(
     step: &StepFile,
     db: &GameDatabase,
@@ -290,6 +290,11 @@ fn replay_record(
         Some(("system", _)) => false,
         Some(("dispatch", _)) => {
             sim.ctx.dispatch_events()?;
+            true
+        }
+        _ if label == "opening" => {
+            sim.ctx.events.begin_turn();
+            crate::pipeline::begin_turn(&mut sim.ctx)?;
             true
         }
         _ if label == "clock" => {

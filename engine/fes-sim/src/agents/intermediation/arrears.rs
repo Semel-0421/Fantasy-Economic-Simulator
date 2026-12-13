@@ -109,7 +109,9 @@ fn pay_claim(
                 world, nodes, conversion, debt,
             );
         }
-        DebtKind::Toll if linked_toll || matches!(debt.debtor, Account::Group(_)) => {
+        DebtKind::Toll
+            if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
+        {
             TransferKind::ShipperToll
         }
         DebtKind::Toll => TransferKind::Tax,

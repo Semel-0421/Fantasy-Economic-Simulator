@@ -8,24 +8,26 @@ use crate::agents::intermediation::carriage::dispatch::{
     agency_leg_room, holder_node, screen_agency_leg, sign_agency_leg, DetailedOrder,
 };
 use crate::agents::intermediation::carriage::{
-    agency_leg_economics, approved_terms, company_rate, licensed_for_load, AgencyLegEconomics,
-    CarriageLoad, CarriageMode,
+    agency_leg_economics, approved_terms, company_rate, facility_market_holder, licensed_for_load,
+    AgencyLegEconomics, CarriageLoad, CarriageMode,
 };
 use crate::agents::intermediation::expected_profit::{
-    expected_profit, ExpectedProfit, ProfitForecast,
+    expected_profit, ExpectedProfit, ProfitForecast, RetailDelivery,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::{CarriageIntake, RiskTerms};
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
-use crate::economy::markets::lot_owner_currency;
+use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::{charges_seller, market_operator};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, RoadDistances};
 use crate::{SimContext, SimError};
 use fes_core::Fx;
+use std::cell::RefCell;
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 const SCALE: i128 = Fx::ONE_RAW as i128;
 
@@ -52,6 +54,7 @@ pub struct AgencyQuote {
     own_vehicle: bool,
     owner_gain: ExpectedProfit,
     agent_gain: ExpectedProfit,
+    facility_return: ExpectedProfit,
     carry_cost: TaxAmount,
 }
 
@@ -68,9 +71,25 @@ impl AgencyQuote {
         self.own_vehicle
     }
 
+    pub(crate) fn facility_return(&self) -> ExpectedProfit {
+        self.facility_return
+    }
+
     /// Accept exactly the quoted terms after checking current stock, demand,
     /// price, licences, capacity and agent cash. Returns the agency contract ID.
     pub fn accept(self, ctx: &mut SimContext) -> Result<i32, SimError> {
+        self.accept_order(ctx, None)
+    }
+
+    pub(crate) fn accept_market_fill(
+        self,
+        ctx: &mut SimContext,
+        fill: LotFill,
+    ) -> Result<i32, SimError> {
+        self.accept_order(ctx, Some(fill))
+    }
+
+    fn accept_order(self, ctx: &mut SimContext, fill: Option<LotFill>) -> Result<i32, SimError> {
         if self.issued != ctx.turn()
             || quote_agency(ctx, self.load, self.agent_row).as_ref() != Some(&self)
         {
@@ -86,6 +105,7 @@ impl AgencyQuote {
             id,
             self.load.consignor,
             self.own_vehicle,
+            fill,
         );
         if let Err(error) = carriage {
             // A rejected transport signature has not staged stock or deposited freight.
@@ -139,7 +159,18 @@ struct Negotiation<'a> {
     outside: Vec<(i32, i32, CarriageMode)>,
 }
 
+struct AgencyCounter {
+    agreement: ShelfAgreement,
+    owner_gain: ExpectedProfit,
+    agent_gain: ExpectedProfit,
+    facility_return: ExpectedProfit,
+}
+
 impl<'a> Negotiation<'a> {
+    fn sells_facility_shelf(&self) -> bool {
+        self.load.source_holder == facility_market_holder(self.load.origin)
+    }
+
     fn new(ctx: &'a SimContext, load: AgencyLoad, agent_row: i32) -> Option<Self> {
         let nodes = ctx.services.get::<NodeTable>();
         let contracts = ctx.world.get::<ContractTable>();
@@ -317,7 +348,9 @@ impl<'a> Negotiation<'a> {
             own_vehicle,
         )
         .ok()?;
-        let eta = deadline.checked_sub(order.risk.deadline_margin)?;
+        let eta = deadline
+            .checked_sub(order.risk.deadline_margin)?
+            .checked_add(i32::from(self.sells_facility_shelf()))?;
         if eta >= self.end || currency != self.agent_currency || deadline > load.latest_deadline {
             return None;
         }
@@ -337,7 +370,12 @@ impl<'a> Negotiation<'a> {
             own_vehicle,
         )
         .ok()?;
-        let (agreement, owner_gain, agent_gain) = self.counter(market, &order, eta, &economics)?;
+        let AgencyCounter {
+            agreement,
+            owner_gain,
+            agent_gain,
+            facility_return,
+        } = self.counter(market, &order, eta, &economics)?;
         Some(AgencyQuote {
             load: self.load,
             agent_row: self.agent_row,
@@ -348,6 +386,7 @@ impl<'a> Negotiation<'a> {
             own_vehicle,
             owner_gain,
             agent_gain,
+            facility_return,
             carry_cost: economics.cost,
         })
     }
@@ -358,28 +397,12 @@ impl<'a> Negotiation<'a> {
         order: &DetailedOrder,
         eta: i32,
         leg: &AgencyLegEconomics,
-    ) -> Option<(ShelfAgreement, ExpectedProfit, ExpectedProfit)> {
+    ) -> Option<AgencyCounter> {
         let now = self.ctx.turn();
         let units = i128::from(order.units);
         let basis = self.basis(order.units);
-        let (sold_at_home, alternative) = self.local_return(units, basis);
         let value = market.valuation(self, self.agent);
-        let floor_ceiling = value.price.min(amount_in(
-            &self.ctx.world,
-            market.list_price,
-            market.currency,
-            self.owner_currency,
-        ));
-        let floor = minimum_floor(floor_ceiling, |price| {
-            let gross = i128::from(price) * sold_at_home * SCALE;
-            profit(
-                value.proceeds(gross - value.market_cost(gross)),
-                basis * sold_at_home / units,
-                0,
-                self.owner_rate,
-                ExpectedProfit::ZERO,
-            ) >= alternative
-        })?;
+        let (sold_at_home, floor, alternative) = self.minimum_sale(market, &value, units, basis)?;
         let minimum_revenue = floor.checked_mul(sold_at_home as i64)?;
         let sales = market.sales(eta - now, self.weeks, units * leg.delivery_ratio);
         let gross = sales.gross(value.price);
@@ -401,8 +424,9 @@ impl<'a> Negotiation<'a> {
             )
         })?;
         let commission = sales.commission(value.price, rate);
+        let proceeds = value.proceeds(gross - value.market_cost(gross));
         let owner_gain = profit(
-            value.proceeds(gross - value.market_cost(gross)) + penalty * transfer_ratio / SCALE,
+            proceeds + penalty * transfer_ratio / SCALE,
             basis * (sales.planned_units + units * (SCALE - leg.delivery_ratio)) / (units * SCALE),
             commission,
             self.owner_rate,
@@ -418,8 +442,15 @@ impl<'a> Negotiation<'a> {
             self.agent_rate,
             ExpectedProfit::ZERO,
         );
-        Some((
-            ShelfAgreement {
+        let facility_return = profit(
+            proceeds,
+            0,
+            commission,
+            self.owner_rate,
+            ExpectedProfit::ZERO,
+        );
+        Some(AgencyCounter {
+            agreement: ShelfAgreement {
                 consignor: self.load.consignor,
                 custodian: self.agent,
                 agent_row: self.agent_row,
@@ -437,7 +468,35 @@ impl<'a> Negotiation<'a> {
             },
             owner_gain,
             agent_gain,
-        ))
+            facility_return,
+        })
+    }
+
+    fn minimum_sale(
+        &self,
+        market: &MarketTerms,
+        value: &Valuation<'_>,
+        units: i128,
+        basis: i128,
+    ) -> Option<(i128, i64, ExpectedProfit)> {
+        let (sold_at_home, alternative) = self.local_return(units, basis);
+        let ceiling = value.price.min(amount_in(
+            &self.ctx.world,
+            market.list_price,
+            market.currency,
+            self.owner_currency,
+        ));
+        let floor = minimum_floor(ceiling, |price| {
+            let gross = i128::from(price) * sold_at_home * SCALE;
+            profit(
+                value.proceeds(gross - value.market_cost(gross)),
+                basis * sold_at_home / units,
+                0,
+                self.owner_rate,
+                ExpectedProfit::ZERO,
+            ) >= alternative
+        })?;
+        Some((sold_at_home, floor, alternative))
     }
 
     fn local_return(&self, units: i128, basis: i128) -> (i128, ExpectedProfit) {
@@ -445,7 +504,13 @@ impl<'a> Negotiation<'a> {
             return (0, ExpectedProfit::ZERO);
         };
         let value = origin.valuation(self, self.load.consignor);
-        let sales = origin.sales(0, self.weeks, units * SCALE);
+        let mut market = *origin;
+        let facility = self.sells_facility_shelf();
+        if facility {
+            market.retail.queue.ahead =
+                (market.retail.queue.ahead - i64::from(self.load.units)).max(0);
+        }
+        let sales = market.sales(i32::from(facility), self.weeks, units * SCALE);
         let gross = sales.gross(value.price);
         let expense = value.market_cost(gross) + value.rent(&sales);
         let gain = profit(
@@ -529,6 +594,7 @@ fn minimum_commission(agent_gain: impl Fn(i32) -> ExpectedProfit) -> Option<i32>
     Some(rate as i32)
 }
 
+#[derive(Clone, Copy)]
 struct MarketTerms {
     retail: RetailProjection,
     node: i32,
@@ -600,26 +666,115 @@ impl MarketTerms {
     }
 
     fn valuation<'a>(&self, run: &'a Negotiation<'_>, rent_payer: Account) -> Valuation<'a> {
-        let ctx = run.ctx;
+        self.owner_valuation(run.ctx, run.load.consignor, run.owner_currency, rent_payer)
+    }
+
+    fn owner_valuation<'a>(
+        &self,
+        ctx: &'a SimContext,
+        owner: Account,
+        owner_currency: i32,
+        rent_payer: Account,
+    ) -> Valuation<'a> {
         let world = &ctx.world;
         let config = &ctx.services.database.config;
         let operator = market_operator(world, world.get::<MarketStore>(), self.node);
         Valuation {
             fx: world.get::<CurrencyState>(),
-            owner_currency: run.owner_currency,
+            owner_currency,
             market_currency: self.currency,
             exchange_fee: i128::from(config.exchange_fee.raw()),
-            price: amount_in(world, self.price, self.currency, run.owner_currency),
-            intake_price: amount_in(world, self.list_price, self.currency, run.owner_currency),
+            price: amount_in(world, self.price, self.currency, owner_currency),
+            intake_price: amount_in(world, self.list_price, self.currency, owner_currency),
             luxury_rate: i128::from(config.luxury_tax.raw()) * i128::from(self.retail.queue.taxed)
                 / i128::from(self.retail.queue.units.max(1)),
             market_commission: operator
-                .filter(|&operator| charges_seller(world, operator, run.load.consignor))
+                .filter(|&operator| charges_seller(world, operator, owner))
                 .map_or(0, |_| config.market_commission_permille),
             storage_rate: operator
                 .filter(|&operator| charges_seller(world, operator, rent_payer))
                 .map_or(0, |_| config.market_storage_permille_per_week),
         }
+    }
+}
+
+/// Share market demand and FIFO position across lots on the same market
+/// snapshot. Discard these quotes after a sale or dispatch changes the shelf.
+#[derive(Default)]
+pub(crate) struct FacilityRetailQuotes {
+    markets: RefCell<BTreeMap<(i32, i32), Option<MarketTerms>>>,
+    shelf: RefCell<BTreeMap<usize, ShelfPrefix>>,
+}
+
+type ShelfPrefix = Vec<(u64, i64)>;
+
+impl FacilityRetailQuotes {
+    /// Stand-alone facility proceeds through the next quarter opening.
+    pub(crate) fn proceeds(
+        &self,
+        ctx: &SimContext,
+        source_cell: usize,
+        lot: LotFill,
+        units: i32,
+        delivery: RetailDelivery,
+    ) -> ExpectedProfit {
+        let markets = ctx.world.get::<MarketStore>();
+        let good = markets.cell_good[source_cell];
+        let terms = *self
+            .markets
+            .borrow_mut()
+            .entry((delivery.market, good))
+            .or_insert_with(|| MarketTerms::at(ctx, delivery.market, good));
+        let Some(mut market) = terms else {
+            return ExpectedProfit::ZERO;
+        };
+        let Some(currency) = lot_owner_currency(&ctx.world, ctx.services.get(), lot.owner) else {
+            return ExpectedProfit::ZERO;
+        };
+        if markets.try_find_cell(delivery.market as usize, good) == Some(source_cell) {
+            market.retail.queue.ahead = self.ahead(ctx, source_cell, lot.sequence, &market);
+        }
+        let weeks = crate::clock::WEEKS_PER_QUARTER;
+        let sales = market.sales(
+            delivery.weeks.min(weeks),
+            weeks,
+            i128::from(units) * delivery.surviving_share,
+        );
+        let value = market.owner_valuation(ctx, lot.owner, currency, lot.owner);
+        let gross = sales.gross(value.price);
+        let proceeds = value.proceeds(gross - value.market_cost(gross) - value.rent(&sales));
+        let rate = match quarterly_taxpayer(&ctx.world, lot.owner, ctx.turn() + weeks - 1) {
+            Some(Account::Group(group)) => company_rate(ctx, group, ctx.turn() + weeks - 1),
+            _ => 0,
+        };
+        profit(
+            proceeds,
+            0,
+            delivery.freight.raw(),
+            rate,
+            ExpectedProfit::ZERO,
+        )
+    }
+
+    fn ahead(&self, ctx: &SimContext, cell: usize, sequence: u64, market: &MarketTerms) -> i64 {
+        let mut cache = self.shelf.borrow_mut();
+        let shelf = cache.entry(cell).or_insert_with(|| {
+            let lots = ctx.world.get::<MarketStore>().quote_shelf(
+                cell,
+                Account::Genesis,
+                i32::MAX,
+                |lot| super::listed_at(&ctx.world, lot, market.currency, market.price),
+            );
+            let mut units = 0;
+            lots.into_iter()
+                .map(|lot| {
+                    units += i64::from(lot.units);
+                    (lot.sequence, units)
+                })
+                .collect()
+        });
+        let prior = shelf.partition_point(|&(earlier, _)| earlier < sequence);
+        prior.checked_sub(1).map_or(0, |index| shelf[index].1)
     }
 }
 

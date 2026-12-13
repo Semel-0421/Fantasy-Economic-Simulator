@@ -62,10 +62,13 @@ impl DetailedJob<'_> {
 
     fn release_aggregate_agency_origin(&mut self, id: i32) {
         let assignment = &self.s.carriage_assignments[&id];
-        let key = (
-            self.s.aggregate_carriage[&id].source_holder,
-            assignment.good,
-        );
+        let stage = &self.s.aggregate_carriage[&id];
+        if stage.source_holder == merchant_holder(assignment.row) {
+            let returned = self.accept_freight_at(id, stage.origin);
+            self.settle_carriage_week(id, returned);
+            return;
+        }
+        let key = (stage.source_holder, assignment.good);
         let terms = &self.s.carriage_terms[&id];
         let units = terms.signed_units;
         let owner = terms.owner;
@@ -246,10 +249,11 @@ impl DetailedJob<'_> {
                 same_good += units;
             }
         }
-        for &id in self.s.aggregate_carriage.keys() {
+        for (&id, stage) in &self.s.aggregate_carriage {
             let assignment = &self.s.carriage_assignments[&id];
             let terms = &self.s.carriage_terms[&id];
             if assignment.row != row as i32
+                || stage.source_holder == merchant_holder(row as i32)
                 || self.progress(id).departed
                 || terms.status == SettlementStatus::Closed
             {

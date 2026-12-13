@@ -21,8 +21,14 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
         })
         .collect();
     let transports = closing_transports(table, row);
+    let direct_in_transit = table
+        .intermediation
+        .shipments
+        .values()
+        .any(|shipment| shipment.carrying_row == row && shipment.direct_facility().is_some());
     if agencies.is_empty()
         && transports.is_empty()
+        && !direct_in_transit
         && !has_payable_debt(ctx, row)
         && !table.custody.pending_rows.contains_key(&row)
     {
@@ -45,7 +51,7 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
     settle_debts(ctx, &mut budget, row, DebtKind::Tax);
     settle_operating_costs(ctx, &mut budget, row);
     budget.put_back(&mut ctx.world);
-    returned && escrow_clear
+    returned && escrow_clear && !direct_in_transit
 }
 
 /// Retry only physical returns while a mandatory release waits for the next opening.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-13
+- Formula checks add price adjustment speed and wage room. Formula comparisons flag goods below their break-even price and show facility bankruptcy rates by group when measurements are available.
+
 ## 2026-12-12
 - Formula checks: `fes-forecast check --data <dir>` blocks unsustainable production chains and warns when cost exceeds base price or a recipe is left out of the matrix. The report includes resting prices, turnover and minting, with CSV output available via `--csv`.
 - Formula comparisons: `fes-forecast compare --data <dir> --actuals <file>` reports errors between predictions and measured results, including prices, money, velocity and wage-adjusted costs. Use `--csv <file>` to save the comparison rows.

@@ -17,3 +17,5 @@ seed,year,continent,metric,key,value
 1,2,0,final_consumption_base,,5000000
 1,2,0,facilities,,180
 1,2,0,bankruptcies,,54
+1,1,0,good_facilities,bread,50
+1,1,0,good_bankruptcies,bread,10

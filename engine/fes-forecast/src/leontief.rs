@@ -25,6 +25,42 @@ pub fn cost_price(c: &Coefficients, base_price: &[f64]) -> Result<Vec<f64>, Fore
     solve(&c.a, &value_added, true)
 }
 
+pub fn break_even(
+    c: &Coefficients,
+    base_price: &[f64],
+    wage_share: f64,
+) -> Result<Vec<Option<f64>>, ForecastError> {
+    let n = base_price.len();
+    if c.a.len() != n
+        || c.chosen.len() != n
+        || c.upkeep.len() != n
+        || c.a.iter().any(|row| row.len() != n)
+    {
+        return Err(ForecastError::Domain(
+            "incompatible price dimensions".into(),
+        ));
+    }
+    base_price
+        .iter()
+        .enumerate()
+        .map(|(i, &base)| {
+            if c.chosen[i].is_none() || base <= 0.0 {
+                return Ok(None);
+            }
+            let inputs: f64 =
+                c.a.iter()
+                    .zip(base_price)
+                    .map(|(row, price)| row[i] * price)
+                    .sum();
+            let ratio = (inputs + c.upkeep[i]) / base + wage_share;
+            if !ratio.is_finite() {
+                return Err(ForecastError::Domain("non-finite break-even ratio".into()));
+            }
+            Ok(Some(ratio))
+        })
+        .collect()
+}
+
 pub struct Margin {
     pub good: usize,
     pub cost: f64,

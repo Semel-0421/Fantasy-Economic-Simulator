@@ -23,6 +23,10 @@ fn run() -> Comparison {
 }
 
 fn run_with(text: &str) -> Comparison {
+    run_with_break_even(text, &|_| None)
+}
+
+fn run_with_break_even(text: &str, break_even: &dyn Fn(&str) -> Option<f64>) -> Comparison {
     let a = Actuals::parse(text).unwrap();
     compare(
         &Inputs {
@@ -30,6 +34,7 @@ fn run_with(text: &str) -> Comparison {
             mint: &MINT,
             turnover_multiplier: 1.5,
             elasticity: &|g| (g == "bread").then_some(1.0),
+            break_even,
             choke: 5.0,
         },
         &a,
@@ -59,6 +64,7 @@ fn the_slowest_adjustment_leaves_the_largest_year_end_gap() {
                 "silk" => Some(1.5),
                 _ => None,
             },
+            break_even: &|_| None,
             choke: 5.0,
         },
         &actuals,
@@ -67,6 +73,41 @@ fn the_slowest_adjustment_leaves_the_largest_year_end_gap() {
     assert_eq!(bread.key, "bread");
     let rate = adjustment_rate(&RULES, bread.predicted, 0.6).unwrap();
     assert_eq!(c.slowest, Some(("bread".into(), remaining_gap(rate, 52))));
+}
+
+#[test]
+fn measured_prices_group_facilities_by_break_even() {
+    let compare =
+        |text, ratio| run_with_break_even(text, &|good| (good == "bread").then_some(ratio));
+    let below = compare(FIXTURE, 1.5);
+    let r = row(&below, 1, "break_even");
+    assert_eq!((r.predicted, r.actual), (1.5, 1.3));
+    assert!(
+        (r.error_pct.unwrap() + 13.333333).abs() < 1e-4,
+        "{:?}",
+        r.error_pct
+    );
+    assert_eq!(below.below_break_even, 1);
+    assert_eq!(below.bankruptcy_rate_below, Some(0.2));
+    assert_eq!(below.bankruptcy_rate_above, None);
+
+    let above = compare(FIXTURE, 1.0);
+    assert_eq!(above.below_break_even, 0);
+    assert_eq!(above.bankruptcy_rate_below, None);
+    assert_eq!(above.bankruptcy_rate_above, Some(0.2));
+}
+
+#[test]
+fn missing_or_zero_facility_counts_are_excluded_from_both_rates() {
+    for replacement in ["", "1,1,0,good_facilities,bread,0"] {
+        let text = FIXTURE.replace("1,1,0,good_facilities,bread,50", replacement);
+        for ratio in [1.0, 1.5] {
+            let c = run_with_break_even(&text, &|good| (good == "bread").then_some(ratio));
+            assert_eq!(c.below_break_even, usize::from(ratio > 1.3));
+            assert_eq!(c.bankruptcy_rate_below, None);
+            assert_eq!(c.bankruptcy_rate_above, None);
+        }
+    }
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use fes_forecast::{
-    leontief::{cost_price, gross_output, margins, turnover_multiplier},
+    leontief::{break_even, cost_price, gross_output, margins, turnover_multiplier},
     technology::Coefficients,
     ForecastError,
 };
@@ -18,6 +18,24 @@ fn bread_costs_its_wheat_plus_upkeep() {
     let p = cost_price(&coeffs(), &[10.0, 12.0]).unwrap();
     assert!((p[0] - 10.0).abs() < 1e-9);
     assert!((p[1] - 7.0).abs() < 1e-9);
+}
+
+#[test]
+fn bread_breaks_even_at_its_inputs_upkeep_and_wages() {
+    let r = break_even(&coeffs(), &[10.0, 12.0], 0.3).unwrap();
+    assert!(r[0].is_none());
+    assert!((r[1].unwrap() - 0.883_333_333).abs() < 1e-6, "{r:?}");
+    let r = break_even(&coeffs(), &[10.0, 12.0], 0.0).unwrap();
+    assert!((r[1].unwrap() - 0.583_333_333).abs() < 1e-6, "{r:?}");
+    assert!(break_even(&coeffs(), &[10.0, 0.0], 0.0).unwrap()[1].is_none());
+}
+
+#[test]
+fn break_even_rejects_mismatched_prices() {
+    assert!(matches!(
+        break_even(&coeffs(), &[10.0], 0.0),
+        Err(ForecastError::Domain(_))
+    ));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use crate::{
     actuals::Actuals,
     as_float,
     compare::{compare, Comparison, Inputs, Row},
-    leontief::{cost_price, margins, turnover_multiplier},
+    leontief::{break_even, cost_price, margins, turnover_multiplier},
     money::{mint_path, price_level_ceiling, MintRules},
     price_rules::{
         adjustment_rate, floor_ratio, half_life_weeks, mean_gap, remaining_gap, resting_price,
@@ -170,6 +170,8 @@ fn report_era(
         .unwrap();
     }
 
+    let ratios = break_even(&coefficients, &technology.base_price, 0.0)?;
+    report_wage_room(out, era, &technology.goods, &ratios);
     for index in coefficients.left_out {
         let recipe = &technology.activities[index].key;
         writeln!(out.text, "WARN era {era}: recipe {recipe} was not selected").unwrap();
@@ -204,6 +206,43 @@ fn report_costs(out: &mut CheckOutcome, technology: &Technology, cost: &[f64], e
             out.csv,
             "margin,{era},{},,{cost},{base},{pct},{flag}",
             csv_key(good)
+        )
+        .unwrap();
+    }
+}
+
+fn report_wage_room(out: &mut CheckOutcome, era: u8, goods: &[String], ratios: &[Option<f64>]) {
+    writeln!(out.text, "\nWage room (era {era})").unwrap();
+    let mut ranked = Vec::new();
+    for (good, ratio) in goods.iter().zip(ratios) {
+        let Some(ratio) = ratio else {
+            continue;
+        };
+        let flag = if *ratio >= 1.0 {
+            writeln!(
+                out.text,
+                "WARN era {era}: {good} break-even ratio {ratio:.6} at zero wages"
+            )
+            .unwrap();
+            out.warnings += 1;
+            "warn"
+        } else {
+            ""
+        };
+        writeln!(
+            out.csv,
+            "break_even,{era},{},,{ratio},,,{flag}",
+            csv_key(good)
+        )
+        .unwrap();
+        ranked.push((good, ratio));
+    }
+    ranked.sort_by(|(_, left), (_, right)| right.total_cmp(left));
+    for (good, ratio) in ranked.into_iter().take(5) {
+        writeln!(
+            out.text,
+            "  {good}: {:.2}% wage room (break-even {ratio:.4})",
+            (1.0 - ratio) * 100.0
         )
         .unwrap();
     }
@@ -325,6 +364,14 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
     let db = load_database(&source, &options.data, options.era)?;
     let technology = Technology::from_database(&db, true)?;
     let coefficients = technology.coefficients();
+    let share = wage_share(&actuals);
+    let ratios = break_even(&coefficients, &technology.base_price, share.unwrap_or(0.0))?;
+    let ratios: BTreeMap<_, _> = technology
+        .goods
+        .iter()
+        .map(String::as_str)
+        .zip(ratios)
+        .collect();
     let demand = base_demand(&db);
     let turnover = turnover_multiplier(&coefficients.a, &demand, &technology.base_price);
     let config = &db.config;
@@ -345,6 +392,7 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
         mint: &MintRules::from_config(config),
         turnover_multiplier: turnover.as_ref().copied().unwrap_or(f64::NAN),
         elasticity: &elasticity,
+        break_even: &|key| ratios.get(key).copied().flatten(),
         choke: as_float(config.necessity_choke),
     };
     let comparison = compare(&inputs, &actuals);
@@ -356,8 +404,9 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
         writeln!(out.text, "velocity prediction unavailable: {err}").unwrap();
     }
     report_comparison(&mut out, &comparison);
+    report_break_even(&mut out.text, &comparison);
     let costs = cost_price(&coefficients, &technology.base_price);
-    report_wages(&mut out.text, &actuals, &technology, costs);
+    report_wages(&mut out.text, share, &technology, costs);
     write_csv(options.csv.as_deref(), &out.csv)?;
     Ok(out)
 }
@@ -365,9 +414,9 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
 fn report_comparison(out: &mut CompareOutcome, comparison: &Comparison) {
     let mut metrics = BTreeMap::<&str, Vec<(&Row, f64)>>::new();
     for row in &comparison.rows {
-        let entries = metrics.entry(&row.metric).or_default();
-        if let Some(error) = row.error_pct {
-            entries.push((row, error));
+        if row.metric != "break_even" {
+            let entries = metrics.entry(&row.metric).or_default();
+            entries.extend(row.error_pct.map(|error| (row, error)));
         }
         let error = row
             .error_pct
@@ -440,13 +489,45 @@ fn report_metric(text: &mut String, metric: &str, entries: &mut [(&Row, f64)]) {
     }
 }
 
-fn report_wages(
-    text: &mut String,
-    actuals: &Actuals,
-    technology: &Technology,
-    costs: Result<Vec<f64>, ForecastError>,
-) {
-    text.push_str("\nWage-adjusted costs\n");
+fn report_break_even(text: &mut String, comparison: &Comparison) {
+    let mut rows: Vec<_> = comparison
+        .rows
+        .iter()
+        .filter(|row| row.metric == "break_even")
+        .collect();
+    writeln!(
+        text,
+        "\nBreak-even\nbelow break-even: {} of {}",
+        comparison.below_break_even,
+        rows.len()
+    )
+    .unwrap();
+    for (group, rate) in [
+        ("below", comparison.bankruptcy_rate_below),
+        ("above", comparison.bankruptcy_rate_above),
+    ] {
+        let rate = rate.map_or_else(
+            || "unavailable".into(),
+            |rate| format!("{:.2}%", rate * 100.0),
+        );
+        writeln!(text, "bankruptcy rate {group}: {rate}").unwrap();
+    }
+    let rank = |row: &Row| row.error_pct.unwrap_or(f64::INFINITY);
+    rows.sort_by(|left, right| rank(left).total_cmp(&rank(right)));
+    for row in rows.into_iter().take(10) {
+        let headroom = row
+            .error_pct
+            .map_or_else(|| "unavailable".into(), |error| format!("{error:+.2}%"));
+        writeln!(
+            text,
+            "  seed {}, year {}, continent {}, {}: break-even {:.6}, actual {:.6}, headroom {headroom}",
+            row.slot.seed, row.slot.year, row.slot.continent, row.key, row.predicted, row.actual
+        )
+        .unwrap();
+    }
+}
+
+fn wage_share(actuals: &Actuals) -> Option<f64> {
     let (wage_bill, output_value) = actuals
         .slots()
         .into_iter()
@@ -460,10 +541,20 @@ fn report_wages(
             (wages + w, output + o)
         });
     let share = wage_bill / output_value;
-    if output_value <= 0.0 || !share.is_finite() {
+    (output_value > 0.0 && share.is_finite()).then_some(share)
+}
+
+fn report_wages(
+    text: &mut String,
+    share: Option<f64>,
+    technology: &Technology,
+    costs: Result<Vec<f64>, ForecastError>,
+) {
+    text.push_str("\nWage-adjusted costs\n");
+    let Some(share) = share else {
         text.push_str("wage share: unavailable\n");
         return;
-    }
+    };
     writeln!(text, "wage share: {:.2}%", share * 100.0).unwrap();
     let Ok(mut costs) = costs else {
         text.push_str("wage-adjusted costs unavailable for this production chain\n");

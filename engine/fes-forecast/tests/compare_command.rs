@@ -34,6 +34,9 @@ fn compares_the_small_fixture_against_free_data() {
     assert!(out.text.contains("wage share: 30.00%"));
     assert!(out.text.contains("skipped:"));
     assert!(out.text.contains("slowest adjustment: bread"));
+    assert!(out.text.contains("below break-even:"));
+    assert!(out.text.contains("bankruptcy rate"));
+    assert!(out.csv.contains(",break_even,bread,"));
 }
 
 #[test]

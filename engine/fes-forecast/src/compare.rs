@@ -22,6 +22,7 @@ pub struct Inputs<'a> {
     pub mint: &'a MintRules,
     pub turnover_multiplier: f64,
     pub elasticity: &'a dyn Fn(&str) -> Option<f64>,
+    pub break_even: &'a dyn Fn(&str) -> Option<f64>,
     pub choke: f64,
 }
 
@@ -33,18 +34,67 @@ pub struct Comparison {
     pub v_max: Option<f64>,
     pub tightness_bankruptcy_corr: Option<f64>,
     pub slowest: Option<(String, f64)>,
+    pub below_break_even: usize,
+    pub bankruptcy_rate_below: Option<f64>,
+    pub bankruptcy_rate_above: Option<f64>,
 }
 
 pub fn compare(inputs: &Inputs<'_>, actuals: &Actuals) -> Comparison {
     let mut comparison = Comparison::default();
     let mut unknown = BTreeSet::new();
+    let mut bankruptcy_totals = [(0.0, 0.0); 2];
     for slot in actuals.slots() {
         compare_continent(&mut comparison, inputs, actuals, &slot);
         compare_goods(&mut comparison, inputs, actuals, &slot, &mut unknown);
+        compare_break_even(
+            &mut comparison,
+            inputs,
+            actuals,
+            &slot,
+            &mut bankruptcy_totals,
+        );
     }
     comparison.unknown_goods = unknown.into_iter().collect();
     summarize_velocity(&mut comparison, actuals);
+    let [(above_events, above_facilities), (below_events, below_facilities)] = bankruptcy_totals;
+    comparison.bankruptcy_rate_below = quotient(Some(below_events), Some(below_facilities));
+    comparison.bankruptcy_rate_above = quotient(Some(above_events), Some(above_facilities));
     comparison
+}
+
+fn compare_break_even(
+    comparison: &mut Comparison,
+    inputs: &Inputs<'_>,
+    actuals: &Actuals,
+    slot: &Slot,
+    bankruptcy_totals: &mut [(f64, f64); 2],
+) {
+    let facilities: BTreeMap<_, _> = actuals
+        .by_good(slot, "good_facilities")
+        .into_iter()
+        .collect();
+    let bankruptcies: BTreeMap<_, _> = actuals
+        .by_good(slot, "good_bankruptcies")
+        .into_iter()
+        .collect();
+    for (good, actual) in actuals.by_good(slot, "price_ratio") {
+        let Some(predicted) = (inputs.break_even)(&good) else {
+            continue;
+        };
+        if !comparison.record(slot, "break_even", &good, Some(predicted), Some(actual)) {
+            continue;
+        }
+        let below = usize::from(actual < predicted);
+        comparison.below_break_even += below;
+        if let (Some(&count), Some(&events)) = (
+            facilities.get(&good).filter(|&&count| count > 0.0),
+            bankruptcies.get(&good),
+        ) {
+            let (total_events, total_facilities) = &mut bankruptcy_totals[below];
+            *total_events += events;
+            *total_facilities += count;
+        }
+    }
 }
 
 fn compare_continent(
@@ -107,8 +157,7 @@ fn compare_goods(
         };
         let ratio = ratio.get(good).copied();
         let resting = resting_at_anchor(inputs, ratio, supply.get(good).copied(), elasticity);
-        let before = comparison.rows.len();
-        comparison.record(
+        let recorded = comparison.record(
             slot,
             "price_ratio",
             good,
@@ -117,7 +166,7 @@ fn compare_goods(
         );
         let gap = resting
             .as_ref()
-            .filter(|r| !r.runaway && comparison.rows.len() > before)
+            .filter(|r| !r.runaway && recorded)
             .and_then(|r| adjustment_rate(inputs.price, r.ratio, elasticity))
             .map(|rate| remaining_gap(rate, 52));
         if let Some(gap) =
@@ -176,10 +225,10 @@ impl Comparison {
         key: &str,
         predicted: Option<f64>,
         actual: Option<f64>,
-    ) {
+    ) -> bool {
         let (Some(predicted), Some(actual)) = (predicted, actual) else {
             self.skipped += 1;
-            return;
+            return false;
         };
         let error_pct = (predicted != 0.0).then(|| (actual - predicted) / predicted * 100.0);
         if !predicted.is_finite()
@@ -187,7 +236,7 @@ impl Comparison {
             || error_pct.is_some_and(|e| !e.is_finite())
         {
             self.skipped += 1;
-            return;
+            return false;
         }
         self.rows.push(Row {
             slot: slot.clone(),
@@ -197,6 +246,7 @@ impl Comparison {
             actual,
             error_pct,
         });
+        true
     }
 }
 

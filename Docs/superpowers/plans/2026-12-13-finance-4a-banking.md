@@ -655,6 +655,14 @@ pub struct ShareChangeRecord {                 // one per change, kept as long a
 pub fn write_off_facility(world: &mut WorldState, events: &mut EventBus, r: Refs, turn: i32, f: usize, proceeds: i64, loan_repaid: i64, new_group: i32) -> ShareChangeRecord;
 //   K9, K9a: pays the residual, closes the shorts, cancels every share, restarts the count for new_group
 pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize, group: i32, coins: i64);   // K9, third case
+pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan and the player's loans secured on the facility
+pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: the player's part of a paid issue
+// ShareCapital gains: pub rights: Vec<IssueRight>
+pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // weekly: a right past its turn becomes a paid issue to the households
+// command TakeUpRight { issuer_kind: u8, issuer: i32, count: i64 }                   // pays the issuer as the issue does
+// HoldingView gains: pub right: i64, pub right_price: Fx
+// ShortTable gains: pub proceeds: Vec<i64>                                          // K9a: coins the open shares were sold for
+// ShareChangeRecord gains: pub short_realised: i64                                  // proceeds − the coins paid to close
 // Balance gains: pub outside_equity: Option<i64>                                   // K11
 // CompanyFilingView gains: pub quarterly_share_changes: Option<Vec<ShareChangeRecord>>
 ```
@@ -665,9 +673,12 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 - A bonus issue or a consolidation changes every `ShareTable` row of the facility, the count outstanding (and so the group's own part), `player_shares` of a venture and every `ShortTable` row of the asset. Remainders follow spec K6 and K7. After a consolidation the count outstanding is the sum of the new holdings: an outside holder's remainder is paid by the group, the group's own remainder is dropped.
 - The lent-share limit is `short_max_lent_shares` × shares outstanding / the starting count.
 - `assert_shares_identity` (Task 10) also checks, for each facility, 0 ≤ outside shares − shares sold short ≤ `facility_shares` (a short sale adds the sold shares to the households' row today), and for each venture 0 ≤ `player_shares` ≤ `venture_shares`.
-- Bankruptcy (spec K9): `distribute_auction_proceeds` in `bank_system.rs` calls `write_off_facility` with the proceeds and the loan repaid in place of paying the surplus to the previous group; the player's lost facility in `go_bankrupt` calls it with zero proceeds; the group's refill in `go_bankrupt` calls `refill_as_paid_issue` in place of its plain transfer.
+- Bankruptcy (spec K9): `distribute_auction_proceeds` in `bank_system.rs` calls `write_off_facility` with the proceeds and the loan repaid in place of paying the surplus to the previous group; a player's bankrupt facility in `go_bankrupt` is put into the auction in place of the family's takeover (`seize_facility_in` made to work without a loan row, for the facility's own nation), so its write-off comes from `distribute_auction_proceeds` too, with no loan to repay unless one is secured on it; the group's refill in `go_bankrupt` calls `refill_as_paid_issue` in place of its plain transfer.
 - The residual per share is the residual over the shares outstanding. It is paid on every `ShareTable` row and on the group's own shares (shares outstanding − outside shares + shares sold short): the proceeds pay for the shares outstanding and the short seller's deposit pays for the shares sold short, the bank lending what the deposit lacks as `shorts::buy_back` does when financing is allowed; then the `ShortTable` row is removed with no purchase. A rounding remainder goes to the largest holder.
 - Dividends: `pay_holders` in `upkeep.rs` takes the dividend on shares sold short from the short seller's deposit and not from the facility's owner (spec K7).
+- Price (spec K3a): `share_fundamental` is (`asking_price` − `facility_debt`) over the shares outstanding, at least 1. `asking_price` keeps its value for buying a facility and for the auction.
+- First refusal (spec K4a): `paid_issue_facility`, `paid_issue_venture` and Task 10's `issue_shares` first set aside new shares × the player's shares / shares outstanding, rounded down, as an `IssueRight` at the issue price that lapses at the end of the next turn, and sell the rest. `TakeUpRight` takes up to `count`, as far as the player's money goes. A right is not a share: it is in no holding and no identity until taken up.
+- Short proceeds (spec K9a): `SellShort` adds the coins received to `proceeds`; `shorts::buy_back` takes them off in proportion to the shares bought back; a bonus issue or a consolidation leaves them.
 - `disclosure_eligibility` also holds a group for four quarters after a write-off of one of its facilities' shares.
 - A world built before this task gets the starting counts and the reference prices of K3 when the section is first created.
 - `HoldingView` changes, so the web type test changes with it (see the note in Task 11).
@@ -691,11 +702,16 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 #[test] fn auction_residual_goes_to_every_holder_by_share()                // group 60, households 30, player 10 of 100; residual 1,000: 600, 300, 100
 #[test] fn residual_remainder_goes_to_the_largest_holder()
 #[test] fn every_share_is_cancelled_and_the_buyer_holds_the_new_ones()
-#[test] fn players_lost_facility_cancels_its_shares_with_no_residual()
+#[test] fn players_bankrupt_facility_is_auctioned_and_pays_its_residual() // no loan: the residual is the whole price; the player is paid for the shares they hold
 #[test] fn groups_refill_is_a_paid_issue_to_the_group()                   // nothing cancelled; the outside holders' part shrinks
 #[test] fn short_closes_at_the_residual_and_gains_what_its_holders_lose() // 10 short, price before 80, residual 12 a share: pays 120; short_gain 680 equals the loss on those 10
 #[test] fn write_off_conserves_coins()
 #[test] fn dividend_on_shares_sold_short_is_paid_by_the_short_seller()
+#[test] fn share_price_takes_the_facilitys_loans_off()                    // asking price 10,000, loan 4,000, 100 shares: 60; a loan above the asking price: 1
+#[test] fn player_may_take_up_their_part_of_a_paid_issue()                // holds 20 of 100; an issue of 10: a right of 2 at the issue price, 8 sold at once
+#[test] fn right_not_taken_up_goes_to_the_households_next_week()
+#[test] fn bank_paid_issue_gives_the_player_a_right()                     // holds 1,200 of 10,000; an issue of 2,000: a right of 240
+#[test] fn short_record_gives_the_realised_gain()                         // 10 sold for 950, closed for 120: short_realised 830
 #[test] fn uncollected_margin_debt_is_written_off_against_the_lender()
 #[test] fn filing_lists_the_write_off_with_residual_loss_and_short_gain()
 #[test] fn group_publishes_for_four_quarters_after_a_write_off()
@@ -775,6 +791,7 @@ pub struct PlayerAtBank {
     pub term_deposits: Vec<(i32, i64)>,  // (matures, principal)
     pub units: i64, pub units_value: i64,
     pub shares: i64,
+    pub right: i64, pub right_price: Fx, // spec K4a: new shares the player may still take up, and their price; 0 when none
     pub last_dividend: i64,              // the player's part of the last quarter's dividend
     pub orders: Vec<(i32, i64)>,         // (to_node, amount) waiting to be collected; postal bank only
 }
@@ -804,6 +821,6 @@ Spec: 8.
 - [ ] **Step 2:** Run `finance_report` on the three seeds, with the count of each `ShareChange` by kind of issuer per year; write `measurement.md` with the baseline of Task 0 beside it. Observations, not pass marks.
 - [ ] **Step 3: User gate.** The Planner takes the measurement and any proposed change of a [Draft] value to the user. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`), list every file and the reason in the report.
-- [ ] **Step 5:** Amend DEC-129 (shares no longer stay through bankruptcy and auction; spec K9) and DEC-133 (a short closes at the residual; spec K9a). Write DEC-145 (the user's decisions of 2026-12-13 in spec sections 4–6, with [Draft] on the Planner's values), amend DEC-131's lender and the replaced rules in `SYS_BANKING.md`, add the new sections and keys to `02_Data_Formats.md`, add a CHANGELOG line.
+- [ ] **Step 5:** Amend DEC-129 (shares no longer stay through bankruptcy and auction, spec K9; the share price takes the facility's loans off, K3a; the player's first refusal in a paid issue, K4a; a player's bankrupt facility is auctioned) and DEC-133 (a short closes at the residual; spec K9a). Write DEC-145 (the user's decisions of 2026-12-13 in spec sections 4–6, with [Draft] on the Planner's values), amend DEC-131's lender and the replaced rules in `SYS_BANKING.md`, add the new sections and keys to `02_Data_Formats.md`, add a CHANGELOG line.
 - [ ] **Step 6:** Full gates of agent rules section 4, bench, Copilot's pre-push gate. The Planner writes `.superpowers/sdd/plan4a/review.md` against the spec.
 - [ ] **Step 7:** Commit. Push only with the user's yes. Then the Planner raises the Plan 2 baseline list with the user only after 4b and 4c are done.

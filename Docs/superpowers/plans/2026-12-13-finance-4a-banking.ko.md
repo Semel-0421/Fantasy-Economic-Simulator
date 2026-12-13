@@ -657,6 +657,14 @@ pub struct ShareChangeRecord {                 // 변경마다 하나, 공시 �
 pub fn write_off_facility(world: &mut WorldState, events: &mut EventBus, r: Refs, turn: i32, f: usize, proceeds: i64, loan_repaid: i64, new_group: i32) -> ShareChangeRecord;
 //   K9, K9a: 잔여금을 지급하고, 공매도를 닫고, 모든 주식을 소각하고, new_group을 위해 주식 수를 다시 시작한다
 pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize, group: i32, coins: i64);   // K9, 세 번째 경우
+pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: NPC 대출과 그 시설을 담보로 한 플레이어의 대출
+pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: 유상증자에서 플레이어의 몫
+// ShareCapital gains: pub rights: Vec<IssueRight>
+pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // 매주: 턴이 지난 인수권은 가계에 내놓는 유상증자가 된다
+// command TakeUpRight { issuer_kind: u8, issuer: i32, count: i64 }                   // 증자와 같이 발행인에게 대금을 지급한다
+// HoldingView gains: pub right: i64, pub right_price: Fx
+// ShortTable gains: pub proceeds: Vec<i64>                                          // K9a: 열린 주식을 판 코인
+// ShareChangeRecord gains: pub short_realised: i64                                  // 공매도로 들어온 코인 − 청산에 지급한 코인
 // Balance gains: pub outside_equity: Option<i64>                                   // K11
 // CompanyFilingView gains: pub quarterly_share_changes: Option<Vec<ShareChangeRecord>>
 ```
@@ -667,9 +675,12 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 - 무상증자나 주식 병합은 그 시설의 `ShareTable` 행 전부, 발행 주식 수(따라서 집단 자신의 지분), 무역 회사의 `player_shares`, 그 자산의 `ShortTable` 행 전부를 바꾼다. 나머지는 명세 K6과 K7을 따른다. 주식 병합 뒤 발행 주식 수는 새 보유 주식의 합이다. 집단 외 보유자의 나머지는 집단이 지급하고, 집단 자신의 나머지는 지급 없이 버린다.
 - 빌려준 주식의 한도는 `short_max_lent_shares` × 발행 주식 수 / 시작 주식 수이다.
 - `assert_shares_identity`(작업 10)는 시설마다 0 ≤ 외부 주식 − 공매도된 주식 ≤ `facility_shares`(지금은 공매도하면 팔린 주식이 가계의 행에 더해진다), 무역 회사마다 0 ≤ `player_shares` ≤ `venture_shares`도 검사한다.
-- 파산(명세 K9): `bank_system.rs`의 `distribute_auction_proceeds`는 남은 돈을 이전 집단에 지급하는 대신 경매 대금과 갚은 대출을 넣어 `write_off_facility`를 부른다. `go_bankrupt`에서 플레이어가 잃은 시설은 경매 대금 0으로 부른다. `go_bankrupt`에서 집단이 다시 채우는 경우는 단순 이전 대신 `refill_as_paid_issue`를 부른다.
+- 파산(명세 K9): `bank_system.rs`의 `distribute_auction_proceeds`는 남은 돈을 이전 집단에 지급하는 대신 경매 대금과 갚은 대출을 넣어 `write_off_facility`를 부른다. `go_bankrupt`에서 플레이어의 파산한 시설은 가문의 인수 대신 경매에 부치므로(`seize_facility_in`이 대출 행 없이도 그 시설이 속한 국가에서 작동하게 한다) 그 소각도 `distribute_auction_proceeds`에서 나오며, 그 시설을 담보로 한 대출이 없으면 갚을 대출이 없다. `go_bankrupt`에서 집단이 다시 채우는 경우는 단순 이전 대신 `refill_as_paid_issue`를 부른다.
 - 주당 잔여금은 잔여금을 발행 주식 수로 나눈 값이다. 이는 모든 `ShareTable` 행과 집단 자신의 주식(발행 주식 수 − 외부 주식 + 공매도된 주식)에 지급한다. 경매 대금은 발행 주식 수의 몫을 지급하고, 공매도자의 예치금은 공매도된 주식의 몫을 지급하며, 예치금이 모자라면 `shorts::buy_back`처럼 자금 조달이 허용될 때 은행이 모자란 만큼을 빌려준다. 그다음 `ShortTable` 행을 매입 없이 지운다. 반올림 나머지는 가장 큰 보유자가 받는다.
 - 배당: `upkeep.rs`의 `pay_holders`는 공매도된 주식의 배당을 시설 소유자가 아니라 공매도자의 예치금에서 낸다(명세 K7).
+- 가격(명세 K3a): `share_fundamental`은 (`asking_price` − `facility_debt`)를 발행 주식 수로 나눈 값이며 최소 1이다. `asking_price`는 시설을 사는 데와 경매에 쓰는 값을 그대로 유지한다.
+- 우선 인수권(명세 K4a): `paid_issue_facility`, `paid_issue_venture`, 작업 10의 `issue_shares`는 먼저 새 주식 × 플레이어의 주식 / 발행 주식 수(내림)를 발행 가격의 `IssueRight`로 따로 두며, 이는 다음 턴 끝에 소멸하고 나머지를 판다. `TakeUpRight`는 플레이어의 돈이 닿는 데까지 `count`만큼 인수한다. 인수권은 주식이 아니므로 인수하기 전에는 어떤 보유에도 어떤 항등식에도 들어가지 않는다.
+- 공매도 대금(명세 K9a): `SellShort`는 받은 코인을 `proceeds`에 더하고, `shorts::buy_back`은 환매한 주식 수의 비율만큼 덜어내며, 무상증자나 주식 병합은 이를 그대로 둔다.
 - `disclosure_eligibility`는 집단의 시설 주식이 전량 소각된 뒤 네 분기 동안에도 그 집단을 공시 대상으로 둔다.
 - 이 작업 이전에 만들어진 세계는 그 절이 처음 만들어질 때 시작 주식 수와 K3의 기준 가격을 받는다.
 - `HoldingView`가 바뀌므로 웹 타입 테스트도 함께 바뀐다(작업 11의 주석 참조).
@@ -693,11 +704,16 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 #[test] fn auction_residual_goes_to_every_holder_by_share()                // 집단 60, 가계 30, 플레이어 10(100주 중); 잔여금 1,000: 600, 300, 100
 #[test] fn residual_remainder_goes_to_the_largest_holder()
 #[test] fn every_share_is_cancelled_and_the_buyer_holds_the_new_ones()
-#[test] fn players_lost_facility_cancels_its_shares_with_no_residual()
+#[test] fn players_bankrupt_facility_is_auctioned_and_pays_its_residual() // 대출 없음: 잔여금은 가격 전부이며 플레이어는 자신이 가진 주식만큼 받는다
 #[test] fn groups_refill_is_a_paid_issue_to_the_group()                   // 소각되는 것은 없고, 외부 주주의 지분율은 줄어든다
 #[test] fn short_closes_at_the_residual_and_gains_what_its_holders_lose() // 10주 공매도, 이전 가격 80, 주당 잔여금 12: 120을 지급; short_gain 680은 그 10주의 손실과 같다
 #[test] fn write_off_conserves_coins()
 #[test] fn dividend_on_shares_sold_short_is_paid_by_the_short_seller()
+#[test] fn share_price_takes_the_facilitys_loans_off()                    // 매도 호가 10,000, 대출 4,000, 100주: 60; 매도 호가보다 큰 대출: 1
+#[test] fn player_may_take_up_their_part_of_a_paid_issue()                // 100주 중 20주 보유; 10주 증자: 발행 가격의 인수권 2주, 8주는 곧바로 판다
+#[test] fn right_not_taken_up_goes_to_the_households_next_week()
+#[test] fn bank_paid_issue_gives_the_player_a_right()                     // 10,000주 중 1,200주 보유; 2,000주 증자: 인수권 240주
+#[test] fn short_record_gives_the_realised_gain()                         // 10주를 950에 팔고 120에 청산: short_realised 830
 #[test] fn uncollected_margin_debt_is_written_off_against_the_lender()
 #[test] fn filing_lists_the_write_off_with_residual_loss_and_short_gain()
 #[test] fn group_publishes_for_four_quarters_after_a_write_off()
@@ -777,6 +793,7 @@ pub struct PlayerAtBank {
     pub term_deposits: Vec<(i32, i64)>,  // (만기, 원금)
     pub units: i64, pub units_value: i64,
     pub shares: i64,
+    pub right: i64, pub right_price: Fx, // 명세 K4a: 플레이어가 아직 인수할 수 있는 새 주식과 그 가격, 없으면 0
     pub last_dividend: i64,              // 지난 분기 배당 중 플레이어의 몫
     pub orders: Vec<(i32, i64)>,         // (도착 노드, 금액) 찾아가기를 기다리는 우편환. 우편은행만
 }
@@ -806,6 +823,6 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 - [ ] **2단계:** 세 시드에서 `finance_report`를 돌리되, 발행 주체 종류별 `ShareChange`의 연간 횟수를 함께 낸다. 작업 0의 기준선을 옆에 둔 `measurement.md`를 쓴다. 합격선이 아니라 관찰이다.
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과와 [초안] 값 변경 제안을 사용자에게 가져간다. 사용자가 승인한 것만 적용하고, 변경 뒤에는 1, 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 보고서에 모든 파일과 이유를 적는다.
-- [ ] **5단계:** DEC-129(주식은 더 이상 파산과 경매를 거쳐도 남지 않는다. 명세 K9)와 DEC-133(공매도는 잔여금에서 닫힌다. 명세 K9a)을 수정한다. DEC-145를 쓴다(명세 4~6절에 있는 2026-12-13 사용자 결정, 기획자의 값에는 [초안] 표시). `SYS_BANKING.md`에서 DEC-131의 대주와 대체된 규칙을 고치고, `02_Data_Formats.md`에 새 절과 키를 추가하고, CHANGELOG에 한 줄을 추가한다.
+- [ ] **5단계:** DEC-129(주식은 더 이상 파산과 경매를 거쳐도 남지 않는다. 명세 K9. 주가는 시설의 대출을 뺀다. K3a. 유상증자에서 플레이어의 우선 인수권. K4a. 플레이어의 파산한 시설은 경매에 부친다)와 DEC-133(공매도는 잔여금에서 닫힌다. 명세 K9a)을 수정한다. DEC-145를 쓴다(명세 4~6절에 있는 2026-12-13 사용자 결정, 기획자의 값에는 [초안] 표시). `SYS_BANKING.md`에서 DEC-131의 대주와 대체된 규칙을 고치고, `02_Data_Formats.md`에 새 절과 키를 추가하고, CHANGELOG에 한 줄을 추가한다.
 - [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, 벤치, Copilot의 푸시 전 관문. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4a/review.md`를 쓴다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다. 그다음 기획자는 4b와 4c가 끝난 뒤에야 플랜 2 기준선 목록을 사용자와 다시 논의한다.

@@ -65,3 +65,14 @@ fn a_duplicate_measurement_is_an_error() {
         "seed,year,continent,metric,key,value\n1,1,0,price_index,,1.1\n1,1,0,price_index,,1.2\n";
     assert!(matches!(Actuals::parse(text), Err(ForecastError::Data(m)) if m.contains("line 3")));
 }
+
+#[test]
+fn an_aided_share_outside_0_to_1_names_its_line() {
+    for value in ["1.2", "-0.1"] {
+        let text =
+            format!("seed,year,continent,metric,key,value\n1,1,0,aided_share,bread,{value}\n");
+        assert!(
+            matches!(Actuals::parse(&text), Err(ForecastError::Data(m)) if m.contains("line 2"))
+        );
+    }
+}

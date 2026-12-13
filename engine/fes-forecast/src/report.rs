@@ -393,6 +393,7 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
         turnover_multiplier: turnover.as_ref().copied().unwrap_or(f64::NAN),
         elasticity: &elasticity,
         break_even: &|key| ratios.get(key).copied().flatten(),
+        unaided: as_float(config.facility_unaided_output),
         choke: as_float(config.necessity_choke),
     };
     let comparison = compare(&inputs, &actuals);
@@ -405,6 +406,7 @@ pub fn compare_command(options: &CompareOptions) -> Result<CompareOutcome, Forec
     }
     report_comparison(&mut out, &comparison);
     report_break_even(&mut out.text, &comparison);
+    report_aid(&mut out, &comparison);
     let costs = cost_price(&coefficients, &technology.base_price);
     report_wages(&mut out.text, share, &technology, costs);
     write_csv(options.csv.as_deref(), &out.csv)?;
@@ -522,6 +524,43 @@ fn report_break_even(text: &mut String, comparison: &Comparison) {
             text,
             "  seed {}, year {}, continent {}, {}: break-even {:.6}, actual {:.6}, headroom {headroom}",
             row.slot.seed, row.slot.year, row.slot.continent, row.key, row.predicted, row.actual
+        )
+        .unwrap();
+    }
+}
+
+fn report_aid(out: &mut CompareOutcome, comparison: &Comparison) {
+    out.text.push_str("\nAid (F7)\n");
+    if comparison.aid.is_empty() {
+        out.text.push_str("unavailable\n");
+    }
+    let profit =
+        |value: Option<f64>| value.map_or_else(|| "unavailable".into(), |n| format!("{n:.2}"));
+    for aid in &comparison.aid {
+        let flag = if aid.dilemma { ", DILEMMA" } else { "" };
+        writeln!(
+            out.text,
+            "  seed {}, year {}, continent {}, {}: aided share {:.2}, price factor {:.6}, sector revenue factor {:.6}, profit aided {}, profit unaided {}{flag}",
+            aid.slot.seed,
+            aid.slot.year,
+            aid.slot.continent,
+            aid.key,
+            aid.aided_share,
+            aid.effect.price_factor,
+            aid.effect.sector_revenue_factor,
+            profit(aid.profit_aided),
+            profit(aid.profit_unaided),
+        )
+        .unwrap();
+        writeln!(
+            out.csv,
+            "{},{},continent:{},aid_sector_revenue,{},{:.6},{:.6},",
+            aid.slot.seed,
+            aid.slot.year,
+            aid.slot.continent,
+            csv_key(&aid.key),
+            aid.effect.sector_revenue_factor,
+            aid.aided_share,
         )
         .unwrap();
     }

@@ -1,6 +1,6 @@
 use fes_forecast::price_rules::{
-    adjustment_rate, floor_ratio, half_life_weeks, mean_gap, remaining_gap, resting_price,
-    runaway_pressure, simulate_from, simulate_ratio, PriceRules,
+    adjustment_rate, aid_effect, floor_ratio, half_life_weeks, mean_gap, remaining_gap,
+    resting_price, runaway_pressure, simulate_from, simulate_ratio, PriceRules,
 };
 
 const DEFAULT: PriceRules = PriceRules {
@@ -116,4 +116,49 @@ fn the_closed_form_matches_the_price_step() {
             "demand {d0}, supply {s}: expected {want}, got {got}"
         );
     }
+}
+
+#[test]
+fn aid_moves_supply_price_and_sector_revenue() {
+    // demand_supply, aided_share, unaided, elasticity, then the three factors.
+    for (x, share, unaided, elasticity, supply, price, revenue) in [
+        (0.7, 1.0, 0.7, 0.6, 1.428_571, 0.551_861, 0.788_374),
+        (1.0, 1.0, 0.7, 0.6, 1.428_571, 0.612_034, 0.874_334),
+        (1.0, 0.5, 0.7, 1.5, 1.214_286, 0.889_050, 1.079_560),
+        (0.7, 1.0, 0.7, 1.5, 1.428_571, 0.788_374, 1.126_248),
+    ] {
+        let effect = aid_effect(&DEFAULT, x, share, unaided, elasticity, 5.0).unwrap();
+        for (got, want) in [
+            (effect.supply_factor, supply),
+            (effect.price_factor, price),
+            (effect.sector_revenue_factor, revenue),
+        ] {
+            assert!(
+                (got - want).abs() < 1e-5,
+                "x {x}, share {share}, elasticity {elasticity}: {got} vs {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_aid_changes_nothing() {
+    let effect = aid_effect(&DEFAULT, 1.2, 0.0, 0.7, 0.6, 5.0).unwrap();
+    assert_eq!(
+        (
+            effect.supply_factor,
+            effect.price_factor,
+            effect.sector_revenue_factor
+        ),
+        (1.0, 1.0, 1.0)
+    );
+}
+
+#[test]
+fn aid_outside_its_domain_has_no_effect_figure() {
+    assert!(aid_effect(&DEFAULT, 1.0, 1.0, 0.0, 0.6, 5.0).is_none());
+    assert!(aid_effect(&DEFAULT, 1.0, 1.0, 1.1, 0.6, 5.0).is_none());
+    assert!(aid_effect(&DEFAULT, 1.0, 1.2, 0.7, 0.6, 5.0).is_none());
+    assert!(aid_effect(&DEFAULT, 1.0, -0.1, 0.7, 0.6, 5.0).is_none());
+    assert!(aid_effect(&DEFAULT, 0.0, 1.0, 0.7, 0.6, 5.0).is_none());
 }

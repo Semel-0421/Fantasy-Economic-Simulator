@@ -37,6 +37,9 @@ fn compares_the_small_fixture_against_free_data() {
     assert!(out.text.contains("below break-even:"));
     assert!(out.text.contains("bankruptcy rate"));
     assert!(out.csv.contains(",break_even,bread,"));
+    assert!(out.text.contains("Aid (F7)"));
+    assert!(out.text.contains("bread: aided share"));
+    assert!(out.csv.contains(",aid_sector_revenue,bread,"));
 }
 
 #[test]

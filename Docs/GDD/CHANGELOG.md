@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-13
+- Formula comparisons estimate what aid inputs do to each aided good's supply, price and sector revenue, and flag goods where each maker gains by aiding while the sector as a whole loses.
 - Formula checks add price adjustment speed and wage room. Formula comparisons flag goods below their break-even price and show facility bankruptcy rates by group when measurements are available.
 
 ## 2026-12-12

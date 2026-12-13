@@ -48,6 +48,9 @@ impl Actuals {
             if !value.is_finite() {
                 return Err(err("value must be finite"));
             }
+            if *metric == "aided_share" && !(0.0..=1.0).contains(&value) {
+                return Err(err("aided_share must be between 0 and 1"));
+            }
             let previous = slots
                 .entry(slot)
                 .or_default()

@@ -35,6 +35,7 @@ fn run_with_break_even(text: &str, break_even: &dyn Fn(&str) -> Option<f64>) -> 
             turnover_multiplier: 1.5,
             elasticity: &|g| (g == "bread").then_some(1.0),
             break_even,
+            unaided: 0.7,
             choke: 5.0,
         },
         &a,
@@ -65,6 +66,7 @@ fn the_slowest_adjustment_leaves_the_largest_year_end_gap() {
                 _ => None,
             },
             break_even: &|_| None,
+            unaided: 0.7,
             choke: 5.0,
         },
         &actuals,
@@ -210,5 +212,55 @@ fn zero_denominators_skip_dependent_rows() {
     assert!(!c.rows.iter().any(|r| r.slot.year == 1
         && ["velocity", "price_ratio", "unmet_share"].contains(&r.metric.as_str())));
     assert_eq!(row(&c, 1, "floor").actual, 0.10);
-    assert_eq!(c.skipped, run().skipped + 3);
+    assert!(c.aid.iter().all(|a| a.slot.year != 1));
+    assert_eq!(c.skipped, run().skipped + 4);
+}
+
+fn run_aid(extra: &str) -> Comparison {
+    let text = format!(
+        "seed,year,continent,metric,key,value\n\
+         1,1,0,demand_supply,bread,0.7\n\
+         1,1,0,aided_share,bread,1.0\n\
+         1,1,0,profit_aided,bread,40\n{extra}"
+    );
+    compare(
+        &Inputs {
+            price: &RULES,
+            mint: &MINT,
+            turnover_multiplier: 1.5,
+            elasticity: &|good| (good == "bread").then_some(0.6),
+            break_even: &|_| None,
+            unaided: 0.7,
+            choke: 5.0,
+        },
+        &Actuals::parse(&text).unwrap(),
+    )
+}
+
+#[test]
+fn aid_that_pays_each_maker_and_shrinks_the_sector_is_a_dilemma() {
+    let c = run_aid("1,1,0,profit_unaided,bread,30\n");
+    let [aid] = c.aid.as_slice() else {
+        panic!("expected one aid row, got {}", c.aid.len());
+    };
+    assert_eq!((aid.key.as_str(), aid.aided_share), ("bread", 1.0));
+    assert!((aid.effect.sector_revenue_factor - 0.788_374).abs() < 1e-5);
+    assert_eq!(
+        (aid.profit_aided, aid.profit_unaided),
+        (Some(40.0), Some(30.0))
+    );
+    assert!(aid.dilemma);
+    assert!(c.rows.iter().all(|r| r.metric != "aid_sector_revenue"));
+
+    let c = run_aid("");
+    assert_eq!(c.aid.len(), 1);
+    assert_eq!(c.aid[0].profit_unaided, None);
+    assert!(!c.aid[0].dilemma);
+}
+
+#[test]
+fn an_aided_good_the_data_does_not_know_is_named_once() {
+    let c = run_aid("1,1,0,demand_supply,unobtainium,1.0\n1,1,0,aided_share,unobtainium,0.5\n");
+    assert_eq!(c.aid.len(), 1);
+    assert_eq!(c.unknown_goods, vec!["unobtainium".to_string()]);
 }

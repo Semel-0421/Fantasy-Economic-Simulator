@@ -80,6 +80,46 @@ pub fn resting_price(
     }
 }
 
+pub struct AidEffect {
+    pub supply_factor: f64,
+    pub price_factor: f64,
+    pub sector_revenue_factor: f64,
+}
+
+/// Effect of aid inputs against nobody aiding (spec 5.9). `demand_supply` is the
+/// ratio measured with the aided share as it was.
+pub fn aid_effect(
+    rules: &PriceRules,
+    demand_supply: f64,
+    aided_share: f64,
+    unaided: f64,
+    elasticity: f64,
+    choke: f64,
+) -> Option<AidEffect> {
+    let inputs_valid = demand_supply > 0.0
+        && (0.0..=1.0).contains(&aided_share)
+        && unaided > 0.0
+        && unaided <= 1.0
+        && elasticity > 0.0
+        && rules.max_step >= 0.0
+        && choke >= 1.0
+        && [demand_supply, elasticity, rules.max_step, choke]
+            .iter()
+            .all(|v| v.is_finite());
+    if !inputs_valid {
+        return None;
+    }
+    let supply_factor = 1.0 + aided_share * (1.0 / unaided - 1.0);
+    let resting = |d0| resting_price(rules, d0, 1.0, elasticity, choke).ratio;
+    let price_factor = resting(demand_supply) / resting(demand_supply * supply_factor);
+    let sector_revenue_factor = supply_factor * price_factor;
+    (price_factor > 0.0 && sector_revenue_factor.is_finite()).then_some(AidEffect {
+        supply_factor,
+        price_factor,
+        sector_revenue_factor,
+    })
+}
+
 pub fn adjustment_rate(rules: &PriceRules, resting_ratio: f64, elasticity: f64) -> Option<f64> {
     if !resting_ratio.is_finite() || resting_ratio < 1.0 || rules.adjust <= 0.0 {
         return None;

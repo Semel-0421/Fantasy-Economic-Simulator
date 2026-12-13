@@ -4,7 +4,8 @@ use crate::{
     actuals::{Actuals, Slot},
     money::{mint_index, MintRules},
     price_rules::{
-        adjustment_rate, floor_ratio, remaining_gap, resting_price, PriceRules, Resting,
+        adjustment_rate, aid_effect, floor_ratio, remaining_gap, resting_price, AidEffect,
+        PriceRules, Resting,
     },
 };
 
@@ -23,7 +24,18 @@ pub struct Inputs<'a> {
     pub turnover_multiplier: f64,
     pub elasticity: &'a dyn Fn(&str) -> Option<f64>,
     pub break_even: &'a dyn Fn(&str) -> Option<f64>,
+    pub unaided: f64,
     pub choke: f64,
+}
+
+pub struct AidRow {
+    pub slot: Slot,
+    pub key: String,
+    pub aided_share: f64,
+    pub effect: AidEffect,
+    pub profit_aided: Option<f64>,
+    pub profit_unaided: Option<f64>,
+    pub dilemma: bool,
 }
 
 #[derive(Default)]
@@ -37,6 +49,7 @@ pub struct Comparison {
     pub below_break_even: usize,
     pub bankruptcy_rate_below: Option<f64>,
     pub bankruptcy_rate_above: Option<f64>,
+    pub aid: Vec<AidRow>,
 }
 
 pub fn compare(inputs: &Inputs<'_>, actuals: &Actuals) -> Comparison {
@@ -53,6 +66,7 @@ pub fn compare(inputs: &Inputs<'_>, actuals: &Actuals) -> Comparison {
             &slot,
             &mut bankruptcy_totals,
         );
+        compare_aid(&mut comparison, inputs, actuals, &slot, &mut unknown);
     }
     comparison.unknown_goods = unknown.into_iter().collect();
     summarize_velocity(&mut comparison, actuals);
@@ -94,6 +108,59 @@ fn compare_break_even(
             *total_events += events;
             *total_facilities += count;
         }
+    }
+}
+
+fn compare_aid(
+    comparison: &mut Comparison,
+    inputs: &Inputs<'_>,
+    actuals: &Actuals,
+    slot: &Slot,
+    unknown: &mut BTreeSet<String>,
+) {
+    let measurements = |metric| {
+        actuals
+            .by_good(slot, metric)
+            .into_iter()
+            .collect::<BTreeMap<_, _>>()
+    };
+    let supply = measurements("demand_supply");
+    let aided = measurements("profit_aided");
+    let unaided = measurements("profit_unaided");
+    for (good, aided_share) in actuals.by_good(slot, "aided_share") {
+        let Some(elasticity) = (inputs.elasticity)(&good) else {
+            unknown.insert(good);
+            comparison.skipped += 1;
+            continue;
+        };
+        let Some(effect) = supply.get(&good).and_then(|&demand_supply| {
+            aid_effect(
+                inputs.price,
+                demand_supply,
+                aided_share,
+                inputs.unaided,
+                elasticity,
+                inputs.choke,
+            )
+        }) else {
+            comparison.skipped += 1;
+            continue;
+        };
+        let profit_aided = aided.get(&good).copied();
+        let profit_unaided = unaided.get(&good).copied();
+        let dilemma = effect.sector_revenue_factor < 1.0
+            && profit_aided
+                .zip(profit_unaided)
+                .is_some_and(|(with, without)| with > without);
+        comparison.aid.push(AidRow {
+            slot: slot.clone(),
+            key: good,
+            aided_share,
+            effect,
+            profit_aided,
+            profit_unaided,
+            dilemma,
+        });
     }
 }
 

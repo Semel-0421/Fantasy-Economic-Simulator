@@ -34,6 +34,8 @@ pub use journal::{
     TransferKind,
 };
 pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer};
+#[cfg(feature = "testing")]
+pub(crate) use save::{apply_journal_observations, JournalCursor};
 pub(crate) use save::{load_section, save_section};
 pub use save::{JournalArchive, JournalPeriod};
 

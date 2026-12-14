@@ -2,15 +2,27 @@ use super::TaxAmount;
 use crate::agents::intermediation::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use crate::stats::Account;
 use fes_core::io::IoError;
+use std::collections::BTreeMap;
 
-impl Wire for TaxAmount {
+impl Wire for i128 {
     fn write(&self, writer: &mut Writer) {
-        writer.write_bytes(&self.raw().to_le_bytes()).unwrap();
+        writer.write_bytes(&self.to_le_bytes()).unwrap();
     }
 
     fn read(reader: &mut Reader) -> Result<Self, IoError> {
-        let bytes = reader.read_bytes(16)?.try_into().unwrap();
-        Ok(Self::from_raw(i128::from_le_bytes(bytes)))
+        Ok(Self::from_le_bytes(
+            reader.read_bytes(16)?.try_into().unwrap(),
+        ))
+    }
+}
+
+impl Wire for TaxAmount {
+    fn write(&self, writer: &mut Writer) {
+        self.raw().write(writer);
+    }
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        Ok(Self::from_raw(i128::read(reader)?))
     }
 }
 
@@ -124,5 +136,13 @@ saved_record!(
         currency: i32,
         amount: i64,
         reference_rates: Vec<i64>,
+    }
+);
+
+saved_record!(
+    /// Frozen last-week inputs pending the next opening. Profit is in Q32 treasury coins.
+    PendingTaxQuarter {
+        closing_week: i32,
+        profits: BTreeMap<TaxPeriodKey, i128>,
     }
 );

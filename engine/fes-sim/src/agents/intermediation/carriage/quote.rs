@@ -652,7 +652,7 @@ fn route_risk(
     FreightRisk::Aggregate { route_loss }
 }
 
-fn projected_cost(
+pub(crate) fn projected_cost(
     mode: CarriageMode,
     wage: i64,
     upkeep: i64,

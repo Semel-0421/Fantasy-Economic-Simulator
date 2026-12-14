@@ -361,6 +361,7 @@ impl DetailedJob<'_> {
                     tax: None,
                 })
             };
+            let basis = self.acquisition_tax_basis(merchant, buyer, book, basis);
             assert!(match basis {
                 Some(basis) =>
                     self.s
@@ -369,11 +370,7 @@ impl DetailedJob<'_> {
                 None => self.s.lots.consign_at(c, buyer, lot.units, self.p.price[c]),
             });
             self.observe_unload(node, good, lot);
-            if let Some(group) = seller_group.filter(|_| !internal) {
-                self.s
-                    .journal
-                    .note_external_inventory(group, home, lot.basis);
-            }
+            self.note_inventory_sale_cost(merchant, buyer, home, lot.basis);
             self.s.journal.record_goods_in_currency(
                 GoodsRecord {
                     seller: merchant,

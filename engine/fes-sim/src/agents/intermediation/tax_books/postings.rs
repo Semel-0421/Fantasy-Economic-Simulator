@@ -1,6 +1,6 @@
 //! V37 and V49 entries for this week's cash postings, accrued charges and goods sales.
-use super::{account_currency, book, has_company_tax, taxpayer_group};
-use crate::agents::intermediation::tax::{TaxAmount, TaxEntryKind};
+use super::{account_currency, book, has_company_tax};
+use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
 use crate::stats::{Account, TransferKind};
@@ -28,18 +28,37 @@ impl PartialEq for CapitalizedPostings {
 
 impl Eq for CapitalizedPostings {}
 
+#[cfg(feature = "testing")]
+impl CapitalizedPostings {
+    pub(crate) fn indices_at(&self, turn: i32) -> impl Iterator<Item = usize> + '_ {
+        self.indices
+            .iter()
+            .copied()
+            .filter(move |_| self.turn == turn)
+    }
+}
+
+impl CapitalizedPostings {
+    pub(crate) fn extend_at(&mut self, turn: i32, indices: impl Iterator<Item = usize>) {
+        if self.turn != turn {
+            self.indices.clear();
+            self.turn = turn;
+        }
+        self.indices.extend(indices);
+    }
+}
+
 /// Mark world journal postings of this turn as capitalized into a lot.
 pub fn mark_capitalized(world: &mut WorldState, postings: Range<usize>) {
     if postings.is_empty() || !has_company_tax(world) {
         return;
     }
     let turn = world.get::<SimClock>().turn;
-    let marks = &mut world.get_mut::<ContractTable>().company_tax.capitalized;
-    if marks.turn != turn {
-        marks.indices.clear();
-        marks.turn = turn;
-    }
-    marks.indices.extend(postings);
+    world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .capitalized
+        .extend_at(turn, postings);
 }
 
 /// Append a buffered job's journal whose every cost posting is carried in the cost basis
@@ -241,7 +260,7 @@ impl Week<'_> {
             let sold = goods.get(note.goods_index).filter(|sale| {
                 sale.turn == turn
                     && !same_taxpayer(world, sale.seller, sale.buyer)
-                    && taxpayer_group(world, sale.seller) == Some(note.group)
+                    && active_taxpayer(world, sale.seller) == Some(Account::Group(note.group))
             });
             if let (Some(sale), Some(basis)) = (sold, note.basis) {
                 self.out.push(Entry {
@@ -306,7 +325,7 @@ fn income(kind: TransferKind) -> Option<TaxEntryKind> {
 /// The taxable account behind a posting party: a carriage escrow stands for its principal.
 fn taxpayer(world: &WorldState, account: Account) -> Option<Account> {
     let account = principal(world, account)?;
-    taxpayer_group(world, account).map(|_| account)
+    active_taxpayer(world, account).map(|_| account)
 }
 
 fn principal(world: &WorldState, account: Account) -> Option<Account> {
@@ -323,20 +342,24 @@ fn principal(world: &WorldState, account: Account) -> Option<Account> {
 
 /// Both parties belong to one taxpayer group: an internal movement, not a taxable event.
 fn same_taxpayer(world: &WorldState, payer: Account, payee: Account) -> bool {
-    let group = |account| principal(world, account).and_then(|a| taxpayer_group(world, a));
-    matches!((group(payer), group(payee)), (Some(a), Some(b)) if a == b)
+    let taxpayer = |account| principal(world, account).and_then(|a| active_taxpayer(world, a));
+    matches!((taxpayer(payer), taxpayer(payee)), (Some(a), Some(b)) if a == b)
+}
+
+fn active_taxpayer(world: &WorldState, actor: Account) -> Option<Account> {
+    quarterly_taxpayer(world, actor, world.get::<SimClock>().turn)
 }
 
 /// A carriage-linked purchase by a party outside the shipper's group buys replacement goods
 /// at the carrier's expense (V49).
 fn funds_replacement(world: &WorldState, payer: Account, links: &[(i32, i32)]) -> bool {
-    let Some(group) = taxpayer_group(world, payer) else {
+    let Some(taxpayer) = active_taxpayer(world, payer) else {
         return false;
     };
     let escrows = &world.get::<ContractTable>().intermediation.escrows;
     links.iter().any(|(contract, _)| {
         escrows
             .get(contract)
-            .is_some_and(|escrow| taxpayer_group(world, escrow.principal) != Some(group))
+            .is_some_and(|escrow| active_taxpayer(world, escrow.principal) != Some(taxpayer))
     })
 }

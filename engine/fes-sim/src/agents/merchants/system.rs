@@ -10,6 +10,7 @@ use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
+use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
     BankState, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PurseState,
@@ -19,6 +20,7 @@ use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::Account;
 use crate::world::{
     NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
 };
@@ -156,7 +158,11 @@ impl MerchantSystem {
         {
             let statics = self.statics.as_ref().expect("statics");
             let places = places(ctx, statics, &self.caches);
-            let groups = groups_of(ctx, statics, traits);
+            let in_company_tax = |actor, group| {
+                company_period(&ctx.world, actor, ctx.turn())
+                    .is_some_and(|period| period.taxpayer == Account::Group(group))
+            };
+            let groups = groups_of(ctx, statics, traits, &in_company_tax);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -440,6 +446,7 @@ fn groups_of<'a>(
     ctx: &'a SimContext,
     statics: &'a Statics,
     traits: &'a MerchantTraitTable,
+    in_company_tax: &'a dyn Fn(Account, i32) -> bool,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
@@ -450,6 +457,7 @@ fn groups_of<'a>(
         home: &agents.home,
         companies: &agents.group,
         facility_companies: &facilities.group,
+        in_company_tax,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

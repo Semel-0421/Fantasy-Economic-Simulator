@@ -8,6 +8,8 @@ use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
+use crate::economy::markets::InventoryBasis;
+use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
 use crate::stats::Account;
 use crate::world::{RoadDistances, RouteTable};
 use fes_core::{DetRandom, SimDetail};
@@ -126,6 +128,7 @@ pub struct JobGroups<'a> {
     pub home: &'a [i32],
     pub companies: &'a [i32],
     pub facility_companies: &'a [i32],
+    pub in_company_tax: &'a dyn Fn(Account, i32) -> bool,
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],
@@ -561,6 +564,41 @@ impl DetailedJob<'_> {
             _ => None,
         }
         .filter(|&group| group >= 0)
+    }
+
+    pub(super) fn note_inventory_sale_cost(
+        &mut self,
+        seller: Account,
+        buyer: Account,
+        continent: i32,
+        basis: Option<InventoryBasis>,
+    ) {
+        let groups = (self.group_of(seller), self.group_of(buyer));
+        if let Some((group, basis)) =
+            inventory_sale_cost(seller, buyer, groups, basis, self.g.in_company_tax)
+        {
+            self.s
+                .journal
+                .note_external_inventory(group, continent, Some(basis));
+        }
+    }
+
+    pub(super) fn acquisition_tax_basis(
+        &self,
+        seller: Account,
+        buyer: Account,
+        value: i64,
+        basis: Option<InventoryBasis>,
+    ) -> Option<InventoryBasis> {
+        let shared = self
+            .group_of(seller)
+            .filter(|&group| Some(group) == self.group_of(buyer));
+        let taxpayer = |actor| {
+            shared
+                .filter(|&group| (self.g.in_company_tax)(actor, group))
+                .map(Account::Group)
+        };
+        adjust_acquisition_tax_basis(basis, value, taxpayer(seller), taxpayer(buyer))
     }
 
     pub(super) fn take_cargo_at(&mut self, row: usize, units: i32) -> Vec<CargoLot> {

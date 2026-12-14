@@ -149,10 +149,12 @@ fn saved(table: &ContractTable) -> Vec<u8> {
 #[test]
 fn tax_only_contract_section_preserves_fractional_books_periods_links_and_refund() {
     let table = seeded_contract_table();
-    assert_eq!(table.version(), 7);
+    assert_eq!(table.version(), 11);
     let bytes = saved(&table);
     let mut restored = ContractTable::default();
-    restored.read(&mut DotNetReader::new(&bytes), 7).unwrap();
+    restored
+        .read(&mut DotNetReader::new(&bytes), table.version())
+        .unwrap();
     assert_eq!(restored, table);
     assert_eq!(saved(&restored), bytes);
 }
@@ -167,14 +169,13 @@ fn malformed_tax_book_is_rejected_and_legacy_body_stays_empty() {
         .unwrap()
         .depreciated = TaxAmount::from_coins(61);
     assert!(matches!(
-        ContractTable::default().read(&mut DotNetReader::new(&saved(&table)), 7),
+        ContractTable::default().read(&mut DotNetReader::new(&saved(&table)), table.version()),
         Err(IoError::InvalidLength)
     ));
     let empty = ContractTable::default();
     let mut restored = table;
-    assert_eq!(empty.version(), 4);
     restored
-        .read(&mut DotNetReader::new(&saved(&empty)), 4)
+        .read(&mut DotNetReader::new(&empty.legacy_fixture(4)), 4)
         .unwrap();
     assert!(restored.company_tax.is_empty());
     assert_eq!(restored.company_tax.rate_at(0, 200, 100), 100);
@@ -239,12 +240,14 @@ fn tax_save_keeps_the_populated_aggregate_extension() {
     );
     let bytes = saved(&table);
     let mut restored = ContractTable::default();
-    restored.read(&mut DotNetReader::new(&bytes), 7).unwrap();
+    restored
+        .read(&mut DotNetReader::new(&bytes), table.version())
+        .unwrap();
     assert_eq!(restored, table);
     assert_eq!(saved(&restored), bytes);
 
     table.company_tax = CompanyTaxLedger::default();
-    let legacy = saved(&table);
+    let legacy = table.legacy_fixture(6);
     restored.read(&mut DotNetReader::new(&legacy), 6).unwrap();
     assert_eq!(restored, table);
 }

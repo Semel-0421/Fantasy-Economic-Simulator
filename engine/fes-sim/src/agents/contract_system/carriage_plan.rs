@@ -165,7 +165,7 @@ fn self_option(
         || agents.destination[at] == lane.origin && agents.arrival_turn[at] <= by_turn;
     if !present
         || agents.mode[at] != MODE_AUTOMATED
-        || payroll_employer(&ctx.world, row).is_some()
+        || (!booked && payroll_employer(&ctx.world, row).is_some())
         || blocked_row(ctx, row)
         || !aggregate_own_available(ctx, row, by_turn)
         || !licensed(ctx, row, shipper, lane)

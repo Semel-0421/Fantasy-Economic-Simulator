@@ -17,6 +17,8 @@ use std::io;
 mod journal_archive;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
+#[cfg(feature = "testing")]
+pub(crate) use replay::{apply_journal_observations, JournalCursor};
 use validation::{in_range, validate};
 pub(super) use validation::{validate_merchant_ownership, validate_metadata};
 
@@ -641,6 +643,8 @@ wire_struct!(Journal {
 } defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership);
 
 mod intermediation;
+#[cfg(feature = "testing")]
+mod replay;
 use intermediation::{
     validate_external_inventory_costs, validate_inventory_notes, validate_player_sale_costs,
     validate_quoted_purchases, write_external_inventory_costs,

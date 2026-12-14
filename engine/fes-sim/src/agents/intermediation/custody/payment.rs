@@ -104,18 +104,24 @@ pub(super) fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Deb
 pub(super) fn settle_debts(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
-    row: i32,
+    row: Option<i32>,
     rank: DebtKind,
+    company: Option<i32>,
 ) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut selected: Vec<_> = debts
         .iter_mut()
-        .filter(|debt| due_for_row(ctx, row, rank, debt))
+        .filter(|debt| {
+            row.is_some_and(|row| due_for_row(ctx, row, rank, debt))
+                || (debt.kind == rank && company.map(Account::Group) == Some(debt.debtor))
+        })
         .collect();
     selected.sort_by_key(|debt| (debt.accrual_turn, debt.creditor, debt.currency));
     for debt in selected {
         let paid = if rank == DebtKind::Wage {
-            fund_wage_from_row(ctx, budget, row, debt);
+            if let Some(row) = row {
+                fund_wage_from_row(ctx, budget, row, debt);
+            }
             pay(
                 ctx,
                 budget,
@@ -164,11 +170,23 @@ pub(super) fn operating_cost_for_row(
 }
 
 /// R-38 reimburses the accrued operating claims after the four senior ranks.
-pub(super) fn settle_operating_costs(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i32) {
+pub(super) fn settle_operating_costs(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: Option<i32>,
+    company: Option<i32>,
+) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut selected: Vec<_> = debts
         .iter_mut()
-        .filter_map(|debt| Some((operating_cost_for_row(ctx, row, debt)?, debt)))
+        .filter_map(|debt| {
+            let kind = if company.map(Account::Group) == Some(debt.debtor) {
+                super::super::arrears::operating_cost_kind(debt.kind)
+            } else {
+                row.and_then(|row| operating_cost_for_row(ctx, row, debt))
+            }?;
+            Some((kind, debt))
+        })
         .collect();
     selected.sort_by_key(|(_, debt)| debt.accrual_turn);
     for (kind, debt) in selected {
@@ -211,11 +229,21 @@ fn fund_wage_from_row(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i3
 fn pay_from_estate(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
-    row: i32,
+    row: Option<i32>,
     debt: &Debt,
     kind: TransferKind,
     fee_payer: FeePayer,
 ) -> i64 {
+    let Some(row) = row else {
+        return pay(
+            ctx,
+            budget,
+            (debt.debtor, debt.creditor),
+            (debt.outstanding, debt.currency),
+            kind,
+            fee_payer,
+        );
+    };
     let merchant = Account::Merchant(row);
     let paid = pay(
         ctx,
@@ -241,11 +269,22 @@ fn pay_from_estate(
     })
 }
 
-pub(super) fn settle_claims(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i32) {
+pub(super) fn settle_claims(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: Option<i32>,
+    company: Option<i32>,
+) {
     let mut claims = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().custody.claims);
     let mut selected: Vec<_> = claims
         .iter_mut()
-        .filter(|claim| claim.debt.row == Some(row) && claim.remaining() > 0)
+        .filter(|claim| {
+            claim.remaining() > 0
+                && match row {
+                    Some(row) => claim.debt.row == Some(row),
+                    None => company.map(Account::Group) == Some(claim.debt.debtor),
+                }
+        })
         .collect();
     selected.sort_by_key(|claim| (claim.debt.accrual_turn, claim.contract, claim.debt.creditor));
     for claim in selected {
@@ -261,8 +300,6 @@ pub(super) fn settle_claims(ctx: &mut SimContext, budget: &mut ExchangeBudget, r
             FeePayer::Recipient,
         );
         claim.paid += paid;
-        let written_off = claim.remaining();
-        claim.written_off += written_off;
         if debt.kind == DebtKind::Shipper {
             let dispatch =
                 ctx.world.get::<ContractTable>().carriage_progress[&claim.contract].dispatch;
@@ -271,15 +308,8 @@ pub(super) fn settle_claims(ctx: &mut SimContext, budget: &mut ExchangeBudget, r
                 .journal
                 .link_carriage(first..end, &[(claim.contract, dispatch)]);
         }
-        if written_off > 0 {
-            let week = ctx.turn();
-            ctx.world.journal.accrue(Accrual {
-                week,
-                payer: debt.debtor,
-                payee: debt.creditor,
-                amount: written_off,
-                kind: TransferKind::WriteOff,
-            });
+        if row.is_some() {
+            write_off_claim(ctx, claim);
         }
         update_paid_claim(ctx, claim, paid);
         if claim.cause == ClaimCause::Damages && paid > 0 {
@@ -287,6 +317,34 @@ pub(super) fn settle_claims(ctx: &mut SimContext, budget: &mut ExchangeBudget, r
         }
     }
     ctx.world.get_mut::<ContractTable>().custody.claims = claims;
+}
+
+/// V34 extinguishes a memberless estate's remaining custody claims at actual closure.
+pub(crate) fn write_off_memberless_claims(ctx: &mut SimContext, group: i32) {
+    let mut claims = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().custody.claims);
+    for claim in claims
+        .iter_mut()
+        .filter(|claim| claim.debt.debtor == Account::Group(group) && claim.remaining() > 0)
+    {
+        write_off_claim(ctx, claim);
+        update_paid_claim(ctx, claim, 0);
+    }
+    ctx.world.get_mut::<ContractTable>().custody.claims = claims;
+}
+
+fn write_off_claim(ctx: &mut SimContext, claim: &mut super::CustodyClaim) {
+    let written_off = claim.remaining();
+    if written_off > 0 {
+        claim.written_off += written_off;
+        let week = ctx.turn();
+        ctx.world.journal.accrue(Accrual {
+            week,
+            payer: claim.debt.debtor,
+            payee: claim.debt.creditor,
+            amount: written_off,
+            kind: TransferKind::WriteOff,
+        });
+    }
 }
 
 fn update_agency_relief(table: &mut ContractTable, id: i32) {
@@ -327,7 +385,7 @@ fn update_paid_claim(ctx: &mut SimContext, claim: &super::CustodyClaim, paid: i6
                 .agencies
                 .get_mut(&claim.contract)
                 .unwrap()
-                .penalty_balance = 0
+                .penalty_balance = claim.remaining()
         }
         cause => {
             let progress = table.carriage_progress.get_mut(&claim.contract).unwrap();

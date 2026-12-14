@@ -1,4 +1,4 @@
-//! Company-tax access to recorded lot bases (Plan 3 step 6, V48).
+//! Company-tax access to lot bases and title transfer at final company closure.
 use super::CargoTable;
 use crate::economy::markets::InventoryBasis;
 use crate::stats::Account;
@@ -15,6 +15,44 @@ fn implicit_owner(holder: i32) -> Option<Account> {
 }
 
 impl CargoTable {
+    pub(crate) fn company_stock_encumbered(&self, company: i32, destinations: &[i32]) -> bool {
+        let seller = Account::Group(company);
+        self.basis.0.iter().any(|(&(holder, _), lots)| {
+            let travelling = matches!(
+                implicit_owner(holder),
+                Some(Account::Merchant(row))
+                    if destinations.get(row as usize).is_some_and(|&at| at >= 0)
+            );
+            lots.iter().any(|lot| {
+                lot.title() == Some(seller) && (travelling || lot.contract_id().is_some())
+            })
+        })
+    }
+
+    /// Keep stock at its current holder, with the same lot order and acquisition basis.
+    pub(crate) fn transfer_company_stock(
+        &mut self,
+        company: i32,
+        row: i32,
+        implicit_currency: Option<i32>,
+    ) {
+        let seller = Account::Group(company);
+        let recipient = Account::Merchant(row);
+        let stock = self
+            .basis
+            .0
+            .values_mut()
+            .flatten()
+            .filter(|lot| lot.title() == Some(seller));
+        for lot in stock {
+            assert!(lot.contract_id().is_none());
+            lot.title = Some((recipient, None));
+            if lot.basis.is_some() {
+                lot.basis_currency = lot.basis_currency.or(implicit_currency);
+            }
+        }
+    }
+
     /// Visit every recorded lot basis with its legal owner and basis currency.
     pub(crate) fn for_each_basis(
         &mut self,

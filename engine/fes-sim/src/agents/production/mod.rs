@@ -11,6 +11,7 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
 use super::development::SubsidyPolicy;
+use super::groups::business_blocked;
 use super::intermediation::tax_books::company_period;
 use super::money_ledger::state_excess;
 use super::requests::settle;
@@ -223,9 +224,11 @@ fn run_production(ctx: &mut SimContext) -> Week {
         journal: &mut journal,
     }
     .execute_observed(
-        |f| {
-            (has_company_tax && company_period(w, Account::Facility(f as i32), p.turn).is_some())
-                .then(|| facilities.group[f])
+        |f| !business_blocked(w, Account::Facility(f as i32)),
+        |actor, group| {
+            has_company_tax
+                && company_period(w, actor, p.turn)
+                    .is_some_and(|period| period.taxpayer == Account::Group(group))
         },
         |f, event| {
             let node = facilities.node[f];

@@ -16,6 +16,7 @@ const AGGREGATE_VERSION: i32 = 6;
 const BOOKS_VERSION: i32 = 7;
 const CUSTODY_VERSION: i32 = 9;
 const DISMISSAL_VERSION: i32 = 10;
+const SUCCESSION_VERSION: i32 = 11;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,40 +114,20 @@ impl ContractTable {
         writer
             .write_i32(i32::try_from(titles.len()).expect("saved title count"))
             .unwrap();
-        let version = self.version();
-        let detailed = version >= DETAILED_VERSION;
         for title in titles {
             title.write(writer);
-            if detailed {
-                writer.write_u8(u8::from(title.replacement)).unwrap();
-            } else {
-                assert!(
-                    !title.replacement,
-                    "replacement cargo needs a detailed assignment"
-                );
-            }
+            writer.write_u8(u8::from(title.replacement)).unwrap();
         }
-        if detailed {
-            CarriageAssignment::write_all(&self.detailed_carriage, writer);
-            if version >= BOOKS_VERSION || !self.carriage_progress.is_empty() {
-                CarriageProgress::write_all(&self.carriage_progress, writer);
-            }
-            if version >= BOOKS_VERSION || !self.aggregate_carriage.is_empty() {
-                AggregateCarriage::write_all(&self.aggregate_carriage, writer);
-            }
-        }
+        CarriageAssignment::write_all(&self.detailed_carriage, writer);
+        CarriageProgress::write_all(&self.carriage_progress, writer);
+        AggregateCarriage::write_all(&self.aggregate_carriage, writer);
+        AgencyShelf::write_all(&self.agency_shelf, writer);
+        self.custody.write_all(writer);
+        Dismissal::write_all(&self.dismissals, writer);
+        self.intermediation.write_succession(writer);
+        CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
         // The company-tax extension decodes its optional fields through section end.
-        if version >= CUSTODY_VERSION {
-            AgencyShelf::write_all(&self.agency_shelf, writer);
-            self.custody.write_all(writer);
-        }
-        if version >= DISMISSAL_VERSION {
-            Dismissal::write_all(&self.dismissals, writer);
-        }
-        if version >= BOOKS_VERSION {
-            CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
-            self.company_tax.write_extension(writer);
-        }
+        self.company_tax.write_extension(writer);
     }
 
     fn read_titles(
@@ -339,19 +320,7 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.dismissals.is_empty() {
-            DISMISSAL_VERSION
-        } else if !self.agency_shelf.is_empty() || !self.custody.is_empty() {
-            CUSTODY_VERSION
-        } else if !self.company_tax.is_empty() || !self.earned_freight_unpaid.is_empty() {
-            BOOKS_VERSION
-        } else if !self.aggregate_carriage.is_empty() {
-            AGGREGATE_VERSION
-        } else if self.detailed_carriage.is_empty() {
-            TITLE_VERSION
-        } else {
-            DETAILED_VERSION
-        }
+        SUCCESSION_VERSION
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -361,7 +330,7 @@ impl Component for ContractTable {
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         // Version 8 did not identify the agency's signing row.
         if !(1..=BOOKS_VERSION).contains(&version)
-            && !(CUSTODY_VERSION..=DISMISSAL_VERSION).contains(&version)
+            && !(CUSTODY_VERSION..=SUCCESSION_VERSION).contains(&version)
         {
             return Err(IoError::InvalidLength);
         }
@@ -382,15 +351,19 @@ impl Component for ContractTable {
                 table.custody = super::intermediation::custody::CustodyLedger::read_all(reader)?;
             }
             if version >= DISMISSAL_VERSION {
-                table.dismissals = Dismissal::read_all(reader)?;
+                table.dismissals = Dismissal::read_all(reader, version == DISMISSAL_VERSION)?;
+            }
+            if version >= SUCCESSION_VERSION {
+                table.intermediation.read_succession(reader)?;
             }
             if version >= BOOKS_VERSION {
                 table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
-                table.company_tax = CompanyTaxLedger::read_extension(reader)?;
+                table.company_tax =
+                    CompanyTaxLedger::read_extension(reader, version >= SUCCESSION_VERSION)?;
             }
             if reader.remaining() != 0
                 || (version < CUSTODY_VERSION && !table.intermediation.agencies.is_empty())
-                || !table.custody.valid(&table)
+                || (!table.custody.is_empty() && !table.custody.valid(&table))
                 || (version == AGGREGATE_VERSION && table.aggregate_carriage.is_empty())
                 || (version == BOOKS_VERSION
                     && table.company_tax.is_empty()
@@ -426,6 +399,23 @@ impl Component for ContractTable {
 }
 
 impl ContractTable {
+    #[cfg(test)]
+    pub(super) fn legacy_fixture(&self, version: i32) -> Vec<u8> {
+        assert!(matches!(version, TITLE_VERSION | AGGREGATE_VERSION));
+        let mut writer = DotNetWriter::new(Vec::new());
+        self.write_supply(&mut writer);
+        self.intermediation.write_extension(&mut writer);
+        writer.write_i32(0).unwrap(); // No titles in these test fixtures.
+        if version == AGGREGATE_VERSION {
+            CarriageAssignment::write_all(&self.detailed_carriage, &mut writer);
+            if !self.carriage_progress.is_empty() {
+                CarriageProgress::write_all(&self.carriage_progress, &mut writer);
+            }
+            AggregateCarriage::write_all(&self.aggregate_carriage, &mut writer);
+        }
+        writer.into_inner()
+    }
+
     fn read_agency_shelf(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         let shelf = AgencyShelf::read_all(reader)?;
         if shelf.len() != self.intermediation.agencies.len()
@@ -495,8 +485,170 @@ mod tests {
         migrated.write(&mut current);
         let bytes = current.into_inner();
         let mut restored = ContractTable::default();
-        restored.read(&mut DotNetReader::new(&bytes), 4).unwrap();
+        restored
+            .read(&mut DotNetReader::new(&bytes), migrated.version())
+            .unwrap();
         assert_eq!(restored, migrated);
+    }
+
+    #[test]
+    fn succession_reload_preserves_the_principal_and_previous_regime() {
+        use crate::agents::intermediation::TaxRegime::{Annual, Quarterly};
+
+        let mut sim = crate::stats::journal_tests::fixture();
+        let world = &mut sim.context_mut().world;
+        world.journal.clear();
+        world.get_mut::<SimClock>().turn = 52;
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        let claim_id = state.create_spin_off_claim(1, 0, 0, 105).unwrap();
+        let claim = state.spin_off_claims.get_mut(&1).unwrap();
+        assert_eq!(claim.quarterly_due(2, 40, 35), 35);
+        assert!(claim.service_quarter(2, 35));
+        assert!(state.record_regime_boundary(1, 26, Annual, Quarterly));
+        assert!(state.record_regime_boundary(1, 52, Quarterly, Annual));
+
+        let original_save = sim.save();
+        let mut restored = reload(&sim, &original_save);
+        assert_eq!(restored.save(), original_save);
+        let world = &mut restored.context_mut().world;
+        assert!(world.journal.records().is_empty());
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        assert_eq!(state.regime_at(1, 25), Some(Annual));
+        assert_eq!(state.regime_at(1, 26), Some(Quarterly));
+        assert_eq!(state.regime_at(1, 51), Some(Quarterly));
+        assert_eq!(state.regime_at(1, 52), Some(Annual));
+        assert_eq!(state.regime_at(0, 52), None);
+        assert!(state.allocate_contract_id() > claim_id);
+        let claim = state.spin_off_claims.get_mut(&1).unwrap();
+        assert_eq!(claim.id, claim_id);
+        assert_eq!((claim.creditor, claim.debtor, claim.currency), (0, 1, 0));
+        assert_eq!(claim.last_serviced_quarter, Some(2));
+        assert_eq!(claim.quarterly_due(2, 100, 100), 0);
+        assert!(!claim.service_quarter(2, 35));
+        assert_eq!(claim.quarterly_due(3, -1, 100), 0);
+        let set_off = claim.set_off(20);
+        let closing_payment = claim.closing_due(26);
+        assert!(claim.record_closing_payment(closing_payment));
+        let write_off = claim.write_off();
+        assert_eq!((set_off, closing_payment, write_off), (20, 26, 24));
+        assert_eq!(
+            claim.original_principal - 35 - set_off - closing_payment - write_off,
+            0
+        );
+        assert_eq!(claim.outstanding_principal, 0);
+        assert!(claim.closed);
+        assert_eq!(claim.write_off(), 0);
+
+        let final_save = restored.save();
+        let closed = reload(&restored, &final_save);
+        assert_eq!(closed.save(), final_save);
+        assert!(closed.world().journal.records().is_empty());
+    }
+
+    #[test]
+    fn version_ten_dismissals_load_without_succession_data() {
+        let mut table = ContractTable::default();
+        table.dismissals.insert(
+            0,
+            Dismissal {
+                employer: 1,
+                weeks: 1,
+                last_week: 0,
+                reserve_only_weeks: 0,
+                trigger: None,
+                pending: false,
+            },
+        );
+        let mut writer = DotNetWriter::new(Vec::new());
+        table.write_supply(&mut writer);
+        table.intermediation.write_extension(&mut writer);
+        writer.write_i32(0).unwrap(); // Titles.
+        CarriageAssignment::write_all(&table.detailed_carriage, &mut writer);
+        CarriageProgress::write_all(&table.carriage_progress, &mut writer);
+        AggregateCarriage::write_all(&table.aggregate_carriage, &mut writer);
+        AgencyShelf::write_all(&table.agency_shelf, &mut writer);
+        table.custody.write_all(&mut writer);
+        Dismissal::write_all(&table.dismissals, &mut writer);
+        CarriageProgress::write_unpaid_freight(&table.earned_freight_unpaid, &mut writer);
+        for _ in 0..5 {
+            writer.write_i32(0).unwrap(); // The five legacy company-tax collections.
+        }
+        let bytes = writer.into_inner();
+
+        let mut restored = ContractTable::default();
+        restored
+            .read(&mut DotNetReader::new(&bytes), DISMISSAL_VERSION)
+            .unwrap();
+        assert_eq!(restored, table);
+        assert!(restored.intermediation.spin_off_claims.is_empty());
+        assert!(restored.intermediation.pending_company_exits.is_empty());
+        assert!(restored.intermediation.company_estates.is_empty());
+        assert_eq!(restored.intermediation.regime_at(1, 13), None);
+        assert_eq!(restored.version(), SUCCESSION_VERSION);
+    }
+
+    #[test]
+    fn succession_reload_rejects_a_claim_with_an_unknown_currency() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let state = &mut sim
+            .context_mut()
+            .world
+            .get_mut::<ContractTable>()
+            .intermediation;
+        assert!(state.create_spin_off_claim(1, 0, i32::MAX, 105).is_some());
+        let bytes = sim.save();
+        assert!(matches!(
+            Simulation::load(
+                (*sim.context().services.database).clone(),
+                (*sim.context().services.map).clone(),
+                &bytes,
+            ),
+            Err(crate::SimError::Invalid(message)) if message == "invalid saved succession account"
+        ));
+    }
+
+    #[test]
+    fn company_departures_reload_with_their_receivers_and_validate_membership() {
+        use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE};
+        use crate::agents::intermediation::{CompanyEstate, PendingCompanyExit};
+
+        let mut sim = crate::stats::journal_tests::fixture();
+        let world = &mut sim.context_mut().world;
+        let groups = world.get_mut::<GroupTable>();
+        let home = groups.node[0];
+        let receiver = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+        let company = groups.add(KIND_CARRIER, home, -1, 0, false);
+        let estate = groups.add(KIND_CARRIER, home, -1, 0, false);
+        let agents = world.get_mut::<AgentTable>();
+        agents.group[0] = company;
+        agents.group[1] = receiver;
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        let pending = PendingCompanyExit {
+            company,
+            receiver: Some(receiver),
+            purchase: true,
+        };
+        let released = CompanyEstate { row: 1, receiver };
+        state.pending_company_exits.insert(0, pending.clone());
+        state.company_estates.insert(estate, released.clone());
+
+        let bytes = sim.save();
+        let mut restored = reload(&sim, &bytes);
+        let state = &restored.world().get::<ContractTable>().intermediation;
+        assert_eq!(state.pending_company_exits[&0], pending);
+        assert_eq!(state.company_estates[&estate], released);
+        assert_eq!(restored.save(), bytes);
+
+        restored.context_mut().world.get_mut::<AgentTable>().group[1] = estate;
+        let bytes = restored.save();
+        assert!(matches!(
+            Simulation::load(
+                (*restored.context().services.database).clone(),
+                (*restored.context().services.map).clone(),
+                &bytes,
+            ),
+            Err(crate::SimError::Invalid(message)) if message == "invalid saved company departure"
+        ));
     }
 
     fn reload(sim: &Simulation, bytes: &[u8]) -> Simulation {

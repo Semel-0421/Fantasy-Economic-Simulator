@@ -6,6 +6,7 @@ use super::{
     AgencySale, AgencyShelf, AgencyTerms, Debt, DebtKind, LoadingState, Loss, LossCause, RiskTerms,
 };
 use crate::agents::cargo::CargoLot;
+use crate::agents::groups::business_blocked;
 use crate::agents::ContractTable;
 use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody};
 use crate::economy::settlement::exchange::{
@@ -106,7 +107,9 @@ pub fn sign(
         .ok_or_else(reject)?;
     let currency = lot_owner_currency(&ctx.world, nodes, agreement.consignor).ok_or_else(reject)?;
     let market_currency = node_currency(nodes, agreement.destination);
-    if !is_signing_row(&ctx.world, agreement.agent_row, agreement.custodian)
+    if business_blocked(&ctx.world, agreement.consignor)
+        || business_blocked(&ctx.world, agreement.custodian)
+        || !is_signing_row(&ctx.world, agreement.agent_row, agreement.custodian)
         || agreement.consignor.canonical(&ctx.world) == agreement.custodian.canonical(&ctx.world)
         || lot_owner_currency(&ctx.world, nodes, agreement.custodian).is_none()
         || agreement.units <= 0

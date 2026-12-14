@@ -41,6 +41,7 @@ pub fn offers_of(
     }
     for g in 0..groups.count() {
         offers.groups[g] = if groups.is_player[g] != 0
+            || groups.blocks_new_business(g as i32)
             || matches!(
                 groups.kind[g],
                 KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
@@ -276,6 +277,18 @@ fn bond_pool(offers: &BondOffers, world: &WorldState, nation: i32, issuer: i32) 
         }
 }
 
+fn group_subscribers(world: &WorldState, nation: i32, issuer: i32) -> Vec<usize> {
+    let groups = world.get::<GroupTable>();
+    let float = &world.get::<PurseState>().node_float;
+    (0..groups.count())
+        .filter(|&g| {
+            g as i32 != issuer
+                && !groups.blocks_new_business(g as i32)
+                && float[groups.node[g] as usize] == nation
+        })
+        .collect()
+}
+
 /// C# `BondDesk.Raise`: sells up to `amount` of bonds, in proportion to what holders offer.
 /// Returns the coins transferred to the payee.
 pub fn raise(
@@ -293,6 +306,9 @@ pub fn raise(
     } else {
         TransferKind::BondIssue
     };
+    if kind == TransferKind::BondIssue && world.get::<GroupTable>().blocks_new_business(issuer) {
+        return 0;
+    }
     offers_of(offers, world, config, turn);
     let offered = bond_pool(offers, world, nation, issuer);
     let sentiment = if issuer >= 0 {
@@ -329,14 +345,7 @@ pub fn raise(
             .add_issued(issuer, node, part, &mut rows);
         raised += part;
     }
-    let buyers: Vec<_> = {
-        let groups = world.get::<GroupTable>();
-        let float = &world.get::<PurseState>().node_float;
-        (0..groups.count())
-            .filter(|&g| g as i32 != issuer && float[groups.node[g] as usize] == nation)
-            .collect()
-    };
-    for g in buyers {
+    for g in group_subscribers(world, nation, issuer) {
         let part = transfer(
             world,
             Account::Group(g as i32),
@@ -441,10 +450,33 @@ mod tests {
         let node = groups.node[0];
         let trading = groups.add(KIND_TRADING_COMPANY, node, -1, 1_000_000, false) as usize;
         let carrier = groups.add(KIND_CARRIER, node, -1, 1_000_000, false) as usize;
+        let estate = groups.add(
+            super::super::groups::KIND_COMPANY_ESTATE,
+            node,
+            -1,
+            1_000_000,
+            false,
+        );
         let mut offers = BondOffers::default();
-        offers_of(&mut offers, &ctx.world, &ctx.services.database.config, 1);
+        let config = &ctx.services.database.config;
+        offers_of(&mut offers, &ctx.world, config, 1);
         assert_eq!(offers.groups[trading], 0);
         assert_eq!(offers.groups[carrier], 0);
+        assert_eq!(offers.groups[estate as usize], 0);
+        let records = ctx.world.journal.records().len();
+        assert_eq!(
+            raise(
+                &mut ctx.world,
+                &mut offers,
+                config,
+                1,
+                estate,
+                0,
+                (Account::Group(estate), 100)
+            ),
+            0
+        );
+        assert_eq!(ctx.world.journal.records().len(), records);
     }
 
     #[test]

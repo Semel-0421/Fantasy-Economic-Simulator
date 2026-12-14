@@ -1,5 +1,7 @@
 //! V48 and V49: the company-tax cost of stock, at entry, loss, replacement and exit.
 use super::{account_currency, book, company_period, taxpayer_group};
+use crate::agents::facilities::OWNER_NPC;
+use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, InputStore, RequestBoard,
@@ -18,6 +20,20 @@ use std::collections::{BTreeMap, BTreeSet};
 /// period opens, before any activity of that turn.
 pub fn enter_company_tax(world: &mut WorldState, group: i32) {
     let owned = Ownership::of(world, group);
+    zero_entry_books(world, &owned, group);
+}
+
+/// A formerly annual row enters a continuing taxpayer without inherited deductions.
+pub(crate) fn enter_merchant_tax(world: &mut WorldState, row: i32, group: i32) {
+    let owned = Ownership {
+        group: None,
+        rows: BTreeSet::from([row]),
+        facilities: BTreeSet::new(),
+    };
+    zero_entry_books(world, &owned, group);
+}
+
+fn zero_entry_books(world: &mut WorldState, owned: &Ownership, group: i32) {
     world
         .get_mut::<ContractTable>()
         .company_tax
@@ -25,7 +41,7 @@ pub fn enter_company_tax(world: &mut WorldState, group: i32) {
         .retain(|row, _| !owned.rows.contains(row));
     visit_stock(
         world,
-        &owned,
+        owned,
         Some(InventoryBasis::tax_only(group, 0)),
         |_, basis| {
             *basis = basis.with_tax(group, 0);
@@ -82,9 +98,8 @@ pub(crate) fn transfer_row_tax_bases(
     world.get_mut::<CargoTable>().for_each_basis(update);
 }
 
-/// V48 exit: deduct the unsold post-entry tax cost once, per basis currency, then hold the
-/// stock at zero tax cost. Returns the deducted totals.
-pub fn exit_inventory(
+/// V48 exit: consume the unsold post-entry tax cost once, per basis currency.
+pub(crate) fn take_exit_inventory(
     world: &mut WorldState,
     nodes: &NodeTable,
     group: i32,
@@ -108,21 +123,31 @@ pub fn exit_inventory(
             *basis = basis.with_tax(group, 0);
         }
     });
-    let mut deducted = Vec::new();
-    for (currency, raw) in totals.into_iter().filter(|&(_, raw)| raw > 0) {
-        let amount = TaxAmount::from_raw(raw);
-        if book(
+    totals
+        .into_iter()
+        .filter(|&(_, raw)| raw > 0)
+        .map(|(currency, raw)| (currency, TaxAmount::from_raw(raw)))
+        .collect()
+}
+
+/// Apply a V48 deduction to a currently open company-tax period.
+pub fn exit_inventory(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    group: i32,
+) -> Vec<(i32, TaxAmount)> {
+    let mut deductions = take_exit_inventory(world, nodes, group);
+    deductions.retain(|&(currency, amount)| {
+        book(
             world,
             Account::Group(group),
             TaxEntryKind::InventoryExit,
             currency,
             amount,
             Vec::new(),
-        ) {
-            deducted.push((currency, amount));
-        }
-    }
-    deducted
+        )
+    });
+    deductions
 }
 
 /// Record carrying-loss evidence and release the lost lot's tax cost in the same week.
@@ -195,32 +220,34 @@ pub fn carry_replacement_cost(
 
 /// The group, its member rows and its facilities.
 struct Ownership {
-    group: i32,
+    group: Option<i32>,
     rows: BTreeSet<i32>,
     facilities: BTreeSet<i32>,
 }
 
 impl Ownership {
     fn of(world: &WorldState, group: i32) -> Self {
-        let members = |column: &[i32]| {
-            (0..column.len() as i32)
-                .filter(|&id| column[id as usize] == group)
-                .collect()
-        };
         Self {
-            group,
+            group: Some(group),
             rows: (0..world.get::<AgentTable>().group.len() as i32)
-                .filter(|&row| taxpayer_group(world, Account::Merchant(row)) == Some(group))
+                .filter(|&row| payroll_employer(world, row) == Some(group))
                 .collect(),
             facilities: world
                 .try_get::<FacilityTable>()
-                .map_or_else(BTreeSet::new, |facilities| members(&facilities.group)),
+                .map_or_else(BTreeSet::new, |facilities| {
+                    (0..facilities.count())
+                        .filter(|&row| {
+                            facilities.group[row] == group && facilities.owner[row] == OWNER_NPC
+                        })
+                        .map(|row| row as i32)
+                        .collect()
+                }),
         }
     }
 
     fn owns(&self, owner: Account) -> bool {
         match owner {
-            Account::Group(id) => id == self.group,
+            Account::Group(id) => self.group == Some(id),
             Account::Merchant(id) => self.rows.contains(&id),
             Account::Facility(id) => self.facilities.contains(&id),
             _ => false,

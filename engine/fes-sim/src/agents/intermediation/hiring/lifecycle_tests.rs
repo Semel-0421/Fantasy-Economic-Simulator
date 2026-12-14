@@ -9,7 +9,7 @@ use crate::Simulation;
 use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
-fn fixture(mode: i32) -> Simulation {
+pub(super) fn fixture(mode: i32) -> Simulation {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
@@ -21,13 +21,13 @@ fn fixture(mode: i32) -> Simulation {
         .unwrap()
 }
 
-fn group(ctx: &mut SimContext, node: i32, cash: i64) -> i32 {
+pub(super) fn group(ctx: &mut SimContext, node: i32, cash: i64) -> i32 {
     ctx.world
         .get_mut::<GroupTable>()
         .add(KIND_COMPANY, node, -1, cash, false)
 }
 
-fn reload(sim: &Simulation) -> Simulation {
+pub(super) fn reload(sim: &Simulation) -> Simulation {
     let services = &sim.context().services;
     Simulation::load(
         (*services.database).clone(),
@@ -37,7 +37,7 @@ fn reload(sim: &Simulation) -> Simulation {
     .unwrap()
 }
 
-fn at(ctx: &mut SimContext, turn: i32) {
+pub(super) fn at(ctx: &mut SimContext, turn: i32) {
     ctx.world.get_mut::<SimClock>().turn = turn;
     ctx.world.journal.clear();
 }

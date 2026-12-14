@@ -76,14 +76,33 @@ impl IncomeTaxState {
         agents: &AgentTable,
         board: &RequestBoard,
     ) {
+        self.open_books_except(facilities, agents, board, &[], &[]);
+    }
+
+    fn open_books_except(
+        &mut self,
+        facilities: &FacilityTable,
+        agents: &AgentTable,
+        board: &RequestBoard,
+        reopened_facilities: &[usize],
+        reopened_merchants: &[usize],
+    ) {
         for f in 0..facilities.count() {
-            self.facility_start[f] = facilities.cash[f] + board.escrow_of(f as i32);
-            self.facility_dividends[f] = 0;
+            if reopened_facilities.binary_search(&f).is_err() {
+                self.open_facility_book(facilities, board, f as i32);
+            }
         }
         for a in 0..agents.count() {
-            self.merchant_start[a] = agents.cash[a];
+            if reopened_merchants.binary_search(&a).is_err() {
+                self.merchant_start[a] = agents.cash[a];
+            }
         }
         self.opened = true;
+    }
+
+    fn open_facility_book(&mut self, facilities: &FacilityTable, board: &RequestBoard, row: i32) {
+        self.facility_start[row as usize] = facilities.cash[row as usize] + board.escrow_of(row);
+        self.facility_dividends[row as usize] = 0;
     }
 }
 
@@ -198,11 +217,7 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
             Account::Merchant(row) => {
                 books.merchant_start[row as usize] = agents.cash[row as usize]
             }
-            Account::Facility(row) => {
-                books.facility_start[row as usize] =
-                    facilities.cash[row as usize] + board.escrow_of(row);
-                books.facility_dividends[row as usize] = 0;
-            }
+            Account::Facility(row) => books.open_facility_book(facilities, board, row),
             _ => unreachable!("annual facility or merchant window"),
         },
     );
@@ -210,6 +225,24 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
         ctx.services.get_mut::<MerchantTripStats>().spent_tax += paid;
     }
     paid
+}
+
+/// P1 opens facility annual books after the group's final company-tax settlement.
+pub(crate) fn reopen_facility_annual_windows(world: &mut WorldState, rows: &[i32]) {
+    with_books(world, |books, facilities, agents, board| {
+        books.ensure_rows(facilities, agents);
+        for &row in rows {
+            books.open_facility_book(facilities, board, row);
+        }
+    });
+}
+
+/// Start the row's annual window on its actual post-settlement cash.
+pub(crate) fn reopen_merchant_annual_window(world: &mut WorldState, row: i32) {
+    with_books(world, |books, facilities, agents, _| {
+        books.ensure_rows(facilities, agents);
+        books.restart_merchant(row as usize, agents.cash[row as usize]);
+    });
 }
 
 /// Assess a V40 award in the annual row's currency and keep any unpaid principal with
@@ -295,11 +328,7 @@ struct Taxer<'a> {
 }
 
 impl Taxer<'_> {
-    /// Returns what households and companies paid, and what merchants paid.
-    fn collect(&mut self) -> (i64, i64, i64) {
-        let books = self.world.get_mut::<IncomeTaxState>();
-        books.last_households.fill(0);
-        books.last_companies.fill(0);
+    fn collect_households(&mut self) -> i64 {
         let config = &self.db.config;
         let mut households = 0i64;
         for node in 0..self.nodes.count() {
@@ -325,7 +354,17 @@ impl Taxer<'_> {
             self.world.get_mut::<IncomeTaxState>().last_households[continent] += paid;
             households += paid;
         }
+        households
+    }
+
+    /// Returns what households and companies paid, and what merchants paid.
+    fn collect(&mut self) -> (i64, i64, i64) {
+        let books = self.world.get_mut::<IncomeTaxState>();
+        books.last_households.fill(0);
+        books.last_companies.fill(0);
+        let households = self.collect_households();
         let mut companies = 0i64;
+        let mut reopened_facilities = Vec::new();
         for f in 0..self.world.get::<FacilityTable>().count() {
             let facilities = self.world.get::<FacilityTable>();
             if facilities.owner[f] == OWNER_BANK {
@@ -335,15 +374,37 @@ impl Taxer<'_> {
             let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
             let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
             let actor = Account::Facility(f as i32);
-            if quarterly_taxpayer(self.world, actor, self.turn - 1).is_none() {
-                companies += self.pay(actor, node, profit, cash);
+            let previous_company = quarterly_taxpayer(self.world, actor, self.turn - 1).is_some();
+            let current_company = quarterly_taxpayer(self.world, actor, self.turn).is_some();
+            match (previous_company, current_company) {
+                (false, false) => {
+                    companies += self.pay(actor, node, profit, cash);
+                    self.close_after_losses(f, profit);
+                }
+                (true, false) => reopened_facilities.push(f),
+                (true, true) => self.close_after_losses(f, profit),
+                // Stage 3 closed the annual facility window on pre-activity cash on entry.
+                (false, true) => (),
             }
-            self.close_after_losses(f, profit);
         }
         let mut spent = 0i64;
+        let mut reopened_merchants = Vec::new();
         for a in 0..self.world.get::<AgentTable>().count() {
             let actor = Account::Merchant(a as i32);
-            if quarterly_taxpayer(self.world, actor, self.turn - 1).is_some() {
+            let opened_at_boundary = self.world.try_get::<ContractTable>().is_some_and(|table| {
+                table
+                    .intermediation
+                    .annual_merchant_openings
+                    .get(&(a as i32))
+                    == Some(&self.turn)
+            });
+            if opened_at_boundary {
+                reopened_merchants.push(a);
+                continue;
+            }
+            if quarterly_taxpayer(self.world, actor, self.turn - 1).is_some()
+                || quarterly_taxpayer(self.world, actor, self.turn).is_some()
+            {
                 continue;
             }
             let agents = self.world.get::<AgentTable>();
@@ -355,7 +416,13 @@ impl Taxer<'_> {
             companies += paid;
         }
         with_books(self.world, |books, facilities, agents, board| {
-            books.open_books(facilities, agents, board)
+            books.open_books_except(
+                facilities,
+                agents,
+                board,
+                &reopened_facilities,
+                &reopened_merchants,
+            )
         });
         (households, companies, spent)
     }
@@ -434,6 +501,10 @@ pub(crate) fn close_facility(
         turn,
     });
 }
+
+#[cfg(test)]
+#[path = "income_tax/facility_regime_tests.rs"]
+mod facility_regime_tests;
 
 #[cfg(test)]
 mod regime_tests {

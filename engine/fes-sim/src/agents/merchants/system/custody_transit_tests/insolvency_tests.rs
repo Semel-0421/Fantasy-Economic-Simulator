@@ -98,6 +98,9 @@ fn mandatory_release_waits_for_customer_title_and_reloads_the_latch() {
         let ctx = rig.sim.context_mut();
         ctx.world.get_mut::<SimClock>().turn = 26;
         ctx.world.journal.clear();
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let idle = agents.add(rig.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+        agents.group[idle] = owner;
         let currency = node_currency(ctx.services.get::<NodeTable>(), rig.origin);
         let table = ctx.world.get_mut::<ContractTable>();
         table.dismissals.insert(
@@ -149,12 +152,62 @@ fn mandatory_release_waits_for_customer_title_and_reloads_the_latch() {
         assert_eq!(opening_employment(ctx).forced_releases, 1);
         assert_eq!(opening_employment(ctx).insolvent_pending, 0);
         assert_eq!(payroll_employer(&ctx.world, row), None);
+        assert_eq!(payroll_employer(&ctx.world, idle as i32), Some(owner));
+        assert_eq!(ctx.world.get::<AgentTable>().cash[idle], 0);
         let table = ctx.world.get::<ContractTable>();
         assert!(!table.dismissals.contains_key(&row));
         assert!(table.intermediation.debts.iter().any(|d| {
             d.kind == DebtKind::Wage && d.debtor == Account::Group(owner) && d.outstanding == 3
         }));
     }
+}
+
+#[test]
+fn company_estate_sells_existing_stock_but_cannot_make_a_new_purchase() {
+    use crate::agents::groups::KIND_COMPANY_ESTATE;
+    use crate::economy::settlement::{clear_market_order, quote_market_order, MarketOrder};
+
+    let mut rig = DispatchRig::new();
+    let ctx = rig.sim.context_mut();
+    let origin = rig.origin;
+    let estate = Account::Group(rig.carrier);
+    let buyer_group =
+        ctx.world
+            .get_mut::<GroupTable>()
+            .add(KIND_CARRIER, origin, -1, 10_000, false);
+    let buyer = Account::Group(buyer_group);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cell = markets
+        .try_find_cell(origin as usize, rig.destinations[0].1)
+        .unwrap();
+    markets.price[cell] = 10;
+    let stock: Vec<_> = markets
+        .titled_lots()
+        .filter(|(market_cell, _)| *market_cell == cell)
+        .map(|(_, lot)| (lot.owner, lot.units))
+        .collect();
+    for (owner, units) in stock {
+        markets.withdraw_owned(cell, owner, units);
+    }
+    assert!(markets.consign_owned(cell, buyer, 1));
+    let order = MarketOrder {
+        buyer: estate,
+        cell,
+        units: 1,
+        limit: 10,
+    };
+    assert!(quote_market_order(ctx, order).is_some());
+
+    ctx.world.get_mut::<GroupTable>().kind[rig.carrier as usize] = KIND_COMPANY_ESTATE;
+    let first = ctx.world.journal.records().len();
+    assert!(clear_market_order(ctx, order).is_none());
+    assert_eq!(ctx.world.journal.records().len(), first);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert_eq!(markets.withdraw_owned(cell, buyer, 1), 1);
+    assert!(markets.consign_owned(cell, estate, 1));
+    let order = MarketOrder { buyer, ..order };
+    let fill = clear_market_order(ctx, order).unwrap();
+    assert!(fill.fills.iter().any(|fill| fill.owner == estate));
 }
 
 fn block_returns(rig: &mut DispatchRig, good: i32) {

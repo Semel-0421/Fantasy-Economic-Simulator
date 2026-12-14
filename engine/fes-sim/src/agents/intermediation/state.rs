@@ -1,3 +1,4 @@
+use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
@@ -157,11 +158,15 @@ impl<K: Wire + Ord, V: Wire> Wire for BTreeMap<K, V> {
 }
 
 macro_rules! saved_record {
-    ($(#[$meta:meta])* $name:ident { $($field:ident : $ty:ty),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident {
+        $($field:ident : $ty:ty),+ $(,)?
+        $(; $($extension:ident : $extension_ty:ty),+ $(,)?)?
+    }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct $name {
             $(pub $field: $ty,)+
+            $($(pub $extension: $extension_ty,)+)?
         }
 
         impl Wire for $name {
@@ -170,7 +175,10 @@ macro_rules! saved_record {
             }
 
             fn read(reader: &mut Reader) -> Result<Self, IoError> {
-                Ok(Self { $($field: <$ty>::read(reader)?,)+ })
+                Ok(Self {
+                    $($field: <$ty>::read(reader)?,)+
+                    $($($extension: <$extension_ty>::default(),)+)?
+                })
             }
         }
     };
@@ -232,9 +240,12 @@ impl Dismissal {
         values.write(writer);
     }
 
-    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
+    pub(crate) fn read_all(
+        reader: &mut Reader,
+        require_dismissal: bool,
+    ) -> Result<BTreeMap<i32, Self>, IoError> {
         let values = BTreeMap::<i32, Self>::read(reader)?;
-        if values.is_empty()
+        if (require_dismissal && values.is_empty())
             || values.iter().any(|(&row, value)| {
                 row < 0
                     || value.employer < 0
@@ -263,6 +274,113 @@ saved_record!(GroupMetadata {
     tax_regime: TaxRegime,
     regime_effective_quarter: i32,
 });
+saved_record!(
+    /// A transition at a quarter's opening turn.
+    RegimeBoundary {
+        previous: TaxRegime,
+        current: TaxRegime,
+    }
+);
+saved_record!(
+    /// An ordinary exit to retry at a later quarterly opening, keyed by its row.
+    PendingCompanyExit {
+        company: i32,
+        receiver: Option<i32>,
+        purchase: bool,
+    }
+);
+saved_record!(
+    /// The released row and receiver of a memberless company's eventual sweep.
+    CompanyEstate {
+        row: i32,
+        receiver: i32,
+    }
+);
+saved_record!(
+    /// An interest-free V10 receivable measured in the signed currency.
+    SpinOffClaim {
+        id: i32,
+        creditor: i32,
+        debtor: i32,
+        currency: i32,
+        original_principal: i64,
+        outstanding_principal: i64,
+        last_serviced_quarter: Option<i32>,
+        closed: bool,
+    }
+);
+
+impl SpinOffClaim {
+    /// P6 caps ordinary service by both after-tax profit and post-senior cash.
+    pub fn quarterly_due(&self, quarter: i32, after_tax_profit: i64, cash: i64) -> i64 {
+        if !self.can_service(quarter) {
+            return 0;
+        }
+        self.outstanding_principal
+            .min(after_tax_profit)
+            .min(cash)
+            .max(0)
+    }
+
+    /// Record the actual principal paid once, including a quarter with zero payment.
+    pub fn service_quarter(&mut self, quarter: i32, paid: i64) -> bool {
+        if !self.can_service(quarter) || !self.reduce_principal(paid) {
+            return false;
+        }
+        self.last_serviced_quarter = Some(quarter);
+        true
+    }
+
+    fn can_service(&self, quarter: i32) -> bool {
+        !self.closed && quarter >= 0 && self.last_serviced_quarter.is_none_or(|last| last < quarter)
+    }
+
+    /// V50 set-off against a creditor's transfer price, in the claim currency.
+    pub fn set_off(&mut self, transfer_price: i64) -> i64 {
+        let offset = self.closing_due(transfer_price);
+        self.reduce_principal(offset);
+        offset
+    }
+
+    /// V51 closing service uses the cash remaining after the senior ranks.
+    pub fn closing_due(&self, cash: i64) -> i64 {
+        self.outstanding_principal.min(cash).max(0)
+    }
+
+    pub fn record_closing_payment(&mut self, paid: i64) -> bool {
+        self.reduce_principal(paid)
+    }
+
+    /// Return the residual for the write-off record and extinguish it once.
+    pub fn write_off(&mut self) -> i64 {
+        let residual = self.outstanding_principal;
+        self.reduce_principal(residual);
+        residual
+    }
+
+    fn reduce_principal(&mut self, amount: i64) -> bool {
+        if !(0..=self.outstanding_principal).contains(&amount) {
+            return false;
+        }
+        self.outstanding_principal -= amount;
+        self.closed = self.outstanding_principal == 0;
+        true
+    }
+
+    fn valid(&self, debtor: i32) -> bool {
+        self.debtor == debtor
+            && self.debtor >= 0
+            && self.creditor >= 0
+            && self.creditor != self.debtor
+            && self.currency >= 0
+            && self.original_principal > 0
+            && (0..=self.original_principal).contains(&self.outstanding_principal)
+            && self
+                .last_serviced_quarter
+                .is_none_or(|quarter| quarter >= 0)
+            && self.closed == (self.outstanding_principal == 0)
+    }
+}
 saved_record!(Escrow {
     principal: Account,
     currency: i32,
@@ -616,11 +734,139 @@ saved_record!(
         jurisdiction_compared_trip_weeks: BTreeMap<i32, TripWeeks>,
         opening_utilisation: BTreeMap<i32, OpeningUtilisation>,
         loads: BTreeMap<i32, LoadAssignment>,
-        payroll_turn: Option<i32>,
+        payroll_turn: Option<i32>;
+        // Later section versions write these after the legacy extension.
+        spin_off_claims: BTreeMap<i32, SpinOffClaim>,
+        liquidation_write_offs: Vec<Debt>,
+        annual_merchant_openings: BTreeMap<i32, i32>,
+        regime_boundaries: BTreeMap<(i32, i32), RegimeBoundary>,
+        pending_company_exits: BTreeMap<i32, PendingCompanyExit>,
+        company_estates: BTreeMap<i32, CompanyEstate>,
     }
 );
 
 impl IntermediationState {
+    pub fn create_spin_off_claim(
+        &mut self,
+        debtor: i32,
+        creditor: i32,
+        currency: i32,
+        principal: i64,
+    ) -> Option<i32> {
+        let claim = SpinOffClaim {
+            id: self.next_contract_id,
+            creditor,
+            debtor,
+            currency,
+            original_principal: principal,
+            outstanding_principal: principal,
+            last_serviced_quarter: None,
+            closed: false,
+        };
+        if !claim.valid(debtor) || self.spin_off_claims.contains_key(&debtor) {
+            return None;
+        }
+        let id = self.allocate_contract_id();
+        self.spin_off_claims.insert(debtor, claim);
+        Some(id)
+    }
+
+    pub fn record_regime_boundary(
+        &mut self,
+        group: i32,
+        turn: i32,
+        previous: TaxRegime,
+        current: TaxRegime,
+    ) -> bool {
+        let boundary = RegimeBoundary { previous, current };
+        if !valid_regime_boundary(group, turn, &boundary)
+            || self
+                .regime_boundaries
+                .range((group, 0)..=(group, i32::MAX))
+                .next_back()
+                .is_some_and(|(&(_, last_turn), last)| {
+                    last_turn >= turn || last.current != previous
+                })
+        {
+            return false;
+        }
+        self.regime_boundaries.insert((group, turn), boundary);
+        true
+    }
+
+    pub fn regime_at(&self, group: i32, turn: i32) -> Option<TaxRegime> {
+        if let Some((_, boundary)) = self
+            .regime_boundaries
+            .range((group, i32::MIN)..=(group, turn))
+            .next_back()
+        {
+            return Some(boundary.current);
+        }
+        self.regime_boundaries
+            .range((group, turn)..=(group, i32::MAX))
+            .next()
+            .map(|(_, boundary)| boundary.previous)
+    }
+
+    pub(crate) fn write_succession(&self, writer: &mut Writer) {
+        self.spin_off_claims.write(writer);
+        self.regime_boundaries.write(writer);
+        self.liquidation_write_offs.write(writer);
+        self.annual_merchant_openings.write(writer);
+        self.pending_company_exits.write(writer);
+        self.company_estates.write(writer);
+    }
+
+    pub(crate) fn read_succession(&mut self, reader: &mut Reader) -> Result<(), IoError> {
+        self.spin_off_claims = Wire::read(reader)?;
+        self.regime_boundaries = Wire::read(reader)?;
+        self.liquidation_write_offs = Wire::read(reader)?;
+        self.annual_merchant_openings = Wire::read(reader)?;
+        self.pending_company_exits = Wire::read(reader)?;
+        self.company_estates = Wire::read(reader)?;
+        if self.pending_company_exits.iter().any(|(&row, exit)| {
+            row < 0
+                || exit.company < 0
+                || exit
+                    .receiver
+                    .is_some_and(|group| group < 0 || group == exit.company)
+        }) || self.company_estates.iter().any(|(&company, estate)| {
+            company < 0 || estate.row < 0 || estate.receiver < 0 || estate.receiver == company
+        }) {
+            return Err(IoError::InvalidLength);
+        }
+        if self.liquidation_write_offs.iter().any(|debt| {
+            !matches!(debt.debtor, Account::Group(group) if group >= 0)
+                || debt.currency < 0
+                || debt.outstanding <= 0
+                || debt.accrual_turn < 0
+        }) {
+            return Err(IoError::InvalidLength);
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        if self.spin_off_claims.iter().any(|(&debtor, claim)| {
+            !claim.valid(debtor)
+                || !(0..self.next_contract_id).contains(&claim.id)
+                || self.has_contract(claim.id)
+                || self.shipments.contains_key(&claim.id)
+                || !ids.insert(claim.id)
+        }) {
+            return Err(IoError::InvalidLength);
+        }
+        let mut prior = None;
+        for (&(group, turn), boundary) in &self.regime_boundaries {
+            if !valid_regime_boundary(group, turn, boundary)
+                || prior.is_some_and(|(last_group, current)| {
+                    group == last_group && current != boundary.previous
+                })
+            {
+                return Err(IoError::InvalidLength);
+            }
+            prior = Some((group, boundary.current));
+        }
+        Ok(())
+    }
+
     pub fn allocate_contract_id(&mut self) -> i32 {
         let id = self.next_contract_id;
         self.next_contract_id = id.checked_add(1).expect("contract ID space exhausted");
@@ -703,4 +949,11 @@ impl IntermediationState {
         }
         Ok(state)
     }
+}
+
+fn valid_regime_boundary(group: i32, turn: i32, boundary: &RegimeBoundary) -> bool {
+    group >= 0
+        && turn >= 0
+        && turn % WEEKS_PER_QUARTER == 0
+        && boundary.previous != boundary.current
 }

@@ -6,7 +6,7 @@ use crate::agents::cargo::{
     guild_hall_of, merchant_holder, warehouse_holder, CargoCapacity, PLAYER_CART,
 };
 use crate::agents::facilities::MODE_AUTOMATED;
-use crate::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
+use crate::agents::groups::{business_blocked, KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::{
     AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow,
@@ -343,19 +343,8 @@ fn preflight(
     owner: Account,
     own_vehicle: bool,
 ) -> Result<Signing, SimError> {
-    if order.units <= 0
-        || order.unit_price < 0
-        || order.freight < 0
-        || !(0..=1_000).contains(&order.risk.allowance_permille)
-        || order.risk.deadline_margin < 0
-        || order.risk.replacement_weeks < 0
-        || order.risk.weekly_penalty_permille < 0
-    {
-        return Err(invalid(
-            "invalid detailed carriage quantity, money or risk terms",
-        ));
-    }
     let world = &ctx.world;
+    validate_new_order(world, order, owner)?;
     let source = carrier_source(ctx, order.row, order.carrier, aggregate)?;
 
     validate_intake(ctx, order.destination, order.good, order.intake)?;
@@ -425,6 +414,32 @@ fn preflight(
         deadline,
         replacement_deadline,
     })
+}
+
+fn validate_new_order(
+    world: &WorldState,
+    order: &DetailedOrder,
+    owner: Account,
+) -> Result<(), SimError> {
+    if order.units <= 0
+        || order.unit_price < 0
+        || order.freight < 0
+        || !(0..=1_000).contains(&order.risk.allowance_permille)
+        || order.risk.deadline_margin < 0
+        || order.risk.replacement_weeks < 0
+        || order.risk.weekly_penalty_permille < 0
+    {
+        return Err(invalid(
+            "invalid detailed carriage quantity, money or risk terms",
+        ));
+    }
+    if [owner, order.shipper, Account::Group(order.carrier)]
+        .into_iter()
+        .any(|actor| business_blocked(world, actor))
+    {
+        return Err(invalid("a party is closed to new carriage"));
+    }
+    Ok(())
 }
 
 pub(super) fn carriage_weeks(

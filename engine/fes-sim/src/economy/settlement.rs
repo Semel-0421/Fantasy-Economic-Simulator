@@ -1,7 +1,8 @@
 use super::markets::{lot_owner_currency, InventoryBasis, LotFill, WholesaleBids};
 use super::{CurrencyState, MarketStore};
-use crate::agents::groups::KIND_TRADING_COMPANY;
+use crate::agents::groups::{business_blocked, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::agency::{self, ShelfSale};
+use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::{FacilityTable, GroupTable, PurseState};
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
@@ -166,6 +167,9 @@ pub(crate) fn quote_with_funds(
     order: MarketOrder,
     funds: i64,
 ) -> Option<MarketOrderQuote> {
+    if business_blocked(&ctx.world, order.buyer) {
+        return None;
+    }
     quote_funded_order(ctx, order, funds, false)
 }
 
@@ -594,21 +598,94 @@ fn note_market_cost(
     goods: GoodsRecord,
     basis: Option<InventoryBasis>,
 ) {
-    if let Some(basis) = basis {
-        if let Some(group) = owner_group(world, goods.seller)
-            .filter(|group| Some(*group) != owner_group(world, goods.buyer))
-        {
-            let market = world.get::<MarketStore>().market_for_cell(cell);
-            let purses = world.get::<PurseState>();
-            let continent = purses.continent_of(purses.node_float[market as usize] as usize);
-            world
-                .journal
-                .note_external_inventory(group, continent, Some(basis));
-        }
+    if basis.is_none() {
+        return;
+    }
+    let market = world.get::<MarketStore>().market_for_cell(cell);
+    let purses = world.get::<PurseState>();
+    let continent = purses.continent_of(purses.node_float[market as usize] as usize);
+    note_inventory_sale_cost(world, goods, continent, basis);
+}
+
+pub(crate) fn note_inventory_sale_cost(
+    world: &mut WorldState,
+    sale: GoodsRecord,
+    continent: i32,
+    basis: Option<InventoryBasis>,
+) {
+    let groups = (
+        owner_group(world, sale.seller),
+        owner_group(world, sale.buyer),
+    );
+    let in_company_tax =
+        |actor, group| quarterly_taxpayer(world, actor, sale.turn) == Some(Account::Group(group));
+    if let Some((group, basis)) =
+        inventory_sale_cost(sale.seller, sale.buyer, groups, basis, in_company_tax)
+    {
+        world
+            .journal
+            .note_external_inventory(group, continent, Some(basis));
+    }
+}
+
+pub(crate) fn inventory_sale_cost(
+    seller: Account,
+    buyer: Account,
+    (seller_group, buyer_group): (Option<i32>, Option<i32>),
+    basis: Option<InventoryBasis>,
+    in_company_tax: impl Fn(Account, i32) -> bool,
+) -> Option<(i32, InventoryBasis)> {
+    let group = seller_group?;
+    let basis = basis?;
+    if buyer_group != Some(group) {
+        Some((group, basis))
+    } else if in_company_tax(seller, group) && !in_company_tax(buyer, group) {
+        // Preserve the tax deduction while the legal group's financial books stay consolidated.
+        Some((
+            group,
+            InventoryBasis::tax_only(group, basis.tax_cost_raw(group)),
+        ))
+    } else {
+        None
     }
 }
 
 pub(crate) fn acquisition_basis(
+    world: &WorldState,
+    sale: GoodsRecord,
+    source: Option<InventoryBasis>,
+) -> Option<InventoryBasis> {
+    let basis = financial_acquisition_basis(world, sale, source);
+    let seller = quarterly_taxpayer(world, sale.seller, sale.turn);
+    let buyer = quarterly_taxpayer(world, sale.buyer, sale.turn);
+    adjust_acquisition_tax_basis(basis, sale.value, seller, buyer)
+}
+
+pub(crate) fn adjust_acquisition_tax_basis(
+    basis: Option<InventoryBasis>,
+    purchase: i64,
+    seller: Option<Account>,
+    buyer: Option<Account>,
+) -> Option<InventoryBasis> {
+    if buyer == seller {
+        return basis;
+    }
+    match buyer {
+        Some(Account::Group(group)) => {
+            let basis = basis.unwrap_or(InventoryBasis {
+                book: purchase,
+                group: None,
+                tax: None,
+            });
+            Some(basis.with_tax(group, TaxAmount::from_coins(purchase).raw()))
+        }
+        _ => basis
+            .filter(|basis| basis.book_cost().is_some())
+            .map(|basis| InventoryBasis { tax: None, ..basis }),
+    }
+}
+
+fn financial_acquisition_basis(
     world: &WorldState,
     sale: GoodsRecord,
     source: Option<InventoryBasis>,
@@ -687,4 +764,31 @@ pub(crate) fn funded_units(max: i64, mut affordable: impl FnMut(i64) -> bool) ->
         }
     }
     low
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_company_tax_preserves_only_known_inventory_book_cost() {
+        let group = 2;
+        let seller = Some(Account::Group(group));
+        let tax_cost = TaxAmount::from_coins(30).raw();
+        let tax_only = InventoryBasis::tax_only(group, tax_cost);
+        assert_eq!(
+            adjust_acquisition_tax_basis(Some(tax_only), 80, seller, None),
+            None
+        );
+
+        let known = InventoryBasis {
+            book: 50,
+            group: Some((group, 45)),
+            tax: None,
+        };
+        assert_eq!(
+            adjust_acquisition_tax_basis(Some(known.with_tax(group, tax_cost)), 80, seller, None),
+            Some(known)
+        );
+    }
 }

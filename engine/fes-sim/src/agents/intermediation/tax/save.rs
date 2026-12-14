@@ -2,6 +2,7 @@ use super::{
     taxable_actor, CompanyTaxLedger, NationalTaxRate, TaxJurisdictionPeriod, TaxPeriodKey,
 };
 use crate::agents::intermediation::state::{Reader, Wire, Writer};
+use crate::clock::WEEKS_PER_QUARTER;
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
 
@@ -12,15 +13,12 @@ impl CompanyTaxLedger {
         self.accruals.write(writer);
         self.vehicle_books.write(writer);
         self.quarter_payments.write(writer);
-        if self.settled_week.is_some() || !self.pending_fx_fees.is_empty() {
-            self.settled_week.write(writer);
-        }
-        if !self.pending_fx_fees.is_empty() {
-            self.pending_fx_fees.write(writer);
-        }
+        self.settled_week.write(writer);
+        self.pending_fx_fees.write(writer);
+        self.pending_quarter.write(writer);
     }
 
-    pub(crate) fn read_extension(reader: &mut Reader) -> Result<Self, IoError> {
+    pub(crate) fn read_extension(reader: &mut Reader, succession: bool) -> Result<Self, IoError> {
         let ledger = Self {
             rates: Wire::read(reader)?,
             periods: Wire::read(reader)?,
@@ -28,15 +26,20 @@ impl CompanyTaxLedger {
             vehicle_books: Wire::read(reader)?,
             quarter_payments: Wire::read(reader)?,
             capitalized: Default::default(),
-            settled_week: if reader.remaining() == 0 {
+            settled_week: if !succession && reader.remaining() == 0 {
                 None
             } else {
                 Wire::read(reader)?
             },
-            pending_fx_fees: if reader.remaining() == 0 {
+            pending_fx_fees: if !succession && reader.remaining() == 0 {
                 Vec::new()
             } else {
                 Wire::read(reader)?
+            },
+            pending_quarter: if succession {
+                Wire::read(reader)?
+            } else {
+                None
             },
         };
         if ledger.valid_wire() {
@@ -48,6 +51,7 @@ impl CompanyTaxLedger {
 
     fn valid_wire(&self) -> bool {
         self.settled_week.is_none_or(|week| week >= 0)
+            && self.valid_pending_quarter()
             && self.pending_fx_fees.iter().all(|fee| {
                 taxable_actor(fee.payer)
                     && fee.week >= 0
@@ -66,6 +70,25 @@ impl CompanyTaxLedger {
                     && self.periods.contains_key(&key.period)
                     && payments.advances_paid >= 0
                     && payments.assessment.is_none_or(|assessed| assessed >= 0)
+            })
+    }
+
+    fn valid_pending_quarter(&self) -> bool {
+        let Some(pending) = &self.pending_quarter else {
+            return true;
+        };
+        let week = pending.closing_week;
+        let first = week - week % WEEKS_PER_QUARTER;
+        week >= 0
+            && week % WEEKS_PER_QUARTER == WEEKS_PER_QUARTER - 1
+            && self.settled_week == Some(week)
+            && !pending.profits.is_empty()
+            && pending.profits.keys().all(|key| {
+                key.start_turn <= week
+                    && self
+                        .periods
+                        .get(key)
+                        .is_some_and(|period| period.end_turn.is_none_or(|end| end > first))
             })
     }
 

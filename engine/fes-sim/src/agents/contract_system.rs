@@ -605,8 +605,13 @@ impl Signer<'_> {
     /// The group making the good there, else the richest merchant based there.
     fn seller_at(&self, node: i32, good: i32) -> i32 {
         let f = self.ctx.world.get::<FacilityTable>();
+        let groups = self.ctx.world.get::<GroupTable>();
         for i in 0..f.count() {
-            if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
+            if f.node[i] != node
+                || f.owner[i] != OWNER_NPC
+                || f.group[i] < 0
+                || groups.blocks_new_business(f.group[i])
+            {
                 continue;
             }
             let def = &self.db().facilities[f.def_index[i] as usize];
@@ -633,7 +638,7 @@ impl Signer<'_> {
                 continue;
             }
             let g = f.group[i];
-            if g == seller {
+            if g == seller || groups.blocks_new_business(g) {
                 continue;
             }
             if best < 0 || groups.cash[g as usize] > groups.cash[best as usize] {

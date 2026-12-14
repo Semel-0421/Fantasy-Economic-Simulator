@@ -234,7 +234,11 @@ mod raids {
             route_expected_loss: &[],
             ..base
         };
-        let groups = groups_of(ctx, statics, &traits);
+        let in_company_tax = |account, turn| {
+            crate::agents::intermediation::tax::quarterly_taxpayer(&ctx.world, account, turn)
+                .is_some()
+        };
+        let groups = groups_of(ctx, statics, &traits, &in_company_tax);
         let x = &mut rig.system.scratch;
         // Index the destination's first cell (its lowest good), as the job's turn start would.
         let words = x.cell_bits.len() / places.cell_start.len();

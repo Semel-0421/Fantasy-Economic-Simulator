@@ -58,6 +58,9 @@ impl Signer<'_> {
                 continue;
             }
             let group = agents.group[a];
+            if groups.blocks_new_business(group) {
+                continue;
+            }
             let kind = usize::try_from(group)
                 .ok()
                 .and_then(|g| groups.kind.get(g).copied());

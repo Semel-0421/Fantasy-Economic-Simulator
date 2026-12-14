@@ -94,6 +94,36 @@ fn settle(world: &mut WorldState, nodes: &NodeTable) {
     settle_with_fee(world, nodes, Fx::ZERO);
 }
 
+fn assess_at_opening(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
+    let mut budget = ExchangeBudget::take(world);
+    assess_pending_company_tax(
+        world,
+        nodes,
+        &mut Conversion {
+            budget: &mut budget,
+            fee_rate,
+        },
+        0,
+        false,
+        false,
+    );
+    budget.put_back(world);
+}
+
+#[test]
+fn r55_keeps_the_last_week_open_for_the_quarter_opening() {
+    let (mut world, nodes) = fixture(200);
+    let period = open(&mut world, 13, 0, 200);
+    enter(&mut world, period, 25, 100);
+    settle(&mut world, &nodes);
+
+    let ledger = &world.get::<ContractTable>().company_tax;
+    let payment = &ledger.quarter_payments[&TaxQuarterKey { quarter: 1, period }];
+    assert_eq!(payment.advances_paid, 20);
+    assert_eq!(payment.assessment, None);
+    assert_eq!(ledger.accruals().len(), 1);
+}
+
 #[test]
 fn quarterly_company_tax_keeps_the_old_treasurys_refund_separate() {
     let (mut world, nodes) = fixture(200);
@@ -114,27 +144,24 @@ fn quarterly_company_tax_keeps_the_old_treasurys_refund_separate() {
     settle(&mut world, &nodes);
     assert_eq!(world.get::<BankState>().reserve[0] - opening[0], 20);
     assert_eq!(world.get::<BankState>().reserve[1] - opening[1], 90);
-    let table = world.get::<ContractTable>();
-    let refund = &table.intermediation.debts[0];
-    assert_eq!(
-        (
-            refund.debtor,
-            refund.creditor,
-            refund.currency,
-            refund.outstanding
-        ),
-        (Account::BankReserve(0), Account::Group(0), 0, 20)
-    );
+    // The last-week advance stays paid and the old-period refund waits for opening.
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
     let entries = world.journal.records().len();
     let mut writer = DotNetWriter::new(Vec::new());
     world.get::<ContractTable>().write(&mut writer);
     let bytes = writer.into_inner();
     let mut loaded = ContractTable::default();
-    loaded.read(&mut DotNetReader::new(&bytes), 7).unwrap();
+    loaded
+        .read(
+            &mut DotNetReader::new(&bytes),
+            world.get::<ContractTable>().version(),
+        )
+        .unwrap();
     *world.get_mut::<ContractTable>() = loaded;
     settle(&mut world, &nodes);
     assert_eq!(world.journal.records().len(), entries);
     world.get_mut::<SimClock>().turn = 13;
+    assess_at_opening(&mut world, &nodes, Fx::ZERO);
     settle(&mut world, &nodes);
     assert_eq!(world.get::<BankState>().reserve[0], opening[0]);
     assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
@@ -194,6 +221,10 @@ fn arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close() {
     world.get_mut::<SimClock>().turn = 12;
     settle(&mut world, &nodes);
     settle(&mut world, &nodes);
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    world.get_mut::<SimClock>().turn = 13;
+    assess_at_opening(&mut world, &nodes, Fx::ZERO);
+    assess_at_opening(&mut world, &nodes, Fx::ZERO);
     let table = world.get::<ContractTable>();
     assert_eq!(table.company_tax.quarter_payments[&key].assessment, Some(8));
     assert_eq!(table.intermediation.debts.len(), 1);
@@ -281,6 +312,9 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     enter(&mut world, old, 11, 100);
     world.get_mut::<SimClock>().turn = 12;
     settle_with_fee(&mut world, &nodes, Fx::from_permille(100));
+    assert_eq!(world.get::<BankState>().reserve[0], 0);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_at_opening(&mut world, &nodes, Fx::from_permille(100));
     let old_key = TaxQuarterKey {
         quarter: 0,
         period: old,
@@ -292,16 +326,19 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     world.get::<ContractTable>().write(&mut writer);
     let mut restored = ContractTable::default();
     restored
-        .read(&mut DotNetReader::new(&writer.into_inner()), 7)
+        .read(
+            &mut DotNetReader::new(&writer.into_inner()),
+            world.get::<ContractTable>().version(),
+        )
         .unwrap();
     *world.get_mut::<ContractTable>() = restored;
     assert!(world
         .get_mut::<ContractTable>()
         .company_tax
-        .close_period(old, 13));
-    let new = open(&mut world, 13, 1, 200);
+        .close_period(old, 14));
+    let new = open(&mut world, 14, 1, 200);
     world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_ratio(1, 2);
-    enter(&mut world, new, 13, 100);
+    enter(&mut world, new, 14, 100);
     settle(&mut world, &nodes);
     settle(&mut world, &nodes);
 
@@ -316,7 +353,7 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     assert!(expenses.next().is_none());
     assert_eq!(
         (expense.week, expense.period, expense.currency),
-        (13, new, 1)
+        (14, new, 1)
     );
     assert_eq!(expense.to_jurisdiction_raw, Fx::ONE_RAW);
     assert_eq!(expense.amount, TaxAmount::from_coins(2));

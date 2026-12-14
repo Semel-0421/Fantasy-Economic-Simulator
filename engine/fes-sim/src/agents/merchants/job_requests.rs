@@ -388,17 +388,14 @@ impl DetailedJob<'_> {
                             tax: None,
                         })
                     };
+                let basis = self.acquisition_tax_basis(merchant, recipient, value, basis);
                 let spill = self
                     .s
                     .input_store
                     .add_with_basis(f as usize, q.good, quantity, basis);
                 assert_eq!(spill, 0);
             }
-            if let Some(group) = seller_group.filter(|&group| Some(group) != buyer_group) {
-                self.s
-                    .journal
-                    .note_external_inventory(group, continent, lot.basis);
-            }
+            self.note_inventory_sale_cost(merchant, recipient, continent, lot.basis);
             self.observe_unload(q.node, q.good, lot);
             self.goods(merchant, recipient, q.good, quantity, value);
         }

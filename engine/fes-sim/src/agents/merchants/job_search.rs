@@ -408,14 +408,7 @@ impl DetailedJob<'_> {
             self.s
                 .journal
                 .record_consignment_sale(node, goods, value, 0);
-            if let Some(group) = self
-                .group_of(seller)
-                .filter(|&group| Some(group) != self.group_of(merchant))
-            {
-                self.s
-                    .journal
-                    .note_external_inventory(group, here, fill.basis);
-            }
+            self.note_inventory_sale_cost(seller, merchant, here, fill.basis);
             self.s.journal.record_goods_in_currency(goods, here);
             if matches!(seller, Account::Player(_)) && value > 0 {
                 self.s
@@ -431,6 +424,7 @@ impl DetailedJob<'_> {
             remaining_fee -= charge;
             remaining_units -= units;
             let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
+            let basis = self.acquisition_tax_basis(seller, merchant, book + charge, basis);
             self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
         }
         if abroad {

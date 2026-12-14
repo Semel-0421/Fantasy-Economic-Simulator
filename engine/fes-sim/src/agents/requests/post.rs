@@ -8,6 +8,7 @@
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
+use crate::agents::groups::business_blocked;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::Lines;
 use crate::agents::production::lines_of;
@@ -174,7 +175,11 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
             town::raise_reward(ctx, db, r);
             continue;
         };
-        if q.closed || q.open == 0 || q.reserved > 0 {
+        if q.closed
+            || q.open == 0
+            || q.reserved > 0
+            || business_blocked(&ctx.world, Account::Facility(f))
+        {
             continue;
         }
         let f = f as usize;
@@ -215,6 +220,7 @@ fn post_requests(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, turn: i
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
             || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
+            || business_blocked(&ctx.world, Account::Facility(f as i32))
         {
             continue;
         }

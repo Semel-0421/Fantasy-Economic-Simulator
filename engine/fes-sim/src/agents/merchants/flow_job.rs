@@ -3,6 +3,7 @@
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
+use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
@@ -111,15 +112,29 @@ impl OwnedFlow<'_> {
         origin_rate: Fx,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
     ) -> Option<InventoryBasis> {
-        let group = self.group_of(buyer);
-        let (group_basis, tax) = match group.filter(|g| Some(*g) == self.group_of(fill.owner)) {
+        let shared_group = self
+            .group_of(buyer)
+            .filter(|g| Some(*g) == self.group_of(fill.owner));
+        let company = |actor| {
+            shared_group
+                .filter(|&group| in_company_tax(actor, group))
+                .map(Account::Group)
+        };
+        let book = book.saturating_add(extra);
+        let (group_basis, tax) = match shared_group {
             Some(group) => {
                 let prior = fill
                     .basis
                     .unwrap_or_else(|| InventoryBasis::tax_only(group, 0));
                 let Some(prior_book) = prior.book_cost() else {
-                    return in_company_tax(buyer, group)
+                    let carried = in_company_tax(buyer, group)
                         .then(|| prior.carry_tax_only(group, origin_rate, extra));
+                    return adjust_acquisition_tax_basis(
+                        carried,
+                        book,
+                        company(fill.owner),
+                        company(buyer),
+                    );
                 };
                 let cost = prior
                     .group
@@ -133,11 +148,12 @@ impl OwnedFlow<'_> {
             }
             None => (None, None),
         };
-        Some(InventoryBasis {
-            book: book.saturating_add(extra),
+        let basis = InventoryBasis {
+            book,
             group: group_basis,
             tax,
-        })
+        };
+        adjust_acquisition_tax_basis(Some(basis), book, company(fill.owner), company(buyer))
     }
 
     fn road_loss_key(
@@ -221,6 +237,7 @@ impl OwnedFlow<'_> {
         coin: i32,
         turn: i32,
         journal: &mut Journal,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
     ) {
         assert!(self.lots.consume(source, fills));
         for fill in fills {
@@ -250,11 +267,11 @@ impl OwnedFlow<'_> {
                 turn,
             };
             journal.record_consignment_sale(market, sale, amount, 0);
-            if let Some(group) = self
-                .group_of(fill.owner)
-                .filter(|&group| Some(group) != self.group_of(buyer))
+            let groups = (self.group_of(fill.owner), self.group_of(buyer));
+            if let Some((group, basis)) =
+                inventory_sale_cost(fill.owner, buyer, groups, fill.basis, in_company_tax)
             {
-                journal.note_external_inventory(group, coin, fill.basis);
+                journal.note_external_inventory(group, coin, Some(basis));
             }
             journal.record_goods_in_currency(sale, coin);
             if matches!(fill.owner, Account::Player(_)) && amount > 0 {
@@ -491,6 +508,7 @@ impl FlowJob<'_> {
                 self.continent[n],
                 ledger.turn,
                 ledger.journal,
+                ledger.in_company_tax,
             );
             self.pay_freight_wage(
                 buyer,

@@ -11,10 +11,12 @@
 //! the flow gets what they leave. Only sources on the request's continent fill it, which keeps
 //! each continent's money whole.
 use super::aggregate::{FlowInputs, Pool};
+use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
+use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sale_cost};
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
@@ -351,6 +353,16 @@ impl Fill<'_> {
                     tax: None,
                 })
             };
+            let basis = if buyer_group.is_some() && buyer_group == seller_group {
+                adjust_acquisition_tax_basis(
+                    basis,
+                    book,
+                    quarterly_taxpayer(w, seller, turn),
+                    quarterly_taxpayer(w, buyer, turn),
+                )
+            } else {
+                basis
+            };
             let mut proceeds_buffer = self
                 .board
                 .send_flight_with_basis(r, units, source.node, arrives, basis)
@@ -379,10 +391,7 @@ impl Fill<'_> {
             };
             w.journal
                 .record_consignment_sale(market_node, goods, proceeds, 0);
-            if let Some(group) = seller_group.filter(|&group| Some(group) != buyer_group) {
-                w.journal
-                    .note_external_inventory(group, continent, fill.basis);
-            }
+            note_inventory_sale_cost(w, goods, continent, fill.basis);
             record_goods(w, goods);
             if matches!(seller, Account::Player(_)) && value > 0 {
                 w.journal

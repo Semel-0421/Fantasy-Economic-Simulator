@@ -11,7 +11,11 @@ mod freight;
 mod payment;
 mod returns;
 
-pub(crate) use close::{close, retry_returns};
+pub(crate) use close::{
+    close, company_estate_blocked, prepare_company_estate, retry_returns, settle_company_estate,
+    settle_memberless_estate,
+};
+pub(crate) use payment::write_off_memberless_claims;
 
 saved_enum!(ClaimCause {
     0 => Storage, 1 => AgencyPenalty, 2 => Damages, 3 => Delay,
@@ -37,7 +41,7 @@ saved_record!(CustodyClaim {
 });
 
 impl CustodyClaim {
-    fn remaining(&self) -> i64 {
+    pub(crate) fn remaining(&self) -> i64 {
         self.debt.outstanding - self.paid - self.written_off
     }
 }

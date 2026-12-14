@@ -25,7 +25,7 @@ pub fn group_utilisation(ctx: &SimContext, group: i32) -> (i64, i64) {
             return clamp_utilisation(weeks, rows.len() as i64 * QUARTER);
         }
     }
-    let nation = headquarters_nation(ctx, contracts, group);
+    let nation = headquarters_nation(ctx, group);
     jurisdiction_utilisation(ctx, contracts, nation, &rows)
 }
 
@@ -110,7 +110,7 @@ fn jurisdiction_utilisation(
     let carrier_rows: Vec<_> = npc_rows(ctx)
         .filter(|&(_, group)| {
             group_kind(ctx, group) == Some(KIND_CARRIER)
-                && headquarters_nation(ctx, contracts, group) == nation
+                && headquarters_nation(ctx, group) == nation
         })
         .collect();
     if !opening {
@@ -186,13 +186,20 @@ fn group_kind(ctx: &SimContext, group: i32) -> Option<u8> {
     groups.kind.get(group as usize).copied()
 }
 
-fn headquarters_nation(ctx: &SimContext, contracts: &IntermediationState, group: i32) -> i32 {
+pub(in crate::agents::intermediation) fn group_headquarters(
+    ctx: &SimContext,
+    group: i32,
+) -> Option<i32> {
     let groups = ctx.world.get::<GroupTable>();
-    let home = contracts.groups.get(&group).map_or_else(
+    let contracts = &ctx.world.get::<ContractTable>().intermediation;
+    contracts.groups.get(&group).map_or_else(
         || groups.node.get(group as usize).copied(),
         |metadata| Some(metadata.headquarters),
-    );
-    home.map_or(-1, |home| nation_of(ctx, home))
+    )
+}
+
+fn headquarters_nation(ctx: &SimContext, group: i32) -> i32 {
+    group_headquarters(ctx, group).map_or(-1, |home| nation_of(ctx, home))
 }
 
 fn nation_of(ctx: &SimContext, node: i32) -> i32 {

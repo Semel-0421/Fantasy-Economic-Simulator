@@ -12,8 +12,9 @@ pub mod tax_books;
 pub use arrears::write_off_operating_arrears;
 pub use hiring::fund_group_cash;
 pub use hiring::lifecycle::{
-    opening_employment, queue_quarter_hire, queue_quarter_release, DatedHireLoad, HireRequest,
-    OpeningEmployment,
+    opening_employment, queue_quarter_company_exit, queue_quarter_hire, queue_quarter_release,
+    queue_quarter_role, DatedHireLoad, Formation, HireRequest, OpeningEmployment,
+    QuarterlyCompanyExit, QuarterlyRoleCandidate,
 };
 pub use state::*;
 

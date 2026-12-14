@@ -1,16 +1,17 @@
 //! Bind company operations to the effective jurisdiction/rate interval for this week.
 use super::{TaxJurisdictionPeriod, TaxPeriodKey};
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::groups::{KIND_CARRIER, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY};
+use crate::agents::income_tax::{close_annual_tax_window, reopen_facility_annual_windows};
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax_books;
-use crate::agents::intermediation::TaxRegime;
+use crate::agents::intermediation::{GroupMetadata, TaxRegime};
 use crate::agents::{ContractTable, FacilityTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use crate::SimContext;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Resolve the current NPC tax unit. Annual windows and other player-company rules
 /// continue to use their own ledgers.
@@ -41,17 +42,194 @@ fn quarterly_group(world: &WorldState, group: i32, turn: i32) -> bool {
     if groups.is_player[group as usize] != 0 {
         return false;
     }
-    let default = matches!(kind, KIND_CARRIER | KIND_TRADING_COMPANY);
-    world
-        .try_get::<ContractTable>()
-        .and_then(|table| table.intermediation.groups.get(&group))
-        .map_or(default, |metadata| {
+    let default = matches!(
+        kind,
+        KIND_CARRIER | KIND_TRADING_COMPANY | KIND_COMPANY_ESTATE
+    );
+    world.try_get::<ContractTable>().map_or(default, |table| {
+        let state = &table.intermediation;
+        if let Some(regime) = state.regime_at(group, turn) {
+            return regime == TaxRegime::Quarterly;
+        }
+        state.groups.get(&group).map_or(default, |metadata| {
             let reached = turn / WEEKS_PER_QUARTER >= metadata.regime_effective_quarter;
             reached == (metadata.tax_regime == TaxRegime::Quarterly)
         })
+    })
+}
+
+/// Facility groups use V39 only if they do not qualify as specialist companies by kind.
+fn facility_enterprises(world: &WorldState) -> BTreeMap<i32, Vec<i32>> {
+    let mut enterprises = BTreeMap::<i32, Vec<i32>>::new();
+    if let (Some(facilities), Some(groups)) = (
+        world.try_get::<FacilityTable>(),
+        world.try_get::<GroupTable>(),
+    ) {
+        for (row, &group) in facilities.group.iter().enumerate() {
+            if facilities.owner[row] == OWNER_NPC
+                && groups.is_player.get(group as usize) == Some(&0)
+                && !matches!(
+                    groups.kind[group as usize],
+                    KIND_CARRIER | KIND_TRADING_COMPANY | KIND_COMPANY_ESTATE
+                )
+            {
+                enterprises.entry(group).or_default().push(row as i32);
+            }
+        }
+    }
+    enterprises
+}
+
+fn direct_employments(world: &WorldState) -> BTreeMap<i32, BTreeSet<i32>> {
+    let mut employers = BTreeMap::<i32, BTreeSet<i32>>::new();
+    if let Some(contracts) = world.try_get::<ContractTable>() {
+        for (&row, work) in &contracts.intermediation.employment {
+            if payroll_employer(world, row) == Some(work.employer) {
+                employers.entry(work.employer).or_default().insert(row);
+            }
+        }
+    }
+    employers
+}
+
+/// Stage 3. Finish annual books on opening cash before any employment or title transfer.
+pub(crate) fn close_entering_facility_annual_windows(
+    ctx: &mut SimContext,
+    planned_hires: &BTreeSet<(i32, i32)>,
+) -> BTreeSet<i32> {
+    let prior = ctx.turn() - 1;
+    let already_employed = direct_employments(&ctx.world);
+    let mut planned_closed = BTreeSet::new();
+    for (group, facilities) in facility_enterprises(&ctx.world) {
+        let annual_group = !quarterly_group(&ctx.world, group, prior);
+        let pending: BTreeSet<_> = planned_hires
+            .range((group, i32::MIN)..=(group, i32::MAX))
+            .map(|&(_, row)| row)
+            .collect();
+        let existing = if annual_group {
+            already_employed.get(&group).cloned().unwrap_or_default()
+        } else {
+            BTreeSet::new()
+        };
+        if existing.is_empty() && pending.is_empty() {
+            continue;
+        }
+        if annual_group {
+            for facility in facilities {
+                close_annual_tax_window(ctx, Account::Facility(facility));
+            }
+        }
+        for &row in existing.union(&pending) {
+            let actor = Account::Merchant(row);
+            if quarterly_taxpayer(&ctx.world, actor, prior).is_some() {
+                continue;
+            }
+            close_annual_tax_window(ctx, actor);
+            if pending.contains(&row) {
+                planned_closed.insert(row);
+            }
+        }
+    }
+    planned_closed
+}
+
+fn annual_return_due(world: &WorldState, group: i32, turn: i32) -> bool {
+    world
+        .get::<ContractTable>()
+        .intermediation
+        .groups
+        .get(&group)
+        .is_some_and(|metadata| {
+            metadata.tax_regime == TaxRegime::Annual
+                && metadata.regime_effective_quarter <= turn / WEEKS_PER_QUARTER
+                && quarterly_group(world, group, turn - 1)
+        })
+}
+
+/// Stage 5. A qualifying replacement preserves the existing company-tax period.
+pub(crate) fn facility_groups_returning_to_annual(
+    ctx: &SimContext,
+    qualifying_hire_groups: &BTreeSet<i32>,
+) -> Vec<i32> {
+    let employed = direct_employments(&ctx.world);
+    facility_enterprises(&ctx.world)
+        .into_keys()
+        .filter(|group| {
+            !employed.contains_key(group)
+                && !qualifying_hire_groups.contains(group)
+                && annual_return_due(&ctx.world, *group, ctx.turn())
+        })
+        .collect()
+}
+
+/// Stage 6. Commit the regime from actual employment, after the old quarter's tax is settled.
+pub(crate) fn update_facility_tax_regimes(ctx: &mut SimContext) {
+    let turn = ctx.turn();
+    let quarter = turn / WEEKS_PER_QUARTER;
+    let employed = direct_employments(&ctx.world);
+    for (group, facilities) in facility_enterprises(&ctx.world) {
+        let has_hire = employed.contains_key(&group);
+        let was_quarterly = quarterly_group(&ctx.world, group, turn - 1);
+        let due = annual_return_due(&ctx.world, group, turn);
+        let already_announced = ctx
+            .world
+            .get::<ContractTable>()
+            .intermediation
+            .groups
+            .get(&group)
+            .is_some_and(|metadata| metadata.tax_regime == TaxRegime::Annual);
+        let (target, effective_quarter, current) = match (has_hire, was_quarterly, due) {
+            (true, _, _) => (TaxRegime::Quarterly, quarter, TaxRegime::Quarterly),
+            (false, true, true) => (TaxRegime::Annual, quarter, TaxRegime::Annual),
+            (false, true, false) if !already_announced => {
+                (TaxRegime::Annual, quarter + 1, TaxRegime::Quarterly)
+            }
+            _ => continue,
+        };
+        let previous = if was_quarterly {
+            TaxRegime::Quarterly
+        } else {
+            TaxRegime::Annual
+        };
+        let headquarters = ctx.world.get::<GroupTable>().node[group as usize];
+        let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+        let metadata = state.groups.entry(group).or_insert(GroupMetadata {
+            headquarters,
+            tax_regime: target,
+            regime_effective_quarter: effective_quarter,
+        });
+        if metadata.tax_regime != target || previous != current {
+            metadata.tax_regime = target;
+            metadata.regime_effective_quarter = effective_quarter;
+        }
+        if previous != current
+            && state.record_regime_boundary(group, turn, previous, current)
+            && due
+        {
+            reopen_facility_annual_windows(&mut ctx.world, &facilities);
+        }
+    }
+}
+
+/// Leave a possible V39 return's old period in place until the opening decides it.
+pub(crate) fn prepare_opening_company_tax_periods(ctx: &mut SimContext) {
+    if ctx.turn() % WEEKS_PER_QUARTER != 0 || ctx.world.try_get::<ContractTable>().is_none() {
+        prepare_company_tax_periods(ctx);
+        return;
+    }
+    let deferred = facility_enterprises(&ctx.world)
+        .into_keys()
+        .filter(|&group| annual_return_due(&ctx.world, group, ctx.turn()))
+        .map(Account::Group)
+        .collect();
+    prepare_periods(ctx, &deferred);
 }
 
 pub(crate) fn prepare_company_tax_periods(ctx: &mut SimContext) {
+    prepare_periods(ctx, &BTreeSet::new());
+}
+
+fn prepare_periods(ctx: &mut SimContext, deferred: &BTreeSet<Account>) {
     let (Some(nodes), Some(banks)) = (
         ctx.services.try_get::<NodeTable>(),
         ctx.services.try_get::<NodeBanks>(),
@@ -69,6 +247,9 @@ pub(crate) fn prepare_company_tax_periods(ctx: &mut SimContext) {
     let next: BTreeMap<_, _> = (0..groups.count())
         .filter_map(|group| {
             let taxpayer = quarterly_taxpayer(&ctx.world, Account::Group(group as i32), week)?;
+            if deferred.contains(&taxpayer) {
+                return None;
+            }
             let hq = contracts
                 .intermediation
                 .groups
@@ -99,7 +280,9 @@ pub(crate) fn prepare_company_tax_periods(ctx: &mut SimContext) {
         .periods()
         .iter()
         .filter(|(key, period)| {
-            period.end_turn.is_none() && next.get(&key.taxpayer) != Some(*period)
+            !deferred.contains(&key.taxpayer)
+                && period.end_turn.is_none()
+                && next.get(&key.taxpayer) != Some(*period)
         })
         .map(|(&key, _)| key)
         .collect();
@@ -127,26 +310,10 @@ pub(crate) fn prepare_company_tax_periods(ctx: &mut SimContext) {
     }
 }
 
-/// Release post-entry inventory while the final company-tax period is still open.
-pub(super) fn accrue_exiting_inventory(world: &mut WorldState, nodes: &NodeTable, week: i32) {
-    let Some(groups) = world.try_get::<GroupTable>() else {
-        return;
-    };
-    let exiting: Vec<_> = (0..groups.count() as i32)
-        .filter(|&group| {
-            tax_books::company_period(world, Account::Group(group), week).is_some()
-                && !quarterly_group(world, group, week + 1)
-        })
-        .collect();
-    for group in exiting {
-        tax_books::exit_inventory(world, nodes, group);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::intermediation::tax::{TaxAmount, TaxEntryKind};
+    use crate::agents::intermediation::tax::TaxAmount;
     use crate::agents::intermediation::{GroupMetadata, TaxRegime};
     use crate::economy::markets::InventoryBasis;
     use crate::economy::MarketStore;
@@ -154,7 +321,7 @@ mod tests {
     use fes_core::WorldLevel;
 
     #[test]
-    fn inventory_enters_at_zero_and_exits_in_the_last_company_tax_week() {
+    fn inventory_enters_at_zero_and_is_available_for_boundary_settlement_once() {
         let mut sim = crate::stats::journal_tests::fixture();
         let ctx = sim.context_mut();
         let home = ctx
@@ -193,18 +360,13 @@ mod tests {
                     regime_effective_quarter: 1,
                 },
             );
-        ctx.world.get_mut::<SimClock>().turn = 12;
-        accrue_exiting_inventory(&mut ctx.world, ctx.services.get::<NodeTable>(), 12);
-        accrue_exiting_inventory(&mut ctx.world, ctx.services.get::<NodeTable>(), 12);
-        let ledger = &ctx.world.get::<ContractTable>().company_tax;
-        let [entry] = ledger.accruals() else {
-            panic!("exactly one exit deduction")
-        };
-        assert_eq!(
-            (entry.week, entry.kind, entry.amount),
-            (12, TaxEntryKind::InventoryExit, TaxAmount::from_coins(50))
-        );
         ctx.world.get_mut::<SimClock>().turn = 13;
+        let nodes = ctx.services.get::<NodeTable>();
+        assert_eq!(
+            tax_books::take_exit_inventory(&mut ctx.world, nodes, group),
+            vec![(node_currency(nodes, home), TaxAmount::from_coins(50))]
+        );
+        assert!(tax_books::take_exit_inventory(&mut ctx.world, nodes, group).is_empty());
         prepare_company_tax_periods(ctx);
         assert!(tax_books::company_period(&ctx.world, owner, 13).is_none());
     }

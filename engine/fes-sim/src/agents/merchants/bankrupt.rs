@@ -8,7 +8,9 @@ use crate::agents::{
     NpcLoanTable,
 };
 use crate::context::SimContext;
-use crate::economy::settlement::{acquisition_basis, settle_funded_purchase};
+use crate::economy::settlement::{
+    acquisition_basis, note_inventory_sale_cost, settle_funded_purchase,
+};
 use crate::economy::MarketStore;
 use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
 use crate::world::NodeTable;
@@ -210,7 +212,7 @@ fn list_cargo(ctx: &mut SimContext, a: usize, good: i32, quantity: i32) {
     let agents = ctx.world.get::<AgentTable>();
     let owner = Account::Merchant(a as i32);
     let holder = MERCHANT_HOLDER_BASE + a as i32;
-    let (node, group) = (agents.node[a], agents.group[a]);
+    let node = agents.node[a];
     let home_currency = nodes.continent[agents.home[a] as usize];
     let Some((sale_node, cell)) = crate::agents::production::lines::find_nearest_market(
         nodes,
@@ -272,11 +274,7 @@ fn list_cargo(ctx: &mut SimContext, a: usize, good: i32, quantity: i32) {
             .get_mut::<CargoTable>()
             .take_with_basis(holder, good, units);
         if let Some(sale) = sale {
-            if group >= 0 && sale.buyer != Account::Group(group) {
-                ctx.world
-                    .journal
-                    .note_external_inventory(group, home_currency, source_basis);
-            }
+            note_inventory_sale_cost(&mut ctx.world, sale, home_currency, source_basis);
             settle_funded_purchase(&mut ctx.world, sale);
         }
     }

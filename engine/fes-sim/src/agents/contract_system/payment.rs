@@ -4,9 +4,8 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
-use crate::economy::settlement::{acquisition_basis, funded_units};
+use crate::economy::settlement::{acquisition_basis, funded_units, note_inventory_sale_cost};
 use crate::economy::CurrencyState;
-use crate::stats::inventory::owner_group;
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::SimContext;
@@ -187,13 +186,12 @@ pub(super) fn record_supply_sale(
         },
         basis,
     );
-    if let Some(group) = owner_group(&ctx.world, sale.seller)
-        .filter(|group| basis.is_some() && Some(*group) != owner_group(&ctx.world, sale.buyer))
-    {
-        ctx.world
-            .journal
-            .note_external_inventory(group, basis_currency.unwrap_or(source), basis);
-    }
+    note_inventory_sale_cost(
+        &mut ctx.world,
+        sale,
+        basis_currency.unwrap_or(source),
+        basis,
+    );
     ctx.world.journal.record_goods_in_currency(sale, currency);
     basis_acquired
 }

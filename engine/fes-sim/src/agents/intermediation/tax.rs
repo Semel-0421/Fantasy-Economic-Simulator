@@ -9,10 +9,15 @@ mod tests;
 mod weekly;
 
 pub use records::*;
-pub(crate) use scope::{prepare_company_tax_periods, quarterly_taxpayer};
+pub(crate) use scope::{
+    close_entering_facility_annual_windows, facility_groups_returning_to_annual,
+    prepare_company_tax_periods, prepare_opening_company_tax_periods, quarterly_taxpayer,
+    update_facility_tax_regimes,
+};
 pub(crate) use severance::settle_severance;
 pub(crate) use weekly::{
-    defer_tax_fx_fee, pay_company_refund, pay_company_tax, settle_weekly_company_tax,
+    assess_pending_company_tax, defer_tax_fx_fee, pay_company_refund, pay_company_tax,
+    pending_company_taxpayers, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
@@ -64,6 +69,7 @@ pub struct CompanyTaxLedger {
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
+    pending_quarter: Option<PendingTaxQuarter>,
 }
 
 impl CompanyTaxLedger {
@@ -81,6 +87,7 @@ impl CompanyTaxLedger {
             && self.quarter_payments.is_empty()
             && self.settled_week.is_none()
             && self.pending_fx_fees.is_empty()
+            && self.pending_quarter.is_none()
     }
 
     /// Append a scheduled national rate. Periods retain the rate they were opened with.
@@ -133,13 +140,17 @@ impl CompanyTaxLedger {
             return false;
         };
         if period.end_turn.is_some()
-            || end_turn <= key.start_turn
+            || end_turn < key.start_turn
             || self
                 .accruals
                 .iter()
                 .any(|entry| entry.period == key && entry.week >= end_turn)
         {
             return false;
+        }
+        if end_turn == key.start_turn {
+            self.periods.remove(&key);
+            return true;
         }
         period.end_turn = Some(end_turn);
         true

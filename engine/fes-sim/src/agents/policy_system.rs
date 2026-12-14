@@ -6,8 +6,8 @@ use super::asset_prices::facility_value;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::finance::FinanceState;
 use super::groups::{
-    city_of, GroupTable, KIND_CARRIER, KIND_GUILD, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY,
-    KIND_WHOLESALER,
+    city_of, GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_GUILD, KIND_STATE_ENTERPRISE,
+    KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::merchants::{capital_start, AgentTable};
@@ -313,16 +313,17 @@ impl Review<'_> {
                 last.push(worth[g]);
             }
             let groups = self.world.get::<GroupTable>();
-            if groups.kind[g] == KIND_WHOLESALER {
+            if matches!(groups.kind[g], KIND_WHOLESALER | KIND_CLOSED_COMPANY) {
                 continue;
             }
             let (node, cash, player) = (groups.node[g], groups.cash[g], groups.is_player[g]);
+            let business_blocked = groups.blocks_new_business(g as i32);
             let nation = self.nation_of(node);
             if nation < 0 {
                 continue;
             }
             self.get(g as i32, nation).assets += cash.max(0);
-            if player != 0 || cash <= 0 {
+            if player != 0 || cash <= 0 || business_blocked {
                 continue;
             }
             let spend = config.npc_lobby_share.mul_int(cash);

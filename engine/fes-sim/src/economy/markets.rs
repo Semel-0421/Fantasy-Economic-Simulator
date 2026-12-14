@@ -142,6 +142,10 @@ impl WholesaleBids {
         capacity: i32,
         commission_permille: i32,
     ) -> Option<Self> {
+        let groups = ctx.world.try_get::<GroupTable>()?;
+        if groups.blocks_new_business(dealer) {
+            return None;
+        }
         let markets = ctx.world.get::<MarketStore>();
         let intake_price = i64::from(markets.price[cell]);
         if intake_price <= 1 || capacity <= 0 {
@@ -160,7 +164,6 @@ impl WholesaleBids {
         }
         let config = &ctx.services.database.config;
         let good = markets.cell_good[cell] as usize;
-        let groups = ctx.world.get::<GroupTable>();
         let own_shelf = (0..groups.count())
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
             == Some(dealer as usize);

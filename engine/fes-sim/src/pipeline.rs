@@ -193,11 +193,18 @@ impl TurnPipeline {
 }
 
 pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
-    crate::agents::intermediation::tax::prepare_company_tax_periods(ctx);
+    use crate::agents::intermediation::tax::{
+        prepare_company_tax_periods, prepare_opening_company_tax_periods,
+    };
+    prepare_opening_company_tax_periods(ctx);
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
     crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
-    crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)
+    crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)?;
+    if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
+        prepare_company_tax_periods(ctx);
+    }
+    Ok(())
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.

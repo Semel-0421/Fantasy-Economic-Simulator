@@ -520,6 +520,9 @@ impl Run<'_> {
         let holder = households_holder(nation);
         let held = self.world.get::<ShareTable>().held(f as i32, holder);
         let groups = self.world.get::<GroupTable>();
+        if groups.blocks_new_business(group as i32) {
+            return;
+        }
         let keep =
             i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[group]);
         let spare = groups.cash[group] - keep;

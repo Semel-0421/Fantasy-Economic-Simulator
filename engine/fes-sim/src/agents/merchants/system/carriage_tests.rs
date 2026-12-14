@@ -92,7 +92,11 @@ impl Rig {
         }
         let statics = self.system.statics.as_ref().expect("statics");
         let places = places(ctx, statics, &self.system.caches);
-        let groups = groups_of(ctx, statics, &traits);
+        let in_company_tax = |account, turn| {
+            crate::agents::intermediation::tax::quarterly_taxpayer(&ctx.world, account, turn)
+                .is_some()
+        };
+        let groups = groups_of(ctx, statics, &traits, &in_company_tax);
         let scratch = &mut self.system.scratch;
         scratch.rows = vec![0];
         let mut job = DetailedJob {

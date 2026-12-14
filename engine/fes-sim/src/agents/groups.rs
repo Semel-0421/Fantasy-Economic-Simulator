@@ -1,9 +1,10 @@
 //! Interest groups and the player's guild memberships, and the starting groups and owners (C#
 //! `Groups.cs`: `GroupTable`, `GuildMembershipTable`, `GroupDirectory`, `GroupSetup`).
 use super::columns::native_table;
-use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
+use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
-use crate::world::NodeTable;
+use crate::stats::{inventory::owner_group, Account};
+use crate::world::{NodeTable, WorldState};
 use fes_core::{IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
@@ -18,6 +19,30 @@ pub const KIND_PRIVATE_ENTERPRISE: u8 = 3;
 pub const KIND_WHOLESALER: u8 = 4;
 pub const KIND_TRADING_COMPANY: u8 = 5;
 pub const KIND_CARRIER: u8 = 6;
+/// A liquidated company keeps its account ID for history and surviving receivables.
+pub const KIND_CLOSED_COMPANY: u8 = 7;
+/// A memberless company that still has assets or claims to settle.
+pub const KIND_COMPANY_ESTATE: u8 = 8;
+
+pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
+    let non_company_actor = match actor {
+        Account::Facility(row) => world
+            .try_get::<FacilityTable>()
+            .is_some_and(|facilities| facilities.owner.get(row as usize) != Some(&OWNER_NPC)),
+        Account::Merchant(row) => world
+            .try_get::<AgentTable>()
+            .is_some_and(|agents| agents.owner.get(row as usize) != Some(&OWNER_NPC)),
+        _ => false,
+    };
+    if non_company_actor {
+        return false;
+    }
+    owner_group(world, actor).is_some_and(|group| {
+        world
+            .try_get::<GroupTable>()
+            .is_some_and(|groups| groups.blocks_new_business(group))
+    })
+}
 
 /// Configured opening cash for established groups; unfunded kinds start at zero.
 pub fn group_start_cash(config: &SimulationConfig, kind: u8) -> i64 {
@@ -51,6 +76,13 @@ native_table! {
 }
 
 impl GroupTable {
+    pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
+        matches!(
+            self.kind.get(group as usize).copied(),
+            Some(KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY)
+        )
+    }
+
     /// The market node's inventory owner starts with stock and no issued coins.
     pub fn add_wholesaler(&mut self, node: i32) -> i32 {
         self.add(KIND_WHOLESALER, node, -1, 0, false)

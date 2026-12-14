@@ -135,6 +135,17 @@ impl WorldState {
         }
     }
 
+    fn is_contract_debt_account(&self, account: Account, currencies: usize) -> bool {
+        self.is_title_owner(account)
+            || match account {
+                Account::BankReserve(id) => self
+                    .try_get::<crate::agents::BankState>()
+                    .is_some_and(|bank| (id as usize) < bank.reserve.len()),
+                Account::InternationalReserve(id) => (id as usize) < currencies,
+                _ => false,
+            }
+    }
+
     fn validate_contract_accounts(&self) -> Result<(), SimError> {
         let Some(table) = self.try_get::<ContractTable>() else {
             return Ok(());
@@ -143,6 +154,7 @@ impl WorldState {
         let currencies = self
             .try_get::<CurrencyState>()
             .map_or(0, CurrencyState::continent_count);
+        self.validate_succession_accounts(table, currencies)?;
         if !table
             .company_tax
             .deferred_rates_match_currencies(currencies)
@@ -154,16 +166,7 @@ impl WorldState {
         let nodes = self
             .try_get::<HouseholdCash>()
             .map_or(0, |cash| cash.cash.len());
-        let valid_creditor = |account| {
-            self.is_title_owner(account)
-                || match account {
-                    Account::BankReserve(id) => self
-                        .try_get::<crate::agents::BankState>()
-                        .is_some_and(|bank| (id as usize) < bank.reserve.len()),
-                    Account::InternationalReserve(id) => (id as usize) < currencies,
-                    _ => false,
-                }
-        };
+        self.validate_liquidation_accounts(table, currencies)?;
         let goods = self
             .try_get::<crate::economy::MarketStore>()
             .map_or(0, |market| market.good_weight.len());
@@ -190,8 +193,8 @@ impl WorldState {
                 || escrow.node as usize >= nodes
                 || escrow.currency as usize >= currencies
         }) || Self::contract_debts(table).any(|debt| {
-            !valid_creditor(debt.debtor)
-                || !valid_creditor(debt.creditor)
+            !self.is_contract_debt_account(debt.debtor, currencies)
+                || !self.is_contract_debt_account(debt.creditor, currencies)
                 || debt.currency as usize >= currencies
                 || debt
                     .row
@@ -210,6 +213,76 @@ impl WorldState {
             .any(|(&row, &turn)| turn < 0 || !self.is_title_owner(Account::Merchant(row)))
         {
             return Err(SimError::Invalid("invalid saved contract account".into()));
+        }
+        Ok(())
+    }
+
+    fn validate_succession_accounts(
+        &self,
+        table: &ContractTable,
+        currencies: usize,
+    ) -> Result<(), SimError> {
+        let state = &table.intermediation;
+        if state.spin_off_claims.values().any(|claim| {
+            !self.is_title_owner(Account::Group(claim.creditor))
+                || !self.is_title_owner(Account::Group(claim.debtor))
+                || claim.currency as usize >= currencies
+        }) || state
+            .regime_boundaries
+            .keys()
+            .any(|&(group, _)| !self.is_title_owner(Account::Group(group)))
+        {
+            return Err(SimError::Invalid("invalid saved succession account".into()));
+        }
+        if state.pending_company_exits.is_empty() && state.company_estates.is_empty() {
+            return Ok(());
+        }
+        let invalid = || SimError::Invalid("invalid saved company departure".into());
+        let agents = self.try_get::<AgentTable>().ok_or_else(invalid)?;
+        let groups = self.try_get::<GroupTable>().ok_or_else(invalid)?;
+        let group_exists = |id: i32| (id as usize) < groups.count();
+        let active_company = |id: i32| {
+            group_exists(id)
+                && groups.is_player[id as usize] == 0
+                && groups.kind[id as usize] != crate::agents::groups::KIND_CLOSED_COMPANY
+        };
+        if state.pending_company_exits.iter().any(|(&row, exit)| {
+            agents.group.get(row as usize) != Some(&exit.company)
+                || !active_company(exit.company)
+                || exit.receiver.is_some_and(|group| !group_exists(group))
+        }) || state.company_estates.iter().any(|(&company, estate)| {
+            !active_company(company)
+                || (estate.row as usize) >= agents.count()
+                || !group_exists(estate.receiver)
+        }) || (!state.company_estates.is_empty()
+            && agents
+                .group
+                .iter()
+                .any(|group| state.company_estates.contains_key(group)))
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn validate_liquidation_accounts(
+        &self,
+        table: &ContractTable,
+        currencies: usize,
+    ) -> Result<(), SimError> {
+        let state = &table.intermediation;
+        if state.liquidation_write_offs.iter().any(|debt| {
+            !self.is_title_owner(debt.debtor)
+                || !self.is_contract_debt_account(debt.creditor, currencies)
+                || debt.currency as usize >= currencies
+        }) || state.annual_merchant_openings.iter().any(|(&row, &turn)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || turn < 0
+                || turn % crate::clock::WEEKS_PER_QUARTER != 0
+        }) {
+            return Err(SimError::Invalid(
+                "invalid saved liquidation account or annual opening".into(),
+            ));
         }
         Ok(())
     }

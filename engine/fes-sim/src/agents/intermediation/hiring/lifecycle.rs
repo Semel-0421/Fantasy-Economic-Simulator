@@ -7,8 +7,13 @@ use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
-use crate::agents::intermediation::tax::{quarterly_taxpayer, settle_severance, TaxAmount};
-use crate::agents::intermediation::{custody, set_opening_member_group, tax_books, Employment};
+use crate::agents::intermediation::tax::{
+    close_entering_facility_annual_windows, facility_groups_returning_to_annual,
+    quarterly_taxpayer, settle_severance, update_facility_tax_regimes, TaxAmount,
+};
+use crate::agents::intermediation::{
+    custody, set_opening_member_group, tax_books, Employment, PendingCompanyExit,
+};
 use crate::agents::orders::MerchantTripStats;
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -16,12 +21,19 @@ use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
-use crate::economy::CurrencyState;
+use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, StartMark};
 use crate::{SimContext, SimError};
 use fes_save::RawSection;
 use std::collections::BTreeSet;
+
+#[path = "succession.rs"]
+mod succession;
+pub use succession::{
+    queue_quarter_company_exit, queue_quarter_role, Formation, QuarterlyCompanyExit,
+    QuarterlyRoleCandidate,
+};
 
 /// One load and its occupied interval. Trip costs are in employer currency
 /// and exclude wages and weekly upkeep. An outside quote is in shipper currency.
@@ -51,6 +63,8 @@ pub struct OpeningEmployment {
 struct OpeningRequests {
     hires: Vec<HireRequest>,
     releases: Vec<i32>,
+    roles: Vec<QuarterlyRoleCandidate>,
+    company_exits: Vec<QuarterlyCompanyExit>,
     outcome: OpeningEmployment,
 }
 
@@ -161,39 +175,27 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         .filter(|(_, dismissal)| dismissal.trigger.is_some_and(|turn| turn < now))
         .map(|(&row, obligation)| (obligation.employer, row))
         .collect();
-    let (mut hires, mut ordinary) = ctx.services.try_get_mut::<OpeningRequests>().map_or_else(
-        || (Vec::new(), Vec::new()),
-        |state| {
-            (
-                std::mem::take(&mut state.hires),
-                std::mem::take(&mut state.releases),
-            )
-        },
-    );
-    if forced.is_empty() && hires.is_empty() && ordinary.is_empty() {
-        if let Some(state) = ctx.services.try_get_mut::<OpeningRequests>() {
-            state.outcome = OpeningEmployment {
-                forced_releases: 0,
-                insolvent_pending: table.custody.pending_rows.len(),
-            };
-        }
-        return Ok(());
-    }
+    let mut plan = ctx
+        .services
+        .try_get_mut::<OpeningRequests>()
+        .map_or_else(OpeningRequests::default, std::mem::take);
     forced.sort_unstable();
-    hires.sort_by_key(|request| (request.employer, request.row));
+    plan.hires
+        .sort_by_key(|request| (request.employer, request.row));
     let mandatory: BTreeSet<_> = forced.iter().map(|&(_, row)| row).collect();
-    hires.retain(|hire| !mandatory.contains(&hire.row) && eligible_hire(ctx, hire));
-    ordinary.sort_by_key(|&row| (payroll_employer(&ctx.world, row), row));
-    ordinary.dedup();
+    plan.hires
+        .retain(|hire| !mandatory.contains(&hire.row) && eligible_hire(ctx, hire));
+    plan.roles
+        .sort_by_key(|request| (old_owner(ctx, request.row), request.row));
+    plan.company_exits.retain(|exit| exit.turn == now);
 
     // Earlier stages can consume a candidate's funds. Replay the opening
     // without failed candidates whose old annual windows were closed.
-    let checkpoint = hires
-        .iter()
-        .any(|hire| old_owner(ctx, hire.row) != Some(hire.employer))
-        .then(|| OpeningCheckpoint::capture(ctx));
+    let checkpoint =
+        (!plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty())
+            .then(|| OpeningCheckpoint::capture(ctx));
     let forced_releases = loop {
-        let result = apply_opening(ctx, &forced, &ordinary, &mandatory, &hires);
+        let result = apply_opening(ctx, &forced, &mandatory, &plan);
         let (releases, declined) = match result {
             Ok(result) => result,
             Err(error) => {
@@ -203,14 +205,17 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
                 return Err(error);
             }
         };
-        if declined.is_empty() {
+        if declined.hires.is_empty() && declined.roles.is_empty() {
             break releases;
         }
         checkpoint
             .as_ref()
             .expect("group-changing hires have an opening checkpoint")
             .restore(ctx)?;
-        hires.retain(|hire| !declined.contains(&hire.row));
+        plan.hires
+            .retain(|hire| !declined.hires.contains(&hire.row));
+        plan.roles
+            .retain(|role| !declined.roles.contains(&role.row));
     };
     let insolvent_pending = ctx.world.get::<ContractTable>().custody.pending_rows.len();
     if ctx.services.try_get::<OpeningRequests>().is_none() {
@@ -228,6 +233,7 @@ struct OpeningCheckpoint {
     stats: RawSection,
     budget: Option<(i32, ExchangeBudget)>,
     trip_stats: MerchantTripStats,
+    capitalized: tax_books::CapitalizedPostings,
     events: usize,
 }
 
@@ -238,6 +244,12 @@ impl OpeningCheckpoint {
             stats: crate::stats::save_section(&ctx.world),
             budget: ctx.world.exchange_budget.clone(),
             trip_stats: ctx.services.get::<MerchantTripStats>().clone(),
+            capitalized: ctx
+                .world
+                .get::<ContractTable>()
+                .company_tax
+                .capitalized
+                .clone(),
             events: ctx.events.pending_len(),
         }
     }
@@ -253,31 +265,175 @@ impl OpeningCheckpoint {
             },
         )?;
         ctx.world.exchange_budget = self.budget.clone();
+        ctx.world.get_mut::<ContractTable>().company_tax.capitalized = self.capitalized.clone();
+        MarketStore::refresh_sale_currencies(ctx);
         *ctx.services.get_mut::<MerchantTripStats>() = self.trip_stats.clone();
         ctx.events.truncate_pending(self.events);
         Ok(())
     }
 }
 
+#[derive(Default)]
+struct DeclinedOpening {
+    hires: BTreeSet<i32>,
+    roles: BTreeSet<i32>,
+}
+
 fn apply_opening(
     ctx: &mut SimContext,
     forced: &[(i32, i32)],
-    ordinary: &[i32],
     mandatory: &BTreeSet<i32>,
-    hires: &[HireRequest],
-) -> Result<(usize, BTreeSet<i32>), SimError> {
-    let mut prepared = prepare_hires(ctx, hires)?;
-    let forced_releases = release_mandatory(ctx, forced)?;
-    for &row in ordinary {
-        let Some(employer) = payroll_employer(&ctx.world, row) else {
-            continue;
-        };
-        if !mandatory.contains(&row) && row_available(ctx, row) {
-            release(ctx, row, employer, false)?;
+    plan: &OpeningRequests,
+) -> Result<(usize, DeclinedOpening), SimError> {
+    let prepared = prepare_hires(ctx, &plan.hires)?;
+    let ordinary = ordinary_exits(ctx, plan);
+    let occupied = mandatory
+        .iter()
+        .copied()
+        .chain(ordinary.iter().map(|&(_, row, _, _)| row))
+        .chain(prepared.eligible.iter().map(|&(_, row)| row))
+        .collect();
+    let roles = succession::plan_roles(ctx, &plan.roles, &occupied, true);
+    let declined_roles = succession::close_entrant_annual_windows(ctx, &roles);
+    if !declined_roles.is_empty() {
+        return Ok((
+            0,
+            DeclinedOpening {
+                roles: declined_roles,
+                ..DeclinedOpening::default()
+            },
+        ));
+    }
+
+    let forced_releases = apply_exits(ctx, forced, mandatory, ordinary, &prepared)?;
+    succession::settle_continuing_companies(ctx);
+
+    let completed = complete_hires(ctx, &plan.hires, &prepared)?;
+    let continuing = succession::plan_roles(ctx, &plan.roles, &occupied, false);
+    succession::apply_roles(ctx, roles)?;
+    succession::apply_roles(ctx, continuing)?;
+    update_facility_tax_regimes(ctx);
+    let declined = prepared
+        .eligible
+        .iter()
+        .filter_map(|&(_, row)| (!completed.contains(&row)).then_some(row))
+        .collect();
+    Ok((
+        forced_releases,
+        DeclinedOpening {
+            hires: declined,
+            ..DeclinedOpening::default()
+        },
+    ))
+}
+
+type OrdinaryExit = (i32, i32, Option<i32>, bool);
+
+enum ExitAction {
+    Release {
+        row: i32,
+        receiver: Option<i32>,
+        forced: bool,
+        purchase: bool,
+    },
+    FacilityReturn,
+    Estate,
+}
+
+fn apply_exits(
+    ctx: &mut SimContext,
+    forced: &[(i32, i32)],
+    mandatory: &BTreeSet<i32>,
+    ordinary: Vec<OrdinaryExit>,
+    prepared: &PreparedHires,
+) -> Result<usize, SimError> {
+    let mut actions = Vec::new();
+    let mut forced_releases = release_mandatory(ctx, forced, &mut actions)?;
+    actions.extend(
+        ordinary
+            .into_iter()
+            .filter(|&(_, row, _, _)| !mandatory.contains(&row))
+            .map(|(group, row, receiver, purchase)| {
+                (
+                    group,
+                    row,
+                    ExitAction::Release {
+                        row,
+                        receiver,
+                        forced: false,
+                        purchase,
+                    },
+                )
+            }),
+    );
+    let hire_groups = prepared.eligible.iter().map(|&(group, _)| group).collect();
+    actions.extend(
+        facility_groups_returning_to_annual(ctx, &hire_groups)
+            .into_iter()
+            .map(|group| (group, -1, ExitAction::FacilityReturn)),
+    );
+    actions.extend(
+        ctx.world
+            .get::<ContractTable>()
+            .intermediation
+            .company_estates
+            .keys()
+            .map(|&group| (group, -1, ExitAction::Estate)),
+    );
+    actions.sort_by_key(|&(group, row, _)| (group, row));
+    for (group, _, action) in actions {
+        match action {
+            ExitAction::FacilityReturn => {
+                succession::assess_tax(ctx, group, true, false);
+            }
+            ExitAction::Estate => succession::retry_estate(ctx, group)?,
+            ExitAction::Release {
+                row,
+                receiver,
+                forced,
+                purchase,
+            } => {
+                if payroll_employer(&ctx.world, row) != Some(group) {
+                    continue;
+                }
+                if forced || row_available(ctx, row) {
+                    let released = release(ctx, row, group, receiver, forced, purchase)?;
+                    forced_releases += usize::from(forced && released);
+                }
+            }
         }
     }
-    complete_hires(ctx, hires, &mut prepared)?;
-    Ok((forced_releases, prepared.annual_closes))
+    Ok(forced_releases)
+}
+
+fn ordinary_exits(ctx: &SimContext, plan: &OpeningRequests) -> Vec<OrdinaryExit> {
+    let mut exits: Vec<_> = plan
+        .company_exits
+        .iter()
+        .map(|exit| (exit.row, exit.receiver, true))
+        .chain(plan.releases.iter().map(|&row| (row, None, false)))
+        .filter_map(|(row, receiver, purchase)| {
+            Some((payroll_employer(&ctx.world, row)?, row, receiver, purchase))
+        })
+        .collect();
+    exits.extend(
+        ctx.world
+            .get::<ContractTable>()
+            .intermediation
+            .pending_company_exits
+            .iter()
+            .filter_map(|(&row, exit)| {
+                (payroll_employer(&ctx.world, row) == Some(exit.company)).then_some((
+                    exit.company,
+                    row,
+                    exit.receiver,
+                    exit.purchase,
+                ))
+            }),
+    );
+    exits.sort_by_key(|&(group, row, _, _)| (group, row));
+    exits.dedup_by_key(|exit| exit.1);
+    exits
 }
 
 #[derive(Default)]
@@ -294,21 +450,29 @@ fn prepare_hires(ctx: &mut SimContext, hires: &[HireRequest]) -> Result<Prepared
         let Some(previous) = old_owner(ctx, hire.row) else {
             continue;
         };
-        if previous == hire.employer || !hire_available(ctx, hire, previous, false)? {
+        if previous != hire.employer && !hire_available(ctx, hire, previous, false)? {
             continue;
         }
         prepared.eligible.insert((hire.employer, hire.row));
-        if quarterly_taxpayer(&ctx.world, Account::Merchant(hire.row), now).is_none()
-            && prepared.annual_closes.insert(hire.row)
+    }
+    prepared.annual_closes = close_entering_facility_annual_windows(ctx, &prepared.eligible);
+    for &(employer, row) in &prepared.eligible {
+        if old_owner(ctx, row) != Some(employer)
+            && quarterly_taxpayer(&ctx.world, Account::Merchant(row), now - 1).is_none()
+            && prepared.annual_closes.insert(row)
         {
-            close_annual_tax_window(ctx, Account::Merchant(hire.row));
+            close_annual_tax_window(ctx, Account::Merchant(row));
         }
     }
     Ok(prepared)
 }
 
 // Stage 4 preserves the obligation through catch-up and a blocked return or refund.
-fn release_mandatory(ctx: &mut SimContext, forced: &[(i32, i32)]) -> Result<usize, SimError> {
+fn release_mandatory(
+    ctx: &mut SimContext,
+    forced: &[(i32, i32)],
+    closing: &mut Vec<(i32, i32, ExitAction)>,
+) -> Result<usize, SimError> {
     let mut total = 0;
     for &(employer, row) in forced {
         if payroll_employer(&ctx.world, row) != Some(employer) {
@@ -317,6 +481,20 @@ fn release_mandatory(ctx: &mut SimContext, forced: &[(i32, i32)]) -> Result<usiz
         }
         if ctx.world.get::<RequestBoard>().lot_of(row).is_some() {
             crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, row as usize);
+        }
+        let final_row = succession::last_specialist_row(ctx, employer, row);
+        if final_row && custody::prepare_company_estate(ctx, row) {
+            closing.push((
+                employer,
+                row,
+                ExitAction::Release {
+                    row,
+                    receiver: None,
+                    forced: true,
+                    purchase: false,
+                },
+            ));
+            continue;
         }
         if !custody::close(ctx, row) {
             ctx.world
@@ -327,7 +505,7 @@ fn release_mandatory(ctx: &mut SimContext, forced: &[(i32, i32)]) -> Result<usiz
                 .pending = true;
             continue;
         }
-        total += usize::from(release(ctx, row, employer, true)?);
+        total += usize::from(release(ctx, row, employer, None, true, false)?);
     }
     Ok(total)
 }
@@ -336,8 +514,9 @@ fn release_mandatory(ctx: &mut SimContext, forced: &[(i32, i32)]) -> Result<usiz
 fn complete_hires(
     ctx: &mut SimContext,
     hires: &[HireRequest],
-    prepared: &mut PreparedHires,
-) -> Result<(), SimError> {
+    prepared: &PreparedHires,
+) -> Result<BTreeSet<i32>, SimError> {
+    let mut completed = BTreeSet::new();
     for hire in hires {
         if !eligible_hire(ctx, hire) {
             continue;
@@ -345,18 +524,22 @@ fn complete_hires(
         let Some(previous) = old_owner(ctx, hire.row) else {
             continue;
         };
-        if previous != hire.employer
-            && (!prepared.eligible.contains(&(hire.employer, hire.row))
-                || !hire_available(ctx, hire, previous, true)?)
+        if !prepared.eligible.contains(&(hire.employer, hire.row))
+            || (previous != hire.employer && !hire_available(ctx, hire, previous, true)?)
         {
             continue;
         }
         set_opening_member_group(&mut ctx.world, hire.row, hire.employer)?;
         tax_books::transfer_row_tax_bases(&mut ctx.world, hire.row, previous, hire.employer);
         mark_hire(ctx, hire, previous);
-        prepared.annual_closes.remove(&hire.row);
+        if prepared.annual_closes.contains(&hire.row)
+            && quarterly_taxpayer(&ctx.world, Account::Merchant(hire.row), ctx.turn()).is_some()
+        {
+            tax_books::enter_merchant_tax(&mut ctx.world, hire.row, hire.employer);
+        }
+        completed.insert(hire.row);
     }
-    Ok(())
+    Ok(completed)
 }
 
 fn mark_hire(ctx: &mut SimContext, hire: &HireRequest, previous: i32) {
@@ -381,7 +564,8 @@ fn old_owner(ctx: &SimContext, row: i32) -> Option<i32> {
 }
 
 fn group_exists(ctx: &SimContext, group: i32) -> bool {
-    ctx.world.get::<GroupTable>().is_player.get(group as usize) == Some(&0)
+    let groups = ctx.world.get::<GroupTable>();
+    groups.is_player.get(group as usize) == Some(&0) && !groups.blocks_new_business(group)
 }
 
 fn row_available(ctx: &SimContext, row: i32) -> bool {
@@ -588,16 +772,29 @@ fn pay_consideration(
     Ok(funded)
 }
 
-fn release(ctx: &mut SimContext, row: i32, employer: i32, forced: bool) -> Result<bool, SimError> {
+fn release(
+    ctx: &mut SimContext,
+    row: i32,
+    employer: i32,
+    target: Option<i32>,
+    forced: bool,
+    purchase: bool,
+) -> Result<bool, SimError> {
     let table = ctx.world.get::<ContractTable>();
     let employment = table.intermediation.employment.get(&row);
     let (home, previous) = {
         let agents = ctx.world.get::<AgentTable>();
         (agents.home[row as usize], agents.group[row as usize])
     };
-    let return_to = employment
-        .and_then(|work| work.pre_hire_group)
-        .filter(|group| group_exists(ctx, *group));
+    let return_to = target
+        .or_else(|| {
+            employment
+                .and_then(|work| work.pre_hire_group)
+                .or_else(|| succession::return_receiver(ctx, row, employer))
+        })
+        .filter(|&group| group != employer && group_exists(ctx, group));
+    let was_quarterly =
+        quarterly_taxpayer(&ctx.world, Account::Group(employer), ctx.turn()).is_some();
     let same_owner = employment.is_some_and(|work| work.pre_hire_group.is_none())
         && previous == employer
         && !matches!(
@@ -605,11 +802,8 @@ fn release(ctx: &mut SimContext, row: i32, employer: i32, forced: bool) -> Resul
             KIND_TRADING_COMPANY | KIND_CARRIER
         );
 
-    if same_owner
-        || return_to == Some(employer)
-            && ctx.world.get::<GroupTable>().kind[employer as usize] == KIND_PRIVATE_ENTERPRISE
-    {
-        clear_employment(ctx, row);
+    if target.is_none() && same_owner {
+        succession::finish_exit(ctx, row, employer, was_quarterly)?;
         return Ok(true);
     }
 
@@ -618,39 +812,70 @@ fn release(ctx: &mut SimContext, row: i32, employer: i32, forced: bool) -> Resul
     if receiver == Some(employer)
         && ctx.world.get::<GroupTable>().kind[employer as usize] == KIND_PRIVATE_ENTERPRISE
     {
-        clear_employment(ctx, row);
+        succession::finish_exit(ctx, row, employer, was_quarterly)?;
         return Ok(true);
     }
 
     let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
         .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
-    let paid = if let Some(group) = receiver {
-        pay_consideration(ctx, group, employer, value.market, true)?
-    } else {
-        value.market == 0
-    };
-    if !paid && value.book.raw() < 0 && !forced {
-        return Ok(false);
-    }
+    let final_row = succession::last_specialist_row(ctx, employer, row);
+    let pre_receiver = (!forced && receiver.is_none()).then(|| OpeningCheckpoint::capture(ctx));
     let receiver = receiver.unwrap_or_else(|| {
         ctx.world
             .get_mut::<GroupTable>()
             .add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false)
     });
-    set_opening_member_group(&mut ctx.world, row, receiver)?;
-    clear_employment(ctx, row);
+    if final_row {
+        if target.is_none_or(|requested| requested == receiver)
+            && succession::close_with_member(ctx, employer, row, receiver, forced, purchase)?
+        {
+            return Ok(true);
+        }
+        if !forced {
+            if let Some(checkpoint) = pre_receiver {
+                checkpoint.restore(ctx)?;
+            }
+            save_pending_exit(ctx, row, employer, target, purchase);
+            return Ok(false);
+        }
+    }
+    let paid = succession::pay_exit_consideration(ctx, row, employer, receiver)?;
+    if !paid && !forced && (purchase || value.book.raw() < 0) {
+        if let Some(checkpoint) = pre_receiver {
+            checkpoint.restore(ctx)?;
+        }
+        return Ok(false);
+    }
     tax_books::transfer_row_tax_bases(&mut ctx.world, row, employer, receiver);
+    succession::finish_exit(ctx, row, receiver, was_quarterly)?;
     if !paid && value.book.raw() > 0 {
         settle_severance(ctx, row, employer, receiver, value.book);
-    } else if quarterly_taxpayer(&ctx.world, Account::Group(employer), ctx.turn()).is_some()
-        && quarterly_taxpayer(&ctx.world, Account::Merchant(row), ctx.turn()).is_none()
-    {
-        let cash = ctx.world.get::<AgentTable>().cash[row as usize];
-        ctx.world
-            .get_mut::<crate::agents::IncomeTaxState>()
-            .restart_merchant(row as usize, cash);
+    }
+    if final_row {
+        succession::retain_estate(ctx, employer, row, receiver);
     }
     Ok(true)
+}
+
+fn save_pending_exit(
+    ctx: &mut SimContext,
+    row: i32,
+    company: i32,
+    receiver: Option<i32>,
+    purchase: bool,
+) {
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .pending_company_exits
+        .insert(
+            row,
+            PendingCompanyExit {
+                company,
+                receiver,
+                purchase,
+            },
+        );
 }
 
 fn clear_employment(ctx: &mut SimContext, row: i32) {
@@ -658,7 +883,11 @@ fn clear_employment(ctx: &mut SimContext, row: i32) {
     table.intermediation.employment.remove(&row);
     table.dismissals.remove(&row);
     table.custody.pending_rows.remove(&row);
+    table.intermediation.pending_company_exits.remove(&row);
 }
+#[cfg(test)]
+#[path = "succession_tests.rs"]
+mod succession_tests;
 #[cfg(test)]
 #[path = "lifecycle_tests.rs"]
 mod tests;

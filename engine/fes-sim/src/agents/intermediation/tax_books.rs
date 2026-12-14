@@ -15,7 +15,10 @@ pub use stock::{
     carry_replacement_cost, enter_company_tax, exit_inventory, record_lost_lot,
     settle_carrier_fault_damages,
 };
-pub(crate) use stock::{lot_basis, record_carrying_loss, transfer_row_tax_bases};
+pub(crate) use stock::{
+    enter_merchant_tax, lot_basis, record_carrying_loss, take_exit_inventory,
+    transfer_row_tax_bases,
+};
 pub use vehicles::{accrue_vehicle_depreciation, buy_vehicle, dispose_vehicle, vehicle_life_weeks};
 
 use super::tax::{TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey};

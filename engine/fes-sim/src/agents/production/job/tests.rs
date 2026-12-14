@@ -126,7 +126,7 @@ fn run_recipe(
         },
         journal: &mut Journal::default(),
     }
-    .execute_observed(|_| None, |_, event| observed.push(event));
+    .execute_observed(|_| true, |_, _| false, |_, event| observed.push(event));
     assert_eq!(markets.supply, vec![0; good_count]);
     let owned = (0..good_count).map(|c| markets.owned_units(c)).collect();
     (

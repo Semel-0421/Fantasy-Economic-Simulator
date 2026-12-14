@@ -13,6 +13,7 @@ use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::income_tax::{IncomeTaxCollected, IncomeTaxSystem};
+use fes_sim::agents::intermediation::tax_books::company_period;
 use fes_sim::agents::investment::{output_scale, FacilityFounded};
 use fes_sim::agents::merchant_vehicles::{MerchantVehicleSystem, CART, PACK};
 use fes_sim::agents::migration_system::{EmancipationEnacted, MigrationSystem};
@@ -114,13 +115,22 @@ fn income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends
     }
     // Picked at the year's end: with the traders' float kept up (consignment, economy-flow 12.2)
     // lenders may have seized the facility that was first in the table at the start.
-    let npc: Vec<usize> = {
-        let f = sim.context().world.get::<FacilityTable>();
-        (0..f.count())
-            .filter(|&i| f.owner[i] == OWNER_NPC && f.level[i] > 0)
-            .collect()
+    let ctx = sim.context();
+    let f = ctx.world.get::<FacilityTable>();
+    let is_annual = |i| {
+        [ctx.turn() - 1, ctx.turn()]
+            .into_iter()
+            .all(|week| company_period(&ctx.world, Account::Facility(i as i32), week).is_none())
     };
-    let (gain, loss) = (npc[0], *npc.last().unwrap());
+    let mut annual_npc =
+        (0..f.count()).filter(|&i| f.owner[i] == OWNER_NPC && f.level[i] > 0 && is_annual(i));
+    let gain = annual_npc
+        .next()
+        .expect("active annual NPC facility with a gain");
+    let loss = annual_npc
+        .next_back()
+        .expect("second active annual NPC facility for the loss");
+    assert!(is_annual(gain) && is_annual(loss));
     let world = &mut sim.context_mut().world;
     let books = world.get_mut::<IncomeTaxState>();
     books.facility_start[gain] = 1_000;

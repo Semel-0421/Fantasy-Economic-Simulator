@@ -1,7 +1,7 @@
 //! Weekly advances and the quarter close for company-tax principal.
 use super::{
-    assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, TaxAccrual,
-    TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
+    assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
+    TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
 use crate::agents::intermediation::arrears::collect_arrears;
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
@@ -38,24 +38,36 @@ pub(crate) fn settle_weekly_company_tax(
     }
     tax_books::accrue_week(world, nodes);
     tax_books::accrue_vehicle_depreciation(world, nodes);
-    if quarter_end {
-        super::scope::accrue_exiting_inventory(world, nodes, week);
-    }
     recognize_tax_fx_fees(world, week);
     let ledger = &world.get::<ContractTable>().company_tax;
     let quarter = week / WEEKS_PER_QUARTER;
     let weekly = profit_by_period(ledger, week, week)?;
     let closing = if quarter_end {
-        Some(profit_by_period(ledger, quarter * WEEKS_PER_QUARTER, week)?)
+        let first = quarter * WEEKS_PER_QUARTER;
+        let mut profits = profit_by_period(ledger, first, week)?;
+        for (key, period) in ledger.periods() {
+            if key.start_turn <= week && period.end_turn.is_none_or(|end| end > first) {
+                profits.entry(*key).or_default();
+            }
+        }
+        (!profits.is_empty()).then_some(PendingTaxQuarter {
+            closing_week: week,
+            profits,
+        })
     } else {
         None
     };
     collect_arrears(world, nodes, conversion);
     prepay(world, nodes, conversion, week, weekly);
-    if let Some(closing) = closing {
-        close_quarter(world, nodes, conversion, week, closing);
+    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    if closing.is_some() {
+        assert!(
+            ledger.pending_quarter.is_none(),
+            "prior quarter settled at opening"
+        );
+        ledger.pending_quarter = closing;
     }
-    world.get_mut::<ContractTable>().company_tax.settled_week = Some(week);
+    ledger.settled_week = Some(week);
     Ok(())
 }
 
@@ -205,24 +217,90 @@ fn prepay(
     }
 }
 
-fn close_quarter(
+/// Companies with a frozen assessment at this opening, in stable group order.
+pub(crate) fn pending_company_taxpayers(world: &WorldState) -> Vec<i32> {
+    let Some(pending) = world
+        .try_get::<ContractTable>()
+        .and_then(|table| table.company_tax.pending_quarter.as_ref())
+    else {
+        return Vec::new();
+    };
+    let mut groups: Vec<_> = pending
+        .profits
+        .keys()
+        .filter_map(|key| match key.taxpayer {
+            Account::Group(group) => Some(group),
+            _ => None,
+        })
+        .collect();
+    groups.dedup();
+    groups
+}
+
+/// Assess one pending taxpayer. Closure defers the resulting tax payable to V44 rank ④.
+/// Returns after-tax profit by original currency, in Q32 coins, for P6.
+pub(crate) fn assess_pending_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    week: i32,
-    totals: Totals,
-) {
-    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    group: i32,
+    final_inventory: bool,
+    rank_tax: bool,
+) -> Vec<(i32, i128)> {
+    let taxpayer = Account::Group(group);
+    let open_week = world.get::<SimClock>().turn;
+    let ledger = &world.get::<ContractTable>().company_tax;
+    let Some(pending) = &ledger.pending_quarter else {
+        return Vec::new();
+    };
+    let mut totals: Totals = pending
+        .profits
+        .iter()
+        .filter(|(key, _)| key.taxpayer == taxpayer)
+        .map(|(&key, &profit)| (key, profit))
+        .collect();
+    if totals.is_empty() {
+        return Vec::new();
+    }
+    let week = pending.closing_week;
+    debug_assert_eq!(open_week, week + 1);
     let quarter = week / WEEKS_PER_QUARTER;
-    let funds = close_balances(ledger, quarter, totals);
-    for ((taxpayer, nation, currency), net) in funds {
+    if final_inventory {
+        deduct_final_inventory(world, nodes, group, week, &mut totals);
+    }
+    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    let mut funds = BTreeMap::<_, i128>::new();
+    let mut profits = BTreeMap::<_, i128>::new();
+    let scale = i128::from(Fx::ONE_RAW).pow(2);
+    for (period, profit) in totals {
+        let record = ledger.periods()[&period];
+        let payments = ledger
+            .quarter_payments
+            .entry(TaxQuarterKey { quarter, period })
+            .or_default();
+        debug_assert!(payments.assessment.is_none());
+        let assessed = assessment(profit, record.rate_permille);
+        payments.assessment = Some(assessed);
+        *profits.entry(record.currency).or_default() += profit - i128::from(assessed) * scale;
+        *funds.entry((record.nation, record.currency)).or_insert(0) +=
+            i128::from(assessed) - i128::from(payments.advances_paid);
+    }
+    let pending = ledger.pending_quarter.as_mut().unwrap();
+    pending.profits.retain(|key, _| key.taxpayer != taxpayer);
+    if pending.profits.is_empty() {
+        ledger.pending_quarter = None;
+    }
+    ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week);
+    for ((nation, currency), net) in funds {
         let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
         let debt = if net > 0 {
             let mut debt = tax_debt(taxpayer, nation, currency, week, net);
-            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt);
+            if !rank_tax {
+                debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt);
+            }
             debt
         } else if net < 0 {
-            Debt {
+            let mut debt = Debt {
                 debtor: Account::BankReserve(nation),
                 creditor: taxpayer,
                 currency,
@@ -230,7 +308,9 @@ fn close_quarter(
                 accrual_turn: week,
                 row: None,
                 outstanding: -net,
-            }
+            };
+            debt.outstanding -= pay_company_refund(world, nodes, conversion, &debt);
+            debt
         } else {
             continue;
         };
@@ -242,41 +322,27 @@ fn close_quarter(
                 .push(debt);
         }
     }
-    world
-        .get_mut::<ContractTable>()
-        .company_tax
-        .retain_accruals(|entry| entry.week > week);
+    profits.into_iter().collect()
 }
 
-fn close_balances(
-    ledger: &mut CompanyTaxLedger,
-    quarter: i32,
-    mut totals: Totals,
-) -> BTreeMap<(Account, i32, i32), i128> {
-    let mut balances = BTreeMap::new();
-    for key in ledger
-        .quarter_payments
-        .keys()
-        .filter(|key| key.quarter == quarter)
-    {
-        totals.entry(key.period).or_default();
+fn deduct_final_inventory(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    group: i32,
+    week: i32,
+    totals: &mut Totals,
+) {
+    let ledger = &world.get::<ContractTable>().company_tax;
+    let Some(period) = ledger.period_at(Account::Group(group), week) else {
+        return;
+    };
+    let currency = ledger.periods()[&period].currency;
+    let deductions = tax_books::take_exit_inventory(world, nodes, group);
+    let rates = world.get::<CurrencyState>();
+    for (from, amount) in deductions {
+        let rate = rates.rate(from as usize, currency as usize).raw();
+        *totals.entry(period).or_default() -= amount.raw() * i128::from(rate);
     }
-    for (period, profit) in totals {
-        let record = ledger.periods()[&period];
-        let payments = ledger
-            .quarter_payments
-            .entry(TaxQuarterKey { quarter, period })
-            .or_default();
-        if payments.assessment.is_some() {
-            continue;
-        }
-        let assessed = assessment(profit, record.rate_permille);
-        payments.assessment = Some(assessed);
-        *balances
-            .entry((period.taxpayer, record.nation, record.currency))
-            .or_insert(0) += i128::from(assessed) - i128::from(payments.advances_paid);
-    }
-    balances
 }
 
 fn tax_debt(taxpayer: Account, nation: i32, currency: i32, week: i32, due: i64) -> Debt {

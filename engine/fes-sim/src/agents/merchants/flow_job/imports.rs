@@ -214,6 +214,7 @@ impl FlowJob<'_> {
             route.here,
             turn,
             ledger.journal,
+            ledger.in_company_tax,
         );
         let carrier_account = Account::Merchant(trade.carrier as i32);
         assert_eq!(

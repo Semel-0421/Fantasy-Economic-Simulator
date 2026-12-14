@@ -22,7 +22,7 @@ Three problems were found.
 ## 2. Goals
 
 - One aid per product. This is a rule of the data, checked at load.
-- An aid on a necessity protects the grade; an aid on anything else adds volume.
+- An aid on a necessity raises the grade; an aid on anything else adds volume.
 - Who buys is a result, not a constant: owners differ in habit, and a nation can push.
 - Build in three stages that each stand and can be measured alone.
 
@@ -49,6 +49,7 @@ column per facility.
 - The operator chooses whether to buy, by disposition. The choice is only buy or not.
 - A fief or a nation can make operators buy by policy.
 - Scope is approach 3.
+- A quality aid raises the grade when it is used; the recipe as written is the unaided state.
 
 ## 5. Design
 
@@ -78,10 +79,15 @@ class `necessity` has a quality aid; every other recipe has a quantity aid.
 
 **Quantity aid.** As today: unaided output is `facility.unaided_output_permille` (700) of each line.
 
-**Quality aid.** Unaided, `facility.unaided_grade_down_permille` (300, placeholder) of each output
-line is put out one grade lower; the rest is unchanged. Where no lower grade exists (a Low line)
-that share is not made. The specialty grade-up share (`specialty.grade_up_permille`) is taken from
-the same line independently, and the cap by the lowest input grade applies after both.
+**Quality aid.** Unaided, the facility puts out the recipe as written, in full. Aided,
+`facility.aided_grade_up_permille` (200, placeholder) of each output line is put out one grade
+higher; the rest is unchanged. Where no higher grade exists (a Best line) nothing moves. It uses
+the mechanism the specialty grade-up already has (`up_good`). The specialty share
+(`specialty.grade_up_permille`) is taken from the same line independently, so a specialty node
+with the aid moves both shares, and the cap by the lowest input grade applies after both.
+
+The two kinds therefore read differently: a quantity recipe is written in its aided state (70%
+without), a quality recipe in its unaided state (a share one grade up with).
 
 **Profit test.** One function decides the purchase for every facility that is not under a mandate:
 
@@ -142,8 +148,8 @@ Each enactment raises an event like `SubsidyEnacted`.
 ## 7. How each stage is checked
 
 - **Stage 1:** loading rejects a two-aid recipe, and both shipped data sets load. A grain farm in a market with no grain keeps producing for 52 weeks.
-- **Stage 2:** an unaided necessity facility puts out the full quantity with 30% one grade lower;
-  an unaided luxury facility puts out 70%. A facility whose aid costs more than its gain does not
+- **Stage 2:** an aided necessity facility puts out the full quantity with 20% one grade higher
+  and an unaided one puts out the recipe as written; an unaided luxury facility puts out 70%. A facility whose aid costs more than its gain does not
   buy and does not bid. Wage room (F6) of `pickler_e2` and `porridge_kitchen_e2` is reported
   before and after.
 - **Stage 3:** over 1,000 groups the habit shares are within 3 points of the config. A frugal
@@ -157,12 +163,13 @@ Each enactment raises an event like `SubsidyEnacted`.
 - Barrels become inputs, like seed.
 - Era 2 keeps `mill_gear` and drops `hand_tools`, which puts aid cost in era order
   (120, 150, 205, 793). Demand for hand tools in era 2 falls; this is not measured.
-- A quality aid lowers the grade when missing; it does not raise it when present. The shipped
-  recipes then stay the normal state and frugal owners keep low grades on the market.
+- The share a quality aid moves up is 20%, the value the findings note calls safe. The note
+  forecasts, for food at 20%, low grade 1.35 times and high grade 0.59 times the anchor when every
+  facility is aided; with habits fewer are. Part B measures it.
 - No fine under a mandate.
 - The habit sits on the owner group. A node has one private enterprise, so its primary
   facilities share a habit; habits differ between nodes, not inside one.
-- Three habits and their shares, the 30% grade share, the 1.2 price trigger, 3 years and 50%
+- Three habits and their shares, the 20% grade share, the 1.2 price trigger, 3 years and 50%
   subsidy are placeholders.
 - Policy by a lord for a fief waits for the third spec; `NobleState` has no policy today.
 

@@ -1,0 +1,311 @@
+# Seasons, the manor and patronage: harvest by calendar, spoilage, the lord's dominion, standing and privileges
+
+Date: 2026-12-15. Status: draft for the user's review. Korean copy: `2026-12-15-seasons-manor-patronage-design.ko.md`.
+Second and third of the three specs from `Docs/superpowers/notes/2026-12-14-aid-season-land-works/findings.ko.md`,
+written as one because the user found the parts tied together. The first is `2026-12-14-aid-redesign-design.md`.
+
+Marks: **[User]** decided by the user in the discussion of 2026-12-15. **[Proposal]** the Planner's call,
+open to correction. **[Draft]** a number that measurement will change.
+
+## 1. Why
+
+**[User]** The player should trade on the season: prices fall at harvest and rise in the lean months,
+and buying low to sell high across the year pays. Spoilage is there so that fresh food cannot simply
+be stored: it has to be processed. Processing is the early cash cow that funds later, higher business.
+Farming without wages through the lean months is the manor of era 1. Building ties with the powerful
+of each place is a goal of its own, paid back in privileges.
+
+What the engine does today (`codex/plan3-impl`):
+
+- No season. Every facility makes the same amount every week.
+- Storage loss exists and is off (`market.decay_permille` 0, one value for all raw goods above 8 weeks of cover).
+  The facility input store never spoils. Carriage and shelves have a spoilage path (`LossCause::Spoilage`).
+- Households want each food by its own weight (produce 12, pickles 16, meat 10, sausage 20, salt fish 20, fish 0)
+  and do not switch between them. Only `pickles` carries the tag `preserved`.
+- Households grow produce and cheese at home and consign the surplus to the market every week.
+- Drought halves crop supply in a region for 6 weeks; a bumper harvest raises it by half for 4 (`events.csv`).
+- The price reads 25% of a stock as a week's supply, so a harvest glut would crash it (note, section 3:
+  0.18 to 5.6 times the anchor and 19 to 20 sold-out weeks a year; throwaway figures, not verified).
+- Villages are 20% free at the start; the rest are bound, run away slowly and are freed over the years
+  (DEC-079). Noble houses hold villages and cities under a lord and vassal contract and take shares of
+  the income tax (DEC-076). Half of village wages leaves for the towns (DEC-077).
+- A bound villager is paid like anyone else. Every facility has one owner. No lord owns a farm.
+- Influence is counted by nation (assets, jobs, lobbying) and moves national policy once a year (DEC-058).
+  Guild members get cheaper insurance, the guild warehouse and a licence recommendation (DEC-057).
+  Nothing ties a party to a single house, and no benefit goes to one party alone.
+- The web map generator computes latitude (48 north to 48 south), temperature and rain, but the engine
+  receives terrain tags only; nodes have no coordinates.
+
+## 2. Goals
+
+- A year that can be read: each place has a harvest calendar a player can learn, and a forecast before it.
+- Fresh food spoils, grain keeps, preserved food carries the year. Processing earns the seasonal margin.
+- Households prefer fresh food while it is not too dear, so the season shows in what is sold.
+- A lord's own facilities run on corvée and the house purse, so farms survive the lean months.
+- A lord's dominion covers every facility under the lord's protection and is a tax right unless an edict says more.
+- Standing with a house is built by what a party does there, or bought, and returns as privileges.
+- Balance is checked by forecast formulas before simulation runs are spent on it.
+
+Non-goals: land quality, reclamation, sluices, a lord's policy for a fief, building warehouses, edicts of
+requisition, price control or export ban, scenario events, any change to Plan 4m, any change to the
+necessity elasticity 0.6 (measurement first).
+
+Anti-goals: a season so flat that nobody notices it; a season so violent that villages starve every
+spring; a privilege that is only a price list; a manor that leaves the player no way into primary industry.
+
+## 3. Approaches
+
+How the three parts are written and built.
+
+1. Three specs, built in order (manor, then seasons, then patronage). Each can be tested alone.
+   The Planner recommended this.
+2. Two specs: manor with seasons, patronage apart.
+3. **One spec, built in one piece (chosen) [User].** The parts are tied: the manor is what lets a
+   seasonal farm live, and corvée for others is a privilege. Bugs are fixed first; balance is checked by
+   macro formulas, which is cheaper than runs.
+
+Smaller choices made on the way, each with the alternatives the user turned down, are in section 4.
+
+## 4. Decided by the user
+
+| # | Decision | Turned down |
+|---|---|---|
+| U1 | The season is for trading on price, not mainly for famine | Famine readiness as the centre |
+| U2 | Spoilage drives processing; processing is the early cash cow | Storage as the main bridge |
+| U3 | Grain keeps; other fresh food spoils fast | Grain spoiling fast too |
+| U4 | Households prefer unprocessed food other than grain; eating in season offsets spoilage | Preserved food only when fresh is missing; fresh goods as inputs only |
+| U5 | Fresh comes first only inside a premium over preserved food | Fresh first at any price |
+| U6 | Each node has a climate zone and a hemisphere, set in the map data for the game's convenience | Raw latitude and temperature per node; one calendar for the world |
+| U7 | Harvest time also shifts a little by year, with a forecast | Yield alone varies |
+| U8 | Farms work all year and yield only at harvest | Farms idle outside the season |
+| U9 | The manor covers every primary facility of a village | Crop farms only |
+| U10 | Bound people live on plot sales and a small corvée wage | Plot only; rations in kind |
+| U11 | Bound people owe labour only; the rest is kept small for the game | A share of the plot; cash dues |
+| U12 | Every industrial facility inside a lord's protection is under the lord's dominion; without an edict that is the tax right; building and running costs fall on the operator | Facilities split into manor and free by plot; leases |
+| U13 | Corvée serves the lord's facilities, and may be granted to others as a privilege | Corvée for the lord only; anyone hiring bound people |
+| U14 | Ties with the powerful are a game goal: fee discounts, guild favours, special treatment by the state, priority in international trade | — |
+| U15 | Standing grows by contribution; investment, donation and sponsorship buy it directly; events are for scenario mode only | Money only; events in free play |
+| U16 | Precious metals: Plan 4m stands; mining rights and pre-emption are the crown's standing edicts | Lords owning the metal |
+| U17 | Each lord sells the harvest by temperament and by the state of the purse | All at once; all spread evenly |
+| U18 | One spec, one build, bugs first, balance by macro formulas | Three specs |
+
+## 5. Design
+
+Every number below is **[Draft]** unless marked otherwise and lives in `config.csv` or a data file.
+
+### 5.1 Calendar
+
+- C1 **[User]** A node has a climate zone (`warm`, `temperate`, `cold`) and a hemisphere (`north`, `south`).
+  **[Proposal]** Two new columns in `map_nodes.csv`; a blank inherits from the parent; a continent must
+  carry both. The map drawing follows the data, not the other way round.
+- C2 **[Proposal]** A new file `harvest.csv` (`good,climate,start_week,length_weeks`) names the seasonal goods.
+  A raw good with no row is not seasonal. First data, in weeks of a 52-week year, northern hemisphere:
+
+  | Good | warm | temperate | cold |
+  |---|---|---|---|
+  | `grain` | start 32, 8 weeks | start 36, 6 weeks | start 38, 4 weeks |
+  | `produce` | start 14, 30 weeks | start 24, 16 weeks | start 28, 10 weeks |
+
+  The southern hemisphere adds 26 weeks. Specialty crops and fibre get rows when they are tuned.
+- C3 **[Proposal]** Place offset, fixed for a world: a nation, a region and a village each add a whole
+  number of weeks hashed from the world seed and the node (nation ±1, region ±2, village ±1; halved and
+  rounded toward zero for a season shorter than 8 weeks). Siblings share their parents' offsets, so
+  neighbours are alike and far places differ.
+- C4 **[User]** Year shift. **[Proposal]** At each new year a continent and each region draw a timing
+  shift (−1, 0 or +1 each, so −2 to +2 together) from `DetRandom` keyed by world seed, year and node.
+- C5 **[Proposal]** Inside the season the harvest follows a triangle: weekly weights rise to the middle
+  week and fall, and sum to 1.
+
+### 5.2 Growing and harvest
+
+- G1 **[User]** A seasonal facility works every week: it pays wages, upkeep and its aid as today.
+- G2 **[Proposal]** What it makes each week goes to a standing crop held by the facility, by good and grade,
+  instead of to stock. The standing crop cannot be sold, moved, seized or spoiled. Aids act when the
+  week's output is made, exactly as the aid redesign defines, so an unaided week grows less (or a lower grade).
+- G3 **[Proposal]** In each week of its season the facility releases `standing crop at season start × weight of
+  the week × the year's yield` to its stock, in whole units, the remainder carried to the next week and
+  the last week releasing what is left. What the yield cuts is lost; what it adds is new. What is grown
+  during the season belongs to the next harvest. The harvest enters the production accounts in the week
+  it is released.
+- G4 **[Proposal]** Yield of the year: continent factor × region factor, each a sum of two uniform draws
+  mapped to 900 to 1100‰ (so 810 to 1210‰ together, extremes rare). The same draws as C4's year, another stream.
+- G5 **[Proposal]** `drought` and `bumper_harvest` leave `events.csv`. A region's year is named a drought
+  under 880‰ and a bumper year over 1130‰ for the news and the statistics. Other events are untouched.
+- G6 **[User]** Forecast. **[Proposal]** 8 weeks before a region's earliest season the year's timing shift
+  is published exactly and the yield as one of three bands (poor, fair, good). The newspaper of Plan 4c
+  carries it when it exists; until then it is a row on the region's screen.
+- G7 **[Proposal]** Home output of a seasonal good (`produce`) follows the node's calendar the same way:
+  it accrues weekly and is released over the season. Cheese is not seasonal.
+- G8 **[Proposal]** A world starts with standing crops and stocks as if it had run: each seasonal facility
+  holds the weeks grown since its last season, and markets hold what an even sale since the last harvest leaves.
+
+### 5.3 Spoilage and storage
+
+- R1 **[User]** Grain keeps, other fresh food spoils fast. **[Proposal]** A new column `spoil_permille` in
+  `goods.csv`, a week: `grain` 1, `produce` 80, `meat` 150, `fish` 250, `flour` 2, every other good 0. `market.decay_permille` and
+  `market.decay_cover_weeks` are removed.
+- R2 **[Proposal]** Spoilage applies to every unit wherever it is held (market, carriage, warehouse,
+  facility input store, a player's cart), with no cover, and is booked through the existing loss path
+  with its owner. The standing crop is exempt (G2).
+- R3 **[Proposal]** The tag `preserved` goes on `pickles`, `salt_fish`, `sausage`, `cheese`, `canned_food`.
+  It marks the goods of 5.4 and has no other effect.
+- R4 **[Proposal]** Each node has a storage capacity by level (`storage.city_units`, `storage.village_units`)
+  and a rent of 0.25% of a good's anchor price per unit and week, paid to the node's holder. A full node
+  refuses more; the facility's own stock and input store do not count. Building more capacity is on hold.
+- R5 **[Proposal]** Offer rule for a seasonal good. A holder offers each week `stock ÷ weeks until the
+  holder's node next begins that harvest` (at least 4 weeks), not the whole stock, and the price reads
+  that offer as the week's supply in place of 25% of the stock. A lord's temperament changes it (M8).
+- R6 **[Proposal]** Merchants trade across time as they trade across space: "this market, N weeks from
+  now" is a destination whose expected price is that market's price in the same week last year, whose
+  cost is rent plus spoilage, and whose capacity is R4. The first year uses the anchor shaped by the calendar.
+
+### 5.4 Fresh first
+
+- F1 **[User]** Households prefer fresh food other than grain. **[Proposal]** A new file `food_groups.csv`:
+
+  | Group | Fresh | Preserved |
+  |---|---|---|
+  | greens | `produce` | `pickles`, `canned_food` |
+  | meat | `meat` | `sausage` |
+  | fish | `fish` | `salt_fish` |
+
+  A group's need per head is the sum of its members' demand weights today (greens 40, meat 30, fish 20),
+  so total food demand does not change. Cheese, bread and porridge stay outside the groups.
+- F2 **[User]** Fresh comes first inside a premium. **[Proposal]** A household fills a group's need with the
+  fresh good while its price, as a ratio to its anchor, is at most `households.fresh_premium_permille`
+  (1500) of the same ratio of the group's preserved good that is cheapest by that ratio on that market;
+  the rest of the need is filled by the preserved goods in proportion to their weights. With no
+  preserved good on the shelf, fresh is bought up to its choke price.
+- F3 **[Proposal]** The necessity curve and the budget apply to the group's quantity as they apply to a
+  good's today. Raw fish gains household demand through its group.
+- F4 **[Proposal]** What a household eats from its own plot counts against the greens group first.
+
+### 5.5 The manor and dominion
+
+- M1 **[User]** Every facility has one operator, who pays to build and run it. That is the owner field of today.
+- M2 **[User]** Every industrial facility at a node is under the dominion of the house that holds the node,
+  and of that house's lords above it up to the crown (the chain of DEC-076). Without an edict dominion
+  is the tax right: the income tax shares of today, unchanged.
+- M3 **[Proposal]** A house can be an operator. Its costs leave the house purse of its node and its sales
+  enter it. A facility the state owns is the state as operator in the same way.
+- M4 **[User]** The manor is a village's primary facilities operated by its lord. **[Proposal]** At world
+  start a village's lord operates `round(bound share × primary facilities)` of them, at least one where
+  the village has any, taken in facility order; the rest keep their operators. Lords build and close
+  facilities by the same quarterly entry and exit rules as any operator.
+- M5 **[User]** Corvée. **[Proposal]** A lord's facility in the lord's own village pays
+  `manor.corvee_wage_permille` (250) of the weekly wage for jobs filled by bound people. Jobs beyond the
+  village's bound people are paid in full. So a manor turns into a wage farm as its people are freed.
+- M6 **[User]** Other operators hire at the full wage. Corvée reaches them only by privilege (P5).
+- M7 **[User]** A bound household's cash is the corvée wage and the sale of its plot's surplus. It owes
+  labour and nothing else. Its demand is the same list as any household's, bought within its cash.
+- M8 **[User]** A lord sells by temperament and by the purse. **[Proposal]** A house whose purse is under
+  `manor.pressed_weeks` (8) of its outgoings offers all its stock at once. Otherwise by a habit hashed
+  per house: Calculating (500‰) holds stock while last year's price at a later week, less rent and
+  spoilage, beats today's; Customary (300‰) follows R5; Open-handed (200‰) offers all at once.
+- M9 **[Proposal]** DEC-077's half of village wages leaving for the towns applies to corvée and full wages alike.
+  Emancipation, runaways and the 49 years of redemption stay as DEC-079 has them.
+- M10 **[User]** Plan 4m is untouched. A mining right and the crown's pre-emption are standing edicts of the crown,
+  owed by whoever operates the mine, a lord included.
+
+### 5.6 Standing and privileges
+
+- P1 **[Proposal]** Standing is a number from 0 to 1000 held by a house toward a party (the player, a
+  company, a merchant group). NPC parties earn it by the same rules, so privileges are contested.
+- P2 **[User]** Contribution builds it. **[Proposal]** Once a year, per house and party:
+  `+1 per 100 coins of tax paid under that house's dominion, +1 per 10 jobs kept there,
+  +20 per request of the house met`, then the total decays by 10%. A request is a town request
+  (economy-flow spec 6.2) of a node the house holds.
+- P3 **[User]** Money buys it directly. **[Proposal]** Three forms:
+  donation: a gift to the house purse, +1 standing per `patronage.gift_coins` (50), at any time;
+  investment: a loan to the house at half the bank's rate, +1 per 200 coins a year while it stands;
+  sponsorship: a yearly pledge that holds one named privilege without the threshold, at
+  `patronage.sponsor_multiple` (3) times what the privilege saves in a typical year.
+- P4 **[Proposal]** A privilege is granted by a house to a party for a year at a threshold of standing,
+  renews while the standing holds, and each house has a limited number of each kind, given to the
+  highest standing first.
+- P5 **[User]** What is granted, by grantor. **[Proposal]** first set:
+
+  | Grantor | Privilege | Effect | Threshold | Per house |
+  |---|---|---|---|---|
+  | Village lord | Corvée grant | the party's facilities in that village fill up to 20 jobs at the corvée wage | 400 | 1 |
+  | Village or city lord | Tax relief | the house's own share of the party's tax there is halved | 300 | 2 |
+  | City lord (guild seat) | Guild favour | market and warehouse fees for the party in that city cut by 30%; first claim on R4 storage | 300 | 3 |
+  | Crown | Royal favour | licences of that nation at half price; first in line when mining rights are sold | 500 | 2 |
+  | Crown | Trade priority | international and intercontinental licences at half price; the party's cargo is loaded first when carriage across that nation's border is short | 600 | 1 |
+
+- P6 **[Proposal]** An edict is any right beyond tax that a dominion holder exercises. This spec has three:
+  the corvée grant, tax relief, and the crown's standing edicts of Plan 4m. The others are on hold.
+- P7 **[User]** Events that move standing belong to scenario mode. The engine exposes one call a scenario
+  script can use to add or remove standing; free play never calls it.
+- P8 **[Proposal]** DEC-058 influence and lobbying are unchanged and separate: they move a nation's policy
+  for everyone, standing moves one house toward one party.
+
+### 5.7 Balance by formulas
+
+**[User]** Balance is checked with macro formulas first. **[Proposal]** `fes-forecast` gains these checks,
+each read from the data and the placeholders above, each with its own section in the formula-checks spec:
+
+| Check | What it predicts |
+|---|---|
+| F10 seasonal price path | price of a seasonal good week by week when holders are indifferent between selling now and later (rent and spoilage), and the yearly swing by climate |
+| F11 preserving margin | whether a preserving recipe pays when it buys fresh at the harvest price and sells over the lean weeks |
+| F12 fresh and preserved shares | weeks of the year a group is filled by fresh food, by climate, and the preserved demand that follows |
+| F13 house purse through the year | the lowest point of a lord's purse between harvests, in weeks of outgoings |
+| F14 village cash | a bound household's yearly income against the cost of its necessities |
+| F15 years to a privilege | years a typical operator needs to reach each threshold by contribution alone, and the price by donation |
+| F16 weather | how often a region has a drought year and the isolated price that year |
+
+## 6. Constraints
+
+- Deterministic: every draw is keyed by world seed, year or week, and node; no floating point in the engine.
+- Golden hashes are not a gate while the money redesign runs; fixtures are re-recorded.
+- Saves gain versioned columns (standing crops, the year's draws, standing, privileges, a house's habit).
+- Money is conserved: corvée wages, rent, gifts and loans are payments between existing purses.
+- File and function limits of the refactoring standards hold.
+- Built after Plan 3, Plan 4 and the aid redesign, on their accepted commit.
+
+## 7. How it is checked
+
+- Unit tests per rule group (calendar, release, spoilage, fresh first, corvée, temperament, standing, privileges).
+- Bugs first: the build is accepted when its tests and the package gate pass and a 3-year run of both data
+  sets ends without a money residual, a negative stock or a sold-out staple lasting more than 8 weeks.
+- Balance second: F10 to F16 are run on the data before any tuning run; a placeholder is changed when a
+  formula says so, and a simulation run is spent only to confirm.
+
+## 8. Calls made by the Planner (correct any of these)
+
+- Seasonal goods in the first data are `grain` and `produce` only.
+- Meat and fish spoil but have no season.
+- `canned_food` sits in the greens group, though it is made of meat and produce.
+- Corvée pay is a quarter of the wage; jobs beyond the bound people are paid in full.
+- Bound people buy from the same list as others; no rations; hunger falls to the alms rule and the lord's protection of today.
+- A lord's revenue reaches the towns by the house's spending rules of today.
+- The lord's third habit is "open-handed" in place of the aid spec's "frugal".
+- The numbers of 5.6 (thresholds, counts, rates) and the first set of five privileges.
+- Storage capacity is a setting per node level; nobody builds more yet.
+- Grain is not added to the household plot.
+
+## 9. Left to the builder
+
+- How a house or the state is encoded as a facility's operator.
+- Where the standing crop, the year's draws, standing and privileges are stored, and the save versions.
+- The order of release, spoilage, offer and purchase inside a week.
+- How the web map's drawing follows a node's climate zone and hemisphere.
+- Integer rounding wherever a share is split.
+
+## 10. Not known
+
+- Whether the engine limits a facility's output by the workers a node has. M5 and M6 assume jobs can be
+  counted against bound and free people; if they cannot, that count is part of the build.
+- Whether Plan 3's facility tax already pays a share to the village lord.
+- How Plan 4m's implementation plan treats a mine's owner (only its spec was read).
+- How the map generator places nodes on its terrain (only its header was read).
+- The figures of the note's section 3 were throwaway calculations and are not relied on here.
+- None of the placeholders has been run through a formula or a simulation.
+
+## 11. On hold
+
+- Land quality, reclamation and sluices, a lord's and a king's granary policy, a lord's policy for a fief.
+- Building storage. Edicts of requisition, price control and export ban.
+- Specialty crops and fibre in `harvest.csv`. Grain in the household plot.
+- The necessity elasticity 0.6.

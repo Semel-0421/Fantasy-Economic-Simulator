@@ -1,6 +1,31 @@
 //! Plan 4m: the pure integer rules of mining quotas, shares and right fees (spec G3 to G5).
 //! No world state; rates are whole permille.
 
+/// Exact floor(a * b / d) for any u128 inputs with 0 < d < 2^127; None when the quotient exceeds u128.
+fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
+    let (q, r) = (a / d, a % d);
+    let whole = q.checked_mul(b)?;
+    // floor(r * b / d) with r < d, by binary long multiplication: the running remainder stays
+    // below d, so doubling it never overflows, and the quotient stays below b.
+    let (mut acc_q, mut acc_r) = (0u128, 0u128);
+    for bit in (0..128).rev() {
+        acc_q <<= 1;
+        acc_r <<= 1;
+        if acc_r >= d {
+            acc_r -= d;
+            acc_q += 1;
+        }
+        if (b >> bit) & 1 == 1 {
+            acc_r += r;
+            if acc_r >= d {
+                acc_r -= d;
+                acc_q += 1;
+            }
+        }
+    }
+    whole.checked_add(acc_q)
+}
+
 /// G4. Dear when price_sum > par × weeks: + quota × step / 1000. Cheap when price_sum × 1000 < par × weeks × low: − the same. With weeks 0 there is no step. In every case the result is then kept within [capacity × min / 1000, capacity].
 #[allow(clippy::too_many_arguments)] // the plan fixes this signature
 pub fn step_quota(
@@ -13,20 +38,28 @@ pub fn step_quota(
     low: i64,
     min: i64,
 ) -> i64 {
-    let delta = (quota as i128 * step as i128 / 1000) as i64;
-    let mut next = quota;
+    // Everything is exact in i128 and narrowed to i64 only after the final clamp.
+    let delta = quota as i128 * step as i128 / 1000;
+    let mut next = quota as i128;
     if weeks > 0 {
         let sum = price_sum as i128;
-        let par_weeks = par as i128 * weeks as i128;
+        let par_weeks = par as i128 * weeks as i128; // < 2^126
+        let cheap = match par_weeks.checked_mul(low as i128) {
+            Some(bound) => sum * 1000 < bound,
+            // The product is beyond i128, far past any sum x 1000: it is cheap only when it is positive.
+            None => (par_weeks < 0) == (low < 0),
+        };
         if sum > par_weeks {
-            next = quota.saturating_add(delta);
-        } else if sum * 1000 < par_weeks * low as i128 {
-            next = quota.saturating_sub(delta);
+            next += delta;
+        } else if cheap {
+            next -= delta;
         }
     }
-    let hi = capacity.max(0);
-    let lo = ((hi as i128 * min as i128) / 1000) as i64;
-    next.max(lo).min(hi)
+    let hi = capacity.max(0) as i128;
+    let lo = hi * min as i128 / 1000;
+    next.max(lo)
+        .min(hi)
+        .clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
 /// G5. Shares in proportion to capacity; they sum to min(quota, Σ capacity); the remainder goes one by one to the largest capacity, lowest index on a tie.
@@ -64,18 +97,32 @@ pub fn weekly_cap(share: i64, weeks: i64, week: i64) -> i64 {
 
 /// G5. The share of a right granted during a year: capacity × open_quota × weeks_left / (open_capacity × 52); capacity × weeks_left / 52 when open_capacity is 0. open_quota and open_capacity are the nation's figures fixed at the new year, so every grant of one year gets the same ratio, whatever their order.
 pub fn part_year_share(capacity: i64, open_quota: i64, open_capacity: i64, weeks_left: i64) -> i64 {
-    let weeks_left = weeks_left.max(0) as i128;
-    let capacity = capacity.max(0) as i128;
+    let weeks_left = weeks_left.max(0) as u128;
+    let capacity = capacity.max(0) as u128;
     let value = if open_capacity <= 0 {
         capacity * weeks_left / 52
     } else {
-        capacity * open_quota.max(0) as i128 * weeks_left / (open_capacity as i128 * 52)
+        let product = capacity * open_quota.max(0) as u128; // < 2^126
+        mul_div_floor(product, weeks_left, open_capacity as u128 * 52).unwrap_or(u128::MAX)
     };
-    value.min(i64::MAX as i128) as i64
+    value.min(i64::MAX as u128) as i64
 }
 
 /// G3. share × par × preempt × fee / 1_000_000.
 pub fn right_fee(share: i64, par: i64, preempt: i64, fee: i64) -> i64 {
-    let value = share as i128 * par as i128 * preempt as i128 * fee as i128 / 1_000_000;
-    value.clamp(i64::MIN as i128, i64::MAX as i128) as i64
+    // Magnitudes in u128 (two products of two i64 each), the sign kept apart; rounds toward zero.
+    let negative = [share, par, preempt, fee]
+        .iter()
+        .filter(|v| **v < 0)
+        .count()
+        % 2
+        == 1;
+    let left = share.unsigned_abs() as u128 * par.unsigned_abs() as u128;
+    let right = preempt.unsigned_abs() as u128 * fee.unsigned_abs() as u128;
+    let magnitude = mul_div_floor(left, right, 1_000_000).unwrap_or(u128::MAX);
+    if negative {
+        (-(magnitude.min(1u128 << 63) as i128)) as i64
+    } else {
+        magnitude.min(i64::MAX as u128) as i64
+    }
 }

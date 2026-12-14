@@ -97,3 +97,44 @@ fn part_year_share_handles_zero_weeks_and_big_numbers() {
         i64::MAX / 4
     );
 }
+
+const MAX: i64 = i64::MAX;
+
+#[test]
+fn step_quota_is_exact_at_the_i64_edge() {
+    // dear: delta = 2 * MAX is no longer narrowed to -2; the result is held at capacity
+    assert_eq!(step_quota(MAX, MAX, 1, 1, 0, 2000, 800, 300), MAX);
+    // cheap: quota falls far below zero and is held at the floor capacity * 300 / 1000
+    assert_eq!(
+        step_quota(MAX, MAX, 0, 1, MAX, 2000, 1000, 300),
+        2_767_011_611_056_432_742
+    );
+    // a lower bound beyond i64 is held at capacity, not narrowed
+    assert_eq!(step_quota(5, MAX, 0, 0, 100, 100, 800, MAX), MAX);
+}
+#[test]
+fn step_quota_compares_without_overflow() {
+    // par x weeks x low is beyond i128: cheap when positive, not cheap when negative
+    assert_eq!(step_quota(1000, 2000, 0, MAX, MAX, 100, MAX, 300), 900);
+    assert_eq!(
+        step_quota(1000, 2000, 0, MAX, MAX, 100, i64::MIN, 300),
+        1000
+    );
+}
+#[test]
+fn part_year_share_is_exact_with_a_huge_product() {
+    assert_eq!(part_year_share(MAX, MAX, MAX, 52), MAX);
+    assert_eq!(
+        part_year_share(MAX, MAX, MAX, 26),
+        4_611_686_018_427_387_903
+    );
+    assert_eq!(part_year_share(MAX, MAX, 1, 52), MAX); // saturates only past i64
+}
+#[test]
+fn right_fee_does_not_overflow() {
+    assert_eq!(right_fee(MAX, 1000, 1000, 1), MAX);
+    assert_eq!(right_fee(MAX, MAX, MAX, MAX), MAX);
+    assert_eq!(right_fee(MAX, MAX, MAX, -1_000_000), i64::MIN);
+    assert_eq!(right_fee(MAX, MAX, -MAX, -MAX), MAX);
+    assert_eq!(right_fee(MAX, MAX, MAX, 0), 0);
+}

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 pub mod dispatch;
 mod facility_direct;
-mod market_load;
+pub(crate) mod market_load;
 mod quote;
 pub mod settlement;
 pub mod utilisation;

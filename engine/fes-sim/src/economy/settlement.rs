@@ -166,6 +166,24 @@ pub(crate) fn quote_with_funds(
     order: MarketOrder,
     funds: i64,
 ) -> Option<MarketOrderQuote> {
+    quote_funded_order(ctx, order, funds, false)
+}
+
+/// Quote ordinary supply spot stock within the shared turn reserve allowance.
+pub(crate) fn quote_supply_spot(
+    ctx: &SimContext,
+    order: MarketOrder,
+    funds: i64,
+) -> Option<MarketOrderQuote> {
+    quote_funded_order(ctx, order, funds, true)
+}
+
+fn quote_funded_order(
+    ctx: &SimContext,
+    order: MarketOrder,
+    funds: i64,
+    supply_spot: bool,
+) -> Option<MarketOrderQuote> {
     let world = &ctx.world;
     let markets = world.get::<MarketStore>();
     let unit_price = *markets.price.get(order.cell)?;
@@ -183,12 +201,7 @@ pub(crate) fn quote_with_funds(
     let buyer_currency = *nodes.continent.get(buyer.node(world) as usize)?;
     let market_currency = nodes.continent[market as usize];
     let local = buyer_currency == market_currency;
-    let local_reserve = Account::InternationalReserve(market_currency);
-    let capacity = if local {
-        funds
-    } else {
-        local_reserve.spendable(world)?
-    };
+    let capacity = purchase_capacity(world, (buyer_currency, market_currency), funds, supply_spot)?;
     let price = i64::from(unit_price);
     let amount = |units| price * units;
     let currency = world.get::<CurrencyState>();
@@ -211,7 +224,14 @@ pub(crate) fn quote_with_funds(
     if units == 0 {
         return None;
     }
-    let fills = quote_settling_shelf(ctx, order.cell, buyer, units, (market_currency, local));
+    let fills = quote_settling_shelf(
+        ctx,
+        order.cell,
+        buyer,
+        units,
+        (market_currency, local),
+        !supply_spot,
+    );
     let filled: i32 = fills.iter().map(|lot| lot.units).sum();
     let gross = amount(i64::from(filled));
     let (principal, exchange_fee, buyer_debit) = debit(gross)?;
@@ -238,12 +258,29 @@ pub(crate) fn quote_with_funds(
     })
 }
 
+fn purchase_capacity(
+    world: &WorldState,
+    pair: exchange::CurrencyPair,
+    funds: i64,
+    supply_spot: bool,
+) -> Option<i64> {
+    if pair.0 == pair.1 {
+        return Some(funds);
+    }
+    let reserve = Account::InternationalReserve(pair.1).spendable(world)?;
+    if supply_spot {
+        return Some(reserve.min(exchange::ExchangeBudget::available_in_world(world, pair)));
+    }
+    Some(reserve)
+}
+
 fn quote_settling_shelf(
     ctx: &SimContext,
     cell: usize,
     buyer: Account,
     units: i32,
     (market_currency, local): (i32, bool),
+    agency_eligible: bool,
 ) -> Vec<LotFill> {
     let world = &ctx.world;
     let markets = world.get::<MarketStore>();
@@ -256,7 +293,7 @@ fn quote_settling_shelf(
             && seller.spendable(world).is_some()
             && nodes.continent.get(seller.node(world) as usize) == Some(&market_currency)
     };
-    if markets.has_agency_stock(cell) {
+    if agency_eligible && markets.has_agency_stock(cell) {
         markets.quote_shelf(cell, buyer, units, |lot| {
             eligible(lot.owner)
                 && agency::listed_at(world, lot, market_currency, i64::from(unit_price))
@@ -370,6 +407,25 @@ fn check_agency_receipts(
 /// Requote live funds and title before clearing. A refused order leaves every book untouched.
 pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<MarketOrderQuote> {
     let quote = quote_market_order(ctx, order)?;
+    settle_market_order(ctx, order, &quote, false)?;
+    Some(quote)
+}
+
+/// Commit the spot quote screened alongside a supply carriage leg.
+pub(crate) fn clear_supply_spot(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+) {
+    assert!(settle_market_order(ctx, order, quote, true).is_some());
+}
+
+fn settle_market_order(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+    supply_spot: bool,
+) -> Option<()> {
     let turn = ctx.turn();
     let world = &mut ctx.world;
     let markets = world.get_mut::<MarketStore>();
@@ -378,6 +434,7 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
         return None;
     }
     let foreign = quote.buyer_currency != quote.market_currency;
+    let supply_budget = (foreign && supply_spot).then(|| exchange::ExchangeBudget::take(world));
     let origin = Account::InternationalReserve(quote.buyer_currency);
     let payer = if foreign {
         Account::InternationalReserve(quote.market_currency)
@@ -398,33 +455,7 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
             principal
         );
     }
-    let mut shelf_sales = Vec::new();
-    for lot in &quote.fills {
-        let gross = i64::from(lot.units) * i64::from(quote.unit_price);
-        let storage = settle_market_fill(
-            world,
-            order.cell,
-            payer,
-            GoodsRecord {
-                seller: lot.owner,
-                buyer: order.buyer,
-                good,
-                qty: i64::from(lot.units),
-                value: gross,
-                turn,
-            },
-            *lot,
-        );
-        if let Some(custody) = lot.agency {
-            shelf_sales.push(ShelfSale {
-                custody,
-                units: lot.units,
-                currency: quote.market_currency,
-                gross,
-                storage,
-            });
-        }
-    }
+    let shelf_sales = settle_quote_fills(world, order, quote, payer, good, turn);
     if foreign {
         world
             .journal
@@ -440,6 +471,10 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
             quote.exchange_fee
         );
     }
+    if let Some(mut budget) = supply_budget {
+        budget.use_capacity((quote.buyer_currency, quote.market_currency), quote.gross);
+        budget.put_back(world);
+    }
     if !shelf_sales.is_empty() {
         let mut budget = exchange::ExchangeBudget::take(world);
         for sale in shelf_sales {
@@ -447,7 +482,40 @@ pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<Ma
         }
         budget.put_back(world);
     }
-    Some(quote)
+    Some(())
+}
+
+fn settle_quote_fills(
+    world: &mut WorldState,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+    payer: Account,
+    good: i32,
+    turn: i32,
+) -> Vec<ShelfSale> {
+    let mut shelf_sales = Vec::new();
+    for &lot in &quote.fills {
+        let gross = i64::from(lot.units) * i64::from(quote.unit_price);
+        let sale = GoodsRecord {
+            seller: lot.owner,
+            buyer: order.buyer,
+            good,
+            qty: i64::from(lot.units),
+            value: gross,
+            turn,
+        };
+        let storage = settle_market_fill(world, order.cell, payer, sale, lot);
+        if let Some(custody) = lot.agency {
+            shelf_sales.push(ShelfSale {
+                custody,
+                units: lot.units,
+                currency: quote.market_currency,
+                gross,
+                storage,
+            });
+        }
+    }
+    shelf_sales
 }
 
 /// Allocate a funded purchase once. Only units offered by a named seller can fill.
@@ -579,17 +647,25 @@ pub(crate) fn record_shelf_sale(
     lot: LotFill,
 ) {
     let acquired = acquisition_basis(world, sale, lot.basis);
-    let market = world.get_mut::<MarketStore>();
-    let units = sale.qty as i32;
-    match acquired {
-        Some(cost) => {
-            assert!(market.consign_owned_with_basis(destination, sale.buyer, units, cost))
-        }
-        None => assert!(market.consign_owned(destination, sale.buyer, units)),
-    }
+    shelf_intake(world, destination, sale.buyer, sale.qty as i32, acquired);
     note_market_cost(world, source, sale, lot.basis);
     record_goods(world, sale);
     note_player_market_cost(world, sale, lot);
+}
+
+/// The physical side of a contract transfer: the buyer's units reach its shelf.
+pub(crate) fn shelf_intake(
+    world: &mut WorldState,
+    cell: usize,
+    owner: Account,
+    units: i32,
+    basis: Option<InventoryBasis>,
+) {
+    let market = world.get_mut::<MarketStore>();
+    match basis {
+        Some(cost) => assert!(market.consign_owned_with_basis(cell, owner, units, cost)),
+        None => assert!(market.consign_owned(cell, owner, units)),
+    }
 }
 
 /// Largest whole quantity whose rounded cash legs fit in the paying accounts.

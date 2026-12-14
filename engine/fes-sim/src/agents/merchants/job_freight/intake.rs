@@ -1,7 +1,10 @@
 use super::{u, DetailedJob};
 use crate::agents::cargo::{warehouse_holder, CargoLot};
-use crate::agents::intermediation::{agency, CarriageIntake};
-use crate::stats::Account;
+use crate::agents::contract_system::{SupplyArrival, SupplyPayment};
+use crate::agents::intermediation::{agency, CarriageIntake, SettlementStatus};
+use crate::economy::settlement::{exchange::ExchangeLedger, funded_units};
+use crate::stats::{Account, TransferKind};
+use fes_core::Fx;
 
 impl DetailedJob<'_> {
     pub(in crate::agents::merchants) fn original_held(&self, id: i32) -> i32 {
@@ -64,13 +67,20 @@ impl DetailedJob<'_> {
         if units <= 0 {
             return (0, 0);
         }
+        let owner = self.s.carriage_terms[&id].owner;
+        let mut supply = (intake == CarriageIntake::MarketShelf
+            && self.s.supply_legs.get(&id) == Some(&true))
+        .then(|| self.supply_arrival(id, node, u(self.find_cell(node, good)), owner, units));
+        let units = supply.as_ref().map_or(units, |arrival| arrival.units);
+        if units == 0 {
+            return (0, 0);
+        }
         let lots = self.s.cargo_basis.take_carriage(
             key,
             &mut self.s.cargo_quantity[cargo],
             Some(id),
             units,
         );
-        let owner = self.s.carriage_terms[&id].owner;
         let mut original = 0;
         let mut replacement = 0;
         for lot in lots {
@@ -82,9 +92,117 @@ impl DetailedJob<'_> {
             let lot = self.carriage_tax_basis(id, lot, *delivered);
             *delivered += lot.units;
             self.observe_unload(node, good, lot);
-            self.deposit_carriage(id, intake, node, good, owner, lot);
+            if let Some(arrival) = &mut supply {
+                arrival.lots.push(lot);
+            } else {
+                self.deposit_carriage(id, intake, node, good, owner, lot);
+            }
+        }
+        if let Some(arrival) = supply {
+            self.s.lots.reserve_intake_room(arrival.cell, units);
+            self.s.supply_arrivals.push(arrival);
         }
         (original, replacement)
+    }
+
+    fn supply_arrival(
+        &mut self,
+        id: i32,
+        node: i32,
+        cell: usize,
+        owner: Account,
+        units: i32,
+    ) -> SupplyArrival {
+        let mut arrival = SupplyArrival::new(id, cell, owner, units);
+        let Some(&row_id) = self.s.supply_intake.legs.get(&id) else {
+            return arrival;
+        };
+        arrival.row = Some(row_id);
+        let row = &self.s.supply_intake.rows[&row_id];
+        if row.stopped {
+            return arrival;
+        }
+        let consign_reserve = self.r.turn >= row.expiry
+            && !row
+                .legs
+                .iter()
+                .any(|&leg| leg != id && self.supply_leg_travelling(leg));
+        let share = self.s.supply_intake.deposit_share;
+        let (seller, buyer, unit) = (row.seller, row.buyer, row.unit);
+        let draw = row.draw(share);
+        let currency = self.p.continent[u(node)];
+        let from = self.carriage_currency(buyer);
+        let to = self.carriage_currency(seller);
+        let payment = SupplyPayment::from_rates(
+            buyer,
+            seller,
+            (from, to),
+            self.rate(currency, from),
+            self.rate(currency, to),
+            Fx::from_raw(self.r.exchange_fee_raw),
+        );
+        let due = |qty| qty * unit - draw(qty);
+        let funds = self.s.balance(buyer).unwrap_or(0).max(0);
+        let cash_units = funded_units(i64::from(units), |qty| {
+            payment.affordable_amount(due(qty), funds)
+        });
+        let mut budget = self
+            .s
+            .exchange
+            .take()
+            .expect("the job holds the turn FX budget");
+        let purchased = funded_units(cash_units, |qty| {
+            payment.fits_in(&mut *self.s, &budget, due(qty), funds)
+        });
+        let purchased = if payment.has_principals(due(purchased)) {
+            purchased
+        } else {
+            funded_units(purchased, |qty| due(qty) == 0)
+        };
+        arrival.payment = due(purchased);
+        payment.post_in(
+            &mut *self.s,
+            &mut budget,
+            arrival.payment,
+            self.r.turn,
+            TransferKind::Purchase,
+        );
+        self.s.exchange = Some(budget);
+        arrival.purchased = purchased as i32;
+        arrival.draw = draw(purchased);
+        let unfunded = units - cash_units as i32;
+        if unfunded > 0 {
+            arrival.breach = Some((unfunded, due(i64::from(units)) - due(cash_units)));
+        }
+        if !consign_reserve {
+            arrival.units = arrival.purchased + unfunded;
+        }
+        let row = self.s.supply_intake.rows.get_mut(&row_id).unwrap();
+        row.prepaid -= arrival.draw;
+        row.stopped |= arrival.breach.is_some();
+        arrival
+    }
+
+    fn supply_leg_travelling(&self, id: i32) -> bool {
+        let terms = &self.s.carriage_terms[&id];
+        if terms.status == SettlementStatus::Closed
+            || terms.delivered_units + terms.losses.iter().map(|loss| loss.units).sum::<i32>()
+                >= terms.signed_units
+        {
+            return false;
+        }
+        let progress = self.progress(id);
+        if !progress.departed {
+            return true;
+        }
+        if self.s.aggregate_carriage.contains_key(&id) {
+            return self.s.shipments[&progress.dispatch].arrival_turn > self.r.turn;
+        }
+        let assignment = &self.s.carriage_assignments[&id];
+        let row = u(assignment.row);
+        self.s.node[row] != assignment.destination
+            && (self.s.destination[row] != assignment.destination
+                || self.s.arrival_turn[row] > self.r.turn)
     }
 
     fn intake_room(&self, id: i32, intake: CarriageIntake, node: i32, good: i32) -> i32 {
@@ -100,7 +218,7 @@ impl DetailedJob<'_> {
             CarriageIntake::FacilityWarehouse(facility) => self.warehouse_room(facility, good),
             CarriageIntake::MarketShelf => {
                 let cell = self.find_cell(node, good);
-                if cell < 0 {
+                if cell < 0 || self.p.price[u(cell)] < 0 {
                     0
                 } else if self
                     .s

@@ -1,4 +1,5 @@
-//! The cached gap scan of a signing run against the plain scan it replaces, step by step.
+//! The cached gap scan of a signing run against the plain scan it replaces, step by step, and
+//! the supplier-carried arrival settlement (R-45).
 use super::*;
 use crate::agents::groups::GroupTable;
 use crate::SimulationBuilder;
@@ -28,12 +29,10 @@ fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
             Some((from, to))
         })
         .unwrap();
-    let from_node = markets.market_for_cell(from);
-    let to_node = markets.market_for_cell(to);
-    let groups = ctx.world.get_mut::<GroupTable>();
-    let seller = groups.add_wholesaler(from_node);
-    let buyer = groups.add_wholesaler(to_node);
-    groups.cash[buyer as usize] = 100;
+    let db = std::sync::Arc::make_mut(&mut ctx.services.database);
+    db.config.contract_deposit_share = Fx::from_ratio(1, 2);
+    let (seller, buyer, id) = supply_between(ctx, (from, to), 4, 1, 20);
+    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 100;
     let markets = ctx.world.get_mut::<MarketStore>();
     assert!(markets.consign_owned_with_basis(
         from,
@@ -45,23 +44,39 @@ fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
             tax: None
         },
     ));
-    let db = std::sync::Arc::make_mut(&mut ctx.services.database);
-    db.config.contract_deposit_share = Fx::from_ratio(1, 2);
-    ctx.world.get_mut::<ContractTable>().add(NewContract {
-        seller,
-        buyer,
-        route: ContractRoute {
-            from_cell: from as i32,
-            to_cell: to as i32,
-            from_node,
-            to_node,
-        },
-        quantity: 4,
-        unit_price: 10,
-        end_turn: 1,
-        prepaid: 20,
-    });
-    deliver_row(&mut ctx.world, &mut ctx.events, db, 0, 0);
+    let leg = 9_999;
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .supply
+        .get_mut(&id)
+        .unwrap()
+        .dispatch_schedule
+        .push(crate::agents::intermediation::SupplyDispatch {
+            shipment: leg,
+            dispatch_turn: 0,
+            units: 4,
+        });
+    let basis = InventoryBasis {
+        book: 24,
+        group: None,
+        tax: None,
+    };
+    let lot = crate::agents::cargo::CargoLot::in_currency(4, Some(basis), None);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let fill = markets.withdraw_owned_with_basis(from, Account::Group(seller), 4);
+    assert_eq!(fill.iter().map(|lot| lot.units).sum::<i32>(), 4);
+    markets.lots.reserve_intake_room(to, lot.units);
+    let currency = node_currency(ctx.services.get::<NodeTable>(), markets.market_for_cell(to));
+    let payment = SupplyPayment::new(ctx, Account::Group(buyer), Account::Group(seller), currency);
+    let paid = payment.pay(ctx, 20, TransferKind::Purchase);
+    let mut arrival = SupplyArrival::new(leg, to, Account::Group(seller), 4);
+    arrival.row = Some(id);
+    arrival.purchased = 4;
+    arrival.draw = 20;
+    arrival.payment = paid;
+    arrival.lots.push(lot);
+    accept_supply_arrivals(ctx, vec![arrival]);
     assert_eq!(ctx.world.get::<GroupTable>().cash[buyer as usize], 80);
     let entry = ctx.world.journal.external_inventory_costs().last().unwrap();
     assert_eq!(entry.basis.unwrap().book, 24);
@@ -77,56 +92,81 @@ fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
 
 /// One sell-side cell's pairs, scanned as before the candidates were cached.
 fn reference_group(
-    s: &Signer<'_>,
+    s: &mut Signer<'_>,
     (a, c): (i32, usize),
     nodes: &[i32],
     best: &mut (i64, ContractRoute),
 ) {
-    let markets = s.markets();
-    let min = s.db.config.contract_min_stock;
-    let good = markets.cell_good[c];
+    let min = s.db().config.contract_min_stock;
     for &b in nodes.iter().filter(|&&b| b != a) {
+        let markets = s.markets();
+        let good = markets.cell_good[c];
         let Some(d) = markets.try_find_cell(b as usize, good) else {
             continue;
         };
         let gap = s.settled_price(b, d) - i64::from(markets.price[c]);
-        let table = s.world.get::<ContractTable>();
+        let table = s.ctx.world.get::<ContractTable>();
         let contracted = (0..table.count())
             .any(|r| table.from_cell[r] == c as i32 && table.to_cell[r] == d as i32);
         let refused = s.sys.refused.contains(&refuse_key(c as i32, d as i32));
         let skip = gap <= best.0 || markets.owned_units(d) >= min || contracted || refused;
-        if !skip && s.weekly_demand(b, d) >= 2 {
-            *best = (
-                gap,
-                ContractRoute {
-                    from_cell: c as i32,
-                    to_cell: d as i32,
-                    from_node: a,
-                    to_node: b,
-                },
-            );
+        if skip || s.weekly_demand(b, d) < 2 {
+            continue;
+        }
+        let pair = ContractRoute {
+            from_cell: c as i32,
+            to_cell: d as i32,
+            from_node: a,
+            to_node: b,
+        };
+        let Some(plan) = s.plan(pair) else {
+            continue;
+        };
+        if gap - plan.unit_cost > best.0 {
+            *best = (gap - plan.unit_cost, pair);
         }
     }
 }
 
 /// The scan as it was before the candidates were cached: every sign rescans every cell pair.
-fn reference_gap(s: &Signer<'_>, nation: i32) -> Option<ContractRoute> {
-    let purses = s.world.get::<PurseState>();
-    let nodes = &purses.nation_nodes[nation as usize];
+fn reference_gap(s: &mut Signer<'_>, nation: i32) -> Option<ContractRoute> {
+    let nodes = s.ctx.world.get::<PurseState>().nation_nodes[nation as usize].clone();
     let markets = s.markets();
-    let min = s.db.config.contract_min_stock;
+    let min = s.db().config.contract_min_stock;
+    let cells: Vec<(i32, usize)> = nodes
+        .iter()
+        .flat_map(|&a| {
+            let start = markets.market_cell_start[a as usize] as usize;
+            let end = start + markets.market_cell_count[a as usize] as usize;
+            (start..end).map(move |c| (a, c))
+        })
+        .filter(|&(_, c)| markets.owned_units(c) >= min)
+        .collect();
     let mut best = (0i64, ContractRoute::default());
-    let cells = nodes.iter().flat_map(|&a| {
-        let start = markets.market_cell_start[a as usize] as usize;
-        let end = start + markets.market_cell_count[a as usize] as usize;
-        (start..end).map(move |c| (a, c))
-    });
-    for (a, c) in cells.filter(|&(_, c)| markets.owned_units(c) >= min) {
-        if s.anchor_of(a, c) - i64::from(markets.price[c]) > best.0 {
-            reference_group(s, (a, c), nodes, &mut best);
+    for (a, c) in cells {
+        let reach = s.anchor_of(a, c) - i64::from(s.markets().price[c]);
+        if reach > best.0 {
+            reference_group(s, (a, c), &nodes, &mut best);
         }
     }
     (best.0 > 0).then_some(best.1)
+}
+
+/// One carrier group with one row at every node, so every pair has an outside quote.
+fn add_carriers(ctx: &mut SimContext) {
+    use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+    use crate::agents::groups::KIND_CARRIER;
+    use crate::agents::merchants::AgentTable;
+    let nodes = ctx.services.get::<NodeTable>().count() as i32;
+    let carrier = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, 0, -1, 1_000_000, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    for node in 0..nodes {
+        let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 1_000);
+        agents.group[row] = carrier;
+    }
 }
 
 #[test]
@@ -142,32 +182,42 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         *c += 1_000_000;
     }
     let ctx = sim.context_mut();
+    add_carriers(ctx);
+    {
+        // Free fixture carriage, so that pairs are profitable and signing is exercised.
+        let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+        config.labor_weekly_wage = 0;
+        config
+            .merchant_upkeep
+            .iter_mut()
+            .for_each(|upkeep| *upkeep = 0);
+    }
     let db = std::sync::Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let seed = ctx.seed();
     let mut system = ContractSystem::default();
+    let calendar = carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
     let mut s = Signer {
         sys: &mut system,
-        db: &db,
-        nodes: ctx.services.get::<NodeTable>(),
-        banks: ctx.services.get::<NodeBanks>(),
-        world: &mut ctx.world,
-        events: &mut ctx.events,
+        ctx,
         demand: DemandParams::from_config(&db.config),
         seed,
         turn,
         contracted: HashSet::new(),
         scan: None,
+        plans: HashMap::new(),
+        calendar,
     };
-    let table = s.world.get::<ContractTable>();
+    let table = s.ctx.world.get::<ContractTable>();
     for r in 0..table.count() {
         s.contracted
             .insert(route_key(table.from_cell[r], table.to_cell[r]));
     }
     let mut compared = 0;
-    for n in 0..s.banks.nation_count(s.nodes) {
+    let nations = s.banks().nation_count(s.nodes());
+    for n in 0..nations {
         for _ in 0..db.config.contracts_per_nation.max(8) * 2 {
-            let expected = reference_gap(&s, n);
+            let expected = reference_gap(&mut s, n);
             let got = s.widest_gap(n);
             assert_eq!(expected, got, "nation {n} after {compared} scans");
             compared += 1;
@@ -177,4 +227,114 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         }
     }
     assert!(compared > 5, "the run scanned: {compared}");
+}
+
+/// V25: units a raid takes from a supplier-carried leg leave transit and rejoin the next tender
+/// exactly once; after expiry they are the supplier's fault.
+#[test]
+fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
+    use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+    use crate::agents::groups::KIND_CARRIER;
+    use crate::agents::intermediation::{DeliveryTerm, Loss, LossCause, Settlement};
+    use crate::agents::merchants::AgentTable;
+
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut sim = SimulationBuilder::from_data(&source, 1)
+        .and_then(|b| b.build())
+        .unwrap();
+    let ctx = sim.context_mut();
+    let markets = ctx.world.get::<MarketStore>();
+    let (from, to) = (0..markets.cell_count())
+        .find_map(|from| {
+            let node = markets.market_for_cell(from);
+            let parent = ctx.services.get::<NodeTable>().parent[node as usize];
+            let to = markets.try_find_cell(parent as usize, markets.cell_good[from])?;
+            (parent >= 0 && parent != node).then_some((from, to))
+        })
+        .unwrap();
+    let turn = ctx.turn();
+    let (seller, buyer, id) = supply_between(ctx, (from, to), 8, turn + 2, 0);
+    let from_node = ctx.world.get::<MarketStore>().market_for_cell(from);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    groups.cash[seller as usize] = 1_000;
+    groups.cash[buyer as usize] = 1_000;
+    let carrier = groups.add(KIND_CARRIER, from_node, -1, 1_000_000, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(from_node, OWNER_NPC, 1, MODE_AUTOMATED, 0);
+    agents.group[row] = carrier;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(from, Account::Group(seller), 8));
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.intermediation.supply.get_mut(&id).unwrap().term = Some(DeliveryTerm::SupplierCarries);
+    supply_week::run_week(ctx);
+    let leg = {
+        let terms = &ctx.world.get::<ContractTable>().intermediation.supply[&id];
+        assert_eq!(terms.in_transit_units, 8);
+        terms.dispatch_schedule[0].shipment
+    };
+    // The leg arrives with 6 units accepted and 2 raided (V25: no replacement is ordered).
+    let table = ctx.world.get_mut::<ContractTable>();
+    let carriage = table.intermediation.carriage.get_mut(&leg).unwrap();
+    carriage.losses.push(Loss {
+        cause: LossCause::Raid,
+        units: 2,
+    });
+    carriage.delivered_units = 6;
+    carriage.status = crate::agents::intermediation::SettlementStatus::Closed;
+    let terms = table.intermediation.supply.get_mut(&id).unwrap();
+    terms.settled_units = 6;
+    terms.settlements.push(Settlement {
+        turn: turn + 1,
+        currency: 0,
+        units: 6,
+        payment: 60,
+        refund: 0,
+        damages: 0,
+        penalty: 0,
+    });
+    ctx.world.get_mut::<crate::clock::SimClock>().turn += 1;
+    supply_week::run_week(ctx);
+    let table = ctx.world.get::<ContractTable>();
+    let terms = &table.intermediation.supply[&id];
+    assert_eq!(terms.in_transit_units, 0);
+    // The second week tenders its 8 units plus the 2 lost ones; no stock is left to offer.
+    assert_eq!(table.undelivered[0], 10);
+    assert_eq!(terms.unoffered_units, 10);
+}
+
+/// A new seller and buyer wholesaler at the two cells' markets and a supply row between them at
+/// 10 coins a unit; returns (seller, buyer, supply id).
+fn supply_between(
+    ctx: &mut SimContext,
+    (from, to): (usize, usize),
+    quantity: i32,
+    end_turn: i32,
+    prepaid: i64,
+) -> (i32, i32, i32) {
+    let markets = ctx.world.get::<MarketStore>();
+    let from_node = markets.market_for_cell(from);
+    let to_node = markets.market_for_cell(to);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let seller = groups.add_wholesaler(from_node);
+    let buyer = groups.add_wholesaler(to_node);
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.add(NewContract {
+        seller,
+        buyer,
+        route: ContractRoute {
+            from_cell: from as i32,
+            to_cell: to as i32,
+            from_node,
+            to_node,
+        },
+        quantity,
+        unit_price: 10,
+        end_turn,
+        prepaid,
+    });
+    (
+        seller,
+        buyer,
+        *table.intermediation.supply_ids.last().unwrap(),
+    )
 }

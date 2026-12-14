@@ -1,5 +1,6 @@
 //! Facility-owned loads handled by an employed row without a freight contract.
 use super::dispatch::{detailed_load_room, holder_node, validate_intake};
+use super::market_load::stage_titled_cargo;
 use super::{licensed_for_load, AggregateRoute, CarriageLoad, CarriageMode};
 use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
@@ -190,11 +191,7 @@ pub(crate) fn dispatch_facility_direct(
     assert!(previous.is_none());
     let cargo = ctx.world.get_mut::<CargoTable>();
     for lot in cargo.take_available_title(source_holder, good, owner, units) {
-        cargo.add_lot(
-            holder,
-            good,
-            lot.with_delivery_title(owner).with_loading_node(origin),
-        );
+        stage_titled_cargo(cargo, holder, good, lot, owner, None, Some(origin));
     }
     let agents = ctx.world.get_mut::<AgentTable>();
     agents.destination[at] = destination;

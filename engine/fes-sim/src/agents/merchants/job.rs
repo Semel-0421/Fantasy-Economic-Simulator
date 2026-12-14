@@ -200,6 +200,15 @@ pub struct JobState {
     pub(crate) agency_shelf:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyShelf>,
     pub(super) carriage_agencies: std::collections::BTreeMap<i32, i32>,
+    /// Carriage contracts that are supply legs (R-43), with whether the supplier carries.
+    pub(crate) supply_legs: std::collections::BTreeMap<i32, bool>,
+    pub(crate) supply_intake: crate::agents::contract_system::SupplyIntake,
+    /// Supplier-carried supply arrivals for the settlement hook after the pass (R-45).
+    pub(crate) supply_arrivals: Vec<crate::agents::contract_system::SupplyArrival>,
+    /// Rows booked to own supply carriage (R-46/R-53), with the lane's source node.
+    pub(crate) booked_rows: std::collections::BTreeMap<usize, i32>,
+    /// Detailed company returns keep their last-pass date in the linked carriage progress.
+    pub(super) company_returns: std::collections::BTreeMap<usize, i32>,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,
@@ -308,6 +317,11 @@ impl DetailedJob<'_> {
             && self.s.board.lot_of(a as i32).is_none()
             && !self.has_executable_carriage(a)
             && !self.is_detailed(a)
+            && !self
+                .s
+                .booked_rows
+                .get(&a)
+                .is_some_and(|&source| self.s.node[a] != source)
         {
             return false;
         }
@@ -326,11 +340,16 @@ impl DetailedJob<'_> {
             self.count_carriage_travel_delay(a);
         }
         let blocked_at = self.arrive(a);
+        let booked = self.s.booked_rows.get(&a).copied();
         if contracted {
             self.step_carriage(a, blocked_at.is_none());
-            if self.s.destination[a] >= 0 {
+            if let Some(source) = booked.filter(|_| !self.has_executable_carriage(a)) {
+                self.step_booked(a, source, blocked_at.is_none());
+            } else if self.s.destination[a] >= 0 {
                 self.pay_carriage_upkeep(a);
             }
+        } else if let Some(source) = booked {
+            self.step_booked(a, source, blocked_at.is_none());
         } else {
             let detailed = self.is_detailed(a);
             let act_here = detailed

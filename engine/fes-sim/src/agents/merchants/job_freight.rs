@@ -15,6 +15,14 @@ impl DetailedJob<'_> {
         self.s.carriage_agencies.contains_key(&id) && terms.shipper == terms.carrier
     }
 
+    /// R-43/R-46: a supply leg its own shipper carries (a trading company's member row, or a
+    /// merchant row carrying for itself) owes itself no carrier claims, like an own agency leg.
+    pub(super) fn own_leg(&self, id: i32) -> bool {
+        let terms = &self.s.carriage_terms[&id];
+        self.own_agency(id)
+            || self.s.supply_legs.contains_key(&id) && terms.shipper == terms.carrier
+    }
+
     pub(super) fn returning_agency(&self, id: i32) -> bool {
         self.own_agency(id)
             && self.s.agency_terms[&self.s.carriage_agencies[&id]]
@@ -117,7 +125,7 @@ impl DetailedJob<'_> {
     }
 
     pub(super) fn count_carrier_fault(&mut self, id: i32) {
-        if self.own_agency(id) {
+        if self.own_leg(id) {
             return;
         }
         let progress = self.s.carriage_progress.get_mut(&id).unwrap();
@@ -133,7 +141,7 @@ impl DetailedJob<'_> {
         let terms = &self.s.carriage_terms[&id];
         if self.r.turn < terms.deadline_turn
             || assignment.deadline_value.is_some()
-            || self.own_agency(id)
+            || self.own_leg(id)
         {
             return;
         }
@@ -182,6 +190,36 @@ impl DetailedJob<'_> {
         }
         if let Some(target) = self.carriage_hop_target(row, node) {
             self.carriage_hop(row, node, target);
+        }
+    }
+
+    /// R-46/R-53: a row booked to a supply contract takes no other job; after delivering, it
+    /// returns empty to the source for the next dispatch.
+    pub(super) fn step_booked(&mut self, row: usize, source: i32, free: bool) {
+        if free && self.s.destination[row] < 0 {
+            self.advance_booked_return(row, source);
+        }
+        self.pay_upkeep(row);
+    }
+
+    fn advance_booked_return(&mut self, row: usize, source: i32) {
+        let node = self.s.node[row];
+        if node != source {
+            if let Some(route) = self.p.roads.next_hop(self.p.routes, node, source) {
+                self.depart(row, node, route);
+            }
+            return;
+        }
+        let Some(&id) = self.s.company_returns.get(&row) else {
+            return;
+        };
+        // The closed leg's last pass records the empty return's arrival, so a later
+        // ordinary job cannot restart the return.
+        if self.s.carriage_terms[&id]
+            .closed_turn
+            .is_some_and(|closed| self.r.turn > closed)
+        {
+            self.s.carriage_progress.get_mut(&id).unwrap().last_step = Some(self.r.turn);
         }
     }
 

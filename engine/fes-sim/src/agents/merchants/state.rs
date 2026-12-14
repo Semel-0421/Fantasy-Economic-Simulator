@@ -10,6 +10,53 @@ use crate::stats::{Account, Record};
 use crate::world::WorldState;
 use std::mem::take;
 
+/// R-43: carriage contracts listed in a supply row's dispatch schedule.
+fn supply_legs(world: &WorldState) -> std::collections::BTreeMap<i32, bool> {
+    use crate::agents::intermediation::DeliveryTerm;
+    let Some(contracts) = world.try_get::<crate::agents::ContractTable>() else {
+        return Default::default();
+    };
+    contracts
+        .intermediation
+        .supply
+        .values()
+        .flat_map(|terms| {
+            let supplier = terms.term != Some(DeliveryTerm::BuyerCarries);
+            terms
+                .dispatch_schedule
+                .iter()
+                .map(move |dispatch| (dispatch.shipment, supplier))
+        })
+        .collect()
+}
+
+/// R-46: a merchant row carrying for itself stays booked while its contract dispatches.
+pub(super) fn booked_rows(world: &WorldState, turn: i32) -> std::collections::BTreeMap<usize, i32> {
+    let Some(contracts) = world.try_get::<crate::agents::ContractTable>() else {
+        return Default::default();
+    };
+    (0..contracts.count())
+        .filter_map(|r| {
+            let terms = &contracts.intermediation.supply[&contracts.intermediation.supply_ids[r]];
+            let row = terms.linked_shipment?;
+            (turn < contracts.end_turn[r] && terms.closed_turn.is_none())
+                .then_some((row as usize, contracts.from_node[r]))
+        })
+        .collect()
+}
+
+/// Rows the aggregate pool cannot take: direct hires and rows booked by supply self-carriage.
+pub(super) fn reserved_rows(world: &WorldState, turn: i32) -> std::collections::BTreeSet<i32> {
+    let mut rows: std::collections::BTreeSet<i32> = booked_rows(world, turn)
+        .into_keys()
+        .map(|row| row as i32)
+        .collect();
+    if let Some(contracts) = world.try_get::<crate::agents::ContractTable>() {
+        rows.extend(contracts.intermediation.employment.keys().copied());
+    }
+    rows
+}
+
 impl JobState {
     pub fn take_from(world: &mut WorldState) -> Self {
         let mut s = Self::default();
@@ -27,6 +74,7 @@ impl JobState {
                 })
                 .collect();
         }
+        s.supply_legs = supply_legs(world);
         s.aggregate_origin_ready = world
             .get::<crate::agents::ContractTable>()
             .aggregate_carriage

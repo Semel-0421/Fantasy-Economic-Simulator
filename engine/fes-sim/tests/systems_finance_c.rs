@@ -10,9 +10,7 @@ use fes_core::QualityGrade;
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::contract_system::{
-    ContractRoute, ContractSystem, NewContract, SupplyContractBroken,
-};
+use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::{city_of, KIND_COMPANY, KIND_GUILD};
@@ -34,7 +32,6 @@ use fes_sim::agents::{DemandForecast, FacilityTable, PurseState};
 use fes_sim::economy::HouseholdState;
 use fes_sim::economy::MarketStore;
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
-use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, NodeTolls};
 use fes_sim::System;
 use fes_sim::{SimEvent, Simulation};
@@ -484,8 +481,37 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
 
 // ---- contracts (ContractRuleTests, InvestmentTests) ----
 
+/// Free fixture carriage (step 11): supply signs only where a side can carry at a profit.
+const FREE_CARRIAGE: &[&str] = &[
+    "labor.weekly_wage,0",
+    "merchants.continent.upkeep,0",
+    "merchants.nation.upkeep,0",
+    "merchants.region.upkeep,0",
+    "merchants.city.upkeep,0",
+    "merchants.village.upkeep,0",
+];
+
+/// One carrier group with `rows` cashless rows at each of `nodes` (no shipped code creates
+/// carriers before step 13).
+fn add_carriers(sim: &mut Simulation, nodes: &[i32], rows: usize) {
+    use fes_sim::agents::facilities::MODE_AUTOMATED;
+    use fes_sim::agents::groups::KIND_CARRIER;
+    let world = &mut sim.context_mut().world;
+    let carrier = world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, nodes[0], -1, 1_000_000, false);
+    let agents = world.get_mut::<AgentTable>();
+    for &node in nodes {
+        for _ in 0..rows {
+            let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 0);
+            agents.group[row] = carrier;
+        }
+    }
+}
+
 fn signed_year(lines: &[&str]) -> Simulation {
-    let mut sim = build(&sample_config(lines), 1);
+    let lines: Vec<&str> = lines.iter().chain(FREE_CARRIAGE).copied().collect();
+    let mut sim = build(&sample_config(&lines), 1);
     for _ in 0..WEEKS_PER_YEAR {
         step(&mut sim);
     }
@@ -494,6 +520,8 @@ fn signed_year(lines: &[&str]) -> Simulation {
     for c in &mut sim.context_mut().world.get_mut::<GroupTable>().cash {
         *c += 1_000_000;
     }
+    let nodes = sim.context().services.get::<NodeTable>().count() as i32;
+    add_carriers(&mut sim, &(0..nodes).collect::<Vec<_>>(), 1);
     step(&mut sim);
     assert!(sim.context().world.get::<ContractTable>().count() > 0);
     sim
@@ -574,161 +602,6 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     step(&mut sim);
     assert_eq!(sim.context().world.get::<ContractTable>().count(), 0);
     assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
-}
-
-fn supply_contract(
-    quantity: i32,
-    offered: i32,
-    buyer_cash: i64,
-    prepaid: i64,
-) -> (Simulation, usize, usize) {
-    let mut sim = build_sample(&["contract.per_nation,0"]);
-    let db = sim.context().services.database.clone();
-    let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
-    let nodes = sim.context().services.get::<NodeTable>();
-    let from = (0..nodes.count())
-        .find(|&n| nodes.level_of(n as i32) == WorldLevel::Village)
-        .unwrap();
-    let to = nodes.parent[from];
-    let world = &mut sim.context_mut().world;
-    let markets = world.get_mut::<MarketStore>();
-    let cell = markets.try_find_cell(from, grain).unwrap();
-    let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
-    markets.stock[cell] = 0;
-    markets.price[cell] = 3;
-    markets.price[to_cell] = 6;
-    if offered > 0 {
-        assert!(markets.consign_owned(cell, Account::Facility(0), offered));
-    }
-    world.get_mut::<PurseState>().float.fill(0);
-    let groups = world.get_mut::<GroupTable>();
-    groups.node[0] = from as i32;
-    groups.node[1] = to;
-    groups.cash[0] = 12;
-    groups.cash[1] = buyer_cash;
-    world.get_mut::<ContractTable>().add(NewContract {
-        seller: 0,
-        buyer: 1,
-        route: ContractRoute {
-            from_cell: cell as i32,
-            to_cell: to_cell as i32,
-            from_node: from as i32,
-            to_node: to,
-        },
-        quantity,
-        unit_price: 10,
-        end_turn: 2,
-        prepaid,
-    });
-    (sim, cell, to_cell)
-}
-
-#[test]
-fn contract_delivers_at_its_price() {
-    let (mut sim, from, to) = supply_contract(4, 4, 40, 0);
-    let source_cash = sim.world().get::<FacilityTable>().cash[0];
-    ContractSystem::default()
-        .execute(sim.context_mut())
-        .unwrap();
-    let world = sim.world();
-    let m = world.get::<MarketStore>();
-    assert_eq!(m.owned_units(from), 0);
-    assert_eq!(m.owned_by(to, Account::Group(1)), 4);
-    assert_eq!(world.get::<FacilityTable>().cash[0], source_cash + 12);
-    assert_eq!(&world.get::<GroupTable>().cash[..2], &[40, 0]);
-    assert!(world.get::<PurseState>().float.iter().all(|&x| x == 0));
-    assert!(world
-        .journal
-        .goods()
-        .iter()
-        .any(|g| g.seller == Account::Group(0)
-            && g.buyer == Account::Group(1)
-            && g.qty == 4
-            && g.value == 40));
-}
-
-#[test]
-fn contract_separates_supplier_shortfall_from_unpaid_tendered_units() {
-    let (mut sim, from, to) = supply_contract(4, 2, 15, 0);
-    ContractSystem::default()
-        .execute(sim.context_mut())
-        .unwrap();
-    sim.context_mut().dispatch_events().unwrap();
-    let world = sim.world();
-    assert_eq!(world.get::<MarketStore>().owned_units(from), 1);
-    assert_eq!(
-        world.get::<MarketStore>().owned_by(to, Account::Group(1)),
-        1
-    );
-    assert_eq!(&world.get::<GroupTable>().cash[..2], &[19, 5]);
-    assert_eq!(world.get::<ContractTable>().count(), 0);
-    let breaches: Vec<_> = sim
-        .context()
-        .events
-        .turn_log()
-        .iter()
-        .filter_map(|e| e.as_ref().as_any().downcast_ref::<SupplyContractBroken>())
-        .map(|e| (e.responsible, e.undelivered, e.unpaid))
-        .collect();
-    assert_eq!(breaches, [(0, 2, 0), (1, 1, 10)]);
-}
-
-#[test]
-fn contract_unfunded_buyer_returns_unused_advance_and_records_breach() {
-    let (mut sim, from, to) = supply_contract(4, 4, 0, 20);
-    ContractSystem::default()
-        .execute(sim.context_mut())
-        .unwrap();
-    sim.context_mut().dispatch_events().unwrap();
-    let world = sim.world();
-    assert_eq!(world.get::<ContractTable>().prepaid, [8]);
-    assert_eq!(world.get::<ContractTable>().quantity, [0]);
-    assert_eq!(world.get::<MarketStore>().owned_units(from), 4);
-    assert_eq!(
-        world.get::<MarketStore>().owned_by(to, Account::Group(1)),
-        0
-    );
-    assert_eq!(&world.get::<GroupTable>().cash[..2], &[0, 12]);
-    assert!(world
-        .journal
-        .accruals()
-        .iter()
-        .any(|a| a.payer == Account::Group(0) && a.payee == Account::Group(1) && a.amount == 8));
-    let breach = sim
-        .context()
-        .events
-        .turn_log()
-        .iter()
-        .find_map(|e| e.as_ref().as_any().downcast_ref::<SupplyContractBroken>())
-        .unwrap();
-    assert_eq!((breach.responsible, breach.undelivered), (1, 4));
-    assert!(breach.unpaid > 0);
-    sim.context_mut().world.get_mut::<GroupTable>().cash[0] = 8;
-    ContractSystem::default()
-        .execute(sim.context_mut())
-        .unwrap();
-    assert_eq!(sim.world().get::<ContractTable>().count(), 0);
-    assert_eq!(sim.world().get::<GroupTable>().cash[1], 20);
-}
-
-#[test]
-fn contract_carries_unfilled_supplier_duty_until_the_following_delivery() {
-    let (mut sim, from, to) = supply_contract(4, 2, 80, 0);
-    let mut system = ContractSystem::default();
-    system.execute(sim.context_mut()).unwrap();
-    assert_eq!(sim.world().get::<ContractTable>().undelivered, [2]);
-    let m = sim.context_mut().world.get_mut::<MarketStore>();
-    assert!(m.consign_owned(from, Account::Group(0), 6));
-    sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn += 1;
-    system.execute(sim.context_mut()).unwrap();
-    assert_eq!(sim.world().get::<ContractTable>().undelivered, [0]);
-    assert_eq!(
-        sim.world()
-            .get::<MarketStore>()
-            .owned_by(to, Account::Group(1)),
-        8
-    );
-    assert_eq!(&sim.world().get::<GroupTable>().cash[..2], &[86, 0]);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----

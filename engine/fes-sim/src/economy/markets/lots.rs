@@ -46,6 +46,7 @@ pub(crate) fn lot_owner_currency(
 }
 
 mod basis;
+mod intake;
 mod pledges;
 mod reservations;
 mod succession;
@@ -160,6 +161,7 @@ struct CellLots {
 pub struct LotBook {
     cells: BTreeMap<usize, CellLots>,
     custody: BTreeMap<usize, CellCustody>,
+    pending_intake: intake::PendingIntake,
     // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
     foreign_sales: BTreeSet<(usize, Account)>,
     next_sequence: u64,
@@ -666,11 +668,6 @@ impl LotBook {
         !self.custody.is_empty()
     }
 
-    pub fn consign_room(&self, cell: usize) -> i32 {
-        let sequence_room = (u64::MAX - self.next_sequence).min(i32::MAX as u64) as i32;
-        sequence_room.min(i32::MAX - self.physical_units(cell))
-    }
-
     pub(crate) fn agency_room(&self, cell: usize) -> i32 {
         if i32::try_from(self.next_sequence).is_err() {
             return 0;
@@ -915,6 +912,7 @@ impl LotBook {
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
+        debug_assert!(self.pending_intake.is_empty());
         w.write_u64(self.next_sequence).unwrap();
         w.write_u32(self.cells.len() as u32).unwrap();
         for (&cell, lots) in &self.cells {
@@ -972,6 +970,7 @@ impl LotBook {
         let mut book = Self {
             cells,
             custody,
+            pending_intake: Default::default(),
             foreign_sales: BTreeSet::new(),
             next_sequence,
             reservations: BTreeMap::new(),

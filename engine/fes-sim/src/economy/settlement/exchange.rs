@@ -74,6 +74,23 @@ impl ExchangeBudget {
             .unwrap_or(self.free[pair.1 as usize])
     }
 
+    /// Read the shared allowance without opening or detaching the turn's budget.
+    pub(crate) fn available_in_world(world: &crate::WorldState, pair: CurrencyPair) -> i64 {
+        let turn = world.get::<crate::SimClock>().turn;
+        if let Some((opened, budget)) = &world.exchange_budget {
+            if *opened == turn {
+                return budget.available(pair);
+            }
+        }
+        if pair.0 == pair.1 {
+            return i64::MAX;
+        }
+        Account::InternationalReserve(pair.1)
+            .spendable(world)
+            .unwrap_or(0)
+            .max(0)
+    }
+
     /// Largest principal whose rounded gross conversion fits the pair's remaining budget.
     pub(crate) fn source_limit(&self, pair: CurrencyPair, rate: Fx) -> i64 {
         if pair.0 == pair.1 {
@@ -162,6 +179,51 @@ impl ExchangeBudget {
         payment: ExchangePayment,
     ) -> Option<ExchangeFill> {
         let fill = self.quote_payment(ledger, payment)?;
+        self.post_fill(ledger, payment, &fill);
+        Some(fill)
+    }
+
+    /// Check exact principals rounded independently from a common contract denomination.
+    /// The same destination reserve and live balance limits apply as for a source quote.
+    pub(crate) fn exact_fill_fits(
+        payment: ExchangePayment,
+        fill: &ExchangeFill,
+        funds: i64,
+        available: i64,
+        mut balance: impl FnMut(Account) -> Option<i64>,
+    ) -> bool {
+        let (from, to) = payment.pair;
+        let debit = if payment.fee_payer == FeePayer::Payer {
+            fill.source.checked_add(fill.fee)
+        } else {
+            Some(fill.source)
+        };
+        let Some(debit) = debit else {
+            return false;
+        };
+        if payment.payer == payment.payee
+            || debit > funds
+            || balance(payment.payee)
+                .is_none_or(|cash| cash.checked_add(fill.destination).is_none())
+        {
+            return false;
+        }
+        if from == to {
+            return fill.source == fill.destination;
+        }
+        let source_room = balance(Account::InternationalReserve(from))
+            .is_some_and(|cash| cash.checked_add(debit).is_some());
+        let destination_funds = balance(Account::InternationalReserve(to)).unwrap_or(0);
+        source_room && fill.destination <= available.min(destination_funds)
+    }
+
+    /// Post an exact preflighted fill through the same principal and fee legs.
+    pub(crate) fn post_fill<L: ExchangeLedger>(
+        &mut self,
+        ledger: &mut L,
+        payment: ExchangePayment,
+        fill: &ExchangeFill,
+    ) {
         let (from, to) = payment.pair;
         let post = |ledger: &mut L, payer, payee, amount, kind| {
             if amount > 0 {
@@ -183,7 +245,7 @@ impl ExchangeBudget {
                 fill.source,
                 payment.kind,
             );
-            return Some(fill);
+            return;
         }
 
         let origin = Account::InternationalReserve(from);
@@ -207,7 +269,6 @@ impl ExchangeBudget {
         post(ledger, owner, reserve, fill.fee, TransferKind::FxFee);
 
         self.use_capacity(payment.pair, fill.destination);
-        Some(fill)
     }
 
     /// Deduct a preflighted fill. Market price previews call this only on a budget copy.

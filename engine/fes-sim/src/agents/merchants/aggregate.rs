@@ -68,12 +68,12 @@ impl Pool {
         self.carriers.resize_with(nodes, Vec::new);
         let agents = ctx.world.get::<AgentTable>();
         let contracts = ctx.world.get::<ContractTable>();
-        let employment = &contracts.intermediation.employment;
         let commitments =
             aggregate_commitments(contracts, &ctx.world.get::<MarketStore>().good_weight);
         let detail = &ctx.services.get::<LodState>().detail;
         let detailed = |n: i32| detail[n as usize] == SimDetail::Detailed as u8;
         let max_weight = &ctx.services.database.config.merchant_max_weight;
+        let reserved = reserved_rows(ctx);
         for a in 0..agents.count() {
             let n = agents.node[a];
             if detailed(n)
@@ -81,7 +81,7 @@ impl Pool {
                 || agents.destination[a] >= 0
                 || agents.mode[a] != MODE_AUTOMATED
                 || contracts.custody.pending_rows.contains_key(&(a as i32))
-                || employment.contains_key(&(a as i32))
+                || reserved.contains(&(a as i32))
             {
                 continue;
             }
@@ -134,6 +134,14 @@ pub struct FlowInputs<'a> {
     pub coin_rate: &'a [i64],
     pub route_cost: &'a [i64],
     pub route_expected_loss: &'a [i64],
+}
+
+fn reserved_rows(ctx: &SimContext) -> std::collections::BTreeSet<i32> {
+    let mut reserved = super::state::reserved_rows(&ctx.world, ctx.turn());
+    let company = crate::agents::contract_system::company_job_bookings(ctx);
+    reserved.extend(company.aggregate);
+    reserved.extend(company.detailed.into_keys().map(|row| row as i32));
+    reserved
 }
 
 /// C# `RunAggregate` after `PoolIdleGroups`: the flow job, with the international reserves.

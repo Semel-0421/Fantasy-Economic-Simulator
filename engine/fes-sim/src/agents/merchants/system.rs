@@ -143,7 +143,15 @@ impl MerchantSystem {
         refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
         self.caches.refresh_insurers(ctx);
         self.prepare_wholesale_bids(ctx);
+        let company = crate::agents::contract_system::company_job_bookings(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
+        state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
+            &ctx.world,
+            ctx.services.database.config.contract_deposit_share,
+        );
+        state.booked_rows = super::state::booked_rows(&ctx.world, ctx.turn());
+        state.booked_rows.extend(company.detailed);
+        state.company_returns = company.returning;
         let rules = job_rules(ctx);
         {
             let statics = self.statics.as_ref().expect("statics");
@@ -158,7 +166,9 @@ impl MerchantSystem {
             }
             .execute();
         }
+        let arrivals = std::mem::take(&mut state.supply_arrivals);
         state.restore(&mut ctx.world);
+        crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals);
         let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
         bankrupt.extend_from_slice(&self.scratch.insolvent);
         bankrupt.sort_unstable();

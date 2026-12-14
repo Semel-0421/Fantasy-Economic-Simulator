@@ -37,7 +37,9 @@ impl DetailedJob<'_> {
         id: i32,
     ) -> Option<(LossCause, i32)> {
         let terms = &self.s.carriage_terms[&id];
-        if self.own_agency(id)
+        // V25: a supply leg never orders a V15 replacement.
+        if self.own_leg(id)
+            || self.s.supply_legs.contains_key(&id)
             || terms.replacement.is_some()
             || self.r.turn < terms.deadline_turn
             || self.original_held(id) > 0
@@ -170,7 +172,9 @@ impl DetailedJob<'_> {
             return false;
         }
         let terms = &self.s.carriage_terms[&id];
-        self.own_agency(id)
+        // R-43: a supply leg closes once nothing is held; raid losses stay due under supply.
+        self.own_leg(id)
+            || self.s.supply_legs.contains_key(&id)
             || self.s.carriage_agencies.contains_key(&id)
                 && self.required_fault_replacement(id) == 0
             || terms.replacement.is_some()
@@ -192,7 +196,7 @@ impl DetailedJob<'_> {
     }
 
     fn pay_carriage_liability(&mut self, id: i32) -> bool {
-        if self.own_agency(id) {
+        if self.own_leg(id) {
             return true;
         }
         let terms = &self.s.carriage_terms[&id];

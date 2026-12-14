@@ -276,7 +276,7 @@ fn stage(
     id
 }
 
-fn signed_terms(
+pub(super) fn signed_terms(
     order: &DetailedOrder,
     signing: &Signing,
     id: i32,
@@ -328,12 +328,12 @@ fn fund(ctx: &mut SimContext, order: &DetailedOrder, id: i32) {
     }
 }
 
-struct Signing {
-    source: i32,
-    principal_node: i32,
-    currency: i32,
-    deadline: i32,
-    replacement_deadline: i32,
+pub(super) struct Signing {
+    pub(super) source: i32,
+    pub(super) principal_node: i32,
+    pub(super) currency: i32,
+    pub(super) deadline: i32,
+    pub(super) replacement_deadline: i32,
 }
 
 fn preflight(
@@ -427,7 +427,12 @@ fn preflight(
     })
 }
 
-fn carriage_weeks(ctx: &SimContext, source: i32, destination: i32, aggregate: bool) -> Option<i32> {
+pub(super) fn carriage_weeks(
+    ctx: &SimContext,
+    source: i32,
+    destination: i32,
+    aggregate: bool,
+) -> Option<i32> {
     let roads = ctx.services.get::<RoadDistances>();
     if aggregate {
         return AggregateRoute::between(
@@ -441,7 +446,7 @@ fn carriage_weeks(ctx: &SimContext, source: i32, destination: i32, aggregate: bo
     roads.turns(source, destination).filter(|&weeks| weeks > 0)
 }
 
-fn carrier_source(
+pub(super) fn carrier_source(
     ctx: &SimContext,
     row: i32,
     carrier: i32,
@@ -485,7 +490,7 @@ fn carrier_source(
     Ok(source)
 }
 
-fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
+pub(super) fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
     let world = &ctx.world;
     let agents = world.get::<AgentTable>();
     let markets = world.get::<MarketStore>();
@@ -724,7 +729,7 @@ pub(crate) fn holder_node(world: &WorldState, holder: i32) -> Option<i32> {
         .copied()
 }
 
-fn invalid(message: &str) -> SimError {
+pub(super) fn invalid(message: &str) -> SimError {
     SimError::Invalid(message.into())
 }
 

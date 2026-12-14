@@ -12,16 +12,17 @@
 
 ## Global Constraints
 
-- Base: the commit at which Plan 3 is finished and merged. Task 0 fixes that commit. Nothing in this plan starts before it.
+- **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
+- Base: the commit at which Plan 3 step 14 is accepted on `codex/plan3-impl` (user decision U4-1). Task 0 fixes that commit. Nothing in this plan starts before it.
 - Plan 3's rules do not change. Use its node-currency lookup and currency-pair exchange budget; do not read the continent directly in new code.
 - Permille arithmetic: `p_permille × x` in this plan means x × p / 1000, multiplied first, rounded down, in i64. A weekly amount from a yearly permille divides last: x × p / (1000 × 52).
 - Only minting creates coins (DEC-061). Every payment goes through `stats::transfer` or the buffered variants; a write-off is a journal accrual that names the creditor, never a coin movement.
-- Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 12. Tests that compare built sections with the old `start.save` bytes (`tests/agents_finance.rs`, `tests/build.rs`) are updated in the task that changes those bytes, and the report says which.
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Tests that compare built sections with the old `start.save` bytes (`tests/agents_finance.rs`, `tests/build.rs`) are updated in the task that changes those bytes, and the report says which.
 - Behaviour changes start from a failing focused test (agent rule 15).
-- After each engine task, run the bench (agent rule 16) and report average and worst. The 1 s budget is abolished; the figures are reported, not gated.
+- The bench (agent rule 16) is run for the packages the execution file marks and at its milestones. The 1 s budget is abolished; the figures are reported, not gated.
 - Config values marked [Draft] are the Planner's placeholders. They may be tuned only in Task 12, with the user's approval.
-- One commit per task, by path (`git commit -- <paths>`), with the co-author trailer. Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output. No push without Copilot's gate and the user's yes.
 - Reports: `.superpowers/sdd/plan4a/task-N-report.md`.
 - Builders and models: as the user set for Plan 3 (Codex integrates; Claude takes a parallel piece where a task says "may split"). A question for the user goes to the Planner first.
 
@@ -121,6 +122,8 @@ Config keys (in `fes-data` defaults and both `config.csv` files):
 
 ### Task 0: Fix the base and record the baseline
 
+> **[User 12-14]** Package A1, with Task 1. Steps 3 and 5 are done on `claude/plan4a-prep`. Step 4 runs the report and the package gate only: Plan 3's final gate on the same commit is the baseline failure list.
+
 **Goal:** Know the exact commit this plan starts from and what the economy and the test suite look like there, so that every later change is measured against it and no old failure is counted as new. Done when the base commit, the baseline failure list and the baseline report are written down.
 
 **Files:**
@@ -176,6 +179,8 @@ Spec: 5.1, F2, D1, D2, D5, O5, E1, E4.
 - [ ] **Step 9:** Commit.
 
 ### Task 2: Private banks exist: founding, capital, branches, demand deposits
+
+> **[User 12-14]** Package A2 builds Tasks 2 and 3 as one commit and ends with the skeleton of the execution file, section 6.
 
 **Goal:** Put two competing private banks into every nation and give the player a safe place for coins from the first week. Done when each nation has a postal bank and a trade bank with start capital and a branch in every city, and a demand deposit can be put in and taken out in full at any time without being lent.
 
@@ -292,6 +297,8 @@ PlayerCommand::RepayLoan { lender: i32, amount: i64 }
 - [ ] **Step 5:** Gates, bench, report (include `finance_report` beside the baseline). Commit.
 
 ### Task 4: Margin credit, bill discounting and price cover move to the private banks
+
+> **[User 12-14]** Split between two packages: bills and price cover go to package A3 with Tasks 5 and 6; margin credit goes to package A4 with Tasks 7, 8 and 9.
 
 **Goal:** Stop the state's wallet from acting as a commercial bank. Done when household margin credit, bill discounting and price cover are done by the private banks from their own capital and the national bank does none of them.
 
@@ -450,7 +457,7 @@ PlayerCommand::OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
 #[test] fn depositors_bear_the_loss_pro_rata()                      // principals 600 and 400, loss 100 → 540 and 360
 #[test] fn term_loss_remainder_goes_to_largest_holder()             // principals 3,2,2, loss 1 → 2,2,2 ... and loss 7 over 3,2,2 → 0,0,0
 #[test] fn unresolved_loan_keeps_the_bucket_open_for_that_claim_only()
-#[test] fn bank_never_owes_more_than_the_coins_received()           // 30 years, 3 seeds: assert_full_reserve each turn
+#[test] fn bank_never_owes_more_than_the_coins_received()           // 30 years, 3 seeds: assert_full_reserve each turn   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
 #[test] fn there_is_no_early_withdrawal()                           // no PlayerCommand variant withdraws a term deposit
 #[test] fn households_and_groups_pick_the_higher_advertised_rate()
 ```
@@ -493,6 +500,8 @@ pub fn sell_for_liquidity(world: &mut WorldState, bank: i32); // only when cash 
 
 ### Task 9: Public funds
 
+> **[User 12-14]** Spec P3b: the funds take up new shares. A fund's shares are `ShareTable` rows with holder `fund_holder(bank)`, a new holder id beside `households_holder(nation)`; its bank shares are `BankShareTable` rows with the same holder; its venture shares are rows of `FundVentureShares { fund, venture, shares }` ("agents.fund_venture_shares", v1), and `household_shares` of a venture is the count outstanding less the player's and the funds'. `unit_value` counts all three (venture shares at `venture_price`). Dividends, payouts and residuals on them go to `BankFund`. Tasks 10 and 10A issue into these rows.
+
 **Goal:** Gather household investors into funds, so that savings reach shares and bonds through one door and at the holder's own risk. Done when households' new buying goes through the funds, a unit is worth the fund's assets over the units outstanding, a redemption pays only what comes in, and the bank earns its fee and nothing else.
 
 Spec: P1–P6, P3a.
@@ -523,7 +532,7 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
-#[test] fn households_buy_no_security_directly_after_4a()     // 104 turns: no new BondTable row with a household holder, no growth of households' ShareTable rows
+#[test] fn households_buy_no_security_directly_after_4a()     // 104 turns: no new BondTable row with a household holder, no growth of households' ShareTable rows but by an I2a sale or a short sale to them; a paid issue adds rows to the funds only
 #[test] fn existing_direct_holdings_stay()
 #[test] fn units_are_bought_at_the_value_before_the_weeks_trades()
 #[test] fn redemption_pays_only_coins_the_fund_has()          // fund coins 10, redemption worth 50 → pays 10, 40 worth of units remain
@@ -535,6 +544,8 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
 ### Task 10: Shares, dividends, control and recapitalisation
+
+> **[User 12-14]** Package A5 builds Tasks 10 and 10A as one commit, after package A4. New shares are taken up by the funds (spec P3b).
 
 **Goal:** Make a bank something the player can own, profit from and steer, and settle what happens to a bank that falls under its capital floor. Done when shares trade with the nation's households, dividends are paid by share, a holder of more than half the shares sets the policy within bounds (never at the postal bank), the share count changes only by a paid issue, a bonus issue, a consolidation or a cancellation, each with its own event, and a bank under its floor is dealt with by the rules of spec 6.9.
 
@@ -551,7 +562,7 @@ Spec: O1–O9, 5.2 (holders, book capital), B1, B2, N7, N8, G7.
 ```rust
 // PrivateBanks gains: pub shares_outstanding: Vec<i64>   // per group id of a bank, else 0; `bank.shares` at founding
 pub const HOLDER_TREASURY: i32 = i32::MIN + 1;
-pub struct BankShareTable { bank: Vec<i32>, holder: Vec<i32>, count: Vec<i64> }   // holders: PLAYER_HOLDER, households_holder(nation), HOLDER_TREASURY; "agents.bank_shares", v1
+pub struct BankShareTable { bank: Vec<i32>, holder: Vec<i32>, count: Vec<i64> }   // holders: PLAYER_HOLDER, households_holder(nation), fund_holder(bank), HOLDER_TREASURY; "agents.bank_shares", v1
 pub fn book_capital(world: &WorldState, bank: i32) -> i64;
 //   cash + BankGuarantee + capital_part of loans, bills and margin debt + bonds at remaining face + shares at share_price (no premium)
 pub fn fundamental_price(world: &WorldState, bank: i32) -> Fx;   // max(book_capital, 0) / shares_outstanding
@@ -592,7 +603,7 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 #[test] fn player_controls_the_trade_bank_with_more_than_half()                 // 5,000 of 10,000: no; 5,001: yes
 #[test] fn player_cannot_hold_more_than_half_of_the_postal_shares()
 #[test] fn policy_outside_bounds_is_refused()
-#[test] fn sale_is_filled_only_by_households_idle_money()
+#[test] fn sale_is_filled_only_by_households_idle_money()                       // the player's sale at a branch; a paid issue of the bank is filled by the funds (spec P3b)
 #[test] fn treasury_dividend_goes_to_the_wallet()
 #[test] fn dividend_never_takes_cash_under_the_liquidity_floor()
 #[test] fn bank_under_floor_stops_new_business_but_serves_customers()   // withdraw, maturity payout and redemption still work
@@ -612,6 +623,8 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
 ### Task 10A: Share counts of facilities and ventures
+
+> **[User 12-14]** Spec P3b: every paid issue (`paid_issue_facility`, `paid_issue_venture`, Task 10's `issue_shares`; not `refill_as_paid_issue`, which goes to the group) and every lapsed right is sold to the funds, the fund with more coins first, each as far as `BankFund` goes, and the shares go to that fund's rows (Task 9). Nothing is added to `households_holder(nation)` by an issue. Where this task says "to the households" for new shares, read the funds.
 
 **Goal:** Give ordinary companies the same share-capital rules as banks, so that raising money, splitting shares and shrinking them are different events with different effects on a holder. Done when a facility's working-cash listing and a venture's capital raising create new shares at the price, bonus issues and consolidations keep every holder's part, facilities buy back and cancel, a facility lost in bankruptcy pays its residual and cancels every share with the short seller's gain recorded beside the holders' loss, filings list every change, and holdings sum to the shares outstanding on every turn.
 
@@ -660,7 +673,7 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan and the player's loans secured on the facility
 pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: the player's part of a paid issue
 // ShareCapital gains: pub rights: Vec<IssueRight>
-pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // weekly: a right past its turn becomes a paid issue to the households
+pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // weekly: a right past its turn becomes a paid issue to the funds
 // command TakeUpRight { issuer_kind: u8, issuer: i32, count: i64 }                   // pays the issuer as the issue does
 // HoldingView gains: pub right: i64, pub right_price: Fx
 // ShortTable gains: pub proceeds: Vec<i64>                                          // K9a: coins the open shares were sold for
@@ -671,7 +684,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 - Every place that divides by or compares with `facility_shares` or `venture_shares` of the config reads `ShareCapital` instead: `share_fundamental`, `venture_fundamental`, `venture_price`, `household_shares`, the dividend in `upkeep.rs`, the payout in `ventures.rs`, the short room in `commands/securities.rs`.
 - The cap on outside holders in `BuyShare`, in the group's own listing in `asset_markets.rs` and in `views.rs` becomes: outside shares at most `facility.max_outside_permille` of the shares outstanding. The group's own listing and buy-back in `asset_markets.rs` move existing shares and change no count.
-- A paid issue issues coins taken / price shares, as `list_shares` does today, at the price before the issue. For a facility they are added to `households_holder(nation)` in `ShareTable`; for a venture `venture_shares` grows and `player_shares` stays.
+- A paid issue issues coins taken / price shares, as `list_shares` does today, at the price before the issue. For a facility they are added to the `fund_holder(bank)` row of the fund that took them in `ShareTable`; for a venture `venture_shares` and that fund's `FundVentureShares` row grow and `player_shares` stays.
 - A bonus issue or a consolidation changes every `ShareTable` row of the facility, the count outstanding (and so the group's own part), `player_shares` of a venture and every `ShortTable` row of the asset. Remainders follow spec K6 and K7. After a consolidation the count outstanding is the sum of the new holdings: an outside holder's remainder is paid by the group, the group's own remainder is dropped.
 - The lent-share limit is `short_max_lent_shares` × shares outstanding / the starting count.
 - `assert_shares_identity` (Task 10) also checks, for each facility, 0 ≤ outside shares − shares sold short ≤ `facility_shares` (a short sale adds the sold shares to the households' row today), and for each venture 0 ≤ `player_shares` ≤ `venture_shares`.
@@ -680,7 +693,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - Dividends: `pay_holders` in `upkeep.rs` takes the dividend on shares sold short from the short seller's deposit and not from the facility's owner (spec K7).
 - Price (spec K3a): `share_fundamental` is (`asking_price` − `facility_debt`) over the shares outstanding, at least 1. `asking_price` keeps its value for buying a facility and for the auction.
 - First refusal (spec K4a): `paid_issue_facility`, `paid_issue_venture` and Task 10's `issue_shares` first set aside new shares × the player's shares / shares outstanding, rounded down, as an `IssueRight` at the issue price that lapses at the end of the next turn, and sell the rest. `TakeUpRight` takes up to `count`, as far as the player's money goes. A right is not a share: it is in no holding and no identity until taken up.
-- Task 10's `issue_dilutes_but_keeps_the_players_shares` changes here: on the issue turn 11,760 outstanding and a right of 240 beside the player's 1,200; after the right lapses and is sold to the households, 1,200 of 12,000.
+- Task 10's `issue_dilutes_but_keeps_the_players_shares` changes here: on the issue turn 11,760 outstanding and a right of 240 beside the player's 1,200; after the right lapses and is sold to the funds, 1,200 of 12,000.
 - Short proceeds (spec K9a): `SellShort` adds the coins received to `proceeds`; `shorts::buy_back` takes them off in proportion to the shares bought back; a bonus issue or a consolidation leaves them.
 - `disclosure_eligibility` also holds a group for four quarters after a write-off of one of its facilities' shares.
 - A world built before this task gets the starting counts and the reference prices of K3 when the section is first created.
@@ -712,7 +725,8 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 #[test] fn dividend_on_shares_sold_short_is_paid_by_the_short_seller()
 #[test] fn share_price_takes_the_facilitys_loans_off()                    // asking price 10,000, loan 4,000, 100 shares: 60; a loan above the asking price: 1
 #[test] fn player_may_take_up_their_part_of_a_paid_issue()                // holds 20 of 100; an issue of 10: a right of 2 at the issue price, 8 sold at once
-#[test] fn right_not_taken_up_goes_to_the_households_next_week()
+#[test] fn right_not_taken_up_goes_to_the_funds_next_week()
+#[test] fn paid_issue_adds_nothing_to_the_households_row()                 // facility, venture and bank: the new shares are in the funds' rows
 #[test] fn bank_paid_issue_gives_the_player_a_right()                     // holds 1,200 of 10,000; an issue of 2,000: a right of 240
 #[test] fn short_record_gives_the_realised_gain()                         // 10 sold for 950, closed for 120: short_realised 830
 #[test] fn uncollected_margin_debt_is_written_off_against_the_lender()
@@ -726,6 +740,8 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
 ### Task 11: Views and statistics
+
+> **[User 12-14]** Package A6, with Task 12 Steps 1 to 3 and 5. It also carries the view to the web (UI plan Task 1); the struct and a hand-written sample exist from the skeleton of package A2.
 
 **Goal:** Make everything the banks do visible to the player's screens, to the statistics office and to the measurement report. Done when one view carries every figure the bank screens show, its totals match the accounts, and each nation's series is the sum of its lenders.
 
@@ -810,6 +826,8 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // the context typ
 The web screens for the new commands are a separate plan (`2026-12-13-finance-ui.md`), because the layout is the user's to decide (spec section 10). This task still keeps the web type test passing: update `web/src/sim/types.ts` and `engine/fes-sim/tests/web_fixtures.rs` for every command and event 4a adds or changes, and run `npm test` in `web/`. The web schema of `PrivateBanksView` and its wasm view name belong to Task 1 of the UI plan.
 
 ### Task 12: Measurement, tuning, fixtures, documents
+
+> **[User 12-14]** Part of package A6. Steps 4, 6 and 7 are done once, at milestone M2, for 4a, 4b and 4m together.
 
 **Goal:** Prove that 4a holds over long runs and give the user the numbers the [Draft] values need. Done when the long test keeps full reserve and coin conservation on every turn, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 

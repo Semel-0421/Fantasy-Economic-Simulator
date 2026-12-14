@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- Base: the commit at which Plan 4b is finished. Task 0 fixes it. Plan 4c starts from this plan's last commit.
+- **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
+- Base: the commit at which 4b's packages are done, on the same branch (lane B of the execution file). Plan 4c starts from milestone M2, where this lane and Plan 4a are merged.
 - Only the yearly mint creates coins (DEC-061). Every payment here is a journal transfer between existing accounts; coin conservation holds every turn.
 - A continent's coin supply never passes its path target (4b K4). More metal lowers the price of metal, never the limit.
 - Metal appears only as the output of a mine or a transmutation works. It leaves only as a recipe's input, in the loss of melting, by being struck, or by a loss the engine already has for goods (Task 0 lists them). The metal identity of spec Y4 holds for every nation and metal at every new year, the physical balance of spec Y5 for every metal. Each batch of a smith and each melt loses zero or more, checked batch by batch before any sum.
@@ -28,12 +29,12 @@
 - A sale of a sovereign lot is paid where it is consumed: every route that buys one pays the seller in the same system call (the households' route consumes in `pricing/reprice.rs` and pays in `settle_spending`, which the pricing system calls before it returns). Only the booking of title in `Coinage` comes later: `LotBook::consume` writes a row to a queue and `settle_sovereign_sales` books each row once. The queue lives within a turn: it is emptied at the end of the Markets phase, before every function that moves bullion or an offer, and as the last system of the Cleanup phase. So it is empty between turns. It is part of the lot book and is written with the market section, because the world is hashed and its sections are read after every system when a turn is recorded step by step (`replay.rs` 130–134); a record, a replay and a preview so carry the rows with the lots they belong to. A save file holds none: `Simulation::load` refuses a file with a row in the queue.
 - The households' demand for raw metal, jewellery and plate is not changed; only what happens to what they bought.
 - Data changes are only the rows named in Tasks 2, 4 and 5.
-- Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 7. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
-- Behaviour changes start from a failing focused test (agent rule 15). Bench after each engine task (agent rule 16), reported, not gated.
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
+- Behaviour changes start from a failing focused test (agent rule 15). The bench is run where the execution file says, reported, not gated.
 - Every config value and recipe number below is [Draft]: it changes only in Task 7, with the user's approval.
 - Do not touch `Assets/`, `Packages/`, `ProjectSettings/`.
-- One commit per task, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
 - Reports: `.superpowers/sdd/plan4m/task-N-report.md`. A question for the user goes to the Planner first.
 
 ## Review Focus
@@ -164,6 +165,8 @@ pub fn stage_output(sim: &mut Simulation, facility: usize, week: i32, outputs: &
 ---
 
 ### Task 0: Fix the base and record the baseline
+
+> **[User 12-14]** Package B2, with Tasks 1, 3 and 3A. Steps 2 to 4 are read when package B1 is done; `metals_report` is written and run once as the package's first step, and the suite is not run.
 
 **Goal:** Know the exact commit this plan starts from, check the seams it builds on, and record how metal and pieces move today. Done when the base commit, the checked seams, the site counts and the baseline tables are written down.
 
@@ -301,6 +304,8 @@ fn q(quota: i64, capacity: i64, price: i64) -> i64 { step_quota(quota, capacity,
 
 ### Task 2: Added veins
 
+> **[User 12-14]** Package B3, with Tasks 4 and 5: every data row of this plan is changed in one package.
+
 **Goal:** Give every continent some metal of its own, so that none depends wholly on trade. Done when each continent of the full-scale map has at least two sites of solith and two of argen, and the free map has what the user approved for it, on nodes the user approved.
 
 Spec: G1.
@@ -325,6 +330,8 @@ Spec: G1.
 - [ ] **Step 5:** Run; fail. Change the data. Gates and bench; `metals_report` in the report, with units dug per continent before and after. Commit.
 
 ### Task 3: Pre-emption and the mint's purchases
+
+> **[User 12-14]** Package B2 builds Tasks 0, 1, 3 and 3A as one commit.
 
 **Goal:** Bring the metal of the mines into the nations' bullion: the crown takes first at a fixed price, and a mint that is short buys on the market. Done when a nation under its bullion target takes its mines' metal at the pre-emption price before it is stored or sold, a nation without mines buys on its capital's market up to its bid, a nation at its target buys only cheap metal from its excess, every grade is paid and booked by its fine content, and the metal identity holds with all of it.
 
@@ -426,8 +433,8 @@ pub struct MintBidSystem;   // weekly, before the state's ordinary spending
 #[test] fn cost_stays_with_a_fraction()                        // 3 low solith bought at 48 each: bullion 1, carry 800, cost 144; 1 unit struck: 80 of cost leaves, 64 stays, mint_gain 20
 #[test] fn start_bullion_shows_no_gain()                       // year 1 with defaults and purchases off: mint_gain == 0 for every nation
 #[test] fn payments_match_the_journal()                        // per nation and year: spent_on_metal == Σ journal transfers of kind MetalPurchase out of its wallet
-#[test] fn metal_identity_holds_with_purchases()               // 30 years, seeds 1..=3: assert_metal_identity each new year
-#[test] fn supply_stays_on_or_under_the_path_with_mines()      // 30 years, seeds 1..=3: 4b's assert_on_or_under_path each turn
+#[test] fn metal_identity_holds_with_purchases()               // 30 years, seeds 1..=3: assert_metal_identity each new year   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
+#[test] fn supply_stays_on_or_under_the_path_with_mines()      // 30 years, seeds 1..=3: 4b's assert_on_or_under_path each turn   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
 #[test] fn metal_purchases_conserve_coins_and_are_saved()      // assert_conserved each turn for 5 years; assert_saved_and_loaded
 ```
 
@@ -499,7 +506,7 @@ pub fn nation_sale_paid(world: &mut WorldState, nation: usize, coins: i64);
 #[test] fn sovereign_lots_are_saved_and_loaded()               // saved between turns before the fill, after a partial fill and after the withdrawal: each resumed run equals the unbroken one in lots, bullion, offered, sold, cost, carry, wallet, sale_proceeds and journal; a turn in which a Finance purchase (the mint buying a noble's lot) consumed a lot after the Markets phase still ends with an empty queue, and so does one with the player's order, which runs before Markets; a save file with a row in the queue is refused; a save whose `offered` differs from the nation's raw-metal lots is refused
 #[test] fn step_records_and_previews_carry_the_queue()          // a turn recorded step by step in which a household buys 6 of 10 offered: the record after the pricing system holds lots 4 and 6 queued units and its hash is taken without a panic; replayed step by step, with the pricing system run and with its sections loaded instead, the turn ends with offered 4, sold 6 and an empty queue; a preview in which the player buys a sovereign lot leaves lots, queue, offered and sold as they were, on the cloning path and on the reloading path. No hash is compared with a stored one. The test is local to the crate and reads the fields before the resync, with the drain step run in both variants, so a missing drain shows as sold 0 and is not covered by the recorded section. In the same record a domestic sovereign unit beside a foreign merchant's unit gives a closed local count of 0 before the reload and after it, before the next turn
 #[test] fn metal_identity_holds_with_offers()                  // assert_metal_identity (Y4) after each step of the tests above, and the nation's raw-metal lots counted directly: lots + queued units == offered. `fine_outside_coins` does not exist yet; Task 4 checks it against offers
-#[test] fn nothing_is_offered_in_this_plan()                   // 30 years unscripted: offered == 0 and sold == 0 for every nation
+#[test] fn nothing_is_offered_in_this_plan()                   // 30 years unscripted: offered == 0 and sold == 0 for every nation   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
 ```
 
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report. Commit.
@@ -655,6 +662,8 @@ Spec: A1, A2.
 
 ### Task 6: Statistics and views
 
+> **[User 12-14]** Package B4, with 4b Task 4 and Task 7.
+
 **Goal:** Show where the metal goes: to the statistics office and to the screens. Done when one view carries every figure of spec section 6 and matches the state.
 
 Spec: 6.
@@ -692,6 +701,8 @@ pub struct WorldMetal { pub metal: u8, pub start: i64, pub outside_coins: i64, p
 - [ ] **Step 2–4:** Fail, implement, gates, report. Commit.
 
 ### Task 7: Measurement, tuning, fixtures, documents
+
+> **[User 12-14]** Part of package B4. `metals_long.rs` is not created: its assertions are in `tests/money_long.rs`, and the two scripted cases of Step 1 go to `tests/metals_purchases.rs` and `tests/metals_treasure.rs`. The measurement and the user gate cover 4b as well. Steps 4, 6 and 7 are milestone M2.
 
 **Goal:** Prove that the metal economy holds for 30 years and give the user the numbers the [Draft] values need. Done when the long test and the two scripted cases pass, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 

@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- Base: the commit at which Plan 4m is finished (4m comes after 4b). Task 0 fixes it. Nothing starts before it.
+- **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
+- Base: milestone M2 of the execution file, where Plans 4a, 4b and 4m are merged. Task 0 fixes it. Nothing starts before it.
 - Only the mint creates coins (DEC-061). Extra pieces of a remint are `transfer(world, Account::Genesis, Account::BankReserve(nation), extra, TransferKind::Mint)`. Recoinage and hoard moves create none.
 - Arithmetic: credibility, fiscal credit, scores, debt ratios, quality, trust, premiums and coin values are whole permille (`i64`, 1000 = 1.0) in state and in `credibility_math.rs`. A formula multiplies in `i128` and divides once, rounding down unless it says otherwise. They become `Fx` only in the views and where a price or a rate is multiplied, with no floor taken afterwards. The ratios written as 0.9 or 0.945 in test comments are 900 and 945 in code. An amount of coins (a hoard's value, a fee, a payout, an accrual) is computed in integers and only then shown: an `Fx` made for a view is never fed back into a formula (`Fx::from_permille(900)` times 1000 floors to 899).
 - Bullion a nation has on offer (4m `Coinage::offered`) is not bullion: the mint, the recoinage and every `metal_for` call read `bullion` only.
@@ -27,11 +28,11 @@
 - No rule takes coins out of a wallet without a journal transfer its owner's rule asked for; a recoinage changes no wallet.
 - State bond rules change only by spec T1 (targets and limits on the path target) and X3 (a sale for the emergency bill). The shipped `credit.state_debt_permille` (300) is not changed.
 - No lobby or command on debasement or recoinage.
-- Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 7. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
-- Behaviour changes start from a failing focused test (agent rule 15). Bench after each engine task (agent rule 16), reported, not gated.
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
+- Behaviour changes start from a failing focused test (agent rule 15). The bench is run where the execution file says, reported, not gated.
 - Every config value below is [Draft]: it changes only in Task 7, with the user's approval.
-- One commit per task, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
 - Reports: `.superpowers/sdd/plan4c/task-N-report.md`. A question for the user goes to the Planner first.
 
 ## Review Focus
@@ -137,6 +138,8 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 ---
 
 ### Task 0: Fix the base and record the baseline
+
+> **[User 12-14]** Package C1, with Tasks 1 and 2. Step 3 extends the example but runs nothing: the report run of milestone M2, on the merged tree, is the baseline.
 
 **Goal:** Know the exact commit this plan starts from and how each nation's money and budget stand there. Done when the base commit, the baseline failure list and the baseline report (with zero columns for what 4c adds) are written down.
 
@@ -282,6 +285,8 @@ pub fn update_rates(state: &mut CurrencyState, trust: &[i64]);          // effec
 
 ### Task 2A: Emergency spending
 
+> **[User 12-14]** Package C2 builds Tasks 2A and 3 as one commit.
+
 **Goal:** Create real fiscal need, so that debasement has a cause: wars and disasters whose bills the state must pay. Done when an emergency starts by chance and lasts its years, and each week's bill is paid from excess, then from bonds, then from the wallet, with the rest dropped and recorded, while the nation offers metal ahead of each bill and what it sells reaches the wallet as plain money.
 
 Spec: X1–X6, X3a.
@@ -423,6 +428,8 @@ pub fn press_nation(sim: &mut Simulation, nation: usize);     // test set-up for
 
 ### Task 4: Hoarding
 
+> **[User 12-14]** Package C3 builds Tasks 4 and 5 as one commit.
+
 **Goal:** Let households and the player keep good coin out of circulation when money turns bad, and make that a trade with a price. Done when hoards sit in their own accounts (counted in coin conservation, left out of the money total), households hoard before they save, and the player buys and sells at the trade bank at the year's premium with the fee and the risk mark-up.
 
 Spec: H1–H6. May split: households (Codex) and the player's commands (Claude); `economy/hoards.rs` belongs to the integrator.
@@ -529,6 +536,8 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 
 ### Task 6: Newspapers, statistics and views
 
+> **[User 12-14]** Package C4, with Task 7 Steps 2, 3 and 5. It also carries the `credibility` view to the web (UI plan Task 7, engine part).
+
 **Goal:** Tell the player what is happening to money: news in the month it happens and figures for the screens. Done when each money event makes one article of its own kind that names the nation, and one view carries every figure the money card and the hoard counter show.
 
 Spec: N1, N2, 6.
@@ -592,6 +601,8 @@ pub fn credibility(ctx: ViewContext) -> CredibilityView;   // the context type t
 Web screens are not in this plan; they go into the UI plan shared with 4a and 4b.
 
 ### Task 7: Measurement, tuning, fixtures, documents
+
+> **[User 12-14]** Part of package C4. `credibility_long.rs` is not created: its assertions are in `tests/money_long.rs`. Steps 4, 6 and 7 are milestone M3.
 
 **Goal:** Prove that 4c holds over long runs, show that a sound nation is not punished and a pressed one is, and give the user the numbers the 28 [Draft] values need. Done when the long test and the scripted case pass, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 

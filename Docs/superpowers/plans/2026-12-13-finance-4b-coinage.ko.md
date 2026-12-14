@@ -14,18 +14,19 @@
 
 ## 전역 제약
 
-- 기준: 플랜 4a가 끝난 커밋. 작업 0에서 고정한다. 그 전에는 아무것도 시작하지 않는다.
+- **[사용자 12-14]** 작업 순서, 작업을 묶은 패키지, 관문, 장기 테스트, 빼거나 옮긴 것은 `2026-12-14-plan4-execution.md`(한국어: `.ko.md`)가 정한다. 이 계획의 문장이 그와 다르면 그 파일을 따른다.
+- 기준: 실행 파일의 패키지 A1(4a의 지갑 분리). 4b와 4m은 4a의 나머지와 나란히 한 브랜치에서 만든다. 작업 0에서 커밋을 고정한다.
 - 4b에는 시작 보유 금속 뒤에 금속의 공급원이 없다. 그것은 플랜 4m이다. 주조가 계속되어야 하는 테스트는 설정 단계에서 비축 금속을 정한다. 배포 데이터는 그 때문에 바꾸지 않는다.
 - 주조만이 주화를 만든다(DEC-061): `transfer(world, Account::Genesis, Account::BankReserve(nation), coins, TransferKind::Mint)`.
 - 가격, 장부, 통계는 대륙 단위를 그대로 쓴다. `node_currency`는 바꾸지 않는다.
 - 어떤 규칙, 이벤트, 명령, 반올림도 대륙의 주화 공급량을 경로 목표 위로 올려서는 안 된다.
 - 산술: k, 비축 연수와 그 밖의 모든 비율은 정수 퍼밀(`i64`)이다. 공식은 `i128`로 곱하고 한 번만 나누며 내림한다. `coinage_split.rs`에는 `Fx`를 쓰지 않는다. `Fx::from_permille`은 1/65536 단위로 반올림하고 `Fx::mul_int`는 가장 가까운 값으로 반올림하므로, 그 뒤에 내림을 하면 1이 어긋난다(45,000이 44,997이 된다).
-- 모든 작업의 관문. `engine/`에서 실행한다: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`(알려진 기준선 목록 밖의 진단이 없어야 한다); `cargo test --all-features`(`.superpowers/sdd/plan3/known-baseline-failures.md` 밖의 실패가 없어야 한다); `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- 골든 해시 일치는 관문이 아니다. 기준 기록(fixture)은 작업 5에서만 다시 기록한다. 바이트를 고정한 테스트는 그 바이트를 바꾸는 작업에서 고치며, 보고서에 목록을 적는다.
-- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 엔진 작업마다 벤치(에이전트 규칙 16)를 돌려 보고하되, 관문은 아니다.
+- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트, 장기 테스트, 벤치는 그 파일의 마일스톤에서 돌린다. Clippy와 테스트 실패는 알려진 기준선 목록(`.superpowers/sdd/plan3/known-baseline-failures.md`)에 비추어 판정한다.
+- 골든 해시 일치는 관문이 아니다. 기준 기록(fixture)은 실행 파일의 마일스톤에서만 다시 기록한다. 바이트를 고정한 테스트는 그 바이트를 바꾸는 작업에서 고치며, 보고서에 목록을 적는다.
+- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 벤치는 실행 파일이 정한 곳에서 돌리고, 수치는 보고만 하며 관문으로 쓰지 않는다.
 - [초안]으로 표시한 값은 사용자의 승인을 받아 작업 5에서만 바꾼다.
 - `Assets/`, `Packages/`, `ProjectSettings/`는 건드리지 않는다. C# 패리티는 2026-11-15에 끝났다.
-- 작업마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공저자 트레일러와 함께 커밋한다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공저자 트레일러와 함께 커밋한다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
 - 보고서: `.superpowers/sdd/plan4b/task-N-report.md`. 사용자에게 할 질문은 먼저 기획자에게 보낸다.
 
 ## 검토 초점
@@ -88,6 +89,8 @@ pub const ARGEN: usize = 1;
 
 ### 작업 0: 기준 고정과 기준선 기록
 
+> **[사용자 12-14]** 패키지 B1. 작업 1~3과 함께 한다. 예제는 패키지의 첫 단계로, 주화 코드를 쓰기 전에 쓰고 한 번 돌린다. 전체 테스트는 돌리지 않는다.
+
 **목표:** 이 계획이 시작하는 정확한 커밋과 그 시점의 화폐 증가 방식을 알아 두어, 경로의 효과를 측정할 수 있게 한다. 기준 커밋, 기준선 실패 목록, 기준선 보고서(4b가 더하는 항목의 열은 0으로 둔다)가 기록되면 끝난다.
 
 **파일:**
@@ -102,6 +105,8 @@ pub const ARGEN: usize = 1;
 - [ ] **4단계:** 예제와 빈 헬퍼 모듈을 커밋한다.
 
 ### 작업 1: 국가별 금속, 경로, 주조
+
+> **[사용자 12-14]** 패키지 B1은 작업 0~3을 한 커밋으로 만든다. `mint_rate_multiplier`는 읽기를 멈추는 그 커밋에서 없앤다.
 
 **목표:** 재량에 따른 주조를 고정 경로로 바꾼다. 한 대륙의 주화 공급은 각 국가가 보유한 비축 금속으로 해마다 k만큼만 늘 수 있고 그보다 빠르게는 늘 수 없다. 주조가 연 1회 실행되고, 경로 목표와 비축 금속까지만 찍으며, 새 주화가 주조한 국가의 지갑으로 들어가면 끝난다.
 
@@ -178,8 +183,8 @@ pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, 모든 대�
 #[test] fn every_nation_starts_with_its_bullion_target()                // bullion == start_bullion(bullion_target(시작 공급량, k, 국가 수, 1500‰), 100, 80); start == bullion; received와 struck는 0
 #[test] fn path_starts_at_the_seeded_supply_not_the_config_value()      // 턴 0에서 path_target[c] == coin_supply[c]
 #[test] fn target_steps_by_k_each_year()                                // k 30‰, 시작 T: 1년 뒤 == T + T*30/1000 (내림); 2년째도 그 값에서 같은 식
-#[test] fn supply_never_passes_the_path()                               // 30년, 시드 1..=3: 매 턴 assert_on_or_under_path
-#[test] fn metal_identity_holds_every_year()                            // 30년, 시드 1..=3: 매 새해 start + received − struck == bullion
+#[test] fn supply_never_passes_the_path()                               // 30년, 시드 1..=3: 매 턴 assert_on_or_under_path   // [사용자 12-14] 따로 만들지 않는다. 장기 테스트 파일의 단언으로 넣는다(실행 파일 3절)
+#[test] fn metal_identity_holds_every_year()                            // 30년, 시드 1..=3: 매 새해 start + received − struck == bullion   // [사용자 12-14] 따로 만들지 않는다. 장기 테스트 파일의 단언으로 넣는다(실행 파일 3절)
 #[test] fn new_coins_land_in_the_minting_nations_wallet()               // BankReserve(n)이 NationMinted.coins만큼 오른다; InternationalReserve는 Genesis에서 받지 않는다
 #[test] fn metal_without_room_stays_as_bullion()                        // 기본값으로 1년: 주조 뒤에도 모든 국가가 비축 금속을 가진다
 #[test] fn supply_reaches_the_target_while_bullion_lasts()              // 설정 단계에서 비축 금속을 여유분의 2배로: 주조 뒤 목표 − 공급량 < 국가 수 × 100
@@ -229,7 +234,7 @@ pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/com
 ```rust
 #[test] fn start_supply_is_booked_evenly_to_the_nations()                // 국가 3개, 공급량 S: 행마다 S/3, 행 0은 S % 3을 더 가진다
 #[test] fn nationless_continent_is_booked_to_issuer_minus_one()
-#[test] fn ledger_equals_supply_every_turn()                             // 30년, 시드 1..=3
+#[test] fn ledger_equals_supply_every_turn()                             // 30년, 시드 1..=3   // [사용자 12-14] 따로 만들지 않는다. 장기 테스트 파일의 단언으로 넣는다(실행 파일 3절)
 #[test] fn minted_coins_are_booked_to_their_issuer()                     // 행(issuer n)이 NationMinted.coins만큼 늘어난다
 #[test] fn every_row_has_the_standard_fineness()
 #[test] fn every_coin_is_worth_one_unit()                                // 모든 행에서 coin_value(i, f) == Fx::ONE. 플랜 4c 작업 1이 이 함수를 바꾸고 이 테스트를 다시 쓴다
@@ -265,6 +270,8 @@ pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/com
 
 ### 작업 4: 통계와 뷰
 
+> **[사용자 12-14]** 패키지 B4. 작업 5의 5단계, 4m 작업 6과 7, 그리고 `coinage` 뷰를 웹으로 옮기는 일(UI 계획 작업 6의 엔진 부분)과 함께 한다.
+
 **목표:** 경로, 공급, 각 국가의 금속을 통계국과 화면에 보여 준다. `CoinageView`가 주화 상태와 일치하고 한 대륙의 발행 행을 합하면 공급과 같으면 끝난다.
 
 명세: 6.
@@ -292,6 +299,8 @@ pub struct CoinageView {
 웹 화면은 이 계획에 없다. 4a와 함께 쓰는 UI 계획에 들어간다.
 
 ### 작업 5: 측정, 조정, 기준 기록, 문서
+
+> **[사용자 12-14]** `coinage_long.rs`는 만들지 않는다. 그 단언은 패키지 B1에서 쓰는 `tests/money_long.rs`에 넣는다. 2~4단계와 6~7단계는 4b만 따로 하지 않는다. 5단계는 패키지 B4에서 한다.
 
 **목표:** 30년 동안 공급이 경로 이하에 머무름을 증명하고, 광산을 연결하기 전(플랜 4m)에 경로와 비축 금속이 어떻게 움직이는지 사용자에게 보여 준다. 긴 테스트가 시드 3개에서 통과하고, 측정 보고서가 사용자에게 전달되고, 기준 기록이 다시 만들어지고, 문서가 갱신되면 끝난다.
 

@@ -15,15 +15,16 @@
 ## 전역 제약
 
 - 퍼밀 계산: 이 플랜의 `p_permille × x`는 x × p / 1000을 뜻한다. 먼저 곱하고 내림하며 i64로 계산한다. 연 퍼밀에서 주 단위 금액을 낼 때는 마지막에 나눈다: x × p / (1000 × 52).
-- 기준: 플랜 3이 끝나 병합된 커밋. 작업 0이 그 커밋을 확정한다. 그 전에는 이 계획의 어떤 것도 시작하지 않는다.
+- **[사용자 12-14]** 작업 순서, 작업을 묶은 패키지, 관문, 장기 테스트, 빼거나 옮긴 것은 `2026-12-14-plan4-execution.md`(한국어: `.ko.md`)가 정한다. 이 계획의 문장이 그와 다르면 그 파일을 따른다.
+- 기준: `codex/plan3-impl`에서 플랜 3의 14단계가 승인된 커밋(사용자 결정 U4-1). 작업 0이 그 커밋을 확정한다. 그 전에는 이 계획의 어떤 것도 시작하지 않는다.
 - 플랜 3의 규칙은 바뀌지 않는다. 플랜 3의 노드 통화 조회와 통화쌍 환전 예산을 쓰고, 새 코드에서 대륙을 직접 읽지 않는다.
 - 주화는 발행으로만 생긴다(DEC-061). 모든 지급은 `stats::transfer` 또는 버퍼 변형을 거친다. 대손 처리는 채권자를 명시하는 저널 발생분이며, 주화 이동이 아니다.
-- 모든 작업의 관문은 `engine/`에서 실행한다. `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`(알려진 기준선 목록 외 진단 없음); `cargo test --all-features`(`.superpowers/sdd/plan3/known-baseline-failures.md` 외 실패 없음); `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- 골든 해시 일치는 관문이 아니다. 기준 기록은 작업 12에서만 다시 기록한다. 만든 구간을 옛 `start.save` 바이트와 비교하는 테스트(`tests/agents_finance.rs`, `tests/build.rs`)는 그 바이트를 바꾸는 작업에서 고치고, 보고서에 어느 것인지 적는다.
+- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트, 장기 테스트, 벤치는 그 파일의 마일스톤에서 돌린다. Clippy와 테스트 실패는 알려진 기준선 목록(`.superpowers/sdd/plan3/known-baseline-failures.md`)에 비추어 판정한다.
+- 골든 해시 일치는 관문이 아니다. 기준 기록은 실행 파일의 마일스톤에서만 다시 기록한다. 만든 구간을 옛 `start.save` 바이트와 비교하는 테스트(`tests/agents_finance.rs`, `tests/build.rs`)는 그 바이트를 바꾸는 작업에서 고치고, 보고서에 어느 것인지 적는다.
 - 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15).
-- 엔진 작업마다 벤치(에이전트 규칙 16)를 돌려 평균과 최악값을 보고한다. 1초 예산은 폐지되었다. 수치는 보고만 하고 관문으로 쓰지 않는다.
+- 벤치(에이전트 규칙 16)는 실행 파일이 표시한 패키지와 마일스톤에서 돌린다. 1초 예산은 폐지되었다. 수치는 보고만 하고 관문으로 쓰지 않는다.
 - [초안]으로 표시된 설정값은 기획자의 임시값이다. 사용자의 승인을 받아 작업 12에서만 조정할 수 있다.
-- 작업마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 꼬리말과 함께 커밋한다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 절대 스테이지하지 않는다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 꼬리말과 함께 커밋한다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 절대 스테이지하지 않는다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
 - 보고서: `.superpowers/sdd/plan4a/task-N-report.md`.
 - 구현자와 모델: 사용자가 플랜 3에 정한 대로 한다(Codex가 통합하고, 작업에 "분할 가능"이라 적힌 곳은 Claude가 병렬 부분을 맡는다). 사용자에게 할 질문은 먼저 기획자에게 보낸다.
 
@@ -123,6 +124,8 @@ impl LenderId {
 
 ### 작업 0: 기준을 확정하고 기준선을 기록한다
 
+> **[사용자 12-14]** 패키지 A1. 작업 1과 함께 한다. 3·5단계는 `claude/plan4a-prep`에 있다. 4단계는 보고서와 패키지 관문만 돌린다. 같은 커밋에서 돈 플랜 3의 최종 관문이 기준선 실패 목록이다.
+
 **목표:** 이 계획이 출발하는 정확한 커밋과 그 시점의 경제와 테스트 묶음의 상태를 알아 두어, 이후의 모든 변경을 그 기준과 견주고 옛 실패를 새 실패로 세지 않게 한다. 기준 커밋, 기준선 실패 목록, 기준선 보고서가 기록되면 끝난다.
 
 **파일:**
@@ -178,6 +181,8 @@ impl LenderId {
 - [ ] **9단계:** 커밋한다.
 
 ### 작업 2: 민간은행의 등장 — 설립, 자본, 지점, 요구불예금
+
+> **[사용자 12-14]** 패키지 A2는 작업 2와 3을 한 커밋으로 만들고, 실행 파일 6절의 뼈대로 끝낸다.
 
 **목표:** 모든 국가에 경쟁하는 민간은행 둘을 두고, 플레이어에게 첫 주부터 주화를 맡길 안전한 곳을 준다. 국가마다 우편은행과 무역은행이 시작 자본과 모든 도시의 지점을 갖추고, 요구불예금을 언제든 넣고 전액 뺄 수 있으며 그 예금이 대출되지 않으면 끝난다.
 
@@ -294,6 +299,8 @@ PlayerCommand::RepayLoan { lender: i32, amount: i64 }
 - [ ] **5단계:** 관문, 벤치, 보고서(기준선 옆에 `finance_report`를 포함한다). 커밋한다.
 
 ### 작업 4: 증거금 대출, 어음 할인, 가격 보험이 민간은행으로 옮겨간다
+
+> **[사용자 12-14]** 두 패키지로 나눈다. 어음과 가격 보전은 작업 5, 6과 함께 패키지 A3으로, 신용 거래는 작업 7, 8, 9와 함께 패키지 A4로 간다.
 
 **목표:** 국가 지갑이 상업은행처럼 움직이는 일을 멈춘다. 가계 증거금 대출, 어음 할인, 가격 보험을 민간은행이 자기 자본으로 하고 국립은행은 어느 것도 하지 않으면 끝난다.
 
@@ -452,7 +459,7 @@ PlayerCommand::OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
 #[test] fn depositors_bear_the_loss_pro_rata()                      // principals 600 and 400, loss 100 → 540 and 360
 #[test] fn term_loss_remainder_goes_to_largest_holder()             // principals 3,2,2, loss 1 → 2,2,2 ... and loss 7 over 3,2,2 → 0,0,0
 #[test] fn unresolved_loan_keeps_the_bucket_open_for_that_claim_only()
-#[test] fn bank_never_owes_more_than_the_coins_received()           // 30 years, 3 seeds: assert_full_reserve each turn
+#[test] fn bank_never_owes_more_than_the_coins_received()           // 30 years, 3 seeds: assert_full_reserve each turn   // [사용자 12-14] 따로 만들지 않는다. 장기 테스트 파일의 단언으로 넣는다(실행 파일 3절)
 #[test] fn there_is_no_early_withdrawal()                           // no PlayerCommand variant withdraws a term deposit
 #[test] fn households_and_groups_pick_the_higher_advertised_rate()
 ```
@@ -495,6 +502,8 @@ pub fn sell_for_liquidity(world: &mut WorldState, bank: i32); // only when cash 
 
 ### 작업 9: 공모펀드
 
+> **[사용자 12-14]** 명세 P3b: 새 주식은 펀드가 인수한다. 펀드의 주식은 보유자가 `fund_holder(bank)`인 `ShareTable` 행이다. `households_holder(nation)` 옆에 새로 두는 보유자 id다. 펀드가 가진 은행 주식은 같은 보유자의 `BankShareTable` 행이고, 무역 회사 주식은 `FundVentureShares { fund, venture, shares }`("agents.fund_venture_shares", v1)의 행이다. 무역 회사의 `household_shares`는 발행 주식에서 플레이어와 펀드의 몫을 뺀 것이다. `unit_value`는 셋을 모두 센다(무역 회사 주식은 `venture_price`로). 이들에 대한 배당, 분배금, 잔여금은 `BankFund`로 간다. 작업 10과 10A는 이 행에 발행한다.
+
 **목표:** 가계 투자자를 펀드로 모아, 저축이 하나의 창구를 거쳐 주식과 채권에 닿고 위험은 보유자가 지게 한다. 가계의 새 매수가 펀드를 거치고, 좌의 가치가 펀드 자산을 발행 좌수로 나눈 값이며, 환매는 들어온 만큼만 지급하고, 은행은 수수료만 벌면 끝난다.
 
 명세: P1–P6, P3a.
@@ -525,7 +534,7 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - [ ] **1단계: 실패하는 테스트 작성**
 
 ```rust
-#[test] fn households_buy_no_security_directly_after_4a()     // 104 turns: no new BondTable row with a household holder, no growth of households' ShareTable rows
+#[test] fn households_buy_no_security_directly_after_4a()     // 104 turns: no new BondTable row with a household holder, no growth of households' ShareTable rows but by an I2a sale or a short sale to them; a paid issue adds rows to the funds only
 #[test] fn existing_direct_holdings_stay()
 #[test] fn units_are_bought_at_the_value_before_the_weeks_trades()
 #[test] fn redemption_pays_only_coins_the_fund_has()          // fund coins 10, redemption worth 50 → pays 10, 40 worth of units remain
@@ -537,6 +546,8 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
 ### 작업 10: 주식, 배당, 지배, 재자본화
+
+> **[사용자 12-14]** 패키지 A5는 작업 10과 10A를 한 커밋으로 만든다. 패키지 A4 뒤에 한다. 새 주식은 펀드가 인수한다(명세 P3b).
 
 **목표:** 은행을 플레이어가 소유하고, 그로부터 이익을 얻고, 조종할 수 있는 것으로 만들며, 자본 하한 아래로 떨어진 은행의 처리를 정한다. 주식이 그 국가의 가계와 거래되고, 배당이 주식 수대로 지급되며, 발행 주식 수의 절반을 넘게 가진 보유자가 한도 안에서 정책을 정하고(우편은행에서는 제외), 주식 수는 유상증자, 무상증자, 주식 병합, 소각으로만 바뀌며 각각 자기 사건을 내고, 하한 아래의 은행이 명세 6.9의 규칙대로 처리되면 끝난다.
 
@@ -553,7 +564,7 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 ```rust
 // PrivateBanks gains: pub shares_outstanding: Vec<i64>   // 은행의 집단 번호마다, 그 밖은 0; 설립 때 `bank.shares`
 pub const HOLDER_TREASURY: i32 = i32::MIN + 1;
-pub struct BankShareTable { bank: Vec<i32>, holder: Vec<i32>, count: Vec<i64> }   // holders: PLAYER_HOLDER, households_holder(nation), HOLDER_TREASURY; "agents.bank_shares", v1
+pub struct BankShareTable { bank: Vec<i32>, holder: Vec<i32>, count: Vec<i64> }   // holders: PLAYER_HOLDER, households_holder(nation), fund_holder(bank), HOLDER_TREASURY; "agents.bank_shares", v1
 pub fn book_capital(world: &WorldState, bank: i32) -> i64;
 //   cash + BankGuarantee + capital_part of loans, bills and margin debt + bonds at remaining face + shares at share_price (no premium)
 pub fn fundamental_price(world: &WorldState, bank: i32) -> Fx;   // max(book_capital, 0) / shares_outstanding
@@ -594,7 +605,7 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 #[test] fn player_controls_the_trade_bank_with_more_than_half()                 // 10,000 중 5,000은 아니고 5,001은 그렇다
 #[test] fn player_cannot_hold_more_than_half_of_the_postal_shares()
 #[test] fn policy_outside_bounds_is_refused()
-#[test] fn sale_is_filled_only_by_households_idle_money()
+#[test] fn sale_is_filled_only_by_households_idle_money()                       // the player's sale at a branch; a paid issue of the bank is filled by the funds (spec P3b)
 #[test] fn treasury_dividend_goes_to_the_wallet()
 #[test] fn dividend_never_takes_cash_under_the_liquidity_floor()
 #[test] fn bank_under_floor_stops_new_business_but_serves_customers()   // withdraw, maturity payout and redemption still work
@@ -614,6 +625,8 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
 ### 작업 10A: 시설과 무역 회사의 주식 수
+
+> **[사용자 12-14]** 명세 P3b: 모든 유상증자(`paid_issue_facility`, `paid_issue_venture`, 작업 10의 `issue_shares`. 집단에 가는 `refill_as_paid_issue`는 제외)와 소멸한 인수권은 펀드에 판다. 코인이 많은 펀드가 먼저이고 각 펀드는 `BankFund`만큼 산다. 주식은 그 펀드의 행(작업 9)으로 간다. 증자로 `households_holder(nation)`에 더해지는 것은 없다. 이 작업에서 새 주식이 "가계에" 간다고 적은 곳은 펀드로 읽는다.
 
 **목표:** 일반 회사에 은행과 같은 주식 자본 규칙을 주어, 자금 조달, 주식 분할, 주식 축소가 보유자에게 서로 다른 효과를 내는 별개의 사건이 되게 한다. 시설의 운전 자금 공모와 무역 회사의 자본 조달이 그 가격에 새 주식을 만들고, 무상증자와 주식 병합이 모든 보유자의 지분율을 지키며, 시설이 자사주를 사서 소각하고, 파산으로 잃은 시설은 잔여금을 지급하고 모든 주식을 소각하며 공매도자의 이익이 보유자의 손실 옆에 기록되고, 공시 재무제표가 모든 변경을 싣고, 매 턴 보유 주식의 합이 발행 주식 수와 같으면 끝난다.
 
@@ -662,7 +675,7 @@ pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize
 pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: NPC 대출과 그 시설을 담보로 한 플레이어의 대출
 pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: 유상증자에서 플레이어의 몫
 // ShareCapital gains: pub rights: Vec<IssueRight>
-pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // 매주: 턴이 지난 인수권은 가계에 내놓는 유상증자가 된다
+pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // 매주: 턴이 지난 인수권은 펀드에 내놓는 유상증자가 된다
 // command TakeUpRight { issuer_kind: u8, issuer: i32, count: i64 }                   // 증자와 같이 발행인에게 대금을 지급한다
 // HoldingView gains: pub right: i64, pub right_price: Fx
 // ShortTable gains: pub proceeds: Vec<i64>                                          // K9a: 열린 주식을 판 코인
@@ -673,7 +686,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 - 설정의 `facility_shares`나 `venture_shares`로 나누거나 그것과 견주는 곳은 모두 `ShareCapital`을 읽는다: `share_fundamental`, `venture_fundamental`, `venture_price`, `household_shares`, `upkeep.rs`의 배당, `ventures.rs`의 지급, `commands/securities.rs`의 공매도 여유.
 - `BuyShare`, `asset_markets.rs`의 집단 자체 공모, `views.rs`에서 집단 외 보유자의 한도는 이제 집단 외 주식이 발행 주식 수의 `facility.max_outside_permille` 이하라는 것이다. `asset_markets.rs`의 집단 자체 공모와 자사주 매입은 기존 주식을 옮길 뿐 주식 수를 바꾸지 않는다.
-- 유상증자는 지금의 `list_shares`처럼 받은 코인 / 가격만큼의 주식을 증자 전의 가격으로 발행한다. 시설은 그 주식이 `ShareTable`의 `households_holder(nation)`에 더해지고, 무역 회사는 `venture_shares`가 늘며 `player_shares`는 그대로이다.
+- 유상증자는 지금의 `list_shares`처럼 받은 코인 / 가격만큼의 주식을 증자 전의 가격으로 발행한다. 시설은 그 주식이 `ShareTable`에서 인수한 펀드의 `fund_holder(bank)` 행에 더해지고, 무역 회사는 `venture_shares`와 그 펀드의 `FundVentureShares` 행이 늘며 `player_shares`는 그대로이다.
 - 무상증자나 주식 병합은 그 시설의 `ShareTable` 행 전부, 발행 주식 수(따라서 집단 자신의 지분), 무역 회사의 `player_shares`, 그 자산의 `ShortTable` 행 전부를 바꾼다. 나머지는 명세 K6과 K7을 따른다. 주식 병합 뒤 발행 주식 수는 새 보유 주식의 합이다. 집단 외 보유자의 나머지는 집단이 지급하고, 집단 자신의 나머지는 지급 없이 버린다.
 - 빌려준 주식의 한도는 `short_max_lent_shares` × 발행 주식 수 / 시작 주식 수이다.
 - `assert_shares_identity`(작업 10)는 시설마다 0 ≤ 외부 주식 − 공매도된 주식 ≤ `facility_shares`(지금은 공매도하면 팔린 주식이 가계의 행에 더해진다), 무역 회사마다 0 ≤ `player_shares` ≤ `venture_shares`도 검사한다.
@@ -682,7 +695,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - 배당: `upkeep.rs`의 `pay_holders`는 공매도된 주식의 배당을 시설 소유자가 아니라 공매도자의 예치금에서 낸다(명세 K7).
 - 가격(명세 K3a): `share_fundamental`은 (`asking_price` − `facility_debt`)를 발행 주식 수로 나눈 값이며 최소 1이다. `asking_price`는 시설을 사는 데와 경매에 쓰는 값을 그대로 유지한다.
 - 우선 인수권(명세 K4a): `paid_issue_facility`, `paid_issue_venture`, 작업 10의 `issue_shares`는 먼저 새 주식 × 플레이어의 주식 / 발행 주식 수(내림)를 발행 가격의 `IssueRight`로 따로 두며, 이는 다음 턴 끝에 소멸하고 나머지를 판다. `TakeUpRight`는 플레이어의 돈이 닿는 데까지 `count`만큼 인수한다. 인수권은 주식이 아니므로 인수하기 전에는 어떤 보유에도 어떤 항등식에도 들어가지 않는다.
-- 작업 10의 `issue_dilutes_but_keeps_the_players_shares`를 여기서 고친다: 증자 턴에는 발행 주식 11,760주이고 플레이어의 1,200주 옆에 인수권 240주가 있다. 인수권이 소멸해 가계에 팔린 뒤에는 12,000주 중 1,200주다.
+- 작업 10의 `issue_dilutes_but_keeps_the_players_shares`를 여기서 고친다: 증자 턴에는 발행 주식 11,760주이고 플레이어의 1,200주 옆에 인수권 240주가 있다. 인수권이 소멸해 펀드에 팔린 뒤에는 12,000주 중 1,200주다.
 - 공매도 대금(명세 K9a): `SellShort`는 받은 코인을 `proceeds`에 더하고, `shorts::buy_back`은 환매한 주식 수의 비율만큼 덜어내며, 무상증자나 주식 병합은 이를 그대로 둔다.
 - `disclosure_eligibility`는 집단의 시설 주식이 전량 소각된 뒤 네 분기 동안에도 그 집단을 공시 대상으로 둔다.
 - 이 작업 이전에 만들어진 세계는 그 절이 처음 만들어질 때 시작 주식 수와 K3의 기준 가격을 받는다.
@@ -714,7 +727,8 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 #[test] fn dividend_on_shares_sold_short_is_paid_by_the_short_seller()
 #[test] fn share_price_takes_the_facilitys_loans_off()                    // 매도 호가 10,000, 대출 4,000, 100주: 60; 매도 호가보다 큰 대출: 1
 #[test] fn player_may_take_up_their_part_of_a_paid_issue()                // 100주 중 20주 보유; 10주 증자: 발행 가격의 인수권 2주, 8주는 곧바로 판다
-#[test] fn right_not_taken_up_goes_to_the_households_next_week()
+#[test] fn right_not_taken_up_goes_to_the_funds_next_week()
+#[test] fn paid_issue_adds_nothing_to_the_households_row()                 // facility, venture and bank: the new shares are in the funds' rows
 #[test] fn bank_paid_issue_gives_the_player_a_right()                     // 10,000주 중 1,200주 보유; 2,000주 증자: 인수권 240주
 #[test] fn short_record_gives_the_realised_gain()                         // 10주를 950에 팔고 120에 청산: short_realised 830
 #[test] fn uncollected_margin_debt_is_written_off_against_the_lender()
@@ -728,6 +742,8 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
 ### 작업 11: 뷰와 통계
+
+> **[사용자 12-14]** 패키지 A6. 작업 12의 1~3단계, 5단계와 함께 한다. 이 뷰를 웹으로 옮기는 일(UI 계획 작업 1)도 함께 한다. 구조체와 손으로 쓴 견본은 패키지 A2의 뼈대에서 이미 만든다.
 
 **목표:** 은행이 하는 모든 일을 플레이어의 화면, 통계국, 측정 보고서에 보이게 한다. 뷰 하나가 은행 화면에 나오는 모든 수치를 담고, 그 합계가 계정과 맞으며, 국가별 계열이 대주들의 합이면 끝난다.
 
@@ -812,6 +828,8 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마와 wasm 뷰 이름은 UI 계획의 작업 1이 맡는다.
 
 ### 작업 12: 측정, 조정, 기준 기록, 문서
+
+> **[사용자 12-14]** 패키지 A6의 일부다. 4·6·7단계는 마일스톤 M2에서 4a, 4b, 4m을 합쳐 한 번 한다.
 
 **목표:** 4a가 긴 실행에서도 유지됨을 증명하고, 사용자에게 [Draft] 값에 필요한 수치를 건넨다. 긴 테스트가 매 턴 완전지급준비와 주화 보존을 지키고, 측정 보고서가 사용자에게 가 있으며, 승인된 값이 적용되고, 기준 기록이 다시 만들어지고, 문서가 갱신되면 끝난다.
 

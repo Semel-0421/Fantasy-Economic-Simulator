@@ -12,18 +12,19 @@
 
 ## Global Constraints
 
-- Base: the commit at which Plan 4a is finished. Task 0 fixes it. Nothing starts before it.
+- **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
+- Base: package A1 of the execution file (4a's wallet split). 4b and 4m are built on one branch beside the rest of 4a. Task 0 fixes the commit.
 - 4b has no source of metal after the start bullion: that is Plan 4m. A test that needs minting to go on sets bullion in its set-up; shipped data is not changed for it.
 - Only minting creates coins (DEC-061): `transfer(world, Account::Genesis, Account::BankReserve(nation), coins, TransferKind::Mint)`.
 - Prices, ledgers and statistics stay in the continental unit. `node_currency` is not changed.
 - No rule, event, command or rounding may put a continent's coin supply over its path target.
 - Arithmetic: k, the bullion years and every other rate are whole permille (`i64`). A formula multiplies in `i128` and divides once, rounding down. No `Fx` in `coinage_split.rs`: `Fx::from_permille` is rounded to 1/65536 and `Fx::mul_int` rounds to the nearest, so a floor taken after them is off by one (45,000 becomes 44,997).
-- Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
-- Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 5. Byte-pinned tests are updated in the task that changes the bytes, and the report lists them.
-- Behaviour changes start from a failing focused test (agent rule 15). Bench after each engine task (agent rule 16), reported, not gated.
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes, and the report lists them.
+- Behaviour changes start from a failing focused test (agent rule 15). The bench is run where the execution file says, reported, not gated.
 - Values marked [Draft] change only in Task 5, with the user's approval.
 - Do not touch `Assets/`, `Packages/`, `ProjectSettings/`. C# parity ended on 2026-11-15.
-- One commit per task, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
 - Reports: `.superpowers/sdd/plan4b/task-N-report.md`. A question for the user goes to the Planner first.
 
 ## Review Focus
@@ -86,6 +87,8 @@ pub const ARGEN: usize = 1;
 
 ### Task 0: Fix the base and record the baseline
 
+> **[User 12-14]** Package B1, with Tasks 1 to 3. The example is written and run once as the package's first step, before any coinage code; the suite is not run.
+
 **Goal:** Know the exact commit this plan starts from and how money grows there, so that the effect of the path can be measured. Done when the base commit, the baseline failure list and the baseline report (with zero columns for what 4b adds) are written down.
 
 **Files:**
@@ -100,6 +103,8 @@ pub const ARGEN: usize = 1;
 - [ ] **Step 4:** Commit the example and the empty helper module.
 
 ### Task 1: Metal by nation, the path and the mint
+
+> **[User 12-14]** Package B1 builds Tasks 0 to 3 as one commit: `mint_rate_multiplier` goes in the commit that stops reading it.
 
 **Goal:** Replace discretionary minting by a fixed path: a continent's coin supply may grow by k a year and no faster, from the bullion each nation holds. Done when the mint runs once a year, mints only up to the path target and the bullion on hand, and the new coin enters the minting state's wallet.
 
@@ -176,8 +181,8 @@ pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, every conti
 #[test] fn every_nation_starts_with_its_bullion_target()                // bullion == start_bullion(bullion_target(start supply, k, nations, 1500‰), 100, 80); start == bullion; received and struck 0
 #[test] fn path_starts_at_the_seeded_supply_not_the_config_value()      // path_target[c] == coin_supply[c] at turn 0
 #[test] fn target_steps_by_k_each_year()                                // k 30‰, start T: after year 1 == T + T*30/1000 (floor); year 2 likewise from that
-#[test] fn supply_never_passes_the_path()                               // 30 years, seeds 1..=3: assert_on_or_under_path each turn
-#[test] fn metal_identity_holds_every_year()                            // 30 years, seeds 1..=3: start + received − struck == bullion, each new year
+#[test] fn supply_never_passes_the_path()                               // 30 years, seeds 1..=3: assert_on_or_under_path each turn   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
+#[test] fn metal_identity_holds_every_year()                            // 30 years, seeds 1..=3: start + received − struck == bullion, each new year   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
 #[test] fn new_coins_land_in_the_minting_nations_wallet()               // BankReserve(n) rises by NationMinted.coins; InternationalReserve gets none from Genesis
 #[test] fn metal_without_room_stays_as_bullion()                        // year 1 with defaults: every nation still holds bullion after the mint
 #[test] fn supply_reaches_the_target_while_bullion_lasts()              // bullion set to 2× the room in set-up: target − supply < nations × 100 after the mint
@@ -227,7 +232,7 @@ pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/com
 ```rust
 #[test] fn start_supply_is_booked_evenly_to_the_nations()                // 3 nations, supply S: rows S/3 each, row 0 holds S % 3 more
 #[test] fn nationless_continent_is_booked_to_issuer_minus_one()
-#[test] fn ledger_equals_supply_every_turn()                             // 30 years, seeds 1..=3
+#[test] fn ledger_equals_supply_every_turn()                             // 30 years, seeds 1..=3   // [User 12-14] not a test of its own: an assertion of the long file (execution file, section 3)
 #[test] fn minted_coins_are_booked_to_their_issuer()                     // row(issuer n) grows by NationMinted.coins
 #[test] fn every_row_has_the_standard_fineness()
 #[test] fn every_coin_is_worth_one_unit()                                // coin_value(i, f) == Fx::ONE for every row. Plan 4c Task 1 replaces the function and rewrites this test
@@ -263,6 +268,8 @@ Spec: R1, R2, R4, R5.
 
 ### Task 4: Statistics and views
 
+> **[User 12-14]** Package B4, with Task 5 Step 5, 4m Tasks 6 and 7, and the `coinage` view's way to the web (UI plan Task 6, engine part).
+
 **Goal:** Show the path, the supply and each nation's metal to the statistics office and to the screens. Done when `CoinageView` matches the coinage state and the issued rows of a continent sum to its supply.
 
 Spec: 6.
@@ -290,6 +297,8 @@ pub struct CoinageView {
 Web screens are not in this plan; they go into the UI plan shared with 4a.
 
 ### Task 5: Measurement, tuning, fixtures, documents
+
+> **[User 12-14]** `coinage_long.rs` is not created: its assertions are in `tests/money_long.rs`, written in package B1. Steps 2 to 4 and 6 to 7 are not done for 4b alone; Step 5 is done in package B4.
 
 **Goal:** Prove that supply stays on or under the path for 30 years and show the user how the path and the bullion behave before the mines are connected (Plan 4m). Done when the long test passes on three seeds, the measurement report is with the user, fixtures are re-recorded and the documents are updated.
 

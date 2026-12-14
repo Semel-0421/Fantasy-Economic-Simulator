@@ -12,9 +12,10 @@
 
 ## Global Constraints
 
-- Stage order: UI-4a (Tasks 1–5) starts when Plan 4a's last task is done and reviewed; UI-4b (Task 6) after Plan 4b; UI-4c (Tasks 7–8) after Plan 4c. Each stage branches from the commit that holds its finished engine plan.
-- Web gates for every task, run in `web/`: `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`; `npm run deadcode`; `npm run dup`. The last task of a stage also runs `npm run test:ui`.
-- A task that touches `engine/` also runs the engine gates of the engine plans (`cargo fmt --check`; clippy with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond the known baseline list) and the turn bench of agent rules 16.
+- **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
+- Stage order: the packages of lane U in `2026-12-14-plan4-execution.md`. Panels and their node tests are built against the view struct and the sample of the skeleton while the engine is built; a stage's browser tests, captures and stage gate come after the engine package that carries its view (A6, B4, C4).
+- Web gates, run in `web/`: per package `npm run lint`; `npm run typecheck`; `npm test`. At the end of a stage also `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`.
+- The engine parts of Tasks 1, 6 and 7 (view name, sample, missing fields) are built in the engine packages A6, B4 and C4, under the engine package gate.
 - Limits (GDD 05): a file at most 1,000 lines, a function at most 80 lines, no duplicated block of 100 tokens over 10 lines, no `eslint-disable` comment.
 - Text (R1): every new string is a catalogue id, added to `web/src/i18n/en.ts` and to the 20 other catalogues in the same task. New ids start with `bank.` or `money.`. Parameters are `{arg1}`, `{arg2}`, as in the existing ids. No string is built by joining fragments. `tests/i18n.test.ts` passes with no fallback for a new id.
 - No rule in the screens (spec section 2, R6): TypeScript works out no rate, price, fee, limit or eligibility. A figure that a screen needs and a view lacks is added to the view in the stage's bridge task.
@@ -91,6 +92,8 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 
 ### Task 1: Carry the banks view to the web
 
+> **[User 12-14]** Done in engine package A6; no UI package of its own.
+
 **Goal:** Let the web read the banks view without guessing its shape: the same shape on both sides, checked by a sample the engine writes. Done when `view('privateBanks')` returns the struct of Plan 4a Task 11 and the type test passes on a sample with no empty list.
 
 Spec: R6.
@@ -110,6 +113,8 @@ Spec: R6.
 - [ ] **Step 4:** Run the engine gates, the bench and the web gates. Expected: PASS. Commit.
 
 ### Task 2: The bank tab and the counter list
+
+> **[User 12-14]** Package U1 builds Tasks 2, 3 and 4 as one commit, after the skeleton of package A2. Their browser tests are first run at the stage gate.
 
 **Goal:** Give the player one place that answers "what can I do with money here?". Done when the bank tab lists the counters of the player's node in a fixed order with the figures that let two banks be compared, says why a counter is closed, and says so plainly where there is none.
 
@@ -197,6 +202,8 @@ Spec: C5, C6, C8, C9. Review Focus 3.
 
 ### Task 5: Purse, market, and the stage gate
 
+> **[User 12-14]** Package U2, after engine package A6.
+
 **Goal:** Make the purse and the market agree with the new accounts, and put the real screens in front of the user. Done when the purse lists holdings by bank, paying from a deposit names the bank, the captures are with the user and what the user asked for is applied.
 
 Spec: E1, E2, E4, E5, section 7. Review Focus 4.
@@ -221,6 +228,8 @@ Spec: E1, E2, E4, E5, section 7. Review Focus 4.
 ## Stage UI-4b
 
 ### Task 6: The money card
+
+> **[User 12-14]** Package U3. The engine files of this task are done in package B4.
 
 **Goal:** Show the player why prices move: how much money there is against the path it may follow. Done when the money card shows supply and path target for the player's continent, says when supply is over the path, lists each nation's bullion and last mint, and the user has seen the captures.
 
@@ -253,6 +262,8 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
 ## Stage UI-4c
 
 ### Task 7: The coin hoard
+
+> **[User 12-14]** Package U4 builds Tasks 7 and 8 as one commit. The engine files of this task are done in package C4.
 
 **Goal:** Let the player protect savings from a debasement, with the price and the risk in view. Done when the trade counter sells and buys back hoard coin, shows the premium, the risk mark-up with its words and the fee, takes the cost from the engine's preview, and the purse shows the hoard at this year's value.
 

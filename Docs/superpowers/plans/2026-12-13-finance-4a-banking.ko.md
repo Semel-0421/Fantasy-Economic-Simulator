@@ -14,6 +14,7 @@
 
 ## 전역 제약
 
+- 퍼밀 계산: 이 플랜의 `p_permille × x`는 x × p / 1000을 뜻한다. 먼저 곱하고 내림하며 i64로 계산한다. 연 퍼밀에서 주 단위 금액을 낼 때는 마지막에 나눈다: x × p / (1000 × 52).
 - 기준: 플랜 3이 끝나 병합된 커밋. 작업 0이 그 커밋을 확정한다. 그 전에는 이 계획의 어떤 것도 시작하지 않는다.
 - 플랜 3의 규칙은 바뀌지 않는다. 플랜 3의 노드 통화 조회와 통화쌍 환전 예산을 쓰고, 새 코드에서 대륙을 직접 읽지 않는다.
 - 주화는 발행으로만 생긴다(DEC-061). 모든 지급은 `stats::transfer` 또는 버퍼 변형을 거친다. 대손 처리는 채권자를 명시하는 저널 발생분이며, 주화 이동이 아니다.
@@ -255,14 +256,14 @@ PlayerCommand::SetMainBank { nation: i32, bank: i32 }
 - 제공:
 
 ```rust
-pub fn lendable(world: &WorldState, lender: LenderId, last_instalment_week: i32) -> i64;
+pub fn lendable(world: &WorldState, lender: LenderId, last_instalment_week: Option<i32>) -> i64;
 //   national: policy_loan_share × state_excess (never below 0)
 //   private:  capital above the floor of Task 10 (until then: all capital) + eligible term money (Task 7; until then 0)
 pub fn loan_rate(world: &WorldState, lender: LenderId) -> Fx;   // today's formula with ratio = lendable / (lendable + lent by this lender)
-pub fn choose_lender(world: &WorldState, borrower_node: i32, amount: i64, last_instalment_week: i32, allow_national: bool) -> Option<LenderId>;
+pub fn choose_lender(world: &WorldState, borrower_node: i32, amount: i64, last_instalment_week: Option<i32>, allow_national: bool) -> Option<LenderId>;
 //   cheapest rate among lenders with lendable >= amount and a branch in the borrower's nation; tie: private before national, then lower id
 pub struct Funding { pub from_capital: i64, pub from_term: i64 }
-pub fn pay_out_loan(world: &mut WorldState, lender: LenderId, borrower: Account, amount: i64, last_instalment_week: i32) -> Funding;
+pub fn pay_out_loan(world: &mut WorldState, lender: LenderId, borrower: Account, amount: i64, last_instalment_week: Option<i32>) -> Funding;
 pub fn take_repayment(world: &mut WorldState, lender: LenderId, payer: Account, amount: i64, funding: Funding, interest_part: i64) -> i64;
 pub fn book_loss(world: &mut WorldState, lender: LenderId, amount: i64, funding: Funding);
 PlayerCommand::TakeLoan { lender: i32 /*LenderId.0*/, amount: i64 }
@@ -309,7 +310,7 @@ PlayerCommand::RepayLoan { lender: i32, amount: i64 }
   - `SecuredBill.lender`는 `Account::Group(bank)`일 수 있다. `lendable_bill_coins(world, lender: LenderId) -> i64`.
   - `cover_seller(world: &WorldState, home_nation: i32, premium_room: i64) -> Option<i32>`(은행 집단).
 
-- 증거금 인출: 각 은행은 자본만으로 빌려준다(`last_instalment_week = i32::MAX`는 정기예금 재원을 선택하지 않는다). 빌려줄 수 있는 자본에 비례한다. 상환과 대손 처리는 `debt_by_bank`로 나눈다.
+- 증거금 인출: 각 은행은 자본만으로 빌려준다(`last_instalment_week = None`은 정기예금 재원을 선택하지 않는다. `i32::MAX` 같은 주 번호 표식은 쓰지 않는다). 빌려줄 수 있는 자본에 비례한다. 상환과 대손 처리는 `debt_by_bank`로 나눈다.
 - 가격 보험: 은행별 주간 한도 = `hedge_bank_share × Group(bank).cash`.
 
 - [ ] **1단계: 실패하는 테스트 작성**
@@ -345,7 +346,7 @@ pub fn has_post_office(world: &WorldState, node: i32) -> bool;   // population >
 pub fn collect_postage(world: &mut WorldState);                   // weekly: households per 1000 people, groups per facility or merchant row → Group(postal bank), TransferKind::Fee
 pub struct MoneyOrders { from: Vec<Account>, to_node: Vec<i32>, amount: Vec<i64>, due_turn: Vec<i32> }  // "agents.money_orders", version 1
 pub fn send_order(world: &mut WorldState, payer: Account, from_node: i32, to_node: i32, amount: i64) -> Result<(), OrderError>;
-//   same nation only; fee = order_fee_permille × amount → Group(postal); amount → PostalTransit(postal); paid out next turn at to_node
+//   same nation only; fee = amount × order_fee_permille / 1000 → Group(postal); amount → PostalTransit(postal); paid out next turn at to_node
 PlayerCommand::SendMoneyOrder { to_node: i32, amount: i64 }       // the player collects it when at to_node
 SecuredBill.payable_at: i32                                       // node of a post office, or -1
 ```
@@ -426,8 +427,8 @@ pub fn settle_guarantee(world: &mut WorldState, bill: usize, paid_by_issuer: i64
 pub struct TermBuckets { bank: Vec<i32>, matures: Vec<i32>, idle: Vec<i64>, lent: Vec<i64>, interest: Vec<i64>, open_claims: Vec<i32> }  // "agents.term_buckets", v1
 pub struct TermDeposits { bucket: Vec<i32>, holder: Vec<Account>, principal: Vec<i64> }                                                  // "agents.term_deposits", v1
 pub fn open_deposit(world: &mut WorldState, holder: Account, bank: i32, term_weeks: i32, amount: i64) -> i64;
-pub fn eligible(world: &WorldState, bank: i32, last_instalment_week: i32) -> i64;   // Σ idle of buckets with matures >= last_instalment_week + safety
-pub fn draw(world: &mut WorldState, bank: i32, last_instalment_week: i32, amount: i64) -> Vec<(i32 /*bucket*/, i64)>;  // earliest eligible bucket first
+pub fn eligible(world: &WorldState, bank: i32, last_instalment_week: Option<i32>) -> i64;   // None → 0 (capital only); Some(w) → Σ idle of buckets with matures >= w.saturating_add(safety)
+pub fn draw(world: &mut WorldState, bank: i32, last_instalment_week: Option<i32>, amount: i64) -> Vec<(i32 /*bucket*/, i64)>;  // earliest eligible bucket first
 pub fn repay(world: &mut WorldState, bucket: i32, principal: i64, interest: i64);   // margin share of interest → Group(bank)
 pub fn lose(world: &mut WorldState, bucket: i32, amount: i64);                      // pro rata over the bucket's deposits; remainder to the largest holder, lowest row on a tie
 pub fn mature(world: &mut WorldState, turn: i32);                                   // pays idle + interest pro rata; a bucket with open_claims > 0 stays for those claims only
@@ -444,6 +445,7 @@ PlayerCommand::OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
 
 ```rust
 #[test] fn loan_uses_only_buckets_that_mature_after_it_ends()       // bucket matures week 30, loan ends week 26, safety 6 → not eligible; matures week 32 → eligible
+#[test] fn margin_draw_never_uses_term_money()                       // 정기예금이 놀고 자본이 0: 증거금 인출은 아무것도 받지 못한다; eligible(bank, None) == 0
 #[test] fn earliest_eligible_bucket_is_drawn_first()
 #[test] fn repaid_coins_can_be_lent_again_within_the_window()
 #[test] fn maturity_pays_everything_due_on_the_date()               // all loans repaid: depositors get principal + interest − margin on the maturity turn
@@ -518,7 +520,7 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - 좌당 가치는 그 주의 청약과 환매 전에 주 1회 구한다.
 - 가계의 주간 증권 매수(`take_for_security`, `raise`)는 방향이 바뀐다. 노드의 제안은 펀드에 청약하고, 이후 펀드가 제안을 낸다. 가계는 수수료가 낮은 펀드를 고르고, 같으면 `unit_value / value_last_year`가 높은 펀드를 고르며, 그래도 같으면 낮은 id다. 가계가 이미 직접 가진 채권과 주식은 건드리지 않는다.
 - 가계 노드는 현금이 `bond_keep_weeks × desired` 아래일 때 `min(units, shortfall / unit_value)`를 환매한다.
-- 수수료: 매주 펀드 가치의 `fund_fee_permille / 52`, `BankFund → Group(bank)`, `TransferKind::Fee`, 펀드가 가진 주화로 상한을 둔다.
+- 수수료: 매주 펀드 가치 × `fund_fee_permille` / (1000 × 52), 내림(`fund_fee_permille / 52`를 먼저 계산하면 0이므로 그렇게 하지 않는다), `BankFund → Group(bank)`, `TransferKind::Fee`, 펀드가 가진 주화로 상한을 둔다.
 
 - [ ] **1단계: 실패하는 테스트 작성**
 
@@ -559,7 +561,7 @@ pub fn share_price(world: &WorldState, bank: i32) -> Fx;         // fundamental_
 pub fn pay_dividends(world: &mut WorldState, turn: i32);      // quarter end: dividend_share × max(book_capital − book_capital at the last quarter end + dividends paid, 0), capped by cash above the liquidity floor
 pub struct BankPolicy { pub term_margin_permille: i32, pub loan_rate_offset_permille: i32, pub dividend_permille: i32, pub invest_share_permille: i32 }
 pub fn controller_is_player(world: &WorldState, bank: i32) -> bool;   // 플레이어가 shares_outstanding의 절반을 넘게 가진다
-pub fn under_floor(world: &WorldState, bank: i32) -> bool;            // book_capital < min_capital_permille × start_capital
+pub fn under_floor(world: &WorldState, bank: i32) -> bool;            // book_capital < start_capital × min_capital_permille / 1000
 pub fn issue_shares(world: &mut WorldState, bank: i32, count: i64, price: Fx) -> i64;   // O7 유상증자: 가계에(우편은행: 절반은 국고에), 그들의 돈이 닿는 만큼; 배정된 주식 수를 돌려준다
 pub fn bonus_issue_shares(world: &mut WorldState, bank: i32, ratio: i64);               // O7a: 모든 보유량 × ratio, 코인은 움직이지 않는다
 pub fn consolidate_shares(world: &mut WorldState, bank: i32, ratio: i64);               // O8: 나머지는 fundamental_price로 코인 지급
@@ -599,7 +601,7 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 #[test] fn recapitalisation_keeps_customer_accounts()                   // vault, term deposits, fund units unchanged
 #[test] fn postal_recapitalisation_is_paid_half_by_the_wallet()
 #[test] fn one_share_costs_about_a_ten_thousandth_of_the_capital()
-#[test] fn issue_dilutes_but_keeps_the_players_shares()                // 이전 10,000 중 1,200; 2,000 증자 뒤에도 1,200이며 12,000 중
+#[test] fn issue_dilutes_but_keeps_the_players_shares()                // 이전 10,000 중 1,200; 2,000 증자 뒤에도 1,200이며 12,000 중 (작업 10A가 인수권을 더하고 이 테스트를 고친다)
 #[test] fn consolidation_moves_no_share_of_the_bank()                  // 1,205주가 비율 10에서 120주가 되고, 옛 5주는 코인으로 지급
 #[test] fn consolidation_comes_before_an_issue_when_the_price_is_low()
 #[test] fn buy_back_cancels_household_shares_and_raises_the_players_part()
@@ -680,6 +682,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - 배당: `upkeep.rs`의 `pay_holders`는 공매도된 주식의 배당을 시설 소유자가 아니라 공매도자의 예치금에서 낸다(명세 K7).
 - 가격(명세 K3a): `share_fundamental`은 (`asking_price` − `facility_debt`)를 발행 주식 수로 나눈 값이며 최소 1이다. `asking_price`는 시설을 사는 데와 경매에 쓰는 값을 그대로 유지한다.
 - 우선 인수권(명세 K4a): `paid_issue_facility`, `paid_issue_venture`, 작업 10의 `issue_shares`는 먼저 새 주식 × 플레이어의 주식 / 발행 주식 수(내림)를 발행 가격의 `IssueRight`로 따로 두며, 이는 다음 턴 끝에 소멸하고 나머지를 판다. `TakeUpRight`는 플레이어의 돈이 닿는 데까지 `count`만큼 인수한다. 인수권은 주식이 아니므로 인수하기 전에는 어떤 보유에도 어떤 항등식에도 들어가지 않는다.
+- 작업 10의 `issue_dilutes_but_keeps_the_players_shares`를 여기서 고친다: 증자 턴에는 발행 주식 11,760주이고 플레이어의 1,200주 옆에 인수권 240주가 있다. 인수권이 소멸해 가계에 팔린 뒤에는 12,000주 중 1,200주다.
 - 공매도 대금(명세 K9a): `SellShort`는 받은 코인을 `proceeds`에 더하고, `shorts::buy_back`은 환매한 주식 수의 비율만큼 덜어내며, 무상증자나 주식 병합은 이를 그대로 둔다.
 - `disclosure_eligibility`는 집단의 시설 주식이 전량 소각된 뒤 네 분기 동안에도 그 집단을 공시 대상으로 둔다.
 - 이 작업 이전에 만들어진 세계는 그 절이 처음 만들어질 때 시작 주식 수와 K3의 기준 가격을 받는다.

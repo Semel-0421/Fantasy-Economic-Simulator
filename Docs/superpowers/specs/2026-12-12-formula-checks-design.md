@@ -182,6 +182,30 @@ Where the price clears (a glut), the price factor is `k^(−1/ε)`.
 - **L3, demand shock.** `Δx = (I − A)⁻¹ Δf`. Report only.
 - **M1, default distance** (Merton). Later than stage 2 (section 6).
 
+### 5.11 F8: does an aid pay
+
+Added 2026-12-14 for the aid redesign (`2026-12-14-aid-redesign-design.md`). One number per recipe with an aid: the weekly gain of buying it over its weekly cost, at base prices.
+
+- **Kind.** Quality when the recipe's first output is a necessity (class `necessity`: neither luxury nor semi, with household demand), else quantity.
+- **Quantity aid.** `gain = (1 − u) × Σ q × p` over the output lines.
+- **Quality aid.** `gain = g × Σ q_k × (p_{k+1} − p_k)` over the lines below Best whose next grade exists; `g` is the grade-up share (0.2).
+- **Cost.** `Σ` aid quantity × base price. A recipe with several aids is noted; its cost is their sum.
+
+A ratio at or under 1 means a calculating owner does not buy at base prices.
+
+### 5.12 F9: how many owners buy
+
+A share `c` of owners always buys (customary, 0.3), a share `k` buys only when the aid pays (calculating, 0.5), the rest never buys (frugal). The more producers buy, the less the aid earns, so the share settles where the gain meets the cost:
+
+- Prices follow F1 and F2 by grade. Demand per grade is the recipe as written; supply is that quantity scaled by `u + (1 − u) s` (quantity aid), or with `g × s` of each line moved one grade up (quality aid). A grade the recipe does not make sells at its anchor.
+- `s* = c + k` when the aid still pays there, `s* = c` when it does not pay even there, else the `s` in between where gain equals cost.
+- With an aid subsidy the cost is `(1 − 0.5) ×` cost. Under an aid mandate everyone buys (`s = 1`).
+- **Sector revenue** at `s*` against nobody buying: `Σ supply × price` over both. This is F7's question for the new design.
+
+`fes-forecast check` prints, per era and kind, how many recipes pay, the mean resting share with and without the subsidy, the mean sector revenue and the recipes that do not pay; the CSV holds one `aid_choice` and one `aid_subsidy` row per recipe. The five numbers are the redesign's placeholders, held in the tool until the data files carry them.
+
+**Not covered.** Every producer of a good is taken to use the same recipe; inputs keep their base price; the lowest-input cap on grades and the specialty share are left out.
+
 ## 6. What gets built
 
 ### Stage 1: static check (after approval)

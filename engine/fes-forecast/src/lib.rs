@@ -1,4 +1,5 @@
 pub mod actuals;
+pub mod aid_choice;
 pub mod compare;
 pub mod leontief;
 pub mod money;

@@ -53,10 +53,13 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
         warnings: 0,
     };
     let mut turnover = String::new();
+    let mut aid = String::new();
+    let mut aid_csv = String::new();
     let mut config = SimulationConfig::default();
     for era in eras {
         let db = load_database(&source, &options.data, Some(era))?;
         report_era(&mut out, &mut turnover, &db)?;
+        crate::aid_choice::report(&mut aid, &mut aid_csv, &db, &db.config);
         config = db.config;
     }
     report_prices(&mut out, &config);
@@ -65,6 +68,11 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
         .push_str("\nTurnover multiplier at base demand and prices\n");
     out.text.push_str(&turnover);
     report_money(&mut out, &config);
+    out.text.push_str(
+        "\nAid choice (aid redesign placeholders: grade-up 20%, owners 50% calculating, 30% customary, 20% frugal, subsidy 50%)\n",
+    );
+    out.text.push_str(&aid);
+    out.csv.push_str(&aid_csv);
 
     write_csv(options.csv.as_deref(), &out.csv)?;
     Ok(out)

@@ -14,6 +14,7 @@
 
 - Base: the commit at which Plan 3 is finished and merged. Task 0 fixes that commit. Nothing in this plan starts before it.
 - Plan 3's rules do not change. Use its node-currency lookup and currency-pair exchange budget; do not read the continent directly in new code.
+- Permille arithmetic: `p_permille × x` in this plan means x × p / 1000, multiplied first, rounded down, in i64. A weekly amount from a yearly permille divides last: x × p / (1000 × 52).
 - Only minting creates coins (DEC-061). Every payment goes through `stats::transfer` or the buffered variants; a write-off is a journal accrual that names the creditor, never a coin movement.
 - Gates for every task, run in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings` with no diagnostic beyond the known baseline list; `cargo test --all-features` with no failure beyond `.superpowers/sdd/plan3/known-baseline-failures.md`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
 - Golden-hash equality is not a gate. Fixtures are re-recorded only in Task 12. Tests that compare built sections with the old `start.save` bytes (`tests/agents_finance.rs`, `tests/build.rs`) are updated in the task that changes those bytes, and the report says which.
@@ -253,14 +254,14 @@ Spec: 5.1 (policy loans), L1, L2 (capital part), L5, L6, L7, E2, E3.
 - Produces:
 
 ```rust
-pub fn lendable(world: &WorldState, lender: LenderId, last_instalment_week: i32) -> i64;
+pub fn lendable(world: &WorldState, lender: LenderId, last_instalment_week: Option<i32>) -> i64;
 //   national: policy_loan_share × state_excess (never below 0)
 //   private:  capital above the floor of Task 10 (until then: all capital) + eligible term money (Task 7; until then 0)
 pub fn loan_rate(world: &WorldState, lender: LenderId) -> Fx;   // today's formula with ratio = lendable / (lendable + lent by this lender)
-pub fn choose_lender(world: &WorldState, borrower_node: i32, amount: i64, last_instalment_week: i32, allow_national: bool) -> Option<LenderId>;
+pub fn choose_lender(world: &WorldState, borrower_node: i32, amount: i64, last_instalment_week: Option<i32>, allow_national: bool) -> Option<LenderId>;
 //   cheapest rate among lenders with lendable >= amount and a branch in the borrower's nation; tie: private before national, then lower id
 pub struct Funding { pub from_capital: i64, pub from_term: i64 }
-pub fn pay_out_loan(world: &mut WorldState, lender: LenderId, borrower: Account, amount: i64, last_instalment_week: i32) -> Funding;
+pub fn pay_out_loan(world: &mut WorldState, lender: LenderId, borrower: Account, amount: i64, last_instalment_week: Option<i32>) -> Funding;
 pub fn take_repayment(world: &mut WorldState, lender: LenderId, payer: Account, amount: i64, funding: Funding, interest_part: i64) -> i64;
 pub fn book_loss(world: &mut WorldState, lender: LenderId, amount: i64, funding: Funding);
 PlayerCommand::TakeLoan { lender: i32 /*LenderId.0*/, amount: i64 }
@@ -307,7 +308,7 @@ Spec: L3, L4, C1, 5.1 ("gives up"). May split: margin credit (Codex) and bills p
   - `SecuredBill.lender` may be `Account::Group(bank)`; `lendable_bill_coins(world, lender: LenderId) -> i64`.
   - `cover_seller(world: &WorldState, home_nation: i32, premium_room: i64) -> Option<i32>` (bank group).
 
-- Margin draws: each bank lends from capital only (`last_instalment_week = i32::MAX` selects no term money), in proportion to their lendable capital. Repayments and write-offs are split by `debt_by_bank`.
+- Margin draws: each bank lends from capital only (`last_instalment_week = None` selects no term money; no week sentinel such as `i32::MAX`), in proportion to their lendable capital. Repayments and write-offs are split by `debt_by_bank`.
 - Price cover: weekly room per bank = `hedge_bank_share × Group(bank).cash`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -343,7 +344,7 @@ pub fn has_post_office(world: &WorldState, node: i32) -> bool;   // population >
 pub fn collect_postage(world: &mut WorldState);                   // weekly: households per 1000 people, groups per facility or merchant row → Group(postal bank), TransferKind::Fee
 pub struct MoneyOrders { from: Vec<Account>, to_node: Vec<i32>, amount: Vec<i64>, due_turn: Vec<i32> }  // "agents.money_orders", version 1
 pub fn send_order(world: &mut WorldState, payer: Account, from_node: i32, to_node: i32, amount: i64) -> Result<(), OrderError>;
-//   same nation only; fee = order_fee_permille × amount → Group(postal); amount → PostalTransit(postal); paid out next turn at to_node
+//   same nation only; fee = amount × order_fee_permille / 1000 → Group(postal); amount → PostalTransit(postal); paid out next turn at to_node
 PlayerCommand::SendMoneyOrder { to_node: i32, amount: i64 }       // the player collects it when at to_node
 SecuredBill.payable_at: i32                                       // node of a post office, or -1
 ```
@@ -424,8 +425,8 @@ Spec: T1–T9, L2 (term part), L4.
 pub struct TermBuckets { bank: Vec<i32>, matures: Vec<i32>, idle: Vec<i64>, lent: Vec<i64>, interest: Vec<i64>, open_claims: Vec<i32> }  // "agents.term_buckets", v1
 pub struct TermDeposits { bucket: Vec<i32>, holder: Vec<Account>, principal: Vec<i64> }                                                  // "agents.term_deposits", v1
 pub fn open_deposit(world: &mut WorldState, holder: Account, bank: i32, term_weeks: i32, amount: i64) -> i64;
-pub fn eligible(world: &WorldState, bank: i32, last_instalment_week: i32) -> i64;   // Σ idle of buckets with matures >= last_instalment_week + safety
-pub fn draw(world: &mut WorldState, bank: i32, last_instalment_week: i32, amount: i64) -> Vec<(i32 /*bucket*/, i64)>;  // earliest eligible bucket first
+pub fn eligible(world: &WorldState, bank: i32, last_instalment_week: Option<i32>) -> i64;   // None → 0 (capital only); Some(w) → Σ idle of buckets with matures >= w.saturating_add(safety)
+pub fn draw(world: &mut WorldState, bank: i32, last_instalment_week: Option<i32>, amount: i64) -> Vec<(i32 /*bucket*/, i64)>;  // earliest eligible bucket first
 pub fn repay(world: &mut WorldState, bucket: i32, principal: i64, interest: i64);   // margin share of interest → Group(bank)
 pub fn lose(world: &mut WorldState, bucket: i32, amount: i64);                      // pro rata over the bucket's deposits; remainder to the largest holder, lowest row on a tie
 pub fn mature(world: &mut WorldState, turn: i32);                                   // pays idle + interest pro rata; a bucket with open_claims > 0 stays for those claims only
@@ -442,6 +443,7 @@ PlayerCommand::OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
 
 ```rust
 #[test] fn loan_uses_only_buckets_that_mature_after_it_ends()       // bucket matures week 30, loan ends week 26, safety 6 → not eligible; matures week 32 → eligible
+#[test] fn margin_draw_never_uses_term_money()                       // term money idle, capital 0: a margin draw gets nothing; eligible(bank, None) == 0
 #[test] fn earliest_eligible_bucket_is_drawn_first()
 #[test] fn repaid_coins_can_be_lent_again_within_the_window()
 #[test] fn maturity_pays_everything_due_on_the_date()               // all loans repaid: depositors get principal + interest − margin on the maturity turn
@@ -516,7 +518,7 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 - The unit value is taken once a week, before that week's subscriptions and redemptions.
 - Households' weekly security buying (`take_for_security`, `raise`) is redirected: a node's offer subscribes to a fund; the funds then make the offers. Households pick the fund with the lower fee, then the higher `unit_value / value_last_year`; tie: lower id. Their existing direct bond and share holdings are not touched.
 - A household node redeems `min(units, shortfall / unit_value)` when its cash is under `bond_keep_weeks × desired`.
-- Fee: `fund_fee_permille / 52` of the fund's value each week, `BankFund → Group(bank)`, `TransferKind::Fee`, capped by the fund's coins.
+- Fee: the fund's value × `fund_fee_permille` / (1000 × 52) each week, rounded down (never `fund_fee_permille / 52` first, which is 0), `BankFund → Group(bank)`, `TransferKind::Fee`, capped by the fund's coins.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -557,7 +559,7 @@ pub fn share_price(world: &WorldState, bank: i32) -> Fx;         // fundamental_
 pub fn pay_dividends(world: &mut WorldState, turn: i32);      // quarter end: dividend_share × max(book_capital − book_capital at the last quarter end + dividends paid, 0), capped by cash above the liquidity floor
 pub struct BankPolicy { pub term_margin_permille: i32, pub loan_rate_offset_permille: i32, pub dividend_permille: i32, pub invest_share_permille: i32 }
 pub fn controller_is_player(world: &WorldState, bank: i32) -> bool;   // player holds more than half of shares_outstanding
-pub fn under_floor(world: &WorldState, bank: i32) -> bool;            // book_capital < min_capital_permille × start_capital
+pub fn under_floor(world: &WorldState, bank: i32) -> bool;            // book_capital < start_capital × min_capital_permille / 1000
 pub fn issue_shares(world: &mut WorldState, bank: i32, count: i64, price: Fx) -> i64;   // O7 paid issue: to the households (postal bank: half to the treasury), as far as their money goes; returns the shares placed
 pub fn bonus_issue_shares(world: &mut WorldState, bank: i32, ratio: i64);               // O7a: every holding × ratio, no coin moves
 pub fn consolidate_shares(world: &mut WorldState, bank: i32, ratio: i64);               // O8: remainders paid in coins at fundamental_price
@@ -597,7 +599,7 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 #[test] fn recapitalisation_keeps_customer_accounts()                   // vault, term deposits, fund units unchanged
 #[test] fn postal_recapitalisation_is_paid_half_by_the_wallet()
 #[test] fn one_share_costs_about_a_ten_thousandth_of_the_capital()
-#[test] fn issue_dilutes_but_keeps_the_players_shares()                // 1,200 of 10,000 before; after an issue of 2,000 still 1,200, of 12,000
+#[test] fn issue_dilutes_but_keeps_the_players_shares()                // 1,200 of 10,000 before; after an issue of 2,000 still 1,200, of 12,000 (Task 10A adds the right and changes this test)
 #[test] fn consolidation_moves_no_share_of_the_bank()                  // 1,205 shares at ratio 10 become 120, and 5 old shares are paid in coins
 #[test] fn consolidation_comes_before_an_issue_when_the_price_is_low()
 #[test] fn buy_back_cancels_household_shares_and_raises_the_players_part()
@@ -678,6 +680,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 - Dividends: `pay_holders` in `upkeep.rs` takes the dividend on shares sold short from the short seller's deposit and not from the facility's owner (spec K7).
 - Price (spec K3a): `share_fundamental` is (`asking_price` − `facility_debt`) over the shares outstanding, at least 1. `asking_price` keeps its value for buying a facility and for the auction.
 - First refusal (spec K4a): `paid_issue_facility`, `paid_issue_venture` and Task 10's `issue_shares` first set aside new shares × the player's shares / shares outstanding, rounded down, as an `IssueRight` at the issue price that lapses at the end of the next turn, and sell the rest. `TakeUpRight` takes up to `count`, as far as the player's money goes. A right is not a share: it is in no holding and no identity until taken up.
+- Task 10's `issue_dilutes_but_keeps_the_players_shares` changes here: on the issue turn 11,760 outstanding and a right of 240 beside the player's 1,200; after the right lapses and is sold to the households, 1,200 of 12,000.
 - Short proceeds (spec K9a): `SellShort` adds the coins received to `proceeds`; `shorts::buy_back` takes them off in proportion to the shares bought back; a bonus issue or a consolidation leaves them.
 - `disclosure_eligibility` also holds a group for four quarters after a write-off of one of its facilities' shares.
 - A world built before this task gets the starting counts and the reference prices of K3 when the section is first created.

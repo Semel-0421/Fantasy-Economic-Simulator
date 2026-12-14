@@ -1,0 +1,46 @@
+[test-groups]
+fullscale = { max-threads = 4 }
+
+[profile.default]
+# Run the remaining tests when a known baseline case fails.
+fail-fast = false
+
+[[profile.default.overrides]]
+filter = '''
+binary_id(=fes-sim::scenario_s1)
+| binary_id(=fes-sim::scenario_s2)
+| binary_id(=fes-sim::scenario_s3)
+| binary_id(=fes-sim::scenario_contract_text)
+| binary_id(=fes-sim::preview_fullscale)
+| binary_id(=fes-sim::input_grades)
+| (binary_id(=fes-sim::living_start) & (test(=living_start_full_scale) | test(=vehicle_makers_are_placed)))
+| (binary_id(=fes-sim::requests_aggregate) & (test(=fullscale_aggregate_fills_requests) | test(=fullscale_turn_timing)))
+| (binary_id(=fes-sim::start_spawn) & test(=hand_tools_supply_meets_primary_need))
+| (binary_id(=fes-sim::history_events) & test(=report_history_starts))
+| (binary_id(=fes-sim::prehistory) & test(=prehistory_build_timing))
+| (binary_id(=fes-sim::requests_lookup_timing) & test(=sized_fullscale_turns_stay_below_one_second))
+| (binary_id(=fes-sim::requests_merchants) & test(=fullscale_turn_time))
+| (binary_id(=fes-golden::timing) & test(=full_scale_turns_0_to_53))
+| (binary_id(=fes-sim) & (
+    test(=agents::requests::lookup_tests::visible_from_matches_the_full_scan)
+    | test(=agents::facilities::remote_sale_tests::quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent)
+    | test(=agents::intermediation::agency::transport_tests::outside_fault_damages_use_consignor_currency_at_original_deadline)
+    | test(=stats::office_tests::fullscale_price_windows_and_loss_classes)
+  ))
+| binary_id(=fes-wasm::node)
+'''
+test-group = "fullscale"
+
+[profile.quick]
+default-filter = '''
+not (
+  binary(=living_start)
+  | binary(=scenario_s1)
+  | binary(=scenario_s2)
+  | binary(=scenario_s3)
+  | binary(=js_safe_integers)
+  | binary(=preview_fullscale)
+  | binary(=input_grades)
+  | binary(=scenario_contract_text)
+)
+'''

@@ -12,12 +12,17 @@
 
 ## Global Constraints
 
-- **Baseline:** `rust-port` after Plan 3 (`codex/plan3-impl`) has merged. Do not start before that. File and function names below were read from `codex/plan3-impl` at `aa11298`; if one is gone or renamed, find its successor and say so in the commit body. If the behaviour it had is gone, stop and ask the Planner.
+- **Order beside Plan 4 (user, 2026-12-14).** Plan 4 runs as packages on lanes (`Docs/superpowers/plans/2026-12-14-plan4-execution.md`, commit `b23ad1d` on `claude/dreamy-spence-344580` when this was written; read sections 1, 5 and 6). This plan is a lane of its own beside them:
+  - **Task 1** starts from the accepted commit of Plan 3 step 14 on `codex/plan3-impl`, the base of package A1, on branch `claude/aid-redesign`. It must be committed and verified before package B2 starts: B2 and B3 change the same step of the production job and the same recipe file. Lane B's integrator merges Task 1's commit in before B2's first step (the `metals_report` baseline), so that baseline already holds the new aids. If B2 has started when Task 1 is ready, stop and ask the Planner.
+  - **Task 2** starts from the commit of milestone M2 and is built beside lane C. It changes `agents/groups.rs` and `agents/subsidies.rs`, which package A2 changes, and reads the wallet's excess, which package C1 changes; 4c's integrator merges it before milestone M3.
+  - Do not start either task before its base exists.
+- **Shared files.** Both `config.csv`, the config field and default files, `tests/serde_roundtrip.rs` and `tests/build.rs` (world hash and key set) are integrator's files of Plan 4 (execution file, section 6). Add this plan's keys and columns as lines of their own, and list every byte-pinned expectation changed in the commit body; the integrator regenerates them on the merged tree.
+- **Names.** File and function names below were read from `codex/plan3-impl` at `aa11298`; if one is gone or renamed, find its successor and say so in the commit body. If the behaviour it had is gone, stop and ask the Planner.
 - Task 1, then Task 2. Stop after Task 1 when told to. Inside a task, build the parts in order; do not commit between parts.
 - Determinism: only `DetRandom` keyed by the world seed. No wall clock, no hash-map iteration order.
-- Golden hashes change. Re-record the fixtures at the end of each task; equality is not a gate.
+- Golden hashes change; equality is not a gate. Fixtures are re-recorded at Plan 4's milestones M2 and M3, not per task. A test that cannot pass until then is named in the commit body.
 - Old saves must load: every group customary, no aid policies.
-- Gates before each of the two commits, from `engine/`: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
+- Gates before each of the two commits, from `engine/`: `cargo fmt --check`, the package gate of the Plan 4 execution file (section 1), plus `cargo test -p fes-data`, the production job's unit tests and every test file this task changes. The full suite takes 85 minutes or more and is left to the milestone gate.
 - Commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
 - Placeholder numbers are copied from the spec as written. Do not tune them.
 - Roles for this plan (user, 2026-12-14): Claude builds, because Codex's usage limit is short; Codex verifies each task's commit through Orca before the next task starts. The verifier gets the spec, this plan and the commit, not the builder's summary. The pre-push check by Copilot is blocked by account policy, so Codex's check stands in for it on this plan only.
@@ -137,8 +142,8 @@
 
 ### Finish Task 1
 
-- [ ] Run all gates; re-record golden fixtures; run `cargo test -p fes-sim --test full_run`.
-- [ ] Add the next decision after the highest number in `03_Decisions.md`, titled `One aid per recipe, aid kinds and the profit test`, citing the spec and the placeholder 200‰, and amend DEC-081's draft line ("all bought or none") to point at it. Add one line to `CHANGELOG.md`; update `02_Data_Formats.md` (recipe roles, the new config key).
+- [ ] Run the gate; run `cargo test -p fes-sim --test full_run`.
+- [ ] Add DEC-149 to `03_Decisions.md` (DEC-145 to DEC-148 are reserved for Plan 4), titled `One aid per recipe, aid kinds and the profit test`, citing the spec and the placeholder 200‰, and amend DEC-081's draft line ("all bought or none") to point at it. Add one line to `CHANGELOG.md`; update `02_Data_Formats.md` (recipe roles, the new config key).
 - [ ] Commit once: `Production: one aid per recipe, quality and quantity aids, bought when they pay`.
 
 ---
@@ -227,8 +232,8 @@
 
 ### Finish Task 2
 
-- [ ] Run all gates; re-record golden fixtures; run `cargo test -p fes-sim --test full_run`.
-- [ ] Add the next decision, `Owner habits and state aid policy`, listing every placeholder; add the CHANGELOG line; document the new columns and keys in `02_Data_Formats.md`.
+- [ ] Run the gate; run `cargo test -p fes-sim --test full_run`.
+- [ ] Add DEC-150, `Owner habits and state aid policy`, listing every placeholder; add the CHANGELOG line; document the new columns and keys in `02_Data_Formats.md`.
 - [ ] Commit once: `State: owner habits, aid mandates and aid subsidies`.
 
 ---

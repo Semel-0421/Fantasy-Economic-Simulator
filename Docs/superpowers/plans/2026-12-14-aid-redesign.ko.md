@@ -10,12 +10,17 @@
 
 ## 공통 제약
 
-- **기준 브랜치:** Plan 3(`codex/plan3-impl`)이 병합된 뒤의 `rust-port`. 그 전에는 시작하지 않아요. 아래의 파일·함수 이름은 `codex/plan3-impl`의 `aa11298`에서 읽었어요. 이름이 없어졌거나 바뀌었으면 후속 이름을 찾아 커밋 본문에 적고, 그 동작 자체가 없어졌으면 멈추고 계획자에게 물어요.
+- **Plan 4 옆에서의 순서(사용자, 2026-12-14).** Plan 4는 갈래별 묶음으로 진행해요(`Docs/superpowers/plans/2026-12-14-plan4-execution.md`, 작성 시점에는 `claude/dreamy-spence-344580`의 `b23ad1d`; 1·5·6절). 이 계획은 그 옆의 별도 갈래예요.
+  - **작업 1**은 `codex/plan3-impl`의 Plan 3 14단계 승인 커밋(A1 묶음의 기준)에서 `claude/aid-redesign` 브랜치로 시작해요. B2 묶음이 시작하기 전에 커밋과 검증이 끝나야 해요. B2와 B3이 생산 작업의 같은 단계와 같은 레시피 파일을 고치기 때문이에요. B 갈래 통합자가 B2의 첫 단계(`metals_report` 기준 기록) 전에 작업 1의 커밋을 병합해서, 그 기준에 새 보조재가 들어가게 해요. 작업 1이 준비됐을 때 B2가 이미 시작됐으면 멈추고 계획자에게 물어요.
+  - **작업 2**는 M2 지점의 커밋에서 시작해 C 갈래 옆에서 만들어요. A2 묶음이 고치는 `agents/groups.rs`·`agents/subsidies.rs`를 고치고, C1 묶음이 고치는 국고 여유분을 읽어요. 4c 통합자가 M3 전에 병합해요.
+  - 기준 커밋이 생기기 전에는 어느 작업도 시작하지 않아요.
+- **공용 파일.** 두 `config.csv`, 설정 필드·기본값 파일, `tests/serde_roundtrip.rs`, `tests/build.rs`(세계 해시와 키 목록)는 Plan 4 통합자의 파일이에요(실행 파일 6절). 이 계획의 키와 열은 따로 떨어진 줄로 더하고, 바꾼 바이트 고정 기댓값을 커밋 본문에 모두 적어요. 통합자가 병합된 트리에서 다시 만들어요.
+- **이름.** 아래의 파일·함수 이름은 `codex/plan3-impl`의 `aa11298`에서 읽었어요. 이름이 없어졌거나 바뀌었으면 후속 이름을 찾아 커밋 본문에 적고, 그 동작 자체가 없어졌으면 멈추고 계획자에게 물어요.
 - 작업 1 다음에 작업 2예요. 지시가 있으면 작업 1 뒤에서 멈춰요. 작업 안에서는 부분 순서대로 만들고 부분 사이에 커밋하지 않아요.
 - 결정성: 세계 시드로 키를 잡은 `DetRandom`만 써요.
-- 골든 해시는 바뀌어요. 작업 끝마다 다시 기록하고, 일치는 관문이 아니에요.
+- 골든 해시는 바뀌고, 일치는 관문이 아니에요. 다시 기록하는 것은 작업마다가 아니라 Plan 4의 M2·M3 지점에서예요. 그때까지 통과할 수 없는 테스트는 커밋 본문에 적어요.
 - 옛 저장은 불러와져야 해요(모든 집단 관습형, 보조재 정책 없음).
-- 커밋 전 관문(`engine/`에서): `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
+- 커밋 전 관문(`engine/`에서): `cargo fmt --check`, Plan 4 실행 파일 1절의 묶음 관문에 `cargo test -p fes-data`, 생산 작업의 단위 테스트, 이 작업이 고친 테스트 파일을 더해요. 전체 테스트는 85분 넘게 걸려서 지점 관문에 맡겨요.
 - 경로를 지정해 커밋하고, `Packages/`와 `ProjectSettings/`는 커밋하지 않고, 푸시하지 않아요.
 - 임시값은 사양에 적힌 그대로 넣고 조정하지 않아요.
 - 이 계획의 역할(사용자, 2026-12-14): Codex 한도가 부족해서 Claude가 만들고, Codex가 작업마다 커밋을 Orca로 검증한 뒤에 다음 작업을 시작해요. 검증자에게는 빌더의 요약이 아니라 사양, 이 계획, 커밋을 줘요. Copilot의 푸시 전 점검은 계정 정책으로 막혀 있어서, 이 계획에 한해 Codex의 검증이 그 자리를 대신해요.
@@ -84,8 +89,8 @@
 
 ### 작업 1 마무리
 
-- 관문 전체 실행, 골든 해시 다시 기록, `full_run` 테스트 실행.
-- 가장 높은 번호 다음의 결정 `One aid per recipe, aid kinds and the profit test`를 더하고, DEC-081의 초안 줄을 그쪽으로 가리키게 고쳐요. `CHANGELOG.md`와 `02_Data_Formats.md`도 고쳐요.
+- 관문 실행, `full_run` 테스트 실행.
+- DEC-149(DEC-145~148은 Plan 4에 예약됨) `One aid per recipe, aid kinds and the profit test`를 더하고, DEC-081의 초안 줄을 그쪽으로 가리키게 고쳐요. `CHANGELOG.md`와 `02_Data_Formats.md`도 고쳐요.
 - **커밋 한 번:** `Production: one aid per recipe, quality and quantity aids, bought when they pay`
 
 ---
@@ -128,8 +133,8 @@
 
 ### 작업 2 마무리
 
-- 관문 전체 실행, 골든 해시 다시 기록, `full_run` 테스트 실행.
-- 결정 `Owner habits and state aid policy`에 임시값을 모두 적고, `CHANGELOG.md`와 `02_Data_Formats.md`를 고쳐요.
+- 관문 실행, `full_run` 테스트 실행.
+- 결정 DEC-150 `Owner habits and state aid policy`에 임시값을 모두 적고, `CHANGELOG.md`와 `02_Data_Formats.md`를 고쳐요.
 - **커밋 한 번:** `State: owner habits, aid mandates and aid subsidies`
 
 ---

@@ -76,7 +76,7 @@ A3 and A4 may be built at the same time by two builders after A2. Two tests then
 | Package | Tasks | Why together |
 |---|---|---|
 | B1 **bench** | 4b Tasks 0, 1, 2, 3 | `coinage.rs` and `coinage_system.rs` are written once; `mint_rate_multiplier` is removed in the same commit that stops reading it. The pure functions are on `claude/plan4b-pure` |
-| B2 **bench** | 4m Tasks 0, 1, 3, 3A | from the mine to the bullion: all change the production job, `metal_purchases.rs`, `coinage.rs` and the offer. The pure functions are on `claude/plan4m-pure` |
+| B2 **bench** | 4m Tasks 0, 1, 3, 3A | starts after aid Task 1 is merged in (section 8). From the mine to the bullion: all change the production job, `metal_purchases.rs`, `coinage.rs` and the offer. The pure functions are on `claude/plan4m-pure` |
 | B3 **bench** | 4m Tasks 4, 2, 5 | treasure, and every data row of the plan (the `treasure` tag and the smiths' recipes, the veins, the transmutation works). Task 2's rows wait for the user's approval of the veins proposal |
 | B4 | 4b Task 4, 4b Task 5 Step 5, 4m Task 6, 4m Task 7 Steps 2, 3, 5, the `coinage` bridge (UI Task 6, engine part) | `views.rs`, the statistics and both report examples are changed once; one measurement and one user gate for both plans |
 
@@ -112,8 +112,8 @@ Plan 3 step 14 accepted
 ```
 
 - **M1** = A2 is committed: milestone gate on lane A. Lane B then merges it in (no history is rewritten) and lane B's integrator runs the package gate on the merged tree.
-- **M2** = A6 and B4 are done: lane B is merged into lane A, milestone gate, the three report examples once (4c's baseline), fixtures, Planner's reviews of 4a, 4b and 4m, push with the user's yes. Plan 4c's base is this commit. Decision numbers are reserved now, so that neither lane waits for the other: DEC-145 for 4a, DEC-146 for 4b, DEC-147 for 4m, DEC-148 for 4c.
-- **M3** = C4 and U4 are done: milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
+- **M2** = A6 and B4 are done: lane B is merged into lane A, milestone gate, the three report examples once (4c's baseline), fixtures, Planner's reviews of 4a, 4b and 4m, push with the user's yes. Plan 4c's base is this commit. Decision numbers are reserved now, so that neither lane waits for the other: DEC-145 for 4a, DEC-146 for 4b, DEC-147 for 4m, DEC-148 for 4c. DEC-149 and DEC-150 belong to the aid redesign (section 8).
+- **M3** = C4 and U4 are done and aid Task 2 is merged in (section 8): milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
 
 The longest chain is 9 packages (A1, A2, A3 or A4, A5, A6, C1 to C4).
 
@@ -137,3 +137,15 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 - How long the package gate and the long files take.
 - The builders: three lanes at once need three builders with quota. With two, lane U waits for a free builder.
 - The size of a package's change. A2, B2 and A4 are the largest; if one cannot be reviewed as a whole, the Planner cuts it back along its tasks, which are unchanged.
+
+## 8. The aid redesign beside Plan 4
+
+`Docs/superpowers/plans/2026-12-14-aid-redesign.md` (branch `claude/trusting-elgamal-48c4bc`, commit `acca145` when this was written) is a lane of its own with two tasks, one commit each. It is not one of the 18 packages; its own plan says how it is built and verified.
+
+- **Aid Task 1** (branch `claude/aid-redesign`, from the accepted commit of Plan 3 step 14, the base of A1). Lane B's integrator merges its commit in before B2's first step, the `metals_report` baseline, so the baseline and the seam checks of 4m Task 0 are read on a tree that has the new aids. **B2 does not start before that merge**; B1 does not wait. Files both change: `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, both `recipes.csv`, the recipe loading in `fes-data` (`database.rs`). It also changes `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs` and config. After it, a recipe has one aid at most or does not load: the recipes B3 adds (the smiths' treasure recipes, `transmutation_e4`) have none or one. 4m's `pin_production` and the tests that speak of a missing aid are written against the aid kinds of Task 1.
+- **Aid Task 2** (from the commit of M2, built beside lane C). 4c's integrator merges its commit in before M3. Files it changes: `agents/groups.rs` (a habit column on the group table; A2 changes the same table), `agents/subsidies.rs`, `agents/development.rs`, `agents/production/job.rs`, `agents/production/mod.rs`, config. It reads `state_excess`, which C1 changes.
+- **Decision numbers.** DEC-149 (Task 1) and DEC-150 (Task 2).
+- **Integrator's files it touches.** Both `config.csv`, the config field and default files, `tests/serde_roundtrip.rs`, `tests/build.rs`. Its commit bodies list the byte-pinned expectations they changed; the integrator regenerates them on the merged tree, as in section 6.
+- **Lane A** gets Task 1 only at M2, through lane B.
+
+Read on 12-14 from the aid plan and the Plan 4 plans, not from code: of Task 2's files, only `agents/groups.rs` is named as changed in a Plan 4 plan.

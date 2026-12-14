@@ -105,3 +105,32 @@ fn weekly_spread_does_not_overflow() {
         (((i64::MAX / 2) as i128) * 1000 / 52_000) as i64
     );
 }
+
+#[test]
+fn step_coin_base_is_exact_at_the_i64_edge() {
+    assert_eq!(step_coin_base(i64::MAX, false, 20, 200, 400), 1000);
+    assert_eq!(step_coin_base(i64::MAX, true, 20, i64::MIN, 400), i64::MAX);
+    assert_eq!(step_coin_base(i64::MIN, true, 20, 200, 400), i64::MIN);
+    assert_eq!(
+        step_coin_base(i64::MIN, false, i64::MIN, 200, 400),
+        i64::MIN
+    );
+}
+#[test]
+fn step_base_is_exact_at_the_i64_edge() {
+    assert_eq!(step_base(i64::MAX - 1, i64::MAX, i64::MAX, 5), i64::MAX);
+    assert_eq!(step_base(i64::MIN + 1, i64::MIN, 5, i64::MAX), i64::MIN);
+    assert_eq!(step_base(i64::MAX, 500, 20, i64::MIN), i64::MAX);
+    assert_eq!(step_base(i64::MIN, -500, i64::MIN, 20), i64::MIN);
+}
+#[test]
+fn bond_spread_does_not_overflow() {
+    assert_eq!(bond_spread(i64::MIN, i64::MAX), i64::MAX); // (1000 + 2^63) * MAX / 1000 clamps
+    assert_eq!(bond_spread(0, i64::MAX), i64::MAX);
+    assert_eq!(bond_spread(i64::MAX, i64::MAX), 0);
+}
+#[test]
+fn weekly_spread_clamps_an_out_of_range_result() {
+    assert_eq!(weekly_spread(i64::MAX, i64::MAX), i64::MAX);
+    assert_eq!(weekly_spread(i64::MIN, i64::MAX), i64::MIN);
+}

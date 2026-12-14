@@ -184,3 +184,7 @@ world start, the layout of the new save columns, and the split into files.
 - Whether dropping `hand_tools` in era 2 leaves its makers without buyers.
 - Whether the 1.2 trigger ever fires in a ten-year run.
 - The note counted 11 seed recipes; the data has 8.
+
+## 11. On hold
+
+- **The grade-up share by era (user, 2026-12-15).** The forecast (formula checks F8 and F9, on the data after stage 1) has only 5 of the 17 quality recipes of era 4 pay at the placeholder 200‰: the era-4 aid costs 793 a week against 205 in era 3. Raising the share to 300‰ makes 10 pay and brings nearly every recipe of eras 1 to 3 over the line, but the share of owners who buy stays near 37 to 39% at any value, because the upper grades glut. No value is changed. An era is a start setting today, not a stage a world reaches: there is no research tree, and `eras.csv` gives all four eras the same population, income and level cap. The era-4 figures are judged again once the research tree is designed; until then `facility.aided_grade_up_permille` stays 200. The forecast took demand by grade from the recipe as written, which may understate demand for the upper grades.

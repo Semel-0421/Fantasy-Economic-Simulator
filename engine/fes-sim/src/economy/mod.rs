@@ -5,6 +5,7 @@ pub mod household_cash;
 pub mod households;
 pub mod layout;
 pub mod markets;
+pub mod metals_math;
 pub mod modifier_fold;
 pub mod modifiers;
 pub mod pricing;

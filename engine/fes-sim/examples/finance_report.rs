@@ -1,14 +1,20 @@
-//! Plan 4a baseline report (spec 4a section 8): one table per seed, one row per year, read from
-//! the existing state only. Columns that Plan 4a has not built yet (private banks, time
+//! Plan 4a baseline report (spec 4a section 8): one table per seed and continent (each continent
+//! has its own currency, so money columns are never summed across continents), one row per year,
+//! read from the existing state only. Columns that Plan 4a has not built yet (private banks, time
 //! deposits, funds, recapitalisations) print 0 until their tasks fill them in.
+//! NPC loan write-off amounts are not readable from public API (the ledger is crate-private and
+//! `NpcLoanDefaulted` carries no amount), so that column prints 0; the event count is separate.
 //!
 //! ```text
 //! cargo run --release --example finance_report -- --data ../data/free --seeds 1,2,3 --years 30
 //! ```
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::{AssetMarkets, BankState, LoanTable, NpcLoanTable};
+use fes_sim::agents::{
+    AgentTable, AssetMarkets, BankState, FacilityTable, LoanTable, NpcLoanTable, PurseState,
+};
 use fes_sim::economy::HouseholdState;
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEventRecord, Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
@@ -44,9 +50,8 @@ fn parse_args() -> Result<Args, String> {
     Ok(args)
 }
 
-/// One year's figures. Coin amounts are summed over every nation (each in its own currency, as
-/// the engine keeps them); the report observes paths, it does not convert.
-#[derive(Default)]
+/// One year's figures for one continent, in that continent's coin.
+#[derive(Default, Clone)]
 struct YearRow {
     year: i32,
     /// Loans by lender. Today the only lender is the national bank.
@@ -62,35 +67,69 @@ struct YearRow {
     recapitalisations: i64,
     facility_bankruptcies: i64,
     merchant_bankruptcies: i64,
-    /// Necessity demand met over wanted, permille, all nodes.
+    /// Necessity demand met over wanted, permille, all nodes of the continent.
     consumption_met_permille: i64,
-    /// Write-offs by bearer, as counts of defaulted NPC loans (the national bank bears them).
-    writeoffs_national: i64,
+    /// Count of `NpcLoanDefaulted` events (not an amount).
+    npc_defaults_events: i64,
+    /// Write-offs by bearer, as amounts written off during the year.
+    writeoffs_national_npc: i64,
+    writeoffs_national_margin: i64,
     writeoffs_depositors: i64,
     writeoffs_shareholders: i64,
 }
 
-fn snapshot(sim: &Simulation, row: &mut YearRow) {
+/// Fills the stock columns of every continent's row and the year's margin write-off.
+fn snapshot(sim: &Simulation, rows: &mut [YearRow], prev_margin_written_off: &mut Vec<i64>) {
     let world = sim.world();
+    let services = &sim.context().services;
+    let nodes = services.get::<NodeTable>();
+    let banks = services.get::<NodeBanks>();
+    let purses = world.get::<PurseState>();
+    let continent = |nation: i32| purses.continent_of(nation as usize) as usize;
+
     let player = world.get::<LoanTable>();
-    row.national_player_loans = (0..player.count()).map(|i| player.balance[i]).sum();
+    for i in 0..player.count() {
+        rows[continent(player.nation[i])].national_player_loans += player.balance[i];
+    }
     let npc = world.get::<NpcLoanTable>();
-    row.national_npc_loans = (0..npc.count()).map(|i| npc.balance[i]).sum();
-    row.national_margin_debt = world.get::<AssetMarkets>().debt.iter().sum();
+    for i in 0..npc.count() {
+        rows[continent(npc.nation[i])].national_npc_loans += npc.balance[i];
+    }
+    let markets = world.get::<AssetMarkets>();
     let bank = world.get::<BankState>();
-    row.national_capital = bank
-        .reserve
-        .iter()
-        .zip(&bank.player_deposit)
-        .map(|(reserve, deposit)| reserve - deposit)
-        .sum();
+    if prev_margin_written_off.len() != markets.written_off.len() {
+        prev_margin_written_off.resize(markets.written_off.len(), 0);
+    }
+    for nation in 0..bank.reserve.len() {
+        let row = &mut rows[continent(nation as i32)];
+        row.national_margin_debt += markets.nation_debt(nation as i32, nodes, banks);
+        row.national_capital += bank.reserve[nation] - bank.player_deposit[nation];
+        // Cumulative in the engine: report the year's change.
+        let total = markets.written_off[nation];
+        row.writeoffs_national_margin += total - prev_margin_written_off[nation];
+        prev_margin_written_off[nation] = total;
+    }
     let households = world.get::<HouseholdState>();
-    let wanted: i64 = households.necessity_wanted.iter().sum();
-    let met: i64 = households.necessity_met.iter().sum();
-    row.consumption_met_permille = if wanted > 0 { met * 1000 / wanted } else { 0 };
+    let mut wanted = vec![0i64; rows.len()];
+    let mut met = vec![0i64; rows.len()];
+    for node in 0..households.necessity_wanted.len() {
+        let c = nodes.continent[node] as usize;
+        wanted[c] += households.necessity_wanted[node];
+        met[c] += households.necessity_met[node];
+    }
+    for (c, row) in rows.iter_mut().enumerate() {
+        row.consumption_met_permille = if wanted[c] > 0 {
+            met[c] * 1000 / wanted[c]
+        } else {
+            0
+        };
+    }
 }
 
-fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Vec<YearRow>, String> {
+/// Per continent: the rows of each year.
+type Tables = Vec<Vec<YearRow>>;
+
+fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Tables, String> {
     let db = GameDatabase::load(source).map_err(|e| format!("{e:?}"))?;
     let map = MapDef::load(source).map_err(|e| format!("{e:?}"))?;
     let mut sim = SimulationBuilder::new(db, map, seed)
@@ -98,57 +137,79 @@ fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Vec<YearRo
         .map_err(|e| format!("{e:?}"))?
         .build()
         .map_err(|e| format!("{e:?}"))?;
-    let mut rows = Vec::new();
-    let mut row = YearRow::default();
+    let continents = sim.world().get::<PurseState>().continent_count;
+    let mut tables: Tables = vec![Vec::new(); continents];
+    let mut rows = vec![YearRow::default(); continents];
+    let mut prev_margin_written_off = Vec::new();
     while sim.turn() < years * WEEKS_PER_YEAR {
         let report = sim.step().map_err(|e| format!("{e:?}"))?;
-        for event in &report.events {
-            match event {
-                SimEventRecord::FacilityBankrupt(_) => row.facility_bankruptcies += 1,
-                SimEventRecord::MerchantBankrupt(_) => row.merchant_bankruptcies += 1,
-                SimEventRecord::NpcLoanDefaulted(_) => row.writeoffs_national += 1,
-                _ => {}
+        {
+            let services = &sim.context().services;
+            let nodes = services.get::<NodeTable>();
+            let world = sim.world();
+            let node_continent = |node: i32| nodes.continent[node as usize] as usize;
+            for event in &report.events {
+                match event {
+                    SimEventRecord::FacilityBankrupt(e) => {
+                        let node = world.get::<FacilityTable>().node[e.facility as usize];
+                        rows[node_continent(node)].facility_bankruptcies += 1;
+                    }
+                    SimEventRecord::MerchantBankrupt(e) => {
+                        let node = world.get::<AgentTable>().node[e.merchant as usize];
+                        rows[node_continent(node)].merchant_bankruptcies += 1;
+                    }
+                    SimEventRecord::NpcLoanDefaulted(e) => {
+                        rows[node_continent(e.nation_node)].npc_defaults_events += 1;
+                    }
+                    _ => {}
+                }
             }
         }
         // The yearly necessity tallies reset at the turn that opens a year, so read them after the
         // year's last week.
         if report.turn % WEEKS_PER_YEAR == WEEKS_PER_YEAR - 1 {
-            row.year = report.turn / WEEKS_PER_YEAR;
-            snapshot(&sim, &mut row);
-            rows.push(std::mem::take(&mut row));
+            snapshot(&sim, &mut rows, &mut prev_margin_written_off);
+            for (c, row) in rows.iter_mut().enumerate() {
+                row.year = report.turn / WEEKS_PER_YEAR;
+                tables[c].push(std::mem::take(row));
+            }
         }
     }
-    Ok(rows)
+    Ok(tables)
 }
 
-fn print_table(seed: u64, rows: &[YearRow]) {
-    println!("## seed {seed}");
-    println!(
-        "| year | loans national player | loans national npc | margin debt national | loans private | time deposits | funds | capital national | capital private | recaps | facility bankr. | merchant bankr. | necessity met ‰ | write-offs national | write-offs depositors | write-offs shareholders |"
-    );
-    println!("|{}", "---|".repeat(16));
-    for r in rows {
+fn print_tables(seed: u64, tables: &Tables) {
+    for (continent, rows) in tables.iter().enumerate() {
+        println!("## seed {seed}, continent {continent} (amounts in its own coin)");
         println!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-            r.year,
-            r.national_player_loans,
-            r.national_npc_loans,
-            r.national_margin_debt,
-            r.private_bank_loans,
-            r.time_deposits,
-            r.fund_balances,
-            r.national_capital,
-            r.private_bank_capital,
-            r.recapitalisations,
-            r.facility_bankruptcies,
-            r.merchant_bankruptcies,
-            r.consumption_met_permille,
-            r.writeoffs_national,
-            r.writeoffs_depositors,
-            r.writeoffs_shareholders,
+            "| year | loans national player | loans national npc | margin debt national | loans private | time deposits | funds | capital national | capital private | recaps | facility bankr. | merchant bankr. | necessity met ‰ | npc defaults (events) | write-offs national npc | write-offs national margin | write-offs depositors | write-offs shareholders |"
         );
+        println!("|{}", "---|".repeat(18));
+        for r in rows {
+            println!(
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                r.year,
+                r.national_player_loans,
+                r.national_npc_loans,
+                r.national_margin_debt,
+                r.private_bank_loans,
+                r.time_deposits,
+                r.fund_balances,
+                r.national_capital,
+                r.private_bank_capital,
+                r.recapitalisations,
+                r.facility_bankruptcies,
+                r.merchant_bankruptcies,
+                r.consumption_met_permille,
+                r.npc_defaults_events,
+                r.writeoffs_national_npc,
+                r.writeoffs_national_margin,
+                r.writeoffs_depositors,
+                r.writeoffs_shareholders,
+            );
+        }
+        println!();
     }
-    println!();
 }
 
 fn main() {
@@ -162,7 +223,7 @@ fn main() {
     let source = FileDataSource::new(args.data.clone());
     for &seed in &args.seeds {
         match run_seed(&source, seed, args.years) {
-            Ok(rows) => print_table(seed, &rows),
+            Ok(tables) => print_tables(seed, &tables),
             Err(e) => {
                 eprintln!("finance_report: seed {seed}: {e}");
                 std::process::exit(1);

@@ -55,11 +55,14 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
     let mut turnover = String::new();
     let mut aid = String::new();
     let mut aid_csv = String::new();
+    let mut fresh = String::new();
+    let mut fresh_csv = String::new();
     let mut config = SimulationConfig::default();
     for era in eras {
         let db = load_database(&source, &options.data, Some(era))?;
         report_era(&mut out, &mut turnover, &db)?;
         crate::aid_choice::report(&mut aid, &mut aid_csv, &db, &db.config);
+        crate::fresh_share::report(&mut fresh, &mut fresh_csv, &db);
         config = db.config;
     }
     report_prices(&mut out, &config);
@@ -73,9 +76,24 @@ pub fn check(options: &CheckOptions) -> Result<CheckOutcome, ForecastError> {
     );
     out.text.push_str(&aid);
     out.csv.push_str(&aid_csv);
+    report_seasons(&mut out, &fresh, &fresh_csv);
 
     write_csv(options.csv.as_deref(), &out.csv)?;
     Ok(out)
+}
+
+/// Checks of the seasons, manor and patronage spec (F12, F15).
+fn report_seasons(out: &mut CheckOutcome, fresh: &str, fresh_csv: &str) {
+    out.text.push_str(
+        "\nFresh and preserved food (seasons spec placeholders: households leave fresh food between 1.0 and 1.5 times the preserved price ratio)\n",
+    );
+    out.text.push_str(fresh);
+    out.csv.push_str(fresh_csv);
+    out.text
+        .push_str("\nStanding and privileges (seasons spec placeholders)\n");
+    let mut csv = String::new();
+    crate::standing::report(&mut out.text, &mut csv);
+    out.csv.push_str(&csv);
 }
 
 fn data_source(path: &Path) -> Result<FileDataSource, ForecastError> {

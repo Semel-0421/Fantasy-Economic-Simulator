@@ -1,10 +1,12 @@
 pub mod actuals;
 pub mod aid_choice;
 pub mod compare;
+pub mod fresh_share;
 pub mod leontief;
 pub mod money;
 pub mod price_rules;
 pub mod report;
+pub mod standing;
 pub mod technology;
 pub mod viability;
 

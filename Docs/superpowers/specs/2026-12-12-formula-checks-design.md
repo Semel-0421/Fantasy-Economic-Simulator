@@ -206,6 +206,23 @@ A share `c` of owners always buys (customary, 0.3), a share `k` buys only when t
 
 **Not covered.** Every producer of a good is taken to use the same recipe; inputs keep their base price; the lowest-input cap on grades and the specialty share are left out.
 
+### 5.13 F12: fresh and preserved shares
+
+For the food groups of the seasons spec (`2026-12-15-seasons-manor-patronage-design.md`, F1 and F2): does preserved food keep a market when households eat fresh food first?
+
+- Fresh output is what today's demand weights imply: `fresh weight + Σ preserved weight ÷ yield`, a week.
+- **Quantities force the split.** Preserved food made must be preserved food wanted: `(52 × supply − L × σ × N ÷ v) × yield = 52 × N − L × σ × N`, with need `N`, season `L` weeks, fresh share `σ` in season and survival `v = (1 − spoil)^weeks` on the way to the table. `σ` is cut to 0…1; when it is cut, the fresh output the year needs differs from today's and is printed.
+- **The price follows.** Households take the share `σ` at a retail gap `premium − (premium − 1) × σ` (F2 read backwards). With fresh food at its anchor at the source, preserved food sits at `1 ÷ (v × gap)` of its anchor.
+- **Preserving pays** when the recipe can pay at least 1 for its fresh input at that price: `(outputs − other inputs − aids − upkeep) ÷ fresh input at anchor`, before wages.
+
+`fes-forecast check` prints this per era and group for households 0 to 3 weeks from the source; the CSV holds `fresh_share` rows. The premium (1.5), the spoilage (produce 8%, meat 15%, fish 25% a week) and the season (produce 16 weeks) are the spec's placeholders, held in the tool.
+
+**Not covered.** One market with every household at the same distance; home output; wages; the offer and storage rules; a preserving recipe's second fresh input (canned food's meat is a cost here).
+
+### 5.14 F15: years to a privilege
+
+Standing follows `(standing + gain) × keep` each year (seasons spec P2), so a steady gain rests at `gain × keep ÷ (1 − keep)`, nine times the gain at `keep` 0.9. The tool prints, per privilege, the yearly gain that just holds its threshold, what that is in tax, jobs or gifts, and the years from zero at a gain of 50, 100 and 200.
+
 ## 6. What gets built
 
 ### Stage 1: static check (after approval)

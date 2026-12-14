@@ -18,7 +18,7 @@
 - 커밋 전 관문(`engine/`에서): `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
 - 경로를 지정해 커밋하고, `Packages/`와 `ProjectSettings/`는 커밋하지 않고, 푸시하지 않아요.
 - 임시값은 사양에 적힌 그대로 넣고 조정하지 않아요.
-- Copilot의 푸시 전 점검은 계정 정책으로 막혀 있어서, 작업마다 계획자가 커밋을 검토해요. 이 면제는 이 계획에만 해당해요.
+- 이 계획의 역할(사용자, 2026-12-14): Codex 한도가 부족해서 Claude가 만들고, Codex가 작업마다 커밋을 Orca로 검증한 뒤에 다음 작업을 시작해요. 검증자에게는 빌더의 요약이 아니라 사양, 이 계획, 커밋을 줘요. Copilot의 푸시 전 점검은 계정 정책으로 막혀 있어서, 이 계획에 한해 Codex의 검증이 그 자리를 대신해요.
 
 ## 검토 초점 (테스트가 놓치기 쉬운 경우)
 

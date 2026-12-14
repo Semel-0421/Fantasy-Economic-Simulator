@@ -20,7 +20,7 @@
 - Gates before each of the two commits, from `engine/`: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
 - Commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
 - Placeholder numbers are copied from the spec as written. Do not tune them.
-- The pre-push check by Copilot is blocked by account policy; the Planner reviews each task's commit instead. This waiver holds for this plan only.
+- Roles for this plan (user, 2026-12-14): Claude builds, because Codex's usage limit is short; Codex verifies each task's commit through Orca before the next task starts. The verifier gets the spec, this plan and the commit, not the builder's summary. The pre-push check by Copilot is blocked by account policy, so Codex's check stands in for it on this plan only.
 
 ## Review Focus
 

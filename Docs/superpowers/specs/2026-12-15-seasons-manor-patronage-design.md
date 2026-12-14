@@ -331,9 +331,22 @@ each read from the data and the placeholders above, each with its own section in
 - How the map generator places nodes on its terrain (only its header was read).
 - The figures of the note's section 3 were throwaway calculations and are not relied on here.
 - None of the placeholders has been run through a formula or a simulation.
-- Whether sausage and salt fish keep any household demand. Meat and fish have no season, so fresh supply is
-  steady; preserved demand then rests on fresh supply being short of the group's need and on spoilage in
-  carriage. F12 must show this before the build.
+- F12 was run on 2026-12-15 (`fes-forecast`, branch `claude/formula-checks-f8`, the data of `rust-port`,
+  both data sets alike), with the user's answer to the reviewer: fish needs a fishery, meat a ranch, and
+  both spoil faster than other food. Result: preserved food keeps its market. Fresh output is sized by
+  today's weights, so fresh meat can fill only 67% of the group's need at the source and 23 to 38% three
+  weeks away; sausage fills the rest at 0.86 of its anchor at the source and above it inland, and the
+  sausage maker can pay 1.4 to 3.7 times the meat anchor before wages. Two things to settle in the data:
+  **fish** has no fresh weight today, so at the coast salting pays only 0.80 to 0.84 of the fish anchor in
+  eras 1 and 2 (it pays from one week inland): fish needs a fresh weight and the fisheries the output for
+  it. **Produce** in a 16-week season cannot be eaten fresh at today's 75% share: the year needs 0.84
+  (era 1) to 0.60 (era 4) of today's produce output, so produce farms are oversized by that much.
+  The check takes one market with every household at the same distance, and leaves out wages, home
+  output and the offer and storage rules.
+- F15 was run the same day: with 10% decay a privilege holds at a yearly gain of 33 (threshold 300) to
+  67 (600), which is 3,333 to 6,667 coins of tax, 333 to 667 jobs or 1,667 to 3,333 coins of gifts a
+  year. Whether an operator reaches that is not known: the tool has no figure for a typical operator's
+  tax or jobs.
 - Whether a bound household can pay for its necessities on a quarter wage and plot sales (F14).
 - What Plan 3's quarterly exit rule reads; M4 assumes it can be given a 52-week window.
 

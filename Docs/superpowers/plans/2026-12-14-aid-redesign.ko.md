@@ -4,35 +4,35 @@
 
 **목표:** 레시피마다 보조재를 많아야 하나로 줄이고, 필수재의 보조재는 등급을 올리고 나머지는 물량을 늘리게 하며, 누가 사는지를 소유자 성향과 국가 정책 둘이 정하게 해요.
 
-**구조:** 따로 내놓을 수 있는 세 단계예요. 1단계는 데이터와 불러오기 검사 하나, 2단계는 불러올 때 정하는 보조재 방식·산출 계획의 등급 상승 몫·생산 작업의 손익 판단 하나, 3단계는 소유 집단의 성향 열과 생산 보조금 옆의 보조재 정책 둘이에요.
+**구조:** 작업 둘, 커밋도 둘이에요. 작업 1은 사양의 1·2단계(데이터 변경, 불러오기 검사, 불러올 때 정하는 보조재 방식, 산출 계획의 등급 상승 몫, 생산 작업의 손익 판단)이고, 작업 2는 3단계(소유 집단의 성향 열, 생산 보조금 옆의 보조재 정책 둘)예요. 작업 안에서는 부분별로 테스트부터 만들고, 부분이 모두 통과하면 한 번 커밋해요.
 
 **사양:** `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md` (한국어본이 옆에 있어요).
 
 ## 공통 제약
 
 - **기준 브랜치:** Plan 3(`codex/plan3-impl`)이 병합된 뒤의 `rust-port`. 그 전에는 시작하지 않아요. 아래의 파일·함수 이름은 `codex/plan3-impl`의 `aa11298`에서 읽었어요. 이름이 없어졌거나 바뀌었으면 후속 이름을 찾아 커밋 본문에 적고, 그 동작 자체가 없어졌으면 멈추고 계획자에게 물어요.
-- 1, 2, 3단계 순서로 만들고, 지시가 있으면 어느 단계 뒤에서든 멈춰요.
+- 작업 1 다음에 작업 2예요. 지시가 있으면 작업 1 뒤에서 멈춰요. 작업 안에서는 부분 순서대로 만들고 부분 사이에 커밋하지 않아요.
 - 결정성: 세계 시드로 키를 잡은 `DetRandom`만 써요.
-- 골든 해시는 바뀌어요. 단계 끝마다 다시 기록하고, 일치는 관문이 아니에요.
+- 골든 해시는 바뀌어요. 작업 끝마다 다시 기록하고, 일치는 관문이 아니에요.
 - 옛 저장은 불러와져야 해요(모든 집단 관습형, 보조재 정책 없음).
 - 커밋 전 관문(`engine/`에서): `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
 - 경로를 지정해 커밋하고, `Packages/`와 `ProjectSettings/`는 커밋하지 않고, 푸시하지 않아요.
 - 임시값은 사양에 적힌 그대로 넣고 조정하지 않아요.
-- Copilot의 푸시 전 점검은 계정 정책으로 막혀 있어서, 단계마다 계획자가 커밋을 검토해요. 이 면제는 이 계획에만 해당해요.
+- Copilot의 푸시 전 점검은 계정 정책으로 막혀 있어서, 작업마다 계획자가 커밋을 검토해요. 이 면제는 이 계획에만 해당해요.
 
 ## 검토 초점 (테스트가 놓치기 쉬운 경우)
 
-1. 보조재 줄이 없는 레시피(1단계 뒤 통만 쓰던 3개)에 의무 정책이 걸림: 아무것도 사지 않고 오류도 없어요. (작업 8)
-2. 위 등급을 팔 시장이 없는 품질형 레시피: 아무것도 올라가지 않고, 손익 판단의 이득이 0이라 사지 않아요. (작업 5)
-3. 투입 살 돈은 있고 보조재 살 돈은 없는 시설: 보조재 없이 가동하고 값을 올려 부르지 않아요. (작업 5)
-4. 그 주의 보조금 한도가 도중에 바닥남: 뒤의 시설은 제값을 내고, 손익 판단도 제값으로 해요. (작업 8)
-5. 3단계 이전에 쓴 저장: 관습형 집단, 정책 없음으로 불러오고 1년이 돌아요. (작업 6)
+1. 보조재 줄이 없는 레시피(작업 1 뒤 통만 쓰던 3개)에 의무 정책이 걸림: 아무것도 사지 않고 오류도 없어요. (작업 2 부분 다)
+2. 위 등급을 팔 시장이 없는 품질형 레시피: 아무것도 올라가지 않고, 손익 판단의 이득이 0이라 사지 않아요. (작업 1 부분 마)
+3. 투입 살 돈은 있고 보조재 살 돈은 없는 시설: 보조재 없이 가동하고 값을 올려 부르지 않아요. (작업 1 부분 마)
+4. 그 주의 보조금 한도가 도중에 바닥남: 뒤의 시설은 제값을 내고, 손익 판단도 제값으로 해요. (작업 2 부분 다)
+5. 작업 2 이전에 쓴 저장: 관습형 집단, 정책 없음으로 불러오고 1년이 돌아요. (작업 2 부분 가)
 
 ---
 
-## 1단계: 데이터
+## 작업 1: 데이터, 보조재 방식, 손익 판단 (사양 1·2단계)
 
-### 작업 1: 레시피마다 보조재 하나
+### 부분 가: 레시피마다 보조재 하나
 
 - **파일:** 두 `recipes.csv`, `engine/fes-data/src/database.rs`, 테스트 `engine/fes-data/tests/database.rs`
 - **테스트:**
@@ -40,30 +40,22 @@
   - 두 데이터 모두: 모든 레시피의 보조재가 1개 이하, 보조재가 있는 레시피는 정확히 232개, `mill_gear`가 60개·`hand_tools`가 21개 레시피의 보조재, `grain`·`produce`·`barrels`가 보조재인 레시피는 없음, `grain_farm_e1`의 투입에 `grain` 15, `pickler_e2`의 투입에 `barrels`.
 - **데이터 편집:** 보조재로 적힌 `grain`, `produce`, `barrels` 줄의 역할을 `in`으로 바꿔요. `mill_gear` 보조재가 함께 있는 레시피의 `hand_tools` 보조재 줄을 지워요. 수량은 그대로예요. 머리 주석의 역할 설명을 고쳐요.
 - **불러오기 검사:** `aid` 줄이 둘 이상이면 `recipes.csv: recipe '<key>' has more than one aid.`
-- **커밋:** `Data: one aid per recipe, seed and barrels are inputs`
 
-### 작업 2: 시설이 자기 씨앗을 먼저 챙김
+### 부분 나: 시설이 자기 씨앗을 먼저 챙김
 
-- **파일:** `production/job/output.rs`, `agents/input_store.rs`(`at_start`), 테스트 `engine/fes-sim/tests/input_store.rs`, `Docs/GDD/03_Decisions.md`, `CHANGELOG.md`
+- **파일:** `production/job/output.rs`, `agents/input_store.rs`(`at_start`), 테스트 `engine/fes-sim/tests/input_store.rs`
 - **테스트:**
   - 곡물 농장 하나, 시장의 곡물 재고 0, 씨앗 칸에 한 주치. 52주 동안 매주 생산하고, 매주 곡물이 시장에 나가기 전에 씨앗 칸이 상한까지 차요.
   - 새 세계에서 자기 첫 산출과 같은 기본 재화를 투입으로 쓰는 칸은 상한까지 찬 채로 시작해요.
 - **구현:** 산출을 계획할 때, 같은 기본 재화의 `in` 줄이 있으면 보관·위탁 전에 그 칸을 상한까지 채워요(원가를 기준가로, 낮은 등급부터).
-- **문서:** 가장 높은 번호 다음의 결정 `One aid per recipe; seed and barrels are inputs`를 더하고, DEC-081의 초안 줄을 그쪽으로 가리키게 고쳐요.
-- **커밋:** `Production: a facility keeps its own seed before it sells`
 
----
-
-## 2단계: 방식과 손익 판단
-
-### 작업 3: 보조재 방식과 설정값
+### 부분 다: 보조재 방식과 설정값
 
 - **파일:** `fes-data`의 `defs.rs`, `database.rs`, `config/` 네 파일, 두 `config.csv`, 테스트 `database.rs`·`config.rs`
 - **만드는 것:** `pub enum AidKind { None, Quantity, Quality }`, `RecipeDef.aid_kind`; 설정 `facility.aided_grade_up_permille` 기본 200, 0~1000.
 - **테스트:** `bakery_e2`(첫 산출 `bread`, 필수재)는 `Quality`, `goldsmith_e2`(사치재)는 `Quantity`, `grain_farm_e1`(분류 없음)은 `Quantity`, 보조재가 없는 `bakery_e1`은 `None`. 설정값 1001은 거부되고 기본값은 200.
-- **커밋:** `Data: aid kind by the first output's class`
 
-### 작업 4: 품질형 보조재가 일부를 한 등급 위로
+### 부분 라: 품질형 보조재가 일부를 한 등급 위로
 
 - **파일:** `production/lines.rs`(`add_upgrade`, `Lines`), `production/job.rs`, `production/job/output.rs`(`plan_output`), `production/mod.rs`, 테스트 `production/job/tests.rs`
 - **만드는 것:** 줄마다 `Lines.aid_kind`(0 없음, 1 생산량형, 2 품질형)와 `Lines.specialty`. 품질형 레시피의 산출 줄은 특산지가 아니어도 위 등급 목적지(`up_good` 등)를 채워요. `JobParams.aided_grade_up_raw`.
@@ -75,9 +67,8 @@
   - 생산량형, 미사용: 70 (지금 동작 유지).
   - 상세 거점, 특산지 아님, 품질형 사용: 20주 모두 중급 80, 상급 20 (추첨 없이 몫으로).
 - **구현:** 70% 규칙은 생산량형에만. 보조재 몫은 `수량 × aided_grade_up`이고 상세 거점에서도 몫이에요. 특산지 몫은 지금 규칙 그대로 같은 수량에서 따로 계산하고, 둘의 합은 수량을 넘지 않아요.
-- **커밋:** `Production: a quality aid moves a share of output one grade up`
 
-### 작업 5: 구매와 호가에 쓰는 손익 판단 하나
+### 부분 마: 구매와 호가에 쓰는 손익 판단 하나
 
 - **파일:** `production/job.rs`(`try_aids`, `aids_are_worth_it`, `run_facility`), 테스트 `production/job/tests.rs`, GDD 세 문서
 - **만드는 것:** `fn aid_pays(&self, f, output, cost) -> bool`이 `aids_are_worth_it`를 대신해요.
@@ -90,27 +81,30 @@
   - 품질형: 중급 100개 매입가 10, 상급 18, 몫 200‰(이득 160): 비용 150이면 사고 170이면 안 삼.
   - 검토 초점 2, 3.
   - 플레이어 시설은 손해인 보조재도 삼(선택 화면이 생길 때까지 지금 규칙).
-- **커밋:** `Production: aids are bought when they pay`
+
+### 작업 1 마무리
+
+- 관문 전체 실행, 골든 해시 다시 기록, `full_run` 테스트 실행.
+- 가장 높은 번호 다음의 결정 `One aid per recipe, aid kinds and the profit test`를 더하고, DEC-081의 초안 줄을 그쪽으로 가리키게 고쳐요. `CHANGELOG.md`와 `02_Data_Formats.md`도 고쳐요.
+- **커밋 한 번:** `Production: one aid per recipe, quality and quantity aids, bought when they pay`
 
 ---
 
-## 3단계: 소유자 성향과 국가 정책
+## 작업 2: 소유자 성향과 국가 정책 (사양 3단계)
 
-### 작업 6: 소유 집단마다 성향
+### 부분 가: 소유 집단마다 성향
 
 - **파일:** `agents/groups.rs`, 설정, 테스트 `agents_society.rs`·`old_save.rs`·`config.rs`
 - **만드는 것:** `HABIT_CALCULATING = 0`, `HABIT_CUSTOMARY = 1`, `HABIT_FRUGAL = 2`; `GroupTable.aid_habit`(저장 버전 +1, 옛 버전은 모두 관습형); 설정 세 개(500, 300, 200, 합이 1000이 아니면 거부); `draw_habit(seed, group, config)`.
 - **테스트:** 민간 사업체 1,000개에서 비중이 설정값과 30‰ 안, 같은 시드는 같은 성향, 국영·플레이어 집단은 관습형, 옛 저장은 관습형으로 불러와 52주가 돎(검토 초점 5), 합 999는 거부.
-- **커밋:** `Groups: an aid habit for every owner`
 
-### 작업 7: 성향이 구매를 정함
+### 부분 나: 성향이 구매를 정함
 
 - **파일:** `production/job.rs`, `production/mod.rs`, 테스트 `production/job/tests.rs`
 - **만드는 것:** 작업 입력에 시설별 `aid_habit`. 소유 집단이 없으면 계산형, 플레이어는 관습형.
 - **테스트:** 같은 시장에서 절약형은 이득이어도 사지도 호가하지도 않고, 관습형은 손해여도 사고, 계산형은 `aid_pays`를 따라요.
-- **커밋:** `Production: the owner's habit decides the aid`
 
-### 작업 8: 보조재 의무와 보조재 보조금
+### 부분 다: 보조재 의무와 보조재 보조금
 
 - **파일:** `agents/development.rs`, `production/mod.rs`, `production/job.rs`, 설정, 테스트 `production/job/tests.rs`·`save_load_run.rs`
 - **만드는 것:** `AID_MANDATE = 0`, `AID_SUBSIDY = 1`; `AidPolicy { kind, nation, good, end_year }`와 `DevelopmentState.aid_policies`(버전을 올려 `projects` 뒤에 저장); 나라·기본 재화별 `aid_runs`, `aid_aided`(지난주 가동 수와 보조재 사용 수, 저장함); 설정 `aid.subsidy_share_permille` 500, `aid.policy_years` 3.
@@ -120,9 +114,8 @@
   - `subsidy_left`가 0이면 같은 소유자가 사지 않음(검토 초점 4).
   - 정책이 저장과 불러오기를 거쳐 그대로임.
   - 시설 셋이 가동하고 둘이 보조재를 씀: `aid_runs` 3, `aid_aided` 2.
-- **커밋:** `State: aid mandates and aid subsidies`
 
-### 작업 9: 국가가 보조재 정책을 내는 때
+### 부분 라: 국가가 보조재 정책을 내는 때
 
 - **파일:** `agents/subsidies.rs`(연간 검토), 테스트 `systems_finance_b.rs`, GDD 세 문서
 - **만드는 것:** 사건 `AidPolicyEnacted { kind, nation, good, turn }`; 설정 `aid.mandate_price_permille` 1200.
@@ -132,12 +125,16 @@
   - 비싼 필수재가 둘이면 더 비싼 쪽 하나만(같으면 번호가 낮은 쪽).
   - 준비금 목표를 넘는 돈이 있고 그해 생산 보조금을 안 냈으면, 가동 중인 필수재 가운데 보급률이 가장 낮은 것에 보조금. 돈이 없거나 생산 보조금을 냈으면 없음.
   - 기한이 지난 정책은 지워짐. 같은 종류의 정책이 살아 있는 재화는 건너뜀.
-- **마무리:** 골든 해시 다시 기록, `full_run` 테스트 실행, 결정 `Owner habits and state aid policy`에 임시값을 모두 적음.
-- **커밋:** `State: nations enact aid policies in the yearly review`
+
+### 작업 2 마무리
+
+- 관문 전체 실행, 골든 해시 다시 기록, `full_run` 테스트 실행.
+- 결정 `Owner habits and state aid policy`에 임시값을 모두 적고, `CHANGELOG.md`와 `02_Data_Formats.md`를 고쳐요.
+- **커밋 한 번:** `State: owner habits, aid mandates and aid subsidies`
 
 ---
 
 ## 계획자 확인 (빌더 작업 아님)
 
-- 2단계 뒤: 새 데이터로 `fes-forecast check`를 돌려 `pickler_e2`와 `porridge_kitchen_e2`의 임금 여력(F6) 전후를 보고해요.
-- 3단계와 Plan 3 뒤: 수식 점검 B부가 `aided_share`, `profit_aided`, `profit_unaided`를 재고, 임시값은 그 결과로 맞춰요.
+- 작업 1 뒤: 새 데이터로 `fes-forecast check`를 돌려 `pickler_e2`와 `porridge_kitchen_e2`의 임금 여력(F6) 전후를 보고해요.
+- 작업 2와 Plan 3 뒤: 수식 점검 B부가 `aided_share`, `profit_aided`, `profit_unaided`를 재고, 임시값은 그 결과로 맞춰요.

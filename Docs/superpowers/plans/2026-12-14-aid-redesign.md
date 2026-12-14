@@ -4,7 +4,7 @@
 
 **Goal:** Give every recipe at most one aid, make a necessity's aid raise grade and every other aid add volume, and let owner habit and two state policies decide who buys.
 
-**Architecture:** Three stages that each ship alone. Stage 1 changes data and one loader check. Stage 2 adds an aid kind derived at load, a grade-up share in output planning and one profit test in the production job. Stage 3 adds a habit column on owner groups and two aid policies beside the product subsidies.
+**Architecture:** Two tasks, one commit each. Task 1 covers the spec's stages 1 and 2: the data change, a loader check, an aid kind derived at load, a grade-up share in output planning and one profit test in the production job. Task 2 covers stage 3: a habit column on owner groups and two aid policies beside the product subsidies. Each task is built part by part, test first, and committed once when all its parts pass.
 
 **Tech Stack:** Rust workspace under `engine/` (`fes-data`, `fes-sim`, `fes-save`), CSV data under `data/free` and `data/fullscale`.
 
@@ -13,28 +13,28 @@
 ## Global Constraints
 
 - **Baseline:** `rust-port` after Plan 3 (`codex/plan3-impl`) has merged. Do not start before that. File and function names below were read from `codex/plan3-impl` at `aa11298`; if one is gone or renamed, find its successor and say so in the commit body. If the behaviour it had is gone, stop and ask the Planner.
-- Stages are built in order 1, 2, 3. Stop after any stage when told to.
+- Task 1, then Task 2. Stop after Task 1 when told to. Inside a task, build the parts in order; do not commit between parts.
 - Determinism: only `DetRandom` keyed by the world seed. No wall clock, no hash-map iteration order.
-- Golden hashes change. Re-record the fixtures at the end of each stage; equality is not a gate.
+- Golden hashes change. Re-record the fixtures at the end of each task; equality is not a gate.
 - Old saves must load: every group customary, no aid policies.
-- Gates before every commit, from `engine/`: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
+- Gates before each of the two commits, from `engine/`: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test -p fes-data -p fes-sim -p fes-save`, `bash scripts/check_file_length.sh`.
 - Commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
 - Placeholder numbers are copied from the spec as written. Do not tune them.
-- The pre-push check by Copilot is blocked by account policy; the Planner reviews each stage's commits instead. This waiver holds for this plan only.
+- The pre-push check by Copilot is blocked by account policy; the Planner reviews each task's commit instead. This waiver holds for this plan only.
 
 ## Review Focus
 
-1. A recipe with no aid line (three barrel-only recipes after stage 1) under an aid mandate: nothing is bought, nothing panics. Test in Task 8.
-2. A quality recipe whose higher grade has no market from that node: nothing moves up, the profit test sees zero gain, the aid is not bought. Test in Task 5.
-3. A facility with cash for its inputs but not for the aid: it runs unaided and does not bid. Test in Task 5.
-4. The week's subsidy room runs out part-way through the facilities: later ones pay full price and the profit test uses the full price. Test in Task 8.
-5. A save written before stage 3: loads with customary groups and no policies, and a year runs. Test in Task 6.
+1. A recipe with no aid line (three barrel-only recipes after stage 1) under an aid mandate: nothing is bought, nothing panics. Test in Task 2 part C.
+2. A quality recipe whose higher grade has no market from that node: nothing moves up, the profit test sees zero gain, the aid is not bought. Test in Task 1 part E.
+3. A facility with cash for its inputs but not for the aid: it runs unaided and does not bid. Test in Task 1 part E.
+4. The week's subsidy room runs out part-way through the facilities: later ones pay full price and the profit test uses the full price. Test in Task 2 part C.
+5. A save written before stage 3: loads with customary groups and no policies, and a year runs. Test in Task 2 part A.
 
 ---
 
-## Stage 1: data
+## Task 1: Data, aid kinds and the profit test (spec stages 1 and 2)
 
-### Task 1: One aid per recipe
+### Part A: One aid per recipe
 
 **Files:**
 - Modify: `data/free/recipes.csv`, `data/fullscale/recipes.csv`
@@ -50,15 +50,13 @@
 - [ ] **Step 2: Run** `cargo test -p fes-data --test database` and see both fail.
 - [ ] **Step 3: Edit both `recipes.csv` files.** Change role `aid` to `in` on every `grain`, `produce` and `barrels` line that is an aid. Delete the `hand_tools` aid line of every recipe that also has a `mill_gear` aid line. Quantities stay. Rewrite the header comment's role sentence to: `role: in|aid|out; a recipe has at most one aid; a quantity aid is bought for more output, a quality aid for a higher grade (DEC-081, aid redesign)`.
 - [ ] **Step 4: Add the loader check**: after a recipe's lines are read, more than one `aid` line is an error `recipes.csv: recipe '<key>' has more than one aid.`
-- [ ] **Step 5: Run** the gates. Fix tests elsewhere that built two-aid recipes or relied on seed being an aid.
-- [ ] **Step 6: Commit** `Data: one aid per recipe, seed and barrels are inputs`.
+- [ ] **Step 5: Run** `cargo test -p fes-data -p fes-sim`. Fix tests elsewhere that built two-aid recipes or relied on seed being an aid.
 
-### Task 2: A facility keeps its own seed
+### Part B: A facility keeps its own seed
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/production/job/output.rs` (where planned outputs are stored or consigned), `engine/fes-sim/src/agents/input_store.rs` (`at_start`)
 - Test: `engine/fes-sim/tests/input_store.rs`
-- Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/CHANGELOG.md`
 
 **Interfaces:**
 - Consumes: `InputStore::{held, cap, add_with_basis}`.
@@ -69,15 +67,9 @@
   - `a_new_world_starts_with_full_seed_slots`: after `InputStore::at_start`, each facility's slot for an input of its own first output's base good is at its cap.
 - [ ] **Step 2: Run** `cargo test -p fes-sim --test input_store` and see them fail.
 - [ ] **Step 3: Implement.** When a facility's output of base good `b` is planned and one of its `in` lines is a good of base `b`, move output into that slot up to the cap, at production cost as basis, before storage or consignment. Any grade of `b` the line accepts may go in, lowest grade first.
-- [ ] **Step 4: Run** the gates; re-record golden fixtures.
-- [ ] **Step 5: Add** the next decision after the highest number in `03_Decisions.md`, titled `One aid per recipe; seed and barrels are inputs`, citing the spec, and amend DEC-081's draft line ("all bought or none") to point at it. Add one line to `CHANGELOG.md`.
-- [ ] **Step 6: Commit** `Production: a facility keeps its own seed before it sells`.
+- [ ] **Step 4: Run** this part's tests and see them pass.
 
----
-
-## Stage 2: kinds and the profit test
-
-### Task 3: Aid kind and its config value
+### Part C: Aid kind and its config value
 
 **Files:**
 - Modify: `engine/fes-data/src/defs.rs`, `engine/fes-data/src/database.rs`, `engine/fes-data/src/config/{fields.rs,defaults.rs,migration_and_investment.rs,parity.rs}`
@@ -94,9 +86,9 @@
   - In `config.rs`: `("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000.")` and the default reads 200.
 - [ ] **Step 2: Run** and see them fail.
 - [ ] **Step 3: Implement.** `aid_kind` is `None` without an aid line, `Quality` when the first `out` line's good has class `necessity`, else `Quantity`. Add the config key to both `config.csv` files with a comment line `# Share of a necessity's output an aid moves one grade up (aid redesign; placeholder).`
-- [ ] **Step 4: Run** the gates. **Step 5: Commit** `Data: aid kind by the first output's class`.
+- [ ] **Run** this part's tests and see them pass.
 
-### Task 4: A quality aid moves a share one grade up
+### Part D: A quality aid moves a share one grade up
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/production/lines.rs` (`add_upgrade`, `Lines`), `production/job.rs` (`JobParams`, `make_goods`), `production/job/output.rs` (`plan_output`), `production/mod.rs` (`job_params`)
@@ -117,9 +109,9 @@
   - `a_detailed_node_moves_the_share_without_a_draw`: detailed node, no specialty, aided quality: 80 Mid, 20 High in every one of 20 weeks.
 - [ ] **Step 2: Run** `cargo test -p fes-sim production::job` and see them fail.
 - [ ] **Step 3: Implement.** In `plan_output`: the unaided 70% applies only to kind quantity. The aid share is `quantity × aided_grade_up_raw`, taken when the line is kind quality, the facility is aided and an up target exists; it is a share on detailed nodes too. The specialty share keeps its present rule and is computed from the same `quantity`; the two are capped so their sum is at most `quantity`. The lowest-input-grade cap applies to both targets as today.
-- [ ] **Step 4: Run** the gates. **Step 5: Commit** `Production: a quality aid moves a share of output one grade up`.
+- [ ] **Run** this part's tests and see them pass.
 
-### Task 5: One profit test for buying and bidding
+### Part E: One profit test for buying and bidding
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/production/job.rs` (`try_aids`, `aids_are_worth_it`, `run_facility`)
@@ -127,7 +119,7 @@
 - Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/CHANGELOG.md`, `Docs/GDD/02_Data_Formats.md` (recipe roles, the new config key)
 
 **Interfaces:**
-- Produces: `fn aid_pays(&self, f: usize, output: Fx, cost: i64) -> bool`, replacing `aids_are_worth_it`. `cost` is what the aid costs this facility this week (quantity × price + haul, less any subsidy from Task 8; until then no subsidy).
+- Produces: `fn aid_pays(&self, f: usize, output: Fx, cost: i64) -> bool`, replacing `aids_are_worth_it`. `cost` is what the aid costs this facility this week (quantity × price + haul, less any subsidy from Task 2 part C; until then no subsidy).
   - `gain` for kind quantity: `(1 − unaided_output) ×` the worth of the facility's output lines at the offer price of the cells it sells into.
   - `gain` for kind quality: for each output line with an up target, `quantity × aided_grade_up ×` (offer price of the up cell − offer price of the line's cell); lines without a target add 0.
   - Returns `gain > cost` and `input spend + cost <= facility_cash[f]`.
@@ -141,15 +133,19 @@
   - `the_player_still_buys_when_it_can`: a player-owned facility with a losing aid buys it.
 - [ ] **Step 2: Run** and see them fail.
 - [ ] **Step 3: Implement.** `try_aids` buys only when `aid_pays`, and bids for a short aid only when `aid_pays`. Player-owned facilities (`OWNER_PLAYER`) skip the test and keep today's rule.
-- [ ] **Step 4: Run** the gates; re-record golden fixtures.
-- [ ] **Step 5: Add** the next decision, `Aid kinds and the profit test`, with the placeholder 200‰; add the CHANGELOG line; update `02_Data_Formats.md`.
-- [ ] **Step 6: Commit** `Production: aids are bought when they pay`.
+- [ ] **Step 4: Run** this part's tests and see them pass.
+
+### Finish Task 1
+
+- [ ] Run all gates; re-record golden fixtures; run `cargo test -p fes-sim --test full_run`.
+- [ ] Add the next decision after the highest number in `03_Decisions.md`, titled `One aid per recipe, aid kinds and the profit test`, citing the spec and the placeholder 200‰, and amend DEC-081's draft line ("all bought or none") to point at it. Add one line to `CHANGELOG.md`; update `02_Data_Formats.md` (recipe roles, the new config key).
+- [ ] Commit once: `Production: one aid per recipe, quality and quantity aids, bought when they pay`.
 
 ---
 
-## Stage 3: owner habits and state policy
+## Task 2: Owner habits and state policy (spec stage 3)
 
-### Task 6: A habit on every owner group
+### Part A: A habit on every owner group
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/groups.rs` (`GroupTable`, `add`, founding), `engine/fes-data/src/config/` (new keys), both `config.csv`
@@ -169,9 +165,9 @@
   - `an_old_save_loads_with_customary_groups` (Review Focus 5): load the fixture `old_save.rs` uses, check every habit, run 52 weeks without error.
   - Config: the three keys summing to 999 are rejected.
 - [ ] **Step 2: Run** and see them fail. **Step 3: Implement.** State enterprises, guilds and player groups get `HABIT_CUSTOMARY`; every other kind is drawn when the row is added.
-- [ ] **Step 4: Run** the gates. **Step 5: Commit** `Groups: an aid habit for every owner`.
+- [ ] **Run** this part's tests and see them pass.
 
-### Task 7: The habit decides the purchase
+### Part B: The habit decides the purchase
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/production/job.rs`, `production/mod.rs` (job inputs)
@@ -182,10 +178,9 @@
 - Produces: per-facility `aid_habit: &[u8]` in the job's inputs, resolved once per week: the owner group's habit; `HABIT_CALCULATING` when the facility has no owner group; `HABIT_CUSTOMARY` for the player.
 
 - [ ] **Step 1: Write the failing tests**: with the same market, a frugal owner never buys and never bids even when `aid_pays`; a customary owner buys a losing aid; a calculating owner follows `aid_pays`.
-- [ ] **Step 2: Run** and see them fail. **Step 3: Implement** in `try_aids`. **Step 4: Run** the gates.
-- [ ] **Step 5: Commit** `Production: the owner's habit decides the aid`.
+- [ ] **Step 2: Run** and see them fail. **Step 3: Implement** in `try_aids`. **Step 4: Run** this part's tests and see them pass.
 
-### Task 8: Aid mandate and aid subsidy
+### Part C: Aid mandate and aid subsidy
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/development.rs` (`DevelopmentState`, save and load), `production/mod.rs` (weekly refresh beside `refresh_subsidy_rates`), `production/job.rs`, `engine/fes-data/src/config/` and both `config.csv`
@@ -206,10 +201,10 @@
   - `aid_policies_survive_a_save`: write, load, compare, run a week.
   - `aided_share_counts_last_week`: three facilities ran, two aided: `aid_runs` 3, `aid_aided` 2.
 - [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.** Under a live mandate for the facility's nation and first output's base good, every habit acts as customary. Under a live subsidy the state pays `share × cost` out of `subsidy_left` for the facility's float, as far as it reaches; `aid_pays` receives the facility's part. A policy with `end_year <= year` is dropped in the yearly review (Task 9), not here.
-- [ ] **Step 4: Run** the gates. **Step 5: Commit** `State: aid mandates and aid subsidies`.
+- [ ] **Step 3: Implement.** Under a live mandate for the facility's nation and first output's base good, every habit acts as customary. Under a live subsidy the state pays `share × cost` out of `subsidy_left` for the facility's float, as far as it reaches; `aid_pays` receives the facility's part. A policy with `end_year <= year` is dropped in the yearly review (part D), not here.
+- [ ] **Run** this part's tests and see them pass.
 
-### Task 9: When a nation enacts an aid policy
+### Part D: When a nation enacts an aid policy
 
 **Files:**
 - Modify: `engine/fes-sim/src/agents/subsidies.rs` (the yearly review)
@@ -228,13 +223,17 @@
   - `expired_aid_policies_are_dropped`.
   - `a_good_with_a_live_policy_of_that_kind_is_skipped`.
 - [ ] **Step 2: Run** and see them fail. **Step 3: Implement** in the review that enacts product subsidies, after it.
-- [ ] **Step 4: Run** the gates; re-record golden fixtures; run `cargo test -p fes-sim --test full_run`.
-- [ ] **Step 5: Add** the next decision, `Owner habits and state aid policy`, listing every placeholder; add the CHANGELOG line; document the new columns and keys in `02_Data_Formats.md`.
-- [ ] **Step 6: Commit** `State: nations enact aid policies in the yearly review`.
+- [ ] **Step 4: Run** this part's tests and see them pass.
+
+### Finish Task 2
+
+- [ ] Run all gates; re-record golden fixtures; run `cargo test -p fes-sim --test full_run`.
+- [ ] Add the next decision, `Owner habits and state aid policy`, listing every placeholder; add the CHANGELOG line; document the new columns and keys in `02_Data_Formats.md`.
+- [ ] Commit once: `State: owner habits, aid mandates and aid subsidies`.
 
 ---
 
 ## Planner checks (not builder tasks)
 
-- After stage 2: run `fes-forecast check` (branch `Semel-0421/formula-checks`) on the new data and report the wage room (F6) of `pickler_e2` and `porridge_kitchen_e2` before and after.
-- After stage 3 and Plan 3: part B of the formula checks measures `aided_share`, `profit_aided`, `profit_unaided`; placeholders are tuned from that.
+- After Task 1: run `fes-forecast check` (branch `Semel-0421/formula-checks`) on the new data and report the wage room (F6) of `pickler_e2` and `porridge_kitchen_e2` before and after.
+- After Task 2 and Plan 3: part B of the formula checks measures `aided_share`, `profit_aided`, `profit_unaided`; placeholders are tuned from that.

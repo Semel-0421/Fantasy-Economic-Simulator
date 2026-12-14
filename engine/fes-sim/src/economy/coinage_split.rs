@@ -49,6 +49,31 @@ pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
     }
 }
 
+/// Exact floor(a * b / d) for any u128 inputs with 0 < d < 2^127; None when the quotient exceeds u128.
+fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
+    let (q, r) = (a / d, a % d);
+    let whole = q.checked_mul(b)?;
+    // floor(r * b / d) with r < d, by binary long multiplication: the running remainder stays
+    // below d, so doubling it never overflows, and the quotient stays below b.
+    let (mut acc_q, mut acc_r) = (0u128, 0u128);
+    for bit in (0..128).rev() {
+        acc_q <<= 1;
+        acc_r <<= 1;
+        if acc_r >= d {
+            acc_r -= d;
+            acc_q += 1;
+        }
+        if (b >> bit) & 1 == 1 {
+            acc_r += r;
+            if acc_r >= d {
+                acc_r -= d;
+                acc_q += 1;
+            }
+        }
+    }
+    whole.checked_add(acc_q)
+}
+
 /// C3, C4. Returns (solith units, argen units) with solith*par_s + argen*par_a <= share, never more than held.
 pub fn metal_for(share: i64, solith: i64, argen: i64, par_s: i64, par_a: i64) -> (i64, i64) {
     let (solith, argen) = (solith.max(0), argen.max(0));
@@ -62,7 +87,10 @@ pub fn metal_for(share: i64, solith: i64, argen: i64, par_s: i64, par_a: i64) ->
     }
     let share = share as i128;
     let (par_s, par_a) = (par_s as i128, par_a as i128);
-    let mut s = (share * value_s / value_total / par_s).min(solith as i128);
+    // Exact floor(share * value_s / value_total); the quotient is at most share.
+    let by_value = mul_div_floor(share as u128, value_s as u128, value_total as u128)
+        .map_or(i128::MAX, |v| v as i128);
+    let mut s = (by_value / par_s).min(solith as i128);
     let mut rest = share - s * par_s;
     let a = (rest / par_a).min(argen as i128);
     rest -= a * par_a;
@@ -76,14 +104,10 @@ pub fn bullion_target(path_target: i64, k: i64, nations: i64, years: i64) -> i64
     if nations <= 0 {
         return 0;
     }
-    let numerator = (path_target.max(0) as i128)
-        .checked_mul(k.max(0) as i128)
-        .and_then(|v| v.checked_mul(years.max(0) as i128));
-    let Some(numerator) = numerator else {
-        return i64::MAX; // beyond i128: saturate instead of panicking
-    };
-    let value = numerator / (1_000_000i128 * nations as i128);
-    value.clamp(0, i64::MAX as i128) as i64
+    let product = (path_target.max(0) as u128) * (k.max(0) as u128); // < 2^126
+    let divisor = 1_000_000u128 * nations as u128; // < 2^84
+    let value = mul_div_floor(product, years.max(0) as u128, divisor).unwrap_or(u128::MAX);
+    value.min(i64::MAX as u128) as i64 // saturate only when the exact result exceeds i64
 }
 
 /// M2. (solith units, argen units): half the target's value in each metal, rounded down to whole units.

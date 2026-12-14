@@ -102,3 +102,23 @@ fn start_bullion_rounds_down_whole_units() {
     assert_eq!(start_bullion(399, 100, 80), (1, 2));
     assert_eq!(start_bullion(0, 100, 80), (0, 0));
 }
+#[test]
+fn metal_for_does_not_overflow_on_extreme_inputs() {
+    assert_eq!(metal_for(i64::MAX, i64::MAX, 0, i64::MAX, i64::MAX), (1, 0));
+    assert_eq!(
+        metal_for(i64::MAX, i64::MAX, i64::MAX, i64::MAX, i64::MAX),
+        (0, 1)
+    );
+}
+#[test]
+fn bullion_target_is_exact_when_the_numerator_overflows() {
+    // 3 * M * M / (1_000_000 * M) = floor(3 * M / 1_000_000)
+    assert_eq!(
+        bullion_target(3, i64::MAX, i64::MAX, i64::MAX),
+        27_670_116_110_564
+    );
+    assert_eq!(
+        bullion_target(i64::MAX, i64::MAX, i64::MAX, 1),
+        9_223_372_036_854
+    );
+}

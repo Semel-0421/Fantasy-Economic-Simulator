@@ -1,6 +1,7 @@
 //! The living-start success test (living-start spec section 6), free mode seeds 1 to 3 and the
 //! full-scale world: what the player meets at arrival, after the prehistory. It prints its numbers.
 //!
+//! The full gate checks year one. The long gate checks all 30 years for each seed.
 //! Run with: `cargo test --release -p fes-sim --test living_start -- --nocapture`
 //!
 //! Living: price gaps wider than the merchant's trade band in at least 30% of (road-linked city
@@ -28,7 +29,6 @@ use fes_sim::{views, Simulation};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const YEARS: usize = 30;
 const WEEKS: i32 = 52;
 /// A region is short (surplus) of a necessity when its price is this far above (below) the median.
 const BAND: f64 = 0.10;
@@ -123,29 +123,26 @@ fn tool_coverage(sim: &Simulation) -> Vec<(i64, i64)> {
     out
 }
 
-/// Bankrupt shares by year, in percent of the facilities alive at arrival.
-fn bankruptcies(sim: &mut Simulation) -> Vec<f64> {
+/// Bankrupt counts by year and the number of facilities alive at arrival.
+fn bankruptcies(sim: &mut Simulation, years: usize) -> (Vec<i32>, usize) {
     let alive = sim.world().get::<FacilityTable>().count();
     let start = sim.world().get::<StartMark>().turn;
-    let counts = Arc::new(Mutex::new([0i32; YEARS]));
+    let counts = Arc::new(Mutex::new(vec![0i32; years]));
     let into = Arc::clone(&counts);
     sim.context_mut()
         .events
         .subscribe::<FacilityBankrupt>(move |e, _| {
             if (e.facility as usize) < alive {
-                let year = (((e.turn - start) / WEEKS) as usize).min(YEARS - 1);
+                let year = (((e.turn - start) / WEEKS) as usize).min(years - 1);
                 into.lock().unwrap()[year] += 1;
             }
             Ok(())
         });
-    for _ in 0..YEARS as i32 * WEEKS {
+    for _ in 0..years as i32 * WEEKS {
         sim.step().expect("step");
     }
     let counts = counts.lock().unwrap();
-    counts
-        .iter()
-        .map(|&n| 100.0 * f64::from(n) / alive as f64)
-        .collect()
+    (counts.clone(), alive)
 }
 
 fn check_chronicle(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
@@ -186,8 +183,26 @@ fn check_sized(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
 
 #[test]
 fn living_start_free_mode() {
+    check_free_start(1..=3, 1)
+}
+#[test]
+#[ignore = "long gate: 30 years"]
+fn living_start_free_mode_thirty_years_seed_1() {
+    check_free_start(1..=1, 30)
+}
+#[test]
+#[ignore = "long gate: 30 years"]
+fn living_start_free_mode_thirty_years_seed_2() {
+    check_free_start(2..=2, 30)
+}
+#[test]
+#[ignore = "long gate: 30 years"]
+fn living_start_free_mode_thirty_years_seed_3() {
+    check_free_start(3..=3, 30)
+}
+fn check_free_start(seeds: std::ops::RangeInclusive<u64>, years: usize) {
     let mut failures = Vec::new();
-    for seed in 1..=3u64 {
+    for seed in seeds {
         let label = format!("free seed {seed}");
         let started = std::time::Instant::now();
         let mut sim = arrival(free_data_dir(), seed);
@@ -208,7 +223,12 @@ fn living_start_free_mode() {
         }
         check_sized(&sim, &mut failures, &label);
         check_chronicle(&sim, &mut failures, &label);
-        let years = bankruptcies(&mut sim);
+        let (counts, alive) = bankruptcies(&mut sim, years);
+        println!("{label}: bankrupt count {} / {alive}", counts[0]);
+        let years: Vec<_> = counts
+            .iter()
+            .map(|&n| 100.0 * f64::from(n) / alive as f64)
+            .collect();
         let later = years[1..].iter().copied().fold(0.0, f64::max);
         println!(
             "{label}: bankrupt year 1 {:.1}%, worst later {later:.1}%",

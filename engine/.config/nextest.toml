@@ -48,5 +48,5 @@ not (
 [profile.long]
 fail-fast = false
 default-filter = '''
-test(every_facility_quote_matches) | test(rotation_catches_the_faults)
+test(every_facility_quote_matches) | test(rotation_catches_the_faults) | test(living_start_free_mode_thirty_years_seed_)
 '''

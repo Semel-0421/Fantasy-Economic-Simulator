@@ -1,5 +1,5 @@
 [test-groups]
-fullscale = { max-threads = 4 }
+fullscale = { max-threads = 6 }
 
 [profile.default]
 # Run the remaining tests when a known baseline case fails.

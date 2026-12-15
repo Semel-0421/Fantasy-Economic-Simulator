@@ -174,12 +174,16 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     let purses = w.get::<PurseState>();
     let continent = |n: i32| nodes.continent[n as usize] as usize;
     let convert = |amount, from, g: usize| fx.convert(amount, from, continent(groups.node[g]));
+    let relocation_cash = |group| {
+        w.try_get::<ContractTable>()
+            .map_or(0, |table| table.relocations.locked_cash_for_group(group))
+    };
     let mut out: Vec<_> = groups
         .cash
         .iter()
         .enumerate()
         .map(|(group, &cash)| Balance {
-            cash: cash + w.reserved_group_cash(group),
+            cash: cash + w.reserved_group_cash(group) + relocation_cash(group as i32),
             inputs: Some(0),
             facilities: Some(0),
             ventures: Some(0),

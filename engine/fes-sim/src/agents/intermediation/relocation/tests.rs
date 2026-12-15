@@ -1,0 +1,563 @@
+mod capacity;
+
+use super::saved::{ManifestItem, Move, Portion, Trip};
+use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use crate::agents::groups::KIND_CARRIER;
+use crate::agents::intermediation::arrears::collect_arrears;
+use crate::agents::intermediation::hiring::Conversion;
+use crate::agents::intermediation::tax::prepare_company_tax_periods;
+use crate::agents::intermediation::{
+    tax_books, CarriageTerms, Debt, DebtKind, Escrow, RiskTerms, SettlementStatus,
+};
+use crate::agents::{AgentTable, ContractTable, GroupTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::CurrencyState;
+use crate::stats::{relocation_transfer, transfer, Account, TransferKind};
+use crate::world::{node_currency, NodeTable, RoadDistances};
+use crate::{SimClock, Simulation, SimulationBuilder, WorldState};
+use fes_core::testing::free_data_dir;
+use fes_core::{Fx, RouteTerrain};
+use fes_data::{database::GameDatabase, map::RouteDef, FileDataSource, MapDef};
+
+const ORIGIN: &str = "aur_n1_r2_c1";
+const DESTINATION: &str = "bor_n1_r1_c2";
+const DEPARTURE: i32 = 1;
+const TRAVEL: i32 = 3;
+const ARRIVAL: i32 = DEPARTURE + TRAVEL;
+
+struct Journey {
+    company: i32,
+    row: i32,
+    wallet: Account,
+}
+
+struct Fixture {
+    sim: Simulation,
+    origin: i32,
+    destination: i32,
+    source_currency: i32,
+    destination_currency: i32,
+}
+
+impl Fixture {
+    fn new(mode: i32, reserve: i64) -> Self {
+        Self::with_fee(mode, reserve, Fx::ZERO)
+    }
+
+    fn with_fee(mode: i32, reserve: i64, fee: Fx) -> Self {
+        let source = FileDataSource::new(free_data_dir());
+        let mut database = GameDatabase::load(&source).unwrap();
+        database.config.world_prehistory_weeks = 0;
+        database.config.lod_mode = mode;
+        database.config.exchange_fee = fee;
+        database.config.merchant_upkeep.fill(0);
+        database.config.terrain_extra_turns[RouteTerrain::Road as usize] = 0;
+        let mut map = MapDef::load(&source).unwrap();
+        for (from, to) in [(ORIGIN, DESTINATION), (DESTINATION, ORIGIN)] {
+            map.routes.push(RouteDef {
+                from_key: from.into(),
+                to_key: to.into(),
+                travel_turns: TRAVEL,
+                cost_per_unit: 0,
+                base_fee: 0,
+                terrain: RouteTerrain::Road,
+                paved: false,
+            });
+        }
+        let mut sim = SimulationBuilder::new(database, map, 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let origin = nodes.try_find(ORIGIN).unwrap().0;
+        let destination = nodes.try_find(DESTINATION).unwrap().0;
+        let source_currency = node_currency(nodes, origin);
+        let destination_currency = node_currency(nodes, destination);
+        assert_ne!(source_currency, destination_currency);
+        let roads = ctx.services.get::<RoadDistances>();
+        assert_eq!(roads.turns(origin, destination), Some(TRAVEL));
+        assert_eq!(roads.turns(destination, origin), Some(TRAVEL));
+        let world = &mut ctx.world;
+        world.get_mut::<CurrencyState>().exchange_rate.fill(Fx::ONE);
+        let account = Account::InternationalReserve(destination_currency);
+        let existing = balance(world, account);
+        if existing > reserve {
+            transfer(
+                world,
+                account,
+                Account::Genesis,
+                existing - reserve,
+                TransferKind::WriteOff,
+            );
+        } else {
+            seed(world, account, reserve - existing);
+        }
+        world.journal.clear();
+        Self {
+            sim,
+            origin,
+            destination,
+            source_currency,
+            destination_currency,
+        }
+    }
+
+    fn departure(&mut self, coins: i64) -> Journey {
+        let world = &mut self.sim.context_mut().world;
+        let company = world
+            .get_mut::<GroupTable>()
+            .add(KIND_CARRIER, self.origin, -1, 0, false);
+        let agents = world.get_mut::<AgentTable>();
+        let row = agents.add(self.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+        agents.group[row] = company;
+        let row = row as i32;
+        let owner = Account::Group(company);
+        seed(world, owner, coins);
+        let id = world
+            .get_mut::<ContractTable>()
+            .relocations
+            .wallet(company, self.origin);
+        let wallet = Account::RelocationCash(id);
+        assert_eq!(
+            relocation_transfer(world, owner, wallet, coins, TransferKind::Transfer),
+            coins
+        );
+        world.get_mut::<SimClock>().turn = DEPARTURE;
+        world.get_mut::<ContractTable>().relocations.moves.insert(
+            company,
+            Move {
+                origin: self.origin,
+                destination: self.destination,
+                decided: 0,
+                ready_turn: ARRIVAL,
+                cap: 100,
+                fixed_cost: 0,
+                outward_weeks: TRAVEL,
+                return_weeks: TRAVEL,
+                wallet: id,
+                returning: false,
+                moving_home: vec![row],
+                parked: Vec::new(),
+                trips: vec![Trip {
+                    row,
+                    arrival: ARRIVAL,
+                    upkeep: 0,
+                    paid_through: DEPARTURE,
+                    upkeep_node: self.origin,
+                    returning: false,
+                    portions: vec![Portion {
+                        item: 0,
+                        units: coins,
+                    }],
+                }],
+                manifest: vec![ManifestItem {
+                    cash_owner: Some(owner),
+                    stock: None,
+                    unit_value: 1,
+                    total: coins,
+                    waiting: 0,
+                    arrived: 0,
+                    returned: 0,
+                }],
+                last_dispatch: Some(DEPARTURE),
+            },
+        );
+        Journey {
+            company,
+            row,
+            wallet,
+        }
+    }
+
+    fn release_freight(&mut self, journey: &Journey) -> Account {
+        let world = &mut self.sim.context_mut().world;
+        let shipper = Account::Households(self.origin);
+        let carrier = Account::Group(journey.company);
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        let id = state.allocate_contract_id();
+        state.carriage.insert(
+            id,
+            CarriageTerms {
+                shipper,
+                carrier,
+                owner: shipper,
+                custodian: Account::Merchant(journey.row),
+                lot: id,
+                signed_units: 4,
+                delivered_units: 1,
+                losses: Vec::new(),
+                allowance_units: 0,
+                deadline_turn: ARRIVAL + TRAVEL,
+                replacement_deadline_turn: ARRIVAL + TRAVEL,
+                unit_price: 1,
+                freight: 65,
+                currency: self.source_currency,
+                risk: RiskTerms::default(),
+                replacement: None,
+                penalty: 0,
+                status: SettlementStatus::Open,
+                settlements: Vec::new(),
+                closed_turn: None,
+            },
+        );
+        state.escrows.insert(
+            id,
+            Escrow {
+                principal: shipper,
+                currency: self.source_currency,
+                node: self.origin,
+                balance: 0,
+            },
+        );
+        let escrow = Account::ContractEscrow(id);
+        seed(world, escrow, 65);
+        assert_eq!(
+            transfer(world, escrow, carrier, 15, TransferKind::CarriageFreight),
+            15
+        );
+        escrow
+    }
+
+    fn reload(&mut self) {
+        let services = &self.sim.context().services;
+        self.sim = Simulation::load(
+            (*services.database).clone(),
+            (*services.map).clone(),
+            &self.sim.save(),
+        )
+        .unwrap();
+    }
+
+    fn opening(&mut self, turn: i32) {
+        let ctx = self.sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = turn;
+        super::advance_at_opening(ctx);
+    }
+
+    fn reserves(&self) -> [i64; 2] {
+        [self.source_currency, self.destination_currency]
+            .map(|id| balance(self.sim.world(), Account::InternationalReserve(id)))
+    }
+
+    fn currencies(&self) -> [i64; 2] {
+        let ctx = self.sim.context();
+        let nodes = ctx.services.get::<NodeTable>();
+        [self.source_currency, self.destination_currency].map(|id| {
+            let account_total = Account::balances(&ctx.world)
+                .filter(|(account, _)| node_currency(nodes, account.node(&ctx.world)) == id)
+                .map(|(_, cash)| cash)
+                .sum::<i64>();
+            assert_eq!(
+                account_total,
+                crate::agents::seeding::continent_money(&ctx.world, nodes, id as usize)
+            );
+            account_total
+        })
+    }
+
+    fn wallet(&self, journey: &Journey) -> i64 {
+        let Account::RelocationCash(id) = journey.wallet else {
+            unreachable!()
+        };
+        self.sim
+            .world()
+            .get::<ContractTable>()
+            .relocations
+            .account_cash(id)
+            .unwrap()
+    }
+
+    fn assert_seat(&self, journey: &Journey, node: i32) {
+        let world = self.sim.world();
+        assert_eq!(Account::Group(journey.company).node(world), node);
+        assert_eq!(Account::Merchant(journey.row).node(world), node);
+    }
+}
+
+fn seed(world: &mut WorldState, account: Account, coins: i64) {
+    assert_eq!(
+        transfer(
+            world,
+            Account::Genesis,
+            account,
+            coins,
+            TransferKind::Seeding
+        ),
+        coins
+    );
+}
+
+fn balance(world: &WorldState, account: Account) -> i64 {
+    account.spendable(world).unwrap()
+}
+
+fn group_cash(fixture: &Fixture, journey: &Journey) -> i64 {
+    balance(fixture.sim.world(), Account::Group(journey.company))
+}
+
+#[test]
+fn relocation_r83_waiting_freight_converts_with_manifest_after_reload() {
+    for mode in [1, 2] {
+        let mut fixture = Fixture::new(mode, 100);
+        let journey = fixture.departure(80);
+        let escrow = fixture.release_freight(&journey);
+        let reserves = fixture.reserves();
+        let currencies = fixture.currencies();
+        fixture.reload();
+        assert_eq!(fixture.wallet(&journey), 80);
+        assert_eq!(group_cash(&fixture, &journey), 15);
+        fixture.assert_seat(&journey, fixture.origin);
+        let world = &mut fixture.sim.context_mut().world;
+        assert_eq!(journey.wallet.spendable(world), None);
+        assert_eq!(
+            transfer(world, journey.wallet, escrow, 1, TransferKind::Purchase),
+            0
+        );
+
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.destination);
+        assert_eq!(fixture.reserves(), [reserves[0] + 95, 5]);
+        assert_eq!(fixture.wallet(&journey), 0);
+        assert_eq!(group_cash(&fixture, &journey), 95);
+        assert_eq!(balance(fixture.sim.world(), escrow), 50);
+        assert_eq!(escrow.node(fixture.sim.world()), fixture.origin);
+        assert_eq!(fixture.currencies(), currencies);
+
+        let journal = &fixture.sim.world().journal;
+        let flow_amounts: Vec<_> = journal
+            .foreign_flows()
+            .iter()
+            .map(|flow| {
+                assert_eq!(
+                    (flow.origin, flow.destination),
+                    (fixture.source_currency, fixture.destination_currency)
+                );
+                assert_eq!((flow.paid.len(), flow.received.len()), (1, 1));
+                (
+                    journal.records()[flow.paid[0]].amount,
+                    journal.records()[flow.received[0]].amount,
+                )
+            })
+            .collect();
+        assert_eq!(flow_amounts, [(80, 80), (15, 15)]);
+    }
+}
+
+#[test]
+fn relocation_r83_stays_in_old_currency_on_shortfall_and_cancellation() {
+    for mode in [1, 2] {
+        let mut fixture = Fixture::new(mode, 90);
+        let journey = fixture.departure(80);
+        fixture.release_freight(&journey);
+        let currencies = fixture.currencies();
+        let reserves = fixture.reserves();
+        fixture.reload();
+
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.origin);
+        assert_eq!(fixture.wallet(&journey), 80);
+        assert_eq!(group_cash(&fixture, &journey), 15);
+        assert_eq!(fixture.reserves(), reserves);
+        assert!(fixture.sim.world().journal.foreign_flows().is_empty());
+
+        // Enter the return path after the arrival without depending on tax forecasts.
+        let ctx = fixture.sim.context_mut();
+        let moves = &mut ctx.world.get_mut::<ContractTable>().relocations.moves;
+        let movement = moves.get_mut(&journey.company).unwrap();
+        assert_eq!(movement.manifest[0].arrived, 80);
+        movement.returning = true;
+        super::dispatch(ctx);
+        assert_eq!(fixture.wallet(&journey), 80);
+        assert_eq!(group_cash(&fixture, &journey), 15);
+        fixture.opening(ARRIVAL + TRAVEL);
+        fixture.assert_seat(&journey, fixture.origin);
+        assert_eq!(fixture.wallet(&journey), 0);
+        assert_eq!(group_cash(&fixture, &journey), 95);
+        assert_eq!(fixture.reserves(), reserves);
+        assert_eq!(fixture.currencies(), currencies);
+        assert!(fixture.sim.world().journal.foreign_flows().is_empty());
+    }
+}
+
+#[test]
+fn relocation_destination_reserve_is_claimed_in_company_order() {
+    for mode in [1, 2] {
+        let mut fixture = Fixture::new(mode, 100);
+        let first = fixture.departure(80);
+        let second = fixture.departure(60);
+        let currencies = fixture.currencies();
+        let reserves = fixture.reserves();
+
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&first, fixture.destination);
+        fixture.assert_seat(&second, fixture.origin);
+        assert_eq!(fixture.reserves(), [reserves[0] + 80, 20]);
+        assert_eq!(group_cash(&fixture, &first), 80);
+        assert_eq!(fixture.wallet(&first), 0);
+        assert_eq!(group_cash(&fixture, &second), 0);
+        assert_eq!(fixture.wallet(&second), 60);
+        assert_eq!(fixture.currencies(), currencies);
+
+        let destination = Account::InternationalReserve(fixture.destination_currency);
+        seed(&mut fixture.sim.context_mut().world, destination, 40);
+        let currencies = fixture.currencies();
+        fixture.opening(ARRIVAL + 1);
+        fixture.assert_seat(&second, fixture.destination);
+        assert_eq!(fixture.reserves(), [reserves[0] + 140, 0]);
+        assert_eq!(group_cash(&fixture, &second), 60);
+        assert_eq!(fixture.wallet(&second), 0);
+        assert_eq!(fixture.currencies(), currencies);
+    }
+}
+
+#[test]
+fn relocation_old_treasury_refund_closes_without_new_taxable_profit() {
+    let refund = 12;
+    for mode in [1, 2] {
+        let mut fixture = Fixture::new(mode, 100);
+        let journey = fixture.departure(80);
+        let company = Account::Group(journey.company);
+        let ctx = fixture.sim.context_mut();
+        prepare_company_tax_periods(ctx);
+        let ledger = &ctx.world.get::<ContractTable>().company_tax;
+        let old_period = ledger.period_at(company, DEPARTURE).unwrap();
+        let old_nation = ledger.periods()[&old_period].nation;
+        let treasury = Account::BankReserve(old_nation);
+        seed(&mut ctx.world, treasury, refund);
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(Debt {
+                debtor: treasury,
+                creditor: company,
+                currency: fixture.source_currency,
+                kind: DebtKind::TaxRefund,
+                accrual_turn: DEPARTURE,
+                row: None,
+                outstanding: refund,
+            });
+        fixture.reload();
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.destination);
+        let currencies = fixture.currencies();
+        let reserves = fixture.reserves();
+
+        let ctx = fixture.sim.context_mut();
+        prepare_company_tax_periods(ctx);
+        let ledger = &ctx.world.get::<ContractTable>().company_tax;
+        let new_period = ledger.period_at(company, ARRIVAL).unwrap();
+        assert_eq!(ledger.periods()[&old_period].end_turn, Some(ARRIVAL));
+        assert_ne!(ledger.periods()[&new_period].nation, old_nation);
+        assert_eq!(
+            ledger.periods()[&new_period].currency,
+            fixture.destination_currency
+        );
+
+        let treasury_before = balance(&ctx.world, treasury);
+        let company_before = balance(&ctx.world, company);
+        let first = ctx.world.journal.records().len();
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        let nodes = ctx.services.get::<NodeTable>();
+        let paid = collect_arrears(
+            &mut ctx.world,
+            nodes,
+            &mut Conversion {
+                budget: &mut budget,
+                fee_rate: Fx::ZERO,
+            },
+        );
+        budget.put_back(&mut ctx.world);
+        assert_eq!(paid, refund);
+        assert_eq!(treasury_before - balance(&ctx.world, treasury), refund);
+        assert_eq!(balance(&ctx.world, company) - company_before, refund);
+        let source = Account::InternationalReserve(fixture.source_currency);
+        let destination = Account::InternationalReserve(fixture.destination_currency);
+        let journal = &ctx.world.journal;
+        let postings: Vec<_> = journal.records()[first..]
+            .iter()
+            .map(|record| {
+                assert_eq!(record.kind, TransferKind::CompanyTaxRefund);
+                (record.payer, record.payee, record.amount)
+            })
+            .collect();
+        assert_eq!(
+            postings,
+            [(treasury, source, refund), (destination, company, refund)]
+        );
+        let linked = journal.foreign_flows().last().unwrap();
+        assert_eq!(linked.paid, [first]);
+        assert_eq!(linked.received, [first + 1]);
+
+        tax_books::accrue_week(&mut ctx.world, nodes);
+        let contracts = ctx.world.get::<ContractTable>();
+        assert!(!contracts
+            .intermediation
+            .debts
+            .iter()
+            .any(|debt| debt.creditor == company));
+        assert!(!contracts
+            .company_tax
+            .accruals()
+            .iter()
+            .any(|entry| entry.period == new_period));
+        assert_eq!(
+            fixture.reserves(),
+            [reserves[0] + refund, reserves[1] - refund]
+        );
+        assert_eq!(fixture.currencies(), currencies);
+    }
+}
+
+#[test]
+fn relocation_r83_fee_uses_gross_capacity_and_debits_the_new_hq() {
+    let fee = Fx::from_permille(100);
+    let expected_fees = [80, 15].map(|principal| fee.mul_int(principal));
+    let fee_total = expected_fees.iter().sum::<i64>();
+    for mode in [1, 2] {
+        let mut fixture = Fixture::with_fee(mode, 94, fee);
+        let journey = fixture.departure(80);
+        fixture.release_freight(&journey);
+        let reserves = fixture.reserves();
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.origin);
+        assert_eq!(fixture.reserves(), reserves);
+        assert_eq!(group_cash(&fixture, &journey), 15);
+        assert_eq!(fixture.wallet(&journey), 80);
+
+        let destination = Account::InternationalReserve(fixture.destination_currency);
+        seed(&mut fixture.sim.context_mut().world, destination, 1);
+        let currencies = fixture.currencies();
+        fixture.opening(ARRIVAL + 1);
+        fixture.assert_seat(&journey, fixture.destination);
+        assert_eq!(fixture.reserves(), [reserves[0] + 95, fee_total]);
+        assert_eq!(group_cash(&fixture, &journey), 95 - fee_total);
+        assert_eq!(fixture.currencies(), currencies);
+
+        let ctx = fixture.sim.context();
+        let company = Account::Group(journey.company);
+        let fees: Vec<_> = ctx
+            .world
+            .journal
+            .records()
+            .iter()
+            .filter(|record| record.kind == TransferKind::FxFee)
+            .map(|record| {
+                assert_eq!((record.payer, record.payee), (company, destination));
+                record.amount
+            })
+            .collect();
+        assert_eq!(fees, expected_fees);
+        let stats = crate::stats::aggregate::current_quarter(&ctx.world, ctx.services.get());
+        let cash_by_node = &stats.by_group[journey.company as usize].by_node;
+        assert_eq!(
+            cash_by_node[&fixture.destination].cash_paid[&TransferKind::FxFee],
+            fee_total
+        );
+        assert!(!cash_by_node[&fixture.origin]
+            .cash_paid
+            .contains_key(&TransferKind::FxFee));
+    }
+}

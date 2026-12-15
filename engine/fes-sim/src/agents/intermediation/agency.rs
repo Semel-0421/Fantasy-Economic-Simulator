@@ -2,6 +2,7 @@
 
 use super::custody::ClaimCause;
 use super::expected_profit::ExpectedProfit;
+use super::relocation::row_is_committed;
 use super::{
     AgencySale, AgencyShelf, AgencyTerms, CarriageIntake, Debt, DebtKind, LoadingState, Loss,
     LossCause, RiskTerms,
@@ -155,6 +156,7 @@ pub fn sign(
 fn is_signing_row(world: &WorldState, row: i32, agent: Account) -> bool {
     matches!(agent, Account::Group(group)
         if super::hiring::payroll_employer(world, row) == Some(group))
+        && !row_is_committed(world, row)
         && !world
             .get::<ContractTable>()
             .custody

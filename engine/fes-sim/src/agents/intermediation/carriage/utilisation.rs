@@ -14,6 +14,14 @@ const QUARTER: i64 = WEEKS_PER_QUARTER as i64;
 
 /// Quote using the group's previous quarter, or the V54 estimate for its headquarters.
 pub fn group_utilisation(ctx: &SimContext, group: i32) -> (i64, i64) {
+    group_utilisation_at(ctx, group, None)
+}
+
+pub(crate) fn group_utilisation_at(
+    ctx: &SimContext,
+    group: i32,
+    projected_headquarters: Option<i32>,
+) -> (i64, i64) {
     let rows: Vec<_> = npc_rows(ctx)
         .filter_map(|(row, owner)| (owner == group).then_some(row))
         .collect();
@@ -25,7 +33,10 @@ pub fn group_utilisation(ctx: &SimContext, group: i32) -> (i64, i64) {
             return clamp_utilisation(weeks, rows.len() as i64 * QUARTER);
         }
     }
-    let nation = headquarters_nation(ctx, group);
+    let nation = projected_headquarters.map_or_else(
+        || headquarters_nation(ctx, group),
+        |home| nation_of(ctx, home),
+    );
     jurisdiction_utilisation(ctx, contracts, nation, &rows)
 }
 

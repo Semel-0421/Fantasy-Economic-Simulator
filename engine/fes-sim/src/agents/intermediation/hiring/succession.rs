@@ -13,6 +13,7 @@ use crate::agents::groups::{
 use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_window};
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
+use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_pending_company_tax, pay_company_refund, pending_company_taxpayers, quarterly_taxpayer,
 };
@@ -128,6 +129,7 @@ pub(super) fn plan_roles<'a>(
         if candidate.turn != ctx.turn()
             || hired_or_leaving.contains(&row)
             || selected_rows.contains(&row)
+            || row_is_committed(&ctx.world, row)
         {
             continue;
         }
@@ -563,7 +565,10 @@ fn try_closing(
     company: i32,
     act: impl FnOnce(&mut SimContext) -> Result<bool, SimError>,
 ) -> Result<bool, SimError> {
-    if !can_transfer_company_title(ctx, company) || operating_commitments(ctx, company) {
+    if group_is_relocating(&ctx.world, company)
+        || !can_transfer_company_title(ctx, company)
+        || operating_commitments(ctx, company)
+    {
         return Ok(false);
     }
     let checkpoint = OpeningCheckpoint::capture(ctx);

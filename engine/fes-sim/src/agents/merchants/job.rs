@@ -246,6 +246,7 @@ pub struct Scratch {
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,
     pub insolvent: Vec<i32>,
+    pub relocating_rows: Vec<usize>,
 }
 
 /// One run of the detailed merchant job.
@@ -358,7 +359,7 @@ impl DetailedJob<'_> {
             }
         } else if let Some(source) = booked {
             self.step_booked(a, source, blocked_at.is_none());
-        } else {
+        } else if self.x.relocating_rows.binary_search(&a).is_err() {
             let detailed = self.is_detailed(a);
             let act_here = detailed
                 || self.s.board.lot_of(a as i32).is_some()

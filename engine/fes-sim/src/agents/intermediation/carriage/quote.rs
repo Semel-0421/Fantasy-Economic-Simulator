@@ -53,17 +53,20 @@ impl CarriageMode {
 
     pub(crate) fn for_row(ctx: &SimContext, row: i32) -> Option<Self> {
         let agents = ctx.world.get::<AgentTable>();
-        let home = *agents.home.get(row as usize)? as usize;
-        let node = agents.node[row as usize] as usize;
+        let home = *agents.home.get(row as usize)?;
+        Some(Self::at_location(ctx, agents.node[row as usize], home))
+    }
+
+    pub(crate) fn at_location(ctx: &SimContext, node: i32, home: i32) -> Self {
         let detail = &ctx.services.get::<LodState>().detail;
         let detailed = SimDetail::Detailed as u8;
-        Some(
-            if detail.get(node) == Some(&detailed) || detail.get(home) == Some(&detailed) {
-                Self::Detailed
-            } else {
-                Self::Aggregate
-            },
-        )
+        if detail.get(node as usize) == Some(&detailed)
+            || detail.get(home as usize) == Some(&detailed)
+        {
+            Self::Detailed
+        } else {
+            Self::Aggregate
+        }
     }
 }
 

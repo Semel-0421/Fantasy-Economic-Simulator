@@ -1,5 +1,6 @@
 use fes_core::testing::fixture_json;
 use fes_core::testing::free_data_dir;
+use fes_core::testing::fullscale_data_dir;
 use fes_data::{CsvTable, DataError, SimulationConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -77,6 +78,70 @@ fn unknown_key_is_an_error() {
 fn load_rows(rows: &str) -> Result<SimulationConfig, DataError> {
     let table = CsvTable::parse("config.csv", &format!("key,value\n{rows}")).unwrap();
     SimulationConfig::load(Some(&table))
+}
+
+#[test]
+fn relocation_settings_read_fixture_values() {
+    let rows = concat!(
+        "groups.relocation.fixed_cost,7\n",
+        "groups.relocation.minimum_weeks,2\n",
+        "groups.relocation.band_1_max_rows,2\n",
+        "groups.relocation.band_2_max_rows,6\n",
+        "groups.relocation.band_1_weekly_cap,100\n",
+        "groups.relocation.band_2_weekly_cap,200\n",
+        "groups.relocation.band_3_weekly_cap,400\n",
+    );
+    let config = load_rows(rows).unwrap();
+    for row in rows.lines() {
+        let (key, value) = row.split_once(',').unwrap();
+        assert_eq!(config.effective_values()[key], value);
+    }
+    assert_eq!(config.relocation_fixed_cost, 7);
+    assert_eq!(config.relocation_minimum_weeks, 2);
+    assert_eq!(
+        [0, 1, 2, 3, 6, 7].map(|rows| config.relocation_weekly_cap(rows)),
+        [0, 100, 100, 200, 200, 400]
+    );
+    let disabled = load_rows("groups.relocation.band_1_weekly_cap,0\n").unwrap();
+    assert_eq!(disabled.relocation_weekly_cap(1), 0);
+    for row in [
+        "groups.relocation.fixed_cost,-1\n",
+        "groups.relocation.minimum_weeks,-1\n",
+        "groups.relocation.band_1_max_rows,0\n",
+        "groups.relocation.band_2_max_rows,1\n",
+        "groups.relocation.band_3_weekly_cap,-1\n",
+    ] {
+        assert!(load_rows(row).is_err(), "{row}");
+    }
+}
+
+#[test]
+fn relocation_settings_match_r82_in_code_and_shipped_data() {
+    let defaults = SimulationConfig::defaults();
+    assert_eq!(defaults.relocation_fixed_cost, 50);
+    assert_eq!(defaults.relocation_minimum_weeks, 4);
+    assert_eq!(defaults.relocation_band_max_rows, [1, 4]);
+    assert_eq!(
+        [0, 1, 2, 4, 5].map(|rows| defaults.relocation_weekly_cap(rows)),
+        [0, 1500, 3000, 3000, 6000]
+    );
+    assert_eq!(defaults.tax_state_allotment_permille, None);
+
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let text = std::fs::read_to_string(dir.join("config.csv")).unwrap();
+        let table = CsvTable::parse("config.csv", &text).unwrap();
+        let config = SimulationConfig::load(Some(&table)).unwrap();
+        let settings = defaults
+            .effective_values()
+            .iter()
+            .filter(|(key, _)| key.starts_with("groups.relocation."));
+        for (key, value) in settings {
+            let row = format!("{key},{value}");
+            assert!(text.lines().any(|line| line == row));
+            assert_eq!(&config.effective_values()[key], value);
+        }
+        assert_eq!(config.tax_state_allotment_permille, None);
+    }
 }
 
 #[test]

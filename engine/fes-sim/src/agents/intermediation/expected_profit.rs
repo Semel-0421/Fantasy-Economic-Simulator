@@ -1,8 +1,9 @@
 //! Shared economic forecasts. All inputs in a comparison use the same currency
 //! and horizon. Forecasts do not post transactions or create tax accruals.
 
+use super::carriage::role::{role_mode, RolePosition};
 use super::carriage::utilisation::{entrant_utilisation, group_headquarters, group_utilisation};
-use super::carriage::{hire_row_upkeep, projected_cost, CarriageMode};
+use super::carriage::{hire_row_upkeep, projected_cost};
 use super::tax::TaxAmount;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, GroupTable};
@@ -36,6 +37,14 @@ impl ExpectedProfit {
 
     pub(crate) fn net_of(self, baseline: Self) -> Self {
         Self(self.0 - baseline.0)
+    }
+
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self(self.0 + other.0)
+    }
+
+    pub(crate) fn in_currency(self, rate: Fx) -> Self {
+        Self(self.0 * i128::from(rate.raw()) / i128::from(Fx::ONE_RAW))
     }
 }
 
@@ -165,6 +174,22 @@ impl CarrierRoleForecast {
         ))
     }
 
+    pub(crate) fn priced_at(
+        &self,
+        ctx: &SimContext,
+        row: i32,
+        position: RolePosition,
+        utilisation: (i64, i64),
+    ) -> Option<RoleForecast> {
+        self.price_trips(
+            ctx,
+            &[row],
+            position.headquarters,
+            utilisation,
+            Some(position),
+        )
+    }
+
     fn priced(
         &self,
         ctx: &SimContext,
@@ -186,6 +211,18 @@ impl CarrierRoleForecast {
                 )
             }
         };
+        self.price_trips(ctx, rows, headquarters, utilisation, None)
+    }
+
+    fn price_trips(
+        &self,
+        ctx: &SimContext,
+        rows: &[i32],
+        headquarters: i32,
+        utilisation: (i64, i64),
+        position: Option<RolePosition>,
+    ) -> Option<RoleForecast> {
+        let agents = ctx.world.get::<AgentTable>();
         let nodes = ctx.services.get::<NodeTable>();
         let currency = node_currency(nodes, headquarters) as usize;
         let rates = ctx.world.get::<CurrencyState>();
@@ -199,8 +236,13 @@ impl CarrierRoleForecast {
             {
                 return None;
             }
-            let mode = CarriageMode::for_row(ctx, trip.row)?;
-            let home = node_currency(nodes, agents.home[trip.row as usize]) as usize;
+            let home = position.map_or(agents.home[trip.row as usize], |at| at.home);
+            let mode = role_mode(
+                ctx,
+                trip.row,
+                position.filter(|at| at.projected_home).map(|at| at.home),
+            )?;
+            let home = node_currency(nodes, home) as usize;
             let raw = projected_cost(
                 mode,
                 wage,

@@ -9,6 +9,7 @@ use super::dispatch::{
 use super::quote::CarriageMode;
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{
     AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, Escrow, RiskTerms,
     SettlementStatus,
@@ -148,6 +149,7 @@ fn self_source(ctx: &SimContext, row: i32) -> Result<i32, SimError> {
     });
     if agents.mode[at] != MODE_AUTOMATED
         || agents.destination[at] >= 0
+        || row_is_committed(world, row)
         || table.custody.pending_rows.contains_key(&row)
         || table.intermediation.employment.contains_key(&row)
         || world.get::<RequestBoard>().lot_of(row).is_some()

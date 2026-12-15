@@ -303,6 +303,10 @@ fn part9(c: &mut SimulationConfig) {
     c.road_build_weeks = 8;
     c.group_start_cash = [20000, 2000, 50000, 1000];
     c.companies_per_nation = 2;
+    c.relocation_fixed_cost = 50;
+    c.relocation_minimum_weeks = 4;
+    c.relocation_band_max_rows = [1, 4];
+    c.relocation_weekly_caps = [1500, 3000, 6000];
     c.guild_fee = 200;
     c.guild_insurance_discount = Fx::from_permille(300);
 }

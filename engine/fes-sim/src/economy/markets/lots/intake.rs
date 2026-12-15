@@ -17,10 +17,13 @@ impl PendingIntake {
 
 impl LotBook {
     pub fn consign_room(&self, cell: usize) -> i32 {
-        let next = self.next_sequence + self.pending_intake.sequences;
-        let sequence_room = (u64::MAX - next).min(i32::MAX as u64) as i32;
+        let sequence_room = self.consign_sequence_room().min(i32::MAX as u64) as i32;
         let reserved = self.pending_intake.units.get(&cell).copied().unwrap_or(0);
         sequence_room.min(i32::MAX - self.physical_units(cell) - reserved)
+    }
+
+    pub(crate) fn consign_sequence_room(&self) -> u64 {
+        u64::MAX - self.next_sequence - self.pending_intake.sequences
     }
 
     pub(crate) fn reserve_intake_room(&mut self, cell: usize, units: i32) {

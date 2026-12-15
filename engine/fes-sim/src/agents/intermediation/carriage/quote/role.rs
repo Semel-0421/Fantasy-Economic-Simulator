@@ -8,6 +8,13 @@ use crate::agents::intermediation::expected_profit::{
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::source_to_cover;
 
+#[derive(Clone, Copy)]
+pub(crate) struct RolePosition {
+    pub home: i32,
+    pub headquarters: i32,
+    pub projected_home: bool,
+}
+
 /// R8 treats this as a cash-feasible opportunity. It only prices an unsigned load.
 pub(crate) fn carrier_opportunity(
     ctx: &SimContext,
@@ -16,26 +23,29 @@ pub(crate) fn carrier_opportunity(
     (load, shipper_cash): (CarriageLoad, i64),
     working_cash: i64,
     rate_permille: i32,
+    position: Option<RolePosition>,
 ) -> Option<(CarrierRoleForecast, i64, i64)> {
-    let mode = CarriageMode::for_row(ctx, row)?;
+    let projected = position.is_some_and(|at| at.projected_home);
+    let mode = role_mode(ctx, row, projected.then_some(load.origin))?;
     let route = inputs.route(ctx, load.origin, load.destination)?;
     let config = &ctx.services.database.config;
     let deadline = route.weeks + approved_terms(config).deadline_margin;
     if deadline > WEEKS_PER_QUARTER
         || ctx.turn() + deadline > load.latest_deadline
-        || inputs.facility_vehicle_room(ctx, row, load.origin, load.destination, load.good)
-            < load.units
+        || role_vehicle_room(
+            ctx,
+            inputs,
+            row,
+            (load.origin, load.destination, load.good),
+            projected,
+        ) < load.units
     {
         return None;
     }
-    let agents = ctx.world.get::<AgentTable>();
     let nodes = ctx.services.get::<NodeTable>();
     let fx = ctx.world.get::<CurrencyState>();
-    let home_node = agents.home[row as usize];
+    let (home_node, headquarters) = role_locations(ctx, row, company, position);
     let home = node_currency(nodes, home_node) as usize;
-    let headquarters = company
-        .and_then(|g| group_headquarters(ctx, g))
-        .unwrap_or(home_node);
     let currency = node_currency(nodes, headquarters) as usize;
     let shipper = node_currency(nodes, load.shipper.node(&ctx.world)) as usize;
     let value = load.unit_value.checked_mul(i64::from(load.units))?;
@@ -95,6 +105,47 @@ pub(crate) fn carrier_opportunity(
     (shipper_payment <= cap).then_some((forecast, budget, shipper_payment))
 }
 
+fn role_locations(
+    ctx: &SimContext,
+    row: i32,
+    company: Option<i32>,
+    position: Option<RolePosition>,
+) -> (i32, i32) {
+    if let Some(at) = position {
+        return (at.home, at.headquarters);
+    }
+    let home = ctx.world.get::<AgentTable>().home[row as usize];
+    let headquarters = company
+        .and_then(|group| group_headquarters(ctx, group))
+        .unwrap_or(home);
+    (home, headquarters)
+}
+
+pub(crate) fn role_vehicle_room(
+    ctx: &SimContext,
+    inputs: &CarriageQuoteInputs,
+    row: i32,
+    (origin, destination, good): (i32, i32, i32),
+    projected: bool,
+) -> i32 {
+    if projected {
+        inputs.projected_vehicle_room(ctx, row, origin, destination, good)
+    } else {
+        inputs.facility_vehicle_room(ctx, row, origin, destination, good)
+    }
+}
+
+pub(crate) fn role_mode(
+    ctx: &SimContext,
+    row: i32,
+    projected_home: Option<i32>,
+) -> Option<CarriageMode> {
+    projected_home.map_or_else(
+        || CarriageMode::for_row(ctx, row),
+        |home| Some(CarriageMode::at_location(ctx, home, home)),
+    )
+}
+
 fn at_affordable_freight(
     quote: FreightForecast,
     cap: i64,
@@ -129,8 +180,9 @@ pub(crate) fn trading_trip(
     row: i32,
     load: CarriageLoad,
     capacity: i32,
+    projected: bool,
 ) -> Option<(i64, Fx)> {
-    let mode = CarriageMode::for_row(ctx, row)?;
+    let mode = role_mode(ctx, row, projected.then_some(load.origin))?;
     let route = inputs.route(ctx, load.origin, load.destination)?;
     let back = inputs.route(ctx, load.destination, load.origin)?;
     let trips = (load.units - 1) / capacity + 1;

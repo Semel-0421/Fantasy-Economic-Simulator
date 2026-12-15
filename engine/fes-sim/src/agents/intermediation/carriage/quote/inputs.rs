@@ -241,7 +241,7 @@ impl RowCargo {
     }
 }
 
-pub(in crate::agents::intermediation::carriage) fn capacity_with_traits(
+pub(crate) fn capacity_with_traits(
     ctx: &SimContext,
     row: i32,
     traits: &MerchantTraitTable,

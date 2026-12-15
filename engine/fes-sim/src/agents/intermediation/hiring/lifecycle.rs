@@ -7,6 +7,7 @@ use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
+use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
     quarterly_taxpayer, settle_severance, update_facility_tax_regimes, TaxAmount,
@@ -566,7 +567,9 @@ fn release_mandatory(
             crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, row as usize);
         }
         let final_row = succession::last_specialist_row(ctx, employer, row);
-        if final_row && custody::prepare_company_estate(ctx, row) {
+        let moving = row_is_committed(&ctx.world, row)
+            || final_row && group_is_relocating(&ctx.world, employer);
+        if final_row && !moving && custody::prepare_company_estate(ctx, row) {
             closing.push((
                 employer,
                 row,
@@ -579,13 +582,13 @@ fn release_mandatory(
             ));
             continue;
         }
-        if !custody::close(ctx, row) {
-            ctx.world
-                .get_mut::<ContractTable>()
-                .dismissals
-                .get_mut(&row)
-                .unwrap()
-                .pending = true;
+        if !custody::close(ctx, row) || moving {
+            let now = ctx.turn();
+            let table = ctx.world.get_mut::<ContractTable>();
+            table.dismissals.get_mut(&row).unwrap().pending = true;
+            if moving {
+                table.custody.pending_rows.entry(row).or_insert(now);
+            }
             continue;
         }
         total += usize::from(release(ctx, row, employer, None, true, false)?);
@@ -658,6 +661,7 @@ fn row_available(ctx: &SimContext, row: i32) -> bool {
     };
     let table = ctx.world.get::<ContractTable>();
     agents.destination[index] < 0
+        && !row_is_committed(&ctx.world, row)
         && ctx.world.get::<RequestBoard>().lot_of(row).is_none()
         && !table.custody.pending_rows.contains_key(&row)
         && !table.detailed_carriage.iter().any(|(&id, assignment)| {

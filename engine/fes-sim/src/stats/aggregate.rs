@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 mod merchant_ownership;
 mod reconciliation;
+mod relocation;
 #[cfg(test)]
 pub(crate) use merchant_ownership::fold_archived_quarter;
 pub use reconciliation::IntragroupReconciliation;
@@ -249,6 +250,7 @@ struct Fold<'a> {
     world: &'a WorldState,
     places: Vec<Location>,
     journal: &'a Journal,
+    closing_turn: Option<i32>,
     opening_statement: bool,
     owners: BTreeMap<i32, Vec<&'a OwnerChange>>,
     merchant_owners: merchant_ownership::MerchantOwners<'a>,
@@ -269,6 +271,7 @@ impl<'a> Fold<'a> {
                 .map(|i| Location::new(nodes, i as i32))
                 .collect(),
             journal,
+            closing_turn: None,
             opening_statement: false,
             owners,
             merchant_owners: merchant_ownership::MerchantOwners::new(journal),
@@ -294,8 +297,8 @@ impl<'a> Fold<'a> {
         stats
     }
 
-    fn party(&self, account: Account) -> Party {
-        let node = account.node(self.world);
+    fn party(&self, account: Account, lane: Lane, index: usize) -> Party {
+        let node = self.node_at(account, lane, index);
         let represented = match account {
             Account::ContractEscrow(id) => {
                 self.world
@@ -304,6 +307,10 @@ impl<'a> Fold<'a> {
                     .escrows[&id]
                     .principal
             }
+            Account::RelocationCash(id) => Account::Group(
+                self.relocation_group(id)
+                    .expect("existing relocation account"),
+            ),
             _ => account,
         };
         Party {
@@ -354,6 +361,7 @@ impl<'a> Fold<'a> {
         };
         let group = match account {
             Account::Group(group) => group,
+            Account::RelocationCash(id) => self.relocation_group(id)?,
             Account::Facility(id) => {
                 let current = *self.facility_groups.get(id as usize)?;
                 self.owners.get(&id).map_or(current, |changes| {
@@ -371,36 +379,6 @@ impl<'a> Fold<'a> {
         usize::try_from(group).ok()
     }
 
-    fn add_group(
-        &self,
-        stats: &mut QuarterStats,
-        group: usize,
-        party: Party,
-        entry: &Posting,
-        incoming: bool,
-    ) {
-        let node = match entry.kind {
-            TransferKind::Dividend
-            | TransferKind::BondIssue
-            | TransferKind::BondRedeem
-            | TransferKind::ShareIssue => self.world.get::<GroupTable>().node[group],
-            _ => entry
-                .currency
-                .filter(|&currency| Some(currency) != party.place.continent)
-                .map_or(party.place.node, |currency| {
-                    self.world.account_continent_node(currency)
-                }),
-        };
-        let flows = stats.by_group[group].by_node.entry(node).or_default();
-        let target = match (incoming, entry.accrued) {
-            (true, false) => &mut flows.cash_received,
-            (false, false) => &mut flows.cash_paid,
-            (true, true) => &mut flows.accrued_income,
-            (false, true) => &mut flows.accrued_expense,
-        };
-        *target.entry(entry.kind).or_default() += entry.amount;
-    }
-
     fn add_cash(&self, stats: &mut QuarterStats, mut entry: Posting) {
         // The opening hold moves cash between two slots owned by the same enterprise.
         if !entry.accrued
@@ -409,7 +387,15 @@ impl<'a> Fold<'a> {
         {
             return;
         }
-        let (payer, payee) = (self.party(entry.payer), self.party(entry.payee));
+        let lane = if entry.accrued {
+            Lane::Accrual
+        } else {
+            Lane::Cash
+        };
+        let (payer, payee) = (
+            self.party(entry.payer, lane, entry.index),
+            self.party(entry.payee, lane, entry.index),
+        );
         let mut write = |scope, lane, amount| {
             let flows = stats.by_scope.entry(scope).or_default();
             let target = if entry.accrued {
@@ -449,25 +435,7 @@ impl<'a> Fold<'a> {
                 .and_then(|&group| usize::try_from(group).ok()),
             _ => self.group_row(payee.account, entry.index, entry.accrued),
         };
-        if let Some(posting) = entry.foreign {
-            // Show the fee withheld from proceeds in the group view; the regional cash stays net.
-            if posting.withheld > 0 {
-                if let Some(group) = to {
-                    self.add_group(
-                        stats,
-                        group,
-                        payee,
-                        &Posting {
-                            amount: posting.withheld,
-                            kind: TransferKind::FxFee,
-                            ..entry
-                        },
-                        false,
-                    );
-                }
-            }
-            entry.amount = entry.amount + posting.withheld - posting.eliminated;
-        }
+        self.adjust_foreign_group_cash(stats, &mut entry, payee, to);
         if entry.amount == 0 {
             return;
         }
@@ -479,6 +447,31 @@ impl<'a> Fold<'a> {
                 self.add_group(stats, group, payee, &entry, true);
             }
         }
+    }
+
+    fn adjust_foreign_group_cash(
+        &self,
+        stats: &mut QuarterStats,
+        entry: &mut Posting,
+        payee: Party,
+        group: Option<usize>,
+    ) {
+        let Some(posting) = entry.foreign else { return };
+        // Show the withheld fee in the group view after booking net regional cash.
+        if let Some(group) = group.filter(|_| posting.withheld > 0) {
+            self.add_group(
+                stats,
+                group,
+                payee,
+                &Posting {
+                    amount: posting.withheld,
+                    kind: TransferKind::FxFee,
+                    ..*entry
+                },
+                false,
+            );
+        }
+        entry.amount = entry.amount + posting.withheld - posting.eliminated;
     }
 
     fn write_local_posting(
@@ -522,7 +515,10 @@ impl<'a> Fold<'a> {
     }
 
     fn add_goods(&self, stats: &mut QuarterStats, index: usize, entry: &GoodsRecord) {
-        let (seller, buyer) = (self.party(entry.seller), self.party(entry.buyer));
+        let (seller, buyer) = (
+            self.party(entry.seller, Lane::Goods, index),
+            self.party(entry.buyer, Lane::Goods, index),
+        );
         let category = self.world.get::<MarketStore>().good_category[entry.good as usize];
         let currency = self
             .journal
@@ -732,7 +728,11 @@ impl<'a> Fold<'a> {
             && kind == TransferKind::Purchase
             && quote_rate.mul_int(credit) == debit
             && (debit > 0 || priced_bundle);
-        if !exact && !priced_purchase && !priced_bundle {
+        let rounded_relocation = kind == TransferKind::Transfer
+            && matches!(paid.as_slice(), [index] if records[*index].payer.is_relocation_cash())
+            && received.len() == 1
+            && (from / to).mul_int(debit) == credit;
+        if !exact && !priced_purchase && !priced_bundle && !rounded_relocation {
             return;
         }
         if paid.is_empty() {
@@ -804,7 +804,11 @@ impl<'a> Fold<'a> {
                         .map(|delivery| delivery.currency)
                         .or_else(|| {
                             (entry.kind == TransferKind::StorageFee)
-                                .then(|| self.party(entry.payee).place.continent)
+                                .then(|| {
+                                    self.party(entry.payee, Lane::Accrual, index)
+                                        .place
+                                        .continent
+                                })
                                 .flatten()
                         }),
                     foreign: None,

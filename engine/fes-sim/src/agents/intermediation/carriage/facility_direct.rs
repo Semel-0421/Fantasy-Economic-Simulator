@@ -5,6 +5,7 @@ use super::quote::inputs::capacity_with_traits;
 use super::{licensed_for_load, AggregateRoute, CarriageLoad, CarriageMode, CarriageQuoteInputs};
 use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{CarriageIntake, SettlementStatus, Shipment};
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::requests::RequestBoard;
@@ -42,7 +43,7 @@ pub(crate) fn direct_facility_room_with_inputs(
     if group < 0 || employment.get(&row).is_none_or(|job| job.employer != group) {
         return 0;
     }
-    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, inputs)
+    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, inputs, false)
 }
 
 /// Screen the vehicle and route independently of whether the opening hire has executed.
@@ -53,7 +54,7 @@ pub(crate) fn facility_vehicle_room(
     destination: i32,
     good: i32,
 ) -> i32 {
-    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, None)
+    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, None, false)
 }
 
 impl CarriageQuoteInputs {
@@ -65,7 +66,19 @@ impl CarriageQuoteInputs {
         destination: i32,
         good: i32,
     ) -> i32 {
-        facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, Some(self))
+        facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, Some(self), false)
+    }
+
+    /// Price a row ready to resume service at a proposed home after relocation.
+    pub(crate) fn projected_vehicle_room(
+        &self,
+        ctx: &SimContext,
+        row: i32,
+        home: i32,
+        destination: i32,
+        good: i32,
+    ) -> i32 {
+        facility_vehicle_room_with_inputs(ctx, row, home, destination, good, Some(self), true)
     }
 }
 
@@ -76,15 +89,11 @@ fn facility_vehicle_room_with_inputs(
     destination: i32,
     good: i32,
     inputs: Option<&CarriageQuoteInputs>,
+    projected: bool,
 ) -> i32 {
     let world = &ctx.world;
-    let agents = world.get::<AgentTable>();
-    let at = row as usize;
     let table = world.get::<ContractTable>();
-    if agents.node.get(at) != Some(&origin)
-        || agents.owner[at] != OWNER_NPC
-        || agents.mode[at] != MODE_AUTOMATED
-        || agents.destination[at] >= 0
+    if !vehicle_ready(ctx, row, origin, projected)
         || origin == destination
         || origin as usize >= ctx.services.get::<NodeTable>().count()
         || world.get::<RequestBoard>().lot_of(row).is_some()
@@ -139,7 +148,12 @@ fn facility_vehicle_room_with_inputs(
     }) {
         return 0;
     }
-    if CarriageMode::for_row(ctx, row) == Some(CarriageMode::Detailed) {
+    let mode = if projected {
+        CarriageMode::at_location(ctx, origin, origin)
+    } else {
+        CarriageMode::for_row(ctx, row).expect("screened row")
+    };
+    if mode == CarriageMode::Detailed {
         return detailed_load_room_with_inputs(ctx, row, destination, good, inputs);
     }
     let config = &ctx.services.database.config;
@@ -154,6 +168,18 @@ fn facility_vehicle_room_with_inputs(
         i64::from(i32::MAX)
     };
     room.clamp(0, i64::from(i32::MAX)) as i32
+}
+
+fn vehicle_ready(ctx: &SimContext, row: i32, origin: i32, projected: bool) -> bool {
+    let agents = ctx.world.get::<AgentTable>();
+    let at = row as usize;
+    at < agents.count()
+        && agents.owner[at] == OWNER_NPC
+        && agents.mode[at] == MODE_AUTOMATED
+        && (projected
+            || (agents.node[at] == origin
+                && agents.destination[at] < 0
+                && !row_is_committed(&ctx.world, row)))
 }
 
 /// Dispatch the staged facility-title stock to the named market.

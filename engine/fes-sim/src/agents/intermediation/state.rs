@@ -72,6 +72,7 @@ impl Wire for Account {
             Self::Genesis => (11, 0),
             Self::ContractEscrow(id) => (12, id),
             Self::CompanyTaxHold(id) => (13, id),
+            Self::RelocationCash(id) => (14, id),
         };
         tag.write(writer);
         id.write(writer);
@@ -95,6 +96,7 @@ impl Wire for Account {
             11 if id == 0 => Self::Genesis,
             12 => Self::ContractEscrow(id),
             13 => Self::CompanyTaxHold(id),
+            14 => Self::RelocationCash(id),
             _ => return Err(IoError::InvalidLength),
         })
     }

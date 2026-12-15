@@ -56,6 +56,14 @@ investment.min_plan_permille,800
 migration.emancipation_earliest_years,5
 migration.vacancy_permille,300
 groups.payout_permille,500
+# R-82: HQ relocation amounts are in source-local coins. The cap also applies to cancellation returns.
+groups.relocation.fixed_cost,50
+groups.relocation.minimum_weeks,4
+groups.relocation.band_1_max_rows,1
+groups.relocation.band_2_max_rows,4
+groups.relocation.band_1_weekly_cap,1500
+groups.relocation.band_2_weekly_cap,3000
+groups.relocation.band_3_weekly_cap,6000
 # U-6 (2026-12-13): labor.weekly_wage = 2 coins is PROVISIONAL and will be rebalanced later. Forced dismissal threshold: 13 weeks.
 labor.weekly_wage,2
 labor.forced_dismissal_weeks,13

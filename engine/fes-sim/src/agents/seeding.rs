@@ -17,7 +17,10 @@ use crate::world::{NodeTable, WorldState};
 use fes_data::SimulationConfig;
 
 mod opening;
-pub(crate) use opening::{assign_opening, quarterly_role_candidates, RoleReservations};
+pub(crate) use opening::{
+    assign_opening, quarterly_role_candidates, OperatingRow, RelocationOpportunities,
+    RoleReservations,
+};
 
 #[cfg(test)]
 mod measure;
@@ -62,6 +65,9 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     }
     for (treasury, amount) in Account::company_tax_hold_balances(world) {
         money[continent_of(treasury.node(world))] += amount;
+    }
+    for (transit, amount) in Account::relocation_cash_balances(world) {
+        money[continent_of(transit.node(world))] += amount;
     }
     if let Some(reserve) = world.opening_reserve {
         for (_, amount) in reserve.balances() {

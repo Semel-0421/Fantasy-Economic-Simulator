@@ -16,6 +16,7 @@ use crate::agents::intermediation::expected_profit::{
     expected_profit, ExpectedProfit, ProfitForecast, RetailDelivery,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::{CarriageIntake, RiskTerms};
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
@@ -233,6 +234,7 @@ impl<'a> Negotiation<'a> {
             || !(0..markets.good_base_price.len() as i32).contains(&load.good)
             || groups.kind.get(group as usize) != Some(&KIND_TRADING_COMPANY)
             || agents.mode.get(agent_row as usize) != Some(&MODE_AUTOMATED)
+            || row_is_committed(&ctx.world, agent_row)
             || contracts.custody.pending_rows.contains_key(&agent_row)
             || agents.node[agent_row as usize] != load.origin
             || load.consignor.canonical(&ctx.world) == agent

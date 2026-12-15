@@ -11,6 +11,10 @@ use fes_core::Fx;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+mod relocation;
+pub(crate) use relocation::relocation_transfer;
+pub(super) use relocation::RelocationLocation;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum TransferKind {
@@ -205,6 +209,8 @@ pub struct Journal {
     pub(super) rate_spans: Vec<RateSpan>,
     pub(super) ownership: Vec<OwnerChange>,
     pub(super) merchant_ownership: Vec<MerchantOwnerChange>,
+    pub(super) relocation_locations: BTreeMap<Account, Vec<RelocationLocation>>,
+    pub(super) relocation_cash_posted: bool,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
 }
 
@@ -421,7 +427,10 @@ impl Journal {
         payer_balance: &mut i64,
         payee_balance: &mut i64,
     ) -> i64 {
-        if entry.payer == entry.payee {
+        if entry.payer == entry.payee
+            || entry.payer.is_relocation_cash()
+            || entry.payee.is_relocation_cash()
+        {
             return 0;
         }
         entry.amount = payable(entry.amount, *payer_balance);
@@ -506,6 +515,8 @@ impl Journal {
         debug_assert!(
             other.ownership.is_empty()
                 && other.merchant_ownership.is_empty()
+                && other.relocation_locations.is_empty()
+                && !other.relocation_cash_posted
                 && other.rate_spans.is_empty()
         );
     }
@@ -577,6 +588,8 @@ impl Journal {
         self.rate_spans.clear();
         self.ownership.clear();
         self.merchant_ownership.clear();
+        self.relocation_locations.clear();
+        self.relocation_cash_posted = false;
         self.goods_currencies.clear();
     }
 
@@ -629,6 +642,9 @@ pub(crate) fn transfer_from_buffer(
     mut entry: Record,
     payer_balance: &mut i64,
 ) -> i64 {
+    if entry.payer.is_relocation_cash() || entry.payee.is_relocation_cash() {
+        return 0;
+    }
     entry.payer = entry.payer.canonical(world);
     entry.payee = entry.payee.canonical(world);
     let mut journal = std::mem::take(&mut world.journal);
@@ -643,6 +659,9 @@ pub(crate) fn transfer_to_buffer(
     mut entry: Record,
     payee_balance: &mut i64,
 ) -> i64 {
+    if entry.payer.is_relocation_cash() || entry.payee.is_relocation_cash() {
+        return 0;
+    }
     entry.payer = entry.payer.canonical(world);
     entry.payee = entry.payee.canonical(world);
     let mut journal = std::mem::take(&mut world.journal);
@@ -798,6 +817,9 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
             &mut world.get_mut::<BankState>().international_reserve[id as usize]
         }
         Account::RequestEscrow(id) => world.get_mut::<RequestBoard>().reward_escrow_mut(id),
+        Account::RelocationCash(_) => {
+            unreachable!("relocation cash requires controlled settlement")
+        }
         Account::Genesis => unreachable!("Genesis holds no balance"),
     }
 }
@@ -806,7 +828,7 @@ impl crate::economy::settlement::exchange::ExchangeLedger for WorldState {
     fn balance(&mut self, account: Account) -> Option<i64> {
         let account = account.canonical(self);
         match account {
-            Account::Genesis | Account::Float(_) => None,
+            Account::Genesis | Account::Float(_) | Account::RelocationCash(_) => None,
             Account::CompanyTaxHold(_) => account.spendable(self),
             _ => Some(*balance_mut(self, account)),
         }
@@ -845,6 +867,20 @@ pub fn transfer(
     want: i64,
     kind: TransferKind,
 ) -> i64 {
+    if payer.is_relocation_cash() || payee.is_relocation_cash() {
+        return 0;
+    }
+    post_transfer(world, payer, payee, want, kind, balance_mut)
+}
+
+fn post_transfer(
+    world: &mut WorldState,
+    payer: Account,
+    payee: Account,
+    want: i64,
+    kind: TransferKind,
+    balance: fn(&mut WorldState, Account) -> &mut i64,
+) -> i64 {
     let payer = payer.canonical(world);
     let payee = payee.canonical(world);
     if payer == payee {
@@ -864,23 +900,23 @@ pub fn transfer(
             want,
             payer.spendable(world).expect("valid tax hold account"),
         ),
-        _ => payable(want, *balance_mut(world, payer)),
+        _ => payable(want, *balance(world, payer)),
     };
     if amount == 0 {
         return 0;
     }
     let closing = (payee != Account::Genesis).then(|| {
-        balance_mut(world, payee)
+        balance(world, payee)
             .checked_add(amount)
             .expect("cash balance overflow")
     });
     let turn = world.get::<SimClock>().turn;
     if payer != Account::Genesis {
-        let balance = balance_mut(world, payer);
+        let balance = balance(world, payer);
         *balance = balance.checked_sub(amount).expect("cash balance underflow");
     }
     if let Some(closing) = closing {
-        *balance_mut(world, payee) = closing;
+        *balance(world, payee) = closing;
     }
     world.journal.records.push(Record {
         payer,

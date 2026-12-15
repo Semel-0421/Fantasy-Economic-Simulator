@@ -3,9 +3,11 @@ use crate::agents::balance_sheet::merchant_loan;
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
-use crate::agents::intermediation::carriage::role::{carrier_opportunity, trading_trip};
+use crate::agents::intermediation::carriage::role::{
+    carrier_opportunity, role_mode, role_vehicle_room, trading_trip, RolePosition,
+};
 use crate::agents::intermediation::carriage::utilisation::{
-    entrant_utilisation, group_utilisation,
+    entrant_utilisation, group_utilisation_at,
 };
 use crate::agents::intermediation::carriage::{
     company_rate, facility_market_holder, CarriageLoad, CarriageQuoteInputs,
@@ -27,6 +29,9 @@ use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, RouteTable};
 use crate::SimContext;
 use std::collections::{BTreeMap, BTreeSet};
+
+mod relocation;
+pub(crate) use relocation::{OperatingRow, RelocationOpportunities};
 
 #[cfg(test)]
 mod tests;
@@ -80,7 +85,7 @@ pub(crate) fn quarterly_role_candidates(
     };
     let groups = ctx.world.get::<GroupTable>();
     let mut market = Opportunities::new(ctx, [], std::mem::take(reservations));
-    live_loads(&mut market);
+    live_loads(&mut market, None);
     let mut by_group = BTreeMap::<i32, Vec<i32>>::new();
     let travelling_groups: BTreeSet<_> = agents
         .group
@@ -162,6 +167,7 @@ struct Trade {
 
 struct Freight {
     forecast: CarrierRoleForecast,
+    utilisation: (i64, i64),
     working: i64,
     load: LoadKey,
     payment: i64,
@@ -185,6 +191,7 @@ struct TradeBuyer {
     company: Option<i32>,
     cash: i64,
     rate: i32,
+    position: Option<RolePosition>,
 }
 
 struct RowOpportunity {
@@ -266,7 +273,7 @@ impl<'a> Opportunities<'a> {
             .saturating_add(group_cash)
             .saturating_sub(debt);
         let rate = forecast_rate(ctx, company, home);
-        let freight = self.best_freight(row, home, company, cash, rate);
+        let freight = self.best_freight(row, home, company, cash, rate, None);
         let trade = self.best_trade(
             home,
             TradeBuyer {
@@ -274,6 +281,7 @@ impl<'a> Opportunities<'a> {
                 company,
                 cash,
                 rate,
+                position: None,
             },
         );
         RowOpportunity {
@@ -290,11 +298,12 @@ impl<'a> Opportunities<'a> {
         company: Option<i32>,
         cash: i64,
         rate: i32,
+        position: Option<RolePosition>,
     ) -> Option<Freight> {
         let loads = self.loads.get(&home)?;
         let utilisation = company.map_or_else(
             || entrant_utilisation(self.ctx, home, &[row]),
-            |group| group_utilisation(self.ctx, group),
+            |group| group_utilisation_at(self.ctx, group, position.map(|at| at.headquarters)),
         );
         loads
             .iter()
@@ -316,12 +325,24 @@ impl<'a> Opportunities<'a> {
                     (load.0, cap),
                     cash,
                     rate,
+                    position,
                 )?;
-                let profit = forecast.profit(self.ctx, &[row], company, utilisation)?;
+                let profit = if let Some(at) = position {
+                    expected_profit(
+                        forecast
+                            .priced_at(self.ctx, row, at, utilisation)?
+                            .economics,
+                        rate,
+                        ExpectedProfit::ZERO,
+                    )
+                } else {
+                    forecast.profit(self.ctx, &[row], company, utilisation)?
+                };
                 Some((
                     profit,
                     Freight {
                         forecast,
+                        utilisation,
                         working,
                         load: index,
                         payment,
@@ -388,6 +409,7 @@ impl<'a> Opportunities<'a> {
                 company: Some(group),
                 cash: working.saturating_add(funded),
                 rate,
+                position: None,
             };
             let Some(trade) = self.best_trade(home, buyer) else {
                 continue;
@@ -418,9 +440,14 @@ impl<'a> Opportunities<'a> {
             let home = agents.home[row as usize];
             let working = agents.cash[row as usize].saturating_sub(reserved_debt(self.ctx, row));
             let funded = group_funds(self.ctx, group, home, cash);
-            let Some(freight) =
-                self.best_freight(row, home, Some(group), working.saturating_add(funded), rate)
-            else {
+            let Some(freight) = self.best_freight(
+                row,
+                home,
+                Some(group),
+                working.saturating_add(funded),
+                rate,
+                None,
+            ) else {
                 continue;
             };
             cash -= (freight.working - working).max(0);
@@ -469,7 +496,7 @@ impl<'a> Opportunities<'a> {
         for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
         {
             let destination = routes.to[road as usize];
-            if !retail_route(self.ctx, buyer.row, origin, destination) {
+            if !retail_route(self.ctx, buyer, origin, destination) {
                 continue;
             }
             self.compare_route((origin, destination), buyer, &mut best);
@@ -546,9 +573,13 @@ impl<'a> Opportunities<'a> {
         if demand <= 0 {
             return None;
         }
-        let capacity =
-            self.carriage
-                .facility_vehicle_room(ctx, buyer.row, origin, destination, good);
+        let capacity = role_vehicle_room(
+            ctx,
+            &self.carriage,
+            buyer.row,
+            (origin, destination, good),
+            buyer.projected_home(),
+        );
         let cycles = WEEKS_PER_QUARTER / cycle.max(1);
         let units = stock
             .min(demand)
@@ -568,24 +599,7 @@ impl<'a> Opportunities<'a> {
                 buyer,
             )
         };
-        let full = quote(units as i32)?;
-        if full.working <= buyer.cash {
-            return Some(full);
-        }
-        let mut low = 0;
-        let mut high = units as i32 - 1;
-        let mut affordable = None;
-        while low < high {
-            let middle = high - (high - low) / 2;
-            let trade = quote(middle)?;
-            if trade.working <= buyer.cash {
-                low = middle;
-                affordable = Some(trade);
-            } else {
-                high = middle - 1;
-            }
-        }
-        affordable
+        affordable_trade(units as i32, buyer.cash, quote)
     }
 
     fn price_trade(
@@ -621,7 +635,14 @@ impl<'a> Opportunities<'a> {
             unit_value,
             latest_deadline: ctx.turn() + WEEKS_PER_QUARTER,
         };
-        let (trip_cost, loss_risk) = trading_trip(ctx, &self.carriage, buyer.row, load, capacity)?;
+        let (trip_cost, loss_risk) = trading_trip(
+            ctx,
+            &self.carriage,
+            buyer.row,
+            load,
+            capacity,
+            buyer.projected_home(),
+        )?;
         let purchase = price.checked_mul(i64::from(units))?;
         let operating = trip_cost;
         let working = purchase.checked_add(operating)?;
@@ -630,9 +651,14 @@ impl<'a> Opportunities<'a> {
         let market_tax = config
             .luxury_tax
             .mul_int(gross * taxable / i64::from(units));
-        let hq = buyer.company.map_or(origin, |group| {
-            ctx.world.get::<GroupTable>().node[group as usize]
-        });
+        let hq = buyer.position.map_or_else(
+            || {
+                buyer.company.map_or(origin, |group| {
+                    ctx.world.get::<GroupTable>().node[group as usize]
+                })
+            },
+            |at| at.headquarters,
+        );
         let to_hq = fx.rate(from, node_currency(nodes, hq) as usize);
         let money = |coins| TaxAmount::from_raw(i128::from(coins) * i128::from(to_hq.raw()));
         Some(Trade {
@@ -652,6 +678,27 @@ impl<'a> Opportunities<'a> {
             units,
         })
     }
+}
+
+fn affordable_trade(units: i32, cash: i64, quote: impl Fn(i32) -> Option<Trade>) -> Option<Trade> {
+    let full = quote(units)?;
+    if full.working <= cash {
+        return Some(full);
+    }
+    let mut low = 0;
+    let mut high = units - 1;
+    let mut affordable = None;
+    while low < high {
+        let middle = high - (high - low) / 2;
+        let trade = quote(middle)?;
+        if trade.working <= cash {
+            low = middle;
+            affordable = Some(trade);
+        } else {
+            high = middle - 1;
+        }
+    }
+    affordable
 }
 
 fn shelf_return(
@@ -685,14 +732,21 @@ fn shelf_return(
     (gross, storage)
 }
 
-fn retail_route(ctx: &SimContext, row: i32, home: i32, destination: i32) -> bool {
+impl TradeBuyer {
+    fn projected_home(self) -> bool {
+        self.position.is_some_and(|at| at.projected_home)
+    }
+}
+
+fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32) -> bool {
     use fes_core::{det::det_hash, DetRandom};
     let nodes = ctx.services.get::<NodeTable>();
     // The funded household projection is executable in the row's own currency.
     if node_currency(nodes, home) != node_currency(nodes, destination) {
         return false;
     }
-    if crate::agents::intermediation::carriage::CarriageMode::for_row(ctx, row)
+    let row = buyer.row;
+    if role_mode(ctx, row, buyer.projected_home().then_some(home))
         != Some(crate::agents::intermediation::carriage::CarriageMode::Detailed)
     {
         return true;
@@ -798,9 +852,19 @@ fn group_funds(ctx: &SimContext, group: i32, home: i32, cash: i64) -> i64 {
 }
 
 fn group_working_cash(ctx: &SimContext, group: i32) -> i64 {
+    let account = Account::Group(group);
+    group_working_cash_at(
+        ctx,
+        group,
+        account.node(&ctx.world),
+        ctx.world.get::<GroupTable>().cash[group as usize],
+    )
+}
+
+fn group_working_cash_at(ctx: &SimContext, group: i32, headquarters: i32, balance: i64) -> i64 {
     let table = ctx.world.get::<ContractTable>();
     let account = Account::Group(group);
-    let currency = node_currency(ctx.services.get::<NodeTable>(), account.node(&ctx.world));
+    let currency = node_currency(ctx.services.get::<NodeTable>(), headquarters);
     let fx = ctx.world.get::<CurrencyState>();
     let due: i64 = table
         .intermediation
@@ -809,17 +873,19 @@ fn group_working_cash(ctx: &SimContext, group: i32) -> i64 {
         .filter(|debt| debt.debtor == account)
         .map(|debt| fx.convert(debt.outstanding, debt.currency as usize, currency as usize))
         .sum();
-    ctx.world.get::<GroupTable>().cash[group as usize]
-        .saturating_sub(due)
-        .max(0)
+    balance.saturating_sub(due).max(0)
 }
 
-fn live_loads(market: &mut Opportunities<'_>) {
+fn live_loads(market: &mut Opportunities<'_>, origins: Option<&BTreeSet<i32>>) {
     let ctx = market.ctx;
     let store = ctx.world.get::<MarketStore>();
     let routes = ctx.services.get::<RouteTable>();
     for (cell, lot) in store.titled_lots() {
         if !matches!(lot.owner, Account::Facility(_)) || lot.agency.is_some() {
+            continue;
+        }
+        let origin = store.market_for_cell(cell);
+        if origins.is_some_and(|origins| !origins.contains(&origin)) {
             continue;
         }
         let Some(fill) = store.quote_named_lot(cell, lot.owner, lot.sequence, lot.units) else {
@@ -828,7 +894,6 @@ fn live_loads(market: &mut Opportunities<'_>) {
         let Some(cash) = lot.owner.spendable(&ctx.world).filter(|&cash| cash > 0) else {
             continue;
         };
-        let origin = store.market_for_cell(cell);
         let good = store.cell_good[cell];
         let start = routes.out_start[origin as usize] as usize;
         let mut best = None;

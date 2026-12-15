@@ -24,6 +24,8 @@ pub enum Account {
     Genesis,
     /// National treasury cash set aside for one company's tax settlement.
     CompanyTaxHold(i32),
+    /// Old-currency cash locked by a headquarters relocation.
+    RelocationCash(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,7 +73,8 @@ impl Account {
             | Self::Facility(_)
             | Self::Venture(_)
             | Self::RequestEscrow(_)
-            | Self::ContractEscrow(_) => Sector::S11,
+            | Self::ContractEscrow(_)
+            | Self::RelocationCash(_) => Sector::S11,
             Self::InternationalReserve(_) => Sector::S12,
             Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
@@ -114,6 +117,11 @@ impl Account {
             Self::ContractEscrow(id) => {
                 world.get::<ContractTable>().intermediation.escrows[&id].node
             }
+            Self::RelocationCash(id) => world
+                .get::<ContractTable>()
+                .relocations
+                .account_node(id)
+                .expect("existing relocation cash account"),
             Self::Genesis => -1,
         }
     }
@@ -128,6 +136,10 @@ impl Account {
             Self::Households(node) => Self::Households(world.household_account_node(node)),
             _ => self,
         }
+    }
+
+    pub(super) fn is_relocation_cash(self) -> bool {
+        matches!(self, Self::RelocationCash(_))
     }
 
     pub(crate) fn spendable(self, world: &WorldState) -> Option<i64> {
@@ -240,6 +252,7 @@ impl Account {
                     }),
             )
             .chain(Self::company_tax_hold_balances(world))
+            .chain(Self::relocation_cash_balances(world))
     }
 
     pub(crate) fn company_tax_hold_balances(
@@ -256,6 +269,16 @@ impl Account {
                     .filter(|&(_, &amount)| amount > 0)
                     .map(|(&id, &amount)| (Self::CompanyTaxHold(id), amount))
             })
+    }
+
+    pub(crate) fn relocation_cash_balances(
+        world: &WorldState,
+    ) -> impl Iterator<Item = (Self, i64)> + '_ {
+        world
+            .try_get::<ContractTable>()
+            .into_iter()
+            .flat_map(|contracts| contracts.relocations.balances())
+            .map(|(id, amount)| (Self::RelocationCash(id), amount))
     }
 }
 

@@ -9,6 +9,7 @@ use crate::agents::intermediation::carriage::{
     licensed_for_load, prospective_cost, AggregateRoute, CarriageLoad, CarriageMode, Prospect,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{CarriageIntake, SettlementStatus};
 use crate::agents::merchants::{AgentTable, MerchantTraitTable};
 use crate::agents::requests::RequestBoard;
@@ -57,11 +58,13 @@ fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec<(i32, i32)
 }
 
 fn blocked_row(ctx: &SimContext, row: i32) -> bool {
-    ctx.world
-        .get::<ContractTable>()
-        .custody
-        .pending_rows
-        .contains_key(&row)
+    row_is_committed(&ctx.world, row)
+        || ctx
+            .world
+            .get::<ContractTable>()
+            .custody
+            .pending_rows
+            .contains_key(&row)
         || ctx.world.get::<RequestBoard>().lot_of(row).is_some()
 }
 
@@ -73,12 +76,15 @@ fn has_cargo(ctx: &SimContext, row: i32) -> bool {
 }
 
 fn self_carriage_booked(ctx: &SimContext, row: i32, turn: i32) -> bool {
+    self_carriage_bookings(ctx, turn).any(|booked| booked == row)
+}
+
+fn self_carriage_bookings(ctx: &SimContext, turn: i32) -> impl Iterator<Item = i32> + '_ {
     let contracts = ctx.world.get::<ContractTable>();
-    (0..contracts.count()).any(|r| {
+    (0..contracts.count()).filter_map(move |r| {
         let terms = &contracts.intermediation.supply[&contracts.intermediation.supply_ids[r]];
-        terms.linked_shipment == Some(row)
-            && terms.closed_turn.is_none()
-            && turn < contracts.end_turn[r]
+        let row = terms.linked_shipment?;
+        (terms.closed_turn.is_none() && turn < contracts.end_turn[r]).then_some(row)
     })
 }
 
@@ -728,6 +734,15 @@ pub(crate) struct CompanyJobBookings {
     pub detailed: BTreeMap<usize, i32>,
     pub aggregate: BTreeSet<i32>,
     pub returning: BTreeMap<usize, i32>,
+}
+
+/// Keep today's dispatches, ongoing returns and active self-carriage bookings available.
+pub(crate) fn relocation_booked_rows(ctx: &SimContext) -> BTreeSet<i32> {
+    let company = company_job_bookings(ctx);
+    let mut rows = company.aggregate;
+    rows.extend(company.detailed.into_keys().map(|row| row as i32));
+    rows.extend(self_carriage_bookings(ctx, ctx.turn()));
+    rows
 }
 
 /// The detailed pass executes empty returns; the aggregate pass only excludes their capacity.

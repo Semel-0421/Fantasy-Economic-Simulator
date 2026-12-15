@@ -193,6 +193,7 @@ impl TurnPipeline {
 }
 
 pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
+    use crate::agents::intermediation::relocation;
     use crate::agents::intermediation::tax::{
         prepare_company_tax_periods, prepare_opening_company_tax_periods,
     };
@@ -200,16 +201,28 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         .services
         .try_get::<crate::builder::ContractsRemoved>()
         .is_none();
+    let moving = contracts && relocation::opening_has_relocations(&ctx.world);
+    if moving {
+        // Collect the transient facility requests before an opening FX posting closes that window.
+        crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
+        relocation::advance_at_opening(ctx);
+    }
     if contracts {
         prepare_opening_company_tax_periods(ctx);
     }
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
     if contracts {
-        crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
+        if !moving {
+            crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
+        }
         crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)?;
         if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
             prepare_company_tax_periods(ctx);
+        }
+        relocation::dispatch(ctx);
+        if moving {
+            crate::economy::MarketStore::refresh_sale_currencies(ctx);
         }
     }
     Ok(())

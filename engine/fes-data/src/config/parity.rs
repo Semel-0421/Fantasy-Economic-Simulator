@@ -464,6 +464,22 @@ fn part9(c: &SimulationConfig, m: &mut Fields) {
     put(m, "RoadBuildWeeks", json!(c.road_build_weeks));
     put(m, "GroupStartCash", long_arr(&c.group_start_cash));
     put(m, "CompaniesPerNation", json!(c.companies_per_nation));
+    put(m, "RelocationFixedCost", long_str(c.relocation_fixed_cost));
+    put(
+        m,
+        "RelocationMinimumWeeks",
+        json!(c.relocation_minimum_weeks),
+    );
+    put(
+        m,
+        "RelocationBandMaxRows",
+        json!(c.relocation_band_max_rows),
+    );
+    put(
+        m,
+        "RelocationWeeklyCaps",
+        long_arr(&c.relocation_weekly_caps),
+    );
     put(m, "GuildFee", long_str(c.guild_fee));
     put(
         m,

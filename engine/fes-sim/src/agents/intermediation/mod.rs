@@ -5,6 +5,7 @@ pub mod carriage;
 pub(crate) mod custody;
 pub mod expected_profit;
 pub(crate) mod hiring;
+pub(crate) mod relocation;
 mod state;
 pub mod tax;
 pub mod tax_books;

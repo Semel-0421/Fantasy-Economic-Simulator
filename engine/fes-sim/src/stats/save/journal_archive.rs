@@ -1,10 +1,12 @@
 use super::intermediation::validate_foreign_household_sales;
+use super::relocation::read_archived_relocation_links;
 use super::validation::validate_merchant_ownership;
 use super::{
     invalid, read_carriage_links, read_count, validate_external_inventory_costs,
     validate_freight_services, validate_player_sale_costs, validate_quoted_purchases,
     write_external_inventory_costs, write_journal_links, Reader, Wire, Writer,
     CARRIAGE_LINKS_VERSION, FREIGHT_SERVICES_VERSION, MERCHANT_OWNERSHIP_VERSION,
+    RELOCATION_VERSION,
 };
 use crate::agents::{AgentTable, FacilityTable};
 use crate::economy::CurrencyState;
@@ -25,9 +27,12 @@ const DEFLATE_TAG: u8 = 1;
 const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
 const DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG: u8 = 4;
+const DEFLATE_WITH_RELOCATION_TAG: u8 = 5;
 
 fn write_archive_links(journal: &Journal, out: &mut Writer) -> u8 {
-    let (tag, version) = if !journal.merchant_ownership.is_empty() {
+    let (tag, version) = if journal.has_relocation_evidence() {
+        (DEFLATE_WITH_RELOCATION_TAG, RELOCATION_VERSION)
+    } else if !journal.merchant_ownership.is_empty() {
         (
             DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG,
             MERCHANT_OWNERSHIP_VERSION,
@@ -88,7 +93,8 @@ impl ArchivedPeriod {
             (DEFLATE_TAG, _)
             | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION..)
             | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..)
-            | (DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG, MERCHANT_OWNERSHIP_VERSION..) => {
+            | (DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG, MERCHANT_OWNERSHIP_VERSION..)
+            | (DEFLATE_WITH_RELOCATION_TAG, RELOCATION_VERSION..) => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -123,6 +129,10 @@ impl ArchivedPeriod {
 
     fn links_version(&self) -> i32 {
         match self {
+            Self::Deflate {
+                tag: DEFLATE_WITH_RELOCATION_TAG,
+                ..
+            } => RELOCATION_VERSION,
             Self::Deflate {
                 tag: DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG,
                 ..
@@ -196,6 +206,7 @@ pub struct JournalArchive {
 }
 
 pub struct JournalPeriod {
+    pub closing_turn: i32,
     pub journal: Journal,
     /// Fallbacks for postings after the last recorded rate or ownership change.
     pub closing_rates: Vec<Fx>,
@@ -299,6 +310,12 @@ impl JournalArchive {
             .any(|period| period.links_version() >= MERCHANT_OWNERSHIP_VERSION)
     }
 
+    pub(super) fn has_relocation(&self) -> bool {
+        self.periods
+            .values()
+            .any(|period| period.links_version() >= RELOCATION_VERSION)
+    }
+
     pub(crate) fn reconciliation(
         &self,
         turn: i32,
@@ -325,6 +342,7 @@ impl JournalArchive {
         let bytes = archived.raw_bytes()?;
         let mut r = Reader::new(bytes.as_ref());
         let mut period = JournalPeriod {
+            closing_turn,
             journal: Journal::read(&mut r)?,
             closing_rates: Vec::read(&mut r)?,
             facility_groups: Vec::read(&mut r)?,
@@ -370,7 +388,9 @@ impl JournalArchive {
         }
         if links_version >= MERCHANT_OWNERSHIP_VERSION {
             period.journal.merchant_ownership = Vec::read(&mut r)?;
-            if period.journal.merchant_ownership.is_empty() {
+            if links_version == MERCHANT_OWNERSHIP_VERSION
+                && period.journal.merchant_ownership.is_empty()
+            {
                 return Err(invalid("missing archived merchant ownership changes"));
             }
             validate_merchant_ownership(
@@ -379,6 +399,9 @@ impl JournalArchive {
                 i32::MAX as usize,
                 closing_turn,
             )?;
+        }
+        if links_version >= RELOCATION_VERSION {
+            read_archived_relocation_links(&mut r, &mut period)?;
         }
         validate_player_sale_costs(&period.journal, period.closing_rates.len())?;
         validate_quoted_purchases(&period.journal)?;
@@ -403,7 +426,7 @@ impl Wire for JournalArchive {
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, MERCHANT_OWNERSHIP_VERSION)
+        Self::read_periods(r, RELOCATION_VERSION)
     }
 }
 
@@ -411,7 +434,7 @@ impl JournalArchive {
     pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
         match version {
             1..=7 => Ok(Self::default()),
-            8..MERCHANT_OWNERSHIP_VERSION => Self::read_periods(r, version),
+            8..RELOCATION_VERSION => Self::read_periods(r, version),
             _ => Self::read(r),
         }
     }

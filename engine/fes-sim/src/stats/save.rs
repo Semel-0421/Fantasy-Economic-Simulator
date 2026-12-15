@@ -17,6 +17,7 @@ use std::io;
 mod journal_archive;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
+pub(super) use relocation::{validate_relocation_accounts, validate_relocation_locations};
 #[cfg(feature = "testing")]
 pub(crate) use replay::{apply_journal_observations, JournalCursor};
 use validation::{in_range, validate};
@@ -26,11 +27,14 @@ const LEGACY_VERSION: i32 = 18;
 const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
+const RELOCATION_VERSION: i32 = 22;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
 fn stats_version(world: &WorldState) -> i32 {
-    if !world.journal.merchant_ownership.is_empty()
+    if world.journal.has_relocation_evidence() || world.journal_archive.has_relocation() {
+        RELOCATION_VERSION
+    } else if !world.journal.merchant_ownership.is_empty()
         || world.journal_archive.has_merchant_ownership()
     {
         MERCHANT_OWNERSHIP_VERSION
@@ -134,6 +138,9 @@ fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::R
     if version >= MERCHANT_OWNERSHIP_VERSION {
         journal.merchant_ownership.write(w)?;
     }
+    if version >= RELOCATION_VERSION {
+        journal.relocation_locations.write(w)?;
+    }
     Ok(())
 }
 
@@ -153,7 +160,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if !(1..=MERCHANT_OWNERSHIP_VERSION).contains(&section.version) {
+    if !(1..=RELOCATION_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -284,6 +291,9 @@ fn read_active_journal_links(
         validate_freight_services(journal, currencies, nodes)?;
     }
     journal.merchant_ownership = read_since(r, version, MERCHANT_OWNERSHIP_VERSION)?;
+    if version >= RELOCATION_VERSION {
+        relocation::read_relocation_links(r, journal)?;
+    }
     Ok(())
 }
 
@@ -640,7 +650,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, relocation_locations, relocation_cash_posted);
 
 mod intermediation;
 #[cfg(feature = "testing")]
@@ -653,6 +663,7 @@ use intermediation::{
 mod freight;
 #[path = "price_save.rs"]
 mod price_save;
+mod relocation;
 #[path = "statement_save.rs"]
 mod statement_save;
 
@@ -825,7 +836,7 @@ wire_enum!(Account {
     0 => Households(id), 1 => Merchant(id), 2 => Facility(id), 3 => Group(id),
     4 => Venture(id), 5 => Noble(id), 6 => Player(id), 7 => Float(id),
     8 => BankReserve(id), 9 => InternationalReserve(id), 10 => RequestEscrow(id), 11 => Genesis,
-    12 => ContractEscrow(id), 13 => CompanyTaxHold(id),
+    12 => ContractEscrow(id), 13 => CompanyTaxHold(id), 14 => RelocationCash(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });
 wire_enum!(Sector { 0 => S2, 1 => S11, 2 => S12, 3 => S13, 4 => S14, 5 => S15 });

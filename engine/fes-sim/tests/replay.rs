@@ -157,6 +157,12 @@ fn replay_accepts_a_legacy_step_without_an_opening_record() {
         .join("tests/fixtures/legacy_replay/aa11298_turn_1.bin.gz");
     let mut step = StepFile::read(&fixture).unwrap();
     assert_eq!(step.turn, 1);
+    // Approved data changes update the hash; this test checks the legacy step format.
+    let current = StepFile::read(&step_path(1)).unwrap();
+    let (mut header, sections) = read_save(&step.save).unwrap();
+    header.data_hash = read_save(&current.save).unwrap().0.data_hash;
+    step.save = write_save(&header, &sections);
+
     let opening = step.records.remove(0);
     assert_eq!(opening.label, "opening");
     assert!(opening.sections.is_empty());

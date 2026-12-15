@@ -10,6 +10,7 @@ use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
@@ -133,6 +134,11 @@ impl MerchantSystem {
         self.caches.prepare_routes(ctx);
         self.caches.prepare_coins(ctx);
         self.prepare_scratch(ctx);
+        self.scratch.relocating_rows.clear();
+        self.scratch.relocating_rows.extend(
+            (0..ctx.world.get::<AgentTable>().count())
+                .filter(|&row| row_is_committed(&ctx.world, row as i32)),
+        );
         self.scratch.insolvent.clear();
         self.scratch.insolvent.extend(
             ctx.world

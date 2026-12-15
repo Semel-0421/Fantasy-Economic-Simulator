@@ -7,6 +7,7 @@ use crate::agents::cargo::{guild_hall_of, merchant_holder, warehouse_holder, PLA
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::groups::{business_blocked, KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{
     AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Escrow,
     LoadingState, RiskTerms, SettlementStatus,
@@ -534,6 +535,7 @@ fn carrier_source_with_inputs(
     let table = world.get::<ContractTable>();
     if agents.mode[at] != MODE_AUTOMATED
         || agents.destination[at] >= 0
+        || row_is_committed(world, row)
         || table.custody.pending_rows.contains_key(&row)
         || aggregate
             == [source, agents.home[at]]

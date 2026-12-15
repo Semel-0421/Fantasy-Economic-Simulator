@@ -86,9 +86,17 @@ impl<'a> Fold<'a> {
             return Err(SimError::Invalid("invalid archived group owner".into()));
         }
         let mut fold = Self::new(&ctx.world, ctx.services.get(), &period.journal);
+        save::validate_relocation_locations(
+            &period.journal,
+            fold.places.len(),
+            groups,
+            period.merchant_groups.len(),
+        )?;
+        save::validate_relocation_accounts(&ctx.world, &period.journal, fold.places.len(), groups)?;
         fold.closing_rates = &period.closing_rates;
         fold.facility_groups = &period.facility_groups;
         fold.merchant_groups = &period.merchant_groups;
+        fold.closing_turn = Some(period.closing_turn);
         Ok(fold)
     }
 }

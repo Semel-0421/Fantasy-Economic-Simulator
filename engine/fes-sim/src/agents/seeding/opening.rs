@@ -12,7 +12,9 @@ use crate::{SimContext, SimError};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod opportunities;
-pub(crate) use opportunities::{quarterly_role_candidates, RoleReservations};
+pub(crate) use opportunities::{
+    quarterly_role_candidates, OperatingRow, RelocationOpportunities, RoleReservations,
+};
 
 struct OpeningAssigned;
 

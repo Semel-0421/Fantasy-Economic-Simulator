@@ -8,6 +8,7 @@ use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{carriage::aggregate_commitments, tax_books};
 use crate::agents::{
     BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
@@ -83,6 +84,7 @@ impl Pool {
                 || agents.mode[a] != MODE_AUTOMATED
                 || contracts.custody.pending_rows.contains_key(&(a as i32))
                 || reserved.contains(&(a as i32))
+                || row_is_committed(&ctx.world, a as i32)
             {
                 continue;
             }

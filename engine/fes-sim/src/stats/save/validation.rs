@@ -57,29 +57,13 @@ pub(super) fn validate(
         Account::ContractEscrow(id) => world
             .try_get::<ContractTable>()
             .is_some_and(|contracts| contracts.intermediation.escrows.contains_key(&id)),
+        Account::RelocationCash(_) => journal.relocation_cash_posted,
         Account::Genesis => true,
     };
-    for record in &journal.records {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid cash record"));
-        }
-    }
-    for record in &journal.goods {
-        if !valid_account(record.seller)
-            || !valid_account(record.buyer)
-            || !in_range(record.good, goods)
-            || record.qty <= 0
-        {
-            return Err(invalid("invalid goods record"));
-        }
-    }
-    for record in &journal.accruals {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid accrual record"));
-        }
-    }
-
+    validate_records(journal, goods, valid_account)?;
     validate_metadata(journal, currencies, facilities, groups)?;
+    validate_relocation_locations(journal, nodes, groups, merchants)?;
+    validate_relocation_accounts(world, journal, nodes, groups)?;
     validate_merchant_ownership(
         journal,
         world
@@ -90,6 +74,41 @@ pub(super) fn validate(
     )?;
     validate_player_sale_costs(journal, currencies)?;
     validate_history(history, nodes, currencies, groups)
+}
+
+fn validate_records(
+    journal: &Journal,
+    goods: usize,
+    valid_account: impl Fn(Account) -> bool,
+) -> Result<(), SimError> {
+    for record in &journal.records {
+        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
+            return Err(invalid("invalid cash record"));
+        }
+    }
+    for record in &journal.goods {
+        if !valid_account(record.seller)
+            || !valid_account(record.buyer)
+            || record.seller.is_relocation_cash()
+            || record.buyer.is_relocation_cash()
+            || !in_range(record.good, goods)
+            || record.qty <= 0
+        {
+            return Err(invalid("invalid goods record"));
+        }
+    }
+    for record in &journal.accruals {
+        if !valid_account(record.payer)
+            || !valid_account(record.payee)
+            || record.payer.is_relocation_cash()
+            || record.payee.is_relocation_cash()
+            || record.amount <= 0
+        {
+            return Err(invalid("invalid accrual record"));
+        }
+    }
+
+    Ok(())
 }
 
 pub(in crate::stats) fn validate_merchant_ownership(

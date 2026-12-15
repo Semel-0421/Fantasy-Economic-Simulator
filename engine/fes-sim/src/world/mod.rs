@@ -505,9 +505,23 @@ impl WorldState {
             )),
             None => {
                 self.validate_contract_accounts()?;
-                self.restore_cargo_titles()
+                self.restore_cargo_titles()?;
+                self.validate_hq_relocations()
             }
         }
+    }
+
+    fn validate_hq_relocations(&self) -> Result<(), SimError> {
+        let Some(table) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        let nodes = self
+            .try_get::<HouseholdCash>()
+            .map_or(0, |cash| cash.cash.len());
+        if !table.relocations.valid_world(self, nodes) {
+            return Err(SimError::Invalid("invalid saved HQ relocation".into()));
+        }
+        Ok(())
     }
 
     /// FNV-1a over every section; equals C# `WorldState.ComputeHash`.

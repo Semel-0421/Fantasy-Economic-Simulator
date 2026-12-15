@@ -1,17 +1,17 @@
 //! Weekly group payroll, including claims retained after a row leaves employment.
 pub mod lifecycle;
 mod valuation;
-use super::{carriage, Debt, DebtKind, Dismissal, SettlementStatus};
+use super::{carriage, custody, Debt, DebtKind, Dismissal, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
-use crate::agents::{AgentTable, ContractTable, GroupTable};
+use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
-use crate::SimClock;
+use crate::{SimClock, SimContext};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
@@ -34,6 +34,25 @@ pub(crate) fn payroll_employer(world: &WorldState, row: i32) -> Option<i32> {
     let group = *agents.group.get(row as usize)?;
     let kind = *world.get::<GroupTable>().kind.get(group as usize)?;
     matches!(kind, KIND_TRADING_COMPANY | KIND_CARRIER).then_some(group)
+}
+
+/// Check live client work and mandatory exits before the scheduler takes a vehicle.
+pub(crate) fn row_ready_for_relocation(ctx: &SimContext, row: i32) -> bool {
+    let world = &ctx.world;
+    let table = world.get::<ContractTable>();
+    world
+        .get::<AgentTable>()
+        .destination
+        .get(row as usize)
+        .is_some_and(|&destination| destination < 0)
+        && world.get::<RequestBoard>().lot_of(row).is_none()
+        && !table.custody.pending_rows.contains_key(&row)
+        && !table
+            .dismissals
+            .get(&row)
+            .and_then(|dismissal| dismissal.trigger)
+            .is_some_and(|turn| turn < ctx.turn())
+        && !custody::company_estate_blocked(ctx, row)
 }
 
 /// Make up a same-currency group cash shortfall for ordinary payroll or tax payments.

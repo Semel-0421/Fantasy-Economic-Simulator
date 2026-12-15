@@ -108,8 +108,8 @@ mod signing;
 mod supply_week;
 
 pub(crate) use accept::{accept_supply_arrivals, SupplyArrival, SupplyIntake};
-pub(crate) use carriage_plan::company_job_bookings;
 pub use carriage_plan::fitted_term;
+pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows};
 pub(crate) use payment::SupplyPayment;
 pub use signing::{buyer_carried_price, carrying_order};
 

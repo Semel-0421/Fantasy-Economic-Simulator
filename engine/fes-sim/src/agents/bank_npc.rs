@@ -367,7 +367,14 @@ impl Bank<'_> {
             let cash = agents.cash[a];
             let shortfall =
                 super::credit::working_cash_shortfall(cash, Account::Merchant(a as i32), &wages);
-            if shortfall <= 0 || agents.owner[a] != OWNER_NPC {
+            if shortfall <= 0
+                || agents.owner[a] != OWNER_NPC
+                || crate::agents::intermediation::relocation::row_is_changing_currency(
+                    self.world,
+                    self.r.nodes,
+                    a as i32,
+                )
+            {
                 continue;
             }
             let node = merchant_settles_at(self.r.nodes, agents.node[a], agents.home[a]);

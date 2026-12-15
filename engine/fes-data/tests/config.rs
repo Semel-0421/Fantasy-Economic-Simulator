@@ -108,6 +108,28 @@ fn company_tax_policy_step_uses_whole_permille_and_defaults_to_zero() {
 }
 
 #[test]
+fn state_tax_allotment_loads_only_when_supplied() {
+    let key = "tax.state_allotment_permille";
+    let absent = load_rows("").unwrap();
+    assert_eq!(
+        SimulationConfig::defaults().tax_state_allotment_permille,
+        None
+    );
+    assert_eq!(absent.tax_state_allotment_permille, None);
+    assert!(!absent.effective_values().contains_key(key));
+    assert!(!shipped_config().effective_values().contains_key(key));
+    for amount in [0, 200, 1000] {
+        let config = load_rows(&format!("{key},{amount}\n")).unwrap();
+        assert_eq!(config.tax_state_allotment_permille, Some(amount));
+        assert_eq!(config.effective_values()[key], amount.to_string());
+        assert_ne!(config.compute_hash(), absent.compute_hash());
+    }
+    for invalid in ["-1", "1001", "1.5"] {
+        assert!(load_rows(&format!("{key},{invalid}\n")).is_err());
+    }
+}
+
+#[test]
 fn market_fees_load_whole_permille_in_range() {
     assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
     assert_eq!(

@@ -1,5 +1,6 @@
 //! Company tax records shared by weekly accrual and asset accounting.
 
+mod allotment;
 mod records;
 mod save;
 mod scope;
@@ -8,6 +9,7 @@ mod severance;
 mod tests;
 mod weekly;
 
+pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
 pub use records::*;
 pub(crate) use scope::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
@@ -70,6 +72,7 @@ pub struct CompanyTaxLedger {
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
     pending_quarter: Option<PendingTaxQuarter>,
+    allotment: allotment::AllotmentLedger,
 }
 
 impl CompanyTaxLedger {
@@ -88,6 +91,7 @@ impl CompanyTaxLedger {
             && self.settled_week.is_none()
             && self.pending_fx_fees.is_empty()
             && self.pending_quarter.is_none()
+            && self.allotment.is_empty()
     }
 
     /// Append a scheduled national rate. Periods retain the rate they were opened with.
@@ -150,6 +154,7 @@ impl CompanyTaxLedger {
         }
         if end_turn == key.start_turn {
             self.periods.remove(&key);
+            self.allotment.periods.remove(&key);
             return true;
         }
         period.end_turn = Some(end_turn);

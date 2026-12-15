@@ -742,6 +742,7 @@ fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
         {
             return true;
         }
+        crate::agents::intermediation::tax::discard_company_tax_allotment(&mut ctx.world, debt);
         unpaid
             .entry((debt.creditor, debt.currency))
             .and_modify(|amount| {

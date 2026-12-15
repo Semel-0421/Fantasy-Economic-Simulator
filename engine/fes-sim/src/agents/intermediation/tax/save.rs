@@ -1,6 +1,7 @@
 use super::{
     taxable_actor, CompanyTaxLedger, NationalTaxRate, TaxJurisdictionPeriod, TaxPeriodKey,
 };
+use crate::agents::contracts::{SUCCESSION_VERSION, TAX_ALLOTMENT_VERSION};
 use crate::agents::intermediation::state::{Reader, Wire, Writer};
 use crate::clock::WEEKS_PER_QUARTER;
 use fes_core::io::IoError;
@@ -16,9 +17,14 @@ impl CompanyTaxLedger {
         self.settled_week.write(writer);
         self.pending_fx_fees.write(writer);
         self.pending_quarter.write(writer);
+        if self.has_allotment_state() {
+            self.allotment.write(writer);
+        }
     }
 
-    pub(crate) fn read_extension(reader: &mut Reader, succession: bool) -> Result<Self, IoError> {
+    pub(crate) fn read_extension(reader: &mut Reader, version: i32) -> Result<Self, IoError> {
+        let succession = version >= SUCCESSION_VERSION;
+        let allotment = version >= TAX_ALLOTMENT_VERSION;
         let ledger = Self {
             rates: Wire::read(reader)?,
             periods: Wire::read(reader)?,
@@ -41,8 +47,13 @@ impl CompanyTaxLedger {
             } else {
                 None
             },
+            allotment: if allotment {
+                super::allotment::AllotmentLedger::read(reader)?
+            } else {
+                Default::default()
+            },
         };
-        if ledger.valid_wire() {
+        if ledger.valid_wire() && ledger.has_allotment_state() == allotment {
             Ok(ledger)
         } else {
             Err(IoError::InvalidLength)
@@ -51,6 +62,7 @@ impl CompanyTaxLedger {
 
     fn valid_wire(&self) -> bool {
         self.settled_week.is_none_or(|week| week >= 0)
+            && self.allotment.valid(self)
             && self.valid_pending_quarter()
             && self.pending_fx_fees.iter().all(|fee| {
                 taxable_actor(fee.payer)

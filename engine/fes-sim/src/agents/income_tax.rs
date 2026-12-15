@@ -9,7 +9,7 @@ use super::intermediation::{Debt, DebtKind};
 use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, state_account, transfer_to_nation_households};
-use super::nobles::collect_tax;
+use super::nobles::{collect_allotted_tax, collect_tax};
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
 use super::requests::settle::leave_board;
@@ -210,7 +210,7 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
         nodes,
         banks: ctx.services.get::<NodeBanks>(),
     };
-    let paid = taxer.pay(actor, node, profit, cash);
+    let paid = taxer.pay(actor, node, profit, cash, true);
     with_books(
         taxer.world,
         |books, facilities, agents, board| match actor {
@@ -371,6 +371,7 @@ impl Taxer<'_> {
                 continue;
             }
             let (node, cash) = (facilities.node[f], facilities.cash[f]);
+            let npc = facilities.owner[f] == OWNER_NPC;
             let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
             let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
             let actor = Account::Facility(f as i32);
@@ -378,7 +379,7 @@ impl Taxer<'_> {
             let current_company = quarterly_taxpayer(self.world, actor, self.turn).is_some();
             match (previous_company, current_company) {
                 (false, false) => {
-                    companies += self.pay(actor, node, profit, cash);
+                    companies += self.pay(actor, node, profit, cash, npc);
                     self.close_after_losses(f, profit);
                 }
                 (true, false) => reopened_facilities.push(f),
@@ -411,7 +412,7 @@ impl Taxer<'_> {
             let node = merchant_settles_at(self.nodes, agents.node[a], agents.home[a]);
             let cash = agents.cash[a];
             let profit = cash - self.world.get::<IncomeTaxState>().merchant_start[a];
-            let paid = self.pay(actor, node, profit, cash);
+            let paid = self.pay(actor, node, profit, cash, agents.owner[a] == OWNER_NPC);
             spent += paid;
             companies += paid;
         }
@@ -428,15 +429,20 @@ impl Taxer<'_> {
     }
 
     /// C# `Pay`.
-    fn pay(&mut self, payer: Account, node: i32, profit: i64, cash: i64) -> i64 {
+    fn pay(&mut self, payer: Account, node: i32, profit: i64, cash: i64, npc: bool) -> i64 {
         let config = &self.db.config;
         let paid = config.tax_company.mul_int(profit.max(0)).min(cash.max(0));
         if paid <= 0 {
             return 0;
         }
-        let paid = collect_tax(
-            self.world, self.nodes, self.banks, config, node, payer, paid,
-        );
+        let paid = match config.tax_state_allotment_permille.filter(|_| npc) {
+            Some(permille) => collect_allotted_tax(
+                self.world, self.nodes, self.banks, node, payer, paid, permille,
+            ),
+            None => collect_tax(
+                self.world, self.nodes, self.banks, config, node, payer, paid,
+            ),
+        };
         let continent = self.nodes.continent[node as usize] as usize;
         self.world.get_mut::<IncomeTaxState>().last_companies[continent] += paid;
         paid
@@ -505,6 +511,10 @@ pub(crate) fn close_facility(
 #[cfg(test)]
 #[path = "income_tax/facility_regime_tests.rs"]
 mod facility_regime_tests;
+
+#[cfg(test)]
+#[path = "income_tax/allotment_tests.rs"]
+mod allotment_tests;
 
 #[cfg(test)]
 mod regime_tests {

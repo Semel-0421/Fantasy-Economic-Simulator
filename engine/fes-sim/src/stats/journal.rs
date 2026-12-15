@@ -89,6 +89,8 @@ pub enum TransferKind {
     AgencyPenalty,
     /// Agency storage already paid to the market by withholding the consignor's cash.
     StorageReimbursement,
+    /// Final company tax released from the treasury's hold to the state or noble houses.
+    CompanyTaxDistribution,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -788,6 +790,10 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::Player(id) => &mut world.get_mut::<PlayerState>().coins[id as usize],
         Account::Float(_) => unreachable!("historical pooled accounts cannot settle trades"),
         Account::BankReserve(id) => &mut world.get_mut::<BankState>().reserve[id as usize],
+        Account::CompanyTaxHold(id) => world
+            .get_mut::<ContractTable>()
+            .company_tax
+            .hold_cash_mut(id),
         Account::InternationalReserve(id) => {
             &mut world.get_mut::<BankState>().international_reserve[id as usize]
         }
@@ -801,6 +807,7 @@ impl crate::economy::settlement::exchange::ExchangeLedger for WorldState {
         let account = account.canonical(self);
         match account {
             Account::Genesis | Account::Float(_) => None,
+            Account::CompanyTaxHold(_) => account.spendable(self),
             _ => Some(*balance_mut(self, account)),
         }
     }
@@ -851,10 +858,13 @@ pub fn transfer(
         assert_eq!(kind, TransferKind::WriteOff);
     }
 
-    let amount = if payer == Account::Genesis {
-        want
-    } else {
-        payable(want, *balance_mut(world, payer))
+    let amount = match payer {
+        Account::Genesis => want,
+        Account::CompanyTaxHold(_) => payable(
+            want,
+            payer.spendable(world).expect("valid tax hold account"),
+        ),
+        _ => payable(want, *balance_mut(world, payer)),
     };
     if amount == 0 {
         return 0;

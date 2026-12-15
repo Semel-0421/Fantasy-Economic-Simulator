@@ -1,4 +1,6 @@
 //! R-64 first-quarter tax counterfactual and opening assignment measurements.
+mod r80;
+
 use std::collections::BTreeMap;
 
 use fes_core::testing::{free_data_dir, fullscale_data_dir};

@@ -193,6 +193,11 @@ fn part3(c: &SimulationConfig, m: &mut Fields) {
     );
     put(m, "TaxHousehold", fx_str(c.tax_household));
     put(m, "TaxCompany", fx_str(c.tax_company));
+    put(
+        m,
+        "TaxStateAllotmentPermille",
+        json!(c.tax_state_allotment_permille),
+    );
     put(m, "DefenseShare", fx_str(c.defense_share));
     put(m, "DefenseMaintenance", fx_str(c.defense_maintenance));
     put(m, "DefenseIntervalWeeks", json!(c.defense_interval_weeks));

@@ -163,6 +163,14 @@ impl WorldState {
                 "invalid saved company-tax FX rates".into(),
             ));
         }
+        if !table
+            .company_tax
+            .valid_allotment_accounts(self, &state.debts)
+        {
+            return Err(SimError::Invalid(
+                "invalid saved company tax allotment".into(),
+            ));
+        }
         let nodes = self
             .try_get::<HouseholdCash>()
             .map_or(0, |cash| cash.cash.len());

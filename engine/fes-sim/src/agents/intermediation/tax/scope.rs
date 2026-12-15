@@ -266,12 +266,15 @@ fn prepare_periods(ctx: &mut SimContext, deferred: &BTreeSet<Account>) {
             let rate_permille = contracts.company_tax.rate_at(nation, week, initial);
             Some((
                 taxpayer,
-                TaxJurisdictionPeriod {
-                    nation,
-                    currency,
-                    rate_permille,
-                    end_turn: None,
-                },
+                (
+                    TaxJurisdictionPeriod {
+                        nation,
+                        currency,
+                        rate_permille,
+                        end_turn: None,
+                    },
+                    hq,
+                ),
             ))
         })
         .collect();
@@ -282,24 +285,41 @@ fn prepare_periods(ctx: &mut SimContext, deferred: &BTreeSet<Account>) {
         .filter(|(key, period)| {
             !deferred.contains(&key.taxpayer)
                 && period.end_turn.is_none()
-                && next.get(&key.taxpayer) != Some(*period)
+                && next.get(&key.taxpayer).map(|(period, _)| period) != Some(*period)
         })
         .map(|(&key, _)| key)
         .collect();
     for key in ended {
         ledger.close_period(key, week);
     }
+    open_tax_periods(ctx, week, next);
+}
+
+fn open_tax_periods(
+    ctx: &mut SimContext,
+    week: i32,
+    next: BTreeMap<Account, (TaxJurisdictionPeriod, i32)>,
+) {
+    let allotment = ctx.services.database.config.tax_state_allotment_permille;
+    let ledger = &mut ctx.world.get_mut::<ContractTable>().company_tax;
     let mut entering = Vec::new();
-    for (taxpayer, interval) in next {
+    for (taxpayer, (interval, headquarters)) in next {
         if ledger.period_at(taxpayer, week).is_none() {
             let new_regime = ledger.period_at(taxpayer, week - 1).is_none();
-            let opened = ledger.open_period(
-                TaxPeriodKey {
-                    taxpayer,
-                    start_turn: week,
-                },
-                interval,
-            );
+            let key = TaxPeriodKey {
+                taxpayer,
+                start_turn: week,
+            };
+            let opened = ledger.open_period(key, interval);
+            if let (true, Some(state_permille)) = (opened, allotment) {
+                ledger.allotment.periods.insert(
+                    key,
+                    super::allotment::AllotmentPeriod {
+                        headquarters,
+                        state_permille,
+                    },
+                );
+            }
             if let (true, true, Account::Group(group)) = (opened, new_regime, taxpayer) {
                 entering.push(group);
             }

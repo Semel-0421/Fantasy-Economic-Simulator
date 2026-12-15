@@ -151,6 +151,12 @@ pub(super) fn settle_debts(
                 FeePayer::Payer,
             );
             super::super::tax::defer_tax_fx_fee(&mut ctx.world, first);
+            super::super::tax::record_company_tax_payment(
+                &mut ctx.world,
+                ctx.services.get::<NodeTable>(),
+                debt,
+                paid,
+            );
             paid
         };
         debt.outstanding -= paid;

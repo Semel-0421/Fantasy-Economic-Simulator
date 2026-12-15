@@ -99,6 +99,7 @@ config_fields! {
     labor_forced_dismissal_weeks: i32,
     tax_household: Fx,
     tax_company: Fx,
+    tax_state_allotment_permille: Option<i32>,
     defense_share: Fx,
     defense_maintenance: Fx,
     defense_interval_weeks: i32,

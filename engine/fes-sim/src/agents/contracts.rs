@@ -16,7 +16,8 @@ const AGGREGATE_VERSION: i32 = 6;
 const BOOKS_VERSION: i32 = 7;
 const CUSTODY_VERSION: i32 = 9;
 const DISMISSAL_VERSION: i32 = 10;
-const SUCCESSION_VERSION: i32 = 11;
+pub(super) const SUCCESSION_VERSION: i32 = 11;
+pub(super) const TAX_ALLOTMENT_VERSION: i32 = 12;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -320,7 +321,11 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        SUCCESSION_VERSION
+        if self.company_tax.has_allotment_state() {
+            TAX_ALLOTMENT_VERSION
+        } else {
+            SUCCESSION_VERSION
+        }
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -330,7 +335,7 @@ impl Component for ContractTable {
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         // Version 8 did not identify the agency's signing row.
         if !(1..=BOOKS_VERSION).contains(&version)
-            && !(CUSTODY_VERSION..=SUCCESSION_VERSION).contains(&version)
+            && !(CUSTODY_VERSION..=TAX_ALLOTMENT_VERSION).contains(&version)
         {
             return Err(IoError::InvalidLength);
         }
@@ -358,8 +363,7 @@ impl Component for ContractTable {
             }
             if version >= BOOKS_VERSION {
                 table.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
-                table.company_tax =
-                    CompanyTaxLedger::read_extension(reader, version >= SUCCESSION_VERSION)?;
+                table.company_tax = CompanyTaxLedger::read_extension(reader, version)?;
             }
             if reader.remaining() != 0
                 || (version < CUSTODY_VERSION && !table.intermediation.agencies.is_empty())

@@ -32,6 +32,10 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     }
     c.tax_household = r.permille("tax.household_permille", c.tax_household)?;
     c.tax_company = r.permille("tax.company_permille", c.tax_company)?;
+    let state_allotment = "tax.state_allotment_permille";
+    if r.get(state_allotment).is_some() {
+        c.tax_state_allotment_permille = Some(super::statistics::permille(r, state_allotment, 0)?);
+    }
     c.defense_share = r.permille("state.defense_permille", c.defense_share)?;
     c.defense_maintenance =
         r.permille("state.defense_maintenance_permille", c.defense_maintenance)?;

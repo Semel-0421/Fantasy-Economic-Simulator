@@ -60,6 +60,9 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     for (buyer, amount) in super::order_system::reserved_balances(world) {
         money[continent_of(buyer.node(world))] += amount;
     }
+    for (treasury, amount) in Account::company_tax_hold_balances(world) {
+        money[continent_of(treasury.node(world))] += amount;
+    }
     if let Some(reserve) = world.opening_reserve {
         for (_, amount) in reserve.balances() {
             money[reserve.currency() as usize] += amount;

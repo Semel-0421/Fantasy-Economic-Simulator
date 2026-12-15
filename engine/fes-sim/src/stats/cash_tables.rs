@@ -42,6 +42,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Tax, "조세", Ordinary),
     (CompanyTax, "기업세", Ordinary),
     (CompanyTaxRefund, "기업세 환급", Ordinary),
+    (CompanyTaxDistribution, "기업세 배분", Ordinary),
     (ShipperToll, "화물 통행세", Ordinary),
     (Subsidy, "보조금", Ordinary),
     (Premium, "보험료", Ordinary),
@@ -113,6 +114,9 @@ pub(super) fn sfc(flows: &Flows) -> Rows {
     let turnover = turnover(flows);
     LINES
         .iter()
+        .filter(|&&(kind, _, _)| {
+            kind != CompanyTaxDistribution || turnover.contains_key(&(kind, Sector::S13))
+        })
         .map(|&(kind, name, _)| {
             let net = SECTORS.map(|sector| {
                 let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
@@ -128,6 +132,9 @@ fn balance(flows: &Flows, sector: Sector) -> Rows {
     let mut total = [0; 3];
     let turnover = turnover(flows);
     for &(kind, name, class) in LINES {
+        if kind == CompanyTaxDistribution && !turnover.contains_key(&(kind, sector)) {
+            continue;
+        }
         let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
         // External receipts are paid by S2. Government receipts are received by S13.
         let (received, paid) = if sector == Sector::S2 {

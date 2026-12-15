@@ -1,4 +1,5 @@
 //! Weekly advances and the quarter close for company-tax principal.
+use super::allotment::{self, AssessedPeriod, SettlementKey};
 use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
     TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
@@ -153,6 +154,7 @@ pub(crate) fn pay_company_tax(
         TransferKind::CompanyTax,
     );
     defer_tax_fx_fee(world, start);
+    allotment::record_company_tax_payment(world, nodes, obligation, paid);
     paid
 }
 
@@ -207,6 +209,7 @@ fn prepay(
         };
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
         let paid = pay_company_tax(world, nodes, conversion, &obligation);
+        allotment::hold_advance(world, period, &obligation, paid);
         world
             .get_mut::<ContractTable>()
             .company_tax
@@ -270,6 +273,7 @@ pub(crate) fn assess_pending_company_tax(
     }
     let ledger = &mut world.get_mut::<ContractTable>().company_tax;
     let mut funds = BTreeMap::<_, i128>::new();
+    let mut parts = BTreeMap::<_, Vec<AssessedPeriod>>::new();
     let mut profits = BTreeMap::<_, i128>::new();
     let scale = i128::from(Fx::ONE_RAW).pow(2);
     for (period, profit) in totals {
@@ -284,6 +288,16 @@ pub(crate) fn assess_pending_company_tax(
         *profits.entry(record.currency).or_default() += profit - i128::from(assessed) * scale;
         *funds.entry((record.nation, record.currency)).or_insert(0) +=
             i128::from(assessed) - i128::from(payments.advances_paid);
+        if !ledger.allotment.periods.is_empty() {
+            parts
+                .entry((record.nation, record.currency))
+                .or_default()
+                .push(AssessedPeriod {
+                    period,
+                    assessed,
+                    advanced: payments.advances_paid,
+                });
+        }
     }
     let pending = ledger.pending_quarter.as_mut().unwrap();
     pending.profits.retain(|key, _| key.taxpayer != taxpayer);
@@ -293,36 +307,65 @@ pub(crate) fn assess_pending_company_tax(
     ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week);
     for ((nation, currency), net) in funds {
         let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
-        let debt = if net > 0 {
-            let mut debt = tax_debt(taxpayer, nation, currency, week, net);
-            if !rank_tax {
-                debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt);
-            }
-            debt
-        } else if net < 0 {
-            let mut debt = Debt {
-                debtor: Account::BankReserve(nation),
-                creditor: taxpayer,
-                currency,
-                kind: DebtKind::TaxRefund,
-                accrual_turn: week,
-                row: None,
-                outstanding: -net,
-            };
-            debt.outstanding -= pay_company_refund(world, nodes, conversion, &debt);
-            debt
-        } else {
-            continue;
+        let key = SettlementKey {
+            group,
+            week,
+            nation,
+            currency,
         };
-        if debt.outstanding > 0 {
-            world
-                .get_mut::<ContractTable>()
-                .intermediation
-                .debts
-                .push(debt);
+        if let Some(parts) = parts.remove(&(nation, currency)) {
+            allotment::settle(world, nodes, key, parts);
         }
+        settle_treasury(world, nodes, conversion, key, net, rank_tax);
     }
     profits.into_iter().collect()
+}
+
+fn settle_treasury(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    key: SettlementKey,
+    net: i64,
+    rank_tax: bool,
+) {
+    let SettlementKey {
+        group,
+        week,
+        nation,
+        currency,
+    } = key;
+    let taxpayer = Account::Group(group);
+    let debt = if net > 0 {
+        let mut debt = tax_debt(taxpayer, nation, currency, week, net);
+        if !rank_tax {
+            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt);
+        } else {
+            allotment::record_company_tax_payment(world, nodes, &debt, 0);
+        }
+        debt
+    } else if net < 0 {
+        let mut debt = Debt {
+            debtor: Account::BankReserve(nation),
+            creditor: taxpayer,
+            currency,
+            kind: DebtKind::TaxRefund,
+            accrual_turn: week,
+            row: None,
+            outstanding: -net,
+        };
+        debt.outstanding -= pay_company_refund(world, nodes, conversion, &debt);
+        debt
+    } else {
+        return;
+    };
+    if debt.outstanding > 0 {
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(debt);
+    }
 }
 
 fn deduct_final_inventory(
@@ -360,6 +403,18 @@ fn tax_debt(taxpayer: Account, nation: i32, currency: i32, week: i32, due: i64) 
 /// The claim is discharged in the original treasury's currency, with any FX fee paid
 /// from the recipient's converted proceeds.
 pub(crate) fn pay_company_refund(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+) -> i64 {
+    let released = allotment::release_for_refund(world, debt);
+    let paid = pay_company_refund_principal(world, nodes, conversion, debt);
+    allotment::record_refund(world, nodes, debt, released, paid);
+    paid
+}
+
+fn pay_company_refund_principal(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,

@@ -22,6 +22,8 @@ pub enum Account {
     RequestEscrow(i32),
     ContractEscrow(i32),
     Genesis,
+    /// National treasury cash set aside for one company's tax settlement.
+    CompanyTaxHold(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -35,6 +37,29 @@ pub enum Sector {
 }
 
 impl Account {
+    pub(crate) fn company_tax_hold(world: &WorldState, group: i32, nation: i32) -> Self {
+        let nations = i32::try_from(world.get::<PurseState>().nation_count).expect("nation count");
+        assert!((0..nations).contains(&nation));
+        assert!((group as usize) < world.get::<GroupTable>().count());
+        let id = group
+            .checked_mul(nations)
+            .and_then(|base| base.checked_add(nation))
+            .expect("company tax hold ID fits i32");
+        Self::CompanyTaxHold(id)
+    }
+
+    pub(crate) fn company_tax_hold_owner(self, world: &WorldState) -> Option<(i32, i32)> {
+        let Self::CompanyTaxHold(id) = self else {
+            return None;
+        };
+        let nations = i32::try_from(world.try_get::<PurseState>()?.nation_count).ok()?;
+        if id < 0 || nations == 0 {
+            return None;
+        }
+        let (group, nation) = (id / nations, id % nations);
+        ((group as usize) < world.try_get::<GroupTable>()?.count()).then_some((group, nation))
+    }
+
     pub fn sector(&self, groups: &GroupTable) -> Sector {
         match *self {
             Self::Group(id) => match groups.kind[id as usize] {
@@ -48,7 +73,7 @@ impl Account {
             | Self::RequestEscrow(_)
             | Self::ContractEscrow(_) => Sector::S11,
             Self::InternationalReserve(_) => Sector::S12,
-            Self::BankReserve(_) | Self::Genesis => Sector::S13,
+            Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
         }
@@ -67,6 +92,12 @@ impl Account {
             Self::Player(continent) => world.account_continent_node(continent),
             Self::InternationalReserve(continent) => world.account_international_bank(continent),
             Self::BankReserve(nation) => world.account_nation_node(nation),
+            Self::CompanyTaxHold(_) => {
+                let (_, nation) = self
+                    .company_tax_hold_owner(world)
+                    .expect("valid tax hold ID");
+                world.account_nation_node(nation)
+            }
             Self::Float(id) => {
                 let purses = world.get::<PurseState>();
                 if (id as usize) < purses.nation_count {
@@ -114,6 +145,18 @@ impl Account {
             Self::Noble(n) => world.get::<NobleState>().cash.get(id(n)?),
             Self::Player(n) => world.get::<PlayerState>().coins.get(id(n)?),
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
+            Self::CompanyTaxHold(id) => {
+                self.company_tax_hold_owner(world)?;
+                return Some(
+                    world
+                        .try_get::<ContractTable>()?
+                        .company_tax
+                        .hold_balances()
+                        .get(&id)
+                        .copied()
+                        .unwrap_or(0),
+                );
+            }
             Self::InternationalReserve(n) => {
                 world.get::<BankState>().international_reserve.get(id(n)?)
             }
@@ -196,5 +239,92 @@ impl Account {
                             .map(|(&id, escrow)| (Self::ContractEscrow(id), escrow.balance))
                     }),
             )
+            .chain(Self::company_tax_hold_balances(world))
+    }
+
+    pub(crate) fn company_tax_hold_balances(
+        world: &WorldState,
+    ) -> impl Iterator<Item = (Self, i64)> + '_ {
+        world
+            .try_get::<ContractTable>()
+            .into_iter()
+            .flat_map(|contracts| {
+                contracts
+                    .company_tax
+                    .hold_balances()
+                    .iter()
+                    .filter(|&(_, &amount)| amount > 0)
+                    .map(|(&id, &amount)| (Self::CompanyTaxHold(id), amount))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::seeding::continent_money;
+    use crate::stats::{transfer, TransferKind};
+    use crate::world::{node_currency, NodeTable};
+
+    #[test]
+    fn company_tax_hold_keeps_treasury_cash_restricted_until_release() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let bank = Account::BankReserve(0);
+        let currency = node_currency(nodes, bank.node(&ctx.world));
+        let group = ctx
+            .world
+            .get::<GroupTable>()
+            .node
+            .iter()
+            .position(|&node| node_currency(nodes, node) == currency)
+            .expect("a group in the treasury's currency") as i32;
+        let hold = Account::company_tax_hold(&ctx.world, group, 0);
+        let payer = Account::Group(group);
+        let bank_cash = bank.spendable(&ctx.world).unwrap();
+        transfer(
+            &mut ctx.world,
+            Account::Genesis,
+            payer,
+            7,
+            TransferKind::Seeding,
+        );
+        let opening = continent_money(&ctx.world, nodes, currency as usize);
+
+        assert_eq!(hold.company_tax_hold_owner(&ctx.world), Some((group, 0)));
+        assert_eq!(hold.node(&ctx.world), bank.node(&ctx.world));
+        assert_eq!(hold.sector(ctx.world.get::<GroupTable>()), Sector::S13);
+        assert_eq!(hold.spendable(&ctx.world), Some(0));
+        assert_eq!(
+            transfer(&mut ctx.world, payer, hold, 7, TransferKind::CompanyTax),
+            7
+        );
+        assert_eq!(bank.spendable(&ctx.world), Some(bank_cash));
+        assert_eq!(
+            Account::balances(&ctx.world).find(|&(account, _)| account == hold),
+            Some((hold, 7))
+        );
+        assert_eq!(
+            continent_money(&ctx.world, nodes, currency as usize),
+            opening
+        );
+
+        assert_eq!(
+            transfer(
+                &mut ctx.world,
+                hold,
+                bank,
+                10,
+                TransferKind::CompanyTaxDistribution
+            ),
+            7
+        );
+        assert_eq!(hold.spendable(&ctx.world), Some(0));
+        assert_eq!(bank.spendable(&ctx.world), Some(bank_cash + 7));
+        assert_eq!(
+            continent_money(&ctx.world, nodes, currency as usize),
+            opening
+        );
     }
 }

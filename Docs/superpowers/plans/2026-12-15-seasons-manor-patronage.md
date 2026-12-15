@@ -4,11 +4,13 @@
 
 **Goal:** Give the world a harvest calendar, spoilage by good and fresh-first eating, so that farms grow all year and sell at harvest, perishables force preserving, and grain is priced as stock kept until the next harvest.
 
-**Architecture:** Nine tasks, one commit each. Data and a pure calendar first; then the engine in the order goods move (grow, release, spoil, eat, price); then views, two formulas and a 3-year run. New rules live in a new `seasons/` module and `pricing/fresh.rs`; existing systems get one call each.
+**Architecture:** Nine tasks, one commit each. Data and a pure calendar first; then the engine in the order goods move (grow, release, spoil, eat, price); then views, two formulas and a 3-year run. New rules live in a new `seasons/` module and `pricing/fresh.rs`. A harvest is released by the production job itself, and shelves spoil inside the pricing system, so both reuse the paths that exist for output and for loss.
 
-**Tech Stack:** Rust workspace under `engine/` (`fes-core`, `fes-data`, `fes-sim`, `fes-wasm`, `fes-forecast`), CSV data under `data/free` and `data/fullscale`.
+**Tech Stack:** Rust workspace under `engine/` (`fes-core`, `fes-data`, `fes-sim`, `fes-wasm`, `fes-forecast`), CSV data under `data/free` and `data/fullscale`, the web loader under `web/src/data`.
 
 **Spec:** `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md` (Korean copy beside it). Read it first; rule ids (C1, G3, R2, F2) below are its.
+
+**Reviews:** Codex reviewed this plan twice on 2026-12-15 (`.superpowers/sdd/seasons-manor-patronage/codex-plan-review.md` and `codex-plan-review-2.md`, local). "Finding n" below is the first review's, "second finding n" the second's.
 
 ## Scope (user, 2026-12-15: reduce the scope first)
 
@@ -16,7 +18,7 @@ The spec is built in three stages. **This plan is stage 1.** Stage 2 (the manor,
 
 In stage 1: C1, C2, C3 (nation and region), C4, C5, G1-G4, G6 (as a view), G8, R1-R3, R5, R7, F1-F6, and the 52-week buffer of D6.
 
-Deferred from the seasons part of the spec, and why (finding numbers are Codex's review, `.superpowers/sdd/seasons-manor-patronage/codex-plan-review.md`):
+Deferred from the seasons part of the spec, and why:
 
 | Deferred | Rule | Why |
 |---|---|---|
@@ -39,8 +41,9 @@ Deferred from the seasons part of the spec, and why (finding numbers are Codex's
 - File and function limits of the refactoring standards hold; split a file before it crosses them.
 - Each commit leaves the workspace compiling: `cargo check --workspace --all-targets` from `engine/`.
 - Gates before each commit, from `engine/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` for the crates touched, the unit tests of the files touched and every test file the task names. The full suite runs in Task 9.
-- Commits follow `Docs/superpowers/agent-rules.md` sections 3 and 4: the co-author line, the commit-batch check by an agent that did not build the commit, commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
+- Commits follow `Docs/superpowers/agent-rules.md` sections 3 and 4: the co-author line, the commit-batch check by Copilot with the gate evidence of the checked tree, commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
 - Placeholder numbers are copied from the spec as written. Do not tune them.
+- Statistical tests pin their seed and key range in the test; a behavioural price test states its start price, stock, demand and cadence in its fixture and also asserts the price cell it built.
 
 ## Where the plan departs from the spec
 
@@ -56,16 +59,33 @@ The user approved D1-D11 on 2026-12-15. Those that touch stage 1 (the others are
 
 Two more follow from the scope cut: every node of a region shares one calendar (C3 without the village offset), and F6 stays a guideline with no loader check (the spec keeps produce at `base_demand` 12, a city weight of 48 against a cap near 20, and leaves the decision to the acceptance run).
 
-**Weights.** A fresh good's `base_demand` applies in every grade a market sells (`database.rs::grade_demand` splits only the food and drink categories). The spec's F1, F5 and F6 were corrected for this on 2026-12-15: fish `base_demand` 4, group needs counted per market from the cells it carries.
+**Weights.** A good outside the food and drink categories has its `base_demand` in every grade a market sells; a food product's is split by `food.<grade>.demand_permille` (360, 500, 100, 40) (`database.rs::grade_demand`). A city carries four grades, a village Low and Mid. The spec's F1, F5 and F6 were corrected for this on 2026-12-15: fish `base_demand` 4, group needs counted per market from the cells it carries.
+
+### Planner decisions of the second revision
+
+These settle second-review findings where the spec is silent or the engine forces a choice. They are the Planner's and the user can change them.
+
+| # | Decision | Why |
+|---|---|---|
+| S1 | A harvest is released inside the production job, before the week's growth | the output path (`emit`, `consign_to_market`, `pay_haul`, subsidies, observations) is the job's (second finding 4) |
+| S2 | Harvest units that find no room stay due and join the next harvest's target; a crop that grew any unit yields at least 1 | no cost is ever written off, so no new loss path is needed (second finding 3) |
+| S3 | R7 protects the buyer in the week of purchase: households eat at once, and input stores spoil before production, so a purchase is first exposed a week later. Stock a trader lays on a shelf is stock for sale and spoils from the first pass | input lots carry no intake turn (second finding 6) |
+| S4 | Shelves spoil inside the pricing system, every turn, between its price pass and `close_spoilage` | `close_spoilage` is private and runs while the market store is taken out of the world (second finding 7) |
+| S5 | Home produce is taken off the greens group's need at anchor prices before the rest is split between fresh and preserved | at the choke price the fresh wish is 0 and nothing would be eaten (second finding 11) |
+| S6 | The group multipliers are a saved component that every live demand reader uses | town requests and order forecasts compute wishes outside the pricing pass (second finding 12) |
+| S7 | The forecast of every seasonal good of a place appears 8 weeks before the place's earliest season, as G6 says | the first revision published per good (second finding 18) |
+| S8 | `climate` and `hemisphere` may be set on continent, nation and region rows only | a village override would break the one calendar per region (second finding 19) |
+| S9 | The opening crop has no cost basis and the opening harvest has yield 1000‰ | there is no run to take a cost from (second finding 16) |
 
 ## Review Focus
 
 1. **A season that crosses the calendar new year** (southern warm produce: start 14 + 26 = 40, 30 weeks, so weeks 40 to 69): release continues through week 0 and the harvest index does not change there. Test in Task 2.
-2. **A market that reprices every N turns:** spoilage runs every turn in every market, so stock that arrived in the last week of the interval loses one week, not N. Test in Task 4.
-3. **A food group with a member missing:** no preserved stock on the shelf, no fresh cell in the market, `canned_food` absent before era 3. The share is defined in each case and nothing divides by zero. Test in Task 5.
-4. **Home produce when fresh is dear:** a village with its own produce eats it first even when the fresh share from prices is 0, and buys that much less preserved food. Test in Task 5.
+2. **A market that reprices every N turns:** shelves spoil every turn in every market, so stock that arrived in the last week of the interval loses one week, not N. Test in Task 4.
+3. **A food group with a member missing:** no preserved stock on the shelf, no fresh cell in the market, `canned_food` absent before era 3, a village with two grades. The share is defined in each case and nothing divides by zero. Test in Task 5.
+4. **Home produce when fresh is dear:** a village with its own produce eats it first even at the choke price, and buys that much less preserved food. Test in Task 5.
 5. **A full market or warehouse at harvest:** what cannot be released stays due and is released later; nothing panics and no cost is lost. Test in Task 3.
 6. **A save in the middle of a season:** loads and runs the same turns as the run that was not saved. Test in Task 3.
+7. **The web build:** the wasm world built from the shipped web data has seasons and food groups. Test in Task 1.
 
 ---
 
@@ -77,19 +97,20 @@ Two more follow from the scope cut: every node of a region shares one calendar (
 
   | Anchor | What it must still do |
   |---|---|
-  | `economy/pricing/reprice.rs` `step`, `Reprice::step_cell` | builds `PriceCell { stock: offered − deposits, supply: deposits, demand }` with `offered = available + sold`; `step` reads `supply + stock × stock_pressure`; calls `decay_loss`, `spoil_with_owners`, pushes `MarketSpoilage` |
-  | `economy/pricing/consumption.rs` `Scratch::wish`, `consume_cell` | one wish per cell from `good_base_demand`; eats `min(home_grown, wish.met)` first |
-  | `economy/pricing/mod.rs` `close_spoilage` | books spoilage with owners, loss evidence and the tax book's carrying loss |
-  | `agents/production/job/output.rs` `emit_costed`, `emit`, `consign_to_market`, `plan_storage` | the only path from a run to stock; allocates `ProductionCost` with `tax_group`, `group`, joint weights and haul |
-  | `agents/production/job.rs` `has_output_room`, `make_goods` | room is checked before a run; wages enter `ProductionCost` through `wages_due` |
-  | `agents/production/upkeep.rs` `Upkeep::run`, `pay_dividend` | bankruptcy counter; dividends above `dividend_buffer_weeks` |
-  | `economy/markets.rs` `WholesaleProjection::price_band` | linear decay `min(permille × weeks, 1000)` behind a cover |
-  | `agents/intermediation/agency/offer.rs` `MarketTerms::sales` | the same decay for agency offers |
-  | `agents/input_store.rs` `InputStore` | stored inputs by lot; never spoils |
-  | `stats/losses.rs` `CarryingLossCause::MarketSpoilage`, `LossClass::{ProducerSpoilage, TraderSpoilage}`; `stats/save.rs` | loss kinds and their saved tags |
-  | `agents/start/demand.rs`, `start/spawn.rs`, `start/balances.rs` | the living start sizes facilities from `base_demand` and seeds cash and shelves |
-  | `simulation.rs` `load_with`; `world/mod.rs` `load_sections` | a different data hash or a missing section is refused |
-- [ ] **Step 2:** List every reader of `market_decay_permille` and `market_decay_cover_weeks`, and where `ProductionCost` is defined and how `allocate` splits it. Task 3 and Task 4 use the list.
+  | `economy/pricing/reprice.rs` `step`, `Reprice::step_cell` | takes `sold_owned` and `deposited_owned`, quotes stock through `MarketExchange::quote_stock` when foreign or agency stock is present, builds `PriceCell { stock: offered − deposits, supply: deposits, demand: cleared_demand }` with `offered = available + sold`; `step` adds `input_bid` and clears the demand; calls `decay_loss`, `spoil_with_owners`, pushes a spoilage record into `cash.spoilage` |
+  | `economy/pricing/mod.rs` `PricingSystem::execute`, `run`, `scratch`, `close_spoilage`, `grow_at_home` | `execute` takes `MarketStore` and `HouseholdCash` out of the world, grows home output, runs the pass, drains `cash.spoilage` through `close_spoilage` (owners, agency, consignment bound, loss evidence, the tax book's carrying loss), puts both back |
+  | `economy/pricing/consumption.rs` `Scratch::wish`, `consume_cell` | one wish per cell; eats `min(home_grown[c], wish.met)` first |
+  | `agents/merchants/needs.rs` `household_wish`; `agents/demand_forecast.rs` `weekly_order`, `at_anchor`, `measure_markets` | the other readers of household demand; `measure_markets` folds `stock_at_start + produced − stock` into the forecast |
+  | `agents/production/mod.rs` `run_production`; `production/job.rs` `run_facility`, `make_goods`, `has_output_room`, `bid`, `ProductionCost` | `run_facility` zeroes `facility_handed[f]`, `make_goods` builds one `ProductionCost` (wages through `operating_expense`, tax part 0) and calls `emit_costed`; `ProductionCost { financial: Option<{book, group}>, tax_raw: i128 }` is private with `allocate(from, weight, total, group, tax_group, haul)` |
+  | `production/job/output.rs` `output`, `plan_storage`, `emit_costed`, `emit`, `consign_to_market` | the only path from a run to stock; `plan_storage` is for the player's facilities; `consign_to_market` adds to `facility_handed`; `emit` adds to `cell_produced` and observes |
+  | `agents/production/upkeep.rs` `Upkeep::run`, `pay_dividend` | payroll from the handed units; bankruptcy counter; dividends above `dividend_buffer_weeks` |
+  | `economy/markets.rs` `WholesaleProjection::price_band`; `agents/intermediation/agency/offer.rs` `MarketTerms::sales` | linear decay behind a cover; `sales` adds the gross units to `planned_units` and the loss-adjusted units to `batches`, for `week < end` |
+  | `agents/input_store.rs` `InputStore`, `InputLot { units, basis }`, `take_with_basis` | stored inputs by lot, oldest first; never spoils |
+  | `stats/losses.rs` `CarryingLossCause`, `LossClass`, `CarryingLossEvidence::record`; `stats/price_save.rs` `impl Wire for CarryingLossCause` (tags 0 to 3); `tax_books/stock.rs` `record_carrying_loss` | loss kinds, their saved tags, and the tax posting of a lost lot |
+  | `agents/start/demand.rs` `solve`; `start/balances.rs` `seed`, `distribute_opening_stock`, `check_supply`; `builder.rs` | the start sizes facilities from demand with `start.balance_spread_permille`, seeds cash and shelves, rejects a continent whose coins and stock exceed its money, then runs `world.prehistory_weeks` |
+  | `simulation.rs` `load_with`; `world/mod.rs` `load_sections`; `fes-data` `compute_hash` | a different data hash or a missing section is refused |
+  | `web/src/data/files.ts` `REQUIRED_FILES`, `OPTIONAL_FILES`; `fes-wasm/src/lib.rs` | the web loads a fixed list of data files |
+- [ ] **Step 2:** List every reader of `market_decay_permille` and `market_decay_cover_weeks`; the name of the household shortage `step_cell` reads; where `DemandForecast.produced` is filled; whether `InputStore` and `DemandForecast` are saved and at which version. Tasks 3, 4 and 9 use the list.
 - [ ] **Step 3:** If an anchor's behaviour is gone, stop and ask the Planner.
 
 ---
@@ -102,34 +123,41 @@ Two more follow from the scope cut: every node of a region shares one calendar (
 - Create: `engine/fes-data/src/harvest.rs`, `engine/fes-data/src/food_groups.rs`, `engine/fes-data/src/config/seasons.rs`
 - Modify: `engine/fes-data/src/config/fields.rs`, `defaults.rs`, `mod.rs`, `parity.rs`
 - Modify: `data/free/` and `data/fullscale/`: `map_nodes.csv`, `goods.csv`, `events.csv`, `config.csv`; create `harvest.csv`, `food_groups.csv` in both
+- Modify: `web/src/data/files.ts` and whatever copies data files into the web build
 - Modify: `engine/fes-sim/src/economy/world_events.rs` and tests that used the two removed events
-- Test: `engine/fes-data/tests/seasons_data.rs` (new), `tests/config.rs`, `tests/database.rs`
+- Test: `engine/fes-data/tests/seasons_data.rs` (new), `tests/config.rs`, `tests/database.rs`, `engine/fes-wasm/tests/node.rs`
 
 The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) are **not** touched here; Task 4 removes them with their readers.
 
 **Interfaces (produces):**
 - `fes_core::Climate { Warm, Temperate, Cold }`, `fes_core::Hemisphere { North, South }`.
-- `MapNodeDef.climate: Option<Climate>`, `MapNodeDef.hemisphere: Option<Hemisphere>` (a blank column is `None`); both enter `compute_hash`.
+- `MapNodeDef.climate: Option<Climate>`, `MapNodeDef.hemisphere: Option<Hemisphere>` (a blank column is `None`); both enter `compute_hash`. A value on a row below the region level is an error naming `map_nodes.csv` and the key (S8).
 - `GoodTraits.spoil_permille: i32` (column `spoil_permille`, blank = 0, 0 to 1000).
 - `HarvestDef { base_good: i32, climate: Climate, start_week: i32, length_weeks: i32 }`; `GameDatabase.harvests`; `GameDatabase::harvest(base_good, climate) -> Option<&HarvestDef>`; `GameDatabase::is_seasonal(base_good) -> bool`. `start_week` 0 to 51, `length_weeks` 1 to 40.
 - `FoodGroupDef { key: String, fresh: i32, preserved: Vec<i32> }` (base-good indices); `GameDatabase.food_groups`.
-- Config (key → value): `households.fresh_premium_permille` 1500; `seasons.harvest_year_lead_weeks` 10; `seasons.forecast_lead_weeks` 8; `seasons.drought_permille` 880; `seasons.bumper_permille` 1130; `seasons.keep_spoil_permille` 5; `seasons.min_offer_weeks` 4.
+- `harvest.csv` and `food_groups.csv` are optional to the loader (an old test source has neither) and enter `compute_hash` when present. The shipped data sets and the web always have both.
+- Config (key → value): `households.fresh_premium_permille` 1500; `seasons.harvest_year_lead_weeks` 10; `seasons.forecast_lead_weeks` 8; `seasons.drought_permille` 880; `seasons.bumper_permille` 1130; `seasons.keep_spoil_permille` 5; `seasons.min_offer_weeks` 4. The loader rejects `harvest_year_lead_weeks < forecast_lead_weeks + 2` and `harvest_year_lead_weeks + 2 + 40 > 52`, naming both keys.
 
 - [ ] **Step 1: Write the failing tests** in `tests/seasons_data.rs`, each for both data sets unless it builds its own source:
   - `harvest_rows_are_the_specs`: `grain` warm (32, 8), temperate (36, 6), cold (38, 4); `produce` warm (14, 30), temperate (24, 16), cold (28, 10); nothing else is seasonal.
-  - `a_harvest_row_needs_a_raw_good_and_all_three_climates`: a row for `bread`, a good with two climates, `start_week` 52, and `length_weeks` 0 and 41 each fail with a message naming `harvest.csv` and the good.
-  - `spoilage_is_the_specs`: `grain` 1, `produce` 80, `meat` 150, `fish` 250, `flour` 2, every other good 0.
-  - `preserved_goods_are_tagged`: exactly `pickles`, `salt_fish`, `sausage`, `cheese`, `canned_food`.
+  - `a_harvest_row_needs_a_raw_good_and_all_three_climates`: a row for `bread`, a good with two climates, a climate given twice, `start_week` 52, and `length_weeks` 0 and 41 each fail with a message naming `harvest.csv` and the good. A source without `harvest.csv` loads with no seasonal good.
+  - `spoilage_is_the_specs`: `grain` 1, `produce` 80, `meat` 150, `fish` 250, `flour` 2, every other good 0; −1 and 1001 are rejected; 1000 loads.
+  - `preserved_goods_are_tagged`: exactly `pickles`, `salt_fish`, `sausage`, `cheese`, `canned_food`. `the_preserved_tag_changes_nothing_else`: a source with and without the tag on `cheese` gives the same `base_demand`, class and market cells.
   - `food_groups_are_the_specs`: greens (`produce` | `pickles`, `canned_food`), meat (`meat` | `sausage`), fish (`fish` | `salt_fish`); at era 1 `canned_food` is not loaded and the greens group has one preserved good.
   - `a_food_group_member_must_be_a_household_necessity`, `a_good_sits_in_one_group`, `a_preserved_member_needs_the_tag`: each fails with a message naming `food_groups.csv`.
-  - `fish_is_bought_by_households`: `fish` has class necessity, tag `consumer` and `base_demand` 4 in each of its four grades (16 in a city, 8 in a village with Low and Mid); `salt_fish` still sums to 20 over its grades; `produce` still has 12 in each grade.
-  - `every_continent_has_a_climate_and_a_hemisphere`; `a_continent_without_one_is_rejected` (message names `map_nodes.csv` and the key).
+  - `fish_is_bought_by_households`: `fish` has class necessity, tag `consumer` and `base_demand` 4 in each of its four grades.
+  - `group_weights_by_market_level` (second finding 1): summing `base_demand` over the grade cells a market level carries (`market_profiles.csv`), a city has greens 48 + 16 = 64 (76 from era 3), meat 40 + 20 = 60, fish 16 + 20 = 36; a village has greens 24 + 13 = 37 (48 from era 3), meat 20 + 17 = 37, fish 8 + 17 = 25. (A food product of 20 splits 7, 10, 2, 1; of 16 splits 6, 7, 2, 1; of 12 splits 4, 7, 1, 0.)
+  - `every_continent_has_a_climate_and_a_hemisphere`; `a_continent_without_one_is_rejected` and `a_village_with_a_climate_is_rejected` (messages name `map_nodes.csv` and the key).
+  - `the_lead_must_hold_the_forecast_and_the_longest_season`: lead 9 with forecast 8, and lead 11, are rejected.
+  - `the_new_files_change_the_data_hash`: the hash with `harvest.csv` differs from the hash without it; the same for `food_groups.csv`.
   - `drought_and_bumper_harvest_are_gone`: `events.csv` has neither key; `mine_collapse` and `festival` remain.
+  - In `fes-wasm/tests/node.rs`, `the_web_data_has_seasons` (Review Focus 7): a world built through the wasm constructor from the files `web/src/data/files.ts` lists has two seasonal goods and three food groups.
 - [ ] **Step 2: Run** `cargo test -p fes-data --test seasons_data`; all fail.
-- [ ] **Step 3: Build the loaders** to the interfaces above. `harvest.csv` and `food_groups.csv` are optional files: missing means no seasonal good and no group, so old test sources still load.
+- [ ] **Step 3: Build the loaders** to the interfaces above.
 - [ ] **Step 4: Edit both data sets.** `harvest.csv` header `good,climate,start_week,length_weeks`; `food_groups.csv` header `group,fresh,preserved` with `|` between preserved goods. `goods.csv`: the new column, the four new `preserved` tags, `fish` as above. `events.csv`: delete the two rows. `config.csv`: add the new keys, each with a one-line comment naming the spec rule.
 - [ ] **Step 5: Climate and hemisphere in `map_nodes.csv`.** Columns `climate`, `hemisphere`. If the map file is written by a generator in the repository, make the generator write them from the continent's mean latitude (below 16° warm, below 32° temperate, else cold; south of the equator `south`) and regenerate. If it is hand-kept, set them on continent rows only, in key order: temperate north, warm north, cold north, temperate south, warm south, then again. Say which in the commit body.
-- [ ] **Step 6: Run** `cargo test -p fes-data` and `cargo check --workspace --all-targets`; fix what read the removed event rows; commit.
+- [ ] **Step 6: The web.** Add `harvest.csv` and `food_groups.csv` to `REQUIRED_FILES` in `web/src/data/files.ts` and to the step that copies the data set into the web build; run the web's own tests for the loader.
+- [ ] **Step 7: Run** `cargo test -p fes-data`, `cargo test -p fes-wasm` and `cargo check --workspace --all-targets`; fix what read the removed event rows; commit.
 
 ---
 
@@ -140,7 +168,7 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
 - Modify: `engine/fes-sim/src/lib.rs`, `engine/fes-sim/src/world/nodes.rs`
 
 **Interfaces (produces):**
-- `NodeTable.climate: Vec<Climate>`, `NodeTable.hemisphere: Vec<Hemisphere>`: a node's own value, else its parent's (C1). `NodeTable.calendar_place: Vec<i32>`: the node's `WorldLevel::Region` ancestor (itself if it is a region), else its nation, else itself. Every node of one calendar place has the same calendar.
+- `NodeTable.climate: Vec<Climate>`, `NodeTable.hemisphere: Vec<Hemisphere>`: a node's own value, else its parent's (C1). `NodeTable.calendar_place: Vec<i32>`: the node's `WorldLevel::Region` ancestor (itself if it is a region), else its nation, else its continent, else itself. A node's calendar is its calendar place's: that place's effective climate and hemisphere, offsets and draws. Since no row below a region carries either value (S8), every node of a place also has the place's climate.
 - In `seasons::calendar`:
   ```rust
   pub struct Harvest { pub index: i32, pub start_turn: i32, pub length: i32, pub shift: i32, pub yield_permille: i32 }
@@ -149,34 +177,45 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
       pub fn new(seed: u64, nodes: &NodeTable, db: &GameDatabase, config: &SimulationConfig) -> Self;
       /// The harvest whose year holds `turn`. `None` when the good has no season at the node.
       pub fn harvest(&self, node: i32, base_good: i32, turn: i32) -> Option<Harvest>;
+      /// The harvest of a given index (may be negative: its year began before turn 0).
+      pub fn harvest_at(&self, node: i32, base_good: i32, index: i32) -> Option<Harvest>;
       /// 0-based week inside the season of the harvest year that holds `turn`, or `None` outside it.
       pub fn week_in_season(&self, node: i32, base_good: i32, turn: i32) -> Option<i32>;
       /// Weeks from `turn` to the first season start after `turn`. Never 0: in a season's first week it is the gap to the next.
       pub fn weeks_to_next_start(&self, node: i32, base_good: i32, turn: i32) -> Option<i32>;
       /// The last turn at or before `turn` on which a season started (may be before turn 0).
       pub fn last_start(&self, node: i32, base_good: i32, turn: i32) -> Option<i32>;
+      /// The seasonal good whose `start_week` is smallest for the node's climate (the forecast cohort's leader, S7).
+      pub fn earliest_good(&self, node: i32) -> Option<i32>;
   }
   pub fn place_offset(seed: u64, nodes: &NodeTable, place: i32, length: i32) -> i32;
   pub fn released(target: i64, length: i32, weeks_done: i32) -> i64;
   ```
 - Rules the signatures do not fix:
-  - Base of a place and good: `start_week + 26 if south + place_offset`. Harvest year `h` begins at turn `base − lead + 52 × h`; `index = (turn − (base − lead)).div_euclid(52)`. The season of `h` starts at `base + 52 × h + shift` and lasts `length`. With `lead` 10, shift −2 to 2 and length at most 40 a season lies inside its harvest year.
-  - `place_offset` (C3): the nation draws −1 to 1 and the region −2 to 2, each from `det_hash::hash(seed, 0, of("seasons.place"), node, 0)` reduced to its range, summed; for `length < 8` the sum is divided by 2 toward zero.
-  - `shift` (C4): continent draw + region draw, each −1 to 1, from `DetRandom::for_key(seed, index, of("seasons.shift"), node, base_good as u32)`.
-  - `yield_permille` (G4): continent factor × region factor ÷ 1000 rounded down, each factor `900 + (a + b) / 2` with `a`, `b` = `next_int(201)` from `DetRandom::for_key(seed, index, of("seasons.yield"), node, base_good as u32)`. A place that is a nation uses the nation for the region draw.
-  - `released` (C5, G3): `target × Σ_{i<weeks_done} min(i + 1, length − i) ÷ Σ_{i<length} min(i + 1, length − i)`, rounded down; `released(target, length, length) = target`.
+  - Base of a place and good: `start_week + 26 if south + place_offset`. Harvest year `h` begins at turn `base − lead + 52 × h`; `index = (turn − (base − lead)).div_euclid(52)`. The season of `h` starts at `base + 52 × h + shift` and lasts `length`. With `lead` 10, shift −2 to 2 and length at most 40 a season lies inside its harvest year (Task 1 validates the lead).
+  - `place_offset` (C3): the nation draws −1 to 1 and the region −2 to 2, each from `det_hash::hash(seed, 0, of("seasons.place"), node, 0)` reduced to its range, summed; for `length < 8` the sum is divided by 2 toward zero (`−3 / 2 = −1`). A place that is a nation or a continent has only the draws of the levels it has.
+  - `shift` (C4): continent draw + region draw, each −1 to 1, from `DetRandom::for_key(seed, index, of("seasons.shift"), node, base_good as u32)`. Sibling regions share the continent's draw.
+  - `yield_permille` (G4): continent factor × region factor ÷ 1000 rounded down, each factor `900 + (a + b) / 2` with `a`, `b` = `next_int(201)` from `DetRandom::for_key(seed, index, of("seasons.yield"), node, base_good as u32)`. A place that is not a region uses itself for the region draw.
+  - `released` (C5, G3): `target × Σ_{i<weeks_done} min(i + 1, length − i) ÷ Σ_{i<length} min(i + 1, length − i)`, rounded down; `released(target, length, k) = target` for `k ≥ length`.
 
-- [ ] **Step 1: Write the failing tests** in `calendar_tests.rs`:
-  - `released_follows_the_triangle`: `released(100, 4, k)` for k = 0..=4 is 0, 16, 50, 83, 100; `released(72, 16, 8) = 36`; `released(7, 6, 6) = 7`.
-  - `place_offsets_stay_in_range`: over a generated map, a region's offset for `length` 16 lies in −3..=3 and for `length` 4 in −1..=1.
+- [ ] **Step 1: Write the failing tests** in `calendar_tests.rs`. Tests of exact turns use a fixture with every offset and shift forced to 0 (a `Calendar::for_test(bases)` constructor):
+  - `released_follows_the_triangle`: `released(100, 4, k)` for k = 0..=4 is 0, 16, 50, 83, 100; `released(72, 16, 8) = 36`; `released(7, 6, 6) = 7`; `released(121, 6, k)` for k = 0..=6 is 0, 10, 30, 60, 90, 110, 121; `released(10, 5, k)` is 0, 1, 3, 6, 8, 10; `released(9, 1, 1) = 9`; `released(9, 4, 7) = 9`.
+  - `place_offsets_stay_in_range`: over a generated map, a region's offset for `length` 16 lies in −3..=3 and for `length` 4 in −1..=1; a nation's own draw lies in −1..=1.
+  - `regions_of_a_nation_share_its_draw`: two regions of one nation differ by at most 4 and both contain the same nation draw (recomputed in the test from `det_hash`).
+  - `climate_is_inherited`: a region without a value takes its nation's, a nation its continent's; a region with its own value keeps it; a node without a region uses its nation as calendar place, and one without either its continent.
   - `every_node_of_a_region_shares_its_calendar`: a village, its city and its region return equal `Harvest` values on every turn of two years.
-  - `shift_and_yield_stay_in_range`: over 10,000 `(index, place)` pairs, shift in −2..=2 and yield in 810..=1210; the mean yield is within 5 of 1000.
+  - `shift_and_yield_stay_in_range`: over `index` 0..100 and the places of a generated map with seed 7, shift in −2..=2 and yield in 810..=1210; the mean yield is within 5 of 1000.
+  - `the_yield_is_built_from_four_draws`: for three pinned `(seed, index, place, good)` keys the yield equals the product computed in the test from `DetRandom::for_key` directly; the same for the shift.
+  - `sibling_regions_share_the_continents_shift`.
   - `a_harvest_is_the_same_all_year`: for every turn of one harvest year `harvest()` returns the same value; the next turn returns `index + 1`.
+  - `a_harvest_before_turn_zero_has_a_negative_index`: `harvest_at(.., −1)` starts 52 weeks (± shifts) before index 0 and has its own yield.
   - `the_year_begins_before_the_forecast`: for every place, good and harvest, `start_turn − 8` is not before the turn the harvest year begins.
-  - `a_season_that_crosses_the_new_year_keeps_its_index` (Review Focus 1): southern warm produce; `week_in_season` counts 0 to 29 without a break across week 0 and `index` is constant.
-  - `a_harvest_year_that_begins_at_the_new_year`: southern temperate grain with offset 0 (base 62, year begins at week 0).
+  - `a_season_that_crosses_the_new_year_keeps_its_index` (Review Focus 1): southern warm produce at zero offsets starts at week 40; `week_in_season` counts 0 to 29 without a break across week 0 and `index` is constant.
+  - `a_harvest_year_that_begins_at_the_new_year`: southern temperate grain at zero offsets (base 62, year begins at turn 52).
+  - `the_longest_season_fits_its_year`: length 40 with shift 2 ends at the turn the next harvest year begins, not after.
   - `south_is_half_a_year_later`: two places alike but for the hemisphere have bases 26 apart.
   - `gaps_between_starts_are_48_to_56`: `weeks_to_next_start` in a season's first week lies in 48..=56 and a week later is one less; it is never 0.
+  - `produce_leads_the_forecast`: `earliest_good` is `produce` in all three climates.
   - `a_good_without_a_row_has_no_season`.
 - [ ] **Step 2: Run** `cargo test -p fes-sim seasons::`; all fail.
 - [ ] **Step 3: Build** to the interfaces. `Calendar` is a service (not saved): every value is a function of the seed, the map and the turn.
@@ -187,56 +226,88 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
 ## Task 3: Standing crop, release and the start
 
 **Files:**
-- Create: `engine/fes-sim/src/seasons/crops.rs` (component), `engine/fes-sim/src/seasons/crops_tests.rs`, `engine/fes-sim/src/seasons/harvest_system.rs` (system `seasons.harvest`)
-- Modify: `engine/fes-sim/src/agents/production/job.rs`, `production/job/output.rs`, `production/upkeep.rs` (dividend buffer), `agents/start/balances.rs`, `agents/module.rs` (register)
-- Test: `engine/fes-sim/tests/seasons_harvest.rs` (new), `tests/save_load_run.rs`
+- Create: `engine/fes-sim/src/seasons/crops.rs` (component), `engine/fes-sim/src/seasons/crops_tests.rs`, `engine/fes-sim/src/agents/production/job/crop.rs` (growth and release inside the job)
+- Modify: `engine/fes-sim/src/agents/production/mod.rs` (`run_production` hands the job the crops and each facility's season), `production/job.rs`, `production/job/output.rs`, `production/upkeep.rs` (dividend buffer), `agents/start/balances.rs`, `agents/module.rs` (register), `engine/fes-core/src/io.rs` only if it has no way to write two `i64`
+- Test: `engine/fes-sim/tests/seasons_harvest.rs` (new), `tests/seasons_start.rs` (new), `tests/save_load_run.rs`
 
 **Interfaces:**
 - Consumes: `Calendar` (Task 2), `GameDatabase::is_seasonal`.
-- Produces:
+- Produces, in `seasons::crops`:
   ```rust
-  /// `agents.standing_crops`, version 1. Rows follow the facility index.
-  pub struct StandingCrops { /* per facility: growing runs, and the harvest in progress */ }
-  /// One run's output held as crop: what `emit_costed` would have allocated from.
-  pub struct CropRun { pub cell: i32, pub units: i32, pub cost: ProductionCost, pub tax_group: Option<i32>, pub weight: i64 }
-  /// What a week's release hands back: units of a cell and the cost that goes with them.
-  pub struct Due { pub cell: i32, pub units: i32, pub cost: ProductionCost, pub tax_group: Option<i32>, pub weight: i64 }
+  /// A cost that can be saved: `ProductionCost` without its private type. `financial` is (book, group); `None` is unvalued.
+  #[derive(Clone, Copy, PartialEq, Debug)]
+  pub struct CropCost { pub financial: Option<(i64, i64)>, pub tax_raw: i128 }
+  impl CropCost { pub const UNVALUED: Self; pub fn add(&mut self, other: Self); }
+  /// One good (a grade of a base good) of one facility.
+  pub struct CropLine { pub good: i32, pub growing: i64, pub growing_cost: CropCost,
+                        pub target: i64, pub taken: i64, pub cost: CropCost, pub cost_taken: CropCost }
+  /// `agents.standing_crops`, version 1. Rows follow the facility index; lines are sorted by good.
+  pub struct StandingCrops { /* per facility: Vec<CropLine>, and the harvest index begun last */ }
   impl StandingCrops {
-      pub fn grow(&mut self, facility: usize, run: CropRun);
-      pub fn growing(&self, facility: usize, cell: i32) -> i64;
-      /// Fixes each cell's target as `total growing units × yield ÷ 1000` rounded down, once per cell, and empties the crop.
+      pub fn grow(&mut self, facility: usize, good: i32, units: i64, cost: CropCost);
+      pub fn growing(&self, facility: usize, good: i32) -> i64;
+      /// Starts harvest `harvest` once: per line, what was not taken stays, and the growing crop joins it.
       pub fn begin(&mut self, facility: usize, harvest: i32, yield_permille: i32);
-      /// Per cell: `released(target, length, weeks_done)` less what was taken, with its share of the stored cost.
-      pub fn due(&self, facility: usize, length: i32, weeks_done: i32) -> Vec<Due>;
-      /// Marks `units` of a cell as taken (at most what is due).
-      pub fn take(&mut self, facility: usize, cell: i32, units: i32);
-      pub fn harvest_in_progress(&self, facility: usize) -> Option<i32>;
+      /// Per line with something due: `released(target, length, weeks_done) − taken`.
+      pub fn due(&self, facility: usize, length: i32, weeks_done: i32) -> Vec<(i32, i64)>;
+      /// Marks `units` of a good as taken (at most what is due) and returns the cost that goes with them.
+      pub fn take(&mut self, facility: usize, good: i32, units: i64) -> CropCost;
+      pub fn harvest_begun(&self, facility: usize) -> Option<i32>;
+      pub fn lines(&self, facility: usize) -> &[CropLine];
   }
   ```
-- A facility is seasonal when any output of its recipe is a seasonal good; its calendar is that good's at the facility's node.
-- Cost: the whole stored cost of a cell is spread over its target units, whatever the yield. Each release takes `cost × units released so far ÷ target` less what earlier releases took, so the releases sum to the stored cost exactly. When a cell's target is 0 its stored cost is booked at `begin` as a loss of class `ProducerSpoilage` through the path market spoilage uses for an owner's units. Haul is added at release, as `emit_costed` adds it to a run's output.
-- Release: the system asks the output path how many units of each `Due` it can place (market first, then the facility's warehouse room, as a run's output is placed) and takes only those. The rest stays due and is offered again every week until the next `begin`; what is still due then is booked as the loss above.
+- Rules the signatures do not fix:
+  - `CropCost::add` follows `ProductionCost::add`: an unvalued side makes the financial part unvalued; the tax parts add.
+  - `begin`: per line, `left = target − taken`; the new `target = left + max(growing × yield ÷ 1000 rounded down, 1 if growing > 0)`; the new `cost = (cost − cost_taken) + growing_cost`; `taken`, `cost_taken`, `growing` and `growing_cost` become 0 (S2). Calling it again with the same harvest index does nothing.
+  - `take`: each component (book, group, tax) returns `cost × (taken + units) ÷ target − cost_taken`, in `i128`, rounded down; when `taken + units = target` it returns the rest, so a line's takes sum to its cost exactly.
+  - Saved form: the `i128` is written as its low and its high 64 bits; `financial` as a flag and two `i64`.
+- In the production job (S1). `run_production` fills `ProductionJob.season: &[Option<SeasonNow>]` from the calendar, `SeasonNow { harvest: i32, yield_permille: i32, length: i32, weeks_done: i32 }` with `weeks_done = week_in_season + 1` inside the season and `length` outside it; `None` for a facility with no seasonal output. A facility is seasonal when any output of its recipe is a seasonal good; its calendar is that good's at the facility's node. The job also holds `&mut StandingCrops`.
+  - **Release**, in `run_facility` right after `facility_handed[f]` is zeroed: if the season's harvest is not the one begun, `begin`. For each `(good, units)` due, resolve the output as a run does today (`output`: the cell and haul of the facility's current route; the player's warehouse first through `plan_storage`), cap the units at the room the destination has (the market's part of `has_output_room`, extracted as `output_room(f, cell) -> i64`; a negative or missing cell places nothing at the market), `take` those units, turn the returned `CropCost` into a `ProductionCost` and call `emit_costed(f, vec![out], false, cost, tax_group, observe)` with the tax group `make_goods` computes. Then restore `facility_handed[f]` to 0: released units are not this week's work.
+  - **Growth**, in `make_goods` for a seasonal facility: inputs, aids and payroll are used and paid as today; `has_output_room` is not asked; instead of `emit_costed` each planned output is grown: the run's `ProductionCost` is split over the outputs with the weights `emit_costed` uses (`ProductionCost::share(from, weight, total) -> ProductionCost`, the arithmetic of `allocate` without haul and groups; an output with no weight makes the run's crop unvalued) and `grow(f, good, units, cost)`. `facility_handed[f]` gets the grown units, so `Upkeep::run` pays the payroll the run's cost assumed. Nothing is observed as output and `cell_produced` is untouched.
+  - Counted at release, by `emit` as it stands: `cell_produced` (so `DemandForecast.produced`), the output observations, the consignment subsidy, haul and the freight evidence.
+- A crop is not stock: no lot, no shelf, no collateral, no spoilage.
+- The start (G8, D11, S9), in the seed state before prehistory. For each seasonal facility let `w` be its weekly output at capacity per good, `s = last_start` and `n` the calendar of its node:
+  - turn 0 is a season start: growing `52 × w`; the release code begins the harvest in turn 0.
+  - inside a season (not its first week): a harvest in progress with `target = 52 × w` (yield 1000‰), `taken = released(target, length, weeks done)`, harvest index set as begun; growing `(0 − s) × w`.
+  - outside a season: growing `(0 − s) × w`; no harvest in progress.
+  - every opening `CropCost` is `UNVALUED`.
+  - cash: the existing opening cash plus weekly wages, upkeep and input cost for the weeks to the end of the next season.
+  - shelves of a kept good (Task 6: grain): the quantity `seed` gives a region becomes `max(weekly supply × start.stock_weeks, weekly supply × weeks_to_next_start − what the region's farms still have to release)`, spread over cells by `distribute_opening_stock` as today. Other goods are unchanged.
+  - `check_supply` must still pass on both data sets. If it rejects a continent, stop and bring the Planner the continent and the two figures.
 
 - [ ] **Step 1: Write the failing tests** in `crops_tests.rs`:
-  - `the_target_is_fixed_on_the_total`: 52 runs of 1 unit at 900‰ give a target of 46, not 0.
-  - `releases_sum_to_the_target_and_the_cost`: a crop of 100 units with cost 1,003 at yield 1210‰ over a 6-week season releases 121 units and 1,003 of cost in total, week by week as `released` gives.
-  - `a_failed_cell_books_its_cost`: target 0 leaves nothing due and reports the whole cost as lost.
-  - `what_is_not_taken_stays_due`.
-- [ ] **Step 2: Write the failing tests** in `tests/seasons_harvest.rs`:
-  - `a_seasonal_farm_puts_nothing_on_the_market_outside_its_season`: over the weeks before the season its market lots do not grow, its crop does, and it pays the same wages and upkeep as an unseasonal copy of itself (G1, G2).
-  - `the_harvest_is_the_crop_times_the_yield`: the units released over a season sum, per cell, to `crop × yield ÷ 1000` rounded down (G3).
+  - `the_target_is_fixed_on_the_total`: 52 calls of `grow` with 1 unit, then `begin` at 900‰, give a target of 46.
+  - `a_crop_that_grew_yields_at_least_one`: 1 unit at 810‰ gives a target of 1; a line that grew nothing has target 0 and nothing due.
+  - `releases_sum_to_the_target_and_the_cost`: 100 units with book cost 1,003 at 1210‰ over a 6-week season: units due week by week 10, 20, 30, 30, 20, 11; `take` returns book 82, 166, 249, 249, 165, 92 (cumulative 82, 248, 497, 746, 911, 1,003).
+  - `each_cost_channel_closes_on_its_own`: book 1,003, group 700 and tax `5 × Fx::ONE_RAW + 1` each sum over the takes to exactly their stored value.
+  - `an_unvalued_crop_stays_unvalued_but_keeps_its_tax_basis`.
+  - `what_is_not_taken_stays_due`: after the season, `due(.., length, length)` is `target − taken`.
+  - `the_rest_joins_the_next_harvest`: target 121 with 60 taken and book cost left 506, then 100 units of cost 900 at 1000‰: `begin` gives target 161 and cost 1,406.
+  - `begin_twice_is_once`.
+  - `two_goods_of_one_facility_keep_their_own_lines`.
+  - `a_crop_survives_save_and_load`: two goods, unequal costs, a partial take, a tax-only basis and a tax part above `i64::MAX`; the loaded component equals the saved.
+- [ ] **Step 2: Write the failing tests** in `tests/seasons_harvest.rs` (worlds built in the test, prehistory 0):
+  - `a_seasonal_farm_puts_nothing_on_the_market_outside_its_season`: over the weeks before the season its market lots do not grow, its crop does, and it pays the same wages, aids and upkeep as an unseasonal copy of itself (G1, G2).
+  - `the_harvest_is_the_crop_times_the_yield`: the units placed over a season sum, per good, to `crop × yield ÷ 1000` rounded down (G3).
+  - `a_farm_releases_and_grows_in_the_same_week`: in a season week the farm's lots rise by the week's release, its crop by the week's run, and its payroll is that of the run alone (G1; second finding 4).
   - `what_grows_in_the_season_waits_for_the_next_harvest`.
   - `an_unaided_week_grows_less`: with the aid redesign's rule, a week without the aid adds less (or a lower grade) to the crop (G2).
-  - `production_is_counted_in_the_week_of_release`: `production_evidence` has no output observation for the farm in a growing week and has one in a release week (G3).
-  - `a_crop_is_not_stock`: a bankruptcy seizure, a bank's collateral count and the spoilage pass do not see the crop (G2).
-  - `released_units_carry_their_cost`: the inventory basis of a season's lots sums to the production cost of the runs that grew them, and the facility's tax book sees the same total.
-  - `a_full_market_holds_the_harvest_back` (Review Focus 5): with no room, nothing is released and nothing panics; when room opens the due units arrive with their cost.
-  - `a_new_world_starts_mid_year` (G8, D11): at turn 0 each seasonal farm holds `weekly output × (0 − last_start)` weeks of crop when it is outside its season, a farm inside its season has a harvest in progress with `released(target, length, weeks done)` already taken, every grain market holds `yearly harvest of the farms that sell there × weeks_to_next_start ÷ 52`, and every seasonal farm has cash for its wages and upkeep to the end of its next season.
+  - `production_is_counted_in_the_week_of_release`: `production_evidence` has no output observation for the farm in a growing week and has one in a release week; `DemandForecast.produced` rises by exactly the units placed (G3).
+  - `a_crop_is_not_stock`: a bankruptcy seizure, a bank's collateral count and the spoilage pass do not see the crop; the crop cannot be bought or moved (G2).
+  - `released_units_carry_their_cost` (second finding 9), for a farm with inputs worth 100 in the company tax, wages 20 and release haul 5 over its season: the lots' book basis sums to 125, their tax basis to 100, the company's operating expense holds the 20 of wages once, and `crop cost left + released basis` equals the runs' cost in each channel.
+  - `a_full_market_holds_the_harvest_back` (Review Focus 5): with no room, nothing is placed and nothing panics; when room opens the due units arrive with their cost; units still due at the next season start arrive with that harvest.
+  - `a_harvest_follows_the_current_route`: a farm whose output market changes between growth and release places the harvest at the new market with the new haul; one with no market keeps its units due.
+  - `the_players_farm_fills_its_warehouse_first`: a harvest larger than the warehouse room puts the rest on the market.
   - `a_seasonal_farm_keeps_a_year_of_costs` (D6): it pays no dividend while its cash is under 52 weeks of costs; an unseasonal one still uses `dividend_buffer_weeks`.
   - In `tests/save_load_run.rs`, `a_save_in_mid_season_continues_the_same` (Review Focus 6): save at a turn inside a grain season, load, run 30 turns; the world hash equals the unsaved run's.
-- [ ] **Step 3: Run** them; all fail.
-- [ ] **Step 4: Crop component and the production hook.** In `emit_costed` a seasonal facility's outputs become `CropRun`s; nothing is consigned or stored, `has_output_room` is not asked for them, and the wage basis counts the grown units as handed.
-- [ ] **Step 5: `seasons.harvest`**, phase `Production`, order `sim_order::EARLY`: for each seasonal facility, `begin` in the first week of its season, then place what is `due` and `take` it, and record the production observation for the units placed.
+- [ ] **Step 3: Write the failing tests** in `tests/seasons_start.rs`, on the seed state (config with `world.prehistory_weeks` 0 and `start.balance_spread_permille` 0) unless said:
+  - `a_farm_outside_its_season_starts_with_the_weeks_grown`; `a_farm_in_its_season_starts_with_a_harvest_in_progress` (target, taken and growing as the rules give); `a_farm_whose_season_starts_at_turn_zero_begins_it` (one fixture each, with the calendar forced so that turn 0 is outside, inside and exactly on a start).
+  - `grain_shelves_hold_the_time_to_the_next_harvest`: per region, shelves plus what its farms still release equal `weekly supply × weeks_to_next_start`, and never less than `start.stock_weeks` of supply.
+  - `a_seasonal_farm_starts_with_cash_to_its_seasons_end`: opening cash covers wages, upkeep and inputs to the end of the next season.
+  - `the_start_still_fits_the_money_supply`: `check_supply` passes for `data/free` and `data/fullscale` with their own config.
+  - `the_normal_start_has_working_farms`: with the data sets' own prehistory, every seasonal farm alive at turn 0 has a crop or a harvest in progress and none is in arrears.
+- [ ] **Step 4: Run** them; all fail.
+- [ ] **Step 5: The component, then growth and release in the job.**
 - [ ] **Step 6: The start and the dividend buffer.**
 - [ ] **Step 7: Run** the tests and `cargo test -p fes-sim --test systems_production --test living_start --test start_spawn --test coin_conservation`, commit.
 
@@ -245,36 +316,42 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
 ## Task 4: Spoilage by good
 
 **Files:**
-- Create: `engine/fes-sim/src/seasons/spoilage.rs` (arithmetic and system `seasons.spoilage`), `engine/fes-sim/src/seasons/spoilage_tests.rs`
+- Create: `engine/fes-sim/src/seasons/spoilage.rs` (arithmetic, the shelf pass, system `seasons.store_spoilage`), `engine/fes-sim/src/seasons/spoilage_tests.rs`
 - Delete: `engine/fes-sim/src/economy/pricing/decay.rs`; replace `engine/fes-sim/tests/stock_decay.rs` with `tests/spoilage.rs`
-- Modify: `engine/fes-sim/src/economy/pricing/reprice.rs` and `pricing/mod.rs` (the decay leaves the price pass; `close_spoilage` is called by the new system), `economy/markets.rs` (`WholesaleProjection`), `agents/intermediation/agency/offer.rs` (`MarketTerms`), `agents/input_store.rs`, `stats/losses.rs`, `stats/save.rs`
+- Modify: `engine/fes-sim/src/economy/pricing/reprice.rs` (the decay leaves `step_cell`), `pricing/mod.rs` (`execute` calls the shelf pass), `economy/markets.rs` (`WholesaleProjection`), `agents/intermediation/agency/offer.rs` (`MarketTerms`), `agents/input_store.rs`, `agents/demand_forecast.rs`, `stats/losses.rs`, `stats/price_save.rs` (the saved tag), `agents/module.rs`
 - Modify: `engine/fes-data/src/config/` (remove `market_decay.rs`, its fields, defaults and parity rows), both `config.csv`
 
 **Interfaces (produces):**
 - `pub fn spoil_week(units: i64, permille: i32, rng: &mut DetRandom) -> i64`: `units × permille ÷ 1000` rounded down, plus one more unit with a chance of the remainder in permille.
 - `pub fn survival_permille(permille: i32, weeks: i32) -> i64`: 1000 multiplied `weeks` times by `(1000 − permille) ÷ 1000`, rounded down at each step. Fish: 750, 562, 421, 315 for 1 to 4 weeks.
-- `InputStore::spoil(&mut self, facility: usize, good: i32, units: i64) -> Vec<InputLot>` (oldest lots first).
-- `CarryingLossCause::StoreSpoilage`, with a new saved tag; existing tags keep their numbers.
-- System `seasons.spoilage`, phase `Markets`, ordered after `economy.pricing`. **Every turn, in every market whatever its cadence**, for each cell whose good has `spoil_permille > 0`: `spoil_week` on the cell's physical units, keyed `DetRandom::for_key(seed, turn, of("seasons.spoil"), cell, 0)`, removed with `spoil_with_owners` and booked as the decay was. Then each facility's input store, keyed by facility and good, booked as `StoreSpoilage` against the facility. A unit is in one holder when the system runs, so it spoils at most once a week; what households bought this turn has left the shelf (R7).
+- **Shelves (S4).** `pub(crate) fn spoil_shelves(markets: &mut MarketStore, spoilage: &mut Vec<..>, db, seed, turn)`, called by `PricingSystem::execute` every turn after `run` and before the existing drain of `cash.spoilage` into `close_spoilage`. For each cell of every market, whatever its cadence, whose good has `spoil_permille > 0`: `spoil_week` on the cell's physical units, keyed `DetRandom::for_key(seed, turn, of("seasons.spoil"), cell, 0)`, removed with `spoil_with_owners` and pushed as the record the decay pushed. `close_spoilage` is not changed: agency, consignment, currency, owner and tax handling stay as they are. Home surplus consigned later in the turn (`LATE + 2`) is first exposed the next turn.
+- **Input stores (S3).** System `seasons.store_spoilage`, phase `Production`, ordered before the production system: for each facility and stored good with `spoil_permille > 0`, `spoil_week` keyed `DetRandom::for_key(seed, turn, of("seasons.store"), facility, good)`, removed with `InputStore::spoil(facility, good, units) -> Vec<(i64, Option<InventoryBasis>)>` (built on `take_with_basis`, oldest lots first). Each lost lot is booked through `tax_books::stock::record_carrying_loss` with owner `Account::Facility(f)`, its group, the currency of the facility's continent, the good, the facility's node and the lot's own basis, cause `CarryingLossCause::StoreSpoilage`; its physical loss is recorded as `LossClass::ProducerSpoilage`, valued at the lot's book basis (units only when the lot is unvalued).
+- `CarryingLossCause::StoreSpoilage` with saved tag 4 in `stats/price_save.rs`; tags 0 to 3 keep their numbers.
+- `DemandForecast.spoiled: Vec<i64>` per cell, filled by the shelf pass, zeroed where `produced` is zeroed and saved as `produced` is; `measure_markets` reads `left = max(stock_at_start + produced − spoiled − stock, 0)` (second finding 20).
 - `WholesaleProjection::price_band` and `MarketTerms::sales` lose the cover and use `1000 − survival_permille(spoil, weeks)` as the loss.
 - `market.decay_permille` and `market.decay_cover_weeks` are removed from data and config; a config file that still has them is an error naming `goods.csv spoil_permille`.
-- Not built: spoilage of cargo and of the player's cart (deferred).
+- R7 as built (S3): households' purchases have left the shelf when the shelf pass runs; a facility's purchase enters its store after the store pass of that turn. A unit is in one holder at each pass, so it spoils at most once a week. Not built: spoilage of cargo and of the player's cart (deferred).
 
 - [ ] **Step 1: Write the failing tests** in `spoilage_tests.rs` and `tests/spoilage.rs`:
-  - `whole_lots_lose_the_rate`: 1000 units at 80‰ lose 80; 1000 at 250‰ lose 250.
-  - `small_lots_lose_the_rate_on_average`: 5 units at 80‰ over 10,000 keys lose 0 or 1, with a mean of 0.4 ± 0.02.
-  - `survival_compounds`: fish 750, 562, 421, 315; grain over 46 weeks equals the same loop written out in the test.
+  - `whole_lots_lose_the_rate`: 1000 units at 80‰ lose 80; 1000 at 250‰ lose 250; any units at 1000‰ lose all.
+  - `small_lots_lose_the_rate_on_average`: 5 units at 80‰ over the keys `turn` 0..10,000 with seed 7 lose 0 or 1, with a mean of 0.4 ± 0.02.
+  - `survival_compounds`: fish 750, 562, 421, 315; grain over 46 weeks is 954.
   - `a_good_at_zero_never_spoils`; `grain_loses_a_thousandth`.
   - `there_is_no_cover`: a market with one week of demand in fish still loses a quarter.
-  - `a_slow_market_spoils_every_week` (Review Focus 2): a market that reprices every 4 turns, with 1000 fish put on its shelf on the last turn of the interval, has lost 250 one turn later, and the same stock left for 4 turns has 315 to 317 left.
-  - `what_is_bought_this_week_does_not_spoil` (R7).
-  - `the_input_store_spoils`: a salter's stored fish loses 250‰ a week, booked as `StoreSpoilage` against the facility; its stored salt loses nothing.
-  - `goods_moved_from_shelf_to_store_spoil_once`: fish delivered to a salter's store in a turn is counted once in that turn's losses.
+  - `a_slow_market_spoils_every_week` (Review Focus 2): a market that reprices every 4 turns, with 1000 fish laid on its shelf before the shelf pass of the interval's last turn, has 750 after that pass; the same stock after 4 passes has 315 to 318 left.
+  - `what_households_bought_this_week_does_not_spoil` (R7): units eaten in a turn are not in that turn's loss.
+  - `what_a_facility_bought_this_week_does_not_spoil` (R7): a salter's fish bought in turn `t` is whole at the end of `t` and loses a quarter in the store pass of `t + 1`.
+  - `old_stock_in_a_store_spoils_every_week`; `a_traders_fish_on_a_shelf_spoils_from_the_first_pass`.
+  - `a_unit_spoils_once_a_week`: fish that sits on a shelf through the pass of turn `t` and is bought into a store in `t + 1` is next exposed in the store pass of `t + 2`.
+  - `the_input_store_spoils`: a salter's stored fish loses 250‰ a week, booked as `StoreSpoilage` against the facility with the lost lots' basis; its stored salt loses nothing. Cases: a loss inside one lot, a loss across two lots with different bases, an unvalued lot (units recorded, no deduction), and the tax book deducts each lost lot once.
+  - `mixed_owners_lose_in_proportion`: a cell with a producer's lot, an agency lot and a household consignment loses from each as the decay did, and the agency note, the consignment bound and both loss classes are as `close_spoilage` books them today.
+  - `a_market_that_does_not_reprice_this_turn_still_books_its_loss`.
   - `a_crop_does_not_spoil` (G2).
-  - `the_dealer_expects_the_compound_loss`: `price_band` for fish cleared in 2 weeks nets revenue on 562‰ of the units.
-  - `the_seller_expects_the_loss`: `MarketTerms::sales` for fish with nothing ahead in the queue, funded sales of at least 1000 and the first clearance one week away plans 750 of 1000 units sold.
+  - `spoilage_is_not_demand` (second finding 20): a shelf of 1000 fish with no buyer adds nothing to `DemandForecast.forecast`; a release of 500 grain with no buyer adds nothing either.
+  - `the_dealer_expects_the_compound_loss`: `price_band` for fish cleared in 2 weeks nets its revenue, before commission, storage and tax, on 562‰ of the units.
+  - `the_seller_expects_the_loss`: `MarketTerms::sales` for fish with nothing ahead in the queue, funded sales of at least 1000, first turn 0, next clearance 1 and end 2 gives `planned_units = 1000 × SCALE` and batches summing to `750 × SCALE`.
   - `the_old_decay_keys_are_rejected` (in `fes-data`).
-  - `a_store_spoilage_loss_is_saved_and_loaded`: save in the turn after an input store spoiled; the loaded loss evidence equals the saved.
+  - `a_store_spoilage_loss_is_saved_and_loaded`: save in the turn after an input store spoiled, across a quarter boundary; the loaded loss evidence and tax book equal the saved.
 - [ ] **Step 2: Run** them; all fail.
 - [ ] **Step 3: Build.** Remove the decay from `step_cell` and the config fields with every reader on Task 0's list.
 - [ ] **Step 4: Run** the tests and `cargo test -p fes-data -p fes-sim --test systems_pricing --test input_store --test opening_wholesaler --test serde_roundtrip`, commit.
@@ -284,8 +361,8 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
 ## Task 5: Fresh first
 
 **Files:**
-- Create: `engine/fes-sim/src/economy/pricing/fresh.rs`, `engine/fes-sim/src/economy/pricing/fresh_tests.rs`
-- Modify: `engine/fes-sim/src/economy/pricing/consumption.rs` (`Scratch.group_mul`, `wish`), `economy/pricing/mod.rs` (`scratch`)
+- Create: `engine/fes-sim/src/economy/pricing/fresh.rs` (arithmetic, the component, the per-market fill), `engine/fes-sim/src/economy/pricing/fresh_tests.rs`
+- Modify: `engine/fes-sim/src/economy/pricing/consumption.rs` (`wish`, `consume_cell`), `economy/pricing/mod.rs` (`execute`, `scratch`), `agents/merchants/needs.rs` (`household_wish`), `agents/demand_forecast.rs` (`weekly_order`), `agents/module.rs`
 - Test: `engine/fes-sim/tests/fresh_first.rs` (new), `tests/requests_town.rs`, `tests/start_demand.rs`
 
 **Interfaces (produces):**
@@ -295,24 +372,33 @@ pub fn fresh_share_permille(ratio_permille: i64, premium_permille: i64) -> i64;
 /// The fresh good's price over its anchor, divided by the same of the preserved goods averaged by shelf units.
 /// `None` when no preserved unit is on the shelf.
 pub fn price_ratio_permille(fresh: (i64, i64), preserved: &[(i64, i64, i64)]) -> Option<i64>;
-/// F4: the share is at least what the household's own produce covers of the group's need.
-pub fn with_home_produce(share_permille: i64, home_units: i64, need_units: i64) -> i64;
-/// Multipliers (permille) for the fresh and the preserved members: `need × share ÷ fresh weight` and `need × (1000 − share) ÷ preserved weight`.
-pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permille: i64) -> (i64, i64);
+/// F4 (S5): what the households eat of their own (`min(home, need)`) and the permille of the need still to buy.
+pub fn after_home(need_units: i64, home_units: i64) -> (i64, i64);
+/// Multipliers (permille) for the fresh and the preserved members:
+/// `need × bought × share ÷ (fresh weight × 1000)` and `need × bought × (1000 − share) ÷ (preserved weight × 1000)`, need = the two weights' sum.
+pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permille: i64, bought_permille: i64) -> (i64, i64);
+/// `economy.fresh_groups`, version 1: per market cell the multiplier as raw `Fx` (`permille × Fx::ONE_RAW ÷ 1000`),
+/// `Fx::ONE_RAW` for a good in no group, and per cell the home units to eat this pass.
+pub struct FreshGroups { pub mul: Vec<i64>, pub home_eaten: Vec<i32> }
+pub fn weighted(base: i64, mul_raw: i64) -> i64;
 ```
-- `Scratch.group_mul: Vec<i64>` per cell, raw Fx, `Fx::ONE` for a good in no group; `wish` multiplies `weekly_base` by it.
-- A base good's price ratio in a market is its grade cells' `price ÷ anchor` averaged by shelf units (the lowest grade's when the shelf is empty). A weight is the sum of the good's `base_demand` over the grade cells that market carries (four in a city, Low and Mid in a village); the need is the sum of the group's weights in that market.
-- `with_home_produce(share, home, need) = max(share, min(1000, home × 1000 ÷ need))`, and `share` when `need` is 0. `home` is the households' `home_grown` of the fresh good in that market; `need` is the fresh good's weekly wish in units at share 1000.
-- Cases: no preserved unit on the shelf → share 1000; no fresh cell in the market → share 0; preserved weight 0 (no preserved good loaded) → the fresh good keeps `Fx::ONE`.
-- `demand_forecast::at_anchor` and the start solver keep every multiplier at `Fx::ONE`: the start is sized from the data's weights (F5). F6 has no check in code.
+- **The fill**, in `PricingSystem::execute` after `grow_at_home` and before `run`, where the `MarketStore` and `HouseholdCash` are in hand; `scratch` receives the filled component. Per market (a layout market: an absorbed village's cells are its core's) and group:
+  - A member's weight is the sum of `base_demand` over that member's grade cells present in the market; its weekly units are those cells' anchor demand (`at_anchor`'s quantity, no price curve). The need is the sum over the members present.
+  - A base good's price ratio is its cells' `price ÷ anchor` averaged by shelf units (the lowest present grade's when the shelf is empty).
+  - Share: no fresh cell → 0; no preserved unit on any preserved cell's shelf → 1000; else `fresh_share_permille(price_ratio_permille(..), households.fresh_premium_permille)`.
+  - Home: `after_home(need in units, home_grown of the fresh good's cells)`. `home_eaten` is spread over the fresh cells lowest grade first, at most each cell's `home_grown`.
+  - Multipliers: `group_mul_permille`, the fresh one on every fresh cell and the preserved one on every preserved cell. No preserved cell present: the fresh cells' multiplier is `bought` (the need is the fresh weight). No fresh cell: the preserved cells keep `Fx::ONE_RAW`.
+- **Readers.** `Scratch::wish` takes the cell and multiplies `weekly_base` by `FreshGroups.mul[cell]` through `weighted`; `household_wish` and `weekly_order` do the same from the component in the world, which holds the last pass's values (S6). `demand_forecast::at_anchor` and the start solver do not read it: the start is sized from the data's weights (F5).
+- **Eating.** In `consume_cell`, for a cell of a group's fresh good the line `home = min(home_grown[c], wish.met)` becomes `home = home_eaten[c]`: those units leave `home_grown`, enter the necessity tally once as eaten, and are not bought; the wish that follows is already net of them through the multiplier. Other cells are unchanged.
+- F6 has no check in code.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `fresh_tests.rs`: `the_share_is_a_straight_line` (800 → 1000, 1000 → 1000, 1250 → 500, 1500 → 0, 2000 → 0); `multipliers_keep_the_need` (weights 15 and 20: share 1000 → (2333, 0); 500 → (1166, 875); 0 → (0, 1750); in each case `15 × fresh + 20 × preserved` is within 20 of 35,000); `the_ratio_weighs_preserved_goods_by_the_shelf` (fresh 12 over 10; preserved (8, 10, 30) and (11, 10, 10) → 1200 × 1000 ÷ 875 = 1371); `home_produce_lifts_the_share` (`with_home_produce(0, 30, 100) = 300`, `(500, 30, 100) = 500`, `(0, 150, 100) = 1000`, `(400, 10, 0) = 400`).
-  - `tests/fresh_first.rs`: `cheap_fresh_fish_empties_the_salt_fish_wish`; `dear_fresh_fish_moves_the_wish_to_salt_fish` (fresh at 1.5 times its anchor against salt fish at its anchor); one test for each case of a missing member (Review Focus 3); `a_good_outside_the_groups_is_untouched` (bread, cheese); `home_produce_is_eaten_when_fresh_is_dear` (Review Focus 4: produce at twice its anchor, a village whose home produce covers half its greens need eats all of it and wishes for half the pickles it would without it).
-  - `tests/requests_town.rs`: `a_town_does_not_ask_for_a_preserved_good_nobody_wishes_for`.
-  - `tests/start_demand.rs`: `the_start_sizes_fisheries_for_fresh_and_salted_fish` (F5): at turn 0 the fisheries' weekly fish output is within 5% of the households' fish wish at anchor prices plus the salters' weekly fish input.
+  - `fresh_tests.rs`: `the_share_is_a_straight_line` (800 → 1000, 1000 → 1000, 1250 → 500, 1500 → 0, 2000 → 0); `multipliers_keep_the_need` (weights 16 and 20: share 1000, bought 1000 → (2250, 0); 500, 1000 → (1125, 900); 0, 1000 → (0, 1800); 0, 500 → (0, 900); 333, 1000 → (749, 1200); in each case `16 × fresh + 20 × preserved` is within 36 of `36 × bought`); `the_ratio_weighs_preserved_goods_by_the_shelf` (fresh 12 over 10; preserved (8, 10, 30) and (11, 10, 10) → 1200 × 1000 ÷ 875 = 1371); `home_comes_off_the_need` (`after_home(100, 30) = (30, 700)`, `(100, 150) = (100, 0)`, `(0, 10) = (0, 1000)`); `weighted_is_identity_at_one`.
+  - `tests/fresh_first.rs`: `cheap_fresh_fish_empties_the_salt_fish_wish`; `dear_fresh_fish_moves_the_wish_to_salt_fish` (fresh at 1.5 times its anchor against salt fish at its anchor); `each_good_answers_its_own_price` (D4: with the share fixed at 500, doubling the salt fish price lowers the salt fish wish by its own curve and leaves the fish wish); one test for each missing member (Review Focus 3): no preserved unit on the shelf, no fresh cell, `canned_food` absent in era 1, both greens preserved goods present with unequal weights, neither member carried; `a_village_with_two_grades_splits_its_own_need` (need 25 for fish, not 36); `two_absorbed_villages_share_their_cores_groups`; `a_good_outside_the_groups_is_untouched` (bread, cheese); `home_produce_is_eaten_at_the_choke_price` (Review Focus 4: produce at twice its anchor, a village whose home produce in its lowest grade covers half its greens need eats all of it, the tally counts it once, and its pickles wish is half what it is without the plot); `home_produce_beyond_the_need_is_consigned_as_today`; `the_groups_survive_save_and_load`.
+  - `tests/requests_town.rs`: `a_town_does_not_ask_for_a_preserved_good_nobody_wishes_for`; `the_order_forecast_reads_the_same_wish` (with cheap fresh fish, `household_wish`, `weekly_order` and the pricing pass all give a salt fish wish of 0).
+  - `tests/start_demand.rs` (second finding 15): `the_start_counts_fresh_fish` — on `demand::solve`'s result, before placement, with spread 0: the weekly fish demand with `fish` at `base_demand` 4 equals that of the same source with 0 plus the households' fish units at anchor, exactly. `the_normal_start_has_working_fisheries` — with the data sets' own config, after prehistory every continent that has a fishery has one with output in the last 4 weeks, and a salter with input.
 - [ ] **Step 2: Run** them; all fail.
-- [ ] **Step 3: Build.** `scratch` fills `group_mul` per market from the prices, shelves and home-grown units at the start of the pass.
+- [ ] **Step 3: Build.**
 - [ ] **Step 4: Run** the tests and `cargo test -p fes-sim --test systems_pricing --test household_reach --test economy_health`, commit.
 
 ---
@@ -326,13 +412,20 @@ pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permil
 
 **Interfaces (produces):**
 - `pub fn kept_offer(stock: i64, weeks_to_next_start: i32, min_weeks: i32) -> i64`: `stock ÷ max(weeks_to_next_start, min_weeks)`, rounded up when `stock > 0`.
-- A cell is a kept cell when its good is seasonal and its `spoil_permille` is at most `seasons.keep_spoil_permille`. In stage 1 that is grain.
-- In `step_cell`, for a kept cell the price cell is built as `supply = kept_offer(offered, weeks, seasons.min_offer_weeks) × elapsed weeks of the level` and `stock = 0`, where `offered = available + sold` as today (so this period's deposits are inside it and are not counted again) and `weeks` is `Calendar::weeks_to_next_start` at the market's node. Every other cell is built as today.
+- A cell is a kept cell when its good is seasonal and its `spoil_permille` is at most `seasons.keep_spoil_permille`. In stage 1 that is grain (1‰); produce (80‰) is not.
+- In `step_cell`, only the two expressions that fill `PriceCell.stock` and `PriceCell.supply` change, and only for a kept cell: `supply = clamp_to_non_negative_int(kept_offer(offered, weeks, seasons.min_offer_weeks) × elapsed weeks of the level)`, `stock = 0`. `offered` is the value the function has today (the quoted quantity when stock is quoted through `quote_stock`, plus what was sold), so this period's deposits are inside it once. The counter drains, `cleared_demand`, `weekly_demand`, `input_bid` and its reset stay as they are and run once. `weeks` is `Calendar::weeks_to_next_start` at the market's node.
 - Nothing else changes: all units stay on the shelf and can be bought (D5).
 
 - [ ] **Step 1: Write the failing tests:**
   - Unit: `kept_offer(1200, 30, 4) = 40`; `kept_offer(1200, 2, 4) = 300`; `kept_offer(10, 30, 4) = 1`; `kept_offer(0, 30, 4) = 0`.
-  - `tests/seasons_offer.rs`: `a_harvest_does_not_crash_the_grain_price` (a year's grain for the market's demand consigned through `consign_owned` in one week, 46 weeks before the next start: after 4 price steps the price is above 0.8 of the anchor; with `seasons.keep_spoil_permille` set to 0 the same run falls below it); `a_market_with_a_years_grain_sits_at_its_anchor` (stock equal to demand × weeks to the next start holds the price within 5% of the anchor over 8 steps); `produce_is_priced_on_its_whole_stock`; `a_slow_market_offers_for_each_elapsed_week` (a market repricing every 4 turns reads 4 weeks of offer against 4 weeks of demand).
+  - `tests/seasons_offer.rs`, each fixture stating its start price, demand, stock and cadence:
+    - `the_price_cell_of_a_kept_good`: 100 sold, 900 available, 20 weeks to the next start, 4 elapsed turns, a deposit of 300 this period, a shortage and an input bid: the cell is `supply 200, stock 0`; its demand and the bid `step` adds are those of the same fixture with `seasons.keep_spoil_permille` 0.
+    - `quoted_stock_is_what_is_offered`: with agency stock on the shelf, `offered` is the quoted quantity, not the physical one.
+    - `the_keep_line_is_five_permille`: a seasonal good at 5‰ is kept, at 6‰ it is not.
+    - `a_harvest_does_not_crash_the_grain_price`: demand of 100 a week, price at the anchor, a year's grain (5,200) consigned through `consign_owned` in one week, 46 weeks before the next start: after 4 price steps the price is above 0.8 of the anchor; with `seasons.keep_spoil_permille` 0 the same run falls below it.
+    - `a_market_with_a_years_grain_sits_at_its_anchor`: stock equal to demand × weeks to the next start holds the price within 5% of the anchor over 8 steps.
+    - `produce_is_priced_on_its_whole_stock`.
+    - `a_slow_market_offers_for_each_elapsed_week`: a market repricing every 4 turns reads 4 weeks of offer against 4 weeks of demand.
 - [ ] **Step 2: Run** them; all fail.
 - [ ] **Step 3: Build.**
 - [ ] **Step 4: Run** the tests and `cargo test -p fes-sim --test systems_pricing --test price_gap_band --test economy_health`, commit.
@@ -348,10 +441,10 @@ pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permil
 
 **Interfaces (produces):**
 - `calendar_view(sim, node) -> Vec<SeasonRow { good, start_week, length, weeks_to_start, in_season }>`
-- `forecast_view(sim, node) -> Vec<ForecastRow { good, shift, band, drought, bumper }>`: a row exists from `seasons.forecast_lead_weeks` before the season's start to its end (G6). `band` is `Poor` under 950‰, `Good` over 1050‰, else `Fair`; `drought` is yield under `seasons.drought_permille`, `bumper` over `seasons.bumper_permille`. Computed from the calendar; nothing is saved.
+- `forecast_view(sim, node) -> Vec<ForecastRow { good, shift, band, drought, bumper }>` (G6, S7). The cohort of a place is led by `Calendar::earliest_good`: cohort `k` opens `seasons.forecast_lead_weeks` before the start of the leader's harvest `k` and closes when cohort `k + 1` opens. Inside cohort `k` each seasonal good has a row for its own harvest `k` (`Calendar::harvest_at`), from the cohort's opening to the end of that good's season. `band` is `Poor` under 950‰, `Good` over 1050‰, else `Fair`; `drought` is yield under `seasons.drought_permille`, `bumper` over `seasons.bumper_permille`. Computed from the calendar; nothing is saved.
 - `crop_view(sim, facility) -> Vec<CropRow { good, grade, growing, target, released }>` for the player's own facilities.
 
-- [ ] **Step 1: Write the failing tests:** one per view against a world set up as in Task 3; `the_forecast_appears_eight_weeks_ahead_and_not_before`; `band_and_flags_at_their_edges` (949, 950, 1050, 1051; 879, 880, 1130, 1131); every number is JS-safe.
+- [ ] **Step 1: Write the failing tests:** one per view against a world set up as in Task 3; `the_forecast_opens_eight_weeks_before_the_earliest_season` (northern warm, zero offsets: produce starts at week 14 and grain at 32; both rows appear at week 6 and not at week 5, the grain row carrying the shift and yield its harvest then has; the produce row goes at week 44, the grain row at week 40); `band_and_flags_at_their_edges` (949, 950, 1050, 1051; 879, 880, 1130, 1131); every number is JS-safe.
 - [ ] **Step 2: Run, build, run again,** then `cargo test -p fes-wasm`, commit.
 
 ---
@@ -367,10 +460,10 @@ pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permil
 Needs the formula-check branch (`claude/formula-checks-f8`) merged into the base; if it is not, stop and ask the Planner.
 
 **Interfaces (produces), each printed per era by `fes-forecast check` with a CSV section of its own:**
-- **F10** `price_path(climate, good) -> [f64; 52]`: the price ratio to the anchor when a holder is indifferent between selling now and a week later: it rises by `storage + spoil` a week from the season's end to the next season's start, and its level is set so that the year's sales at those prices equal the harvest (demand by F1's curve). Prints the low, the high and their ratio.
-- **F16** `weather() -> Weather { drought: f64, bumper: f64, drought_price: f64 }`: the shares of harvests under 880‰ and over 1130‰, exact from G4's distribution, and the isolated price in a drought year from F1's curve.
+- **F10** `price_path(curve: &dyn Fn(f64) -> f64, length: usize, storage: f64, spoil: f64) -> [f64; 52]`, weeks counted from the season's start. `curve(p)` is weekly demand at price ratio `p`, 1 at `p = 1`; the report passes the necessity curve F1's check uses. The path is flat at a level `p0` through the `length` season weeks and then rises by the factor `1 + storage + spoil` each lean week. `p0` is found by bisection so that the year's sales, each lean week's divided by the share of the stock that survived to it, equal a harvest of 52, to a relative `1e-9`. Prints the low, the high and their ratio per seasonal good and climate.
+- **F16** `weather() -> Weather { drought: f64, bumper: f64, drought_yield: f64 }`: the shares of harvests under 880‰ and over 1130‰ and the mean yield of a drought year, exact from G4's distribution; `drought_price(curve, drought_yield) -> f64`: the price ratio at which `curve` equals the drought yield (a market alone, no stock, no trade), by bisection.
 
-- [ ] **Step 1: Write the failing tests:** a path with storage 3‰ and spoil 1‰ over 46 lean weeks rises by `1.004^46 = 1.2016`; with spoil 80‰ and a 16-week season it rises by `1.083^36`; `weather()` equals an enumeration in the test: the frequency of each single factor over its 201 × 201 draws, then every pair of factors weighted by both frequencies with the product divided by 1000 and rounded down, which gives drought 24,819,377 and bumper 19,179,843 of 1,632,240,801 (1.52% and 1.18%).
+- [ ] **Step 1: Write the failing tests:** with the stub curve `p^−0.5`: a path with storage 3‰ and spoil 1‰ and a 6-week season has `high ÷ low` within `1e-9` of `1.004^46` (1.20157…); with spoil 80‰ and a 16-week season within `1e-9` of `1.083^36`; the year's sales along the path, adjusted as above, are within `1e-6` of 52; `drought_price(stub, 0.85)` is within `1e-6` of `0.85^−2` (1.38408…). `weather()` equals an enumeration in the test: the frequency of each single factor over its 201 × 201 draws, then every pair of factors weighted by both frequencies with the product divided by 1000 and rounded down, which gives drought 24,819,377 and bumper 19,179,843 of 1,632,240,801 (1.52% and 1.18%), and the drought mean from the same loop.
 - [ ] **Step 2: Run, build, run again.**
 - [ ] **Step 3: Run** `fes-forecast check` on both data sets, paste the new sections' lines into the commit body, add the two spec sections, commit. Do not change any placeholder.
 
@@ -379,24 +472,28 @@ Needs the formula-check branch (`claude/formula-checks-f8`) merged into the base
 ## Task 9: The acceptance run and the records
 
 **Files:**
-- Create: `engine/fes-sim/tests/seasons_three_years.rs`, `engine/fes-sim/src/seasons/sold_out.rs` (the counter, with unit tests)
+- Create: `engine/fes-sim/tests/seasons_three_years.rs`, `engine/fes-sim/src/seasons/sold_out.rs` (the counter and the weekly observation, with unit tests)
+- Modify: `engine/fes-sim/src/agents/production/job.rs` (`bid` counts the week's bids), `agents/production/mod.rs`
 - Modify: fixtures re-recorded by `fes-golden`; `Docs/GDD/03_Decisions.md` and the GDD pages that describe harvest, storage and food
 
 **Interfaces (produces):**
 - `pub fn longest_sold_out(weeks: &[bool]) -> usize`: the longest run of `true`.
-- A staple is sold out in a market in a week when, at the end of the turn, the shelf holds no unit of any grade of it and that week's demand for it was above 0. Staples: `grain`, `flour`, `bread`, `porridge` (those of them the era loads). Markets: every market that trades; a village absorbed into a core is counted once, at its core.
+- `ProductionJob.cell_bid_week: &mut [i64]`: zeroed at the start of `run_production` every turn, and `bid(f, cell, need)` adds `need` to it. Held where `facility_handed` is held and saved as it is.
+- `pub fn wanted(world: &World, cell: usize) -> bool`: `cell_bid_week[cell] > 0`, or the household shortage of the cell's last consumption pass is above 0 (the field Task 0 named). It is read at the end of a turn.
+- A staple is sold out in a market in a week when, at the end of the turn, the shelf holds no unit of any grade of it and `wanted` is true for one of its cells. Staples: `grain`, `flour`, `bread`, `porridge` (those of them the era loads). Markets: every layout market that trades; an absorbed village is inside its core's cells and is not counted again.
 
-- [ ] **Step 1: Write the tests.** Unit: a run of 8 passes the limit and a run of 9 fails it. `three_years_of_seasons_hold_together`, for `data/free` and `data/fullscale`, 156 turns, asserting each week: no money residual (the check of `tests/coin_conservation.rs`); no negative stock, crop or store; and at the end: `longest_sold_out` is at most 8 for every staple in every market; every seasonal farm released a harvest in each full harvest year; no seasonal farm went bankrupt in its growing weeks. Put the full-scale case in the nextest full-scale group.
+- [ ] **Step 1: Write the tests.** Unit: a run of 8 passes the limit and a run of 9 fails it; `an_empty_grain_shelf_with_a_mills_bid_is_sold_out` (9 turns of an empty industrial grain cell with a bid each turn count 9; a turn without a bid breaks the run); `a_slow_market_does_not_reuse_last_weeks_bid` (a market that reprices every 4 turns with one bid in turn 1 is wanted in turn 1 only). `three_years_of_seasons_hold_together`, for `data/free` and `data/fullscale`, 156 turns, asserting each week: no money residual (the check of `tests/coin_conservation.rs`); no negative stock, crop or store; and at the end: `longest_sold_out` is at most 8 for every staple in every market; every seasonal farm released a harvest in each full harvest year; no seasonal farm went bankrupt in its growing weeks. Put the full-scale case in the nextest full-scale group.
 - [ ] **Step 2: Run it.** A failure is a bug to fix in the task that owns the rule (name it in that fix's commit), not a number to tune. If it cannot pass without changing a placeholder, stop and bring the Planner the week, the node and the figure.
-- [ ] **Step 3: Re-record the fixtures, then run the full suite** from `engine/` and the package gate on that final tree. List every changed expectation in the commit body.
-- [ ] **Step 4: Decisions.** Add one decision each for: the harvest calendar and the forecast; spoilage by good and the end of `market.decay`; fresh first and the three food groups (with fish at `base_demand` 4); grain offered until the next harvest. Each names the spec, this plan, the departures that apply and what is deferred. Update the GDD pages the decisions change.
-- [ ] **Step 5: Commit.** Do not push.
+- [ ] **Step 3: Decisions.** Add one decision each for: the harvest calendar and the forecast; spoilage by good and the end of `market.decay`; fresh first and the three food groups (with fish at `base_demand` 4); grain offered until the next harvest. Each names the spec, this plan, the departures and Planner decisions that apply and what is deferred. Update the GDD pages the decisions change.
+- [ ] **Step 4: Re-record the fixtures, then run the full suite** from `engine/` and the package gate on that final tree, after every edit of Step 3. List every changed expectation in the commit body and name the checked tree in the report.
+- [ ] **Step 5: Commit** after Copilot's commit-batch check. Do not push.
 
 ---
 
 ## Planner checks (not builder tasks)
 
 - After Task 1: the climate map by continent is shown to the user before Task 2 starts.
+- After Task 3: the opening grain stock and farm cash per continent against `check_supply`'s limit.
 - After Task 5: run F12 on the base's data and compare with the spec's F5 table.
 - After Task 6: F10 against the grain price path of a 1-year run.
 - After Task 9: the produce price over the three years is shown to the user, who decides F6 (keep produce at 12 or lower it).

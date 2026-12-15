@@ -21,8 +21,8 @@ What the engine does today (`codex/plan3-impl`):
 - Storage loss exists and is off (`market.decay_permille` 0, one value for all raw goods above 8 weeks of cover).
   The facility input store never spoils. Carriage and shelves have a spoilage path (`LossCause::Spoilage`).
 - Households want each food by its own weight (`base_demand`: produce 12, pickles 16, meat 10, sausage 20, salt fish 20, fish 0)
-  and do not switch between them. A food product has that weight once (in the mid grade unless
-  `food_grade_demand` splits it); a good of another category has it in each grade a market sells: four
+  and do not switch between them. A food product has that weight once, split over the grades by
+  `food.<grade>.demand_permille` (360, 500, 100, 40); a good of another category has it in each grade a market sells: four
   in a city, two in a village. Only `pickles` carries the tag `preserved`.
 - Households grow produce and cheese at home and consign the surplus to the market every week.
 - Drought halves crop supply in a region for 6 weeks; a bumper harvest raises it by half for 4 (`events.csv`).
@@ -185,9 +185,9 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   | fish | `fish` | `salt_fish` |
 
   A group's need per head is the sum of its members' demand weights as the loader gives them: a food
-  product has its `base_demand` once, a fresh good in every grade sold. In a city with all four grades
+  product has its `base_demand` once, split 36, 50, 10 and 4% over the grades, a fresh good in every grade sold. In a city with all four grades
   that is greens 64 (76 from era 3 with `canned_food` 12), meat 60 and fish 36 after F5; in a village
-  with two grades 40, 40 and 28. Total food demand changes only by F5. Cheese, bread and porridge stay
+  with the two lower grades 37, 37 and 25 (a preserved good of 20 counts 17 there, of 16 counts 13). Total food demand changes only by F5. Cheese, bread and porridge stay
   outside the groups.
 - F2 **[User]** Fresh comes first inside a premium. **[Proposal]** Let `r` be the fresh good's price as a
   ratio to its anchor, divided by the same ratio of the group's preserved goods on that market
@@ -201,18 +201,18 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
 - F4 **[Proposal]** What a household eats from its own plot counts against the greens group first.
 - F5 **[User, from F12]** `fish` gets `base_demand` 4 and `salt_fish` keeps 20. A raw good that is not
   in the food category has its `base_demand` in every grade it is sold in (section 1), so fresh fish
-  weighs 16 in a city and 8 in a village, and the fish group's need is 36 and 28. Fresh fish output must
+  weighs 16 in a city and 8 in a village, and the fish group's need is 36 and 25. Fresh fish output must
   then be 2.0 times today's in city terms (16 + 20 ÷ 1.2 against 20 ÷ 1.2 in era 1); the start sizes
   fisheries from that demand. With it the fish salter can pay, before wages:
 
   | `base_demand` (salt fish 20) | City weight | Fishery output | Era 1 coast | Era 1, 1 week inland | Era 2 coast | Era 1 coast, village weights |
   |---|---|---|---|---|---|---|
   | 0 (today) | 0 | 1.0 | 0.80 | 1.22 | 0.84 | 0.80 |
-  | 2 | 8 | 1.5 | 0.93 | 1.28 | 1.04 | 0.87 |
-  | 3 | 12 | 1.7 | 0.98 | 1.30 | 1.11 | 0.90 |
-  | **4** | **16** | **2.0** | **1.02** | **1.31** | **1.17** | **0.93** |
-  | 5 | 20 | 2.2 | 1.05 | 1.32 | 1.22 | 0.96 |
-  | 15 | 60 | 4.6 | 1.22 | — | 1.47 | 1.12 |
+  | 2 | 8 | 1.5 | 0.93 | 1.28 | 1.04 | 0.89 |
+  | 3 | 12 | 1.7 | 0.98 | 1.30 | 1.11 | 0.92 |
+  | **4** | **16** | **2.0** | **1.02** | **1.31** | **1.17** | **0.95** |
+  | 5 | 20 | 2.2 | 1.05 | 1.32 | 1.22 | 0.98 |
+  | 15 | 60 | 4.6 | 1.22 | — | 1.47 | 1.14 |
 
   (times the fish anchor; 1 is break-even.) The user's rule of 2026-12-15 is the lowest value at which
   salting pays at the coast in era 1. It was first written as a weight of 15, read as the whole weight;

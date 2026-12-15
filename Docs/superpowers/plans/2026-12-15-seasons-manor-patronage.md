@@ -25,6 +25,32 @@
 - Commit by path only (`git commit -m "..." -- <paths>`). Never commit `Packages/` or `ProjectSettings/`. Do not push.
 - Placeholder numbers are copied from the spec as written. Do not tune them.
 
+## Scope by stage (user, 2026-12-15: reduce the scope first)
+
+Codex's review of this plan (`.superpowers/sdd/seasons-manor-patronage/codex-plan-review.md`, 32 findings) showed the one build is too wide. It is now three stages. **Only stage 1 is to be built.** Stages 2 and 3 keep their tasks below as drafts; each gets its own plan revision and the user's go-ahead before it starts. Nothing in the spec is dropped; rules not in stage 1 are deferred.
+
+| Stage | What | Tasks | Spec rules |
+|---|---|---|---|
+| 1 Seasons core | calendar, standing crop and release, spoilage on shelves and in input stores, fresh first, the kept-stock offer, calendar and crop views, two formulas, the 3-year run | 0, 1, 2, 3, 4, 5, 6 (R5 only), 10 (calendar, forecast, crop), 11 (F10, F16), 12 | C1, C2, C3 (nation and region), C4, C5, G1-G4, G6 (as a view), G8, R1-R3, R5, R7, F1-F6, D6 |
+| 2 Manor | houses run village farms on the wage mix, arrears ledger, lord habits | 7, 11 (F13, F14) | M1-M10 |
+| 3 Patronage | standing, gifts, then privileges | 8, 9, 10 (standing, privileges), 11 (F15) | P1-P8 |
+
+Cut from stage 1 and why (each is a later stage's or a follow-up's):
+
+| Cut | Rule | Why |
+|---|---|---|
+| Village offset of ±1 week | C3 | a village's own offset puts villages of one region in different harvest years (finding 24); villages use their region's calendar |
+| Seasonal home output | G7 | per-village crop state under absorbed markets (finding 5); home produce stays weekly |
+| Named drought and bumper news | G5 | saved news tags and subjects (finding 23); the yield still applies and the forecast view shows the band |
+| Spoilage on the road and in the player's cart | R2 | double spoilage across holders (finding 14); shelves and input stores only |
+| Warehouse capacity and the 25% share | R4 | the storage charge already exists (D3); no dealer hoards without R6 |
+| Price history and the dealer's time arbitrage | R6 | undefined for non-seasonal goods and long projections (finding 25); R5's offer alone keeps the harvest price up |
+| F11, F12 from data | 5.7 | follow with their rules |
+
+Simplifications taken from how other games do it (web search, 2026-12-15): spoilage as an independent chance per unit, so lot size and splitting do not matter (Vintage Story forum, Factorio's average rate `n ÷ t`); one rate per good with storage as the only modifier; standing as one value with a few thresholds, flat gains and mild decay (Vagrus, Starsector). For stage 3 this means: standing, gifts and the three lord and city privileges first; house loans, sponsorship and the two crown privileges after.
+
+Findings that stage 1 must still fix before it is built: 1, 2, 6, 13, 15, 16, 18, 19, 20, 23 (loss tag only), 26, 27 (G6, F5, F6), 28-32. The stage 1 tasks below are not yet revised for them.
+
 ## Where the plan departs from the spec
 
 The engine differs from what the spec assumed in these places. Each was the Planner's call; the user approved all eleven on 2026-12-15.
@@ -54,7 +80,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 0: Re-read the anchors
+## Task 0: Re-read the anchors (stage 1)
 
 **Files:** none changed.
 
@@ -81,7 +107,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 1: Data and loaders
+## Task 1: Data and loaders (stage 1)
 
 **Files:**
 - Modify: `engine/fes-core/src/enums.rs` (`Climate`, `Hemisphere`)
@@ -121,7 +147,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 2: The calendar
+## Task 2: The calendar (stage 1)
 
 **Files:**
 - Create: `engine/fes-sim/src/seasons/mod.rs`, `engine/fes-sim/src/seasons/calendar.rs`, `engine/fes-sim/src/seasons/calendar_tests.rs`
@@ -168,7 +194,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 3: Standing crop, release, home output, the start and the forecast
+## Task 3: Standing crop, release, home output, the start and the forecast (stage 1)
 
 **Files:**
 - Create: `engine/fes-sim/src/seasons/crops.rs` (component), `engine/fes-sim/src/seasons/harvest_system.rs` (system `seasons.harvest`), `engine/fes-sim/src/seasons/forecast.rs`
@@ -218,7 +244,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 4: Spoilage everywhere
+## Task 4: Spoilage everywhere (stage 1)
 
 **Files:**
 - Create: `engine/fes-sim/src/seasons/spoilage.rs`
@@ -248,7 +274,7 @@ The engine differs from what the spec assumed in these places. Each was the Plan
 
 ---
 
-## Task 5: Fresh first
+## Task 5: Fresh first (stage 1)
 
 **Files:**
 - Create: `engine/fes-sim/src/economy/pricing/fresh.rs`, `engine/fes-sim/src/economy/pricing/fresh_tests.rs`
@@ -281,7 +307,7 @@ pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permil
 
 ---
 
-## Task 6: Price history, the offer and the dealer
+## Task 6: Price history, the offer and the dealer (stage 1, R5 only)
 
 **Files:**
 - Create: `engine/fes-sim/src/seasons/price_history.rs`, `engine/fes-sim/src/seasons/offer.rs`
@@ -318,7 +344,7 @@ pub fn kept_offer(stock: i64, weeks_to_next_season: i32, min_weeks: i32) -> i64;
 
 ---
 
-## Task 7: The manor
+## Task 7: The manor (stage 2)
 
 **Files:**
 - Create: `engine/fes-sim/src/agents/manor.rs`, `engine/fes-sim/src/agents/manor_tests.rs`
@@ -359,7 +385,7 @@ pub fn house_offer(habit: Habit, pressed: bool, stock: i64, kept: i64, later_bea
 
 ---
 
-## Task 8: Standing
+## Task 8: Standing (stage 3)
 
 **Files:**
 - Create: `engine/fes-sim/src/agents/standing/mod.rs` (component and arithmetic), `standing/system.rs` (system `agents.standing`), `standing/money.rs` (gift, loan, sponsorship), `standing/tests.rs`
@@ -399,7 +425,7 @@ pub enum PlayerCommand { /* … */ Donate { house: i32, coins: i64 }, LendToHous
 
 ---
 
-## Task 9: Privileges
+## Task 9: Privileges (stage 3)
 
 **Files:**
 - Create: `engine/fes-sim/src/agents/standing/privileges.rs`, `standing/privileges_tests.rs`
@@ -440,7 +466,7 @@ pub struct PrivilegeLapsed { pub grant: Grant }    // event
 
 ---
 
-## Task 10: Views and commands for the web
+## Task 10: Views and commands for the web (stage 1 for calendar and crop; 3 for the rest)
 
 **Files:**
 - Modify: `engine/fes-sim/src/views.rs` (or a new `views/seasons.rs`, `views/patronage.rs`), `engine/fes-wasm/src/lib.rs`
@@ -459,7 +485,7 @@ pub struct PrivilegeLapsed { pub grant: Grant }    // event
 
 ---
 
-## Task 11: Forecast checks
+## Task 11: Forecast checks (stage by formula)
 
 **Files:**
 - Create: `engine/fes-forecast/src/season_price.rs` (F10, F11, F16), `engine/fes-forecast/src/manor_cash.rs` (F13, F14)
@@ -483,7 +509,7 @@ Needs the formula-check branch (`claude/formula-checks-f8`) merged into the base
 
 ---
 
-## Task 12: The acceptance run and the records
+## Task 12: The acceptance run and the records (stage 1)
 
 **Files:**
 - Create: `engine/fes-sim/tests/seasons_three_years.rs`

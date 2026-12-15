@@ -182,9 +182,9 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   | meat | `meat` | `sausage` |
   | fish | `fish` | `salt_fish` |
 
-  A group's need per head is the sum of its members' demand weights today (greens 40, meat 30, fish 20),
-  so total food demand does not change (`canned_food` 12 is not listed in section 1). Cheese, bread and
-  porridge stay outside the groups.
+  A group's need per head is the sum of its members' demand weights (greens 40, meat 30, fish 30 after
+  F5), so total food demand changes only by F5 (`canned_food` 12 is not listed in section 1). Cheese,
+  bread and porridge stay outside the groups.
 - F2 **[User]** Fresh comes first inside a premium. **[Proposal]** Let `r` be the fresh good's price as a
   ratio to its anchor, divided by the same ratio of the group's preserved goods on that market
   (averaged by the stock on the shelf). The fresh share of the group's need is 100% while `r` is at most
@@ -195,6 +195,25 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   what fills it (fresh and preserved averaged by quantity), as they apply to one good today. Raw fish
   gains household demand through its group.
 - F4 **[Proposal]** What a household eats from its own plot counts against the greens group first.
+- F5 **[Proposal, from F12]** `fish` gets a demand weight of 10 and `salt_fish` keeps 20, so the fish
+  group's need is 30. Fresh fish output must then be 1.6 times today's (10 + 20 ÷ 1.2 against 20 ÷ 1.2 in
+  era 1); the start sizes fisheries from that demand. With it the fish salter can pay, before wages:
+
+  | Fresh weight (salt fish 20) | Fishery output | Era 1 coast | Era 1, 1 week inland | Era 2 coast |
+  |---|---|---|---|---|
+  | 0 (today) | 1.0 | 0.80 | 1.22 | 0.84 |
+  | 5 | 1.3 | 0.89 | 1.26 | 0.98 |
+  | **10** | **1.6** | **0.96** | **1.29** | **1.08** |
+  | 15 | 1.9 | 1.01 | 1.31 | 1.15 |
+
+  (times the fish anchor; 1 is break-even.) At 10 the coast alone still falls a little short in era 1;
+  salt fish carried inland sells above that, which the check does not count. Necessity food spending at
+  base prices rises 4.0% (120 on 3,028, Plan 3 prices).
+- F6 **[Proposal, from F12]** A seasonal fresh good's weight is at most `need × season weeks ÷ 52` of its
+  group, taken for the temperate season. Plan 3's weights already fit: produce 12 of a need of 28 (eras 1
+  and 2) and 40 (eras 3 and 4) against a 16-week season leaves produce farms at 0.95, 0.90, 1.00 and 1.00
+  of today's output. No weight changes. The 0.84 to 0.60 of section 10 came from the older weights of
+  `rust-port` (produce 48 of 64).
 
 ### 5.5 The manor and dominion
 
@@ -312,6 +331,8 @@ each read from the data and the placeholders above, each with its own section in
 - Fresh goods that spoil fast are not spread over the year by their holders; only grain is.
 - The numbers of 5.6 (thresholds, counts, rates) and the first set of five privileges.
 - Storage capacity is a setting per node level; nobody builds more yet.
+- Fresh fish weighs 10 beside salt fish 20 (F5), which adds to food demand instead of taking from salt fish.
+- Produce keeps Plan 3's weights (F6).
 - Grain is not added to the household plot.
 
 ## 9. Left to the builder
@@ -336,13 +357,14 @@ each read from the data and the placeholders above, each with its own section in
   both spoil faster than other food. Result: preserved food keeps its market. Fresh output is sized by
   today's weights, so fresh meat can fill only 67% of the group's need at the source and 23 to 38% three
   weeks away; sausage fills the rest at 0.86 of its anchor at the source and above it inland, and the
-  sausage maker can pay 1.4 to 3.7 times the meat anchor before wages. Two things to settle in the data:
+  sausage maker can pay 1.4 to 3.7 times the meat anchor before wages. Two things followed for the data (now F5 and F6):
   **fish** has no fresh weight today, so at the coast salting pays only 0.80 to 0.84 of the fish anchor in
   eras 1 and 2 (it pays from one week inland): fish needs a fresh weight and the fisheries the output for
   it. **Produce** in a 16-week season cannot be eaten fresh at today's 75% share: the year needs 0.84
   (era 1) to 0.60 (era 4) of today's produce output, so produce farms are oversized by that much.
   The check takes one market with every household at the same distance, and leaves out wages, home
-  output and the offer and storage rules.
+  output and the offer and storage rules. F5's table and F6's figures use the same formulas with the
+  recipe margins of `rust-port`; the tool has not been run on Plan 3's data.
 - F15 was run the same day: with 10% decay a privilege holds at a yearly gain of 33 (threshold 300) to
   67 (600), which is 3,333 to 6,667 coins of tax, 333 to 667 jobs or 1,667 to 3,333 coins of gifts a
   year. Whether an operator reaches that is not known: the tool has no figure for a typical operator's

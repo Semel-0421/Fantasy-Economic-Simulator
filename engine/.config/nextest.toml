@@ -34,7 +34,7 @@ test-group = "fullscale"
 [profile.quick]
 default-filter = '''
 not (
-  binary(=living_start)
+  test(cached_facility_quotes_match_in_rotation) | binary(=living_start)
   | binary(=scenario_s1)
   | binary(=scenario_s2)
   | binary(=scenario_s3)
@@ -43,4 +43,10 @@ not (
   | binary(=input_grades)
   | binary(=scenario_contract_text)
 )
+'''
+
+[profile.long]
+fail-fast = false
+default-filter = '''
+test(every_facility_quote_matches) | test(rotation_catches_the_faults)
 '''

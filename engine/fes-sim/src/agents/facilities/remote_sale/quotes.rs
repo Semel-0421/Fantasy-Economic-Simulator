@@ -67,6 +67,7 @@ pub(super) struct HiringComparison {
 }
 
 #[derive(Clone, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 struct MarketRows {
     automated: Vec<i32>,
     service: Vec<(i32, u8)>,

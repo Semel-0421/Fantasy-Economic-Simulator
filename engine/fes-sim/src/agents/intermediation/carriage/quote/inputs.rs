@@ -322,3 +322,28 @@ impl VehicleCosts {
         )
     }
 }
+
+#[cfg(test)]
+impl CarriageQuoteInputs {
+    pub(crate) fn clear_for_test(&mut self, fault: &str) {
+        match fault {
+            "active" => self.active.clear(),
+            "agencies" => self.agencies.clear(),
+            "reserved" => self.reserved.clear(),
+            "pending" => self.pending.clear(),
+            _ => panic!("unknown fault {fault}"),
+        }
+    }
+    pub(crate) fn initial_rates(ctx: &SimContext) -> BTreeMap<i32, (i64, i64)> {
+        let count = ctx.world.get::<crate::agents::GroupTable>().kind.len();
+        (0..count as i32)
+            .map(|g| (g, group_utilisation(ctx, g)))
+            .collect()
+    }
+    pub(crate) fn quoted_rates(&self) -> BTreeMap<i32, (i64, i64)> {
+        self.utilisation.borrow().clone()
+    }
+    pub(crate) fn set_rate_for_test(&mut self, group: i32, rate: (i64, i64)) {
+        self.utilisation.get_mut().insert(group, rate);
+    }
+}

@@ -182,7 +182,7 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   | meat | `meat` | `sausage` |
   | fish | `fish` | `salt_fish` |
 
-  A group's need per head is the sum of its members' demand weights (greens 40, meat 30, fish 30 after
+  A group's need per head is the sum of its members' demand weights (greens 40, meat 30, fish 35 after
   F5), so total food demand changes only by F5 (`canned_food` 12 is not listed in section 1). Cheese,
   bread and porridge stay outside the groups.
 - F2 **[User]** Fresh comes first inside a premium. **[Proposal]** Let `r` be the fresh good's price as a
@@ -195,20 +195,20 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   what fills it (fresh and preserved averaged by quantity), as they apply to one good today. Raw fish
   gains household demand through its group.
 - F4 **[Proposal]** What a household eats from its own plot counts against the greens group first.
-- F5 **[Proposal, from F12]** `fish` gets a demand weight of 10 and `salt_fish` keeps 20, so the fish
-  group's need is 30. Fresh fish output must then be 1.6 times today's (10 + 20 ÷ 1.2 against 20 ÷ 1.2 in
+- F5 **[User, from F12]** `fish` gets a demand weight of 15 and `salt_fish` keeps 20, so the fish
+  group's need is 35. Fresh fish output must then be 1.9 times today's (15 + 20 ÷ 1.2 against 20 ÷ 1.2 in
   era 1); the start sizes fisheries from that demand. With it the fish salter can pay, before wages:
 
   | Fresh weight (salt fish 20) | Fishery output | Era 1 coast | Era 1, 1 week inland | Era 2 coast |
   |---|---|---|---|---|
   | 0 (today) | 1.0 | 0.80 | 1.22 | 0.84 |
   | 5 | 1.3 | 0.89 | 1.26 | 0.98 |
-  | **10** | **1.6** | **0.96** | **1.29** | **1.08** |
-  | 15 | 1.9 | 1.01 | 1.31 | 1.15 |
+  | 10 | 1.6 | 0.96 | 1.29 | 1.08 |
+  | **15** | **1.9** | **1.01** | **1.31** | **1.15** |
 
-  (times the fish anchor; 1 is break-even.) At 10 the coast alone still falls a little short in era 1;
-  salt fish carried inland sells above that, which the check does not count. Necessity food spending at
-  base prices rises 4.0% (120 on 3,028, Plan 3 prices).
+  (times the fish anchor; 1 is break-even.) The user chose 15 on 2026-12-15, the lowest weight at which salting pays at the coast in
+  era 1; salt fish carried inland sells above that, which the check does not count. Necessity food
+  spending at base prices rises 5.9% (180 on 3,028, Plan 3 prices).
 - F6 **[Proposal, from F12]** A seasonal fresh good's weight is at most `need × season weeks ÷ 52` of its
   group, taken for the temperate season. Plan 3's weights already fit: produce 12 of a need of 28 (eras 1
   and 2) and 40 (eras 3 and 4) against a 16-week season leaves produce farms at 0.95, 0.90, 1.00 and 1.00
@@ -331,7 +331,7 @@ each read from the data and the placeholders above, each with its own section in
 - Fresh goods that spoil fast are not spread over the year by their holders; only grain is.
 - The numbers of 5.6 (thresholds, counts, rates) and the first set of five privileges.
 - Storage capacity is a setting per node level; nobody builds more yet.
-- Fresh fish weighs 10 beside salt fish 20 (F5), which adds to food demand instead of taking from salt fish.
+- Fresh fish adds to food demand beside salt fish 20 instead of taking from it (F5; the weight 15 is the user's).
 - Produce keeps Plan 3's weights (F6).
 - Grain is not added to the household plot.
 

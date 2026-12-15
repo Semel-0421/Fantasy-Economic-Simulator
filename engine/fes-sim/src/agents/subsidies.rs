@@ -123,6 +123,17 @@ impl System for SubsidySystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "SubsidySystem.count",
+            Written::YearOpening,
+            self.count.iter().map(|&x| x as i64).collect(),
+        )]
+    }
 }
 
 struct Opener<'a> {

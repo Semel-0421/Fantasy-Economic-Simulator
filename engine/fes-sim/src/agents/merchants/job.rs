@@ -228,6 +228,8 @@ pub struct Scratch {
     pub first_row: Vec<i32>,
     pub next_row: Vec<i32>,
     pub rows: Vec<i32>,
+    #[cfg(feature = "testing")]
+    pub collected_at: Option<i32>,
     pub board: Vec<NodeMemory>,
     pub stocked_start: Vec<i32>,
     pub stocked_count: Vec<i32>,
@@ -432,6 +434,10 @@ impl DetailedJob<'_> {
     /// The group's cargo rows with goods in them, sorted by good (insertion sort, as C#).
     pub(super) fn collect_rows(&mut self, a: usize) {
         self.x.rows.clear();
+        #[cfg(feature = "testing")]
+        {
+            self.x.collected_at = Some(self.r.turn);
+        }
         let mut r = self.x.first_row[a];
         while r >= 0 {
             if self.s.cargo_quantity[u(r)] > 0 {

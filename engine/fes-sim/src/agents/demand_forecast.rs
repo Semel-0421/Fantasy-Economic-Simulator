@@ -140,6 +140,63 @@ impl System for DemandForecastSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        self.live_demand()
+    }
+}
+impl DemandForecastSystem {
+    #[cfg(feature = "testing")]
+    fn live_demand(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let field = |name, values| LiveValue::new(name, Written::QuarterOpening, values);
+        vec![
+            field(
+                "DemandForecastSystem.makers",
+                self.makers
+                    .iter()
+                    .flat_map(|m| {
+                        [
+                            m.cell as i64,
+                            m.recipe as i64,
+                            m.runs,
+                            m.first_line as i64,
+                            m.plan,
+                        ]
+                    })
+                    .collect(),
+            ),
+            field(
+                "DemandForecastSystem.lines",
+                self.lines.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "DemandForecastSystem.fed_cells",
+                self.fed_cells.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "DemandForecastSystem.makers_at",
+                self.makers_at.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "DemandForecastSystem.is_fed",
+                self.is_fed.iter().map(|&x| x as i64).collect(),
+            ),
+            field("DemandForecastSystem.households", self.households.clone()),
+            field("DemandForecastSystem.ordered", self.ordered.clone()),
+            field("DemandForecastSystem.industry", self.industry.clone()),
+            field(
+                "DemandForecastSystem.next_industry",
+                self.next_industry.clone(),
+            ),
+            field("DemandForecastSystem.capacity", self.capacity.clone()),
+            field("DemandForecastSystem.need", self.need.clone()),
+            field("DemandForecastSystem.unmet", self.unmet.clone()),
+            field("DemandForecastSystem.spare", self.spare.clone()),
+            field("DemandForecastSystem.surplus", self.surplus.clone()),
+        ]
+    }
 }
 
 /// What the passes read, looked up once per run rather than per cell.

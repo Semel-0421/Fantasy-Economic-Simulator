@@ -51,6 +51,17 @@ impl System for StrategicSubsidySystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "StrategicSubsidySystem.levels",
+            Written::YearOpening,
+            self.levels.clone(),
+        )]
+    }
 }
 
 impl StrategicSubsidySystem {

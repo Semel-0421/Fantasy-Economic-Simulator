@@ -34,6 +34,7 @@ test-group = "fullscale"
 [profile.quick]
 default-filter = '''
 not (
+  binary(=save_continuation) |
   test(cached_facility_quotes_match_in_rotation) | binary(=living_start)
   | binary(=scenario_s1)
   | binary(=scenario_s2)
@@ -49,4 +50,5 @@ not (
 fail-fast = false
 default-filter = '''
 test(every_facility_quote_matches) | test(rotation_catches_the_faults) | test(living_start_free_mode_thirty_years_seed_)
+| (binary(=save_continuation) & test(=copies_made_at_four_points_match_for_a_year))
 '''

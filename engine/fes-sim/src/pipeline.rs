@@ -29,6 +29,10 @@ pub mod sim_order {
 
 /// A unit of simulation behavior, registered from a module.
 pub trait System: Send {
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        Vec::new()
+    }
     /// Stable id, e.g. "economy.pricing"; also keys the system's RNG stream.
     fn id(&self) -> &'static str;
     fn phase(&self) -> SimPhase;
@@ -57,6 +61,10 @@ pub struct TurnPipeline {
 }
 
 impl TurnPipeline {
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        self.systems.iter().flat_map(|s| s.live_values()).collect()
+    }
     /// Sorted by (phase, order, id ordinal); the sort is stable.
     pub fn new(mut systems: Vec<Box<dyn System>>) -> Self {
         systems.sort_by(|a, b| {

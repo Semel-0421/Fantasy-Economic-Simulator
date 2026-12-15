@@ -115,6 +115,15 @@ struct WholesaleProjection {
 }
 
 impl WholesaleBids {
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_bids(&self) -> Vec<i64> {
+        let mut rows = vec![i64::from(self.dealer), self.filled, self.bands.len() as i64];
+        for b in &self.bands {
+            rows.extend([b.end, b.price]);
+        }
+        rows
+    }
+
     pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
         let capacity = ctx.world.get::<MarketStore>().consign_room(cell);
         Self::for_capacity(ctx, node, cell, dealer, capacity, 0)

@@ -972,6 +972,21 @@ fn clear_employment(ctx: &mut SimContext, row: i32) {
     table.custody.pending_rows.remove(&row);
     table.intermediation.pending_company_exits.remove(&row);
 }
+
+/// The previous opening's outcome may remain after all inputs have been taken.
+#[cfg(feature = "testing")]
+pub(crate) fn opening_requests_empty(ctx: &SimContext) -> bool {
+    ctx.services
+        .try_get::<OpeningRequests>()
+        .is_none_or(|requests| {
+            requests.hires.is_empty()
+                && requests.releases.is_empty()
+                && requests.roles.is_empty()
+                && requests.role_reservations.is_empty()
+                && requests.company_exits.is_empty()
+        })
+}
+
 #[cfg(test)]
 #[path = "succession_tests.rs"]
 mod succession_tests;

@@ -87,6 +87,39 @@ impl System for DefenseSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        assert!(self.purchases.is_empty(), "pending defense purchases");
+        vec![
+            LiveValue::new(
+                "DefenseSystem.spend",
+                Written::EveryTurn,
+                self.spend.clone(),
+            ),
+            LiveValue::new(
+                "DefenseSystem.paid",
+                Written::DefensePurchase,
+                self.paid.clone(),
+            ),
+            LiveValue::new(
+                "DefenseSystem.value",
+                Written::DefensePurchase,
+                self.value.clone(),
+            ),
+            LiveValue::new(
+                "DefenseSystem.carry",
+                Written::DefensePurchase,
+                self.carry.clone(),
+            ),
+            LiveValue::new(
+                "DefenseSystem.nation_routes",
+                Written::EveryTurn,
+                self.nation_routes.clone(),
+            ),
+        ]
+    }
 }
 
 impl DefenseSystem {

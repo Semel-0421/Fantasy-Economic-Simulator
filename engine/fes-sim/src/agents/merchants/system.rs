@@ -33,6 +33,9 @@ use fes_core::det::det_hash;
 pub struct MerchantSystem {
     /// C# `IdleMerchantBehavior` instead of `ArbitrageMerchantBehavior`.
     idle: bool,
+    // A route with no capacity retains irrelevant scratch from the last active turn.
+    #[cfg(feature = "testing")]
+    live_route_origins: Vec<i32>,
     statics: Option<Statics>,
     scratch: Scratch,
     pool: Pool,
@@ -97,6 +100,11 @@ impl System for MerchantSystem {
             route_expected_loss: &self.caches.route_expected_loss,
         };
         run_flow(ctx, &mut self.pool, &inputs);
+        #[cfg(feature = "testing")]
+        if self.live_route_origins.is_empty() {
+            self.live_route_origins
+                .clone_from(&ctx.services.get::<RouteTable>().from);
+        }
         utilisation::record_week(ctx);
         Ok(())
     }
@@ -105,6 +113,239 @@ impl System for MerchantSystem {
     fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         refresh_tolls(ctx);
         Ok(())
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        let mut result = self.live_buffers();
+        result.extend(self.live_routes());
+        result.extend(self.live_rows());
+        result.extend(self.live_markets());
+        result
+    }
+}
+impl MerchantSystem {
+    #[cfg(feature = "testing")]
+    fn live_buffers(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field("MerchantSystem.pool.capacity", self.pool.capacity.clone()),
+            field("MerchantSystem.pool.spend", self.pool.spend.clone()),
+            field(
+                "MerchantSystem.pool.min_margin",
+                self.pool.min_margin.clone(),
+            ),
+            field("MerchantSystem.pool.vehicles", self.pool.vehicles.clone()),
+            field("MerchantSystem.pool.groups", self.pool.groups.clone()),
+            field(
+                "MerchantSystem.pool.vehicle_cost",
+                self.pool.vehicle_cost.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.vehicle_unit",
+                self.pool.vehicle_unit.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.vehicle_danger",
+                self.pool.vehicle_danger.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_cost",
+                self.caches.route_cost.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_danger",
+                self.caches.route_danger.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_expected_loss",
+                self.caches.route_expected_loss.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.coin_rate",
+                self.caches.coin_rate.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.continent_index",
+                self.caches.continent_index.clone(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_routes(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.bid_best",
+                self.scratch.bid_best.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.bid_bound",
+                self.scratch.bid_bound.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.household_need",
+                self.scratch.household_need.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.hedge_room",
+                self.scratch.hedge_room.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.carriers",
+                self.pool
+                    .carriers
+                    .iter()
+                    .flat_map(|row| {
+                        std::iter::once(row.len() as i64)
+                            .chain(row.iter().flat_map(|&(a, c)| [a as i64, c]))
+                    })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.pool.route_budget",
+                self.live_route_origins
+                    .iter()
+                    .zip(&self.pool.route_budget)
+                    .map(|(&n, &b)| {
+                        if self.pool.capacity[n as usize] > 0 {
+                            b
+                        } else {
+                            0
+                        }
+                    })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.caches.node_insurer",
+                self.caches.node_insurer.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.caches.dealer",
+                self.caches.dealer.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.caches.insurers_for_groups",
+                self.caches
+                    .insurers_for_groups
+                    .into_iter()
+                    .map(|n| n as i64)
+                    .collect(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_rows(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let x = &self.scratch;
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.first_row",
+                self.scratch.first_row.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.next_row",
+                self.scratch.next_row.iter().map(|&x| x as i64).collect(),
+            ),
+            LiveValue::new(
+                "MerchantSystem.scratch.rows",
+                Written::LastUse(x.collected_at),
+                self.scratch.rows.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.board",
+                x.board
+                    .iter()
+                    .flat_map(|b| b.slots.into_iter().chain([b.next]).map(i64::from))
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_start",
+                self.scratch
+                    .stocked_start
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_count",
+                x.stocked_start
+                    .iter()
+                    .zip(&x.stocked_count)
+                    .map(|(&start, &count)| if start < 0 { 0 } else { i64::from(count) })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_cells",
+                self.scratch
+                    .stocked_cells
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.bid_linked",
+                self.scratch.bid_linked.iter().map(|&x| x as i64).collect(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_markets(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let x = &self.scratch;
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.bid_top_price",
+                vec![x.bid_top_price],
+            ),
+            field(
+                "MerchantSystem.scratch.cell_bits",
+                self.scratch.cell_bits.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.cells_before",
+                self.scratch
+                    .cells_before
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.resale_room",
+                x.resale_room
+                    .iter()
+                    .flat_map(|(&cell, &room)| [cell as i64, i64::from(room)])
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.wholesale_bids",
+                x.wholesale_bids
+                    .iter()
+                    .flat_map(|(&cell, b)| std::iter::once(cell as i64).chain(b.live_bids()))
+                    .collect(),
+            ),
+            field("MerchantSystem.scratch.trip_stats", x.trip_stats.to_vec()),
+            field(
+                "MerchantSystem.scratch.bankrupt",
+                self.scratch.bankrupt.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.insolvent",
+                self.scratch.insolvent.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.relocating_rows",
+                self.scratch
+                    .relocating_rows
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+        ]
     }
 }
 

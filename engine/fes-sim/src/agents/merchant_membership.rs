@@ -82,6 +82,22 @@ impl System for MerchantMembershipSystem {
             .spent_fees_to_associations += fees;
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "MerchantMembershipSystem.open_at",
+            Written::YearOpening,
+            self.open_at
+                .iter()
+                .flat_map(|row| {
+                    std::iter::once(row.len() as i64).chain(row.iter().copied().map(i64::from))
+                })
+                .collect(),
+        )]
+    }
 }
 
 impl MerchantMembershipSystem {

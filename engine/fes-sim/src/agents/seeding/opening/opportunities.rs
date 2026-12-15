@@ -942,3 +942,13 @@ fn live_loads(market: &mut Opportunities<'_>, origins: Option<&BTreeSet<i32>>) {
         }
     }
 }
+
+#[cfg(feature = "testing")]
+impl RoleReservations {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.used_loads.is_empty()
+            && self.shipper_cash.is_empty()
+            && self.purchases.is_empty()
+            && self.sales.is_empty()
+    }
+}

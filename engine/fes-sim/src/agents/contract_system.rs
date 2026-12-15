@@ -191,6 +191,18 @@ impl System for ContractSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let mut refused: Vec<_> = self.refused.iter().copied().collect();
+        refused.sort_unstable();
+        vec![LiveValue::new(
+            "ContractSystem.refused",
+            Written::YearOpening,
+            refused,
+        )]
+    }
 }
 
 fn mark_supply_closed(table: &mut ContractTable, row: usize, turn: i32) {

@@ -98,6 +98,17 @@ impl System for MerchantVehicleSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "MerchantVehicleSystem.ordering",
+            Written::YearOpening,
+            self.ordering.iter().map(|&x| x as i64).collect(),
+        )]
+    }
 }
 
 impl MerchantVehicleSystem {

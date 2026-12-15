@@ -171,6 +171,44 @@ impl System for InvestmentSystem {
         ctx.services.get_mut::<CreditStats>().company_raised += raised;
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "InvestmentSystem.facilities_at",
+                Written::YearOpening,
+                self.facilities_at
+                    .iter()
+                    .flat_map(|row| {
+                        std::iter::once(row.len() as i64).chain(row.iter().copied().map(i64::from))
+                    })
+                    .collect(),
+            ),
+            LiveValue::new(
+                "InvestmentSystem.groups_at",
+                Written::YearOpening,
+                self.groups_at
+                    .iter()
+                    .flat_map(|row| {
+                        std::iter::once(row.len() as i64).chain(row.iter().copied().map(i64::from))
+                    })
+                    .collect(),
+            ),
+            LiveValue::new(
+                "InvestmentSystem.groups_listed",
+                Written::YearOpening,
+                vec![self.groups_listed as i64],
+            ),
+            LiveValue::new(
+                "InvestmentSystem.rooms",
+                Written::YearOpening,
+                self.rooms.live_rooms(),
+            ),
+        ]
+    }
 }
 
 impl InvestmentSystem {

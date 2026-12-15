@@ -203,6 +203,29 @@ impl System for AssetMarketSystem {
         *ctx.services.get_mut::<BondOffers>() = offers;
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "AssetMarketSystem.value",
+                Written::EveryTurn,
+                self.value.clone(),
+            ),
+            LiveValue::new(
+                "AssetMarketSystem.lender",
+                Written::EveryTurn,
+                self.lender.iter().map(|&x| x as i64).collect(),
+            ),
+            LiveValue::new(
+                "AssetMarketSystem.idle",
+                Written::QuarterClose,
+                self.idle.clone(),
+            ),
+        ]
+    }
 }
 
 struct Run<'a> {

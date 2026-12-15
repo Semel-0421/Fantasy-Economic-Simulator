@@ -63,6 +63,17 @@ impl System for LaborMarketSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        assert!(self.wages.iter().all(Vec::is_empty), "pending wage entries");
+        vec![LiveValue::new(
+            "LaborMarketSystem.people",
+            Written::QuarterClose,
+            self.people.clone(),
+        )]
+    }
 }
 
 impl LaborMarketSystem {

@@ -125,6 +125,24 @@ impl System for CreditSystem {
         super::credit::finance_consignments(ctx);
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "CreditSystem.state_behind",
+                Written::EveryTurn,
+                self.state_behind.iter().map(|&x| x as i64).collect(),
+            ),
+            LiveValue::new(
+                "CreditSystem.rooms",
+                Written::EveryTurn,
+                self.rooms.live_rooms(),
+            ),
+        ]
+    }
 }
 
 struct Credit<'a> {

@@ -15,6 +15,15 @@ pub(crate) struct ExchangeBudget {
 }
 
 impl ExchangeBudget {
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_limits(&self) -> Vec<i64> {
+        let mut limits = vec![self.free.len() as i64];
+        limits.extend_from_slice(&self.free);
+        for (&(from, to), &amount) in &self.held {
+            limits.extend([i64::from(from), i64::from(to), amount]);
+        }
+        limits
+    }
     /// Borrow the turn's budget across a buffered job. Return it with `put_back`.
     pub(crate) fn take(world: &mut crate::WorldState) -> Self {
         let turn = world.get::<crate::SimClock>().turn;

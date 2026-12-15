@@ -388,6 +388,21 @@ pub struct CompanyRooms {
 }
 
 impl CompanyRooms {
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_rooms(&self) -> Vec<i64> {
+        // Growth reserves 64 slots. Absent groups and zero-filled slack are equivalent.
+        let mut rows: Vec<_> = self
+            .value
+            .iter()
+            .zip(&self.debt)
+            .flat_map(|(&v, &d)| [v, d])
+            .collect();
+        while rows.ends_with(&[0, 0]) {
+            rows.truncate(rows.len() - 2);
+        }
+        rows
+    }
+
     /// C# `Refresh`.
     pub fn refresh(&mut self, world: &WorldState, db: &GameDatabase) {
         let groups = world.get::<GroupTable>().count();

@@ -16,6 +16,11 @@ impl PendingIntake {
 }
 
 impl LotBook {
+    #[cfg(feature = "testing")]
+    pub(crate) fn intake_is_empty(&self) -> bool {
+        self.pending_intake.units.is_empty() && self.pending_intake.is_empty()
+    }
+
     pub fn consign_room(&self, cell: usize) -> i32 {
         let sequence_room = self.consign_sequence_room().min(i32::MAX as u64) as i32;
         let reserved = self.pending_intake.units.get(&cell).copied().unwrap_or(0);

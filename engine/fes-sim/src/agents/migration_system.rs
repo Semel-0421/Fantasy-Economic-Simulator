@@ -92,6 +92,17 @@ impl System for MigrationSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "MigrationSystem.jobs",
+            Written::YearOpening,
+            self.jobs.clone(),
+        )]
+    }
 }
 
 // Each village uses only its own region's last released quarter for every destination.

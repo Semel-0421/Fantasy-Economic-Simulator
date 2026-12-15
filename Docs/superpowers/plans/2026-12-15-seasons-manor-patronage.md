@@ -27,7 +27,7 @@
 
 ## Where the plan departs from the spec
 
-The engine differs from what the spec assumed in these places. Each is the Planner's call and waits for the user's yes.
+The engine differs from what the spec assumed in these places. Each was the Planner's call; the user approved all eleven on 2026-12-15.
 
 | # | Spec | Engine as read | What is built |
 |---|---|---|---|

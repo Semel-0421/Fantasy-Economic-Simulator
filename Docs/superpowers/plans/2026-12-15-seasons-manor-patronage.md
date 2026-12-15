@@ -54,7 +54,9 @@ The user approved D1-D11 on 2026-12-15. Those that touch stage 1 (the others are
 | D10 | G6: a row on the region's screen | — | The engine exposes views (Task 7). Web screens belong to the pixel UI plan |
 | D11 | G8: markets start as if they had run | `start.stock_weeks` seeds shelves | Only goods of R5 (grain) get the even-sale stock; other shelves start as today |
 
-Two more follow from the scope cut: every node of a region shares one calendar (C3 without the village offset), and F6 stays a guideline with no loader check (the spec keeps produce at 12, which is above the strict cap of 28 × 16 ÷ 52 = 8.6 in eras 1 and 2 and gives the 0.95 and 0.90 it states).
+Two more follow from the scope cut: every node of a region shares one calendar (C3 without the village offset), and F6 stays a guideline with no loader check (the spec keeps produce at `base_demand` 12, a city weight of 48 against a cap near 20, and leaves the decision to the acceptance run).
+
+**Weights.** A fresh good's `base_demand` applies in every grade a market sells (`database.rs::grade_demand` splits only the food and drink categories). The spec's F1, F5 and F6 were corrected for this on 2026-12-15: fish `base_demand` 4, group needs counted per market from the cells it carries.
 
 ## Review Focus
 
@@ -120,7 +122,7 @@ The decay keys and fields (`market.decay_permille`, `market.decay_cover_weeks`) 
   - `preserved_goods_are_tagged`: exactly `pickles`, `salt_fish`, `sausage`, `cheese`, `canned_food`.
   - `food_groups_are_the_specs`: greens (`produce` | `pickles`, `canned_food`), meat (`meat` | `sausage`), fish (`fish` | `salt_fish`); at era 1 `canned_food` is not loaded and the greens group has one preserved good.
   - `a_food_group_member_must_be_a_household_necessity`, `a_good_sits_in_one_group`, `a_preserved_member_needs_the_tag`: each fails with a message naming `food_groups.csv`.
-  - `fish_is_bought_by_households`: `fish` has class necessity, tag `consumer` and its grades' `base_demand` sum to 15; `salt_fish` still sums to 20; `produce` still sums to 12.
+  - `fish_is_bought_by_households`: `fish` has class necessity, tag `consumer` and `base_demand` 4 in each of its four grades (16 in a city, 8 in a village with Low and Mid); `salt_fish` still sums to 20 over its grades; `produce` still has 12 in each grade.
   - `every_continent_has_a_climate_and_a_hemisphere`; `a_continent_without_one_is_rejected` (message names `map_nodes.csv` and the key).
   - `drought_and_bumper_harvest_are_gone`: `events.csv` has neither key; `mine_collapse` and `festival` remain.
 - [ ] **Step 2: Run** `cargo test -p fes-data --test seasons_data`; all fail.
@@ -299,7 +301,7 @@ pub fn with_home_produce(share_permille: i64, home_units: i64, need_units: i64) 
 pub fn group_mul_permille(fresh_weight: i64, preserved_weight: i64, share_permille: i64) -> (i64, i64);
 ```
 - `Scratch.group_mul: Vec<i64>` per cell, raw Fx, `Fx::ONE` for a good in no group; `wish` multiplies `weekly_base` by it.
-- A base good's price ratio in a market is its grade cells' `price ÷ anchor` averaged by shelf units (the lowest grade's when the shelf is empty). A weight is the sum of `base_demand` over the grades loaded in the era; the need is the sum of the group's weights.
+- A base good's price ratio in a market is its grade cells' `price ÷ anchor` averaged by shelf units (the lowest grade's when the shelf is empty). A weight is the sum of the good's `base_demand` over the grade cells that market carries (four in a city, Low and Mid in a village); the need is the sum of the group's weights in that market.
 - `with_home_produce(share, home, need) = max(share, min(1000, home × 1000 ÷ need))`, and `share` when `need` is 0. `home` is the households' `home_grown` of the fresh good in that market; `need` is the fresh good's weekly wish in units at share 1000.
 - Cases: no preserved unit on the shelf → share 1000; no fresh cell in the market → share 0; preserved weight 0 (no preserved good loaded) → the fresh good keeps `Fx::ONE`.
 - `demand_forecast::at_anchor` and the start solver keep every multiplier at `Fx::ONE`: the start is sized from the data's weights (F5). F6 has no check in code.
@@ -387,7 +389,7 @@ Needs the formula-check branch (`claude/formula-checks-f8`) merged into the base
 - [ ] **Step 1: Write the tests.** Unit: a run of 8 passes the limit and a run of 9 fails it. `three_years_of_seasons_hold_together`, for `data/free` and `data/fullscale`, 156 turns, asserting each week: no money residual (the check of `tests/coin_conservation.rs`); no negative stock, crop or store; and at the end: `longest_sold_out` is at most 8 for every staple in every market; every seasonal farm released a harvest in each full harvest year; no seasonal farm went bankrupt in its growing weeks. Put the full-scale case in the nextest full-scale group.
 - [ ] **Step 2: Run it.** A failure is a bug to fix in the task that owns the rule (name it in that fix's commit), not a number to tune. If it cannot pass without changing a placeholder, stop and bring the Planner the week, the node and the figure.
 - [ ] **Step 3: Re-record the fixtures, then run the full suite** from `engine/` and the package gate on that final tree. List every changed expectation in the commit body.
-- [ ] **Step 4: Decisions.** Add one decision each for: the harvest calendar and the forecast; spoilage by good and the end of `market.decay`; fresh first and the three food groups (with fish at 15); grain offered until the next harvest. Each names the spec, this plan, the departures that apply and what is deferred. Update the GDD pages the decisions change.
+- [ ] **Step 4: Decisions.** Add one decision each for: the harvest calendar and the forecast; spoilage by good and the end of `market.decay`; fresh first and the three food groups (with fish at `base_demand` 4); grain offered until the next harvest. Each names the spec, this plan, the departures that apply and what is deferred. Update the GDD pages the decisions change.
 - [ ] **Step 5: Commit.** Do not push.
 
 ---
@@ -397,4 +399,5 @@ Needs the formula-check branch (`claude/formula-checks-f8`) merged into the base
 - After Task 1: the climate map by continent is shown to the user before Task 2 starts.
 - After Task 5: run F12 on the base's data and compare with the spec's F5 table.
 - After Task 6: F10 against the grain price path of a 1-year run.
+- After Task 9: the produce price over the three years is shown to the user, who decides F6 (keep produce at 12 or lower it).
 - After Task 9: the spec's section 10 is rewritten with what is now known; the deferred table above and stages 2 and 3 are offered to the user.

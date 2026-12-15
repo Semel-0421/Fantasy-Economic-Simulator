@@ -20,8 +20,10 @@ What the engine does today (`codex/plan3-impl`):
 - No season. Every facility makes the same amount every week.
 - Storage loss exists and is off (`market.decay_permille` 0, one value for all raw goods above 8 weeks of cover).
   The facility input store never spoils. Carriage and shelves have a spoilage path (`LossCause::Spoilage`).
-- Households want each food by its own weight (produce 12, pickles 16, meat 10, sausage 20, salt fish 20, fish 0)
-  and do not switch between them. Only `pickles` carries the tag `preserved`.
+- Households want each food by its own weight (`base_demand`: produce 12, pickles 16, meat 10, sausage 20, salt fish 20, fish 0)
+  and do not switch between them. A food product has that weight once (in the mid grade unless
+  `food_grade_demand` splits it); a good of another category has it in each grade a market sells: four
+  in a city, two in a village. Only `pickles` carries the tag `preserved`.
 - Households grow produce and cheese at home and consign the surplus to the market every week.
 - Drought halves crop supply in a region for 6 weeks; a bumper harvest raises it by half for 4 (`events.csv`).
 - The price reads 25% of a stock as a week's supply, so a harvest glut would crash it (note, section 3:
@@ -182,9 +184,11 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   | meat | `meat` | `sausage` |
   | fish | `fish` | `salt_fish` |
 
-  A group's need per head is the sum of its members' demand weights (greens 40, meat 30, fish 35 after
-  F5), so total food demand changes only by F5 (`canned_food` 12 is not listed in section 1). Cheese,
-  bread and porridge stay outside the groups.
+  A group's need per head is the sum of its members' demand weights as the loader gives them: a food
+  product has its `base_demand` once, a fresh good in every grade sold. In a city with all four grades
+  that is greens 64 (76 from era 3 with `canned_food` 12), meat 60 and fish 36 after F5; in a village
+  with two grades 40, 40 and 28. Total food demand changes only by F5. Cheese, bread and porridge stay
+  outside the groups.
 - F2 **[User]** Fresh comes first inside a premium. **[Proposal]** Let `r` be the fresh good's price as a
   ratio to its anchor, divided by the same ratio of the group's preserved goods on that market
   (averaged by the stock on the shelf). The fresh share of the group's need is 100% while `r` is at most
@@ -195,25 +199,33 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   what fills it (fresh and preserved averaged by quantity), as they apply to one good today. Raw fish
   gains household demand through its group.
 - F4 **[Proposal]** What a household eats from its own plot counts against the greens group first.
-- F5 **[User, from F12]** `fish` gets a demand weight of 15 and `salt_fish` keeps 20, so the fish
-  group's need is 35. Fresh fish output must then be 1.9 times today's (15 + 20 ÷ 1.2 against 20 ÷ 1.2 in
-  era 1); the start sizes fisheries from that demand. With it the fish salter can pay, before wages:
+- F5 **[User, from F12]** `fish` gets `base_demand` 4 and `salt_fish` keeps 20. A raw good that is not
+  in the food category has its `base_demand` in every grade it is sold in (section 1), so fresh fish
+  weighs 16 in a city and 8 in a village, and the fish group's need is 36 and 28. Fresh fish output must
+  then be 2.0 times today's in city terms (16 + 20 ÷ 1.2 against 20 ÷ 1.2 in era 1); the start sizes
+  fisheries from that demand. With it the fish salter can pay, before wages:
 
-  | Fresh weight (salt fish 20) | Fishery output | Era 1 coast | Era 1, 1 week inland | Era 2 coast |
-  |---|---|---|---|---|
-  | 0 (today) | 1.0 | 0.80 | 1.22 | 0.84 |
-  | 5 | 1.3 | 0.89 | 1.26 | 0.98 |
-  | 10 | 1.6 | 0.96 | 1.29 | 1.08 |
-  | **15** | **1.9** | **1.01** | **1.31** | **1.15** |
+  | `base_demand` (salt fish 20) | City weight | Fishery output | Era 1 coast | Era 1, 1 week inland | Era 2 coast | Era 1 coast, village weights |
+  |---|---|---|---|---|---|---|
+  | 0 (today) | 0 | 1.0 | 0.80 | 1.22 | 0.84 | 0.80 |
+  | 2 | 8 | 1.5 | 0.93 | 1.28 | 1.04 | 0.87 |
+  | 3 | 12 | 1.7 | 0.98 | 1.30 | 1.11 | 0.90 |
+  | **4** | **16** | **2.0** | **1.02** | **1.31** | **1.17** | **0.93** |
+  | 5 | 20 | 2.2 | 1.05 | 1.32 | 1.22 | 0.96 |
+  | 15 | 60 | 4.6 | 1.22 | — | 1.47 | 1.12 |
 
-  (times the fish anchor; 1 is break-even.) The user chose 15 on 2026-12-15, the lowest weight at which salting pays at the coast in
-  era 1; salt fish carried inland sells above that, which the check does not count. Necessity food
-  spending at base prices rises 5.9% (180 on 3,028, Plan 3 prices).
-- F6 **[Proposal, from F12]** A seasonal fresh good's weight is at most `need × season weeks ÷ 52` of its
-  group, taken for the temperate season. Plan 3's weights already fit: produce 12 of a need of 28 (eras 1
-  and 2) and 40 (eras 3 and 4) against a 16-week season leaves produce farms at 0.95, 0.90, 1.00 and 1.00
-  of today's output. No weight changes. The 0.84 to 0.60 of section 10 came from the older weights of
-  `rust-port` (produce 48 of 64).
+  (times the fish anchor; 1 is break-even.) The user's rule of 2026-12-15 is the lowest value at which
+  salting pays at the coast in era 1. It was first written as a weight of 15, read as the whole weight;
+  in the data that would be 60 in a city. The user set `base_demand` 4 the same day: the same effect as
+  was chosen (a total near 15, output about twice, break-even just passed). Salt fish carried inland
+  sells above that, which the check does not count. Necessity spending at mid-grade base prices rises
+  about 0.9% (192 on 21,656 in a city, Plan 3 prices).
+- F6 **[Proposal, from F12]** A seasonal fresh good's weight should be at most `need × season weeks ÷ 52`
+  of its group, taken for the temperate season. Plan 3's produce does not fit: `base_demand` 12 is 48 of
+  a city need of 64 (eras 1 and 2) and of 76 (eras 3 and 4), against a cap near 20, so produce farms are
+  sized 16% (era 1), 29%, 34% and 40% (era 4) above what a 16-week season can sell fresh and preserve
+  (section 10). The weights are not changed in this build: lowering them changes Plan 3's whole food
+  demand. The acceptance run (section 7) shows whether the produce price holds; the user decides then.
 
 ### 5.5 The manor and dominion
 
@@ -331,8 +343,8 @@ each read from the data and the placeholders above, each with its own section in
 - Fresh goods that spoil fast are not spread over the year by their holders; only grain is.
 - The numbers of 5.6 (thresholds, counts, rates) and the first set of five privileges.
 - Storage capacity is a setting per node level; nobody builds more yet.
-- Fresh fish adds to food demand beside salt fish 20 instead of taking from it (F5; the weight 15 is the user's).
-- Produce keeps Plan 3's weights (F6).
+- Fresh fish adds to food demand beside salt fish 20 instead of taking from it (F5; `base_demand` 4, a city total of 16, is the user's).
+- Produce keeps Plan 3's weights although its farms are 16 to 40% larger than the season can sell fresh (F6); the 3-year run decides.
 - Grain is not added to the household plot.
 
 ## 9. Left to the builder
@@ -363,8 +375,10 @@ each read from the data and the placeholders above, each with its own section in
   it. **Produce** in a 16-week season cannot be eaten fresh at today's 75% share: the year needs 0.84
   (era 1) to 0.60 (era 4) of today's produce output, so produce farms are oversized by that much.
   The check takes one market with every household at the same distance, and leaves out wages, home
-  output and the offer and storage rules. F5's table and F6's figures use the same formulas with the
-  recipe margins of `rust-port`; the tool has not been run on Plan 3's data.
+  output and the offer and storage rules. F5's table uses the same formulas with the recipe margins of
+  `rust-port`, whose food weights are those of Plan 3. A first version of F5 and F6 read the `base_demand`
+  column as a good's whole weight; the second Codex review of the plan (2026-12-15) showed the loader
+  gives a fresh good that value in every grade, and both were recomputed.
 - F15 was run the same day: with 10% decay a privilege holds at a yearly gain of 33 (threshold 300) to
   67 (600), which is 3,333 to 6,667 coins of tax, 333 to 667 jobs or 1,667 to 3,333 coins of gifts a
   year. Whether an operator reaches that is not known: the tool has no figure for a typical operator's

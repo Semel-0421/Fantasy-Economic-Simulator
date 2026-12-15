@@ -1,4 +1,5 @@
 mod capacity;
+mod decision;
 
 use super::saved::{ManifestItem, Move, Portion, Trip};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
@@ -45,6 +46,15 @@ impl Fixture {
     }
 
     fn with_fee(mode: i32, reserve: i64, fee: Fx) -> Self {
+        Self::configured(mode, reserve, fee, |_, _| {})
+    }
+
+    fn configured(
+        mode: i32,
+        reserve: i64,
+        fee: Fx,
+        configure: impl FnOnce(&mut GameDatabase, &mut MapDef),
+    ) -> Self {
         let source = FileDataSource::new(free_data_dir());
         let mut database = GameDatabase::load(&source).unwrap();
         database.config.world_prehistory_weeks = 0;
@@ -64,6 +74,7 @@ impl Fixture {
                 paved: false,
             });
         }
+        configure(&mut database, &mut map);
         let mut sim = SimulationBuilder::new(database, map, 42)
             .with_default_modules()
             .unwrap()

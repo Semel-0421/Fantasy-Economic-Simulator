@@ -36,7 +36,7 @@ Deferred from the seasons part of the spec, and why:
 
 ## Global Constraints
 
-- **Base.** Built after Plan 3, Plan 4 and the aid redesign, on their accepted commit (spec section 6). Do not start before the user names that commit.
+- **Base.** Built as a part of Plan 4 (user, 2026-12-15), not as a plan of its own after it. It still needs Plan 3 and the aid redesign on its base (spec section 6; K13), and Plan 4's builder roles apply: Claude plans and builds the core, Codex reviews and builds parallel pieces (the spike among them), Copilot checks before each commit. Its place among Plan 4's parts is set when the user names the base commit; do not start before that.
 - **Names.** Every file, function and field below was read from `codex/plan3-impl` at `aa11298` (Plan 3 step 12). Task 0 re-reads them on the base; a renamed one is replaced and named in the commit body; if the behaviour it had is gone, stop and ask the Planner.
 - Determinism: only `DetRandom` and `det_hash` keyed by the world seed. Integers only in `fes-sim`. No hash-map iteration order.
 - **Saves.** A save made with other data is refused by its data hash (`Simulation::load_with`; `tests/old_save.rs`), and this build changes the data, so no save from before it loads and no migration is written. Every new component has a key and a version, and a save made mid-season must load and continue identically.

@@ -741,7 +741,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 ### Task 11: Views and statistics
 
-> **[User 12-14]** Package A6, with Task 12 Steps 1 to 3 and 5. It also carries the view to the web (UI plan Task 1); the struct and a hand-written sample exist from the skeleton of package A2.
+> **[User 12-14]** Package A6, with Task 12 Steps 1 to 3 and 5. It also carries the view to the web (UI plan Task 1); the struct exists from the skeleton of package A2.
 
 **Goal:** Make everything the banks do visible to the player's screens, to the statistics office and to the measurement report. Done when one view carries every figure the bank screens show, its totals match the accounts, and each nation's series is the sum of its lenders.
 

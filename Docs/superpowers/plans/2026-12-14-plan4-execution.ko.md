@@ -1,6 +1,6 @@
 # 플랜 4 실행: 관문, 패키지, 갈래
 
-상태: 2026-12-14 사용자 결정("게이트를 줄이고, 쓸데없는 테스트를 잘라내고, 코딩할 때 연결되는 곳은 통합한다"). 영문 원본: `2026-12-14-plan4-execution.md`.
+상태: 2026-12-14 사용자 결정("게이트를 줄이고, 쓸데없는 테스트를 잘라내고, 코딩할 때 연결되는 곳은 통합한다"). 2026-12-16 수정(사용자): U 갈래의 화면은 스팀 UI 계획의 UI-M4 단계로 옮긴다. 엔진 뷰와 연결은 여기에 남는다. 영문 원본: `2026-12-14-plan4-execution.md`.
 
 이 파일은 플랜 4의 계획 다섯 개를 어떻게 만드는지 정한다. 작업 순서, 작업을 묶은 패키지, 관문, 장기 테스트가 여기에 있다. 이 폴더의 계획(`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`)이 다르게 말하면 이 파일을 따른다. 각 작업의 규칙, 인터페이스, 테스트 사례, 완료 기준은 3절이 이름을 든 것 말고는 그대로다. 플랜 4에 한해 1절이 에이전트 규칙 13과 16의 "엔진 변경마다"를 대신한다. 다른 에이전트 규칙은 모두 그대로다.
 
@@ -30,7 +30,7 @@
 
 같은 커밋과 트리에서 기록한 결과는 다시 돌리지 않고 재사용한다(에이전트 규칙 4절). 기준 커밋에서 돈 플랜 3의 최종 관문이 4a의 기준선 실패 목록이다. 작업 0은 전체 테스트를 다시 돌리지 않는다.
 
-**웹 관문.** UI 패키지마다 `web/`에서 `npm run lint`; `npm run typecheck`; `npm test`를 돌린다. UI 단계의 끝에는 `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`를 돌린다(단계의 브라우저 테스트는 각 패키지에서 쓰고, 실제 엔진을 상대로 여기서 처음 돌린다).
+**웹 관문.** `web/`를 바꾸는 패키지(A2, A6, B4, C4. 스키마, 타입, 견본)마다 커밋 전에 `web/`에서 `npm run lint`; `npm run typecheck`; `npm test`를 돌린다. M2와 M3에서는 지금 있는 화면으로 `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`도 돌린다. 플랜 4는 새 브라우저 테스트를 쓰지 않는다.
 
 ## 2. 장기 테스트
 
@@ -50,7 +50,8 @@
 3. **4b 작업 5의 2~5단계**(측정 보고서, 사용자 관문, 기준 기록, 문서)는 패키지 B4에서 4b와 4m을 합쳐 한 번 한다. 4b만으로는 약 1년 반 뒤에 경로를 벗어나고 조정할 값이 없다(4b 작업 5 3단계).
 4. **기준선.** 어떤 작업 0도 전체 테스트를 돌리지 않는다. 보고서 예제는 그 패키지의 다른 코드를 쓰기 전에 지금 있는 상태만으로 쓰고 한 번 돌린다. `coinage_report`는 B1의 첫 단계(A1의 트리), `metals_report`는 B2의 첫 단계다(B1의 트리. 그 계획이 나중에 더하는 열은 0이나 "없음"으로 찍는다). B4는 이 둘과 A1의 `finance_report`에 견주어 비교한다. A6의 수치는 갖고 있지 않다. 4c의 작업 0은 아무것도 돌리지 않는다. 마일스톤 M2가 병합한 트리에서 보고서 예제 셋을 한 번 돌리고, 그것이 4c의 기준선이다. 각 작업 0의 접합부 확인은 그대로 한다.
 5. **기준 기록**은 각 계획의 끝이 아니라 마일스톤 M2와 M3에서만 다시 기록한다.
-6. **UI 계획의 연결 작업.** wasm 뷰 이름, TypeScript 스키마, `web_fixtures.rs`가 쓰는 견본은 그 뷰를 만드는 엔진 패키지(A6, B4, C4)에서 한다. 4m 작업 6이 이미 그렇게 한다. UI 작업 1은 없어지고, UI 작업 6과 7은 웹 부분만 남는다.
+6. **UI 계획의 연결 작업.** wasm 뷰 이름, TypeScript 스키마, `web_fixtures.rs`가 쓰는 견본은 그 뷰를 만드는 엔진 패키지(A6, B4, C4)에서 한다. 4m 작업 6이 이미 그렇게 한다. UI 작업 1은 없어지고, UI 작업 6과 7의 웹 부분은 7번과 함께 옮긴다.
+7. **화면** **[사용자 12-16]**. UI 작업 2~5, 8과 작업 6, 7의 웹 부분(패키지 U1~U4)은 여기가 아니라 `2026-12-15-ui-masterplan.md`의 UI-M4 단계에서 만든다. 플랜 4가 끝나면 명령은 동작하고 웹이 뷰를 읽을 수 있지만, 그 화면은 아직 없다.
 
 그 밖에는 아무것도 빼지 않는다. 집중 테스트는 코드를 쓰기 전에 먼저 실패해야 한다(에이전트 규칙 15).
 
@@ -89,31 +90,30 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 | C3 **벤치** | 작업 4, 5 | 개주가 비축 주화를 옮긴다. 작업 4는 적힌 대로 나눌 수 있다. |
 | C4 | 작업 6, `credibility` 연결(UI 작업 7의 엔진 부분), 작업 7의 2·3·5단계 | A6과 같다. 작업 7의 4·6·7단계는 마일스톤 M3이다. |
 
-**U 갈래: UI 계획**
+**U 갈래: UI-M4로 옮김** **[사용자 12-16]**
 
-| 패키지 | 작업 | 시작 조건 |
+화면이 무엇을 보여 주고 무엇을 테스트해야 하는지는 계속 `2026-12-13-finance-ui.md`가 정한다. 만드는 방식(Svelte 창구, 하나뿐인 주문 경로, 초점과 키보드 규칙)은 스팀 UI 계획이 정하고, UI-M4의 기획자 지시서가 4a와 4c의 명령을 하나씩 창구에 맞춘다. 화면마다 시작할 수 있는 때는 다음과 같다.
+
+| 화면 | UI 계획의 작업 | 뷰를 내는 엔진 패키지 |
 |---|---|---|
-| U1 | 작업 2, 3, 4 | A2의 뼈대(뷰 구조체, 그 구조체로 읽히는 손으로 쓴 견본) 뒤 |
-| U2 | 작업 5, UI-4a 단계 관문 | A6 뒤 |
-| U3 | 작업 6(웹 부분), UI-4b 단계 관문 | B4 뒤 |
-| U4 | 작업 7(웹 부분), 8, UI-4c 단계 관문 | C4 뒤 |
+| 은행 창구, 예금, 대출, 펀드, 우편환, 주식, 지갑, 시장 | 작업 2~5 | A6(`privateBanks`) |
+| 화폐 카드 | 작업 6의 웹 부분 | B4(`coinage`) |
+| 주화 비축, 화폐 카드의 4c 부분 | 작업 7의 웹 부분, 작업 8 | C4(`credibility`) |
 
-작업 46개가 패키지 18개가 된다.
+작업 46개 가운데 39개를 여기서 패키지 14개로 만든다. UI 작업 7개는 UI-M4로 옮긴다(그중 둘의 엔진 부분은 B4와 C4에 남는다).
 
 ## 5. 순서와 마일스톤
 
 ```
 플랜 3의 14단계 승인
   └ A1 ─┬─ A2 ─┬─ A3 ─┬─ A5 → A6 ─┐
-        │      ├─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
-        │      └─ U1 ······ U2    │                       └ U4
+        │      └─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
         └─ B1 → B2 → B3 → B4 ─────┘
-                           └ U3
 ```
 
 - **M1** = A2 커밋. A 갈래에서 마일스톤 관문을 돌린다. 그다음 B 갈래가 이것을 병합해 받고(이력은 고쳐 쓰지 않는다), B 갈래의 통합 담당이 병합한 트리에서 패키지 관문을 돌린다.
 - **M2** = A6과 B4 완료. B 갈래를 A 갈래에 병합하고, 마일스톤 관문, 보고서 예제 셋 한 번(4c의 기준선), 기준 기록, 4a·4b·4m에 대한 기획자의 검토, 사용자 승인 후 푸시. 플랜 4c의 기준이 이 커밋이다. 두 갈래가 서로를 기다리지 않도록 결정 번호를 지금 정해 둔다. 4a는 DEC-145, 4b는 DEC-146, 4m은 DEC-147, 4c는 DEC-148이다. DEC-149와 DEC-150은 보조재 재설계의 것이다(8절).
-- **M3** = C4와 U4 완료, 보조재 작업 2 병합(8절). 마일스톤 관문, 기준 기록, 4c 검토, 푸시. 플랜 4가 끝난다.
+- **M3** = C4 완료, 보조재 작업 2 병합(8절). 마일스톤 관문, 기준 기록, 4c 검토, 푸시. 플랜 4가 끝난다.
 
 가장 긴 줄은 패키지 9개다(A1, A2, A3 또는 A4, A5, A6, C1~C4).
 
@@ -123,7 +123,7 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 
 한 파일 묶음은 한 번에 한 명만 쓴다(에이전트 규칙 8). 갈래와 동시에 만드는 패키지가 부딪히지 않게 다음을 지킨다.
 
-- **뼈대(A2의 끝).** 커밋 하나가 다음을 선언한다. 모듈 `term`, `postal`, `guarantee`, `invest`, `fund`, `shares`, `resolution`, `share_capital`. 모듈마다 아무 일도 하지 않는 호출 가능한 함수를 두고 `PrivateBankSystem`이 주간 순서대로 부른다. 작업 5~10의 `PlayerCommand` 변형 전부와 양방향 변환. 각 변형은 상태를 바꾸지 않고 타입이 있는 오류로 거절하며, 명령 견본과 웹 명령 스키마도 함께 맞춘다. 4a 파일 맵의 설정 키 전부. `ShareIssuer`, `ShareChange`, `ShareCountChanged`. 필드 넷을 가진 `BankPolicy`. 작업 11의 모든 필드와 직렬화를 갖춘 `PrivateBanksView`, `BankHere`, `BankView`, `PlayerAtBank`. 테스트가 읽어 들이는 손으로 쓴 견본 `web/tests/fixtures/privateBanks.json`(빈 목록이 없고 id가 유효하다). `web/src/sim/types.ts`의 임시 `viewSchemas.privateBanks`와 타입. 저장되는 구간이나 나중 작업이 채울 테이블은 등록하지 않는다. 빈 구간도 월드의 바이트와 키 집합을 바꾼다(`tests/build.rs`). 실제 wasm 경로, 엔진이 쓰는 견본, 최종 스키마는 A6에 남긴다. 그 뒤 A3, A4, A5, U1은 자기 파일만 채운다.
+- **뼈대(A2의 끝).** 커밋 하나가 다음을 선언한다. 모듈 `term`, `postal`, `guarantee`, `invest`, `fund`, `shares`, `resolution`, `share_capital`. 모듈마다 아무 일도 하지 않는 호출 가능한 함수를 두고 `PrivateBankSystem`이 주간 순서대로 부른다. 작업 5~10의 `PlayerCommand` 변형 전부와 양방향 변환. 각 변형은 상태를 바꾸지 않고 타입이 있는 오류로 거절하며, 명령 견본과 웹 명령 스키마도 함께 맞춘다. 4a 파일 맵의 설정 키 전부. `ShareIssuer`, `ShareChange`, `ShareCountChanged`. 필드 넷을 가진 `BankPolicy`. 작업 11의 모든 필드와 직렬화를 갖춘 `PrivateBanksView`, `BankHere`, `BankView`, `PlayerAtBank`. 손으로 쓴 웹 견본과 임시 뷰 스키마는 만들지 않는다. U1에만 필요했다. 저장되는 구간이나 나중 작업이 채울 테이블은 등록하지 않는다. 빈 구간도 월드의 바이트와 키 집합을 바꾼다(`tests/build.rs`). 실제 wasm 경로, 엔진이 쓰는 견본, 최종 스키마는 A6에 남긴다. 그 뒤 A3, A4, A5는 자기 파일만 채운다.
 - **통합 담당의 파일.** `private_banks/system.rs`, `private_banks/lender.rs`, `commands/private_bank.rs`, `commands/player_command.rs`, `stats/account.rs`와 그 저장·검증, `views.rs`, `stats/publications.rs`, 설정 필드와 기본값 파일, 두 `config.csv`, `web/src/sim/types.ts`. 동시에 만드는 구현자는 이 파일의 변경을 자기 갈래의 통합 담당에게 넘긴다.
 - **A2부터 두 갈래가 함께 바꾸는 파일**(`codex/plan3-impl`에서 읽었다. 기준 커밋에서 다시 확인한다). 같은 함수나 목록을 건드리므로 한 번에 한 명이 맡고 다른 갈래는 변경을 넘긴다. `agents/seeding.rs`(`seed_money`: 은행을 세운 뒤 주화 설정을 한 번 한다), `agents/module.rs`(등록과 시스템 목록), `agents/mod.rs`, `commands/mod.rs`, `commands/player_command.rs`, `commands/trade.rs`(구매 경로), `event_record.rs`, `stats/journal.rs`(`TransferKind`), 설정 필드와 기본값 파일과 두 `config.csv`, `views.rs`, `views/publications.rs`, `fes-wasm/src/lib.rs`(뷰 match), `web/src/sim/types.ts`, `tests/web_fixtures.rs`와 그것이 쓰는 견본, `tests/serde_roundtrip.rs`, `tests/common/mod.rs`. 같은 파일의 다른 함수라 평소대로 병합하는 것은 `agents/banks.rs`, `agents/bank_system.rs`, `agents/policy_system.rs`, `agents/ventures.rs`, `tests/systems_banks.rs`, `tests/start_money.rs`다. 앞 묶음은 M2까지 A 갈래의 통합 담당이 맡는다. GDD 문서는 M2에서 한 번 쓴다.
 - **계정 태그.** B 갈래는 더하지 않는다. 4a는 플랜 3의 14단계가 쓴 것 다음의 여섯 개를 쓰고, 4c는 C3에서 그다음 두 개를 쓴다.
@@ -135,12 +135,13 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 - 계획들은 `stats/publications.rs`라고 적었지만 `codex/plan3-impl`에서 그 파일은 `views/publications.rs`다. 각 계획의 작업 0이 경로를 바로잡는다.
 - 이 파일은 Codex가 빌드나 테스트 없이, 13단계가 커밋되지 않은 `codex/plan3-impl`(aa11298)을 상대로 검토했다. 각 작업 0의 접합부 확인이 실제 기준 커밋에서 이를 다시 한다.
 - 패키지 관문과 장기 테스트 파일이 얼마나 걸리는지.
-- 구현자 수. 세 갈래를 동시에 돌리려면 사용량이 남은 구현자가 셋 필요하다. 둘이면 U 갈래는 구현자가 빌 때까지 기다린다.
+- 구현자 수. A 갈래와 B 갈래를 동시에 돌리려면 사용량이 남은 구현자가 둘 필요하다.
+- 정하지 않은 것: UI-M1(브랜치 `codex/ui-m1`, `ba1ca20`에서 갈라짐)도 엔진을 바꾼다. 2026-12-16에 그 작업 트리의 파일 92개 중 31개를 플랜 3도 바꿨고, `simulation.rs`, `preview.rs`, `commands/trade.rs`가 들어 있다. UI-M1 계획은 플랜 3의 14단계 승인 커밋 위로 옮기기로 했다. 기획자의 제안: A1을 시작하기 전에 옮겨, 플랜 4의 기준 커밋에 둘 다 들어 있게 한다.
 - 패키지 하나의 변경 크기. A2, B2, A4가 가장 크다. 하나를 통째로 검토할 수 없으면 기획자가 작업 단위로 다시 나눈다. 작업 자체는 바뀌지 않았다.
 
 ## 8. 플랜 4 옆의 보조재 재설계
 
-`Docs/superpowers/plans/2026-12-14-aid-redesign.md`(브랜치 `claude/trusting-elgamal-48c4bc`, 이 글을 쓸 때 커밋 `acca145`)는 작업 둘, 작업당 커밋 하나인 별도 갈래다. 패키지 18개에 들지 않는다. 만드는 방법과 검증은 그 계획에 적혀 있다.
+`Docs/superpowers/plans/2026-12-14-aid-redesign.md`(브랜치 `claude/trusting-elgamal-48c4bc`, 이 글을 쓸 때 커밋 `acca145`)는 작업 둘, 작업당 커밋 하나인 별도 갈래다. 패키지 14개에 들지 않는다. 만드는 방법과 검증은 그 계획에 적혀 있다.
 
 - **보조재 작업 1**(브랜치 `claude/aid-redesign`, 기준은 플랜 3의 14단계 승인 커밋, 곧 A1의 기준). B 갈래의 통합 담당이 B2의 첫 단계인 `metals_report` 기준 기록 전에 그 커밋을 병합한다. 그래야 기준 기록과 4m 작업 0의 접합부 확인을 새 보조재가 들어간 트리에서 읽는다. **B2는 그 병합 전에 시작하지 않는다.** B1은 기다리지 않는다. 둘이 함께 바꾸는 파일은 `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, 두 `recipes.csv`, `fes-data`의 레시피 불러오기(`database.rs`)다. 그 밖에 `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs`, 설정도 바꾼다. 이 작업 뒤로 레시피는 보조재가 많아야 하나이며, 둘 이상이면 불러오지 못한다. B3에서 새로 넣는 레시피(세공사의 보물 레시피, `transmutation_e4`)는 보조재가 없거나 하나다. 4m의 `pin_production`과 보조재가 빠진 경우를 말하는 테스트는 작업 1의 보조재 종류를 기준으로 쓴다.
 - **보조재 작업 2**(기준은 M2 커밋, C 갈래 옆에서 만든다). 4c의 통합 담당이 M3 전에 그 커밋을 병합한다. 바꾸는 파일은 `agents/groups.rs`(집단 표에 성향 열. A2가 같은 표를 바꾼다), `agents/subsidies.rs`, `agents/development.rs`, `agents/production/job.rs`, `agents/production/mod.rs`, 설정이다. C1이 바꾸는 `state_excess`를 읽는다.

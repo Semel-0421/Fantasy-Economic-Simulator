@@ -1,6 +1,6 @@
 # Plan 4 Execution: Gates, Packages and Lanes
 
-Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Korean: `.ko.md`.
+Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Korean: `.ko.md`.
 
 This file governs how the five Plan 4 plans are built: the order of work, the grouping of tasks into packages, the gates and the long tests. Where a plan in this folder (`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`) says otherwise, this file holds. The rules, interfaces, test cases and done-criteria of each task are unchanged unless section 3 names them. For Plan 4 only, section 1 replaces the "after every engine change" of agent rules 13 and 16; every other agent rule stands.
 
@@ -30,7 +30,7 @@ The other tests that assert coin conservation on a trade or carriage route (`con
 
 Results recorded for the same commit and tree are reused, never re-run (agent rules, section 4). Plan 3's final gate on the base commit is 4a's baseline failure list; Task 0 does not run the suite again.
 
-**Web gate.** Per UI package, in `web/`: `npm run lint`; `npm run typecheck`; `npm test`. At the end of a UI stage: `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui` (the browser tests of the stage are written in their packages and first run here, against the real engine).
+**Web gate.** Before the commit of every package that changes `web/` (A2, A6, B4, C4: schemas, types, samples), in `web/`: `npm run lint`; `npm run typecheck`; `npm test`. At M2 and M3 also `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`, with the existing screens. Plan 4 writes no new browser test.
 
 ## 2. Long tests
 
@@ -50,7 +50,8 @@ From package C2 on, `money_long.rs` has two set-ups: the shipped one, where the 
 3. **4b Task 5 Steps 2 to 5** (measurement report, user gate, fixtures, documents) are done once, in package B4, for 4b and 4m together. 4b alone leaves the path after about a year and a half and has nothing to tune (4b Task 5 Step 3).
 4. **Baselines.** No Task 0 runs the suite. Each report example is written and run once, from existing state, before any other code of its package: `coinage_report` as B1's first step (the tree of A1), `metals_report` as B2's first step (the tree of B1; the columns its plan adds later print 0 or "not available"). B4 compares against these two and against A1's `finance_report`; it does not have A6's figures. 4c's Task 0 runs nothing: milestone M2 runs the three report examples once on the merged tree, and that run is 4c's baseline. The seam checks of every Task 0 stay.
 5. **Fixtures** are re-recorded at milestones M2 and M3 only, not at the end of each plan.
-6. **Bridge tasks of the UI plan.** The wasm view name, the TypeScript schema and the sample written by `web_fixtures.rs` are done in the engine package that builds the view (A6, B4, C4), as 4m Task 6 already does. UI Task 1 is gone; UI Tasks 6 and 7 keep only their web parts.
+6. **Bridge tasks of the UI plan.** The wasm view name, the TypeScript schema and the sample written by `web_fixtures.rs` are done in the engine package that builds the view (A6, B4, C4), as 4m Task 6 already does. UI Task 1 is gone; the web parts of UI Tasks 6 and 7 move with item 7.
+7. **The screens** **[User 12-16]**. UI Tasks 2 to 5, 8 and the web parts of 6 and 7 (packages U1 to U4) are built in stage UI-M4 of `2026-12-15-ui-masterplan.md`, not here. Plan 4 ends with commands that work and views that the web can read, without a screen for them.
 
 Nothing else is cut. A focused test starts failing before its code is written (agent rule 15).
 
@@ -89,31 +90,30 @@ A3 and A4 may be built at the same time by two builders after A2. Two tests then
 | C3 **bench** | Tasks 4, 5 | the recoinage moves the hoards; Task 4 may split as it says |
 | C4 | Task 6, the `credibility` bridge (UI Task 7, engine part), Task 7 Steps 2, 3, 5 | as A6; Task 7 Steps 4, 6, 7 are milestone M3 |
 
-**Lane U: the UI plan**
+**Lane U: moved to UI-M4** **[User 12-16]**
 
-| Package | Tasks | Starts after |
+`2026-12-13-finance-ui.md` stays the source of what the screens must show and of their tests. How they are built (Svelte counters, one order path, focus and keyboard rules) is set by the Steam UI plan, whose Planner brief for UI-M4 maps each command of 4a and 4c to a counter. What each screen can start from:
+
+| Screens | UI plan tasks | Engine package that gives the view |
 |---|---|---|
-| U1 | Tasks 2, 3, 4 | A2's skeleton (the view struct and a hand-written sample that the struct deserialises) |
-| U2 | Task 5, stage gate UI-4a | A6 |
-| U3 | Task 6 (web part), stage gate UI-4b | B4 |
-| U4 | Tasks 7 (web part), 8, stage gate UI-4c | C4 |
+| Bank counters, deposits, loans, fund, orders, shares, purse, market | Tasks 2 to 5 | A6 (`privateBanks`) |
+| Money card | Task 6, web part | B4 (`coinage`) |
+| Coin hoard, 4c's part of the money card | Task 7, web part; Task 8 | C4 (`credibility`) |
 
-46 tasks become 18 packages.
+Of the 46 tasks, 39 are built here in 14 packages; 7 UI tasks move to UI-M4 (the engine parts of two of them stay in B4 and C4).
 
 ## 5. Order and milestones
 
 ```
 Plan 3 step 14 accepted
   └ A1 ─┬─ A2 ─┬─ A3 ─┬─ A5 → A6 ─┐
-        │      ├─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
-        │      └─ U1 ······ U2    │                       └ U4
+        │      └─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
         └─ B1 → B2 → B3 → B4 ─────┘
-                           └ U3
 ```
 
 - **M1** = A2 is committed: milestone gate on lane A. Lane B then merges it in (no history is rewritten) and lane B's integrator runs the package gate on the merged tree.
 - **M2** = A6 and B4 are done: lane B is merged into lane A, milestone gate, the three report examples once (4c's baseline), fixtures, Planner's reviews of 4a, 4b and 4m, push with the user's yes. Plan 4c's base is this commit. Decision numbers are reserved now, so that neither lane waits for the other: DEC-145 for 4a, DEC-146 for 4b, DEC-147 for 4m, DEC-148 for 4c. DEC-149 and DEC-150 belong to the aid redesign (section 8).
-- **M3** = C4 and U4 are done and aid Task 2 is merged in (section 8): milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
+- **M3** = C4 is done and aid Task 2 is merged in (section 8): milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
 
 The longest chain is 9 packages (A1, A2, A3 or A4, A5, A6, C1 to C4).
 
@@ -123,7 +123,7 @@ A user gate does not hold the next package: the builder goes on while the user r
 
 One writer per file set at a time (agent rule 8). To keep lanes and parallel packages apart:
 
-- **Skeleton (end of A2).** One commit declares: the modules `term`, `postal`, `guarantee`, `invest`, `fund`, `shares`, `resolution` and `share_capital`, each with a callable function that does nothing, called from `PrivateBankSystem` in the weekly order; every `PlayerCommand` variant of Tasks 5 to 10 with its conversions both ways, each refused with a typed error and no change of state, and with them the command samples and the web command schema; all config keys of 4a's File map; `ShareIssuer`, `ShareChange`, `ShareCountChanged`; `BankPolicy` with its four fields; and `PrivateBanksView`, `BankHere`, `BankView` and `PlayerAtBank` with every field of Task 11 and their serialisation, with a hand-written sample in `web/tests/fixtures/privateBanks.json` (no empty list, valid ids) that a test deserialises, and a provisional `viewSchemas.privateBanks` and type in `web/src/sim/types.ts`. It registers no persisted section and no table that a later task fills: an empty section would change the world's bytes and key set (`tests/build.rs`). The real wasm route, the sample written by the engine and the final schema stay in A6. A3, A4, A5 and U1 then fill their own files.
+- **Skeleton (end of A2).** One commit declares: the modules `term`, `postal`, `guarantee`, `invest`, `fund`, `shares`, `resolution` and `share_capital`, each with a callable function that does nothing, called from `PrivateBankSystem` in the weekly order; every `PlayerCommand` variant of Tasks 5 to 10 with its conversions both ways, each refused with a typed error and no change of state, and with them the command samples and the web command schema; all config keys of 4a's File map; `ShareIssuer`, `ShareChange`, `ShareCountChanged`; `BankPolicy` with its four fields; and `PrivateBanksView`, `BankHere`, `BankView` and `PlayerAtBank` with every field of Task 11 and their serialisation. No hand-written web sample and no provisional view schema: only U1 needed them. It registers no persisted section and no table that a later task fills: an empty section would change the world's bytes and key set (`tests/build.rs`). The real wasm route, the sample written by the engine and the final schema stay in A6. A3, A4 and A5 then fill their own files.
 - **Integrator's files.** `private_banks/system.rs`, `private_banks/lender.rs`, `commands/private_bank.rs`, `commands/player_command.rs`, `stats/account.rs` with its save and validation, `views.rs`, `stats/publications.rs`, the config field and default files, both `config.csv`, `web/src/sim/types.ts`. A parallel builder hands a change to one of these to the integrator of its lane.
 - **Files both lanes change from A2 on** (read on `codex/plan3-impl`; re-check at the base). Same function or list, so one owner at a time and the other lane hands its change over: `agents/seeding.rs` (`seed_money`: found the banks, then set up coinage once), `agents/module.rs` (registration and the system list), `agents/mod.rs`, `commands/mod.rs`, `commands/player_command.rs`, `commands/trade.rs` (the buy path), `event_record.rs`, `stats/journal.rs` (`TransferKind`), the config field and default files and both `config.csv`, `views.rs`, `views/publications.rs`, `fes-wasm/src/lib.rs` (the view match), `web/src/sim/types.ts`, `tests/web_fixtures.rs` with the samples it writes, `tests/serde_roundtrip.rs`, `tests/common/mod.rs`. Different functions of one file, merged as usual: `agents/banks.rs`, `agents/bank_system.rs`, `agents/policy_system.rs`, `agents/ventures.rs`, `tests/systems_banks.rs`, `tests/start_money.rs`. Lane A's integrator owns the first group until M2. The GDD documents are written once, at M2.
 - **Account tags.** Lane B adds none. 4a takes the six tags after whatever Plan 3 step 14 took; 4c takes the next two at C3.
@@ -135,12 +135,13 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 - The plans name `stats/publications.rs`; on `codex/plan3-impl` the file is `views/publications.rs`. Task 0 of each plan fixes the path.
 - This file was reviewed by Codex without a build or a test run, against `codex/plan3-impl` at aa11298 with step 13 uncommitted. The seam checks of each Task 0 repeat it at the real base.
 - How long the package gate and the long files take.
-- The builders: three lanes at once need three builders with quota. With two, lane U waits for a free builder.
+- The builders: lanes A and B at once need two builders with quota.
+- Not decided: UI-M1 (branch `codex/ui-m1`, cut from `ba1ca20`) also changes the engine. On 2026-12-16, 31 of the 92 files in its working tree were also changed by Plan 3, among them `simulation.rs`, `preview.rs` and `commands/trade.rs`; its plan rebases onto the accepted commit of Plan 3 step 14. Planner's proposal: do that rebase before A1 starts, so that Plan 4's base holds both.
 - The size of a package's change. A2, B2 and A4 are the largest; if one cannot be reviewed as a whole, the Planner cuts it back along its tasks, which are unchanged.
 
 ## 8. The aid redesign beside Plan 4
 
-`Docs/superpowers/plans/2026-12-14-aid-redesign.md` (branch `claude/trusting-elgamal-48c4bc`, commit `acca145` when this was written) is a lane of its own with two tasks, one commit each. It is not one of the 18 packages; its own plan says how it is built and verified.
+`Docs/superpowers/plans/2026-12-14-aid-redesign.md` (branch `claude/trusting-elgamal-48c4bc`, commit `acca145` when this was written) is a lane of its own with two tasks, one commit each. It is not one of the 14 packages; its own plan says how it is built and verified.
 
 - **Aid Task 1** (branch `claude/aid-redesign`, from the accepted commit of Plan 3 step 14, the base of A1). Lane B's integrator merges its commit in before B2's first step, the `metals_report` baseline, so the baseline and the seam checks of 4m Task 0 are read on a tree that has the new aids. **B2 does not start before that merge**; B1 does not wait. Files both change: `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, both `recipes.csv`, the recipe loading in `fes-data` (`database.rs`). It also changes `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs` and config. After it, a recipe has one aid at most or does not load: the recipes B3 adds (the smiths' treasure recipes, `transmutation_e4`) have none or one. 4m's `pin_production` and the tests that speak of a missing aid are written against the aid kinds of Task 1.
 - **Aid Task 2** (from the commit of M2, built beside lane C). 4c's integrator merges its commit in before M3. Files it changes: `agents/groups.rs` (a habit column on the group table; A2 changes the same table), `agents/subsidies.rs`, `agents/development.rs`, `agents/production/job.rs`, `agents/production/mod.rs`, config. It reads `state_excess`, which C1 changes.

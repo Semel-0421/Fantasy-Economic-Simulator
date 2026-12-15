@@ -105,7 +105,7 @@ Of the 46 tasks, 39 are built here in 14 packages; 7 UI tasks move to UI-M4 (the
 ## 5. Order and milestones
 
 ```
-Plan 3 step 14 accepted
+Plan 3 step 14 accepted → UI-M1 moved onto it
   └ A1 ─┬─ A2 ─┬─ A3 ─┬─ A5 → A6 ─┐
         │      └─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
         └─ B1 → B2 → B3 → B4 ─────┘
@@ -136,14 +136,14 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 - This file was reviewed by Codex without a build or a test run, against `codex/plan3-impl` at aa11298 with step 13 uncommitted. The seam checks of each Task 0 repeat it at the real base.
 - How long the package gate and the long files take.
 - The builders: lanes A and B at once need two builders with quota.
-- Not decided: UI-M1 (branch `codex/ui-m1`, cut from `ba1ca20`) also changes the engine. On 2026-12-16, 31 of the 92 files in its working tree were also changed by Plan 3, among them `simulation.rs`, `preview.rs` and `commands/trade.rs`; its plan rebases onto the accepted commit of Plan 3 step 14. Planner's proposal: do that rebase before A1 starts, so that Plan 4's base holds both.
+- **[User 12-16]** UI-M1 moves first: `codex/ui-m1` goes onto Plan 3 step 14 (`7107e64`) as `2026-12-16-ui-m1-rebase.md` describes, and A1 starts from the accepted commit of that move. UI-M1 changes engine files that Plan 3 and Plan 4 also change, so Plan 4's base holds both.
 - The size of a package's change. A2, B2 and A4 are the largest; if one cannot be reviewed as a whole, the Planner cuts it back along its tasks, which are unchanged.
 
 ## 8. The aid redesign beside Plan 4
 
 `Docs/superpowers/plans/2026-12-14-aid-redesign.md` (branch `claude/trusting-elgamal-48c4bc`, commit `acca145` when this was written) is a lane of its own with two tasks, one commit each. It is not one of the 14 packages; its own plan says how it is built and verified.
 
-- **Aid Task 1** (branch `claude/aid-redesign`, from the accepted commit of Plan 3 step 14, the base of A1). Lane B's integrator merges its commit in before B2's first step, the `metals_report` baseline, so the baseline and the seam checks of 4m Task 0 are read on a tree that has the new aids. **B2 does not start before that merge**; B1 does not wait. Files both change: `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, both `recipes.csv`, the recipe loading in `fes-data` (`database.rs`). It also changes `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs` and config. After it, a recipe has one aid at most or does not load: the recipes B3 adds (the smiths' treasure recipes, `transmutation_e4`) have none or one. 4m's `pin_production` and the tests that speak of a missing aid are written against the aid kinds of Task 1.
+- **Aid Task 1** (branch `claude/aid-redesign`, from the base of A1, the accepted commit of the UI-M1 move). Lane B's integrator merges its commit in before B2's first step, the `metals_report` baseline, so the baseline and the seam checks of 4m Task 0 are read on a tree that has the new aids. **B2 does not start before that merge**; B1 does not wait. Files both change: `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, both `recipes.csv`, the recipe loading in `fes-data` (`database.rs`). It also changes `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs` and config. After it, a recipe has one aid at most or does not load: the recipes B3 adds (the smiths' treasure recipes, `transmutation_e4`) have none or one. 4m's `pin_production` and the tests that speak of a missing aid are written against the aid kinds of Task 1.
 - **Aid Task 2** (from the commit of M2, built beside lane C). 4c's integrator merges its commit in before M3. Files it changes: `agents/groups.rs` (a habit column on the group table; A2 changes the same table), `agents/subsidies.rs`, `agents/development.rs`, `agents/production/job.rs`, `agents/production/mod.rs`, config. It reads `state_excess`, which C1 changes.
 - **Decision numbers.** DEC-149 (Task 1) and DEC-150 (Task 2).
 - **Integrator's files it touches.** Both `config.csv`, the config field and default files, `tests/serde_roundtrip.rs`, `tests/build.rs`. Its commit bodies list the byte-pinned expectations they changed; the integrator regenerates them on the merged tree, as in section 6.

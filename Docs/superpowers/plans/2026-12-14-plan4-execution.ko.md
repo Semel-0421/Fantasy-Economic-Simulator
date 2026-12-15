@@ -105,7 +105,7 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 ## 5. 순서와 마일스톤
 
 ```
-플랜 3의 14단계 승인
+플랜 3의 14단계 승인 → UI-M1을 그 위로 옮김
   └ A1 ─┬─ A2 ─┬─ A3 ─┬─ A5 → A6 ─┐
         │      └─ A4 ─┘           ├─ M2 ─ C1 → C2 → C3 → C4 ─ M3
         └─ B1 → B2 → B3 → B4 ─────┘
@@ -136,14 +136,14 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 - 이 파일은 Codex가 빌드나 테스트 없이, 13단계가 커밋되지 않은 `codex/plan3-impl`(aa11298)을 상대로 검토했다. 각 작업 0의 접합부 확인이 실제 기준 커밋에서 이를 다시 한다.
 - 패키지 관문과 장기 테스트 파일이 얼마나 걸리는지.
 - 구현자 수. A 갈래와 B 갈래를 동시에 돌리려면 사용량이 남은 구현자가 둘 필요하다.
-- 정하지 않은 것: UI-M1(브랜치 `codex/ui-m1`, `ba1ca20`에서 갈라짐)도 엔진을 바꾼다. 2026-12-16에 그 작업 트리의 파일 92개 중 31개를 플랜 3도 바꿨고, `simulation.rs`, `preview.rs`, `commands/trade.rs`가 들어 있다. UI-M1 계획은 플랜 3의 14단계 승인 커밋 위로 옮기기로 했다. 기획자의 제안: A1을 시작하기 전에 옮겨, 플랜 4의 기준 커밋에 둘 다 들어 있게 한다.
+- **[사용자 12-16]** UI-M1을 먼저 옮긴다. `codex/ui-m1`을 `2026-12-16-ui-m1-rebase.ko.md`대로 플랜 3의 14단계(`7107e64`) 위로 옮기고, A1은 그 승인 커밋에서 시작한다. UI-M1은 플랜 3과 플랜 4가 함께 바꾸는 엔진 파일을 고치므로, 플랜 4의 기준 커밋에 둘 다 들어 있게 한다.
 - 패키지 하나의 변경 크기. A2, B2, A4가 가장 크다. 하나를 통째로 검토할 수 없으면 기획자가 작업 단위로 다시 나눈다. 작업 자체는 바뀌지 않았다.
 
 ## 8. 플랜 4 옆의 보조재 재설계
 
 `Docs/superpowers/plans/2026-12-14-aid-redesign.md`(브랜치 `claude/trusting-elgamal-48c4bc`, 이 글을 쓸 때 커밋 `acca145`)는 작업 둘, 작업당 커밋 하나인 별도 갈래다. 패키지 14개에 들지 않는다. 만드는 방법과 검증은 그 계획에 적혀 있다.
 
-- **보조재 작업 1**(브랜치 `claude/aid-redesign`, 기준은 플랜 3의 14단계 승인 커밋, 곧 A1의 기준). B 갈래의 통합 담당이 B2의 첫 단계인 `metals_report` 기준 기록 전에 그 커밋을 병합한다. 그래야 기준 기록과 4m 작업 0의 접합부 확인을 새 보조재가 들어간 트리에서 읽는다. **B2는 그 병합 전에 시작하지 않는다.** B1은 기다리지 않는다. 둘이 함께 바꾸는 파일은 `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, 두 `recipes.csv`, `fes-data`의 레시피 불러오기(`database.rs`)다. 그 밖에 `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs`, 설정도 바꾼다. 이 작업 뒤로 레시피는 보조재가 많아야 하나이며, 둘 이상이면 불러오지 못한다. B3에서 새로 넣는 레시피(세공사의 보물 레시피, `transmutation_e4`)는 보조재가 없거나 하나다. 4m의 `pin_production`과 보조재가 빠진 경우를 말하는 테스트는 작업 1의 보조재 종류를 기준으로 쓴다.
+- **보조재 작업 1**(브랜치 `claude/aid-redesign`, 기준은 A1의 기준, 곧 UI-M1을 옮긴 승인 커밋). B 갈래의 통합 담당이 B2의 첫 단계인 `metals_report` 기준 기록 전에 그 커밋을 병합한다. 그래야 기준 기록과 4m 작업 0의 접합부 확인을 새 보조재가 들어간 트리에서 읽는다. **B2는 그 병합 전에 시작하지 않는다.** B1은 기다리지 않는다. 둘이 함께 바꾸는 파일은 `agents/production/job.rs`, `agents/production/job/output.rs`, `agents/production/lines.rs`, 두 `recipes.csv`, `fes-data`의 레시피 불러오기(`database.rs`)다. 그 밖에 `agents/input_store.rs`, `agents/production/mod.rs`, `fes-data/src/defs.rs`, 설정도 바꾼다. 이 작업 뒤로 레시피는 보조재가 많아야 하나이며, 둘 이상이면 불러오지 못한다. B3에서 새로 넣는 레시피(세공사의 보물 레시피, `transmutation_e4`)는 보조재가 없거나 하나다. 4m의 `pin_production`과 보조재가 빠진 경우를 말하는 테스트는 작업 1의 보조재 종류를 기준으로 쓴다.
 - **보조재 작업 2**(기준은 M2 커밋, C 갈래 옆에서 만든다). 4c의 통합 담당이 M3 전에 그 커밋을 병합한다. 바꾸는 파일은 `agents/groups.rs`(집단 표에 성향 열. A2가 같은 표를 바꾼다), `agents/subsidies.rs`, `agents/development.rs`, `agents/production/job.rs`, `agents/production/mod.rs`, 설정이다. C1이 바꾸는 `state_excess`를 읽는다.
 - **결정 번호.** DEC-149(작업 1)와 DEC-150(작업 2).
 - **건드리는 통합 담당의 파일.** 두 `config.csv`, 설정 필드와 기본값 파일, `tests/serde_roundtrip.rs`, `tests/build.rs`. 바꾼 바이트 고정 기대값은 보조재 커밋 본문에 적혀 있고, 6절대로 통합 담당이 병합한 트리에서 다시 만든다.

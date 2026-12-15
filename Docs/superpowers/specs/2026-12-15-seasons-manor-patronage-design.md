@@ -212,7 +212,7 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   | 3 | 12 | 1.7 | 0.98 | 1.30 | 1.11 | 0.92 |
   | **4** | **16** | **2.0** | **1.02** | **1.31** | **1.17** | **0.95** |
   | 5 | 20 | 2.2 | 1.05 | 1.32 | 1.22 | 0.98 |
-  | 15 | 60 | 4.6 | 1.22 | — | 1.47 | 1.14 |
+  | 15 | 60 | 4.6 | 1.22 | 1.38 | 1.47 | 1.14 |
 
   (times the fish anchor; 1 is break-even.) The user's rule of 2026-12-15 is the lowest value at which
   salting pays at the coast in era 1. It was first written as a weight of 15, read as the whole weight;
@@ -222,8 +222,8 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   about 0.9% (192 on 21,656 in a city, Plan 3 prices).
 - F6 **[Proposal, from F12]** A seasonal fresh good's weight should be at most `need × season weeks ÷ 52`
   of its group, taken for the temperate season. Plan 3's produce does not fit: `base_demand` 12 is 48 of
-  a city need of 64 (eras 1 and 2) and of 76 (eras 3 and 4), against a cap near 20, so produce farms are
-  sized 16% (era 1), 29%, 34% and 40% (era 4) above what a 16-week season can sell fresh and preserve
+  a city need of 64 (eras 1 and 2) and of 76 (eras 3 and 4), against a cap near 20, so 16% (era 1), 29%, 34% and 40% (era 4) of the produce farms' output
+  is more than a 16-week season can sell fresh and preserve
   (section 10). The weights are not changed in this build: lowering them changes Plan 3's whole food
   demand. The acceptance run (section 7) shows whether the produce price holds; the user decides then.
 
@@ -344,7 +344,7 @@ each read from the data and the placeholders above, each with its own section in
 - The numbers of 5.6 (thresholds, counts, rates) and the first set of five privileges.
 - Storage capacity is a setting per node level; nobody builds more yet.
 - Fresh fish adds to food demand beside salt fish 20 instead of taking from it (F5; `base_demand` 4, a city total of 16, is the user's).
-- Produce keeps Plan 3's weights although its farms are 16 to 40% larger than the season can sell fresh (F6); the 3-year run decides.
+- Produce keeps Plan 3's weights although 16 to 40% of its farms' output is more than the season can sell (F6); the 3-year run decides.
 - Grain is not added to the household plot.
 
 ## 9. Left to the builder

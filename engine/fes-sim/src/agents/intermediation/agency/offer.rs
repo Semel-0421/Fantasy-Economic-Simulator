@@ -7,6 +7,7 @@ use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::dispatch::{
     agency_leg_room, holder_node, screen_agency_leg, sign_agency_leg, DetailedOrder,
 };
+use crate::agents::intermediation::carriage::CarriageQuoteInputs;
 use crate::agents::intermediation::carriage::{
     agency_leg_economics, approved_terms, company_rate, facility_market_holder, licensed_for_load,
     AgencyLegEconomics, CarriageLoad, CarriageMode,
@@ -78,20 +79,27 @@ impl AgencyQuote {
     /// Accept exactly the quoted terms after checking current stock, demand,
     /// price, licences, capacity and agent cash. Returns the agency contract ID.
     pub fn accept(self, ctx: &mut SimContext) -> Result<i32, SimError> {
-        self.accept_order(ctx, None)
+        self.accept_order(ctx, None, None)
     }
 
     pub(crate) fn accept_market_fill(
         self,
         ctx: &mut SimContext,
         fill: LotFill,
+        inputs: Option<&CarriageQuoteInputs>,
     ) -> Result<i32, SimError> {
-        self.accept_order(ctx, Some(fill))
+        self.accept_order(ctx, Some(fill), inputs)
     }
 
-    fn accept_order(self, ctx: &mut SimContext, fill: Option<LotFill>) -> Result<i32, SimError> {
+    fn accept_order(
+        self,
+        ctx: &mut SimContext,
+        fill: Option<LotFill>,
+        inputs: Option<&CarriageQuoteInputs>,
+    ) -> Result<i32, SimError> {
         if self.issued != ctx.turn()
-            || quote_agency(ctx, self.load, self.agent_row).as_ref() != Some(&self)
+            || quote_agency_with_inputs(ctx, self.load, self.agent_row, inputs, None).as_ref()
+                != Some(&self)
         {
             return Err(SimError::Invalid(
                 "The agency offer is no longer feasible.".into(),
@@ -122,16 +130,18 @@ impl AgencyQuote {
 /// Choose a reachable licensed market for the named trading-company row.
 /// A quote does not post money, move stock or reserve capacity.
 pub fn quote_agency(ctx: &SimContext, load: AgencyLoad, agent_row: i32) -> Option<AgencyQuote> {
-    let run = Negotiation::new(ctx, load, agent_row)?;
-    let markets = ctx.world.get::<MarketStore>();
-    let roads = ctx.services.get::<RoadDistances>();
-    let candidates = (0..markets.market_count() as i32).filter(|&destination| {
-        destination != load.origin
-            && roads
-                .turns(load.origin, destination)
-                .is_some_and(|travel| (1..run.weeks).contains(&travel))
-    });
-    candidates
+    quote_agency_with_inputs(ctx, load, agent_row, None, None)
+}
+
+pub(crate) fn quote_agency_with_inputs(
+    ctx: &SimContext,
+    load: AgencyLoad,
+    agent_row: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+    retail: Option<&FacilityRetailQuotes>,
+) -> Option<AgencyQuote> {
+    let run = Negotiation::new(ctx, load, agent_row, inputs, retail)?;
+    run.destinations()
         .filter_map(|destination| run.at_market(destination))
         .max_by_key(|offer| {
             (
@@ -142,8 +152,26 @@ pub fn quote_agency(ctx: &SimContext, load: AgencyLoad, agent_row: i32) -> Optio
         })
 }
 
+#[cfg(test)]
+pub(crate) fn agency_candidate_quotes(
+    ctx: &SimContext,
+    load: AgencyLoad,
+    agent_row: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+    retail: Option<&FacilityRetailQuotes>,
+) -> Vec<(i32, Option<AgencyQuote>)> {
+    let Some(run) = Negotiation::new(ctx, load, agent_row, inputs, retail) else {
+        return Vec::new();
+    };
+    run.destinations()
+        .map(|destination| (destination, run.at_market(destination)))
+        .collect()
+}
+
 struct Negotiation<'a> {
     ctx: &'a SimContext,
+    inputs: Option<&'a CarriageQuoteInputs>,
+    retail: Option<&'a FacilityRetailQuotes>,
     load: AgencyLoad,
     agent_row: i32,
     agent: Account,
@@ -167,11 +195,28 @@ struct AgencyCounter {
 }
 
 impl<'a> Negotiation<'a> {
+    fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
+        let markets = self.ctx.world.get::<MarketStore>();
+        let roads = self.ctx.services.get::<RoadDistances>();
+        (0..markets.market_count() as i32).filter(move |&destination| {
+            destination != self.load.origin
+                && roads
+                    .turns(self.load.origin, destination)
+                    .is_some_and(|travel| (1..self.weeks).contains(&travel))
+        })
+    }
+
     fn sells_facility_shelf(&self) -> bool {
         self.load.source_holder == facility_market_holder(self.load.origin)
     }
 
-    fn new(ctx: &'a SimContext, load: AgencyLoad, agent_row: i32) -> Option<Self> {
+    fn new(
+        ctx: &'a SimContext,
+        load: AgencyLoad,
+        agent_row: i32,
+        inputs: Option<&'a CarriageQuoteInputs>,
+        retail: Option<&'a FacilityRetailQuotes>,
+    ) -> Option<Self> {
         let nodes = ctx.services.get::<NodeTable>();
         let contracts = ctx.world.get::<ContractTable>();
         let agents = ctx.world.get::<AgentTable>();
@@ -232,10 +277,15 @@ impl<'a> Negotiation<'a> {
             .collect();
         Some(Self {
             ctx,
+            inputs,
+            retail,
             load,
             agent_row,
             agent,
-            origin: MarketTerms::at(ctx, load.origin, load.good),
+            origin: retail.map_or_else(
+                || MarketTerms::at(ctx, load.origin, load.good),
+                |retail| retail.terms(ctx, load.origin, load.good),
+            ),
             end,
             weeks,
             penalty: config.agency_penalty_permille,
@@ -249,7 +299,10 @@ impl<'a> Negotiation<'a> {
     }
 
     fn at_market(&self, destination: i32) -> Option<AgencyQuote> {
-        let market = MarketTerms::at(self.ctx, destination, self.load.good)?;
+        let market = self.retail.map_or_else(
+            || MarketTerms::at(self.ctx, destination, self.load.good),
+            |retail| retail.terms(self.ctx, destination, self.load.good),
+        )?;
         let mut load = CarriageLoad {
             shipper: self.agent,
             source_holder: self.load.source_holder,
@@ -338,7 +391,7 @@ impl<'a> Negotiation<'a> {
         };
         order.units = order
             .units
-            .min(agency_leg_room(ctx, &order, mode.aggregate()));
+            .min(agency_leg_room(ctx, &order, mode.aggregate(), self.inputs));
         load.units = order.units;
         let (deadline, currency) = screen_agency_leg(
             ctx,
@@ -346,6 +399,7 @@ impl<'a> Negotiation<'a> {
             mode.aggregate(),
             self.load.consignor,
             own_vehicle,
+            self.inputs,
         )
         .ok()?;
         let eta = deadline
@@ -361,6 +415,7 @@ impl<'a> Negotiation<'a> {
             *load,
             (deadline, currency),
             own_vehicle,
+            self.inputs,
         )?;
         screen_agency_leg(
             ctx,
@@ -368,6 +423,7 @@ impl<'a> Negotiation<'a> {
             mode.aggregate(),
             self.load.consignor,
             own_vehicle,
+            self.inputs,
         )
         .ok()?;
         let AgencyCounter {
@@ -709,6 +765,14 @@ pub(crate) struct FacilityRetailQuotes {
 type ShelfPrefix = Vec<(u64, i64)>;
 
 impl FacilityRetailQuotes {
+    fn terms(&self, ctx: &SimContext, market: i32, good: i32) -> Option<MarketTerms> {
+        *self
+            .markets
+            .borrow_mut()
+            .entry((market, good))
+            .or_insert_with(|| MarketTerms::at(ctx, market, good))
+    }
+
     /// Stand-alone facility proceeds through the next quarter opening.
     pub(crate) fn proceeds(
         &self,
@@ -718,13 +782,28 @@ impl FacilityRetailQuotes {
         units: i32,
         delivery: RetailDelivery,
     ) -> ExpectedProfit {
+        self.proceeds_before(
+            ctx,
+            source_cell,
+            lot,
+            units,
+            delivery,
+            crate::clock::WEEKS_PER_QUARTER,
+        )
+    }
+
+    pub(crate) fn proceeds_before(
+        &self,
+        ctx: &SimContext,
+        source_cell: usize,
+        lot: LotFill,
+        units: i32,
+        delivery: RetailDelivery,
+        weeks: i32,
+    ) -> ExpectedProfit {
         let markets = ctx.world.get::<MarketStore>();
         let good = markets.cell_good[source_cell];
-        let terms = *self
-            .markets
-            .borrow_mut()
-            .entry((delivery.market, good))
-            .or_insert_with(|| MarketTerms::at(ctx, delivery.market, good));
+        let terms = self.terms(ctx, delivery.market, good);
         let Some(mut market) = terms else {
             return ExpectedProfit::ZERO;
         };
@@ -734,7 +813,6 @@ impl FacilityRetailQuotes {
         if markets.try_find_cell(delivery.market as usize, good) == Some(source_cell) {
             market.retail.queue.ahead = self.ahead(ctx, source_cell, lot.sequence, &market);
         }
-        let weeks = crate::clock::WEEKS_PER_QUARTER;
         let sales = market.sales(
             delivery.weeks.min(weeks),
             weeks,

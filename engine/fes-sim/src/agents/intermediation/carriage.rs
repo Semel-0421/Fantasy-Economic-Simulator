@@ -15,8 +15,10 @@ pub(crate) mod market_load;
 mod quote;
 pub mod settlement;
 pub mod utilisation;
+#[cfg(test)]
+pub(crate) use facility_direct::direct_facility_room;
 pub(crate) use facility_direct::{
-    direct_facility_room, dispatch_facility_direct, facility_vehicle_room,
+    direct_facility_room_with_inputs, dispatch_facility_direct, facility_vehicle_room,
 };
 pub use quote::*;
 

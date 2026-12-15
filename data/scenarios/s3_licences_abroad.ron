@@ -3,8 +3,9 @@
 // tree, so the voyage is overland from the home city up through k0n0 and the continent's hub k0
 // down to a town of the neighbouring nation k0n1; licences are sold at every town in this scenario
 // (licences_anywhere). The licensed good is {solith_jewellery}, the catalogue's intended one.
-// After 20 weeks of full-scale prehistory and 36 warm-up weeks, k0n0r0c0 has 12 units of Mid-grade
-// jewellery for the opening load. The week-12 shortage starts while the player is on the road.
+// After 20 weeks of full-scale prehistory and 36 warm-up weeks, three existing Mid-grade units
+// from facility 285 supplement the nine units on the starting shelf in k0n0r0c0. The week-12
+// shortage starts while the player is on the road.
 // The foreign wholesaler bids on the stock its own and neighbouring households can afford.
 
 (
@@ -16,6 +17,7 @@
     start_coins: 30000,
     weeks: 30,
     warmup_weeks: 36,
+    starting_stock: (facility: 285, source_node: "k0n0r1c0", good: "solith_jewellery", units: 3),
     licences_anywhere: true,
     licensed: [(good: "solith_jewellery", nation: "k0n1")],
     objectives: [

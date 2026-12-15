@@ -6,7 +6,7 @@ use crate::context::{Services, SimContext};
 use crate::economy::markets::{dealer_offer, WholesaleBids};
 use crate::economy::settlement::settle_funded_purchase;
 use crate::economy::{CurrencyState, MarketStore};
-use crate::scenario::rules::{opening_bid, release_opening, OpeningBid};
+use crate::scenario::rules::{opening_bid, release_opening, OpeningBid, OpeningReserve};
 use crate::schedule::TierSchedule;
 use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
@@ -228,7 +228,9 @@ impl SellGoods {
             });
             return;
         }
-        release_opening(ctx);
+        if matches!(ctx.world.opening_reserve, Some(OpeningReserve::Bid(_))) {
+            release_opening(ctx);
+        }
         for bid in bids {
             let seller = Account::Player(bid.continent);
             bid.deliver(ctx, market, cell, local, self.good);

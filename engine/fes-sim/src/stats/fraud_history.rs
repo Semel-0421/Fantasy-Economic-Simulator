@@ -23,14 +23,13 @@ mod tests {
     use crate::agents::{BondTable, GroupTable};
     use crate::stats::{
         fraud::{FraudDetected, FraudMethod},
-        journal_tests::fixture,
+        journal_tests::{fixture, seeded_fixture},
         Account, Accrual, TransferKind,
     };
     use crate::{SimClock, Simulation};
     use std::sync::Arc;
 
-    fn pending_order(enabled: bool) -> (Simulation, usize) {
-        let mut sim = fixture();
+    fn pending_order(mut sim: Simulation, enabled: bool) -> (Simulation, usize) {
         let ctx = sim.context_mut();
         let config = &mut Arc::make_mut(&mut ctx.services.database).config;
         config.statistics_fraud_enabled = enabled;
@@ -64,7 +63,7 @@ mod tests {
     #[test]
     fn fraud_close_respects_public_eligibility_and_disabled_switch() {
         for enabled in [true, false] {
-            let (mut sim, g) = pending_order(enabled);
+            let (mut sim, g) = pending_order(fixture(), enabled);
             if !enabled {
                 listed(&mut sim, g);
             }
@@ -88,7 +87,7 @@ mod tests {
                 super::force_discovery(&mut ctx.world, &mut ctx.events, self.0);
             }
         }
-        let (mut sim, g) = pending_order(true);
+        let (mut sim, g) = pending_order(fixture(), true);
         listed(&mut sim, g);
         close(&mut sim, 12);
         let before = sim.save();
@@ -105,7 +104,7 @@ mod tests {
 
     #[test]
     fn fraud_public_filing_survives_reload_and_audit_corrects_during_embargo() {
-        let (mut sim, g) = pending_order(true);
+        let (mut sim, g) = pending_order(seeded_fixture(), true);
         listed(&mut sim, g);
         close(&mut sim, 12);
         let history = &sim.world().group_statements;

@@ -7,7 +7,7 @@ use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};
 use fes_sim::agents::{
-    AgentTable, FacilityTable, GroupTable, GuildMembershipTable, MerchantGenetics,
+    AgentTable, ContractTable, FacilityTable, GroupTable, GuildMembershipTable, MerchantGenetics,
 };
 use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::NodeTable;
@@ -227,6 +227,8 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
         .remove_system("agents.shorts")
         .build()
         .expect("build");
+    let opening = &sim.world().get::<ContractTable>().intermediation;
+    assert!(opening.opening_utilisation.is_empty());
     let before = sim.world().sections();
     let report = sim.step().expect("step");
     assert_eq!(report.turn, 0);

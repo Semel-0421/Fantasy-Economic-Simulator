@@ -1,5 +1,5 @@
 use super::{
-    tests::{at, fixture, group, reload},
+    tests::{at, fixture, group, reload, seeded_fixture},
     *,
 };
 #[path = "estate_tests.rs"]
@@ -259,8 +259,10 @@ fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal
 #[test]
 fn v50_return_offsets_the_original_creditor_and_sweeps_residual_cash() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
+        // Only the company whose exit is requested participates in this opening.
+        ctx.world.get_mut::<AgentTable>().mode[1..].fill(0);
         at(ctx, 26);
         let (debtor, home) = company(ctx, 30);
         let owner = group(ctx, home, 0);
@@ -486,7 +488,7 @@ fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
             (Formation::SelfBuyout { working_cash: 40 }, 65),
             (Formation::OwnerSpinOff, 105),
         ] {
-            let mut sim = fixture(mode);
+            let mut sim = seeded_fixture(mode);
             let ctx = sim.context_mut();
             at(ctx, 26);
             let home = ctx.world.get::<AgentTable>().home[0];

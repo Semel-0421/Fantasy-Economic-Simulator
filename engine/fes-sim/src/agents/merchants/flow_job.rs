@@ -87,6 +87,7 @@ struct Settlement<'a> {
     turn: i32,
     household_core: Option<&'a [i32]>,
     in_company_tax: &'a dyn Fn(Account, i32) -> bool,
+    may_buy: &'a dyn Fn(usize) -> bool,
     losses: Vec<FlowLoss>,
 }
 
@@ -289,7 +290,14 @@ impl FlowJob<'_> {
         household_core: Option<&[i32]>,
         owners: OwnedFlow<'_>,
     ) {
-        self.execute_with_losses(journal, turn, household_core, &|_, _| false, owners);
+        self.execute_with_losses(
+            journal,
+            turn,
+            household_core,
+            &|_, _| false,
+            &|_| true,
+            owners,
+        );
     }
 
     pub(super) fn execute_with_losses(
@@ -298,6 +306,7 @@ impl FlowJob<'_> {
         turn: i32,
         household_core: Option<&[i32]>,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
+        may_buy: &dyn Fn(usize) -> bool,
         owners: OwnedFlow<'_>,
     ) -> Vec<FlowLoss> {
         let mut ledger = Settlement {
@@ -306,6 +315,7 @@ impl FlowJob<'_> {
             turn,
             household_core,
             in_company_tax,
+            may_buy,
             losses: Vec::new(),
         };
         for n in 0..self.detail.len() {
@@ -479,7 +489,9 @@ impl FlowJob<'_> {
         let wage_for = |units| wage_per_unit.mul_int(units).max(0);
         for i in 0..owners.carriers[n].len() {
             let (carrier, room) = owners.carriers[n][i];
-            if self.continent[u(owners.merchant_home[carrier])] != self.continent[n] {
+            if !(ledger.may_buy)(carrier)
+                || self.continent[u(owners.merchant_home[carrier])] != self.continent[n]
+            {
                 continue;
             }
             let buyer = Account::Merchant(carrier as i32);

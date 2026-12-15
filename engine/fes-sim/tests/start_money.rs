@@ -1,5 +1,7 @@
 //! Opening issuance and real holders' balances, by currency.
 mod common;
+#[path = "common/opening_ledger.rs"]
+mod opening_ledger;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::investment::output_scale;
 use fes_sim::agents::nobles::collect_tax;
@@ -43,19 +45,6 @@ fn residual_money(sim: &Simulation, continent: usize) -> i64 {
             .filter(|&n| nodes.continent[n] as usize == continent)
             .map(|n| sim.world().get::<HouseholdCash>().cash[n])
             .sum::<i64>()
-}
-
-fn opening_journal(sim: &Simulation) -> Vec<i64> {
-    let world = sim.world();
-    let nodes = sim.context().services.get::<NodeTable>();
-    let mut totals = vec![0; common::continent_count(sim)];
-    for record in world.journal.records() {
-        assert_eq!(record.payer, Account::Genesis);
-        assert_eq!(record.kind, TransferKind::Seeding);
-        let continent = nodes.continent[record.payee.node(world) as usize] as usize;
-        totals[continent] += record.amount;
-    }
-    totals
 }
 
 struct Balances {
@@ -143,11 +132,35 @@ fn opening_issues_only_the_existing_actors_balances() {
         .stock
         .iter()
         .all(|&n| n == 0));
-    let db = &sim.context().services.database;
     let w = sim.world();
-    let agents = w.get::<AgentTable>();
-    let groups = w.get::<GroupTable>();
-    for (c, opening) in opening_journal(&sim).into_iter().enumerate() {
+    let genesis = opening_ledger::assert_opening_ledger(&sim);
+    let zero_genesis = opening_ledger::assert_opening_ledger(&zero);
+    assert!(w
+        .journal
+        .records()
+        .iter()
+        .any(|record| record.kind == TransferKind::InternalFunding));
+    // Opening assignments can move cash or append unfunded companies, while seeding stays exact.
+    let actor_wallets = |issued: &std::collections::BTreeMap<_, _>| {
+        issued
+            .iter()
+            .filter(|(account, _)| matches!(account, Account::Merchant(_) | Account::Group(_)))
+            .map(|(&account, &amount)| (account, amount))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(actor_wallets(&genesis), actor_wallets(&zero_genesis));
+    assert_eq!(
+        w.get::<AgentTable>().count(),
+        zero.world().get::<AgentTable>().count()
+    );
+    let services = &sim.context().services;
+    let nodes = services.get::<NodeTable>();
+    let db = &services.database;
+    let mut issued = vec![0; common::continent_count(&sim)];
+    for (account, amount) in genesis {
+        issued[nodes.continent[account.node(w) as usize] as usize] += amount;
+    }
+    for (c, opening) in issued.into_iter().enumerate() {
         let Balances {
             facility,
             noble,
@@ -174,13 +187,6 @@ fn opening_issues_only_the_existing_actors_balances() {
             total
         );
         assert!(facility > 0 && noble > 0 && stock > 0);
-        let z = zero.world();
-        assert_eq!(z.get::<AgentTable>().cash, agents.cash);
-        let old_groups = z.get::<GroupTable>();
-        assert_eq!(old_groups.cash, groups.cash[..old_groups.count()]);
-        assert!(groups.cash[old_groups.count()..]
-            .iter()
-            .all(|&cash| cash == 0));
         assert_eq!(
             residual_money(&zero, c) - residual_money(&sim, c),
             facility + noble + unissued

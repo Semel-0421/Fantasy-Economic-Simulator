@@ -6,13 +6,19 @@ use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 pub(crate) fn fixture() -> Simulation {
+    fixture_builder().build().unwrap()
+}
+
+pub(crate) fn seeded_fixture() -> Simulation {
+    fixture_builder().build_seeded_fixture().unwrap()
+}
+
+fn fixture_builder() -> SimulationBuilder {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
         .with_default_modules()
-        .unwrap()
-        .build()
         .unwrap()
 }
 

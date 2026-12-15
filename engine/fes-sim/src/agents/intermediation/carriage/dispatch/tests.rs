@@ -4,6 +4,7 @@ use crate::agents::facilities::{NewFacility, OWNER_NPC};
 use crate::agents::groups::KIND_CARRIER;
 use crate::economy::markets::InventoryBasis;
 use crate::world::RouteTable;
+use fes_core::Fx;
 
 fn order(ctx: &mut SimContext) -> DetailedOrder {
     ctx.services

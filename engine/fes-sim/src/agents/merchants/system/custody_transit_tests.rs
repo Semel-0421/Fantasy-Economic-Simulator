@@ -153,6 +153,14 @@ struct DispatchRig {
 
 impl DispatchRig {
     fn new() -> Self {
+        Self::build_with(SimulationBuilder::build)
+    }
+
+    fn seeded() -> Self {
+        Self::build_with(SimulationBuilder::build_seeded_fixture)
+    }
+
+    fn build_with(build: impl FnOnce(SimulationBuilder) -> Result<Simulation, SimError>) -> Self {
         let data = FileDataSource::new(flat_free_data_dir());
         let mut database = GameDatabase::load(&data).unwrap();
         let config = &mut database.config;
@@ -166,11 +174,10 @@ impl DispatchRig {
         config.road_danger_reduction = Fx::ZERO;
         config.licensed_merchant_permille = 1_000;
         let map = MapDef::load(&data).unwrap();
-        let mut sim = SimulationBuilder::new(database.clone(), map.clone(), 42)
+        let builder = SimulationBuilder::new(database.clone(), map.clone(), 42)
             .with_default_modules()
-            .unwrap()
-            .build()
             .unwrap();
+        let mut sim = build(builder).unwrap();
         let ctx = sim.context_mut();
         let (short, long) = two_roads(ctx);
         let routes = ctx.services.get_mut::<RouteTable>();
@@ -550,7 +557,7 @@ fn v45_detailed_entrusted_weeks_roll_over_at_the_boundary() {
 
 #[test]
 fn v54_counts_distinct_rows_for_new_carriers_after_reload() {
-    let mut rig = DispatchRig::new();
+    let mut rig = DispatchRig::seeded();
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<GroupTable>().kind[rig.carrier as usize] = KIND_PRIVATE_ENTERPRISE;
     utilisation::record_compared_load(ctx, rig.origin, 13);
@@ -583,7 +590,7 @@ fn v54_counts_distinct_rows_for_new_carriers_after_reload() {
 
 #[test]
 fn v54_observed_weeks_take_priority_over_compared_loads() {
-    let mut rig = DispatchRig::new();
+    let mut rig = DispatchRig::seeded();
     let ctx = rig.sim.context_mut();
     let entrant = ctx
         .world
@@ -610,7 +617,7 @@ fn v54_observed_weeks_take_priority_over_compared_loads() {
 
 #[test]
 fn v54_opening_evidence_stays_fixed_as_rows_are_assigned() {
-    let mut rig = DispatchRig::new();
+    let mut rig = DispatchRig::seeded();
     let ctx = rig.sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();

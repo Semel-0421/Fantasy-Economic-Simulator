@@ -8,8 +8,12 @@ mod opening_tests;
 pub mod rules;
 pub mod script;
 pub mod statement;
+mod stock;
 
-pub use defs::{Effect, EventDef, Goal, LicensedGood, ObjectiveDef, ScenarioDef, Trigger};
+pub use defs::{
+    Effect, EventDef, Goal, LicensedGood, ObjectiveDef, OpeningBuyerHold, ScenarioDef,
+    StartingStock, Trigger,
+};
 pub use objectives::{ObjectiveView, Objectives};
 pub use rules::{Opening, ScenarioRules};
 pub use script::{ScenarioContract, Script};
@@ -68,6 +72,9 @@ impl ScenarioRun {
     pub fn start(ctx: &mut SimContext, def: Option<&ScenarioDef>) -> Result<Self, String> {
         if let Some(def) = def {
             let at = script::Keys(ctx).node(&def.start_node)?;
+            if let Some(stock) = &def.starting_stock {
+                stock::place(ctx, at, stock)?;
+            }
             place_player(ctx, at, def.start_coins)?;
             license_goods(ctx, &def.licensed)?;
         }

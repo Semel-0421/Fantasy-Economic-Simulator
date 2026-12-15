@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/opening_ledger.rs"]
+mod opening_ledger;
 
 use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable, HouseholdSpendingSystem, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
@@ -16,16 +18,13 @@ fn flat_start_has_no_opening_merchandise() {
     common::assert_saved_and_loaded(&sim);
 }
 
-fn assert_opening_allocations(world: &fes_sim::WorldState) {
+fn assert_opening_allocations(sim: &fes_sim::Simulation) {
+    let world = sim.world();
     let opening = world.get::<MarketStore>();
     let groups = world.get::<GroupTable>();
     assert!(opening.stock.iter().all(|&units| units == 0));
     assert!(world.journal.goods().is_empty());
-    assert!(world.journal.records().iter().all(|r| {
-        r.kind == TransferKind::Seeding
-            && r.payer == Account::Genesis
-            && !matches!(r.payee, Account::Group(g) if groups.kind[g as usize] == KIND_WHOLESALER)
-    }));
+    opening_ledger::assert_opening_ledger(sim);
     for g in 0..groups.count() {
         if groups.kind[g] == KIND_WHOLESALER {
             assert_eq!(groups.cash[g], 0);
@@ -45,7 +44,7 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
     let groups = world.get::<GroupTable>();
     let mut expected_receipts = groups.cash.clone();
     let mut expected_cash = world.get::<HouseholdCash>().cash.clone();
-    assert_opening_allocations(world);
+    assert_opening_allocations(&sim);
     sim.context_mut().world.journal.clear();
     // Isolate retail while closing its delivery observations at the normal week boundary.
     TurnPipeline::new(vec![

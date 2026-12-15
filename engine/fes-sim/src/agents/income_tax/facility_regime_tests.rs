@@ -20,14 +20,16 @@ use fes_core::testing::free_data_dir;
 use fes_data::{FileDataSource, MapDef};
 
 fn fixture(mode: i32) -> Simulation {
+    fixture_builder(mode).build().unwrap()
+}
+
+fn fixture_builder(mode: i32) -> SimulationBuilder {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     db.config.lod_mode = mode;
     SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
         .with_default_modules()
-        .unwrap()
-        .build()
         .unwrap()
 }
 
@@ -337,7 +339,7 @@ fn facility_q3_entry_closes_dividends_once_and_partitions_taxpayers() {
 fn facility_return_opening_consumes_stock_once_unless_a_qualifying_hire_continues() {
     for mode in [1, 2] {
         for rehire in [false, true] {
-            let mut sim = fixture(mode);
+            let mut sim = fixture_builder(mode).build_seeded_fixture().unwrap();
             let ctx = sim.context_mut();
             let unit = FacilityUnit::new(ctx);
             let entry = 2 * WEEKS_PER_QUARTER;

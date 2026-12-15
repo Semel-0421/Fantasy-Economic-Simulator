@@ -127,6 +127,7 @@ pub struct LevelLimits {
 pub struct JobGroups<'a> {
     pub home: &'a [i32],
     pub companies: &'a [i32],
+    pub group_kinds: &'a [u8],
     pub facility_companies: &'a [i32],
     pub in_company_tax: &'a dyn Fn(Account, i32) -> bool,
     /// Each group's node, whose currency its cash is held in.
@@ -145,6 +146,10 @@ pub struct JobGroups<'a> {
     pub vehicle_unit: &'a [i64],
     pub vehicle_danger: &'a [i64],
     pub vehicle_premium: &'a [i64],
+}
+
+pub(super) fn may_buy_for_own_trade(company: i32, group_kinds: &[u8]) -> bool {
+    group_kinds.get(u(company)) != Some(&crate::agents::groups::KIND_CARRIER)
 }
 
 /// The columns the job writes, moved out of the world for the job and back after it.

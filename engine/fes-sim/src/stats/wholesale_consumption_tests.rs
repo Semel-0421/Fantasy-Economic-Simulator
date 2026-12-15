@@ -381,6 +381,8 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
 
 #[test]
 fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
+    use crate::agents::intermediation::tax::quarterly_taxpayer;
+
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
     let db = Arc::make_mut(&mut ctx.services.database);
@@ -397,12 +399,15 @@ fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
         .iter()
         .enumerate()
         .find_map(|(id, &node)| {
-            (ctx.world.household_account_node(node) == node && ctx.is_due(nodes.level_of(node)))
-                .then(|| markets.try_find_cell(node as usize, grain))
-                .flatten()
-                .map(|cell| (id, node, cell))
+            let seller = Account::Facility(id as i32);
+            (ctx.world.household_account_node(node) == node
+                && ctx.is_due(nodes.level_of(node))
+                && quarterly_taxpayer(&ctx.world, seller, ctx.turn()).is_none())
+            .then(|| markets.try_find_cell(node as usize, grain))
+            .flatten()
+            .map(|cell| (id, node, cell))
         })
-        .expect("a facility in a due grain market");
+        .expect("an annual-tax facility in a due grain market");
     let scope = Scope::Continent(nodes.continent[node as usize]);
     let category = markets.good_category[grain as usize];
     let seller = Account::Facility(facility as i32);

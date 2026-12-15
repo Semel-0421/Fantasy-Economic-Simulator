@@ -124,7 +124,7 @@ struct Saved {
     credit: Option<CreditStats>,
     offers: Option<BondOffers>,
     rules: Option<ScenarioRules>,
-    opening_reserve: Option<crate::scenario::rules::OpeningBid>,
+    opening_reserve: Option<crate::scenario::rules::OpeningReserve>,
 }
 
 impl Saved {

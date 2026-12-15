@@ -123,7 +123,7 @@ impl QuarterlyRoleForecasts {
         let carrier = self
             .carrier
             .as_ref()
-            .and_then(|forecast| forecast.priced(ctx, rows, group));
+            .and_then(|forecast| forecast.priced(ctx, rows, group, None));
         [
             (SpecialistRole::TradingCompany, self.trading_company),
             (SpecialistRole::Carrier, carrier),
@@ -150,16 +150,40 @@ impl QuarterlyRoleForecasts {
 }
 
 impl CarrierRoleForecast {
-    fn priced(&self, ctx: &SimContext, rows: &[i32], group: Option<i32>) -> Option<RoleForecast> {
+    pub(crate) fn profit(
+        &self,
+        ctx: &SimContext,
+        rows: &[i32],
+        group: Option<i32>,
+        utilisation: (i64, i64),
+    ) -> Option<ExpectedProfit> {
+        let forecast = self.priced(ctx, rows, group, Some(utilisation))?;
+        Some(expected_profit(
+            forecast.economics,
+            forecast.rate_permille,
+            ExpectedProfit::ZERO,
+        ))
+    }
+
+    fn priced(
+        &self,
+        ctx: &SimContext,
+        rows: &[i32],
+        group: Option<i32>,
+        utilisation: Option<(i64, i64)>,
+    ) -> Option<RoleForecast> {
         let agents = ctx.world.get::<AgentTable>();
         let (headquarters, utilisation) = match group {
             Some(group) => (
                 group_headquarters(ctx, group)?,
-                group_utilisation(ctx, group),
+                utilisation.unwrap_or_else(|| group_utilisation(ctx, group)),
             ),
             None => {
                 let home = *agents.home.get(*rows.first()? as usize)?;
-                (home, entrant_utilisation(ctx, home, rows))
+                (
+                    home,
+                    utilisation.unwrap_or_else(|| entrant_utilisation(ctx, home, rows)),
+                )
             }
         };
         let nodes = ctx.services.get::<NodeTable>();
@@ -558,7 +582,7 @@ mod tests {
         let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
             .with_default_modules()
             .unwrap()
-            .build()
+            .build_seeded_fixture()
             .unwrap();
         sim.context_mut().world.get_mut::<SimClock>().turn = 26;
         sim

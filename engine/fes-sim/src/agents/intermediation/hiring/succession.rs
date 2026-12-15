@@ -110,9 +110,9 @@ pub(super) struct RoleDecision {
     formation: Option<Formation>,
 }
 
-pub(super) fn plan_roles(
+pub(super) fn plan_roles<'a>(
     ctx: &SimContext,
-    candidates: &[QuarterlyRoleCandidate],
+    candidates: impl IntoIterator<Item = &'a QuarterlyRoleCandidate>,
     hired_or_leaving: &BTreeSet<i32>,
     entrants: bool,
 ) -> Vec<RoleDecision> {

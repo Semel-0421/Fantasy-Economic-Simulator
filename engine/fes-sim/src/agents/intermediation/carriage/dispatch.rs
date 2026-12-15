@@ -1,10 +1,9 @@
 //! Sign a preagreed detailed carriage shipment and load the shipper's original stock.
 use super::market_load::stage_market_lots;
-use super::quote::{licensed_for_load, CarriageLoad};
+use super::quote::inputs::capacity_with_traits;
+use super::quote::{licensed_for_load, CarriageLoad, CarriageQuoteInputs};
 use super::{aggregate_commitments, carriage_destination, room_for_carriage, AggregateRoute};
-use crate::agents::cargo::{
-    guild_hall_of, merchant_holder, warehouse_holder, CargoCapacity, PLAYER_CART,
-};
+use crate::agents::cargo::{guild_hall_of, merchant_holder, warehouse_holder, PLAYER_CART};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::groups::{business_blocked, KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
@@ -22,7 +21,7 @@ use crate::economy::{markets::LotFill, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, RouteTable, WorldState};
 use crate::{SimContext, SimError};
-use fes_core::{Fx, SimDetail};
+use fes_core::SimDetail;
 
 /// Agreed terms for one shipment. The carrier group supplies the named carrying row.
 /// Naming `MarketShelf` authorizes consignment at the final destination.
@@ -57,8 +56,34 @@ pub(super) fn screen_order(
     order: &DetailedOrder,
     aggregate: bool,
 ) -> Result<(i32, i32), SimError> {
-    let signing = preflight(ctx, order, aggregate, order.shipper, false)?;
+    screen_order_with_inputs(ctx, order, aggregate, None)
+}
+
+pub(super) fn screen_order_with_inputs(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> Result<(i32, i32), SimError> {
+    let signing = preflight(ctx, order, aggregate, order.shipper, false, true, inputs)?;
     Ok((signing.deadline, signing.currency))
+}
+
+/// Check a draft opening facility leg before its output exists. Signing always checks title.
+pub(super) fn screen_opening_facility_order(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+) -> Option<(i32, i32)> {
+    if ctx.turn() != 0
+        || !matches!(order.shipper, Account::Facility(_))
+        || order.intake != CarriageIntake::MarketShelf
+        || super::quote::facility_market_node(order.source_holder).is_none()
+    {
+        return None;
+    }
+    let signing = preflight(ctx, order, aggregate, order.shipper, false, false, None).ok()?;
+    Some((signing.deadline, signing.currency))
 }
 
 pub(crate) fn screen_agency_leg(
@@ -67,8 +92,9 @@ pub(crate) fn screen_agency_leg(
     aggregate: bool,
     owner: Account,
     own_vehicle: bool,
+    inputs: Option<&CarriageQuoteInputs>,
 ) -> Result<(i32, i32), SimError> {
-    let signing = preflight_agency_leg(ctx, order, aggregate, owner, own_vehicle)?;
+    let signing = preflight_agency_leg(ctx, order, aggregate, owner, own_vehicle, inputs)?;
     Ok((signing.deadline, signing.currency))
 }
 
@@ -83,7 +109,7 @@ pub(crate) fn sign_agency_leg(
     market_fill: Option<LotFill>,
 ) -> Result<i32, SimError> {
     validate_market_fill(&order, owner, market_fill)?;
-    let signing = preflight_agency_leg(ctx, &order, aggregate, owner, own_vehicle)?;
+    let signing = preflight_agency_leg(ctx, &order, aggregate, owner, own_vehicle, None)?;
     let contracts = ctx.world.get::<ContractTable>();
     let valid_agreement = contracts
         .intermediation
@@ -127,6 +153,7 @@ fn preflight_agency_leg(
     aggregate: bool,
     owner: Account,
     own_vehicle: bool,
+    inputs: Option<&CarriageQuoteInputs>,
 ) -> Result<Signing, SimError> {
     let carrier = Account::Group(order.carrier);
     let trading_company = matches!(order.shipper, Account::Group(id)
@@ -140,7 +167,7 @@ fn preflight_agency_leg(
     {
         return Err(invalid("invalid agency carrier or intake"));
     }
-    let signing = preflight(ctx, order, aggregate, owner, own_vehicle)?;
+    let signing = preflight(ctx, order, aggregate, owner, own_vehicle, true, inputs)?;
     let load = CarriageLoad {
         shipper: order.shipper,
         source_holder: order.source_holder,
@@ -152,7 +179,7 @@ fn preflight_agency_leg(
         unit_value: order.unit_price,
         latest_deadline: signing.deadline,
     };
-    if !licensed_for_load(ctx, order.row, load) || agency_destination_conflict(ctx, order) {
+    if !licensed_for_load(ctx, order.row, load) || agency_destination_conflict(ctx, order, inputs) {
         return Err(invalid(
             "agency carrying row lacks a licence or has another destination",
         ));
@@ -168,7 +195,7 @@ pub(super) fn sign(
 ) -> Result<i32, SimError> {
     let owner = order.shipper;
     validate_market_fill(&order, owner, market_fill)?;
-    let signing = preflight(ctx, &order, aggregate, owner, false)?;
+    let signing = preflight(ctx, &order, aggregate, owner, false, true, None)?;
     Ok(stage(
         ctx,
         order,
@@ -342,17 +369,19 @@ fn preflight(
     aggregate: bool,
     owner: Account,
     own_vehicle: bool,
+    require_title: bool,
+    inputs: Option<&CarriageQuoteInputs>,
 ) -> Result<Signing, SimError> {
     let world = &ctx.world;
     validate_new_order(world, order, owner)?;
-    let source = carrier_source(ctx, order.row, order.carrier, aggregate)?;
+    let source = carrier_source_with_inputs(ctx, order.row, order.carrier, aggregate, inputs)?;
 
     validate_intake(ctx, order.destination, order.good, order.intake)?;
     let nodes = ctx.services.get::<NodeTable>();
     if (source as usize) >= nodes.count() || source == order.destination {
         return Err(invalid("invalid loading node for the carriage route"));
     }
-    let travel = carriage_weeks(ctx, source, order.destination, aggregate)
+    let travel = carriage_weeks_with_inputs(ctx, source, order.destination, aggregate, inputs)
         .ok_or_else(|| invalid("no carriage route to the intake"))?;
     let deadline = ctx
         .turn()
@@ -366,16 +395,17 @@ fn preflight(
     let cargo = world.get::<CargoTable>();
     if order.source_holder == merchant_holder(order.row)
         || holder_node(world, order.source_holder) != Some(source)
-        || cargo.available_title(order.source_holder, order.good, owner) < order.units
+        || require_title
+            && cargo.available_title(order.source_holder, order.good, owner) < order.units
     {
         return Err(invalid(
             "shipper does not have the available stock at the source",
         ));
     }
     let room = if aggregate {
-        aggregate_load_room(ctx, order)
+        aggregate_load_room_with_inputs(ctx, order, inputs)
     } else {
-        detailed_load_room(ctx, order.row, order.destination, order.good)
+        detailed_load_room_with_inputs(ctx, order.row, order.destination, order.good, inputs)
     };
     if room < order.units {
         return Err(invalid(
@@ -448,8 +478,23 @@ pub(super) fn carriage_weeks(
     destination: i32,
     aggregate: bool,
 ) -> Option<i32> {
+    carriage_weeks_with_inputs(ctx, source, destination, aggregate, None)
+}
+
+fn carriage_weeks_with_inputs(
+    ctx: &SimContext,
+    source: i32,
+    destination: i32,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> Option<i32> {
     let roads = ctx.services.get::<RoadDistances>();
     if aggregate {
+        if let Some(inputs) = inputs {
+            return inputs
+                .route(ctx, source, destination)
+                .map(|route| route.weeks);
+        }
         return AggregateRoute::between(
             roads,
             ctx.services.get::<RouteTable>(),
@@ -466,6 +511,16 @@ pub(super) fn carrier_source(
     row: i32,
     carrier: i32,
     aggregate: bool,
+) -> Result<i32, SimError> {
+    carrier_source_with_inputs(ctx, row, carrier, aggregate, None)
+}
+
+fn carrier_source_with_inputs(
+    ctx: &SimContext,
+    row: i32,
+    carrier: i32,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
 ) -> Result<i32, SimError> {
     let world = &ctx.world;
     let agents = world.get::<AgentTable>();
@@ -493,35 +548,53 @@ pub(super) fn carrier_source(
     {
         return Err(invalid("row is unavailable to the named carrier"));
     }
-    if table.detailed_carriage.iter().any(|(&id, assignment)| {
-        let terms = &table.intermediation.carriage[&id];
-        assignment.row == row
-            && terms.status != SettlementStatus::Closed
-            && (terms.carrier != Account::Group(carrier)
-                || table.aggregate_carriage.contains_key(&id) != aggregate)
-    }) {
+    let conflict = inputs.map_or_else(
+        || {
+            table.detailed_carriage.iter().any(|(&id, assignment)| {
+                let terms = &table.intermediation.carriage[&id];
+                assignment.row == row
+                    && terms.status != SettlementStatus::Closed
+                    && (terms.carrier != Account::Group(carrier)
+                        || table.aggregate_carriage.contains_key(&id) != aggregate)
+            })
+        },
+        |inputs| inputs.conflicts(row, carrier, aggregate),
+    );
+    if conflict {
         return Err(invalid("carrying row is committed to another carrier"));
     }
     Ok(source)
 }
 
 pub(super) fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
+    aggregate_load_room_with_inputs(ctx, order, None)
+}
+
+fn aggregate_load_room_with_inputs(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> i32 {
     let world = &ctx.world;
-    let agents = world.get::<AgentTable>();
     let markets = world.get::<MarketStore>();
+    let unit = i64::from(markets.good_weight[order.good as usize]);
+    if let Some(inputs) = inputs {
+        let (_, owned, quantity_room) = inputs.cargo(ctx, order.row, order.good);
+        return aggregate_room(
+            inputs.capacity(ctx, order.row).max_weight,
+            inputs.reserved(order.row),
+            owned,
+            inputs.pending(order.row, order.good),
+            quantity_room,
+            unit,
+        );
+    }
     let table = world.get::<ContractTable>();
-    let row = order.row as usize;
     let commitments = aggregate_commitments(table, &markets.good_weight);
     let reserved = commitments.get(&order.row).copied().unwrap_or(0);
     let config = &ctx.services.database.config;
     let traits = MerchantTraitTable::new(config);
-    let capacity =
-        config.merchant_vehicle_capacity[agents.vehicle[row] as usize].mul_int(Fx::mul_int_raw(
-            config.merchant_max_weight[agents.scale[row] as usize],
-            traits.capacity_raw[agents.trait_id[row] as usize],
-        ));
-    let good = order.good as usize;
-    let unit = i64::from(markets.good_weight[good]);
+    let capacity = capacity_with_traits(ctx, order.row, &traits).max_weight;
     let cargo = world.get::<CargoTable>();
     let holder = merchant_holder(order.row);
     let own_weight: i64 = cargo
@@ -529,10 +602,6 @@ pub(super) fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i3
         .into_iter()
         .map(|(good, units)| i64::from(markets.good_weight[good as usize]) * i64::from(units))
         .sum();
-    let free = capacity
-        .saturating_sub(reserved)
-        .saturating_sub(own_weight)
-        .max(0);
     let pending: i64 = table
         .aggregate_carriage
         .iter()
@@ -547,32 +616,80 @@ pub(super) fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i3
         })
         .map(|(&id, _)| i64::from(table.intermediation.carriage[&id].signed_units))
         .sum();
-    let quantity_room = (i64::from(cargo.quantity_room(holder, order.good)) - pending).max(0);
+    aggregate_room(
+        capacity,
+        reserved,
+        own_weight,
+        pending,
+        cargo.quantity_room(holder, order.good),
+        unit,
+    )
+}
+
+fn aggregate_room(
+    capacity: i64,
+    reserved: i64,
+    owned: i64,
+    pending: i64,
+    quantity_room: i32,
+    unit: i64,
+) -> i32 {
+    let free = capacity
+        .saturating_sub(reserved)
+        .saturating_sub(owned)
+        .max(0);
+    let quantity_room = (i64::from(quantity_room) - pending).max(0);
     quantity_room.min(if unit > 0 { free / unit } else { quantity_room }) as i32
 }
 
-fn agency_destination_conflict(ctx: &SimContext, order: &DetailedOrder) -> bool {
+fn assigned_destination(
+    ctx: &SimContext,
+    row: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> Option<i32> {
+    if let Some(inputs) = inputs {
+        return inputs.destination(row);
+    }
     let table = ctx.world.get::<ContractTable>();
     carriage_destination(
         &table.detailed_carriage,
         &table.intermediation.carriage,
-        order.row,
+        row,
     )
-    .is_some_and(|destination| destination != order.destination)
+}
+
+fn agency_destination_conflict(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> bool {
+    assigned_destination(ctx, order.row, inputs)
+        .is_some_and(|destination| destination != order.destination)
 }
 
 /// Available units on the named row for an agency shipment to this destination.
-pub(crate) fn agency_leg_room(ctx: &SimContext, order: &DetailedOrder, aggregate: bool) -> i32 {
+pub(crate) fn agency_leg_room(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> i32 {
     if !aggregate {
-        return detailed_load_room(ctx, order.row, order.destination, order.good);
+        return detailed_load_room_with_inputs(
+            ctx,
+            order.row,
+            order.destination,
+            order.good,
+            inputs,
+        );
     }
     if (order.row as usize) >= ctx.world.get::<AgentTable>().count()
         || (order.good as usize) >= ctx.world.get::<MarketStore>().good_weight.len()
-        || agency_destination_conflict(ctx, order)
+        || agency_destination_conflict(ctx, order, inputs)
     {
         return 0;
     }
-    aggregate_load_room(ctx, order)
+    aggregate_load_room_with_inputs(ctx, order, inputs)
 }
 
 pub(crate) fn validate_intake(
@@ -615,6 +732,16 @@ pub(crate) fn validate_intake(
 
 /// Remaining units for a detailed load of either title, including the same-good quantity limit.
 pub fn detailed_load_room(ctx: &SimContext, row: i32, destination: i32, good: i32) -> i32 {
+    detailed_load_room_with_inputs(ctx, row, destination, good, None)
+}
+
+pub(super) fn detailed_load_room_with_inputs(
+    ctx: &SimContext,
+    row: i32,
+    destination: i32,
+    good: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> i32 {
     let agents = ctx.world.get::<AgentTable>();
     let at = row as usize;
     let markets = ctx.world.get::<MarketStore>();
@@ -624,32 +751,26 @@ pub fn detailed_load_room(ctx: &SimContext, row: i32, destination: i32, good: i3
     {
         return 0;
     }
-    let cargo = ctx.world.get::<CargoTable>();
-    let holder = merchant_holder(row);
-    let load = cargo.load_of(holder, &markets.good_weight, &markets.good_size);
-    let table = ctx.world.get::<ContractTable>();
-    let assigned = carriage_destination(
-        &table.detailed_carriage,
-        &table.intermediation.carriage,
-        row,
-    )
-    .or_else(|| (agents.destination[at] >= 0).then_some(agents.destination[at]));
-    let config = &ctx.services.database.config;
-    let traits = MerchantTraitTable::new(config);
-    let level = agents.scale[at] as usize;
-    let trait_capacity = traits.capacity_raw[agents.trait_id[at] as usize];
-    let factor = config.merchant_vehicle_capacity[agents.vehicle[at] as usize];
-    let scaled = |limit| factor.mul_int(Fx::mul_int_raw(limit, trait_capacity));
-    let capacity = CargoCapacity {
-        max_weight: scaled(config.merchant_max_weight[level]),
-        max_size: scaled(config.merchant_max_size[level]),
+    let assigned = assigned_destination(ctx, row, inputs)
+        .or_else(|| (agents.destination[at] >= 0).then_some(agents.destination[at]));
+    let (load, capacity, room) = if let Some(inputs) = inputs {
+        let (load, _, room) = inputs.cargo(ctx, row, good);
+        (load, inputs.capacity(ctx, row), room)
+    } else {
+        let cargo = ctx.world.get::<CargoTable>();
+        let holder = merchant_holder(row);
+        let traits = MerchantTraitTable::new(&ctx.services.database.config);
+        (
+            cargo.load_of(holder, &markets.good_weight, &markets.good_size),
+            capacity_with_traits(ctx, row, &traits),
+            cargo.quantity_room(holder, good),
+        )
     };
     let unit = (
         markets.good_weight[good as usize],
         markets.good_size[good as usize],
     );
-    room_for_carriage(assigned, destination, capacity, load, unit)
-        .min(cargo.quantity_room(holder, good))
+    room_for_carriage(assigned, destination, capacity, load, unit).min(room)
 }
 
 /// Load already-owned stock onto a stationary row committed to this destination.

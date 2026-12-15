@@ -1,6 +1,6 @@
 //! How a group chooses a load and a route (C# `MerchantJobTrips.cs`; SYS-MERCHANTS, DEC-093,
 //! DEC-095, DEC-096, DEC-122).
-use super::job::{u, DetailedJob};
+use super::job::{may_buy_for_own_trade, u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -74,6 +74,12 @@ impl DetailedJob<'_> {
             return;
         }
         let mut search = self.new_search(a, node);
+        if !may_buy_for_own_trade(self.g.companies[a], self.g.group_kinds) {
+            if !self.took_a_request(a, &search) {
+                self.sell_or_go_home(a, node);
+            }
+            return;
+        }
         self.list_stocked_cells(node);
         let start = u(self.x.stocked_start[u(node)]);
         for s in start..start + u(self.x.stocked_count[u(node)]) {

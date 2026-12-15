@@ -133,6 +133,21 @@ impl QuoteFixture {
     }
 }
 
+#[test]
+fn general_merchant_does_not_quote_outside_carriage() {
+    use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
+
+    for mode in [CarriageMode::Detailed, CarriageMode::Aggregate] {
+        let mut fixture = QuoteFixture::new(mode);
+        let _ = fixture.offers();
+        let row = fixture.rows[0];
+        let ctx = fixture.sim.context_mut();
+        let group = ctx.world.get::<AgentTable>().group[row as usize] as usize;
+        ctx.world.get_mut::<GroupTable>().kind[group] = KIND_PRIVATE_ENTERPRISE;
+        assert!(quote_carriage(ctx, fixture.load, row, CarriageFaultForecast::default()).is_none());
+    }
+}
+
 fn compare_and_accept(mode: CarriageMode) {
     let mut fixture = QuoteFixture::new(mode);
     let [winner, rival] = fixture.offers();

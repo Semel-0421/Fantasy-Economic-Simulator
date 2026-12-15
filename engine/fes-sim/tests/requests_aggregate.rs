@@ -4,9 +4,12 @@
 mod common;
 
 use common::{continent_count, continent_money, sample_config};
-use fes_sim::agents::facilities::MODE_AUTOMATED;
+use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
-use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore};
+use fes_sim::agents::{
+    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore,
+};
 use fes_sim::economy::MarketStore;
 use fes_sim::world::{NodeTable, RoadDistances};
 use fes_sim::Simulation;
@@ -110,7 +113,15 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
         }
     }
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
-    idle_groups(&mut sim, groups, source);
+    if groups > 0 {
+        let agents = sim.world().get::<AgentTable>();
+        let idle: Vec<_> = (0..agents.count())
+            .filter(|&a| agents.mode[a] == MODE_AUTOMATED)
+            .take(groups)
+            .collect();
+        assert_eq!(idle.len(), groups, "enough automated groups");
+        idle_groups(&mut sim, &idle, source);
+    }
     let turn = sim.context().turn();
     let reward = price * 4;
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= reward * quantity;
@@ -297,19 +308,44 @@ fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
     use fes_sim::agents::MerchantSystem;
     use fes_sim::stats::{Account, TransferKind};
     use fes_sim::System;
-    let mut scene = scene(&[], 0, 0, 2, 1);
+    let mut scene = scene(&[], 0, 0, 0, 1);
     let (origin, middle, cell, destination, final_cell) = domestic_route(&scene);
-    idle_groups(&mut scene.sim, 2, origin as i32);
+    let world = scene.sim.world();
+    let agents = world.get::<AgentTable>();
+    let kinds = &world.get::<GroupTable>().kind;
+    let contracts = world.get::<ContractTable>();
+    let terms = &contracts.intermediation;
+    let traders: Vec<_> = (0..agents.count())
+        .filter(|&a| {
+            let row = a as i32;
+            agents.mode[a] == MODE_AUTOMATED
+                && agents.owner[a] == OWNER_NPC
+                && agents.destination[a] < 0
+                && matches!(
+                    kinds.get(agents.group[a] as usize),
+                    Some(&(KIND_COMPANY | KIND_PRIVATE_ENTERPRISE))
+                )
+                && !terms.employment.contains_key(&row)
+                && !terms.loads.contains_key(&row)
+                && !terms
+                    .supply
+                    .values()
+                    .any(|s| s.linked_shipment == Some(row))
+                && !terms.shipments.values().any(|s| s.carrying_row == row)
+                && !contracts.detailed_carriage.values().any(|s| s.row == row)
+        })
+        .take(2)
+        .collect();
+    let &[id, next] = traders.as_slice() else {
+        panic!("two idle ordinary NPC traders without bookings or commitments");
+    };
+    idle_groups(&mut scene.sim, &traders, origin as i32);
     let ctx = scene.sim.context_mut();
     ctx.services
         .get_mut::<fes_sim::agents::LodState>()
         .detail
         .fill(0);
     let agents = ctx.world.get_mut::<AgentTable>();
-    let carriers: Vec<_> = (0..agents.count())
-        .filter(|&a| agents.mode[a] == MODE_AUTOMATED)
-        .collect();
-    let (id, next) = (carriers[0], carriers[1]);
     agents.home[next] = middle as i32;
     agents.node[next] = middle as i32;
     let buyer = Account::Merchant(id as i32);
@@ -517,22 +553,17 @@ fn no_goods_come_from_nowhere() {
     assert_money(&s, "nothing moved");
 }
 
-/// `groups` identical idle automated groups at `source`; every other group stands still.
-fn idle_groups(sim: &mut Simulation, groups: usize, source: i32) {
+/// The selected rows are identical idle groups at `source`; every other group stands still.
+fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
     let w = &mut sim.context_mut().world;
     let agents = w.get_mut::<AgentTable>();
-    let idle: Vec<usize> = (0..agents.count())
-        .filter(|&a| agents.mode[a] == MODE_AUTOMATED)
-        .take(groups)
-        .collect();
-    assert_eq!(idle.len(), groups, "enough automated groups");
     let first = idle[0];
     for other in 0..agents.count() {
         if !idle.contains(&other) {
             agents.mode[other] = MODE_AUTOMATED + 1;
         }
     }
-    for &a in &idle {
+    for &a in idle {
         agents.trait_id[a] = agents.trait_id[first];
         agents.vehicle[a] = agents.vehicle[first];
         agents.scale[a] = agents.scale[first];
@@ -542,7 +573,7 @@ fn idle_groups(sim: &mut Simulation, groups: usize, source: i32) {
         agents.arrival_turn[a] = -1;
         agents.cash[a] = 1_000_000;
     }
-    for &a in &idle {
+    for &a in idle {
         w.get_mut::<CargoTable>()
             .clear(MERCHANT_HOLDER_BASE + a as i32);
     }

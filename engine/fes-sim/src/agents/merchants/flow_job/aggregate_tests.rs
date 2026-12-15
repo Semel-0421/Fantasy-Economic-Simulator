@@ -274,6 +274,68 @@ fn domestic_aggregate_flow_releases_its_lost_basis() {
 }
 
 #[test]
+fn aggregate_carrier_does_not_buy_domestic_stock_or_import_on_own_account() {
+    for foreign in [false, true] {
+        let mut sim = flow_simulation();
+        let ctx = sim.context_mut();
+        let (route, from, to, source, dest) = isolate_route(ctx, foreign);
+        let buyer = if foreign {
+            enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
+            enroll_merchant(ctx, 1, KIND_CARRIER, to as i32)
+        } else {
+            enroll_merchant(ctx, 0, KIND_CARRIER, from as i32)
+        };
+        ctx.world
+            .get_mut::<BankState>()
+            .international_reserve
+            .fill(10_000);
+        stock_markets(ctx, from, to, source, dest);
+        run_single_route(ctx, route, from, to, Fx::ONE);
+        assert_eq!(ctx.world.get::<MarketStore>().sold_owned[source], 0);
+        assert!(ctx.world.journal.goods().is_empty());
+
+        ctx.world.get_mut::<GroupTable>().kind[buyer as usize] = KIND_TRADING_COMPANY;
+        run_single_route(ctx, route, from, to, Fx::ONE);
+        assert!(ctx.world.get::<MarketStore>().sold_owned[source] > 0);
+        assert!(!ctx.world.journal.goods().is_empty());
+    }
+}
+
+#[test]
+fn aggregate_carrier_can_fill_funded_procurement() {
+    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use fes_core::QualityGrade;
+
+    let mut sim = flow_simulation();
+    let ctx = sim.context_mut();
+    let (route, from, to, source, dest) = isolate_route(ctx, false);
+    enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
+    let good = stock_markets(ctx, from, to, source, dest);
+    let turn = ctx.turn();
+    let request = Request::new(NewRequest {
+        poster: Poster::Town(from as i32),
+        node: from as i32,
+        good,
+        min_grade: QualityGrade::Low,
+        quantity: 2,
+        reward: 100,
+        posted: turn,
+        deadline: turn + 2,
+    })
+    .paid_by(from as i32);
+    ctx.world.get_mut::<RequestBoard>().push(request);
+    run_single_route(ctx, route, from, to, Fx::ONE);
+    let request = ctx.world.get::<RequestBoard>().requests()[0];
+    assert_eq!((request.open, request.reserved), (0, 2));
+    assert!(ctx.world.journal.records().iter().any(|entry| {
+        matches!(entry.payer, Account::RequestEscrow(_))
+            && entry.payee == Account::Merchant(0)
+            && entry.kind == TransferKind::Fee
+            && entry.amount > 0
+    }));
+}
+
+#[test]
 fn same_group_import_preserves_tax_cost_without_a_book_basis() {
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();

@@ -1,7 +1,8 @@
 //! Facility-owned loads handled by an employed row without a freight contract.
-use super::dispatch::{detailed_load_room, holder_node, validate_intake};
+use super::dispatch::{detailed_load_room_with_inputs, holder_node, validate_intake};
 use super::market_load::stage_titled_cargo;
-use super::{licensed_for_load, AggregateRoute, CarriageLoad, CarriageMode};
+use super::quote::inputs::capacity_with_traits;
+use super::{licensed_for_load, AggregateRoute, CarriageLoad, CarriageMode, CarriageQuoteInputs};
 use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::intermediation::{CarriageIntake, SettlementStatus, Shipment};
@@ -12,7 +13,6 @@ use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::NodeTable;
 use crate::{SimContext, SimError};
-use fes_core::Fx;
 
 pub(crate) fn direct_facility_room(
     ctx: &SimContext,
@@ -22,6 +22,18 @@ pub(crate) fn direct_facility_room(
     destination: i32,
     good: i32,
 ) -> i32 {
+    direct_facility_room_with_inputs(ctx, row, facility, origin, destination, good, None)
+}
+
+pub(crate) fn direct_facility_room_with_inputs(
+    ctx: &SimContext,
+    row: i32,
+    facility: i32,
+    origin: i32,
+    destination: i32,
+    good: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> i32 {
     let world = &ctx.world;
     let Some(&group) = world.get::<FacilityTable>().group.get(facility as usize) else {
         return 0;
@@ -30,7 +42,7 @@ pub(crate) fn direct_facility_room(
     if group < 0 || employment.get(&row).is_none_or(|job| job.employer != group) {
         return 0;
     }
-    facility_vehicle_room(ctx, row, origin, destination, good)
+    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, inputs)
 }
 
 /// Screen the vehicle and route independently of whether the opening hire has executed.
@@ -40,6 +52,30 @@ pub(crate) fn facility_vehicle_room(
     origin: i32,
     destination: i32,
     good: i32,
+) -> i32 {
+    facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, None)
+}
+
+impl CarriageQuoteInputs {
+    pub(crate) fn facility_vehicle_room(
+        &self,
+        ctx: &SimContext,
+        row: i32,
+        origin: i32,
+        destination: i32,
+        good: i32,
+    ) -> i32 {
+        facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, Some(self))
+    }
+}
+
+fn facility_vehicle_room_with_inputs(
+    ctx: &SimContext,
+    row: i32,
+    origin: i32,
+    destination: i32,
+    good: i32,
+    inputs: Option<&CarriageQuoteInputs>,
 ) -> i32 {
     let world = &ctx.world;
     let agents = world.get::<AgentTable>();
@@ -53,27 +89,29 @@ pub(crate) fn facility_vehicle_room(
         || origin as usize >= ctx.services.get::<NodeTable>().count()
         || world.get::<RequestBoard>().lot_of(row).is_some()
         || table.custody.pending_rows.contains_key(&row)
-        || table.detailed_carriage.iter().any(|(&id, assignment)| {
-            assignment.row == row
-                && table.intermediation.carriage[&id].status != SettlementStatus::Closed
-        })
-        || table
-            .intermediation
-            .agencies
-            .values()
-            .any(|terms| terms.agent_row == row && terms.closed_turn.is_none())
         || validate_intake(ctx, destination, good, CarriageIntake::MarketShelf).is_err()
     {
         return 0;
     }
-    let cargo = world.get::<CargoTable>();
     let holder = merchant_holder(row);
-    if cargo.holder.contains(&holder) {
+    let busy = inputs.map_or_else(
+        || {
+            table.detailed_carriage.iter().any(|(&id, assignment)| {
+                assignment.row == row
+                    && table.intermediation.carriage[&id].status != SettlementStatus::Closed
+            }) || table
+                .intermediation
+                .agencies
+                .values()
+                .any(|terms| terms.agent_row == row && terms.closed_turn.is_none())
+                || world.get::<CargoTable>().holder.contains(&holder)
+        },
+        |inputs| inputs.has_carriage_or_agency(row) || inputs.carries_cargo(ctx, row),
+    );
+    if busy {
         return 0;
     }
-    let Some(route) =
-        AggregateRoute::between(ctx.services.get(), ctx.services.get(), origin, destination)
-    else {
+    let Some(route) = super::quote::route_between(ctx, origin, destination, inputs) else {
         return 0;
     };
     let load = CarriageLoad {
@@ -102,16 +140,13 @@ pub(crate) fn facility_vehicle_room(
         return 0;
     }
     if CarriageMode::for_row(ctx, row) == Some(CarriageMode::Detailed) {
-        return detailed_load_room(ctx, row, destination, good);
+        return detailed_load_room_with_inputs(ctx, row, destination, good, inputs);
     }
     let config = &ctx.services.database.config;
-    let traits = MerchantTraitTable::new(config);
-    let max_weight = config.merchant_max_weight[agents.scale[at] as usize];
-    let capacity =
-        config.merchant_vehicle_capacity[agents.vehicle[at] as usize].mul_int(Fx::mul_int_raw(
-            max_weight,
-            traits.capacity_raw[agents.trait_id[at] as usize],
-        ));
+    let capacity = inputs.map_or_else(
+        || capacity_with_traits(ctx, row, &MerchantTraitTable::new(config)).max_weight,
+        |inputs| inputs.capacity(ctx, row).max_weight,
+    );
     let unit_weight = i64::from(world.get::<MarketStore>().good_weight[good as usize]);
     let room = if unit_weight > 0 {
         capacity / unit_weight

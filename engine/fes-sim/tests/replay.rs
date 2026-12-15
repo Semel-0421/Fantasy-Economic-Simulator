@@ -152,7 +152,11 @@ fn step_files_parse() {
 #[test]
 fn replay_accepts_a_legacy_step_without_an_opening_record() {
     let (db, map) = definitions();
-    let mut step = StepFile::read(&step_path(1)).unwrap();
+    // The source is the Step 12 recording from aa11298, before the new opening assignments.
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/legacy_replay/aa11298_turn_1.bin.gz");
+    let mut step = StepFile::read(&fixture).unwrap();
+    assert_eq!(step.turn, 1);
     let opening = step.records.remove(0);
     assert_eq!(opening.label, "opening");
     assert!(opening.sections.is_empty());
@@ -160,7 +164,9 @@ fn replay_accepts_a_legacy_step_without_an_opening_record() {
     for record in &mut step.records {
         record.observations = None;
     }
-    let legacy = StepFile::parse(&step.encode()).unwrap();
+    let bytes = step.encode();
+    assert!(bytes.starts_with(b"FESSTEP1"));
+    let legacy = StepFile::parse(&bytes).unwrap();
     assert_eq!(legacy.records[0].label, "system:core.commands");
     let report = fes_sim::replay::replay_turn(&legacy, &db, &map, &["core.commands"]).unwrap();
     assert_eq!(report.first_difference(), None);

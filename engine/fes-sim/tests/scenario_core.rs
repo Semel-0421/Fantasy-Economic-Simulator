@@ -14,13 +14,17 @@ use fes_sim::{Simulation, SimulationBuilder};
 
 const SEED: u64 = 7;
 
-fn build(scenario: bool) -> Simulation {
+fn builder(scenario: bool) -> SimulationBuilder {
     let source = FileDataSource::new(data_dir());
     let mut b = SimulationBuilder::from_data(&source, SEED).expect("builder");
     if scenario {
         b = b.scenario_rules(ScenarioRules::scenario());
     }
-    b.build().expect("build")
+    b
+}
+
+fn build(scenario: bool) -> Simulation {
+    builder(scenario).build().expect("build")
 }
 
 /// (world events + financial events, player encounters, merchant encounters) over `turns`.
@@ -46,10 +50,20 @@ fn random_counts(sim: &mut Simulation, turns: i32) -> (usize, usize, i64) {
 #[test]
 fn free_mode_has_no_scenario_and_same_world() {
     let a = build(false);
-    let b = build(true);
+    let paused = builder(true).pause_before_prehistory().expect("opening");
+    assert!(paused
+        .context()
+        .services
+        .try_get::<ScenarioRules>()
+        .is_none());
+    let b = paused.resume().expect("resume");
     assert!(!a.is_scenario());
     assert!(a.statement().is_none());
     assert!(b.is_scenario());
+    assert_eq!(
+        b.context().services.get::<ScenarioRules>(),
+        &ScenarioRules::scenario()
+    );
     // The switch adds no state to the world.
     assert_eq!(a.world_hash(), b.world_hash());
 }

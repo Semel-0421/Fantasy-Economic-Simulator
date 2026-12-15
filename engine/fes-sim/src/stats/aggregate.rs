@@ -249,6 +249,7 @@ struct Fold<'a> {
     world: &'a WorldState,
     places: Vec<Location>,
     journal: &'a Journal,
+    opening_statement: bool,
     owners: BTreeMap<i32, Vec<&'a OwnerChange>>,
     merchant_owners: merchant_ownership::MerchantOwners<'a>,
     closing_rates: &'a [Fx],
@@ -268,6 +269,7 @@ impl<'a> Fold<'a> {
                 .map(|i| Location::new(nodes, i as i32))
                 .collect(),
             journal,
+            opening_statement: false,
             owners,
             merchant_owners: merchant_ownership::MerchantOwners::new(journal),
             closing_rates: &world.get::<CurrencyState>().exchange_rate,
@@ -400,6 +402,13 @@ impl<'a> Fold<'a> {
     }
 
     fn add_cash(&self, stats: &mut QuarterStats, mut entry: Posting) {
+        // The opening hold moves cash between two slots owned by the same enterprise.
+        if !entry.accrued
+            && entry.payer == entry.payee
+            && matches!(entry.kind, TransferKind::Deposit | TransferKind::Withdraw)
+        {
+            return;
+        }
         let (payer, payee) = (self.party(entry.payer), self.party(entry.payee));
         let mut write = |scope, lane, amount| {
             let flows = stats.by_scope.entry(scope).or_default();
@@ -424,7 +433,22 @@ impl<'a> Fold<'a> {
             None => self.write_local_posting(payer, payee, &entry, write),
         }
         let from = self.group_row(payer.account, entry.index, entry.accrued);
-        let to = self.group_row(payee.account, entry.index, entry.accrued);
+        let to = match (self.opening_statement, &entry, payee.account) {
+            (
+                true,
+                Posting {
+                    payer: Account::Genesis,
+                    kind: TransferKind::Seeding,
+                    accrued: false,
+                    ..
+                },
+                Account::Merchant(row),
+            ) => self
+                .merchant_groups
+                .get(row as usize)
+                .and_then(|&group| usize::try_from(group).ok()),
+            _ => self.group_row(payee.account, entry.index, entry.accrued),
+        };
         if let Some(posting) = entry.foreign {
             // Show the fee withheld from proceeds in the group view; the regional cash stays net.
             if posting.withheld > 0 {
@@ -798,7 +822,10 @@ fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
 }
 
 pub(super) fn opening_flows(world: &WorldState, nodes: &NodeTable, stats: &mut QuarterStats) {
-    let fold = Fold::new(world, nodes, &world.journal);
+    // Present the capital held after assignment, while the regular journal keeps the
+    // original seeding owner. Internal funding is eliminated in both group presentations.
+    let mut fold = Fold::new(world, nodes, &world.journal);
+    fold.opening_statement = true;
     fold.collect(stats, &fold.foreign_postings());
 }
 

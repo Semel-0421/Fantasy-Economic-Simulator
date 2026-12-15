@@ -196,13 +196,21 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     use crate::agents::intermediation::tax::{
         prepare_company_tax_periods, prepare_opening_company_tax_periods,
     };
-    prepare_opening_company_tax_periods(ctx);
+    let contracts = ctx
+        .services
+        .try_get::<crate::builder::ContractsRemoved>()
+        .is_none();
+    if contracts {
+        prepare_opening_company_tax_periods(ctx);
+    }
     crate::economy::MarketStore::refresh_sale_currencies(ctx);
     crate::stats::bond_evidence::begin(ctx);
-    crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
-    crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)?;
-    if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
-        prepare_company_tax_periods(ctx);
+    if contracts {
+        crate::agents::facilities::remote_sale::queue_facility_hires(ctx)?;
+        crate::agents::intermediation::hiring::lifecycle::open_quarter(ctx)?;
+        if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
+            prepare_company_tax_periods(ctx);
+        }
     }
     Ok(())
 }
@@ -214,8 +222,14 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     }
     crate::stats::bond_evidence::close(ctx);
     crate::economy::settlement::accrue_storage(ctx)?;
-    crate::agents::intermediation::agency::finish_week(ctx);
-    if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
+    let contracts = ctx
+        .services
+        .try_get::<crate::builder::ContractsRemoved>()
+        .is_none();
+    if contracts {
+        crate::agents::intermediation::agency::finish_week(ctx);
+    }
+    if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
         let mut conversion = Conversion {
             budget: &mut budget,
@@ -237,7 +251,9 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.dispatch_events()?;
     }
     crate::stats::news::finish_week(ctx);
-    utilisation::finish_quarter(ctx);
+    if contracts {
+        utilisation::finish_quarter(ctx);
+    }
     ctx.clock_mut().advance();
     Ok(())
 }

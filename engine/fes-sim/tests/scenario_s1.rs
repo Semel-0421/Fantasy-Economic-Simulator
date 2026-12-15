@@ -5,6 +5,7 @@
 mod scenario_play;
 
 use fes_sim::commands::travel::{LOSS_CARGO, LOSS_NONE};
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
@@ -71,7 +72,52 @@ fn golden_path_reaches_three_times_the_starting_coins() {
     let mut sim = s1();
     assert_eq!(coins(&sim), 500);
     assert_eq!(player(&sim).node, node(&sim, VILLAGE));
+    let buyer = Account::Group(0);
+    let hold = sim
+        .world()
+        .journal_archive
+        .read_period(25)
+        .expect("opening quarter archive")
+        .expect("opening quarter exists");
+    let is_buyer_leg =
+        |entry: &fes_sim::stats::Record| entry.payer == buyer && entry.payee == buyer;
+    assert!(hold.journal.records().iter().any(|entry| {
+        is_buyer_leg(entry)
+            && entry.turn == 20
+            && entry.kind == TransferKind::Deposit
+            && entry.amount == 160
+    }));
+    let opening_turn = sim.turn();
     let mut ev = to_the_contract(&mut sim);
+    let initial_payment: i64 = ev
+        .iter()
+        .filter_map(|event| match event {
+            E::GoodsTraded(trade) if trade.turn == opening_turn && trade.bought => {
+                Some(i64::from(trade.filled) * i64::from(trade.price))
+            }
+            _ => None,
+        })
+        .sum();
+    let records = sim.world().journal.records();
+    let last_purchase = records
+        .iter()
+        .rposition(|entry| {
+            entry.payer == Account::Player(0)
+                && entry.turn == opening_turn
+                && entry.kind == TransferKind::Purchase
+        })
+        .expect("purchase cash posted");
+    let returned: i64 = records[last_purchase + 1..]
+        .iter()
+        .filter(|entry| {
+            is_buyer_leg(entry)
+                && entry.turn == opening_turn
+                && entry.kind == TransferKind::Withdraw
+        })
+        .map(|entry| entry.amount)
+        .sum();
+    assert!(initial_payment > 0);
+    assert_eq!(initial_payment + returned, 160);
     let (trip, encounter) = raided_trip(&mut sim, true, true);
     ev.extend(trip);
     let E::TripEncounter(x) = encounter else {

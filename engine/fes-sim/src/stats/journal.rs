@@ -5,6 +5,7 @@ use crate::agents::{
     RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
+use crate::scenario::rules::{OpeningBid, OpeningReserve};
 use crate::{SimClock, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -677,24 +678,94 @@ pub(crate) fn release_contract_cash(world: &mut WorldState, node: i32, amount: i
     credit(balance_mut(world, Account::Households(node)), amount);
 }
 
+/// Move spendable cash into the same enterprise's restricted opening balance.
+pub(crate) fn hold_opening_buyer_cash(
+    world: &mut WorldState,
+    buyer: Account,
+    currency: i32,
+    coins: i64,
+) -> bool {
+    if world.opening_reserve.is_some() || !reserve_order_cash(world, buyer, coins) {
+        return false;
+    }
+    world.opening_reserve = Some(OpeningReserve::Hold {
+        buyer,
+        currency,
+        coins,
+    });
+    record_opening_cash_move(world, buyer, coins, TransferKind::Deposit);
+    true
+}
+
 /// Earmarking funds changes neither ownership nor the account's net balance.
 pub(crate) fn reserve_opening_cash(
     world: &mut WorldState,
-    bid: crate::scenario::rules::OpeningBid,
-) {
-    assert!(world.opening_reserve.is_none());
-    for (payer, amount) in bid.balances() {
+    bid: OpeningBid,
+) -> Option<(Account, i64)> {
+    let [(buyer, cost), (sponsor, premium)] = bid.balances();
+    let (held, unused) = match world.opening_reserve.take() {
+        Some(OpeningReserve::Hold {
+            buyer: owner,
+            currency,
+            coins,
+        }) => {
+            let used = if owner == buyer && currency == bid.continent {
+                assert!(coins >= cost);
+                cost
+            } else {
+                0
+            };
+            (used, Some((owner, coins - used)))
+        }
+        None => (0, None),
+        Some(OpeningReserve::Bid(_)) => unreachable!("the opening bid is already funded"),
+    };
+    for (payer, amount) in [(buyer, cost - held), (sponsor, premium)] {
         let cash = balance_mut(world, payer);
         assert!(amount <= (*cash).max(0));
         *cash -= amount;
     }
-    world.opening_reserve = Some(bid);
+    world.opening_reserve = Some(OpeningReserve::Bid(bid));
+    unused
 }
 
-pub(crate) fn refund_opening_cash(world: &mut WorldState, bid: crate::scenario::rules::OpeningBid) {
-    for (payer, amount) in bid.balances() {
-        credit(balance_mut(world, payer), amount);
+pub(crate) fn refund_opening_cash(world: &mut WorldState) -> bool {
+    match world.opening_reserve.take() {
+        Some(OpeningReserve::Hold { buyer, coins, .. }) => {
+            refund_opening_buyer_cash(world, buyer, coins);
+        }
+        Some(OpeningReserve::Bid(bid)) => {
+            for (payer, amount) in bid.balances() {
+                credit(balance_mut(world, payer), amount);
+            }
+        }
+        None => return false,
     }
+    true
+}
+
+pub(crate) fn refund_opening_buyer_cash(world: &mut WorldState, buyer: Account, coins: i64) {
+    if coins > 0 {
+        credit(balance_mut(world, buyer), coins);
+        record_opening_cash_move(world, buyer, coins, TransferKind::Withdraw);
+    }
+}
+
+fn record_opening_cash_move(
+    world: &mut WorldState,
+    owner: Account,
+    coins: i64,
+    kind: TransferKind,
+) {
+    // Deposit and withdrawal distinguish the restricted and spendable slots of the same owner.
+    let turn = world.get::<SimClock>().turn;
+    world.journal.records.push(Record {
+        payer: owner,
+        payee: owner,
+        amount: coins,
+        kind,
+        turn,
+    });
 }
 
 fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {

@@ -493,19 +493,26 @@ mod tests {
 
     #[test]
     fn succession_reload_preserves_the_principal_and_previous_regime() {
+        use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
         use crate::agents::intermediation::TaxRegime::{Annual, Quarterly};
 
         let mut sim = crate::stats::journal_tests::fixture();
         let world = &mut sim.context_mut().world;
         world.journal.clear();
         world.get_mut::<SimClock>().turn = 52;
+        let groups = world.get_mut::<GroupTable>();
+        let home = groups.node[0];
+        let creditor = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+        let debtor = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
         let state = &mut world.get_mut::<ContractTable>().intermediation;
-        let claim_id = state.create_spin_off_claim(1, 0, 0, 105).unwrap();
-        let claim = state.spin_off_claims.get_mut(&1).unwrap();
+        let claim_id = state
+            .create_spin_off_claim(debtor, creditor, 0, 105)
+            .unwrap();
+        let claim = state.spin_off_claims.get_mut(&debtor).unwrap();
         assert_eq!(claim.quarterly_due(2, 40, 35), 35);
         assert!(claim.service_quarter(2, 35));
-        assert!(state.record_regime_boundary(1, 26, Annual, Quarterly));
-        assert!(state.record_regime_boundary(1, 52, Quarterly, Annual));
+        assert!(state.record_regime_boundary(debtor, 26, Annual, Quarterly));
+        assert!(state.record_regime_boundary(debtor, 52, Quarterly, Annual));
 
         let original_save = sim.save();
         let mut restored = reload(&sim, &original_save);
@@ -513,15 +520,18 @@ mod tests {
         let world = &mut restored.context_mut().world;
         assert!(world.journal.records().is_empty());
         let state = &mut world.get_mut::<ContractTable>().intermediation;
-        assert_eq!(state.regime_at(1, 25), Some(Annual));
-        assert_eq!(state.regime_at(1, 26), Some(Quarterly));
-        assert_eq!(state.regime_at(1, 51), Some(Quarterly));
-        assert_eq!(state.regime_at(1, 52), Some(Annual));
-        assert_eq!(state.regime_at(0, 52), None);
+        assert_eq!(state.regime_at(debtor, 25), Some(Annual));
+        assert_eq!(state.regime_at(debtor, 26), Some(Quarterly));
+        assert_eq!(state.regime_at(debtor, 51), Some(Quarterly));
+        assert_eq!(state.regime_at(debtor, 52), Some(Annual));
+        assert_eq!(state.regime_at(creditor, 52), None);
         assert!(state.allocate_contract_id() > claim_id);
-        let claim = state.spin_off_claims.get_mut(&1).unwrap();
+        let claim = state.spin_off_claims.get_mut(&debtor).unwrap();
         assert_eq!(claim.id, claim_id);
-        assert_eq!((claim.creditor, claim.debtor, claim.currency), (0, 1, 0));
+        assert_eq!(
+            (claim.creditor, claim.debtor, claim.currency),
+            (creditor, debtor, 0)
+        );
         assert_eq!(claim.last_serviced_quarter, Some(2));
         assert_eq!(claim.quarterly_due(2, 100, 100), 0);
         assert!(!claim.service_quarter(2, 35));
@@ -610,7 +620,9 @@ mod tests {
     #[test]
     fn company_departures_reload_with_their_receivers_and_validate_membership() {
         use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE};
-        use crate::agents::intermediation::{CompanyEstate, PendingCompanyExit};
+        use crate::agents::intermediation::{
+            set_opening_member_group, CompanyEstate, PendingCompanyExit,
+        };
 
         let mut sim = crate::stats::journal_tests::fixture();
         let world = &mut sim.context_mut().world;
@@ -619,9 +631,9 @@ mod tests {
         let receiver = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
         let company = groups.add(KIND_CARRIER, home, -1, 0, false);
         let estate = groups.add(KIND_CARRIER, home, -1, 0, false);
-        let agents = world.get_mut::<AgentTable>();
-        agents.group[0] = company;
-        agents.group[1] = receiver;
+        world.get_mut::<SimClock>().turn = crate::clock::WEEKS_PER_QUARTER;
+        set_opening_member_group(world, 0, company).unwrap();
+        set_opening_member_group(world, 1, receiver).unwrap();
         let state = &mut world.get_mut::<ContractTable>().intermediation;
         let pending = PendingCompanyExit {
             company,
@@ -931,7 +943,7 @@ mod tests {
     #[test]
     fn payroll_reload_services_departed_row_without_repeating_the_current_week() {
         use crate::agents::intermediation::{hiring::pay_weekly_wages, Employment};
-        let mut sim = crate::stats::journal_tests::fixture();
+        let mut sim = crate::stats::journal_tests::seeded_fixture();
         let ctx = sim.context_mut();
         let world = &mut ctx.world;
         let nodes = ctx.services.get::<NodeTable>();

@@ -228,6 +228,111 @@ fn cash_matches_journal_balance_and_seeding_enters_opening_capital() {
 }
 
 #[test]
+fn opening_row_pooling_reassigns_financing_only_in_the_opening_statement() {
+    use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+    use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
+    use crate::agents::intermediation::set_opening_member_group;
+    use crate::stats::{transfer, Account, Record};
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let world = &mut ctx.world;
+    let home = world.get::<AgentTable>().home[0];
+    let groups = world.get_mut::<GroupTable>();
+    let previous = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+    let pooled = groups.add(KIND_TRADING_COMPANY, home, -1, 0, false);
+    let agents = world.get_mut::<AgentTable>();
+    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 0);
+    agents.group[row] = previous;
+    let merchant = Account::Merchant(row as i32);
+    let start = world.journal.records().len();
+    assert_eq!(
+        transfer(
+            world,
+            Account::Genesis,
+            merchant,
+            300,
+            TransferKind::Seeding
+        ),
+        300
+    );
+    set_opening_member_group(world, row as i32, pooled).unwrap();
+    assert_eq!(
+        transfer(
+            world,
+            merchant,
+            Account::Group(pooled),
+            125,
+            TransferKind::InternalFunding
+        ),
+        125
+    );
+    let original_cash = world.journal.records().to_vec();
+    assert_eq!(
+        &original_cash[start..],
+        &[
+            Record {
+                payer: Account::Genesis,
+                payee: merchant,
+                amount: 300,
+                kind: TransferKind::Seeding,
+                turn: 0
+            },
+            Record {
+                payer: merchant,
+                payee: Account::Group(pooled),
+                amount: 125,
+                kind: TransferKind::InternalFunding,
+                turn: 0
+            },
+        ]
+    );
+    let cuts = |world: &crate::WorldState| {
+        world
+            .journal
+            .merchant_ownership
+            .iter()
+            .map(|cut| {
+                (
+                    cut.merchant,
+                    cut.turn,
+                    cut.previous,
+                    cut.receiving,
+                    cut.cash,
+                    cut.accruals,
+                    cut.goods,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let original_cuts = cuts(world);
+    let &(_, _, from, to, cash_cut, _, _) = original_cuts.last().unwrap();
+    assert_eq!((from, to, cash_cut), (previous, pooled, start + 1));
+
+    crate::stats::statement_history::initialize(ctx);
+    let statements = &ctx.world.group_statements;
+    let before = statements.latest(previous as usize, false, 0, 2).unwrap();
+    assert_eq!((before.balance.cash, before.cash_flow.financing), (0, 0));
+    let after = statements.latest(pooled as usize, false, 0, 2).unwrap();
+    assert_eq!((after.balance.cash, after.cash_flow.financing), (300, 300));
+    assert_eq!(after.cash_flow.operating, 0);
+    assert_eq!(after.income.cash_received[&TransferKind::Seeding], 300);
+    assert!(!after
+        .income
+        .cash_received
+        .contains_key(&TransferKind::InternalFunding));
+    assert_eq!(ctx.world.journal.records(), original_cash);
+    assert_eq!(cuts(&ctx.world), original_cuts);
+
+    let quarter = crate::stats::aggregate::current_quarter(&ctx.world, ctx.services.get());
+    assert_eq!(
+        quarter.by_group[previous as usize].by_node[&home].cash_received[&TransferKind::Seeding],
+        300
+    );
+    assert!(quarter.by_group[pooled as usize].by_node.is_empty());
+}
+
+#[test]
 fn player_bond_holdings_are_external_to_the_group() {
     let mut sim = fixture();
     let ctx = sim.context_mut();

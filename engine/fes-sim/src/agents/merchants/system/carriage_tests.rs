@@ -242,6 +242,87 @@ fn capacity_zero_falls_back_to_cost() {
 }
 
 #[test]
+fn detailed_carrier_does_not_start_an_own_account_purchase() {
+    use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use crate::agents::merchants::job::u;
+    use crate::agents::PolicyState;
+    use crate::stats::Account;
+    use crate::world::NodeBanks;
+    use std::sync::Arc;
+
+    let mut rig = Rig::new();
+    let ctx = rig.sim.context_mut();
+    let config = &mut Arc::make_mut(&mut ctx.services.database).config;
+    config.merchant_traits_enabled = false;
+    config.merchant_rumors_enabled = false;
+    config.merchant_count_trip_costs = false;
+    config.merchant_judge_coin_units = 0;
+    config.merchant_must_act = false;
+    ctx.services
+        .get_mut::<LodState>()
+        .detail
+        .fill(fes_core::SimDetail::Detailed as u8);
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let routes = ctx.services.get::<RouteTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let (from, to, source, destination) = (0..routes.count())
+        .find_map(|route| {
+            let from = routes.from[route];
+            let to = routes.to[route];
+            let nation = banks.nation_of(nodes, from);
+            if nation < 0 || nation != banks.nation_of(nodes, to) {
+                return None;
+            }
+            let start = u(markets.market_cell_start[u(from)]);
+            let count = u(markets.market_cell_count[u(from)]);
+            (start..start + count).find_map(|cell| {
+                let good = markets.cell_good[cell];
+                markets
+                    .try_find_cell(u(to), good)
+                    .map(|dest| (from, to, cell, dest))
+            })
+        })
+        .expect("a domestic route with a good sold at both ends");
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, from, -1, 0, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.mode.fill(MODE_AUTOMATED + 1);
+    agents.mode[rig.group] = MODE_AUTOMATED;
+    agents.group[rig.group] = group;
+    agents.home[rig.group] = from;
+    agents.node[rig.group] = from;
+    ctx.world.get_mut::<PolicyState>().licensed.fill(0);
+    let tolls = ctx.services.get_mut::<NodeTolls>();
+    tolls.tariff.fill(0);
+    tolls.specialty_surcharge.fill(0);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    rig.good = markets.cell_good[source];
+    markets.lots = Default::default();
+    markets.price[source] = 1;
+    markets.price[destination] = 100;
+    assert!(markets.consign_owned(source, Account::Households(from), 50));
+    for kind in [KIND_CARRIER, KIND_TRADING_COMPANY] {
+        rig.sim.context_mut().world.get_mut::<GroupTable>().kind[u(group)] = kind;
+        rig.with_job(WAGON, 0, false, |job, row| {
+            job.s.cash[row] = 100_000;
+            job.x.household_need.resize(job.p.price.len(), 0);
+            job.x.household_need[destination] = 100;
+            let Account::Households(buyer) = job.household(to) else {
+                unreachable!();
+            };
+            job.s.household_cash[u(buyer)] = 100_000;
+            assert_eq!(job.sale_unit_price(row, to, destination as i32), 100);
+            assert!(job.may_go(row, from, to, &job.reach_of(row, from)));
+            job.execute();
+            assert_eq!(job.s.lots.units(source) < 50, kind == KIND_TRADING_COMPANY);
+        });
+    }
+}
+
+#[test]
 fn four_units_move_forty_coins_from_merchant_to_consignor() {
     use crate::agents::FacilityTable;
     use crate::stats::Account;

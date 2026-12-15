@@ -3,7 +3,8 @@
 use super::custody::ClaimCause;
 use super::expected_profit::ExpectedProfit;
 use super::{
-    AgencySale, AgencyShelf, AgencyTerms, Debt, DebtKind, LoadingState, Loss, LossCause, RiskTerms,
+    AgencySale, AgencyShelf, AgencyTerms, CarriageIntake, Debt, DebtKind, LoadingState, Loss,
+    LossCause, RiskTerms,
 };
 use crate::agents::cargo::CargoLot;
 use crate::agents::groups::business_blocked;
@@ -708,13 +709,22 @@ fn matches_transport(contracts: &ContractTable, terms: &AgencyTerms, good: i32, 
         .get(&id)
         .zip(contracts.detailed_carriage.get(&id))
         .is_some_and(|(carriage, assignment)| {
+            let route_eta = carriage
+                .deadline_turn
+                .checked_sub(carriage.risk.deadline_margin);
+            // A facility's Finance dispatch leaves after that week's merchant trips.
+            let facility_shelf = matches!(carriage.owner, Account::Facility(_))
+                && contracts
+                    .carriage_progress
+                    .get(&id)
+                    .is_some_and(|progress| progress.intake == CarriageIntake::MarketShelf);
+            let eta_matches = route_eta == Some(terms.eta)
+                || (facility_shelf
+                    && route_eta.and_then(|eta| eta.checked_add(1)) == Some(terms.eta));
             carriage.shipper == terms.custodian
                 && carriage.owner == terms.consignor
                 && carriage.signed_units == terms.original_units
-                && carriage
-                    .deadline_turn
-                    .checked_sub(carriage.risk.deadline_margin)
-                    == Some(terms.eta)
+                && eta_matches
                 && assignment.destination == terms.destination
                 && assignment.good == good
                 && Some(assignment.row) == terms.carrying_row

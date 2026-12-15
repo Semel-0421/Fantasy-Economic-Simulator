@@ -1,5 +1,9 @@
 //! The scenario switch (spec 5.2, 5.7): a service the scenario builder registers. Free mode never
 //! registers it, so every guard below reads "off" there and the C# behaviour is untouched.
+#[cfg(test)]
+mod tests;
+
+use super::OpeningBuyerHold;
 use crate::agents::places::state_enterprise_of;
 use crate::agents::{GroupTable, NobleState, PlayerState};
 use crate::context::{Services, SimContext};
@@ -83,6 +87,69 @@ impl OpeningBid {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpeningReserve {
+    Hold {
+        buyer: Account,
+        currency: i32,
+        coins: i64,
+    },
+    Bid(OpeningBid),
+}
+
+impl OpeningReserve {
+    pub(crate) fn currency(self) -> i32 {
+        match self {
+            Self::Hold { currency, .. } => currency,
+            Self::Bid(bid) => bid.continent,
+        }
+    }
+
+    pub(crate) fn balances(self) -> impl Iterator<Item = (Account, i64)> {
+        match self {
+            Self::Hold { buyer, coins, .. } => [Some((buyer, coins)), None],
+            Self::Bid(bid) => bid.balances().map(Some),
+        }
+        .into_iter()
+        .flatten()
+    }
+}
+
+pub(crate) fn reserve_authored_opening(
+    ctx: &mut SimContext,
+    start_node: &str,
+    hold: OpeningBuyerHold,
+) -> Result<(), String> {
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = nodes
+        .try_find(start_node)
+        .ok_or_else(|| format!("unknown protected opening start node {start_node}"))?
+        .0;
+    let currency = nodes.continent[node as usize];
+    if hold.currency != currency || currency < 0 || hold.coins <= 0 {
+        return Err(format!("invalid protected opening hold at {start_node}"));
+    }
+    let nation = nodes.ancestor_at(node, WorldLevel::Nation);
+    if nation < 0 {
+        return Err(format!("no nation for protected opening at {start_node}"));
+    }
+    let groups = ctx.world.get::<GroupTable>();
+    let buyer = state_enterprise_of(groups, nation);
+    if buyer < 0 {
+        return Err(format!(
+            "no state enterprise for protected opening at {start_node}"
+        ));
+    }
+    let account = Account::Group(buyer);
+    if !crate::stats::hold_opening_buyer_cash(&mut ctx.world, account, currency, hold.coins) {
+        return Err(format!(
+            "state enterprise {buyer} cannot hold {} coins for the protected opening at {start_node}",
+            hold.coins
+        ));
+    }
+    Ok(())
+}
+
 fn waiting(ctx: &SimContext) -> bool {
     ctx.services
         .try_get::<ScenarioRules>()
@@ -107,9 +174,19 @@ fn funded_bid(ctx: &SimContext, price: i32, quantity: i32) -> Option<OpeningBid>
     if nation < 0 || price <= 0 {
         return None;
     }
-    let groups = ctx.world.get::<GroupTable>();
-    let buyer = state_enterprise_of(groups, nation);
-    let buyer_cash = *groups.cash.get(usize::try_from(buyer).ok()?)?;
+    let continent = nodes.continent[node as usize];
+    let (buyer, buyer_cash) = match ctx.world.opening_reserve {
+        Some(OpeningReserve::Hold {
+            buyer,
+            currency,
+            coins,
+        }) if currency == continent => (buyer, coins),
+        _ => {
+            let groups = ctx.world.get::<GroupTable>();
+            let buyer = Account::Group(state_enterprise_of(groups, nation));
+            (buyer, buyer.spendable(&ctx.world)?)
+        }
+    };
     let nobles = ctx.world.get::<NobleState>();
     let sponsor = local_house(ctx, node)?;
     let sponsor_cash = *nobles.cash.get(usize::try_from(sponsor).ok()?)?;
@@ -124,9 +201,9 @@ fn funded_bid(ctx: &SimContext, price: i32, quantity: i32) -> Option<OpeningBid>
         units = units.min(sponsor_cash / i64::from(premium));
     }
     (units > 0).then_some(OpeningBid {
-        buyer: Account::Group(buyer),
+        buyer,
         sponsor: Account::Noble(sponsor),
-        continent: nodes.continent[node as usize],
+        continent,
         base_price,
         floor,
         quantity: units as i32,
@@ -142,24 +219,34 @@ pub(crate) fn opening_purchase_limit(ctx: &SimContext, price: i32, quantity: i32
     }
 }
 
-pub(crate) fn authorize_opening(ctx: &mut SimContext, good: i32, price: i32, quantity: i32) {
+/// Funds the protected bid and returns the unused hold for release after purchase.
+pub(crate) fn authorize_opening(
+    ctx: &mut SimContext,
+    good: i32,
+    price: i32,
+    quantity: i32,
+) -> Option<(Account, i64)> {
     if quantity <= 0 || !waiting(ctx) {
-        return;
+        return None;
     }
     let bid = funded_bid(ctx, price, quantity).expect("opening purchase was validated");
     assert_eq!(bid.quantity, quantity);
-    crate::stats::reserve_opening_cash(&mut ctx.world, bid);
+    let unused = crate::stats::reserve_opening_cash(&mut ctx.world, bid);
     ctx.services.get_mut::<ScenarioRules>().opening = Opening::Bought {
         good,
         price,
         quantity,
     };
+    unused
 }
 
 pub(crate) fn opening_bid(ctx: &SimContext, good: i32) -> Option<OpeningBid> {
     let rules = ctx.services.try_get::<ScenarioRules>()?;
     if rules.active && matches!(rules.opening, Opening::Bought { good: g, .. } if g == good) {
-        ctx.world.opening_reserve
+        match ctx.world.opening_reserve {
+            Some(OpeningReserve::Bid(bid)) => Some(bid),
+            _ => None,
+        }
     } else {
         None
     }
@@ -167,8 +254,7 @@ pub(crate) fn opening_bid(ctx: &SimContext, good: i32) -> Option<OpeningBid> {
 
 /// Return both balances to their owners before settling the first sale, or when time runs out.
 pub(crate) fn release_opening(ctx: &mut SimContext) {
-    if let Some(bid) = ctx.world.opening_reserve.take() {
-        crate::stats::refund_opening_cash(&mut ctx.world, bid);
+    if crate::stats::refund_opening_cash(&mut ctx.world) {
         ctx.services.get_mut::<ScenarioRules>().opening = Opening::Off;
     }
 }

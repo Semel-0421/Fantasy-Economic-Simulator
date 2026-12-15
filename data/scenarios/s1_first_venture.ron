@@ -10,6 +10,7 @@
     weeks: 20,
     warmup_weeks: 33,
     protected_opening: true,
+    opening_buyer_hold: (coins: 160, currency: 0),
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(1)),
         (id: "contract", text: "Deliver the {hand_tools} order to k0n0r0c0.", goal: ContractDone("order")),

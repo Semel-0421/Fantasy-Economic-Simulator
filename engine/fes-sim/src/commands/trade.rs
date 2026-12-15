@@ -148,7 +148,8 @@ impl Command for BuyGoods {
         if filled <= 0 {
             return;
         }
-        crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
+        let unused_opening =
+            crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
         let cost = i64::from(filled) * i64::from(price);
         let player = Account::Player(local_continent(ctx) as i32);
         let from_deposit = if filled > 0 {
@@ -188,6 +189,9 @@ impl Command for BuyGoods {
                 Some(sale.buyer_currency),
             ),
         );
+        if let Some((buyer, unused)) = unused_opening {
+            crate::stats::refund_opening_buyer_cash(&mut ctx.world, buyer, unused);
+        }
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,

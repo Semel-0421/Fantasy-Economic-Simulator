@@ -21,9 +21,15 @@ pub struct ScenarioDef {
     /// (spec 5.3).
     #[cfg_attr(feature = "serde", serde(default))]
     pub protected_opening: bool,
+    /// Buyer cash earmarked from the start node's national state enterprise before warm-up.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opening_buyer_hold: Option<OpeningBuyerHold>,
     /// Weeks the world runs before the player arrives, so markets hold stock at week 0.
     #[cfg_attr(feature = "serde", serde(default))]
     pub warmup_weeks: i32,
+    /// Existing facility stock placed on the starting market shelf after warm-up.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub starting_stock: Option<StartingStock>,
     /// Licences are sold at every town of a nation, not only at its core towns.
     #[cfg_attr(feature = "serde", serde(default))]
     pub licences_anywhere: bool,
@@ -33,6 +39,24 @@ pub struct ScenarioDef {
     pub licensed: Vec<LicensedGood>,
     pub objectives: Vec<ObjectiveDef>,
     pub events: Vec<EventDef>,
+}
+
+/// Buyer funding for a protected opening, in the start node's currency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct OpeningBuyerHold {
+    pub coins: i64,
+    pub currency: i32,
+}
+
+/// Move existing titled Middle-grade stock from a producer's market to the start market.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StartingStock {
+    pub facility: i32,
+    pub source_node: String,
+    pub good: String,
+    pub units: i32,
 }
 
 /// A base good (key) whose sale in a nation (node key) needs that nation's licence.
@@ -169,6 +193,25 @@ impl ScenarioDef {
         }
         if self.weeks <= 0 {
             return Err(format!("Scenario '{}' needs weeks > 0.", self.id));
+        }
+        if self
+            .opening_buyer_hold
+            .is_some_and(|hold| !self.protected_opening || hold.coins <= 0 || hold.currency < 0)
+        {
+            return Err(format!(
+                "Scenario '{}' needs a protected opening, positive buyer hold and valid currency.",
+                self.id
+            ));
+        }
+        if self
+            .starting_stock
+            .as_ref()
+            .is_some_and(|stock| stock.facility < 0 || stock.units <= 0)
+        {
+            return Err(format!(
+                "Scenario '{}' needs a valid facility and positive starting stock.",
+                self.id
+            ));
         }
         for e in &self.events {
             if !matches!(e.trigger, Trigger::Week(_)) && e.fallback_week.is_none() {

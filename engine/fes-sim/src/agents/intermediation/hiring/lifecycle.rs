@@ -12,7 +12,7 @@ use crate::agents::intermediation::tax::{
     quarterly_taxpayer, settle_severance, update_facility_tax_regimes, TaxAmount,
 };
 use crate::agents::intermediation::{
-    custody, set_opening_member_group, tax_books, Employment, PendingCompanyExit,
+    custody, set_opening_member_group, tax_books, Employment, LoadAssignment, PendingCompanyExit,
 };
 use crate::agents::orders::MerchantTripStats;
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
@@ -64,6 +64,7 @@ struct OpeningRequests {
     hires: Vec<HireRequest>,
     releases: Vec<i32>,
     roles: Vec<QuarterlyRoleCandidate>,
+    role_reservations: crate::agents::seeding::RoleReservations,
     company_exits: Vec<QuarterlyCompanyExit>,
     outcome: OpeningEmployment,
 }
@@ -161,6 +162,33 @@ pub fn opening_employment(ctx: &SimContext) -> OpeningEmployment {
         .map_or_else(OpeningEmployment::default, |state| state.outcome)
 }
 
+/// The opening assigns only rows already owned by the employer. The planned load
+/// records the workload without reserving stock or signing carriage.
+pub(crate) fn install_opening_hires(
+    ctx: &mut SimContext,
+    hires: impl IntoIterator<Item = (i32, HireRequest)>,
+) {
+    assert_eq!(ctx.turn(), 0);
+    for (load, hire) in hires {
+        if old_owner(ctx, hire.row) != Some(hire.employer) || !eligible_hire(ctx, &hire) {
+            continue;
+        }
+        mark_hire(ctx, &hire, hire.employer);
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .loads
+            .insert(
+                hire.row,
+                LoadAssignment {
+                    employer: hire.employer,
+                    load,
+                },
+            );
+    }
+    update_facility_tax_regimes(ctx);
+}
+
 pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
     let now = ctx.turn();
     if now % WEEKS_PER_QUARTER != 0 {
@@ -179,12 +207,22 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         .services
         .try_get_mut::<OpeningRequests>()
         .map_or_else(OpeningRequests::default, std::mem::take);
+    if now > 0 {
+        let contracts = ctx.world.get_mut::<ContractTable>();
+        contracts
+            .intermediation
+            .loads
+            .retain(|_, assignment| assignment.load >= 0);
+    }
     forced.sort_unstable();
     plan.hires
         .sort_by_key(|request| (request.employer, request.row));
     let mandatory: BTreeSet<_> = forced.iter().map(|&(_, row)| row).collect();
     plan.hires
         .retain(|hire| !mandatory.contains(&hire.row) && eligible_hire(ctx, hire));
+    if now > 0 {
+        append_entrant_candidates(ctx, &mut plan, &mandatory);
+    }
     plan.roles
         .sort_by_key(|request| (old_owner(ctx, request.row), request.row));
     plan.company_exits.retain(|exit| exit.turn == now);
@@ -226,6 +264,28 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         insolvent_pending,
     };
     Ok(())
+}
+
+fn append_entrant_candidates(
+    ctx: &SimContext,
+    plan: &mut OpeningRequests,
+    mandatory: &BTreeSet<i32>,
+) {
+    let supplied: BTreeSet<_> = plan
+        .roles
+        .iter()
+        .map(|candidate| candidate.row)
+        .chain(plan.hires.iter().map(|hire| hire.row))
+        .chain(mandatory.iter().copied())
+        .filter_map(|row| old_owner(ctx, row).map(|group| (group, row)))
+        .collect();
+    plan.roles
+        .extend(crate::agents::seeding::quarterly_role_candidates(
+            ctx,
+            true,
+            &supplied,
+            &mut plan.role_reservations,
+        ));
 }
 
 struct OpeningCheckpoint {
@@ -309,22 +369,45 @@ fn apply_opening(
     succession::settle_continuing_companies(ctx);
 
     let completed = complete_hires(ctx, &plan.hires, &prepared)?;
-    let continuing = succession::plan_roles(ctx, &plan.roles, &occupied, false);
-    succession::apply_roles(ctx, roles)?;
-    succession::apply_roles(ctx, continuing)?;
-    update_facility_tax_regimes(ctx);
-    let declined = prepared
+    let declined: BTreeSet<_> = prepared
         .eligible
         .iter()
         .filter_map(|&(_, row)| (!completed.contains(&row)).then_some(row))
         .collect();
-    Ok((
-        forced_releases,
-        DeclinedOpening {
-            hires: declined,
-            ..DeclinedOpening::default()
-        },
-    ))
+    if !declined.is_empty() {
+        return Ok((
+            forced_releases,
+            DeclinedOpening {
+                hires: declined,
+                ..DeclinedOpening::default()
+            },
+        ));
+    }
+    let mut continuing_candidates = Vec::new();
+    if ctx.turn() > 0 {
+        let supplied: BTreeSet<_> = plan
+            .roles
+            .iter()
+            .filter_map(|candidate| old_owner(ctx, candidate.row).map(|g| (g, candidate.row)))
+            .collect();
+        let mut reservations = plan.role_reservations.clone();
+        continuing_candidates = crate::agents::seeding::quarterly_role_candidates(
+            ctx,
+            false,
+            &supplied,
+            &mut reservations,
+        );
+    }
+    let continuing = succession::plan_roles(
+        ctx,
+        plan.roles.iter().chain(&continuing_candidates),
+        &occupied,
+        false,
+    );
+    succession::apply_roles(ctx, roles)?;
+    succession::apply_roles(ctx, continuing)?;
+    update_facility_tax_regimes(ctx);
+    Ok((forced_releases, DeclinedOpening::default()))
 }
 
 type OrdinaryExit = (i32, i32, Option<i32>, bool);

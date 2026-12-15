@@ -104,7 +104,9 @@ impl FlowJob<'_> {
                 break;
             }
             let importer = ledger.owners.carriers[u(route.to)][j].0;
-            if self.continent[u(ledger.owners.merchant_home[importer])] == route.there {
+            if (ledger.may_buy)(importer)
+                && self.continent[u(ledger.owners.merchant_home[importer])] == route.there
+            {
                 remaining -= self.fill_import(route, carrier, importer, remaining, ledger);
             }
         }

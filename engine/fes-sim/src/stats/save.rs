@@ -395,7 +395,7 @@ fn v1_keeps_original_flows_and_starts_new_observations_at_load() {
 #[test]
 fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
     use super::freight::{FreightEvidence, UNKNOWN_SOURCE};
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = super::journal_tests::seeded_fixture();
     let ctx = sim.context_mut();
     ctx.world.get_mut::<crate::SimClock>().turn = 1;
     let world = &mut ctx.world;
@@ -452,7 +452,7 @@ fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
 #[test]
 fn version_six_delivery_rows_keep_their_original_meaning() {
     use super::production_accounts::{ProductionClass, ProductionTotals};
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = super::journal_tests::seeded_fixture();
     let world = &mut sim.context_mut().world;
     let facility = world.get::<FacilityTable>();
     let node = facility.node[0];

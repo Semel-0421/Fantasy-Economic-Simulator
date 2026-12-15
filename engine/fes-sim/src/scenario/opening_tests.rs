@@ -53,7 +53,7 @@ fn both_parties_reserve_only_funded_units_and_recover_unused_cash() {
     let premium = 15 - base;
     let money = continent_money(&ctx.world, nodes, continent as usize);
     assert_eq!(opening_purchase_limit(ctx, 10, 4), 1);
-    authorize_opening(ctx, 7, 10, 1);
+    assert_eq!(authorize_opening(ctx, 7, 10, 1), None);
     let bid = opening_bid(ctx, 7).unwrap();
     assert_eq!(bid.buyer, Account::Group(buyer));
     assert_eq!(bid.sponsor, Account::Noble(sponsor));

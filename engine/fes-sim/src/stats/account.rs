@@ -158,7 +158,7 @@ impl Account {
                 world
                     .opening_reserve
                     .into_iter()
-                    .flat_map(|bid| bid.balances()),
+                    .flat_map(|reserve| reserve.balances()),
             )
             .chain(column(&world.get::<PlayerState>().coins, Self::Player))
             .chain(

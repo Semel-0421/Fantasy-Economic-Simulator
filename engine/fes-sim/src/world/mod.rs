@@ -57,8 +57,8 @@ pub struct WorldState {
     pub(crate) inventory_notes: crate::stats::inventory::InventoryNotes,
     /// Existing cash set aside by households for accepted scenario deliveries.
     pub(crate) contract_cash: std::collections::BTreeMap<i32, i64>,
-    /// Scenario-only cash held against the player's first purchase.
-    pub(crate) opening_reserve: Option<crate::scenario::rules::OpeningBid>,
+    /// Scenario-only cash held against the player's protected opening.
+    pub(crate) opening_reserve: Option<crate::scenario::rules::OpeningReserve>,
     pub(crate) bond_evidence: crate::stats::bond_evidence::BondEvidence,
     pub(crate) facility_basis: crate::stats::facility_basis::FacilityBasis,
     pub(crate) fraud: crate::stats::fraud::FraudState,
@@ -333,8 +333,12 @@ impl WorldState {
     /// The state enterprise still owns its share of the opening guarantee while it is reserved.
     pub(crate) fn reserved_group_cash(&self, group: usize) -> i64 {
         self.opening_reserve
-            .filter(|bid| bid.buyer == crate::stats::Account::Group(group as i32))
-            .map_or(0, |bid| i64::from(bid.base_price) * i64::from(bid.quantity))
+            .into_iter()
+            .flat_map(|reserve| reserve.balances())
+            .find_map(|(account, coins)| {
+                (account == crate::stats::Account::Group(group as i32)).then_some(coins)
+            })
+            .unwrap_or(0)
     }
 
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {

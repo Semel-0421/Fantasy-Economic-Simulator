@@ -441,7 +441,7 @@ impl JournalArchive {
 #[cfg(test)]
 #[test]
 fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
-    let mut sim = crate::stats::journal_tests::fixture();
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
     for _ in 0..12 {
         sim.step().unwrap();
     }
@@ -503,7 +503,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
     use crate::stats::freight::FreightDelivery;
     use crate::stats::{Account, Accrual, TransferKind};
 
-    let mut sim = crate::stats::journal_tests::fixture();
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
     for _ in 0..12 {
         sim.step().unwrap();
     }
@@ -682,7 +682,7 @@ fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
 #[cfg(test)]
 #[test]
 fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
-    let mut sim = crate::stats::journal_tests::fixture();
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
     while sim.turn() < 13 {
         sim.step().unwrap();
     }

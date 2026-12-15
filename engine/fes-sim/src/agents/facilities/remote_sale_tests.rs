@@ -33,6 +33,139 @@ fn facility_sim(mode: i32) -> Simulation {
     sale_sim(mode, FileDataSource::new(free_data_dir()))
 }
 
+#[test]
+fn opening_hire_waits_for_titled_output_and_unfilled_work_expires_after_reload() {
+    use super::remote_sale::{plan_opening, planned_load_id};
+    use crate::agents::intermediation::carriage::utilisation::record_opening_utilisation;
+    use crate::agents::intermediation::hiring::lifecycle::{install_opening_hires, open_quarter};
+    use crate::agents::ProductionSystem;
+
+    for mode in [1, 2] {
+        let mut rig = SaleRig::new(mode, 50_000);
+        let row = rig.add_row(false);
+        let (destination, cell) = opening_destination(&rig);
+        fund_opening_sale(&mut rig, row, cell);
+        let ctx = rig.sim.context_mut();
+        let plan = plan_opening(ctx);
+        assert!(plan.trip_weeks.values().sum::<i64>() > 0);
+        record_opening_utilisation(
+            ctx,
+            plan.trip_weeks
+                .iter()
+                .map(|(&nation, &weeks)| (nation, weeks)),
+        );
+        let hire = plan
+            .hires(ctx)
+            .into_iter()
+            .find(|hire| hire.request.row == row)
+            .expect("the same-owner vehicle can serve the funded remote demand");
+        assert_eq!(
+            hire.id,
+            planned_load_id(ctx, rig.facility, rig.good).unwrap()
+        );
+        assert_eq!(hire.request.loads[0].load.destination, destination);
+        install_opening_hires(ctx, [(hire.id, hire.request)]);
+        assert_eq!(payroll_employer(&ctx.world, row), Some(rig.employer));
+        assert_eq!(rig.shelf(rig.cell), 0);
+        rig.finance();
+        let save = rig.sim.save();
+
+        rig.reload(&save);
+        let world = rig.sim.world();
+        let state = &world.get::<ContractTable>().intermediation;
+        assert!(state.shipments.is_empty());
+        assert_eq!(state.loads[&row].load, hire.id);
+        assert_eq!(
+            world.get::<MarketStore>().good_base_price[rig.good as usize],
+            REMOTE_PRICE
+        );
+        let ctx = rig.sim.context_mut();
+        ctx.clock_mut().turn = 1;
+        ProductionSystem.execute(ctx).unwrap();
+        assert!(rig.shelf(rig.cell) > 0);
+        rig.finance();
+        let state = &rig.sim.world().get::<ContractTable>().intermediation;
+        assert!(state.shipments.values().any(|shipment| {
+            shipment.direct_facility() == Some(rig.facility) && shipment.carrying_row == row
+        }));
+        assert!(!state.loads.contains_key(&row));
+
+        rig.reload(&save);
+        let ctx = rig.sim.context_mut();
+        ctx.clock_mut().turn = WEEKS_PER_QUARTER;
+        open_quarter(ctx).unwrap();
+        let state = &ctx.world.get::<ContractTable>().intermediation;
+        assert!(!state.loads.contains_key(&row));
+        assert!(state.shipments.is_empty());
+    }
+}
+
+fn opening_destination(rig: &SaleRig) -> (i32, usize) {
+    let ctx = rig.sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let roads = ctx.services.get::<RoadDistances>();
+    roads
+        .within(rig.origin, 6)
+        .iter()
+        .find_map(|&(node, _)| {
+            let mut parent = nodes.parent[node as usize];
+            while parent >= 0 {
+                if parent == rig.origin {
+                    return None;
+                }
+                parent = nodes.parent[parent as usize];
+            }
+            let market = markets.try_find_cell(node as usize, rig.good)?;
+            let source_currency = node_currency(nodes, rig.origin);
+            (node_currency(nodes, node) == source_currency
+                && ctx.schedule.cadence(nodes.level_of(node)).period < WEEKS_PER_QUARTER)
+                .then_some((node, market))
+        })
+        .expect("a market beyond the local household catchment")
+}
+
+fn fund_opening_sale(rig: &mut SaleRig, row: i32, destination: usize) {
+    use crate::agents::InputStore;
+    use crate::economy::HouseholdState;
+    use fes_core::{GoodId, QualityGrade};
+
+    let ctx = rig.sim.context_mut();
+    ctx.clock_mut().turn = 0;
+    // The loader rebuilds per-good anchor prices from definitions.
+    std::sync::Arc::make_mut(&mut ctx.services.database).goods[rig.good as usize].base_price =
+        REMOTE_PRICE;
+    let f = rig.facility as usize;
+    ctx.world.get_mut::<AgentTable>().group[row as usize] = rig.employer;
+    ctx.world.get_mut::<FacilityTable>().mode.fill(0);
+    ctx.world.get_mut::<FacilityTable>().mode[f] = MODE_AUTOMATED;
+    ctx.world.get_mut::<HouseholdState>().population.fill(0);
+    let cash = ctx.world.get_mut::<HouseholdCash>();
+    cash.pending_units.fill(0);
+    cash.pending_units[destination] = 1_000;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.lots = Default::default();
+    markets.weekly_demand.fill(0);
+    markets.good_base_price[rig.good as usize] = REMOTE_PRICE;
+    markets.price.fill(1);
+    markets.price[destination] = REMOTE_PRICE;
+
+    let lines = crate::agents::production::lines_of(ctx);
+    let store = ctx.world.get_mut::<InputStore>();
+    for line in lines.start[f]..lines.start[f + 1] {
+        if lines.is_input[line] != 0 {
+            let good = GoodId::from(GoodId(lines.good[line]).base_index(), QualityGrade::Best).0;
+            store.set_cap(f, good, 10_000);
+            store.add(f, good, 10_000);
+        }
+    }
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .opening_utilisation
+        .clear();
+}
+
 fn sale_sim(mode: i32, source: FileDataSource) -> Simulation {
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
@@ -586,8 +719,23 @@ fn quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent() {
         assert!(escrow.balance > 0);
         assert_eq!(agency.consignor, owner);
         assert_eq!(agency.custodian, Account::Group(agent));
+        assert_eq!(agency.transport_contract, Some(carriage));
+        assert_eq!(
+            table.carriage_progress[&carriage].intake,
+            CarriageIntake::MarketShelf
+        );
+        assert_eq!(
+            agency.eta,
+            terms.deadline_turn - terms.risk.deadline_margin + 1
+        );
         assert_eq!(owner.spendable(world), Some(0));
         assert_eq!(rig.shelf(rig.cell) + terms.signed_units, UNITS);
+        let signed = rig.sim.save();
+        rig.reload(&signed);
+        assert!(
+            rig.sim.save() == signed,
+            "facility shelf signatures survive reload"
+        );
         rig.arrive(0);
         let sale = clear_market_order(
             rig.sim.context_mut(),

@@ -1,5 +1,7 @@
 //! The economy runs before arrival; the player's clock starts only at placement.
 mod common;
+#[path = "prehistory/opening.rs"]
+mod opening;
 
 #[test]
 fn loading_after_prehistory_runs_no_steps() {
@@ -36,11 +38,14 @@ fn loading_after_prehistory_runs_no_steps() {
 
 use fes_core::testing::fixtures_dir;
 use fes_data::database::GameDatabase;
-use fes_data::MapDef;
-use fes_sim::agents::PlayerState;
+use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::start::history::HistoryLog;
+use fes_sim::agents::{AgentTable, ContractTable, PlayerState};
+use fes_sim::clock::WEEKS_PER_QUARTER;
 use fes_sim::commands::trade::BuyGoods;
 use fes_sim::economy::MarketStore;
 use fes_sim::scenario::{Goal, ObjectiveDef, Opening, ScenarioDef, ScenarioRules};
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{CommandResult, Simulation, SimulationBuilder};
 
 fn build(weeks: i32, scenario: Option<ScenarioDef>) -> Simulation {
@@ -210,6 +215,85 @@ fn zero_weeks_matches_today() {
     );
 }
 
+#[test]
+fn opening_utilisation_is_recorded_without_prehistory() {
+    let source = FileDataSource::new(fes_core::testing::free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.world_prehistory_weeks = 0;
+    let sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let merchants = ctx.world.get::<AgentTable>();
+    let opening = &ctx
+        .world
+        .get::<ContractTable>()
+        .intermediation
+        .opening_utilisation;
+    assert_eq!(opening.len(), banks.nation_count(nodes) as usize);
+    for (&nation, observation) in opening {
+        let home_rows = merchants
+            .home
+            .iter()
+            .filter(|&&home| banks.nation_of(nodes, home) == nation)
+            .count() as i64;
+        assert_eq!(
+            observation.denominator,
+            home_rows * i64::from(WEEKS_PER_QUARTER)
+        );
+    }
+}
+
+#[test]
+fn paused_opening_resumes_through_history_and_survives_load() {
+    for merchant_mode in [1, 2] {
+        for weeks in [0, 2] {
+            let source = common::sample_config(&[
+                "world.sized_start,1",
+                &format!("world.prehistory_weeks,{weeks}"),
+                &format!("lod.mode,{merchant_mode}"),
+            ]);
+            let builder = || SimulationBuilder::from_data(&source, 1).unwrap();
+            let paused = builder().pause_before_prehistory().unwrap();
+            let ctx = paused.context();
+            assert_eq!(ctx.turn(), 0);
+            assert_eq!(ctx.world.group_statements, Default::default());
+            assert!(ctx.world.try_get::<HistoryLog>().is_none());
+            let opening = ctx
+                .world
+                .get::<ContractTable>()
+                .intermediation
+                .opening_utilisation
+                .clone();
+            assert!(!opening.is_empty());
+
+            let sim = paused.resume().unwrap();
+            assert_eq!(sim.turn(), weeks);
+            assert_eq!(start_turn(&sim), weeks);
+            assert_ne!(sim.world().group_statements, Default::default());
+            assert_eq!(sim.world().try_get::<HistoryLog>().is_some(), weeks > 0);
+            assert_eq!(
+                sim.world()
+                    .get::<ContractTable>()
+                    .intermediation
+                    .opening_utilisation,
+                opening
+            );
+            let save = sim.save();
+            assert_eq!(builder().build().unwrap().save(), save);
+            let services = &sim.context().services;
+            let loaded =
+                Simulation::load((*services.database).clone(), (*services.map).clone(), &save)
+                    .unwrap();
+            assert_eq!(loaded.save(), save);
+        }
+    }
+}
+
 #[derive(Debug)]
 struct BeforeArrivalCommand;
 
@@ -271,12 +355,15 @@ fn prehistory_has_no_player_and_precedes_scenario_rules() {
         .key_of(base.world().get::<PlayerState>().node)
         .to_string();
     let count = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
-    let sim = SimulationBuilder::from_data(&source, 1)
+    let paused = SimulationBuilder::from_data(&source, 1)
         .unwrap()
         .scenario(def)
         .replace_system(Box::new(ObserveArrival(count.clone())))
-        .build()
+        .pause_before_prehistory()
         .unwrap();
+    assert_eq!(paused.context().commands.len(), 1);
+    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let sim = paused.resume().unwrap();
     assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 6);
     assert_eq!(
         sim.world().get::<PlayerState>().coins.iter().sum::<i64>(),

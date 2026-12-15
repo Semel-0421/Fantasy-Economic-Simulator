@@ -177,7 +177,11 @@ mod tests {
         let agents = ctx.world.get::<AgentTable>();
         let nodes = ctx.services.get::<NodeTable>();
         let rows: Vec<_> = (0..agents.count())
-            .filter(|&row| agents.owner[row] == OWNER_NPC && city_of(nodes, agents.home[row]) >= 0)
+            .filter(|&row| {
+                agents.owner[row] == OWNER_NPC
+                    && city_of(nodes, agents.home[row]) >= 0
+                    && payroll_employer(&ctx.world, row as i32).is_none()
+            })
             .take(2)
             .collect();
         let [member, hired] = rows[..] else {

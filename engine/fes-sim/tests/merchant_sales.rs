@@ -2,15 +2,17 @@
 //! (DEC-093), sells to households first (DEC-124), with cover (DEC-099).
 mod common;
 
-use common::build_sample;
+use common::{build_sample, continent_count, continent_money};
 use fes_core::QualityGrade;
-use fes_sim::agents::facilities::OWNER_NPC;
+use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use fes_sim::agents::{
-    AgentTable, BankState, BillRoom, BillTable, CargoTable, GroupTable, MerchantSystem,
-    MerchantTripStats, PurseState,
+    AgentTable, BankState, BillRoom, BillTable, CargoTable, ContractTable, GroupTable,
+    MerchantSystem, MerchantTripStats, PurseState,
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::Simulation;
 
@@ -72,9 +74,29 @@ impl Scene {
             })
             .expect("a route");
         let here = routes.from[route];
-        let a = (0..ctx.world.get::<AgentTable>().count())
-            .find(|&a| ctx.world.get::<AgentTable>().owner[a] == OWNER_NPC)
-            .expect("an NPC group");
+        let agents = ctx.world.get::<AgentTable>();
+        let groups = ctx.world.get::<GroupTable>();
+        let contracts = ctx.world.get::<ContractTable>();
+        let state = &contracts.intermediation;
+        let a = (0..agents.count())
+            .find(|&a| {
+                let row = a as i32;
+                let account = Account::Merchant(row);
+                let group = agents.group[a];
+                agents.owner[a] == OWNER_NPC
+                    && agents.mode[a] == MODE_AUTOMATED
+                    && agents.destination[a] < 0
+                    && (group < 0 || groups.kind[group as usize] == KIND_COMPANY)
+                    && !state.employment.contains_key(&row)
+                    && !state.loads.contains_key(&row)
+                    && !state.shipments.values().any(|s| s.carrying_row == row)
+                    && !contracts.detailed_carriage.values().any(|c| c.row == row)
+                    && !state.carriage.values().any(|c| c.carrier == account)
+                    && !state.agencies.values().any(|c| c.agent_row == row)
+                    && !contracts.seller.contains(&row)
+                    && !contracts.buyer.contains(&row)
+            })
+            .expect("an automated, unbooked NPC row trading on its own account");
         let mut scene = Self { sim, good, a, here };
         scene.stage();
         scene
@@ -214,10 +236,12 @@ impl Scene {
         world.get_mut::<HouseholdCash>().pending_units[cell] = 200_000;
     }
 
-    fn run(&mut self) {
+    fn run(&mut self) -> &[Record] {
         let ctx = self.sim.context_mut();
+        let start = ctx.world.journal.records().len();
         *ctx.services.get_mut::<MerchantTripStats>() = MerchantTripStats::default();
         MerchantSystem::default().run_detailed(ctx);
+        &ctx.world.journal.records()[start..]
     }
 
     fn carried(&self) -> i64 {
@@ -232,16 +256,19 @@ impl Scene {
         self.agents().destination[self.a] >= 0
     }
 
-    /// Every coin the detailed step can move.
-    fn money(&self) -> i64 {
-        let w = self.sim.world();
-        let bank = w.get::<BankState>();
-        w.get::<AgentTable>().cash.iter().sum::<i64>()
-            + w.get::<HouseholdCash>().cash.iter().sum::<i64>()
-            + w.get::<PurseState>().float.iter().sum::<i64>()
-            + bank.reserve.iter().sum::<i64>()
-            + bank.international_reserve.iter().sum::<i64>()
-            + w.get::<GroupTable>().cash.iter().sum::<i64>()
+    fn money(&self) -> Vec<i64> {
+        (0..continent_count(&self.sim))
+            .map(|currency| continent_money(&self.sim, currency))
+            .collect()
+    }
+
+    fn run_with_row_upkeep(&mut self) -> i64 {
+        let row = Account::Merchant(self.a as i32);
+        self.run()
+            .iter()
+            .filter(|p| p.payer == row && p.kind == TransferKind::Wage)
+            .map(|p| p.amount)
+            .sum()
     }
 }
 
@@ -388,7 +415,7 @@ fn unfunded_sale_keeps_cargo_and_creates_no_bill_even_with_credit_room() {
         let cash = s.agents().cash[a];
         let money = s.money();
 
-        s.run();
+        let upkeep = s.run_with_row_upkeep();
 
         assert_eq!(s.carried(), 100);
         assert_eq!(s.agents().load_cost[a], 500);
@@ -399,7 +426,8 @@ fn unfunded_sale_keeps_cargo_and_creates_no_bill_even_with_credit_room() {
         assert_eq!(bills.face[before - 1], 60);
         assert_eq!(s.stats().sold, 0);
         assert_eq!(s.stats().hedge_paid, 0);
-        assert_eq!(s.agents().cash[a], cash - s.stats().spent_upkeep);
+        assert!(upkeep > 0);
+        assert_eq!(s.agents().cash[a], cash - upkeep);
         assert_eq!(s.stats().loss_sales, 0);
         assert_eq!(s.money(), money);
     }
@@ -420,13 +448,25 @@ fn price_cover_makes_up_a_sale_below_the_floor() {
     s.agents_mut().hedge_floor[a] = 1_500;
     let (cash, money) = (s.agents().cash[a], s.money());
     let reserve = s.sim.world().get::<BankState>().reserve[nation];
-    s.run();
+    let bank = Account::BankReserve(nation as i32);
+    let row = Account::Merchant(a as i32);
+    let mut claim = 0;
+    let mut tolls = 0;
+    for posting in s.run() {
+        if posting.payer == bank && posting.payee == row && posting.kind == TransferKind::Claim {
+            claim += posting.amount;
+        }
+        if posting.payee == bank && posting.kind == TransferKind::ShipperToll {
+            tolls += posting.amount;
+        }
+    }
+    assert_eq!(claim, 600, "the bank pays the 600 short");
     assert_eq!(s.carried(), 0);
     assert_eq!(s.agents().hedge_floor[a], 0);
     assert_eq!(
         s.sim.world().get::<BankState>().reserve[nation],
-        reserve - 600,
-        "the bank pays the 600 short"
+        reserve + tolls - 600,
+        "the claim and the other rows' tolls reconcile to the bank reserve"
     );
     assert!(s.agents().cash[a] > cash + 1_400);
     assert_eq!(s.money(), money);
@@ -497,8 +537,8 @@ fn households_buy_necessities_first_even_where_traders_have_no_coins() {
     s.sim.context_mut().world.get_mut::<HouseholdCash>().cash[here] = PLENTY;
     let stored = s.sim.world().get::<HouseholdCash>().home_grown[cell];
     let (cash, money) = (s.agents().cash[s.a], s.money());
-    s.run();
-    let upkeep = s.stats().spent_upkeep;
+    let upkeep = s.run_with_row_upkeep();
+    assert!(upkeep > 0);
     let bought = i64::from(s.sim.world().get::<HouseholdCash>().home_grown[cell] - stored);
     assert!(bought > 0, "the households took some");
     assert_eq!(s.carried(), 100 - bought);
@@ -535,8 +575,7 @@ fn buying_a_load_keeps_two_weeks_of_upkeep() {
     let (cell, a) = (s.cell(s.here), s.a);
     s.list(cell, 100_000);
     s.agents_mut().cash[a] = 2_000;
-    s.run();
-    let upkeep = s.stats().spent_upkeep;
+    let upkeep = s.run_with_row_upkeep();
     assert!(upkeep > 0);
     assert!(s.agents().load_cost[a] > 0, "it bought");
     assert!(

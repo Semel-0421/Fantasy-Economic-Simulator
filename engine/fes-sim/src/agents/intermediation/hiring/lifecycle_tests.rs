@@ -10,14 +10,20 @@ use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 pub(super) fn fixture(mode: i32) -> Simulation {
+    fixture_builder(mode).build().unwrap()
+}
+
+pub(super) fn seeded_fixture(mode: i32) -> Simulation {
+    fixture_builder(mode).build_seeded_fixture().unwrap()
+}
+
+fn fixture_builder(mode: i32) -> crate::SimulationBuilder {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     db.config.lod_mode = mode;
     crate::SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
         .with_default_modules()
-        .unwrap()
-        .build()
         .unwrap()
 }
 
@@ -71,7 +77,7 @@ fn dated_load(ctx: &SimContext, employer: i32, row: i32) -> DatedHireLoad {
 #[test]
 fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
         at(ctx, 13);
         let row = 0;
@@ -217,8 +223,10 @@ fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
 #[test]
 fn unfunded_ordinary_hire_is_deferred_and_negative_exit_needs_a_latch() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
+        // This fixture supplies its hire and release requests explicitly.
+        ctx.world.get_mut::<AgentTable>().mode.fill(0);
         at(ctx, 13);
         let home = ctx.world.get::<AgentTable>().home[0];
         let initial_group = ctx.world.get::<AgentTable>().group[0];
@@ -285,7 +293,7 @@ fn unfunded_ordinary_hire_is_deferred_and_negative_exit_needs_a_latch() {
 #[test]
 fn deferred_competing_hire_keeps_its_annual_cash_reference() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
         at(ctx, 13);
         let home = ctx.world.get::<AgentTable>().home[0];
@@ -499,7 +507,7 @@ fn unfunded_positive_release_transfers_book_value_and_taxes_once() {
 #[test]
 fn reserve_shortfall_crosses_v53_at_fourteen_and_survives_catch_up() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
         let home = ctx.world.get::<AgentTable>().home[0];
         let nodes = ctx.services.get::<NodeTable>();

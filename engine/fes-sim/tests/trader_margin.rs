@@ -4,8 +4,10 @@ mod common;
 use common::{build, continent_count, continent_money, sample_config};
 use fes_core::{QualityGrade, WorldLevel};
 use fes_sim::agents::cargo::PLAYER_CART;
+use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::{CargoTable, GroupTable, MerchantSystem};
+use fes_sim::agents::{AgentTable, CargoTable, ContractTable, GroupTable, MerchantSystem};
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{transfer, Account, TransferKind};
@@ -140,13 +142,37 @@ fn a_far_flow_pays_its_margin_as_wages_at_the_origin() {
             )
         };
         let world = &mut sim.context_mut().world;
-        let merchant = world.get_mut::<fes_sim::agents::AgentTable>();
+        let agents = world.get::<AgentTable>();
+        let kinds = &world.get::<GroupTable>().kind;
+        let contracts = world.get::<ContractTable>();
+        let terms = &contracts.intermediation;
+        let trader = (0..agents.count())
+            .find(|&a| {
+                let row = a as i32;
+                agents.mode[a] == MODE_AUTOMATED
+                    && agents.owner[a] == OWNER_NPC
+                    && agents.destination[a] < 0
+                    && matches!(
+                        kinds.get(agents.group[a] as usize),
+                        Some(&(KIND_COMPANY | KIND_PRIVATE_ENTERPRISE))
+                    )
+                    && !terms.employment.contains_key(&row)
+                    && !terms.loads.contains_key(&row)
+                    && !terms
+                        .supply
+                        .values()
+                        .any(|s| s.linked_shipment == Some(row))
+                    && !terms.shipments.values().any(|s| s.carrying_row == row)
+                    && !contracts.detailed_carriage.values().any(|s| s.row == row)
+            })
+            .expect("an idle ordinary NPC trader without bookings or commitments");
+        let merchant = world.get_mut::<AgentTable>();
         merchant.mode.fill(0);
-        merchant.mode[0] = fes_sim::agents::facilities::MODE_AUTOMATED;
-        merchant.node[0] = from as i32;
-        merchant.home[0] = from as i32;
-        merchant.destination[0] = -1;
-        merchant.cash[0] = 1_000_000_000;
+        merchant.mode[trader] = MODE_AUTOMATED;
+        merchant.node[trader] = from as i32;
+        merchant.home[trader] = from as i32;
+        merchant.destination[trader] = -1;
+        merchant.cash[trader] = 1_000_000_000;
         let provider = Account::Households(from as i32).node(world);
         let seller = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(from as i32));
         let markets = world.get_mut::<MarketStore>();
@@ -159,16 +185,33 @@ fn a_far_flow_pays_its_margin_as_wages_at_the_origin() {
         markets.price[cell] = 10;
         markets.price[dear] = 1_000;
         let before = world.get::<HouseholdCash>().cash[provider as usize];
+        let start = world.journal.records().len();
         let total = money(&sim);
         MerchantSystem::default()
             .execute(sim.context_mut())
             .expect("merchants");
         let moved = 1_000 - i64::from(sim.world().get::<MarketStore>().owned_by(cell, seller));
         assert_eq!(total, money(&sim));
-        (
+        let origin = Account::Households(provider);
+        let mut wage = 0;
+        let mut shared_costs = 0;
+        for p in &sim.world().journal.records()[start..] {
+            if p.payee != origin {
+                continue;
+            }
+            match p.kind {
+                TransferKind::Wage if p.payer == Account::Merchant(trader as i32) => {
+                    wage += p.amount;
+                }
+                TransferKind::RouteFee | TransferKind::Upkeep => shared_costs += p.amount,
+                _ => {}
+            }
+        }
+        assert_eq!(
             sim.world().get::<HouseholdCash>().cash[provider as usize] - before,
-            moved,
-        )
+            wage + shared_costs
+        );
+        (wage, moved)
     };
     let (paid, units) = wages("1000");
     assert!(units > 0);

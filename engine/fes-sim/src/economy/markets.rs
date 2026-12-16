@@ -14,9 +14,11 @@ use fes_core::Fx;
 use std::collections::BTreeMap;
 use storage::StorageBook;
 
+mod bid_pass;
 mod commissions;
 mod lots;
 mod storage;
+pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::lot_owner_currency;
 pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 
@@ -82,7 +84,7 @@ pub(crate) struct WholesaleFill {
 /// A dealer's precomputed sale prices by cumulative marginal quantity. Only
 /// actual fills advance the schedule. Current cash and shelf space can lower
 /// the executable quantity or cash bid without recomputing the forecast.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WholesaleBids {
     pub dealer: i32,
     room: i32,
@@ -90,13 +92,22 @@ pub(crate) struct WholesaleBids {
     filled: i64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WholesaleBand {
     end: i64,
     price: i64,
 }
 
-struct WholesaleProjection {
+/// What the dealer and the shelf add to a retail projection.
+struct ShelfTerms<'a> {
+    own_shelf: bool,
+    initial_rate: i32,
+    rates: &'a [NationalTaxRate],
+    capacity: i32,
+    commission_permille: i32,
+}
+
+struct WholesaleProjection<'a> {
     queue: RetailQueue,
     retail: RetailPrice,
     funded_sales: i64,
@@ -110,7 +121,7 @@ struct WholesaleProjection {
     decay_cover: i64,
     luxury_rate_raw: i64,
     initial_rate: i32,
-    rates: Vec<NationalTaxRate>,
+    rates: &'a [NationalTaxRate],
     capacity: i64,
 }
 
@@ -163,51 +174,28 @@ impl WholesaleBids {
         if intake_price <= 1 || capacity <= 0 {
             return None;
         }
-        let turn = ctx.turn();
         let probe = ctx.world.probe();
         let mark = probe.timer();
-        let RetailProjection {
-            queue,
-            price: retail,
-            funded_sales,
-            next_clearance,
-            period,
-        } = RetailProjection::at(ctx, node, cell);
+        let retail = RetailProjection::at(ctx, node, cell);
         if let Some((label, _)) = rows {
             probe.stop(label, mark);
         }
-        if queue.units <= 0 {
+        if retail.queue.units <= 0 {
             return None;
         }
         let mark = probe.timer();
-        let config = &ctx.services.database.config;
-        let good = markets.cell_good[cell] as usize;
         let own_shelf = (0..groups.count())
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
             == Some(dealer as usize);
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
-        let bids = WholesaleProjection {
-            funded_sales,
-            queue,
-            retail,
-            intake_price,
-            next_clearance,
-            period,
-            turn,
-            storage_permille: if own_shelf {
-                0
-            } else {
-                markets.storage_permille_per_week
-            },
-            commission_permille,
-            decay_permille: config.market_decay_permille * i32::from(markets.good_raw[good] == 1),
-            decay_cover: i64::from(config.market_decay_cover_weeks),
-            luxury_rate_raw: config.luxury_tax.raw(),
+        let shelf = ShelfTerms {
+            own_shelf,
             initial_rate,
-            rates,
-            capacity: i64::from(capacity),
-        }
-        .schedule(dealer);
+            rates: &rates,
+            capacity,
+            commission_permille,
+        };
+        let bids = WholesaleProjection::of(ctx, cell, retail, shelf).schedule(dealer);
         if let Some((_, label)) = rows {
             probe.stop(label, mark);
         }
@@ -259,7 +247,34 @@ impl WholesaleBids {
     }
 }
 
-impl WholesaleProjection {
+impl<'a> WholesaleProjection<'a> {
+    fn of(ctx: &SimContext, cell: usize, retail: RetailProjection, shelf: ShelfTerms<'a>) -> Self {
+        let markets = ctx.world.get::<MarketStore>();
+        let config = &ctx.services.database.config;
+        let good = markets.cell_good[cell] as usize;
+        Self {
+            funded_sales: retail.funded_sales,
+            queue: retail.queue,
+            retail: retail.price,
+            intake_price: i64::from(markets.price[cell]),
+            next_clearance: retail.next_clearance,
+            period: retail.period,
+            turn: ctx.turn(),
+            storage_permille: if shelf.own_shelf {
+                0
+            } else {
+                markets.storage_permille_per_week
+            },
+            commission_permille: shelf.commission_permille,
+            decay_permille: config.market_decay_permille * i32::from(markets.good_raw[good] == 1),
+            decay_cover: i64::from(config.market_decay_cover_weeks),
+            luxury_rate_raw: config.luxury_tax.raw(),
+            initial_rate: shelf.initial_rate,
+            rates: shelf.rates,
+            capacity: i64::from(shelf.capacity),
+        }
+    }
+
     fn schedule(self, dealer: i32) -> WholesaleBids {
         let cap = self.queue.units.min(self.capacity);
         let mut bands: Vec<WholesaleBand> = Vec::new();
@@ -386,7 +401,7 @@ fn wholesale_tax_rates(ctx: &SimContext, dealer: i32) -> (i32, Vec<NationalTaxRa
 mod wholesale_tests {
     use super::*;
 
-    fn queued_sale() -> WholesaleProjection {
+    fn queued_sale() -> WholesaleProjection<'static> {
         WholesaleProjection {
             funded_sales: 2,
             queue: RetailQueue {
@@ -406,7 +421,7 @@ mod wholesale_tests {
             decay_cover: 0,
             luxury_rate_raw: 0,
             initial_rate: 0,
-            rates: Vec::new(),
+            rates: &[],
             capacity: 2,
         }
     }

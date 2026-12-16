@@ -23,6 +23,9 @@ use fes_data::defs::{GoodDef, RecipeLine};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
+mod bid_pass;
+pub(crate) use bid_pass::{RetailRegions, RetailScratch};
+
 /// C# `FinanceOrder.DemandForecast`.
 pub const ORDER: i32 = sim_order::LATE + 24;
 /// Enough for the longest chain, tools to bars to ore.
@@ -501,7 +504,7 @@ impl DemandForecastSystem {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RetailQueue {
     pub room: i32,
     pub units: i64,

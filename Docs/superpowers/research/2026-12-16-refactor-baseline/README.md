@@ -83,3 +83,43 @@ bin="$CARGO_TARGET_DIR/release/fes-refactor-baseline"
 "$bin" ../../../../data --dataset s1 --pass normal --invariants --digest s1-seed11.csv > /dev/null
 python3 compare.py ../2026-12-16-engine-exact-speedups/digests/fullscale-seed1.csv fullscale-seed1.csv
 ```
+
+## Verification tooling (plan 2026-12-17-engine-speedup-integrated, stage 0, section 8.3)
+
+The `--digest` file format and `compare.py A.csv B.csv` are unchanged, so the reference digests still compare.
+
+- `--section-digest PATH` writes `dataset,phase,turn,section,version,bytes,sha256`: one row per save section at the same points as `--digest`, in save order, after a `#header` row (format version; hash of data hash, seed and turn). `src/section_digest.rs`.
+- `--dump-sections TURN DIR` writes the raw bytes of every section after the week that ran TURN (-1: the opening) to `DIR/<key>.v<version>.bin`.
+- `compare.py A.csv B.csv --sections SA.csv SB.csv` adds, under the first difference, the sections that differ at that turn (byte length, version, hash prefix), or says that only the events differ. `compare.py --sections SA.csv SB.csv` finds the first differing turn from the section digests alone. `compare.py --dump DIRA DIRB` gives each differing section's lengths and first differing byte offset. Decoding a section into table rows is not done.
+- `--save-check auto|T1,T2,..` (normal pass, one dataset): when turn T is the next to run, the save is loaded into a fresh simulation (`Simulation::load`), must save back to the same bytes, and is stepped next to the run; after every week both must give the same save bytes and events. `auto` takes the first play turn after a quarter close (T % 13 == 0) and the first mid-quarter turn (T % 13 == 6). `--save-check-weeks N` limits how long each copy is continued (default: to the end of the run; each live copy costs one more world in memory and time). A failure names the differing sections. A summary line per save point goes to standard error; a turn that was not reached makes the run exit 1. Scenario runs (`s1`) report `not applicable` after confirming that `load` rejects the snapshot (`simulation.rs` `load_with`). Start-up weeks are not forked.
+- `--invariants` now runs 13 checks (`invariants::CHECKS`). New, in `src/invariants/state.rs` and `identity.rs`:
+  - `holders`: each market lot's owner and each cargo row's holder exists.
+  - `bank`: column lengths, reserves and deposits not negative, distributed supply within the coin supply, ships in custody.
+  - `loans`: player and NPC loans (balance and instalment positive, 0 <= due <= balance, one per nation or borrower, borrower exists), margin turn, trader loans not negative.
+  - `auctions`: each auction's facility exists and is bank-owned, auctioned once, prices not negative; each bank-owned facility has an auction.
+  - `cash`: no account of `Account::balances` is negative; household cash and spent, negative-cash-week counters and floats not negative.
+  - `markets`: the number of markets, each market's cell range and each cell's good never change.
+  - `rows`: group, facility and merchant rows are never removed; a group keeps node and player flag and changes kind only to closed or estate; a facility keeps its node, changes use only with `FacilityRepurposed` and owner only with `FacilityBankrupt`, `NpcLoanDefaulted`, `CollateralSeized` or `AuctionClosed` naming it (or an applied command); `FacilityFounded` names a row added that turn.
+  - `lots`: market lot sequences are unique and rise within a cell; a lot seen before keeps cell and owner and never gains units; a new lot's sequence is above every one seen before.
+  - Goods conservation between tables is not checked: `invariants::GOODS_FLOW` says why (the state shows stocks only; unit flows per good are not readable). Facilities added by subsidies, state projects and tax-book spin-offs publish no event, so "every new row has an event" is not checked either.
+- `--keep-going` (with `--invariants`): print every violation to standard error and continue; exit 1 at the end.
+- Feature `shadow` builds the engine with its `testing` feature (shadow assertions of indexes against full scans). Digests must equal a run without it.
+- `tests/faults.rs`: 21 fault-injection tests on the `free` dataset, at least one per check. They need `shadow` (`Simulation::context_mut` exists only under `testing`). Not reachable from outside the engine: a shelf total that disagrees with its lots, an input-store slot that disagrees with its lots, a malformed cash posting, a reused lot sequence.
+
+```bash
+cd Docs/superpowers/research/2026-12-16-refactor-baseline
+cargo +1.99.1 build --locked --release --no-default-features
+bin="${CARGO_TARGET_DIR:-target}/release/fes-refactor-baseline"
+"$bin" ../../../../data --dataset fullscale --seed 1 --pass normal --invariants \
+  --digest fullscale-seed1.csv --section-digest fullscale-seed1-sections.csv --save-check auto > /dev/null
+python3 compare.py ../2026-12-16-engine-exact-speedups/digests/fullscale-seed1.csv fullscale-seed1.csv
+# locating a difference between two builds
+python3 compare.py before.csv after.csv --sections before-sections.csv after-sections.csv
+"$bin" ../../../../data --dataset fullscale --seed 1 --pass normal --weeks 10 --dump-sections 25 dump-after > /dev/null
+python3 compare.py --dump dump-before dump-after
+# shadow build and fault-injection tests
+cargo +1.99.1 build --locked --release --no-default-features --features shadow
+cargo +1.99.1 test --locked --release --no-default-features --features shadow --test faults
+```
+
+State on 2026-12-17: `cargo check` passes with and without `shadow`; the 21 fault tests pass (10 s); a `free` seed 1 run with every option holds all invariants and both save points over 78 turns. The fullscale and S1 runs with the new options have not been run yet.

@@ -9,6 +9,7 @@ use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
@@ -64,21 +65,24 @@ pub fn fund_group_cash(
     due: i64,
 ) -> i64 {
     let groups = world.get::<GroupTable>();
+    world.probe().count(Counter::FundGroupCashCalls, 1);
     if node_currency(nodes, groups.node[group as usize]) != currency || due <= 0 {
+        world.probe().count(Counter::FundGroupCashEarlyExits, 1);
         return 0;
     }
     let mut available = groups.cash[group as usize].max(0).min(due);
-    world
-        .probe()
-        .count(crate::probe::Counter::FundGroupCashScan, 1);
+    world.probe().count(Counter::FundGroupCashScan, 1);
     let count = world.get::<AgentTable>().count();
+    let (mut visited, mut matched) = (0u64, 0u64);
     for row in 0..count {
         if available == due {
             break;
         }
+        visited += 1;
         if payroll_employer(world, row as i32) != Some(group) {
             continue;
         }
+        matched += 1;
         let agents = world.get::<AgentTable>();
         if node_currency(nodes, agents.home[row]) != currency {
             continue;
@@ -91,6 +95,15 @@ pub fn fund_group_cash(
             TransferKind::InternalFunding,
         );
     }
+    let probe = world.probe();
+    let outcome = match visited {
+        0 => Some(Counter::FundGroupCashEarlyExits),
+        n if n == count as u64 => Some(Counter::FundGroupCashCompleteScans),
+        _ => None,
+    };
+    outcome.into_iter().for_each(|c| probe.count(c, 1));
+    probe.count(Counter::FundGroupCashRows, visited);
+    probe.count(Counter::FundGroupCashMatched, matched);
     available
 }
 
@@ -469,20 +482,22 @@ fn payable_without_reserve_limit(
     conversion: Option<&Conversion>,
     debt: &Debt,
 ) -> bool {
+    let probe = world.probe();
+    probe.count(Counter::PayableCalls, 1);
     let (Some(conversion), Account::Group(group), Account::Households(node)) =
         (conversion, debt.debtor, debt.creditor)
     else {
+        probe.count(Counter::PayableEarlyExits, 1);
         return false;
     };
-    world
-        .probe()
-        .count(crate::probe::Counter::PayableWithoutReserveScan, 1);
+    probe.count(Counter::PayableWithoutReserveScan, 1);
     let groups = world.get::<GroupTable>();
     let currency = node_currency(nodes, groups.node[group as usize]);
     let pair = (currency, debt.currency);
     if currency == debt.currency
         || node_currency(nodes, world.household_account_node(node)) != debt.currency
     {
+        probe.count(Counter::PayableEarlyExits, 1);
         return false;
     }
     let rate = world
@@ -491,10 +506,12 @@ fn payable_without_reserve_limit(
     let agents = world.get::<AgentTable>();
     let mut source_cash = groups.cash[group as usize].max(0);
     let mut local_cash = 0i64;
+    let mut matched = 0u64;
     for row in 0..agents.count() {
         if payroll_employer(world, row as i32) != Some(group) {
             continue;
         }
+        matched += 1;
         let current = node_currency(nodes, agents.home[row]);
         if current == currency {
             source_cash = source_cash.saturating_add(agents.cash[row].max(0));
@@ -502,6 +519,9 @@ fn payable_without_reserve_limit(
             local_cash = local_cash.saturating_add(agents.cash[row].max(0));
         }
     }
+    probe.count(Counter::PayableFullScans, 1);
+    probe.count(Counter::PayableRows, agents.count() as u64);
+    probe.count(Counter::PayableMatched, matched);
     let due = debt.outstanding.saturating_sub(local_cash);
     let principal = source_to_cover(due, rate);
     due > 0

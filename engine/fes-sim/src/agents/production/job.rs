@@ -8,12 +8,15 @@ use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::economy::settlement::inventory_sale_cost;
 use crate::economy::MarketStore;
+use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
 use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 
 /// C# `BillHolders.Bank`.
 pub const BILL_HOLDER_BANK: i32 = -1;
+/// One in this many facilities is timed in parts (the others only counted).
+const FACILITY_SAMPLE_EVERY: u64 = 32;
 
 /// C# `BillHolders.Facility`.
 pub fn bill_holder_facility(facility: i32) -> i32 {
@@ -226,12 +229,29 @@ impl ProductionJob<'_> {
         &mut self,
         may_produce: impl Fn(usize) -> bool,
         in_company_tax: impl Fn(Account, i32) -> bool,
+        observe: impl FnMut(usize, Observation),
+    ) {
+        self.execute_probed(&Probe::default(), may_produce, in_company_tax, observe);
+    }
+
+    /// `execute_observed` with one facility in `FACILITY_SAMPLE_EVERY` timed in parts.
+    pub(crate) fn execute_probed(
+        &mut self,
+        probe: &Probe,
+        may_produce: impl Fn(usize) -> bool,
+        in_company_tax: impl Fn(Account, i32) -> bool,
         mut observe: impl FnMut(usize, Observation),
     ) {
         for f in 0..self.facility_node.len() {
-            if may_produce(f) {
-                self.run_facility(f, &in_company_tax, &mut |event| observe(f, event));
+            let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
+            let total = sampled.timer();
+            let allowed = may_produce(f);
+            sampled.stop("production/job/facility_sampled/may_produce", total);
+            if allowed {
+                let on_event = &mut |event| observe(f, event);
+                self.run_facility(f, &in_company_tax, on_event, &sampled);
             }
+            sampled.stop("production/job/facility_sampled/total", total);
         }
     }
 
@@ -254,7 +274,9 @@ impl ProductionJob<'_> {
         f: usize,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
+        sampled: &Sampled<'_>,
     ) {
+        let mark = sampled.timer();
         let capacity = self.capacity_output(f);
         self.facility_output_capacity[f] = self
             .range(f)
@@ -276,8 +298,11 @@ impl ProductionJob<'_> {
         self.set_store_caps(f);
         let input_cost = self.input_cost(f, output);
         self.facility_input_cost[f] = input_cost;
+        sampled.stop("production/job/facility_sampled/plan", mark);
+        let mark = sampled.timer();
         let Some(spend) = self.inputs_in_stock(f, output) else {
             self.bid_for_inputs(f, output, input_cost);
+            sampled.stop("production/job/facility_sampled/bid_for_inputs", mark);
             return;
         };
         if spend.total() > self.facility_cash[f] {
@@ -285,7 +310,10 @@ impl ProductionJob<'_> {
         }
         let (aided, has_aids, aid) = self.try_aids(f, output, spend.total());
         let aided = aided && spend.total() + aid.total() <= self.facility_cash[f];
-        if self.has_output_room(f, output) {
+        let room = self.has_output_room(f, output);
+        sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
+        if room {
+            let mark = sampled.timer();
             self.make_goods(
                 f,
                 output,
@@ -294,6 +322,7 @@ impl ProductionJob<'_> {
                 in_company_tax,
                 observe,
             );
+            sampled.stop("production/job/facility_sampled/make_goods", mark);
         }
     }
 

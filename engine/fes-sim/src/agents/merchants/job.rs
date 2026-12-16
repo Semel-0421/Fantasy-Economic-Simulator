@@ -10,6 +10,7 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::{RoadDistances, RouteTable};
 use fes_core::{DetRandom, SimDetail};
@@ -74,8 +75,12 @@ pub struct JobRules {
     pub request_reach: i32,
 }
 
+/// One in this many stepped rows is timed in parts (the others only counted).
+const STEP_SAMPLE_EVERY: u64 = 32;
+
 /// Read-only node, route and market columns (C# `SetPlaces`).
 pub struct JobPlaces<'a> {
+    pub(crate) probe: &'a crate::probe::Probe,
     pub detail: &'a [u8],
     pub household_core: Option<&'a [i32]>,
     pub continent: &'a [i32],
@@ -276,9 +281,15 @@ impl DetailedJob<'_> {
 
     /// C# `Execute`.
     pub fn execute(&mut self) {
-        self.reset_scratch();
-        let facility_rows = self.step_facility_shipments();
-        let aggregate_rows = self.step_aggregate_carriage();
+        let probe = self.p.probe;
+        probe.time("merchants/execute/reset_scratch", || self.reset_scratch());
+        let facility_rows = probe.time("merchants/execute/facility_shipments", || {
+            self.step_facility_shipments()
+        });
+        let aggregate_rows = probe.time("merchants/execute/aggregate_carriage", || {
+            self.step_aggregate_carriage()
+        });
+        let mark = probe.timer();
         for a in 0..self.s.node.len() {
             if facility_rows.contains(&a) {
                 continue;
@@ -289,7 +300,10 @@ impl DetailedJob<'_> {
                 self.step(a);
             }
         }
-        self.remove_empty_rows();
+        probe.stop("merchants/execute/rows", mark);
+        probe.time("merchants/execute/remove_empty_rows", || {
+            self.remove_empty_rows()
+        });
     }
 
     fn finish_insolvent_trip(&mut self, row: usize) {
@@ -346,12 +360,20 @@ impl DetailedJob<'_> {
     }
 
     fn step(&mut self, a: usize) {
+        let sampled = self
+            .p
+            .probe
+            .sampled(Counter::MerchantStep, STEP_SAMPLE_EVERY);
+        let total = sampled.timer();
         let contracted = self.has_executable_carriage(a);
         if contracted && self.s.node[a] != self.s.destination[a] {
             self.count_carriage_travel_delay(a);
         }
+        let mark = sampled.timer();
         let blocked_at = self.arrive(a);
+        sampled.stop("merchants/execute/rows/step_sampled/arrive", mark);
         let booked = self.s.booked_rows.get(&a).copied();
+        let mark = sampled.timer();
         if contracted {
             self.step_carriage(a, blocked_at.is_none());
             if let Some(source) = booked.filter(|_| !self.has_executable_carriage(a)) {
@@ -359,8 +381,10 @@ impl DetailedJob<'_> {
             } else if self.s.destination[a] >= 0 {
                 self.pay_carriage_upkeep(a);
             }
+            sampled.stop("merchants/execute/rows/step_sampled/carriage", mark);
         } else if let Some(source) = booked {
             self.step_booked(a, source, blocked_at.is_none());
+            sampled.stop("merchants/execute/rows/step_sampled/booked", mark);
         } else if self.x.relocating_rows.binary_search(&a).is_err() {
             let detailed = self.is_detailed(a);
             let act_here = detailed
@@ -374,13 +398,17 @@ impl DetailedJob<'_> {
             {
                 self.act(a);
             }
+            sampled.stop("merchants/execute/rows/step_sampled/act", mark);
+            let mark = sampled.timer();
             if detailed || self.s.destination[a] >= 0 || act_here && blocked_at.is_none() {
                 self.pay_upkeep(a);
             }
+            sampled.stop("merchants/execute/rows/step_sampled/upkeep", mark);
         }
         if let Some(scheduled) = blocked_at {
             self.hold_arrival(a, scheduled);
         }
+        sampled.stop("merchants/execute/rows/step_sampled/total", total);
     }
 
     fn act(&mut self, a: usize) {

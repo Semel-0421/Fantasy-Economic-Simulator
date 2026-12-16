@@ -3,6 +3,7 @@ use super::{account_currency, book, has_company_tax};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
+use crate::probe::Counter;
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeSet;
@@ -186,6 +187,12 @@ impl Week<'_> {
         let (world, turn) = (self.world, self.turn);
         let marks = &world.get::<ContractTable>().company_tax.capitalized;
         let journal = &world.journal;
+        let probe = world.probe();
+        probe.count(Counter::TaxWeekScans, 1);
+        probe.count(Counter::TaxWeekRecords, journal.records().len() as u64);
+        probe.count_with(Counter::TaxWeekRecordsMatched, || {
+            this_week(journal.records(), |record| record.turn == turn)
+        });
         for (index, record) in journal.records().iter().enumerate() {
             if record.turn != turn
                 || record.amount <= 0
@@ -215,7 +222,15 @@ impl Week<'_> {
     /// Charges accrued unpaid this week, such as toll arrears. Wage shortfalls become debts
     /// paid later as weekly wages, so they are deducted when paid.
     fn accrued_charges(&mut self) {
-        let world = self.world;
+        let (world, turn) = (self.world, self.turn);
+        let probe = world.probe();
+        probe.count(
+            Counter::TaxWeekAccruals,
+            world.journal.accruals().len() as u64,
+        );
+        probe.count_with(Counter::TaxWeekAccrualsMatched, || {
+            this_week(world.journal.accruals(), |accrual| accrual.week == turn)
+        });
         for accrual in world.journal.accruals() {
             if accrual.week != self.turn
                 || accrual.amount <= 0
@@ -240,6 +255,11 @@ impl Week<'_> {
     fn sales(&mut self) {
         let (world, turn) = (self.world, self.turn);
         let goods = world.journal.goods();
+        let probe = world.probe();
+        probe.count(Counter::TaxWeekGoods, goods.len() as u64);
+        probe.count_with(Counter::TaxWeekGoodsMatched, || {
+            this_week(goods, |sale| sale.turn == turn)
+        });
         for (index, sale) in goods.iter().enumerate() {
             if sale.turn == turn && sale.value > 0 && !same_taxpayer(world, sale.seller, sale.buyer)
             {
@@ -284,6 +304,11 @@ impl Week<'_> {
             }
         }
     }
+}
+
+/// Probe only: how many journal rows belong to the booked week.
+fn this_week<T>(rows: &[T], in_week: impl Fn(&T) -> bool) -> u64 {
+    rows.iter().filter(|row| in_week(row)).count() as u64
 }
 
 /// The cost a payer deducts when it pays (or accrues) this kind of posting.

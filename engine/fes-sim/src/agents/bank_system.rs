@@ -22,6 +22,7 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
@@ -193,11 +194,31 @@ impl Bank<'_> {
     }
 
     fn close_due_auctions(&mut self) {
+        self.probe_auction_sizes();
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
+                self.world.probe().count(Counter::AuctionDue, 1);
                 self.close(a);
             }
         }
+    }
+
+    /// Probe only: the tables one `has_pending_title` miss walks, at the start of the pass.
+    fn probe_auction_sizes(&self) {
+        let (world, probe) = (&*self.world, self.world.probe());
+        probe.count_with(Counter::AuctionRows, || {
+            world.get::<AuctionTable>().count() as u64
+        });
+        probe.count_with(Counter::PendingTitleLotRows, || {
+            let markets = world.get::<crate::economy::MarketStore>();
+            markets.titled_lots().count() as u64
+        });
+        probe.count_with(Counter::PendingTitleBillRows, || {
+            world.get::<super::BillRoom>().secured.len() as u64
+        });
+        probe.count_with(Counter::PendingTitleFlightRows, || {
+            world.get::<RequestBoard>().flights().len() as u64
+        });
     }
 
     fn stage(&mut self, label: &'static str, f: impl FnOnce(&mut Self)) {
@@ -400,6 +421,7 @@ impl Bank<'_> {
         let auctions = self.world.get::<AuctionTable>();
         let (f, nation) = (auctions.facility[a] as usize, auctions.nation[a]);
         if self.has_pending_title(f) {
+            self.world.probe().count(Counter::AuctionFailTitle, 1);
             return;
         }
         let claim = auctions.for_player_loan[a];
@@ -433,11 +455,17 @@ impl Bank<'_> {
             let start = self.r.db.config.facility_start_cash[tier];
             let needed = price.saturating_add(start.saturating_sub(facilities.cash[f]).max(0));
             let family = family_at_node(self.world, node);
-            if !clears(price, self)
-                || family < 0
-                || self.world.get::<GroupTable>().cash[family as usize] < needed
-                || asking_price(self.world, self.r, f) <= needed
-            {
+            let failure = if !clears(price, self) {
+                Some(Counter::AuctionFailReserve)
+            } else if family < 0 || self.world.get::<GroupTable>().cash[family as usize] < needed {
+                Some(Counter::AuctionFailBuyer)
+            } else if asking_price(self.world, self.r, f) <= needed {
+                Some(Counter::AuctionFailAsking)
+            } else {
+                None
+            };
+            if let Some(reason) = failure {
+                self.world.probe().count(reason, 1);
                 return;
             }
             let paid = transfer(
@@ -450,6 +478,7 @@ impl Bank<'_> {
             assert_eq!(paid, price);
         }
         self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
+        self.world.probe().count(Counter::AuctionClosed, 1);
         let value = self.convert(price, facility_continent, continent);
         if cross_continent {
             let received = transfer(
@@ -476,16 +505,26 @@ impl Bank<'_> {
 
     fn has_pending_title(&self, f: usize) -> bool {
         let prior = Account::Facility(f as i32);
-        self.world
-            .get::<crate::economy::MarketStore>()
-            .has_title(prior)
-            || self.world.get::<super::BillRoom>().owes(prior)
-            || self
-                .world
-                .get::<RequestBoard>()
-                .flights()
-                .iter()
-                .any(|flight| flight.poster == super::requests::Poster::Facility(f as i32))
+        let probe = self.world.probe();
+        probe.count(Counter::PendingTitleCalls, 1);
+        let hit = |counter, found: bool| {
+            probe.count(counter, u64::from(found));
+            found
+        };
+        let markets = self.world.get::<crate::economy::MarketStore>();
+        hit(Counter::PendingTitleLotHits, markets.has_title(prior))
+            || hit(
+                Counter::PendingTitleBillHits,
+                self.world.get::<super::BillRoom>().owes(prior),
+            )
+            || hit(
+                Counter::PendingTitleFlightHits,
+                self.world
+                    .get::<RequestBoard>()
+                    .flights()
+                    .iter()
+                    .any(|flight| flight.poster == super::requests::Poster::Facility(f as i32)),
+            )
     }
 
     fn distribute_auction_proceeds(&mut self, f: usize, nation: i32, claim: u8, value: i64) {

@@ -204,9 +204,12 @@ impl MarketStore {
         let Some(nodes) = ctx.services.try_get::<NodeTable>() else {
             return;
         };
+        let probe = ctx.world.probe();
+        probe.count(crate::probe::Counter::SaleCurrencyRefresh, 1);
         let foreign = markets
             .titled_lots()
             .filter_map(|(cell, lot)| {
+                probe.count(crate::probe::Counter::SaleCurrencyLots, 1);
                 let market = markets.market_for_cell(cell);
                 let currency = crate::world::node_currency(nodes, market);
                 (lot_owner_currency(&ctx.world, nodes, lot.owner) != Some(currency))

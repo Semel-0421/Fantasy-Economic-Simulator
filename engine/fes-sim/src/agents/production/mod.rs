@@ -151,9 +151,13 @@ fn warehouse_capacity(config: &fes_data::SimulationConfig) -> CargoCapacity {
 
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext) -> Week {
-    let p = job_params(ctx);
+    let p = ctx
+        .world
+        .probe()
+        .time("production/job_params", || job_params(ctx));
     let lines = ctx.world.probe().time("production/lines", || lines_of(ctx));
     let w = &mut ctx.world;
+    let take = w.probe().timer();
     let mut markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
     let mut produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
     let mut cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
@@ -187,6 +191,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
             db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
         })
         .collect();
+    w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
     ProductionJob {
         p,
@@ -225,7 +230,8 @@ fn run_production(ctx: &mut SimContext) -> Week {
         group_cash: &mut group_cash,
         journal: &mut journal,
     }
-    .execute_observed(
+    .execute_probed(
+        w.probe(),
         |f| !business_blocked(w, Account::Facility(f as i32)),
         |actor, group| {
             has_company_tax
@@ -245,6 +251,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
         },
     );
     w.probe().stop("production/job", mark);
+    let mark = w.probe().timer();
     w.production_evidence.current = production;
     *w.get_mut::<MarketStore>() = markets;
     w.get_mut::<DemandForecast>().produced = produced;
@@ -258,6 +265,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
     w.get_mut::<DevelopmentState>().subsidy_left = left;
     *w.get_mut::<InputStore>() = store;
     w.journal = journal;
+    w.probe().stop("production/restore_columns", mark);
     week
 }
 
@@ -293,6 +301,7 @@ impl System for ProductionSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let mark = ctx.world.probe().timer();
         let db = Arc::clone(&ctx.services.database);
         let goods = ctx.world.get::<MarketStore>().good_base_price.len();
         refresh_subsidy_rates(
@@ -302,6 +311,7 @@ impl System for ProductionSystem {
         );
         let mut group_dividend = vec![0i64; ctx.world.get::<GroupTable>().count()];
         ensure_rows(&mut ctx.world);
+        ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);
         let week = run_production(ctx);

@@ -7,6 +7,7 @@ use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, Rat
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::{FacilityTable, GroupTable};
 use crate::economy::{CurrencyState, MarketStore};
+use crate::probe::Counter;
 use crate::{SimError, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -80,7 +81,12 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .expect("writing to Vec");
     world.newspapers.write(&mut w).expect("writing to Vec");
     world.bond_evidence.write(&mut w).expect("writing to Vec");
+    let before = w.get_ref().len();
     world.journal_archive.write(&mut w).expect("writing to Vec");
+    let archive = (w.get_ref().len() - before) as u64;
+    world
+        .probe()
+        .count(Counter::CheckpointArchiveBytes, archive);
     write_external_inventory_costs(&world.journal, &mut w).expect("writing to Vec");
     world.inventory_notes.write(&mut w).expect("writing to Vec");
     world

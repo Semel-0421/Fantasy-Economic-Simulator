@@ -98,6 +98,42 @@ counters! {
     JournalForeign => "journal.foreign",
     JournalRateSpans => "journal.rate_spans",
     JournalOwnership => "journal.ownership",
+    FundGroupCashCalls => "fund_group_cash.calls",
+    FundGroupCashEarlyExits => "fund_group_cash.early_exits",
+    FundGroupCashCompleteScans => "fund_group_cash.complete_scans",
+    FundGroupCashRows => "fund_group_cash.rows_visited",
+    FundGroupCashMatched => "fund_group_cash.rows_matched",
+    PayableCalls => "payable_without_reserve_limit.calls",
+    PayableEarlyExits => "payable_without_reserve_limit.early_exits",
+    PayableFullScans => "payable_without_reserve_limit.full_scans",
+    PayableRows => "payable_without_reserve_limit.rows_visited",
+    PayableMatched => "payable_without_reserve_limit.rows_matched",
+    TaxWeekScans => "company_tax_week.scans",
+    TaxWeekRecords => "company_tax_week.records_visited",
+    TaxWeekRecordsMatched => "company_tax_week.records_this_week",
+    TaxWeekAccruals => "company_tax_week.accruals_visited",
+    TaxWeekAccrualsMatched => "company_tax_week.accruals_this_week",
+    TaxWeekGoods => "company_tax_week.goods_visited",
+    TaxWeekGoodsMatched => "company_tax_week.goods_this_week",
+    AuctionRows => "auctions.rows",
+    AuctionDue => "auctions.rows_due",
+    AuctionClosed => "auctions.closed",
+    AuctionFailTitle => "auctions.fail_pending_title",
+    AuctionFailReserve => "auctions.fail_cross_continent_reserve",
+    AuctionFailBuyer => "auctions.fail_no_family_or_cash",
+    AuctionFailAsking => "auctions.fail_asking_price",
+    PendingTitleCalls => "auctions.pending_title.calls",
+    PendingTitleLotHits => "auctions.pending_title.lot_hits",
+    PendingTitleBillHits => "auctions.pending_title.bill_hits",
+    PendingTitleFlightHits => "auctions.pending_title.flight_hits",
+    PendingTitleLotRows => "auctions.pending_title.lot_rows",
+    PendingTitleBillRows => "auctions.pending_title.bill_rows",
+    PendingTitleFlightRows => "auctions.pending_title.flight_rows",
+    CheckpointArchiveBytes => "open_quarter.checkpoint_archive_bytes",
+    SaleCurrencyRefresh => "refresh_sale_currencies.calls",
+    SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
+    MerchantStep => "merchants_execute.rows_stepped",
+    ProductionFacility => "production_job.facilities_run",
 }
 
 /// The probe clock: milliseconds from any origin.
@@ -271,6 +307,41 @@ impl Probe {
         let result = f();
         self.stop(label, mark);
         result
+    }
+}
+
+/// The timers of one call picked by `Probe::sampled`; inert for the calls in between.
+pub(crate) struct Sampled<'a> {
+    probe: &'a Probe,
+    on: bool,
+}
+
+impl Sampled<'_> {
+    #[inline(always)]
+    pub(crate) fn timer(&self) -> Mark {
+        if self.on {
+            self.probe.timer()
+        } else {
+            Mark::default()
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn stop(&self, label: &'static str, mark: Mark) {
+        if self.on {
+            self.probe.stop(label, mark);
+        }
+    }
+}
+
+impl Probe {
+    /// Counts one call and times its parts when it is the first of each `every`.
+    #[inline(always)]
+    pub(crate) fn sampled(&self, counter: Counter, every: u64) -> Sampled<'_> {
+        Sampled {
+            probe: self,
+            on: self.sample(counter, every),
+        }
     }
 }
 

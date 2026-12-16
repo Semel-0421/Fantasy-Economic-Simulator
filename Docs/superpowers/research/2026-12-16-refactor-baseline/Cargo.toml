@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 [dependencies]
 fes-data = { path = "../../../../engine/fes-data" }
-fes-sim = { path = "../../../../engine/fes-sim" }
+fes-sim = { path = "../../../../engine/fes-sim", features = ["scenario"] }
 [features]
 default = ["probe"]
 probe = ["fes-sim/probe"]

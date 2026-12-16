@@ -248,14 +248,23 @@ impl PausedSimulation {
     }
 
     /// Stop after the last warm-up week and before the player arrives.
-    pub fn warm_up(mut self) -> Result<WarmedSimulation, SimError> {
+    pub fn warm_up(self) -> Result<WarmedSimulation, SimError> {
+        self.warm_up_with(&mut Simulation::advance_week)
+    }
+
+    /// Like `warm_up`, running each prehistory and warm-up week through `week`, which must run
+    /// exactly one turn (`Simulation::advance_week`, or `step_clocked` when profiling).
+    pub fn warm_up_with(
+        mut self,
+        week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+    ) -> Result<WarmedSimulation, SimError> {
         self.initialize_history()?;
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut sim = self.sim;
         for _ in 0..prehistory {
             crate::agents::start::history::apply_due(&mut sim.ctx)?;
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
         if let Some(r) = self.rules_after_prehistory {
             WarmedSimulation::install_rules(&mut sim, r)?;
@@ -270,7 +279,7 @@ impl PausedSimulation {
             }
         }
         for _ in 0..warmup {
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
         Ok(WarmedSimulation {
             sim,
@@ -280,6 +289,20 @@ impl PausedSimulation {
             scenario_def: self.scenario_def,
         })
     }
+}
+
+fn one_week(
+    sim: &mut Simulation,
+    week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+) -> Result<(), SimError> {
+    let turn = sim.turn();
+    week(sim)?;
+    if sim.turn() != turn + 1 {
+        return Err(SimError::Invalid(format!(
+            "a start-up week must run turn {turn} once"
+        )));
+    }
+    Ok(())
 }
 
 pub struct WarmedSimulation {

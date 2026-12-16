@@ -61,6 +61,15 @@ impl Simulation {
         Ok(TurnReport { turn, events })
     }
 
+    /// Runs one turn's pipeline only, without the event report: the start-up weeks of
+    /// `PausedSimulation::warm_up`. A running scenario steps with `step`.
+    pub fn advance_week(&mut self) -> Result<(), SimError> {
+        if self.scenario.is_some() {
+            return Err(SimError::Invalid("A scenario week runs with step.".into()));
+        }
+        self.pipeline.advance(&mut self.ctx)
+    }
+
     /// Runs one turn and returns how long each system and each phase dispatch took. Native only:
     /// `std::time::Instant` panics on `wasm32-unknown-unknown`; `step` never reads the clock.
     #[cfg(not(target_arch = "wasm32"))]

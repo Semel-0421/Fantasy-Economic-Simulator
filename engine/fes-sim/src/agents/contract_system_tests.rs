@@ -198,6 +198,7 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     let mut system = ContractSystem::default();
     let calendar = carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
     let mut s = Signer {
+        carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
         sys: &mut system,
         ctx,
         demand: DemandParams::from_config(&db.config),
@@ -304,7 +305,7 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
 
 /// A new seller and buyer wholesaler at the two cells' markets and a supply row between them at
 /// 10 coins a unit; returns (seller, buyer, supply id).
-fn supply_between(
+pub(super) fn supply_between(
     ctx: &mut SimContext,
     (from, to): (usize, usize),
     quantity: i32,

@@ -235,7 +235,10 @@ fn compare_market_candidates(
 ) -> Result<(), String> {
     let ctx = reference.ctx;
     let lot = reference.lot;
-    for destination in reference.destinations() {
+    let expected: Vec<_> = reference.scan_destinations().collect();
+    assert!(cached.destinations().eq(expected.iter().copied()));
+    assert!(cached.destinations().eq(expected.iter().copied()));
+    for destination in expected {
         let mut load = reference.load(destination, lot.fill.units).unwrap();
         let mut sizes = BTreeSet::from([load.units]);
         for &(row, _) in &reference.rows.service {

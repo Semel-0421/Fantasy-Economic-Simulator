@@ -41,20 +41,63 @@ pub(crate) struct CarrierOption {
     pub own: bool,
 }
 
-/// Rows that stand at the source by `by_turn` and work for a carrier or trading company.
+/// Positions cannot change during annual signing. Keep rows in scan order and
+/// recheck employment, commitments and new bookings on every quote.
+pub(super) struct SigningRows {
+    by_turn: i32,
+    sources: BTreeMap<i32, Vec<i32>>,
+}
+
+impl SigningRows {
+    pub(super) fn new(ctx: &SimContext, by_turn: i32) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
+        for at in 0..agents.count() {
+            let destination = agents.destination[at];
+            if destination < 0 {
+                sources.entry(agents.node[at]).or_default().push(at as i32);
+            } else if agents.arrival_turn[at] <= by_turn {
+                sources.entry(destination).or_default().push(at as i32);
+            }
+        }
+        Self { by_turn, sources }
+    }
+
+    fn rows(&self, ctx: &SimContext, source: i32) -> Vec<(i32, i32)> {
+        let rows = self.sources.get(&source).into_iter().flatten().copied();
+        available_rows(ctx, self.by_turn, rows)
+    }
+
+    pub(super) fn options(&self, ctx: &SimContext, party: i32, lane: Lane) -> Vec<CarrierOption> {
+        let rows = self.rows(ctx, lane.origin);
+        price_options(ctx, party, None, lane, self.by_turn, rows)
+    }
+}
+
+/// Weekly dispatch reads positions live, including movement since signing.
 fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec<(i32, i32)> {
     let agents = ctx.world.get::<AgentTable>();
-    (0..agents.count() as i32)
-        .filter(|&row| {
-            let at = row as usize;
-            agents.mode[at] == MODE_AUTOMATED
-                && !blocked_row(ctx, row)
-                && !self_carriage_booked(ctx, row, by_turn)
-                && (agents.node[at] == source && agents.destination[at] < 0
-                    || agents.destination[at] == source && agents.arrival_turn[at] <= by_turn)
-        })
-        .filter_map(|row| payroll_employer(&ctx.world, row).map(|group| (row, group)))
-        .collect()
+    let rows = (0..agents.count() as i32).filter(|&row| {
+        let at = row as usize;
+        agents.node[at] == source && agents.destination[at] < 0
+            || agents.destination[at] == source && agents.arrival_turn[at] <= by_turn
+    });
+    available_rows(ctx, by_turn, rows)
+}
+
+fn available_rows(
+    ctx: &SimContext,
+    by_turn: i32,
+    rows: impl Iterator<Item = i32>,
+) -> Vec<(i32, i32)> {
+    let agents = ctx.world.get::<AgentTable>();
+    rows.filter(|&row| {
+        agents.mode[row as usize] == MODE_AUTOMATED
+            && !blocked_row(ctx, row)
+            && !self_carriage_booked(ctx, row, by_turn)
+    })
+    .filter_map(|row| payroll_employer(&ctx.world, row).map(|group| (row, group)))
+    .collect()
 }
 
 fn blocked_row(ctx: &SimContext, row: i32) -> bool {
@@ -203,6 +246,18 @@ pub(crate) fn carrier_options(
     lane: Lane,
     by_turn: i32,
 ) -> Vec<CarrierOption> {
+    let rows = rows_at_source(ctx, lane.origin, by_turn);
+    price_options(ctx, party, booked, lane, by_turn, rows)
+}
+
+fn price_options(
+    ctx: &SimContext,
+    party: i32,
+    booked: Option<i32>,
+    lane: Lane,
+    by_turn: i32,
+    rows: Vec<(i32, i32)>,
+) -> Vec<CarrierOption> {
     let shipper = account(party);
     let mut own = Vec::new();
     if party < 0 {
@@ -217,7 +272,7 @@ pub(crate) fn carrier_options(
     let mut outside = Vec::new();
     let returns = company_returns(ctx);
     let own_group = party_group(ctx, party);
-    for (row, group) in rows_at_source(ctx, lane.origin, by_turn) {
+    for (row, group) in rows {
         if !licensed(ctx, row, shipper, lane) {
             continue;
         }
@@ -782,6 +837,53 @@ pub fn fitted_term(term: i32, interval: i32) -> i32 {
 mod tests {
     use super::{CarrierOption, CompanyCalendar, DatedCapacity, Lane};
     use crate::stats::Account;
+
+    #[test]
+    fn signing_rows_preserve_order_and_recheck_bookings() {
+        use super::{rows_at_source, AgentTable, ContractTable, SigningRows, MODE_AUTOMATED};
+        use crate::agents::facilities::OWNER_NPC;
+        use crate::agents::groups::{GroupTable, KIND_CARRIER};
+        use crate::SimulationBuilder;
+        use fes_core::testing::flat_free_data_dir;
+        use fes_data::FileDataSource;
+
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut sim = SimulationBuilder::from_data(&source, 1)
+            .and_then(|builder| builder.build())
+            .unwrap();
+        let ctx = sim.context_mut();
+        let first = ctx.turn() + 1;
+        let group = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(KIND_CARRIER, 0, -1, 100, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let mut added = Vec::new();
+        for (node, dest, arrival) in [(1, 0, first), (0, -1, 0), (1, 0, first + 1), (0, 1, first)] {
+            let at = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 100);
+            agents.group[at] = group;
+            agents.destination[at] = dest;
+            agents.arrival_turn[at] = arrival;
+            added.push((at as i32, group));
+        }
+        let index = SigningRows::new(ctx, first);
+        let rows = index.rows(ctx, 0);
+        assert!(rows.ends_with(&added[..2]));
+        assert_eq!(rows, rows_at_source(ctx, 0, first));
+        assert_eq!(index.rows(ctx, 1), rows_at_source(ctx, 1, first));
+        let (_, _, id) = super::super::tests::supply_between(ctx, (0, 1), 1, first + 2, 0);
+        let table = ctx.world.get_mut::<ContractTable>();
+        table
+            .intermediation
+            .supply
+            .get_mut(&id)
+            .unwrap()
+            .linked_shipment = Some(added[0].0);
+        let remaining = index.rows(ctx, 0);
+        assert_eq!(remaining, rows_at_source(ctx, 0, first));
+        assert!(!remaining.contains(&added[0]));
+        assert!(remaining.contains(&added[1]));
+    }
 
     #[test]
     fn a_confirmed_company_schedule_excludes_overlapping_projections() {

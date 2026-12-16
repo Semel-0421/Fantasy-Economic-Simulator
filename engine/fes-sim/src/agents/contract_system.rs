@@ -166,6 +166,7 @@ impl System for ContractSystem {
         let demand = DemandParams::from_config(&ctx.services.database.config);
         let calendar = carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
         let mut s = Signer {
+            carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
             sys: self,
             ctx,
             demand,
@@ -267,6 +268,7 @@ struct Signer<'a> {
     /// Each priced pair's carriage plan (R-44), or `None` when no side can carry it this year.
     plans: HashMap<i64, Option<signing::PairPlan>>,
     calendar: carriage_plan::CompanyCalendar,
+    carriers: carriage_plan::SigningRows,
 }
 
 /// One sell-side cell with stock, in scan order.

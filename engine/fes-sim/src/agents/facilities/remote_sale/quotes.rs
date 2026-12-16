@@ -28,7 +28,7 @@ use crate::world::RoadDistances;
 use crate::SimContext;
 use fes_core::Fx;
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ALL: i128 = Fx::ONE_RAW as i128;
@@ -156,6 +156,7 @@ struct Comparison<'a> {
     inputs: Option<&'a CarriageQuoteInputs>,
     outside_quotes: RefCell<BTreeMap<(i32, i32), Option<CarriageQuote>>>,
     local_returns: RefCell<BTreeMap<i32, ExpectedProfit>>,
+    destinations: OnceCell<Vec<i32>>,
     before_markets: bool,
     horizon: i32,
 }
@@ -181,6 +182,7 @@ impl<'a> Comparison<'a> {
             inputs: inputs.map(|inputs| &inputs.carriage),
             outside_quotes: RefCell::default(),
             local_returns: RefCell::default(),
+            destinations: OnceCell::new(),
             before_markets,
             horizon: WEEKS_PER_QUARTER,
         })
@@ -216,7 +218,16 @@ impl<'a> Comparison<'a> {
         })
     }
 
+    // A staged lot has one origin, good and horizon. Only the load and
+    // feasibility vary by vehicle. Keep market order for equal returns.
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
+        self.destinations
+            .get_or_init(|| self.scan_destinations().collect())
+            .iter()
+            .copied()
+    }
+
+    fn scan_destinations(&self) -> impl Iterator<Item = i32> + '_ {
         let store = self.ctx.world.get::<MarketStore>();
         let roads = self.ctx.services.get::<RoadDistances>();
         (0..store.market_count() as i32).filter(move |&node| {
@@ -473,7 +484,7 @@ pub(super) fn opening_direct(
     let mut comparison = Comparison::new(ctx, lot, false, retail, inputs)?;
     comparison.horizon = WEEKS_PER_QUARTER - ctx.turn();
     let mut best = None;
-    for destination in comparison.destinations() {
+    for destination in comparison.scan_destinations() {
         let Some((load, trip)) = comparison.direct_trip(row, destination, true) else {
             continue;
         };

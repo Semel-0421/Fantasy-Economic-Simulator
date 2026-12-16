@@ -19,6 +19,7 @@ pub mod utilisation;
 pub(crate) use facility_direct::direct_facility_room;
 pub(crate) use facility_direct::{
     direct_facility_room_with_inputs, dispatch_facility_direct, facility_vehicle_room,
+    FacilityRoomMemo,
 };
 pub(crate) use quote::inputs::capacity_with_traits;
 pub use quote::*;

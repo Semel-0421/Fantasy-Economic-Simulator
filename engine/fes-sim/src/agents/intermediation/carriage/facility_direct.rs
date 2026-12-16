@@ -12,6 +12,7 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::{AgentTable, CargoTable, ContractTable, FacilityTable};
 use crate::economy::MarketStore;
 use crate::stats::Account;
+use crate::type_map::IntMap;
 use crate::world::NodeTable;
 use crate::{SimContext, SimError};
 
@@ -35,15 +36,22 @@ pub(crate) fn direct_facility_room_with_inputs(
     good: i32,
     inputs: Option<&CarriageQuoteInputs>,
 ) -> i32 {
-    let world = &ctx.world;
-    let Some(&group) = world.get::<FacilityTable>().group.get(facility as usize) else {
-        return 0;
-    };
-    let employment = &world.get::<ContractTable>().intermediation.employment;
-    if group < 0 || employment.get(&row).is_none_or(|job| job.employer != group) {
+    if !employed_by_facility_group(ctx, row, facility) {
         return 0;
     }
     facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, inputs, false)
+}
+
+fn employed_by_facility_group(ctx: &SimContext, row: i32, facility: i32) -> bool {
+    let world = &ctx.world;
+    let Some(&group) = world.get::<FacilityTable>().group.get(facility as usize) else {
+        return false;
+    };
+    let employment = &world.get::<ContractTable>().intermediation.employment;
+    group >= 0
+        && employment
+            .get(&row)
+            .is_some_and(|job| job.employer == group)
 }
 
 /// Screen the vehicle and route independently of whether the opening hire has executed.
@@ -91,16 +99,28 @@ fn facility_vehicle_room_with_inputs(
     inputs: Option<&CarriageQuoteInputs>,
     projected: bool,
 ) -> i32 {
+    if !vehicle_available(ctx, row, origin, inputs, projected) {
+        return 0;
+    }
+    available_vehicle_room(ctx, row, origin, destination, good, inputs, projected)
+}
+
+/// The screens that hold for every destination and good the row could carry from `origin`.
+fn vehicle_available(
+    ctx: &SimContext,
+    row: i32,
+    origin: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+    projected: bool,
+) -> bool {
     let world = &ctx.world;
     let table = world.get::<ContractTable>();
     if !vehicle_ready(ctx, row, origin, projected)
-        || origin == destination
         || origin as usize >= ctx.services.get::<NodeTable>().count()
         || world.get::<RequestBoard>().lot_of(row).is_some()
         || table.custody.pending_rows.contains_key(&row)
-        || validate_intake(ctx, destination, good, CarriageIntake::MarketShelf).is_err()
     {
-        return 0;
+        return false;
     }
     let holder = merchant_holder(row);
     let busy = inputs.map_or_else(
@@ -117,7 +137,23 @@ fn facility_vehicle_room_with_inputs(
         },
         |inputs| inputs.has_carriage_or_agency(row) || inputs.carries_cargo(ctx, row),
     );
-    if busy {
+    !busy
+}
+
+/// Room on a row that passed `vehicle_available` at `origin`.
+fn available_vehicle_room(
+    ctx: &SimContext,
+    row: i32,
+    origin: i32,
+    destination: i32,
+    good: i32,
+    inputs: Option<&CarriageQuoteInputs>,
+    projected: bool,
+) -> i32 {
+    let world = &ctx.world;
+    if origin == destination
+        || validate_intake(ctx, destination, good, CarriageIntake::MarketShelf).is_err()
+    {
         return 0;
     }
     let Some(route) = super::quote::route_between(ctx, origin, destination, inputs) else {
@@ -125,7 +161,7 @@ fn facility_vehicle_room_with_inputs(
     };
     let load = CarriageLoad {
         shipper: Account::Merchant(row),
-        source_holder: holder,
+        source_holder: merchant_holder(row),
         origin,
         destination,
         intake: CarriageIntake::MarketShelf,
@@ -168,6 +204,76 @@ fn facility_vehicle_room_with_inputs(
         i64::from(i32::MAX)
     };
     room.clamp(0, i64::from(i32::MAX)) as i32
+}
+
+/// Rooms one read-only pass has already screened. The owner clears it whenever
+/// contracts, cargo or carrying rows change.
+#[derive(Default)]
+pub(crate) struct FacilityRoomMemo {
+    available: IntMap<(i32, i32), bool>,
+    rooms: IntMap<(i32, i32, i32), Vec<(i32, i32)>>,
+}
+
+impl FacilityRoomMemo {
+    pub(crate) fn clear(&mut self) {
+        self.available.clear();
+        self.rooms.clear();
+    }
+
+    /// `direct_facility_room_with_inputs`; employment is read live.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn direct_room(
+        &mut self,
+        ctx: &SimContext,
+        row: i32,
+        facility: i32,
+        origin: i32,
+        destination: i32,
+        good: i32,
+        inputs: Option<&CarriageQuoteInputs>,
+    ) -> i32 {
+        if !employed_by_facility_group(ctx, row, facility) {
+            return 0;
+        }
+        self.vehicle_room(ctx, row, origin, destination, good, inputs)
+    }
+
+    /// `facility_vehicle_room`. Only rows that pass the origin screen keep rooms.
+    pub(crate) fn vehicle_room(
+        &mut self,
+        ctx: &SimContext,
+        row: i32,
+        origin: i32,
+        destination: i32,
+        good: i32,
+        inputs: Option<&CarriageQuoteInputs>,
+    ) -> i32 {
+        let available = *self
+            .available
+            .entry((row, origin))
+            .or_insert_with(|| vehicle_available(ctx, row, origin, inputs, false));
+        let room = if available {
+            let rooms = self.rooms.entry((row, origin, good)).or_default();
+            match rooms.iter().find(|&&(to, _)| to == destination) {
+                Some(&(_, room)) => room,
+                None => {
+                    let room =
+                        available_vehicle_room(ctx, row, origin, destination, good, inputs, false);
+                    rooms.push((destination, room));
+                    room
+                }
+            }
+        } else {
+            0
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            room,
+            facility_vehicle_room_with_inputs(ctx, row, origin, destination, good, inputs, false),
+            "stale facility room for row {row} from {origin} to {destination}, good {good}"
+        );
+        room
+    }
 }
 
 fn vehicle_ready(ctx: &SimContext, row: i32, origin: i32, projected: bool) -> bool {

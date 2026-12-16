@@ -78,7 +78,13 @@ fn classes(
     retail: &FacilityRetailQuotes,
     counts: &[usize; 8],
 ) -> [bool; 8] {
-    let best = best_sale(ctx, lot, retail, Some(inputs));
+    let best = best_sale(
+        ctx,
+        lot,
+        retail,
+        Some(inputs),
+        Some(&QuoteScratch::default()),
+    );
     let class = match best.as_ref().map(|b| &b.method) {
         None => 0,
         Some(Method::Direct { .. }) => 1,
@@ -88,7 +94,7 @@ fn classes(
     };
     let mut hit = [false; 8];
     hit[class] = true;
-    if let Some(c) = Comparison::new(ctx, lot, false, retail, Some(inputs)) {
+    if let Some(c) = Comparison::new(ctx, lot, false, retail, Some(inputs), None) {
         hit[5] = c.destinations().next().is_none();
         hit[6] = counts[6] < 8
             && c.destinations().any(|d| {

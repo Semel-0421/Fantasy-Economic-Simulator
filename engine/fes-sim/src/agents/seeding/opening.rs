@@ -35,28 +35,33 @@ pub(crate) fn assign_opening(ctx: &mut SimContext) -> Result<(), SimError> {
         .try_get::<crate::agents::lod_system::LodPolicyService>()
         .is_some()
     {
-        crate::agents::lod_system::evaluate_lod(ctx);
+        ctx.timed(
+            "opening:evaluate_lod",
+            crate::agents::lod_system::evaluate_lod,
+        );
     }
-    let plan = plan_opening(ctx);
-    record_opening_utilisation(
-        ctx,
-        plan.trip_weeks
-            .iter()
-            .map(|(&nation, &weeks)| (nation, weeks)),
-    );
-    // Those same comparisons belong to the first operating quarter. Its close
-    // rolls them into the ordinary V54 fallback along with the observed row weeks.
-    let compared = &mut ctx
-        .world
-        .get_mut::<ContractTable>()
-        .intermediation
-        .jurisdiction_compared_trip_weeks;
-    for (&nation, &weeks) in &plan.trip_weeks {
-        if nation >= 0 && weeks > 0 {
-            compared.entry(nation).or_default().current += weeks;
+    let plan = ctx.timed("opening:plan_opening", |ctx| plan_opening(ctx));
+    ctx.timed("opening:record_opening_utilisation", |ctx| {
+        record_opening_utilisation(
+            ctx,
+            plan.trip_weeks
+                .iter()
+                .map(|(&nation, &weeks)| (nation, weeks)),
+        );
+        // Those same comparisons belong to the first operating quarter. Its close
+        // rolls them into the ordinary V54 fallback along with the observed row weeks.
+        let compared = &mut ctx
+            .world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .jurisdiction_compared_trip_weeks;
+        for (&nation, &weeks) in &plan.trip_weeks {
+            if nation >= 0 && weeks > 0 {
+                compared.entry(nation).or_default().current += weeks;
+            }
         }
-    }
-    let hires = plan.hires(ctx);
+    });
+    let hires = ctx.timed("opening:hires", |ctx| plan.hires(ctx));
     let assignments: Vec<_> = hires
         .iter()
         .map(|hire| {
@@ -64,18 +69,36 @@ pub(crate) fn assign_opening(ctx: &mut SimContext) -> Result<(), SimError> {
             (request.row, request.loads[0].load)
         })
         .collect();
-    install_opening_hires(ctx, hires.into_iter().map(|hire| (hire.id, hire.request)));
+    ctx.timed("opening:install_opening_hires", |ctx| {
+        install_opening_hires(ctx, hires.into_iter().map(|hire| (hire.id, hire.request)))
+    });
     let saved = &ctx.world.get::<ContractTable>().intermediation.loads;
     let allocated: BTreeSet<_> = assignments
         .into_iter()
         .filter(|(row, _)| saved.contains_key(row))
         .map(|(_, load)| (load.shipper, load.good))
         .collect();
-    let choices = opportunities::opening_roles(
-        ctx,
-        plan.loads()
-            .filter(|(load, _)| !allocated.contains(&(load.shipper, load.good))),
+    let choices = ctx.timed("opening:opening_roles", |ctx| {
+        opportunities::opening_roles(
+            ctx,
+            plan.loads()
+                .filter(|(load, _)| !allocated.contains(&(load.shipper, load.good))),
+        )
+    });
+    ctx.timed("opening:funding", |ctx| fund_opening_roles(ctx, choices))?;
+    ctx.timed(
+        "opening:prepare_company_tax_periods",
+        prepare_company_tax_periods,
     );
+    ctx.services.add(OpeningAssigned)?;
+    Ok(())
+}
+
+/// Forms each home's opening carrier and trading company and funds the chosen members.
+fn fund_opening_roles(
+    ctx: &mut SimContext,
+    choices: Vec<opportunities::OpeningRole>,
+) -> Result<(), SimError> {
     let mut groups = BTreeMap::new();
     for choice in choices {
         let kind = match choice.role {
@@ -97,8 +120,6 @@ pub(crate) fn assign_opening(ctx: &mut SimContext) -> Result<(), SimError> {
             TransferKind::InternalFunding,
         );
     }
-    prepare_company_tax_periods(ctx);
-    ctx.services.add(OpeningAssigned)?;
     Ok(())
 }
 

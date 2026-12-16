@@ -7,7 +7,8 @@
 //! never see it. Without the feature `Probe` is a unit struct with empty inline methods.
 //!
 //! Labels: top-level rows are `begin:*` and `finish:*`; sub-timers contain a `/` and are nested
-//! inside a top-level row or a system row, so a profiler sums only labels without `/`.
+//! inside a top-level row or a system row, so a profiler sums only labels without `/`. The
+//! opening assignment (`SimulationBuilder::pause_before_prehistory`) is probed too: `opening:*`.
 use crate::context::SimContext;
 use crate::world::WorldState;
 
@@ -111,6 +112,11 @@ impl Probe {
     /// Ends the turn and returns its timer rows in milliseconds.
     pub(crate) fn close(&self) -> Vec<(&'static str, f64)> {
         self.open.set(false);
+        self.rows()
+    }
+
+    /// The timer rows of the last opened span, in milliseconds.
+    pub(crate) fn rows(&self) -> Vec<(&'static str, f64)> {
         self.rows.borrow().iter().map(|r| (r.0, r.1)).collect()
     }
 

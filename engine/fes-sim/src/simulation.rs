@@ -99,6 +99,13 @@ impl Simulation {
         self.ctx.world.probe().counters()
     }
 
+    /// Feature `probe`: the timer rows (milliseconds) of the last probed span: the last
+    /// `step_clocked`, or the opening assignment before the first turn.
+    #[cfg(feature = "probe")]
+    pub fn probe_rows(&self) -> Vec<(&'static str, f64)> {
+        self.ctx.world.probe().rows()
+    }
+
     /// Feature `probe`: how many times each probe row of the last `step_clocked` ran.
     #[cfg(feature = "probe")]
     pub fn probe_calls(&self) -> Vec<(&'static str, u64)> {

@@ -71,13 +71,19 @@ fn main() {
             let text = std::fs::read_to_string(root.join("scenarios").join(format!("{S1}.ron")));
             ScenarioDef::parse(&text.expect("scenario file")).expect("scenario")
         });
-        let data = if scenario.is_some() { "fullscale" } else { dataset };
+        let data = if scenario.is_some() {
+            "fullscale"
+        } else {
+            dataset
+        };
         let source = FileDataSource::new(root.join(data));
         let run = Run {
             dataset,
             source: &source,
             seed: scenario.as_ref().map_or(args.seed, |def| def.seed),
-            weeks: args.weeks.unwrap_or(if scenario.is_some() { 0 } else { 52 }),
+            weeks: args
+                .weeks
+                .unwrap_or(if scenario.is_some() { 0 } else { 52 }),
             scenario,
             startup_limit: args.startup_limit,
         };

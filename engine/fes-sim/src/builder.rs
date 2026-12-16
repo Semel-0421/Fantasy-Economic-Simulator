@@ -32,6 +32,8 @@ pub struct SimulationBuilder {
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
     for_load: bool,
+    #[cfg(feature = "probe")]
+    probe_clock: Option<crate::probe::ProbeClock>,
 }
 
 /// A new simulation after opening assignment and before statement history and prehistory.
@@ -60,6 +62,8 @@ impl SimulationBuilder {
             scenario: None,
             scenario_def: None,
             for_load: false,
+            #[cfg(feature = "probe")]
+            probe_clock: None,
         }
     }
 
@@ -129,6 +133,14 @@ impl SimulationBuilder {
         self
     }
 
+    /// Feature `probe`: the clock (milliseconds) the new simulation's probe reads, from the opening
+    /// assignment (`opening:*` rows) on; the same as `Simulation::set_probe_clock` afterwards.
+    #[cfg(feature = "probe")]
+    pub fn probe_clock(mut self, clock: crate::probe::ProbeClock) -> Self {
+        self.probe_clock = Some(clock);
+        self
+    }
+
     /// Initializes section targets and systems without running a new game's arrival.
     pub(crate) fn for_load(mut self) -> Self {
         self.for_load = true;
@@ -161,7 +173,11 @@ impl SimulationBuilder {
             .try_get::<ContractsRemoved>()
             .is_none()
         {
-            crate::agents::seeding::assign_opening(&mut paused.sim.ctx)?;
+            let probe = paused.sim.ctx.world.probe();
+            probe.open();
+            let assigned = crate::agents::seeding::assign_opening(&mut paused.sim.ctx);
+            paused.sim.ctx.world.probe().close();
+            assigned?;
         }
         Ok(paused)
     }
@@ -185,6 +201,10 @@ impl SimulationBuilder {
             }
         }
         let mut world = WorldState::new();
+        #[cfg(feature = "probe")]
+        if let Some(clock) = self.probe_clock {
+            world.probe().set_clock(clock);
+        }
         world.add(SimClock::new(self.seed))?;
         world.add(StartMark {
             turn: prehistory + warmup,
@@ -224,6 +244,11 @@ impl PausedSimulation {
     /// Reads the opening state before any prehistory turns have run.
     pub fn context(&self) -> &SimContext {
         self.sim.context()
+    }
+
+    /// The paused simulation, read only (with feature `probe`, the opening assignment's rows).
+    pub fn simulation(&self) -> &Simulation {
+        &self.sim
     }
 
     fn initialize_history(&mut self) -> Result<(), SimError> {

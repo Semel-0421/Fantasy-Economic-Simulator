@@ -2,7 +2,8 @@
 //! (`tests/wasm.rs`): CSV `dataset,pass,turn,kind,name,ms`.
 //!
 //! - `init` rows: `definitions`, `assignment`, `prehistory` (all start-up weeks), `arrival` and
-//!   `startup` at the first play turn; each start-up week's rows at its own turn.
+//!   `startup` at the first play turn; with the probe, the opening assignment's `opening:*` rows
+//!   and their `outside_timers` at turn -1; each start-up week's rows at its own turn.
 //! - Week rows: `total`, then in the profile pass every system and probe row (labels with `/` are
 //!   nested), `outside_timers` (the residual), timer call counts (`kind=calls`) and per-turn
 //!   counters (`kind=count`, value in the `ms` column).
@@ -89,7 +90,7 @@ impl<'a> Profiler<'a> {
         let loaded = since(self.clock);
         let paused = builder.pause_before_prehistory()?;
         let assigned = since(self.clock);
-        let mut lines = Vec::new();
+        let mut lines = self.opening(paused.simulation(), assigned - loaded);
         let mut weeks = 0;
         let limit = self.run.startup_limit;
         let warmed = paused.warm_up_with(&mut |sim| {
@@ -129,7 +130,23 @@ impl<'a> Profiler<'a> {
         if let Some(def) = &self.run.scenario {
             builder = builder.scenario(def.clone());
         }
+        #[cfg(feature = "probe")]
+        if self.pass == Pass::Profile {
+            let clock = self.clock;
+            builder = builder.probe_clock(Box::new(clock));
+        }
         Ok(builder)
+    }
+
+    /// The opening assignment's probe rows (profile pass) at turn -1.
+    fn opening(&self, sim: &Simulation, assignment: f64) -> Vec<String> {
+        if self.pass == Pass::Normal {
+            return Vec::new();
+        }
+        let rows = probe_rows(sim);
+        let mut lines = self.timer_rows(-1, "init", assignment, &rows);
+        lines.extend(self.probe_counts(sim, -1));
+        lines
     }
 
     /// Runs one week: a start-up week (`advance_week`) or a play week (`step`), or `step_clocked`
@@ -180,8 +197,14 @@ impl<'a> Profiler<'a> {
     #[cfg(feature = "probe")]
     fn probe_counts(&self, sim: &Simulation, turn: i32) -> Vec<String> {
         let (dataset, pass) = (self.run.dataset, self.pass.name());
-        let calls = sim.probe_calls().into_iter().map(|(name, calls)| (name, calls, "calls"));
-        let counts = sim.probe_counters().into_iter().map(|(name, n)| (name, n, "count"));
+        let calls = sim
+            .probe_calls()
+            .into_iter()
+            .map(|(name, calls)| (name, calls, "calls"));
+        let counts = sim
+            .probe_counters()
+            .into_iter()
+            .map(|(name, n)| (name, n, "count"));
         calls
             .chain(counts)
             .map(|(name, n, kind)| format!("{dataset},{pass},{turn},{kind},{name},{n}"))
@@ -203,4 +226,14 @@ impl<'a> Profiler<'a> {
             (self.out)(line);
         }
     }
+}
+
+#[cfg(feature = "probe")]
+fn probe_rows(sim: &Simulation) -> Vec<(&'static str, f64)> {
+    sim.probe_rows()
+}
+
+#[cfg(not(feature = "probe"))]
+fn probe_rows(_sim: &Simulation) -> Vec<(&'static str, f64)> {
+    Vec::new()
 }

@@ -5,10 +5,14 @@ edition = "2021"
 [dependencies]
 fes-data = { path = "../../../../engine/fes-data" }
 fes-sim = { path = "../../../../engine/fes-sim", features = ["scenario"] }
+fes-save = { path = "../../../../engine/fes-save" }
 sha2 = { version = "0.10", default-features = false }
 [features]
 default = ["probe"]
 probe = ["fes-sim/probe"]
+# Builds the engine with its `testing` feature, which carries the index-against-full-scan
+# assertions (shadow checks) of the speed-up plan. Results must not change; the run is slower.
+shadow = ["fes-sim/testing"]
 [profile.release]
 opt-level = 3
 lto = true

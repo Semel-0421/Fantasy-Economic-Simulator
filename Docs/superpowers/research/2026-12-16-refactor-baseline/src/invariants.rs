@@ -13,19 +13,99 @@ use fes_sim::world::NodeTable;
 use fes_sim::{SimError, SimEventRecord, Simulation, WorldState};
 use std::collections::{BTreeMap, BTreeSet};
 
-type Check = Result<(), String>;
+pub mod identity;
+pub mod state;
 
-fn fail(what: impl Into<String>) -> Check {
+pub type Check = Result<(), String>;
+
+pub(crate) fn fail(what: impl Into<String>) -> Check {
     Err(what.into())
 }
 
-/// Journal postings already checked; the lanes restart when a quarter close clears them.
+/// The checks, in the order they run. `goods_flow` is not among them: see `GOODS_FLOW`.
+pub const CHECKS: [&str; 13] = [
+    "coins",
+    "goods",
+    "journal",
+    "contracts",
+    "ownership",
+    "holders",
+    "bank",
+    "loans",
+    "auctions",
+    "cash",
+    "markets",
+    "rows",
+    "lots",
+];
+
+/// Why there is no check that goods leaving one table arrive in another. The world after a turn
+/// shows stocks only: the units a turn produced, consumed, spoiled, moved between a shelf and a
+/// cargo hold or put into an input store are not kept per good anywhere a caller can read
+/// (`MarketStore::deposited_owned` and `sold_owned` are price signals reset at each cell's own
+/// clearing, and a `GoodsRecord` is a sale, not a movement, and names no place). The checks that
+/// can be made from the state are `goods` (each table agrees with its own lots), `holders` (every
+/// holder exists) and `lots` (a market lot keeps its cell and owner and never grows).
+pub const GOODS_FLOW: &str = "not derivable from public state: needs per-turn unit flows per good \
+(produced, consumed, spoiled, shelf to cargo, cargo to shelf, into and out of input stores)";
+
+/// Journal postings already checked (the lanes restart when a quarter close clears them) and the
+/// rows seen at the previous observation.
 #[derive(Default)]
 pub struct Invariants {
     closed: Option<i32>,
     records: usize,
     goods: usize,
     accruals: usize,
+    identity: identity::Identity,
+    /// Report every violation on standard error and go on, instead of failing at the first.
+    keep_going: bool,
+    violations: usize,
+}
+
+impl Invariants {
+    /// Reports each violation on standard error and continues; `violations` counts them.
+    pub fn keep_going() -> Self {
+        Self {
+            keep_going: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn violations(&self) -> usize {
+        self.violations
+    }
+
+    /// Runs every check on the world as it is and returns the ones that fail, by name.
+    pub fn check_all(
+        &mut self,
+        sim: &Simulation,
+        events: &[SimEventRecord],
+    ) -> Vec<(&'static str, String)> {
+        let world = sim.world();
+        let nodes = sim.context().services.get::<NodeTable>();
+        let now = sim.turn();
+        let results: [Check; 13] = [
+            Self::coins(world, nodes),
+            Self::goods(world),
+            self.journal(world, now),
+            Self::contracts(world),
+            Self::ownership(world),
+            identity::holders(world, nodes),
+            state::bank(world),
+            state::loans(world, now),
+            state::auctions(world),
+            state::cash(world),
+            self.identity.markets(world),
+            self.identity.rows(world, events),
+            self.identity.lots(world),
+        ];
+        CHECKS
+            .into_iter()
+            .zip(results)
+            .filter_map(|(name, check)| check.err().map(|what| (name, what)))
+            .collect()
+    }
 }
 
 impl Observer for Invariants {
@@ -33,25 +113,19 @@ impl Observer for Invariants {
         &mut self,
         stage: Stage,
         sim: &Simulation,
-        _events: &[SimEventRecord],
+        events: &[SimEventRecord],
     ) -> Result<(), SimError> {
-        let world = sim.world();
-        let nodes = sim.context().services.get::<NodeTable>();
-        let checks: [(&str, Check); 5] = [
-            ("coins", Self::coins(world, nodes)),
-            ("goods", Self::goods(world)),
-            ("journal", self.journal(world, sim.turn())),
-            ("contracts", Self::contracts(world)),
-            ("ownership", Self::ownership(world)),
-        ];
-        for (name, check) in checks {
-            check.map_err(|what| {
-                SimError::Invalid(format!(
-                    "invariant {name} broken after {} turn {}: {what}",
-                    stage.phase(),
-                    stage.turn()
-                ))
-            })?;
+        for (name, what) in self.check_all(sim, events) {
+            let message = format!(
+                "invariant {name} broken after {} turn {}: {what}",
+                stage.phase(),
+                stage.turn()
+            );
+            if !self.keep_going {
+                return Err(SimError::Invalid(message));
+            }
+            self.violations += 1;
+            eprintln!("{message}");
         }
         Ok(())
     }
@@ -60,7 +134,7 @@ impl Observer for Invariants {
 impl Invariants {
     /// Each continent's money equals its coin supply, which moves only by minting
     /// (`tests/coin_conservation.rs`).
-    fn coins(world: &WorldState, nodes: &NodeTable) -> Check {
+    pub fn coins(world: &WorldState, nodes: &NodeTable) -> Check {
         let supply = &world.get::<CurrencyState>().coin_supply;
         for (continent, &coins) in supply.iter().enumerate() {
             let money = fes_sim::agents::seeding::continent_money(world, nodes, continent);
@@ -75,7 +149,7 @@ impl Invariants {
 
     /// No lot or store holds negative (or, where empty rows are removed, zero) units, and each
     /// holding's lots add up to the total its table keeps.
-    fn goods(world: &WorldState) -> Check {
+    pub fn goods(world: &WorldState) -> Check {
         let markets = world.get::<MarketStore>();
         let mut shelves = BTreeMap::<usize, i64>::new();
         for (cell, lot) in markets.titled_lots() {
@@ -154,7 +228,7 @@ impl Invariants {
     /// Every new posting moves a positive amount between two different accounts (a deposit or
     /// withdrawal may name one owner: its restricted and spendable slots), the genesis account
     /// only mints, seeds or writes off, and nothing is posted into a closed quarter or the future.
-    fn journal(&mut self, world: &WorldState, now: i32) -> Check {
+    pub fn journal(&mut self, world: &WorldState, now: i32) -> Check {
         let journal = &world.journal;
         let closed = world
             .journal_archive
@@ -163,10 +237,8 @@ impl Invariants {
             .unwrap_or(i32::MIN);
         let open = |turn: i32| turn > closed && turn <= now;
         if self.closed != Some(closed) {
-            *self = Self {
-                closed: Some(closed),
-                ..Self::default()
-            };
+            self.closed = Some(closed);
+            (self.records, self.goods, self.accruals) = (0, 0, 0);
         }
         let restart = |cursor: &mut usize, len: usize| std::mem::replace(cursor, len).min(len);
         let from = restart(&mut self.records, journal.records().len());
@@ -201,7 +273,7 @@ impl Invariants {
 
     /// A closed contract keeps no open leg: no shipment, no open replacement, no shelf custody;
     /// claims and escrows stay non-negative and supply quantities never go below zero.
-    fn contracts(world: &WorldState) -> Check {
+    pub fn contracts(world: &WorldState) -> Check {
         let table = world.get::<ContractTable>();
         let state = &table.intermediation;
         for (&id, terms) in &state.carriage {
@@ -270,7 +342,7 @@ impl Invariants {
 
     /// Every facility and merchant (with its vehicle) has exactly one owner, and every share row
     /// has one facility and one holder.
-    fn ownership(world: &WorldState) -> Check {
+    pub fn ownership(world: &WorldState) -> Check {
         let groups = world.get::<GroupTable>().count() as i32;
         let facilities = world.get::<FacilityTable>();
         for f in 0..facilities.count() {

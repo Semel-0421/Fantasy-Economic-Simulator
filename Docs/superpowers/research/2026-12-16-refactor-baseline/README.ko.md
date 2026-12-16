@@ -92,3 +92,29 @@ bin="$CARGO_TARGET_DIR/release/fes-refactor-baseline"
 "$bin" ../../../../data --dataset s1 --pass normal --invariants --digest s1-seed11.csv > /dev/null
 python3 compare.py ../2026-12-16-engine-exact-speedups/digests/fullscale-seed1.csv fullscale-seed1.csv
 ```
+
+## 검증 도구 (계획 2026-12-17-engine-speedup-integrated, 0단계, 8.3절)
+
+`--digest` 파일 형식과 `compare.py A.csv B.csv`는 그대로라서 기존 기준 다이제스트와 계속 비교할 수 있다.
+
+- `--section-digest PATH`: `dataset,phase,turn,section,version,bytes,sha256` 형식으로, `--digest`와 같은 시점마다 세이브 섹션 하나당 한 줄을 세이브 순서대로 쓴다. 각 턴의 첫 줄은 `#header`(형식 버전, 데이터 해시·시드·턴의 해시)이다. `src/section_digest.rs`.
+- `--dump-sections TURN DIR`: TURN 턴을 실행한 직후(-1은 개시 시점)의 모든 섹션 원본 바이트를 `DIR/<키>.v<버전>.bin`으로 쓴다.
+- `compare.py A.csv B.csv --sections SA.csv SB.csv`: 첫 차이 아래에 그 턴에서 달라진 섹션(바이트 길이, 버전, 해시 앞부분)을 적는다. 섹션이 모두 같으면 이벤트만 다르다고 알린다. `compare.py --sections SA.csv SB.csv`는 섹션 다이제스트만으로 첫 차이 턴을 찾는다. `compare.py --dump DIRA DIRB`는 달라진 섹션마다 양쪽 길이와 처음 달라지는 바이트 위치를 알려 준다. 섹션을 표의 행으로 해석하는 기능은 없다.
+- `--save-check auto|T1,T2,..` (normal 패스, 데이터셋 하나): 다음에 실행할 턴이 T일 때 세이브를 새 시뮬레이션에 불러온다(`Simulation::load`). 불러온 것을 다시 저장하면 바이트가 같아야 하고, 그 뒤 원래 실행과 나란히 진행시켜 매주 세이브 바이트와 이벤트가 같아야 한다. `auto`는 분기 마감 직후의 첫 플레이 턴(T % 13 == 0)과 분기 중간의 첫 턴(T % 13 == 6)을 고른다. `--save-check-weeks N`은 불러온 사본을 몇 주 진행할지 정한다(기본값은 실행 끝까지이며, 살아 있는 사본 하나마다 월드 하나만큼 메모리와 시간이 더 든다). 실패하면 달라진 섹션 이름을 알려 준다. 저장 시점마다 요약 한 줄을 표준 오류에 쓰고, 도달하지 못한 턴이 있으면 종료 코드 1로 끝난다. 시나리오 실행(`s1`)은 `load`가 스냅샷을 거부하는지 확인한 뒤 `not applicable`로 보고한다(`simulation.rs` `load_with`). 시작 준비 주는 대상이 아니다.
+- `--invariants`는 이제 13개 검사를 실행한다(`invariants::CHECKS`). 새 검사는 `src/invariants/state.rs`와 `identity.rs`에 있다.
+  - `holders`: 시장 로트의 소유자와 화물 행의 보유자가 실제로 존재한다.
+  - `bank`: 열 길이, 준비금과 예금이 음수가 아님, 배분된 통화량이 주화 공급량 이내, 압류 선박.
+  - `loans`: 플레이어 대출과 NPC 대출(잔액과 주간 상환액이 양수, 0 <= 납부액 <= 잔액, 국가 또는 차입자당 하나, 차입자 존재), 마진콜 턴, 상인 대출이 음수가 아님.
+  - `auctions`: 경매 대상 시설이 존재하고 은행 소유이며 한 번만 올라 있고 가격이 음수가 아님. 은행 소유 시설은 모두 경매에 올라 있음.
+  - `cash`: `Account::balances`의 어떤 계정도 음수가 아님. 가계 현금과 지출, 현금 부족 주 수, 유동 자금이 음수가 아님.
+  - `markets`: 시장 수, 시장별 셀 범위, 셀별 상품이 바뀌지 않는다.
+  - `rows`: 그룹·시설·상인 행은 삭제되지 않는다. 그룹은 노드와 플레이어 표시를 유지하고 종류는 폐업 또는 청산으로만 바뀐다. 시설은 노드를 유지하고, 용도는 `FacilityRepurposed` 이벤트가 있을 때만, 소유자는 그 시설을 지목한 `FacilityBankrupt`·`NpcLoanDefaulted`·`CollateralSeized`·`AuctionClosed` 이벤트(또는 적용된 플레이어 명령)가 있을 때만 바뀐다. `FacilityFounded`는 그 턴에 추가된 행을 지목한다.
+  - `lots`: 시장 로트의 순번은 유일하고 셀 안에서 증가한다. 이전에 본 로트는 셀과 소유자를 유지하고 수량이 늘지 않는다. 새 로트의 순번은 이전에 본 모든 순번보다 크다.
+  - 테이블 사이의 재화 보존은 검사하지 않는다. 이유는 `invariants::GOODS_FLOW`에 적었다(상태에는 재고만 있고 상품별 이동량은 읽을 수 없다). 보조금, 국가 사업, 세무 장부 분리로 추가되는 시설은 이벤트를 내지 않으므로 "새 행마다 이벤트가 있다"도 검사하지 않는다.
+- `--keep-going` (`--invariants`와 함께): 위반을 모두 표준 오류에 출력하고 계속 진행한 뒤 종료 코드 1로 끝난다.
+- `shadow` 기능: 엔진을 `testing` 기능으로 빌드한다(인덱스와 전체 탐색을 비교하는 섀도 검사). 다이제스트는 이 기능 없이 실행한 결과와 같아야 한다.
+- `tests/faults.rs`: `free` 데이터셋에서 결함을 주입하는 테스트 21개로, 검사마다 하나 이상 있다. `Simulation::context_mut`가 `testing`에서만 제공되므로 `shadow`가 필요하다. 엔진 밖에서는 만들 수 없는 결함: 로트 합과 맞지 않는 진열대 합계, 로트 합과 맞지 않는 투입재 저장소 슬롯, 잘못된 현금 전기, 재사용된 로트 순번.
+
+명령은 README.md의 같은 절에 있다.
+
+2026-12-17 상태: `cargo check`는 `shadow` 유무 모두 통과한다. 결함 주입 테스트 21개가 통과한다(10초). `free` 시드 1을 모든 옵션으로 실행하면 78턴 동안 불변식과 두 저장 시점이 모두 통과한다. 새 옵션을 쓴 fullscale과 S1 실행은 아직 하지 않았다.

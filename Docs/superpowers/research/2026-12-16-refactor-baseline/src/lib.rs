@@ -16,9 +16,13 @@ use fes_sim::scenario::ScenarioDef;
 use fes_sim::{SimError, SimEventRecord, Simulation, SimulationBuilder};
 
 mod digest;
-mod invariants;
+pub mod invariants;
+pub mod save_check;
+pub mod section_digest;
 pub use digest::Digest;
 pub use invariants::Invariants;
+pub use save_check::{SaveCheck, SaveTurns};
+pub use section_digest::{SectionDigest, SectionDump};
 
 pub const HEADER: &str = "dataset,pass,turn,kind,name,ms";
 

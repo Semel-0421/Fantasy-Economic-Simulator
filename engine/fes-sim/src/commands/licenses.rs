@@ -234,6 +234,105 @@ impl Command for BuyTradeLicense {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuyShip;
 
+impl BuyShip {
+    fn repossessed(ctx: &SimContext) -> Option<(usize, i64)> {
+        let bank = ctx.world.get::<crate::agents::BankState>();
+        let node = player(ctx).node;
+        let local = local_continent(ctx) as i32;
+        bank.seized_ships.iter().enumerate().find_map(|(i, ship)| {
+            if ship.dock != node && (ship.dock != -1 || ship.bought_continent != local) {
+                return None;
+            }
+            let config = &ctx.services.database.config;
+            let price = config.auction_reserve_share.mul_int(config.ship_price);
+            let price = crate::agents::balance_sheet::convert(
+                &ctx.world,
+                price,
+                ship.bought_continent,
+                local,
+            );
+            (price > 0).then_some((i, price))
+        })
+    }
+    fn buy_repossessed(ctx: &mut SimContext, index: usize, price: i64, continent: i32) {
+        let ship = ctx
+            .world
+            .get_mut::<crate::agents::BankState>()
+            .seized_ships
+            .remove(index);
+        let lender = nodes(ctx).continent[ctx.world.account_nation_node(ship.nation) as usize];
+        let reserve = Account::BankReserve(ship.nation);
+        let value = if lender == continent {
+            transfer(
+                &mut ctx.world,
+                Account::Player(continent),
+                reserve,
+                price,
+                TransferKind::Seizure,
+            )
+        } else {
+            let value = crate::agents::balance_sheet::convert(&ctx.world, price, continent, lender);
+            let first = ctx.world.journal.records().len();
+            let paid = transfer(
+                &mut ctx.world,
+                Account::Player(continent),
+                Account::InternationalReserve(continent),
+                price,
+                TransferKind::Seizure,
+            );
+            assert_eq!(paid, price);
+            let paid = transfer(
+                &mut ctx.world,
+                Account::InternationalReserve(lender),
+                reserve,
+                value,
+                TransferKind::Seizure,
+            );
+            assert_eq!(paid, value);
+            ctx.world.journal.link_foreign(continent, lender, first);
+            value
+        };
+        let row = ship
+            .attached
+            .then(|| {
+                super::bank::find_loan(
+                    ctx.world.get::<crate::agents::LoanTable>(),
+                    ship.nation as usize,
+                )
+            })
+            .flatten();
+        let mut applied = 0;
+        if let Some(row) = row {
+            let loans = ctx.world.get_mut::<crate::agents::LoanTable>();
+            applied = loans.balance[row].min(value);
+            loans.balance[row] -= applied;
+            loans.due[row] = loans.due[row].saturating_sub(applied).max(0);
+            if loans.balance[row] == 0 {
+                crate::agents::banks::retire_player_loan(&mut ctx.world, row);
+                ctx.events.publish(crate::agents::bank_system::LoanRepaid {
+                    nation_node: ctx.world.account_nation_node(ship.nation),
+                    turn: ctx.turn(),
+                });
+            }
+            crate::stats::bond_evidence::record_player_loan(
+                &mut ctx.world,
+                ship.nation,
+                0,
+                0,
+                applied,
+                0,
+            );
+        }
+        transfer(
+            &mut ctx.world,
+            reserve,
+            Account::Player(lender),
+            value - applied,
+            TransferKind::Transfer,
+        );
+    }
+}
+
 impl Command for BuyShip {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         if ctx.world.get::<PlayerShip>().owned {
@@ -242,7 +341,21 @@ impl Command for BuyShip {
         if let Some(e) = port_check(ctx) {
             return fail(e);
         }
-        if local_coins(ctx) >= ctx.services.database.config.ship_price {
+        let price = Self::repossessed(ctx)
+            .map_or(ctx.services.database.config.ship_price, |(_, price)| price);
+        if let Some((i, _)) = Self::repossessed(ctx) {
+            let bank = ctx.world.get::<crate::agents::BankState>();
+            let local = local_continent(ctx) as i32;
+            let nation = bank.seized_ships[i].nation;
+            let lender = nodes(ctx).continent[ctx.world.account_nation_node(nation) as usize];
+            let received = crate::agents::balance_sheet::convert(&ctx.world, price, local, lender);
+            if local != lender
+                && (received <= 0 || bank.international_reserve[lender as usize] < received)
+            {
+                return fail("The clearing bank cannot fund the ship auction.");
+            }
+        }
+        if local_coins(ctx) >= price {
             CommandResult::Ok
         } else {
             fail("Not enough cash.")
@@ -253,13 +366,17 @@ impl Command for BuyShip {
         let price = ctx.services.database.config.ship_price;
         let node = player(ctx).node;
         let continent = local_continent(ctx) as i32;
-        transfer(
-            &mut ctx.world,
-            Account::Player(continent),
-            Account::Households(node),
-            price,
-            TransferKind::Purchase,
-        );
+        if let Some((i, price)) = Self::repossessed(ctx) {
+            Self::buy_repossessed(ctx, i, price, continent);
+        } else {
+            transfer(
+                &mut ctx.world,
+                Account::Player(continent),
+                Account::Households(node),
+                price,
+                TransferKind::Purchase,
+            );
+        }
         let ship = ctx.world.get_mut::<PlayerShip>();
         ship.owned = true;
         ship.bought_continent = continent;

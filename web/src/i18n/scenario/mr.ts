@@ -48,14 +48,14 @@ export const scenarioMr: Record<string, string> = {
     'k0n0 तुमच्याकडे अजूनही असलेल्या रोख्यांवर 8% चा विशेष कूपन देतो.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'दोन आठवडे उरले आहेत. तुमची गुंतवणूक ठेवा किंवा रोखीसाठी विका. तुमच्या अंतिम संपत्तीत शेअर बाजारभावाने आणि रोखे दर्शनी मूल्याने मोजले जातात.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000 नाणी घेऊन k0n0r0c0 येथून सुरुवात करा. इथे {solith_jewellery} खरेदी करा आणि k0n1r0c0 येथे विका, जिथे ते दुर्मिळ आहे. आधी इथे 300 नाण्यांत आंतरराष्ट्रीय व्यापार परवाना खरेदी करा. k0n0r0, k0n0, k0, k0n1 आणि k0n1r0 मधून k0n1r0c0 पर्यंत जा, मग विकण्यापूर्वी त्या देशाचा {solith_jewellery} विकण्याचा परवाना खरेदी करा.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '30,000 नाणी घेऊन k0n0r0c0 येथून सुरुवात करा. इथे {solith_jewellery} खरेदी करा आणि k0n1r0c1 येथे विका, जिथे ते दुर्मिळ आहे. आधी इथे 300 नाण्यांत आंतरराष्ट्रीय व्यापार परवाना खरेदी करा. k0n0r0, k0n0, k0, k0n1 आणि k0n1r0 मधून k0n1r0c1 पर्यंत जा, मग विकण्यापूर्वी त्या देशाचा {solith_jewellery} विकण्याचा परवाना खरेदी करा.',
   'Earn your first coin of net profit.':
     'निव्वळ नफ्याचे तुमचे पहिले नाणे मिळवा.',
   'Earn 3,000 coins of net profit after licence costs.':
     'परवान्यांचा खर्च वजा करून 3,000 नाण्यांचा निव्वळ नफा मिळवा.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 येथे हे दागिने कमी पडले आहेत आणि पुढील काही आठवडे तिथे त्यांना बरेच जास्त भाव मिळतील. व्यापाऱ्यांकडे मर्यादित रोख आहे: आठवड्याला फक्त सुमारे डझनभर नग विकले जाण्याची अपेक्षा ठेवा.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 येथे हे दागिने कमी पडले आहेत आणि पुढील काही आठवडे तिथे त्यांना बरेच जास्त भाव मिळतील.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 पासून k0n1 पर्यंतच्या रस्त्यावर लुटारूंची नजर आहे. रक्षक हल्ल्याची शक्यता 70% कमी करतात. विमा गमावलेल्या मालाच्या किमतीचे 80% परत देतो.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

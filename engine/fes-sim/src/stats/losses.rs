@@ -1,9 +1,13 @@
-//! Physical write-offs, separate from household deliveries and output. Values are
-//! at the outlet quote and exchange rate when the units leave inventory.
+//! Physical write-offs and evidenced inventory costs. The price series uses the outlet quote
+//! and exchange rate when goods leave the market. Carrying costs use the removed lots' own basis.
 use super::aggregate::{Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::inventory::MarketInventory;
+use super::Account;
+use crate::agents::{AgentTable, FacilityTable, GroupTable, VentureTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
-use crate::economy::MarketStore;
-use crate::world::NodeTable;
+use crate::economy::markets::{InventoryBasis, LotFill};
+use crate::economy::{CurrencyState, MarketStore};
+use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -89,9 +93,18 @@ pub struct LossEvidence {
     pub unknown_consigned: BTreeMap<usize, i64>,
     pub quarters: VecDeque<LossPeriod>,
     pub yearly: VecDeque<LossPeriod>,
+    pub carrying: CarryingLossEvidence,
 }
 
-/// Taken directly from the market's physical removal, after all sales in that clearing.
+/// Physical removals after all sales in that clearing, retaining each legal owner's basis.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MarketSpoilage {
+    pub market: usize,
+    pub cell: usize,
+    pub remaining_consigned: i64,
+    pub lots: Vec<LotFill>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spoilage {
     pub market: usize,
@@ -99,6 +112,161 @@ pub(crate) struct Spoilage {
     pub quantity: i64,
     pub consigned: i64,
     pub remaining_consigned: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CarryingLossCause {
+    MarketSpoilage,
+    RoadTheft,
+    SeaWreck,
+    WarehouseClaimExpiry,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CarryingLossKey {
+    pub group: Option<i32>,
+    pub node: i32,
+    pub good: i32,
+    pub owner: Account,
+    pub currency: i32,
+    pub cause: CarryingLossCause,
+}
+
+pub type CarryingLosses = BTreeMap<CarryingLossKey, MarketInventory>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarryingLossQuarter {
+    pub weeks: u32,
+    pub losses: CarryingLosses,
+}
+
+impl CarryingLossQuarter {
+    pub fn complete(&self) -> bool {
+        self.weeks == WEEKS_PER_QUARTER as u32
+    }
+
+    pub fn for_group(
+        &self,
+        group: i32,
+    ) -> impl Iterator<Item = (&CarryingLossKey, &MarketInventory)> {
+        self.losses
+            .range(
+                CarryingLossKey {
+                    group: Some(group),
+                    node: -1,
+                    good: 0,
+                    owner: Account::Genesis,
+                    currency: 0,
+                    cause: CarryingLossCause::MarketSpoilage,
+                }..,
+            )
+            .take_while(move |(key, _)| key.group == Some(group))
+    }
+}
+
+/// Noncash write-offs in the currency of each lot's recorded basis.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CarryingLossEvidence {
+    pub current_weeks: u32,
+    pub current: CarryingLosses,
+    /// Quarter-ending turn to observed write-offs.
+    pub quarters: BTreeMap<i32, CarryingLossQuarter>,
+}
+
+impl CarryingLossEvidence {
+    pub(crate) fn record(
+        &mut self,
+        key: CarryingLossKey,
+        units: i64,
+        basis: Option<InventoryBasis>,
+    ) {
+        if units > 0 {
+            self.current
+                .entry(key)
+                .or_default()
+                .add(key.group.unwrap_or(-1), units, basis);
+        }
+    }
+
+    fn finish_week(&mut self, clock: &SimClock) {
+        self.current_weeks += 1;
+        if !clock.is_quarter_end() {
+            return;
+        }
+        self.quarters.insert(
+            clock.turn,
+            CarryingLossQuarter {
+                weeks: std::mem::take(&mut self.current_weeks),
+                losses: std::mem::take(&mut self.current),
+            },
+        );
+        while self.quarters.len() > QUARTER_HISTORY {
+            self.quarters.pop_first();
+        }
+    }
+
+    pub(crate) fn valid_for(&self, world: &WorldState) -> bool {
+        let Some(markets) = world.try_get::<MarketStore>() else {
+            return self == &Self::default();
+        };
+        let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
+        let currencies = world
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        let in_range = |id: i32, count| usize::try_from(id).is_ok_and(|id| id < count);
+        let valid_rows = |rows: &CarryingLosses| {
+            rows.iter().all(|(key, row)| {
+                let owner_valid = match key.owner {
+                    Account::Households(id) => in_range(id, markets.market_count()),
+                    Account::Merchant(id) => in_range(
+                        id,
+                        world.try_get::<AgentTable>().map_or(0, AgentTable::count),
+                    ),
+                    Account::Facility(id) => in_range(
+                        id,
+                        world
+                            .try_get::<FacilityTable>()
+                            .map_or(0, FacilityTable::count),
+                    ),
+                    Account::Group(id) => in_range(id, groups) && key.group == Some(id),
+                    Account::Venture(id) => {
+                        key.group.is_none()
+                            && in_range(
+                                id,
+                                world
+                                    .try_get::<VentureTable>()
+                                    .map_or(0, VentureTable::count),
+                            )
+                    }
+                    Account::Player(id) => in_range(id, currencies),
+                    _ => false,
+                };
+                owner_valid
+                    && key.group.is_none_or(|id| in_range(id, groups))
+                    && in_range(key.currency, currencies)
+                    && in_range(key.node, markets.market_count())
+                    && in_range(key.good, markets.good_category.len())
+                    && (key.cause != CarryingLossCause::MarketSpoilage
+                        || markets.try_find_cell(key.node as usize, key.good).is_some())
+                    && row.known_units >= 0
+                    && row.unknown_units >= 0
+                    && (row.known_units > 0 || row.unknown_units > 0)
+                    && row.legal_cost >= 0
+                    && row.group_cost >= 0
+                    && (row.known_units > 0 || row.legal_cost == 0 && row.group_cost == 0)
+            })
+        };
+        let turn = world.try_get::<SimClock>().map_or(0, |clock| clock.turn);
+        self.current_weeks < WEEKS_PER_QUARTER as u32
+            && valid_rows(&self.current)
+            && self.quarters.len() <= QUARTER_HISTORY
+            && self.quarters.iter().all(|(&closed, quarter)| {
+                (0..=turn).contains(&closed)
+                    && closed % WEEKS_PER_QUARTER == WEEKS_PER_QUARTER - 1
+                    && (1..=WEEKS_PER_QUARTER as u32).contains(&quarter.weeks)
+                    && valid_rows(&quarter.losses)
+            })
+    }
 }
 
 impl LossEvidence {
@@ -162,6 +330,7 @@ impl LossEvidence {
     }
 
     pub(crate) fn finish_week(&mut self, clock: &SimClock) {
+        self.carrying.finish_week(clock);
         self.current_weeks += 1;
         if !clock.is_quarter_end() {
             return;

@@ -183,7 +183,7 @@ fn contract_delivery_pays_and_fires_contract_done_and_objectives() {
         quantity: 2,
         pay_from_deposit: false,
     }));
-    let week2 = step(&mut sim);
+    let week2 = sim.step().unwrap().events;
     assert!(week2.contains(&E::ObjectiveDone {
         objective: "deliver".into(),
         turn: sim.turn()
@@ -192,12 +192,65 @@ fn contract_delivery_pays_and_fires_contract_done_and_objectives() {
         .iter()
         .any(|e| matches!(e, E::ScenarioDialog { event, coins: 900, .. } if event == "c1"));
     assert!(paid);
+    let price = week2
+        .iter()
+        .find_map(|event| match event {
+            E::GoodsTraded(trade) if trade.bought && trade.good == good => Some(trade.price),
+            _ => None,
+        })
+        .unwrap();
+    let journal = &sim.world().journal;
+    let (index, sale) = journal
+        .goods()
+        .iter()
+        .enumerate()
+        .find(|(_, sale)| {
+            sale.good == good && matches!(sale.seller, fes_sim::stats::Account::Player(_))
+        })
+        .unwrap();
+    let fes_sim::stats::Account::Player(coin) = sale.seller else {
+        unreachable!()
+    };
+    assert_eq!((sale.qty, sale.value), (2, 900));
+    assert_eq!(
+        journal.player_sale_costs()[&index],
+        [fes_sim::stats::PlayerSaleCost {
+            units: 2,
+            valuation: Some((coin, 2 * i64::from(price)))
+        }]
+    );
     // Delivery runs before the triggers, so the event waiting on it fires the same week.
     assert_eq!(dialog_ids(&week2), vec!["c1", "thanks"]);
     assert!(sim.objectives()[0].done);
     let s = sim.statement().expect("statement");
     assert_eq!(s.revenue - s.costs.total(), s.net_profit);
     assert!(s.revenue >= 900);
+}
+
+#[test]
+fn late_or_postgame_acceptance_cannot_lock_the_buyers_cash() {
+    let offer = format!(
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 2, node: "{FAR}", reward: 1, deadline_week: 2, text: ""), OfferContract(id: "later", good: "grain", quantity: 2, node: "{FAR}", reward: 1, deadline_week: 10, text: "")])"#
+    );
+    let mut sim = build(&scenario("", &offer));
+    step(&mut sim);
+    step(&mut sim);
+    assert!(sim.accept_contract("c1").is_err());
+    step(&mut sim);
+    assert!(sim.scenario_contracts()[0].expired);
+    while !sim.scenario_ended() {
+        step(&mut sim);
+    }
+    let cash = sim
+        .world()
+        .get::<fes_sim::economy::HouseholdCash>()
+        .cash
+        .clone();
+    assert!(sim.accept_contract("later").is_err());
+    assert_eq!(
+        cash,
+        sim.world().get::<fes_sim::economy::HouseholdCash>().cash
+    );
 }
 
 #[test]
@@ -228,7 +281,16 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
         quantity: 2,
         pay_from_deposit: false,
     }));
-    step(&mut sim);
+    let purchase = sim
+        .step()
+        .expect("purchase step")
+        .events
+        .into_iter()
+        .find_map(|event| match event {
+            E::GoodsTraded(trade) if trade.good == good && trade.bought => Some(trade.price),
+            _ => None,
+        })
+        .expect("actual player purchase");
     let before = sim
         .world()
         .get::<CargoTable>()
@@ -244,6 +306,25 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
         .world()
         .get::<CargoTable>()
         .quantity_of(PLAYER_CART, good);
+    let player_losses: Vec<_> = sim
+        .world()
+        .inventory_write_offs()
+        .current
+        .iter()
+        .filter(|(key, _)| {
+            matches!(key.owner, fes_sim::stats::Account::Player(_)) && key.good == good
+        })
+        .map(|(_, row)| (row.known_units, row.legal_cost))
+        .collect();
+    if guards {
+        assert!(player_losses.is_empty());
+    } else {
+        let lost = before - after;
+        assert_eq!(
+            player_losses,
+            [(i64::from(lost), i128::from(purchase) * i128::from(lost))]
+        );
+    }
     (events, before, after)
 }
 

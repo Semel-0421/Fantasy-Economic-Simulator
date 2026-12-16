@@ -1,5 +1,5 @@
 //! Coins, ranges and what traders can pay (C# `DetailedMerchantJob`: `Abroad`, `CoinsIn`, `Earn`,
-//! `Spend`, `PayThere`, `MayGo`, `Payable`, `SellForBill`, `TradersPay`, `OfferAt`).
+//! `Spend`, `PayThere`, `MayGo`, `TradersPay`, `OfferAt`).
 use super::job::{u, DetailedJob};
 use crate::stats::{Account, Accrual, GoodsRecord, Record, TransferKind};
 use fes_core::{Fx, WorldLevel};
@@ -17,14 +17,10 @@ pub struct GroupReach {
     pub international: bool,
 }
 
-/// C# `BillHolders.Bank`.
-pub const BILL_HOLDER_BANK: i32 = -1;
-
 impl DetailedJob<'_> {
-    /// What traders pay a seller per unit: the price less their margin (DEC-098).
+    /// The dealer's unit offer before checking available cash and resale demand.
     pub(super) fn offer_at(&self, cell: i32) -> i64 {
-        let price = i64::from(self.p.price[u(cell)]);
-        price - Fx::mul_int_raw(price, self.r.spread_raw)
+        i64::from(crate::economy::markets::dealer_offer(self.p.price[u(cell)]))
     }
 
     pub(super) fn abroad(&self, a: usize, node: i32) -> bool {
@@ -153,11 +149,34 @@ impl DetailedJob<'_> {
         }
         let home = self.p.continent[u(self.g.home[a])];
         let here = self.p.continent[u(node)];
+        let converted = |own| {
+            let gross = self.coins_in(own, home, here);
+            gross - Fx::mul_int_raw(gross, self.r.exchange_fee_raw)
+        };
+        let mut low = 0;
+        let mut high = own.min(self.s.cash[a]).max(0);
+        let reserve = self.s.international[u(here)];
+        while low < high {
+            let mid = low + (high - low + 1) / 2;
+            if converted(mid) <= reserve {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        let local = converted(low);
+        if local <= 0 {
+            return 0;
+        }
         let first = self.s.journal.records().len();
-        let paid = self.pay(merchant, Account::InternationalReserve(home), own, kind);
-        let local = self.coins_in(paid, home, here);
-        let local = local - Fx::mul_int_raw(local, self.r.exchange_fee_raw);
-        self.pay(Account::InternationalReserve(here), payee, local, kind);
+        let paid = self.pay(merchant, Account::InternationalReserve(home), low, kind);
+        assert_eq!(paid, low);
+        if payee != Account::InternationalReserve(here) {
+            assert_eq!(
+                self.pay(Account::InternationalReserve(here), payee, local, kind),
+                local
+            );
+        }
         self.s.journal.link_foreign(home, here, first);
         paid
     }
@@ -185,60 +204,30 @@ impl DetailedJob<'_> {
         !reach.in_range || self.abroad(a, at) || self.within(to, reach.anchor)
     }
 
-    /// As much of a sum as the traders of a node can pay in coins, then in bills at home (DEC-097).
-    pub(super) fn payable(&self, a: usize, node: i32, value: i64) -> i64 {
-        let purse = u(self.p.node_float[u(node)]);
-        let coins = value.min(self.s.float[purse].max(0));
-        if self.abroad(a, node) || self.no_bills(a) {
-            return coins;
+    pub(super) fn trader_cash(&self, node: i32) -> i64 {
+        let dealer = self.p.dealer[u(node)];
+        if dealer < 0 {
+            0
+        } else {
+            self.s.group_cash[u(dealer)].max(0)
         }
-        let billed = (value - coins).min(self.s.bill_room[purse]);
-        coins + billed - Fx::mul_int_raw(billed, self.r.bill_discount_raw)
     }
 
-    /// Traders who cannot pay give a bill; the bank pays the seller at a discount as far as it has
-    /// room, or the seller holds it to maturity (DEC-097). Returns the coins received now.
-    pub(super) fn sell_for_bill(&mut self, a: usize, purse: i32, face: i64) -> i64 {
-        let p = u(purse);
-        self.s.bill_room[p] -= face;
-        self.x.bill_stats[0] += face;
-        let discounted = face - Fx::mul_int_raw(face, self.r.bill_discount_raw);
-        let bank = self.s.bill_bank_room[p] >= discounted;
-        self.s
-            .bill_holder
-            .push(if bank { BILL_HOLDER_BANK } else { a as i32 });
-        self.s.bill_purse.push(purse);
-        self.s.bill_face.push(face);
-        self.s.bill_due.push(self.r.turn + self.r.bill_weeks);
-        if !bank {
-            return 0;
-        }
-        self.s.bill_bank_room[p] -= discounted;
-        let paid = self.pay(
-            Account::BankReserve(purse),
-            Self::merchant(a),
-            discounted,
-            TransferKind::Loan,
-        );
-        self.x.bill_stats[1] += paid;
-        paid
-    }
-
-    /// Whether the traders of a market can pay for a fair lot at this price, in coins or at home
-    /// in bills (DEC-096); households who wish for a necessity pay as well at home (DEC-124).
+    /// A fair lot needs a funded market buyer or domestic households with cash and unmet need.
     pub(super) fn traders_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
         let units = i64::from(self.r.judge_coin_units);
         if units <= 0 {
             return true;
         }
         let lot = units * price;
-        let purse = u(self.p.node_float[u(node)]);
-        let abroad = self.abroad(a, node);
-        if self.s.float[purse] >= lot
-            || (!abroad && !self.no_bills(a) && self.s.bill_room[purse] >= lot)
-        {
+        if self.trader_cash(node) >= lot {
             return true;
         }
-        !abroad && self.x.household_need[u(cell)] >= units && self.s.household_cash[u(node)] >= lot
+        let Account::Households(owner) = self.household(node) else {
+            unreachable!()
+        };
+        !self.abroad(a, node)
+            && self.x.household_need[u(cell)] >= units
+            && self.s.household_cash[u(owner)] >= lot
     }
 }

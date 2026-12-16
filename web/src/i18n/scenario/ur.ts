@@ -47,14 +47,14 @@ export const scenarioUr: Record<string, string> = {
     'k0n0 آپ کے موجودہ بانڈز پر 8% کا خاص کوپن ادا کرتا ہے۔',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'دو ہفتے باقی ہیں۔ اپنی سرمایہ کاری رکھیں یا نقدی کے لیے بیچ دیں۔ آپ کی آخری دولت میں حصص منڈی کی قیمت پر اور بانڈ اصل قیمت پر گنے جاتے ہیں۔',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'آپ k0n0r0c0 میں 30,000 سکوں کے ساتھ شروع کرتے ہیں۔ یہاں {solith_jewellery} خریدیں اور اسے k0n1r0c0 میں بیچیں، جہاں یہ کمیاب ہے۔ پہلے یہاں 300 سکوں میں بین الاقوامی تجارتی لائسنس خریدیں۔ k0n0r0، k0n0، k0، k0n1 اور k0n1r0 سے گزر کر k0n1r0c0 جائیں، پھر بیچنے سے پہلے {solith_jewellery} کے لیے اس ملک کا لائسنس خریدیں۔',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'آپ k0n0r0c0 میں 30,000 سکوں کے ساتھ شروع کرتے ہیں۔ یہاں {solith_jewellery} خریدیں اور اسے k0n1r0c1 میں بیچیں، جہاں یہ کمیاب ہے۔ پہلے یہاں 300 سکوں میں بین الاقوامی تجارتی لائسنس خریدیں۔ k0n0r0، k0n0، k0، k0n1 اور k0n1r0 سے گزر کر k0n1r0c1 جائیں، پھر بیچنے سے پہلے {solith_jewellery} کے لیے اس ملک کا لائسنس خریدیں۔',
   'Earn your first coin of net profit.':
     'پہلا سکہ خالص منافع کمائیں۔',
   'Earn 3,000 coins of net profit after licence costs.':
     'لائسنس کے اخراجات کے بعد 3,000 سکوں کا خالص منافع کمائیں۔',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 میں یہ زیورات کم ہیں اور آنے والے چند ہفتوں میں وہ ان کے لیے کہیں زیادہ دام دے گا۔ تاجروں کے پاس نقدی محدود ہے: ہفتے میں صرف تقریباً درجن بھر اکائیاں بکنے کی توقع رکھیں۔',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 میں یہ زیورات کم ہیں اور آنے والے چند ہفتوں میں وہ ان کے لیے کہیں زیادہ دام دے گا۔',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 سے k0n1 جانے والی سڑک پر ڈاکو نظر رکھے ہوئے ہیں۔ محافظ حملے کا امکان 70% کم کر دیتے ہیں۔ بیمہ ضائع ہونے والے مال کی قیمت کا 80% واپس دیتا ہے۔',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

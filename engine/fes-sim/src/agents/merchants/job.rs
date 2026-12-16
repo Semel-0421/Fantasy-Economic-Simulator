@@ -4,9 +4,11 @@
 //! job; cargo rows emptied here keep a zero quantity until the job ends.
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
-use crate::agents::facilities::{MODE_AUTOMATED, OWNER_PLAYER};
+use crate::agents::cargo::{CargoBasis, CargoLot};
+use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
+use crate::stats::Account;
 use crate::world::{RoadDistances, RouteTable};
 use fes_core::{DetRandom, Fx, SimDetail};
 
@@ -51,10 +53,7 @@ pub struct JobRules {
     pub cross_level: i32,
     pub continent_count: i32,
     pub exchange_fee_raw: i64,
-    pub spread_raw: i64,
     pub judge_coin_units: i32,
-    pub bill_discount_raw: i64,
-    pub bill_weeks: i32,
     pub guard_base_cost: i64,
     pub member_premium_raw: i64,
     pub count_trip_costs: bool,
@@ -85,6 +84,7 @@ pub struct JobPlaces<'a> {
     pub surcharge: &'a [i64],
     pub license_row: &'a [i32],
     pub licensed: &'a [u8],
+    pub dealer: &'a [i32],
     pub node_float: &'a [i32],
     pub continent_index: &'a [i64],
     pub node_port: &'a [u8],
@@ -122,7 +122,8 @@ pub struct LevelLimits {
 /// Read-only group columns and per-trait and per-vehicle tables (C# `SetTraits`, `SetGroups`).
 pub struct JobGroups<'a> {
     pub home: &'a [i32],
-    pub owner: &'a [i32],
+    pub companies: &'a [i32],
+    pub facility_companies: &'a [i32],
     pub association: &'a [i32],
     pub mode: &'a [u8],
     pub scale: &'a [u8],
@@ -148,28 +149,27 @@ pub struct JobState {
     pub cash: Vec<i64>,
     pub load_cost: Vec<i64>,
     pub hedge: Vec<i64>,
-    pub stock: Vec<i32>,
-    pub supply: Vec<i32>,
-    pub demand: Vec<i32>,
+    pub deposited_owned: Vec<i32>,
+    pub lots: crate::economy::markets::LotBook,
+    pub sold_owned: Vec<i32>,
+    pub facility_cash: Vec<i64>,
     pub input_bid: Vec<i32>,
-    pub float: Vec<i64>,
+
     pub imports: Vec<i64>,
     pub household_cash: Vec<i64>,
     pub home_grown: Vec<i32>,
     pub group_cash: Vec<i64>,
+    pub player_cash: Vec<i64>,
     pub cargo_holder: Vec<i32>,
     pub cargo_good: Vec<i32>,
     pub cargo_quantity: Vec<i32>,
-    pub bill_holder: Vec<i32>,
-    pub bill_purse: Vec<i32>,
-    pub bill_face: Vec<i64>,
-    pub bill_due: Vec<i32>,
-    pub bill_room: Vec<i64>,
-    pub bill_bank_room: Vec<i64>,
+    pub(crate) cargo_basis: CargoBasis,
     pub international: Vec<i64>,
     pub bank_reserve: Vec<i64>,
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
+    pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
+    pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
     /// The request board and the facilities' input stores: groups reserve lots and deliver.
     pub board: RequestBoard,
     pub input_store: InputStore,
@@ -192,9 +192,9 @@ pub struct Scratch {
     pub cell_bits: Vec<u64>,
     pub cells_before: Vec<i32>,
     pub household_need: Vec<i64>,
+    pub resale_room: std::collections::BTreeMap<usize, i32>,
     pub hedge_room: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
-    pub bill_stats: [i64; 2],
     pub bankrupt: Vec<i32>,
 }
 
@@ -339,6 +339,7 @@ impl DetailedJob<'_> {
     }
 
     fn arrive(&mut self, a: usize) {
+        self.mark_cargo_dispatched(a);
         let node = self.s.destination[a];
         self.s.node[a] = node;
         self.s.destination[a] = -1;
@@ -359,20 +360,63 @@ impl DetailedJob<'_> {
         false
     }
 
-    pub(super) fn add_cargo(&mut self, a: usize, good: i32, quantity: i32) {
+    pub(super) fn group_of(&self, account: Account) -> Option<i32> {
+        match account {
+            Account::Group(id) => Some(id),
+            Account::Facility(id) => self.g.facility_companies.get(u(id)).copied(),
+            Account::Merchant(id) => self.g.companies.get(u(id)).copied(),
+            _ => None,
+        }
+        .filter(|&group| group >= 0)
+    }
+
+    pub(super) fn take_cargo_at(&mut self, row: usize, units: i32) -> Vec<CargoLot> {
+        assert!((0..=self.s.cargo_quantity[row]).contains(&units));
+        self.s.cargo_quantity[row] -= units;
+        let key = (self.s.cargo_holder[row], self.s.cargo_good[row]);
+        self.s.cargo_basis.take(key, units)
+    }
+
+    pub(super) fn observe_unload(&mut self, destination: i32, good: i32, lot: CargoLot) {
+        if let Some(source) = lot.freight_source().filter(|&node| {
+            node == crate::stats::freight::UNKNOWN_SOURCE || u(node) < self.p.cell_start.len()
+        }) {
+            self.s
+                .freight_deliveries
+                .push((source, destination, good, i64::from(lot.units)));
+        }
+    }
+
+    pub(super) fn mark_cargo_dispatched(&mut self, a: usize) {
+        let mut row = self.x.first_row[a];
+        while row >= 0 {
+            let r = u(row);
+            let units = self.s.cargo_quantity[r];
+            if units > 0 {
+                self.s
+                    .cargo_basis
+                    .mark_dispatched((self.s.cargo_holder[r], self.s.cargo_good[r]), units);
+            }
+            row = self.x.next_row[r];
+        }
+    }
+
+    pub(super) fn add_cargo(&mut self, a: usize, good: i32, lot: CargoLot) {
+        let holder = self.r.merchant_holder_base + a as i32;
         let mut r = self.x.first_row[a];
         while r >= 0 {
             if self.s.cargo_good[u(r)] == good {
-                self.s.cargo_quantity[u(r)] += quantity;
+                let previous = self.s.cargo_quantity[u(r)];
+                self.s.cargo_quantity[u(r)] += lot.units;
+                self.s.cargo_basis.add((holder, good), previous, lot);
                 return;
             }
             r = self.x.next_row[u(r)];
         }
-        self.s
-            .cargo_holder
-            .push(self.r.merchant_holder_base + a as i32);
+        self.s.cargo_holder.push(holder);
         self.s.cargo_good.push(good);
-        self.s.cargo_quantity.push(quantity);
+        self.s.cargo_quantity.push(lot.units);
+        self.s.cargo_basis.add((holder, good), 0, lot);
         self.x.next_row.push(self.x.first_row[a]);
         self.x.first_row[a] = self.s.cargo_quantity.len() as i32 - 1;
     }
@@ -499,10 +543,5 @@ impl DetailedJob<'_> {
                 before += self.x.cell_bits[row + w].count_ones() as i32;
             }
         }
-    }
-
-    /// The player's groups deal in coins: only bonds are open to the player (DEC-102).
-    pub(super) fn no_bills(&self, a: usize) -> bool {
-        self.g.owner[a] == OWNER_PLAYER
     }
 }

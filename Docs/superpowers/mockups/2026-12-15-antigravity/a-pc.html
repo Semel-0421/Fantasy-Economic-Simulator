@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>시안 A · 탐험형 월드맵 (PC 1280×800)</title>
+<style>
+@font-face {
+  font-family: "Galmuri11";
+  src: url("../../../../web/dist/assets/Galmuri11-DfQIlyDK.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 1280px;
+  height: 800px;
+  overflow: hidden;
+  background: #23150e;
+  color: #2f1b12;
+  font-family: "Malgun Gothic", "맑은 고딕", sans-serif;
+  font-size: 16px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+}
+.screen {
+  width: 1280px;
+  height: 800px;
+  display: flex;
+  flex-direction: column;
+  background: #cfa05e;
+  box-shadow: inset 0 0 0 4px #4a2a19;
+  position: relative;
+}
+.px {
+  font-family: "Galmuri11", "Malgun Gothic", "맑은 고딕", sans-serif;
+  font-weight: 400;
+  letter-spacing: -0.4px;
+}
+.num {
+  font-family: "Galmuri11", "Malgun Gothic", "맑은 고딕", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.row { display: flex; align-items: center; gap: 10px; }
+
+/* Top Wooden HUD */
+header.hud {
+  height: 74px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  gap: 20px;
+  color: #fff4d6;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,214,140,0.03) 0 18px, rgba(0,0,0,0.06) 18px 36px),
+    linear-gradient(180deg, #623a23 0%, #482818 52%, #381e12 100%);
+  border-bottom: 4px solid #24130b;
+  box-shadow:
+    inset 0 3px 0 #8d5c3b,
+    inset 0 -3px 0 #7b4a2a;
+  position: relative;
+  z-index: 20;
+}
+.hud-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.hud-field + .hud-field {
+  border-left: 2px solid #7f5434;
+  padding-left: 20px;
+}
+.hud-title {
+  font-size: 22px;
+  color: #fff5d8;
+  text-shadow: 0 2px 0 #23120b;
+}
+.hud-val {
+  font-size: 22px;
+  color: #ffd466;
+  text-shadow: 0 2px 0 #23120b;
+}
+.hud-unit {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f3dbb0;
+}
+.hud-spacer { flex: 1; }
+
+/* Tactile Pixel Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 2px solid #2b170e;
+  border-radius: 4px;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  user-select: none;
+}
+.btn-next {
+  height: 50px;
+  min-width: 158px;
+  padding: 0 20px;
+  font-size: 22px;
+  color: #2c170c;
+  background: linear-gradient(180deg, #ffd866 0%, #f7b731 100%);
+  box-shadow:
+    inset 0 3px 0 #fff0a8,
+    inset 0 -3px 0 #c97c18,
+    0 3px 0 #21110a;
+}
+.btn-menu {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: #ffefc6;
+  background: linear-gradient(180deg, #74492f 0%, #55331f 100%);
+  border-color: #21120b;
+  box-shadow:
+    inset 0 2px 0 #9e6b48,
+    inset 0 -2px 0 #341d11,
+    0 2px 0 #21110a;
+}
+.btn-enter {
+  width: 100%;
+  height: 44px;
+  font-size: 17px;
+  color: #2c180e;
+  background: linear-gradient(180deg, #fff0ba 0%, #f5cf72 100%);
+  border-color: #361f13;
+  box-shadow:
+    inset 0 2px 0 #fffbe0,
+    inset 0 -3px 0 #c78d39,
+    0 2px 0 rgba(43,23,14,0.45);
+}
+.btn-travel {
+  height: 50px;
+  padding: 0 24px;
+  font-size: 19px;
+  color: #fff8de;
+  background: linear-gradient(180deg, #217a71 0%, #155952 100%);
+  border-color: #0e3833;
+  box-shadow:
+    inset 0 2px 0 #48ad9d,
+    inset 0 -3px 0 #0b3d38,
+    0 3px 0 rgba(35,20,12,0.45);
+}
+.btn-zoom {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  font-size: 24px;
+  color: #2f1b12;
+  background: linear-gradient(180deg, #fff1c2 0%, #ebd08c 100%);
+  border-color: #3a2114;
+  box-shadow:
+    inset 0 2px 0 #fffbe3,
+    inset 0 -2px 0 #c69249,
+    0 3px 0 rgba(29,16,10,0.45);
+}
+
+/* Main World Map Frame */
+main.stage {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  display: flex;
+}
+.map-frame {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  border: 3px solid #3d2215;
+  background: #278496;
+  box-shadow:
+    0 0 0 2px #f6ca78,
+    0 4px 0 #7b4a26,
+    inset 0 0 0 3px rgba(255, 245, 206, 0.35);
+}
+.map-svg {
+  position: absolute;
+  inset: 0;
+  width: 1250px;
+  height: 696px;
+  display: block;
+}
+.map-svg image {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Map Floating Chrome */
+.region-chip {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  height: 44px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #4f2f1e 0%, #3a2114 100%);
+  color: #fff3cf;
+  border: 2px solid #22120a;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px #8a5937,
+    0 3px 0 rgba(24,13,8,0.48);
+  font-size: 18px;
+  z-index: 10;
+}
+.zoom-group {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+}
+
+/* Subtle Secondary Settlement Labels */
+.minor-tag {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 3px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff3d2;
+  background: rgba(54, 32, 20, 0.88);
+  border: 2px solid #26140c;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #8c5c39, 0 2px 0 rgba(20,11,6,0.45);
+  white-space: nowrap;
+  z-index: 6;
+}
+
+/* City Signpost Cards Above Settlements */
+.signpost {
+  position: absolute;
+  background: #fff4d4;
+  border: 3px solid #392014;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 0 2px #e0b164,
+    0 5px 0 rgba(25, 14, 8, 0.48);
+  z-index: 12;
+}
+.signpost::after {
+  content: "";
+  position: absolute;
+  bottom: -10px;
+  width: 16px;
+  height: 16px;
+  background: #fff4d4;
+  border-right: 3px solid #392014;
+  border-bottom: 3px solid #392014;
+  transform: rotate(45deg);
+}
+.signpost.naru {
+  left: 318px;
+  top: 254px;
+  width: 244px;
+}
+.signpost.naru::after {
+  left: 151px;
+}
+.signpost.solhang {
+  left: 640px;
+  top: 90px;
+  width: 262px;
+}
+.signpost.solhang::after {
+  left: 123px;
+}
+.sign-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  color: #fff8de;
+  border-bottom: 2px solid #392014;
+  font-size: 17px;
+}
+.sign-head.teal {
+  background: linear-gradient(180deg, #1b6d64 0%, #134f49 100%);
+  box-shadow: inset 0 2px 0 #449f8f;
+}
+.sign-head.gold {
+  background: linear-gradient(180deg, #5c3621 0%, #3e2214 100%);
+  box-shadow: inset 0 2px 0 #94603a;
+}
+.sign-badge {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffe38e;
+}
+.sign-body {
+  padding: 9px 11px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sign-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #351f14;
+}
+.sign-price {
+  font-size: 18px;
+  color: #164e48;
+}
+.sign-price.gold-ink {
+  color: #7c3f0c;
+}
+.sign-obs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 3px;
+  background: #e6f2eb;
+  border: 1px solid #8eb8a7;
+  color: #135048;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* Bottom Travel Ribbon */
+.travel-ribbon {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  height: 86px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(180deg, #fff5d7 0%, #f6e2b3 100%);
+  border: 3px solid #3c2114;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 0 3px #e2b161,
+    0 5px 0 rgba(25, 14, 8, 0.5);
+  z-index: 15;
+}
+.ribbon-cart {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  background: #ecd39a;
+  border: 2px solid #b68344;
+  border-radius: 4px;
+  flex: none;
+}
+.ribbon-cart img {
+  width: 46px;
+  height: 46px;
+  image-rendering: pixelated;
+}
+.ribbon-route {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 218px;
+}
+.ribbon-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  color: #2f1b12;
+}
+.ribbon-sub {
+  font-size: 16px;
+  font-weight: 700;
+  color: #6b4827;
+  white-space: nowrap;
+}
+.ribbon-divider {
+  width: 2px;
+  height: 52px;
+  background: #cfa261;
+  flex: none;
+}
+.ribbon-facts {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.fact-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px;
+  background: #fff9e6;
+  border: 2px solid #c99955;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #341e14;
+  white-space: nowrap;
+}
+.fact-pill.obs {
+  background: #e3f2ec;
+  border-color: #368074;
+  color: #124c45;
+}
+.fact-pill strong {
+  font-family: "Galmuri11", "Malgun Gothic", "맑은 고딕", sans-serif;
+  font-weight: 400;
+  font-size: 18px;
+}
+</style>
+</head>
+<body>
+<div class="screen">
+  <!-- Top Wooden HUD -->
+  <header class="hud">
+    <div class="hud-field">
+      <svg width="30" height="30" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#ffbe39" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2zM6 4h4v1h1v1h1v4h-1v1h-1v1H6v-1H5v-1H4V6h1V5h1z"/>
+        <path fill="#fff099" d="M6 5h3v1H7v2H5V6h1z"/>
+      </svg>
+      <span class="px hud-title">1년 7주</span>
+    </div>
+    <div class="hud-field">
+      <svg width="24" height="24" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#7ff2df" fill-rule="evenodd" d="M5 0h6v1h2v2h1v6h-1v2h-2v2H9v2H7v-2H5v-2H3V9H2V3h1V1h2zM6 4v4h4V4z"/>
+      </svg>
+      <span class="px hud-title">나루</span>
+    </div>
+    <div class="hud-field">
+      <svg width="30" height="30" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#522614" d="M5 0h6v1h2v2h2v2h1v6h-1v2h-2v2h-2v1H5v-1H3v-2H1v-2H0V5h1V3h2V1h2z"/>
+        <path fill="#d8e3ea" d="M5 1h6v1h2v2h1v2h1v5h-2v2h-2v1H5v-1H3v-2H1V5h1V4h1V2h2z"/>
+        <path fill="#f5fbff" d="M5 1h6v1h2v2h1v5h-1v2h-2v2H5v-1H3v-2H2V5h1V3h2z"/>
+        <path fill="#8ea3b2" d="M6 3h4v1h2v6h-2v1H6v-1H4V5h2z"/>
+        <path fill="#c8d8e4" d="M7 4h3v1h1v4h-1v1H6V5h1z"/>
+        <path fill="#ffffff" d="M4 2h3v1H4zM2 5h2v3H2zM7 5h1v3H7z"/>
+      </svg>
+      <span class="num hud-val">500</span>
+      <span class="hud-unit">은화</span>
+    </div>
+    <div class="hud-field">
+      <svg width="30" height="30" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#532834" d="M7 1h2v3h2V2h4v3h-3v1h2v2h1v5h-1v2h-2v1H4v-1H2v-2H1V8h1V6h2V5h3z"/>
+        <path fill="#6da73b" d="M10 4h2V3h2v1h-2v1h-2z"/>
+        <path fill="#bb3438" d="M4 6h3v1h3V6h2v1h1v1h1v5h-1v1h-2v1H9v-1H7v1H5v-1H3v-2H2V8h1V7h1z"/>
+        <path fill="#f45339" d="M4 7h3v1h4V7h1v5h-2v1H4v-1H3V8h1z"/>
+        <path fill="#ffdc93" d="M4 8h2v2H4zM3 10h1v1H3z"/>
+      </svg>
+      <span class="hud-unit">중급 사과</span>
+      <span class="num hud-val">4개</span>
+    </div>
+    <div class="hud-spacer"></div>
+    <div class="btn btn-next px">
+      다음 주
+      <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="currentColor" d="M1 3h2v2h2v2h2v2H5v2H3v2H1v-2h2V9h2V7H3V5H1zM8 3h2v2h2v2h2v2h-2v2h-2v2H8v-2h2V9h2V7h-2V5H8z"/>
+      </svg>
+    </div>
+    <div class="btn btn-menu" aria-label="메뉴">
+      <svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="currentColor" d="M1 2h14v2H1zM1 7h14v2H1zM1 12h14v2H1z"/>
+      </svg>
+    </div>
+  </header>
+
+  <!-- Main Full-Canvas Exploration Map -->
+  <main class="stage">
+    <div class="map-frame">
+      <svg class="map-svg" viewBox="0 0 1250 696" aria-label="해안 교역로 육각 월드맵">
+        <defs>
+          <!-- Pointy-top 28:32 hex unit (W=98, H=112) -->
+          <polygon id="hx" points="0,-56 49,-28 49,28 0,56 -49,28 -49,-28"/>
+          <clipPath id="hx-clip"><use href="#hx"/></clipPath>
+
+          <!-- Seamless sunlit turquoise ocean hex pattern aligned to origin (36, 24) -->
+          <pattern id="sea-hex" width="98" height="168" patternUnits="userSpaceOnUse" x="36" y="24">
+            <rect width="98" height="168" fill="#237e91"/>
+            <polygon points="49,28 98,56 98,112 49,140 0,112 0,56" fill="#28899c"/>
+            <!-- Crisp pixel wave glints -->
+            <path fill="#52bcc7" fill-opacity="0.55" shape-rendering="crispEdges"
+                  d="M28,74 h8 v2 h-8 z M36,76 h6 v2 h-6 z M60,96 h10 v2 h-10 z M16,12 h8 v2 h-8 z M72,154 h10 v2 h-10 z"/>
+            <path fill="#196678" fill-opacity="0.45" shape-rendering="crispEdges"
+                  d="M42,110 h12 v2 h-12 z M12,44 h8 v2 h-8 z M74,26 h8 v2 h-8 z"/>
+            <!-- Subtle hex grid lines -->
+            <path d="M49,0 V28 M49,140 V168 M49,28 L98,56 V112 L49,140 L0,112 V56 Z"
+                  fill="none" stroke="#8de0e6" stroke-opacity="0.2" stroke-width="1.2"/>
+          </pattern>
+
+          <radialGradient id="sun-glint" cx="46%" cy="32%" r="65%">
+            <stop offset="0%" stop-color="#fff8d6" stop-opacity="0.14"/>
+            <stop offset="100%" stop-color="#0f3e4d" stop-opacity="0.16"/>
+          </radialGradient>
+        </defs>
+
+        <!-- Ocean Hex Grid Base -->
+        <rect width="1250" height="696" fill="url(#sea-hex)"/>
+
+        <!-- Coastal Shallow Turquoise Hexes -->
+        <g fill="#42b2be" fill-opacity="0.65" stroke="#8ce7ea" stroke-opacity="0.32" stroke-width="1.4">
+          <use href="#hx" x="232" y="24"/>
+          <use href="#hx" x="183" y="108"/>
+          <use href="#hx" x="134" y="192"/>
+          <use href="#hx" x="183" y="276"/>
+          <use href="#hx" x="134" y="360"/>
+          <use href="#hx" x="183" y="444"/>
+          <use href="#hx" x="232" y="528"/>
+          <use href="#hx" x="379" y="612"/>
+          <use href="#hx" x="477" y="612"/>
+          <use href="#hx" x="526" y="696"/>
+          <use href="#hx" x="624" y="696"/>
+          <use href="#hx" x="722" y="696"/>
+          <use href="#hx" x="869" y="612"/>
+          <use href="#hx" x="722" y="24"/>
+          <use href="#hx" x="771" y="108"/>
+          <use href="#hx" x="820" y="192"/>
+          <use href="#hx" x="869" y="276"/>
+          <use href="#hx" x="820" y="360"/>
+          <use href="#hx" x="869" y="444"/>
+          <use href="#hx" x="918" y="528"/>
+          <use href="#hx" x="967" y="108"/>
+          <use href="#hx" x="918" y="192"/>
+          <use href="#hx" x="967" y="276"/>
+          <use href="#hx" x="1016" y="360"/>
+          <use href="#hx" x="1114" y="360"/>
+          <use href="#hx" x="1212" y="192"/>
+          <use href="#hx" x="1261" y="276"/>
+        </g>
+
+        <!-- Landmass Shadow & Shoreline Foam Halo -->
+        <g transform="translate(0,4)" fill="#155766" fill-opacity="0.55" stroke="#dffbff" stroke-opacity="0.45" stroke-width="5">
+          <!-- Row 0 -->
+          <use href="#hx" x="330" y="24"/><use href="#hx" x="428" y="24"/><use href="#hx" x="526" y="24"/><use href="#hx" x="624" y="24"/>
+          <!-- Row 1 -->
+          <use href="#hx" x="281" y="108"/><use href="#hx" x="379" y="108"/><use href="#hx" x="477" y="108"/><use href="#hx" x="575" y="108"/><use href="#hx" x="673" y="108"/>
+          <use href="#hx" x="1065" y="108"/>
+          <!-- Row 2 -->
+          <use href="#hx" x="232" y="192"/><use href="#hx" x="330" y="192"/><use href="#hx" x="428" y="192"/><use href="#hx" x="526" y="192"/><use href="#hx" x="624" y="192"/><use href="#hx" x="722" y="192"/>
+          <use href="#hx" x="1016" y="192"/><use href="#hx" x="1114" y="192"/>
+          <!-- Row 3 -->
+          <use href="#hx" x="281" y="276"/><use href="#hx" x="379" y="276"/><use href="#hx" x="477" y="276"/><use href="#hx" x="575" y="276"/><use href="#hx" x="673" y="276"/><use href="#hx" x="771" y="276"/>
+          <use href="#hx" x="1065" y="276"/><use href="#hx" x="1163" y="276"/>
+          <!-- Row 4 -->
+          <use href="#hx" x="232" y="360"/><use href="#hx" x="330" y="360"/><use href="#hx" x="428" y="360"/><use href="#hx" x="526" y="360"/><use href="#hx" x="624" y="360"/><use href="#hx" x="722" y="360"/>
+          <!-- Row 5 -->
+          <use href="#hx" x="281" y="444"/><use href="#hx" x="379" y="444"/><use href="#hx" x="477" y="444"/><use href="#hx" x="575" y="444"/><use href="#hx" x="673" y="444"/><use href="#hx" x="771" y="444"/>
+          <!-- Row 6 -->
+          <use href="#hx" x="330" y="528"/><use href="#hx" x="428" y="528"/><use href="#hx" x="526" y="528"/><use href="#hx" x="624" y="528"/><use href="#hx" x="722" y="528"/><use href="#hx" x="820" y="528"/>
+          <!-- Row 7 -->
+          <use href="#hx" x="575" y="612"/><use href="#hx" x="673" y="612"/><use href="#hx" x="771" y="612"/>
+        </g>
+
+        <!-- Seamless Backing Fills (prevents subpixel seams between terrain sprites) -->
+        <g stroke-width="1.5">
+          <!-- Forest tiles -->
+          <g fill="#2e6022" stroke="#2e6022">
+            <use href="#hx" x="330" y="24"/><use href="#hx" x="428" y="24"/><use href="#hx" x="624" y="24"/>
+            <use href="#hx" x="281" y="108"/><use href="#hx" x="379" y="108"/><use href="#hx" x="575" y="108"/><use href="#hx" x="673" y="108"/><use href="#hx" x="1065" y="108"/>
+            <use href="#hx" x="526" y="192"/><use href="#hx" x="624" y="192"/>
+          </g>
+          <!-- Plains tiles -->
+          <g fill="#7e9447" stroke="#7e9447">
+            <use href="#hx" x="232" y="192"/><use href="#hx" x="1016" y="192"/>
+            <use href="#hx" x="379" y="276"/><use href="#hx" x="575" y="276"/><use href="#hx" x="771" y="276"/>
+            <use href="#hx" x="232" y="360"/><use href="#hx" x="526" y="360"/><use href="#hx" x="722" y="360"/>
+            <use href="#hx" x="575" y="444"/>
+          </g>
+          <!-- Pasture tiles -->
+          <g fill="#69ba23" stroke="#69ba23">
+            <use href="#hx" x="428" y="192"/>
+            <use href="#hx" x="281" y="276"/><use href="#hx" x="477" y="276"/>
+            <use href="#hx" x="330" y="360"/><use href="#hx" x="428" y="360"/>
+            <use href="#hx" x="379" y="444"/><use href="#hx" x="477" y="444"/>
+          </g>
+          <!-- Hills tiles -->
+          <g fill="#916830" stroke="#916830">
+            <use href="#hx" x="477" y="108"/><use href="#hx" x="330" y="192"/><use href="#hx" x="722" y="192"/><use href="#hx" x="1114" y="192"/>
+            <use href="#hx" x="673" y="276"/><use href="#hx" x="624" y="360"/><use href="#hx" x="526" y="528"/><use href="#hx" x="722" y="528"/>
+          </g>
+          <!-- Mountain tiles -->
+          <g fill="#9c7c4e" stroke="#9c7c4e">
+            <use href="#hx" x="526" y="24"/><use href="#hx" x="673" y="444"/><use href="#hx" x="771" y="444"/><use href="#hx" x="624" y="528"/>
+          </g>
+          <!-- Coast tiles -->
+          <g fill="#c99552" stroke="#c99552">
+            <use href="#hx" x="1065" y="276"/><use href="#hx" x="1163" y="276"/>
+            <use href="#hx" x="281" y="444"/>
+            <use href="#hx" x="330" y="528"/><use href="#hx" x="428" y="528"/><use href="#hx" x="820" y="528"/>
+            <use href="#hx" x="575" y="612"/><use href="#hx" x="673" y="612"/><use href="#hx" x="771" y="612"/>
+          </g>
+        </g>
+
+        <!-- Actual Game Terrain Hex Sprites (28:32 -> 98x112) -->
+        <g>
+          <!-- Row 0 (cy=24, y=-32) -->
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="281" y="-32" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="379" y="-32" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/mountain.png" x="477" y="-32" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="575" y="-32" width="98" height="112"/>
+
+          <!-- Row 1 (cy=108, y=52) -->
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="232" y="52" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="330" y="52" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="428" y="52" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="526" y="52" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="624" y="52" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="1016" y="52" width="98" height="112"/>
+
+          <!-- Row 2 (cy=192, y=136) -->
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="183" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="281" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="379" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="477" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/forest.png" x="575" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="673" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="967" y="136" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="1065" y="136" width="98" height="112"/>
+
+          <!-- Row 3 (cy=276, y=220) -->
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="232" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="330" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="428" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="526" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="624" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="722" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="1016" y="220" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="1114" y="220" width="98" height="112"/>
+
+          <!-- Row 4 (cy=360, y=304) -->
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="183" y="304" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="281" y="304" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="379" y="304" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="477" y="304" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="575" y="304" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="673" y="304" width="98" height="112"/>
+
+          <!-- Row 5 (cy=444, y=388) -->
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="232" y="388" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="330" y="388" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/pasture.png" x="428" y="388" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/plains.png" x="526" y="388" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/mountain.png" x="624" y="388" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/mountain.png" x="722" y="388" width="98" height="112"/>
+
+          <!-- Row 6 (cy=528, y=472) -->
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="281" y="472" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="379" y="472" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="477" y="472" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/mountain.png" x="575" y="472" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/hills.png" x="673" y="472" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="771" y="472" width="98" height="112"/>
+
+          <!-- Row 7 (cy=612, y=556) -->
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="526" y="556" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="624" y="556" width="98" height="112"/>
+          <image href="../../../../web/public/assets/map/terrain/coast.png" x="722" y="556" width="98" height="112"/>
+        </g>
+
+        <!-- Subtle Crisp Hex Grid Over Land -->
+        <g fill="none" stroke="#2c1d10" stroke-opacity="0.22" stroke-width="1.2">
+          <use href="#hx" x="330" y="24"/><use href="#hx" x="428" y="24"/><use href="#hx" x="526" y="24"/><use href="#hx" x="624" y="24"/>
+          <use href="#hx" x="281" y="108"/><use href="#hx" x="379" y="108"/><use href="#hx" x="477" y="108"/><use href="#hx" x="575" y="108"/><use href="#hx" x="673" y="108"/><use href="#hx" x="1065" y="108"/>
+          <use href="#hx" x="232" y="192"/><use href="#hx" x="330" y="192"/><use href="#hx" x="428" y="192"/><use href="#hx" x="526" y="192"/><use href="#hx" x="624" y="192"/><use href="#hx" x="722" y="192"/><use href="#hx" x="1016" y="192"/><use href="#hx" x="1114" y="192"/>
+          <use href="#hx" x="281" y="276"/><use href="#hx" x="379" y="276"/><use href="#hx" x="477" y="276"/><use href="#hx" x="575" y="276"/><use href="#hx" x="673" y="276"/><use href="#hx" x="771" y="276"/><use href="#hx" x="1065" y="276"/><use href="#hx" x="1163" y="276"/>
+          <use href="#hx" x="232" y="360"/><use href="#hx" x="330" y="360"/><use href="#hx" x="428" y="360"/><use href="#hx" x="526" y="360"/><use href="#hx" x="624" y="360"/><use href="#hx" x="722" y="360"/>
+          <use href="#hx" x="281" y="444"/><use href="#hx" x="379" y="444"/><use href="#hx" x="477" y="444"/><use href="#hx" x="575" y="444"/><use href="#hx" x="673" y="444"/><use href="#hx" x="771" y="444"/>
+          <use href="#hx" x="330" y="528"/><use href="#hx" x="428" y="528"/><use href="#hx" x="526" y="528"/><use href="#hx" x="624" y="528"/><use href="#hx" x="722" y="528"/><use href="#hx" x="820" y="528"/>
+          <use href="#hx" x="575" y="612"/><use href="#hx" x="673" y="612"/><use href="#hx" x="771" y="612"/>
+        </g>
+
+        <!-- Background Regional Roads (Tile Center to Tile Center) -->
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Western & Northern Road Network -->
+          <polyline points="477,444 379,444 330,360 281,276 330,192 428,192 477,108 575,108 624,192 722,192 771,276"
+                    stroke="#6b4b2a" stroke-opacity="0.55" stroke-width="8"/>
+          <polyline points="477,444 379,444 330,360 281,276 330,192 428,192 477,108 575,108 624,192 722,192 771,276"
+                    stroke="#e7c690" stroke-opacity="0.72" stroke-width="4.5"/>
+          <!-- Southern Mountain Spur -->
+          <polyline points="575,444 526,528 624,528 722,528"
+                    stroke="#6b4b2a" stroke-opacity="0.5" stroke-width="7"/>
+          <polyline points="575,444 526,528 624,528 722,528"
+                    stroke="#e4c28a" stroke-opacity="0.65" stroke-width="4"/>
+          <!-- Eastern Sea Lane (Solhang -> Lighthouse Island) -->
+          <polyline points="771,276 869,276 918,192 1016,192"
+                    stroke="#dffbff" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="6 8"/>
+        </g>
+
+        <!-- Highlighted Route Hexes (Step 1, Step 2, Step 3) -->
+        <g>
+          <use href="#hx" x="575" y="444" fill="#ffe066" fill-opacity="0.2" stroke="#3b2313" stroke-width="4"/>
+          <use href="#hx" x="575" y="444" fill="none" stroke="#ffeb99" stroke-width="2"/>
+          <use href="#hx" x="624" y="360" fill="#ffe066" fill-opacity="0.2" stroke="#3b2313" stroke-width="4"/>
+          <use href="#hx" x="624" y="360" fill="none" stroke="#ffeb99" stroke-width="2"/>
+          <use href="#hx" x="722" y="360" fill="#ffe066" fill-opacity="0.2" stroke="#3b2313" stroke-width="4"/>
+          <use href="#hx" x="722" y="360" fill="none" stroke="#ffeb99" stroke-width="2"/>
+        </g>
+
+        <!-- Current Location Hex Aura (Naru: 477, 444) -->
+        <use href="#hx" x="477" y="444" fill="#52f5dc" fill-opacity="0.3" stroke="#1b3a34" stroke-width="5.5"/>
+        <use href="#hx" x="477" y="444" fill="none" stroke="#a8fff2" stroke-width="3"/>
+
+        <!-- Selected Destination Hex Aura (Solhang: 771, 276) -->
+        <use href="#hx" x="771" y="276" fill="#ffd94d" fill-opacity="0.28" stroke="#3c2210" stroke-width="5.5"/>
+        <use href="#hx" x="771" y="276" fill="none" stroke="#fff29b" stroke-width="3"/>
+
+        <!-- Active Trade Route (Naru -> Solhang, exact tile centers) -->
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="477,444 575,444 624,360 722,360 771,276" stroke="#3c2212" stroke-width="11"/>
+          <polyline points="477,444 575,444 624,360 722,360 771,276" stroke="#ffdf6b" stroke-width="5.5" stroke-dasharray="10 9"/>
+          <!-- Intermediate Route Node Pips -->
+          <circle cx="575" cy="444" r="5.5" fill="#fff2a8" stroke="#3c2212" stroke-width="2.5"/>
+          <circle cx="624" cy="360" r="5.5" fill="#fff2a8" stroke="#3c2212" stroke-width="2.5"/>
+          <circle cx="722" cy="360" r="5.5" fill="#fff2a8" stroke="#3c2212" stroke-width="2.5"/>
+        </g>
+
+        <!-- Secondary Resource Pips -->
+        <g>
+          <circle cx="598" cy="96" r="14" fill="#fff5d4" stroke="#4a2b17" stroke-width="2"/>
+          <image href="../../../../web/public/assets/goods/timber.png" x="587" y="85" width="22" height="22"/>
+          <circle cx="696" cy="430" r="14" fill="#fff5d4" stroke="#4a2b17" stroke-width="2"/>
+          <image href="../../../../web/public/assets/goods/ore.png" x="685" y="419" width="22" height="22"/>
+          <circle cx="842" cy="346" r="14" fill="#fff5d4" stroke="#4a2b17" stroke-width="2"/>
+          <image href="../../../../web/public/assets/goods/fish.png" x="831" y="335" width="22" height="22"/>
+          <circle cx="356" cy="260" r="14" fill="#fff5d4" stroke="#4a2b17" stroke-width="2"/>
+          <image href="../../../../web/public/assets/goods/grain.png" x="345" y="249" width="22" height="22"/>
+        </g>
+
+        <!-- Secondary Settlements & Caravans -->
+        <image href="../../../../web/public/assets/map/towns/region.png" x="403" y="167" width="50" height="50"/>
+        <image href="../../../../web/public/assets/map/towns/village.png" x="256" y="251" width="50" height="50"/>
+        <image href="../../../../web/public/assets/map/towns/nation.png" x="503" y="169" width="46" height="46"/>
+        <image href="../../../../web/public/assets/map/towns/village.png" x="697" y="503" width="50" height="50"/>
+        <image href="../../../../web/public/assets/map/towns/village.png" x="991" y="167" width="50" height="50"/>
+        <image href="../../../../web/public/assets/map/caravans/boat.png" x="888" y="210" width="44" height="44"/>
+        <image href="../../../../web/public/assets/map/caravans/cart.png" x="546" y="405" width="44" height="44"/>
+
+        <!-- Primary Settlements: Naru (Current) & Solhang (Destination) -->
+        <image href="../../../../web/public/assets/map/towns/village.png" x="437" y="404" width="80" height="80"/>
+        <image href="../../../../web/public/assets/map/markers/player.png" x="462" y="466" width="30" height="30"/>
+        <image href="../../../../web/public/assets/map/towns/city.png" x="725" y="230" width="92" height="92"/>
+
+        <!-- Decorative Compass Rose over Open Eastern Sea -->
+        <g transform="translate(1152, 502)" opacity="0.88">
+          <circle r="38" fill="#185b6a" fill-opacity="0.58" stroke="#f7d584" stroke-width="2.5"/>
+          <circle r="31" fill="none" stroke="#f7d584" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="3 3"/>
+          <polygon points="0,-28 6,-6 28,0 6,6 0,28 -6,6 -28,0 -6,-6" fill="#ffdf7a" stroke="#361e10" stroke-width="1.5"/>
+          <polygon points="0,-28 6,-6 0,0" fill="#fff7cc"/>
+          <polygon points="0,28 -6,6 0,0" fill="#c4822e"/>
+          <circle r="4" fill="#361e10" stroke="#ffe48c" stroke-width="1.5"/>
+        </g>
+
+        <!-- Warm Daylight Wash -->
+        <rect width="1250" height="696" fill="url(#sun-glint)" pointer-events="none"/>
+      </svg>
+
+      <!-- Region Crest & Zoom Controls -->
+      <div class="region-chip px">
+        <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="#ffd56b" d="M2 0h2v1h6v1h6l-3 4 3 4h-6V9H4v7H2z"/>
+        </svg>
+        해안 교역로
+      </div>
+      <div class="zoom-group">
+        <div class="btn btn-zoom px">−</div>
+        <div class="btn btn-zoom px">+</div>
+      </div>
+
+      <!-- Quiet Minor Settlement Labels (all 16px) -->
+      <div class="minor-tag" style="left: 428px; top: 132px;">들판장</div>
+      <div class="minor-tag" style="left: 281px; top: 215px;">갈대마을</div>
+      <div class="minor-tag" style="left: 1016px; top: 130px;">등대섬</div>
+
+      <!-- Signpost A: Current Location (Naru) with Dedicated Local Entry Button -->
+      <div class="signpost naru">
+        <div class="sign-head teal">
+          <span class="row" style="gap:6px;">
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#8cf7e4" fill-rule="evenodd" d="M5 0h6v1h2v2h1v6h-1v2h-2v2H9v2H7v-2H5v-2H3V9H2V3h1V1h2zM6 4v4h4V4z"/>
+            </svg>
+            <strong class="px">현재지 · 나루</strong>
+          </span>
+        </div>
+        <div class="sign-body">
+          <div class="sign-line">
+            <span>중급 사과 판매가</span>
+            <span class="num sign-price">6 은화</span>
+          </div>
+          <div class="btn btn-enter px">
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#3a2013" d="M3 1h10v14h-2V3H5v12H3z"/>
+              <path fill="#9d5d27" d="M5 3h6v12H5z"/>
+              <path fill="#ffd970" d="M9 8h2v2H9z"/>
+            </svg>
+            나루 들어가기
+          </div>
+        </div>
+      </div>
+
+      <!-- Signpost B: Selected Remote Destination (Solhang) -->
+      <div class="signpost solhang">
+        <div class="sign-head gold">
+          <span class="row" style="gap:6px;">
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#ffd56b" d="M2 0h2v1h6v1h6l-3 4 3 4h-6V9H4v7H2z"/>
+            </svg>
+            <strong class="px">선택 · 솔항</strong>
+          </span>
+          <span class="sign-badge">목적지</span>
+        </div>
+        <div class="sign-body">
+          <div class="sign-line">
+            <span>마지막 판매가</span>
+            <span class="num sign-price gold-ink">8 은화</span>
+          </div>
+          <div class="sign-obs">
+            <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="currentColor" fill-rule="evenodd" d="M5 0h6v1h2v2h2v2h1v6h-1v2h-2v2h-2v1H5v-1H3v-2H1v-2H0V5h1V3h2V1h2zM5 2v1H3v2H2v6h1v2h2v1h6v-1h2v-2h1V5h-1V3h-2V2z"/>
+              <path fill="currentColor" d="M7 4h2v4h3v2H7z"/>
+            </svg>
+            4주 차 관측 · 3주 전
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Travel Ribbon -->
+      <div class="travel-ribbon">
+        <div class="ribbon-cart">
+          <img src="../../../../web/public/assets/goods/cart.png" alt="상단 마차">
+        </div>
+        <div class="ribbon-route">
+          <div class="ribbon-title px">
+            나루
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#8a4c1b" d="M7 2h2v2h2v2h2v1h2v2h-2v1h-2v2H9v2H7v-2h2v-2h2V9H1V7h10V6H9V4H7z"/>
+            </svg>
+            솔항
+          </div>
+          <div class="ribbon-sub">이동 1주 · 8주 도착 예정</div>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-facts">
+          <div class="fact-pill">
+            <svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#532834" d="M7 1h2v3h2V2h4v3h-3v1h2v2h1v5h-1v2h-2v1H4v-1H2v-2H1V8h1V6h2V5h3z"/>
+              <path fill="#6da73b" d="M10 4h2V3h2v1h-2v1h-2z"/>
+              <path fill="#bb3438" d="M4 6h3v1h3V6h2v1h1v1h1v5h-1v1h-2v1H9v-1H7v1H5v-1H3v-2H2V8h1V7h1z"/>
+              <path fill="#f45339" d="M4 7h3v1h4V7h1v5h-2v1H4v-1H3V8h1z"/>
+              <path fill="#ffdc93" d="M4 8h2v2H4z"/>
+            </svg>
+            중급 사과 <strong>4개</strong>
+          </div>
+          <div class="fact-pill">
+            나루 판매 <strong>6은화</strong>
+          </div>
+          <div class="fact-pill obs">
+            솔항 마지막 <strong>8은화</strong> (4주 차·3주 전)
+          </div>
+        </div>
+        <div class="btn btn-travel px">
+          이동 준비
+          <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="currentColor" d="M7 2h2v2h2v2h2v1h2v2h-2v1h-2v2H9v2H7v-2h2v-2h2V9H1V7h10V6H9V4H7z"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

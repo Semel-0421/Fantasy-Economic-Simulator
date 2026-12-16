@@ -1,7 +1,7 @@
 //! What the bank takes for an overdue loan of the player, and its margin sales (C#
 //! `BankSystem.Seize`, `SellAssets`, `Settle` and the seizure helpers; DEC-037 to DEC-039, DEC-130).
 use super::asset_prices::{
-    facility_value, sell_land_for_player, sell_shares_for_player, sell_venture_shares_for_player,
+    facility_value, land_price, sell_land_for_player, sell_shares_above, sell_venture_shares_above,
     share_price, venture_price, PLAYER_HOLDER,
 };
 use super::balance_sheet::{margin_shortfall, nation_continent};
@@ -13,29 +13,55 @@ use super::groups::GroupTable;
 use super::land::LandState;
 use super::player::PlayerState;
 use super::production::lines::find_nearest_market;
-use super::purses::PurseState;
 use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::agents::banks::change_deposit;
 use crate::economy::MarketStore;
 use crate::stats::{
-    record_goods, settle_international_payment, transfer, Account, GoodsRecord, TransferKind,
+    distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
 };
 use fes_core::Fx;
 
-impl PurseState {
-    /// C# `Sellable`: how many of `quantity` units at `price` the float of `node` can pay for.
-    pub fn sellable(&self, node: i32, quantity: i32, price: i64) -> i32 {
-        if price <= 0 {
-            return quantity;
-        }
-        let float = self.float[self.node_float[node as usize] as usize];
-        i64::from(quantity).min(float.max(0) / price) as i32
-    }
+use crate::economy::markets::dealer_offer;
+
+pub(crate) struct DealerBid {
+    pub buyer: Account,
+    pub units: i32,
+    pub price: i64,
 }
 
-pub use crate::economy::markets::trader_offer;
+/// Quote only a local dealer's own cash and the funded household demand behind its resale.
+pub(crate) fn dealer_bid(
+    world: &crate::world::WorldState,
+    services: &crate::context::Services,
+    schedule: &crate::schedule::TierSchedule,
+    market: i32,
+    cell: usize,
+    quantity: i32,
+) -> Option<DealerBid> {
+    let markets = world.get::<MarketStore>();
+    let price = dealer_offer(markets.price[cell]);
+    if quantity <= 0 || price <= 0 {
+        return None;
+    }
+    let groups = world.get::<GroupTable>();
+    let g = (0..groups.count()).find(|&g| {
+        groups.kind[g] == super::groups::KIND_WHOLESALER
+            && groups.node[g] == market
+            && groups.cash[g] >= i64::from(price)
+    })?;
+    let max = i64::from(quantity.min(markets.consign_room(cell)))
+        .min(groups.cash[g] / i64::from(price)) as i32;
+    let units = max.min(crate::commands::trade::resale_room_at(
+        world, services, schedule, market, cell,
+    ));
+    (units > 0).then_some(DealerBid {
+        buyer: Account::Group(g as i32),
+        units,
+        price: i64::from(price),
+    })
+}
 
 impl Bank<'_> {
     /// Deposits, warehouse cargo, the cart at a lender's branch, the ship, shares and land, then
@@ -51,6 +77,10 @@ impl Bank<'_> {
 
     fn publish_seized(&mut self, l: usize, kind: CollateralKind, facility: i32, value: i64) {
         let nation_node = self.lender_node(l);
+        if !self.world.fraud.rows.is_empty() {
+            let group = crate::commands::facility::player_company(self.world.get::<GroupTable>());
+            crate::stats::statement_history::force_discovery(self.world, self.events, group);
+        }
         self.events.publish(CollateralSeized {
             nation_node,
             kind,
@@ -84,10 +114,20 @@ impl Bank<'_> {
             let node = self.world.get::<FacilityTable>().node[f];
             let from = self.r.nodes.continent[node as usize];
             let price = share_price(self.world, self.r, f);
-            let each = self.convert(price, from, continent).max(1);
-            let count = ((need + each - 1) / each).min(i64::from(i32::MAX)) as i32;
-            let raised =
-                sell_shares_for_player(self.world, self.offers, self.r, self.turn, f, count);
+            let count = self.funded_units(need, from, continent, price, i32::MAX);
+            if count == 0 {
+                continue;
+            }
+            let minimum = self.to_cover(1, from, continent);
+            let raised = sell_shares_above(
+                self.world,
+                self.offers,
+                self.r,
+                self.turn,
+                f,
+                count,
+                minimum,
+            );
             if raised > 0 {
                 self.settle(l, CollateralKind::Shares, f as i32, from, raised, margin);
             }
@@ -106,15 +146,19 @@ impl Bank<'_> {
             }
             let from = ventures.continent[v];
             let price = venture_price(self.world, &self.r.db.config, v);
-            let each = self.convert(price, from, continent).max(1);
-            let count = ((need + each - 1) / each).min(i64::from(i32::MAX)) as i32;
-            let raised = sell_venture_shares_for_player(
+            let count = self.funded_units(need, from, continent, price, i32::MAX);
+            if count == 0 {
+                continue;
+            }
+            let minimum = self.to_cover(1, from, continent);
+            let raised = sell_venture_shares_above(
                 self.world,
                 self.offers,
                 self.r,
                 self.turn,
                 v,
                 count,
+                minimum,
             );
             if raised > 0 {
                 self.settle(l, CollateralKind::Shares, -1, from, raised, margin);
@@ -133,11 +177,15 @@ impl Bank<'_> {
         while self.world.get::<LandState>().player_plots[n] > 0
             && self.need(l, margin, continent) > 0
         {
+            let from = self.r.nodes.continent[n];
+            let price = land_price(self.world, self.r.nodes, &self.r.db.config, n);
+            if self.funded_units(self.need(l, margin, continent), from, continent, price, 1) == 0 {
+                break;
+            }
             let raised = sell_land_for_player(self.world, self.r.nodes, &self.r.db.config, n, 1);
             if raised <= 0 {
                 break;
             }
-            let from = self.r.nodes.continent[n];
             self.settle(l, CollateralKind::Land, -1, from, raised, margin);
         }
     }
@@ -157,8 +205,7 @@ impl Bank<'_> {
             .min((shortfall * Fx::ONE_RAW + keep - 1) / keep)
     }
 
-    /// A forced sale's proceeds in `from` coins repay loan `l`; the rest goes to the bank after a
-    /// default (DEC-039), or to the player's deposit with it on a margin call.
+    /// The sale services the loan and returns any surplus to the player's account.
     fn settle(
         &mut self,
         l: usize,
@@ -170,9 +217,20 @@ impl Bank<'_> {
     ) {
         let nation = self.loans().nation[l];
         let owed = self.owed(l);
+        let continent = nation_continent(self.r, nation);
+        let amount = amount.min(self.exchange_capacity(from, continent));
         let value = self.repay_across(l, Account::Player(from), from, amount);
+        let surplus = (value - owed).max(0);
         if margin {
-            change_deposit(self.world, nation, (value - owed).max(0), false);
+            change_deposit(self.world, nation, surplus, false);
+        } else {
+            transfer(
+                self.world,
+                Account::BankReserve(nation),
+                Account::Player(nation_continent(self.r, nation)),
+                surplus,
+                TransferKind::Transfer,
+            );
         }
         self.publish_seized(l, kind, facility, value);
     }
@@ -183,6 +241,12 @@ impl Bank<'_> {
         let continent = nation_continent(self.r, nation);
         let reserve = Account::BankReserve(nation);
         let value = if from != continent {
+            let value = self.convert(amount, from, continent);
+            if self.world.get::<BankState>().international_reserve[continent as usize] < value
+                || value <= 0
+            {
+                return 0;
+            }
             let first = self.world.journal.records().len();
             let paid = transfer(
                 self.world,
@@ -192,9 +256,9 @@ impl Bank<'_> {
                 TransferKind::Seizure,
             );
             let value = self.convert(paid, from, continent);
-            let received = settle_international_payment(
+            let received = transfer(
                 self.world,
-                continent,
+                Account::InternationalReserve(continent),
                 reserve,
                 value,
                 TransferKind::Seizure,
@@ -220,13 +284,22 @@ impl Bank<'_> {
             }
             let from = nation_continent(self.r, n as i32);
             let cover = self.to_cover(self.owed(l), from, continent);
-            let take = self.world.get::<BankState>().payable_deposit(n).min(cover);
-            if take <= 0 {
+            let take = self
+                .world
+                .get::<BankState>()
+                .payable_deposit(n)
+                .min(cover)
+                .min(self.exchange_capacity(from, continent));
+            if take <= 0 || self.convert(take, from, continent) <= 0 {
                 continue;
             }
             // The deposit's coins sit in its bank's reserve, as far as it has not lent them.
             change_deposit(self.world, n as i32, -take, false);
+            let owed = self.owed(l);
             let value = self.repay_across(l, Account::BankReserve(n as i32), from, take);
+            if value > owed {
+                change_deposit(self.world, self.loans().nation[l], value - owed, false);
+            }
             self.publish_seized(l, CollateralKind::Deposit, -1, value);
         }
     }
@@ -277,26 +350,22 @@ impl Bank<'_> {
         }
     }
 
-    /// A ship is sold to the lending nation's traders at the auction share of its price ([Draft]).
+    /// The creditor holds the ship until an actual buyer pays at its dock.
     fn seize_ship(&mut self, l: usize) {
         if self.owed(l) <= 0 || !self.world.get::<PlayerShip>().owned {
             return;
         }
-        let config = &self.r.db.config;
         let nation = self.loans().nation[l];
-        let bought = self.world.get::<PlayerShip>().bought_continent;
-        let price = config.auction_reserve_share.mul_int(config.ship_price);
-        let value = self.convert(price, bought, nation_continent(self.r, nation));
-        self.world.get_mut::<PlayerShip>().owned = false;
-        let proceeds = transfer(
-            self.world,
-            Account::Float(nation),
-            Account::BankReserve(nation),
-            value,
-            TransferKind::Seizure,
-        );
-        self.reduce_loan_balance(l, proceeds.min(self.owed(l)));
-        self.publish_seized(l, CollateralKind::Ship, -1, proceeds);
+        let ship = self.world.get_mut::<PlayerShip>();
+        let held = super::banks::SeizedShip {
+            nation,
+            dock: ship.docked_at,
+            bought_continent: ship.bought_continent,
+            attached: true,
+        };
+        ship.owned = false;
+        self.world.get_mut::<BankState>().seized_ships.push(held);
+        self.publish_seized(l, CollateralKind::Ship, -1, 0);
     }
 
     fn seize_facilities(&mut self, l: usize) {
@@ -334,7 +403,7 @@ impl Bank<'_> {
         let auctions = self.world.get::<AuctionTable>();
         let facilities = self.world.get::<FacilityTable>();
         (0..auctions.count())
-            .filter(|&a| auctions.nation[a] == nation && auctions.for_player_loan[a] != 0)
+            .filter(|&a| auctions.nation[a] == nation && auctions.for_player_loan[a] == 1)
             .map(|a| {
                 let node = facilities.node[auctions.facility[a] as usize];
                 let from = self.r.nodes.continent[node as usize];
@@ -343,61 +412,173 @@ impl Bank<'_> {
             .sum()
     }
 
-    /// An amount of `from` coins worth at least `owed` lender coins (at least one coin); rounding
-    /// makes the plain conversion fall short by a little, so step up until it covers.
+    /// Smallest source amount rounding to at least the target under CurrencyState::convert.
     fn to_cover(&self, owed: i64, from: i32, to: i32) -> i64 {
-        let mut amount = self.convert(owed, to, from).max(1);
-        while self.convert(amount, from, to) < owed {
-            amount += (amount / 1000).max(1);
+        if from == to {
+            return owed;
         }
-        amount
+        let rates = &self
+            .world
+            .get::<crate::economy::CurrencyState>()
+            .exchange_rate;
+        let rate = (rates[from as usize] / rates[to as usize]).raw();
+        if rate <= 0 {
+            return i64::MAX;
+        }
+        let half = i128::from(Fx::ONE_RAW / 2);
+        let scaled = i128::from(owed) * i128::from(Fx::ONE_RAW) - half;
+        ((scaled + i128::from(rate) - 1) / i128::from(rate)).clamp(0, i128::from(i64::MAX)) as i64
+    }
+
+    /// Largest source amount whose rounded destination leg has cash to settle.
+    fn exchange_capacity(&self, from: i32, to: i32) -> i64 {
+        if from == to {
+            return i64::MAX;
+        }
+        let cash = self.world.get::<BankState>().international_reserve[to as usize];
+        if cash <= 0 {
+            return 0;
+        }
+        self.to_cover(cash.saturating_add(1), from, to)
+            .saturating_sub(1)
+    }
+
+    /// Fund only whole units. The last unit may leave the owner surplus once the debt is covered.
+    fn funded_units(&self, owed: i64, from: i32, to: i32, price: i64, available: i32) -> i32 {
+        let needed = self.to_cover(owed, from, to);
+        let capacity = self.exchange_capacity(from, to);
+        let units = if needed <= capacity {
+            1 + (needed - 1) / price
+        } else {
+            capacity / price
+        };
+        let units = units.min(i64::from(available)) as i32;
+        if i64::from(units).saturating_mul(price) < self.to_cover(1, from, to) {
+            0
+        } else {
+            units
+        }
+    }
+
+    pub(super) fn cargo_bid(
+        &self,
+        node: i32,
+        good: i32,
+        quantity: i32,
+    ) -> Option<(usize, DealerBid)> {
+        let (market, cell) =
+            find_nearest_market(self.r.nodes, self.world.get::<MarketStore>(), node, good)?;
+        if market as i32 != node {
+            return None;
+        }
+        let bid = dealer_bid(
+            self.world,
+            self.services,
+            self.schedule,
+            node,
+            cell,
+            quantity,
+        )?;
+        Some((cell, bid))
     }
 
     /// Sells a holder's goods at the market nearest to `node` until the loan is covered.
     fn sell_cargo(&mut self, l: usize, holder: i32, node: i32) -> i64 {
         let continent = nation_continent(self.r, self.loans().nation[l]);
         let here = self.r.nodes.continent[node as usize];
-        let spread = self.r.db.config.trader_spread;
+        let board = self.world.get::<super::RequestBoard>();
+        let committed = (holder == PLAYER_CART)
+            .then(|| board.lot_of(super::requests::player::PLAYER_GROUP))
+            .flatten()
+            .map(|lot| (board.requests()[lot.request].good, lot.units));
         let mut total = 0;
         for (good, quantity) in self.world.get::<CargoTable>().collect(holder) {
+            let reserved = committed
+                .filter(|(pledged, _)| *pledged == good)
+                .map_or(0, |(_, units)| units);
+            let quantity = (i64::from(quantity) - reserved).max(0) as i32;
             if self.owed(l) <= 0 {
                 break;
             }
-            let markets = self.world.get::<MarketStore>();
-            let Some((_, cell)) = find_nearest_market(self.r.nodes, markets, node, good) else {
+            let Some((cell, mut bid)) = self.cargo_bid(node, good, quantity) else {
                 continue;
             };
-            let price = i64::from(trader_offer(spread, markets.price[cell]));
-            if price <= 0 {
-                continue;
-            }
             let needed = self.to_cover(self.owed(l), here, continent);
-            let wanted = i64::from(quantity).min((needed + price - 1) / price) as i32;
-            let units = self.world.get::<PurseState>().sellable(node, wanted, price);
-            if units <= 0 {
+            bid.units = self.funded_units(self.owed(l), here, continent, bid.price, bid.units);
+            if bid.units == 0 {
                 continue;
             }
-            let worth = i64::from(units) * price;
-            self.world
+            let gross = i64::from(bid.units) * bid.price;
+            let applied = gross.min(needed);
+            let value = self.convert(applied, here, continent);
+            let reserve = Account::BankReserve(self.loans().nation[l]);
+            let recipient = if here == continent {
+                reserve
+            } else {
+                Account::InternationalReserve(here)
+            };
+            let first = self.world.journal.records().len();
+            let sold = self
+                .world
                 .get_mut::<CargoTable>()
-                .change(holder, good, -units);
-            let supply = &mut self.world.get_mut::<MarketStore>().supply[cell];
-            *supply = supply.wrapping_add(units);
-            // Proceeds beyond the debt go to the bank, not the former owner (DEC-039).
-            let buyer = Account::Float(self.world.get::<PurseState>().node_float[node as usize]);
-            let value = self.repay_across(l, buyer, here, worth);
-            record_goods(
+                .take_with_basis(holder, good, bid.units);
+            assert!(self
+                .world
+                .get_mut::<MarketStore>()
+                .consign_owned_with_basis(
+                    cell,
+                    bid.buyer,
+                    bid.units,
+                    crate::economy::markets::InventoryBasis {
+                        book: gross,
+                        group: None,
+                    }
+                ));
+            let sale = GoodsRecord {
+                seller: Account::Player(here),
+                buyer: bid.buyer,
+                good,
+                qty: i64::from(bid.units),
+                value: gross,
+                turn: self.turn,
+            };
+            distribute_sale_proceeds(
                 self.world,
-                GoodsRecord {
-                    seller: Account::Player(here),
-                    buyer,
-                    good,
-                    qty: i64::from(units),
-                    value: worth,
-                    turn: self.turn,
-                },
+                sale,
+                &[(recipient, applied, TransferKind::Seizure)],
+                None,
             );
-            total += value;
+            record_goods(self.world, sale);
+            self.world
+                .journal
+                .note_player_sale_costs(sold.into_iter().map(|lot| {
+                    let basis = lot
+                        .basis_currency
+                        .zip(lot.basis)
+                        .map(|(currency, basis)| (currency, basis.book));
+                    (i64::from(lot.units), basis)
+                }));
+            if here != continent {
+                let received = transfer(
+                    self.world,
+                    Account::InternationalReserve(continent),
+                    reserve,
+                    value,
+                    TransferKind::Seizure,
+                );
+                assert_eq!(received, value);
+                self.world.journal.link_foreign(here, continent, first + 1);
+            }
+            let recovered = value.min(self.owed(l));
+            self.reduce_loan_balance(l, recovered);
+            transfer(
+                self.world,
+                reserve,
+                Account::Player(continent),
+                value - recovered,
+                TransferKind::Transfer,
+            );
+            total += recovered;
         }
         total
     }

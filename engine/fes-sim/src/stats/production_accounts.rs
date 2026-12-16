@@ -28,10 +28,12 @@ pub enum ProductionClass {
     DeliveryFloatCoins,
     /// Face of a bill actually issued for the delivery, regardless of its holder or discount.
     DeliveryBillFace,
+    /// Facility consignments valued at the market's intake quote; title remains with the producer.
+    ConsignedOutput,
 }
 
 impl ProductionClass {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::FacilityOutput,
         Self::FacilityListOutput,
         Self::PurchasedInput,
@@ -47,6 +49,7 @@ impl ProductionClass {
         Self::DeliveredOffer,
         Self::DeliveryFloatCoins,
         Self::DeliveryBillFace,
+        Self::ConsignedOutput,
     ];
 
     pub(crate) fn input(aid: bool, stored: bool) -> Self {
@@ -75,6 +78,7 @@ impl ProductionClass {
                 | Self::DeliveredOffer
                 | Self::DeliveryFloatCoins
                 | Self::DeliveryBillFace
+                | Self::ConsignedOutput
         )
     }
 }
@@ -108,36 +112,6 @@ impl Observation {
             good: -1,
             quantity: 0,
             value: Some(value),
-        }
-    }
-
-    pub(crate) fn delivery(
-        good: i32,
-        quantity: i64,
-        offer: i64,
-        paid: i64,
-        face: i64,
-        mut observe: impl FnMut(Self),
-    ) {
-        observe(Self::goods(
-            ProductionClass::DeliveredOffer,
-            good,
-            quantity,
-            Some(offer),
-        ));
-        observe(Self::goods(
-            ProductionClass::DeliveryFloatCoins,
-            good,
-            quantity,
-            Some(paid),
-        ));
-        if face > 0 {
-            observe(Self::goods(
-                ProductionClass::DeliveryBillFace,
-                good,
-                quantity,
-                Some(face),
-            ));
         }
     }
 

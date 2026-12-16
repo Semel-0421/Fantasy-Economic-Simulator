@@ -16,7 +16,8 @@ use fes_sim::context::SimContext;
 use fes_sim::economy::MarketStore;
 use fes_sim::error::SimError;
 use fes_sim::module::{Module, SimBuilder};
-use fes_sim::pipeline::{SimPhase, System};
+use fes_sim::pipeline::{sim_order, SimPhase, System};
+use fes_sim::stats::GoodsRecord;
 use fes_sim::SimulationBuilder;
 use std::sync::{Arc, Mutex};
 
@@ -30,13 +31,12 @@ struct Stats {
     /// Base-good indices of the watched goods.
     watched: Vec<i32>,
     bankrupt: [i32; YEARS],
-    /// Units traded per watched good: what the market sold out of supply and stock when it repriced.
+    /// Actual units sold this year, observed at the end of each week.
     traded: [[i64; GOODS.len()]; YEARS],
-    /// Requests for a watched good delivered in full, a year: units bought by delivery.
-    delivered: [[i64; GOODS.len()]; YEARS],
-    /// Supply and stock of every cell just before the pricing system runs.
-    pre_supply: Vec<i32>,
-    pre_stock: Vec<i32>,
+    /// Completed requests (events, not units), used separately for the activity check.
+    fulfilled_requests: [[i64; GOODS.len()]; YEARS],
+    /// Weekly closes with at least one unreserved request for the good.
+    open_request_weeks: [[i32; GOODS.len()]; YEARS],
 }
 
 type Shared = Arc<Mutex<Stats>>;
@@ -46,64 +46,61 @@ fn year_of(weeks: i32) -> usize {
     ((weeks / WEEKS) as usize).min(YEARS - 1)
 }
 
-/// Remembers supply and stock just before pricing (production, merchants and facilities are done).
-struct BeforePricing(Shared);
-
-impl System for BeforePricing {
-    fn id(&self) -> &'static str {
-        "test.health_before_pricing"
-    }
-    fn phase(&self) -> SimPhase {
-        SimPhase::Markets
-    }
-    fn order(&self) -> i32 {
-        99
-    }
-    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        if !ctx.player_started() {
-            return Ok(());
+impl Stats {
+    fn observe_open_requests(&mut self, year: usize, world: &fes_sim::WorldState) -> i128 {
+        let weights = &world.get::<MarketStore>().good_weight;
+        let mut open_weight = 0_i128;
+        let mut open_goods = [false; GOODS.len()];
+        for request in world
+            .get::<RequestBoard>()
+            .requests()
+            .iter()
+            .filter(|r| !r.closed && r.open > 0)
+        {
+            open_weight += i128::from(request.open) * i128::from(weights[request.good as usize]);
+            let base = request.good / QualityGrade::COUNT as i32;
+            if let Some(slot) = self.watched.iter().position(|&g| g == base) {
+                open_goods[slot] = true;
+            }
         }
-        let m = ctx.world.get::<MarketStore>();
-        let mut s = self.0.lock().unwrap();
-        s.pre_supply.clone_from(&m.supply);
-        s.pre_stock.clone_from(&m.stock);
-        Ok(())
+        for (weeks, open) in self.open_request_weeks[year].iter_mut().zip(open_goods) {
+            *weeks += i32::from(open);
+        }
+        open_weight
+    }
+
+    fn observe_trades(&mut self, turn: i32, year: usize, goods: &[GoodsRecord]) {
+        for sale in goods.iter().rev().take_while(|sale| sale.turn == turn) {
+            let base = sale.good / QualityGrade::COUNT as i32;
+            if let Some(slot) = self.watched.iter().position(|&g| g == base) {
+                self.traded[year][slot] += sale.qty;
+            }
+        }
     }
 }
 
-/// After pricing: a cell that repriced (supply and demand back to zero) sold what supply and stock
-/// lost, which is `min(demand, supply + stock)` of the pricing step: household and facility buying.
-struct AfterPricing(Shared);
+/// Include finance-phase settlements before the end-of-turn quarterly close clears the journal.
+struct WeeklySales(Shared);
 
-impl System for AfterPricing {
+impl System for WeeklySales {
     fn id(&self) -> &'static str {
-        "test.health_after_pricing"
+        "test.health_weekly_sales"
     }
     fn phase(&self) -> SimPhase {
-        SimPhase::Markets
+        SimPhase::Cleanup
     }
     fn order(&self) -> i32 {
-        101
+        sim_order::LATE
     }
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         if !ctx.player_started() {
             return Ok(());
         }
         let year = year_of(ctx.player_weeks());
-        let m = ctx.world.get::<MarketStore>();
-        let mut s = self.0.lock().unwrap();
-        for c in 0..m.cell_count() {
-            let base = m.cell_good[c] / QualityGrade::COUNT as i32;
-            let Some(slot) = s.watched.iter().position(|&g| g == base) else {
-                continue;
-            };
-            let repriced = m.supply[c] == 0 && m.demand[c] == 0;
-            if repriced {
-                let sold =
-                    i64::from(s.pre_supply[c]) + i64::from(s.pre_stock[c]) - i64::from(m.stock[c]);
-                s.traded[year][slot] += sold.max(0);
-            }
-        }
+        self.0
+            .lock()
+            .unwrap()
+            .observe_trades(ctx.turn(), year, ctx.world.journal.goods());
         Ok(())
     }
 }
@@ -118,8 +115,7 @@ impl Module for Probes {
         &["world", "economy", "agents"]
     }
     fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
-        b.add_system(Box::new(BeforePricing(Arc::clone(&self.0))))?;
-        b.add_system(Box::new(AfterPricing(Arc::clone(&self.0))))
+        b.add_system(Box::new(WeeklySales(Arc::clone(&self.0))))
     }
 }
 
@@ -156,7 +152,7 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
             let mut s = filled.lock().unwrap();
             let base = e.good / QualityGrade::COUNT as i32;
             if let Some(slot) = s.watched.iter().position(|&g| g == base) {
-                s.delivered[year_of(e.turn - start)][slot] += 1;
+                s.fulfilled_requests[year_of(e.turn - start)][slot] += 1;
             }
             Ok(())
         });
@@ -168,15 +164,10 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
         let loads = freight::OutboundLoads::observe(&sim);
         sim.step().expect("step");
         arrived_weight += i128::from(loads.arrived_weight(&sim));
-        let world = sim.world();
-        let weights = &world.get::<MarketStore>().good_weight;
-        let open_weight: i128 = world
-            .get::<RequestBoard>()
-            .requests()
-            .iter()
-            .filter(|r| !r.closed && r.open > 0)
-            .map(|r| i128::from(r.open) * i128::from(weights[r.good as usize]))
-            .sum();
+        let open_weight = stats
+            .lock()
+            .unwrap()
+            .observe_open_requests(year_of(turn), sim.world());
         open_weight_weeks += open_weight;
         weeks_with_open_requests += i32::from(open_weight > 0);
         if turn == 3 * WEEKS - 1 {
@@ -222,13 +213,21 @@ fn economy_health() {
             ));
         }
         for (slot, good) in GOODS.iter().enumerate() {
+            let units: i64 = s.traded.iter().map(|year| year[slot]).sum();
+            let minimum = s.traded.iter().map(|year| year[slot]).min().unwrap();
+            let requests: i64 = s.fulfilled_requests.iter().map(|year| year[slot]).sum();
+            println!("seed {seed}, {good}: {units} units sold over {YEARS} years; annual minimum {minimum}; {requests} completed requests");
             let idle: Vec<usize> = (0..YEARS)
-                .filter(|&y| s.traded[y][slot] + s.delivered[y][slot] == 0)
+                .filter(|&y| s.traded[y][slot] == 0 && s.fulfilled_requests[y][slot] == 0)
                 .map(|y| y + 1)
                 .collect();
+            for &year in &idle {
+                let weeks = s.open_request_weeks[year - 1][slot];
+                println!("seed {seed}, {good}, year {year}: unreserved requests at {weeks}/{WEEKS} weekly closes");
+            }
             if !idle.is_empty() {
                 failures.push(format!(
-                    "seed {seed}: {good} traded in no unit in years {idle:?}"
+                    "seed {seed}: {good} had no sales or completed requests in years {idle:?}"
                 ));
             }
         }
@@ -260,4 +259,65 @@ fn economy_health() {
 "
         )
     );
+}
+
+#[test]
+fn annual_units_use_only_this_weeks_filled_sales_across_grades() {
+    use fes_sim::stats::Account;
+    let sale = |turn, good, qty| GoodsRecord {
+        seller: Account::Group(0),
+        buyer: Account::Households(1),
+        turn,
+        good,
+        qty,
+        value: 5 * qty,
+    };
+    let grades = QualityGrade::COUNT as i32;
+    let rows = [
+        sale(51, grades, 99),
+        sale(52, grades, 3),
+        sale(52, grades + 1, 7),
+        sale(52, 4 * grades, 2),
+    ];
+    let mut stats = Stats {
+        watched: vec![1, 2, 3],
+        ..Stats::default()
+    };
+    stats.observe_trades(51, 0, &rows[..1]);
+    stats.observe_trades(52, 1, &rows);
+    assert_eq!(stats.traded[0], [99, 0, 0]);
+    assert_eq!(stats.traded[1], [10, 0, 0]);
+}
+
+#[test]
+fn counts_finance_order_collection_before_the_quarter_closes() {
+    use fes_sim::agents::{order_system::OrderSystem, AgentTable, OrderTable};
+    use fes_sim::clock::WEEKS_PER_QUARTER;
+    use fes_sim::stats::Account;
+    use fes_sim::TurnPipeline;
+
+    let mut sim = common::build_sample(&["orders.lead_weeks,1"]);
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[0];
+    let market = ctx.world.get_mut::<MarketStore>();
+    let cell = market.market_cell_start[node as usize] as usize;
+    let base = market.cell_good[cell] / QualityGrade::COUNT as i32;
+    common::set_owner_offer(market, cell, Account::Facility(0), 2);
+    market.price[cell] = 10;
+    ctx.world.get_mut::<AgentTable>().cash[0] = 20;
+    ctx.world
+        .get_mut::<OrderTable>()
+        .add(0, node, cell as i32, 2, 0, 0);
+    ctx.clock_mut().turn = WEEKS_PER_QUARTER - 2;
+    OrderSystem.execute(ctx).unwrap();
+    ctx.clock_mut().advance();
+    let stats: Shared = Arc::default();
+    stats.lock().unwrap().watched.push(base);
+    let mut pipeline = TurnPipeline::new(vec![
+        Box::new(WeeklySales(Arc::clone(&stats))),
+        Box::new(OrderSystem),
+    ]);
+    pipeline.advance(ctx).unwrap();
+    assert!(ctx.world.journal.goods().is_empty());
+    assert_eq!(stats.lock().unwrap().traded[0][0], 2);
 }

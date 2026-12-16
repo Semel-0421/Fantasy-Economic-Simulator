@@ -4,8 +4,12 @@
 mod common;
 
 use common::{assert_conserved, data_dir};
+use fes_core::WorldLevel;
 use fes_data::FileDataSource;
 use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::groups::{GroupTable, KIND_STATE_ENTERPRISE};
+use fes_sim::agents::nobles::{fief_purse, NobleState};
+use fes_sim::agents::PlayerState;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::economy::HouseholdCash;
 use fes_sim::scenario::{ScenarioDef, Trigger};
@@ -95,48 +99,23 @@ fn the_start_coins_come_from_households_that_have_them() {
 }
 
 #[test]
-fn a_contract_reward_is_paid_by_someone() {
+fn an_unfunded_reward_cannot_bind_the_buyer() {
     let events = format!(
         r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 0, node: "{START}", reward: 1000000000000000, deadline_week: 5, text: "")])"#
     );
     let mut sim = build(&scenario_with(5000, "", &events));
     sim.step().expect("step");
-    sim.accept_contract("c1").expect("accept");
-    let week2 = sim.step().expect("step").events;
-    let paid = week2.iter().find_map(|e| match e {
-        E::ScenarioDialog { event, coins, .. } if event == "c1" => Some(*coins),
-        _ => None,
-    });
-    let paid = paid.expect("delivered");
-    assert!(paid > 0 && paid < 1_000_000_000_000_000, "paid {paid}");
-    let node = sim
-        .context()
-        .services
-        .get::<NodeTable>()
-        .try_find(START)
-        .unwrap()
-        .0;
-    let continent = sim.context().services.get::<NodeTable>().continent[node as usize];
-    let recorded: i64 = sim
-        .world()
-        .journal
-        .records()
-        .iter()
-        .filter(|record| {
-            record.payee == Account::Player(continent) && record.kind == TransferKind::Purchase
-        })
-        .map(|record| record.amount)
-        .sum();
-    assert_eq!(recorded, paid);
+    assert!(sim.accept_contract("c1").is_err());
+    assert!(!sim.scenario_contracts()[0].accepted);
     assert!(min_household_cash(&sim) >= 0);
-    assert_conserved(&sim, "reward");
+    assert_conserved(&sim, "unfunded promise");
 }
 
 fn first_buyable(sim: &mut Simulation) -> i32 {
     let db = std::sync::Arc::clone(&sim.context().services.database);
     db.goods
         .iter()
-        .filter(|g| g.id.grade() == fes_core::QualityGrade::Mid)
+        .filter(|g| g.id.grade() == fes_core::QualityGrade::Mid && g.base_demand > 0)
         .map(|g| g.id.0)
         .find(|&good| {
             let buy = BuyGoods {
@@ -149,11 +128,72 @@ fn first_buyable(sim: &mut Simulation) -> i32 {
         .expect("a good to buy")
 }
 
+fn funded_opening() -> Simulation {
+    let def = ScenarioDef::parse(&scenario_with(5000, "protected_opening: true,", "")).unwrap();
+    SimulationBuilder::from_data(&common::sample_config(&["world.sized_start,1"]), 99)
+        .unwrap()
+        .scenario(def)
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet() {
+    let mut sim = build(&scenario_with(5000, "protected_opening: true,", ""));
+    sim.step().unwrap();
+    let node = sim.world().get::<PlayerState>().node;
+    assert_eq!(sim.world().get::<NobleState>().cash[node as usize], 0);
+    let good = sim
+        .context()
+        .services
+        .database
+        .try_get_good("produce", fes_core::QualityGrade::Mid)
+        .unwrap()
+        .0;
+    let sale = BuyGoods {
+        good,
+        quantity: 2,
+        pay_from_deposit: false,
+    };
+    let balances = Account::balances(sim.world()).collect::<Vec<_>>();
+    let saved = sim.save();
+    let err = sim.preview_queued(&sale).error.unwrap();
+    assert!(
+        err.contains("cannot fund the guaranteed first resale"),
+        "{err}"
+    );
+    assert_eq!(saved, sim.save());
+    assert_eq!(balances, Account::balances(sim.world()).collect::<Vec<_>>());
+}
+
+#[test]
+fn only_the_funded_initial_contract_fills_in_a_saturated_market() {
+    check_opening_sale(false);
+}
+
 #[test]
 fn the_protected_price_covers_only_the_first_purchase() {
-    let mut sim = build(&scenario_with(5000, "protected_opening: true,", ""));
+    check_opening_sale(true);
+}
+
+fn check_opening_sale(ordinary_demand: bool) {
+    let mut sim = funded_opening();
     sim.step().expect("step");
     let good = first_buyable(&mut sim);
+    let node = sim.world().get::<PlayerState>().node;
+    let player =
+        Account::Player(sim.context().services.get::<NodeTable>().continent[node as usize]);
+    let contractor = opening_contractor(&sim, node);
+    let groups = sim.world().get::<GroupTable>();
+    let dealer = (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == fes_sim::agents::groups::KIND_WHOLESALER && groups.node[g] == node
+        })
+        .unwrap();
+    let sponsor = Account::Noble(fief_purse(sim.world().get::<NobleState>(), node).unwrap());
+    set_resale_demand(&mut sim, ordinary_demand, good, node, player, dealer);
+    let opening_cash = sim.world().journal.records().len();
+    let opening_goods = sim.world().journal.goods().len();
     for quantity in [2, 3] {
         sim.queue(Box::new(BuyGoods {
             good,
@@ -161,7 +201,12 @@ fn the_protected_price_covers_only_the_first_purchase() {
             pay_from_deposit: false,
         }));
     }
-    sim.queue(Box::new(SellGoods { good, quantity: 5 }));
+    let sale = SellGoods { good, quantity: 5 };
+    let saved = sim.save();
+    let preview = sim.preview_queued(&sale);
+    assert_eq!(preview.error, None);
+    assert_eq!(sim.save(), saved);
+    sim.queue(Box::new(sale));
     let events = sim.step().expect("step").events;
     let trades: Vec<_> = events
         .iter()
@@ -178,7 +223,222 @@ fn the_protected_price_covers_only_the_first_purchase() {
         .sum();
     let sold: i32 = trades.iter().filter(|t| !t.bought).map(|t| t.filled).sum();
     assert_eq!(protected, 2, "{trades:?}");
-    assert_eq!(sold, 5, "{trades:?}");
+    let regular = if ordinary_demand { 3 } else { 0 };
+    assert_eq!(sold, 2 + regular, "{trades:?}");
+    let ordinary_offer = paid - 1;
+    if ordinary_demand {
+        assert!(trades
+            .iter()
+            .any(|t| !t.bought && t.filled == 3 && t.price == ordinary_offer));
+    }
+    assert_eq!(
+        sim.world()
+            .get::<fes_sim::agents::CargoTable>()
+            .quantity_of(fes_sim::agents::cargo::PLAYER_CART, good),
+        3 - regular
+    );
+    let sold_to = (contractor, Account::Group(dealer as i32), sponsor);
+    let journal = &sim.world().journal;
+    assert_opening_receipts(
+        &journal.goods()[opening_goods..],
+        &journal.records()[opening_cash..],
+        (player, good),
+        sold_to,
+        regular,
+        paid,
+        paid * 3 / 2 - paid,
+    );
+    assert_conserved(&sim, "protected and ordinary sales");
+}
+
+fn opening_contractor(sim: &Simulation, node: i32) -> Account {
+    let nation = sim
+        .context()
+        .services
+        .get::<NodeTable>()
+        .ancestor_at(node, WorldLevel::Nation);
+    let groups = sim.world().get::<GroupTable>();
+    Account::Group(
+        (0..groups.count())
+            .find(|&g| groups.kind[g] == KIND_STATE_ENTERPRISE && groups.node[g] == nation)
+            .expect("the local state enterprise") as i32,
+    )
+}
+
+fn set_resale_demand(
+    sim: &mut Simulation,
+    ordinary_demand: bool,
+    good: i32,
+    node: i32,
+    player: Account,
+    dealer: usize,
+) {
+    // Vary actual retail demand independently of the first purchase and of the guarantee.
+    let m = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::economy::MarketStore>();
+    m.good_base_demand[good as usize] = if ordinary_demand { 30_000 } else { 1 };
+    if ordinary_demand {
+        let funds = 3 * i64::from(m.price[m.try_find_cell(node as usize, good).unwrap()]);
+        assert_eq!(
+            fes_sim::stats::transfer(
+                &mut sim.context_mut().world,
+                player,
+                Account::Group(dealer as i32),
+                funds,
+                TransferKind::Transfer
+            ),
+            funds
+        );
+    }
+}
+
+fn assert_opening_receipts(
+    goods: &[fes_sim::stats::GoodsRecord],
+    receipts: &[fes_sim::stats::Record],
+    sale: (Account, i32),
+    buyers: (Account, Account, Account),
+    regular: i32,
+    base: i32,
+    premium: i32,
+) {
+    let (contractor, dealer, sponsor) = buyers;
+    let (player, good) = sale;
+    let purchases: Vec<_> = goods
+        .iter()
+        .filter(|g| g.seller == player && g.good == good)
+        .collect();
+    assert_eq!(
+        purchases
+            .iter()
+            .filter(|g| g.buyer == contractor)
+            .map(|g| g.qty)
+            .sum::<i64>(),
+        2
+    );
+    assert_eq!(
+        purchases
+            .iter()
+            .filter(|g| g.buyer == dealer)
+            .map(|g| g.qty)
+            .sum::<i64>(),
+        i64::from(regular)
+    );
+    assert_eq!(
+        purchases.iter().map(|g| g.value).sum::<i64>(),
+        2 * i64::from(base) + i64::from(regular) * i64::from(base - 1)
+    );
+    let received = |payer, kind| {
+        receipts
+            .iter()
+            .filter(|r| r.payer == payer && r.payee == player && r.kind == kind)
+            .map(|r| r.amount)
+            .sum::<i64>()
+    };
+    assert_eq!(
+        received(dealer, TransferKind::Purchase),
+        i64::from(regular) * i64::from(base - 1)
+    );
+    assert_eq!(
+        received(contractor, TransferKind::Purchase),
+        2 * i64::from(base)
+    );
+    assert_eq!(
+        received(sponsor, TransferKind::Subsidy),
+        2 * i64::from(premium)
+    );
+}
+
+#[test]
+fn overseas_delivery_keeps_title_at_destination_and_pays_in_purchase_currency() {
+    use fes_sim::commands::Command;
+    use fes_sim::economy::{CurrencyState, MarketStore};
+    use fes_sim::scenario::{OpeningDelivery, ScenarioRules};
+
+    let mut sim = funded_opening();
+    sim.step().unwrap();
+    let good = first_buyable(&mut sim);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let origin = ctx.world.get::<PlayerState>().node;
+    let currency = nodes.continent[origin as usize];
+    let markets = ctx.world.get::<MarketStore>();
+    let price = markets.price[markets.try_find_cell(origin as usize, good).unwrap()];
+    let destination = (0..nodes.count())
+        .find(|&n| nodes.continent[n] != currency && markets.try_find_cell(n, good).is_some())
+        .unwrap();
+    let foreign = nodes.continent[destination] as usize;
+    BuyGoods {
+        good,
+        quantity: 2,
+        pay_from_deposit: false,
+    }
+    .apply(ctx);
+    ctx.world.get_mut::<PlayerState>().node = destination as i32;
+    // The local bid is worth less than the original-currency guarantee here.
+    ctx.world.get_mut::<CurrencyState>().exchange_rate[foreign] = fes_core::Fx::from_ratio(1, 10);
+    let before = ctx.world.get::<PlayerState>().coins.clone();
+    let buyer = opening_contractor(&sim, origin);
+    let sale = SellGoods { good, quantity: 2 };
+    check_overseas_preview(&mut sim, &sale);
+    sim.queue(Box::new(sale));
+    let events = sim.step().unwrap().events;
+    let receipt = events
+        .iter()
+        .find_map(|e| match e {
+            E::GoodsTraded(t) if !t.bought => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        (
+            receipt.market,
+            receipt.price_continent,
+            receipt.filled,
+            receipt.price
+        ),
+        (destination as i32, Some(currency), 2, price * 3 / 2)
+    );
+    assert_eq!(
+        sim.context()
+            .services
+            .get::<ScenarioRules>()
+            .stored_delivery,
+        Some(OpeningDelivery {
+            market: destination as i32,
+            buyer,
+            good,
+            units: 2
+        })
+    );
+    assert_eq!(
+        sim.world().get::<PlayerState>().coins[foreign],
+        before[foreign]
+    );
+    let received = i64::from(receipt.filled) * i64::from(receipt.price);
+    assert_eq!(
+        sim.world().get::<PlayerState>().coins[currency as usize] - before[currency as usize],
+        received
+    );
+    assert_eq!(sim.statement().unwrap().revenue, received);
+    assert_conserved(&sim, "overseas guaranteed resale");
+}
+
+fn check_overseas_preview(sim: &mut Simulation, sale: &SellGoods) {
+    use fes_sim::scenario::ScenarioRules;
+    let services = &sim.context().services;
+    assert!(matches!(
+        Simulation::load((*services.database).clone(), (*services.map).clone(), &sim.save()),
+        Err(fes_sim::SimError::Invalid(reason)) if reason.contains("Scenario snapshots")
+    ));
+    assert_eq!(sim.preview_queued(sale).error, None);
+    assert!(sim
+        .context()
+        .services
+        .get::<ScenarioRules>()
+        .stored_delivery
+        .is_none());
 }
 
 #[test]

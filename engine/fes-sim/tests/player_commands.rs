@@ -35,6 +35,25 @@ use std::sync::Arc;
 
 const PLENTY: i64 = 1_000_000_000;
 
+#[test]
+fn a_cargo_good_outside_the_catalog_cannot_load() {
+    let mut sim = build_sample(&[]);
+    let invalid_good = sim.context().services.database.goods.len() as i32;
+    sim.context_mut()
+        .world
+        .get_mut::<CargoTable>()
+        .change(PLAYER_CART, invalid_good, 1);
+    let services = &sim.context().services;
+    let result = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    );
+    assert!(
+        matches!(result, Err(fes_sim::SimError::Invalid(reason)) if reason == "Invalid cargo good ID.")
+    );
+}
+
 fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
@@ -204,13 +223,61 @@ fn at_a_branch_with_deposit(sim: &mut Simulation, deposit: i64) -> (i32, usize) 
     bank.reserve[nation] += deposit;
     let m = world.get_mut::<MarketStore>();
     let cell = m.market_cell_start[node as usize] as usize;
-    m.stock[cell] = 1_000_000;
     m.price[cell] = 1;
     let good = m.cell_good[cell];
     let p = world.get_mut::<PlayerState>();
     p.node = node;
     p.coins.iter_mut().for_each(|c| *c = 0);
+    common::set_market_offer(sim, cell, 1_000_000);
     (good, nation)
+}
+
+#[test]
+fn buying_consigned_output_pays_the_facility_from_the_players_wallet_and_deposit() {
+    use fes_sim::agents::PurseState;
+    use fes_sim::stats::Account;
+
+    let mut sim = build_sample(&[]);
+    let (good, nation) = at_a_branch_with_deposit(&mut sim, 15);
+    let node = player(&mut sim).node;
+    *coins_at(&mut sim, node) = 5;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node as usize, good)
+        .unwrap();
+    let facility = 0;
+    let seller = Account::Facility(facility);
+    let before = sim.world().get::<FacilityTable>().cash[facility as usize];
+    let market = sim.context_mut().world.get_mut::<MarketStore>();
+    common::clear_market_cell(market, cell);
+    market.price[cell] = 10;
+    assert!(market.consign_owned(cell, seller, 3));
+    let purses = sim.context_mut().world.get_mut::<PurseState>();
+    purses.float.fill(0);
+    let buy = BuyGoods {
+        good,
+        quantity: 3,
+        pay_from_deposit: true,
+    };
+    assert!(ok(&buy, &sim));
+    let saved = sim.save();
+    assert_eq!(sim.preview_queued(&buy).error, None);
+    assert_eq!(sim.save(), saved);
+    buy.apply(sim.context_mut());
+    assert_eq!(*coins_at(&mut sim, node), 0);
+    assert_eq!(sim.world().get::<BankState>().player_deposit[nation], 0);
+    assert_eq!(
+        sim.world().get::<FacilityTable>().cash[facility as usize],
+        before + 20
+    );
+    assert_eq!(sim.world().get::<MarketStore>().owned_units(cell), 1);
+    assert!(sim
+        .world()
+        .get::<PurseState>()
+        .float
+        .iter()
+        .all(|&cash| cash == 0));
 }
 
 #[test]
@@ -433,11 +500,39 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         facility: f as i32,
         def_key: key,
     };
+    let db = &sim.context().services.database;
+    let recipe = &db.recipes[db.facilities[target].recipe];
+    let m = sim.world().get::<MarketStore>();
+    let start = m.market_cell_start[node as usize] as usize;
+    let count = m.market_cell_count[node as usize] as usize;
+    let cell =
+        (start..start + count)
+            .find(|&c| {
+                !recipe.inputs.iter().chain(&recipe.aids).any(|line| {
+                    line.good.base_index() == fes_core::GoodId(m.cell_good[c]).base_index()
+                })
+            })
+            .expect("an unused good traded here");
+    let good = m.cell_good[cell];
+    let store = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::InputStore>();
+    store.set_cap(f, good, store.held(f, good) + 5);
+    assert_eq!(store.add(f, good, 5), 0);
+    let before = sim.save();
+    assert_eq!(None, sim.preview_queued(&command).error);
+    assert_eq!(sim.save(), before);
     assert_eq!(None, error(&command, &sim));
     command.apply(sim.context_mut());
     assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
-    // The refund is back (the unused store may also have been sold to the market).
-    assert!(sim.world().get::<FacilityTable>().cash[f] >= 10_000);
+    assert_eq!(sim.world().get::<FacilityTable>().cash[f], 10_000);
+    assert!(
+        sim.world()
+            .get::<MarketStore>()
+            .owned_by(cell, fes_sim::stats::Account::Facility(f as i32))
+            >= 5
+    );
 }
 
 #[test]

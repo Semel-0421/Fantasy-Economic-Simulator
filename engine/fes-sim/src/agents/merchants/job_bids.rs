@@ -53,7 +53,7 @@ impl DetailedJob<'_> {
         };
         let start = self.p.cell_start[u(node)];
         for cell in start..start + self.p.cell_count[u(node)] {
-            if self.s.stock[u(cell)] > 0 {
+            if self.available_to(a, cell) > 0 {
                 continue;
             }
             let good = self.p.cell_good[u(cell)];
@@ -89,15 +89,9 @@ impl DetailedJob<'_> {
             if next == from || !self.may_go(a, at, next, reach) {
                 continue;
             }
-            let purse = u(self.p.node_float[u(next)]);
-            let bills = if !self.abroad(a, next) && !self.no_bills(a) {
-                self.s.bill_room[purse]
-            } else {
-                0
-            };
-            let held = self.s.float[purse].max(bills);
+            let held = self.trader_cash(next);
             let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
-            best = best.max(self.earn(a, next, price - Fx::mul_int_raw(price, self.r.spread_raw)));
+            best = best.max(self.earn(a, next, price));
             if hops > 1 {
                 best = best.max(self.most_paid_nearby(a, next, at, reach, hops - 1));
             }

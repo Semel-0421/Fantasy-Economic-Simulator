@@ -215,7 +215,7 @@ as if it had been running and the first deliveries have time to arrive.
   - year-1 bankruptcies under 10%;
   - no later year above 20%;
   - bread, clothes and hand tools traded every year;
-  - the cart chain produces.
+  - compare the volume of goods actually transported with the volume that needs transport. Use any unmet demand to assess the need for cart production.
 - Raw-goods price gaps between cities with a road between them are at most the transport cost plus the
   traders' margin by year 3. **[User, 2026-11-16]** Measured per raw good on each road-linked city pair:
   transport cost includes the per-unit charges, tolls and the trip's cost per unit, as a merchant weighs them;

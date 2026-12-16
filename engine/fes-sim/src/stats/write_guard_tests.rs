@@ -76,8 +76,8 @@ fn allowed(path: &str, line: &str) -> bool {
                 && !line.contains(".fill(")
                 && !line.contains(".clear(")
         }
-        // Reattach the float slot after transferring from that actual balance.
-        "agents/merchants/flow_job.rs" => line == "self.float[payer] = balance;",
+        // Version three restores a world in which the legacy wallet has no balance.
+        "agents/purses.rs" => line == "self.float.fill(0);",
         // Opening allocation held in a temporary table before it enters the world.
         "agents/banks.rs" => matches!(
             line,
@@ -100,8 +100,9 @@ fn allowed(path: &str, line: &str) -> bool {
         // Disclosure cash is a derived balance, built from immutable world components.
         "stats/disclosure.rs" => matches!(
             line,
-            "b.cash += convert(facilities.cash[f], continent(facilities.node[f]), g);"
+            "b.cash += convert(facility_funds, continent(facilities.node[f]), g);"
                 | "b.cash += convert(merchants.cash[a], continent(merchants.home[a]), g);"
+                | "balance.cash += convert(amount, continent(merchants.home[a]), group);"
         ),
         _ => false,
     }

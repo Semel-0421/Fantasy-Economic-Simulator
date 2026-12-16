@@ -2,12 +2,14 @@
 //! `PoolIdleGroups`): idle automated groups pool their capacity and their traits average out, then
 //! `MerchantFlowJob` moves goods along the routes. With `lod.mode = 1` every node is detailed and
 //! nothing happens here.
-use super::flow_job::FlowJob;
+use super::flow_job::{FlowJob, OwnedFlow};
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::facilities::MODE_AUTOMATED;
-use crate::agents::{BankState, DevelopmentState, LodState, PolicyState, PurseState};
+use crate::agents::{
+    BankState, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState, PurseState,
+};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::world::{NodeTable, NodeTolls, RouteTable};
@@ -19,6 +21,7 @@ use std::mem::take;
 #[derive(Default)]
 pub struct Pool {
     pub capacity: Vec<i64>,
+    pub(super) carriers: Vec<Vec<(usize, i64)>>,
     pub spend: Vec<i64>,
     pub min_margin: Vec<i64>,
     pub vehicles: Vec<i64>,
@@ -56,6 +59,8 @@ impl Pool {
             v.clear();
             v.resize(nodes, Fx::ONE_RAW);
         }
+        self.carriers.clear();
+        self.carriers.resize_with(nodes, Vec::new);
         let agents = ctx.world.get::<AgentTable>();
         let detail = &ctx.services.get::<LodState>().detail;
         let detailed = |n: i32| detail[n as usize] == SimDetail::Detailed as u8;
@@ -90,6 +95,7 @@ impl Pool {
             self.vehicle_danger[n] += statics.vehicle_danger[v];
             self.groups[n] += 1;
             self.capacity[n] += capacity;
+            self.carriers[n].push((a, capacity));
             self.spend[n] += capacity * traits.spend_raw[t];
             self.min_margin[n] += capacity * traits.min_margin_raw[t];
         }
@@ -121,23 +127,17 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     super::flow_requests::fill_requests(ctx, pool, inputs);
     let config = &ctx.services.database.config;
     let w = &mut ctx.world;
-    let mut international = take(&mut w.get_mut::<BankState>().international_reserve);
-    let mut household_cash = take(&mut w.get_mut::<HouseholdCash>().cash);
-    let mut float = take(&mut w.get_mut::<PurseState>().float);
-    let mut imports = take(&mut w.get_mut::<DevelopmentState>().imports);
+    let mut balances = FlowAccounts::take(w);
     let markets = w.get_mut::<MarketStore>();
-    let (mut stock, mut supply, mut demand) = (
-        take(&mut markets.stock),
-        take(&mut markets.supply),
-        take(&mut markets.demand),
-    );
+    let mut lots = take(&mut markets.lots);
+    let mut sold = take(&mut markets.sold_owned);
+    let mut deposited = take(&mut markets.deposited_owned);
     let markets = ctx.world.get::<MarketStore>();
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let tolls = ctx.services.get::<NodeTolls>();
     let policy = ctx.world.get::<PolicyState>();
     pool.route_budget.resize(routes.count(), 0);
-    let mut journal = crate::stats::Journal::default();
     FlowJob {
         category_count: inputs.statics.category_count as i32,
         flow_share_raw: config.merchant_flow_share.raw(),
@@ -147,9 +147,10 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         continent_count: nodes.continent_count(),
         coin_rate: inputs.coin_rate,
         exchange_fee_raw: config.exchange_fee.raw(),
-        international: &mut international,
+        international: &mut balances.international,
+        national: &mut balances.national,
         wage_raw: config.merchant_flow_wage.raw(),
-        household_cash: &mut household_cash,
+        household_cash: &mut balances.household_cash,
         detail: &ctx.services.get::<LodState>().detail,
         continent: &nodes.continent,
         capacity: &pool.capacity,
@@ -177,25 +178,71 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         licensed: &policy.licensed,
         price: &markets.price,
         node_float: &ctx.world.get::<PurseState>().node_float,
-        float: &mut float,
-        imports: &mut imports,
-        stock: &mut stock,
-        supply: &mut supply,
-        demand: &mut demand,
+        imports: &mut balances.imports,
     }
     .execute_recording(
-        &mut journal,
+        &mut balances.journal,
         ctx.turn(),
         nodes.absorbed().then_some(&nodes.core),
+        OwnedFlow {
+            cutoff: lots.arrival_cutoff(),
+            lots: &mut lots,
+            sold: &mut sold,
+            deposited: &mut deposited,
+            carriers: &mut pool.carriers,
+            merchant_cash: &mut balances.merchant_cash,
+            merchant_home: &ctx.world.get::<AgentTable>().home,
+            facility_cash: &mut balances.facility_cash,
+            group_cash: &mut balances.group_cash,
+            player_cash: &mut balances.player_cash,
+            merchant_group: &ctx.world.get::<AgentTable>().group,
+            facility_group: &ctx.world.get::<FacilityTable>().group,
+        },
     );
     let w = &mut ctx.world;
-    w.journal.append(journal);
-    w.get_mut::<BankState>().international_reserve = international;
-    w.get_mut::<HouseholdCash>().cash = household_cash;
-    w.get_mut::<PurseState>().float = float;
-    w.get_mut::<DevelopmentState>().imports = imports;
+    balances.restore(w);
     let markets = w.get_mut::<MarketStore>();
-    markets.stock = stock;
-    markets.supply = supply;
-    markets.demand = demand;
+    markets.lots = lots;
+    markets.sold_owned = sold;
+    markets.deposited_owned = deposited;
+}
+
+struct FlowAccounts {
+    imports: Vec<i64>,
+    journal: crate::stats::Journal,
+    national: Vec<i64>,
+    international: Vec<i64>,
+    household_cash: Vec<i64>,
+    merchant_cash: Vec<i64>,
+    facility_cash: Vec<i64>,
+    group_cash: Vec<i64>,
+    player_cash: Vec<i64>,
+}
+
+impl FlowAccounts {
+    fn take(w: &mut crate::world::WorldState) -> Self {
+        Self {
+            imports: take(&mut w.get_mut::<DevelopmentState>().imports),
+            journal: Default::default(),
+            national: take(&mut w.get_mut::<BankState>().reserve),
+            international: take(&mut w.get_mut::<BankState>().international_reserve),
+            household_cash: take(&mut w.get_mut::<HouseholdCash>().cash),
+            merchant_cash: take(&mut w.get_mut::<AgentTable>().cash),
+            facility_cash: take(&mut w.get_mut::<FacilityTable>().cash),
+            group_cash: take(&mut w.get_mut::<GroupTable>().cash),
+            player_cash: take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins),
+        }
+    }
+
+    fn restore(self, w: &mut crate::world::WorldState) {
+        w.get_mut::<DevelopmentState>().imports = self.imports;
+        w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
+        w.journal.append(self.journal);
+        w.get_mut::<BankState>().reserve = self.national;
+        w.get_mut::<BankState>().international_reserve = self.international;
+        w.get_mut::<HouseholdCash>().cash = self.household_cash;
+        w.get_mut::<AgentTable>().cash = self.merchant_cash;
+        w.get_mut::<FacilityTable>().cash = self.facility_cash;
+        w.get_mut::<GroupTable>().cash = self.group_cash;
+    }
 }

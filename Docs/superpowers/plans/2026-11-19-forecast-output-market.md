@@ -42,7 +42,7 @@
   - Year-1 bankruptcies under 10%.
   - No later year above 20%.
   - Bread, clothes and hand tools traded every year.
-  - The cart chain produces.
+  - Compare actual freight volume with transport demand and use any shortfall to assess the need for cart production.
   - At least 80% of year-3 (pair, good) raw price entries pass.
   - Bench worst under 500 ms (web/bench/ceiling.json).
 - **Living start (spec 6):** arrival gaps above the trade band stay at or above 30% on seeds 1-3.

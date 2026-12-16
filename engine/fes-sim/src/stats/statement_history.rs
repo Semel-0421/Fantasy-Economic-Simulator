@@ -1,6 +1,10 @@
 //! Completed group statements and the preceding release while the newest is embargoed.
 //! Runtime founders record their opening balances when capitalization is complete.
 //! A loaded pre-statement save likewise starts collecting at the next close.
+#[path = "fraud_history.rs"]
+mod fraud_history;
+pub(crate) use fraud_history::force_discovery;
+
 use super::aggregate::{GroupFlows, QuarterStats};
 use super::disclosure::{
     balance_sheets, balance_sheets_at, disclosure_eligibility, statement_from_balance, Statement,
@@ -13,6 +17,7 @@ use crate::SimContext;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GroupStatements {
     pub(super) rows: Vec<GroupHistory>,
+    pub(crate) reported: std::collections::BTreeMap<(usize, i32, u8), Statement>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,6 +108,17 @@ impl GroupStatements {
         row.opening_public = public;
     }
 
+    fn prune_adjustments(&mut self) {
+        self.reported.retain(|&(g, y, q), _| {
+            self.rows.get(g).is_some_and(|row| {
+                row.quarters
+                    .iter()
+                    .chain(&row.years)
+                    .any(|f| (f.statement.year, f.statement.quarter) == (y, q))
+            })
+        });
+    }
+
     fn lookup(
         &self,
         group: usize,
@@ -120,7 +136,14 @@ impl GroupStatements {
                 (!public || f.public)
                     && end_week(&f.statement) + i64::from(lag) <= i64::from(completed)
             })
-            .map(|f| &f.statement)
+            .map(|f| {
+                let s = &f.statement;
+                if public {
+                    self.reported.get(&(group, s.year, s.quarter)).unwrap_or(s)
+                } else {
+                    s
+                }
+            })
             .or_else(|| {
                 (!public || row.opening_public)
                     .then_some(row.opening.as_ref())
@@ -177,6 +200,17 @@ impl GroupStatements {
                     && valid_filings(&r.years, true)
             })
     }
+}
+
+/// Market information used to judge a group: household share buying, bond desk buyers,
+/// bank lending and seizure checks, and pricing in list_shares and raise.
+pub fn published(ctx: &SimContext, group: usize) -> Option<&Statement> {
+    ctx.world.group_statements.latest_public(
+        group,
+        false,
+        ctx.turn(),
+        ctx.services.database.config.statistics_publish_lag_weeks,
+    )
 }
 
 /// Player access requires contact with a filing group. Owners see their own true statements.
@@ -267,11 +301,23 @@ fn append(ctx: &SimContext, rows: &mut Vec<Filing>, statement: Statement, public
     rows.push(Filing { statement, public });
 }
 
+fn record_adjustment(
+    filings: &mut std::collections::BTreeMap<(usize, i32, u8), Statement>,
+    group: usize,
+    honest: &Statement,
+    reported: Statement,
+) {
+    if reported != *honest {
+        filings.insert((group, honest.year, honest.quarter), reported);
+    }
+}
+
 pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
     let mut statements = std::mem::take(&mut ctx.world.group_statements);
     statements
         .rows
         .resize_with(sales.len(), GroupHistory::default);
+    let mut fraud = std::mem::take(&mut ctx.world.fraud);
     let q = ctx.world.stats_history.quarters.back().unwrap();
     let eligibility = disclosure_eligibility(&ctx.world);
     for (group, (balance, row)) in balance_sheets_at(ctx, ctx.turn() + 1)
@@ -288,6 +334,31 @@ pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
             Some(sales[group]),
             balance.clone(),
         );
+        let active = public
+            && ctx.services.database.config.statistics_fraud_enabled
+            && ctx.world.get::<GroupTable>().is_player[group] != 0
+            && fraud.has_exposure(group);
+        if active {
+            let config = &ctx.services.database.config;
+            let audit = (q.quarter == 4).then(|| {
+                (
+                    config.statistics_audit_base_permille,
+                    config.statistics_audit_per_gap_permille,
+                    ctx.random_for("stats.disclosure_audit", group as i32, 0)
+                        .next_int(1000) as u32,
+                )
+            });
+            let (reported, detected) = fraud.close(group, &quarter, row.default_pending, audit);
+            if detected {
+                statements.reported.retain(|&(g, _, _), _| g != group);
+                ctx.events.publish(super::fraud::FraudDetected {
+                    group: group as i32,
+                    turn: ctx.turn(),
+                });
+            } else {
+                record_adjustment(&mut statements.reported, group, &quarter, reported);
+            }
+        }
         if row.default_pending {
             row.last_default = Some(quarter.clone());
             row.default_pending = false;
@@ -302,15 +373,83 @@ pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
                 None,
                 balance,
             );
+            if active {
+                record_adjustment(
+                    &mut statements.reported,
+                    group,
+                    &year,
+                    fraud.annual(group, &year),
+                );
+            }
             append(ctx, &mut row.years, year, public);
         }
     }
+    statements.prune_adjustments();
+    ctx.world.fraud = fraud;
     ctx.world.group_statements = statements;
 }
 
 #[cfg(test)]
 mod tests {
     use crate::stats::journal_tests::fixture;
+
+    #[test]
+    fn published_before_first_quarter_is_opening() {
+        let mut sim = fixture();
+        let ctx = sim.context_mut();
+        ctx.world.get_mut::<crate::agents::BondTable>().add(
+            0,
+            crate::agents::credit_system::BOND_PLAYER_HOLDER,
+            10,
+        );
+        super::initialize(ctx);
+        let first = super::published(ctx, 0).unwrap();
+        assert_eq!((first.year, first.quarter), (0, 0));
+        assert!(super::published(ctx, usize::MAX).is_none());
+    }
+
+    #[test]
+    fn public_warnings_survive_reload_without_changing_economic_decisions() {
+        use crate::stats::disclosure::RedFlags;
+        use crate::Simulation;
+
+        let mut baseline = fixture();
+        let ctx = baseline.context_mut();
+        ctx.world.get_mut::<crate::agents::BondTable>().add(
+            0,
+            crate::agents::credit_system::BOND_PLAYER_HOLDER,
+            10,
+        );
+        super::initialize(ctx);
+        let db = (*ctx.services.database).clone();
+        let map = (*ctx.services.map).clone();
+        let mut warned = Simulation::load(db.clone(), map.clone(), &baseline.save()).unwrap();
+        let flags = RedFlags {
+            receivables_outrun_revenue: Some(true),
+            input_turnover_falling: None,
+            quarter_end_spike: Some(false),
+        };
+        let opening = warned.context_mut().world.group_statements.rows[0]
+            .opening
+            .as_mut()
+            .unwrap();
+        opening.flags = flags.clone();
+        let mut warned = Simulation::load(db, map, &warned.save()).unwrap();
+        assert_eq!(super::published(warned.context(), 0).unwrap().flags, flags);
+        assert_ne!(
+            super::published(baseline.context(), 0).unwrap().flags,
+            flags
+        );
+        for _ in 0..crate::clock::WEEKS_PER_QUARTER {
+            baseline.step().unwrap();
+            warned.step().unwrap();
+            assert_eq!(baseline.world_hash(), warned.world_hash());
+            assert_eq!(
+                baseline.world().journal.records(),
+                warned.world().journal.records()
+            );
+        }
+    }
 
     #[test]
     fn preview_preserves_observed_facility_costs() {
@@ -384,16 +523,7 @@ mod tests {
             ctx.world.get_mut::<crate::SimClock>().turn = turn;
             super::super::aggregate::finish_turn(ctx);
         }
-        let published = ctx
-            .world
-            .group_statements
-            .latest_public(
-                group,
-                false,
-                ctx.turn(),
-                ctx.services.database.config.statistics_publish_lag_weeks,
-            )
-            .unwrap();
+        let published = super::published(ctx, group).unwrap();
         assert_eq!((published.year, published.quarter), (1, 1));
     }
 

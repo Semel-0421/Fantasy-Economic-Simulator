@@ -14,7 +14,10 @@ use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketSto
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::inventory::owner_group;
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, Spoilage};
 use crate::stats::production_accounts::{Observation, ProductionClass, ProductionPeriod};
+use crate::stats::Account;
 use crate::world::{NodeTable, RoadDistances};
 use crate::Simulation;
 use fes_core::{Fx, GoodId, NodeId, QualityGrade, WorldLevel};
@@ -90,17 +93,60 @@ impl System for PricingSystem {
 
         let nodes = ctx.services.get::<NodeTable>();
         for loss in cash.spoilage.drain(..) {
-            let currency = nodes.continent[loss.market] as usize;
-            let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency];
+            let node = loss.market as i32;
+            let good = markets.cell_good[loss.cell];
+            let currency = nodes.continent[loss.market];
+            let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency as usize];
+            let mut observation = Spoilage {
+                market: loss.market,
+                cell: loss.cell,
+                quantity: 0,
+                consigned: 0,
+                remaining_consigned: loss.remaining_consigned,
+            };
+            let mut facilities = 0;
+            for lot in loss.lots {
+                let units = i64::from(lot.units);
+                match lot.owner {
+                    Account::Facility(_) => facilities += units,
+                    Account::Households(_) => observation.consigned += units,
+                    _ => (),
+                }
+                observation.quantity += units;
+                let group = owner_group(&ctx.world, lot.owner);
+                ctx.world.loss_evidence.carrying.record(
+                    CarryingLossKey {
+                        node,
+                        good,
+                        owner: lot.owner,
+                        group,
+                        currency: lot.basis_currency.unwrap_or(currency),
+                        cause: CarryingLossCause::MarketSpoilage,
+                    },
+                    units,
+                    lot.basis,
+                );
+            }
+            observation.quantity -= facilities;
             ctx.world
                 .loss_evidence
-                .record_spoilage(loss, &markets, rate);
+                .record_spoilage(observation, &markets, rate);
+            ctx.world.loss_evidence.record(
+                node,
+                good,
+                LossClass::ProducerSpoilage,
+                facilities,
+                markets.price[loss.cell],
+                rate,
+            );
         }
         let households = ctx.world.get_mut::<HouseholdState>();
         households.necessity_wanted = wanted;
         households.necessity_met = met;
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
+        // Titled inventory and its reserved consideration become final in the same system.
+        crate::agents::purses_systems::settle_spending(ctx);
         Ok(())
     }
 }
@@ -172,6 +218,8 @@ fn scratch<'a>(ctx: &'a SimContext, cash: &mut HouseholdCash) -> Scratch<'a> {
         turn: ctx.turn(),
         need_memory_weeks: config.need_memory_weeks,
         level: &nodes.level,
+        account_world: &ctx.world,
+        continents: &nodes.continent,
         anchor_mul: vec![0; count],
         necessity_weight: vec![0; count],
         luxury_weight: vec![0; count],
@@ -262,8 +310,7 @@ fn grow_at_home(
             cash.home_grown[cell] = MarketStore::clamp_to_non_negative_int(grown);
             let units = i64::from(cash.home_grown[cell]) - before;
             if units > 0 {
-                let price =
-                    super::markets::trader_offer(db.config.trader_spread, markets.price[cell]);
+                let price = markets.price[cell];
                 production.record(
                     nodes,
                     rates,
@@ -312,7 +359,7 @@ pub fn market_view(sim: &Simulation, node: NodeId) -> MarketView {
             .map(|c| GoodQuote {
                 good: GoodId(markets.cell_good[c]),
                 price: Fx::from_int(i64::from(markets.price[c])),
-                stock: i64::from(markets.stock[c]),
+                stock: i64::from(markets.owned_units(c)),
             })
             .collect(),
     }

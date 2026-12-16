@@ -293,7 +293,7 @@ fn replay_record(
             true
         }
         _ if label == "clock" => {
-            crate::pipeline::finish_turn(&mut sim.ctx);
+            crate::pipeline::finish_turn(&mut sim.ctx)?;
             true
         }
         _ => return Err(invalid(format!("unknown record label '{label}'"))),

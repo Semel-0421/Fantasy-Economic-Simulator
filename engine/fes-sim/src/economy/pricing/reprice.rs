@@ -15,8 +15,6 @@ pub struct PriceParams {
     pub anchor_raw: i64,
     pub stock_pressure_raw: i64,
     pub min_price: i32,
-    /// The traders' spread, which the households' consigned units are paid less (spec 12.2).
-    pub spread: Fx,
     /// Share of raw stock above cover lost a week, in permille (0 = no storage loss).
     pub decay_permille: i32,
     /// Weeks of a cell's own weekly demand that stay safe from the storage loss.
@@ -31,7 +29,6 @@ impl PriceParams {
             anchor_raw: c.price_anchor_rate.raw(),
             stock_pressure_raw: c.stock_pressure.raw(),
             min_price: c.min_price,
-            spread: c.trader_spread,
             decay_permille: c.market_decay_permille,
             decay_cover_weeks: c.market_decay_cover_weeks,
         }
@@ -103,36 +100,71 @@ pub fn step(
         next = i64::from(i32::MAX);
     }
 
-    let available = s + st;
-    let traded = d.min(available);
-    let remaining = available - traded;
-
     cell.prev_price = cell.price;
     cell.price = next as i32;
-    cell.stock = remaining.min(i64::from(i32::MAX)) as i32;
     cell.supply = 0;
     cell.demand = 0;
 }
 
-/// How many of `pending` household units the market delivers: every other unit of demand is a
-/// purchase already taken from the stock.
-fn delivered_units(m: &MarketStore, c: usize, pending: i32) -> i64 {
-    let others = (i64::from(m.demand[c]) - i64::from(pending)).max(0);
-    (i64::from(m.supply[c]) + i64::from(m.stock[c]) - others)
-        .min(i64::from(pending))
-        .max(0)
-}
+/// Reserve only whole units covered by the buyer's remaining coins. The pricing pass holds
+/// exclusive access to both books until settlement.
+fn buy(
+    scratch: &Scratch<'_>,
+    b: &mut Books,
+    buyer_node: usize,
+    market: usize,
+    cell: usize,
+    want: i64,
+) -> i64 {
+    use crate::stats::Account;
 
-/// What one node's households paid this step: `own` for units its own cells delivered, `reach` for
-/// units bought from markets above (already credited to those markets, economy-flow 13.1).
-#[derive(Clone, Copy, Default)]
-struct Paid {
-    own: i64,
-    reach: i64,
+    let payer = scratch
+        .account_world
+        .household_account_node(buyer_node as i32) as usize;
+    let m = &mut *b.markets;
+    let price = i64::from(m.price[cell]);
+    if price <= 0 {
+        return 0;
+    }
+    let funded = want.min(b.cash.cash[payer].max(0) / price);
+    if funded == 0 {
+        return 0;
+    }
+    let good = m.cell_good[cell];
+    let fills = m.quote_owned_where(
+        cell,
+        Account::Households(payer as i32),
+        MarketStore::clamp_to_non_negative_int(funded),
+        |owner| scratch.can_pay(buyer_node, owner),
+    );
+    let taken: i64 = fills.iter().map(|f| i64::from(f.units)).sum();
+    if !fills.is_empty() {
+        assert!(m.consume_owned(cell, &fills));
+    }
+    for fill in fills {
+        let seller = fill.owner;
+        let quantity = i64::from(fill.units);
+        b.cash.consumption_sales.push(ConsumptionSale {
+            basis: fill.basis,
+            basis_currency: fill.basis_currency,
+            buyer: buyer_node as i32,
+            seller,
+            market: market as i32,
+            good,
+            quantity,
+            value: quantity * price,
+        });
+    }
+    let spent = taken * price;
+    let reach = if buyer_node == market { 0 } else { spent };
+    b.cash.reach_in[market] += reach;
+    b.cash.reserve_for_consumption(payer, spent, reach);
+    taken
 }
 
 /// Units one cell's households wished and its own cell could not deliver.
 struct Short {
+    necessities: i64,
     market: usize,
     cell: usize,
     units: i64,
@@ -161,63 +193,48 @@ impl Reprice {
     /// only then every market's price is stepped, the sellers' sales included.
     pub fn run(&self, s: &Scratch<'_>, b: &mut Books) {
         let count = b.markets.market_count();
-        let mut paid = vec![Paid::default(); count];
         let mut shorts = Vec::new();
-        for (market, paid) in paid.iter_mut().enumerate() {
+        for market in 0..count {
             if self.due(s, market) {
-                self.serve_own(s, market, b, paid, &mut shorts);
+                self.serve_own(s, market, b, &mut shorts);
             }
         }
         for short in &shorts {
-            self.buy_up_chain(s, short, b, &mut paid[short.market]);
+            self.buy_up_chain(s, short, b);
         }
-        for (market, paid) in paid.into_iter().enumerate() {
+        for market in 0..count {
             if self.due(s, market) {
-                self.step_market(s, market, b, paid);
+                self.step_market(s, market, b);
             }
         }
     }
 
     /// Pass one: the market's households consume (or take what is pending) and are served from the
     /// own cells; what the cells could not deliver is noted in `shorts`.
-    fn serve_own(
-        &self,
-        s: &Scratch<'_>,
-        market: usize,
-        b: &mut Books,
-        paid: &mut Paid,
-        shorts: &mut Vec<Short>,
-    ) {
+    fn serve_own(&self, s: &Scratch<'_>, market: usize, b: &mut Books, shorts: &mut Vec<Short>) {
         let start = b.markets.market_cell_start[market] as usize;
         let end = start + b.markets.market_cell_count[market] as usize;
         let inline = self.inline_level_mask & (1 << usize::from(s.level[market])) != 0;
         let mut tally = Tally::default();
         for c in start..end {
-            let pending = if inline {
+            b.markets.cleared_demand[c] = 0;
+            if inline {
                 let value_mul = s.value_mul(market, c, b.markets);
-                let consumed = s.consume_cell(market, c, value_mul, b, &mut tally);
-                MarketStore::clamp_to_non_negative_int(consumed)
-            } else {
-                std::mem::take(&mut b.cash.pending_units[c])
-            };
+                s.consume_cell(market, c, value_mul, b, &mut tally);
+            }
+            let pending = std::mem::take(&mut b.cash.pending_units[c]);
+            let necessities = i64::from(std::mem::take(&mut b.cash.pending_necessity[c]));
             if pending <= 0 {
                 continue;
             }
-            let own = delivered_units(b.markets, c, pending);
-            let value = own.wrapping_mul(i64::from(b.markets.price[c]));
-            paid.own += value;
-            if own > 0 {
-                b.cash.consumption_sales.push(ConsumptionSale {
-                    buyer: market as i32,
-                    market: market as i32,
-                    good: b.markets.cell_good[c],
-                    quantity: own,
-                    value,
-                });
-            }
+            b.markets.demand[c] = b.markets.demand[c].saturating_sub(pending).max(0);
+            let own = buy(s, b, market, market, c, i64::from(pending));
+            let own_met = own.min(necessities);
+            tally.met += own_met;
             let units = i64::from(pending) - own;
             if units > 0 {
                 shorts.push(Short {
+                    necessities: necessities - own_met,
                     market,
                     cell: c,
                     units,
@@ -235,7 +252,7 @@ impl Reprice {
     /// Pass two: buys what the own cell could not deliver from the markets above, nearest first,
     /// each as far as it holds and as far as the households can still pay at its price. Demand is
     /// booked on the market that sells, and the own cell loses the demand for those units.
-    fn buy_up_chain(&self, s: &Scratch<'_>, short: &Short, b: &mut Books, paid: &mut Paid) {
+    fn buy_up_chain(&self, s: &Scratch<'_>, short: &Short, b: &mut Books) {
         let good = b.markets.cell_good[short.cell];
         let mut bought = 0i64;
         for &a in s.ancestors(short.market) {
@@ -253,63 +270,39 @@ impl Reprice {
             let Some(cell) = m.try_find_cell(a as usize, good) else {
                 continue;
             };
-            let available = (i64::from(m.supply[cell]) + i64::from(m.stock[cell])
-                - i64::from(m.demand[cell]))
-            .max(0);
-            let room = (b.cash.cash[short.market].max(0) - paid.own - paid.reach).max(0);
-            let price = i64::from(m.price[cell]).max(1);
-            let take = (short.units - bought).min(available).min(room / price);
-            if take == 0 {
-                continue;
-            }
-            m.demand[cell] =
-                MarketStore::clamp_to_non_negative_int(i64::from(m.demand[cell]) + take);
-            bought += take;
-            let pay = take * price;
-            paid.reach += pay;
-            b.cash.reach_in[a as usize] += pay;
-            b.cash.consumption_sales.push(ConsumptionSale {
-                buyer: short.market as i32,
-                market: a,
-                good,
-                quantity: take,
-                value: pay,
-            });
+            bought += buy(s, b, short.market, a as usize, cell, short.units - bought);
         }
-        let m = &mut *b.markets;
-        m.demand[short.cell] =
-            MarketStore::clamp_to_non_negative_int(i64::from(m.demand[short.cell]) - bought);
+        b.necessity_met[short.market] += bought.min(short.necessities);
+        // Unfilled wishes influence the price but cannot remove goods from either inventory.
+        b.markets.cleared_demand[short.cell] = (short.units - bought) as i32;
     }
 
-    /// Pass three: the households pay (never more than they hold; the markets above were paid
-    /// first) and every cell of the market takes its price step.
-    fn step_market(&self, s: &Scratch<'_>, market: usize, b: &mut Books, paid: Paid) {
+    /// Price the observed supply and demand after reserving the actual purchases.
+    fn step_market(&self, s: &Scratch<'_>, market: usize, b: &mut Books) {
         let level = usize::from(s.level[market]);
         let start = b.markets.market_cell_start[market] as usize;
         let end = start + b.markets.market_cell_count[market] as usize;
         for c in start..end {
             self.step_cell(s, market, c, level, b);
         }
-        let cash = b.cash.cash[market];
-        let own = paid.own.min((cash.max(0) - paid.reach).max(0));
-        let spent = own + paid.reach;
-        b.cash.reserve_for_consumption(market, spent, paid.reach);
     }
 
     fn step_cell(&self, s: &Scratch<'_>, market: usize, c: usize, level: usize, b: &mut Books) {
         let value_mul = s.value_mul(market, c, b.markets);
         let m = &mut *b.markets;
-        // What leaves the cell in this step is `min(demand, supply + stock)`; consigned units go first.
-        let available = i64::from(m.supply[c]) + i64::from(m.stock[c]);
-        m.sell_out(c, i64::from(m.demand[c]).min(available), self.params.spread);
-        m.cleared_demand[c] = m.demand[c];
-        m.weekly_demand[c] = m.demand[c] / self.level_elapsed[level].max(1);
+        let sold = i64::from(std::mem::take(&mut m.sold_owned[c]));
+        let offered = i64::from(m.owned_units(c)) + sold;
+        let deposits = i64::from(std::mem::take(&mut m.deposited_owned[c])).min(offered);
+        m.cleared_demand[c] = MarketStore::clamp_to_non_negative_int(
+            i64::from(m.cleared_demand[c]) + i64::from(m.demand[c]) + sold,
+        );
+        m.weekly_demand[c] = m.cleared_demand[c] / self.level_elapsed[level].max(1);
         let mut cell = PriceCell {
             price: m.price[c],
             prev_price: m.prev_price[c],
-            stock: m.stock[c],
-            supply: m.supply[c],
-            demand: m.demand[c],
+            stock: MarketStore::clamp_to_non_negative_int(offered - deposits),
+            supply: MarketStore::clamp_to_non_negative_int(deposits),
+            demand: m.cleared_demand[c],
         };
         let base_price = m.good_base_price[m.cell_good[c] as usize];
         step(
@@ -323,31 +316,32 @@ impl Reprice {
         m.input_bid[c] = 0;
         m.price[c] = cell.price;
         m.prev_price[c] = cell.prev_price;
-        m.stock[c] = cell.stock;
-        m.supply[c] = cell.supply;
         m.demand[c] = cell.demand;
-        if self.params.decay_permille > 0 && m.good_raw[m.cell_good[c] as usize] == 1 {
-            let loss = decay_loss(
-                i64::from(m.stock[c]),
-                i64::from(m.weekly_demand[c]),
-                i64::from(self.params.decay_cover_weeks),
-                i64::from(self.params.decay_permille),
-                i64::from(self.level_elapsed[level]),
-            );
-            let stock = m.stock[c];
-            let consigned = m.spoil(c, loss);
-            let quantity = i64::from(stock) - i64::from(m.stock[c]);
-            if quantity > 0 {
-                b.cash.spoilage.push(crate::stats::losses::Spoilage {
-                    market,
-                    cell: c,
-                    quantity,
-                    consigned,
-                    remaining_consigned: m.consigned[c],
-                });
-            }
+        if self.params.decay_permille <= 0 || m.good_raw[m.cell_good[c] as usize] != 1 {
+            return;
         }
-        // Units that left through paths that never took demand cannot stay consigned.
-        m.consigned[c] = m.consigned[c].min(i64::from(cell.stock));
+        let loss = decay_loss(
+            i64::from(m.lots.physical_units(c)),
+            i64::from(m.weekly_demand[c]),
+            i64::from(self.params.decay_cover_weeks),
+            i64::from(self.params.decay_permille),
+            i64::from(self.level_elapsed[level]),
+        );
+        if loss <= 0 {
+            return;
+        }
+        let (_, lots) = m.spoil_with_owners(c, loss);
+        let held = m.owned_by(
+            c,
+            crate::stats::Account::Households(
+                s.account_world.household_account_node(market as i32),
+            ),
+        );
+        b.cash.spoilage.push(crate::stats::losses::MarketSpoilage {
+            market,
+            cell: c,
+            remaining_consigned: i64::from(held),
+            lots,
+        });
     }
 }

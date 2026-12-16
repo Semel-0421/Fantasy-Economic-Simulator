@@ -145,7 +145,16 @@ fn purchases_at_a_branch_can_be_paid_from_the_deposit() {
         let cell = markets.market_cell_start[city] as usize;
         (markets.cell_good[cell], cell)
     };
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    let seller = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::GroupTable>()
+        .add_wholesaler(city as i32);
+    assert!(sim
+        .context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, fes_sim::stats::Account::Group(seller), 100));
     let deposit = deposit_of(&sim, nation);
     let report = turn(
         &mut sim,

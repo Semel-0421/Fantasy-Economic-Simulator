@@ -61,11 +61,11 @@ async function highlight(width, height, record) {
     assert.equal(await page.locator('#guide').count(), 0, 'Guide must be disabled');
     await page.waitForSelector('#map canvas'); await still('map'); await hold(3);
     const produce = await good('Produce'), tools = await good('Hand tools');
-    await tradeGoods(page, 'buy', produce, 75); await hold(3);
+    await tradeGoods(page, 'buy', produce, 40); await hold(3);
     await go('k0n0r0c1', false); await hold(2);
     await page.click('#tab-goal'); await page.click('#accept-order');
     await page.waitForFunction(() => document.getElementById('scenario-contracts')?.textContent?.includes('Accepted'));
-    await sellWhenTradersPay(produce, 75); await tradeGoods(page, 'buy', tools, 6);
+    await sellWhenTradersPay(produce, 40); await tradeGoods(page, 'buy', tools, 6);
     await hold(3); await go('k0n0r0', false); await go('k0n0r0c0', true); await week();
     await page.click('#tab-goal'); await page.waitForSelector('#objectives li:has-text("Deliver the Hand tools order") .objective-mark.checked', { timeout: 10000 }).catch(() => {});
     assert.equal(await page.locator('#objectives li', { hasText: 'Deliver the Hand tools order' }).locator('.objective-mark.checked').count(), 1, 'Real contract must be delivered');

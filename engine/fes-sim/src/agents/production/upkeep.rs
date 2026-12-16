@@ -42,6 +42,16 @@ pub struct Upkeep<'a> {
     pub refunds: &'a mut Vec<Refund>,
 }
 
+pub(super) fn wages_due(base: i64, capacity: i64, handed: i64, output_wage: i64) -> i64 {
+    // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
+    let fixed = if capacity > 0 {
+        base * handed.min(capacity) / capacity
+    } else {
+        0
+    };
+    (fixed + output_wage).max(0)
+}
+
 impl Upkeep<'_> {
     fn take_escrow_back(&mut self, world: &mut WorldState, f: usize) {
         let turn = world.get::<SimClock>().turn;
@@ -120,14 +130,12 @@ impl Upkeep<'_> {
             let tier = self.db.facilities[facilities.def_index[f] as usize].tier as usize;
             let node = facilities.node[f];
             let base = config.facility_upkeep[tier] * i64::from(facilities.level[f]);
-            let capacity = self.output_capacity[f];
-            // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
-            let fixed = if capacity > 0 {
-                base * self.handed[f].min(capacity) / capacity
-            } else {
-                0
-            };
-            let upkeep = (fixed + self.output_wage[f]).max(0);
+            let upkeep = wages_due(
+                base,
+                self.output_capacity[f],
+                self.handed[f],
+                self.output_wage[f],
+            );
             let short_before_refund = facilities.cash[f] < upkeep;
             if short_before_refund {
                 self.take_escrow_back(world, f);

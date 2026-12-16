@@ -1,9 +1,17 @@
-//! Sparse structure-of-arrays market state (C# `MarketStore`, section `economy.markets`, version 4)
+//! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–10)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
+use crate::stats::Account;
 use crate::world::{Component, NodeTable};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use std::collections::BTreeMap;
+use storage::StorageBook;
+
+mod commissions;
+mod lots;
+mod storage;
+pub use lots::{InventoryBasis, LotBook, LotFill};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
 /// sorted by good id. Supply and demand are accumulators since the market's last price update.
@@ -23,19 +31,26 @@ pub struct MarketStore {
     pub good_size: Vec<i32>,
     /// Per good: 1 for a raw-stage good (static, not saved); only raw stock suffers storage loss.
     pub good_raw: Vec<u8>,
+    pub(super) commission_permille: i32,
+    pub(super) storage_permille_per_week: i32,
     // Dynamic state (saved).
     pub price: Vec<i32>,
     pub prev_price: Vec<i32>,
     pub stock: Vec<i32>,
     pub supply: Vec<i32>,
     pub demand: Vec<i32>,
+    /// Physical stock in named lots is independent of the legacy stock and supply columns.
+    pub(crate) lots: LotBook,
+    commission_carry: BTreeMap<(i32, Account), u32>,
+    storage: StorageBook,
+    /// Price signals for titled goods since this cell's last clearing.
+    pub deposited_owned: Vec<i32>,
+    pub sold_owned: Vec<i32>,
     /// Per cell: inputs facilities could not buy since the last price update (DEC-078).
     pub input_bid: Vec<i32>,
-    /// Per cell: units of `stock + supply` owned by the node's households, who put their uneaten
-    /// home-grown goods there instead of selling them to the traders (economy-flow spec 12.2).
+    /// Historical pooled consignments, retained for reading saves with unassigned title.
     pub consigned: Vec<i64>,
-    /// Per cell: coins the traders' float owes the node's households for consigned units that sold,
-    /// paid by `agents.home_surplus` as the float allows.
+    /// Historical unpaid proceeds. Outstanding amounts require an explicit save migration.
     pub consigned_owed: Vec<i64>,
     /// Per cell: units buyers wanted a week at its last price step (demand over the turns it
     /// covered); the households' consigned surplus is capped at a few weeks of it (spec 12.2).
@@ -44,9 +59,10 @@ pub struct MarketStore {
     pub(crate) cleared_demand: Vec<i32>,
 }
 
-/// C# `SimulationConfig.TraderOffer(int)`: the price less the traders' spread, truncated to int.
-pub fn trader_offer(spread: Fx, price: i32) -> i32 {
-    price - spread.mul_int(i64::from(price)) as i32
+/// Maximum whole-coin bid with positive resale margin before other costs.
+/// Callers still check unfilled retail demand, carrying capacity and spendable dealer cash.
+pub fn dealer_offer(retail: i32) -> i32 {
+    retail.saturating_sub(1).max(0)
 }
 
 impl MarketStore {
@@ -63,11 +79,18 @@ impl MarketStore {
             good_weight: vec![0; good_count],
             good_size: vec![0; good_count],
             good_raw: vec![0; good_count],
+            commission_permille: 0,
+            storage_permille_per_week: 0,
             price: vec![0; cell_count],
             prev_price: vec![0; cell_count],
             stock: vec![0; cell_count],
             supply: vec![0; cell_count],
             demand: vec![0; cell_count],
+            lots: LotBook::default(),
+            commission_carry: BTreeMap::new(),
+            storage: StorageBook::default(),
+            deposited_owned: vec![0; cell_count],
+            sold_owned: vec![0; cell_count],
             input_bid: vec![0; cell_count],
             consigned: vec![0; cell_count],
             consigned_owed: vec![0; cell_count],
@@ -78,6 +101,13 @@ impl MarketStore {
 
     pub fn market_count(&self) -> usize {
         self.market_cell_start.len()
+    }
+
+    pub(crate) fn market_for_cell(&self, cell: usize) -> i32 {
+        (self
+            .market_cell_start
+            .partition_point(|&start| start as usize <= cell)
+            - 1) as i32
     }
 
     pub fn cell_count(&self) -> usize {
@@ -117,46 +147,6 @@ impl MarketStore {
     pub fn clamp_to_non_negative_int(value: i64) -> i32 {
         value.clamp(0, i64::from(i32::MAX)) as i32
     }
-
-    /// Households put `units` of their own into the cell's supply on consignment: the float pays
-    /// nothing now (spec 12.2).
-    pub fn consign(&mut self, cell: usize, units: i32) {
-        self.supply[cell] = self.supply[cell].wrapping_add(units);
-        self.consigned[cell] += i64::from(units);
-    }
-
-    /// `units` leave the cell in a sale. Consigned units go first; for each the cell's households are
-    /// owed the trader offer at the current price. The buyer's payment is untouched: it goes where it
-    /// goes today, so the float, which pays the owed coins later, keeps the spread. Returns how many
-    /// of the units were consigned.
-    pub fn sell_out(&mut self, cell: usize, units: i64, spread: Fx) -> i64 {
-        let taken = units.min(self.consigned[cell]).max(0);
-        if taken > 0 {
-            self.consigned[cell] -= taken;
-            let offer = i64::from(trader_offer(spread, self.price[cell]).max(0));
-            self.consigned_owed[cell] += taken * offer;
-        }
-        taken
-    }
-
-    /// `units` of the cell's pool (`stock + supply`) spoil, never more than it holds. Consigned and
-    /// traders' units go in proportion: the consigned share loses `floor(units * consigned / pool)`,
-    /// the traders' share the rest. Nobody is paid for spoiled units. The stock goes first, then the
-    /// supply. Returns the consigned units lost.
-    pub fn spoil(&mut self, cell: usize, units: i64) -> i64 {
-        let pool = i64::from(self.stock[cell]) + i64::from(self.supply[cell]);
-        let lost = units.clamp(0, pool.max(0));
-        if lost == 0 {
-            return 0;
-        }
-        let share = (i128::from(lost) * i128::from(self.consigned[cell]) / i128::from(pool)) as i64;
-        let share = share.min(self.consigned[cell]);
-        self.consigned[cell] -= share;
-        let from_stock = lost.min(i64::from(self.stock[cell]));
-        self.stock[cell] -= from_stock as i32;
-        self.supply[cell] -= (lost - from_stock) as i32;
-        share
-    }
 }
 
 impl Component for MarketStore {
@@ -165,7 +155,7 @@ impl Component for MarketStore {
     }
 
     fn version(&self) -> i32 {
-        4
+        11
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -178,9 +168,19 @@ impl Component for MarketStore {
         write_i64s(w, &self.consigned);
         write_i64s(w, &self.consigned_owed);
         write_i32s(w, &self.weekly_demand);
+        write_i32s(w, &self.deposited_owned);
+        write_i32s(w, &self.sold_owned);
+        self.write_commissions(w);
+        self.storage.write(w);
+        self.lots.write(w);
+        self.lots.write_reservations(w);
+        self.lots.write_pledges(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if !(1..=11).contains(&version) {
+            return Err(IoError::InvalidLength);
+        }
         read_i32s(r, &mut self.price)?;
         read_i32s(r, &mut self.prev_price)?;
         read_i32s(r, &mut self.stock)?;
@@ -200,6 +200,35 @@ impl Component for MarketStore {
             read_i32s(r, &mut self.weekly_demand)?;
         } else {
             self.weekly_demand.fill(0);
+        }
+        if version >= 5 {
+            read_i32s(r, &mut self.deposited_owned)?;
+            read_i32s(r, &mut self.sold_owned)?;
+            if self
+                .deposited_owned
+                .iter()
+                .chain(&self.sold_owned)
+                .any(|&n| n < 0)
+            {
+                return Err(IoError::InvalidLength);
+            }
+            self.commission_carry = if version >= 9 {
+                self.read_commissions(r)?
+            } else {
+                BTreeMap::new()
+            };
+            self.storage = if version >= 10 {
+                StorageBook::read(r, self)?
+            } else {
+                StorageBook::default()
+            };
+            self.lots = LotBook::read(r, self.cell_count(), version)?;
+        } else {
+            self.deposited_owned.fill(0);
+            self.sold_owned.fill(0);
+            self.lots = LotBook::default();
+            self.commission_carry.clear();
+            self.storage = StorageBook::default();
         }
         Ok(())
     }

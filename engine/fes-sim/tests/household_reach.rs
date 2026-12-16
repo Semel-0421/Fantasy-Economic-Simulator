@@ -1,11 +1,10 @@
 //! Economy-flow spec 13.1: when a household's own cell for a good is short, the rest of its wish is
-//! bought from its ancestor markets, nearest first, paid at that market's price into that market's
-//! traders' float; the signals are booked on the market that sold. The own cell goes first.
+//! bought from its ancestor markets, nearest first, paid at that market's price to its seller; the signals are booked on the market that sold. The own cell goes first.
 mod common;
 
 use common::{assert_conserved, build_sample};
 use fes_core::{GoodId, WorldLevel};
-use fes_sim::agents::{HouseholdSpendingSystem, PurseState};
+use fes_sim::agents::{GroupTable, HouseholdSpendingSystem};
 use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
 use fes_sim::world::{NodeTable, RoadDistances};
 use fes_sim::{Simulation, System};
@@ -75,25 +74,24 @@ fn setup(sim: &Simulation) -> Setup {
 /// Every shelf full except the village's cell of the good (`own` units) and every shelf of the
 /// market town except its cell of the good (empty); only the village's households hold coins.
 fn isolate(sim: &mut Simulation, s: &Setup, own: i32) {
-    let w = &mut sim.context_mut().world;
-    let m = w.get_mut::<MarketStore>();
-    for c in 0..m.cell_count() {
-        m.stock[c] = FULL;
-        m.supply[c] = 0;
-        m.demand[c] = 0;
-        m.input_bid[c] = 0;
+    let count = sim.world().get::<MarketStore>().cell_count();
+    let m = sim.world().get::<MarketStore>();
+    let start = m.market_cell_start[s.city] as usize;
+    let city = start..start + m.market_cell_count[s.city] as usize;
+    for cell in 0..count {
+        let units = if cell == s.village_cell {
+            own
+        } else if city.contains(&cell) && cell != s.city_cell {
+            0
+        } else {
+            FULL
+        };
+        common::set_market_offer(sim, cell, units);
     }
-    let city = s.city;
-    let (start, count) = (
-        m.market_cell_start[city] as usize,
-        m.market_cell_count[city] as usize,
-    );
-    for c in start..start + count {
-        m.stock[c] = 0;
-    }
-    m.stock[s.city_cell] = FULL;
-    m.stock[s.village_cell] = own;
-    let cash = w.get_mut::<HouseholdCash>();
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    m.demand.fill(0);
+    m.input_bid.fill(0);
+    let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
     cash.cash.fill(0);
     cash.cash[s.village] = 1_000_000_000;
 }
@@ -104,7 +102,7 @@ fn only_the_good(sim: &mut Simulation, s: &Setup) {
     let start = m.market_cell_start[s.village] as usize;
     for c in start..start + m.market_cell_count[s.village] as usize {
         if c != s.village_cell {
-            m.stock[c] = 0;
+            common::clear_market_cell(m, c);
         }
     }
 }
@@ -117,7 +115,7 @@ struct Turn {
     paid: Vec<i64>,
 }
 
-/// One pricing step and the hand-over to the floats. Units are the coins paid divided by the
+/// One pricing step and the payment to the sellers. Units are the coins paid divided by the
 /// price of the good at that market before the step.
 fn one_turn(sim: &mut Simulation, s: &Setup) -> Turn {
     let before: Vec<i64> = {
@@ -142,12 +140,8 @@ fn one_turn(sim: &mut Simulation, s: &Setup) -> Turn {
     Turn { sold, paid }
 }
 
-fn floats(sim: &Simulation) -> Vec<i64> {
-    sim.world().get::<PurseState>().float.clone()
-}
-
 fn stock(sim: &Simulation, cell: usize) -> i64 {
-    i64::from(sim.world().get::<MarketStore>().stock[cell])
+    i64::from(sim.world().get::<MarketStore>().owned_units(cell))
 }
 
 fn villages(sim: &Simulation) -> Vec<usize> {
@@ -163,8 +157,7 @@ fn drain(sim: &mut Simulation, villages: &[usize]) {
     for &v in villages {
         let start = m.market_cell_start[v] as usize;
         for c in start..start + m.market_cell_count[v] as usize {
-            m.stock[c] = 0;
-            m.supply[c] = 0;
+            common::clear_market_cell(m, c);
         }
     }
 }
@@ -184,42 +177,20 @@ fn household_buys_from_the_city_when_the_village_is_empty() {
     assert!(cash_after < cash_before, "and paid for it");
 }
 
-/// The town trades through another purse than the village, chosen explicitly.
-fn split_purses(sim: &mut Simulation, s: &Setup) -> (usize, usize) {
-    let purses = sim.context_mut().world.get_mut::<PurseState>();
-    assert!(purses.float.len() >= 2, "two purses");
-    purses.node_float[s.village] = 0;
-    purses.node_float[s.city] = 1;
-    (0, 1)
-}
-
 #[test]
-fn payment_goes_to_the_selling_market_float() {
-    let mut sim = build_sample(&[]);
+fn reach_pays_the_owner_at_the_selling_market() {
+    let mut sim = build_sample(&["households.luxury_tax_permille,0"]);
     let s = setup(&sim);
-    // Baseline: the shelf at home is full, so the village sells everything its households buy.
-    isolate(&mut sim, &s, FULL);
-    let (village_float, city_float) = split_purses(&mut sim, &s);
-    let before = floats(&sim);
-    assert_eq!(0, one_turn(&mut sim, &s).sold[s.city]);
-    let at_home = floats(&sim)[village_float] - before[village_float];
-    assert_eq!(before[city_float], floats(&sim)[city_float]);
-
-    let mut sim = build_sample(&[]);
     isolate(&mut sim, &s, 0);
-    split_purses(&mut sim, &s);
-    let before = floats(&sim);
+    let fes_sim::stats::Account::Group(seller) = common::market_seller(&mut sim, s.city) else {
+        unreachable!()
+    };
+    let before = sim.world().get::<GroupTable>().cash[seller as usize];
     let turn = one_turn(&mut sim, &s);
     assert!(turn.sold[s.city] > 0);
-    let after = floats(&sim);
     assert_eq!(
-        turn.paid[s.city],
-        after[city_float] - before[city_float],
-        "the units the town sold are paid at its price into its float"
-    );
-    assert!(
-        after[village_float] - before[village_float] < at_home,
-        "the village's float misses what the village did not sell"
+        sim.world().get::<GroupTable>().cash[seller as usize] - before,
+        turn.paid[s.city]
     );
 }
 
@@ -302,7 +273,7 @@ fn reach_is_limited_by_the_coins_the_households_hold() {
     let mut baseline = build_sample(&[]);
     isolate(&mut baseline, &s, FULL);
     only_the_good(&mut baseline, &s);
-    baseline.context_mut().world.get_mut::<MarketStore>().stock[s.village_cell] = FULL;
+    common::set_market_offer(&mut baseline, s.village_cell, FULL);
     one_turn(&mut baseline, &s);
     let drop_poor = stock_before - stock(&poor, s.city_cell);
     let drop_base = i64::from(FULL) - stock(&baseline, s.city_cell);
@@ -373,10 +344,9 @@ fn the_nearest_ancestor_sells_first() {
         .try_find_cell(second, good)
         .expect("the second town carries the good");
     {
-        let m = sim.context_mut().world.get_mut::<MarketStore>();
         // The nearest town holds one unit beyond its own households' use, the second plenty.
-        m.stock[s.city_cell] = own_use as i32 + 1;
-        m.stock[second_cell] = FULL;
+        common::set_market_offer(&mut sim, s.city_cell, own_use as i32 + 1);
+        common::set_market_offer(&mut sim, second_cell, FULL);
     }
     let turn = one_turn(&mut sim, &s);
     assert_eq!(1, turn.sold[s.city], "the nearest town sells what it has");
@@ -446,7 +416,7 @@ fn slow_ancestor_never_keeps_payment_for_undelivered_units() {
         );
         let m = sim.context_mut().world.get_mut::<MarketStore>();
         // A later producer may consume everything left; no household payment may remain booked.
-        m.stock[s.city_cell] = 0;
+        common::clear_market_cell(m, s.city_cell);
         assert_eq!(
             0, turn.paid[s.city],
             "no payment waits for a later delivery"
@@ -492,5 +462,78 @@ fn slow_ancestor_sells_to_the_village_on_its_due_turn() {
             before - stock(&sim, s.city_cell) >= turn.sold[s.city],
             "every paid unit leaves the shelf: {level:?}"
         );
+    }
+}
+
+#[test]
+fn necessities_count_only_deliveries_from_the_shared_ancestor() {
+    use fes_sim::economy::HouseholdState;
+    use fes_sim::stats::Account;
+
+    for due in [true, false] {
+        let mut sim = build_sample(&["market.decay_permille,0"]);
+        let s = setup(&sim);
+        let ctx = sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let roads = ctx.services.get::<RoadDistances>();
+        let m = ctx.world.get::<MarketStore>();
+        let good = m.cell_good[s.city_cell] as usize;
+        let other = (0..nodes.count())
+            .find(|&n| {
+                n != s.village
+                    && nodes.level_of(n as i32) == WorldLevel::Village
+                    && nodes.parent[n] == s.city as i32
+                    && roads.cost(n as i32, s.city as i32).is_some()
+                    && m.try_find_cell(n, good as i32).is_some()
+            })
+            .expect("two villages with the same reachable market");
+        if !due {
+            ctx.services.get_mut::<NodeTable>().level[s.city] = WorldLevel::Region as u8;
+            ctx.clock_mut().turn = 1;
+            assert!(!ctx.is_due(WorldLevel::Region));
+        }
+        let m = ctx.world.get_mut::<MarketStore>();
+        for cell in 0..m.cell_count() {
+            common::clear_market_cell(m, cell);
+        }
+        m.demand.fill(0);
+        m.good_base_demand.fill(0);
+        m.good_base_demand[good] = 100_000;
+        assert!(m.consign_owned(s.city_cell, Account::Households(s.city as i32), 1));
+        let cash = ctx.world.get_mut::<HouseholdCash>();
+        cash.cash.fill(0);
+        cash.cash[s.village] = 1_000_000;
+        cash.cash[other] = 1_000_000;
+        cash.desired.fill(0);
+        cash.desired_necessity.fill(0);
+        // Prevent the ancestor households from withdrawing their own test lot.
+        let households = ctx.world.get_mut::<HouseholdState>();
+        households.population[s.city] = 0;
+        households.necessity_met.fill(0);
+        households.necessity_wanted.fill(0);
+        ctx.world.journal.clear();
+        PricingSystem::default().execute(ctx).unwrap();
+        HouseholdSpendingSystem.execute(ctx).unwrap();
+        let households = ctx.world.get::<HouseholdState>();
+        let mut total = 0;
+        for village in [s.village, other] {
+            assert!(households.necessity_wanted[village] > 0);
+            let delivered: i64 = ctx
+                .world
+                .journal
+                .goods()
+                .iter()
+                .filter(|sale| {
+                    sale.good == good as i32 && sale.buyer == Account::Households(village as i32)
+                })
+                .map(|sale| sale.qty)
+                .sum();
+            assert_eq!(
+                households.necessity_met[village], delivered,
+                "village {village}, due {due}"
+            );
+            total += delivered;
+        }
+        assert_eq!(total, i64::from(due));
     }
 }

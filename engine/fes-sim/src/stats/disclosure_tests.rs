@@ -3,6 +3,94 @@ use crate::stats::aggregate::GroupFlows;
 use crate::stats::journal_tests::fixture;
 
 #[test]
+fn operating_cash_converts_the_net_of_foreign_proceeds_and_withholding() {
+    use fes_core::Fx;
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let home = ctx.world.account_continent_node(0);
+    let market = ctx.world.account_continent_node(1);
+    ctx.world.get_mut::<GroupTable>().node[0] = home;
+    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+    rates[0] = Fx::ONE;
+    rates[1] = Fx::from_ratio(1, 2);
+    let mut foreign = NodeFlows::default();
+    foreign.cash_received.insert(TransferKind::Purchase, 4);
+    foreign.cash_paid.insert(TransferKind::FxFee, 1);
+    let mut period = QuarterStats {
+        by_group: vec![GroupFlows {
+            by_node: [(market, foreign)].into(),
+        }],
+        ..Default::default()
+    };
+    let filing = statement_from_balance(ctx, 0, &period, None, None, Balance::default());
+    assert_eq!(filing.income.cash_received[&TransferKind::Purchase], 2);
+    assert_eq!(filing.income.cash_paid[&TransferKind::FxFee], 1);
+    assert_eq!(filing.cash_flow.operating, 2);
+    let foreign = period.by_group[0].by_node.get_mut(&market).unwrap();
+    let large = 6_000_000_000_000_000_000;
+    foreign.cash_received.insert(TransferKind::Purchase, large);
+    foreign.cash_received.insert(TransferKind::Fee, large);
+    foreign.cash_paid.clear();
+    let filing = statement_from_balance(ctx, 0, &period, None, None, Balance::default());
+    assert_eq!(filing.cash_flow.operating, large);
+}
+
+#[test]
+fn facility_escrow_cash_moves_out_of_group_only_when_paid_to_an_outsider() {
+    use crate::agents::requests::{request_id, settle::pay_detached, NewRequest, Poster, Request};
+    use crate::agents::RequestBoard;
+    use crate::stats::{set_facility_group, transfer};
+    use fes_core::GoodId;
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[0];
+    ctx.world.get_mut::<GroupTable>().node[0] = node;
+    set_facility_group(&mut ctx.world, 0, 0);
+    ctx.world.get_mut::<FacilityTable>().cash[0] = 100;
+    let opening = balance_sheets(ctx)[0].cash;
+    let poster = Poster::Facility(0);
+    let request = Request::new(NewRequest {
+        poster,
+        node,
+        good: 0,
+        min_grade: GoodId(0).grade(),
+        quantity: 2,
+        reward: 15,
+        posted: ctx.turn(),
+        deadline: ctx.turn() + 2,
+    });
+    let escrow = Account::RequestEscrow(request_id(poster, request.good));
+    let row = ctx.world.get_mut::<RequestBoard>().push(Request {
+        escrow: 0,
+        ..request
+    });
+    assert_eq!(
+        transfer(
+            &mut ctx.world,
+            Account::Facility(0),
+            escrow,
+            30,
+            TransferKind::Deposit
+        ),
+        30
+    );
+    assert_eq!(balance_sheets(ctx)[0].cash, opening);
+    let amount = ctx.world.get_mut::<RequestBoard>().deliver(row, 1);
+    let household = Account::Households(ctx.world.household_account_node(node));
+    pay_detached(
+        &mut ctx.world,
+        escrow,
+        household,
+        amount,
+        TransferKind::Purchase,
+    );
+    assert_eq!(ctx.world.get::<RequestBoard>().escrow_of(0), 15);
+    assert_eq!(balance_sheets(ctx)[0].cash, opening - 15);
+}
+
+#[test]
 fn equity_is_assets_minus_liabilities_when_the_basis_is_known() {
     let mut b = Balance {
         cash: 70,
@@ -152,7 +240,36 @@ fn player_bond_holdings_are_external_to_the_group() {
 }
 
 #[test]
+fn group_balance_eliminates_internal_bonds_and_contract_advances() {
+    use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let group = ctx.world.get::<AgentTable>().group[0];
+    assert!(group >= 0);
+    let node = ctx.world.get::<GroupTable>().node[group as usize];
+    let before = balance_sheets(ctx).swap_remove(group as usize);
+    ctx.world.get_mut::<BondTable>().add(group, !group, 23);
+    ctx.world.get_mut::<ContractTable>().add(NewContract {
+        seller: group,
+        buyer: of_merchant(0),
+        route: ContractRoute {
+            from_node: node,
+            to_node: node,
+            ..Default::default()
+        },
+        quantity: 1,
+        unit_price: 10,
+        end_turn: 30,
+        prepaid: 10,
+    });
+    assert_eq!(balance_sheets(ctx).swap_remove(group as usize), before);
+}
+
+#[test]
 fn nonempty_uncosted_inventory_and_undated_facilities_keep_equity_unknown() {
+    use crate::agents::InputStore;
+
     let mut sim = fixture();
     let ctx = sim.context_mut();
     let node = ctx.world.get::<FacilityTable>().node[0];
@@ -176,6 +293,89 @@ fn nonempty_uncosted_inventory_and_undated_facilities_keep_equity_unknown() {
         (None, None, None)
     );
     assert!(true_statement(ctx, usize::MAX, &QuarterStats::default(), None, None).is_none());
+}
+
+#[test]
+fn group_statement_values_inventory_in_seat_currency_without_counting_internal_margin() {
+    use crate::agents::{
+        cargo::{guild_hall_holder, warehouse_holder},
+        CargoTable, InputStore,
+    };
+    use crate::economy::{markets::InventoryBasis, MarketStore};
+    use fes_core::Fx;
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[0];
+    let nodes = ctx.services.get::<NodeTable>();
+    let local = nodes.continent[node as usize] as usize;
+    let seat = nodes
+        .continent
+        .iter()
+        .position(|&c| c as usize != local)
+        .unwrap();
+    let seat_currency = nodes.continent[seat] as usize;
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(0, seat as i32, 0, 100, false);
+    ctx.world.get_mut::<CurrencyState>().exchange_rate[local] = Fx::from_int(2);
+    ctx.world.get_mut::<CurrencyState>().exchange_rate[seat_currency] = Fx::ONE;
+    ctx.world.get_mut::<FacilityTable>().group[0] = group;
+    ctx.world.get_mut::<FacilityTable>().level[0] = 0;
+    *ctx.world.get_mut::<InputStore>() = InputStore::default();
+    let before = true_statement(ctx, group as usize, &QuarterStats::default(), None, None)
+        .unwrap()
+        .balance;
+    assert_eq!(before.inputs, Some(0));
+    let opening_equity = before.equity.unwrap();
+
+    let inputs = ctx.world.get_mut::<InputStore>();
+    inputs.set_cap(0, 0, 5);
+    let basis = InventoryBasis {
+        book: 20,
+        group: Some((group, 11)),
+    };
+    assert_eq!(inputs.add_with_basis(0, 0, 2, Some(basis)), 0);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let market = (0..markets.market_count())
+        .find(|&n| nodes.continent[n] as usize == local && markets.market_cell_count[n] > 0)
+        .unwrap();
+    let cell = markets.market_cell_start[market] as usize;
+    assert!(markets.consign_owned_with_basis(cell, Account::Group(group), 2, basis));
+    let holder = guild_hall_holder(group);
+    ctx.world.get_mut::<CargoTable>().add_with_basis(
+        holder,
+        0,
+        1,
+        Some(InventoryBasis {
+            book: 3,
+            group: None,
+        }),
+    );
+    let balance = true_statement(ctx, group as usize, &QuarterStats::default(), None, None)
+        .unwrap()
+        .balance;
+    assert_eq!(balance.inputs, Some(44));
+    assert_eq!(balance.equity, Some(opening_equity + 44));
+    assert_eq!(balance.cash, before.cash);
+
+    let owner = ctx.world.get::<FacilityTable>().owner[0];
+    ctx.world.get_mut::<FacilityTable>().owner[0] = crate::agents::facilities::OWNER_PLAYER;
+    ctx.world
+        .get_mut::<CargoTable>()
+        .change(warehouse_holder(0), 0, 1);
+    let personal = true_statement(ctx, group as usize, &QuarterStats::default(), None, None)
+        .unwrap()
+        .balance;
+    assert_eq!(personal.inputs, Some(44));
+    ctx.world.get_mut::<FacilityTable>().owner[0] = owner;
+    let balance = true_statement(ctx, group as usize, &QuarterStats::default(), None, None)
+        .unwrap()
+        .balance;
+    assert_eq!(balance.inputs, None);
+    assert_eq!(balance.equity, None);
+    assert_eq!(balance.cash, before.cash);
 }
 
 #[test]

@@ -80,7 +80,7 @@ impl DetailedJob<'_> {
         }
         cost += i64::from(self.p.route_turns[u(r)]) * self.upkeep(a);
         let chance = self.encounter_chance(a, r, value);
-        let payable = self.earn(a, to, self.payable(a, to, i64::MAX / 2));
+        let payable = self.earn(a, to, self.trader_cash(to));
         let loss = Fx::mul_int_raw(Fx::mul_int_raw(value, self.r.cargo_loss_raw), chance) / 2;
         (value.max(further).min(payable) - loss, cost)
     }

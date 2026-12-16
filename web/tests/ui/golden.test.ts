@@ -230,7 +230,8 @@ describe('scenario golden paths', () => {
     expect(await p.page.locator('#save').count()).toBe(0); // scenarios never save
     const produce = p.good('produce');
     const tools = p.good('hand_tools');
-    await p.trade('buy', produce, 75);
+    const load = 40;
+    await p.trade('buy', produce, load);
     await p.go('k0n0r0c1', false);
     const deadline = (await p.page.textContent('#deadline')) ?? '';
     expect(deadline.startsWith(`${(await p.page.textContent('#date'))!.replace(' / 20', '')} of 20`)).toBe(true);
@@ -238,7 +239,7 @@ describe('scenario golden paths', () => {
     await p.page.click('#tab-goal');
     await p.page.click('#accept-order');
     await p.page.waitForFunction(() => document.querySelector('#scenario-contracts')?.textContent?.includes('Accepted'));
-    await p.sellWhenTradersPay(produce, 75);
+    await p.sellWhenTradersPay(produce, load);
     await p.trade('buy', tools, 6);
     await p.go('k0n0r0', false);
     await p.go('k0n0r0c0', true);
@@ -246,8 +247,8 @@ describe('scenario golden paths', () => {
     const delivered = p.page.locator('#objectives li', { hasText: 'Deliver the Hand tools order' });
     expect(await delivered.locator('.objective-mark.checked').count()).toBe(1);
     expect(await delivered.textContent()).toContain('Done, week');
-    expect(p.news.some((n) => n.includes('Delivery complete. Promised 1500 coins; you received 1500 coins.'))).toBe(true);
-    expect(p.news.some((n) => n.includes('You receive 1,500 coins.'))).toBe(true);
+    expect(p.news.some((n) => n.includes('Delivery complete. Promised 1600 coins; you received 1600 coins.'))).toBe(true);
+    expect(p.news.some((n) => n.includes('You receive 1,600 coins.'))).toBe(true);
     await p.finish(1000, 20);
     expect(await p.page.textContent('#statement')).toContain('Licences, interest and other');
     expect(await p.page.locator('#results button').allTextContents()).toEqual(['Next scenario', 'Main menu']);
@@ -288,7 +289,7 @@ describe('scenario golden paths', () => {
     await p.page.setChecked('#licence-show-all', false);
     await p.licence();
     await p.trade('buy', g, 12);
-    for (const to of ['k0n0r0', 'k0n0', 'k0', 'k0n1', 'k0n1r0', 'k0n1r0c0']) await p.go(to, true);
+    for (const to of ['k0n0r0', 'k0n0', 'k0', 'k0n1', 'k0n1r0', 'k0n1r0c1']) await p.go(to, true);
     await p.licence(g);
     for (let left = await p.held(g); left > 0; left = await p.held(g)) {
       await p.sellWhenTradersPay(g, left);

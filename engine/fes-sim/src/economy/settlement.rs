@@ -1,0 +1,381 @@
+use super::markets::{InventoryBasis, LotFill};
+use super::{CurrencyState, MarketStore};
+use crate::agents::PurseState;
+use crate::context::SimContext;
+use crate::stats::inventory::owner_group;
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
+use crate::world::{NodeTable, WorldState};
+use std::collections::BTreeMap;
+
+mod charges;
+pub(crate) use charges::{accrue_storage, cash_market_sale};
+use charges::{charges_seller, market_operator};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketOrder {
+    pub buyer: Account,
+    pub cell: usize,
+    pub units: i32,
+    /// Maximum per-unit price in the market's currency.
+    pub limit: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarketOrderQuote {
+    pub fills: Vec<LotFill>,
+    pub unfilled: i32,
+    pub unit_price: i32,
+    pub gross: i64,
+    pub commission: i64,
+    pub storage: i64,
+    pub buyer_currency: i32,
+    pub market_currency: i32,
+    pub buyer_debit: i64,
+    pub exchange_fee: i64,
+}
+
+pub fn quote_market_order(ctx: &SimContext, order: MarketOrder) -> Option<MarketOrderQuote> {
+    quote_with_funds(ctx, order, order.buyer.spendable(&ctx.world)?)
+}
+
+pub(crate) fn quote_with_funds(
+    ctx: &SimContext,
+    order: MarketOrder,
+    funds: i64,
+) -> Option<MarketOrderQuote> {
+    let world = &ctx.world;
+    let markets = world.get::<MarketStore>();
+    let unit_price = *markets.price.get(order.cell)?;
+    if order.units <= 0
+        || unit_price <= 0
+        || unit_price > order.limit
+        || matches!(order.buyer, Account::InternationalReserve(_))
+    {
+        return None;
+    }
+    order.buyer.spendable(world)?;
+    let buyer = order.buyer.canonical(world);
+    let market = markets.market_for_cell(order.cell);
+    let nodes = ctx.services.get::<NodeTable>();
+    let buyer_currency = *nodes.continent.get(buyer.node(world) as usize)?;
+    let market_currency = nodes.continent[market as usize];
+    let local = buyer_currency == market_currency;
+    let local_reserve = Account::InternationalReserve(market_currency);
+    let capacity = if local {
+        funds
+    } else {
+        local_reserve.spendable(world)?
+    };
+    let price = i64::from(unit_price);
+    let amount = |units| price * units;
+    let currency = world.get::<CurrencyState>();
+    let exchange_fee = ctx.services.database.config.exchange_fee;
+    let debit = |gross| {
+        let principal = currency.convert(gross, market_currency as usize, buyer_currency as usize);
+        let fee = if local {
+            0
+        } else {
+            exchange_fee.mul_int(principal).max(0)
+        };
+        principal
+            .checked_add(fee)
+            .map(|total| (principal, fee, total))
+    };
+    let units = funded_units(
+        i64::from(order.units).min(capacity.max(0) / price),
+        |units| debit(amount(units)).is_some_and(|(_, _, total)| total <= funds),
+    ) as i32;
+    if units == 0 {
+        return None;
+    }
+    let fills = markets.quote_owned_where(order.cell, buyer, units, |seller| {
+        let seller = seller.canonical(world);
+        seller != buyer
+            && (local || seller != local_reserve)
+            && seller.spendable(world).is_some()
+            && nodes.continent.get(seller.node(world) as usize) == Some(&market_currency)
+    });
+    let filled: i32 = fills.iter().map(|lot| lot.units).sum();
+    let gross = amount(i64::from(filled));
+    let (principal, exchange_fee, buyer_debit) = debit(gross)?;
+    if filled == 0 || principal <= 0 {
+        return None;
+    }
+    if !local {
+        Account::InternationalReserve(buyer_currency)
+            .spendable(world)?
+            .checked_add(buyer_debit)?;
+    }
+    let (commission, storage) = check_market_receipts(world, order.cell, unit_price, &fills)?;
+    Some(MarketOrderQuote {
+        fills,
+        unfilled: order.units - filled,
+        unit_price,
+        gross,
+        commission,
+        storage,
+        buyer_currency,
+        market_currency,
+        buyer_debit,
+        exchange_fee,
+    })
+}
+
+pub(crate) fn check_market_receipts(
+    world: &WorldState,
+    cell: usize,
+    unit_price: i32,
+    fills: &[LotFill],
+) -> Option<(i64, i64)> {
+    let markets = world.get::<MarketStore>();
+    let operator = market_operator(world, markets.market_for_cell(cell));
+    let mut total_by_seller = BTreeMap::new();
+    for lot in fills {
+        *total_by_seller
+            .entry(lot.owner.canonical(world))
+            .or_insert(0) += i64::from(unit_price) * i64::from(lot.units);
+    }
+    let mut commission = 0;
+    let mut storage = 0;
+    let mut operator_proceeds = 0;
+    for (seller, value) in total_by_seller {
+        let (fee, rent) =
+            if operator.is_some_and(|operator| charges_seller(world, operator, seller)) {
+                let fee = markets.preview_commission(cell, seller, value);
+                let rent = markets.storage_owed(cell, seller).min(value - fee);
+                (fee, rent)
+            } else {
+                (0, 0)
+            };
+        seller.spendable(world)?.checked_add(value - fee - rent)?;
+        if operator == Some(seller) {
+            operator_proceeds = value;
+        }
+        commission += fee;
+        storage += rent;
+    }
+    if let Some(operator) = operator.filter(|_| commission + storage > 0) {
+        operator
+            .spendable(world)?
+            .checked_add(operator_proceeds + commission + storage)?;
+    }
+    Some((commission, storage))
+}
+
+/// Requote live funds and title before clearing. A refused order leaves every book untouched.
+pub fn clear_market_order(ctx: &mut SimContext, order: MarketOrder) -> Option<MarketOrderQuote> {
+    let quote = quote_market_order(ctx, order)?;
+    let turn = ctx.turn();
+    let world = &mut ctx.world;
+    let markets = world.get_mut::<MarketStore>();
+    let good = markets.cell_good[order.cell];
+    if !markets.consume_owned(order.cell, &quote.fills) {
+        return None;
+    }
+    let foreign = quote.buyer_currency != quote.market_currency;
+    let origin = Account::InternationalReserve(quote.buyer_currency);
+    let payer = if foreign {
+        Account::InternationalReserve(quote.market_currency)
+    } else {
+        order.buyer
+    };
+    let first = world.journal.records().len();
+    if foreign {
+        let principal = quote.buyer_debit - quote.exchange_fee;
+        assert_eq!(
+            transfer(
+                world,
+                order.buyer,
+                origin,
+                principal,
+                TransferKind::Purchase
+            ),
+            principal
+        );
+    }
+    for lot in &quote.fills {
+        settle_market_fill(
+            world,
+            order.cell,
+            payer,
+            GoodsRecord {
+                seller: lot.owner,
+                buyer: order.buyer,
+                good,
+                qty: i64::from(lot.units),
+                value: i64::from(lot.units) * i64::from(quote.unit_price),
+                turn,
+            },
+            *lot,
+        );
+    }
+    if foreign {
+        world
+            .journal
+            .link_quoted_purchase(quote.buyer_currency, quote.market_currency, first);
+        assert_eq!(
+            transfer(
+                world,
+                order.buyer,
+                origin,
+                quote.exchange_fee,
+                TransferKind::FxFee
+            ),
+            quote.exchange_fee
+        );
+    }
+    Some(quote)
+}
+
+/// Allocate a funded purchase once. Only units offered by a named seller can fill.
+pub(crate) fn take_purchase(
+    markets: &mut MarketStore,
+    cell: usize,
+    buyer: Account,
+    units: i32,
+) -> Vec<LotFill> {
+    let lots = markets.quote_owned(cell, buyer, units);
+    assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), units);
+    assert!(markets.consume_owned(cell, &lots));
+    lots
+}
+
+pub(crate) fn settle_funded_purchase(world: &mut WorldState, goods: GoodsRecord) {
+    let paid = transfer(
+        world,
+        goods.buyer,
+        goods.seller,
+        goods.value,
+        TransferKind::Purchase,
+    );
+    assert_eq!(paid, goods.value, "committed purchase exceeded its funding");
+    record_goods(world, goods);
+}
+
+pub(crate) fn settle_market_purchase(
+    world: &mut WorldState,
+    cell: usize,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
+    settle_market_fill(world, cell, goods.buyer, goods, lot);
+}
+
+fn settle_market_fill(
+    world: &mut WorldState,
+    cell: usize,
+    payer: Account,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
+    note_market_cost(world, cell, goods, lot.basis);
+    let payment = GoodsRecord {
+        buyer: payer,
+        ..goods
+    };
+    let net = cash_market_sale(world, cell, payment, None);
+    record_goods(world, goods);
+    note_player_market_cost(world, goods, lot);
+    if matches!(goods.seller, Account::Player(_)) {
+        let market = world.get::<MarketStore>().market_for_cell(cell);
+        world
+            .journal
+            .record_consignment_sale(market, goods, net, goods.value - net);
+    }
+}
+
+fn note_player_market_cost(world: &mut WorldState, sale: GoodsRecord, lot: LotFill) {
+    if matches!(sale.seller, Account::Player(_)) && sale.value > 0 {
+        world
+            .journal
+            .note_player_sale_costs([(sale.qty, lot.sale_cost())]);
+    }
+}
+
+fn note_market_cost(
+    world: &mut WorldState,
+    cell: usize,
+    goods: GoodsRecord,
+    basis: Option<InventoryBasis>,
+) {
+    if let Some(basis) = basis {
+        if let Some(group) = owner_group(world, goods.seller)
+            .filter(|group| Some(*group) != owner_group(world, goods.buyer))
+        {
+            let market = world.get::<MarketStore>().market_for_cell(cell);
+            let purses = world.get::<PurseState>();
+            let continent = purses.continent_of(purses.node_float[market as usize] as usize);
+            world
+                .journal
+                .note_external_inventory(group, continent, Some(basis));
+        }
+    }
+}
+
+pub(crate) fn acquisition_basis(
+    world: &WorldState,
+    sale: GoodsRecord,
+    source: Option<InventoryBasis>,
+) -> Option<InventoryBasis> {
+    let group = owner_group(world, sale.seller)
+        .filter(|&group| Some(group) == owner_group(world, sale.buyer));
+    let carried = if let Some(group) = group {
+        let source = source?;
+        Some((
+            group,
+            source
+                .group
+                .filter(|&(id, _)| id == group)
+                .map_or(source.book, |(_, cost)| cost),
+        ))
+    } else {
+        None
+    };
+    Some(InventoryBasis {
+        book: sale.value,
+        group: carried,
+    })
+}
+
+/// Transfer a paid lot to the buyer's shelf and record the seller's disposal at its old cost.
+pub(crate) fn record_shelf_sale(
+    world: &mut WorldState,
+    source: usize,
+    destination: usize,
+    sale: GoodsRecord,
+    lot: LotFill,
+) {
+    let acquired = acquisition_basis(world, sale, lot.basis);
+    let market = world.get_mut::<MarketStore>();
+    let units = sale.qty as i32;
+    match acquired {
+        Some(cost) => {
+            assert!(market.consign_owned_with_basis(destination, sale.buyer, units, cost))
+        }
+        None => assert!(market.consign_owned(destination, sale.buyer, units)),
+    }
+    note_market_cost(world, source, sale, lot.basis);
+    record_goods(world, sale);
+    note_player_market_cost(world, sale, lot);
+}
+
+/// Largest whole quantity whose rounded cash legs fit in the paying accounts.
+pub(crate) fn funded_units(max: i64, affordable: impl Fn(i64) -> bool) -> i64 {
+    if max <= 0 {
+        return 0;
+    }
+    if affordable(max) {
+        return max;
+    }
+    let mut low = 0;
+    let mut high = max - 1;
+    while low < high {
+        let mid = high - (high - low) / 2;
+        if affordable(mid) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    low
+}

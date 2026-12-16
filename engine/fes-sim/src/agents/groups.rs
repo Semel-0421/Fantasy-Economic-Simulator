@@ -15,6 +15,7 @@ pub const KIND_COMPANY: u8 = 0;
 pub const KIND_GUILD: u8 = 1;
 pub const KIND_STATE_ENTERPRISE: u8 = 2;
 pub const KIND_PRIVATE_ENTERPRISE: u8 = 3;
+pub const KIND_WHOLESALER: u8 = 4;
 
 native_table! {
     /// Economic interest groups (C# `GroupTable`, version 1). Rows are never removed.
@@ -38,6 +39,11 @@ native_table! {
 }
 
 impl GroupTable {
+    /// The market node's inventory owner starts with stock and no issued coins.
+    pub fn add_wholesaler(&mut self, node: i32) -> i32 {
+        self.add(KIND_WHOLESALER, node, -1, 0, false)
+    }
+
     /// C# `GroupTable.Add`; returns the new row.
     pub fn add(&mut self, kind: u8, node: i32, category: i32, cash: i64, player: bool) -> i32 {
         self.kind.push(kind);

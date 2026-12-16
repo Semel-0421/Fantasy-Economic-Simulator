@@ -90,9 +90,7 @@ fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
         due: Vec::new(),
     };
     for (cell, &wished) in wish.iter().enumerate() {
-        let offered = i64::from(home_grown[cell])
-            + i64::from(markets.stock[cell])
-            + i64::from(markets.supply[cell]);
+        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
         if wished <= 0 || offered * 1000 >= wished * permille {
             continue;
         }

@@ -108,13 +108,19 @@ impl StatementLedger {
         match e {
             SimEventRecord::GoodsTraded(t) => {
                 let value = i64::from(t.filled) * i64::from(t.price);
-                let value = to_home(value, nodes.continent[t.market as usize] as usize);
+                let paid_in = t
+                    .price_continent
+                    .unwrap_or(nodes.continent[t.market as usize]);
+                let value = to_home(value, paid_in as usize);
                 let into = if t.bought {
                     &mut self.purchases
                 } else {
                     &mut self.revenue
                 };
                 *into += value;
+            }
+            SimEventRecord::PlayerConsignmentSettled(sale) => {
+                self.revenue += to_home(sale.proceeds, sale.continent as usize);
             }
             SimEventRecord::TripStarted(s) => {
                 let q = s.paid;

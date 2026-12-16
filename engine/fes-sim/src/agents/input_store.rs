@@ -3,21 +3,27 @@
 //! facility index, so an owner change, seizure or closing leaves the store with the facility.
 use super::facilities::FacilityTable;
 use super::production::lines::find_nearest_market;
-use super::purses::PurseState;
+use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
-use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
+use crate::stats::Account;
 use crate::world::{Component, NodeTable, WorldState};
-use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
 
 /// One good held by one facility, with the most it may hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub good: i32,
     pub qty: i64,
     pub cap: i64,
+    lots: Vec<InputLot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputLot {
+    pub units: i64,
+    pub basis: Option<InventoryBasis>,
 }
 
 /// Per facility, the goods it holds (grade is part of the good id), in first-seen order.
@@ -30,6 +36,13 @@ impl InputStore {
     /// The slots of a facility.
     pub fn slots(&self, facility: usize) -> &[Slot] {
         self.rows.get(facility).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn lots(&self, facility: usize, good: i32) -> &[InputLot] {
+        self.slots(facility)
+            .iter()
+            .find(|s| s.good == good)
+            .map_or(&[], |slot| slot.lots.as_slice())
     }
 
     /// Units of `good` the facility holds.
@@ -60,6 +73,7 @@ impl InputStore {
                     good,
                     qty: 0,
                     cap: 0,
+                    lots: Vec::new(),
                 });
                 row.len() - 1
             }
@@ -74,22 +88,73 @@ impl InputStore {
 
     /// Puts `qty` into the store; returns what did not fit under the cap.
     pub fn add(&mut self, facility: usize, good: i32, qty: i64) -> i64 {
+        self.add_with_basis(facility, good, qty, None)
+    }
+
+    /// Puts the fitting units and their proportional cost into the store.
+    pub fn add_with_basis(
+        &mut self,
+        facility: usize,
+        good: i32,
+        qty: i64,
+        basis: Option<InventoryBasis>,
+    ) -> i64 {
         let slot = self.slot_mut(facility, good);
         let room = (slot.cap - slot.qty).max(0);
         let put = qty.max(0).min(room);
-        slot.qty += put;
+        if put > 0 {
+            assert!(basis.is_none_or(InventoryBasis::is_valid));
+            let basis = basis.map(|cost| cost.allocate_quantity(put, qty));
+            if let Some(last) = slot
+                .lots
+                .last_mut()
+                .filter(|last| last.basis.is_none() && basis.is_none())
+            {
+                last.units += put;
+            } else {
+                slot.lots.push(InputLot { units: put, basis });
+            }
+            slot.qty += put;
+        }
         qty.max(0) - put
     }
 
     /// Takes up to `qty` out of the store; returns what was taken.
     pub fn take(&mut self, facility: usize, good: i32, qty: i64) -> i64 {
-        if self.held(facility, good) == 0 {
-            return 0;
+        self.take_with_basis(facility, good, qty)
+            .iter()
+            .map(|lot| lot.units)
+            .sum()
+    }
+
+    /// Takes the oldest units and moves their cost with them.
+    pub fn take_with_basis(&mut self, facility: usize, good: i32, qty: i64) -> Vec<InputLot> {
+        let mut left = qty.max(0).min(self.held(facility, good));
+        let mut lots = Vec::new();
+        if left == 0 {
+            return lots;
         }
         let slot = self.slot_mut(facility, good);
-        let taken = qty.max(0).min(slot.qty);
-        slot.qty -= taken;
-        taken
+        slot.qty -= left;
+        let mut exhausted = 0;
+        for lot in &mut slot.lots {
+            let units = left.min(lot.units);
+            let basis = lot
+                .basis
+                .map(|cost| cost.allocate_quantity(units, lot.units));
+            if let (Some(held), Some(taken)) = (&mut lot.basis, basis) {
+                held.subtract(taken);
+            }
+            lot.units -= units;
+            exhausted += usize::from(lot.units == 0);
+            lots.push(InputLot { units, basis });
+            left -= units;
+            if left == 0 {
+                break;
+            }
+        }
+        slot.lots.drain(..exhausted);
+        lots
     }
 
     /// Removes the slot of `good` and returns what it held.
@@ -127,7 +192,7 @@ impl Component for InputStore {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -138,11 +203,16 @@ impl Component for InputStore {
                 let _ = w.write_i32(s.good);
                 let _ = w.write_i64(s.qty);
                 let _ = w.write_i64(s.cap);
+                let _ = w.write_i32(s.lots.len() as i32);
+                for lot in &s.lots {
+                    let _ = w.write_i64(lot.units);
+                    InventoryBasis::write(lot.basis, w);
+                }
             }
         }
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let rows = r.read_i32()?;
         if rows < 0 {
             return Err(IoError::InvalidLength);
@@ -155,10 +225,44 @@ impl Component for InputStore {
             }
             let mut row = Vec::new();
             for _ in 0..slots {
+                let good = r.read_i32()?;
+                let qty = r.read_i64()?;
+                let cap = r.read_i64()?;
+                if qty < 0 || cap < 0 {
+                    return Err(IoError::InvalidLength);
+                }
+                let mut lots = Vec::new();
+                if version >= 2 {
+                    let count = r.read_i32()?;
+                    let mut left = qty;
+                    if count < 0 {
+                        return Err(IoError::InvalidLength);
+                    }
+                    for _ in 0..count {
+                        let units = r.read_i64()?;
+                        if units <= 0 || units > left {
+                            return Err(IoError::InvalidLength);
+                        }
+                        left -= units;
+                        lots.push(InputLot {
+                            units,
+                            basis: InventoryBasis::read(r)?,
+                        });
+                    }
+                    if left != 0 {
+                        return Err(IoError::InvalidLength);
+                    }
+                } else if qty > 0 {
+                    lots.push(InputLot {
+                        units: qty,
+                        basis: None,
+                    });
+                }
                 row.push(Slot {
-                    good: r.read_i32()?,
-                    qty: r.read_i64()?,
-                    cap: r.read_i64()?,
+                    good,
+                    qty,
+                    cap,
+                    lots,
                 });
             }
             self.rows.push(row);
@@ -167,9 +271,13 @@ impl Component for InputStore {
     }
 }
 
-/// A facility changed its use: the store of goods the new recipe does not use is sold to its market
-/// at the trader offer, as far as the traders' float pays; what is not sold stays with the facility.
-pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) {
+/// List unused inputs under the facility's title. A buyer pays when the goods sell.
+pub fn consign_unused_store(
+    world: &mut WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    f: usize,
+) {
     let facilities = world.get::<FacilityTable>();
     let node = facilities.node[f];
     let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
@@ -187,47 +295,30 @@ pub fn sell_unused_store(world: &mut WorldState, db: &GameDatabase, nodes: &Node
         .filter(|&g| !used.contains(&GoodId(g).base_index()))
         .collect();
     for good in unused {
-        let held = world.get::<InputStore>().held(f, good);
         let found = find_nearest_market(nodes, world.get::<MarketStore>(), node, good);
-        let Some((_, cell)) = found else {
+        let Some((market, cell)) = found else {
             continue; // no market for the good: it stays with the facility
         };
-        if held == 0 {
+        if nodes.continent[market] != nodes.continent[node as usize] {
             continue;
         }
-        let price = world.get::<MarketStore>().price[cell];
-        let offer = price - db.config.trader_spread.mul_int(i64::from(price)) as i32;
-        let purse = world.get::<PurseState>().node_float[node as usize] as usize;
-        let mut sold = held;
-        if offer > 0 {
-            sold = sold.min(world.get::<PurseState>().float[purse].max(0) / i64::from(offer));
+        while let Some(first) = world.get::<InputStore>().lots(f, good).first() {
+            let room = world.get::<MarketStore>().consign_room(cell);
+            if room == 0 {
+                break;
+            }
+            let units = first.units.min(i64::from(room));
+            let lot = world
+                .get_mut::<InputStore>()
+                .take_with_basis(f, good, units)[0];
+            let owner = Account::Facility(f as i32);
+            let markets = world.get_mut::<MarketStore>();
+            match lot.basis {
+                Some(basis) => {
+                    assert!(markets.consign_owned_with_basis(cell, owner, units as i32, basis))
+                }
+                None => assert!(markets.consign_owned(cell, owner, units as i32)),
+            }
         }
-        if sold == 0 {
-            continue; // the traders cannot pay: it stays with the facility
-        }
-        world.get_mut::<InputStore>().take(f, good, sold);
-        let supply = &mut world.get_mut::<MarketStore>().supply[cell];
-        *supply = MarketStore::clamp_to_non_negative_int(i64::from(*supply) + sold);
-        let seller = Account::Facility(f as i32);
-        let buyer = Account::Float(purse as i32);
-        let value = transfer(
-            world,
-            buyer,
-            seller,
-            sold * i64::from(offer),
-            TransferKind::Purchase,
-        );
-        let turn = world.get::<SimClock>().turn;
-        record_goods(
-            world,
-            GoodsRecord {
-                seller,
-                buyer,
-                good,
-                qty: sold,
-                value,
-                turn,
-            },
-        );
     }
 }

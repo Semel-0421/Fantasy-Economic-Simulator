@@ -235,7 +235,7 @@ commands and a web screen come last, then balance against the success test.
 
 Success test (spec section 9), asserted by `economy_health`:
 - 30-year free mode, seeds 1-3: year-1 bankrupt share < 10%; no later year > 20%; bread, clothes and hand tools
-  traded every year; at least one cart made by year 5.
+  traded every year. Compare actual freight volume with transport demand and use any shortfall to assess the need for cart production.
 - Free mode, year 3: for at least 80% of city pairs joined by a road, raw-goods price gaps ≤ transport cost +
   trader margin.
 - Bench unchanged in gate.

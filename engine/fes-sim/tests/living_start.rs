@@ -256,11 +256,9 @@ fn every_random_start_has_saleable_stock() {
         let node = sim.world().get::<fes_sim::agents::PlayerState>().node as usize;
         let m = sim.world().get::<MarketStore>();
         let start = m.market_cell_start[node] as usize;
-        let stocked: i64 = (start..start + m.market_cell_count[node] as usize)
-            .map(|c| i64::from(m.stock[c]))
-            .filter(|&s| s > 1)
-            .count() as i64;
-        if stocked == 0 {
+        if !(start..start + m.market_cell_count[node] as usize)
+            .any(|c| i64::from(m.stock[c]) + i64::from(m.owned_units(c)) >= 2)
+        {
             poor.push(seed);
         }
     }

@@ -42,6 +42,17 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     for node in 0..nodes.count() {
         money[nodes.continent[node] as usize] += houses.cash[node];
     }
+    for (&node, &coins) in &world.contract_cash {
+        money[continent_of(node)] += coins;
+    }
+    for (buyer, amount) in super::order_system::reserved_balances(world) {
+        money[continent_of(buyer.node(world))] += amount;
+    }
+    if let Some(bid) = world.opening_reserve {
+        for (_, amount) in bid.balances() {
+            money[bid.continent as usize] += amount;
+        }
+    }
     // Coins held in escrow by the request board.
     for (node, escrow) in world.get::<RequestBoard>().escrow_by_node() {
         money[continent_of(node)] += escrow;
@@ -127,11 +138,6 @@ pub fn continent_money(world: &WorldState, nodes: &NodeTable, continent: usize) 
     for n in 0..purses.nation_count {
         if purses.continent_of(n) == tag {
             money += bank.reserve[n];
-        }
-    }
-    for p in 0..purses.count() {
-        if purses.continent_of(p) == tag {
-            money += purses.float[p];
         }
     }
     for node in 0..nodes.count() {

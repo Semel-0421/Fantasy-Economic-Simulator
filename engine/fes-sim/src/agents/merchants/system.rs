@@ -1,5 +1,5 @@
 //! `agents.merchants` (C# `MerchantSystem` with `ArbitrageMerchantBehavior`): the detailed job,
-//! the step after it (coins, bill room, price cover, tolls, bankruptcies, trip statistics), then
+//! the step after it (coins, price cover, tolls, bankruptcies, trip statistics), then
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt, MERCHANT_HOLDER_BASE};
@@ -11,8 +11,7 @@ use super::AgentTable;
 use crate::agents::groups::insurance_guild;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
-    BankState, CreditStats, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState,
-    PurseState,
+    BankState, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
@@ -47,6 +46,7 @@ struct Caches {
     coin_rate: Vec<i64>,
     continent_index: Vec<i64>,
     node_insurer: Vec<i32>,
+    dealer: Vec<i32>,
     insurers_for_groups: Option<usize>,
 }
 
@@ -81,6 +81,8 @@ impl System for MerchantSystem {
             refresh_tolls(ctx);
             return Ok(());
         }
+        let turn = ctx.turn();
+        ctx.world.merchant_freight.observe_week(turn);
         let traits = self.run_detailed(ctx);
         let statics = self.statics.as_ref().expect("statics");
         self.pool.pool_idle_groups(ctx, &traits, statics);
@@ -129,6 +131,47 @@ impl MerchantSystem {
         self.prepare_scratch(ctx);
         refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
         self.caches.refresh_insurers(ctx);
+        self.scratch.resale_room.clear();
+        let agents = ctx.world.get::<AgentTable>();
+        let cargo = ctx.world.get::<crate::agents::CargoTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        for (r, &holder) in cargo.holder.iter().enumerate() {
+            let a = holder.wrapping_sub(MERCHANT_HOLDER_BASE) as usize;
+            if a >= agents.count()
+                || cargo.quantity[r] <= 0
+                || agents.mode[a] != crate::agents::facilities::MODE_AUTOMATED
+                || (agents.destination[a] >= 0 && agents.arrival_turn[a] > ctx.turn())
+            {
+                continue;
+            }
+            let node = if agents.destination[a] >= 0 {
+                agents.destination[a]
+            } else {
+                agents.node[a]
+            };
+            let dealer = self.caches.dealer[node as usize];
+            if dealer < 0 {
+                continue;
+            }
+            let detail = &ctx.services.get::<LodState>().detail;
+            if agents.destination[a] < 0
+                && detail[node as usize] != fes_core::SimDetail::Detailed as u8
+                && detail[agents.home[a] as usize] != fes_core::SimDetail::Detailed as u8
+                && ctx
+                    .world
+                    .get::<crate::agents::requests::RequestBoard>()
+                    .lot_of(a as i32)
+                    .is_none()
+            {
+                continue;
+            }
+            if let Some(cell) = markets.try_find_cell(node as usize, cargo.good[r]) {
+                self.scratch
+                    .resale_room
+                    .entry(cell)
+                    .or_insert_with(|| crate::commands::trade::resale_room(ctx, node, cell));
+            }
+        }
         let mut state = JobState::take_from(&mut ctx.world);
         let rules = job_rules(ctx);
         {
@@ -145,7 +188,6 @@ impl MerchantSystem {
             .execute();
         }
         state.restore(&mut ctx.world);
-        self.settle_detailed(ctx);
         for a in std::mem::take(&mut self.scratch.bankrupt) {
             go_bankrupt(ctx, a as usize);
         }
@@ -240,6 +282,12 @@ impl Caches {
         self.node_insurer = (0..nodes.count() as i32)
             .map(|n| insurance_guild(groups, nodes, n))
             .collect();
+        self.dealer = vec![-1; nodes.count()];
+        for (g, &kind) in groups.kind.iter().enumerate() {
+            if kind == crate::agents::groups::KIND_WHOLESALER {
+                self.dealer[groups.node[g] as usize] = g as i32;
+            }
+        }
         self.insurers_for_groups = Some(groups.count());
     }
 }
@@ -261,6 +309,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         surcharge: &tolls.specialty_surcharge,
         license_row: &statics.license_row,
         licensed: &ctx.world.get::<PolicyState>().licensed,
+        dealer: &caches.dealer,
         node_float: &ctx.world.get::<PurseState>().node_float,
         continent_index: &caches.continent_index,
         node_port: &statics.node_port,
@@ -289,13 +338,6 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
 }
 
 impl MerchantSystem {
-    fn settle_detailed(&mut self, ctx: &mut SimContext) {
-        let credit = ctx.services.get_mut::<CreditStats>();
-        credit.bills_issued += self.scratch.bill_stats[0];
-        credit.bills_discounted += self.scratch.bill_stats[1];
-        self.scratch.bill_stats = [0; 2];
-    }
-
     fn record_trip_stats(&mut self, ctx: &mut SimContext) {
         let t = std::mem::take(&mut self.scratch.trip_stats);
         let s = ctx.services.get_mut::<MerchantTripStats>();
@@ -362,10 +404,7 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         cross_level: c.merchant_cross_level,
         continent_count: nodes.continent_count(),
         exchange_fee_raw: c.exchange_fee.raw(),
-        spread_raw: c.trader_spread.raw(),
         judge_coin_units: c.merchant_judge_coin_units,
-        bill_discount_raw: c.bill_discount.raw(),
-        bill_weeks: c.bill_weeks,
         guard_base_cost: c.guard_base_cost,
         member_premium_raw: c.merchant_member_premium.raw(),
         count_trip_costs: c.merchant_count_trip_costs,
@@ -391,7 +430,8 @@ fn groups_of<'a>(
     let agents = ctx.world.get::<AgentTable>();
     JobGroups {
         home: &agents.home,
-        owner: &agents.owner,
+        companies: &agents.group,
+        facility_companies: &ctx.world.get::<crate::agents::FacilityTable>().group,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

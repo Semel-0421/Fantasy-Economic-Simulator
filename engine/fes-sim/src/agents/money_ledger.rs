@@ -161,46 +161,6 @@ pub fn pay_from_group(
     paid
 }
 
-/// Return the outgoing operator's cash and fully fund the replacement.
-pub fn fund_new_operator(
-    world: &mut WorldState,
-    group: i32,
-    node: i32,
-    operator: Account,
-    old_cash: i64,
-    cash: i64,
-) {
-    if old_cash > 0 {
-        let mut weights = local_households(world, node);
-        if weights.is_empty() {
-            weights.insert(world.household_account_node(node), 1);
-        }
-        let total: i128 = weights.values().map(|&weight| i128::from(weight)).sum();
-        let mut paid = 0;
-        for (&house, &weight) in &weights {
-            let share = (i128::from(old_cash) * i128::from(weight) / total) as i64;
-            paid += transfer(
-                world,
-                operator,
-                Account::Households(house),
-                share,
-                TransferKind::Transfer,
-            );
-        }
-        let first = *weights.first_key_value().expect("at least one household").0;
-        transfer(
-            world,
-            operator,
-            Account::Households(first),
-            old_cash - paid,
-            TransferKind::Transfer,
-        );
-    }
-    let amount = cash.saturating_add(old_cash.saturating_neg().max(0));
-    let paid = pay_from_group(world, group, node, operator, amount, TransferKind::Transfer);
-    debug_assert_eq!(paid, amount);
-}
-
 pub fn family_at_node(world: &WorldState, node: i32) -> i32 {
     let groups = world.get::<GroupTable>();
     (0..groups.count())

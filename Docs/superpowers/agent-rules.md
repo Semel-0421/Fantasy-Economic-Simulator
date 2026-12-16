@@ -13,9 +13,9 @@ Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local)
 
 Rule: record the configured model and effort when they can be seen; mark unknown values as unknown.
 
-**Model and effort choice (user permission, 2026-11-09).** Codex and Copilot use the latest model available to them. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own (`/model` in Copilot) when the task needs it. Codex model (user rule, 2026-11-09): use **gpt-6.1-sol** whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch **gpt-6-astra** only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Copilot: a cheaper model or lower effort for checklist runs. Each report states the model and effort used.
+**Delegation and model choice (user rule, 2026-12-09).** Split independent work among parallel subagents when it reduces total elapsed time or effort, including setup, coordination, resource contention and likely rework. Batch short checks locally. Give each helper fresh context, its goal, essential constraints, owned paths and an acceptance check. Assign one owner per check and disjoint paths to writers. Serialize dependencies and work competing for a build lock, browser output directory or other bottleneck.
 
-**Token efficiency (user rule, 2026-11-09), for every agent including Claude Code.** Pick the cheapest model and lowest reasoning effort that can do the task well: minimum cost for maximum result. Start low for mechanical, routine or well-specified work (file moves, checklists, status checks, short summaries); raise model or effort only when the task needs it or a cheaper attempt failed. Avoid re-running unchanged checks, re-reading large files, and long agent loops; reuse recorded results for the same tree. Claude keeps its own turns short and delegates implementation instead of doing it itself.
+Use the latest available lightweight model at low effort for repetition, ordinary web searches, data collection and fixed verification commands. Choose a stronger model or higher effort directly when the task needs deep reasoning, such as design, determinism or explaining conflicting evidence. Escalate an unresolved part with its evidence and reuse completed work. Choose at dispatch without asking again; record the model and effort when visible. The profiles above are historical observations. The role and approval rules still apply, including explicit user approval before launching Claude workers.
 
 **Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit, Copilot credits), the work moves to an agent that still has room, so it does not stop.
 - Before the limit: the agent writes a handover note in `.superpowers/sdd/<plan>/handover.md`: task, plan step, files changed and uncommitted, gates run with results, next steps. Uncommitted work stays in the working tree; nothing is reverted.
@@ -27,8 +27,8 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 ## 2. Roles
 
 - **Claude — Planner and final reviewer.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that Copilot escalates. Does not implement plan tasks unless the user asks.
-- **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Launched at **high** effort for engine, fixture and scenario work (`orca agent launch --agent codex --model <id> --effort high`); default effort is enough for docs and mechanical edits.
-- **Copilot — Gatekeeper.** Runs the commit-batch check and the pre-push gate (section 4) and reports pass or numbered blockers. Stays on GPT-5.6 Terra for these mechanical checks; escalates anything ambiguous to Claude instead of deciding it.
+- **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Use section 1 to distinguish routine checks from diagnosis for engine, fixture and scenario work.
+- **Copilot — Gatekeeper.** Runs the commit-batch check and the pre-push gate (section 4) and reports pass or numbered blockers. Uses the latest available lightweight model at low effort for these mechanical checks; escalates anything ambiguous to Claude instead of deciding it.
 
 ## 3. Shared rules
 
@@ -51,10 +51,12 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 12. Before each commit batch, Copilot's fast check passes. Before each push, Copilot's full gate passes **and** the user says yes. No force-push, no history rewrite.
 
 **Correctness**
-13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the 30-year run to `--until 520`). Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why.
+13. Before planning subsequent investigations, identify the economic structure and statistical definitions under study. Select observable quantities, units, periods and reconciliation identities. Exclude golden-hash comparisons and hash re-recording from the investigation. Previously recorded hash results are historical. For release CI, follow its separately maintained fixture procedure and reuse results for the same tree.
 14. The simulation's rules and numbers change only when the plan says so. Scenario-only rules stay behind the scenario switch.
 15. Behavior changes start from a failing focused test (or the plan records why that is impractical). Docs, formatting and mechanical edits are exempt.
-16. After engine changes, run the turn bench: in `web/bench`, `npm run wasm && node run-bench.mjs` (installed Edge, `BROWSER_CHANNEL=msedge` default; full-scale world, turns 0-53; hash after turn 11 must match). Report average and worst; the gate is worst < 1 s and average < 0.7 s, and the stored ceiling in `ceiling.json` must hold.
+16. Measure turn time for performance work or an explicit performance check. Use the same seed, workload and build profile for comparisons, and record elapsed time for analysis. Timing alone does not block progress. Check the simulation outcome separately.
+
+During development, run the smallest check that exercises the changed behavior once. One agent owns each check. Wait for its exit status instead of repeatedly reading its log or launching another monitor. Re-run after a relevant fix or to answer a specific unresolved question. Reuse existing results for an unchanged tree. Reserve whole-suite, browser and long simulation runs for an affected path or the corresponding release gate. Use a design requirement or accounting invariant for each failure condition. Keep historical observations in analysis. Run the three-seed 30-year economy-flow calibration explicitly for balance work with cargo test --release -p fes-sim --test economy_health -- --ignored --nocapture.
 
 **Safety**
 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
@@ -66,5 +68,5 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 **Pre-push gate (full)** — the commit-batch check, plus:
 - in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown` (needs that target installed); `bash scripts/check_file_length.sh`; the commands of rule 13.
 - in `web/`: `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`.
-- the bench of rule 16 if the push contains engine changes.
+- the benchmark when the criteria in rule 16 apply.
 - Results already recorded for the same commit and tree may be reused, not re-run.

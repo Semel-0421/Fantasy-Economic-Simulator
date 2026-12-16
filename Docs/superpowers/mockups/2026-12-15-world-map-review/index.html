@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나루에서 솔항까지 · 월드맵 비교</title>
+<style>
+* {box-sizing:border-box}
+body {background:#1c201f;color:#fff6db;margin:0 auto;padding:24px 3vw 56px;max-width:1810px;font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all}
+header {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 24px;border-bottom:1px solid #716958;padding-bottom:14px}
+h1 {font-size:24px;margin:0}
+p,figcaption {margin:0;color:#d6cfbb}
+input {position:absolute;width:1px;height:1px;opacity:0}
+nav {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0}
+label {padding:10px 18px;color:#faf2d8;border:1px solid #8e866f;cursor:pointer;font-weight:700;min-height:46px}
+label:hover {background:#323c36}
+input:focus-visible+label {outline:3px solid #9de7da;outline-offset:2px}
+input:checked+label {color:#261f14;background:#ffd073;border-color:#ffd073}
+label span {margin-left:.4em;font-weight:500}
+aside {color:#d6cfbb;margin-left:auto}
+section {display:none;gap:18px;align-items:start;grid-template-columns:minmax(0,1280fr) minmax(0,370fr)}
+body:has(#a:checked) .a,body:has(#b:checked) .b,body:has(#original:checked) .original {display:grid}
+body:has(#all:checked) section {display:grid;margin-bottom:26px}
+figure {margin:0;min-width:0}
+figcaption {padding-bottom:7px}
+strong {color:#ffd073}
+img {display:block;max-width:100%;width:100%;height:auto}
+a {display:block}
+a:focus-visible {outline:3px solid #9de7da;outline-offset:3px}
+footer {margin-top:22px;color:#c8c5b8}
+@media(max-width:950px) {body{padding:16px 12px 40px}section{grid-template-columns:1fr}figure+figure{grid-row:1;max-width:390px;width:100%;justify-self:center}aside{margin-left:0;width:100%}label{padding:10px 12px}h1{font-size:21px}}
+@media(max-width:640px){label span{display:none}nav{gap:6px}label{padding:10px 11px}}
+</style>
+<body>
+<header><h1>나루에서 솔항까지 · 월드맵 비교</h1><p>1년 7주 · 은화 500 · 사과 4개 · 이동 1주</p></header>
+<nav aria-label="시안 선택"><input type="radio" id="a" name="view" checked><label for="a">A안<span>지도 탐험</span></label><input type="radio" id="b" name="view"><label for="b">B안<span>항로 계획</span></label><input type="radio" id="original" name="view"><label for="original">기존안<span>시장과 지도</span></label><input type="radio" id="all" name="view"><label for="all">모두 보기</label><aside>그림을 누르면 원본 크기로 열립니다.</aside></nav>
+<main>
+<section class="a" aria-label="지도 탐험"><figure><figcaption><strong>A안 · 지도 탐험</strong>　PC 1280 × 800</figcaption><a href="a-pc.png"><img src="a-pc.png" alt="지도 탐험 PC 시안" width="1280" height="800"></a></figure><figure><figcaption><strong>A안 · 지도 탐험</strong>　모바일 390 × 844</figcaption><a href="a-mobile.png"><img src="a-mobile.png" alt="지도 탐험 모바일 시안" width="390" height="844"></a></figure></section>
+<section class="b" aria-label="항로 계획"><figure><figcaption><strong>B안 · 항로 계획</strong>　PC 1280 × 800</figcaption><a href="b-pc.png"><img src="b-pc.png" alt="항로 계획 PC 시안" width="1280" height="800"></a></figure><figure><figcaption><strong>B안 · 항로 계획</strong>　모바일 390 × 844</figcaption><a href="b-mobile.png"><img src="b-mobile.png" alt="항로 계획 모바일 시안" width="390" height="844"></a></figure></section>
+<section class="original" aria-label="시장과 지도"><figure><figcaption><strong>기존안 · 시장과 지도</strong>　PC 1280 × 800</figcaption><a href="original-pc.png"><img src="original-pc.png" alt="시장과 지도 PC 시안" width="1280" height="800"></a></figure><figure><figcaption><strong>기존안 · 시장과 지도</strong>　모바일 390 × 844</figcaption><a href="original-mobile.png"><img src="original-mobile.png" alt="시장과 지도 모바일 시안" width="390" height="844"></a></figure></section>
+</main>
+<footer>기존안은 12월 14일 장날 시안입니다. A·B는 Antigravity의 비교 시안입니다. 화면 속 지명과 가격은 예시이며 게임 조작은 지원하지 않습니다.</footer>
+</body>
+</html>

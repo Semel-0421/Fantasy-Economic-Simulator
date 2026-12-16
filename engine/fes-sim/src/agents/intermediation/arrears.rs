@@ -3,6 +3,7 @@ use super::hiring::{pay_from_unit, payroll_employer, Conversion};
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
+use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
@@ -139,6 +140,7 @@ pub(crate) fn collect_operating_arrears(
     if world.try_get::<ContractTable>().is_none() {
         return;
     }
+    let mark = world.probe().timer();
     let table = world.get_mut::<ContractTable>();
     let mut debts = std::mem::take(&mut table.intermediation.debts);
     let mut order: Vec<_> = debts
@@ -149,13 +151,23 @@ pub(crate) fn collect_operating_arrears(
         })
         .collect();
     order.sort_by_key(|(debt, _)| debt.accrual_turn);
+    world.probe().stop("operating_arrears/order", mark);
+    world
+        .probe()
+        .count(Counter::OperatingArrearsDebts, order.len() as u64);
     for (debt, kind) in order {
         let first = world.journal.records().len();
+        let mark = world.probe().timer();
         debt.outstanding -= pay_from_unit(world, nodes, Some(conversion), debt, kind);
+        world.probe().stop("operating_arrears/pay", mark);
+        let mark = world.probe().timer();
         super::tax::defer_tax_fx_fee(world, first);
+        world.probe().stop("operating_arrears/defer_fx_fee", mark);
     }
+    let mark = world.probe().timer();
     debts.retain(|debt| debt.outstanding > 0);
     world.get_mut::<ContractTable>().intermediation.debts = debts;
+    world.probe().stop("operating_arrears/retain", mark);
 }
 
 /// Clear the residue after final employer liquidation has paid each priority rank.

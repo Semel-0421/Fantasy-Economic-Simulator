@@ -175,7 +175,8 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
     let node = agents.node[a];
     let vehicle = agents.vehicle[a];
     let holder = MERCHANT_HOLDER_BASE + merchant;
-    let cargo = ctx.world.get::<CargoTable>().collect(holder);
+    let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
+    let cargo = cargo.collect(holder);
     if cargo.is_empty() && vehicle == VEHICLE_PACK {
         return false;
     }
@@ -187,7 +188,8 @@ fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
         return true;
     }
     let owner = Account::Merchant(merchant);
-    for (good, quantity) in ctx.world.get::<CargoTable>().collect_owned(holder) {
+    let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
+    for (good, quantity) in cargo.collect_owned(holder) {
         list_cargo(ctx, a, good, quantity);
     }
     let nodes = ctx.services.get::<NodeTable>();
@@ -227,7 +229,12 @@ fn list_cargo(ctx: &mut SimContext, a: usize, good: i32, quantity: i32) {
         .flatten();
     let turn = ctx.turn();
     let same_currency = nodes.continent[sale_node] == home_currency;
-    while let Some(lot) = ctx.world.get::<CargoTable>().first_lot(holder, good) {
+    while let Some(lot) = ctx
+        .world
+        .get::<CargoTable>()
+        .probed(ctx.world.probe())
+        .first_lot(holder, good)
+    {
         let mut units = lot
             .units
             .min(ctx.world.get::<MarketStore>().consign_room(cell));

@@ -397,7 +397,10 @@ fn preflight(
     if order.source_holder == merchant_holder(order.row)
         || holder_node(world, order.source_holder) != Some(source)
         || require_title
-            && cargo.available_title(order.source_holder, order.good, owner) < order.units
+            && cargo
+                .probed(world.probe())
+                .available_title(order.source_holder, order.good, owner)
+                < order.units
     {
         return Err(invalid(
             "shipper does not have the available stock at the source",
@@ -600,6 +603,7 @@ fn aggregate_load_room_with_inputs(
     let cargo = world.get::<CargoTable>();
     let holder = merchant_holder(order.row);
     let own_weight: i64 = cargo
+        .probed(world.probe())
         .collect_owned(holder)
         .into_iter()
         .map(|(good, units)| i64::from(markets.good_weight[good as usize]) * i64::from(units))
@@ -623,7 +627,9 @@ fn aggregate_load_room_with_inputs(
         reserved,
         own_weight,
         pending,
-        cargo.quantity_room(holder, order.good),
+        cargo
+            .probed(world.probe())
+            .quantity_room(holder, order.good),
         unit,
     )
 }
@@ -763,9 +769,13 @@ pub(super) fn detailed_load_room_with_inputs(
         let holder = merchant_holder(row);
         let traits = MerchantTraitTable::new(&ctx.services.database.config);
         (
-            cargo.load_of(holder, &markets.good_weight, &markets.good_size),
+            cargo.probed(ctx.world.probe()).load_of(
+                holder,
+                &markets.good_weight,
+                &markets.good_size,
+            ),
             capacity_with_traits(ctx, row, &traits),
-            cargo.quantity_room(holder, good),
+            cargo.probed(ctx.world.probe()).quantity_room(holder, good),
         )
     };
     let unit = (
@@ -822,6 +832,7 @@ pub fn load_own_detailed(
         || holder_node(world, source_holder) != Some(source)
         || world
             .get::<CargoTable>()
+            .probed(world.probe())
             .available_title(source_holder, good, owner)
             < units
     {

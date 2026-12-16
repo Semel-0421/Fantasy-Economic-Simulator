@@ -19,7 +19,8 @@ pub(super) struct OpeningCheckpoint {
 }
 
 impl OpeningCheckpoint {
-    pub(super) fn capture(ctx: &SimContext) -> Self {
+    /// `site` counts the capture by call site.
+    pub(super) fn capture(ctx: &SimContext, site: Counter) -> Self {
         let mark = ctx.world.probe().timer();
         let checkpoint = Self {
             sections: ctx.world.sections(),
@@ -37,6 +38,7 @@ impl OpeningCheckpoint {
         let probe = ctx.world.probe();
         probe.stop("open_quarter/checkpoint_capture", mark);
         probe.count(Counter::CheckpointCapture, 1);
+        probe.count(site, 1);
         probe.count(Counter::CheckpointBytes, checkpoint.bytes());
         checkpoint
     }
@@ -46,9 +48,11 @@ impl OpeningCheckpoint {
         (sections + self.stats.bytes.len()) as u64
     }
 
-    pub(super) fn restore(&self, ctx: &mut SimContext) -> Result<(), SimError> {
+    /// `site` counts the restore by call site.
+    pub(super) fn restore(&self, ctx: &mut SimContext, site: Counter) -> Result<(), SimError> {
         let mark = ctx.world.probe().timer();
         ctx.world.probe().count(Counter::CheckpointRestore, 1);
+        ctx.world.probe().count(site, 1);
         ctx.world.load_sections(&self.sections)?;
         crate::stats::load_section(
             &mut ctx.world,

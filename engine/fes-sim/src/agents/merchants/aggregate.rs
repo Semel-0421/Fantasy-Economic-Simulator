@@ -16,6 +16,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::{NodeTable, NodeTolls, RouteTable};
 use fes_core::{Fx, SimDetail};
@@ -145,6 +146,19 @@ fn reserved_rows(ctx: &SimContext) -> std::collections::BTreeSet<i32> {
     reserved.extend(company.aggregate);
     reserved.extend(company.detailed.into_keys().map(|row| row as i32));
     reserved
+}
+
+/// Probe: the aggregate nodes with pooled capacity, which the flow job enters.
+pub(super) fn probe_flow_nodes(ctx: &SimContext, pool: &Pool) {
+    ctx.world
+        .probe()
+        .count_with(Counter::AggregateFlowNodes, || {
+            let detail = &ctx.services.get::<LodState>().detail;
+            let aggregate = |n: usize| detail[n] != SimDetail::Detailed as u8;
+            (0..detail.len())
+                .filter(|&n| aggregate(n) && pool.capacity[n] > 0)
+                .count() as u64
+        });
 }
 
 /// C# `RunAggregate` after `PoolIdleGroups`: the flow job, with the international reserves.

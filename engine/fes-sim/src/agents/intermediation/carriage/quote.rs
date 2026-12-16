@@ -65,6 +65,9 @@ impl CarriageMode {
         {
             Self::Detailed
         } else {
+            ctx.world
+                .probe()
+                .count(crate::probe::Counter::AggregateCarriageMode, 1);
             Self::Aggregate
         }
     }

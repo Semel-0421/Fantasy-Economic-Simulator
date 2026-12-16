@@ -208,6 +208,7 @@ pub(crate) fn dispatch_facility_direct(
         || ctx
             .world
             .get::<CargoTable>()
+            .probed(ctx.world.probe())
             .available_title(source_holder, good, owner)
             < units
     {

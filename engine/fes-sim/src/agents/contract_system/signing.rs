@@ -95,27 +95,34 @@ impl Signer<'_> {
         if let Some(plan) = self.plans.get(&key) {
             return *plan;
         }
-        let plan = self.plan_pair(route);
+        let probe = self.ctx.world.probe();
+        let plan = probe.time("contracts/gap_pair_plan", || self.plan_pair(route));
         self.plans.insert(key, plan);
         plan
     }
 
     pub(super) fn plan_pair(&self, route: ContractRoute) -> Option<PairPlan> {
+        let probe = self.ctx.world.probe();
         let traded = self.markets().cell_good[route.from_cell as usize];
-        let seller = self.seller_at(route.from_node, traded);
-        if seller == i32::MIN {
-            return None;
-        }
-        let pick = self.turn / WEEKS_PER_YEAR + route.from_cell;
-        let buyer = self.buyer_at(route.to_node, pick, seller);
-        if buyer == i32::MIN
-            || buyer == seller
-            || !self.may_carry(seller, traded, route.to_node)
-            || !self.may_carry(buyer, traded, route.to_node)
-        {
-            return None;
-        }
-        let base = self.agree_terms(route, buyer, seller)?;
+        let parties = || {
+            let seller = self.seller_at(route.from_node, traded);
+            if seller == i32::MIN {
+                return None;
+            }
+            let pick = self.turn / WEEKS_PER_YEAR + route.from_cell;
+            let buyer = self.buyer_at(route.to_node, pick, seller);
+            if buyer == i32::MIN
+                || buyer == seller
+                || !self.may_carry(seller, traded, route.to_node)
+                || !self.may_carry(buyer, traded, route.to_node)
+            {
+                return None;
+            }
+            Some((seller, buyer))
+        };
+        let (seller, buyer) = probe.time("contracts/pair_parties", parties)?;
+        let terms = || self.agree_terms(route, buyer, seller);
+        let base = probe.time("contracts/agree_terms", terms)?;
         let lane = Lane {
             origin: route.from_node,
             destination: route.to_node,
@@ -123,6 +130,7 @@ impl Signer<'_> {
             units: base.quantity,
             unit_value: base.unit,
         };
+        let mark = probe.timer();
         let sides = [
             (
                 DeliveryTerm::SupplierCarries,
@@ -133,6 +141,7 @@ impl Signer<'_> {
                 self.side(buyer, lane, base.term),
             ),
         ];
+        probe.stop("contracts/carriage_sides", mark);
         let q = i64::from(base.quantity);
         let unit_cost = sides
             .iter()

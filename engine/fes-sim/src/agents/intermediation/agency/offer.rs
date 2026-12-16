@@ -248,11 +248,8 @@ impl<'a> Negotiation<'a> {
         }
         let owner_currency = lot_owner_currency(&ctx.world, nodes, load.consignor)?;
         let agent_currency = lot_owner_currency(&ctx.world, nodes, agent)?;
-        let available = ctx.world.get::<CargoTable>().available_title(
-            load.source_holder,
-            load.good,
-            load.consignor,
-        );
+        let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
+        let available = cargo.available_title(load.source_holder, load.good, load.consignor);
         if available < load.units {
             return None;
         }
@@ -588,11 +585,10 @@ impl<'a> Negotiation<'a> {
         let world = &self.ctx.world;
         let origin_currency = node_currency(self.ctx.services.get(), self.load.origin);
         let fx = world.get::<CurrencyState>();
-        let lots = world.get::<CargoTable>().available_title_lots(
-            self.load.source_holder,
-            self.load.good,
-            self.load.consignor,
-        );
+        let lots = world
+            .get::<CargoTable>()
+            .probed(world.probe())
+            .available_title_lots(self.load.source_holder, self.load.good, self.load.consignor);
         let mut total = 0i128;
         for lot in lots {
             let held = units.min(lot.units);

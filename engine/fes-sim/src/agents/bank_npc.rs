@@ -196,7 +196,8 @@ impl Bank<'_> {
             .lot_of(a as i32)
             .filter(|lot| lot.source < 0)
             .map(|lot| (board.requests()[lot.request].good, lot.units));
-        let cargo = self.world.get::<CargoTable>().collect_owned(holder);
+        let cargo = self.world.get::<CargoTable>().probed(self.world.probe());
+        let cargo = cargo.collect_owned(holder);
         let mut carried: i64 = cargo.iter().map(|&(_, qty)| i64::from(qty)).sum();
         let opening = self.world.get::<NpcLoanTable>().balance[l];
         let seller_group = (agents.group[a] >= 0).then_some(agents.group[a]);

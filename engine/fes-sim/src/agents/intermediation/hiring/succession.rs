@@ -26,6 +26,7 @@ use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
+use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimContext, SimError};
@@ -571,10 +572,10 @@ fn try_closing(
     {
         return Ok(false);
     }
-    let checkpoint = OpeningCheckpoint::capture(ctx);
+    let checkpoint = OpeningCheckpoint::capture(ctx, Counter::CaptureClosing);
     let result = act(ctx);
     if !matches!(result, Ok(true)) {
-        checkpoint.restore(ctx)?;
+        checkpoint.restore(ctx, Counter::RestoreClosing)?;
     }
     result
 }

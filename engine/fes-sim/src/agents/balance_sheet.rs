@@ -34,6 +34,7 @@ pub fn cargo_value(world: &WorldState, r: Refs, holder: i32, node: i32) -> i64 {
     let markets = world.get::<MarketStore>();
     world
         .get::<CargoTable>()
+        .probed(world.probe())
         .collect_owned(holder)
         .iter()
         .filter_map(|&(good, quantity)| {
@@ -92,7 +93,8 @@ pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
             continent,
         );
     }
-    for holder in world.get::<CargoTable>().collect_holders() {
+    let cargo = world.get::<CargoTable>().probed(world.probe());
+    for holder in cargo.collect_holders() {
         let Some(guild) = guild_hall_of(holder) else {
             continue;
         };

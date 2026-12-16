@@ -205,20 +205,26 @@ impl Reprice {
     pub fn run(&self, s: &Scratch<'_>, b: &mut Books) {
         let count = b.markets.market_count();
         let mut shorts = Vec::new();
+        let mark = b.fx.world.probe().timer();
         for market in 0..count {
             if self.due(s, market) {
                 self.serve_own(s, market, b, &mut shorts);
             }
         }
+        b.fx.world.probe().stop("pricing/serve_own", mark);
+        let mark = b.fx.world.probe().timer();
         for short in &shorts {
             self.buy_up_chain(s, short, b);
         }
+        b.fx.world.probe().stop("pricing/buy_up_chain", mark);
+        let mark = b.fx.world.probe().timer();
         let mut supply = b.fx.supply_budget();
         for market in 0..count {
             if self.due(s, market) {
                 self.step_market(s, market, b, &mut supply);
             }
         }
+        b.fx.world.probe().stop("pricing/step_market", mark);
     }
 
     /// Pass one: the market's households consume (or take what is pending) and are served from the

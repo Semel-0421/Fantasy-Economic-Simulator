@@ -51,9 +51,24 @@ counters! {
     CheckpointCapture => "open_quarter.checkpoint_captures",
     CheckpointBytes => "open_quarter.checkpoint_bytes",
     CheckpointRestore => "open_quarter.checkpoint_restores",
+    CaptureOpenQuarter => "checkpoint.capture.open_quarter",
+    CaptureCompanyExit => "checkpoint.capture.company_exit",
+    CaptureClosing => "checkpoint.capture.succession_closing",
+    RestoreOpeningError => "checkpoint.restore.open_quarter_error",
+    RestoreOpeningDeclined => "checkpoint.restore.open_quarter_declined",
+    RestoreExitFinalRow => "checkpoint.restore.company_exit_final_row",
+    RestoreExitUnpaid => "checkpoint.restore.company_exit_unpaid",
+    RestoreClosing => "checkpoint.restore.succession_closing",
     OpeningApplyRounds => "open_quarter.apply_rounds",
     OpeningRoleCandidates => "open_quarter.role_candidates",
     CarriageProgress => "merchants.carriage_progress_len",
+    OperatingArrearsDebts => "operating_arrears.debts_paid",
+    CargoLookups => "cargo.lookups",
+    CargoLookupRows => "cargo.lookup_table_rows",
+    AggregateCarriageMode => "aggregate.carriage_mode",
+    AggregatePooledRows => "aggregate.pooled_rows",
+    AggregateFlowNodes => "aggregate.flow_job_nodes",
+    AggregateFlowRequests => "aggregate.flow_requests",
     Agents => "size.agents",
     Facilities => "size.facilities",
     Groups => "size.groups",
@@ -156,6 +171,14 @@ impl Probe {
         }
     }
 
+    /// Adds `n()` to the counter; `n` runs only while a turn is probed.
+    pub(crate) fn count_with(&self, counter: Counter, n: impl FnOnce() -> u64) {
+        if self.open.get() {
+            let n = n();
+            self.counters.borrow_mut()[counter as usize] += n;
+        }
+    }
+
     /// The counters of the last probed turn, in declaration order.
     pub(crate) fn counters(&self) -> Vec<(&'static str, u64)> {
         let counters = self.counters.borrow();
@@ -192,6 +215,9 @@ impl Probe {
 
     #[inline(always)]
     pub(crate) fn set(&self, _counter: Counter, _n: u64) {}
+
+    #[inline(always)]
+    pub(crate) fn count_with(&self, _counter: Counter, _n: impl FnOnce() -> u64) {}
 }
 
 impl Probe {

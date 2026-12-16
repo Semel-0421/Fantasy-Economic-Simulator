@@ -1,6 +1,7 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
 use crate::economy::markets::InventoryBasis;
+use crate::probe::{Counter, Probe};
 use crate::stats::Account;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -441,6 +442,14 @@ impl CargoCapacity {
 impl CargoTable {
     pub fn count(&self) -> usize {
         self.holder.len()
+    }
+
+    /// Counts one lookup made by the caller and the rows a full scan of the table visits.
+    #[inline(always)]
+    pub(crate) fn probed(&self, probe: &Probe) -> &Self {
+        probe.count(Counter::CargoLookups, 1);
+        probe.count(Counter::CargoLookupRows, self.count() as u64);
+        self
     }
 
     fn find(&self, holder: i32, good: i32) -> Option<usize> {

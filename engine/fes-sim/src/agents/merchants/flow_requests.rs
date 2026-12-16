@@ -73,6 +73,8 @@ impl Fill<'_> {
             let aggregate = self.ctx.services.get::<LodState>().detail[q.node as usize]
                 != SimDetail::Detailed as u8;
             if !q.closed && q.open > 0 && self.ctx.turn() < q.deadline && aggregate {
+                let probe = self.ctx.world.probe();
+                probe.count(crate::probe::Counter::AggregateFlowRequests, 1);
                 self.fill(r, &q);
             }
         }

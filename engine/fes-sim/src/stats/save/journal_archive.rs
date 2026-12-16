@@ -224,6 +224,7 @@ impl JournalArchive {
         let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         let world = &mut ctx.world;
+        let ser = world.probe().timer();
         let mut out = Writer::new(Vec::new());
         world.journal.write(&mut out).expect("writing to Vec");
         world
@@ -244,6 +245,7 @@ impl JournalArchive {
             }
         }
         write_external_inventory_costs(&world.journal, &mut out).expect("writing to Vec");
+        let inv = world.probe().timer();
         let inventory: Vec<_> = crate::stats::inventory::group_inventory(
             world,
             ctx.services.get::<crate::world::NodeTable>(),
@@ -251,6 +253,7 @@ impl JournalArchive {
         .into_iter()
         .map(|((group, currency), totals)| (group, currency, totals))
         .collect();
+        world.probe().stop("quarter_close/archive_inventory", inv);
         inventory.write(&mut out).expect("writing to Vec");
         world
             .journal
@@ -268,16 +271,17 @@ impl JournalArchive {
             .write(&mut out)
             .expect("writing to Vec");
         let tag = write_archive_links(&world.journal, &mut out);
+        world.probe().stop("quarter_close/archive_serialise", ser);
         crate::stats::inventory::close_notes(
             &mut world.inventory_notes,
             turn,
             &inventory,
             &world.journal,
         );
-        world
-            .journal_archive
-            .periods
-            .insert(turn, ArchivedPeriod::compress(&out.into_inner(), tag));
+        let zip = world.probe().timer();
+        let period = ArchivedPeriod::compress(&out.into_inner(), tag);
+        world.probe().stop("quarter_close/archive_compress", zip);
+        world.journal_archive.periods.insert(turn, period);
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
         } else {

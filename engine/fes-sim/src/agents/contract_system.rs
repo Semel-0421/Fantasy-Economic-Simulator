@@ -368,16 +368,21 @@ impl Signer<'_> {
 
     /// C# `Sign`: the widest net gap in the nation not yet under contract (R-44).
     fn sign(&mut self, nation: i32) -> bool {
-        let Some(route) = self.widest_gap(nation) else {
+        let mark = self.ctx.world.probe().timer();
+        let route = self.widest_gap(nation);
+        self.ctx.world.probe().stop("contracts/gap_scan", mark);
+        let Some(route) = route else {
             return false;
         };
         // Re-plan at signing: an earlier signing this year may have spent the buyer's cash.
-        let Some(plan) = self.plan_pair(route) else {
+        let probe = self.ctx.world.probe();
+        let Some(plan) = probe.time("contracts/replan", || self.plan_pair(route)) else {
             self.sys
                 .refused
                 .insert(refuse_key(route.from_cell, route.to_cell));
             return true;
         };
+        let mark = self.ctx.world.probe().timer();
         let (seller, buyer, t) = (plan.seller, plan.buyer, plan.terms);
         let currency = node_currency(self.nodes(), route.to_node);
         let deposit = SupplyPayment::new(self.ctx, account(buyer), account(seller), currency).pay(
@@ -410,6 +415,8 @@ impl Signer<'_> {
             DeliveryTerm::BuyerCarries => buyer,
         }));
         terms.linked_shipment = plan.booked;
+        self.ctx.world.probe().stop("contracts/sign", mark);
+        let mark = self.ctx.world.probe().timer();
         let rebuild = || carriage_plan::CompanyCalendar::rebuild(self.ctx, self.turn + 1);
         let probe = self.ctx.world.probe();
         self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
@@ -421,6 +428,10 @@ impl Signer<'_> {
             quantity: t.quantity,
             unit_price: t.unit,
         });
+        self.ctx
+            .world
+            .probe()
+            .stop("contracts/signing_bookkeeping", mark);
         true
     }
 

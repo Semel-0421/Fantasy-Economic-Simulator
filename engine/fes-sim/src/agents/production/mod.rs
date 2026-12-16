@@ -151,7 +151,8 @@ fn warehouse_capacity(config: &fes_data::SimulationConfig) -> CargoCapacity {
 
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext) -> Week {
-    let (p, lines) = (job_params(ctx), lines_of(ctx));
+    let p = job_params(ctx);
+    let lines = ctx.world.probe().time("production/lines", || lines_of(ctx));
     let w = &mut ctx.world;
     let mut markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
     let mut produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
@@ -186,6 +187,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
             db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
         })
         .collect();
+    let mark = w.probe().timer();
     ProductionJob {
         p,
         lines: &lines,
@@ -242,6 +244,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
             );
         },
     );
+    w.probe().stop("production/job", mark);
     w.production_evidence.current = production;
     *w.get_mut::<MarketStore>() = markets;
     w.get_mut::<DemandForecast>().produced = produced;
@@ -300,8 +303,9 @@ impl System for ProductionSystem {
         let mut group_dividend = vec![0i64; ctx.world.get::<GroupTable>().count()];
         ensure_rows(&mut ctx.world);
 
-        open_subsidies(ctx);
+        ctx.timed("production/open_subsidies", open_subsidies);
         let week = run_production(ctx);
+        let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
         let nodes = ctx.services.get::<NodeTable>();
@@ -321,15 +325,22 @@ impl System for ProductionSystem {
             refunds: &mut refunds,
         }
         .run(&mut ctx.world);
+        ctx.world.probe().stop("production/upkeep", mark);
+        let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         settle::announce_refunds(&mut ctx.events, turn, refunds);
         pay_holders(&mut ctx.world, nodes, banks, &db, &before);
         pass_on_dividends(&mut ctx.world, nodes, banks, &db, &group_dividend);
+        ctx.world.probe().stop("production/dividends", mark);
 
+        let mark = ctx.world.probe().timer();
         for f in bankrupt {
             go_bankrupt(ctx, f);
         }
         expire_warehouse_claims(ctx);
+        ctx.world
+            .probe()
+            .stop("production/bankruptcy_and_claims", mark);
         Ok(())
     }
 }

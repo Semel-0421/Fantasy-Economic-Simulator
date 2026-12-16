@@ -39,19 +39,21 @@ impl System for FacilityRemoteSale {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let planned = if (0..WEEKS_PER_QUARTER).contains(&ctx.turn()) {
-            sell_planned_loads(ctx)?
+            ctx.timed("facility_remote_sale/planned_loads", sell_planned_loads)?
         } else {
             BTreeSet::new()
         };
         if !quarter_opening(ctx) {
             return Ok(());
         }
-        let lots = stock(ctx);
+        let lots = ctx.timed("facility_remote_sale/stock", |ctx| stock(ctx));
         if lots.is_empty() {
             return Ok(());
         }
         let mut retail = FacilityRetailQuotes::default();
-        let mut inputs = quotes::QuoteInputs::new(ctx);
+        let mut inputs = ctx.timed("facility_remote_sale/inputs", |ctx| {
+            quotes::QuoteInputs::new(ctx)
+        });
         for lot in lots {
             if planned.contains(&(lot.facility, lot.good)) {
                 continue;
@@ -224,10 +226,13 @@ impl FacilityLot {
         retail: &FacilityRetailQuotes,
         inputs: &mut quotes::QuoteInputs,
     ) -> Result<bool, SimError> {
-        let choice = self.with_staged(ctx, self.fill, |ctx| {
-            quotes::best_sale(ctx, self, retail, Some(inputs))
+        let choice = ctx.timed("facility_remote_sale/best_sale", |ctx| {
+            self.with_staged(ctx, self.fill, |ctx| {
+                quotes::best_sale(ctx, self, retail, Some(inputs))
+            })
         });
-        self.sell_choice(ctx, choice, inputs)
+        let sell = |ctx: &mut SimContext| self.sell_choice(ctx, choice, inputs);
+        ctx.timed("facility_remote_sale/sell", sell)
     }
 
     fn sell_choice(

@@ -60,7 +60,8 @@ impl System for PricingSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        crate::agents::intermediation::agency::observe_week(ctx);
+        let observe = crate::agents::intermediation::agency::observe_week;
+        ctx.timed("pricing/observe_week", observe);
         let mut markets = std::mem::replace(
             ctx.world.get_mut::<MarketStore>(),
             MarketStore::new(0, 0, 0),
@@ -75,6 +76,7 @@ impl System for PricingSystem {
 
         cash.before_harvest.clone_from(&cash.home_grown);
         let mut production = std::mem::take(&mut ctx.world.production_evidence.current);
+        let mark = ctx.world.probe().timer();
         grow_at_home(
             &ctx.services.database,
             ctx.services.get::<NodeTable>(),
@@ -84,6 +86,7 @@ impl System for PricingSystem {
             &ctx.world.get::<CurrencyState>().exchange_rate,
             &mut production,
         );
+        ctx.world.probe().stop("pricing/grow_at_home", mark);
         ctx.world.production_evidence.current = production;
         let mut reservations = run(
             ctx,
@@ -94,15 +97,19 @@ impl System for PricingSystem {
             &mut self.curve,
         );
 
+        let mark = ctx.world.probe().timer();
         close_spoilage(ctx, &markets, &mut cash);
+        ctx.world.probe().stop("pricing/close_spoilage", mark);
         let households = ctx.world.get_mut::<HouseholdState>();
         households.necessity_wanted = wanted;
         households.necessity_met = met;
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
         // Titled inventory and its reserved consideration become final in the same system.
+        let mark = ctx.world.probe().timer();
         crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
         reservations.finish(&mut ctx.world);
+        ctx.world.probe().stop("pricing/settle_spending", mark);
         Ok(())
     }
 }
@@ -172,8 +179,10 @@ fn run(
 ) -> MarketReservations {
     let db = &ctx.services.database;
     let turn = ctx.turn();
+    let mark = ctx.world.probe().timer();
     let scratch = scratch(&ctx.services, &ctx.world, turn, cash);
     curve.prepare(&scratch.demand);
+    ctx.world.probe().stop("pricing/scratch", mark);
 
     let mut inline_mask = 0i32;
     for (l, level) in WorldLevel::ALL.iter().enumerate() {
@@ -199,7 +208,9 @@ fn run(
         curve,
     };
     if slow_mask != 0 {
+        let mark = books.fx.world.probe().timer();
         scratch.consume(slow_mask, &mut books);
+        books.fx.world.probe().stop("pricing/consume_slow", mark);
     }
 
     let reprice = Reprice {

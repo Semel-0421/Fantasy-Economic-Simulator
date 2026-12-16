@@ -534,7 +534,11 @@ pub(super) fn best_sale(
 ) -> Option<Choice> {
     let comparison = Comparison::new(ctx, lot, false, retail, inputs)?;
     let mut best = None;
-    comparison.non_direct(&mut best);
+    let probe = ctx.world.probe();
+    probe.time("facility_remote_sale/non_direct", || {
+        comparison.non_direct(&mut best)
+    });
+    let mark = probe.timer();
     for &row in &comparison.rows.automated {
         if lot.group < 0 || payroll_employer(&ctx.world, row) != Some(lot.group) {
             continue;
@@ -550,6 +554,7 @@ pub(super) fn best_sale(
             }
         }
     }
+    probe.stop("facility_remote_sale/direct", mark);
     best
 }
 

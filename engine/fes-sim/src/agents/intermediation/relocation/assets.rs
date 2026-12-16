@@ -162,7 +162,8 @@ fn company_warehouse(facilities: &FacilityTable, facility: usize, group: i32) ->
 /// Check that removing the quoted HQ lots would leave this vehicle empty.
 pub(super) fn removable_from_vehicle(ctx: &SimContext, quotes: &[StockQuote], row: i32) -> bool {
     let holder = merchant_holder(row);
-    let cargo = ctx.world.get::<CargoTable>().collect(holder);
+    let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
+    let cargo = cargo.collect(holder);
     let total: i64 = cargo.iter().map(|&(_, units)| i64::from(units)).sum();
     total
         == quotes
@@ -307,7 +308,12 @@ fn receiving_storage(
             let holder = warehouse_holder(facility as i32);
             storage.insert(
                 holder,
-                Storage::at(cargo, markets, holder, warehouse_capacity),
+                Storage::at(
+                    cargo.probed(ctx.world.probe()),
+                    markets,
+                    holder,
+                    warehouse_capacity,
+                ),
             );
         }
     }
@@ -321,6 +327,7 @@ fn receiving_storage(
         if moving_here || agents.node[row] == node && row_ready_for_relocation(ctx, id) {
             let holder = merchant_holder(id);
             let capacity = capacity_with_traits(ctx, id, &traits);
+            let cargo = cargo.probed(ctx.world.probe());
             storage.insert(holder, Storage::at(cargo, markets, holder, capacity));
         }
     }
@@ -368,7 +375,9 @@ fn release_plan<'a>(
     let mut plan = Vec::new();
     for (index, mut units) in units_by_item {
         let stock = movement.manifest[index as usize].stock.as_ref()?;
-        if units <= 0 || units > cargo.available_title(stock.locked_holder, stock.good, stock.owner)
+        let probed = || cargo.probed(ctx.world.probe());
+        if units <= 0
+            || units > probed().available_title(stock.locked_holder, stock.good, stock.owner)
         {
             return None;
         }

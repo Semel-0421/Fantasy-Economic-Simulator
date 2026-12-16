@@ -31,7 +31,8 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     if p.is_travelling() || p.node != q.node || turn >= q.deadline {
         return;
     }
-    let have = world.get::<CargoTable>().quantity_of(PLAYER_CART, q.good);
+    let cargo = world.get::<CargoTable>().probed(world.probe());
+    let have = cargo.quantity_of(PLAYER_CART, q.good);
     if i64::from(have) < lot.units {
         return;
     }

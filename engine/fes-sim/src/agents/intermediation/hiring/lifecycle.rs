@@ -241,7 +241,7 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
     // without failed candidates whose old annual windows were closed.
     let checkpoint =
         (!plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty())
-            .then(|| OpeningCheckpoint::capture(ctx));
+            .then(|| OpeningCheckpoint::capture(ctx, Counter::CaptureOpenQuarter));
     let forced_releases = loop {
         ctx.world.probe().count(Counter::OpeningApplyRounds, 1);
         let apply = |ctx: &mut SimContext| apply_opening(ctx, &forced, &mandatory, &plan);
@@ -250,7 +250,7 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
             Ok(result) => result,
             Err(error) => {
                 if let Some(checkpoint) = &checkpoint {
-                    checkpoint.restore(ctx)?;
+                    checkpoint.restore(ctx, Counter::RestoreOpeningError)?;
                 }
                 return Err(error);
             }
@@ -261,7 +261,7 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         checkpoint
             .as_ref()
             .expect("group-changing hires have an opening checkpoint")
-            .restore(ctx)?;
+            .restore(ctx, Counter::RestoreOpeningDeclined)?;
         plan.hires
             .retain(|hire| !declined.hires.contains(&hire.row));
         plan.roles
@@ -312,16 +312,22 @@ fn apply_opening(
     mandatory: &BTreeSet<i32>,
     plan: &OpeningRequests,
 ) -> Result<(usize, DeclinedOpening), SimError> {
-    let prepared = prepare_hires(ctx, &plan.hires)?;
-    let ordinary = ordinary_exits(ctx, plan);
+    let prepared = ctx.timed("open_quarter/prepare_hires", |ctx| {
+        prepare_hires(ctx, &plan.hires)
+    })?;
+    let ordinary = ctx.timed("open_quarter/ordinary_exits", |ctx| {
+        ordinary_exits(ctx, plan)
+    });
     let occupied = mandatory
         .iter()
         .copied()
         .chain(ordinary.iter().map(|&(_, row, _, _)| row))
         .chain(prepared.eligible.iter().map(|&(_, row)| row))
         .collect();
+    let mark = ctx.world.probe().timer();
     let roles = succession::plan_roles(ctx, &plan.roles, &occupied, true);
     let declined_roles = succession::close_entrant_annual_windows(ctx, &roles);
+    ctx.world.probe().stop("open_quarter/entrant_roles", mark);
     if !declined_roles.is_empty() {
         return Ok((
             0,
@@ -332,10 +338,15 @@ fn apply_opening(
         ));
     }
 
-    let forced_releases = apply_exits(ctx, forced, mandatory, ordinary, &prepared)?;
-    succession::settle_continuing_companies(ctx);
+    let forced_releases = ctx.timed("open_quarter/apply_exits", |ctx| {
+        apply_exits(ctx, forced, mandatory, ordinary, &prepared)
+    })?;
+    let settle = succession::settle_continuing_companies;
+    ctx.timed("open_quarter/settle_continuing_companies", settle);
 
-    let completed = complete_hires(ctx, &plan.hires, &prepared)?;
+    let completed = ctx.timed("open_quarter/complete_hires", |ctx| {
+        complete_hires(ctx, &plan.hires, &prepared)
+    })?;
     let declined: BTreeSet<_> = prepared
         .eligible
         .iter()
@@ -350,6 +361,7 @@ fn apply_opening(
             },
         ));
     }
+    let mark = ctx.world.probe().timer();
     let mut continuing_candidates = Vec::new();
     if ctx.turn() > 0 {
         let supplied: BTreeSet<_> = plan
@@ -371,9 +383,14 @@ fn apply_opening(
         &occupied,
         false,
     );
+    ctx.world
+        .probe()
+        .stop("open_quarter/continuing_roles", mark);
+    let mark = ctx.world.probe().timer();
     succession::apply_roles(ctx, roles)?;
     succession::apply_roles(ctx, continuing)?;
-    update_facility_tax_regimes(ctx);
+    ctx.world.probe().stop("open_quarter/apply_roles", mark);
+    ctx.timed("open_quarter/tax_regimes", update_facility_tax_regimes);
     Ok((forced_releases, DeclinedOpening::default()))
 }
 
@@ -872,7 +889,8 @@ fn release(
     let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
         .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
     let final_row = succession::last_specialist_row(ctx, employer, row);
-    let pre_receiver = (!forced && receiver.is_none()).then(|| OpeningCheckpoint::capture(ctx));
+    let pre_receiver = (!forced && receiver.is_none())
+        .then(|| OpeningCheckpoint::capture(ctx, Counter::CaptureCompanyExit));
     let receiver = receiver.unwrap_or_else(|| {
         ctx.world
             .get_mut::<GroupTable>()
@@ -886,7 +904,7 @@ fn release(
         }
         if !forced {
             if let Some(checkpoint) = pre_receiver {
-                checkpoint.restore(ctx)?;
+                checkpoint.restore(ctx, Counter::RestoreExitFinalRow)?;
             }
             save_pending_exit(ctx, row, employer, target, purchase);
             return Ok(false);
@@ -895,7 +913,7 @@ fn release(
     let paid = succession::pay_exit_consideration(ctx, row, employer, receiver)?;
     if !paid && !forced && (purchase || value.book.raw() < 0) {
         if let Some(checkpoint) = pre_receiver {
-            checkpoint.restore(ctx)?;
+            checkpoint.restore(ctx, Counter::RestoreExitUnpaid)?;
         }
         return Ok(false);
     }

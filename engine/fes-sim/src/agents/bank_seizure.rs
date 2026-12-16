@@ -320,7 +320,8 @@ impl Bank<'_> {
                 self.publish_seized(l, CollateralKind::WarehouseCargo, f as i32, value);
             }
         }
-        for holder in self.world.get::<CargoTable>().collect_holders() {
+        let cargo = self.world.get::<CargoTable>().probed(self.world.probe());
+        for holder in cargo.collect_holders() {
             if self.owed(l) <= 0 {
                 break;
             }
@@ -487,7 +488,8 @@ impl Bank<'_> {
             .flatten()
             .map(|lot| (board.requests()[lot.request].good, lot.units));
         let mut total = 0;
-        for (good, quantity) in self.world.get::<CargoTable>().collect_owned(holder) {
+        let cargo = self.world.get::<CargoTable>().probed(self.world.probe());
+        for (good, quantity) in cargo.collect_owned(holder) {
             let reserved = committed
                 .filter(|(pledged, _)| *pledged == good)
                 .map_or(0, |(_, units)| units);

@@ -94,6 +94,10 @@ impl System for MerchantSystem {
         let traits = self.run_detailed(ctx);
         let statics = self.statics.as_ref().expect("statics");
         self.pool.pool_idle_groups(ctx, &traits, statics);
+        let pooled = || self.pool.carriers.iter().map(Vec::len).sum::<usize>() as u64;
+        ctx.world
+            .probe()
+            .count_with(Counter::AggregatePooledRows, pooled);
         let inputs = FlowInputs {
             statics,
             coin_rate: &self.caches.coin_rate,
@@ -101,6 +105,7 @@ impl System for MerchantSystem {
             route_expected_loss: &self.caches.route_expected_loss,
         };
         run_flow(ctx, &mut self.pool, &inputs);
+        super::aggregate::probe_flow_nodes(ctx, &self.pool);
         #[cfg(feature = "testing")]
         if self.live_route_origins.is_empty() {
             self.live_route_origins

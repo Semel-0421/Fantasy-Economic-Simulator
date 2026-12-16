@@ -126,7 +126,8 @@ impl WholesaleBids {
 
     pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
         let capacity = ctx.world.get::<MarketStore>().consign_room(cell);
-        Self::for_capacity(ctx, node, cell, dealer, capacity, 0)
+        let rows = ("wholesale_bids/retail_queue", "wholesale_bids/schedule");
+        Self::for_capacity(ctx, node, cell, dealer, capacity, 0, Some(rows))
     }
 
     pub(crate) fn for_shelf_transfer(
@@ -140,9 +141,10 @@ impl WholesaleBids {
         let capacity = markets.replacement_room(cell, released);
         let commission = super::settlement::market_operator(&ctx.world, markets, node)
             .map_or(0, |_| markets.commission_permille);
-        Self::for_capacity(ctx, node, cell, dealer, capacity, commission)
+        Self::for_capacity(ctx, node, cell, dealer, capacity, commission, None)
     }
 
+    /// `rows` names the probe rows of the retail queue and of the bid schedule.
     fn for_capacity(
         ctx: &SimContext,
         node: i32,
@@ -150,6 +152,7 @@ impl WholesaleBids {
         dealer: i32,
         capacity: i32,
         commission_permille: i32,
+        rows: Option<(&'static str, &'static str)>,
     ) -> Option<Self> {
         let groups = ctx.world.try_get::<GroupTable>()?;
         if groups.blocks_new_business(dealer) {
@@ -161,6 +164,8 @@ impl WholesaleBids {
             return None;
         }
         let turn = ctx.turn();
+        let probe = ctx.world.probe();
+        let mark = probe.timer();
         let RetailProjection {
             queue,
             price: retail,
@@ -168,40 +173,45 @@ impl WholesaleBids {
             next_clearance,
             period,
         } = RetailProjection::at(ctx, node, cell);
+        if let Some((label, _)) = rows {
+            probe.stop(label, mark);
+        }
         if queue.units <= 0 {
             return None;
         }
+        let mark = probe.timer();
         let config = &ctx.services.database.config;
         let good = markets.cell_good[cell] as usize;
         let own_shelf = (0..groups.count())
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
             == Some(dealer as usize);
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
-        Some(
-            WholesaleProjection {
-                funded_sales,
-                queue,
-                retail,
-                intake_price,
-                next_clearance,
-                period,
-                turn,
-                storage_permille: if own_shelf {
-                    0
-                } else {
-                    markets.storage_permille_per_week
-                },
-                commission_permille,
-                decay_permille: config.market_decay_permille
-                    * i32::from(markets.good_raw[good] == 1),
-                decay_cover: i64::from(config.market_decay_cover_weeks),
-                luxury_rate_raw: config.luxury_tax.raw(),
-                initial_rate,
-                rates,
-                capacity: i64::from(capacity),
-            }
-            .schedule(dealer),
-        )
+        let bids = WholesaleProjection {
+            funded_sales,
+            queue,
+            retail,
+            intake_price,
+            next_clearance,
+            period,
+            turn,
+            storage_permille: if own_shelf {
+                0
+            } else {
+                markets.storage_permille_per_week
+            },
+            commission_permille,
+            decay_permille: config.market_decay_permille * i32::from(markets.good_raw[good] == 1),
+            decay_cover: i64::from(config.market_decay_cover_weeks),
+            luxury_rate_raw: config.luxury_tax.raw(),
+            initial_rate,
+            rates,
+            capacity: i64::from(capacity),
+        }
+        .schedule(dealer);
+        if let Some((_, label)) = rows {
+            probe.stop(label, mark);
+        }
+        Some(bids)
     }
 
     pub(crate) fn ready_room(&self) -> i32 {

@@ -147,6 +147,7 @@ fn warehouse_room(ctx: &SimContext, holder: i32, good: i32) -> i32 {
     let goods = ctx.world.get::<MarketStore>();
     let cargo = ctx.world.get::<CargoTable>();
     let load = cargo
+        .probed(ctx.world.probe())
         .collect(holder)
         .into_iter()
         .fold((0, 0), |(weight, size), (id, units)| {
@@ -168,5 +169,5 @@ fn warehouse_room(ctx: &SimContext, holder: i32, good: i32) -> i32 {
             goods.good_weight[good as usize],
             goods.good_size[good as usize],
         )
-        .min(cargo.quantity_room(holder, good))
+        .min(cargo.probed(ctx.world.probe()).quantity_room(holder, good))
 }

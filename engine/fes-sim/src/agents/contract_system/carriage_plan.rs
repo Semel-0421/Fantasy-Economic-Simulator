@@ -336,7 +336,9 @@ fn available_room(ctx: &SimContext, row: i32, good: i32, returned: bool) -> i32 
     let load = if returned {
         (0, 0)
     } else {
-        cargo.load_of(holder, &markets.good_weight, &markets.good_size)
+        cargo
+            .probed(ctx.world.probe())
+            .load_of(holder, &markets.good_weight, &markets.good_size)
     };
     let mut capacity = row_capacity(ctx, row);
     if CarriageMode::for_row(ctx, row).is_some_and(CarriageMode::aggregate) {
@@ -351,7 +353,7 @@ fn available_room(ctx: &SimContext, row: i32, good: i32, returned: bool) -> i32 
         .min(if returned {
             i32::MAX
         } else {
-            cargo.quantity_room(holder, good)
+            cargo.probed(ctx.world.probe()).quantity_room(holder, good)
         })
 }
 

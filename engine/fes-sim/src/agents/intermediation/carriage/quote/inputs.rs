@@ -228,15 +228,19 @@ impl RowCargo {
         let cargo = ctx.world.get::<CargoTable>();
         let markets = ctx.world.get::<MarketStore>();
         let holder = merchant_holder(row);
-        let all = cargo.load_of(holder, &markets.good_weight, &markets.good_size);
+        let probe = ctx.world.probe();
+        let all = cargo
+            .probed(probe)
+            .load_of(holder, &markets.good_weight, &markets.good_size);
         let owned_weight = cargo
+            .probed(probe)
             .collect_owned(holder)
             .into_iter()
             .map(|(good, units)| i64::from(markets.good_weight[good as usize]) * i64::from(units))
             .sum();
         Self {
             dimensions: LoadDimensions { all, owned_weight },
-            units: cargo.collect(holder).into_iter().collect(),
+            units: cargo.probed(probe).collect(holder).into_iter().collect(),
         }
     }
 }

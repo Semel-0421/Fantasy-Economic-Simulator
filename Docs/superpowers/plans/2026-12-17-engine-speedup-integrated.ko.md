@@ -414,7 +414,7 @@ Windows 측정은 클라우드에서 할 수 없다. 로컬 Windows 기계에서
 | 검증 범위 | 전부 확대한다(불변식 보강, 세이브 검사, 구역별 비교 도구, 시드 5~10개의 짝지은 비교, 5년 실행, 플레이어 명령 점검) |
 | 경매 종결 규칙 | 지금 초안을 만든다. 초안: `../specs/2026-12-17-auction-closing-rule-draft.ko.md` |
 | 병렬화 | P0 조사 뒤에 착수를 정한다. 색인은 처음부터 공유 가능한 구조로 만든다 |
-| wasm | 지금 정리하기로 했다. 다만 현재 화면(`web/`)이 wasm 엔진을 웹 워커에서 돌리고, CI의 웹 빌드와 릴리스 작업이 wasm 빌드에 의존한다 〔코드: `web/src/sim/worker.ts`, `.github/actions/web-build/action.yml`, `.github/workflows/release.yml`〕. 네이티브 엔진을 화면에 붙이는 방식을 먼저 정해야 뺄 수 있다. 결정 대기 |
+| wasm | 지금 정리하기로 했다. 다만 현재 화면(`web/`)이 wasm 엔진을 웹 워커에서 돌리고, CI의 웹 빌드와 릴리스 작업이 wasm 빌드에 의존한다 〔코드: `web/src/sim/worker.ts`, `.github/actions/web-build/action.yml`, `.github/workflows/release.yml`〕. 이 영향을 확인한 뒤에도 지금 전부 제거하기로 했다. 계획: `2026-12-17-remove-wasm.ko.md`. 구현은 계획 승인 뒤. 플레이 가능한 화면은 데스크톱 셸 기획이 끝날 때까지 없다 |
 
 ## 12. 확인하지 못한 것
 

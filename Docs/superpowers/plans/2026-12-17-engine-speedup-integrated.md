@@ -414,7 +414,7 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 | Verification scope | Widen all of it (stronger invariants, save checks, per-section comparison tool, paired comparison on 5–10 seeds, 5-year run, player-command checks) |
 | Auction closing rule | Write a draft now. Draft: `../specs/2026-12-17-auction-closing-rule-draft.ko.md` |
 | Parallelization | Decide on starting after the P0 survey. Build indexes in a shareable form from the start |
-| wasm | The decision is to remove it now. However, the current screen (`web/`) runs the wasm engine in a web worker, and the CI web build and the release job depend on the wasm build [code: `web/src/sim/worker.ts`, `.github/actions/web-build/action.yml`, `.github/workflows/release.yml`]. It can be removed only after deciding how the native engine attaches to the screen. Decision pending |
+| wasm | The decision is to remove it now. However, the current screen (`web/`) runs the wasm engine in a web worker, and the CI web build and the release job depend on the wasm build [code: `web/src/sim/worker.ts`, `.github/actions/web-build/action.yml`, `.github/workflows/release.yml`]. After seeing this impact, the decision stays: remove all of it now. Plan: `2026-12-17-remove-wasm.md`. Implementation follows plan approval. There is no playable screen until the desktop shell plan is done |
 
 ## 12. What has not been confirmed
 

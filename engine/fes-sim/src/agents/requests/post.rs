@@ -47,15 +47,25 @@ impl System for RequestSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
-        settle::land_flights(&mut ctx.world, turn);
-        if ctx.player_started() {
-            player::deliver_player_lot(&mut ctx.world, turn);
-        }
-        settle::sweep(&mut ctx.world, &mut ctx.events, turn);
-        let lines = lines_of(ctx);
-        raise_rewards(ctx, &db, &lines);
-        post_requests(ctx, &db, &lines, turn);
-        town::post_towns(ctx, &db, &mut self.curve, turn);
+        ctx.timed("requests/land_flights", |ctx| {
+            settle::land_flights(&mut ctx.world, turn);
+            if ctx.player_started() {
+                player::deliver_player_lot(&mut ctx.world, turn);
+            }
+        });
+        ctx.timed("requests/sweep", |ctx| {
+            settle::sweep(&mut ctx.world, &mut ctx.events, turn)
+        });
+        let lines = ctx.timed("requests/lines", |ctx| lines_of(ctx));
+        ctx.timed("requests/raise_rewards", |ctx| {
+            raise_rewards(ctx, &db, &lines)
+        });
+        ctx.timed("requests/post_requests", |ctx| {
+            post_requests(ctx, &db, &lines, turn)
+        });
+        ctx.timed("requests/post_towns", |ctx| {
+            town::post_towns(ctx, &db, &mut self.curve, turn)
+        });
         Ok(())
     }
 }

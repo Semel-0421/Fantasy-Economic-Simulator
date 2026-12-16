@@ -93,7 +93,9 @@ impl System for MerchantSystem {
         ctx.world.merchant_freight.observe_week(turn);
         let traits = self.run_detailed(ctx);
         let statics = self.statics.as_ref().expect("statics");
+        let mark = ctx.world.probe().timer();
         self.pool.pool_idle_groups(ctx, &traits, statics);
+        ctx.world.probe().stop("merchants/pool_idle_groups", mark);
         let pooled = || self.pool.carriers.iter().map(Vec::len).sum::<usize>() as u64;
         ctx.world
             .probe()
@@ -104,14 +106,16 @@ impl System for MerchantSystem {
             route_cost: &self.caches.route_cost,
             route_expected_loss: &self.caches.route_expected_loss,
         };
+        let mark = ctx.world.probe().timer();
         run_flow(ctx, &mut self.pool, &inputs);
+        ctx.world.probe().stop("merchants/run_flow", mark);
         super::aggregate::probe_flow_nodes(ctx, &self.pool);
         #[cfg(feature = "testing")]
         if self.live_route_origins.is_empty() {
             self.live_route_origins
                 .clone_from(&ctx.services.get::<RouteTable>().from);
         }
-        utilisation::record_week(ctx);
+        ctx.timed("merchants/record_utilisation", utilisation::record_week);
         Ok(())
     }
 
@@ -368,7 +372,7 @@ impl MerchantSystem {
     /// C# `RunDetailed` (after refreshing the tolls), without the aggregate flow. Returns the
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
-        refresh_tolls(ctx);
+        ctx.timed("merchants/refresh_tolls", refresh_tolls);
         if self.statics.is_none() {
             self.statics = Some(Statics::new(ctx));
         }
@@ -381,6 +385,7 @@ impl MerchantSystem {
         ctx.timed("merchants/prepare_routes", |ctx| {
             self.caches.prepare_routes(ctx)
         });
+        let mark = ctx.world.probe().timer();
         self.caches.prepare_coins(ctx);
         self.prepare_scratch(ctx);
         self.scratch.relocating_rows.clear();
@@ -397,14 +402,18 @@ impl MerchantSystem {
                 .keys()
                 .copied(),
         );
+        ctx.world.probe().stop("merchants/prepare_scratch", mark);
         let needs = (&mut self.scratch.household_need, &mut self.curve);
         ctx.timed("merchants/refresh_needs", |ctx| {
             refresh_needs(ctx, needs.0, needs.1)
         });
-        self.caches.refresh_insurers(ctx);
+        ctx.timed("merchants/refresh_insurers", |ctx| {
+            self.caches.refresh_insurers(ctx)
+        });
         ctx.timed("merchants/wholesale_bids", |ctx| {
             self.prepare_wholesale_bids(ctx)
         });
+        let mark = ctx.world.probe().timer();
         let company = crate::agents::contract_system::company_job_bookings(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
         state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
@@ -415,6 +424,7 @@ impl MerchantSystem {
         state.booked_rows.extend(company.detailed);
         state.company_returns = company.returning;
         let rules = job_rules(ctx);
+        ctx.world.probe().stop("merchants/take_job_state", mark);
         {
             let mark = ctx.world.probe().timer();
             let statics = self.statics.as_ref().expect("statics");
@@ -436,9 +446,14 @@ impl MerchantSystem {
         }
         let progress = state.carriage_progress.len() as u64;
         ctx.world.probe().set(Counter::CarriageProgress, progress);
+        let mark = ctx.world.probe().timer();
         let arrivals = std::mem::take(&mut state.supply_arrivals);
         state.restore(&mut ctx.world);
-        crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals);
+        ctx.world.probe().stop("merchants/restore_job_state", mark);
+        ctx.timed("merchants/accept_supply_arrivals", |ctx| {
+            crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
+        });
+        let mark = ctx.world.probe().timer();
         let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
         bankrupt.extend_from_slice(&self.scratch.insolvent);
         bankrupt.sort_unstable();
@@ -447,6 +462,7 @@ impl MerchantSystem {
             go_bankrupt(ctx, a as usize);
         }
         self.record_trip_stats(ctx);
+        ctx.world.probe().stop("merchants/bankruptcies", mark);
     }
 }
 
@@ -577,6 +593,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
     let tolls = ctx.services.get::<NodeTolls>();
     let markets = ctx.world.get::<MarketStore>();
     JobPlaces {
+        probe: ctx.world.probe(),
         detail: &ctx.services.get::<LodState>().detail,
         household_core: nodes.absorbed().then_some(&nodes.core),
         continent: &nodes.continent,

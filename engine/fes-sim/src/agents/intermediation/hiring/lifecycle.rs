@@ -415,7 +415,10 @@ fn apply_exits(
     prepared: &PreparedHires,
 ) -> Result<usize, SimError> {
     let mut actions = Vec::new();
-    let mut forced_releases = release_mandatory(ctx, forced, &mut actions)?;
+    let mut forced_releases = ctx.timed("open_quarter/apply_exits/mandatory", |ctx| {
+        release_mandatory(ctx, forced, &mut actions)
+    })?;
+    let mark = ctx.world.probe().timer();
     actions.extend(
         ordinary
             .into_iter()
@@ -448,12 +451,20 @@ fn apply_exits(
             .map(|&group| (group, -1, ExitAction::Estate)),
     );
     actions.sort_by_key(|&(group, row, _)| (group, row));
+    ctx.world
+        .probe()
+        .stop("open_quarter/apply_exits/collect", mark);
     for (group, _, action) in actions {
-        match action {
+        let mark = ctx.world.probe().timer();
+        let label = match action {
             ExitAction::FacilityReturn => {
                 succession::assess_tax(ctx, group, true, false);
+                "open_quarter/apply_exits/facility_return_tax"
             }
-            ExitAction::Estate => succession::retry_estate(ctx, group)?,
+            ExitAction::Estate => {
+                succession::retry_estate(ctx, group)?;
+                "open_quarter/apply_exits/retry_estate"
+            }
             ExitAction::Release {
                 row,
                 receiver,
@@ -467,8 +478,10 @@ fn apply_exits(
                     let released = release(ctx, row, group, receiver, forced, purchase)?;
                     forced_releases += usize::from(forced && released);
                 }
+                "open_quarter/apply_exits/release"
             }
-        }
+        };
+        ctx.world.probe().stop(label, mark);
     }
     Ok(forced_releases)
 }

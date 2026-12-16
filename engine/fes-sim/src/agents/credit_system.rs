@@ -99,7 +99,7 @@ impl System for CreditSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        super::credit::service_bills(ctx);
+        ctx.timed("credit/service_bills", super::credit::service_bills);
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let mut stats = std::mem::take(ctx.services.get_mut::<CreditStats>());
@@ -115,14 +115,22 @@ impl System for CreditSystem {
             banks: s.get::<NodeBanks>(),
             turn,
         };
-        c.service_bonds();
-        c.keep_facilities_in_cash();
-        c.sell_state_bonds();
-        refresh_room(c.world, c.db, c.nodes, c.banks);
+        c.stage("credit/service_bonds", Credit::service_bonds);
+        c.stage(
+            "credit/keep_facilities_in_cash",
+            Credit::keep_facilities_in_cash,
+        );
+        c.stage("credit/sell_state_bonds", Credit::sell_state_bonds);
+        c.stage("credit/refresh_room", |c| {
+            refresh_room(c.world, c.db, c.nodes, c.banks)
+        });
         offers.turn = -1;
         *ctx.services.get_mut::<BondOffers>() = offers;
         *ctx.services.get_mut::<CreditStats>() = stats;
-        super::credit::finance_consignments(ctx);
+        ctx.timed(
+            "credit/finance_consignments",
+            super::credit::finance_consignments,
+        );
         Ok(())
     }
 
@@ -158,6 +166,12 @@ struct Credit<'a> {
 }
 
 impl Credit<'_> {
+    fn stage(&mut self, label: &'static str, f: impl FnOnce(&mut Self)) {
+        let mark = self.world.probe().timer();
+        f(self);
+        self.world.probe().stop(label, mark);
+    }
+
     /// C# `ServiceBonds`: a default restarts the scan.
     fn service_bonds(&mut self) {
         let nations = self.banks.nation_count(self.nodes) as usize;

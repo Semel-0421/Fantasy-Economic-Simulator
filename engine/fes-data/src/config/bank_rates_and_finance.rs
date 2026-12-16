@@ -10,6 +10,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "bank.international_reserve_permille",
         c.international_bank_reserve_share,
     )?;
+    if !(Fx::ZERO..=Fx::ONE).contains(&c.international_bank_reserve_share) {
+        return Err(bad(
+            "config.csv: bank.international_reserve_permille must be in 0..=1000.",
+        ));
+    }
     c.target_reserve_ratio = r.permille("bank.target_reserve_permille", c.target_reserve_ratio)?;
     c.max_loan_rate_multiplier = r.permille(
         "bank.max_rate_multiplier_permille",

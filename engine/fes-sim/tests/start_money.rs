@@ -1,6 +1,5 @@
-//! Living-start balances are goods plus a redistribution of the existing coins.
+//! Opening issuance and real holders' balances, by currency.
 mod common;
-use fes_core::testing::fixtures_dir;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::investment::output_scale;
 use fes_sim::agents::nobles::collect_tax;
@@ -60,7 +59,7 @@ fn opening_journal(sim: &Simulation) -> Vec<i64> {
 }
 
 #[test]
-fn money_supply_unchanged_by_seeding() {
+fn opening_issues_only_the_existing_actors_balances() {
     let sim = sized(&[]);
     let zero = sized(&[
         "start.facility_cash_weeks,0",
@@ -119,14 +118,21 @@ fn money_supply_unchanged_by_seeding() {
         let player = w.get::<PlayerState>().coins[c];
         let total = common::continent_money(&sim, c);
         println!("continent {c}: facility={facility}, nobles={noble}, merchants={merchant}, groups={group}, floats={float}, households={household}, bank={bank_coins}, player={player}, stock_value={stock}, total={total}");
-        assert_eq!(total, db.config.initial_coin_supply);
+        let residual = db.config.initial_coin_supply
+            - (facility + noble + merchant + group + bank_coins + player);
+        let unissued = db.config.trader_float_share.mul_int(residual);
+        assert_eq!(float, 0);
+        assert_eq!(household, residual - unissued);
         assert_eq!(opening, total);
+        assert_eq!(total, db.config.initial_coin_supply - unissued);
+        let currency = w.get::<CurrencyState>();
+        assert_eq!(currency.coin_supply[c], total);
+        assert_eq!(currency.baseline_coin_supply[c], total);
+        assert_eq!(currency.money_total[c], total);
+        assert_eq!(currency.baseline_money_total[c], total);
+        assert_eq!(bank.distributed_supply[c], total);
         assert_eq!(
-            w.get::<CurrencyState>().coin_supply[c],
-            db.config.initial_coin_supply
-        );
-        assert_eq!(
-            facility + noble + merchant + group + float + household + bank_coins + player,
+            facility + noble + merchant + group + household + bank_coins + player,
             total
         );
         assert!(facility > 0 && noble > 0 && stock > 0);
@@ -135,7 +141,10 @@ fn money_supply_unchanged_by_seeding() {
         assert_eq!(z.get::<GroupTable>().cash, groups.cash);
         assert_eq!(
             residual_money(&zero, c) - residual_money(&sim, c),
-            facility + noble
+            facility + noble + unissued
+                - db.config
+                    .trader_float_share
+                    .mul_int(residual + facility + noble)
         );
     }
 }
@@ -261,14 +270,48 @@ fn stock_is_two_weeks_of_supply() {
 }
 
 #[test]
-fn off_matches_today() {
-    let sim = common::build(&common::sample_config(&["world.sized_start,0"]), 1);
-    let text =
-        std::fs::read_to_string(fixtures_dir().join("runs/Default_Seed1_ThirtyYears/turn0.json"))
-            .unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        sim.world_hash(),
-        json["world_hash"].as_str().unwrap().parse::<u64>().unwrap()
-    );
+fn flat_opening_keeps_each_wallet_and_only_issues_the_named_amounts() {
+    let flat =
+        |share: &str| common::build(&common::sample_config(&["world.sized_start,0", share]), 1);
+    let sim = flat("markets.trader_float_permille,900");
+    let reference = flat("markets.trader_float_permille,0");
+    let w = sim.world();
+    let wallets = |world| {
+        Account::balances(world)
+            .filter(|(owner, _)| !matches!(owner, Account::Households(_) | Account::Float(_)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(wallets(w), wallets(reference.world()));
+    assert!(w.get::<PurseState>().float.iter().all(|&v| v == 0));
+    let nodes = sim.context().services.get::<NodeTable>();
+    let population = &w.get::<HouseholdState>().population;
+    let mut expected = vec![0; nodes.count()];
+    let policy = &sim.context().services.database.config;
+    for c in 0..common::continent_count(&sim) {
+        let reference_coins = reference.world().get::<CurrencyState>().coin_supply[c];
+        let residual = residual_money(&reference, c);
+        let unissued = policy.trader_float_share.mul_int(residual);
+        assert_eq!(
+            w.get::<CurrencyState>().coin_supply[c],
+            reference_coins - unissued
+        );
+        let region: Vec<_> = (0..nodes.count())
+            .filter(|&n| nodes.continent[n] as usize == c && population[n] > 0)
+            .collect();
+        let people = region.iter().map(|&n| population[n]).sum::<i64>();
+        let household_total = residual - unissued;
+        let mut remainder = household_total;
+        for &n in &region {
+            let units = (i128::from(household_total) * i128::from(population[n])
+                / i128::from(people)) as i64;
+            let owner = Account::Households(n as i32).node(w) as usize;
+            expected[owner] += units;
+            remainder -= units;
+        }
+        if let Some(&first) = region.first() {
+            expected[Account::Households(first as i32).node(w) as usize] += remainder;
+        }
+    }
+    assert_eq!(w.get::<HouseholdCash>().cash, expected);
+    common::assert_saved_and_loaded(&sim);
 }

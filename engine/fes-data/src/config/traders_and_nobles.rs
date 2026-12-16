@@ -6,6 +6,12 @@ use crate::DataError;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.trader_float_share = r.permille("markets.trader_float_permille", c.trader_float_share)?;
+    // Retain the CSV key to reproduce the old named balances; these coins are never issued.
+    if !(fes_core::Fx::ZERO..=fes_core::Fx::ONE).contains(&c.trader_float_share) {
+        return Err(bad(
+            "config.csv: markets.trader_float_permille must be in 0..=1000.",
+        ));
+    }
     c.trader_loan_share = r.permille("traders.loan_share_permille", c.trader_loan_share)?;
     c.trader_loan_keep_weeks = r.int("traders.loan_keep_weeks", c.trader_loan_keep_weeks)?;
     c.trader_bank_loan_share =

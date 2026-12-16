@@ -88,6 +88,7 @@ fn runs() -> Vec<Run> {
             saved,
         });
     }
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
     assert_eq!(out.len(), 4);
     out
 }

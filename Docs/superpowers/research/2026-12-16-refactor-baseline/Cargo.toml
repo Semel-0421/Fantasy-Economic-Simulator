@@ -5,6 +5,9 @@ edition = "2021"
 [dependencies]
 fes-data = { path = "../../../../engine/fes-data" }
 fes-sim = { path = "../../../../engine/fes-sim" }
+[features]
+default = ["probe"]
+probe = ["fes-sim/probe"]
 [profile.release]
 opt-level = 3
 lto = true

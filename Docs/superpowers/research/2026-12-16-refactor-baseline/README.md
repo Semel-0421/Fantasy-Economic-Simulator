@@ -66,3 +66,20 @@ for case in fullscale_seed1 s1_seed11; do
 done
 python3 ../2026-12-16-engine-probe-baseline/summary.py ../2026-12-16-engine-probe-baseline/raw/*.csv
 ```
+
+## Equality harness (plan 2026-12-16-engine-exact-speedups, Task 1)
+
+- `--digest PATH` writes `dataset,phase,turn,save_sha256,events,events_sha256` to PATH (`src/digest.rs`): one row after the opening assignment (`opening`, turn -1) and one after every start-up week (`startup`) and play week (`play`), with the SHA-256 of the save bytes, the week's event count and the SHA-256 of the events' `Debug` text in delivery order. One dataset and one pass per run; timing rows still go to standard output.
+- `--invariants` checks `src/invariants.rs` at the same points and fails the run at the first violation with the stage, turn and entity: coins (each continent's money equals its coin supply, as `tests/coin_conservation.rs`); goods (market lots, cargo lots, input-store lots and request lots never negative; market lots add up to the shelf total, cargo lots to their row quantity, input lots to the slot quantity); journal (each new cash and goods posting is positive, between two different accounts, the genesis account only mints, seeds or writes off, and is dated after the last closed quarter and not after the current turn; accruals positive between two accounts); contracts (a closed carriage contract has no shipment and no open replacement, a closed agency holds no shelf custody, supply quantities, escrows and claims non-negative, listed debts outstanding); ownership (each facility and merchant, with its vehicle, has one valid owner; each share row one facility and one holder, no repeats).
+- `compare.py A.csv B.csv` prints the first differing row and field, or `identical N turns` (N counts the opening row); exit 1 on a difference.
+- Reference digests and their conditions: `../2026-12-16-engine-exact-speedups/digests/`.
+
+```bash
+cd Docs/superpowers/research/2026-12-16-refactor-baseline
+export CARGO_TARGET_DIR=/home/user/fes-target-a CARGO_BUILD_JOBS=2
+cargo +1.99.1 build --locked --release --no-default-features
+bin="$CARGO_TARGET_DIR/release/fes-refactor-baseline"
+"$bin" ../../../../data --dataset fullscale --seed 1 --pass normal --invariants --digest fullscale-seed1.csv > /dev/null
+"$bin" ../../../../data --dataset s1 --pass normal --invariants --digest s1-seed11.csv > /dev/null
+python3 compare.py ../2026-12-16-engine-exact-speedups/digests/fullscale-seed1.csv fullscale-seed1.csv
+```

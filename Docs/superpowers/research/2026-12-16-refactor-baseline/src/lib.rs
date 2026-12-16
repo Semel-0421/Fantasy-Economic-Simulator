@@ -13,7 +13,12 @@
 //! otherwise are `init` rows.
 use fes_data::DataSource;
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::{SimError, Simulation, SimulationBuilder};
+use fes_sim::{SimError, SimEventRecord, Simulation, SimulationBuilder};
+
+mod digest;
+mod invariants;
+pub use digest::Digest;
+pub use invariants::Invariants;
 
 pub const HEADER: &str = "dataset,pass,turn,kind,name,ms";
 
@@ -61,12 +66,58 @@ pub fn class(turn: i32) -> &'static str {
     }
 }
 
+/// The point of a run an observer sees.
+#[derive(Clone, Copy, Debug)]
+pub enum Stage {
+    /// After the opening assignment, before the first start-up week.
+    Opening,
+    /// After the start-up week that ran this turn.
+    Startup(i32),
+    /// After the play week that ran this turn.
+    Play(i32),
+}
+
+impl Stage {
+    pub fn phase(self) -> &'static str {
+        match self {
+            Stage::Opening => "opening",
+            Stage::Startup(_) => "startup",
+            Stage::Play(_) => "play",
+        }
+    }
+
+    /// The turn that ran; -1 at the opening.
+    pub fn turn(self) -> i32 {
+        match self {
+            Stage::Opening => -1,
+            Stage::Startup(turn) | Stage::Play(turn) => turn,
+        }
+    }
+}
+
+/// Reads the world after the opening and after every week, outside the timed span.
+pub trait Observer {
+    fn observe(
+        &mut self,
+        stage: Stage,
+        sim: &Simulation,
+        events: &[SimEventRecord],
+    ) -> Result<(), SimError>;
+}
+
+/// The events of the turn that ran last (the opening assignment's before the first turn).
+fn turn_events(sim: &Simulation) -> Vec<SimEventRecord> {
+    let log = sim.context().events.turn_log();
+    log.iter().map(|e| SimEventRecord::of(e.as_ref())).collect()
+}
+
 /// Writes one pass of one run.
 pub struct Profiler<'a> {
     run: &'a Run<'a>,
     pass: Pass,
     clock: Clock,
     out: &'a mut dyn FnMut(&str),
+    observers: Vec<&'a mut dyn Observer>,
 }
 
 impl<'a> Profiler<'a> {
@@ -80,7 +131,30 @@ impl<'a> Profiler<'a> {
             pass,
             clock,
             out,
+            observers: Vec::new(),
         }
+    }
+
+    /// Adds an observer of the opening and of every week.
+    pub fn observe(mut self, observer: &'a mut dyn Observer) -> Self {
+        self.observers.push(observer);
+        self
+    }
+
+    fn notify(
+        &mut self,
+        stage: Stage,
+        sim: &Simulation,
+        events: Option<Vec<SimEventRecord>>,
+    ) -> Result<(), SimError> {
+        if self.observers.is_empty() {
+            return Ok(());
+        }
+        let events = events.unwrap_or_else(|| turn_events(sim));
+        for observer in &mut self.observers {
+            observer.observe(stage, sim, &events)?;
+        }
+        Ok(())
     }
 
     pub fn run(&mut self) -> Result<(), SimError> {
@@ -91,6 +165,7 @@ impl<'a> Profiler<'a> {
         let paused = builder.pause_before_prehistory()?;
         let assigned = since(self.clock);
         let mut lines = self.opening(paused.simulation(), assigned - loaded);
+        self.notify(Stage::Opening, paused.simulation(), None)?;
         let mut weeks = 0;
         let limit = self.run.startup_limit;
         let warmed = paused.warm_up_with(&mut |sim| {
@@ -151,7 +226,7 @@ impl<'a> Profiler<'a> {
 
     /// Runs one week: a start-up week (`advance_week`) or a play week (`step`), or `step_clocked`
     /// in the profile pass.
-    fn week(&self, sim: &mut Simulation, startup: bool) -> Result<Vec<String>, SimError> {
+    fn week(&mut self, sim: &mut Simulation, startup: bool) -> Result<Vec<String>, SimError> {
         let turn = sim.turn();
         let kind = if startup && self.run.scenario.is_none() {
             "init"
@@ -161,16 +236,23 @@ impl<'a> Profiler<'a> {
         let clock = self.clock;
         let start = clock();
         let mut now = || clock() - start;
-        let rows = match self.pass {
-            Pass::Profile => sim.step_clocked(&mut now)?,
-            Pass::Normal if startup => sim.advance_week().map(|()| Vec::new())?,
+        let (rows, events) = match self.pass {
+            Pass::Profile => (sim.step_clocked(&mut now)?, None),
+            Pass::Normal if startup => sim.advance_week().map(|()| (Vec::new(), None))?,
             Pass::Normal => {
-                assert_eq!(sim.step()?.turn, turn);
-                Vec::new()
+                let report = sim.step()?;
+                assert_eq!(report.turn, turn);
+                (Vec::new(), Some(report.events))
             }
         };
         let ms = now();
         assert_eq!(sim.turn(), turn + 1);
+        let stage = if startup {
+            Stage::Startup(turn)
+        } else {
+            Stage::Play(turn)
+        };
+        self.notify(stage, sim, events)?;
         if self.pass == Pass::Normal {
             return Ok(vec![self.row(turn, kind, "total", ms)]);
         }

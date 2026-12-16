@@ -277,6 +277,11 @@ impl MarketStore {
         self.lots.units(cell)
     }
 
+    /// Units in the cell's named lots, held and pledged units included (the book's own total).
+    pub fn shelf_units(&self, cell: usize) -> i32 {
+        self.lots.physical_units(cell)
+    }
+
     pub(crate) fn has_agency_stock(&self, cell: usize) -> bool {
         self.lots.custody.contains_key(&cell)
     }

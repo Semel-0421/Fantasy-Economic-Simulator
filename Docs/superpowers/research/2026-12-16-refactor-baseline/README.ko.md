@@ -52,3 +52,26 @@ cargo build --locked --release
 ```
 
 summary.py는 times.csv를 읽는다. total은 턴 합계이며 개별 시스템과 다시 더하지 않는다. dispatch는 단계별로 여러 번 기록된다.
+
+## 프로브 기준 측정 (계획 2026-12-16-engine-probe-baseline, 작업 3)
+
+행과 턴 구분은 `src/lib.rs`, 옵션은 `src/main.rs`에 설명한다. `--dataset s1`은 `engine/fes-sim/tests/scenario_play`와 같은 방식(`SimulationBuilder::from_data(...).scenario(def)`, 시드는 시나리오의 11)으로 대규모 데이터 위에 `s1_first_venture`를 만들고, 시작 53주 각각을 `pipeline.advance`(일반 측정) 또는 `step_clocked`(프로파일 측정) 단위로 잰다. 사전 이력 적용, 시나리오 개장 예치, 도착은 주별 행 밖에 있다. `--startup-limit N`은 짧은 점검용이다. 집계는 `../2026-12-16-engine-probe-baseline/summary.py`로 한다.
+
+```bash
+cd Docs/superpowers/research/2026-12-16-refactor-baseline
+export CARGO_TARGET_DIR=/home/user/fes-target-b/harness CARGO_BUILD_JOBS=4
+cargo build --locked --release
+for i in 1 2 3; do "$CARGO_TARGET_DIR/release/fes-refactor-baseline" ../../../../data --dataset s1 \
+  > ../2026-12-16-engine-probe-baseline/raw/s1-seed11-run$i.csv; done
+```
+
+WASM(각 1회, 프로파일 측정, `performance.now`; `wasm-bindgen-cli` 0.2.100과 `wasm32-unknown-unknown`이 설치된 엔진 툴체인 1.99.1 필요; `wasm-opt` 미적용):
+
+```bash
+export CARGO_TARGET_DIR=/home/user/fes-target-b/harness-wasm CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+for case in fullscale_seed1 s1_seed11; do
+  cargo +1.99.1 test --locked --release --target wasm32-unknown-unknown --test wasm -- --include-ignored --nocapture $case \
+    | grep -E '^(dataset|fullscale|s1),' > ../2026-12-16-engine-probe-baseline/raw/wasm-$case-run1.csv
+done
+python3 ../2026-12-16-engine-probe-baseline/summary.py ../2026-12-16-engine-probe-baseline/raw/*.csv
+```

@@ -1,0 +1,370 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 1m 15s
+────────────
+ Nextest run ID 84e87203-0072-4527-92b0-0933e7fd99f9 with nextest profile: default
+    Starting 16 tests across 4 binaries
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [> 60.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>120.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>120.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>120.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>180.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>180.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>180.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>240.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>240.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>240.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>300.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>300.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>300.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>360.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>360.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>360.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>420.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>420.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>420.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>420.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>420.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>420.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>480.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>480.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>480.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>480.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>480.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>480.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        PASS [ 523.937s] ( 1/16) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>540.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>540.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>540.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>540.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>540.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+        SLOW [>600.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>600.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>600.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>600.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>600.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+        SLOW [>660.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>660.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>660.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>660.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>660.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+        SLOW [>720.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>720.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>720.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>720.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>720.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+        PASS [ 242.817s] ( 2/16) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+        PASS [   4.663s] ( 3/16) fes-sim::scenario_s1 the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guaranteed
+        SLOW [>780.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>780.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>780.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>780.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>780.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        FAIL [ 788.430s] ( 4/16) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+  stdout ───
+
+    running 1 test
+    test repeated_previews_with_queued_orders_change_nothing has been running for over 60 seconds
+    start scenario: retained_bytes=360502509 peak_extra_bytes=1162049813 elapsed=785.0620301s
+    first preview: retained_bytes=52534892 peak_extra_bytes=109569839 elapsed=212.6822ms
+    preview retained bytes: 52534892
+    world hash: retained_bytes=0 peak_extra_bytes=50332024 elapsed=164.0474ms
+    queued preview: retained_bytes=2464 peak_extra_bytes=73110363 elapsed=203.5952ms
+    save: retained_bytes=218086288 peak_extra_bytes=529572383 elapsed=661.0457ms
+    test repeated_previews_with_queued_orders_change_nothing ... FAILED
+
+    failures:
+
+    failures:
+        repeated_previews_with_queued_orders_change_nothing
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 788.39s
+
+  stderr ───
+    s3_licences_abroad lock_wait_s=0.000019
+    built s3_licences_abroad build_s=781.844543
+    C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 write_s=1.949703
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 read_s=0.087558
+    s3_licences_abroad restore_s=1.087375
+
+    thread 'repeated_previews_with_queued_orders_change_nothing' (29748) panicked at fes-sim\tests\preview_fullscale.rs:51:52:
+    called `Result::unwrap()` on an `Err` value: Invalid("Scenario snapshots cannot resume as saved games.")
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [  33.415s] ( 5/16) fes-sim::scenario_s1 unprotected_the_raid_takes_half_the_cargo
+        SLOW [>840.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>840.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>840.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>840.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s2 holding_through_the_losses_gives_back_the_gain
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s2 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>900.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>900.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>900.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>900.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        PASS [ 118.552s] ( 6/16) fes-sim::scenario_s2 holding_through_the_losses_gives_back_the_gain
+        PASS [   0.016s] ( 7/16) fes-sim::scenario_s2 scheduled_decisions_are_never_more_than_three_weeks_apart
+        PASS [   1.103s] ( 8/16) fes-sim::scenario_s2 workshop_row_is_the_toolsmith_in_its_town
+        SLOW [>120.000s] (─────) fes-sim::scenario_s2 ignoring_everything_ends_with_an_honest_statement
+        PASS [ 938.581s] ( 9/16) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        PASS [ 943.790s] (10/16) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        PASS [ 945.504s] (11/16) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>960.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        PASS [  20.981s] (12/16) fes-sim::scenario_s3 without_the_trade_licence_cargo_may_not_leave_the_nation
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>180.000s] (─────) fes-sim::scenario_s2 ignoring_everything_ends_with_an_honest_statement
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s3 without_the_foreign_licence_the_sale_is_refused
+        SLOW [>1020.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>120.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        PASS [ 236.326s] (13/16) fes-sim::scenario_s2 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>120.000s] (─────) fes-sim::scenario_s3 without_the_foreign_licence_the_sale_is_refused
+        SLOW [>1080.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>180.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        PASS [ 178.832s] (14/16) fes-sim::scenario_s3 without_the_foreign_licence_the_sale_is_refused
+        SLOW [>1140.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>240.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        FAIL [1176.870s] (15/16) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+  stdout ───
+
+    running 1 test
+    test golden_path_sells_abroad_under_licence has been running for over 60 seconds
+    test golden_path_sells_abroad_under_licence ... FAILED
+
+    failures:
+
+    failures:
+        golden_path_sells_abroad_under_licence
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1176.80s
+
+  stderr ───
+    built s3_licences_abroad build_s=778.806624 lock_wait_s=0 fresh
+    C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 write_s=0.723226
+
+    thread 'golden_path_sells_abroad_under_licence' (23472) panicked at fes-sim\tests\scenario_s3.rs:41:5:
+    assertion `left == right` failed: licensed cargo sold before the deadline: StatementView { revenue: 48469, costs: StatementCosts { purchases: 3996, travel: 1097, protection: 1395, losses: 0, other: 17500 }, net_profit: 24481, start_coins: 30000, end_coins: 54481, holdings: 0, weeks: 30 }
+      left: 6
+     right: 12
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        SLOW [>300.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>360.000s] (─────) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+        PASS [ 388.349s] (16/16) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+────────────
+     Summary [1296.454s] 16 tests run: 14 passed (9 slow), 2 failed, 0 skipped
+        PASS [   4.663s] ( 3/16) fes-sim::scenario_s1 the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guaranteed
+  stdout ───
+
+    running 1 test
+    test the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guaranteed ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.65s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 read_s=0.075717
+    s1_first_venture lock_wait_s=0
+    s1_first_venture restore_s=0.911875
+
+        PASS [  33.415s] ( 5/16) fes-sim::scenario_s1 unprotected_the_raid_takes_half_the_cargo
+  stdout ───
+
+    running 1 test
+    test unprotected_the_raid_takes_half_the_cargo ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 33.40s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 read_s=0.094310
+    s1_first_venture lock_wait_s=0
+    s1_first_venture restore_s=0.818744
+
+        PASS [   0.016s] ( 7/16) fes-sim::scenario_s2 scheduled_decisions_are_never_more_than_three_weeks_apart
+  stdout ───
+
+    running 1 test
+    test scheduled_decisions_are_never_more_than_three_weeks_apart ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+        PASS [   1.103s] ( 8/16) fes-sim::scenario_s2 workshop_row_is_the_toolsmith_in_its_town
+  stdout ───
+
+    running 1 test
+    test workshop_row_is_the_toolsmith_in_its_town ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.09s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s2_shares_and_bonds.world bytes=157679753 read_s=0.063383
+    s2_shares_and_bonds lock_wait_s=0
+    s2_shares_and_bonds restore_s=0.945897
+
+        PASS [  20.981s] (12/16) fes-sim::scenario_s3 without_the_trade_licence_cargo_may_not_leave_the_nation
+  stdout ───
+
+    running 1 test
+    test without_the_trade_licence_cargo_may_not_leave_the_nation ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 20.96s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 read_s=0.097042
+    s3_licences_abroad lock_wait_s=0
+    s3_licences_abroad restore_s=0.913746
+
+        SLOW [ 523.937s] ( 1/16) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+  stdout ───
+
+    running 1 test
+    test golden_path_profits_from_the_orders_the_dividend_and_the_coupon has been running for over 60 seconds
+    s2 golden: StatementView { revenue: 893, costs: StatementCosts { purchases: 0, travel: 0, protection: 0, losses: 0, other: -631 }, net_profit: 1524, start_coins: 10000, end_coins: 1152, holdings: 10372, weeks: 22 }
+    test golden_path_profits_from_the_orders_the_dividend_and_the_coupon ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 523.86s
+
+  stderr ───
+    built s2_shares_and_bonds build_s=185.529344 lock_wait_s=0 fresh
+    C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s2_shares_and_bonds.world bytes=157679753 write_s=3.703333
+
+        SLOW [ 242.817s] ( 2/16) fes-sim::scenario_s1 insured_the_raid_is_refunded_eighty_percent
+  stdout ───
+
+    running 1 test
+    test insured_the_raid_is_refunded_eighty_percent has been running for over 60 seconds
+    test insured_the_raid_is_refunded_eighty_percent ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 242.71s
+
+  stderr ───
+    s1_first_venture lock_wait_s=214.013441
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 read_s=0.072197
+    s1_first_venture restore_s=0.861099
+
+        SLOW [ 118.552s] ( 6/16) fes-sim::scenario_s2 holding_through_the_losses_gives_back_the_gain
+  stdout ───
+
+    running 1 test
+    test holding_through_the_losses_gives_back_the_gain has been running for over 60 seconds
+    test holding_through_the_losses_gives_back_the_gain ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 118.50s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s2_shares_and_bonds.world bytes=157679753 read_s=0.400946
+    s2_shares_and_bonds lock_wait_s=0
+    s2_shares_and_bonds restore_s=1.221867
+
+        SLOW [ 938.581s] ( 9/16) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+  stdout ───
+
+    running 1 test
+    test golden_path_reaches_three_times_the_starting_coins has been running for over 60 seconds
+    s1 golden: goal reached in week 9, StatementView { revenue: 1856, costs: StatementCosts { purchases: 216, travel: 137, protection: 40, losses: 0, other: 0 }, net_profit: 1463, start_coins: 500, end_coins: 1963, holdings: 0, weeks: 20 }
+    test golden_path_reaches_three_times_the_starting_coins ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 938.56s
+
+  stderr ───
+    built s1_first_venture build_s=731.519769 lock_wait_s=0 fresh
+    C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 write_s=0.419838
+
+        SLOW [ 943.790s] (10/16) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+  stdout ───
+
+    running 1 test
+    test ignoring_everything_ends_with_an_honest_statement has been running for over 60 seconds
+    test ignoring_everything_ends_with_an_honest_statement ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 943.75s
+
+  stderr ───
+    s1_first_venture lock_wait_s=0.000020
+    built s1_first_venture build_s=737.383494
+    C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 write_s=0.440442
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 read_s=0.067386
+    s1_first_venture restore_s=0.843043
+
+        SLOW [ 945.504s] (11/16) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+  stdout ───
+
+    running 1 test
+    test a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time has been running for over 60 seconds
+    s1 late path: delivered by week 10, StatementView { revenue: 1856, costs: StatementCosts { purchases: 216, travel: 137, protection: 41, losses: 0, other: 0 }, net_profit: 1462, start_coins: 500, end_coins: 1962, holdings: 0, weeks: 20 }
+    test a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 945.45s
+
+  stderr ───
+    s1_first_venture lock_wait_s=737.915527
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s1_first_venture.world bytes=165223780 read_s=0.072629
+    s1_first_venture restore_s=0.862079
+
+        SLOW [ 236.326s] (13/16) fes-sim::scenario_s2 ignoring_everything_ends_with_an_honest_statement
+  stdout ───
+
+    running 1 test
+    test ignoring_everything_ends_with_an_honest_statement has been running for over 60 seconds
+    test ignoring_everything_ends_with_an_honest_statement ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 236.31s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s2_shares_and_bonds.world bytes=157679753 read_s=0.068979
+    s2_shares_and_bonds lock_wait_s=0
+    s2_shares_and_bonds restore_s=1.001967
+
+        SLOW [ 178.832s] (14/16) fes-sim::scenario_s3 without_the_foreign_licence_the_sale_is_refused
+  stdout ───
+
+    running 1 test
+    test without_the_foreign_licence_the_sale_is_refused has been running for over 60 seconds
+    test without_the_foreign_licence_the_sale_is_refused ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 178.81s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 read_s=0.082227
+    s3_licences_abroad lock_wait_s=0
+    s3_licences_abroad restore_s=0.931768
+
+        SLOW [ 388.349s] (16/16) fes-sim::scenario_s3 ignoring_everything_ends_with_an_honest_statement
+  stdout ───
+
+    running 1 test
+    test ignoring_everything_ends_with_an_honest_statement has been running for over 60 seconds
+    test ignoring_everything_ends_with_an_honest_statement ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 388.31s
+
+  stderr ───
+    loaded C:/FES-large-tests\shared-worlds\84e87203-0072-4527-92b0-0933e7fd99f9\s3_licences_abroad.world bytes=186301410 read_s=0.083162
+    s3_licences_abroad lock_wait_s=0
+    s3_licences_abroad restore_s=0.936970
+
+        FAIL [ 788.430s] ( 4/16) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        FAIL [1176.870s] (15/16) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+error: test run failed

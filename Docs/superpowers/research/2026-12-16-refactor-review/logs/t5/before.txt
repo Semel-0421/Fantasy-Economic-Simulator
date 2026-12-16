@@ -1,0 +1,77 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 11.56s
+────────────
+ Nextest run ID 635d4b0b-4fbd-425f-a8be-d788c2378958 with nextest profile: default
+    Starting 3 tests across 2 binaries (22 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim::living_start living_start_full_scale
+        SLOW [> 60.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        SLOW [> 60.000s] (───) fes-sim::living_start vehicle_makers_are_placed
+        PASS [  98.227s] (1/3) fes-sim::living_start living_start_full_scale
+        PASS [ 106.585s] (2/3) fes-sim::living_start vehicle_makers_are_placed
+        SLOW [>120.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        SLOW [>180.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        SLOW [>240.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        SLOW [>300.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        SLOW [>360.000s] (───) fes-sim::input_grades fullscale_supply_covers_opening_balances
+        PASS [ 395.184s] (3/3) fes-sim::input_grades fullscale_supply_covers_opening_balances
+────────────
+     Summary [ 395.186s] 3 tests run: 3 passed (3 slow), 22 skipped
+        SLOW [  98.227s] (1/3) fes-sim::living_start living_start_full_scale
+  stdout ───
+
+    running 1 test
+    test living_start_full_scale has been running for over 60 seconds
+    full scale: start in 98.1346228s
+    full scale: continent 0 hand tools 1000 of need 953 (105%)
+    full scale: continent 1 hand tools 1072 of need 1052 (102%)
+    full scale: continent 2 hand tools 1040 of need 1024 (102%)
+    full scale: continent 3 hand tools 1072 of need 1049 (102%)
+    full scale: continent 4 hand tools 984 of need 982 (100%)
+    full scale: chronicle 16 lines, 16 planned
+    test living_start_full_scale ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 98.21s
+
+
+        SLOW [ 106.585s] (2/3) fes-sim::living_start vehicle_makers_are_placed
+  stdout ───
+
+    running 1 test
+    free seed 1: cart makers per continent [1, 1]
+    free seed 2: cart makers per continent [1, 1]
+    free seed 3: cart makers per continent [1, 1]
+    test vehicle_makers_are_placed has been running for over 60 seconds
+    full scale: cart makers per continent [1, 1, 1, 1, 1]
+    test vehicle_makers_are_placed ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 106.52s
+
+
+        SLOW [ 395.184s] (3/3) fes-sim::input_grades fullscale_supply_covers_opening_balances
+  stdout ───
+
+    running 1 test
+    fullscale seed 1, continent 0: fixed coins 30865694, stock 9446051, minimum supply 45809342
+    fullscale seed 1, continent 1: fixed coins 31009222, stock 10120906, minimum supply 46739332
+    fullscale seed 1, continent 2: fixed coins 30772010, stock 9792912, minimum supply 46097046
+    fullscale seed 1, continent 3: fixed coins 31326766, stock 9945912, minimum supply 46901324
+    fullscale seed 1, continent 4: fixed coins 30523686, stock 9566967, minimum supply 45558098
+    fullscale seed 2, continent 0: fixed coins 30643158, stock 9316317, minimum supply 45409030
+    fullscale seed 2, continent 1: fixed coins 31059050, stock 10133263, minimum supply 46809999
+    fullscale seed 2, continent 2: fixed coins 30660774, stock 9736220, minimum supply 45906216
+    fullscale seed 2, continent 3: fixed coins 30911942, stock 9862738, minimum supply 46335410
+    fullscale seed 2, continent 4: fixed coins 30891840, stock 9650347, minimum supply 46071210
+    test fullscale_supply_covers_opening_balances has been running for over 60 seconds
+    fullscale seed 3, continent 0: fixed coins 30732904, stock 9319281, minimum supply 45514383
+    fullscale seed 3, continent 1: fixed coins 31337850, stock 10143069, minimum supply 47137964
+    fullscale seed 3, continent 2: fixed coins 31041624, stock 9943304, minimum supply 46574331
+    fullscale seed 3, continent 3: fixed coins 30485024, stock 9722259, minimum supply 45690633
+    fullscale seed 3, continent 4: fixed coins 30438858, stock 9502384, minimum supply 45388310
+    fullscale seeds 1-3: required 47137964, shipped 50000000
+    cut matched
+    fullscale seed 1: shipped supply builds through prehistory
+    fullscale seed 2: shipped supply builds through prehistory
+    fullscale seed 3: shipped supply builds through prehistory
+    test fullscale_supply_covers_opening_balances ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 395.15s

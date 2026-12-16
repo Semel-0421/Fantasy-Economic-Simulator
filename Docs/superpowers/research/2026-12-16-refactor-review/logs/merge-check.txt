@@ -1,0 +1,5 @@
+Checking fes-core v0.1.0 (D:\FES-work\claude-refactor-review\engine\fes-core)
+    Checking fes-save v0.1.0 (D:\FES-work\claude-refactor-review\engine\fes-save)
+    Checking fes-data v0.1.0 (D:\FES-work\claude-refactor-review\engine\fes-data)
+    Checking fes-sim v0.1.0 (D:\FES-work\claude-refactor-review\engine\fes-sim)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 01s

@@ -1,0 +1,7 @@
+base 0 84.5710982
+steps 0 62.1397089
+Default_Seed2 0 296.6737819
+Default_Seed3 0 28.9400376
+NoBills 0 30.7558578
+Default_Seed1_ThirtyYears 0 542.7097663
+Default_Seed1_Living 0 32.9090773

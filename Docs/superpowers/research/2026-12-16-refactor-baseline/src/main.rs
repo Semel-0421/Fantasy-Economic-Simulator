@@ -68,6 +68,7 @@ fn run(args: &Args, dataset: &str, pass: &str) {
     let warmed = paused.warm_up().unwrap();
     let warmed_ms = start.elapsed().as_secs_f64() * 1000.;
     let mut sim = warmed.arrive().unwrap();
+    set_probe_clock(&mut sim);
     let total = start.elapsed().as_secs_f64() * 1000.;
     for (name, ms) in [
         ("definitions", loaded),
@@ -113,6 +114,15 @@ fn run(args: &Args, dataset: &str, pass: &str) {
         }
     }
 }
+
+#[cfg(feature = "probe")]
+fn set_probe_clock(sim: &mut Simulation) {
+    let origin = Instant::now();
+    sim.set_probe_clock(Box::new(move || origin.elapsed().as_secs_f64() * 1000.));
+}
+
+#[cfg(not(feature = "probe"))]
+fn set_probe_clock(_sim: &mut Simulation) {}
 
 #[cfg(feature = "probe")]
 fn print_probe(sim: &Simulation, dataset: &str, pass: &str, turn: i32) {

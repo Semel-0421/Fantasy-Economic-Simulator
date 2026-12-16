@@ -3,6 +3,7 @@
 //! player's purse, cart and local stock are read; then the state is put back.
 use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
+use crate::client::orders::{self, Before, Order, Outcome};
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
 use crate::commands::{Command, CommandResult};
@@ -52,14 +53,11 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
 }
 
 /// Validates then applies, as the Commands phase does; returns the rejection reason.
-fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
+fn run(ctx: &mut SimContext, cmd: &dyn Command, order: Option<&Order>) -> Option<String> {
     cmd.prepare(ctx);
-    match cmd.validate(ctx) {
+    match orders::execute(ctx, cmd, order) {
         CommandResult::Error(reason) => Some(reason),
-        CommandResult::Ok => {
-            cmd.apply(ctx);
-            None
-        }
+        CommandResult::Ok => None,
     }
 }
 
@@ -157,6 +155,14 @@ impl Simulation {
     /// world, the services commands touch and the event queue are put back. The bond-offer cache
     /// is refreshed first, as `preview` refreshes it.
     pub fn preview_queued(&mut self, cmd: &dyn Command) -> CommandPreview {
+        self.preview_with_order(cmd, None).0
+    }
+
+    pub(crate) fn preview_with_order(
+        &mut self,
+        cmd: &dyn Command,
+        order: Option<&Order>,
+    ) -> (CommandPreview, Option<Outcome>) {
         let ctx = &mut self.ctx;
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
@@ -183,11 +189,14 @@ impl Simulation {
         }
         let saved = Saved::take(ctx);
         let events = ctx.events.pending_len();
-        for q in &queued {
-            run(ctx, q.as_ref());
+        for (index, q) in queued.iter().enumerate() {
+            let queued_order = ctx.commands.orders.get(&index).cloned();
+            run(ctx, q.as_ref(), queued_order.as_ref());
         }
         let trade_start = ctx.events.pending_len();
-        let error = run(ctx, cmd);
+        let before = order.map(|o| (o.clone(), Before::new(ctx, o)));
+        let error = run(ctx, cmd, order);
+        let projected = before.map(|(o, b)| b.finish(ctx, o, error.clone()));
         let mut out = position(ctx, error);
         out.trades = ctx.events.pending_since(trade_start).copied().collect();
         out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
@@ -207,6 +216,6 @@ impl Simulation {
         ctx.world.fraud = fraud;
         ctx.world.group_statements.truncate(filing_count);
         ctx.world.group_statements.reported = reported;
-        out
+        (out, projected)
     }
 }

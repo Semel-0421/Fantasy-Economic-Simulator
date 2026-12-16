@@ -15,6 +15,8 @@ pub enum SimError {
     Io(IoError),
     /// The save file itself is malformed.
     Save(SaveError),
+    /// The world advanced but receipt publication failed. Quarantine this session.
+    HistoryAfterCommit { turn: i32, reference: u64 },
     /// Any other invalid input, described in the message.
     Invalid(String),
 }
@@ -27,6 +29,9 @@ impl std::fmt::Display for SimError {
             Self::MissingSection(k) => write!(f, "save has no section '{k}'"),
             Self::Io(e) => write!(f, "section read failed: {e}"),
             Self::Save(e) => write!(f, "save error: {e}"),
+            Self::HistoryAfterCommit { turn, reference } => {
+                write!(f, "receipt {reference} failed after turn {turn} committed")
+            }
             Self::Invalid(m) => write!(f, "{m}"),
         }
     }

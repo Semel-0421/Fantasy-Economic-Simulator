@@ -257,3 +257,22 @@ impl WasmSim {
         self.sim.context().services.map.nodes.len() as i32
     }
 }
+
+/// One session endpoint per Worker. Native hosts use the same transport directly.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct WasmSession {
+    inner: fes_sim::client::transport::Transport,
+}
+
+#[wasm_bindgen]
+impl WasmSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn dispatch(&mut self, request: &str) -> String {
+        self.inner.dispatch(request)
+    }
+}

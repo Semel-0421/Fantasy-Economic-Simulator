@@ -95,20 +95,7 @@ fn run_with_lots(
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
     let mut haul = vec![0];
     let (mut wholesaler_cash, mut left) = (vec![1_000_000], vec![0]);
-    let mut markets = MarketStore::new(1, 5, 3);
-    markets.good_base_price = vec![4, 8, 8];
-    markets.price = vec![10, 20, 30, 7, 15];
-    for (cell, units) in [own_a, own_b, city_b, 0, city_a].into_iter().enumerate() {
-        if units > 0 {
-            assert!(markets.consign_owned(cell, Account::Group(0), units));
-        }
-    }
-    for &(cell, owner, units, basis) in lots {
-        assert!(match basis {
-            Some(basis) => markets.consign_owned_with_basis(cell, owner, units, basis),
-            None => markets.consign_owned(cell, owner, units),
-        });
-    }
+    let mut markets = input_market([own_a, own_b, city_b, 0, city_a], lots);
     let mut journal = Journal::default();
     let mut store = InputStore::default();
     ProductionJob {
@@ -192,50 +179,7 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
         w.wholesaler_cash,
         "only the market purchase reaches the wholesaler"
     );
-    assert_eq!(
-        w.journal
-            .records()
-            .iter()
-            .map(|record| (record.payer, record.payee, record.amount, record.kind))
-            .collect::<Vec<_>>(),
-        [
-            (
-                Account::Facility(0),
-                Account::Group(0),
-                100,
-                TransferKind::Purchase
-            ),
-            (
-                Account::Facility(0),
-                Account::Group(0),
-                150,
-                TransferKind::Purchase
-            ),
-            (
-                Account::Facility(0),
-                Account::Households(0),
-                20,
-                TransferKind::Fee
-            ),
-        ],
-    );
-    assert_eq!(
-        w.journal
-            .goods()
-            .iter()
-            .map(|record| (
-                record.seller,
-                record.buyer,
-                record.good,
-                record.qty,
-                record.value
-            ))
-            .collect::<Vec<_>>(),
-        [
-            (Account::Group(0), Account::Facility(0), 0, 10, 100),
-            (Account::Group(0), Account::Facility(0), 1, 5, 150),
-        ],
-    );
+    assert_city_aid_postings(&w);
 
     // Own market first, the city for the rest: 3 at 20, then 2 at 30 plus the haul.
     let w = run(10, 3, 5, 0);
@@ -458,4 +402,72 @@ fn toolsmiths_spawn_outside_the_core() {
             .expect("toolsmith");
         assert!(!def.core_only, "the toolsmith may stand in any town");
     }
+}
+
+fn input_market(
+    stock: [i32; 5],
+    lots: &[(usize, Account, i32, Option<InventoryBasis>)],
+) -> MarketStore {
+    let mut markets = MarketStore::new(1, 5, 3);
+    markets.good_base_price = vec![4, 8, 8];
+    markets.price = vec![10, 20, 30, 7, 15];
+    for (cell, units) in stock.into_iter().enumerate() {
+        if units > 0 {
+            assert!(markets.consign_owned(cell, Account::Group(0), units));
+        }
+    }
+    for &(cell, owner, units, basis) in lots {
+        assert!(match basis {
+            Some(basis) => markets.consign_owned_with_basis(cell, owner, units, basis),
+            None => markets.consign_owned(cell, owner, units),
+        });
+    }
+    markets
+}
+
+fn assert_city_aid_postings(w: &Week) {
+    assert_eq!(
+        w.journal
+            .records()
+            .iter()
+            .map(|record| (record.payer, record.payee, record.amount, record.kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                Account::Facility(0),
+                Account::Group(0),
+                100,
+                TransferKind::Purchase
+            ),
+            (
+                Account::Facility(0),
+                Account::Group(0),
+                150,
+                TransferKind::Purchase
+            ),
+            (
+                Account::Facility(0),
+                Account::Households(0),
+                20,
+                TransferKind::Fee
+            ),
+        ],
+    );
+    assert_eq!(
+        w.journal
+            .goods()
+            .iter()
+            .map(|record| (
+                record.seller,
+                record.buyer,
+                record.good,
+                record.qty,
+                record.value
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (Account::Group(0), Account::Facility(0), 0, 10, 100),
+            (Account::Group(0), Account::Facility(0), 1, 5, 150),
+        ],
+    );
 }

@@ -4,6 +4,7 @@
 use fes_core::io::{DotNetReader, DotNetWriter, FnvSink, IoError};
 use std::io::Write;
 
+pub const MERCHANT_HISTORY_KEY: &str = "ui.merchant_history";
 const MAGIC: u32 = 0x5345_4646;
 /// The save container format this crate writes and reads.
 pub const FORMAT_VERSION: i32 = 2;
@@ -34,6 +35,7 @@ pub type BorrowedSection<'a> = RawSection<&'a [u8]>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveError {
     BadMagic,
+    TrailingBytes,
     UnsupportedFormat(i32),
     NegativeCount(i32),
     Io(IoError),
@@ -48,6 +50,7 @@ impl From<IoError> for SaveError {
 impl std::fmt::Display for SaveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::TrailingBytes => write!(f, "trailing save bytes"),
             Self::BadMagic => write!(f, "not a save file"),
             Self::UnsupportedFormat(v) => write!(f, "unsupported save format {v}"),
             Self::NegativeCount(n) => write!(f, "negative count or length {n}"),
@@ -132,6 +135,9 @@ pub fn read_save_borrowed(
     for _ in 0..count {
         sections.push(read_section(&mut r)?);
     }
+    if r.remaining() != 0 {
+        return Err(SaveError::TrailingBytes);
+    }
     Ok((header, sections))
 }
 
@@ -155,7 +161,7 @@ fn read_section<'a>(r: &mut DotNetReader<'a>) -> Result<BorrowedSection<'a>, Sav
 pub fn world_hash(sections: &[RawSection]) -> u64 {
     let mut sorted: Vec<&RawSection> = sections
         .iter()
-        .filter(|s| s.key != STATISTICS_SECTION_KEY)
+        .filter(|s| s.key != STATISTICS_SECTION_KEY && s.key != MERCHANT_HISTORY_KEY)
         .collect();
     // C# StringComparer.Ordinal compares UTF-16 code units, not UTF-8 bytes.
     sorted.sort_by(|a, b| a.key.encode_utf16().cmp(b.key.encode_utf16()));

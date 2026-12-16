@@ -114,49 +114,63 @@ impl BuyGoods {
         quote_with_funds(ctx, Self::order(ctx, cell, units), self.funds(ctx))
             .map_or(0, |quote| units - quote.unfilled)
     }
+    /// Quote the final feasible quantity before checking permission. K never sizes the fill.
+    pub(crate) fn purchase(
+        &self,
+        ctx: &SimContext,
+        consent: Option<crate::client::orders::Funding>,
+    ) -> Result<(usize, i32, i64), &'static str> {
+        let cell = trade_check(ctx, self.good, self.quantity)?;
+        let available = self.available(ctx, cell);
+        if available == 0 {
+            return Err("Nothing can be bought: no stock, room or cash.");
+        }
+        let price = ctx.world.get::<MarketStore>().price[cell];
+        let filled = crate::scenario::rules::opening_purchase_limit(ctx, price, available);
+        if filled == 0 {
+            return Err("The buyer and the local noble cannot fund the guaranteed first resale.");
+        }
+        let quote = quote_with_funds(ctx, Self::order(ctx, cell, filled), self.funds(ctx))
+            .filter(|q| q.unfilled == 0)
+            .ok_or("COST_UNKNOWN")?;
+        let deposit = quote.buyer_debit - local_coins(ctx).min(quote.buyer_debit);
+        if let Some(limit) = consent {
+            if quote.buyer_currency != limit.currency || (deposit > 0 && !limit.allow_deposit) {
+                return Err("FUNDING_CHANGED");
+            }
+            if quote.buyer_debit > limit.max_debit {
+                return Err("LIMIT_EXCEEDED");
+            }
+        }
+        Ok((cell, filled, deposit))
+    }
 }
 
 impl Command for BuyGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
-        let cell = match trade_check(ctx, self.good, self.quantity) {
-            Ok(cell) => cell,
-            Err(e) => return fail(e),
-        };
-        let available = self.available(ctx, cell);
-        if available == 0 {
-            return fail("Nothing can be bought: no stock, room or cash.");
+        match self.purchase(ctx, None) {
+            Ok(_) => CommandResult::Ok,
+            Err(reason) => fail(reason),
         }
-        if crate::scenario::rules::opening_purchase_limit(
-            ctx,
-            ctx.world.get::<MarketStore>().price[cell],
-            available,
-        ) == 0
-        {
-            return fail("The buyer and the local noble cannot fund the guaranteed first resale.");
-        }
-        CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(cell) = trade_check(ctx, self.good, self.quantity) else {
-            return;
-        };
+        if let Ok(plan) = self.purchase(ctx, None) {
+            self.settle(ctx, plan)
+        }
+    }
+}
+impl BuyGoods {
+    pub(crate) fn settle(
+        &self,
+        ctx: &mut SimContext,
+        (cell, filled, from_deposit): (usize, i32, i64),
+    ) {
         let node = player(ctx).node;
         let price = ctx.world.get::<MarketStore>().price[cell];
-        let filled =
-            crate::scenario::rules::opening_purchase_limit(ctx, price, self.available(ctx, cell));
-        if filled <= 0 {
-            return;
-        }
         let unused_opening =
             crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
-        let cost = i64::from(filled) * i64::from(price);
         let player = Account::Player(local_continent(ctx) as i32);
-        let from_deposit = if filled > 0 {
-            cost - local_coins(ctx).min(cost)
-        } else {
-            0
-        };
         if from_deposit > 0 {
             let nation = ctx
                 .services

@@ -289,7 +289,8 @@ impl Script {
                     turn,
                 },
             );
-            if paid > 0 {
+            // A reward without delivered units has no goods posting to carry a cost.
+            if c.quantity > 0 && paid > 0 {
                 ctx.world
                     .journal
                     .note_player_sale_costs(sold.into_iter().map(|lot| {

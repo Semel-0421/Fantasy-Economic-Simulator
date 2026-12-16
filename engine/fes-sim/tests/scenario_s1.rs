@@ -279,3 +279,67 @@ fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
     assert_honest(&s);
     println!("s1 late path: delivered by week {arrived}, {s:?}");
 }
+
+#[test]
+fn capped_purchase_returns_unused_opening_hold_and_conserves_coins() {
+    use fes_sim::agents::seeding::continent_money;
+    use fes_sim::client::orders::{Funding, Order};
+    use fes_sim::commands::CommandSystem;
+    use fes_sim::world::NodeTable;
+    use fes_sim::{PlayerCommand, System};
+
+    let mut sim = s1();
+    let total =
+        |s: &Simulation| continent_money(s.world(), s.context().services.get::<NodeTable>(), 0);
+    let before = total(&sim);
+    let cash = coins(&sim);
+    let buyer = Account::Group(0);
+    // The first group entry is spendable cash. Later entries include reserved funds.
+    let held = |s: &Simulation| {
+        Account::balances(s.world())
+            .find(|&(a, _)| a == buyer)
+            .map(|(_, v)| v)
+    };
+    let balance = held(&sim).unwrap();
+    let start = sim.world().journal.records().len();
+    let order = Order {
+        session: 7,
+        actor: 1,
+        turn: sim.turn(),
+        revision: sim.context().commands.len(),
+        site: player(&sim).node,
+        command: PlayerCommand::BuyGoods {
+            good: good(&sim, "produce"),
+            quantity: 1,
+            pay_from_deposit: false,
+        },
+        reference: 1,
+        funding: Some(Funding {
+            currency: 0,
+            allow_deposit: false,
+            max_debit: 159,
+        }),
+    };
+    let quote = order.preview(&mut sim, 7, 1).unwrap();
+    assert_eq!(quote.position.error, None);
+    assert_eq!(total(&sim), before);
+    order.submit(&mut sim, 7, 1).unwrap();
+    CommandSystem.execute(sim.context_mut()).unwrap();
+    assert_eq!(sim.context().commands.outcomes(), [quote.projected]);
+    let paid = cash - coins(&sim);
+    assert!((1..=159).contains(&paid));
+    let refund = 160 - paid;
+    let records = &sim.world().journal.records()[start..];
+    let purchase = records
+        .iter()
+        .rposition(|r| r.kind == TransferKind::Purchase)
+        .unwrap();
+    let returned: i64 = records[purchase + 1..]
+        .iter()
+        .filter(|r| r.payer == buyer && r.payee == buyer && r.kind == TransferKind::Withdraw)
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(returned, refund);
+    assert_eq!(held(&sim), Some(balance + refund));
+    assert_eq!(total(&sim), before);
+}

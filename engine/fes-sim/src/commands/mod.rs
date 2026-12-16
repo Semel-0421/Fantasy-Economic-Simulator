@@ -13,6 +13,7 @@ pub mod trade;
 pub mod travel;
 
 use crate::agents::guidance::GuidanceSignal;
+use crate::client::orders::{self, Before, Order, Outcome};
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -63,6 +64,9 @@ pub struct CommandRejected {
 
 #[derive(Default)]
 pub struct CommandQueue {
+    // The queue is append-only until drain. Internal commands have no envelope.
+    pub(crate) orders: std::collections::BTreeMap<usize, Order>,
+    outcomes: Vec<Outcome>,
     queue: Vec<Arc<dyn Command>>,
     applied: Vec<Arc<dyn Command>>,
 }
@@ -108,7 +112,14 @@ impl CommandQueue {
         self.applied.push(command);
     }
 
+    /// Settled orders from the last real Commands phase, in execution order.
+    pub fn outcomes(&self) -> &[Outcome] {
+        &self.outcomes
+    }
+
     pub fn clear(&mut self) {
+        self.orders.clear();
+        self.outcomes.clear();
         self.queue.clear();
         self.applied.clear();
     }
@@ -131,29 +142,41 @@ impl System for CommandSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        for command in ctx.commands.drain() {
+        let mut orders = std::mem::take(&mut ctx.commands.orders);
+        ctx.commands.outcomes.clear();
+        for (index, command) in ctx.commands.drain().into_iter().enumerate() {
             let turn = ctx.turn();
-            if !ctx.player_started() {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason: "The player has not arrived.".into(),
-                    turn,
-                });
-                continue;
+            let order = orders.remove(&index);
+            let before = order.map(|o| {
+                let before = Before::new(ctx, &o);
+                (o, before)
+            });
+            let result = if ctx.player_started() {
+                command.prepare(ctx);
+                orders::execute(ctx, command.as_ref(), before.as_ref().map(|(o, _)| o))
+            } else {
+                CommandResult::Error("The player has not arrived.".into())
+            };
+            let error = match result {
+                CommandResult::Ok => {
+                    let turn = ctx.turn();
+                    ctx.commands.mark_applied(Arc::clone(&command));
+                    ctx.events.publish(CommandApplied { command, turn });
+                    None
+                }
+                CommandResult::Error(reason) => {
+                    ctx.events.publish(CommandRejected {
+                        command,
+                        turn,
+                        reason: reason.clone(),
+                    });
+                    Some(reason)
+                }
+            };
+            if let Some((order, snapshot)) = before {
+                let outcome = snapshot.finish(ctx, order, error);
+                ctx.commands.outcomes.push(outcome);
             }
-            command.prepare(ctx);
-            if let CommandResult::Error(reason) = command.validate(ctx) {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason,
-                    turn,
-                });
-                continue;
-            }
-            command.apply(ctx);
-            let turn = ctx.turn();
-            ctx.commands.mark_applied(Arc::clone(&command));
-            ctx.events.publish(CommandApplied { command, turn });
         }
         Ok(())
     }

@@ -1,3 +1,4 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -68,5 +69,5 @@ export default defineConfig({
   worker: { format: 'es' },
   server: { watch: { ignored: ['**/dist-hires/**'] } },
   build: { target: 'es2022', outDir: 'dist', emptyOutDir: true },
-  plugins: [serviceWorker()],
+  plugins: [svelte(), serviceWorker()],
 });

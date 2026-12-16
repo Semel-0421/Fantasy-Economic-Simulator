@@ -1,6 +1,7 @@
 //! Simulation core: components, the world container, the clock, the tier schedule and the turn pipeline.
 pub mod agents;
 pub mod builder;
+pub mod client;
 pub mod clock;
 pub mod commands;
 pub mod context;

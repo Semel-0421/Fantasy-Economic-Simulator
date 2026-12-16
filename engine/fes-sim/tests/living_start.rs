@@ -13,9 +13,11 @@
 //! numbers and cause are in `economy_health.rs`). Sized: hand tools made per week at least 80% of
 //! the primary facilities' tool need on every continent. Chronicle: every applied event is listed.
 mod common;
+#[path = "common/shared_world.rs"]
+mod shared_world;
 
 use common::price_gap::price_gap;
-use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_core::testing::free_data_dir;
 use fes_core::{Fx, QualityGrade, WorldLevel};
 use fes_data::FileDataSource;
 use fes_sim::agents::investment::output_scale;
@@ -251,11 +253,11 @@ fn check_free_start(seeds: std::ops::RangeInclusive<u64>, years: usize) {
 #[test]
 fn living_start_full_scale() {
     let started = std::time::Instant::now();
-    let sim = arrival(fullscale_data_dir(), 1);
+    let sim = &shared_world::fullscale_arrival();
     println!("full scale: start in {:?}", started.elapsed());
     let mut failures = Vec::new();
-    check_sized(&sim, &mut failures, "full scale");
-    check_chronicle(&sim, &mut failures, "full scale");
+    check_sized(sim, &mut failures, "full scale");
+    check_chronicle(sim, &mut failures, "full scale");
     assert!(
         failures.is_empty(),
         "living start:\n{}",
@@ -353,5 +355,5 @@ fn vehicle_makers_are_placed() {
             &format!("free seed {seed}"),
         );
     }
-    check_vehicle_makers(&arrival(fullscale_data_dir(), 1), "full scale");
+    check_vehicle_makers(&shared_world::fullscale_arrival(), "full scale");
 }

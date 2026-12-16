@@ -147,3 +147,21 @@ pub(crate) fn publish_in(folder: &Path, key: &str, bytes: &[u8], before_publish:
         Err(e) => panic!("publish {}: {e}", target.display()),
     }
 }
+
+#[allow(dead_code)]
+pub const FREE: &str = "free-shipped-seed-1";
+
+#[allow(dead_code)]
+pub fn fullscale_arrival() -> fes_sim::Simulation {
+    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
+    let bytes = shared(FREE, || {
+        fes_sim::SimulationBuilder::from_data(&source, 1)
+            .unwrap()
+            .build()
+            .unwrap()
+            .save()
+    });
+    let db = fes_data::database::GameDatabase::load(&source).unwrap();
+    let map = fes_data::MapDef::load(&source).unwrap();
+    fes_sim::Simulation::load(db, map, &bytes).unwrap()
+}

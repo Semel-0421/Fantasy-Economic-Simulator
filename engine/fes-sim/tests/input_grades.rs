@@ -1,5 +1,7 @@
 //! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
 mod common;
+#[path = "common/shared_world.rs"]
+mod shared_world;
 
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::{DemandForecast, FacilityTable, InputStore, LodState, ProductionSystem};
@@ -504,6 +506,9 @@ fn fullscale_supply_covers_opening_balances() {
     );
     for seed in 1..=3 {
         let sim = common::build(&source, seed);
+        if seed == 1 {
+            shared_world::publish(shared_world::FREE, &sim.save());
+        }
         common::assert_conserved(&sim, "shipped fullscale arrival");
         println!("fullscale seed {seed}: shipped supply builds through prehistory");
     }

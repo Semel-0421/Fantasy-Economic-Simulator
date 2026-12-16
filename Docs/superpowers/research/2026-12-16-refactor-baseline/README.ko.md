@@ -75,3 +75,20 @@ for case in fullscale_seed1 s1_seed11; do
 done
 python3 ../2026-12-16-engine-probe-baseline/summary.py ../2026-12-16-engine-probe-baseline/raw/*.csv
 ```
+
+## 동일성 검사 도구 (계획 2026-12-16-engine-exact-speedups, 작업 1)
+
+- `--digest PATH`는 PATH에 `dataset,phase,turn,save_sha256,events,events_sha256`을 쓴다(`src/digest.rs`). 시작 배정 직후 한 행(`opening`, 턴 -1), 시작 주(`startup`)와 플레이 주(`play`)마다 한 행이며, 저장 바이트의 SHA-256, 그 주의 이벤트 수, 전달 순서대로 이어 붙인 이벤트 `Debug` 문자열의 SHA-256을 기록한다. 한 번 실행에 데이터셋 하나, 측정 방식 하나만 받는다. 시간 행은 그대로 표준 출력으로 나간다.
+- `--invariants`는 같은 시점마다 `src/invariants.rs`를 검사하고, 첫 위반에서 단계·턴·대상을 담아 실행을 실패시킨다. 주화(대륙별 통화량 = 주화 공급, `tests/coin_conservation.rs`와 같은 식), 상품(시장 로트·화물 로트·투입 창고 로트·의뢰 로트가 음수가 아니고, 시장 로트 합 = 진열대 합계, 화물 로트 합 = 행 수량, 투입 로트 합 = 칸 수량), 장부(새 현금·상품 기록은 양수이고 서로 다른 두 계정 사이이며, 창세 계정은 발행·초기 자본·상각에만 쓰이고, 마지막으로 닫힌 분기 이후이면서 현재 턴 이전 날짜다. 발생 기록도 양수이고 두 계정 사이), 계약(닫힌 운송 계약에는 운송 중 화물과 열린 대체 운송이 없고, 닫힌 판매 대행에는 진열대 보관분이 없으며, 공급 수량·예치금·청구권은 음수가 아니고 남은 채무는 양수), 소유(시설과 상인 및 그 운송 수단마다 유효한 소유자가 하나, 지분 행마다 시설 하나와 보유자 하나, 중복 없음).
+- `compare.py A.csv B.csv`는 처음 다른 행과 필드를 출력하거나 `identical N turns`(N은 opening 행 포함)를 출력한다. 다르면 종료 코드 1이다.
+- 기준 다이제스트와 실행 조건: `../2026-12-16-engine-exact-speedups/digests/`.
+
+```bash
+cd Docs/superpowers/research/2026-12-16-refactor-baseline
+export CARGO_TARGET_DIR=/home/user/fes-target-a CARGO_BUILD_JOBS=2
+cargo +1.99.1 build --locked --release --no-default-features
+bin="$CARGO_TARGET_DIR/release/fes-refactor-baseline"
+"$bin" ../../../../data --dataset fullscale --seed 1 --pass normal --invariants --digest fullscale-seed1.csv > /dev/null
+"$bin" ../../../../data --dataset s1 --pass normal --invariants --digest s1-seed11.csv > /dev/null
+python3 compare.py ../2026-12-16-engine-exact-speedups/digests/fullscale-seed1.csv fullscale-seed1.csv
+```

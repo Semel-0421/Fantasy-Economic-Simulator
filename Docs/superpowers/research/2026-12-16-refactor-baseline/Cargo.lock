@@ -112,6 +112,7 @@ version = "0.1.0"
 dependencies = [
  "fes-data",
  "fes-sim",
+ "sha2",
  "wasm-bindgen",
  "wasm-bindgen-test",
 ]

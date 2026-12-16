@@ -143,7 +143,7 @@ Paths start at `engine/fes-sim/src`. Reuse the same definitions and builder over
 | `MoneyTotals.nation_deposits` | Finance quarter close | record immediately after recompute | rebuilt | agents/finance_system.rs:152-161 |
 | `MoneyTotals.continent_total` | Finance quarter close | record immediately after recompute | rebuilt | agents/finance_system.rs:152-161 |
 | `MoneyTotals.continent_loose` | Finance quarter close | record immediately after recompute | rebuilt | agents/finance_system.rs:152-161 |
-| `BondOffers.turn` | Finance invalidation or first request | offers_of checks turn | rebuilt | agents/credit_system.rs:97,122, agents/bond_desk.rs:19-28 |
+| `BondOffers.turn` | Finance invalidation or first request | offers_of checks turn; a command preview restores the whole cache afterwards (simulation.rs `preview`, preview.rs `preview_queued`) | rebuilt | agents/credit_system.rs:97,122, agents/bond_desk.rs:19-28 |
 | `BondOffers.houses` | First request, then allocations | Bond allocation after offers_of | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |
 | `BondOffers.groups` | First request, then allocations | Bond allocation after offers_of | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |
 | `BondOffers.nations` | First request, then allocations | Bond allocation after offers_of | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |

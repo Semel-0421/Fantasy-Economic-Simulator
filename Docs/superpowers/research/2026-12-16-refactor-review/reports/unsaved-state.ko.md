@@ -143,7 +143,7 @@
 | `MoneyTotals.nation_deposits` | Finance 분기 말 | 재계산 직후 record | rebuilt | agents/finance_system.rs:152-161 |
 | `MoneyTotals.continent_total` | Finance 분기 말 | 재계산 직후 record | rebuilt | agents/finance_system.rs:152-161 |
 | `MoneyTotals.continent_loose` | Finance 분기 말 | 재계산 직후 record | rebuilt | agents/finance_system.rs:152-161 |
-| `BondOffers.turn` | Finance 무효화 또는 첫 요청 | offers_of 턴 검사 | rebuilt | agents/credit_system.rs:97,122, agents/bond_desk.rs:19-28 |
+| `BondOffers.turn` | Finance 무효화 또는 첫 요청 | offers_of 턴 검사; 명령 미리보기는 끝난 뒤 캐시 전체를 원래대로 되돌림 (simulation.rs `preview`, preview.rs `preview_queued`) | rebuilt | agents/credit_system.rs:97,122, agents/bond_desk.rs:19-28 |
 | `BondOffers.houses` | 첫 요청 후 배분 | offers_of 이후 채권 배분 | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |
 | `BondOffers.groups` | 첫 요청 후 배분 | offers_of 이후 채권 배분 | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |
 | `BondOffers.nations` | 첫 요청 후 배분 | offers_of 이후 채권 배분 | rebuilt | agents/bond_desk.rs:28-75,140-166,258-274,312-360 |

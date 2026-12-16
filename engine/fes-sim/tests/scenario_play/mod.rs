@@ -26,14 +26,15 @@ pub fn def(name: &str) -> ScenarioDef {
     ScenarioDef::parse(&text).expect("parse scenario")
 }
 
-/// The scenario running on the full-scale world.
+/// Each caller arrives in a private copy of the run's pre-arrival world.
 pub fn start(def: ScenarioDef) -> Simulation {
-    let source = FileDataSource::new(fullscale_data_dir());
-    SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .scenario(def)
-        .build()
-        .expect("build")
+    let bytes = shared_world::shared(&def.id, || warm(def.clone()).snapshot().expect("snapshot"));
+    let began = std::time::Instant::now();
+    let key = def.id.clone();
+    let world = restore(def, &bytes);
+    drop(bytes);
+    eprintln!("{key} restore_s={:.6}", began.elapsed().as_secs_f64());
+    world.arrive().expect("arrive")
 }
 
 pub fn node(sim: &Simulation, key: &str) -> i32 {
@@ -194,4 +195,45 @@ pub fn dialogs(events: &[E]) -> Vec<(String, i64)> {
             _ => None,
         })
         .collect()
+}
+
+mod drivers;
+#[path = "../common/shared_world.rs"]
+pub(crate) mod shared_world;
+// The preview benchmark includes the module without running a golden path.
+#[allow(unused_imports)]
+pub use drivers::*;
+use fes_sim::WarmedSimulation;
+
+pub fn warm(def: ScenarioDef) -> WarmedSimulation {
+    let source = FileDataSource::new(fullscale_data_dir());
+    SimulationBuilder::from_data(&source, 1)
+        .expect("builder")
+        .scenario(def)
+        .pause_before_prehistory()
+        .expect("pause")
+        .warm_up()
+        .expect("warm up")
+}
+
+pub fn restore(def: ScenarioDef, bytes: &[u8]) -> WarmedSimulation {
+    let source = FileDataSource::new(fullscale_data_dir());
+    let db = fes_data::database::GameDatabase::load(&source).expect("database");
+    let map = fes_data::MapDef::load(&source).expect("map");
+    WarmedSimulation::restore(db, map, def, bytes).expect("restore")
+}
+
+/// Publish the cut but keep playing the original, uninterrupted world.
+pub fn start_fresh(def: ScenarioDef) -> Simulation {
+    let key = def.id.clone();
+    let began = std::time::Instant::now();
+    let world = warm(def);
+    let bytes = world.snapshot().expect("snapshot");
+    eprintln!(
+        "built {key} build_s={:.6} lock_wait_s=0 fresh",
+        began.elapsed().as_secs_f64()
+    );
+    shared_world::publish(&key, &bytes);
+    drop(bytes);
+    world.arrive().expect("arrive")
 }

@@ -27,7 +27,7 @@ pub mod type_map;
 pub mod views;
 pub mod world;
 
-pub use builder::SimulationBuilder;
+pub use builder::{SimulationBuilder, WarmedSimulation};
 pub use clock::SimClock;
 pub use commands::player_command::PlayerCommand;
 pub use commands::{

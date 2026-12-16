@@ -10,47 +10,9 @@ use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
 const VILLAGE: &str = "k0n0r0c1v2";
-const TOWN: &str = "k0n0r0c1";
-const REGION: &str = "k0n0r0";
-/// The contract's destination: a town two weeks past the region.
-const DEST: &str = "k0n0r0c0";
-const ORDER: i32 = 6;
-/// A forty-unit load is fully covered by the opening fief and limits the town entry toll.
-const PRODUCE: i32 = 40;
 
 fn s1() -> Simulation {
     start(def("s1_first_venture"))
-}
-
-/// Produce bought in the village and sold in the town, the order accepted there and its hand tools
-/// bought in the town. Returns the events so far.
-fn to_the_contract(sim: &mut Simulation) -> Vec<E> {
-    let produce = good(sim, "produce");
-    let tools = good(sim, "hand_tools");
-    let mut ev = Vec::new();
-    buy(sim, produce, PRODUCE);
-    go(sim, TOWN, false, false);
-    ev.extend(week(sim));
-    arrive(sim, &mut ev);
-    assert_eq!(held(sim, produce), PRODUCE);
-    assert!(
-        dialogs(&ev).iter().any(|d| d.0 == "offer"),
-        "offer at the town"
-    );
-    sim.accept_contract("order").expect("accept");
-    until_traders_pay(sim, produce, &mut ev);
-    sell(sim, produce, PRODUCE);
-    buy(sim, tools, ORDER);
-    go(sim, REGION, false, false);
-    ev.extend(week(sim));
-    arrive(sim, &mut ev);
-    assert_eq!(
-        held(sim, produce),
-        0,
-        "the town accepted the full first load"
-    );
-    assert_eq!(held(sim, tools), ORDER);
-    ev
 }
 
 /// The trip that meets the raid; returns its encounter.
@@ -69,7 +31,7 @@ fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, 
 
 #[test]
 fn golden_path_reaches_three_times_the_starting_coins() {
-    let mut sim = s1();
+    let mut sim = start_fresh(def("s1_first_venture"));
     assert_eq!(coins(&sim), 500);
     assert_eq!(player(&sim).node, node(&sim, VILLAGE));
     let buyer = Account::Group(0);
@@ -87,39 +49,18 @@ fn golden_path_reaches_three_times_the_starting_coins() {
             && entry.kind == TransferKind::Deposit
             && entry.amount == 160
     }));
-    let opening_turn = sim.turn();
-    let mut ev = to_the_contract(&mut sim);
-    let initial_payment: i64 = ev
-        .iter()
-        .filter_map(|event| match event {
-            E::GoodsTraded(trade) if trade.turn == opening_turn && trade.bought => {
-                Some(i64::from(trade.filled) * i64::from(trade.price))
-            }
-            _ => None,
-        })
-        .sum();
-    let records = sim.world().journal.records();
-    let last_purchase = records
-        .iter()
-        .rposition(|entry| {
-            entry.payer == Account::Player(0)
-                && entry.turn == opening_turn
-                && entry.kind == TransferKind::Purchase
-        })
-        .expect("purchase cash posted");
-    let returned: i64 = records[last_purchase + 1..]
-        .iter()
-        .filter(|entry| {
-            is_buyer_leg(entry)
-                && entry.turn == opening_turn
-                && entry.kind == TransferKind::Withdraw
-        })
-        .map(|entry| entry.amount)
-        .sum();
+    let Venture {
+        events: ev,
+        initial_payment,
+        returned,
+        encounter,
+        delivered,
+        weeks_to_goal,
+        goal_coins,
+        delivery_end,
+    } = golden_s1(&mut sim, None);
     assert!(initial_payment > 0);
     assert_eq!(initial_payment + returned, 160);
-    let (trip, encounter) = raided_trip(&mut sim, true, true);
-    ev.extend(trip);
     let E::TripEncounter(x) = encounter else {
         unreachable!()
     };
@@ -128,24 +69,21 @@ fn golden_path_reaches_three_times_the_starting_coins() {
         (LOSS_NONE, 0),
         "guards beat the raid off"
     );
-    ev.extend(week(&mut sim));
-    assert!(sim.scenario_contracts()[0].delivered);
+    assert!(delivered);
     assert!(
-        ev.iter().any(|e| matches!(e,
+        ev[..delivery_end].iter().any(|e| matches!(e,
             E::ScenarioDialog { event, text, .. }
             if event == "delivered" && text == "Delivery complete. Promised 1600 coins; you received 1600 coins."
         )),
         "delivery dialog must fill both promise and actual payment"
     );
     assert!(
-        ev.iter().any(|e| matches!(e,
+        ev[..delivery_end].iter().any(|e| matches!(e,
             E::ScenarioDialog { event, coins: 1600, .. } if event == "order"
         )),
         "the separate delivery payment keeps the actual amount"
     );
-    let weeks_to_goal = statement(&sim).weeks;
-    assert!(coins(&sim) >= 3 * 500, "coins {}", coins(&sim));
-    ev.extend(finish(&mut sim));
+    assert!(goal_coins >= 3 * 500, "coins {goal_coins}");
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(s.weeks, 20);

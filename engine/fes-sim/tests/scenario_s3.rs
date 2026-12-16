@@ -4,18 +4,11 @@
 #![cfg(feature = "scenario")]
 mod scenario_play;
 
-use fes_sim::commands::licenses::{BuyLicense, BuyTradeLicense};
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::Travel;
 use fes_sim::commands::CommandResult;
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
-
-/// The way abroad and, reversed, back.
-const ROUTE: [&str; 5] = ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
-const MARKET: &str = "k0n1r0c1";
-const CARGO: i32 = 12;
-const INTERNATIONAL: i32 = -1;
 
 fn s3() -> Simulation {
     start(def("s3_licences_abroad"))
@@ -27,22 +20,6 @@ fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
     arrive(sim, ev);
 }
 
-/// Trade licence and CARGO jewellery bought at home, then the trip to k0n1.
-fn abroad(sim: &mut Simulation, protected: bool, ev: &mut Vec<E>) -> i32 {
-    let g = good(sim, "solith_jewellery");
-    order(
-        sim,
-        Box::new(BuyTradeLicense {
-            kind: INTERNATIONAL,
-        }),
-    );
-    buy(sim, g, CARGO);
-    for to in ROUTE.into_iter().chain([MARKET]) {
-        hop(sim, to, protected, ev);
-    }
-    g
-}
-
 fn refused(r: CommandResult) -> String {
     match r {
         CommandResult::Error(e) => e,
@@ -52,38 +29,21 @@ fn refused(r: CommandResult) -> String {
 
 #[test]
 fn golden_path_sells_abroad_under_licence() {
-    let mut sim = s3();
+    let mut sim = start_fresh(def("s3_licences_abroad"));
     assert_eq!(coins(&sim), 30_000);
-    let mut ev = Vec::new();
-    let g = abroad(&mut sim, true, &mut ev);
-    assert_eq!(held(&sim, g), CARGO, "guards beat the raid off");
-    order(&mut sim, Box::new(BuyLicense { good: g }));
-    while held(&sim, g) > 0 && !sim.scenario_ended() {
-        let left = held(&sim, g);
-        let sale = SellGoods {
-            good: g,
-            quantity: left,
-        };
-        if sim.preview_queued(&sale).error.is_none() {
-            sim.queue(Box::new(sale));
-        }
-        ev.extend(week(&mut sim));
-    }
-    let units_sold: i32 = ev
-        .iter()
-        .filter_map(|e| match e {
-            E::GoodsTraded(t) if !t.bought && t.good == g => Some(t.filled),
-            _ => None,
-        })
-        .sum();
-    assert_eq!(
+    let Abroad {
+        events: ev,
+        guarded,
         units_sold,
-        CARGO,
+        at_sale,
+    } = golden_s3(&mut sim, None);
+    assert_eq!(guarded, CARGO, "guards beat the raid off");
+    assert_eq!(
+        units_sold, CARGO,
         "licensed cargo sold before the deadline: {:?}",
-        statement(&sim)
+        at_sale
     );
-    let sold_week = statement(&sim).weeks;
-    ev.extend(finish(&mut sim));
+    let sold_week = at_sale.weeks;
     let s = statement(&sim);
     assert_honest(&s);
     assert!(s.net_profit >= 3900, "golden must clear 1.3x target: {s:?}");

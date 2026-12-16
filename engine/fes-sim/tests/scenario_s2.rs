@@ -5,13 +5,9 @@
 mod scenario_play;
 
 use fes_sim::agents::facilities::FacilityTable;
-use fes_sim::commands::bonds::BuyBond;
-use fes_sim::commands::securities::{BuyShare, SellShare};
+use fes_sim::commands::securities::BuyShare;
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
-
-const WORKSHOP: i32 = 403;
-const NATION: i32 = -1;
 
 fn s2() -> Simulation {
     start(def("s2_shares_and_bonds"))
@@ -24,10 +20,6 @@ fn until(sim: &mut Simulation, w: i32, all: &mut Vec<E>) {
     }
 }
 
-/// The toolsmith's group has little cash, so on the rumour it buys back only a few shares at a time
-/// (the preview refuses 49, accepts about 8): the golden path holds as many as it can sell in one week.
-const GOLDEN_SHARES: i32 = 6;
-
 fn buy_workshop(sim: &mut Simulation, count: i32) {
     order(
         sim,
@@ -36,18 +28,6 @@ fn buy_workshop(sim: &mut Simulation, count: i32) {
             count,
         }),
     );
-}
-
-fn buy_bonds(sim: &mut Simulation) -> i64 {
-    let amount = coins(sim) / 100 * 100;
-    order(
-        sim,
-        Box::new(BuyBond {
-            issuer: NATION,
-            amount,
-        }),
-    );
-    amount
 }
 
 /// The presentation payment of a scripted event: its `coins`.
@@ -71,23 +51,15 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
 
 #[test]
 fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
-    let mut sim = s2();
+    let mut sim = start_fresh(def("s2_shares_and_bonds"));
     assert_eq!(coins(&sim), 10_000);
-    let mut ev = Vec::new();
-    buy_workshop(&mut sim, GOLDEN_SHARES);
-    until(&mut sim, 7, &mut ev);
-    assert!(dialogs(&ev).iter().any(|d| d.0 == "rumour"));
-    order(
-        &mut sim,
-        Box::new(SellShare {
-            facility: WORKSHOP,
-            count: GOLDEN_SHARES,
-        }),
-    );
-    until(&mut sim, 9, &mut ev);
-    let face = buy_bonds(&mut sim);
+    let Investments {
+        events: ev,
+        face,
+        rumour_end,
+    } = golden_s2(&mut sim, None);
+    assert!(dialogs(&ev[..rumour_end]).iter().any(|d| d.0 == "rumour"));
     assert!(face >= 10_000, "face {face}");
-    ev.extend(finish(&mut sim));
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(

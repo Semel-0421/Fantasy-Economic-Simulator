@@ -852,3 +852,13 @@ wire_enum!(TransferKind {
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
     44 => CompanyTaxDistribution,
 });
+
+#[cfg(feature = "testing")]
+impl Account {
+    pub(crate) fn write_snapshot(self, w: &mut Writer) {
+        self.write(w).unwrap();
+    }
+    pub(crate) fn read_snapshot(r: &mut Reader) -> Result<Self, SimError> {
+        Self::read(r)
+    }
+}

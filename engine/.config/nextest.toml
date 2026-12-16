@@ -1,4 +1,5 @@
 [test-groups]
+restore = { max-threads = 3 }
 fullscale = { max-threads = 6 }
 
 [profile.default]
@@ -31,6 +32,14 @@ binary_id(=fes-sim::scenario_s1)
 '''
 test-group = "fullscale"
 
+[[profile.default.overrides]]
+filter = "test(golden_path_) | test(=living_start_free_mode) | test(cached_facility_quotes_match_in_rotation) | binary(=js_safe_integers) | binary(=input_grades)"
+priority = 100
+
+[[profile.default.overrides]]
+filter = "binary(/scenario_s[123]/) | binary(=preview_fullscale)"
+priority = -50
+
 [profile.quick]
 default-filter = '''
 not (
@@ -50,5 +59,10 @@ not (
 fail-fast = false
 default-filter = '''
 test(every_facility_quote_matches) | test(rotation_catches_the_faults) | test(living_start_free_mode_thirty_years_seed_)
+| binary(=scenario_restore)
 | (binary(=save_continuation) & test(=copies_made_at_four_points_match_for_a_year))
 '''
+
+[[profile.long.overrides]]
+filter = "binary(=scenario_restore)"
+test-group = "restore"

@@ -243,7 +243,12 @@ impl PausedSimulation {
     }
 
     /// Initializes statement and world history, then runs prehistory, warm-up and player placement.
-    pub fn resume(mut self) -> Result<Simulation, SimError> {
+    pub fn resume(self) -> Result<Simulation, SimError> {
+        self.warm_up()?.arrive()
+    }
+
+    /// Stop after the last warm-up week and before the player arrives.
+    pub fn warm_up(mut self) -> Result<WarmedSimulation, SimError> {
         self.initialize_history()?;
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
@@ -252,9 +257,8 @@ impl PausedSimulation {
             crate::agents::start::history::apply_due(&mut sim.ctx)?;
             sim.pipeline.advance(&mut sim.ctx)?;
         }
-        if let Some(mut r) = self.rules_after_prehistory {
-            r.opening = Opening::Off;
-            sim.ctx.services.add(r)?;
+        if let Some(r) = self.rules_after_prehistory {
+            WarmedSimulation::install_rules(&mut sim, r)?;
             if let Some(ScenarioDef {
                 opening_buyer_hold: Some(hold),
                 start_node,
@@ -268,6 +272,33 @@ impl PausedSimulation {
         for _ in 0..warmup {
             sim.pipeline.advance(&mut sim.ctx)?;
         }
+        Ok(WarmedSimulation {
+            sim,
+            database: self.database,
+            seed: self.seed,
+            opening: self.opening,
+            scenario_def: self.scenario_def,
+        })
+    }
+}
+
+pub struct WarmedSimulation {
+    sim: Simulation,
+    database: Arc<GameDatabase>,
+    seed: u64,
+    opening: Option<Opening>,
+    scenario_def: Option<ScenarioDef>,
+}
+
+impl WarmedSimulation {
+    fn install_rules(sim: &mut Simulation, mut rules: ScenarioRules) -> Result<(), SimError> {
+        rules.opening = Opening::Off;
+        sim.ctx.services.add(rules)
+    }
+
+    pub fn arrive(self) -> Result<Simulation, SimError> {
+        let mut sim = self.sim;
+        let prehistory = self.database.config.world_prehistory_weeks;
         // With prehistory enabled, households held the player's unplaced coins until arrival.
         if prehistory > 0 && self.scenario_def.is_none() {
             let nodes = sim.ctx.services.get::<NodeTable>();
@@ -286,3 +317,6 @@ impl PausedSimulation {
         Ok(sim)
     }
 }
+
+#[cfg(feature = "testing")]
+mod warmed;

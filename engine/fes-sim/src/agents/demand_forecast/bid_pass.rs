@@ -1,0 +1,516 @@
+//! The retail queue of one wholesale bid pass: the result of `retail_queue_at`, with what does
+//! not change during the pass worked out once. Nothing here outlives the pass or is shared with
+//! another stage.
+use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
+use crate::context::{Services, SimContext};
+use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::luxury_share;
+use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
+use crate::stats::Account;
+use crate::type_map::IntMap;
+use crate::world::{NodeTable, RoadDistances, WorldState};
+use fes_core::Fx;
+use std::ops::Range;
+
+/// Per bid target: the sub-regions its next clearance serves, in node order. Read-only once
+/// built, so evaluations may share it.
+pub(crate) struct RetailRegions {
+    turn: i32,
+    slot: Vec<u32>,
+    regions: Vec<Region>,
+    members: Vec<Member>,
+    climbs: Vec<i32>,
+}
+
+struct Region {
+    next_clearance: i32,
+    period: i32,
+    due: bool,
+    members: Range<usize>,
+}
+
+struct Member {
+    node: i32,
+    payer: i32,
+    /// Ancestors up to the target that this node can buy from, nearest first.
+    climbs: Range<usize>,
+}
+
+impl RetailRegions {
+    pub(crate) fn build(ctx: &SimContext, targets: &[i32]) -> Self {
+        let nodes = ctx.services.get::<NodeTable>();
+        let roads = ctx.services.get::<RoadDistances>();
+        let turn = ctx.turn();
+        let mut regions = Self {
+            turn,
+            slot: vec![0; nodes.count()],
+            regions: Vec::with_capacity(targets.len()),
+            members: Vec::new(),
+            climbs: Vec::new(),
+        };
+        let mut subtree = Vec::new();
+        for &target in targets {
+            let cadence = ctx.schedule.cadence(nodes.level_of(target));
+            let next_clearance = (-(i64::from(turn) + i64::from(cadence.offset)))
+                .rem_euclid(i64::from(cadence.period)) as i32;
+            let closing = turn.saturating_add(next_clearance);
+            let is_due = |node: i32| ctx.schedule.is_due(nodes.level_of(node), closing);
+            let first = regions.members.len();
+            let due = is_due(target);
+            subtree.clear();
+            if due {
+                nodes.collect_subtree(target, &mut subtree);
+                subtree.sort_unstable();
+            }
+            for &node in &subtree {
+                if node != target && (!is_due(node) || roads.cost(node, target).is_none()) {
+                    continue;
+                }
+                let climbs = regions.climbs.len();
+                let mut ancestor = if node == target {
+                    -1
+                } else {
+                    nodes.parent[node as usize]
+                };
+                while ancestor >= 0 {
+                    if is_due(ancestor) && roads.cost(node, ancestor).is_some() {
+                        regions.climbs.push(ancestor);
+                    }
+                    if ancestor == target {
+                        break;
+                    }
+                    ancestor = nodes.parent[ancestor as usize];
+                }
+                regions.members.push(Member {
+                    node,
+                    payer: ctx.world.household_account_node(node),
+                    climbs: climbs..regions.climbs.len(),
+                });
+            }
+            regions.regions.push(Region {
+                next_clearance,
+                period: cadence.period,
+                due,
+                members: first..regions.members.len(),
+            });
+            regions.slot[target as usize] = regions.regions.len() as u32;
+        }
+        regions
+    }
+
+    fn region(&self, target: i32) -> &Region {
+        let slot = self.slot[target as usize];
+        assert!(slot > 0, "node {target} is not a target of this bid pass");
+        &self.regions[slot as usize - 1]
+    }
+
+    /// `RetailProjection::at` for a target of this pass.
+    pub(crate) fn projection(
+        &self,
+        ctx: &SimContext,
+        scratch: &mut RetailScratch,
+        target: i32,
+        cell: usize,
+    ) -> RetailProjection {
+        assert_eq!(self.turn, ctx.turn(), "bid pass used in another turn");
+        let region = self.region(target);
+        let queue = self.queue(&ctx.world, &ctx.services, scratch, target, cell);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            queue,
+            super::retail_queue_at(
+                &ctx.world,
+                &ctx.services,
+                &ctx.schedule,
+                target,
+                cell,
+                self.turn.saturating_add(region.next_clearance),
+            ),
+            "retail queue of cell {cell} at node {target}"
+        );
+        let markets = ctx.world.get::<MarketStore>();
+        let price = wholesale_retail(ctx, target as usize, cell);
+        let observed_units = i64::from(markets.weekly_demand[cell]) * i64::from(region.period);
+        let funded_sales = match price {
+            RetailPrice::Anchor(_) => queue.units,
+            RetailPrice::Observed(_) => queue.units.min(observed_units),
+        };
+        RetailProjection {
+            queue,
+            price,
+            funded_sales,
+            next_clearance: region.next_clearance,
+            period: region.period,
+        }
+    }
+
+    fn queue(
+        &self,
+        world: &WorldState,
+        services: &Services,
+        scratch: &mut RetailScratch,
+        target: i32,
+        cell: usize,
+    ) -> RetailQueue {
+        let region = self.region(target);
+        if !region.due {
+            return RetailQueue::default();
+        }
+        let markets = world.get::<MarketStore>();
+        let nodes = services.get::<NodeTable>();
+        let good = markets.cell_good[cell];
+        let mut service = PassService {
+            world,
+            nodes,
+            markets,
+            target,
+            cell,
+            ledger: scratch.ledger.open(),
+            room: 0,
+            units: 0,
+            taxed: 0,
+        };
+        let members = &self.members[region.members.clone()];
+        scratch.shorts.clear();
+        for (at, member) in members.iter().enumerate() {
+            let Some(own) = markets.try_find_cell(member.node as usize, good) else {
+                continue;
+            };
+            let buyer = Account::Households(member.payer);
+            let (owned, order, luxury) =
+                scratch
+                    .demand
+                    .weekly_order(world, services, member.node as usize, own, buyer);
+            let short = service.serve(own, member.payer, order, owned, luxury);
+            if short > 0 && member.node != target {
+                scratch.shorts.push((at, short));
+            }
+        }
+        for &(at, mut short) in &scratch.shorts {
+            let member = &members[at];
+            for &ancestor in &self.climbs[member.climbs.clone()] {
+                if short <= 0 {
+                    break;
+                }
+                if let Some(at) = markets.try_find_cell(ancestor as usize, good) {
+                    short = service.serve(at, member.payer, short, 0, 0);
+                }
+            }
+        }
+        service.finish()
+    }
+}
+
+/// What one evaluator keeps between cells of a pass. Each parallel evaluator would own one.
+pub(crate) struct RetailScratch {
+    demand: NodeDemands,
+    ledger: Ledger,
+    shorts: Vec<(usize, i64)>,
+}
+
+impl RetailScratch {
+    pub(crate) fn new(ctx: &SimContext) -> Self {
+        let nodes = ctx.services.get::<NodeTable>().count();
+        Self {
+            demand: NodeDemands {
+                params: DemandParams::from_config(&ctx.services.database.config),
+                terms: vec![None; nodes],
+            },
+            ledger: Ledger {
+                round: 0,
+                wallets: vec![(0, 0); nodes],
+                shelf_of: IntMap::default(),
+                shelves: Vec::new(),
+                owners: Vec::new(),
+                stock: Vec::new(),
+                left: Vec::new(),
+            },
+            shorts: Vec::new(),
+        }
+    }
+}
+
+/// The part of a node's weekly order that is the same for every good.
+#[derive(Clone, Copy)]
+struct NodeDemand {
+    level_weight: i64,
+    price_index: i64,
+    necessity_weight: i64,
+    luxury_weight: i64,
+    necessity_budget: i64,
+    luxury_budget: i64,
+}
+
+impl NodeDemand {
+    fn of(world: &WorldState, services: &Services, node: usize) -> Self {
+        let cash = world.get::<HouseholdCash>();
+        let config = &services.database.config;
+        let nodes = services.get::<NodeTable>();
+        let level = usize::from(nodes.level[node]);
+        let population = world.get::<HouseholdState>();
+        let weekly_income = Fx::mul_int_raw(
+            population.population[node],
+            population.income_per_head[node],
+        );
+        let wealth = cash.luxury_wealth_mul(
+            node,
+            weekly_income,
+            config.luxury_wealth_per_year.raw(),
+            config.luxury_wealth_cap.raw(),
+        );
+        Self {
+            level_weight: config.level_demand_weight[level].raw(),
+            price_index: world.get::<CurrencyState>().price_index[nodes.continent[node] as usize]
+                .raw(),
+            necessity_weight: population.necessity_weight(node, level, config).raw(),
+            luxury_weight: (population.luxury_weight(node, level, config) * Fx::from_raw(wealth))
+                .raw(),
+            necessity_budget: cash.necessity_budget_factor(
+                node,
+                config.household_budget_weeks,
+                config.household_alms_share.raw(),
+            ),
+            luxury_budget: cash.luxury_budget_factor(node, config.household_budget_weeks),
+        }
+    }
+}
+
+/// Node demand terms, worked out on a node's first order of the pass.
+struct NodeDemands {
+    params: DemandParams,
+    terms: Vec<Option<NodeDemand>>,
+}
+
+impl NodeDemands {
+    /// `weekly_order` with the node's part taken from the pass.
+    fn weekly_order(
+        &mut self,
+        world: &WorldState,
+        services: &Services,
+        node: usize,
+        cell: usize,
+        buyer: Account,
+    ) -> (i64, i64, i64) {
+        let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
+        let markets = world.get::<MarketStore>();
+        let cash = world.get::<HouseholdCash>();
+        let config = &services.database.config;
+        let good = markets.cell_good[cell] as usize;
+        let modifiers = services.get::<MarketFlows>();
+        let category = markets.good_category[good] as usize;
+        let demand_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 1)];
+        let value_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 2)];
+        let mut value = Fx::from_raw(value_mul) * Fx::from_raw(terms.price_index);
+        if markets.cell_specialty[cell] != 0 {
+            value = value * config.specialty_price_multiplier;
+        }
+        let (base, anchor) = cell_base(
+            markets.good_base_demand[good],
+            markets.good_base_price[good],
+            terms.level_weight,
+            demand_mul,
+            value.raw(),
+        );
+        let wish = weekly(
+            &self.params,
+            base,
+            markets.price[cell],
+            anchor,
+            luxury_share(config, &services.database.goods[good]).raw(),
+            terms.necessity_weight,
+            terms.luxury_weight,
+        );
+        let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
+        let owned = i64::from(markets.owned_by(cell, buyer))
+            .min(wish.units - home)
+            .max(0);
+        let necessity = (wish.met - home - owned).max(0);
+        let luxury = (wish.units - home - owned - necessity).max(0);
+        let necessities = Fx::mul_int_raw(necessity, terms.necessity_budget);
+        let luxuries = Fx::mul_int_raw(luxury, terms.luxury_budget);
+        let due = (necessities + luxuries).saturating_add(i64::from(cash.pending_units[cell]));
+        let order = (
+            owned,
+            i64::from(MarketStore::clamp_to_non_negative_int(due)),
+            luxuries,
+        );
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            order,
+            super::weekly_order(world, services, node, cell, buyer),
+            "weekly order of cell {cell} at node {node}"
+        );
+        order
+    }
+}
+
+/// Shelves as first read in the pass, and one evaluation's spending against them and against
+/// the household wallets. A new round forgets the spending, never the shelves.
+struct Ledger {
+    round: u32,
+    /// Per payer: the round it was opened in and what is left.
+    wallets: Vec<(u32, i64)>,
+    shelf_of: IntMap<(i32, i32), usize>,
+    shelves: Vec<Shelf>,
+    owners: Vec<Account>,
+    stock: Vec<i32>,
+    left: Vec<i32>,
+}
+
+struct Shelf {
+    lots: Range<usize>,
+    round: u32,
+}
+
+impl Ledger {
+    fn open(&mut self) -> &mut Self {
+        self.round += 1;
+        self
+    }
+
+    fn wallet(&mut self, world: &WorldState, payer: i32) -> &mut i64 {
+        let wallet = &mut self.wallets[payer as usize];
+        if wallet.0 != self.round {
+            *wallet = (
+                self.round,
+                world.get::<HouseholdCash>().cash[payer as usize].max(0),
+            );
+        }
+        &mut wallet.1
+    }
+
+    /// The lots of `cell` that a buyer paying in `currency` can take, untouched on the first
+    /// use of a round.
+    fn shelf(
+        &mut self,
+        world: &WorldState,
+        nodes: &NodeTable,
+        markets: &MarketStore,
+        cell: usize,
+        currency: i32,
+    ) -> Range<usize> {
+        let read = || {
+            markets.quote_owned_where(cell, Account::Genesis, i32::MAX, |owner| {
+                nodes.continent[owner.node(world) as usize] == currency
+            })
+        };
+        let at = match self.shelf_of.get(&(cell as i32, currency)) {
+            Some(&at) => at,
+            None => {
+                let first = self.owners.len();
+                for lot in read() {
+                    self.owners.push(lot.owner);
+                    self.stock.push(lot.units);
+                }
+                self.left.resize(self.owners.len(), 0);
+                self.shelves.push(Shelf {
+                    lots: first..self.owners.len(),
+                    round: 0,
+                });
+                self.shelf_of
+                    .insert((cell as i32, currency), self.shelves.len() - 1);
+                self.shelves.len() - 1
+            }
+        };
+        let shelf = &mut self.shelves[at];
+        let lots = shelf.lots.clone();
+        if shelf.round != self.round {
+            shelf.round = self.round;
+            self.left[lots.clone()].copy_from_slice(&self.stock[lots.clone()]);
+            #[cfg(feature = "testing")]
+            assert!(
+                read()
+                    .iter()
+                    .map(|lot| (lot.owner, lot.units))
+                    .eq(lots.clone().map(|lot| (self.owners[lot], self.stock[lot]))),
+                "shelf of cell {cell} changed during the bid pass"
+            );
+        }
+        lots
+    }
+
+    /// Units left on the shelf of `cell` in this round; none when it was not served.
+    fn shelf_left(&self, cell: usize, currency: i32) -> i64 {
+        self.shelf_of
+            .get(&(cell as i32, currency))
+            .map(|&at| &self.shelves[at])
+            .filter(|shelf| shelf.round == self.round)
+            .map_or(0, |shelf| {
+                self.left[shelf.lots.clone()]
+                    .iter()
+                    .map(|&units| i64::from(units))
+                    .sum()
+            })
+    }
+
+    /// `allocate_shelf` over the round's remaining units.
+    fn allocate(&mut self, lots: Range<usize>, buyer: Account, funded: i64, owned: i64) -> i64 {
+        let mut left = funded;
+        let mut home = owned;
+        for lot in lots {
+            let available = if self.owners[lot] == buyer {
+                &mut home
+            } else {
+                &mut left
+            };
+            let units = (*available).min(i64::from(self.left[lot]));
+            *available -= units;
+            self.left[lot] -= units as i32;
+        }
+        left
+    }
+}
+
+/// `RetailService` over the pass ledger.
+struct PassService<'a> {
+    world: &'a WorldState,
+    nodes: &'a NodeTable,
+    markets: &'a MarketStore,
+    target: i32,
+    cell: usize,
+    ledger: &'a mut Ledger,
+    room: i64,
+    units: i64,
+    taxed: i64,
+}
+
+impl PassService<'_> {
+    fn currency(&self) -> i32 {
+        self.nodes.continent[self.target as usize]
+    }
+
+    fn serve(&mut self, at: usize, payer: i32, want: i64, owned: i64, luxury: i64) -> i64 {
+        let price = i64::from(self.markets.price[at]);
+        if price <= 0 {
+            return want;
+        }
+        let buyer = Account::Households(payer);
+        let currency = self.currency();
+        let lots = self
+            .ledger
+            .shelf(self.world, self.nodes, self.markets, at, currency);
+        let funded = want.min(*self.ledger.wallet(self.world, payer) / price);
+        let mut left = self.ledger.allocate(lots, buyer, funded, owned);
+        if at == self.cell {
+            self.units += funded;
+            if payer == self.target {
+                self.taxed += (funded - (want - luxury)).max(0);
+            }
+            self.room += left;
+            left = 0;
+        }
+        let taken = funded - left;
+        *self.ledger.wallet(self.world, payer) -= price * taken;
+        want - taken
+    }
+
+    fn finish(self) -> RetailQueue {
+        let shelf_left = self.ledger.shelf_left(self.cell, self.currency());
+        RetailQueue {
+            room: MarketStore::clamp_to_non_negative_int(self.room),
+            units: self.units,
+            ahead: self.units - self.room + shelf_left,
+            taxed: self.taxed,
+        }
+    }
+}

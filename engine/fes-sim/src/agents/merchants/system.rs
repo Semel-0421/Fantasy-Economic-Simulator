@@ -511,7 +511,7 @@ impl Caches {
 
 impl MerchantSystem {
     fn prepare_wholesale_bids(&mut self, ctx: &SimContext) {
-        use crate::economy::markets::WholesaleBids;
+        use crate::economy::markets::WholesaleBidPass;
 
         self.scratch.resale_room.clear();
         self.scratch.wholesale_bids.clear();
@@ -520,18 +520,57 @@ impl MerchantSystem {
         }
         let groups = ctx.world.get::<GroupTable>();
         let markets = ctx.world.get::<MarketStore>();
+        let dealers = &self.caches.dealer;
+        let targets: Vec<i32> = (0..dealers.len())
+            .filter(|&node| dealers[node] >= 0 && groups.cash[dealers[node] as usize] > 0)
+            .map(|node| node as i32)
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let pass = WholesaleBidPass::build(ctx, &targets);
+        let mut evaluator = pass.scratch(ctx);
+        for &node in &targets {
+            let dealer = dealers[node as usize];
+            let start = markets.market_cell_start[node as usize] as usize;
+            let end = start + markets.market_cell_count[node as usize] as usize;
+            self.scratch
+                .wholesale_bids
+                .extend((start..end).filter_map(|cell| {
+                    pass.bids(ctx, &mut evaluator, node, cell, dealer)
+                        .map(|bids| (cell, bids))
+                }));
+        }
+        #[cfg(feature = "testing")]
+        self.check_wholesale_bids(ctx);
+    }
+
+    /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell.
+    #[cfg(feature = "testing")]
+    fn check_wholesale_bids(&self, ctx: &SimContext) {
+        use crate::economy::markets::WholesaleBids;
+
+        let groups = ctx.world.get::<GroupTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        let mut expected = Vec::new();
         for (node, &dealer) in self.caches.dealer.iter().enumerate() {
             if dealer < 0 || groups.cash[dealer as usize] <= 0 {
                 continue;
             }
             let start = markets.market_cell_start[node] as usize;
             let end = start + markets.market_cell_count[node] as usize;
-            self.scratch
-                .wholesale_bids
-                .extend((start..end).filter_map(|cell| {
-                    WholesaleBids::at(ctx, node as i32, cell, dealer).map(|bids| (cell, bids))
-                }));
+            expected.extend((start..end).filter_map(|cell| {
+                WholesaleBids::at(ctx, node as i32, cell, dealer).map(|bids| (cell, bids))
+            }));
         }
+        let mut walked = std::collections::BTreeMap::new();
+        for (cell, bids) in expected {
+            assert!(
+                walked.insert(cell, bids).is_none(),
+                "cell {cell} priced twice"
+            );
+        }
+        assert_eq!(self.scratch.wholesale_bids, walked, "wholesale bid pass");
     }
 
     fn prepare_scratch(&mut self, ctx: &SimContext) {

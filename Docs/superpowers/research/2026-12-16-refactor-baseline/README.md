@@ -43,3 +43,26 @@ $env:CARGO_BUILD_JOBS='4'
 cargo build --locked --release
 & "$env:CARGO_TARGET_DIR/release/fes-refactor-baseline.exe" '../../../../data' > repeat.csv
 ```
+
+## Probe-baseline runs (plan 2026-12-16-engine-probe-baseline, Task 3)
+
+Rows and turn classes are described in `src/lib.rs`; `src/main.rs` lists the flags. `--dataset s1` builds scenario `s1_first_venture` on the full-scale data the way `engine/fes-sim/tests/scenario_play` does (`SimulationBuilder::from_data(...).scenario(def)`, seed 11 from the scenario) and times each of its 53 start-up weeks around `pipeline.advance` (normal pass) or `step_clocked` (profile pass); history application, the authored opening hold and arrival stay outside the week rows. `--startup-limit N` is for smoke runs. Summaries: `../2026-12-16-engine-probe-baseline/summary.py`.
+
+```bash
+cd Docs/superpowers/research/2026-12-16-refactor-baseline
+export CARGO_TARGET_DIR=/home/user/fes-target-b/harness CARGO_BUILD_JOBS=4
+cargo build --locked --release
+for i in 1 2 3; do "$CARGO_TARGET_DIR/release/fes-refactor-baseline" ../../../../data --dataset s1 \
+  > ../2026-12-16-engine-probe-baseline/raw/s1-seed11-run$i.csv; done
+```
+
+WASM (one run each, profile pass, `performance.now`; needs `wasm-bindgen-cli` 0.2.100 and the engine toolchain 1.99.1 with `wasm32-unknown-unknown`; no `wasm-opt`):
+
+```bash
+export CARGO_TARGET_DIR=/home/user/fes-target-b/harness-wasm CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+for case in fullscale_seed1 s1_seed11; do
+  cargo +1.99.1 test --locked --release --target wasm32-unknown-unknown --test wasm -- --include-ignored --nocapture $case \
+    | grep -E '^(dataset|fullscale|s1),' > ../2026-12-16-engine-probe-baseline/raw/wasm-$case-run1.csv
+done
+python3 ../2026-12-16-engine-probe-baseline/summary.py ../2026-12-16-engine-probe-baseline/raw/*.csv
+```

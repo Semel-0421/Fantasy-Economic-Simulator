@@ -32,6 +32,8 @@ pub struct SimulationBuilder {
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
     for_load: bool,
+    #[cfg(feature = "probe")]
+    probe_clock: Option<crate::probe::ProbeClock>,
 }
 
 /// A new simulation after opening assignment and before statement history and prehistory.
@@ -60,6 +62,8 @@ impl SimulationBuilder {
             scenario: None,
             scenario_def: None,
             for_load: false,
+            #[cfg(feature = "probe")]
+            probe_clock: None,
         }
     }
 
@@ -129,6 +133,14 @@ impl SimulationBuilder {
         self
     }
 
+    /// Feature `probe`: the clock (milliseconds) the new simulation's probe reads, from the opening
+    /// assignment (`opening:*` rows) on; the same as `Simulation::set_probe_clock` afterwards.
+    #[cfg(feature = "probe")]
+    pub fn probe_clock(mut self, clock: crate::probe::ProbeClock) -> Self {
+        self.probe_clock = Some(clock);
+        self
+    }
+
     /// Initializes section targets and systems without running a new game's arrival.
     pub(crate) fn for_load(mut self) -> Self {
         self.for_load = true;
@@ -161,7 +173,11 @@ impl SimulationBuilder {
             .try_get::<ContractsRemoved>()
             .is_none()
         {
-            crate::agents::seeding::assign_opening(&mut paused.sim.ctx)?;
+            let probe = paused.sim.ctx.world.probe();
+            probe.open();
+            let assigned = crate::agents::seeding::assign_opening(&mut paused.sim.ctx);
+            paused.sim.ctx.world.probe().close();
+            assigned?;
         }
         Ok(paused)
     }
@@ -185,6 +201,10 @@ impl SimulationBuilder {
             }
         }
         let mut world = WorldState::new();
+        #[cfg(feature = "probe")]
+        if let Some(clock) = self.probe_clock {
+            world.probe().set_clock(clock);
+        }
         world.add(SimClock::new(self.seed))?;
         world.add(StartMark {
             turn: prehistory + warmup,
@@ -226,6 +246,11 @@ impl PausedSimulation {
         self.sim.context()
     }
 
+    /// The paused simulation, read only (with feature `probe`, the opening assignment's rows).
+    pub fn simulation(&self) -> &Simulation {
+        &self.sim
+    }
+
     fn initialize_history(&mut self) -> Result<(), SimError> {
         crate::stats::statement_history::initialize(&mut self.sim.ctx);
         if self.database.config.world_prehistory_weeks > 0 {
@@ -248,14 +273,23 @@ impl PausedSimulation {
     }
 
     /// Stop after the last warm-up week and before the player arrives.
-    pub fn warm_up(mut self) -> Result<WarmedSimulation, SimError> {
+    pub fn warm_up(self) -> Result<WarmedSimulation, SimError> {
+        self.warm_up_with(&mut Simulation::advance_week)
+    }
+
+    /// Like `warm_up`, running each prehistory and warm-up week through `week`, which must run
+    /// exactly one turn (`Simulation::advance_week`, or `step_clocked` when profiling).
+    pub fn warm_up_with(
+        mut self,
+        week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+    ) -> Result<WarmedSimulation, SimError> {
         self.initialize_history()?;
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut sim = self.sim;
         for _ in 0..prehistory {
             crate::agents::start::history::apply_due(&mut sim.ctx)?;
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
         if let Some(r) = self.rules_after_prehistory {
             WarmedSimulation::install_rules(&mut sim, r)?;
@@ -270,7 +304,7 @@ impl PausedSimulation {
             }
         }
         for _ in 0..warmup {
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
         Ok(WarmedSimulation {
             sim,
@@ -280,6 +314,20 @@ impl PausedSimulation {
             scenario_def: self.scenario_def,
         })
     }
+}
+
+fn one_week(
+    sim: &mut Simulation,
+    week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+) -> Result<(), SimError> {
+    let turn = sim.turn();
+    week(sim)?;
+    if sim.turn() != turn + 1 {
+        return Err(SimError::Invalid(format!(
+            "a start-up week must run turn {turn} once"
+        )));
+    }
+    Ok(())
 }
 
 pub struct WarmedSimulation {

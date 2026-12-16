@@ -61,6 +61,15 @@ impl Simulation {
         Ok(TurnReport { turn, events })
     }
 
+    /// Runs one turn's pipeline only, without the event report: the start-up weeks of
+    /// `PausedSimulation::warm_up`. A running scenario steps with `step`.
+    pub fn advance_week(&mut self) -> Result<(), SimError> {
+        if self.scenario.is_some() {
+            return Err(SimError::Invalid("A scenario week runs with step.".into()));
+        }
+        self.pipeline.advance(&mut self.ctx)
+    }
+
     /// Runs one turn and returns how long each system and each phase dispatch took. Native only:
     /// `std::time::Instant` panics on `wasm32-unknown-unknown`; `step` never reads the clock.
     #[cfg(not(target_arch = "wasm32"))]
@@ -88,6 +97,13 @@ impl Simulation {
     #[cfg(feature = "probe")]
     pub fn probe_counters(&self) -> Vec<(&'static str, u64)> {
         self.ctx.world.probe().counters()
+    }
+
+    /// Feature `probe`: the timer rows (milliseconds) of the last probed span: the last
+    /// `step_clocked`, or the opening assignment before the first turn.
+    #[cfg(feature = "probe")]
+    pub fn probe_rows(&self) -> Vec<(&'static str, f64)> {
+        self.ctx.world.probe().rows()
     }
 
     /// Feature `probe`: how many times each probe row of the last `step_clocked` ran.

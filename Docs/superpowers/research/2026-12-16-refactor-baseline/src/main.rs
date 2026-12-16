@@ -1,21 +1,28 @@
 //! Turn timing baseline. Usage:
-//! `fes-refactor-baseline <data root> [--dataset free|fullscale|all] [--seed N] [--weeks N]
-//! [--pass normal|profile|all]` (defaults: all, 1, 52, all).
-//! With the default feature `probe` the profile pass also prints the engine's `begin:*`/`finish:*`
-//! rows, sub-timer rows (labels with `/`), timer call counts (`kind=calls`) and per-turn counters
-//! (`kind=count`, value in the `ms` column). Build with `--no-default-features` for a normal pass
-//! without the probe compiled in.
+//! `fes-refactor-baseline <data root> [--dataset free|fullscale|s1|all] [--seed N] [--weeks N]
+//! [--pass normal|profile|all] [--startup-limit N]` (defaults: all = free and fullscale, 1, 52,
+//! all). `s1` is scenario `s1_first_venture` on the full-scale data with its own seed (11): its
+//! 53 start-up weeks (prehistory and warm-up) are the measured weeks, with no play weeks.
+//! `--startup-limit N` stops after N start-up weeks (smoke runs only).
+//! Rows are described in `src/lib.rs`. With the default feature `probe` the profile pass also
+//! prints the engine's probe rows and counters; build with `--no-default-features` for a normal
+//! pass without the probe compiled in.
 use fes_data::FileDataSource;
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_refactor_baseline::{Pass, Profiler, Run, HEADER};
+use fes_sim::scenario::ScenarioDef;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Instant;
+
+const S1: &str = "s1_first_venture";
 
 struct Args {
     root: String,
     datasets: Vec<String>,
-    passes: Vec<&'static str>,
+    passes: Vec<Pass>,
     seed: u64,
-    weeks: i32,
+    weeks: Option<i32>,
+    startup_limit: Option<i32>,
 }
 
 fn parse() -> Args {
@@ -23,9 +30,10 @@ fn parse() -> Args {
     let mut args = Args {
         root: it.next().expect("data root"),
         datasets: vec!["free".into(), "fullscale".into()],
-        passes: vec!["normal", "profile"],
+        passes: vec![Pass::Normal, Pass::Profile],
         seed: 1,
-        weeks: 52,
+        weeks: None,
+        startup_limit: None,
     };
     while let Some(flag) = it.next() {
         let value = it.next().unwrap_or_else(|| panic!("{flag} needs a value"));
@@ -33,12 +41,13 @@ fn parse() -> Args {
             "--dataset" if value != "all" => args.datasets = vec![value],
             "--dataset" => {}
             "--seed" => args.seed = value.parse().expect("--seed N"),
-            "--weeks" => args.weeks = value.parse().expect("--weeks N"),
+            "--weeks" => args.weeks = Some(value.parse().expect("--weeks N")),
+            "--startup-limit" => args.startup_limit = Some(value.parse().expect("N")),
             "--pass" => {
                 args.passes = match value.as_str() {
-                    "normal" => vec!["normal"],
-                    "profile" => vec!["profile"],
-                    "all" => vec!["normal", "profile"],
+                    "normal" => vec![Pass::Normal],
+                    "profile" => vec![Pass::Profile],
+                    "all" => vec![Pass::Normal, Pass::Profile],
                     other => panic!("unknown pass {other}"),
                 }
             }
@@ -48,91 +57,39 @@ fn parse() -> Args {
     args
 }
 
+fn now() -> f64 {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.
+}
+
 fn main() {
     let args = parse();
-    println!("dataset,pass,turn,kind,name,ms");
+    println!("{HEADER}");
+    let root = Path::new(&args.root);
     for dataset in &args.datasets {
-        for &pass in &args.passes {
-            run(&args, dataset, pass);
-        }
-    }
-}
-
-fn run(args: &Args, dataset: &str, pass: &str) {
-    let source = FileDataSource::new(Path::new(&args.root).join(dataset));
-    let start = Instant::now();
-    let builder = SimulationBuilder::from_data(&source, args.seed).unwrap();
-    let loaded = start.elapsed().as_secs_f64() * 1000.;
-    let paused = builder.pause_before_prehistory().unwrap();
-    let assigned = start.elapsed().as_secs_f64() * 1000.;
-    let warmed = paused.warm_up().unwrap();
-    let warmed_ms = start.elapsed().as_secs_f64() * 1000.;
-    let mut sim = warmed.arrive().unwrap();
-    set_probe_clock(&mut sim);
-    let total = start.elapsed().as_secs_f64() * 1000.;
-    for (name, ms) in [
-        ("definitions", loaded),
-        ("assignment", assigned - loaded),
-        ("prehistory", warmed_ms - assigned),
-        ("arrival", total - warmed_ms),
-        ("startup", total),
-    ] {
-        println!("{dataset},{pass},{},init,{name},{ms:.6}", sim.turn());
-    }
-    let first = sim.turn();
-    for turn in first..first + args.weeks {
-        let kind = match turn % 52 {
-            0 => "year_open",
-            51 => "year_close",
-            n if n % 13 == 0 => "quarter_open",
-            n if n % 13 == 12 => "quarter_close",
-            _ => "ordinary",
-        };
-        let start = Instant::now();
-        let mut now = || start.elapsed().as_secs_f64() * 1000.;
-        let times = if pass == "profile" {
-            sim.step_clocked(&mut now).unwrap()
+        let scenario = (dataset == "s1").then(|| {
+            let text = std::fs::read_to_string(root.join("scenarios").join(format!("{S1}.ron")));
+            ScenarioDef::parse(&text.expect("scenario file")).expect("scenario")
+        });
+        let data = if scenario.is_some() {
+            "fullscale"
         } else {
-            let result = sim.step().unwrap();
-            assert_eq!(result.turn, turn);
-            Vec::new()
+            dataset
         };
-        let ms = now();
-        assert_eq!(sim.turn(), turn + 1);
-        println!("{dataset},{pass},{turn},{kind},total,{ms:.6}");
-        if pass == "profile" {
-            let mut remaining = ms;
-            for (id, t) in times {
-                // Labels with `/` are sub-timers nested inside a top-level row.
-                if !id.contains('/') {
-                    remaining -= t;
-                }
-                println!("{dataset},{pass},{turn},{kind},{id},{t:.6}");
-            }
-            println!("{dataset},{pass},{turn},{kind},outside_timers,{remaining:.6}");
-            print_probe(&sim, dataset, pass, turn);
+        let source = FileDataSource::new(root.join(data));
+        let run = Run {
+            dataset,
+            source: &source,
+            seed: scenario.as_ref().map_or(args.seed, |def| def.seed),
+            weeks: args
+                .weeks
+                .unwrap_or(if scenario.is_some() { 0 } else { 52 }),
+            scenario,
+            startup_limit: args.startup_limit,
+        };
+        for &pass in &args.passes {
+            let mut out = |line: &str| println!("{line}");
+            Profiler::new(&run, pass, now, &mut out).run().unwrap();
         }
     }
 }
-
-#[cfg(feature = "probe")]
-fn set_probe_clock(sim: &mut Simulation) {
-    let origin = Instant::now();
-    sim.set_probe_clock(Box::new(move || origin.elapsed().as_secs_f64() * 1000.));
-}
-
-#[cfg(not(feature = "probe"))]
-fn set_probe_clock(_sim: &mut Simulation) {}
-
-#[cfg(feature = "probe")]
-fn print_probe(sim: &Simulation, dataset: &str, pass: &str, turn: i32) {
-    for (name, calls) in sim.probe_calls() {
-        println!("{dataset},{pass},{turn},calls,{name},{calls}");
-    }
-    for (name, value) in sim.probe_counters() {
-        println!("{dataset},{pass},{turn},count,{name},{value}");
-    }
-}
-
-#[cfg(not(feature = "probe"))]
-fn print_probe(_sim: &Simulation, _dataset: &str, _pass: &str, _turn: i32) {}

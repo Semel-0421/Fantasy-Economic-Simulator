@@ -2,7 +2,7 @@
 mod common;
 
 use fes_sim::event_record::SimEventRecord;
-use fes_sim::Simulation;
+use fes_sim::{Simulation, SimulationBuilder};
 
 const TURNS: i32 = 30;
 
@@ -51,6 +51,43 @@ fn clocked_turns_match_plain_turns() {
     assert!(opened_quarter, "the run must cross a quarter opening");
     assert_eq!(plain.turn(), clocked.turn());
     assert!(plain.save() == clocked.save(), "save bytes differ");
+}
+
+/// Probing the opening assignment and the start-up weeks leaves the started world unchanged too.
+#[test]
+fn probed_start_up_matches_plain_start_up() {
+    let source = common::sample_config(&["world.prehistory_weeks,4"]);
+    let plain = common::build(&source, 7);
+    let builder = SimulationBuilder::from_data(&source, 7).expect("builder");
+    #[cfg(feature = "probe")]
+    let builder = builder.probe_clock(Box::new(ticks()));
+    let paused = builder.pause_before_prehistory().expect("opening");
+    #[cfg(feature = "probe")]
+    assert!(
+        paused
+            .simulation()
+            .probe_rows()
+            .iter()
+            .any(|(label, _)| *label == "opening:plan_opening"),
+        "{:?}",
+        paused.simulation().probe_rows()
+    );
+    let mut now = ticks();
+    let mut weeks = 0;
+    let probed = paused
+        .warm_up_with(&mut |sim| {
+            let start = now();
+            let rows = sim.step_clocked(&mut now)?;
+            check_rows(sim.turn() - 1, &rows, now() - start);
+            weeks += 1;
+            Ok(())
+        })
+        .expect("warm up")
+        .arrive()
+        .expect("arrive");
+    assert_eq!(weeks, 4);
+    assert_eq!(plain.turn(), probed.turn());
+    assert!(plain.save() == probed.save(), "save bytes differ");
 }
 
 #[cfg(not(feature = "probe"))]

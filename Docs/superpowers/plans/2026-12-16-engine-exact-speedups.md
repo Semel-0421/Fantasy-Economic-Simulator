@@ -50,13 +50,16 @@ Fact: 22.4 s a year, 70 % of the merchant system, a third of every ordinary week
 Depends on Task 2's split. Change only the part the split shows dominant; the review's reading is that the retail queue is recomputed per bid. Shadow check: old and new bid lists equal, in order, for every merchant on at least one ordinary week, one quarter-open week and the year-open week of fullscale seed 1.
 Done when: rules 2 hold.
 
+## Task 2b — split the hiring queue before Task 3
+
+Task 2 showed the direct path inside `agents.facility_remote_sale` is 1.2 s against 11.1 s non-direct, so Task 3's gain is unproved. `begin:queue_facility_hires` (44.5 s, lot loop 43.7 s in `agents/facilities/remote_sale.rs:163`) calls the same `quotes::plan_direct` and was not split. Add probe rows under `queue_facility_hires/lot_loop` for staging (`with_staged`), `plan_direct` and its parts (destination loop, `Comparison::direct_trip`, load, retail and input lookups), `record_compared_load` and `queue_facility_opening_hire`, with call counters. Same rules as Task 2 (labels with `/`, no behaviour change, digest equal to the references). Task 3 starts, unchanged or re-aimed, only after these numbers are reported.
+
 ## Task 5 — opening checkpoints (Q9, approval class)
 
 Investigation (read-only, 2026-12-16): every capture snapshots the whole world. One per quarter comes from the round loop (`lifecycle.rs:242`); about 98 % come from `release` (`lifecycle.rs:875`) and `try_closing` (`succession.rs:574`). All restores are reachable with shipped data on normal control flow; none ran in the nine measured runs.
-- 5a (proposed): replace the capture at 875 with an undo record. Between that capture and its restores (889, 898) the code adds one `GroupTable` row and may set `exchange_budget`; the undo truncates the table, restores the budget and calls `refresh_sale_currencies`. Must reproduce everything a full restore does for that window, including unsaved caches rebuilt by `load_sections`. Proof: per-site counters from Task 2 non-zero in `estate_tests.rs:147` and `:181`; a shadow test that takes both the full checkpoint and the undo, applies each to a clone, and asserts `world.hash()` and stats bytes equal at every restore in those tests and in a full-scale quarter opening.
-- 5b (not proposed now): `succession.rs:574` needs a section-subset snapshot whose touched set is unproved. Revisit after Task 2 shows how the captures split between 875 and 574.
+- 5a (withdrawn 2026-12-17): Task 2 counted 0 captures at 875 over fullscale seed 1 (111 at 574, 4 at 244), so an undo record there saves nothing.
+- 5b (not proposed): `succession.rs:574` carries all the cost (111 captures, about 13 s) but needs a section-subset snapshot whose touched set is unproved.
 - 244 and 253/264: one capture per quarter; leave.
-5a starts only after the user approves it; it changes a rollback mechanism, not a rule.
 
 ## Later, after Task 2's numbers
 
@@ -68,4 +71,4 @@ Parallelism, warmed scenario cache, LOD aggregate code removal and its mode-0/2 
 
 ## Order
 
-Task 1 and Task 2 in parallel → Task 3 and Task 4 in parallel (different files), each measured alone → Task 5a if approved → re-measure all sets and update the baseline report.
+Task 1 and Task 2 in parallel → Task 2b → Task 3 and Task 4 in parallel (different files), each measured alone → re-measure all sets and update the baseline report.

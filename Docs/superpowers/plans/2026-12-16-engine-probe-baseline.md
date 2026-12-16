@@ -1,6 +1,6 @@
-# Plan: merged-tree validation, engine probe layer, bond-preview fix, LOD 0 exclusion
+# Plan: merged-tree validation, engine probe layer, bond-preview fix, LOD fixed to mode 1
 
-Status: approved by the user 2026-12-16 (Tasks 1-3 "full approval"; Task 4 "C# parity is dropped, fix it for this engine"; Task 5 "exclude LOD mode completely"). Korean copy: `.ko.md`.
+Status: approved by the user 2026-12-16 (Tasks 1-3 "full approval"; Task 4 "C# parity is dropped, fix it for this engine"; Task 5 "exclude LOD mode completely", then "exclude mode 2 too, fix to mode 1"). Korean copy: `.ko.md`.
 Base: `codex/refactor-review` engine tree 182f0ba. Builder: Codex (gpt-6.1-sol, high effort).
 Goal: a trusted baseline on the merged tree and a per-step breakdown of the time now outside system timers. No behaviour change.
 
@@ -42,12 +42,13 @@ Problem (code analysis, not yet reproduced): `Simulation::preview` runs `cmd.pre
 3. Check the fixtures: golden runs issue no previews, so `fes-golden check` is expected to stay equal; if it does not, stop and report (no re-record without a plan step).
 Done when: the new test passes, `fes-golden check` is unchanged, the task-3 register row for `BondOffers` in `unsaved-state.md` is updated.
 
-## Task 5 — LOD mode 0 is out of support (user decision)
-The user's words were "exclude LOD mode completely". Planner reading: mode 0 (focus LOD) is removed from support; shipped data uses mode 1. Whether mode 2 (all aggregate) also goes is an open question to the user; do not touch mode 2 in this task.
-1. Loading a config with `lod.mode = 0` is refused with a clear error (`fes-data` config load), with a failing test first. Tests that set mode 0 on purpose are listed in the report before any is changed or deleted.
-2. Docs: mode 0 is unsupported; save continuity, restore equivalence and all refactoring equivalence checks cover mode 1 (and 2 while it exists). Mode 0 is never used as a performance measure.
-3. Do not delete the focus-LOD code paths in this task; removal is a separate plan after the user answers the mode 2 question.
-Done when: the refusal test passes, shipped data and fixtures still load, the report lists every mode-0 test and its proposed fate.
+## Task 5 — LOD is fixed to mode 1 (user decision)
+User decisions 2026-12-16: "exclude LOD mode completely", then "exclude mode 2 as well and fix to mode 1". Only mode 1 (every node detailed) is supported; shipped data already uses it.
+1. Loading a config with `lod.mode` other than 1 is refused with a clear error (`fes-data` config load), with a failing test first. Tests that set mode 0 or 2 on purpose are listed in the report with a proposed fate (rewrite for mode 1, or delete with the feature) before any is changed.
+2. Evidence step, no code change: show whether the aggregate paths do anything in mode 1 — `pool_idle_groups` and `run_flow` (`merchants/system.rs:95-102`, `merchants/aggregate.rs`), `CarriageMode::Aggregate` (`intermediation/carriage/quote.rs:60-66`), aggregate carriage (`merchants/aggregate/carriage.rs`), `merchant_generation.rs:111-112`. Use probe counters on fullscale seed 1 and the free world: calls, rows pooled, units moved, money moved. Existing saves may hold aggregate-carriage rows; report whether any shipped fixture or save does.
+3. Do not delete the aggregate or focus-LOD code in this task. Removal is a separate plan written after step 2, because it touches save sections and old-save compatibility.
+4. Docs: modes 0 and 2 are unsupported; save continuity, restore equivalence and every refactoring equivalence check cover mode 1 only.
+Done when: the refusal test passes, shipped data and fixtures still load, `fes-golden check` is unchanged, the report holds the mode-0/2 test list and the step 2 counts.
 
 ## Out of scope
 Any optimisation, cache, index, parallelism, scenario warm cache, Task 6 of the test-suite plan, fixture re-recording.

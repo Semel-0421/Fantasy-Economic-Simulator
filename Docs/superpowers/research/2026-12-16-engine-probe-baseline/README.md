@@ -51,7 +51,7 @@ Runs of one set differ by up to about 15 %. The probe's cost is inside that nois
 | `finish:company_tax` | 3.9 | 3.8 | 4.2 | 6.3 | 7.3 |
 | `agents.requests` | 2.8 | 2.8 | 3.1 | 4.1 | 4.9 |
 
-Rows marked – are nested in the row above. `checkpoint_capture` is nested in `apply_opening`.
+Rows marked – are nested in the row above. `checkpoint_capture` is nested in `apply_opening`, except one capture per quarter taken before it (`lifecycle.rs:242`).
 
 By turn class, fullscale seed 1: ordinary 44 turns 66.5 s (merchants 41 %, labor 11 %, pricing 11 %, operating arrears 10 %, banks 7 %); quarter open 3 turns 76.1 s (hire queue 42 %, open quarter 32 %, remote sale 20 %); year open 1 turn 36.7 s (contracts 43 %, hire queue 32 %, remote sale 15 %); quarter close 3 turns 13.7 s; year close 1 turn 4.1 s. Opening assignment: 13.0 s, of which `plan_opening` 10.3 s and `prepare_company_tax_periods` 2.2 s.
 

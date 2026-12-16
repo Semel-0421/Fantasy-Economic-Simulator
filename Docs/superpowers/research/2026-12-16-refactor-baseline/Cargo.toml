@@ -1,0 +1,12 @@
+[package]
+name = "fes-refactor-baseline"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+fes-data = { path = "../../../../engine/fes-data" }
+fes-sim = { path = "../../../../engine/fes-sim" }
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug-assertions = false

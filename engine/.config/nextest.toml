@@ -5,6 +5,8 @@ fullscale = { max-threads = 6 }
 [profile.default]
 # Run the remaining tests when a known baseline case fails.
 fail-fast = false
+# Warn every 2 min, stop a hung test at 40 min (full-scale scenarios take up to ~20 min).
+slow-timeout = { period = "120s", terminate-after = 20 }
 
 [[profile.default.overrides]]
 filter = '''
@@ -41,6 +43,7 @@ filter = "binary(/scenario_s[123]/) | binary(=preview_fullscale)"
 priority = -50
 
 [profile.quick]
+slow-timeout = { period = "60s", terminate-after = 10 }
 default-filter = '''
 not (
   binary(=save_continuation) |
@@ -57,6 +60,8 @@ not (
 
 [profile.long]
 fail-fast = false
+# Rotation fault check ~67 min, restore copies ~50 min: stop a hung test at 2 h.
+slow-timeout = { period = "600s", terminate-after = 12 }
 default-filter = '''
 test(every_facility_quote_matches) | test(rotation_catches_the_faults) | test(living_start_free_mode_thirty_years_seed_)
 | binary(=scenario_restore)

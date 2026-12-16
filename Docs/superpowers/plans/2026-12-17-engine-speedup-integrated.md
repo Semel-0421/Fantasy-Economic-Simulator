@@ -403,6 +403,19 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 10. **Allowed limits of the economic indicators and the support range for old saves.** Decide before the R stages.
 11. **When to clean up wasm.** When to remove the `fes-wasm` crate and the wasm checks in CI. Parallelization may conflict with the wasm build, so it is better to decide before P1.
 
+### 11.1 Owner decisions on record (2026-12-17)
+
+| Item | Decision |
+|---|---|
+| Pass line | Judge by the before/after ratio on the Windows reference machine under the same build conditions. Look at a 1-year run and a 5-year run together |
+| Reference core count | Judge on 8 cores and report the 4-core figure alongside |
+| Start scope | Not approved yet. Engine work does not start |
+| Windows measurement | Codex runs it locally and pushes the raw data to a branch |
+| Verification scope | Widen all of it (stronger invariants, save checks, per-section comparison tool, paired comparison on 5–10 seeds, 5-year run, player-command checks) |
+| Auction closing rule | Write a draft now. Draft: `../specs/2026-12-17-auction-closing-rule-draft.ko.md` |
+| Parallelization | Decide on starting after the P0 survey. Build indexes in a shareable form from the start |
+| wasm | The decision is to remove it now. However, the current screen (`web/`) runs the wasm engine in a web worker, and the CI web build and the release job depend on the wasm build [code: `web/src/sim/worker.ts`, `.github/actions/web-build/action.yml`, `.github/workflows/release.yml`]. It can be removed only after deciding how the native engine attaches to the screen. Decision pending |
+
 ## 12. What has not been confirmed
 
 - All times are single measurements on a shared Linux machine. There are no Windows figures and no repeat-measurement ranges.

@@ -154,8 +154,8 @@ fn restore<T: std::any::Any + Send>(ctx: &mut SimContext, saved: Option<T>) {
 impl Simulation {
     /// The result of `cmd` if queued now: every command already queued this week runs first, in
     /// order, then `cmd`, exactly as the next Commands phase will run them. Nothing changes: the
-    /// world, the services commands touch and the event queue are put back. The bond-offer cache
-    /// is refreshed first, as `preview` refreshes it.
+    /// world, the services commands touch (the bond-offer cache included) and the event queue are
+    /// put back.
     pub fn preview_queued(&mut self, cmd: &dyn Command) -> CommandPreview {
         let ctx = &mut self.ctx;
         // Previewed transactions belong to the hypothetical run.
@@ -165,6 +165,8 @@ impl Simulation {
         let reported = ctx.world.group_statements.reported.clone();
         let filing_count = ctx.world.group_statements.len();
         let basis = ctx.world.facility_basis.clone();
+        // Taken before `prepare`, which fills the unsaved bond-offer cache for this turn.
+        let saved = Saved::take(ctx);
         cmd.prepare(ctx);
         let queued = ctx.commands.queued().to_vec();
         let columns_only = PlayerCommand::from_command(cmd).is_some()
@@ -181,7 +183,6 @@ impl Simulation {
         if columns_only {
             self.preview_scratch.take(ctx);
         }
-        let saved = Saved::take(ctx);
         let events = ctx.events.pending_len();
         for q in &queued {
             run(ctx, q.as_ref());

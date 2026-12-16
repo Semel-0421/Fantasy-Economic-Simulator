@@ -1,4 +1,5 @@
 //! One running world (C# `GameSimulation`): step, queue commands, save and load.
+use crate::agents::BondOffers;
 use crate::builder::SimulationBuilder;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -96,11 +97,18 @@ impl Simulation {
     }
 
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,
-    /// C# calling `ICommand.Validate`). Runs `prepare` then `validate` on the live context, so the
-    /// unsaved bond-offer cache is refreshed exactly as a C# preview refreshes it.
+    /// C# calling `ICommand.Validate`). Runs `prepare` then `validate`, then puts the unsaved
+    /// bond-offer cache back as it was, so a preview leaves no trace in the coming turn (unlike
+    /// C#, where a preview refreshes the cache; that parity is dropped by decision).
     pub fn preview(&mut self, cmd: &dyn Command) -> CommandResult {
+        let offers = self.ctx.services.try_get::<BondOffers>().cloned();
         cmd.prepare(&mut self.ctx);
-        cmd.validate(&self.ctx)
+        let result = cmd.validate(&self.ctx);
+        if let (Some(offers), Some(slot)) = (offers, self.ctx.services.try_get_mut::<BondOffers>())
+        {
+            *slot = offers;
+        }
+        result
     }
 
     /// Queues a player command for the next turn's Commands phase.

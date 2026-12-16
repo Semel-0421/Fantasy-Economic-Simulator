@@ -766,3 +766,74 @@ fn a_bond_trades_only_at_the_issuers_bank_and_never_the_players_own_group() {
         }
     }
 }
+
+/// A bond preview is not part of the turn: the offers it builds from pre-turn cash must not be
+/// the offers the credit system asks during the next steps.
+fn bond_world(preview: bool) -> (Vec<u8>, Vec<String>) {
+    let (mut sim, nation) = at_branch();
+    let issuer = !nation;
+    sim.context_mut()
+        .world
+        .get_mut::<BondTable>()
+        .add(issuer, BOND_PLAYER_HOLDER, 500);
+    let towns = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
+    for n in towns {
+        sim.context_mut().world.get_mut::<HouseholdCash>().cash[n as usize] += 1_000_000;
+    }
+    if preview {
+        let cmd = SellBond {
+            issuer,
+            amount: 500,
+        };
+        assert_eq!(CommandResult::Ok, sim.preview(&cmd));
+        assert_eq!(CommandResult::Ok, sim.preview(&cmd));
+    }
+    let mut events = Vec::new();
+    for _ in 0..3 {
+        let report = sim.step().expect("step");
+        events.extend(report.events.iter().map(|e| format!("{e:?}")));
+    }
+    (sim.save(), events)
+}
+
+#[test]
+fn a_bond_preview_does_not_change_the_next_turns() {
+    let (saved_a, events_a) = bond_world(true);
+    let (saved_b, events_b) = bond_world(false);
+    assert_eq!(events_b, events_a, "turn events");
+    assert!(saved_a == saved_b, "save bytes differ");
+}
+
+#[test]
+fn previews_leave_the_bond_offers_as_they_were() {
+    let (mut sim, nation) = at_branch();
+    let issuer = !nation;
+    sim.context_mut()
+        .world
+        .get_mut::<BondTable>()
+        .add(issuer, BOND_PLAYER_HOLDER, 500);
+    let before = sim
+        .context()
+        .services
+        .get::<fes_sim::agents::BondOffers>()
+        .clone();
+    let cmd = SellBond {
+        issuer,
+        amount: 500,
+    };
+    sim.preview(&cmd);
+    assert_eq!(
+        before,
+        *sim.context().services.get::<fes_sim::agents::BondOffers>()
+    );
+    let queued = SellBond {
+        issuer,
+        amount: 100,
+    };
+    sim.queue(Box::new(queued));
+    sim.preview_queued(&cmd);
+    assert_eq!(
+        before,
+        *sim.context().services.get::<fes_sim::agents::BondOffers>()
+    );
+}

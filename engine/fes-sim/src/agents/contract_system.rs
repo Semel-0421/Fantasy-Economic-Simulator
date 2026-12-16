@@ -17,6 +17,7 @@ use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe;
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -157,14 +158,15 @@ impl System for ContractSystem {
         let turn = ctx.turn();
         let seed = ctx.seed();
         close_legacy_supply(ctx, turn);
-        supply_week::run_week(ctx);
+        probe::time("contracts/run_week", || supply_week::run_week(ctx));
         let per_nation = ctx.services.database.config.contracts_per_nation;
         if per_nation <= 0 || !ctx.clock().is_new_year() || turn == 0 {
             return Ok(());
         }
         self.refused.clear();
         let demand = DemandParams::from_config(&ctx.services.database.config);
-        let calendar = carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
+        let first = || carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
+        let calendar = probe::time("contracts/first_calendar", first);
         let mut s = Signer {
             carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
             sys: self,
@@ -184,6 +186,7 @@ impl System for ContractSystem {
                 .then(|| route_key(table.from_cell[r], table.to_cell[r]))
         }));
         let nations = s.banks().nation_count(s.nodes());
+        let _t = probe::timer("contracts/signing_loop");
         for n in 0..nations {
             let mut k = 0;
             while k < per_nation && s.sign(n) {
@@ -407,7 +410,8 @@ impl Signer<'_> {
             DeliveryTerm::BuyerCarries => buyer,
         }));
         terms.linked_shipment = plan.booked;
-        self.calendar = carriage_plan::CompanyCalendar::rebuild(self.ctx, self.turn + 1);
+        let rebuild = || carriage_plan::CompanyCalendar::rebuild(self.ctx, self.turn + 1);
+        self.calendar = probe::time("contracts/signing_calendar_rebuild", rebuild);
         // A new booking and deposit affect the next pair's feasible costs and ranking.
         self.plans.clear();
         self.ctx.events.publish(SupplyContractSigned {

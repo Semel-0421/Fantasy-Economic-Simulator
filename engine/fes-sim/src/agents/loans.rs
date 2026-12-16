@@ -71,6 +71,7 @@ impl Component for TraderLoans {
 impl NpcLoanTable {
     /// The row of `borrower`'s loan (C# `Find`: the index keeps the last row per borrower).
     pub fn find(&self, borrower: i32) -> Option<usize> {
+        crate::probe::count(crate::probe::Counter::NpcLoanFind, 1);
         self.borrower.iter().rposition(|&b| b == borrower)
     }
 

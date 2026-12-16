@@ -64,3 +64,17 @@ mod founding_tests;
 
 #[cfg(test)]
 mod wholesale_consumption_tests;
+
+/// Journal lane lengths for the turn probe (feature `probe`).
+#[cfg(feature = "probe")]
+pub(crate) fn probe_lanes(journal: &Journal) -> [(crate::probe::Counter, usize); 6] {
+    use crate::probe::Counter;
+    [
+        (Counter::JournalRecords, journal.records.len()),
+        (Counter::JournalGoods, journal.goods.len()),
+        (Counter::JournalAccruals, journal.accruals.len()),
+        (Counter::JournalForeign, journal.foreign.len()),
+        (Counter::JournalRateSpans, journal.rate_spans.len()),
+        (Counter::JournalOwnership, journal.ownership.len()),
+    ]
+}

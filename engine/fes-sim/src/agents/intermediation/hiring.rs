@@ -68,6 +68,7 @@ pub fn fund_group_cash(
         return 0;
     }
     let mut available = groups.cash[group as usize].max(0).min(due);
+    crate::probe::count(crate::probe::Counter::FundGroupCashScan, 1);
     let count = world.get::<AgentTable>().count();
     for row in 0..count {
         if available == due {
@@ -382,6 +383,7 @@ pub(crate) fn run_payroll(
     mut conversion: Option<&mut Conversion>,
     dismissal_weeks: Option<i32>,
 ) -> i64 {
+    let _t = crate::probe::timer("payroll/run_payroll");
     let turn = world.get::<SimClock>().turn;
     if weekly_wage <= 0
         && !world
@@ -471,6 +473,7 @@ fn payable_without_reserve_limit(
     else {
         return false;
     };
+    crate::probe::count(crate::probe::Counter::PayableWithoutReserveScan, 1);
     let groups = world.get::<GroupTable>();
     let currency = node_currency(nodes, groups.node[group as usize]);
     let pair = (currency, debt.currency);

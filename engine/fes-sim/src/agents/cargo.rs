@@ -1,6 +1,7 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
 use crate::economy::markets::InventoryBasis;
+use crate::probe::{self, Counter};
 use crate::stats::Account;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -444,11 +445,18 @@ impl CargoTable {
     }
 
     fn find(&self, holder: i32, good: i32) -> Option<usize> {
-        (0..self.count()).find(|&r| self.holder[r] == holder && self.good[r] == good)
+        let row = (0..self.count()).find(|&r| self.holder[r] == holder && self.good[r] == good);
+        probe::count(Counter::CargoFind, 1);
+        probe::count(
+            Counter::CargoRowsVisited,
+            row.map_or(self.count(), |r| r + 1) as u64,
+        );
+        row
     }
 
     /// Units of `good` the holder carries.
     pub fn quantity_of(&self, holder: i32, good: i32) -> i32 {
+        probe::count(Counter::CargoQuantityOf, 1);
         self.find(holder, good).map_or(0, |r| self.quantity[r])
     }
 

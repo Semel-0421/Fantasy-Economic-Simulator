@@ -76,6 +76,18 @@ impl Simulation {
         self.pipeline.advance_clocked(&mut self.ctx, now)
     }
 
+    /// Feature `probe`: the counters of the last `step_clocked` on this thread (reset each turn).
+    #[cfg(feature = "probe")]
+    pub fn probe_counters(&self) -> Vec<(&'static str, u64)> {
+        crate::probe::counters()
+    }
+
+    /// Feature `probe`: how many times each probe row of the last `step_clocked` ran.
+    #[cfg(feature = "probe")]
+    pub fn probe_calls(&self) -> Vec<(&'static str, u64)> {
+        crate::probe::calls()
+    }
+
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,
     /// C# calling `ICommand.Validate`). Runs `prepare` then `validate` on the live context, so the
     /// unsaved bond-offer cache is refreshed exactly as a C# preview refreshes it.

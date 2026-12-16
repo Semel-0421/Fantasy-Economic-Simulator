@@ -221,6 +221,7 @@ impl JournalArchive {
         ctx: &mut SimContext,
         reconciliation: BTreeMap<usize, IntragroupReconciliation>,
     ) {
+        let _t = crate::probe::timer("quarter_close/archive");
         let turn = ctx.turn();
         let world = &mut ctx.world;
         let mut out = Writer::new(Vec::new());

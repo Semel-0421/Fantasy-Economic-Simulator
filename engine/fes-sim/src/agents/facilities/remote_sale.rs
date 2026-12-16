@@ -17,6 +17,7 @@ use crate::economy::markets::LotFill;
 use crate::economy::settlement::accept_facility_wholesale;
 use crate::economy::MarketStore;
 use crate::pipeline::{SimPhase, System};
+use crate::probe;
 use crate::stats::Account;
 use crate::{SimContext, SimError};
 use std::collections::BTreeSet;
@@ -151,11 +152,14 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
     }
     let mut assigned = BTreeSet::new();
     let retail = FacilityRetailQuotes::default();
-    let lots = stock(ctx);
+    let lots = probe::time("queue_facility_hires/stock", || stock(ctx));
     if lots.is_empty() {
         return Ok(());
     }
-    let inputs = quotes::QuoteInputs::new(ctx);
+    let inputs = probe::time("queue_facility_hires/inputs", || {
+        quotes::QuoteInputs::new(ctx)
+    });
+    let _t = probe::timer("queue_facility_hires/lot_loop");
     for lot in lots {
         if lot.group < 0 {
             continue;

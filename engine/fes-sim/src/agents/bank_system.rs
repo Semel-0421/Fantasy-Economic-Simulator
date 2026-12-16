@@ -22,6 +22,7 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
@@ -154,10 +155,13 @@ pub struct Bank<'a> {
 
 impl Bank<'_> {
     fn run(&mut self) {
-        self.distribute_minted();
+        probe::time("bank/distribute_minted", || self.distribute_minted());
         if self.r.db.config.international_balance {
-            self.balance_international();
+            probe::time("bank/balance_international", || {
+                self.balance_international()
+            });
         }
+        let interest_t = probe::timer("bank/deposit_interest");
         // Weekly share of the yearly rate; small deposits round down to no interest.
         let rate = self.r.db.config.deposit_interest_per_year;
         let nations = self.world.get::<BankState>().player_deposit.len();
@@ -173,14 +177,20 @@ impl Bank<'_> {
                 kind: TransferKind::Interest,
             });
         }
-        for l in (0..self.loans().count()).rev() {
-            self.service(l);
-        }
-        self.check_margin();
-        for l in (0..self.world.get::<super::NpcLoanTable>().count()).rev() {
-            self.service_npc(l);
-        }
-        self.lend_to_npcs();
+        drop(interest_t);
+        probe::time("bank/service_loans", || {
+            for l in (0..self.loans().count()).rev() {
+                self.service(l);
+            }
+        });
+        probe::time("bank/check_margin", || self.check_margin());
+        probe::time("bank/service_npc_loans", || {
+            for l in (0..self.world.get::<super::NpcLoanTable>().count()).rev() {
+                self.service_npc(l);
+            }
+        });
+        probe::time("bank/lend_to_npcs", || self.lend_to_npcs());
+        let _t = probe::timer("bank/auctions");
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
                 self.close(a);

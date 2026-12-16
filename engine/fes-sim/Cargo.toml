@@ -11,6 +11,8 @@ testing = ["fes-core/testing", "dep:serde_json"]
 serde = ["dep:serde", "fes-core/serde"]
 # Reading scenario data files (RON, data/scenarios/README.md).
 scenario = ["serde", "dep:ron"]
+# Per-step turn timers and counters for profiling (src/probe.rs); no effect on results.
+probe = []
 
 [dependencies]
 serde = { workspace = true, optional = true }

@@ -430,6 +430,7 @@ pub(crate) fn approved_terms(config: &SimulationConfig) -> RiskTerms {
 }
 
 pub(crate) fn licensed_for_load(ctx: &SimContext, row: i32, load: CarriageLoad) -> bool {
+    crate::probe::count(crate::probe::Counter::LicensedForLoad, 1);
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     let config = &ctx.services.database.config;
@@ -836,6 +837,7 @@ const PROSPECT_CASH_CAP: i64 = 1 << 40;
 /// and expected loss at cost. A merchant row carrying for itself (R-46) is booked for the round
 /// trip, so its travel weeks count twice.
 pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<i64> {
+    crate::probe::count(crate::probe::Counter::ProspectiveCost, 1);
     let mode = CarriageMode::for_row(ctx, prospect.row)?;
     let nodes = ctx.services.get::<NodeTable>();
     let currency = node_currency(nodes, prospect.shipper.node(&ctx.world));

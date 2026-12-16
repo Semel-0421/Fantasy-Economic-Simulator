@@ -15,22 +15,24 @@ use crate::agents::intermediation::tax::{
 use crate::agents::intermediation::{
     custody, set_opening_member_group, tax_books, Employment, LoadAssignment, PendingCompanyExit,
 };
-use crate::agents::orders::MerchantTripStats;
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
-use crate::economy::{CurrencyState, MarketStore};
+use crate::economy::CurrencyState;
+use crate::probe::{self, Counter};
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, StartMark};
 use crate::{SimContext, SimError};
-use fes_save::RawSection;
 use std::collections::BTreeSet;
 
+#[path = "checkpoint.rs"]
+mod checkpoint;
 #[path = "succession.rs"]
 mod succession;
+use checkpoint::OpeningCheckpoint;
 pub use succession::{
     queue_quarter_company_exit, queue_quarter_role, Formation, QuarterlyCompanyExit,
     QuarterlyRoleCandidate,
@@ -222,8 +224,11 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
     plan.hires
         .retain(|hire| !mandatory.contains(&hire.row) && eligible_hire(ctx, hire));
     if now > 0 {
-        append_entrant_candidates(ctx, &mut plan, &mandatory);
+        probe::time("open_quarter/entrant_candidates", || {
+            append_entrant_candidates(ctx, &mut plan, &mandatory)
+        });
     }
+    probe::count(Counter::OpeningRoleCandidates, plan.roles.len() as u64);
     plan.roles
         .sort_by_key(|request| (old_owner(ctx, request.row), request.row));
     plan.company_exits.retain(|exit| exit.turn == now);
@@ -234,7 +239,9 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         (!plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty())
             .then(|| OpeningCheckpoint::capture(ctx));
     let forced_releases = loop {
-        let result = apply_opening(ctx, &forced, &mandatory, &plan);
+        probe::count(Counter::OpeningApplyRounds, 1);
+        let apply = || apply_opening(ctx, &forced, &mandatory, &plan);
+        let result = probe::time("open_quarter/apply_opening", apply);
         let (releases, declined) = match result {
             Ok(result) => result,
             Err(error) => {
@@ -287,51 +294,6 @@ fn append_entrant_candidates(
             &supplied,
             &mut plan.role_reservations,
         ));
-}
-
-struct OpeningCheckpoint {
-    sections: Vec<RawSection>,
-    stats: RawSection,
-    budget: Option<(i32, ExchangeBudget)>,
-    trip_stats: MerchantTripStats,
-    capitalized: tax_books::CapitalizedPostings,
-    events: usize,
-}
-
-impl OpeningCheckpoint {
-    fn capture(ctx: &SimContext) -> Self {
-        Self {
-            sections: ctx.world.sections(),
-            stats: crate::stats::save_section(&ctx.world),
-            budget: ctx.world.exchange_budget.clone(),
-            trip_stats: ctx.services.get::<MerchantTripStats>().clone(),
-            capitalized: ctx
-                .world
-                .get::<ContractTable>()
-                .company_tax
-                .capitalized
-                .clone(),
-            events: ctx.events.pending_len(),
-        }
-    }
-
-    fn restore(&self, ctx: &mut SimContext) -> Result<(), SimError> {
-        ctx.world.load_sections(&self.sections)?;
-        crate::stats::load_section(
-            &mut ctx.world,
-            &RawSection {
-                key: self.stats.key.clone(),
-                version: self.stats.version,
-                bytes: self.stats.bytes.as_slice(),
-            },
-        )?;
-        ctx.world.exchange_budget = self.budget.clone();
-        ctx.world.get_mut::<ContractTable>().company_tax.capitalized = self.capitalized.clone();
-        MarketStore::refresh_sale_currencies(ctx);
-        *ctx.services.get_mut::<MerchantTripStats>() = self.trip_stats.clone();
-        ctx.events.truncate_pending(self.events);
-        Ok(())
-    }
 }
 
 #[derive(Default)]

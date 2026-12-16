@@ -1,0 +1,87 @@
+//! `step_clocked` (and, with feature `probe`, the probe layer) leaves the turn unchanged.
+mod common;
+
+use fes_sim::event_record::SimEventRecord;
+use fes_sim::Simulation;
+
+const TURNS: i32 = 30;
+
+fn free_world() -> Simulation {
+    common::build(&common::sample_config(&[]), 7)
+}
+
+/// A wall clock in milliseconds, as `advance_timed` uses.
+fn ticks() -> impl FnMut() -> f64 {
+    let origin = std::time::Instant::now();
+    move || origin.elapsed().as_secs_f64() * 1000.0
+}
+
+#[test]
+fn clocked_turns_match_plain_turns() {
+    let mut plain = free_world();
+    let mut clocked = free_world();
+    let mut now = ticks();
+    let mut opened_quarter = false;
+    for _ in 0..TURNS {
+        opened_quarter |= plain.turn() > 0 && plain.turn() % 13 == 0;
+        let report = plain.step().expect("step");
+        let start = now();
+        let rows = clocked.step_clocked(&mut now).expect("step_clocked");
+        let total = now() - start;
+        let events: Vec<_> = clocked
+            .context()
+            .events
+            .turn_log()
+            .iter()
+            .map(|e| SimEventRecord::of(e.as_ref()))
+            .collect();
+        assert_eq!(report.events, events, "events of turn {}", report.turn);
+        check_rows(report.turn, &rows, total);
+    }
+    assert!(opened_quarter, "the run must cross a quarter opening");
+    assert_eq!(plain.turn(), clocked.turn());
+    assert!(plain.save() == clocked.save(), "save bytes differ");
+}
+
+#[cfg(not(feature = "probe"))]
+fn check_rows(_turn: i32, rows: &[(&'static str, f64)], _total: f64) {
+    assert!(rows.iter().all(|(label, _)| !label.contains(':')));
+}
+
+/// The probe rows name every turn step, and the top-level rows (labels without `/`) cover the
+/// turn up to a small residual.
+#[cfg(feature = "probe")]
+fn check_rows(turn: i32, rows: &[(&'static str, f64)], total: f64) {
+    let has = |prefix: &str| rows.iter().any(|(label, _)| label.starts_with(prefix));
+    assert!(has("begin:") && has("finish:"), "turn {turn}: {rows:?}");
+    let top: f64 = rows
+        .iter()
+        .filter(|(label, _)| !label.contains('/'))
+        .map(|(_, ms)| ms)
+        .sum();
+    let residual = total - top;
+    assert!(
+        (0.0..=0.05 * total).contains(&residual),
+        "turn {turn}: total {total}, rows {top}"
+    );
+}
+
+#[cfg(feature = "probe")]
+#[test]
+fn probe_counts_a_quarter_opening() {
+    let mut sim = free_world();
+    let mut now = ticks();
+    while sim.turn() < 13 {
+        sim.step_clocked(&mut now).expect("step");
+    }
+    let rows = sim.step_clocked(&mut now).expect("quarter opening");
+    assert!(rows.iter().any(|(label, _)| *label == "begin:open_quarter"));
+    let counters = sim.probe_counters();
+    let get = |name: &str| counters.iter().find(|(l, _)| *l == name).map(|c| c.1);
+    assert!(get("size.agents").is_some_and(|n| n > 0), "{counters:?}");
+    assert!(get("journal.records").is_some());
+    assert!(sim
+        .probe_calls()
+        .iter()
+        .any(|(label, calls)| *label == "begin:open_quarter" && *calls == 1));
+}

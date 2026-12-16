@@ -13,6 +13,7 @@ pub mod full_run;
 pub mod module;
 pub mod pipeline;
 pub mod preview;
+pub(crate) mod probe;
 #[cfg(feature = "testing")]
 pub mod replay;
 #[cfg(feature = "testing")]

@@ -21,6 +21,7 @@ use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::{self, Counter};
 use crate::stats::Account;
 use crate::world::{
     NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
@@ -372,7 +373,9 @@ impl MerchantSystem {
     }
 
     fn run_job(&mut self, ctx: &mut SimContext, traits: &MerchantTraitTable) {
-        self.caches.prepare_routes(ctx);
+        probe::time("merchants/prepare_routes", || {
+            self.caches.prepare_routes(ctx)
+        });
         self.caches.prepare_coins(ctx);
         self.prepare_scratch(ctx);
         self.scratch.relocating_rows.clear();
@@ -389,9 +392,14 @@ impl MerchantSystem {
                 .keys()
                 .copied(),
         );
-        refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
+        let needs = (&mut self.scratch.household_need, &mut self.curve);
+        probe::time("merchants/refresh_needs", || {
+            refresh_needs(ctx, needs.0, needs.1)
+        });
         self.caches.refresh_insurers(ctx);
-        self.prepare_wholesale_bids(ctx);
+        probe::time("merchants/wholesale_bids", || {
+            self.prepare_wholesale_bids(ctx)
+        });
         let company = crate::agents::contract_system::company_job_bookings(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
         state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
@@ -403,6 +411,7 @@ impl MerchantSystem {
         state.company_returns = company.returning;
         let rules = job_rules(ctx);
         {
+            let _t = probe::timer("merchants/execute");
             let statics = self.statics.as_ref().expect("statics");
             let places = places(ctx, statics, &self.caches);
             let in_company_tax = |actor, group| {
@@ -419,6 +428,10 @@ impl MerchantSystem {
             }
             .execute();
         }
+        probe::set(
+            Counter::CarriageProgress,
+            state.carriage_progress.len() as u64,
+        );
         let arrivals = std::mem::take(&mut state.supply_arrivals);
         state.restore(&mut ctx.world);
         crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals);

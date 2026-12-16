@@ -22,6 +22,7 @@ pub(crate) fn group_utilisation_at(
     group: i32,
     projected_headquarters: Option<i32>,
 ) -> (i64, i64) {
+    crate::probe::count(crate::probe::Counter::GroupUtilisation, 1);
     let rows: Vec<_> = npc_rows(ctx)
         .filter_map(|(row, owner)| (owner == group).then_some(row))
         .collect();

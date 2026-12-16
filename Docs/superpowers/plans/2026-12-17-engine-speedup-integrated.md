@@ -6,8 +6,9 @@ This document merges the sources below after cross-checking them, and it replace
 
 - Research report: `../research/2026-12-16-speedup-direction/README.ko.md` and the 6 files under `notes/`
 - Codex independent review: `../research/2026-12-16-speedup-direction/codex-independent-review.ko.md` (commit 3620919)
-- Antigravity independent review: `../research/2026-12-16-speedup-direction/independent-review.md` (commit a3cb9bb)
+- Antigravity independent review: `../research/2026-12-16-speedup-direction/independent-review.ko.md` (commit a3cb9bb)
 - Per-item verdicts across the three sources: `../research/2026-12-16-speedup-direction/three-way-comparison.ko.md`
+- The two round-2 independent reviews (Codex 4cf16d9, Antigravity d80c9ee) and their verdicts: `../research/2026-12-16-speedup-direction/round2-comparison.ko.md`
 - Raw instrumentation data: run A (`…task2-run1.csv`) and run B (`…task2b-run1.csv`) in `../research/2026-12-16-engine-exact-speedups/raw/`
 - Direct code check: `engine/fes-sim/src/` at commit e1edf93 (read-only, 2026-12-17)
 
@@ -15,13 +16,13 @@ Markers: [re-aggregated] a value recomputed from the raw CSV data. [code] a fact
 
 ## 1. Goal and conditions
 
-- **Final goal**: cut the total fullscale 52-week run time to 10% of the current value. Run B baseline: 179.2 s → 17.9 s [re-aggregated].
+- **Final goal**: cut the total fullscale 52-week run time to 10% of the current value. Run B baseline: 179.2 s → 17.9 s [re-aggregated]. This value is a reference from a shared Linux machine. Pass or fail is judged by the before-and-after ratio of the same build on a Windows reference machine (decision item in section 11).
 - **Decision criteria (owner decision, 2026-12-17)**: few errors, a good player experience, and easy maintenance. A change that meets these criteria is allowed even if the result for the same seed differs from the previous version.
 - **Always kept**: determinism (the same seed and input give the same result), accounting correctness, NPC and market counts, compatibility with existing saves (old saves can still be read).
 - **Allowed**: changes to calculation order, processing timing or rule details that make the numeric results differ. Each such change is handled on its own and goes through the procedure in section 8.2.
 - **Release target**: Steam native desktop, Windows first. wasm/browser is not used.
 - **Structure**: keep the object-oriented design and module boundaries. Waste is removed through "index objects built once per turn or per pass".
-- **Order principle**: do the result-preserving changes (stages 0–6) first, and the result-changing changes (R stages) after them, one at a time. A before-and-after per-turn comparison catches errors most cheaply when the result is preserved.
+- **Order principle**: do the result-preserving changes (stages 0–6 and the P stages) first. Do the result-changing changes (R stages) one at a time, and only if those are not enough. A before-and-after per-turn comparison catches errors most cheaply when the result is preserved. The preliminary parallelization study (P0) and the shareable design of the indexes start from the beginning.
 
 ## 2. Corrections to earlier figures
 
@@ -49,7 +50,7 @@ The difference between the two runs comes from instrumentation code and machine 
 | System | Seconds | Turns where it mainly occurs | Main items contained |
 |---|---:|---|---|
 | Hiring queue `begin:queue_facility_hires` | 43.92 | quarter-open, year-open | direct-shipment planning 37.25 (row iteration 24.07, non-direct comparison 12.68), stage/unstage 5.54 |
-| Merchants `agents.merchants` | 28.24 | ordinary | wholesale bids 20.31 (retail queue 15.52, scheduling 3.35), execution 3.54, undecomposed about 4.4 |
+| Merchants `agents.merchants` | 28.24 | ordinary | wholesale bids 20.31 (retail queue 15.52, scheduling 3.35, other 1.44), execution 3.54, demand update 0.58, undecomposed 3.80 |
 | Quarter-open `begin:open_quarter` | 24.69 | quarter-open, year-open | eviction handling 19.60 (including checkpoint capture 12.89), continuing-firm settlement 3.44 |
 | Remote sale `agents.facility_remote_sale` | 18.63 | quarter-open, year-open | `best_sale` 17.53 (non-direct 10.84, direct 1.16) |
 | Contracts `agents.contracts` | 13.95 | year-open | signing loop 13.57 (`carriage_sides` 12.30) |
@@ -60,10 +61,13 @@ The difference between the two runs comes from instrumentation code and machine 
 | Banks `agents.banks` | 4.54 | ordinary | auctions 4.06 |
 | Production `agents.production` | 4.12 | ordinary | jobs 3.01 |
 | Company tax `finish:company_tax` | 3.34 | ordinary | |
-| Requests 2.30, credit 1.44, other 1.98 | 5.72 | ordinary | |
+| Requests 2.30, credit 1.44, other 2.00 | 5.74 | ordinary | |
 | Total | 179.17 | | |
 
 Destination search time is contained within the items above (22.47 s for hiring, 8.94 s for remote sale). Do not add it separately.
+
+- **Instrumentation cost note.** The hiring queue in run B is 3.5 s larger than in run A (40.42 s), which was taken before the sub-instrumentation was added. The machine load also differed between the two runs, so it cannot all be called instrumentation cost. Still, the hiring queue value in run B may be larger than the real one.
+- **Time not analyzed.** Eviction handling outside checkpoint capture 6.71 s, merchant execution 3.54 s, merchant undecomposed 3.80 s, production 4.12 s, requests 2.30 s, credit 1.44 s, sale-currency update 0.81 s. The total is about 22.7 s. It is decomposed in stage 0.
 
 ### 2.3 What the goal requires [re-aggregated, computed]
 
@@ -78,8 +82,9 @@ Destination search time is contained within the items above (22.47 s for hiring,
 | `pricing/serve_own` | 76.4ms | 111.5ms | 1.46x |
 | `production/job` | 47.1ms | 67.2ms | 1.43x |
 | Ordinary turn total | 1,259ms | 1,625ms | 1.29x |
+| One checkpoint capture (turn 26 → turn 65) | 122.9MiB, 104ms | 187.3MiB, 150ms | 1.52x |
 
-A one-year measurement cannot tell the cost of a long run (30 years). The cause of the bank auction growth was confirmed in the code (section 4.3).
+A one-year measurement cannot tell the cost of a long run (30 years). The cause of the bank auction growth was confirmed in the code (section 4.3). About 59% of the growth in ordinary turns is auctions [re-aggregated]. Checkpoint capture grows because it re-serializes the archived journal periods every time (section 4.4).
 
 ## 3. Comparison with the Codex review
 
@@ -110,9 +115,10 @@ The full verdict table across the three sources, including the Antigravity revie
   - The order is ascending node number and is used for tie-breaking, so it must be preserved.
   - `plan_opening` (`remote_sale/opening.rs:271`) uses a different list in nearest-first order. Do not merge them.
 - **Zero-load calls.** When `units <= 0`, `load` (price, exchange rate and demand lookups) runs first and its result is then discarded. The lookups are pure reads.
-- **Row precheck and capacity reuse.** The five conditions that make a row's capacity 0 are independent of destination and good. In the hiring pass the tables read by the capacity do not change during the loop, so the capacity can be reused per (row, origin, destination, good). The sale pass changes contracts and cargo each time a sale succeeds, so it invalidates then.
+- **Row precheck and capacity reuse.** Of the conditions that make a row's capacity 0, only those independent of the origin, such as storage wait and in transit, can be reused per row. Vehicle ready depends on the origin, and an existing-hire row checks the facility group (`carriage/facility_direct.rs:39-46,173-183`). So the reuse key is (row, origin), and an existing-hire row adds the facility group. The capacity value is per (row, origin, destination, good). The sale pass changes contracts and cargo each time a sale succeeds, so it invalidates then.
 - **Unit-price reuse.** The expensive part of `load` is the unit price, which depends only on (destination, good, owner currency).
-- **What must be kept.** Row order, tie rule under strict comparison, existing-hire priority, the comparison record before the assignment check (`compared`), and the final quote per lot.
+- **What must be kept.** Row order, tie rule under strict comparison, existing-hire priority, the comparison record before the assignment check (`compared`), and the final quote per lot. The comparison record is kept even for lots that are not shipped, and it enters the jurisdiction utilisation of the next quarter (`carriage/utilisation.rs:53-64,147-155`).
+- **Sharing candidate calculations.** Lots with the same (origin, good) can share the destination list, the row precheck and the unit price. Per-lot order, owner, quantity, comparison record and assignment are still handled lot by lot. This removes most of the repetition with the same result, without the rule change that evaluates grouped lots once (R4).
 - **Cargo table scans in stage/unstage.** Each lot triggers 4 full scans of the cargo table (the 2 stage scans miss and run to the end; the 2 unstage scans hit at the last row). This is 5.54 s in the hiring queue [re-aggregated], and the undecomposed 5.53 s in remote sale appears to have the same cause [estimate]. An internal cargo-table index removes only the scanning.
 - **What is not done.** Stage/unstage itself is not skipped or replaced with a read-only evaluation. The non-direct review reads the staged cargo, and it has not been confirmed that unstage restores row order exactly.
 
@@ -120,97 +126,145 @@ The full verdict table across the three sources, including the Antigravity revie
 
 - A single retail-queue call redoes everything: subtree collection, sorting, per-sub-region close and road checks, weekly order calculation, and shelf and wallet map construction. It is called 7.72 million times [re-aggregated].
 - There is no order dependence between calls. The world is read-only, and wallets and shelves are built fresh on each call.
-- Shareable: the sorted sub-region list per node (valid until the tree and roads change), the reachable flag per (target node, close turn), the weekly order and common demand terms of a node (valid only within a pass; household cash changes between stages), and the shelf copy per (cell, currency).
-- Approach not used: summing subtree results from the bottom up. The call result differs per target (the target cell's remainder handling, target-based conditions, shortfall handling order, shared wallets), so the same result does not come out.
+- Shareable: the sorted sub-region list per node (valid until the tree and roads change), the reachable flag per (target node, close turn), the common demand term of a node (valid only within a pass, because household cash changes between stages), and the shelf original.
+- Not shareable: the weekly order depends on the cell's price, good, specialty status and payer, so it is computed per cell (`demand_forecast.rs:583-621`). The virtual wallet and the virtual consumption balance are kept separately per target.
+- The evaluation only reads the world and has no random numbers, ledger or event records (`economy/markets.rs:127-212`). Evaluating in parallel per good and collecting in the original order gives the same result (P1).
+- Approach not used: summing subtree results from the bottom up. The call result differs per target (the target cell's remainder handling, target-based conditions, shortfall handling order, shared wallets), so the same result does not come out. The road cost has an 8-turn travel cap (`world/road_distance.rs:8`), so reachability does not carry across stages. The payer's wallet is also deducted across its own cell and the upper cells, so summing would spend the wallet twice.
 - Scheduling section (3.35 s, 1.65 million calls [re-aggregated]): each cell scans the whole group to find the first wholesaler and allocates a tax-rate vector. Build a per-node "first wholesaler" table and per-dealer tax rates once per pass. `caches.dealer` is the last wholesaler, so it is not used as a substitute.
 - The 3 callers in other stages (`commands/trade/resale.rs:80`, `agency/offer.rs:669`, `remote_sale/opening.rs:479`) do not share pass-scoped values.
 
 ### 4.3 Repeated searches in ordinary turns
 
-- **Bank auctions.** Failed auctions pile up, and every auction scans all lots every turn. Building the "set of facility accounts holding ownership" once per pass and rebuilding it only when a winning bid succeeds gives the same result.
-- **Arrears, wages.** `fund_group_cash` (`intermediation/hiring.rs:59-95`) scans all agents when group cash runs short (210,671 times [re-aggregated]). `payable_without_reserve_limit` also scans everything for debts that need currency conversion (165,836 times [re-aggregated]). Build an "employer group → row list (ascending row number)" per pass. Moving the limit calculation after the payment is not used (it reads values that the payment changes, so the result would differ).
-- **Weekly company tax.** Every week it scans the whole quarter-accumulated journal (28.12 million records [re-aggregated]) and picks only this week's. Remember the journal length at week start and read from there, keeping the turn condition and absolute indexes.
-- **Pricing.** When foreign currency or proxy stock is present, the whole shelf is copied. A cap would change results, so switch to lazy iteration in the same order. Also reduce the per-cell exchange-budget cloning and vector allocation.
+- **Bank auctions.** Failed auctions are never removed and retry closing every turn, and each attempt scans all lots. A failure is not permanent. A later player bid or household purchase may win it (`agents/bank_system.rs:402-455`). Building the "set of facility accounts holding ownership" (including the owners of lots, bills and request movements) once per pass, and rebuilding it only when a winning bid succeeds, gives the same result.
+- **Arrears, wages.** `fund_group_cash` (`intermediation/hiring.rs:59-95`) scans all agents when group cash runs short. `payable_without_reserve_limit` also scans everything for debts that need currency conversion. The counter values (210,671 and 165,836 times [re-aggregated]) also count the calls that stop early, so they are only an upper bound on the real number of full scans (`hiring.rs:71-78,484-494`). The real visit count is measured in stage 0. Build an "employer group → row list (ascending row number)" per pass. Moving the limit calculation after the payment is not used (it reads values that the payment changes, so the result would differ).
+- **Weekly company tax.** Every week it scans the whole quarter-accumulated journal and picks only this week's (`tax_books/postings.rs:189-190`). The 28.12 million records [re-aggregated] is the sum of the journal lengths at the time of observation and is not equal to the visit count. Remember the journal length at week start and read from there, keeping the turn condition and absolute indexes.
+- **Pricing.** When foreign currency or proxy stock is present, the whole shelf is copied. A cap would change results, so switch to lazy iteration in the same order. A lot whose exchange fails is skipped and the next lot is tried (`economy/pricing/reprice.rs:138-150`), and the loop changes the shelf, so the lazy iteration must see the same shelf state as at the time of the copy. Also reduce the per-cell exchange-budget cloning and vector allocation.
 - **Merchants.** The calendar is regenerated 2 or more times a week. Share the one that was built. Skipping the idle-group aggregation in mode 1 is handled in the LOD aggregation code removal plan.
 - **Continuing-firm settlement (quarter-open, 3.44 s).** Each tax group filters the journal. Batching it into one pass is done only after confirming nothing reads the journal between iterations.
-- **Not analyzed.** Production, requests, credit, merchant execution, NPC loan search. Decide after stage 0 instrumentation.
+- **Not analyzed.** Production, requests, credit, merchant execution, merchant undecomposed, eviction handling outside checkpoint capture, NPC loan search. Decide after stage 0 instrumentation (section 2.2).
 
 ### 4.4 Contract signing, cargo, checkpoint capture, journal
 
-- **Contract signing.** 13.57 s in a single year-open turn. For a company party, first check whether its own calendar is enough, and compute transport options only when it is not (option computation is pure). Per candidate row, the full contract scan, cargo collection and sorting, and company profit map regeneration are shared within a pass.
-- **Cargo table.** Row order is meaningful, and deletion works by moving the last row. The index must be an auxiliary map that does not touch row order, updated on add, delete and load.
-- **Checkpoint capture.** Serializes the whole world and the stats section (including every archived period). It gets more expensive as the run gets longer. The final-row eviction path saves twice.
-- **Journal archive.** `miniz_oxide` backend, zlib level 6.
+- **Contract signing.** 13.57 s in a single year-open turn. The per-origin row list is already built only once (`contract_system/carriage_plan.rs:52-64`). The remaining repetition is: computing the options of both parties for every pair first (`signing.rs:133-142,212`), re-judging available rows, the company profit map rebuilt on every call (`carriage_plan.rs:273`), and cargo collection. First check whether own transport is enough, and compute the external options only when it is not (option computation is pure). Evaluating pairs in parallel is P3.
+- **Cargo table.** Row order is meaningful, and deletion works by moving the last row. The index must be an auxiliary map that does not touch row order, updated on add, delete and load. A single lookup (`find`) differs from collecting everything for a holder (`collect`, `clear`, `load_of`) (`agents/cargo.rs:463-465,689-720`). Keep both a (holder, good) index and a holder → row list (ascending row number) index.
+- **Checkpoint capture.** Serializes the whole world and the stats section (including every archived period). It gets more expensive as the run gets longer (section 2.4).
+  - The only place that uses the archived journal periods is `finish:stats` at quarter-close (`stats/aggregate.rs:991`), and every checkpoint capture is inside `begin:open_quarter`. The archived periods do not change between capture and restore. So leaving them out of the capture and keeping them as they are at restore gives the same result (stage 6). The archived periods sit in the middle of the stats section, so a separate format for checkpoint capture is needed, and the fact that `stats_version` and the reconciliation check read the archived periods must be handled (`stats/save.rs:35-46,83,221`).
+  - The 115 captures in run B are 111 succession, 4 quarter-open and 0 eviction-only [re-aggregated]. Removing the double capture gives no gain in this run.
+  - The three call sites have overlapping restore scopes: the opening retry loop (`hiring/lifecycle.rs:242-265`), just before the receiving group is created (`:892-917`), and one succession (`succession.rs:574-578`). A restore reloads the section, the exchange budget, the capitalization record, the trip statistics, the sale currencies, and cuts the pending events (`hiring/checkpoint.rs:56-69`). They cannot be replaced by a single bulk cancel.
+- **Journal archive.** `miniz_oxide` backend, zlib level 6. There is one compression call, it owns its input, and it is deterministic (`stats/save/journal_archive.rs:282`). Handing it to another thread and waiting only when the bytes are needed leaves the saved bytes unchanged (P2). But the next turn's checkpoint capture reads the compressed bytes, so stage 6 must come first for this to pay off.
 
 ## 5. Index design
 
-There are four principles.
+There are five principles.
 
 1. An index is derived data. It is not put in the save. The engine saves through `Component::write/read`, so pass-local objects and services are excluded automatically.
 2. One object per index. The constructor takes a read reference to the world, the lookup API is read-only, and invalidation is an explicit method.
 3. Iteration order must equal the existing full scan. Hash-map iteration is not used for results.
 4. For each index, put a shadow check under the `testing` feature that asserts "index result = existing full-scan result".
+5. Make every index an immutable object that can be shared between threads from the start. Build it once before the loop (`build(&world, &services) -> index`). A lazy cache filled inside the loop is not put inside the index as a `RefCell`; it is split out as a temporary object per worker. This way the indexes do not have to be rewritten in the P stages.
 
 | Index object | Owner | Key → value | Lifetime | Update / invalidation | Memory [estimate] |
 |---|---|---|---|---|---|
-| Destination index | `QuoteInputs` (pass-local object) | (origin, good, period) → list of (node, cell), ascending node | One pass | None (inputs are fixed during a pass). Paths without `QuoteInputs` keep the existing per-lot `OnceCell` | About 9 thousand keys per turn × average 17 entries × 8 bytes ≈ 1.2MB |
-| Row capacity record | `QuoteInputs` | row → precheck result, (row, origin, destination, good) → capacity | One hiring pass. Cleared on sale success in a sale pass | Sale success, cargo or contract change | A few MB at most. Needs measurement |
+| Destination index | `QuoteInputs` (pass-local object) | (origin, good, period) → list of (node, cell), ascending node | One pass | None (inputs are fixed during a pass). Paths without `QuoteInputs` keep the existing per-lot `OnceCell` | To be measured. "Average 17" is a lot-weighted average, not the length per key |
+| Row capacity record | `QuoteInputs` | (row, origin) → precheck result (an existing-hire row adds the facility group), (row, origin, destination, good) → capacity | One hiring pass. Cleared on sale success in a sale pass | Sale success, cargo or contract change | Only rows that pass the precheck are recorded. To be measured |
 | Unit-price record | `QuoteInputs` | (destination, good, currency) → unit price | One pass. Cleared on sale success in a sale pass | Price or exchange-rate change | Under 1MB |
 | Retail region index | Service next to the road distance table | node → sorted sub-regions | Whole run | Rebuilt when tree or roads are replaced (history application, load) | Node count × tree depth × 4 bytes |
-| Bid pass record | Wholesale-bid preparation object | (node, close turn) → reachable / payer, node → weekly order / common demand term, node → first wholesaler, dealer → tax rate, (cell, currency) → shelf copy | One bid pass | None (fixed during a pass). Do not share with other stages | Under 1MB |
-| Ownership account set | Local object of the auction close function | set of facility accounts | One pass | Rebuilt when a winning bid succeeds | Lot count × 8 bytes |
+| Bid pass record | Wholesale-bid preparation object | (node, close turn) → reachable / payer, node → common demand term, node → first wholesaler, dealer → tax rate. The shelf is read from the original, and only the virtual consumption balance is kept per target | One bid pass | None (fixed during a pass). Do not share with other stages | To be measured. Iterate per good to reduce the number of cells alive at the same time |
+| Ownership account set | Local object of the auction close function | Set of facility accounts (owners of lots, bills and request movements) | One pass | Rebuilt when a winning bid succeeds | Facility count × 8 bytes |
 | Group row list | Local object of the wage, arrears and tax passes | employer group → row list | One pass | On hiring change (confirm before implementation that none occurs during a pass) | Agent count × 4 bytes |
-| Signing pass record | Local object of the signing loop | origin → rows / reservations, company profit map, trait table | One signing pass | Contract signing, reservation change | Under 1MB |
-| Cargo auxiliary index | Inside `CargoTable` (fields made private) | (holder, good) → row number. Lookup only | Same as the table | On add; on delete, reassign the moved row; on load. Excluded from table equality comparison. Uses the repository's `IntMap`, no new dependency | Row count × 16 bytes |
+| Signing pass record | Local object of the signing loop | Available-row judgement, company profit map, trait table (the per-origin row list already exists) | One signing pass | Contract signing, reservation or cargo change, only for the affected rows | Under 1MB |
+| Cargo auxiliary index | Inside `CargoTable` (fields made private) | (holder, good) → row number, holder → row list (ascending row number). Lookup only | Same as the table | On add; on delete, reassign the moved row; on load; on checkpoint restore. Excluded from table equality comparison. Uses the repository's `IntMap`, no new dependency | Row count × 16 bytes |
 | Weekly journal position | `Journal` | record / accrual / good lengths at week start | One week | Week start, clearing at quarter-close, load | A few dozen bytes |
 
 Pass-local objects have short lifetimes, leaving little room for invalidation mistakes. Indexes that live for the whole run (retail region, cargo) are implemented only after every update point has been enumerated.
 
 ## 6. Stages and re-estimate
 
-The baseline is run B at 179.17 s. All savings are [estimate], and overlapping items are subtracted only once. Stage pass conditions are in section 8.
+The baseline is run B at 179.17 s. All savings are [estimate]. The calculation method was changed to remove the double counting pointed out in the round-2 review.
 
-| Stage | Target (run B) | Method | Expected saving (s) | Cumulative after stage (s) | Cumulative factor | Correctness risk | Approval |
-|---|---|---|---:|---:|---:|---|---|
-| 0 | Baseline instrumentation and verification groundwork | Re-measure on Windows, shadow-check scaffold, memory instrumentation, long-run growth measurement, decompose the undecomposed part of ordinary turns | 0 | 179 | 1.0 | None | Not needed |
-| 1 | Hiring queue 43.92 | Destination index (−21.5), zero-load early return and row precheck / capacity reuse (−7 to −9), internal cargo-table index (−3.9 to −5.0) | 32–36 | 144–147 | 1.22–1.25 | Medium: order, ties, invalidation, index update points | Not needed |
-| 2 | Remote sale 18.63 | Same destination index (−8.7), same cargo index (−3 to −4.5), shared origin-common search for non-direct (−0 to −3) | 12–16 | 128–135 | 1.33–1.40 | Medium: invalidation after a sale | Not needed |
-| 3 | Wholesale bids 20.31 | Retail region index, shared node weekly order, shared shelf copy (−5.4 to −10.1), first-wholesaler table and per-dealer tax rates (−1.3 to −2.3) | 7–12 | 115–128 | 1.40–1.56 | Medium: respecting pass scope | Not needed |
-| 4 | Repeated searches in ordinary turns (auctions 4.06, wages / arrears 13.79, company tax 3.34, continuing-firm settlement 3.44, pricing 7.00, merchants undecomposed 4.4) | Ownership set, employer index, weekly journal position, lazy iteration, shared calendar | 17–27 | 88–112 | 1.60–2.03 | Low to medium | Not needed |
-| 5 | Contract signing 13.95 | Lazy evaluation, signing pass record, use of the cargo index | 6–10 | 79–106 | 1.70–2.28 | Medium: invalidation on signing | Not needed |
-| 6 | Second instrumentation and build | Remove newly exposed repetition, PGO, mimalloc comparison | 5–15% of remaining time + TBD | 67–100 | 1.8–2.7 | Low | Not needed |
+- A saving is subtracted **only from the remaining time of that system**. A later stage cannot subtract more than the earlier stages left.
+- Savings by ratio (build settings) are applied once, at the very end.
+- Savings without a basis (repetition not yet found, time not analyzed) are not put into the cumulative total.
+- The two ends of a range are the cases where every item is at its best or at its worst at the same time. The real result lies between them. At each stage, re-measure every parent row and correct the next stage's numbers with that measurement.
 
+### 6.1 Result-preserving changes, single thread (stages 0–7)
 
-- Build settings: the harness already uses LTO and one codegen unit. What remains is PGO and the allocator, which the literature puts at 5–15% combined [source: research notes].
-- The "TBD" in stage 6 can be known only by measuring again after stages 1–5. In the literature, fixing one bottleneck exposes the next [source: EURACE].
-- Lot-batch evaluation (evaluating lots with the same conditions once) depends on group, facility, quantity / owner and assignment changes, so the result would differ. It is removed from this table and moved to R4.
-- Antigravity's single-thread estimate of 4.3–7.2x is not adopted as a value in this table. It presupposes checkpoint capture replacement, compression replacement, and fixes that change results. Those fixes were moved to the R-stage candidates in section 6.1. The basis is section 4 of `three-way-comparison.ko.md`.
+| Stage | Target (run B) | Method | Expected saving (s) | Cumulative after stage (s) | Cumulative factor | Correctness risk |
+|---|---|---|---:|---:|---:|---|
+| 0 | Baseline instrumentation and verification groundwork | Windows baseline measurement, shadow-check scaffold, more invariants, per-section comparison tool, memory instrumentation, real visit-count instrumentation, decomposition of the about 22.7 s not analyzed, preliminary parallelization study (P0) | 0 | 179.2 | 1.00 | None |
+| 1 | Hiring queue 43.92 | Destination index (−20 to −21.5), zero-load early return with row precheck / capacity reuse / candidate-calculation sharing (−4 to −9), internal cargo-table index (−2 to −5) | 26–35.5 | 143.7–153.2 | 1.17–1.25 | Medium: order, ties, invalidation, index update points |
+| 2 | Remote sale 18.63 | Same destination index (−8.3 to −8.7), same cargo index (−1 to −4.5), shared origin-common search for non-direct (−0 to −2) | 9.3–15.2 | 128.5–143.9 | 1.25–1.39 | Medium: invalidation after a sale |
+| 3 | Wholesale bids 20.31 | Retail region index, shared node-common terms, shared shelf original (−5.4 to −10.1), first-wholesaler table and per-dealer tax rates (−1.3 to −2.3) | 6.7–12.4 | 116.1–137.2 | 1.31–1.54 | Medium: respecting pass scope |
+| 4 | Repeated searches in ordinary turns 35.44 (auctions 4.06, wages / arrears 13.79, company tax 3.34, continuing-firm settlement 3.44, pricing 7.00, merchants undecomposed 3.80) | Ownership set (−2.5 to −3.8), employer index (−4 to −9), weekly journal position (−1.5 to −2.8), settlement batching (−1 to −2.5), lazy iteration (−1.5 to −3.5), shared calendar (−0 to −1.5) | 10.5–23.1 | 93.0–126.7 | 1.41–1.93 | Low to medium |
+| 5 | Contract signing 13.95 | Lazy evaluation with own transport first, pass record of available rows and profit map, use of the cargo index | 6–10 | 83.0–120.7 | 1.48–2.16 | Medium: invalidation on signing |
+| 6 | Checkpoint capture 12.89 | Leave the archived journal periods out of the capture. Keep them as they are at restore | 3–5.5 | 77.5–117.7 | 1.52–2.31 | Medium: separate format for checkpoint capture |
+| 7 | Second instrumentation and build | Remove repetition in the sections decomposed in stage 0, compare PGO and allocator | Not put in the cumulative total | – | – | Low |
 
-### 6.1 Result-changing changes (R stages)
+- **Stage 1.** Of the 22.47 s of destination search, generation happens 1,075,142 times with 35,768 unique keys (both are hiring-pass values), so the share that is rebuilt is 3.3% [re-aggregated]. Lookup cost remains, so the saving is set at 20–21.5 s. The target of row iteration is the rows with capacity 0 at 21.86 s minus the search, which is 9.35 s. The 5.54 s of stage/unstage is not all search time.
+- **Stage 2.** Subtracting the destination search of 8.75 s from the non-direct 10.84 s leaves only 2.08 s [re-aggregated]. Sharing the common search can reduce only this part. The undecomposed 5.53 s contains comparison-object creation as well as stage/unstage.
+- **Stage 4.** The counters for wages and arrears are an upper bound on the real number of full scans (section 4.3), so the lower end was set low. Recalculate after the real visit counts are measured in stage 0.
+- **Stage 6.** One checkpoint capture grows by about 21MiB every quarter [re-aggregated]. If this is the archived periods, they are about 41% of the cumulative bytes [estimate]. This assumes that time is proportional to bytes. The longer the run, the larger the gain.
+- **Stage 7.** PGO and the allocator together give 5–15% in cases of other programs [source: research notes]. There is no guaranteed lower bound for this engine, and it may even get slower. Compare the allocator alone, PGO alone and both on the same baseline, and keep the PGO training input apart from the evaluation input. The harness already uses LTO and one codegen unit. How much of the about 22.7 s not analyzed can be cut is known only after decomposing it.
 
-Do these after stages 0–6. The starting value is the cumulative 67–100 s after stages 0–6. All savings are [estimate], and items whose design is not finished have wide ranges. Do one at a time and go through the procedure in section 8.2.
+### 6.2 Parallelization and result-changing changes (P and R stages)
 
-| Stage | Target | Method | What changes | Expected saving (s) | Cumulative after stage (s) | Cumulative factor | Risk |
-|---|---|---|---|---:|---:|---:|---|
-| R1 | Checkpoint capture 12.89 | Validate first and then apply, or an undo that records only changed values | How a failure path is recovered. The normal-path result must stay the same | 6–12 | 55–94 | 1.9–3.3 | High: missed recovery |
-| R2 | Journal compression 8.95 | Faster implementation of the same zlib format | The compressed bytes of the save. The content is the same and old saves still load | 4–6 | 49–90 | 2.0–3.7 | Low |
-| R3 | Retry of failed auctions | Set a retry condition or an expiry rule | Auction rules | 0–0.5 (for 1 year). Large in long runs | 49–90 | 2.0–3.7 | Medium: rule design |
-| R4 | Remaining hiring queue time 8–12 | Group lots with the same conditions and evaluate once | Per-lot assignment results | 4–8 | 41–86 | 2.1–4.4 | High: assignment rules redesigned |
-| R5 | Remaining wholesale-bid time 8–14 | Compute the retail queue bottom-up in one pass | Shortfall handling order, per-target remainder handling | 3–8 | 33–83 | 2.2–5.4 | High: demand distribution rules |
-| R6 | Ordinary turn | Simplify the wage-limit calculation order, cap the shelf copy | Some payment and purchase results | 2–5 | 28–81 | 2.2–6.4 | Medium |
-| R7 | Wait at quarter-open turns | Spread the open-time work across several turns | When hiring and settlement take effect | Total time unchanged. Only the worst-turn wait drops | – | – | High: only if still needed after R4 |
-| P | Everything remaining | Plan in parallel, apply in order | None (same result regardless of thread count) | 4 cores 1.5–2.5x, 8 cores 2–3.5x | 8 cores 8–41 | 4.4–22 | High: structure change |
+P stages must keep the result. The pass condition is the same result as the serial run regardless of thread count. R stages change the result and go through the procedure in section 8.2. The savings are [estimate] taken as **a share of the time remaining in that system** after section 6.1. If the remaining time is small, the saving is small too. They are for 8 cores, and the ratios have no measured basis. They are corrected by the P0 study.
 
-- R1 and P aim to leave results unchanged, but their structural risk is high, so they are placed in this table.
-- R3 is also an error-reduction item. Today, failed auctions are never removed and keep piling up.
-- R4 and R5 contribute most to the factor, but the rule design must come first. They are implemented after the owner approves the design.
+| Stage | Target and remaining time (s) | Method | What changes | Expected saving (s) | Prerequisite and risk |
+|---|---|---|---|---:|---|
+| P0 | – | Preliminary parallelization study. Measure, per system, the share of read-only evaluation time against sequential apply time, the conflict rate between lots, and the distribution of task sizes. Study how much work it takes to make the world and services shareable between threads | Nothing | 0 | Done in stage 0 |
+| P1 | Wholesale bids 7.9–13.6 | Evaluate in parallel per good, collect in the original order | Nothing | 40–80% of the remaining time: 5.4–6.3 | Make the world and services shareable. The evaluation was confirmed to be read-only |
+| P2 | Journal compression 8.95 | Hand the compression to another thread and wait only when the bytes are needed | Nothing. The saved bytes stay the same | 65–100%: 6–8.9 | Stage 6 first. If a capture is taken right after quarter-close, there is a wait |
+| P3 | Contract signing 4.0–8.0 | Evaluate pairs in parallel, sign in order | Nothing | 25–65%: 2.0–2.6 | Signing changes the input of later pairs, so a re-evaluation rule is needed |
+| P4 | Hiring queue 8.4–17.9, remote sale 3.4–9.3 | Parallelize the evaluation with read-only virtual loading, assign and sell in order | Nothing | 0–50%: 0–5.9 | High. Lots change assignments and cargo, so they depend on order. On conflict, re-evaluation can erase the gain. Judge by the conflict rate from P0 |
+| R1 | Checkpoint capture 7.4–9.9 | Record only the changed values and roll them back, instead of serializing everything | Aim for nothing. Both the normal path and the failure path must stay the same as before | 40–80%: 4.0–5.9 | High. The three call sites have different restore scopes, and the restore targets span about 10 tables plus the exchange budget, the capitalization record, events and sale currencies |
+| R2 | Journal compression | A faster implementation of the same zlib format | The compressed bytes and size of the save | An alternative to P2. Do not add | Only if P2 cannot be done. Only after stage 6 (compressed size changes the checkpoint capture cost) |
+| R3 | Auctions 0.2–1.6 | Define the closing rule for auctions that do not sell | Seized collateral, remaining debt, surplus, facility ownership, warehouse claims, later bid opportunities | 0–0.2 (for 1 year). Large in long runs | Medium. Only deleting the row leaves bank-owned facilities and loans that are not settled. Specify the resume condition per failure reason and the closing journal entries |
+| R4 | Hiring queue | Group lots with the same conditions and evaluate once | Per-lot assignment, the comparison-week record and next-quarter utilisation of unshipped lots, competition for the same vehicle, quotes by lot order, quantity and owner currency | An alternative to P4. Do not add | High. Only if the candidate-calculation sharing in stage 1 and P4 are not enough |
+| R5 | Wholesale bids | Compute the retail queue bottom-up in one pass | Shortfall handling order, per-target remainder, reach under the 8-turn travel cap, per-stage close cycle, luxury tax, wallet use. Later bid prices and quantities | An alternative to P1. Do not add | High. Only if P1 is not enough |
 
-### 6.2 Verdict against the goal
+- The two values in the saving column are the seconds when section 6.1 is at its worst and at its best. The better section 6.1 goes, the less time remains, and the savings in this table shrink too.
+- **R6 (wage-limit calculation order, shelf copy cap) was deleted.** Moving the limit judgement after the payment would change `reserve_only_weeks`, and a shelf cap would block purchases of later lots (section 4.3). Its saving also overlaps stage 4.
+- **R7 (spreading open-time work over several turns) was removed from the engine changes.** The place where hiring requests are collected changes before or after the exchange and company-tax preparation depending on whether there is a migration (`pipeline.rs:231-248`), and the tax code assumes that the open-time settlement ends in the first week (`agents/intermediation/tax/weekly.rs:65-68,269`). The perceived wait is handled separately, by splitting progress display and input handling within the same logical turn (section 11).
+- **Replacing with `zstd` is not done.** It changes the save format. It stays only as a candidate if P2 and R2 are not enough.
 
-- **Result-preserving changes only (stages 0–6)**: 1.8–2.7x [estimate].
-- **Including R1–R6, single thread**: 2.2–6.4x [estimate]. The range is wide because the designs of R4 and R5 are not decided.
-- **Including parallelization (8 cores)**: 4.4–22x [estimate]. 10% is reached around the middle of this range. On 4 cores, it is reached only if the single-thread result is near the upper end.
-- Keep the 10% goal. Re-measure at every stage and update the table.
+### 6.3 Verdict against the goal
+
+**The listed measures alone have not been shown to give a path to 10x.** The earlier version's "4.4–22x, 10% is in the middle of the range" is withdrawn. It was the sum of the upper ends of each stage.
+
+| Range | Time left (s) | Factor | Basis |
+|---|---:|---:|---|
+| Result-preserving changes, single thread (stages 1–6) | 77.5–117.7 | 1.5–2.3 | Section 6.1 |
+| Above plus all of P1–P4, R1 and R3 (8 cores) | 47.7–100.3 | 1.8–3.8 | Section 6.2. Extra saving is 29.8 s at best and 17.4 s at worst |
+| Above plus 10% from the build and 8 s more from the sections not analyzed | About 35 | About 5 | The case where every item is at its best at once. The weakest basis |
+| Goal | 17.9 | 10 | |
+
+- Even if every measure is at its best at once, the result is about 35 s (about 5x). The real expected value is larger than this.
+- Reaching 10x needs **all** of the following.
+  1. Section 6.1 is achieved near its upper end (about 80 s or less on a single thread).
+  2. The about 22.7 s not analyzed, the systems that remain in ordinary turns (production, pricing, wages / arrears, merchant execution), and eviction handling at quarter-open are cut once more by a large amount or parallelized. No method is decided yet. The gap of about 30 s in the table below must come from here.
+  3. The parallel share is large enough. Even if the extra cost on 8 cores is 0, if the time after serial optimization is 40 s, the parallelizable share must be 63% or more, and if it is 54.5 s, 77% or more [computed]. On 4 cores, even if all 81 s were parallel, the result is 20.3 s.
+- **A decision point is set.** When the stage 0 decomposition, the P0 study and the re-measurement of stages 1–3 are done, rewrite the table above with measured values. If no path to 10x is visible then, the owner decides among adjusting the goal, more parallelization, or starting R4 and R5 (section 11).
+
+Looking by system shows where the gap comes from. The "goal budget" is an allocation estimate made from the share in run B and the room to cut, so that the sum is 17.9 s [estimate].
+
+| System | Run B (s) | After stages 1–6 (s) | Best with P and R (s) | Goal budget (s) | Nature of the remaining gap |
+|---|---:|---:|---:|---:|---|
+| Hiring queue | 43.92 | 8.4–17.9 | 4.2 | 2.0 | Depends on P4. If not enough, R4 |
+| Remote sale | 18.63 | 3.4–9.3 | 1.7 | 1.0 | Depends on P4 |
+| Merchants | 28.24 | 14.3–21.5 | 8.0 | 3.5 | Execution 3.54 and undecomposed 3.80 are not analyzed |
+| Quarter-open | 24.69 | 16.7–20.7 | 10.8 | 3.0 | Eviction handling outside checkpoint capture, 6.71, is not analyzed |
+| Contracts | 13.95 | 4.0–8.0 | 1.4 | 1.0 | |
+| Stats close | 11.23 | 11.23 | 2.3 | 1.0 | 2.28 outside compression |
+| Wages / arrears | 13.79 | 4.8–9.8 | 4.8 | 1.5 | Rejudge after measuring visit counts |
+| Pricing | 7.00 | 3.5–5.5 | 3.5 | 1.5 | |
+| Banks | 4.54 | 0.7–2.0 | 0.5 | 0.3 | |
+| Production | 4.12 | 4.12 | 4.12 | 1.5 | Not analyzed |
+| Company tax | 3.34 | 0.5–1.8 | 0.5 | 0.3 | |
+| Requests / credit / other | 5.74 | 5.74 | 5.74 | 1.3 | Not analyzed |
+| Total | 179.17 | 77.5–117.7 | About 47.6 | 17.9 | Gap of about 30 s |
+
+The largest gaps are quarter-open (7.8 s), merchants (4.5 s), requests / credit / other (4.4 s), wages / arrears (3.3 s), production (2.6 s), hiring queue (2.2 s) and pricing (2.0 s). The next study effort goes here.
 
 ## 7. Items needing owner confirmation
 
@@ -218,11 +272,10 @@ Result changes are allowed in principle. The items below need the owner to confi
 
 | Item | What to confirm | When |
 |---|---|---|
-| R3 failed auctions | Retry condition and expiry rule | Before the R stages start |
-| R4 lot-batch evaluation | Grouping criteria and assignment rules | Before the R stages start |
-| R5 retail queue one-pass computation | Shortfall distribution rules | Before the R stages start |
-| R7 spreading open-time work | Whether it is needed. Judge by measurement after R4 | After R4 |
-| P parallelization, dedicated simulation thread | Starting the structure change | From the measurement after stage 6 |
+| R3 auction closing | Resume condition for auctions that do not sell, and how collateral, remaining debt and facility ownership are handled at closing | Early. Draft the rule before stage 4 |
+| R1 restore method change | Whether to start it if checkpoint capture is still a large share after stage 6 | After the stage 6 re-measurement |
+| P1–P4 parallelization | A structure change to make the world and services shareable | After the P0 study |
+| R4 lot grouping, R5 retail-queue one-pass computation | Grouping criteria, assignment and distribution rules. Only if P4 and P1 are not enough | At the decision point in section 6.3 |
 | Re-recording fixtures | For each result-changing change, re-record the golden fixtures and the baseline digests | Each change |
 | Still forbidden | A save format change that makes old saves unreadable, reducing NPC or market counts, breaking determinism | – |
 
@@ -230,44 +283,70 @@ Result changes are allowed in principle. The items below need the owner to confi
 
 Accounting invariants catch only errors where money or goods leak or appear. Errors where an index returns a stale value, tie order changes, or an evaluation is skipped can happen even when the accounting is correct. In the fault injection of Task 1, the mint +1 fault was caught only by the per-turn comparison. So the checks are used together.
 
-| Check | What it catches | Stages 0–6 | R stages |
-|---|---|---|---|
-| Per-turn state before-and-after comparison | Every unintended change | Required | Not usable (explain the first difference instead) |
-| Shadow check | Errors where an index or cache gives a different answer from the existing full scan | Required | Required |
-| Accounting invariants | Mismatches in money, stock and lots, ledger, contracts, ownership | Required | Required |
-| Determinism | Difference between two runs of the same seed | Required | Required |
-| Saves | Load an old save and continue, save then load | Required | Required |
-| Economic indicator ranges | Side effects of a rule change | – | Required |
+| Check | What it catches | Stages 0–7, P stages, R1 | R2 | R3–R5 |
+|---|---|---|---|---|
+| Per-turn state before-and-after comparison | Every unintended change | Required. Every turn must be the same | Normalize only the compressed representation; the rest must be the same | Keep comparing the sections that must not change |
+| Shadow check | Errors where an index or cache gives a different answer from the existing full scan | Required | Required | Required (compare with the simple implementation of the new specification) |
+| Accounting invariants | Mismatches in money, stock and lots, ledger, contracts, ownership | Required | Required | Required |
+| Determinism | Difference between two runs of the same seed. For P stages, also check that the results with 1, 2, 4 and 8 workers equal the serial result | Required | Required | Required |
+| Saves | Load an old save and continue, save then load | Required | Required | Required |
+| Economic indicator ranges | Side effects of a rule change | – | – | Required |
 
-### 8.1 Result-preserving changes (stages 0–6)
+### 8.1 Result-preserving changes (stages 0–7, P stages, R1)
 
 Rules 1–5 of the earlier plan remain valid. Every stage must pass all of the following.
 
-- **Per-turn state digest comparison**: on fullscale seeds 1 and 2 (52 weeks) and S1 seed 11, the digests before and after the change are equal at every turn.
-- **Shadow check**: for each index, assert "index result = existing full-scan result", including order. The old calculation is kept under the `testing` feature. Run it on real fullscale inputs in an ordinary week, a quarter-open week and a year-start week.
+- **Per-turn state comparison**: on fullscale seeds 1 and 2 (52 weeks) and S1 seed 11, the digests before and after the change are equal at every turn.
+- **Shadow check**: for each index, assert "index result = existing full-scan result", including order. The old calculation is kept under the `testing` feature.
+  - Comparing only the calls that were made misses the case where the optimization dropped a call itself. Compare the **target set** (missing, duplicate, empty results, order) against an independent walk of the original.
+  - Run it in an ordinary week, a quarter-open week, a year-start week, a close week, right after load, and right after restore.
 - **Accounting invariants**: no violation in the same run.
 - **Counters**: call counts drop as predicted, and counters outside the target stay unchanged.
 - **Repository-rule checks**: `fes-golden check`, formatting, full build check, file length, focused tests.
-- **Time**: use the machine exclusively, 3 runs before and after, median and range. Changes under 10% are judged by counters.
+- **Time and memory**: use the machine exclusively, 3 runs before and after, median and range. Changes under 10% are judged by counters. Record the worst wait of open and close turns and the peak memory together with the total time. If there is no improvement, revert.
+- **Extra conditions for P stages**:
+  - The result equals the serial result when the worker count (1, 2, 4 and 8), the split size and the completion order (including artificial delays) change. A run that continues after a save is also the same.
+  - A worker receives the read-only data fixed at stage start and the original sequence number, and returns candidates. Ties are resolved by the original order, not by completion order.
+  - Apply is done in one place in the original order. Before applying, check again whether the candidate is still valid, and if the input changed, redo that calculation. Merely discarding the assignment of a later lot would miss the second-best candidate.
+  - Ledger record order, event order, the allocation order of lot sequence numbers and contract numbers, the exhaustion order of exchange budgets, and map iteration order must not show the worker execution order. There is no floating point in the calculation [code].
+  - If a worker fails, no partial apply is done.
+- **Extra conditions for R1**: compare the existing restore and the new restore at the same points. Inject external rejection and error, non-payment and last-row failure after the receiving group is created, succession rejection and error, and the forced-handling branch. Include a failure in the middle of settlement (after part of it was processed). Check that earlier successes are kept, the group count, pending items, event order, regeneration of derived indexes, and the retry through to the next week.
+- **Extra conditions for stage 6**: the state restored from a checkpoint capture without the archived periods equals the existing restore. `stats_version` and the reconciliation check give the same values without the archived periods.
 
-### 8.2 Result-changing changes (R stages)
+### 8.2 Result-changing changes (R2–R5)
 
 One change is one commit group. Do not mix several changes.
 
-1. **Change specification.** Before implementation, write what changes, why, and in which direction. Also write what must not change.
-2. **Separate the mechanism from the rule.** If an index or cache is added together, first pass that alone through 8.1, and then make the rule change on top of it separately.
-3. **Shadow check.** Compare the new calculation with a slow but simple reference implementation to confirm that it behaves as specified.
-4. **Invariants, determinism, saves.** Pass every check in the table above. This includes a run that continues from an old save.
-5. **Explain the first difference.** Find the turn and item where the digests before and after the change first diverge, and confirm that it matches the specification. A difference not in the specification is treated as an error.
-6. **Economic indicator comparison.** Compare before and after on seeds 1 and 2 and on S1. Indicators: bankruptcy rate, shortage and surplus share, prices, money supply, employment, trade volume, contract count. Set the allowed width in stage 0, based on the spread between seeds. Also run the existing `living_start` check.
-7. **Re-record fixtures.** Only after the above passes and the owner confirms, re-record the golden fixtures and the baseline digests. State the re-recording in the plan stage of that change.
+1. **Change specification.** Before implementation, write the purpose, what the player gains, what changes, what must not change, and the criterion for reverting.
+2. **Fix the baseline.** Before implementation, set the baseline state, the player command sequence, failure cases, and the definitions and allowed widths of the economic indicators. Do not widen the allowed width after seeing the result.
+3. **Separate the mechanism from the rule.** If an index or cache is added together, first pass that alone through 8.1, and then make the rule change on top of it separately. For a change such as R4 and R5 where the data structure is the rule, do not split it; use the reference-implementation comparison in item 4 instead.
+4. **Reference implementation and minimal cases.** Compare with a slow but simple reference implementation of the new rule. An economic defect in the new rule itself passes this check, because both implementations are equally wrong, so item 6 is needed separately.
+5. **Explain the difference.** Explain the first intended difference in a small case. In a full run, compare the before-and-after output distribution of the affected subsystem (for example, percentiles of bid price and quantity differences). A difference in a section not in the specification is treated as an error. The digest is only a hash and cannot locate the difference, so use the per-section comparison tool (section 8.3).
+6. **Invariants, determinism, saves, economic indicators, play flow.**
+   - Get the before-and-after difference by **pairing** the same seed, scenario, week and command. Do not set the allowed width from the spread between seeds. S1 has a different population from fullscale, so do not mix them in one sample.
+   - Run 5–10 seeds for 1 year and 1–2 seeds for 5 years, and also run the existing `living_start` check. Look at whether all seeds lean in one direction. If the sample is too small, leave it undecided.
+   - Indicators: bankruptcy rate (the first bankruptcy in the period among firms operating at period start), shortage rate by region and item (unmet quantity ÷ valid order quantity) and consecutive weeks of shortage, fixed-basket price level, money supply per currency, employment, trade (physical quantity and settlement amount), contracts (new, active, defaulted). Look by week, quarter, year, and by region.
+   - Set absolute limits separately. Violations of accounting, NPC and market counts, determinism and save compatibility must be 0. Put caps on the consecutive period of essential-goods shortage and the worst region, and on the number of unclosed auctions and bank-owned facilities.
+   - Run the player command check (bids, loans, trades, preview). All baseline runs are runs where the player does nothing.
+   - Look separately at the difference from the previous stage and at the difference accumulated from the first approved baseline.
+7. **Time and memory review, and fixtures.** Re-measure time, memory and worst wait under the same conditions, and revert if there is no improvement. Only after it passes and the owner confirms, re-record the golden fixtures and the baseline digests. State the re-recording in the plan stage of that change.
+
+Extra conditions for R2: open a save that mixes the existing raw-text periods, the existing compressed periods and the new compressed periods, and look up every period (an old save can be loaded and may fail only when a past period is opened). Check the close turn, the version, the raw-text checksum and the reconciliation table, and check continuing and saving again. Corruption, truncation, trailing bytes, and length or checksum errors must be rejected. Even if the digest is changed to use the decompressed content, keep a separate round-trip check of save → load → save.
 
 ### 8.3 Strengthening the checks themselves (stage 0)
 
-- Of the five invariants, only money has been verified by fault injection. Check that the other four also catch deliberately injected faults.
-- Build a shadow-check framework under the `testing` feature. An index object can be compared with the existing search in one `shadow_assert` line.
-- If R1 (checkpoint capture) is done, force the failure path and compare the state hash after recovery.
-- If R2 (compression) is done, change the digest to be computed on the decompressed content.
+- **Invariant fault injection.** Of the five invariants, only money has been verified by fault injection. Check that the other four also catch deliberately injected faults.
+- **Fill the areas the invariants do not see** [code: harness `invariants.rs:63-317`].
+  - Conservation of goods between tables: whether a lot removed from the market entered the cargo table. Today only the internal sum of each table is checked.
+  - Per-account reconciliation: opening balance per currency + inflow − outflow = closing balance. Today only the total per continent is checked.
+  - Sign and consistency of bank state, loans, NPC loans, auctions, and household, group and facility cash.
+  - Paid amount equals obligation (tax, wages, freight). Counterparty, currency and owned lot per trade.
+  - The identifier sets of NPCs and markets. This prevents errors where only the count matches but the rows have changed.
+- **Put save checks in the harness.** Today the harness never loads a save. Save mid-quarter and right after close, load, and check that the continued run equals the uninterrupted run, and that the derived indexes right after load equal the original scan. A scenario snapshot cannot be loaded as a saved game (`simulation.rs:178-182`), so check separately that a supported save continues and that a scenario is correctly rejected.
+- **Per-section comparison tool.** The digest is one hash per turn and cannot locate a difference (harness `digest.rs:27-42`). Build a tool that gives per-section hashes and prints the tables and rows of the section that diverged.
+- **Shadow-check scaffold.** Build it with the `testing` feature so that an index object can be compared with the existing search in one `shadow_assert` line.
+- **Real visit-count instrumentation.** Count entry, early exit, visit, hit and regeneration separately (wages / arrears, weekly company tax, auctions, cargo table).
+- **Multi-year run.** Put a 5-year run in the baseline to see the items that get slower as the run gets longer and the accumulated bias.
 
 ## 9. Memory plan (Windows native)
 
@@ -295,24 +374,34 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 | Keep | Rules 1–5 of every task. Results of Task 1 (equivalence verification tool), Task 2 (instrumentation rows) and Task 2b (hiring queue decomposition). Task 5a withdrawal. Among the out-of-scope items: LOD aggregation code removal, test shortening, 5 known failing tests, clippy cleanup |
 | Revise | Task 3: from "stop evaluating combinations that cannot be loaded" to "destination index + zero-load early return + row precheck / capacity reuse". Early-return condition is `units <= 0`. Remote sale is bundled under the same index (stages 1 and 2) |
 | Revise | Task 4: target made concrete as the retail region index, node-common terms, and shared wholesaler / tax rate (stage 3) |
-| Revise | Task 5 (checkpoint capture): 5b moves from "not proposed" to R1. Excluding archived periods and removing duplicate saves are added as candidates |
+| Revise | Task 5 (checkpoint capture): 5b moves from "not proposed" to this: excluding archived periods goes to stage 6, which preserves the result, and replacing the restore method goes to R1 |
 | Revise | Condition: from "change no result at all" to "keep determinism, accounting, NPC counts and save compatibility; allow result changes, each through the procedure" (owner decision 2026-12-17) |
 | Revise | Verification: add save restore and forced failure-path checks to the stage pass conditions. Reference machine becomes Windows native |
 | Remove | "About 5.8x ceiling", "31 s unattributed", the 48-turn-based turn table, the mixed run A/B table. wasm considerations |
-| Remove | The research report's reading that "21.9 s of zero-capacity rows is the main target" (12.5 s of destination search was contained within it) |
-| Add | Stage 0 (Windows baseline instrumentation, memory, long-run growth). Internal cargo-table index in stage 1. Stage 4 (repeated searches in ordinary turns: auctions, wages / arrears, weekly company tax, continuing-firm settlement, pricing, merchant calendar). Stage 5 (lazy evaluation and pass record for contract signing). Stage 6 (second instrumentation, PGO, allocator). Index design principles and table (section 5). Memory plan (section 9) |
-| Add | Moved from out of scope: parallelization (P) |
-| Add | R stages (R1–R7) and their verification procedure (section 8.2), strengthening of the checks (section 8.3) |
+| Remove | The research report's reading that "21.9 s of rows with capacity 0 is the main target" (12.5 s of destination search was contained within it) |
+| Add | Stage 0 (Windows baseline instrumentation, memory, long-run growth). Internal cargo-table index in stage 1. Stage 4 (repeated searches in ordinary turns: auctions, wages / arrears, weekly company tax, continuing-firm settlement, pricing, merchant calendar). Stage 5 (lazy evaluation and pass record for contract signing). Stage 7 (second instrumentation, PGO, allocator). Index design principles and table (section 5). Memory plan (section 9) |
+| Add | Moved from out of scope: parallelization (P0–P4) |
+| Add | R stages (R1–R5) and their verification procedure (section 8.2), strengthening of the checks (section 8.3) |
+| Round-2 review | Removed double counting: section 6 recalculated so that a saving is subtracted only from the remaining time of each system. The "4.4–22x" verdict is withdrawn |
+| Round-2 review | Added: stage 6 (exclude archived periods from checkpoint capture), P0 (preliminary parallelization study), P1 (wholesale bids in parallel per good), P2 (compression on another thread), P3, P4, index principle 5 (shareable immutable objects), sharing of candidate calculations |
+| Round-2 review | Deleted: R6 (wage-limit order, shelf copy cap). R7 (spreading open-time work) is excluded from the engine changes |
+| Round-2 review | Revised: R3 is now a closing-rule design, not row deletion. R4 and R5 only if P4 and P1 are not enough. Origin added to the row-precheck key. Holder → row list added to the cargo index. The memory estimates in section 5 are now measurement targets |
+| Round-2 review | Verification: before-and-after comparison is required for R1 and P, cross-check across worker counts, filling the invariant blind spots, save checks in the harness, per-section comparison tool, paired-seed comparison and absolute limits |
 | Add | Five approaches not used: replacing the wholesaler lookup with the cached dealer, summing the retail queue's subtrees, moving the wage-limit calculation after the payment, capping the shelf copy in pricing, skipping stage/unstage |
 
 ## 11. Decisions for the owner
 
-1. **Approval of this integrated plan and the starting scope.** Decide whether to start with stages 0 and 1.
-2. **Who does the Windows measurement, and where.** A cloud session cannot connect to a Windows machine. I recommend having Codex run it locally.
-3. **Whether to design the indexes for parallelization.** I recommend a "read-only plan + ordered apply" structure (the extra cost is small and there is no rework).
-4. **Rule design for R3, R4 and R5.** While stages 0–6 are in progress, the design proposals are prepared separately and submitted. They are confirmed then.
-5. **When to clean up wasm.** When to remove the `fes-wasm` crate and the wasm checks in CI. Until removal, keep passing the wasm checks as the repository rules require.
-6. **Long-run criterion.** Whether to judge the 10% goal on a 1-year run only, or to include a multi-year run (for example 5 years). Some items get slower as the run gets longer, so I recommend setting a multi-year criterion as well.
+1. **Pass line.** Whether to judge the 10% by the before-and-after ratio on a Windows reference machine, or by absolute time. Decide the reference machine and core count (4 or 8 cores), the worst-wait limit of open turns, and the limit for multi-year runs. I recommend looking at 1 year and 5 years together.
+2. **Starting scope.** I recommend starting with stage 0 (baseline instrumentation, verification strengthening, decomposition of the sections not analyzed, preliminary parallelization study) and stage 1.
+3. **What to choose if no path to 10x is visible.** Decide at the decision point in section 6.3. The options are adjusting the goal, more parallelization, or starting R4 and R5.
+4. **Who does the Windows measurement, and where.** A cloud session cannot connect to a Windows machine. I recommend having Codex run it locally.
+5. **Structure change for parallelization.** Whether to start the work of making the world and services shareable between threads after the P0 study. Indexes are made as shareable immutable objects from the start (the extra cost is small).
+6. **R3 auction closing rule.** I recommend deciding early. Auctions that do not sell keep piling up and slow long runs, and bank-owned facilities and loans are left unsettled.
+7. **How to handle compression.** I recommend handing it to another thread (P2, saved bytes unchanged). If that does not work, a faster zlib implementation (R2). `zstd` is not recommended because it changes the save format.
+8. **Perceived wait at open turns.** The plan to split the work over several weeks in the engine was removed. Decide whether to treat splitting progress display and input handling within the same turn as a task for the screen side.
+9. **Wider verification.** I recommend putting paired comparison over 5–10 seeds, a 5-year run, the player command check and the invariant strengthening into stage 0. Verification run time grows.
+10. **Allowed limits of the economic indicators and the support range for old saves.** Decide before the R stages.
+11. **When to clean up wasm.** When to remove the `fes-wasm` crate and the wasm checks in CI. Parallelization may conflict with the wasm build, so it is better to decide before P1.
 
 ## 12. What has not been confirmed
 
@@ -325,5 +414,9 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 - It has not been checked whether hiring relations stay unchanged during the wage pass (`pay_current_carriage_wage` is untraced), whether anything reads the journal between iterations of the continuing-firm settlement, or whether journal records are appended only in turn order.
 - Production, requests, credit, merchant execution and NPC loan search were not analyzed.
 - It has not been checked whether a sale changes prices or weekly demand (which is why the sale pass invalidates on every sale).
-- The parallel fraction for parallelization cannot be known without a measurement after stage 6.
+- The parallel share, the conflict rate between lots, and the work needed to make the world and services shareable between threads cannot be known without the P0 study.
+- The share of the archived journal periods in the checkpoint capture size was estimated from the growth per quarter.
+- The real visit counts of wages / arrears, weekly company tax and auctions are not known.
+- The inside of the about 22.7 s not analyzed is not known.
+- Most memory values in section 5 are hypotheses made before measurement.
 - The Steam hardware survey figure must be re-checked on the original page.

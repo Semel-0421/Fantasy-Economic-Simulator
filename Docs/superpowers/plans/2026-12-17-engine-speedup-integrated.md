@@ -16,10 +16,12 @@ Markers: [re-aggregated] a value recomputed from the raw CSV data. [code] a fact
 ## 1. Goal and conditions
 
 - **Final goal**: cut the total fullscale 52-week run time to 10% of the current value. Run B baseline: 179.2 s → 17.9 s [re-aggregated].
-- **Keep unchanged**: game rules, economic figures, precision, NPC and market counts, economic activity frequency, accounting correctness, determinism, compatibility with existing saves.
+- **Decision criteria (owner decision, 2026-12-17)**: few errors, a good player experience, and easy maintenance. A change that meets these criteria is allowed even if the result for the same seed differs from the previous version.
+- **Always kept**: determinism (the same seed and input give the same result), accounting correctness, NPC and market counts, compatibility with existing saves (old saves can still be read).
+- **Allowed**: changes to calculation order, processing timing or rule details that make the numeric results differ. Each such change is handled on its own and goes through the procedure in section 8.2.
 - **Release target**: Steam native desktop, Windows first. wasm/browser is not used.
 - **Structure**: keep the object-oriented design and module boundaries. Waste is removed through "index objects built once per turn or per pass".
-- Methods that touch the keep-unchanged conditions are not banned; they are separated out as owner-approval items (section 7).
+- **Order principle**: do the result-preserving changes (stages 0–6) first, and the result-changing changes (R stages) after them, one at a time. A before-and-after per-turn comparison catches errors most cheaply when the result is preserved.
 
 ## 2. Corrections to earlier figures
 
@@ -177,44 +179,95 @@ The baseline is run B at 179.17 s. All savings are [estimate], and overlapping i
 | 4 | Repeated searches in ordinary turns (auctions 4.06, wages / arrears 13.79, company tax 3.34, continuing-firm settlement 3.44, pricing 7.00, merchants undecomposed 4.4) | Ownership set, employer index, weekly journal position, lazy iteration, shared calendar | 17–27 | 88–112 | 1.60–2.03 | Low to medium | Not needed |
 | 5 | Contract signing 13.95 | Lazy evaluation, signing pass record, use of the cargo index | 6–10 | 79–106 | 1.70–2.28 | Medium: invalidation on signing | Not needed |
 | 6 | Second instrumentation and build | Remove newly exposed repetition, PGO, mimalloc comparison | 5–15% of remaining time + TBD | 67–100 | 1.8–2.7 | Low | Not needed |
-| 7a | Checkpoint capture 12.89 | Remove duplicate saves, exclude archived periods, narrow scope | 6–12 | 55–94 | 1.9–3.3 | High: restore path | **Required** |
-| 7b | Journal compression 8.95 | Faster implementation of the same zlib format | 4–6 | 49–90 | 2.0–3.7 | Low: save bytes change | **Required** |
-| 7c | Everything remaining | Plan in parallel, apply in order | 4 cores 1.5–2.5x, 8 cores 2–3.5x | 8 cores 14–45 | 4.0–12.8 | High: results independent of core count | **Required** |
+
 
 - Build settings: the harness already uses LTO and one codegen unit. What remains is PGO and the allocator, which the literature puts at 5–15% combined [source: research notes].
 - The "TBD" in stage 6 can be known only by measuring again after stages 1–5. In the literature, fixing one bottleneck exposes the next [source: EURACE].
-- Lot-batch evaluation (evaluating lots with the same conditions once) is left out of the estimate because it is not exact, owing to dependence on group, facility, quantity / owner and assignment changes.
-- Antigravity's single-thread estimate of 4.3–7.2x is not adopted. It presupposes approval items (checkpoint capture replacement, compression replacement) and fixes that would change results as they stand. The basis is section 4 of `three-way-comparison.ko.md`.
+- Lot-batch evaluation (evaluating lots with the same conditions once) depends on group, facility, quantity / owner and assignment changes, so the result would differ. It is removed from this table and moved to R4.
+- Antigravity's single-thread estimate of 4.3–7.2x is not adopted as a value in this table. It presupposes checkpoint capture replacement, compression replacement, and fixes that change results. Those fixes were moved to the R-stage candidates in section 6.1. The basis is section 4 of `three-way-comparison.ko.md`.
 
-### 6.1 Verdict against the goal
+### 6.1 Result-changing changes (R stages)
 
-- **Result-preserving single thread (stages 0–6)**: 1.8–2.7x [estimate].
-- **Including approval items 7a and 7b**: 2.0–3.7x [estimate].
-- **10% (10x)**: reached only if 7c parallelization is approved and the upper values come out on 8 cores. It is unlikely to be reached on 4 cores [estimate]. About 57% of Steam users have 8 or more cores [source: research notes, needs re-check].
-- Keep the 10% goal. But re-measure at every stage and update this table, and decide on approving parallelization from the measurement after stage 6.
+Do these after stages 0–6. The starting value is the cumulative 67–100 s after stages 0–6. All savings are [estimate], and items whose design is not finished have wide ranges. Do one at a time and go through the procedure in section 8.2.
 
-## 7. Items needing owner approval
+| Stage | Target | Method | What changes | Expected saving (s) | Cumulative after stage (s) | Cumulative factor | Risk |
+|---|---|---|---|---:|---:|---:|---|
+| R1 | Checkpoint capture 12.89 | Validate first and then apply, or an undo that records only changed values | How a failure path is recovered. The normal-path result must stay the same | 6–12 | 55–94 | 1.9–3.3 | High: missed recovery |
+| R2 | Journal compression 8.95 | Faster implementation of the same zlib format | The compressed bytes of the save. The content is the same and old saves still load | 4–6 | 49–90 | 2.0–3.7 | Low |
+| R3 | Retry of failed auctions | Set a retry condition or an expiry rule | Auction rules | 0–0.5 (for 1 year). Large in long runs | 49–90 | 2.0–3.7 | Medium: rule design |
+| R4 | Remaining hiring queue time 8–12 | Group lots with the same conditions and evaluate once | Per-lot assignment results | 4–8 | 41–86 | 2.1–4.4 | High: assignment rules redesigned |
+| R5 | Remaining wholesale-bid time 8–14 | Compute the retail queue bottom-up in one pass | Shortfall handling order, per-target remainder handling | 3–8 | 33–83 | 2.2–5.4 | High: demand distribution rules |
+| R6 | Ordinary turn | Simplify the wage-limit calculation order, cap the shelf copy | Some payment and purchase results | 2–5 | 28–81 | 2.2–6.4 | Medium |
+| R7 | Wait at quarter-open turns | Spread the open-time work across several turns | When hiring and settlement take effect | Total time unchanged. Only the worst-turn wait drops | – | – | High: only if still needed after R4 |
+| P | Everything remaining | Plan in parallel, apply in order | None (same result regardless of thread count) | 4 cores 1.5–2.5x, 8 cores 2–3.5x | 8 cores 8–41 | 4.4–22 | High: structure change |
 
-| Item | What it touches | Gain [estimate] | When to decide |
-|---|---|---|---|
-| Checkpoint capture reduction (7a) | Safety of restoring the original state on failure | 6–12 s, larger in long runs | After stage 6 |
-| Journal compression implementation swap (7b) | Save bytes change (content and format are the same, old saves still load) | 4–6 s | After stage 6 |
-| Parallelization (7c) | Structure change, guarantee of results independent of core count | 4 cores 1.5–2.5x, 8 cores 2–3.5x | From the measurement after stage 6 |
-| Dedicated simulation thread | Structure change. Processing time is unchanged; only the screen freeze goes away | Perceived improvement | Together with the frontend plan |
-| Spreading open-time work across turns, changing refresh periods, merging entities, replacing random numbers, changing the save format | Rules and results change | – | At balancing integration |
+- R1 and P aim to leave results unchanged, but their structural risk is high, so they are placed in this table.
+- R3 is also an error-reduction item. Today, failed auctions are never removed and keep piling up.
+- R4 and R5 contribute most to the factor, but the rule design must come first. They are implemented after the owner approves the design.
+
+### 6.2 Verdict against the goal
+
+- **Result-preserving changes only (stages 0–6)**: 1.8–2.7x [estimate].
+- **Including R1–R6, single thread**: 2.2–6.4x [estimate]. The range is wide because the designs of R4 and R5 are not decided.
+- **Including parallelization (8 cores)**: 4.4–22x [estimate]. 10% is reached around the middle of this range. On 4 cores, it is reached only if the single-thread result is near the upper end.
+- Keep the 10% goal. Re-measure at every stage and update the table.
+
+## 7. Items needing owner confirmation
+
+Result changes are allowed in principle. The items below need the owner to confirm the design or the direction before implementation.
+
+| Item | What to confirm | When |
+|---|---|---|
+| R3 failed auctions | Retry condition and expiry rule | Before the R stages start |
+| R4 lot-batch evaluation | Grouping criteria and assignment rules | Before the R stages start |
+| R5 retail queue one-pass computation | Shortfall distribution rules | Before the R stages start |
+| R7 spreading open-time work | Whether it is needed. Judge by measurement after R4 | After R4 |
+| P parallelization, dedicated simulation thread | Starting the structure change | From the measurement after stage 6 |
+| Re-recording fixtures | For each result-changing change, re-record the golden fixtures and the baseline digests | Each change |
+| Still forbidden | A save format change that makes old saves unreadable, reducing NPC or market counts, breaking determinism | – |
 
 ## 8. Verification method
 
-Every stage must pass all of the following. Rules 1–5 of the earlier plan remain valid.
+Accounting invariants catch only errors where money or goods leak or appear. Errors where an index returns a stale value, tie order changes, or an evaluation is skipped can happen even when the accounting is correct. In the fault injection of Task 1, the mint +1 fault was caught only by the per-turn comparison. So the checks are used together.
+
+| Check | What it catches | Stages 0–6 | R stages |
+|---|---|---|---|
+| Per-turn state before-and-after comparison | Every unintended change | Required | Not usable (explain the first difference instead) |
+| Shadow check | Errors where an index or cache gives a different answer from the existing full scan | Required | Required |
+| Accounting invariants | Mismatches in money, stock and lots, ledger, contracts, ownership | Required | Required |
+| Determinism | Difference between two runs of the same seed | Required | Required |
+| Saves | Load an old save and continue, save then load | Required | Required |
+| Economic indicator ranges | Side effects of a rule change | – | Required |
+
+### 8.1 Result-preserving changes (stages 0–6)
+
+Rules 1–5 of the earlier plan remain valid. Every stage must pass all of the following.
 
 - **Per-turn state digest comparison**: on fullscale seeds 1 and 2 (52 weeks) and S1 seed 11, the digests before and after the change are equal at every turn.
-- **Accounting invariants**: money, stock and lots, ledger, contracts, ownership.
-- **Shadow check**: the index result and the existing full-scan result are equal, including order, on real fullscale inputs.
+- **Shadow check**: for each index, assert "index result = existing full-scan result", including order. The old calculation is kept under the `testing` feature. Run it on real fullscale inputs in an ordinary week, a quarter-open week and a year-start week.
+- **Accounting invariants**: no violation in the same run.
 - **Counters**: call counts drop as predicted, and counters outside the target stay unchanged.
-- **Saves**: load an old save and continue; the result is the same. Force the rollback of a failure path and compare state hashes (if 7a is done).
 - **Repository-rule checks**: `fes-golden check`, formatting, full build check, file length, focused tests.
 - **Time**: use the machine exclusively, 3 runs before and after, median and range. Changes under 10% are judged by counters.
-- If 7b is done, change the digest to compare the decompressed content.
+
+### 8.2 Result-changing changes (R stages)
+
+One change is one commit group. Do not mix several changes.
+
+1. **Change specification.** Before implementation, write what changes, why, and in which direction. Also write what must not change.
+2. **Separate the mechanism from the rule.** If an index or cache is added together, first pass that alone through 8.1, and then make the rule change on top of it separately.
+3. **Shadow check.** Compare the new calculation with a slow but simple reference implementation to confirm that it behaves as specified.
+4. **Invariants, determinism, saves.** Pass every check in the table above. This includes a run that continues from an old save.
+5. **Explain the first difference.** Find the turn and item where the digests before and after the change first diverge, and confirm that it matches the specification. A difference not in the specification is treated as an error.
+6. **Economic indicator comparison.** Compare before and after on seeds 1 and 2 and on S1. Indicators: bankruptcy rate, shortage and surplus share, prices, money supply, employment, trade volume, contract count. Set the allowed width in stage 0, based on the spread between seeds. Also run the existing `living_start` check.
+7. **Re-record fixtures.** Only after the above passes and the owner confirms, re-record the golden fixtures and the baseline digests. State the re-recording in the plan stage of that change.
+
+### 8.3 Strengthening the checks themselves (stage 0)
+
+- Of the five invariants, only money has been verified by fault injection. Check that the other four also catch deliberately injected faults.
+- Build a shadow-check framework under the `testing` feature. An index object can be compared with the existing search in one `shadow_assert` line.
+- If R1 (checkpoint capture) is done, force the failure path and compare the state hash after recovery.
+- If R2 (compression) is done, change the digest to be computed on the decompressed content.
 
 ## 9. Memory plan (Windows native)
 
@@ -242,23 +295,24 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 | Keep | Rules 1–5 of every task. Results of Task 1 (equivalence verification tool), Task 2 (instrumentation rows) and Task 2b (hiring queue decomposition). Task 5a withdrawal. Among the out-of-scope items: LOD aggregation code removal, test shortening, 5 known failing tests, clippy cleanup |
 | Revise | Task 3: from "stop evaluating combinations that cannot be loaded" to "destination index + zero-load early return + row precheck / capacity reuse". Early-return condition is `units <= 0`. Remote sale is bundled under the same index (stages 1 and 2) |
 | Revise | Task 4: target made concrete as the retail region index, node-common terms, and shared wholesaler / tax rate (stage 3) |
-| Revise | Task 5 (checkpoint capture): 5b moves from "not proposed" to approval item 7a. Excluding archived periods and removing duplicate saves are added as candidates |
+| Revise | Task 5 (checkpoint capture): 5b moves from "not proposed" to R1. Excluding archived periods and removing duplicate saves are added as candidates |
+| Revise | Condition: from "change no result at all" to "keep determinism, accounting, NPC counts and save compatibility; allow result changes, each through the procedure" (owner decision 2026-12-17) |
 | Revise | Verification: add save restore and forced failure-path checks to the stage pass conditions. Reference machine becomes Windows native |
 | Remove | "About 5.8x ceiling", "31 s unattributed", the 48-turn-based turn table, the mixed run A/B table. wasm considerations |
 | Remove | The research report's reading that "21.9 s of zero-capacity rows is the main target" (12.5 s of destination search was contained within it) |
 | Add | Stage 0 (Windows baseline instrumentation, memory, long-run growth). Internal cargo-table index in stage 1. Stage 4 (repeated searches in ordinary turns: auctions, wages / arrears, weekly company tax, continuing-firm settlement, pricing, merchant calendar). Stage 5 (lazy evaluation and pass record for contract signing). Stage 6 (second instrumentation, PGO, allocator). Index design principles and table (section 5). Memory plan (section 9) |
-| Add | Moved from out of scope to approval items: parallelization |
+| Add | Moved from out of scope: parallelization (P) |
+| Add | R stages (R1–R7) and their verification procedure (section 8.2), strengthening of the checks (section 8.3) |
 | Add | Five approaches not used: replacing the wholesaler lookup with the cached dealer, summing the retail queue's subtrees, moving the wage-limit calculation after the payment, capping the shelf copy in pricing, skipping stage/unstage |
 
 ## 11. Decisions for the owner
 
-1. **Approval of this integrated plan and the starting scope.** Stages 0–5 do not change results. Decide whether to start with stages 0 and 1.
+1. **Approval of this integrated plan and the starting scope.** Decide whether to start with stages 0 and 1.
 2. **Who does the Windows measurement, and where.** A cloud session cannot connect to a Windows machine. I recommend having Codex run it locally.
-3. **Direction of parallelization (7c).** The 10% goal is hard to reach without parallelization. The approval decision can wait until after stage 6, but whether to design the indexes of stages 1–5 for a "read-only plan + ordered apply" structure must be decided now to avoid rework. I recommend designing them that way (the extra cost is small).
-4. **Endless retry of failed auctions.** Auctions that are not won are never removed and are retried every turn. This work only makes the retries cheap and leaves the rule as is. A judgment is needed on whether this is an intended rule or a defect to fix at balancing integration.
-5. **Whether to keep checkpoint capture reduction (7a) and journal compression swap (7b)** as candidates.
-6. **When to clean up wasm.** When to remove the `fes-wasm` crate and the wasm checks in CI. Until removal, keep passing the wasm checks as the repository rules require.
-7. **Long-run criterion.** Whether to judge the 10% goal on a 1-year run only, or to include a multi-year run (for example 5 years) in the criterion. Some items get slower as the run gets longer, so I recommend setting a multi-year criterion as well.
+3. **Whether to design the indexes for parallelization.** I recommend a "read-only plan + ordered apply" structure (the extra cost is small and there is no rework).
+4. **Rule design for R3, R4 and R5.** While stages 0–6 are in progress, the design proposals are prepared separately and submitted. They are confirmed then.
+5. **When to clean up wasm.** When to remove the `fes-wasm` crate and the wasm checks in CI. Until removal, keep passing the wasm checks as the repository rules require.
+6. **Long-run criterion.** Whether to judge the 10% goal on a 1-year run only, or to include a multi-year run (for example 5 years). Some items get slower as the run gets longer, so I recommend setting a multi-year criterion as well.
 
 ## 12. What has not been confirmed
 

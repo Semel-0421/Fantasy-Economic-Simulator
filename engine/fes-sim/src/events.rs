@@ -134,6 +134,9 @@ impl SimContext {
             if let Some(added) = self.events.handlers.remove(&type_id) {
                 list.extend(added);
             }
+            if result.is_ok() && list.len() > MAX_CASCADE {
+                result = Err(SimError::Invalid("Event handler limit exceeded.".into()));
+            }
             if result.is_err() {
                 break;
             }

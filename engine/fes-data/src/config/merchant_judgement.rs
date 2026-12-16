@@ -9,8 +9,8 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.merchant_rumors_enabled = r.flag("merchants.rumors", c.merchant_rumors_enabled)?;
     c.merchant_weigh_sales = r.flag("merchants.weigh_sales", c.merchant_weigh_sales)?;
     c.merchant_judge_hops = r.int("merchants.judge_hops", c.merchant_judge_hops)?;
-    if c.merchant_judge_hops < 1 {
-        return Err(bad("config.csv: merchants.judge_hops must be >= 1."));
+    if !(1..=8).contains(&c.merchant_judge_hops) {
+        return Err(bad("config.csv: merchants.judge_hops needs 1 to 8."));
     }
     c.merchant_bids = r.flag("merchants.bids", c.merchant_bids)?;
     c.merchant_bids_while_loaded = r.int("merchants.bids", i32::from(c.merchant_bids))? >= 2;

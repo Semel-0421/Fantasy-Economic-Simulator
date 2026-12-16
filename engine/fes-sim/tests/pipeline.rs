@@ -123,6 +123,24 @@ fn events_dispatch_after_each_phase() {
     assert_eq!(*log.lock().unwrap(), ["run:pub", "handler", "after@0"]);
 }
 
+fn subscribe_again(_: &Ping, ctx: &mut SimContext) -> Result<(), fes_sim::SimError> {
+    ctx.events.subscribe::<Ping>(subscribe_again);
+    Ok(())
+}
+
+#[test]
+fn handlers_that_keep_subscribing_stop_at_the_limit() {
+    let log: Log = Log::default();
+    let mut ctx = new_ctx(1);
+    ctx.events.subscribe::<Ping>(subscribe_again);
+    let mut p = TurnPipeline::new(vec![Box::new(Publisher {
+        id: "pub",
+        phase: SimPhase::Lod,
+        log: Arc::clone(&log),
+    })]);
+    assert!(p.advance(&mut ctx).is_err());
+}
+
 #[test]
 fn handler_publishing_during_dispatch_is_delivered_same_turn() {
     let log: Log = Log::default();

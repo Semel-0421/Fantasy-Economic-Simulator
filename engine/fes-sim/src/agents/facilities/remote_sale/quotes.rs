@@ -1,4 +1,6 @@
 //! Comparable funded returns for one facility-titled lot.
+use super::destinations::{self, DestinationIndex};
+use super::scratch::QuoteScratch;
 use super::FacilityLot;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::agency::offer::{
@@ -51,7 +53,6 @@ struct TripLabels {
     total_cap: &'static str,
     room_zero: &'static str,
     room_cap: &'static str,
-    load_zero: &'static str,
     load_cap: &'static str,
     forecast: &'static str,
     overhead: &'static str,
@@ -67,7 +68,6 @@ macro_rules! trip_labels {
             total_cap: concat!($p, "/total_with_capacity"),
             room_zero: concat!($p, "/room_zero_capacity"),
             room_cap: concat!($p, "/room_with_capacity"),
-            load_zero: concat!($p, "/load_zero_capacity"),
             load_cap: concat!($p, "/load_with_capacity"),
             forecast: concat!($p, "/forecast"),
             overhead: concat!($p, "/timer_overhead"),
@@ -147,9 +147,19 @@ struct MarketRows {
 pub(super) struct QuoteInputs {
     pub carriage: CarriageQuoteInputs,
     markets: Vec<MarketRows>,
+    destinations: DestinationIndex,
 }
 
 impl QuoteInputs {
+    /// Inputs for a pass over `lots` at the full quarter horizon.
+    pub(super) fn for_lots(ctx: &SimContext, lots: &[FacilityLot]) -> Self {
+        let keys = lots.iter().map(|lot| (lot.origin, lot.good));
+        Self {
+            destinations: DestinationIndex::build(ctx, keys, WEEKS_PER_QUARTER),
+            ..Self::new(ctx)
+        }
+    }
+
     pub(super) fn new(ctx: &SimContext) -> Self {
         let groups = ctx.world.get::<GroupTable>();
         let rows = ctx.world.get::<AgentTable>();
@@ -178,6 +188,7 @@ impl QuoteInputs {
         Self {
             carriage: CarriageQuoteInputs::new(ctx),
             markets,
+            destinations: DestinationIndex::default(),
         }
     }
 }
@@ -225,9 +236,11 @@ struct Comparison<'a> {
     currency: i32,
     rows: Cow<'a, MarketRows>,
     inputs: Option<&'a CarriageQuoteInputs>,
+    indexed: Option<&'a DestinationIndex>,
+    scratch: Option<&'a QuoteScratch>,
     outside_quotes: RefCell<BTreeMap<(i32, i32), Option<CarriageQuote>>>,
     local_returns: RefCell<BTreeMap<i32, ExpectedProfit>>,
-    destinations: OnceCell<Vec<i32>>,
+    destinations: OnceCell<Cow<'a, [i32]>>,
     before_markets: bool,
     horizon: i32,
     site: Site,
@@ -242,6 +255,7 @@ impl<'a> Comparison<'a> {
         before_markets: bool,
         retail: &'a FacilityRetailQuotes,
         inputs: Option<&'a QuoteInputs>,
+        scratch: Option<&'a QuoteScratch>,
     ) -> Option<Self> {
         let rows = inputs.map_or_else(
             || Cow::Owned(MarketRows::at(ctx, lot.origin)),
@@ -254,6 +268,8 @@ impl<'a> Comparison<'a> {
             currency: lot_owner_currency(&ctx.world, ctx.services.get(), lot.fill.owner)?,
             rows,
             inputs: inputs.map(|inputs| &inputs.carriage),
+            indexed: inputs.map(|inputs| &inputs.destinations),
+            scratch,
             outside_quotes: RefCell::default(),
             local_returns: RefCell::default(),
             destinations: OnceCell::new(),
@@ -264,23 +280,33 @@ impl<'a> Comparison<'a> {
         })
     }
 
-    fn load(&self, destination: i32, units: i32) -> Option<CarriageLoad> {
-        let markets = self.ctx.world.get::<MarketStore>();
-        let cell = markets.try_find_cell(destination as usize, self.lot.good)?;
-        let market_currency = crate::world::node_currency(self.ctx.services.get(), destination);
-        let price = match crate::agents::demand_forecast::wholesale_retail(
-            self.ctx,
-            destination as usize,
-            cell,
-        ) {
-            crate::agents::demand_forecast::RetailPrice::Anchor(p)
-            | crate::agents::demand_forecast::RetailPrice::Observed(p) => p,
+    fn unit_value(&self, destination: i32) -> Option<i64> {
+        let fresh = || {
+            let markets = self.ctx.world.get::<MarketStore>();
+            let cell = markets.try_find_cell(destination as usize, self.lot.good)?;
+            let market_currency = crate::world::node_currency(self.ctx.services.get(), destination);
+            let price = match crate::agents::demand_forecast::wholesale_retail(
+                self.ctx,
+                destination as usize,
+                cell,
+            ) {
+                crate::agents::demand_forecast::RetailPrice::Anchor(p)
+                | crate::agents::demand_forecast::RetailPrice::Observed(p) => p,
+            };
+            Some(self.ctx.world.get::<CurrencyState>().convert(
+                price,
+                market_currency as usize,
+                self.currency as usize,
+            ))
         };
-        let unit_value = self.ctx.world.get::<CurrencyState>().convert(
-            price,
-            market_currency as usize,
-            self.currency as usize,
-        );
+        match self.scratch {
+            Some(scratch) => scratch.unit_value((destination, self.lot.good, self.currency), fresh),
+            None => fresh(),
+        }
+    }
+
+    fn load(&self, destination: i32, units: i32) -> Option<CarriageLoad> {
+        let unit_value = self.unit_value(destination)?;
         Some(CarriageLoad {
             shipper: self.lot.fill.owner,
             source_holder: self.lot.holder(),
@@ -299,6 +325,20 @@ impl<'a> Comparison<'a> {
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
         self.destinations
             .get_or_init(|| {
+                let lot = self.lot;
+                if let Some(list) = self
+                    .indexed
+                    .and_then(|index| index.get(lot.origin, lot.good, self.horizon))
+                {
+                    #[cfg(feature = "testing")]
+                    assert!(
+                        self.scan_destinations().eq(list.iter().copied()),
+                        "stale destinations from {} for good {}",
+                        lot.origin,
+                        lot.good
+                    );
+                    return Cow::Borrowed(list);
+                }
                 let probe = self.ctx.world.probe();
                 let labels = self.site.labels();
                 let label = if self.in_direct.get() {
@@ -312,21 +352,13 @@ impl<'a> Comparison<'a> {
             .copied()
     }
 
-    /// How many distinct destinations the lot's scan found (0 before the scan ran).
+    /// How many distinct destinations the lot's comparison used (0 if it never asked).
     fn scanned_destinations(&self) -> usize {
-        self.destinations.get().map_or(0, Vec::len)
+        self.destinations.get().map_or(0, |list| list.len())
     }
 
     fn scan_destinations(&self) -> impl Iterator<Item = i32> + '_ {
-        let store = self.ctx.world.get::<MarketStore>();
-        let roads = self.ctx.services.get::<RoadDistances>();
-        (0..store.market_count() as i32).filter(move |&node| {
-            node != self.lot.origin
-                && store.try_find_cell(node as usize, self.lot.good).is_some()
-                && roads
-                    .turns(self.lot.origin, node)
-                    .is_some_and(|weeks| (1..self.horizon - 1).contains(&weeks))
-        })
+        destinations::scan(self.ctx, self.lot.origin, self.lot.good, self.horizon)
     }
 
     fn retail(&self, units: i32, delivery: RetailDelivery) -> ExpectedProfit {
@@ -532,7 +564,17 @@ impl<'a> Comparison<'a> {
         } else {
             Default::default()
         };
-        let cap = if employed {
+        let cap = if let Some(scratch) = self.scratch {
+            scratch.room(
+                ctx,
+                row,
+                employed.then_some(lot.facility),
+                lot.origin,
+                destination,
+                lot.good,
+                self.inputs,
+            )
+        } else if employed {
             direct_facility_room_with_inputs(
                 ctx,
                 row,
@@ -564,6 +606,19 @@ impl<'a> Comparison<'a> {
         probe.count(calls, 1);
         probe.count(zeros, u64::from(zero));
         probe.count(Counter::DirectTripZeroCapacity, u64::from(zero));
+        if units <= 0 {
+            if sampled {
+                probe.stop(
+                    if zero {
+                        labels.total_zero
+                    } else {
+                        labels.total_cap
+                    },
+                    total,
+                );
+            }
+            return None;
+        }
         let mark = if sampled {
             probe.timer()
         } else {
@@ -571,19 +626,9 @@ impl<'a> Comparison<'a> {
         };
         let load = self.load(destination, units);
         if sampled {
-            probe.stop(
-                if zero {
-                    labels.load_zero
-                } else {
-                    labels.load_cap
-                },
-                mark,
-            );
+            probe.stop(labels.load_cap, mark);
         }
         let result = load.and_then(|load| {
-            if units <= 0 {
-                return None;
-            }
             let mark = if sampled {
                 probe.timer()
             } else {
@@ -641,7 +686,7 @@ pub(super) fn opening_direct(
     retail: &FacilityRetailQuotes,
     inputs: Option<&QuoteInputs>,
 ) -> Option<Choice> {
-    let mut comparison = Comparison::new(ctx, lot, false, retail, inputs)?;
+    let mut comparison = Comparison::new(ctx, lot, false, retail, inputs, None)?;
     comparison.horizon = WEEKS_PER_QUARTER - ctx.turn();
     comparison.site = Site::Opening;
     ctx.world.probe().count(Counter::OpeningDirectLots, 1);
@@ -690,8 +735,9 @@ pub(super) fn best_sale(
     lot: FacilityLot,
     retail: &FacilityRetailQuotes,
     inputs: Option<&QuoteInputs>,
+    scratch: Option<&QuoteScratch>,
 ) -> Option<Choice> {
-    let comparison = Comparison::new(ctx, lot, false, retail, inputs)?;
+    let comparison = Comparison::new(ctx, lot, false, retail, inputs, scratch)?;
     let mut best = None;
     let probe = ctx.world.probe();
     probe.time("facility_remote_sale/non_direct", || {
@@ -726,11 +772,12 @@ pub(super) fn plan_direct(
     assigned: &BTreeSet<i32>,
     retail: &FacilityRetailQuotes,
     inputs: Option<&QuoteInputs>,
+    scratch: Option<&QuoteScratch>,
 ) -> Option<HiringComparison> {
     let probe = ctx.world.probe();
     probe.count(Counter::PlanDirectLots, 1);
     let mark = probe.timer();
-    let comparison = Comparison::new(ctx, lot, true, retail, inputs);
+    let comparison = Comparison::new(ctx, lot, true, retail, inputs, scratch);
     probe.stop(
         "queue_facility_hires/lot_loop/plan_direct/comparison_new",
         mark,

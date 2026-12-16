@@ -209,21 +209,30 @@ fn compare_lot(
     right: &Side<'_>,
 ) -> Result<usize, String> {
     lot.with_staged(ctx, lot.fill, |ctx| {
-        let a = Comparison::new(ctx, lot, false, &left.retail, left.inputs);
-        let b = Comparison::new(ctx, lot, false, &right.retail, right.inputs);
+        let scratch = QuoteScratch::default();
+        let reuse = |side: &Side<'_>| side.inputs.map(|_| &scratch);
+        let a = Comparison::new(ctx, lot, false, &left.retail, left.inputs, None);
+        let b = Comparison::new(ctx, lot, false, &right.retail, right.inputs, None);
         same!(a.is_some(), b.is_some());
         let Some(reference) = a else { return Ok(0) };
         let cached = b.unwrap();
         compare_market_candidates(&reference, &cached)?;
         compare_agencies(&reference, &cached)?;
         same!(
-            best_sale(ctx, lot, &right.retail, right.inputs),
-            best_sale(ctx, lot, &left.retail, left.inputs)
+            best_sale(ctx, lot, &right.retail, right.inputs, reuse(right)),
+            best_sale(ctx, lot, &left.retail, left.inputs, reuse(left))
         );
         let assigned = BTreeSet::new();
         same!(
-            plan_direct(ctx, lot, &assigned, &right.retail, right.inputs),
-            plan_direct(ctx, lot, &assigned, &left.retail, left.inputs)
+            plan_direct(
+                ctx,
+                lot,
+                &assigned,
+                &right.retail,
+                right.inputs,
+                reuse(right)
+            ),
+            plan_direct(ctx, lot, &assigned, &left.retail, left.inputs, reuse(left))
         );
         Ok(reference.rows.service.len())
     })

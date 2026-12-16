@@ -22,8 +22,10 @@ use crate::stats::Account;
 use crate::{SimContext, SimError};
 use std::collections::BTreeSet;
 
+mod destinations;
 mod opening;
 mod quotes;
+mod scratch;
 
 pub(crate) use opening::plan_opening;
 
@@ -54,13 +56,14 @@ impl System for FacilityRemoteSale {
         count_origin_goods(ctx, Counter::SaleLotKeys, &lots);
         let mut retail = FacilityRetailQuotes::default();
         let mut inputs = ctx.timed("facility_remote_sale/inputs", |ctx| {
-            quotes::QuoteInputs::new(ctx)
+            quotes::QuoteInputs::for_lots(ctx, &lots)
         });
+        let mut scratch = scratch::QuoteScratch::default();
         for lot in lots {
             if planned.contains(&(lot.facility, lot.good)) {
                 continue;
             }
-            if lot.sell(ctx, &retail, &mut inputs)? {
+            if lot.sell(ctx, &retail, &mut inputs, &mut scratch)? {
                 retail = FacilityRetailQuotes::default();
             }
         }
@@ -161,8 +164,10 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
     }
     count_origin_goods(ctx, Counter::HireLotKeys, &lots);
     let inputs = ctx.timed("queue_facility_hires/inputs", |ctx| {
-        quotes::QuoteInputs::new(ctx)
+        quotes::QuoteInputs::for_lots(ctx, &lots)
     });
+    // Nothing the scratch depends on changes inside this loop.
+    let scratch = scratch::QuoteScratch::default();
     let lot_loop = ctx.world.probe().timer();
     for lot in lots {
         if lot.group < 0 {
@@ -175,7 +180,8 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
             .probe()
             .stop("queue_facility_hires/lot_loop/stage", mark);
         let mark = ctx.world.probe().timer();
-        let candidate = quotes::plan_direct(ctx, lot, &assigned, &retail, Some(&inputs));
+        let candidate =
+            quotes::plan_direct(ctx, lot, &assigned, &retail, Some(&inputs), Some(&scratch));
         ctx.world
             .probe()
             .stop("queue_facility_hires/lot_loop/plan_direct", mark);
@@ -257,12 +263,17 @@ impl FacilityLot {
         ctx: &mut SimContext,
         retail: &FacilityRetailQuotes,
         inputs: &mut quotes::QuoteInputs,
+        scratch: &mut scratch::QuoteScratch,
     ) -> Result<bool, SimError> {
         let choice = ctx.timed("facility_remote_sale/best_sale", |ctx| {
             self.with_staged(ctx, self.fill, |ctx| {
-                quotes::best_sale(ctx, self, retail, Some(inputs))
+                quotes::best_sale(ctx, self, retail, Some(inputs), Some(scratch))
             })
         });
+        if choice.is_some() {
+            // A sale attempt may change contracts, cargo, rows and shelves.
+            scratch.clear();
+        }
         let sell = |ctx: &mut SimContext| self.sell_choice(ctx, choice, inputs);
         ctx.timed("facility_remote_sale/sell", sell)
     }

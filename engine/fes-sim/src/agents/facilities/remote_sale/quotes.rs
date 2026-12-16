@@ -34,6 +34,75 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const ALL: i128 = Fx::ONE_RAW as i128;
 
+/// One in this many `direct_trip` calls is timed in parts (the others only counted).
+const TRIP_SAMPLE_EVERY: u64 = 32;
+
+/// Which caller a comparison serves; picks the probe rows and counters it reports under.
+#[derive(Clone, Copy)]
+enum Site {
+    Sale,
+    Hiring,
+    Opening,
+}
+
+/// Probe row labels of the sampled `direct_trip` parts for one caller.
+struct TripLabels {
+    total_zero: &'static str,
+    total_cap: &'static str,
+    room_zero: &'static str,
+    room_cap: &'static str,
+    load_zero: &'static str,
+    load_cap: &'static str,
+    forecast: &'static str,
+    overhead: &'static str,
+    pair_cost: &'static str,
+    scan_non_direct: &'static str,
+    scan_direct: &'static str,
+}
+
+macro_rules! trip_labels {
+    ($p:literal) => {
+        TripLabels {
+            total_zero: concat!($p, "/total_zero_capacity"),
+            total_cap: concat!($p, "/total_with_capacity"),
+            room_zero: concat!($p, "/room_zero_capacity"),
+            room_cap: concat!($p, "/room_with_capacity"),
+            load_zero: concat!($p, "/load_zero_capacity"),
+            load_cap: concat!($p, "/load_with_capacity"),
+            forecast: concat!($p, "/forecast"),
+            overhead: concat!($p, "/timer_overhead"),
+            pair_cost: concat!($p, "/timer_pair_cost"),
+            scan_non_direct: concat!($p, "/destination_scan_in_non_direct"),
+            scan_direct: concat!($p, "/destination_scan_in_direct"),
+        }
+    };
+}
+
+const HIRING_LABELS: TripLabels =
+    trip_labels!("queue_facility_hires/lot_loop/plan_direct/direct_trip_sampled");
+const SALE_LABELS: TripLabels =
+    trip_labels!("facility_remote_sale/best_sale/direct/direct_trip_sampled");
+const OPENING_LABELS: TripLabels = trip_labels!("opening_direct/direct_trip_sampled");
+
+impl Site {
+    fn labels(self) -> &'static TripLabels {
+        match self {
+            Site::Hiring => &HIRING_LABELS,
+            Site::Sale => &SALE_LABELS,
+            Site::Opening => &OPENING_LABELS,
+        }
+    }
+
+    /// The per-caller call and zero-capacity counters of `direct_trip`.
+    fn trip_counters(self) -> (Counter, Counter) {
+        match self {
+            Site::Hiring => (Counter::DirectTripHiring, Counter::DirectTripHiringZero),
+            Site::Sale => (Counter::DirectTripSale, Counter::DirectTripSaleZero),
+            Site::Opening => (Counter::DirectTripOpening, Counter::DirectTripOpeningZero),
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "quotes_tests.rs"]
 mod tests;
@@ -161,6 +230,9 @@ struct Comparison<'a> {
     destinations: OnceCell<Vec<i32>>,
     before_markets: bool,
     horizon: i32,
+    site: Site,
+    /// Set once the direct-trip loop starts, so the lot's one destination scan is told apart.
+    in_direct: std::cell::Cell<bool>,
 }
 
 impl<'a> Comparison<'a> {
@@ -187,6 +259,8 @@ impl<'a> Comparison<'a> {
             destinations: OnceCell::new(),
             before_markets,
             horizon: WEEKS_PER_QUARTER,
+            site: Site::Sale,
+            in_direct: std::cell::Cell::new(false),
         })
     }
 
@@ -224,9 +298,23 @@ impl<'a> Comparison<'a> {
     // feasibility vary by vehicle. Keep market order for equal returns.
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
         self.destinations
-            .get_or_init(|| self.scan_destinations().collect())
+            .get_or_init(|| {
+                let probe = self.ctx.world.probe();
+                let labels = self.site.labels();
+                let label = if self.in_direct.get() {
+                    labels.scan_direct
+                } else {
+                    labels.scan_non_direct
+                };
+                probe.time(label, || self.scan_destinations().collect())
+            })
             .iter()
             .copied()
+    }
+
+    /// How many distinct destinations the lot's scan found (0 before the scan ran).
+    fn scanned_destinations(&self) -> usize {
+        self.destinations.get().map_or(0, Vec::len)
     }
 
     fn scan_destinations(&self) -> impl Iterator<Item = i32> + '_ {
@@ -424,8 +512,26 @@ impl<'a> Comparison<'a> {
         employed: bool,
     ) -> Option<(CarriageLoad, FacilityTrip)> {
         let ctx = self.ctx;
-        ctx.world.probe().count(Counter::DirectTrip, 1);
+        let probe = ctx.world.probe();
+        let sampled = probe.sample(Counter::DirectTrip, TRIP_SAMPLE_EVERY);
+        let labels = self.site.labels();
+        let total = if sampled {
+            probe.timer()
+        } else {
+            Default::default()
+        };
+        if sampled {
+            let pair = probe.timer();
+            let overhead = probe.timer();
+            probe.stop(labels.overhead, overhead);
+            probe.stop(labels.pair_cost, pair);
+        }
         let lot = self.lot;
+        let room = if sampled {
+            probe.timer()
+        } else {
+            Default::default()
+        };
         let cap = if employed {
             direct_facility_room_with_inputs(
                 ctx,
@@ -442,16 +548,64 @@ impl<'a> Comparison<'a> {
                 |inputs| inputs.facility_vehicle_room(ctx, row, lot.origin, destination, lot.good),
             )
         };
-        let units = lot.fill.units.min(cap);
-        ctx.world
-            .probe()
-            .count(Counter::DirectTripZeroCapacity, u64::from(cap <= 0));
-        let load = self.load(destination, units)?;
-        if units <= 0 {
-            return None;
+        let zero = cap <= 0;
+        if sampled {
+            probe.stop(
+                if zero {
+                    labels.room_zero
+                } else {
+                    labels.room_cap
+                },
+                room,
+            );
         }
-        let trip = facility_direct_forecast_with_inputs(ctx, load, row, lot.group, self.inputs)?;
-        Some((load, trip))
+        let units = lot.fill.units.min(cap);
+        let (calls, zeros) = self.site.trip_counters();
+        probe.count(calls, 1);
+        probe.count(zeros, u64::from(zero));
+        probe.count(Counter::DirectTripZeroCapacity, u64::from(zero));
+        let mark = if sampled {
+            probe.timer()
+        } else {
+            Default::default()
+        };
+        let load = self.load(destination, units);
+        if sampled {
+            probe.stop(
+                if zero {
+                    labels.load_zero
+                } else {
+                    labels.load_cap
+                },
+                mark,
+            );
+        }
+        let result = load.and_then(|load| {
+            if units <= 0 {
+                return None;
+            }
+            let mark = if sampled {
+                probe.timer()
+            } else {
+                Default::default()
+            };
+            let trip = facility_direct_forecast_with_inputs(ctx, load, row, lot.group, self.inputs);
+            if sampled {
+                probe.stop(labels.forecast, mark);
+            }
+            Some((load, trip?))
+        });
+        if sampled {
+            probe.stop(
+                if zero {
+                    labels.total_zero
+                } else {
+                    labels.total_cap
+                },
+                total,
+            );
+        }
+        result
     }
 
     fn consider(
@@ -489,8 +643,13 @@ pub(super) fn opening_direct(
 ) -> Option<Choice> {
     let mut comparison = Comparison::new(ctx, lot, false, retail, inputs)?;
     comparison.horizon = WEEKS_PER_QUARTER - ctx.turn();
+    comparison.site = Site::Opening;
+    ctx.world.probe().count(Counter::OpeningDirectLots, 1);
     let mut best = None;
     for destination in comparison.scan_destinations() {
+        ctx.world
+            .probe()
+            .count(Counter::OpeningDirectDestinations, 1);
         let Some((load, trip)) = comparison.direct_trip(row, destination, true) else {
             continue;
         };
@@ -538,12 +697,15 @@ pub(super) fn best_sale(
     probe.time("facility_remote_sale/non_direct", || {
         comparison.non_direct(&mut best)
     });
+    probe.count(Counter::BestSaleLots, 1);
+    comparison.in_direct.set(true);
     let mark = probe.timer();
     for &row in &comparison.rows.automated {
         if lot.group < 0 || payroll_employer(&ctx.world, row) != Some(lot.group) {
             continue;
         }
         for destination in comparison.destinations() {
+            probe.count(Counter::BestSaleDestinations, 1);
             if let Some((hire, receipt)) = comparison.direct(row, destination, true) {
                 comparison.consider(
                     &mut best,
@@ -567,11 +729,22 @@ pub(super) fn plan_direct(
 ) -> Option<HiringComparison> {
     let probe = ctx.world.probe();
     probe.count(Counter::PlanDirectLots, 1);
-    let comparison = Comparison::new(ctx, lot, true, retail, inputs)?;
+    let mark = probe.timer();
+    let comparison = Comparison::new(ctx, lot, true, retail, inputs);
+    probe.stop(
+        "queue_facility_hires/lot_loop/plan_direct/comparison_new",
+        mark,
+    );
+    let mut comparison = comparison?;
+    comparison.site = Site::Hiring;
+    let comparison = comparison;
     let rows = comparison.rows.automated.len();
     probe.count(Counter::PlanDirectRows, rows as u64);
     let mut incumbent = None;
-    comparison.non_direct(&mut incumbent);
+    probe.time(
+        "queue_facility_hires/lot_loop/plan_direct/non_direct",
+        || comparison.non_direct(&mut incumbent),
+    );
     let mut employed_choice = None;
     let mut new_choice = None;
     let agents = ctx.world.get::<AgentTable>();
@@ -580,15 +753,24 @@ pub(super) fn plan_direct(
         .as_ref()
         .is_some_and(|c| matches!(c.method, Method::Outside(_)));
     let mut compared: Option<(ExpectedProfit, i32)> = None;
+    comparison.in_direct.set(true);
+    let rows_loop = probe.timer();
     for &row in &comparison.rows.automated {
+        let row_mark = probe.timer();
         let employer = payroll_employer(&ctx.world, row);
         let employed = employer == Some(lot.group);
         if agents.owner[row as usize] != super::super::OWNER_NPC
             || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
             || employer.is_some_and(|id| id != lot.group)
         {
+            probe.stop(
+                "queue_facility_hires/lot_loop/plan_direct/row_skipped",
+                row_mark,
+            );
             continue;
         }
+        let mut row_destinations = 0u64;
+        let mut row_capacity = false;
         let choice = if employed {
             &mut employed_choice
         } else {
@@ -596,13 +778,20 @@ pub(super) fn plan_direct(
         };
         for destination in comparison.destinations() {
             probe.count(Counter::PlanDirectDestinations, 1);
+            row_destinations += 1;
             let Some((load, trip)) = comparison.direct_trip(row, destination, employed) else {
                 continue;
             };
+            row_capacity = true;
+            let mark = probe.timer();
             let local = comparison.local(load.units);
             let market_gain = comparison
                 .retail(load.units, trip.variable_delivery())
                 .net_of(local);
+            probe.stop(
+                "queue_facility_hires/lot_loop/plan_direct/market_gain",
+                mark,
+            );
             if market_gain > ExpectedProfit::ZERO
                 && compared.is_none_or(|(gain, _)| market_gain > gain)
             {
@@ -611,7 +800,13 @@ pub(super) fn plan_direct(
             if assigned.contains(&row) {
                 continue;
             }
-            let Some((hire, receipt)) = comparison.compare_direct(load, trip) else {
+            let mark = probe.timer();
+            let compared_direct = comparison.compare_direct(load, trip);
+            probe.stop(
+                "queue_facility_hires/lot_loop/plan_direct/compare_direct",
+                mark,
+            );
+            let Some((hire, receipt)) = compared_direct else {
                 continue;
             };
             let gain = receipt.net_of(local);
@@ -622,7 +817,28 @@ pub(super) fn plan_direct(
                 *choice = Some((gain, row, hire));
             }
         }
+        if row_capacity {
+            probe.stop(
+                "queue_facility_hires/lot_loop/plan_direct/row_with_capacity",
+                row_mark,
+            );
+        } else {
+            probe.count(Counter::PlanDirectRowsZero, 1);
+            probe.count(Counter::PlanDirectZeroRowDestinations, row_destinations);
+            probe.stop(
+                "queue_facility_hires/lot_loop/plan_direct/row_zero_capacity",
+                row_mark,
+            );
+        }
     }
+    probe.stop(
+        "queue_facility_hires/lot_loop/plan_direct/rows_loop",
+        rows_loop,
+    );
+    probe.count(
+        Counter::PlanDirectLotDestinations,
+        comparison.scanned_destinations() as u64,
+    );
     let choice = employed_choice.or(new_choice);
     let travel_weeks =
         choice

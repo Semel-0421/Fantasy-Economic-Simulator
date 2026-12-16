@@ -40,6 +40,22 @@ counters! {
     PlanDirectDestinations => "plan_direct.destinations",
     DirectTrip => "direct_trip.calls",
     DirectTripZeroCapacity => "direct_trip.zero_capacity",
+    DirectTripHiring => "direct_trip.hiring.calls",
+    DirectTripHiringZero => "direct_trip.hiring.zero_capacity",
+    DirectTripSale => "direct_trip.sale.calls",
+    DirectTripSaleZero => "direct_trip.sale.zero_capacity",
+    DirectTripOpening => "direct_trip.opening.calls",
+    DirectTripOpeningZero => "direct_trip.opening.zero_capacity",
+    HireLotsWithoutGroup => "queue_facility_hires.lots_without_group",
+    PlanDirectRowsZero => "plan_direct.rows_all_zero_capacity",
+    PlanDirectZeroRowDestinations => "plan_direct.destinations_in_zero_rows",
+    PlanDirectLotDestinations => "plan_direct.lot_distinct_destinations",
+    HireLotKeys => "queue_facility_hires.distinct_origin_good",
+    SaleLotKeys => "facility_remote_sale.distinct_origin_good",
+    BestSaleLots => "best_sale_direct.lots",
+    BestSaleDestinations => "best_sale_direct.destinations",
+    OpeningDirectLots => "opening_direct.lots",
+    OpeningDirectDestinations => "opening_direct.destinations",
     LicensedForLoad => "licensed_for_load.calls",
     NegotiationNew => "negotiation_new.calls",
     ProspectiveCost => "prospective_cost.calls",
@@ -101,6 +117,8 @@ pub(crate) struct Probe {
     clock: std::cell::RefCell<Option<ProbeClock>>,
     open: std::cell::Cell<bool>,
     rows: std::cell::RefCell<Vec<(&'static str, f64, u64)>>,
+    /// Row slot by label address and length, so a hot `stop` skips the string search.
+    slots: std::cell::RefCell<std::collections::HashMap<(usize, usize), usize>>,
     counters: std::cell::RefCell<Vec<u64>>,
 }
 
@@ -119,6 +137,7 @@ impl Probe {
     pub(crate) fn open(&self) {
         self.open.set(true);
         self.rows.borrow_mut().clear();
+        self.slots.borrow_mut().clear();
         let mut counters = self.counters.borrow_mut();
         counters.clear();
         counters.resize(Counter::ALL.len(), 0);
@@ -151,10 +170,18 @@ impl Probe {
             return;
         };
         let mut rows = self.rows.borrow_mut();
-        let Some(row) = rows.iter_mut().find(|row| row.0 == label) else {
-            rows.push((label, end - start, 1));
-            return;
-        };
+        let mut slots = self.slots.borrow_mut();
+        let slot = *slots
+            .entry((label.as_ptr() as usize, label.len()))
+            .or_insert_with(|| {
+                rows.iter()
+                    .position(|row| row.0 == label)
+                    .unwrap_or_else(|| {
+                        rows.push((label, 0.0, 0));
+                        rows.len() - 1
+                    })
+            });
+        let row = &mut rows[slot];
         row.1 += end - start;
         row.2 += 1;
     }
@@ -169,6 +196,17 @@ impl Probe {
         if self.open.get() {
             self.counters.borrow_mut()[counter as usize] = n;
         }
+    }
+
+    /// Counts one event and says whether it is the first of each `every` (a sampling gate).
+    pub(crate) fn sample(&self, counter: Counter, every: u64) -> bool {
+        if !self.open.get() {
+            return false;
+        }
+        let mut counters = self.counters.borrow_mut();
+        let slot = &mut counters[counter as usize];
+        *slot += 1;
+        *slot % every == 0
     }
 
     /// Adds `n()` to the counter; `n` runs only while a turn is probed.
@@ -218,6 +256,11 @@ impl Probe {
 
     #[inline(always)]
     pub(crate) fn count_with(&self, _counter: Counter, _n: impl FnOnce() -> u64) {}
+
+    #[inline(always)]
+    pub(crate) fn sample(&self, _counter: Counter, _every: u64) -> bool {
+        false
+    }
 }
 
 impl Probe {

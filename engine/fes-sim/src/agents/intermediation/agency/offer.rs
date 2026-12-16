@@ -141,7 +141,9 @@ pub(crate) fn quote_agency_with_inputs(
     inputs: Option<&CarriageQuoteInputs>,
     retail: Option<&FacilityRetailQuotes>,
 ) -> Option<AgencyQuote> {
-    crate::probe::count(crate::probe::Counter::NegotiationNew, 1);
+    ctx.world
+        .probe()
+        .count(crate::probe::Counter::NegotiationNew, 1);
     let run = Negotiation::new(ctx, load, agent_row, inputs, retail)?;
     run.destinations()
         .filter_map(|destination| run.at_market(destination))

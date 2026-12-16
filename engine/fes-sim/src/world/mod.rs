@@ -76,6 +76,9 @@ pub struct WorldState {
     nation_start: i32,
     continent_start: i32,
     international_bank: Vec<i32>,
+    /// Feature `probe`: unsaved turn timers and counters (`crate::probe`).
+    #[cfg(feature = "probe")]
+    pub(crate) probe: crate::probe::Probe,
 }
 
 impl WorldState {

@@ -17,7 +17,6 @@ use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::probe;
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -158,15 +157,15 @@ impl System for ContractSystem {
         let turn = ctx.turn();
         let seed = ctx.seed();
         close_legacy_supply(ctx, turn);
-        probe::time("contracts/run_week", || supply_week::run_week(ctx));
+        ctx.timed("contracts/run_week", supply_week::run_week);
         let per_nation = ctx.services.database.config.contracts_per_nation;
         if per_nation <= 0 || !ctx.clock().is_new_year() || turn == 0 {
             return Ok(());
         }
         self.refused.clear();
         let demand = DemandParams::from_config(&ctx.services.database.config);
-        let first = || carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
-        let calendar = probe::time("contracts/first_calendar", first);
+        let first = |ctx: &mut SimContext| carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
+        let calendar = ctx.timed("contracts/first_calendar", first);
         let mut s = Signer {
             carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
             sys: self,
@@ -186,13 +185,14 @@ impl System for ContractSystem {
                 .then(|| route_key(table.from_cell[r], table.to_cell[r]))
         }));
         let nations = s.banks().nation_count(s.nodes());
-        let _t = probe::timer("contracts/signing_loop");
+        let signing = s.ctx.world.probe().timer();
         for n in 0..nations {
             let mut k = 0;
             while k < per_nation && s.sign(n) {
                 k += 1;
             }
         }
+        s.ctx.world.probe().stop("contracts/signing_loop", signing);
         Ok(())
     }
 
@@ -411,7 +411,8 @@ impl Signer<'_> {
         }));
         terms.linked_shipment = plan.booked;
         let rebuild = || carriage_plan::CompanyCalendar::rebuild(self.ctx, self.turn + 1);
-        self.calendar = probe::time("contracts/signing_calendar_rebuild", rebuild);
+        let probe = self.ctx.world.probe();
+        self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
         // A new booking and deposit affect the next pair's feasible costs and ranking.
         self.plans.clear();
         self.ctx.events.publish(SupplyContractSigned {

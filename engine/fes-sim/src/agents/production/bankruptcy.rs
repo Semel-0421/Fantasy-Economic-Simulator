@@ -59,7 +59,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
-    if !was_player && ctx.world.get::<NpcLoanTable>().find(f as i32).is_some() {
+    if !was_player && crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_some() {
         if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
             crate::economy::MarketStore::close_market_fee_account(
                 &mut ctx.world,
@@ -166,8 +166,8 @@ pub fn seize_facility_in(
     f: usize,
 ) {
     let db = r.db;
+    let row = crate::agents::loans::find_npc_loan(world, f as i32).expect("a facility with a loan");
     let loans = world.get::<NpcLoanTable>();
-    let row = loans.find(f as i32).expect("a facility with a loan");
     let nation = loans.nation[row];
     if world.get::<FacilityTable>().owner[f] == OWNER_BANK {
         return;

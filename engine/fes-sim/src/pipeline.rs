@@ -4,7 +4,6 @@ use crate::agents::intermediation::{hiring::Conversion, tax::settle_weekly_compa
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::error::SimError;
-use crate::probe;
 use crate::world::NodeTable;
 
 /// Fixed turn phases. Systems in a phase run in (order, id) order; events dispatch after each phase.
@@ -133,7 +132,9 @@ impl TurnPipeline {
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         // With feature `probe`, the `begin:*`/`finish:*` steps and sub-timers follow the system
         // rows (see `crate::probe`); without it the probe rows are empty.
-        let (times, rows) = probe::session(now, |now| self.run_clocked(ctx, now));
+        ctx.world.probe().open();
+        let times = self.run_clocked(ctx, now);
+        let rows = ctx.world.probe().close();
         let mut times = times?;
         times.extend(rows);
         Ok(times)
@@ -161,7 +162,7 @@ impl TurnPipeline {
             times.push(("dispatch", now() - start));
         }
         finish_turn(ctx)?;
-        probe::record_sizes(ctx);
+        crate::probe::record_sizes(ctx);
         Ok(times)
     }
 
@@ -217,6 +218,7 @@ impl TurnPipeline {
 
 pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     use crate::agents::facilities::remote_sale::queue_facility_hires;
+    use crate::agents::intermediation::hiring::lifecycle::open_quarter;
     use crate::agents::intermediation::relocation;
     use crate::agents::intermediation::tax::{
         prepare_company_tax_periods, prepare_opening_company_tax_periods,
@@ -229,36 +231,33 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     let moving = contracts && relocation::opening_has_relocations(&ctx.world);
     if moving {
         // Collect the transient facility requests before an opening FX posting closes that window.
-        probe::time("begin:queue_facility_hires", || queue_facility_hires(ctx))?;
-        probe::time("begin:advance_at_opening", || {
-            relocation::advance_at_opening(ctx)
-        });
+        ctx.timed("begin:queue_facility_hires", queue_facility_hires)?;
+        ctx.timed("begin:advance_at_opening", relocation::advance_at_opening);
     }
     if contracts {
         let label = "begin:prepare_opening_company_tax_periods";
-        probe::time(label, || prepare_opening_company_tax_periods(ctx));
+        ctx.timed(label, prepare_opening_company_tax_periods);
     }
-    probe::time("begin:refresh_sale_currencies", || {
-        MarketStore::refresh_sale_currencies(ctx)
-    });
-    probe::time("begin:bond_evidence", || {
-        crate::stats::bond_evidence::begin(ctx)
-    });
+    ctx.timed(
+        "begin:refresh_sale_currencies",
+        MarketStore::refresh_sale_currencies,
+    );
+    ctx.timed("begin:bond_evidence", crate::stats::bond_evidence::begin);
     if contracts {
         if !moving {
-            probe::time("begin:queue_facility_hires", || queue_facility_hires(ctx))?;
+            ctx.timed("begin:queue_facility_hires", queue_facility_hires)?;
         }
-        let open_quarter = crate::agents::intermediation::hiring::lifecycle::open_quarter;
-        probe::time("begin:open_quarter", || open_quarter(ctx))?;
+        ctx.timed("begin:open_quarter", open_quarter)?;
         if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
-            probe::time("begin:prepare_company_tax_periods", || {
-                prepare_company_tax_periods(ctx)
-            });
+            ctx.timed(
+                "begin:prepare_company_tax_periods",
+                prepare_company_tax_periods,
+            );
         }
-        probe::time("begin:relocation_dispatch", || relocation::dispatch(ctx));
+        ctx.timed("begin:relocation_dispatch", relocation::dispatch);
         if moving {
             let label = "begin:refresh_sale_currencies_moving";
-            probe::time(label, || MarketStore::refresh_sale_currencies(ctx));
+            ctx.timed(label, MarketStore::refresh_sale_currencies);
         }
     }
     Ok(())
@@ -266,24 +265,23 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
-    probe::time("finish:consignments", || {
+    ctx.timed("finish:consignments", |ctx| {
         for sale in ctx.world.journal.player_consignments.drain(..) {
             ctx.events.publish(sale);
         }
     });
-    probe::time("finish:bond_evidence", || {
-        crate::stats::bond_evidence::close(ctx)
-    });
-    probe::time("finish:accrue_storage", || {
-        crate::economy::settlement::accrue_storage(ctx)
-    })?;
+    ctx.timed("finish:bond_evidence", crate::stats::bond_evidence::close);
+    ctx.timed(
+        "finish:accrue_storage",
+        crate::economy::settlement::accrue_storage,
+    )?;
     let contracts = ctx
         .services
         .try_get::<crate::builder::ContractsRemoved>()
         .is_none();
     if contracts {
         let finish_week = crate::agents::intermediation::agency::finish_week;
-        probe::time("finish:agency_finish_week", || finish_week(ctx));
+        ctx.timed("finish:agency_finish_week", finish_week);
     }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
@@ -291,13 +289,13 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             budget: &mut budget,
             fee_rate: ctx.services.database.config.exchange_fee,
         };
-        let tax = probe::time("finish:company_tax", || {
-            settle_weekly_company_tax(&mut ctx.world, nodes, &mut conversion)
+        let tax = ctx.world.timed("finish:company_tax", |world| {
+            settle_weekly_company_tax(world, nodes, &mut conversion)
         });
         if tax.is_ok() {
-            probe::time("finish:operating_arrears", || {
+            ctx.world.timed("finish:operating_arrears", |world| {
                 crate::agents::intermediation::arrears::collect_operating_arrears(
-                    &mut ctx.world,
+                    world,
                     nodes,
                     &mut conversion,
                 )
@@ -306,15 +304,13 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         budget.put_back(&mut ctx.world);
         tax?;
     }
-    probe::time("finish:stats", || crate::stats::finish_turn(ctx));
+    ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
-        probe::time("finish:dispatch", || ctx.dispatch_events())?;
+        ctx.timed("finish:dispatch", |ctx| ctx.dispatch_events())?;
     }
-    probe::time("finish:news", || crate::stats::news::finish_week(ctx));
+    ctx.timed("finish:news", crate::stats::news::finish_week);
     if contracts {
-        probe::time("finish:utilisation_quarter", || {
-            utilisation::finish_quarter(ctx)
-        });
+        ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
     }
     ctx.clock_mut().advance();
     Ok(())

@@ -22,7 +22,7 @@ use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
-use crate::probe::{self, Counter};
+use crate::probe::Counter;
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, StartMark};
 use crate::{SimContext, SimError};
@@ -224,11 +224,15 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
     plan.hires
         .retain(|hire| !mandatory.contains(&hire.row) && eligible_hire(ctx, hire));
     if now > 0 {
-        probe::time("open_quarter/entrant_candidates", || {
+        let probe = ctx.world.probe();
+        probe.time("open_quarter/entrant_candidates", || {
             append_entrant_candidates(ctx, &mut plan, &mandatory)
         });
     }
-    probe::count(Counter::OpeningRoleCandidates, plan.roles.len() as u64);
+    let roles = plan.roles.len() as u64;
+    ctx.world
+        .probe()
+        .count(Counter::OpeningRoleCandidates, roles);
     plan.roles
         .sort_by_key(|request| (old_owner(ctx, request.row), request.row));
     plan.company_exits.retain(|exit| exit.turn == now);
@@ -239,9 +243,9 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
         (!plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty())
             .then(|| OpeningCheckpoint::capture(ctx));
     let forced_releases = loop {
-        probe::count(Counter::OpeningApplyRounds, 1);
-        let apply = || apply_opening(ctx, &forced, &mandatory, &plan);
-        let result = probe::time("open_quarter/apply_opening", apply);
+        ctx.world.probe().count(Counter::OpeningApplyRounds, 1);
+        let apply = |ctx: &mut SimContext| apply_opening(ctx, &forced, &mandatory, &plan);
+        let result = ctx.timed("open_quarter/apply_opening", apply);
         let (releases, declined) = match result {
             Ok(result) => result,
             Err(error) => {

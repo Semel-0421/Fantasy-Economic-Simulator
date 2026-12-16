@@ -3,7 +3,7 @@ use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange};
 use crate::agents::start::demand::Region;
 use crate::agents::{
     asset_prices::land_price, facilities::OWNER_NPC, groups::*, investment, AssetMarkets,
-    FacilityTable, LandState, NpcLoanTable,
+    FacilityTable, LandState,
 };
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable};
@@ -19,7 +19,7 @@ fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
             facilities.level[f] > 0
                 && facilities.owner[f] == OWNER_NPC
                 && region.nodes.contains(&facilities.node[f])
-                && ctx.world.get::<NpcLoanTable>().find(f as i32).is_none()
+                && crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_none()
                 && def.tier == IndustryTier::Primary
                 && db.recipes[def.recipe]
                     .outputs

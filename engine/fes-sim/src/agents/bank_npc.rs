@@ -352,7 +352,7 @@ impl Bank<'_> {
                 continue;
             }
             let nation = self.r.banks.nation_of(self.r.nodes, facilities.node[f]);
-            if nation < 0 || self.world.get::<NpcLoanTable>().find(f as i32).is_some() {
+            if nation < 0 || crate::agents::loans::find_npc_loan(self.world, f as i32).is_some() {
                 continue;
             }
             let upkeep = facility_upkeep(self.r.db, facilities, f);
@@ -380,7 +380,7 @@ impl Bank<'_> {
             let node = merchant_settles_at(self.r.nodes, agents.node[a], agents.home[a]);
             let nation = self.r.banks.nation_of(self.r.nodes, node);
             let borrower = merchant_borrower(a as i32);
-            if nation < 0 || self.world.get::<NpcLoanTable>().find(borrower).is_some() {
+            if nation < 0 || crate::agents::loans::find_npc_loan(self.world, borrower).is_some() {
                 continue;
             }
             let upkeep = config.merchant_upkeep[usize::from(agents.scale[a])];

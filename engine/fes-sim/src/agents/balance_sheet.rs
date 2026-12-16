@@ -52,6 +52,7 @@ pub(crate) fn merchant_loan(
     row: i32,
 ) -> Option<(i32, i64)> {
     let loans = world.try_get::<NpcLoanTable>()?;
+    world.probe().count(crate::probe::Counter::NpcLoanFind, 1);
     let loan = loans.find(merchant_borrower(row))?;
     let bank_node = banks.nation_node(nodes, loans.nation[loan]);
     Some((node_currency(nodes, bank_node), loans.balance[loan]))

@@ -22,7 +22,6 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::probe;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
@@ -155,13 +154,11 @@ pub struct Bank<'a> {
 
 impl Bank<'_> {
     fn run(&mut self) {
-        probe::time("bank/distribute_minted", || self.distribute_minted());
+        self.stage("bank/distribute_minted", Self::distribute_minted);
         if self.r.db.config.international_balance {
-            probe::time("bank/balance_international", || {
-                self.balance_international()
-            });
+            self.stage("bank/balance_international", Self::balance_international);
         }
-        let interest_t = probe::timer("bank/deposit_interest");
+        let interest_mark = self.world.probe().timer();
         // Weekly share of the yearly rate; small deposits round down to no interest.
         let rate = self.r.db.config.deposit_interest_per_year;
         let nations = self.world.get::<BankState>().player_deposit.len();
@@ -177,25 +174,36 @@ impl Bank<'_> {
                 kind: TransferKind::Interest,
             });
         }
-        drop(interest_t);
-        probe::time("bank/service_loans", || {
-            for l in (0..self.loans().count()).rev() {
-                self.service(l);
+        self.world
+            .probe()
+            .stop("bank/deposit_interest", interest_mark);
+        self.stage("bank/service_loans", |bank| {
+            for l in (0..bank.loans().count()).rev() {
+                bank.service(l);
             }
         });
-        probe::time("bank/check_margin", || self.check_margin());
-        probe::time("bank/service_npc_loans", || {
-            for l in (0..self.world.get::<super::NpcLoanTable>().count()).rev() {
-                self.service_npc(l);
+        self.stage("bank/check_margin", Self::check_margin);
+        self.stage("bank/service_npc_loans", |bank| {
+            for l in (0..bank.world.get::<super::NpcLoanTable>().count()).rev() {
+                bank.service_npc(l);
             }
         });
-        probe::time("bank/lend_to_npcs", || self.lend_to_npcs());
-        let _t = probe::timer("bank/auctions");
+        self.stage("bank/lend_to_npcs", Self::lend_to_npcs);
+        self.stage("bank/auctions", Self::close_due_auctions);
+    }
+
+    fn close_due_auctions(&mut self) {
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
                 self.close(a);
             }
         }
+    }
+
+    fn stage(&mut self, label: &'static str, f: impl FnOnce(&mut Self)) {
+        let mark = self.world.probe().timer();
+        f(self);
+        self.world.probe().stop(label, mark);
     }
 
     fn distribute_minted(&mut self) {
@@ -499,7 +507,7 @@ impl Bank<'_> {
         }
         let residual = if claim != 0 {
             Some((Account::Player(continent), value - paid))
-        } else if let Some(row) = self.world.get::<super::NpcLoanTable>().find(f as i32) {
+        } else if let Some(row) = crate::agents::loans::find_npc_loan(self.world, f as i32) {
             let recovered = value.min(self.world.get::<super::NpcLoanTable>().balance[row]);
             super::bank_npc::close_npc_loan(self.world, row, recovered);
             (previous_group >= 0).then_some((Account::Group(previous_group), value - recovered))

@@ -939,7 +939,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         return;
     }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
-        let fold_t = crate::probe::timer("quarter_close/fold");
+        let fold_t = ctx.world.probe().timer();
         let fold = Fold::new(&ctx.world, nodes, &ctx.world.journal);
         let foreign = fold.foreign_postings();
         let mut closing_sales = vec![0; ctx.world.get::<GroupTable>().count()];
@@ -987,7 +987,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         }
         let stats = fold.quarter(&foreign);
         let reconciliation = fold.intragroup_reconciliation(&foreign);
-        drop(fold_t);
+        ctx.world.probe().stop("quarter_close/fold", fold_t);
         crate::stats::JournalArchive::close(ctx, reconciliation);
         ctx.world.stats_history.push(stats);
         super::statement_history::close(ctx, &closing_sales);

@@ -76,16 +76,23 @@ impl Simulation {
         self.pipeline.advance_clocked(&mut self.ctx, now)
     }
 
-    /// Feature `probe`: the counters of the last `step_clocked` on this thread (reset each turn).
+    /// Feature `probe`: the clock (milliseconds) this simulation's probe timers read during
+    /// `step_clocked`; without it the probe keeps counters only.
+    #[cfg(feature = "probe")]
+    pub fn set_probe_clock(&mut self, clock: crate::probe::ProbeClock) {
+        self.ctx.world.probe().set_clock(clock);
+    }
+
+    /// Feature `probe`: the counters of this simulation's last `step_clocked` (reset each turn).
     #[cfg(feature = "probe")]
     pub fn probe_counters(&self) -> Vec<(&'static str, u64)> {
-        crate::probe::counters()
+        self.ctx.world.probe().counters()
     }
 
     /// Feature `probe`: how many times each probe row of the last `step_clocked` ran.
     #[cfg(feature = "probe")]
     pub fn probe_calls(&self) -> Vec<(&'static str, u64)> {
-        crate::probe::calls()
+        self.ctx.world.probe().calls()
     }
 
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,

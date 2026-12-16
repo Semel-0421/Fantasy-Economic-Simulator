@@ -6,7 +6,6 @@ use super::finance::IncomeTaxState;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
-use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, state_account, transfer_to_nation_households};
 use super::nobles::{collect_allotted_tax, collect_tax};
@@ -466,7 +465,7 @@ impl Taxer<'_> {
         {
             return;
         }
-        if self.world.get::<NpcLoanTable>().find(f as i32).is_some() {
+        if crate::agents::loans::find_npc_loan(self.world, f as i32).is_some() {
             return;
         }
         close_facility(self.world, self.events, self.nodes, self.turn, f);

@@ -1,13 +1,15 @@
 //! Opt-in turn profiling (cargo feature `probe`, off by default).
 //!
-//! `TurnPipeline::advance_clocked` opens a session with the caller's clock; for its duration
-//! `timer`/`time` add labelled rows and `count`/`set` fill per-turn counters. Nothing here reads
-//! or writes the RNG or saved state, and the tables live in a thread-local, not in the world.
-//! Without the feature every helper is an empty inline function and `Timer` is a unit struct.
+//! Each `WorldState` owns one unsaved `Probe`. `TurnPipeline::advance_clocked` opens it for the
+//! turn; meanwhile timers add labelled rows (read with the clock set by
+//! `Simulation::set_probe_clock`) and `count`/`set` fill per-turn counters. The probe never reads
+//! or writes the RNG or saved state, and it is not a component, so saves, checkpoints and hashes
+//! never see it. Without the feature `Probe` is a unit struct with empty inline methods.
 //!
 //! Labels: top-level rows are `begin:*` and `finish:*`; sub-timers contain a `/` and are nested
 //! inside a top-level row or a system row, so a profiler sums only labels without `/`.
 use crate::context::SimContext;
+use crate::world::WorldState;
 
 macro_rules! counters {
     ($($variant:ident => $label:literal,)*) => {
@@ -44,9 +46,6 @@ counters! {
     CalendarRebuild => "company_calendar_rebuild.calls",
     FundGroupCashScan => "fund_group_cash.full_scans",
     PayableWithoutReserveScan => "payable_without_reserve_limit.scans",
-    CargoFind => "cargo.find_calls",
-    CargoRowsVisited => "cargo.rows_visited",
-    CargoQuantityOf => "cargo.quantity_of_calls",
     NpcLoanFind => "npc_loan.find_calls",
     CheckpointCapture => "open_quarter.checkpoint_captures",
     CheckpointBytes => "open_quarter.checkpoint_bytes",
@@ -69,174 +68,169 @@ counters! {
     JournalOwnership => "journal.ownership",
 }
 
+/// The probe clock: milliseconds from any origin.
 #[cfg(feature = "probe")]
-mod active {
-    use super::Counter;
-    use std::cell::RefCell;
+pub type ProbeClock = Box<dyn FnMut() -> f64 + Send>;
 
-    type Clock = *mut (dyn FnMut() -> f64 + 'static);
+/// The start of a timed span (`Probe::timer`), closed by `Probe::stop`.
+#[cfg(feature = "probe")]
+pub(crate) type Mark = Option<f64>;
+#[cfg(not(feature = "probe"))]
+pub(crate) type Mark = ();
 
-    #[derive(Default)]
-    pub(super) struct State {
-        clock: Option<Clock>,
-        pub(super) rows: Vec<(&'static str, f64, u64)>,
-        pub(super) counters: Vec<u64>,
+/// One simulation's turn probe.
+#[cfg(feature = "probe")]
+#[derive(Default)]
+pub(crate) struct Probe {
+    clock: std::cell::RefCell<Option<ProbeClock>>,
+    open: std::cell::Cell<bool>,
+    rows: std::cell::RefCell<Vec<(&'static str, f64, u64)>>,
+    counters: std::cell::RefCell<Vec<u64>>,
+}
+
+/// One simulation's turn probe.
+#[cfg(not(feature = "probe"))]
+#[derive(Default)]
+pub(crate) struct Probe;
+
+#[cfg(feature = "probe")]
+impl Probe {
+    pub(crate) fn set_clock(&self, clock: ProbeClock) {
+        *self.clock.borrow_mut() = Some(clock);
     }
 
-    thread_local! {
-        pub(super) static STATE: RefCell<State> = RefCell::new(State::default());
+    /// Starts a turn: clears the rows and counters of the previous one.
+    pub(crate) fn open(&self) {
+        self.open.set(true);
+        self.rows.borrow_mut().clear();
+        let mut counters = self.counters.borrow_mut();
+        counters.clear();
+        counters.resize(Counter::ALL.len(), 0);
     }
 
-    /// Reads the session clock; `None` outside a session (e.g. `Simulation::step`).
-    pub(super) fn read() -> Option<f64> {
-        let clock = STATE.with(|s| s.borrow().clock)?;
-        // SAFETY: `install` stores the pointer only while the caller's `&mut` clock is lent to
-        // the session, and `Installed::drop` clears it before that borrow ends (also on unwind).
-        // The session's code reads the clock only through this pointer, never the `&mut`.
-        Some(unsafe { (*clock)() })
+    /// Ends the turn and returns its timer rows in milliseconds.
+    pub(crate) fn close(&self) -> Vec<(&'static str, f64)> {
+        self.open.set(false);
+        self.rows.borrow().iter().map(|r| (r.0, r.1)).collect()
     }
 
-    pub(super) fn active() -> bool {
-        STATE.with(|s| s.borrow().clock.is_some())
-    }
-
-    pub(super) struct Installed;
-
-    impl Drop for Installed {
-        fn drop(&mut self) {
-            STATE.with(|s| s.borrow_mut().clock = None);
-        }
-    }
-
-    pub(super) fn install(now: &mut dyn FnMut() -> f64) -> Option<Installed> {
-        if active() {
+    fn now(&self) -> Option<f64> {
+        if !self.open.get() {
             return None;
         }
-        let ptr: *mut (dyn FnMut() -> f64 + '_) = now;
-        // SAFETY: only the lifetime bound is erased; see `read`.
-        let ptr: Clock = unsafe { std::mem::transmute(ptr) };
-        STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            s.clock = Some(ptr);
-            s.rows.clear();
-            s.counters.clear();
-            s.counters.resize(Counter::ALL.len(), 0);
-        });
-        Some(Installed)
+        self.clock.borrow_mut().as_mut().map(|clock| clock())
     }
 
-    pub(super) fn record(label: &'static str, ms: f64) {
-        STATE.with(|s| record_in(&mut s.borrow_mut().rows, label, ms));
+    pub(crate) fn timer(&self) -> Mark {
+        self.now()
     }
 
-    fn record_in(rows: &mut Vec<(&'static str, f64, u64)>, label: &'static str, ms: f64) {
-        let Some(row) = rows.iter_mut().find(|row| row.0 == label) else {
-            rows.push((label, ms, 1));
+    pub(crate) fn stop(&self, label: &'static str, mark: Mark) {
+        let (Some(start), Some(end)) = (mark, self.now()) else {
             return;
         };
-        row.1 += ms;
+        let mut rows = self.rows.borrow_mut();
+        let Some(row) = rows.iter_mut().find(|row| row.0 == label) else {
+            rows.push((label, end - start, 1));
+            return;
+        };
+        row.1 += end - start;
         row.2 += 1;
     }
 
-    pub(super) fn add(counter: Counter, n: u64, replace: bool) {
-        STATE.with(|s| s.borrow_mut().add(counter, n, replace));
-    }
-
-    impl State {
-        fn add(&mut self, counter: Counter, n: u64, replace: bool) {
-            if self.clock.is_none() {
-                return;
-            }
-            let slot = &mut self.counters[counter as usize];
-            *slot = if replace { n } else { *slot + n };
+    pub(crate) fn count(&self, counter: Counter, n: u64) {
+        if self.open.get() {
+            self.counters.borrow_mut()[counter as usize] += n;
         }
     }
-}
 
-/// Times a scope: the row is recorded when the guard drops.
-#[cfg(feature = "probe")]
-pub(crate) struct Timer {
-    label: &'static str,
-    start: Option<f64>,
-}
-
-#[cfg(feature = "probe")]
-impl Drop for Timer {
-    fn drop(&mut self) {
-        if let (Some(start), Some(end)) = (self.start, active::read()) {
-            active::record(self.label, end - start);
+    pub(crate) fn set(&self, counter: Counter, n: u64) {
+        if self.open.get() {
+            self.counters.borrow_mut()[counter as usize] = n;
         }
+    }
+
+    /// The counters of the last probed turn, in declaration order.
+    pub(crate) fn counters(&self) -> Vec<(&'static str, u64)> {
+        let counters = self.counters.borrow();
+        Counter::ALL
+            .iter()
+            .map(|&c| (c.label(), counters.get(c as usize).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    /// How many times each timer row ran in the last probed turn.
+    pub(crate) fn calls(&self) -> Vec<(&'static str, u64)> {
+        self.rows.borrow().iter().map(|r| (r.0, r.2)).collect()
     }
 }
 
-/// Times a scope: the row is recorded when the guard drops.
 #[cfg(not(feature = "probe"))]
-pub(crate) struct Timer;
+impl Probe {
+    #[inline(always)]
+    pub(crate) fn open(&self) {}
 
-/// Starts a scope timer; keep it in a named binding (`let _t = probe::timer(..)`).
-#[inline(always)]
-#[must_use]
-pub(crate) fn timer(label: &'static str) -> Timer {
-    #[cfg(feature = "probe")]
-    {
-        Timer {
-            label,
-            start: active::read(),
+    #[inline(always)]
+    pub(crate) fn close(&self) -> Vec<(&'static str, f64)> {
+        Vec::new()
+    }
+
+    #[inline(always)]
+    pub(crate) fn timer(&self) -> Mark {}
+
+    #[inline(always)]
+    pub(crate) fn stop(&self, _label: &'static str, _mark: Mark) {}
+
+    #[inline(always)]
+    pub(crate) fn count(&self, _counter: Counter, _n: u64) {}
+
+    #[inline(always)]
+    pub(crate) fn set(&self, _counter: Counter, _n: u64) {}
+}
+
+impl Probe {
+    /// Runs `f` under a timer row named `label`.
+    #[inline(always)]
+    pub(crate) fn time<R>(&self, label: &'static str, f: impl FnOnce() -> R) -> R {
+        let mark = self.timer();
+        let result = f();
+        self.stop(label, mark);
+        result
+    }
+}
+
+impl WorldState {
+    /// This simulation's probe (a unit value without the feature).
+    #[inline(always)]
+    pub(crate) fn probe(&self) -> &Probe {
+        #[cfg(feature = "probe")]
+        {
+            &self.probe
+        }
+        #[cfg(not(feature = "probe"))]
+        {
+            &Probe
         }
     }
-    #[cfg(not(feature = "probe"))]
-    {
-        let _ = label;
-        Timer
+
+    /// Runs `f` on the world under a timer row named `label`.
+    #[inline(always)]
+    pub(crate) fn timed<R>(&mut self, label: &'static str, f: impl FnOnce(&mut Self) -> R) -> R {
+        let mark = self.probe().timer();
+        let result = f(self);
+        self.probe().stop(label, mark);
+        result
     }
 }
 
-/// Runs `f` under a timer row named `label`.
-#[inline(always)]
-pub(crate) fn time<R>(label: &'static str, f: impl FnOnce() -> R) -> R {
-    let _t = timer(label);
-    f()
-}
-
-/// Adds `n` to a counter during a session.
-#[inline(always)]
-pub(crate) fn count(counter: Counter, n: u64) {
-    #[cfg(feature = "probe")]
-    active::add(counter, n, false);
-    #[cfg(not(feature = "probe"))]
-    let _ = (counter, n);
-}
-
-/// Sets a counter (a size or a length) during a session.
-#[inline(always)]
-pub(crate) fn set(counter: Counter, n: u64) {
-    #[cfg(feature = "probe")]
-    active::add(counter, n, true);
-    #[cfg(not(feature = "probe"))]
-    let _ = (counter, n);
-}
-
-/// Runs `f` with the caller clock installed as the probe clock; `f` must read time only through
-/// the clock it is given. Returns the timer rows (milliseconds) recorded during `f`; empty without
-/// the feature or when a session is already open.
-#[inline(always)]
-pub(crate) fn session<R>(
-    now: &mut dyn FnMut() -> f64,
-    f: impl FnOnce(&mut dyn FnMut() -> f64) -> R,
-) -> (R, Vec<(&'static str, f64)>) {
-    #[cfg(feature = "probe")]
-    {
-        let Some(installed) = active::install(now) else {
-            return (f(now), Vec::new());
-        };
-        let result = f(&mut || active::read().expect("probe clock"));
-        drop(installed);
-        let rows = active::STATE.with(|s| s.borrow().rows.iter().map(|r| (r.0, r.1)).collect());
-        (result, rows)
-    }
-    #[cfg(not(feature = "probe"))]
-    {
-        (f(now), Vec::new())
+impl SimContext {
+    /// Runs `f` on the context under a timer row named `label`.
+    #[inline(always)]
+    pub(crate) fn timed<R>(&mut self, label: &'static str, f: impl FnOnce(&mut Self) -> R) -> R {
+        let mark = self.world.probe().timer();
+        let result = f(self);
+        self.world.probe().stop(label, mark);
+        result
     }
 }
 
@@ -250,7 +244,7 @@ pub(crate) fn record_sizes(ctx: &SimContext) {
             NpcLoanTable,
         };
         let w = &ctx.world;
-        let size = |counter, n: Option<usize>| set(counter, n.unwrap_or(0) as u64);
+        let size = |counter, n: Option<usize>| w.probe().set(counter, n.unwrap_or(0) as u64);
         size(
             Counter::Agents,
             w.try_get::<AgentTable>().map(|t| t.count()),
@@ -277,27 +271,9 @@ pub(crate) fn record_sizes(ctx: &SimContext) {
             w.try_get::<NpcLoanTable>().map(|t| t.count()),
         );
         for (counter, len) in crate::stats::probe_lanes(&w.journal) {
-            set(counter, len as u64);
+            w.probe().set(counter, len as u64);
         }
     }
     #[cfg(not(feature = "probe"))]
     let _ = ctx;
-}
-
-/// The counters of the last probed turn on this thread, in declaration order.
-#[cfg(feature = "probe")]
-pub(crate) fn counters() -> Vec<(&'static str, u64)> {
-    active::STATE.with(|s| {
-        let s = s.borrow();
-        Counter::ALL
-            .iter()
-            .map(|&c| (c.label(), s.counters.get(c as usize).copied().unwrap_or(0)))
-            .collect()
-    })
-}
-
-/// How many times each timer row ran in the last probed turn on this thread.
-#[cfg(feature = "probe")]
-pub(crate) fn calls() -> Vec<(&'static str, u64)> {
-    active::STATE.with(|s| s.borrow().rows.iter().map(|r| (r.0, r.2)).collect())
 }

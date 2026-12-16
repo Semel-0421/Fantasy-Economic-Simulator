@@ -413,7 +413,9 @@ struct DatedCapacity {
 
 impl CompanyCalendar {
     pub(super) fn rebuild(ctx: &SimContext, first: i32) -> Self {
-        crate::probe::count(crate::probe::Counter::CalendarRebuild, 1);
+        ctx.world
+            .probe()
+            .count(crate::probe::Counter::CalendarRebuild, 1);
         let mut calendar = Self {
             returns: company_returns(ctx),
             ..Self::default()

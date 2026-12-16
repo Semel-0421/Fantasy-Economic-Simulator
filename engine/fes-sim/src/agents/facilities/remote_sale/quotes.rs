@@ -24,6 +24,7 @@ use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::{quote_facility_wholesale, FacilityWholesaleQuote};
 use crate::economy::{CurrencyState, MarketStore};
+use crate::probe::Counter;
 use crate::world::RoadDistances;
 use crate::SimContext;
 use fes_core::Fx;
@@ -423,7 +424,7 @@ impl<'a> Comparison<'a> {
         employed: bool,
     ) -> Option<(CarriageLoad, FacilityTrip)> {
         let ctx = self.ctx;
-        crate::probe::count(crate::probe::Counter::DirectTrip, 1);
+        ctx.world.probe().count(Counter::DirectTrip, 1);
         let lot = self.lot;
         let cap = if employed {
             direct_facility_room_with_inputs(
@@ -442,10 +443,9 @@ impl<'a> Comparison<'a> {
             )
         };
         let units = lot.fill.units.min(cap);
-        crate::probe::count(
-            crate::probe::Counter::DirectTripZeroCapacity,
-            u64::from(cap <= 0),
-        );
+        ctx.world
+            .probe()
+            .count(Counter::DirectTripZeroCapacity, u64::from(cap <= 0));
         let load = self.load(destination, units)?;
         if units <= 0 {
             return None;
@@ -560,10 +560,11 @@ pub(super) fn plan_direct(
     retail: &FacilityRetailQuotes,
     inputs: Option<&QuoteInputs>,
 ) -> Option<HiringComparison> {
-    crate::probe::count(crate::probe::Counter::PlanDirectLots, 1);
+    let probe = ctx.world.probe();
+    probe.count(Counter::PlanDirectLots, 1);
     let comparison = Comparison::new(ctx, lot, true, retail, inputs)?;
-    let rows = comparison.rows.automated.len() as u64;
-    crate::probe::count(crate::probe::Counter::PlanDirectRows, rows);
+    let rows = comparison.rows.automated.len();
+    probe.count(Counter::PlanDirectRows, rows as u64);
     let mut incumbent = None;
     comparison.non_direct(&mut incumbent);
     let mut employed_choice = None;
@@ -589,7 +590,7 @@ pub(super) fn plan_direct(
             &mut new_choice
         };
         for destination in comparison.destinations() {
-            crate::probe::count(crate::probe::Counter::PlanDirectDestinations, 1);
+            probe.count(Counter::PlanDirectDestinations, 1);
             let Some((load, trip)) = comparison.direct_trip(row, destination, employed) else {
                 continue;
             };

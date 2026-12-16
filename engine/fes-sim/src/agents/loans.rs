@@ -71,7 +71,6 @@ impl Component for TraderLoans {
 impl NpcLoanTable {
     /// The row of `borrower`'s loan (C# `Find`: the index keeps the last row per borrower).
     pub fn find(&self, borrower: i32) -> Option<usize> {
-        crate::probe::count(crate::probe::Counter::NpcLoanFind, 1);
         self.borrower.iter().rposition(|&b| b == borrower)
     }
 
@@ -81,4 +80,10 @@ impl NpcLoanTable {
             self.remove_row_swap_back(row);
         }
     }
+}
+
+/// `NpcLoanTable::find` on the world's table, counted by the turn probe.
+pub(crate) fn find_npc_loan(world: &crate::world::WorldState, borrower: i32) -> Option<usize> {
+    world.probe().count(crate::probe::Counter::NpcLoanFind, 1);
+    world.get::<NpcLoanTable>().find(borrower)
 }

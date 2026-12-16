@@ -7,8 +7,18 @@ use fes_sim::Simulation;
 const TURNS: i32 = 30;
 
 fn free_world() -> Simulation {
-    common::build(&common::sample_config(&[]), 7)
+    #[allow(unused_mut)]
+    let mut sim = common::build(&common::sample_config(&[]), 7);
+    #[cfg(feature = "probe")]
+    sim.set_probe_clock(Box::new(ticks()));
+    sim
 }
+
+/// A simulation can move to another thread, with or without the probe.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<Simulation>();
+};
 
 /// A wall clock in milliseconds, as `advance_timed` uses.
 fn ticks() -> impl FnMut() -> f64 {
@@ -84,4 +94,24 @@ fn probe_counts_a_quarter_opening() {
         .probe_calls()
         .iter()
         .any(|(label, calls)| *label == "begin:open_quarter" && *calls == 1));
+}
+
+/// Probe tables belong to one simulation: stepping another one in between changes nothing.
+#[cfg(feature = "probe")]
+#[test]
+fn probes_of_two_simulations_are_separate() {
+    let mut a = free_world();
+    let mut b = free_world();
+    let mut now = ticks();
+    a.step_clocked(&mut now).expect("a turn 0");
+    a.step_clocked(&mut now).expect("a turn 1");
+    let (counters, calls) = (a.probe_counters(), a.probe_calls());
+    b.step_clocked(&mut now).expect("b turn 0");
+    assert_ne!(
+        b.probe_counters(),
+        counters,
+        "turn 0 and turn 1 should differ"
+    );
+    assert_eq!(a.probe_counters(), counters);
+    assert_eq!(a.probe_calls(), calls);
 }

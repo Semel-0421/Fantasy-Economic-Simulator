@@ -5,7 +5,7 @@ use crate::agents::orders::MerchantTripStats;
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::MarketStore;
-use crate::probe::{self, Counter};
+use crate::probe::Counter;
 use crate::{SimContext, SimError};
 use fes_save::RawSection;
 
@@ -20,7 +20,7 @@ pub(super) struct OpeningCheckpoint {
 
 impl OpeningCheckpoint {
     pub(super) fn capture(ctx: &SimContext) -> Self {
-        let _t = probe::timer("open_quarter/checkpoint_capture");
+        let mark = ctx.world.probe().timer();
         let checkpoint = Self {
             sections: ctx.world.sections(),
             stats: crate::stats::save_section(&ctx.world),
@@ -34,8 +34,10 @@ impl OpeningCheckpoint {
                 .clone(),
             events: ctx.events.pending_len(),
         };
-        probe::count(Counter::CheckpointCapture, 1);
-        probe::count(Counter::CheckpointBytes, checkpoint.bytes());
+        let probe = ctx.world.probe();
+        probe.stop("open_quarter/checkpoint_capture", mark);
+        probe.count(Counter::CheckpointCapture, 1);
+        probe.count(Counter::CheckpointBytes, checkpoint.bytes());
         checkpoint
     }
 
@@ -45,8 +47,8 @@ impl OpeningCheckpoint {
     }
 
     pub(super) fn restore(&self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let _t = probe::timer("open_quarter/checkpoint_restore");
-        probe::count(Counter::CheckpointRestore, 1);
+        let mark = ctx.world.probe().timer();
+        ctx.world.probe().count(Counter::CheckpointRestore, 1);
         ctx.world.load_sections(&self.sections)?;
         crate::stats::load_section(
             &mut ctx.world,
@@ -61,6 +63,9 @@ impl OpeningCheckpoint {
         MarketStore::refresh_sale_currencies(ctx);
         *ctx.services.get_mut::<MerchantTripStats>() = self.trip_stats.clone();
         ctx.events.truncate_pending(self.events);
+        ctx.world
+            .probe()
+            .stop("open_quarter/checkpoint_restore", mark);
         Ok(())
     }
 }

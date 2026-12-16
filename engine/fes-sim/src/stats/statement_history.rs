@@ -313,7 +313,7 @@ fn record_adjustment(
 }
 
 pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
-    let _t = crate::probe::timer("quarter_close/statements");
+    let mark = ctx.world.probe().timer();
     let mut statements = std::mem::take(&mut ctx.world.group_statements);
     statements
         .rows
@@ -388,6 +388,7 @@ pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
     statements.prune_adjustments();
     ctx.world.fraud = fraud;
     ctx.world.group_statements = statements;
+    ctx.world.probe().stop("quarter_close/statements", mark);
 }
 
 #[cfg(test)]

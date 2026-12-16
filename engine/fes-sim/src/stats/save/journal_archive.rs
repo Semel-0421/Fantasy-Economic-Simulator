@@ -221,7 +221,7 @@ impl JournalArchive {
         ctx: &mut SimContext,
         reconciliation: BTreeMap<usize, IntragroupReconciliation>,
     ) {
-        let _t = crate::probe::timer("quarter_close/archive");
+        let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         let world = &mut ctx.world;
         let mut out = Writer::new(Vec::new());
@@ -287,6 +287,7 @@ impl JournalArchive {
                 .insert(turn, reconciliation);
         }
         world.journal.clear();
+        world.probe().stop("quarter_close/archive", mark);
     }
 
     pub fn closing_turns(&self) -> impl Iterator<Item = i32> + '_ {

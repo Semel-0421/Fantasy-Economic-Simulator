@@ -45,6 +45,7 @@ impl System for LaborMarketSystem {
         self.people.resize(purses.count(), 0);
         let config = &ctx.services.database.config;
         let mut budget = ExchangeBudget::take(&mut ctx.world);
+        let mark = ctx.world.probe().timer();
         let paid = run_payroll(
             &mut ctx.world,
             ctx.services.get::<NodeTable>(),
@@ -55,6 +56,7 @@ impl System for LaborMarketSystem {
             }),
             Some(config.labor_forced_dismissal_weeks),
         );
+        ctx.world.probe().stop("payroll/run_payroll", mark);
         budget.put_back(&mut ctx.world);
         ctx.services.get_mut::<MerchantTripStats>().spent_wages += paid;
         self.pay_wages(ctx);

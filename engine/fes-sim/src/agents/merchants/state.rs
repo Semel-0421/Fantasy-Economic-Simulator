@@ -106,9 +106,7 @@ impl JobState {
         s.group_cash = take(&mut world.get_mut::<GroupTable>().cash);
         s.player_cash = take(&mut world.get_mut::<crate::agents::player::PlayerState>().coins);
         let cargo = world.get_mut::<CargoTable>();
-        s.cargo_holder = take(&mut cargo.holder);
-        s.cargo_good = take(&mut cargo.good);
-        s.cargo_quantity = take(&mut cargo.quantity);
+        (s.cargo_holder, s.cargo_good, s.cargo_quantity) = cargo.take_rows();
         s.cargo_basis = take(&mut cargo.basis);
         s.exchange = Some(ExchangeBudget::take(world));
         s.international = take(&mut world.get_mut::<BankState>().international_reserve);
@@ -162,9 +160,7 @@ impl JobState {
         world.get_mut::<GroupTable>().cash = s.group_cash;
         world.get_mut::<crate::agents::player::PlayerState>().coins = s.player_cash;
         let cargo = world.get_mut::<CargoTable>();
-        cargo.holder = s.cargo_holder;
-        cargo.good = s.cargo_good;
-        cargo.quantity = s.cargo_quantity;
+        cargo.restore_rows(s.cargo_holder, s.cargo_good, s.cargo_quantity);
         cargo.basis = s.cargo_basis;
         world.get_mut::<BankState>().international_reserve = s.international;
         world.get_mut::<BankState>().reserve = s.bank_reserve;

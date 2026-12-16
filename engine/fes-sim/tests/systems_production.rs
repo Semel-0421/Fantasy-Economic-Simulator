@@ -411,7 +411,7 @@ fn player_output_goes_to_the_warehouse() {
     let db = &sim.context().services.database;
     let cargo = sim.world().get::<CargoTable>();
     let rows: Vec<usize> = (0..cargo.count())
-        .filter(|&r| cargo.holder[r] == warehouse_holder(farm as i32))
+        .filter(|&r| cargo.holders()[r] == warehouse_holder(farm as i32))
         .collect();
     let facilities = sim.world().get::<FacilityTable>();
     let def = &db.facilities[facilities.def_index[farm] as usize];
@@ -419,10 +419,10 @@ fn player_output_goes_to_the_warehouse() {
     assert_eq!(rows.len(), 1);
     // A specialty may come out a grade higher.
     assert_eq!(
-        GoodId(cargo.good[rows[0]]).base_index(),
+        GoodId(cargo.goods()[rows[0]]).base_index(),
         output.base_index()
     );
-    assert!(cargo.quantity[rows[0]] > 0);
+    assert!(cargo.quantities()[rows[0]] > 0);
     // Nothing handed to a market: the warehouse had room, so fixed wages are zero (spec 13.4).
     assert_eq!(facilities.cash[farm], cash);
 }

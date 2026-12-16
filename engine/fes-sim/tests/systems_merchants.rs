@@ -90,8 +90,8 @@ fn step(sim: &mut Simulation) -> Vec<SimEventRecord> {
 fn load_of(sim: &Simulation, a: usize) -> Vec<(i32, i32)> {
     let cargo = sim.world().get::<CargoTable>();
     (0..cargo.count())
-        .filter(|&r| cargo.holder[r] == MERCHANT_HOLDER_BASE + a as i32)
-        .map(|r| (cargo.good[r], cargo.quantity[r]))
+        .filter(|&r| cargo.holders()[r] == MERCHANT_HOLDER_BASE + a as i32)
+        .map(|r| (cargo.goods()[r], cargo.quantities()[r]))
         .collect()
 }
 

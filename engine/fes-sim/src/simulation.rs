@@ -245,7 +245,7 @@ impl Simulation {
         }
         if let Some(cargo) = sim.ctx.world.try_get::<crate::agents::CargoTable>() {
             let good_count = sim.ctx.services.database.goods.len();
-            if cargo.good.iter().any(|&id| id as usize >= good_count) {
+            if cargo.goods().iter().any(|&id| id as usize >= good_count) {
                 return Err(SimError::Invalid("Invalid cargo good ID.".into()));
             }
             let currencies = sim

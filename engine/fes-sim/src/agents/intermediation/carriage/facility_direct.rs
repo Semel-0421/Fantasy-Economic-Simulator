@@ -113,7 +113,7 @@ fn facility_vehicle_room_with_inputs(
                 .agencies
                 .values()
                 .any(|terms| terms.agent_row == row && terms.closed_turn.is_none())
-                || world.get::<CargoTable>().holder.contains(&holder)
+                || world.get::<CargoTable>().holders().contains(&holder)
         },
         |inputs| inputs.has_carriage_or_agency(row) || inputs.carries_cargo(ctx, row),
     );

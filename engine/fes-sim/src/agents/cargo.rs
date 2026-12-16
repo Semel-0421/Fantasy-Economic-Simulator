@@ -8,16 +8,29 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod carriage;
+mod index;
 mod tax;
 
 /// One physical quantity row per holder and good; basis lots follow intake order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct CargoTable {
-    pub holder: Vec<i32>,
-    pub good: Vec<i32>,
-    pub quantity: Vec<i32>,
+    holder: Vec<i32>,
+    good: Vec<i32>,
+    quantity: Vec<i32>,
     pub(crate) basis: CargoBasis,
+    index: index::CargoIndex,
 }
+
+impl PartialEq for CargoTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.holder == other.holder
+            && self.good == other.good
+            && self.quantity == other.quantity
+            && self.basis == other.basis
+    }
+}
+
+impl Eq for CargoTable {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CargoLot {
@@ -308,6 +321,18 @@ impl Component for CargoTable {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        let result = self.read_rows(r, version);
+        self.index.rebuild(&self.holder, &self.good);
+        #[cfg(feature = "testing")]
+        if result.is_ok() {
+            self.check_index();
+        }
+        result
+    }
+}
+
+impl CargoTable {
+    fn read_rows(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_list(r, &mut self.holder)?;
         read_list(r, &mut self.good)?;
         read_list(r, &mut self.quantity)?;
@@ -452,8 +477,68 @@ impl CargoTable {
         self
     }
 
+    pub fn holders(&self) -> &[i32] {
+        &self.holder
+    }
+
+    pub fn goods(&self) -> &[i32] {
+        &self.good
+    }
+
+    pub fn quantities(&self) -> &[i32] {
+        &self.quantity
+    }
+
+    /// Hands the row columns to a caller that edits them detached; the table is left empty.
+    pub(crate) fn take_rows(&mut self) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
+        self.index.rebuild(&[], &[]);
+        (
+            std::mem::take(&mut self.holder),
+            std::mem::take(&mut self.good),
+            std::mem::take(&mut self.quantity),
+        )
+    }
+
+    /// Replaces the row columns, in the given row order.
+    pub(crate) fn restore_rows(&mut self, holder: Vec<i32>, good: Vec<i32>, quantity: Vec<i32>) {
+        assert!(holder.len() == good.len() && holder.len() == quantity.len());
+        self.holder = holder;
+        self.good = good;
+        self.quantity = quantity;
+        self.index.rebuild(&self.holder, &self.good);
+    }
+
+    /// Panics unless the index equals one rebuilt from the columns.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn check_index(&self) {
+        assert!(
+            self.index.matches(&self.holder, &self.good),
+            "cargo index is stale"
+        );
+    }
+
     fn find(&self, holder: i32, good: i32) -> Option<usize> {
-        (0..self.count()).find(|&r| self.holder[r] == holder && self.good[r] == good)
+        let row = self.index.row(holder, good);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            row,
+            (0..self.count()).find(|&r| self.holder[r] == holder && self.good[r] == good),
+            "cargo index row of holder {holder}, good {good}"
+        );
+        row
+    }
+
+    /// The holder's rows in ascending row number.
+    fn rows_of(&self, holder: i32) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let rows = self.index.rows_of(holder);
+        #[cfg(feature = "testing")]
+        assert!(
+            (0..self.count())
+                .filter(|&r| self.holder[r] == holder)
+                .eq(rows.iter().map(|&r| r as usize)),
+            "cargo index rows of holder {holder}"
+        );
+        rows.iter().map(|&r| r as usize)
     }
 
     /// Units of `good` the holder carries.
@@ -658,6 +743,7 @@ impl CargoTable {
         match row {
             None if next == 0 => {}
             None => {
+                self.index.push(self.count(), holder, good);
                 self.holder.push(holder);
                 self.good.push(good);
                 self.quantity.push(next as i32);
@@ -668,6 +754,10 @@ impl CargoTable {
     }
 
     fn remove_row_swap_back(&mut self, row: usize) {
+        let last = self.count() - 1;
+        let moved = (row != last).then(|| (self.holder[last], self.good[last]));
+        self.index
+            .swap_remove(row, (self.holder[row], self.good[row]), moved);
         self.holder.swap_remove(row);
         self.good.swap_remove(row);
         self.quantity.swap_remove(row);
@@ -675,19 +765,17 @@ impl CargoTable {
 
     /// Clears the holder's own stock while retaining goods held for a client.
     pub fn clear(&mut self, holder: i32) {
-        for row in (0..self.count()).rev() {
-            if self.holder[row] == holder {
-                let good = self.good[row];
-                let units = self.owned_quantity(holder, good);
-                self.take_with_basis(holder, good, units);
-            }
+        let goods: Vec<i32> = self.rows_of(holder).rev().map(|r| self.good[r]).collect();
+        for good in goods {
+            let units = self.owned_quantity(holder, good);
+            self.take_with_basis(holder, good, units);
         }
     }
 
     /// C# `Collect`: the holder's `(good, quantity)` rows, sorted by good.
     pub fn collect(&self, holder: i32) -> Vec<(i32, i32)> {
-        let mut items: Vec<(i32, i32)> = (0..self.count())
-            .filter(|&r| self.holder[r] == holder)
+        let mut items: Vec<(i32, i32)> = self
+            .rows_of(holder)
             .map(|r| (self.good[r], self.quantity[r]))
             .collect();
         items.sort_by_key(|item| item.0);
@@ -708,10 +796,7 @@ impl CargoTable {
     /// Total (weight, size) the holder carries.
     pub fn load_of(&self, holder: i32, unit_weight: &[i32], unit_size: &[i32]) -> (i64, i64) {
         let (mut weight, mut size) = (0i64, 0i64);
-        for r in 0..self.count() {
-            if self.holder[r] != holder {
-                continue;
-            }
+        for r in self.rows_of(holder) {
             let g = self.good[r] as usize;
             weight += i64::from(self.quantity[r]) * i64::from(unit_weight[g]);
             size += i64::from(self.quantity[r]) * i64::from(unit_size[g]);

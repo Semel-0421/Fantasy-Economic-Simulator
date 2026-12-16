@@ -247,8 +247,8 @@ impl Scene {
     fn carried(&self) -> i64 {
         let cargo = self.sim.world().get::<CargoTable>();
         (0..cargo.count())
-            .filter(|&r| cargo.holder[r] == self.holder())
-            .map(|r| i64::from(cargo.quantity[r]))
+            .filter(|&r| cargo.holders()[r] == self.holder())
+            .map(|r| i64::from(cargo.quantities()[r]))
             .sum()
     }
 

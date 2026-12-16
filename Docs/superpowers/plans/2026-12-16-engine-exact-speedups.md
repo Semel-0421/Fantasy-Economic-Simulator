@@ -2,6 +2,8 @@
 
 Follows `2026-12-16-engine-probe-baseline.md`. Evidence: `Docs/superpowers/research/2026-12-16-engine-probe-baseline/README.md` (commit d4904e7). Base branch: `claude/relaxed-gates-83gt3t`.
 
+**Updated 2026-12-17: everything after Task 2b (Tasks 3, 4, 5, "After Task 2's numbers", Order) is replaced by `2026-12-17-engine-speedup-integrated.md`. Rules 1–5 and the records of Tasks 1, 2 and 2b in this document still hold.**
+
 Goal: cut full-scale turn time with changes that leave every result identical. No rule, number, frequency, entity count, save format or precision changes. Anything that cannot be shown identical goes to the user as a separate decision.
 
 ## Rules for every task

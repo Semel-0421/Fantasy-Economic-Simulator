@@ -2,6 +2,8 @@
 
 `2026-12-16-engine-probe-baseline.md`의 후속이다. 근거: `Docs/superpowers/research/2026-12-16-engine-probe-baseline/README.ko.md` (커밋 d4904e7). 기준 브랜치: `claude/relaxed-gates-83gt3t`.
 
+**2026-12-17 갱신: 작업 3 이후(작업 3, 4, 5, "작업 2의 수치가 나온 뒤", 순서)는 `2026-12-17-engine-speedup-integrated.ko.md`가 대체한다. 이 문서의 규칙 1~5와 작업 1, 2, 2b의 기록은 그대로 유효하다.**
+
 목표: 결과를 하나도 바꾸지 않는 변경으로 fullscale 턴 시간을 줄인다. 규칙, 수치, 빈도, 개체 수, 저장 형식, 정밀도는 바꾸지 않는다. 동일함을 보일 수 없는 것은 별도 결정으로 사용자에게 올린다.
 
 ## 모든 작업의 규칙

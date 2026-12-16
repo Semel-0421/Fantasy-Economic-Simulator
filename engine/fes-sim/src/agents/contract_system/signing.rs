@@ -2,8 +2,7 @@
 //! company standing for its rows; each priced pair is planned once with its cheapest feasible
 //! carriage per side, and the ranking subtracts the lower side's unit carriage cost.
 use super::carriage_plan::{
-    carrier_options, fitted_term, own_capacity_fits, prospective_room, round_trip_weeks,
-    CarrierOption, Lane,
+    fitted_term, own_capacity_fits, prospective_room, round_trip_weeks, CarrierOption, Lane,
 };
 use super::{account, ContractRoute, Signer, Terms, WEEKS_PER_YEAR};
 use crate::agents::contracts::ContractTable;
@@ -203,7 +202,7 @@ impl Signer<'_> {
     /// else the cheapest outside row (l.340: if own carriage fails, outsource).
     fn side(&self, party: i32, lane: Lane, term: i32) -> Option<Side> {
         let ctx = &*self.ctx;
-        let options = carrier_options(ctx, party, None, lane, self.turn + 1);
+        let options = self.carriers.options(ctx, party, lane);
         let own = if party < 0 {
             options
                 .iter()

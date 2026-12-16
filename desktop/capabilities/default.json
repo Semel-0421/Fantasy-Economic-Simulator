@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Only the main game window has access to the local app.",
+  "windows": ["main"],
+  "permissions": []
+}

@@ -1,5 +1,6 @@
 //! One running world (C# `GameSimulation`): step, queue commands, save and load.
 use crate::builder::SimulationBuilder;
+use crate::client::journal::{MerchantHistory, QuoteKey};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -21,6 +22,7 @@ pub struct TurnReport {
 }
 
 pub struct Simulation {
+    history: MerchantHistory,
     pub(crate) ctx: SimContext,
     pub(crate) pipeline: TurnPipeline,
     data_hash: u64,
@@ -29,15 +31,74 @@ pub struct Simulation {
     pub(crate) preview_scratch: crate::preview::Scratch,
 }
 
+fn reject_pooled_assets(world: &WorldState, turn: i32) -> Result<(), SimError> {
+    let pooled_claims = world
+        .try_get::<crate::agents::TraderLoans>()
+        .is_some_and(|l| {
+            l.owed_households
+                .iter()
+                .chain(&l.interest_households)
+                .chain(&l.owed_bank)
+                .chain(&l.interest_bank)
+                .any(|&v| v != 0)
+        })
+        || world
+            .try_get::<crate::agents::BillTable>()
+            .is_some_and(|b| b.count() != 0);
+    let reason = if world
+        .try_get::<crate::agents::PurseState>()
+        .is_some_and(|p| p.float.iter().any(|&v| v != 0))
+    {
+        Some("pooled cash")
+    } else if world
+        .try_get::<crate::economy::HouseholdCash>()
+        .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
+    {
+        Some("unsettled household cash without recorded sellers")
+    } else if pooled_claims {
+        Some("pooled loans or bills")
+    } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
+        if m.consigned_owed.iter().any(|&v| v != 0) {
+            Some("unpaid pooled proceeds")
+        } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
+            || m.consigned.iter().any(|&v| v != 0)
+        {
+            Some("anonymous market stock")
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", turn)));
+    }
+    Ok(())
+}
+
 impl Simulation {
     pub(crate) fn new(ctx: SimContext, pipeline: TurnPipeline, data_hash: u64) -> Self {
         Self {
             ctx,
             pipeline,
             data_hash,
+            history: Default::default(),
             scenario: None,
             preview_scratch: Default::default(),
         }
+    }
+
+    pub fn history(&self) -> &MerchantHistory {
+        &self.history
+    }
+    pub fn fork(&mut self, branch_id: u64) -> Result<(), SimError> {
+        if !self.ctx.commands.is_empty() {
+            return Err(SimError::Invalid("Cannot fork with pending orders".into()));
+        }
+        self.history.fork(branch_id)
+    }
+    pub fn confirm_quote(&mut self, key: QuoteKey, price: i32) -> Result<(), SimError> {
+        self.history.confirm(&self.ctx, key, price)
     }
 
     /// Runs one turn.
@@ -57,6 +118,7 @@ impl Simulation {
         if let Some(run) = self.scenario.as_mut() {
             run.after_turn(&mut self.ctx, &mut events);
         }
+        self.history.close(&self.ctx)?;
         Ok(TurnReport { turn, events })
     }
 
@@ -64,7 +126,9 @@ impl Simulation {
     /// `std::time::Instant` panics on `wasm32-unknown-unknown`; `step` never reads the clock.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn step_timed(&mut self) -> Result<Vec<(&'static str, std::time::Duration)>, SimError> {
-        self.pipeline.advance_timed(&mut self.ctx)
+        let result = self.pipeline.advance_timed(&mut self.ctx)?;
+        self.history.close(&self.ctx)?;
+        Ok(result)
     }
 
     /// Runs one turn timing each system with a caller clock in milliseconds (`performance.now` on
@@ -73,7 +137,9 @@ impl Simulation {
         &mut self,
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
-        self.pipeline.advance_clocked(&mut self.ctx, now)
+        let result = self.pipeline.advance_clocked(&mut self.ctx, now)?;
+        self.history.close(&self.ctx)?;
+        Ok(result)
     }
 
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,
@@ -114,6 +180,11 @@ impl Simulation {
                 },
             );
         }
+        if let Some(history) = self.history.section() {
+            let pos =
+                sections.partition_point(|s| s.key.encode_utf16().lt(history.key.encode_utf16()));
+            sections.insert(pos, history);
+        }
         write_save(&header, &sections)
     }
 
@@ -153,49 +224,20 @@ impl Simulation {
                 header.data_hash, sim.data_hash
             )));
         }
-        sim.ctx.world.load_sections(&sections)?;
-        let world = &sim.ctx.world;
-        let pooled_claims = world
-            .try_get::<crate::agents::TraderLoans>()
-            .is_some_and(|l| {
-                l.owed_households
-                    .iter()
-                    .chain(&l.interest_households)
-                    .chain(&l.owed_bank)
-                    .chain(&l.interest_bank)
-                    .any(|&v| v != 0)
-            })
-            || world
-                .try_get::<crate::agents::BillTable>()
-                .is_some_and(|b| b.count() != 0);
-        let reason = if world
-            .try_get::<crate::agents::PurseState>()
-            .is_some_and(|p| p.float.iter().any(|&v| v != 0))
+        let history = sections
+            .iter()
+            .position(|s| s.key == fes_save::MERCHANT_HISTORY_KEY)
+            .map(|i| sections.remove(i));
+        if sections
+            .iter()
+            .any(|s| s.key == fes_save::MERCHANT_HISTORY_KEY)
         {
-            Some("pooled cash")
-        } else if world
-            .try_get::<crate::economy::HouseholdCash>()
-            .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
-        {
-            Some("unsettled household cash without recorded sellers")
-        } else if pooled_claims {
-            Some("pooled loans or bills")
-        } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
-            if m.consigned_owed.iter().any(|&v| v != 0) {
-                Some("unpaid pooled proceeds")
-            } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
-                || m.consigned.iter().any(|&v| v != 0)
-            {
-                Some("anonymous market stock")
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
-            return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
+            return Err(SimError::DuplicateKey(
+                fes_save::MERCHANT_HISTORY_KEY.into(),
+            ));
         }
+        sim.ctx.world.load_sections(&sections)?;
+        reject_pooled_assets(&sim.ctx.world, header.turn)?;
         if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
             markets.validate_lot_owners(&sim.ctx)?;
         }
@@ -221,7 +263,14 @@ impl Simulation {
         crate::agents::credit::validate_secured_bills(&sim.ctx)?;
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
+        if let Some(section) = history {
+            if header.turn != sim.turn() {
+                return Err(SimError::Invalid("History clock mismatch".into()));
+            }
+            sim.history = MerchantHistory::decode(&sim.ctx, &section)?;
+        }
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
+        sim.ctx.commands.clear();
         Ok(sim)
     }
 

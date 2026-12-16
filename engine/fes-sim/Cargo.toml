@@ -10,7 +10,7 @@ testing = ["fes-core/testing", "dep:serde_json"]
 # Serialize/Deserialize on plain-data types for front ends (events, commands, views).
 serde = ["dep:serde", "fes-core/serde"]
 # Reading scenario data files (RON, data/scenarios/README.md).
-scenario = ["serde", "dep:ron"]
+scenario = ["serde", "dep:ron", "dep:serde_json"]
 
 [dependencies]
 serde = { workspace = true, optional = true }

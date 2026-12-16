@@ -69,6 +69,8 @@ fn contract_placeholders_fill_offer_view_and_delivery() {
     events.clear();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "c1").1, 1379);
+    assert!(sim.world().journal.goods().is_empty());
+    assert!(sim.world().journal.player_sale_costs().is_empty());
     let expected = format!("Promised 1379, paid 1379; 0 {{grain}} to {START} by 5.");
     assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
 }

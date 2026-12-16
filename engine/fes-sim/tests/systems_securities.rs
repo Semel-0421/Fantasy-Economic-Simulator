@@ -217,6 +217,11 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     assert_eq!(w.get::<HouseholdCash>().cash[seller_node], 40);
     let reserve = &w.get::<BankState>().international_reserve;
     assert_eq!((reserve[home], reserve[foreign]), (home_reserve + 21, 5));
+    assert_venture_purchase(&sim, seller, home, foreign);
+}
+
+fn assert_venture_purchase(sim: &Simulation, seller: Account, home: usize, foreign: usize) {
+    let w = sim.world();
     let goods = w.journal.goods().last().unwrap();
     assert_eq!(
         (goods.seller, goods.buyer, goods.qty, goods.value),

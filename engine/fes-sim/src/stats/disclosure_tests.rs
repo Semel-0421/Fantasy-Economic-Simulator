@@ -416,25 +416,18 @@ fn consolidation_market(ctx: &SimContext) -> (usize, i32, usize) {
     )
 }
 
-#[test]
-fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
-    use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
+fn sell_internal_inventory(
+    ctx: &mut SimContext,
+    cell: usize,
+    producer: Account,
+    buyer: Account,
+    outside: Account,
+) {
     use crate::economy::markets::InventoryBasis;
     use crate::economy::settlement::{clear_market_order, record_shelf_sale, MarketOrder};
     use crate::economy::MarketStore;
-    use crate::stats::{set_facility_group, transfer, GoodsRecord};
+    use crate::stats::{transfer, GoodsRecord};
 
-    let mut sim = fixture();
-    let ctx = sim.context_mut();
-    let (facility, node, cell) = consolidation_market(ctx);
-    let groups = ctx.world.get_mut::<GroupTable>();
-    let group = groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 100, false);
-    let outside = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 60, false));
-    set_facility_group(&mut ctx.world, facility, group);
-    *ctx.world.get_mut::<crate::agents::InputStore>() = Default::default();
-    let producer = Account::Facility(facility as i32);
-    let buyer = Account::Group(group);
-    ctx.world.journal.clear();
     let markets = ctx.world.get_mut::<MarketStore>();
     let opening = markets.quote_owned(cell, Account::Genesis, i32::MAX);
     assert!(markets.consume_owned(cell, &opening));
@@ -475,6 +468,25 @@ fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
     )
     .unwrap();
     assert_eq!(receipt.gross, 60);
+}
+
+#[test]
+fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
+    use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
+    use crate::stats::set_facility_group;
+
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let (facility, node, cell) = consolidation_market(ctx);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let group = groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 100, false);
+    let outside = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 60, false));
+    set_facility_group(&mut ctx.world, facility, group);
+    *ctx.world.get_mut::<crate::agents::InputStore>() = Default::default();
+    let producer = Account::Facility(facility as i32);
+    let buyer = Account::Group(group);
+    ctx.world.journal.clear();
+    sell_internal_inventory(ctx, cell, producer, buyer, outside);
     let source = ctx.world.journal.goods().to_vec();
     assert_eq!(
         (
@@ -536,6 +548,19 @@ fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
     assert_eq!(archive.journal.goods(), source.as_slice());
 }
 
+fn assert_financing_entries(ctx: &SimContext, lender: Account, borrower: Account, bank: Account) {
+    let cash = ctx.world.journal.records();
+    assert_eq!(
+        (cash[0].payer, cash[0].payee, cash[0].amount, cash[0].kind),
+        (lender, borrower, 100, TransferKind::Loan)
+    );
+    assert_eq!(
+        (cash[1].payer, cash[1].payee, cash[1].amount, cash[1].kind),
+        (borrower, bank, 2, TransferKind::Fee)
+    );
+    assert_eq!(ctx.world.journal.accruals()[0].amount, 5);
+}
+
 #[test]
 fn consolidation_removes_internal_credit_and_keeps_external_financing_fee() {
     use crate::agents::credit::issue_bill;
@@ -591,16 +616,7 @@ fn consolidation_removes_internal_credit_and_keeps_external_financing_fee() {
         transfer(&mut ctx.world, borrower, bank, 2, TransferKind::Fee),
         2
     );
-    let cash = ctx.world.journal.records();
-    assert_eq!(
-        (cash[0].payer, cash[0].payee, cash[0].amount, cash[0].kind),
-        (lender, borrower, 100, TransferKind::Loan)
-    );
-    assert_eq!(
-        (cash[1].payer, cash[1].payee, cash[1].amount, cash[1].kind),
-        (borrower, bank, 2, TransferKind::Fee)
-    );
-    assert_eq!(ctx.world.journal.accruals()[0].amount, 5);
+    assert_financing_entries(ctx, lender, borrower, bank);
     let period =
         super::super::aggregate::current_quarter(&ctx.world, ctx.services.get::<NodeTable>());
     let statement = true_statement(ctx, guild as usize, &period, None, None).unwrap();

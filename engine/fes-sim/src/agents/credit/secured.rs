@@ -396,50 +396,19 @@ fn fill_collateral(
     {
         return false;
     }
-    let groups = ctx.world.get::<GroupTable>();
-    let operator = (0..groups.count())
-        .find(|&g| {
-            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
-        })
-        .map(|g| Account::Group(g as i32))
-        .filter(|&operator| {
-            agreed_charges.is_some() || charges_seller(&ctx.world, operator, bill.borrower)
-        });
-    let (commission, storage) = agreed_charges.unwrap_or_else(|| {
-        if operator.is_none() {
-            return (0, 0);
-        }
-        let fee = markets.preview_commission(bill.cell, bill.borrower, gross);
-        let rent = markets
-            .storage_owed(bill.cell, bill.borrower)
-            .min(gross - fee);
-        (fee, rent)
-    });
-    let Some(charges) = commission.checked_add(storage) else {
+    let Some(charges) =
+        collateral_charges(ctx, markets, bill, market, gross, bid.buyer, agreed_charges)
+    else {
         return false;
     };
-    if commission < 0
-        || storage < 0
-        || charges > gross
-        || (charges > 0 && operator.is_none_or(|g| agreed_charges.is_some() && g == bid.buyer))
-    {
-        return false;
-    }
-    let debt = (gross - charges).min(bill.balance);
+    let debt = (gross - charges.total).min(bill.balance);
     let good = markets.cell_good[bill.cell];
     let turn = ctx.turn();
     let markets = ctx.world.get_mut::<MarketStore>();
     let Some(lots) = markets.consume_pledge_with_basis(bill.id, bid.units) else {
         return false;
     };
-    let principal = principal_due(bill, debt);
-    let mut legs = Vec::with_capacity(4);
-    if let Some(operator) = operator {
-        legs.push((operator, commission, TransferKind::MarketCommission));
-        legs.push((operator, storage, TransferKind::StorageFee));
-    }
-    legs.push((bill.lender, principal, TransferKind::Repay));
-    legs.push((bill.lender, debt - principal, TransferKind::Interest));
+    let legs = collateral_legs(bill, debt, &charges);
     let sale = GoodsRecord {
         seller: bill.borrower,
         buyer: bid.buyer,
@@ -449,13 +418,13 @@ fn fill_collateral(
         turn,
     };
     distribute_sale_proceeds(&mut ctx.world, sale, &legs, None);
-    if agreed_charges.is_none() && operator.is_some() {
+    if agreed_charges.is_none() && charges.operator.is_some() {
         let markets = ctx.world.get_mut::<MarketStore>();
         assert_eq!(
             markets.charge_commission(bill.cell, bill.borrower, gross),
-            commission
+            charges.commission
         );
-        markets.record_storage_payment(bill.cell, bill.borrower, storage);
+        markets.record_storage_payment(bill.cell, bill.borrower, charges.storage);
     }
     for lot in lots {
         record_shelf_sale(
@@ -476,6 +445,73 @@ fn fill_collateral(
         ctx.world.get_mut::<BillRoom>().secured.remove(row);
     }
     true
+}
+
+fn collateral_legs(
+    bill: SecuredBill,
+    debt: i64,
+    charges: &CollateralCharges,
+) -> Vec<(Account, i64, TransferKind)> {
+    let principal = principal_due(bill, debt);
+    let mut legs = Vec::with_capacity(4);
+    if let Some(operator) = charges.operator {
+        legs.push((operator, charges.commission, TransferKind::MarketCommission));
+        legs.push((operator, charges.storage, TransferKind::StorageFee));
+    }
+    legs.push((bill.lender, principal, TransferKind::Repay));
+    legs.push((bill.lender, debt - principal, TransferKind::Interest));
+    legs
+}
+
+struct CollateralCharges {
+    operator: Option<Account>,
+    commission: i64,
+    storage: i64,
+    total: i64,
+}
+
+fn collateral_charges(
+    ctx: &SimContext,
+    markets: &MarketStore,
+    bill: SecuredBill,
+    market: i32,
+    gross: i64,
+    buyer: Account,
+    agreed_charges: Option<(i64, i64)>,
+) -> Option<CollateralCharges> {
+    let groups = ctx.world.get::<GroupTable>();
+    let operator = (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
+        })
+        .map(|g| Account::Group(g as i32))
+        .filter(|&operator| {
+            agreed_charges.is_some() || charges_seller(&ctx.world, operator, bill.borrower)
+        });
+    let (commission, storage) = agreed_charges.unwrap_or_else(|| {
+        if operator.is_none() {
+            return (0, 0);
+        }
+        let fee = markets.preview_commission(bill.cell, bill.borrower, gross);
+        let rent = markets
+            .storage_owed(bill.cell, bill.borrower)
+            .min(gross - fee);
+        (fee, rent)
+    });
+    let charges = commission.checked_add(storage)?;
+    if commission < 0
+        || storage < 0
+        || charges > gross
+        || (charges > 0 && operator.is_none_or(|g| agreed_charges.is_some() && g == buyer))
+    {
+        return None;
+    }
+    Some(CollateralCharges {
+        operator,
+        commission,
+        storage,
+        total: charges,
+    })
 }
 
 fn settle_collateral(ctx: &mut SimContext, row: usize) {

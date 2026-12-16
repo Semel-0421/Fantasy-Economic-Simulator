@@ -65,37 +65,42 @@ impl System for OrderSystem {
         if turn > 0 && turn % QUARTER_WEEKS == 0 {
             households_order(&mut ctx.world, db, nodes, turn);
         }
-        let mut spent = 0i64;
         let lead = db.config.order_lead_weeks;
         let expiry = db.config.order_expiry_weeks;
-        let orders = ctx.world.get::<OrderTable>();
-        let mut priority: Vec<_> = (0..orders.count()).collect();
-        priority.sort_unstable_by_key(|&r| (orders.placed_turn[r], orders.funding[r].id, r));
-        let mut row_of_order: Vec<_> = (0..orders.count()).collect();
-        let mut order_at_row = row_of_order.clone();
-        for original in priority {
-            let r = row_of_order[original];
-            let nodes = ctx.services.get::<NodeTable>();
-            if fund_legacy_order(&mut ctx.world, nodes, r, turn, expiry) {
-                let orders = ctx.world.get::<OrderTable>();
-                if orders.funding[r].standing {
-                    fill_standing(ctx, r, turn);
-                } else if orders.ready_turn[r] < 0 {
-                    reserve_goods(&mut ctx.world, r, turn, lead);
-                } else if turn >= orders.ready_turn[r] {
-                    spent += collect(&mut ctx.world, &mut ctx.events, r, turn);
-                }
-            }
-            if ctx.world.get::<OrderTable>().count() < order_at_row.len() {
-                order_at_row.swap_remove(r);
-                if let Some(&moved) = order_at_row.get(r) {
-                    row_of_order[moved] = r;
-                }
-            }
-        }
+        let spent = process_orders(ctx, turn, lead, expiry);
         ctx.services.get_mut::<MerchantTripStats>().spent_vehicles += spent;
         Ok(())
     }
+}
+
+fn process_orders(ctx: &mut SimContext, turn: i32, lead: i32, expiry: i32) -> i64 {
+    let mut spent = 0i64;
+    let orders = ctx.world.get::<OrderTable>();
+    let mut priority: Vec<_> = (0..orders.count()).collect();
+    priority.sort_unstable_by_key(|&r| (orders.placed_turn[r], orders.funding[r].id, r));
+    let mut row_of_order: Vec<_> = (0..orders.count()).collect();
+    let mut order_at_row = row_of_order.clone();
+    for original in priority {
+        let r = row_of_order[original];
+        let nodes = ctx.services.get::<NodeTable>();
+        if fund_legacy_order(&mut ctx.world, nodes, r, turn, expiry) {
+            let orders = ctx.world.get::<OrderTable>();
+            if orders.funding[r].standing {
+                fill_standing(ctx, r, turn);
+            } else if orders.ready_turn[r] < 0 {
+                reserve_goods(&mut ctx.world, r, turn, lead);
+            } else if turn >= orders.ready_turn[r] {
+                spent += collect(&mut ctx.world, &mut ctx.events, r, turn);
+            }
+        }
+        if ctx.world.get::<OrderTable>().count() < order_at_row.len() {
+            order_at_row.swap_remove(r);
+            if let Some(&moved) = order_at_row.get(r) {
+                row_of_order[moved] = r;
+            }
+        }
+    }
+    spent
 }
 
 fn buyer_account(world: &WorldState, buyer: i32, node: i32) -> Account {

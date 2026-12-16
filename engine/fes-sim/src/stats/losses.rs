@@ -214,34 +214,34 @@ impl CarryingLossEvidence {
             .try_get::<CurrencyState>()
             .map_or(0, CurrencyState::continent_count);
         let in_range = |id: i32, count| usize::try_from(id).is_ok_and(|id| id < count);
-        let valid_rows = |rows: &CarryingLosses| {
-            rows.iter().all(|(key, row)| {
-                let owner_valid = match key.owner {
-                    Account::Households(id) => in_range(id, markets.market_count()),
-                    Account::Merchant(id) => in_range(
-                        id,
-                        world.try_get::<AgentTable>().map_or(0, AgentTable::count),
-                    ),
-                    Account::Facility(id) => in_range(
+        let valid_owner = |owner, group: Option<i32>| match owner {
+            Account::Households(id) => in_range(id, markets.market_count()),
+            Account::Merchant(id) => in_range(
+                id,
+                world.try_get::<AgentTable>().map_or(0, AgentTable::count),
+            ),
+            Account::Facility(id) => in_range(
+                id,
+                world
+                    .try_get::<FacilityTable>()
+                    .map_or(0, FacilityTable::count),
+            ),
+            Account::Group(id) => in_range(id, groups) && group == Some(id),
+            Account::Venture(id) => {
+                group.is_none()
+                    && in_range(
                         id,
                         world
-                            .try_get::<FacilityTable>()
-                            .map_or(0, FacilityTable::count),
-                    ),
-                    Account::Group(id) => in_range(id, groups) && key.group == Some(id),
-                    Account::Venture(id) => {
-                        key.group.is_none()
-                            && in_range(
-                                id,
-                                world
-                                    .try_get::<VentureTable>()
-                                    .map_or(0, VentureTable::count),
-                            )
-                    }
-                    Account::Player(id) => in_range(id, currencies),
-                    _ => false,
-                };
-                owner_valid
+                            .try_get::<VentureTable>()
+                            .map_or(0, VentureTable::count),
+                    )
+            }
+            Account::Player(id) => in_range(id, currencies),
+            _ => false,
+        };
+        let valid_rows = |rows: &CarryingLosses| {
+            rows.iter().all(|(key, row)| {
+                valid_owner(key.owner, key.group)
                     && key.group.is_none_or(|id| in_range(id, groups))
                     && in_range(key.currency, currencies)
                     && in_range(key.node, markets.market_count())

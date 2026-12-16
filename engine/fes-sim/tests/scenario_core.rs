@@ -7,9 +7,9 @@ use fes_sim::agents::orders::MerchantTripStats;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
-use fes_sim::scenario::ScenarioRules;
+use fes_sim::scenario::{Opening, ScenarioRules};
 use fes_sim::world::RouteTable;
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_sim::{CommandResult, SimEventRecord, Simulation, SimulationBuilder};
 
 const SEED: u64 = 7;
 
@@ -74,36 +74,62 @@ fn first_buyable(sim: &mut Simulation) -> i32 {
                 good,
                 quantity: 3,
                 pay_from_deposit: false,
-            }) == fes_sim::CommandResult::Ok
+            }) == CommandResult::Ok
         })
-        .expect("a good to buy")
+        .unwrap_or_else(|| {
+            panic!(
+                "no funded opening purchase at node {}",
+                sim.world().get::<PlayerState>().node
+            )
+        })
+}
+
+// The sized start funds the state enterprise and local noble behind the opening bid.
+// The flat start used by the other tests leaves the sponsor without funds.
+fn statement_scenario() -> Simulation {
+    let rules = ScenarioRules {
+        opening: Opening::Waiting,
+        ..ScenarioRules::scenario()
+    };
+    SimulationBuilder::from_data(&common::sample_config(&["world.sized_start,1"]), SEED)
+        .expect("builder")
+        .scenario_rules(rules)
+        .build()
+        .expect("statement scenario")
 }
 
 #[test]
 fn statement_ties_to_the_coin_change() {
-    let mut sim = build(true);
+    const GOOD: i32 = 20;
+    const DESTINATION: i32 = 12;
+    let mut sim = statement_scenario();
     sim.step().expect("step");
     let good = first_buyable(&mut sim);
-    sim.queue(Box::new(BuyGoods {
+    assert_eq!(good, GOOD, "first funded opening purchase");
+    let buy = BuyGoods {
         good,
         quantity: 3,
         pay_from_deposit: false,
-    }));
+    };
+    assert_eq!(sim.preview(&buy), CommandResult::Ok);
+    sim.queue(Box::new(buy));
     let node = sim.context().world.get::<PlayerState>().node;
     let routes = sim.context().services.get::<RouteTable>();
     let route = routes.route_index[routes.out_start[node as usize] as usize] as usize;
     let destination = routes.to[route];
-    sim.queue(Box::new(Travel {
+    assert_eq!(destination, DESTINATION, "first outgoing route");
+    let travel = Travel {
         destination,
         guards: true,
         insurance: false,
-    }));
-    for _ in 0..12 {
-        sim.step().expect("step");
-        if !sim.context().world.get::<PlayerState>().is_travelling() {
-            sim.queue(Box::new(SellGoods { good, quantity: 3 }));
-        }
-    }
+    };
+    assert_eq!(
+        sim.preview_queued(&travel).error,
+        None,
+        "guarded trip with cargo"
+    );
+    sim.queue(Box::new(travel));
+    complete_opening_sale(&mut sim, good, destination);
     let s = sim.statement().expect("statement");
     assert!(s.costs.purchases > 0);
     assert!(s.costs.travel > 0);
@@ -112,4 +138,33 @@ fn statement_ties_to_the_coin_change() {
     assert_eq!(s.weeks, 13);
     assert_eq!(s.end_coins - s.start_coins, s.net_profit);
     assert_eq!(s.revenue - s.costs.total(), s.net_profit);
+}
+
+fn complete_opening_sale(sim: &mut Simulation, good: i32, destination: i32) {
+    let mut submitted = false;
+    let mut sold = false;
+    for _ in 0..12 {
+        let report = sim.step().expect("step");
+        sold |= report.events.iter().any(|event| {
+            matches!(event,
+                SimEventRecord::GoodsTraded(t) if !t.bought && t.good == good && t.filled == 3
+            )
+        });
+        let player = sim.world().get::<PlayerState>();
+        if !submitted && !player.is_travelling() {
+            assert_eq!(player.node, destination);
+            let sale = SellGoods { good, quantity: 3 };
+            assert_eq!(
+                sim.preview(&sale),
+                CommandResult::Ok,
+                "funded sale on arrival"
+            );
+            sim.queue(Box::new(sale));
+            submitted = true;
+        }
+    }
+    assert!(
+        sold,
+        "the statement must include a completed three-unit sale"
+    );
 }

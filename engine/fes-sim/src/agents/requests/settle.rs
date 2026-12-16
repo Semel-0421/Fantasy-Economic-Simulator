@@ -236,25 +236,22 @@ pub fn land_flights(world: &mut WorldState, turn: i32) {
                 continue;
             };
             let units = flight.qty.min(i64::from(markets.consign_room(cell))) as i32;
-            if units > 0 {
-                let basis = flight
-                    .basis
-                    .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
-                match basis {
-                    Some(basis) => {
-                        assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
-                    }
-                    None => assert!(markets.consign_owned(cell, owner, units)),
-                }
-                world.freight_evidence.record(
-                    turn,
-                    flight.source,
-                    node,
-                    flight.good,
-                    i64::from(units),
-                );
-                flight.unload(i64::from(units));
+            if units <= 0 {
+                continue;
             }
+            let basis = flight
+                .basis
+                .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
+            match basis {
+                Some(basis) => {
+                    assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
+                }
+                None => assert!(markets.consign_owned(cell, owner, units)),
+            }
+            world
+                .freight_evidence
+                .record(turn, flight.source, node, flight.good, i64::from(units));
+            flight.unload(i64::from(units));
         }
         if flight.qty > 0 {
             world

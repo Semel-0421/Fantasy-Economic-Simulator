@@ -8,7 +8,7 @@ import { textures } from '../assets/loader';
 import { labelCandidates, placeLabels, type Label, type LabelState } from './labels';
 import { mapControls, playerMark } from './symbols';
 import { caravanLayer, type Caravan, type CaravanLayer } from './caravans';
-import { fitCamera, panBy, toWorld, zoomAt, type Camera } from './camera';
+import { fitCamera, fitRoute, panBy, toWorld, zoomAt, type Camera } from './camera';
 import type { MapData } from './layout';
 import { pickHexTown, type HexLayout } from './hex_layout';
 import { layoutInWorker } from './gen/layout_async';
@@ -19,6 +19,8 @@ import { INK, PAPER, SEA, GOLD, DANGER } from './colours';
 const TAP_SLOP = 8;
 
 export interface MapScreen {
+  showRoute(from: number, to: number): void;
+  hideRoute(): void;
   setPlayer(node: number, destination: number): void;
   select(node: number): void;
   setTargets(nodes: number[]): void;
@@ -79,6 +81,8 @@ interface View {
   cam: Camera;
   base: Camera;
   touched: boolean;
+  route?: { from: number; to: number; previous: Camera; touched: boolean };
+  lost?: boolean;
   state: LabelState & { destination: number };
   boxes: Label[];
   /** Each placed label's offset from its node's screen position, so pans and zooms carry it along. */
@@ -90,7 +94,7 @@ interface View {
 }
 
 function requestRender(v: View): void {
-  if (v.frame) return;
+  if (v.frame || v.lost) return;
   v.frame = requestAnimationFrame(() => { v.frame = 0; v.rendered++; v.app.render(); });
 }
 
@@ -113,9 +117,27 @@ function moveLabels(v: View): void {
   });
 }
 
+function fitted(v: View): Camera {
+  if (!v.route) return v.base;
+  const { from, to } = v.route;
+  return fitRoute(v.host.clientWidth, v.host.clientHeight, v.layout.points.get(from)!, v.layout.points.get(to)!, v.layout.width);
+}
+
+/** Put one caption above the higher endpoint and the other below the lower endpoint. */
+function routeLabels(v: View, { from, to }: NonNullable<View['route']>): Label[] {
+  const above = anchorOf(v, from).y <= anchorOf(v, to).y ? from : to;
+  return [from, to].map(id => {
+    const { x, y } = anchorOf(v, id);
+    const { width: w, height: h } = v.scene.labels.get(id)!;
+    return { ...v.byId.get(id)!, w, h, x: Math.max(2, Math.min(v.host.clientWidth - w - 2, x - w / 2)),
+      y: id === above ? y - h - 24 : y + 24 };
+  });
+}
+
 function updateLabels(v: View): void {
   for (const text of v.scene.labels.values()) text.visible = false;
-  v.boxes = placeLabels(v.candidates, v.cam, v.cam.scale / v.base.scale, v.state, v.host.clientWidth, v.host.clientHeight, v.layout.width);
+  v.boxes = v.route ? routeLabels(v, v.route)
+    : placeLabels(v.candidates, v.cam, v.cam.scale / v.base.scale, v.state, v.host.clientWidth, v.host.clientHeight, v.layout.width);
   v.offsets = new Map(v.boxes.map((box) => { const a = anchorOf(v, box.id); return [box.id, { dx: box.x - a.x, dy: box.y - a.y }]; }));
   drawEmblems(v.townMarks, v.map, v.layout, new Set(v.boxes.map((box) => box.id)), v.cam.scale, v.townSprites, centreX(v));
   requestRender(v);
@@ -155,6 +177,14 @@ function drawMarks(v: View): void {
     }
   }
   const p = at(state.player);
+  if (v.route) {
+    const start = at(v.route.from)!, end = at(v.route.to)!;
+    const x = end.x - W * Math.round((end.x - start.x) / W);
+    for (const [width, color] of [[7, INK], [3, GOLD]] as const) {
+      g.moveTo(start.x, start.y).lineTo(x, end.y).stroke({ width: width / cam.scale, color });
+      g.circle(end.x, end.y, 16 / cam.scale).stroke({ width: width / cam.scale, color });
+    }
+  }
   const d = state.destination >= 0 ? at(state.destination) : undefined;
   if (p && d) g.moveTo(p.x, p.y).lineTo(p.x + (d.x - p.x) - W * Math.round((d.x - p.x) / W), d.y).stroke({ width: 5, color: DANGER, alpha: 0.8 });
   if (d) g.circle(d.x, d.y, 14 / cam.scale).stroke({ width: 2 / cam.scale, color: DANGER });
@@ -177,7 +207,8 @@ async function startApp(host: HTMLElement): Promise<Application> {
   const app = new Application();
   // No antialiasing (pixel art, cheaper on weak GPUs) and no free-running ticker: the map renders
   // only when something on it changes (render on demand).
-  await app.init({ resizeTo: host, background: SEA, antialias: false, autoStart: false, autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2) });
+  await app.init({ preference: 'webgl', preferWebGLVersion: 2, resizeTo: host, background: SEA,
+    antialias: false, autoStart: false, autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2) });
   app.ticker.stop();
   const canvas = app.canvas;
   canvas.style.touchAction = 'none';
@@ -290,7 +321,7 @@ function bindControls(v: View): HTMLElement {
     v.touched = true;
     apply(v); updateLabels(v);
   };
-  const fit = (): void => { v.cam = v.base; v.touched = false; apply(v); updateLabels(v); };
+  const fit = (): void => { v.cam = fitted(v); v.touched = false; apply(v); updateLabels(v); };
   const controls = mapControls(zoom, fit);
   v.host.append(controls);
   v.canvas.addEventListener('keydown', (event) => {
@@ -303,8 +334,35 @@ function bindControls(v: View): HTMLElement {
 
 function screenApi(v: View, resize: ResizeObserver, controls: HTMLElement): MapScreen {
   const { map, state } = v;
+  function hideRoute(): void {
+    if (!v.route) return;
+    const { from, to, previous, touched } = v.route;
+    for (const id of [from, to]) v.scene.labels.get(id)!.text = map.nodes.find(node => node.id === id)!.name;
+    v.canvas.setAttribute('aria-label', t('map.description'));
+    v.route = undefined;
+    v.caravans.graphics.visible = true;
+    v.cam = touched ? previous : v.base;
+    v.touched = touched;
+    apply(v); updateLabels(v);
+  }
   return {
+    hideRoute,
+    showRoute(from, to) {
+      hideRoute();
+      if (from !== state.player || from === to || !map.routes.some(r => r.from === from && r.to === to)) return;
+      const start = v.scene.labels.get(from), end = v.scene.labels.get(to);
+      if (!start || !end) return;
+      v.caravans.graphics.visible = false;
+      v.route = { from, to, previous: v.cam, touched: v.touched };
+      start.text = t('travel.at', { arg1: start.text });
+      end.text = t('travel.to', { arg1: end.text });
+      v.canvas.setAttribute('aria-label', [start.text, end.text, t('map.zoom-in'), '+', t('map.zoom-out'), '-', t('map.fit'), '0'].join(' '));
+      v.cam = fitted(v);
+      v.touched = false;
+      apply(v); updateLabels(v);
+    },
     setPlayer(node, destination) {
+      if (v.route && node !== v.route.from) hideRoute();
       state.player = node;
       state.destination = destination;
       state.neighbours = new Set(map.routes.filter((route) => route.from === node).map((route) => route.to));
@@ -354,9 +412,24 @@ export async function createMap(host: HTMLElement, map: MapData, onSelect: (node
   const layout = await layoutInWorker(map, seed);
   const app = await startApp(host);
   const view = buildView(host, map, layout, app);
+  view.canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    view.lost = true;
+    if (view.frame) cancelAnimationFrame(view.frame);
+    view.frame = 0;
+    view.canvas.dispatchEvent(new CustomEvent('m1-graphics-lost', { bubbles: true }));
+  });
+  view.canvas.addEventListener('webglcontextrestored', () => {
+    view.lost = false;
+    view.canvas.dispatchEvent(new CustomEvent('m1-graphics-restored', { bubbles: true }));
+    app.resize();
+    requestRender(view);
+  });
   const resize = new ResizeObserver(() => {
+    if (!host.clientWidth || !host.clientHeight || view.lost) return;
+    if (app.screen.width !== host.clientWidth || app.screen.height !== host.clientHeight) app.resize();
     view.base = fitCamera(host.clientWidth || 1, host.clientHeight || 1, view.bounds);
-    if (!view.touched) view.cam = view.base;
+    if (!view.touched) view.cam = fitted(view);
     apply(view);
     updateLabels(view);
   });

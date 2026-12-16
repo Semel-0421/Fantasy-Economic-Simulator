@@ -325,23 +325,13 @@ impl Fill<'_> {
             let value = units * source.price;
             let book = units * q.reward;
             let seller_group = owner_group(w, seller);
-            let basis = if buyer_group.is_some() && buyer_group == carrier_group && margin > wage {
-                // shortcut: the carrier's own cost is unknown on internal aggregate freight.
-                None
-            } else if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
-                fill.basis.and_then(|basis| {
-                    let carried = basis
-                        .group
-                        .filter(|&(id, _)| id == group)
-                        .map_or(basis.book, |(_, cost)| cost);
-                    Some(InventoryBasis {
-                        book,
-                        group: Some((group, carried.checked_add(book - value)?)),
-                    })
-                })
-            } else {
-                Some(InventoryBasis { book, group: None })
-            };
+            let basis = Self::freight_basis(
+                fill.basis,
+                book,
+                value,
+                buyer_group.is_some() && buyer_group == carrier_group && margin > wage,
+                buyer_group.filter(|&group| Some(group) == seller_group),
+            );
             let mut proceeds_buffer = self
                 .board
                 .send_flight_with_basis(r, units, source.node, arrives, basis)
@@ -380,6 +370,18 @@ impl Fill<'_> {
                     .note_player_sale_costs([(units, fill.sale_cost())]);
             }
         }
+        Self::pay_freight(w, source, qty, escrow, turn, (carrier, wage), balance);
+    }
+
+    fn pay_freight(
+        w: &mut crate::world::WorldState,
+        source: &Source,
+        qty: i64,
+        escrow: Account,
+        turn: i32,
+        (carrier, wage): (Account, i64),
+        mut balance: i64,
+    ) {
         for &(payee, per_unit) in &source.tolls {
             let amount = per_unit * qty;
             let paid = transfer_from_buffer(
@@ -411,6 +413,32 @@ impl Fill<'_> {
                 },
                 &mut balance,
             );
+        }
+    }
+
+    fn freight_basis(
+        basis: Option<InventoryBasis>,
+        book: i64,
+        value: i64,
+        internal_carrier: bool,
+        internal_seller: Option<i32>,
+    ) -> Option<InventoryBasis> {
+        if internal_carrier {
+            // shortcut: the carrier's own cost is unknown on internal aggregate freight.
+            None
+        } else if let Some(group) = internal_seller {
+            basis.and_then(|basis| {
+                let carried = basis
+                    .group
+                    .filter(|&(id, _)| id == group)
+                    .map_or(basis.book, |(_, cost)| cost);
+                Some(InventoryBasis {
+                    book,
+                    group: Some((group, carried.checked_add(book - value)?)),
+                })
+            })
+        } else {
+            Some(InventoryBasis { book, group: None })
         }
     }
 }

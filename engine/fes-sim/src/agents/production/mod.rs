@@ -160,9 +160,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
         std::mem::take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins);
     let mut household_cash = std::mem::take(&mut w.get_mut::<HouseholdCash>().cash);
     let mut bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
-    let household_account_node: Vec<_> = (0..household_cash.len() as i32)
-        .map(|node| w.household_account_node(node))
-        .collect();
+    let accounts = household_accounts(w, household_cash.len());
     let mut journal = std::mem::take(&mut w.journal);
     let mut left = std::mem::take(&mut w.get_mut::<DevelopmentState>().subsidy_left);
     let mut store = std::mem::take(w.get_mut::<InputStore>());
@@ -171,15 +169,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
     let nodes = ctx.services.get::<NodeTable>();
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
-    let db = &ctx.services.database;
-    let base_wages: Vec<_> = (0..facilities
-        .count()
-        .min(w.get::<IncomeTaxState>().facility_dividends.len()))
-        .map(|f| {
-            let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
-            db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
-        })
-        .collect();
+    let base_wages = base_wages(w, facilities, &ctx.services.database);
     ProductionJob {
         p,
         lines: &lines,
@@ -191,7 +181,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
         facility_level: &facilities.level,
         facility_efficiency: &facilities.efficiency,
         node_float: &w.get::<PurseState>().node_float,
-        household_account_node: &household_account_node,
+        household_account_node: &accounts,
         subsidy_rate: &w.get::<DevelopmentState>().subsidy_rate,
         node_detail: &ctx.services.get::<LodState>().detail,
         modifier_mul: &ctx.services.get::<MarketFlows>().multipliers,
@@ -217,17 +207,13 @@ fn run_production(ctx: &mut SimContext) -> Week {
         group_cash: &mut group_cash,
         journal: &mut journal,
     }
-    .execute_observed(|f, event| {
-        let node = facilities.node[f];
-        production.record_facility(
-            nodes,
-            rates,
-            node,
-            household_account_node[node as usize],
-            facilities.def_index[f],
-            event,
-        );
-    });
+    .execute_observed(observe_output(
+        &mut production,
+        nodes,
+        rates,
+        facilities,
+        &accounts,
+    ));
     w.production_evidence.current = production;
     *w.get_mut::<MarketStore>() = markets;
     w.get_mut::<DemandForecast>().produced = produced;
@@ -242,6 +228,47 @@ fn run_production(ctx: &mut SimContext) -> Week {
     *w.get_mut::<InputStore>() = store;
     w.journal = journal;
     week
+}
+
+fn base_wages(
+    w: &WorldState,
+    facilities: &FacilityTable,
+    db: &fes_data::database::GameDatabase,
+) -> Vec<i64> {
+    (0..facilities
+        .count()
+        .min(w.get::<IncomeTaxState>().facility_dividends.len()))
+        .map(|f| {
+            let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
+            db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
+        })
+        .collect()
+}
+
+fn observe_output<'a>(
+    production: &'a mut crate::stats::production_accounts::ProductionPeriod,
+    nodes: &'a NodeTable,
+    rates: &'a [fes_core::Fx],
+    facilities: &'a FacilityTable,
+    household_account_node: &'a [i32],
+) -> impl FnMut(usize, crate::stats::production_accounts::Observation) + 'a {
+    move |f, event| {
+        let node = facilities.node[f];
+        production.record_facility(
+            nodes,
+            rates,
+            node,
+            household_account_node[node as usize],
+            facilities.def_index[f],
+            event,
+        );
+    }
+}
+
+fn household_accounts(w: &WorldState, count: usize) -> Vec<i32> {
+    (0..count as i32)
+        .map(|node| w.household_account_node(node))
+        .collect()
 }
 
 /// Per node, raw Fx: the share of wages that leaves a village for its nation's towns.

@@ -149,24 +149,9 @@ pub(crate) fn group_inventory(
             if guild_hall_of(holder).is_some() {
                 continue;
             }
-            let party = if holder >= merchant_holder(0) {
-                let a = (holder - merchant_holder(0)) as usize;
-                merchants
-                    .and_then(|table| table.group.get(a).zip(table.home.get(a)))
-                    .map(|(&g, &n)| (g, n))
-            } else if holder >= warehouse_holder(0) {
-                let f = (holder - warehouse_holder(0)) as usize;
-                facilities
-                    .and_then(|table| {
-                        table.group.get(f).zip(table.node.get(f)).filter(|_| {
-                            table.owner[f] != OWNER_PLAYER && table.warehouse_claim_until[f] < 0
-                        })
-                    })
-                    .map(|(&g, &n)| (g, n))
-            } else {
-                None
-            };
-            if let Some((group, node)) = party.filter(|&(group, _)| group >= 0) {
+            if let Some((group, node)) =
+                cargo_party(holder, merchants, facilities).filter(|&(group, _)| group >= 0)
+            {
                 totals
                     .entry((
                         group,
@@ -183,27 +168,54 @@ pub(crate) fn group_inventory(
             if group < 0 {
                 continue;
             }
-            for slot in inputs.slots(facility) {
-                for lot in inputs.lots(facility, slot.good) {
-                    totals
-                        .entry((group, nodes.continent[node as usize]))
-                        .or_default()
-                        .add(group, lot.units, lot.basis);
-                }
+            for lot in inputs
+                .slots(facility)
+                .iter()
+                .flat_map(|slot| inputs.lots(facility, slot.good))
+            {
+                totals
+                    .entry((group, nodes.continent[node as usize]))
+                    .or_default()
+                    .add(group, lot.units, lot.basis);
             }
         }
     }
     if let Some(board) = world.try_get::<RequestBoard>() {
         for flight in board.flights() {
-            if let Poster::Facility(facility) = flight.poster {
-                if let Some(group) = owner_group(world, Account::Facility(facility)) {
-                    totals
-                        .entry((group, nodes.continent[flight.node as usize]))
-                        .or_default()
-                        .add(group, flight.qty, flight.basis);
-                }
+            let Poster::Facility(facility) = flight.poster else {
+                continue;
+            };
+            if let Some(group) = owner_group(world, Account::Facility(facility)) {
+                totals
+                    .entry((group, nodes.continent[flight.node as usize]))
+                    .or_default()
+                    .add(group, flight.qty, flight.basis);
             }
         }
     }
     totals
+}
+
+fn cargo_party(
+    holder: i32,
+    merchants: Option<&AgentTable>,
+    facilities: Option<&FacilityTable>,
+) -> Option<(i32, i32)> {
+    if holder >= merchant_holder(0) {
+        let a = (holder - merchant_holder(0)) as usize;
+        merchants
+            .and_then(|table| table.group.get(a).zip(table.home.get(a)))
+            .map(|(&g, &n)| (g, n))
+    } else if holder >= warehouse_holder(0) {
+        let f = (holder - warehouse_holder(0)) as usize;
+        facilities
+            .and_then(|table| {
+                table.group.get(f).zip(table.node.get(f)).filter(|_| {
+                    table.owner[f] != OWNER_PLAYER && table.warehouse_claim_until[f] < 0
+                })
+            })
+            .map(|(&g, &n)| (g, n))
+    } else {
+        None
+    }
 }

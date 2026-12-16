@@ -200,7 +200,7 @@ const savesWritten = (page: Page): Promise<number> =>
   page.evaluate(
     () =>
       new Promise<number>((resolve) => {
-        const req = indexedDB.open('fes-saves');
+        const req = indexedDB.open('fes-saves-m1');
         req.onsuccess = () => {
           const db = req.result;
           const names = [...db.objectStoreNames];

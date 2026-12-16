@@ -300,3 +300,28 @@ export type Views = { [K in ViewName]: Infer<(typeof viewSchemas)[K]> };
 
 /** `{result: "Ok"}` or `{result: "Error", message}` as the wasm `preview` returns it. */
 export type CommandResult = { result: 'Ok' } | { result: 'Error'; message: string };
+
+// The M1 binary boundary keeps 64-bit values exact, independently of legacy JSON schemas.
+export interface M1Batch {
+  session: number;
+  request: number;
+  stateTurn: number;
+  revision: number;
+  base: number | null;
+  seed: bigint;
+  map: [node: number, x: number, y: number][];
+  table: [row: number, amount: bigint, currency: string][];
+}
+
+export interface PurchaseOrder {
+  session: number;
+  actor: number;
+  turn: number;
+  revision: number;
+  site: number;
+  command: PlayerCommand;
+  funding: { currency: number; allow_deposit: boolean; max_debit: string };
+  reference: string;
+}
+
+export type PurchaseQuote = Omit<PurchaseOrder, 'reference'> & { position: CommandPreview };

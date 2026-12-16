@@ -30,6 +30,19 @@ pub struct LotFill {
 }
 
 impl LotFill {
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let (tag, id) = owner_key(self.owner).expect("a real goods owner");
+        w.write_u64(self.sequence).unwrap();
+        w.write_u8(tag).unwrap();
+        w.write_i32(id).unwrap();
+        w.write_i32(self.units).unwrap();
+        w.write_i32(self.intake_price).unwrap();
+        InventoryBasis::write(self.basis, w);
+        if self.basis.is_some() {
+            w.write_i32(self.basis_currency.unwrap_or(-1)).unwrap();
+        }
+    }
+
     pub(crate) fn sale_cost(self) -> Option<(i32, i64)> {
         self.basis_currency
             .zip(self.basis)
@@ -618,16 +631,7 @@ impl LotBook {
             w.write_u32(cell as u32).unwrap();
             w.write_u32(lots.entries.len() as u32).unwrap();
             for lot in &lots.entries {
-                let (tag, id) = owner_key(lot.owner).expect("a real goods owner");
-                w.write_u64(lot.sequence).unwrap();
-                w.write_u8(tag).unwrap();
-                w.write_i32(id).unwrap();
-                w.write_i32(lot.units).unwrap();
-                w.write_i32(lot.intake_price).unwrap();
-                InventoryBasis::write(lot.basis, w);
-                if lot.basis.is_some() {
-                    w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
-                }
+                lot.write(w);
             }
         }
     }

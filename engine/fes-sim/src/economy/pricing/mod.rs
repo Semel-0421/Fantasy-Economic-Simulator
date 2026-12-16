@@ -91,55 +91,7 @@ impl System for PricingSystem {
             &mut self.curve,
         );
 
-        let nodes = ctx.services.get::<NodeTable>();
-        for loss in cash.spoilage.drain(..) {
-            let node = loss.market as i32;
-            let good = markets.cell_good[loss.cell];
-            let currency = nodes.continent[loss.market];
-            let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency as usize];
-            let mut observation = Spoilage {
-                market: loss.market,
-                cell: loss.cell,
-                quantity: 0,
-                consigned: 0,
-                remaining_consigned: loss.remaining_consigned,
-            };
-            let mut facilities = 0;
-            for lot in loss.lots {
-                let units = i64::from(lot.units);
-                match lot.owner {
-                    Account::Facility(_) => facilities += units,
-                    Account::Households(_) => observation.consigned += units,
-                    _ => (),
-                }
-                observation.quantity += units;
-                let group = owner_group(&ctx.world, lot.owner);
-                ctx.world.loss_evidence.carrying.record(
-                    CarryingLossKey {
-                        node,
-                        good,
-                        owner: lot.owner,
-                        group,
-                        currency: lot.basis_currency.unwrap_or(currency),
-                        cause: CarryingLossCause::MarketSpoilage,
-                    },
-                    units,
-                    lot.basis,
-                );
-            }
-            observation.quantity -= facilities;
-            ctx.world
-                .loss_evidence
-                .record_spoilage(observation, &markets, rate);
-            ctx.world.loss_evidence.record(
-                node,
-                good,
-                LossClass::ProducerSpoilage,
-                facilities,
-                markets.price[loss.cell],
-                rate,
-            );
-        }
+        record_spoilage(ctx, &markets, &mut cash);
         let households = ctx.world.get_mut::<HouseholdState>();
         households.necessity_wanted = wanted;
         households.necessity_met = met;
@@ -148,6 +100,58 @@ impl System for PricingSystem {
         // Titled inventory and its reserved consideration become final in the same system.
         crate::agents::purses_systems::settle_spending(ctx);
         Ok(())
+    }
+}
+
+fn record_spoilage(ctx: &mut SimContext, markets: &MarketStore, cash: &mut HouseholdCash) {
+    let nodes = ctx.services.get::<NodeTable>();
+    for loss in cash.spoilage.drain(..) {
+        let node = loss.market as i32;
+        let good = markets.cell_good[loss.cell];
+        let currency = nodes.continent[loss.market];
+        let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency as usize];
+        let mut observation = Spoilage {
+            market: loss.market,
+            cell: loss.cell,
+            quantity: 0,
+            consigned: 0,
+            remaining_consigned: loss.remaining_consigned,
+        };
+        let mut facilities = 0;
+        for lot in loss.lots {
+            let units = i64::from(lot.units);
+            match lot.owner {
+                Account::Facility(_) => facilities += units,
+                Account::Households(_) => observation.consigned += units,
+                _ => (),
+            }
+            observation.quantity += units;
+            let group = owner_group(&ctx.world, lot.owner);
+            ctx.world.loss_evidence.carrying.record(
+                CarryingLossKey {
+                    node,
+                    good,
+                    owner: lot.owner,
+                    group,
+                    currency: lot.basis_currency.unwrap_or(currency),
+                    cause: CarryingLossCause::MarketSpoilage,
+                },
+                units,
+                lot.basis,
+            );
+        }
+        observation.quantity -= facilities;
+        ctx.world
+            .loss_evidence
+            .record_spoilage(observation, markets, rate);
+        ctx.world.loss_evidence.record(
+            node,
+            good,
+            LossClass::ProducerSpoilage,
+            facilities,
+            markets.price[loss.cell],
+            rate,
+        );
     }
 }
 

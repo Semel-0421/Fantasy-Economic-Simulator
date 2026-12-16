@@ -55,16 +55,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
         return;
     }
     crate::stats::statement_history::force_discovery(&mut ctx.world, &mut ctx.events, group);
-    let w = &mut ctx.world;
-    crate::economy::MarketStore::close_market_fee_account(w, Account::Merchant(merchant));
-    let agents = w.get_mut::<AgentTable>();
-    let lost = agents.load_cost[a];
-    agents.load_cost[a] = 0;
-    agents.hedge_floor[a] = 0;
-    agents.node[a] = agents.home[a];
-    agents.destination[a] = -1;
-    agents.arrival_turn[a] = -1;
-    ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
+    reset_merchant_trip(ctx, a, merchant);
     let nodes = ctx.services.get::<NodeTable>();
     let owner = Account::Group(group);
     let operator = Account::Merchant(merchant);
@@ -111,6 +102,19 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
         merchant: a as i32,
         turn,
     });
+}
+
+fn reset_merchant_trip(ctx: &mut SimContext, a: usize, merchant: i32) {
+    let w = &mut ctx.world;
+    crate::economy::MarketStore::close_market_fee_account(w, Account::Merchant(merchant));
+    let agents = w.get_mut::<AgentTable>();
+    let lost = agents.load_cost[a];
+    agents.load_cost[a] = 0;
+    agents.hedge_floor[a] = 0;
+    agents.node[a] = agents.home[a];
+    agents.destination[a] = -1;
+    agents.arrival_turn[a] = -1;
+    ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
 }
 
 fn has_unsettled_business(ctx: &SimContext, merchant: i32) -> bool {

@@ -518,22 +518,7 @@ impl Bank<'_> {
                 Account::InternationalReserve(here)
             };
             let first = self.world.journal.records().len();
-            let sold = self
-                .world
-                .get_mut::<CargoTable>()
-                .take_with_basis(holder, good, bid.units);
-            assert!(self
-                .world
-                .get_mut::<MarketStore>()
-                .consign_owned_with_basis(
-                    cell,
-                    bid.buyer,
-                    bid.units,
-                    crate::economy::markets::InventoryBasis {
-                        book: gross,
-                        group: None,
-                    }
-                ));
+            let sold = self.consign_seized_cargo(holder, good, cell, &bid, gross);
             let sale = GoodsRecord {
                 seller: Account::Player(here),
                 buyer: bid.buyer,
@@ -549,15 +534,7 @@ impl Bank<'_> {
                 None,
             );
             record_goods(self.world, sale);
-            self.world
-                .journal
-                .note_player_sale_costs(sold.into_iter().map(|lot| {
-                    let basis = lot
-                        .basis_currency
-                        .zip(lot.basis)
-                        .map(|(currency, basis)| (currency, basis.book));
-                    (i64::from(lot.units), basis)
-                }));
+            self.note_seized_costs(sold);
             if here != continent {
                 let received = transfer(
                     self.world,
@@ -581,5 +558,44 @@ impl Bank<'_> {
             total += recovered;
         }
         total
+    }
+
+    fn note_seized_costs(&mut self, sold: Vec<super::cargo::CargoLot>) {
+        self.world
+            .journal
+            .note_player_sale_costs(sold.into_iter().map(|lot| {
+                let basis = lot
+                    .basis_currency
+                    .zip(lot.basis)
+                    .map(|(currency, basis)| (currency, basis.book));
+                (i64::from(lot.units), basis)
+            }));
+    }
+
+    fn consign_seized_cargo(
+        &mut self,
+        holder: i32,
+        good: i32,
+        cell: usize,
+        bid: &DealerBid,
+        gross: i64,
+    ) -> Vec<super::cargo::CargoLot> {
+        let sold = self
+            .world
+            .get_mut::<CargoTable>()
+            .take_with_basis(holder, good, bid.units);
+        assert!(self
+            .world
+            .get_mut::<MarketStore>()
+            .consign_owned_with_basis(
+                cell,
+                bid.buyer,
+                bid.units,
+                crate::economy::markets::InventoryBasis {
+                    book: gross,
+                    group: None,
+                }
+            ));
+        sold
     }
 }

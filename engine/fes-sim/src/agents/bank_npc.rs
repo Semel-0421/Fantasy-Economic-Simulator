@@ -234,61 +234,71 @@ impl Bank<'_> {
                 &[(Account::BankReserve(nation), payment, TransferKind::Seizure)],
                 None,
             );
-            let market = self.world.get::<MarketStore>();
-            let destination = market.market_for_cell(cell);
-            let market_count = market.market_count();
-            let internal_group = seller_group.filter(|&group| bid.buyer == Account::Group(group));
-            for lot in lots {
-                let qty = i64::from(lot.units);
-                let book = qty * bid.price;
-                let basis = if let Some(group) = internal_group {
-                    lot.basis.map(|prior| InventoryBasis {
-                        book,
-                        group: Some((
-                            group,
-                            prior
-                                .group
-                                .filter(|&(id, _)| id == group)
-                                .map_or(prior.book, |(_, cost)| cost),
-                        )),
-                    })
-                } else {
-                    Some(InventoryBasis { book, group: None })
-                };
-                let market = self.world.get_mut::<MarketStore>();
-                assert!(match basis {
-                    Some(basis) =>
-                        market.consign_owned_with_basis(cell, bid.buyer, lot.units, basis),
-                    None => market.consign_owned(cell, bid.buyer, lot.units),
-                });
-                if let Some(source) = lot.freight_source().filter(|&source| {
-                    source == crate::stats::freight::UNKNOWN_SOURCE
-                        || (source as usize) < market_count
-                }) {
-                    self.world
-                        .merchant_freight
-                        .record(self.turn, source, destination, good, qty);
-                }
-                if let Some(group) = seller_group.filter(|_| internal_group.is_none()) {
-                    self.world
-                        .journal
-                        .note_external_inventory(group, continent, lot.basis);
-                }
-                record_goods(
-                    self.world,
-                    GoodsRecord {
-                        qty,
-                        value: book,
-                        ..sale
-                    },
-                );
-            }
+            self.consign_merchant_lots(lots, cell, bid.price, sale, seller_group, continent);
             let agents = self.world.get_mut::<AgentTable>();
             agents.load_cost[a] -=
                 (i128::from(agents.load_cost[a]) * i128::from(units) / i128::from(carried)) as i64;
             carried -= units;
         }
         self.record_merchant_foreclosure(l, a, nation, opening, balance);
+    }
+
+    fn consign_merchant_lots(
+        &mut self,
+        lots: Vec<super::cargo::CargoLot>,
+        cell: usize,
+        price: i64,
+        sale: GoodsRecord,
+        seller_group: Option<i32>,
+        continent: i32,
+    ) {
+        let market = self.world.get::<MarketStore>();
+        let destination = market.market_for_cell(cell);
+        let market_count = market.market_count();
+        let internal_group = seller_group.filter(|&group| sale.buyer == Account::Group(group));
+        for lot in lots {
+            let qty = i64::from(lot.units);
+            let book = qty * price;
+            let basis = if let Some(group) = internal_group {
+                lot.basis.map(|prior| InventoryBasis {
+                    book,
+                    group: Some((
+                        group,
+                        prior
+                            .group
+                            .filter(|&(id, _)| id == group)
+                            .map_or(prior.book, |(_, cost)| cost),
+                    )),
+                })
+            } else {
+                Some(InventoryBasis { book, group: None })
+            };
+            let market = self.world.get_mut::<MarketStore>();
+            assert!(match basis {
+                Some(basis) => market.consign_owned_with_basis(cell, sale.buyer, lot.units, basis),
+                None => market.consign_owned(cell, sale.buyer, lot.units),
+            });
+            if let Some(source) = lot.freight_source().filter(|&source| {
+                source == crate::stats::freight::UNKNOWN_SOURCE || (source as usize) < market_count
+            }) {
+                self.world
+                    .merchant_freight
+                    .record(self.turn, source, destination, sale.good, qty);
+            }
+            if let Some(group) = seller_group.filter(|_| internal_group.is_none()) {
+                self.world
+                    .journal
+                    .note_external_inventory(group, continent, lot.basis);
+            }
+            record_goods(
+                self.world,
+                GoodsRecord {
+                    qty,
+                    value: book,
+                    ..sale
+                },
+            );
+        }
     }
 
     fn record_merchant_foreclosure(

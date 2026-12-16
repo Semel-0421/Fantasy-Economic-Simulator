@@ -111,14 +111,7 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
             .quantity_of(PLAYER_CART, good),
         1
     );
-    let markets = sim.world().get::<MarketStore>();
-    assert_eq!(
-        (
-            markets.owned_by(cell, dealer),
-            markets.owned_by(cell, rival)
-        ),
-        (1, 4)
-    );
+    assert_resale_title(&sim, cell, dealer, rival);
     assert_conserved(&sim, "one unit of profitable, funded resale");
 }
 
@@ -208,16 +201,7 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     use fes_core::{Fx, WorldLevel};
     use fes_sim::commands::trade::BuyGoods;
     use fes_sim::economy::CurrencyState;
-    use fes_sim::scenario::{Opening, ScenarioRules};
-    use fes_sim::SimulationBuilder;
-
-    let mut rules = ScenarioRules::scenario();
-    rules.opening = Opening::Waiting;
-    let mut sim = SimulationBuilder::from_data(&common::sample_config(&[]), 42)
-        .unwrap()
-        .scenario_rules(rules)
-        .build()
-        .unwrap();
+    let mut sim = opening_market();
     let ctx = sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
     let origin = nodes.try_find("aur_n1_r1_c1_v1").unwrap().0;
@@ -292,4 +276,28 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     assert_eq!(coins[foreign as usize] - before[foreign as usize], 70);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, buyer), 5);
     assert_conserved(&sim, "better funded bid abroad");
+}
+
+fn assert_resale_title(sim: &Simulation, cell: usize, dealer: Account, rival: Account) {
+    let markets = sim.world().get::<MarketStore>();
+    assert_eq!(
+        (
+            markets.owned_by(cell, dealer),
+            markets.owned_by(cell, rival)
+        ),
+        (1, 4)
+    );
+}
+
+fn opening_market() -> Simulation {
+    use fes_sim::scenario::{Opening, ScenarioRules};
+    use fes_sim::SimulationBuilder;
+
+    let mut rules = ScenarioRules::scenario();
+    rules.opening = Opening::Waiting;
+    SimulationBuilder::from_data(&common::sample_config(&[]), 42)
+        .unwrap()
+        .scenario_rules(rules)
+        .build()
+        .unwrap()
 }

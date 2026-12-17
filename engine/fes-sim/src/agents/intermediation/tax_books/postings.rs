@@ -4,6 +4,7 @@ use super::{account_currency, has_company_tax, rate_raw};
 use crate::agents::intermediation::tax::{TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey};
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
+use crate::parallel::ForkJoin;
 use crate::probe::{Counter, Probe};
 use crate::stats::{Account, TransferKind, WeekStart};
 use crate::world::{NodeTable, WorldState};
@@ -81,12 +82,21 @@ pub(crate) fn append_capitalized(world: &mut WorldState, journal: crate::stats::
 /// accrual, and before arrears collected for earlier weeks are posted: an arrear is deducted
 /// when it accrues, never again when it is paid.
 pub fn accrue_week(world: &mut WorldState, nodes: &NodeTable) {
+    accrue_week_on(world, nodes, ForkJoin::new(1));
+}
+
+/// `accrue_week`, reading this week's cash postings and goods sales on the threads of `fork`.
+/// The rows are cut into contiguous parts whose entries are joined in row order, so the
+/// entries are the one-thread entries for any worker count.
+pub(crate) fn accrue_week_on(world: &mut WorldState, nodes: &NodeTable, fork: ForkJoin) {
     if !has_company_tax(world) {
         return;
     }
     let turn = world.get::<SimClock>().turn;
     let start = world.journal.week_start(turn);
-    let entries = Week::new(world, nodes, turn, start, true).entries();
+    let mut week = Week::new(world, nodes, turn, start, true);
+    week.fork = fork;
+    let entries = week.entries();
     #[cfg(feature = "testing")]
     assert!(
         entries == Week::new(world, nodes, turn, start, false).entries(),
@@ -166,6 +176,8 @@ struct Week<'a> {
     start: WeekStart,
     taxpayers: Taxpayers<'a>,
     out: Vec<Entry>,
+    /// Threads for the cash and goods rows; the plain reader always uses one.
+    fork: ForkJoin,
 }
 
 impl<'a> Week<'a> {
@@ -188,6 +200,7 @@ impl<'a> Week<'a> {
             start,
             taxpayers,
             out: Vec::new(),
+            fork: ForkJoin::new(1),
         }
     }
 
@@ -300,8 +313,53 @@ impl<'a> Week<'a> {
                 this_week(rows.rows(journal.records()), |record| record.turn == turn)
             });
         }
+        let end = journal.records().len();
+        let first = rows
+            .rows(journal.records())
+            .next()
+            .map_or(end, |(at, _)| at);
+        self.read_rows(first..end, Week::cash_rows);
+    }
+
+    /// Reads `rows` with `read`, on several threads when the rows are many. Each part has its
+    /// own memo of taxpayers, which only caches answers about the unchanged world.
+    fn read_rows(&mut self, rows: Range<usize>, read: fn(&mut Self, Range<usize>)) {
+        let parts = rows.len() / PARALLEL_ROWS;
+        let workers = self.fork.workers_for(parts);
+        let probe = self.world.probe();
+        if !self.taxpayers.is_memoised() || workers <= 1 {
+            probe.count(Counter::TaxWeekReadSerial, 1);
+            read(self, rows);
+            return;
+        }
+        probe.count(Counter::TaxWeekReadParallel, 1);
+        let step = rows.len().div_ceil(workers);
+        let parts: Vec<Range<usize>> = rows
+            .clone()
+            .step_by(step)
+            .map(|at| at..(at + step).min(rows.end))
+            .collect();
+        let (world, nodes, turn, start) = (self.world, self.nodes, self.turn, self.start);
+        let mut scratch = vec![(); workers];
+        let read_part = |_: &mut (), _, part: &Range<usize>| {
+            let mut reader = Week::new(world, nodes, turn, start, true);
+            read(&mut reader, part.clone());
+            reader.out
+        };
+        let read = self.fork.map(probe, &parts, 1, &mut scratch, read_part);
+        for entries in read {
+            self.out.extend(entries);
+        }
+    }
+
+    /// The cash postings at `rows`, which hold every row of this week from their start on.
+    fn cash_rows(&mut self, rows: Range<usize>) {
+        let (world, turn) = (self.world, self.turn);
+        let marks = &world.get::<ContractTable>().company_tax.capitalized;
+        let journal = &world.journal;
         let memoised = self.taxpayers.is_memoised();
-        let first = rows.rows(journal.records()).next().map_or(0, |(at, _)| at);
+        let first = rows.start;
+        let records = &journal.records()[rows.clone()];
         let mut marked = Ascending(marks.indices.range(first..).map(|&at| (at, ())).peekable());
         let links = journal.carriage_links();
         let mut linked = Ascending(
@@ -310,7 +368,7 @@ impl<'a> Week<'a> {
                 .map(|(&at, tags)| (at, tags))
                 .peekable(),
         );
-        for (index, record) in rows.rows(journal.records()) {
+        for (index, record) in rows.zip(records) {
             let capitalized = match memoised {
                 true => marked.at(index).is_some(),
                 false => marks.indices.contains(&index),
@@ -385,21 +443,8 @@ impl<'a> Week<'a> {
             });
             probe.count(Counter::TaxWeekExternalNotes, notes.len() as u64);
         }
-        for (index, sale) in rows.rows(goods) {
-            if sale.turn == turn && sale.value > 0 && !self.same_taxpayer(sale.seller, sale.buyer) {
-                let currency = world
-                    .journal
-                    .goods_currency(index)
-                    .or_else(|| account_currency(world, self.nodes, sale.seller));
-                self.push_in_currency(
-                    sale.seller,
-                    TaxEntryKind::GoodsRevenue,
-                    sale.value,
-                    &[],
-                    currency,
-                );
-            }
-        }
+        let first = rows.rows(goods).next().map_or(goods.len(), |(at, _)| at);
+        self.read_rows(first..goods.len(), Week::goods_rows);
         for note in notes {
             let sold = goods.get(note.goods_index).filter(|sale| {
                 sale.turn == turn
@@ -425,6 +470,32 @@ impl<'a> Week<'a> {
         }
     }
 }
+
+impl Week<'_> {
+    /// Goods revenue of the sales at `rows`.
+    fn goods_rows(&mut self, rows: Range<usize>) {
+        let (world, turn) = (self.world, self.turn);
+        let goods = &world.journal.goods()[rows.clone()];
+        for (index, sale) in rows.zip(goods) {
+            if sale.turn == turn && sale.value > 0 && !self.same_taxpayer(sale.seller, sale.buyer) {
+                let currency = world
+                    .journal
+                    .goods_currency(index)
+                    .or_else(|| account_currency(world, self.nodes, sale.seller));
+                self.push_in_currency(
+                    sale.seller,
+                    TaxEntryKind::GoodsRevenue,
+                    sale.value,
+                    &[],
+                    currency,
+                );
+            }
+        }
+    }
+}
+
+/// Below this many rows per worker a lane is read on the calling thread.
+const PARALLEL_ROWS: usize = 8192;
 
 /// Probe only: how many journal rows belong to the booked week.
 fn this_week<'a, T: 'a>(

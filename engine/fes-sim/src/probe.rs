@@ -280,6 +280,13 @@ counters! {
     ExitInventoryShelfFull => "closing.exit_inventory.shelf_full_scans",
     CustodyRanksRun => "custody.settle_estate.debt_ranks_run",
     CustodyRanksSkipped => "custody.settle_estate.debt_ranks_skipped",
+    StatsFoldSerial => "quarter_close.fold_serial",
+    StatsFoldParallel => "quarter_close.fold_parallel",
+    StatsFoldParts => "quarter_close.fold_parts",
+    TaxWeekReadSerial => "company_tax_week.read_serial",
+    TaxWeekReadParallel => "company_tax_week.read_parallel",
+    SaleCurrencySerial => "refresh_sale_currencies.serial",
+    SaleCurrencyParallel => "refresh_sale_currencies.parallel",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

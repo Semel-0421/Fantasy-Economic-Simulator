@@ -1,13 +1,17 @@
 use super::{CellLots, LotFill, MarketStore};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
-use crate::probe::Counter;
+use crate::parallel::ForkJoin;
+use crate::probe::{Counter, Probe};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, WorldState};
 use shelf_owners::ShelfOwners;
 use std::collections::BTreeSet;
 
 mod shelf_owners;
+
+/// Below this many lots per worker the sale currencies are refreshed on the calling thread.
+const PARALLEL_LOTS: usize = 32_768;
 
 /// `lot_owner_currency` with the owner tables looked up once.
 struct OwnerCurrencies<'a> {
@@ -80,7 +84,8 @@ impl MarketStore {
         let probe = ctx.world.probe();
         probe.count(Counter::SaleCurrencyRefresh, 1);
         let owners = OwnerCurrencies::new(&ctx.world, nodes);
-        let (foreign, visited) = markets.foreign_sales_by_cell(nodes, &owners);
+        let fork = ctx.services.fork_join;
+        let (foreign, visited) = markets.foreign_sales_on(nodes, &owners, fork, probe);
         probe.count(Counter::SaleCurrencyLots, visited);
         #[cfg(feature = "testing")]
         assert!(
@@ -106,6 +111,50 @@ impl MarketStore {
             });
         }
         (foreign, visited)
+    }
+
+    /// `foreign_sales_by_cell`, with the cells read on the threads of `fork`. Each cell's pairs
+    /// depend on that cell alone and the result is a set, so any worker count gives the same.
+    fn foreign_sales_on(
+        &self,
+        nodes: &NodeTable,
+        owners: &OwnerCurrencies,
+        fork: ForkJoin,
+        probe: &Probe,
+    ) -> (BTreeSet<(usize, Account)>, u64) {
+        let lots: usize = self
+            .lots
+            .cells
+            .values()
+            .map(|lots| lots.entries.len())
+            .sum();
+        let workers = fork.workers_for(lots / PARALLEL_LOTS);
+        if workers <= 1 {
+            probe.count(Counter::SaleCurrencySerial, 1);
+            return self.foreign_sales_by_cell(nodes, owners);
+        }
+        probe.count(Counter::SaleCurrencyParallel, 1);
+        let cells: Vec<(usize, &CellLots)> = self
+            .lots
+            .cells
+            .iter()
+            .map(|(&cell, lots)| (cell, lots))
+            .collect();
+        // Several runs of cells per worker even out cells of very different sizes.
+        let chunk = cells.len().div_ceil(workers * 4);
+        let mut scratch = vec![(); workers];
+        let found = fork.map(probe, &cells, chunk, &mut scratch, |_, _, &(cell, lots)| {
+            let mut pairs = Vec::new();
+            self.foreign_in_cell(nodes, owners, cell, lots, |pair| pairs.push(pair));
+            pairs
+        });
+        let foreign: BTreeSet<_> = found.into_iter().flatten().collect();
+        #[cfg(feature = "testing")]
+        assert!(
+            self.foreign_sales_by_cell(nodes, owners) == (foreign.clone(), lots as u64),
+            "the sale currency refresh on {workers} workers must match the one-thread refresh"
+        );
+        (foreign, lots as u64)
     }
 
     fn foreign_in_cell(

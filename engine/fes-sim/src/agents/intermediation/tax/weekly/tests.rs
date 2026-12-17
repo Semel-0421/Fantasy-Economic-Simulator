@@ -292,6 +292,7 @@ fn settle_with_fee(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
             budget: &mut budget,
             fee_rate,
         },
+        crate::parallel::ForkJoin::new(1),
     )
     .unwrap();
     budget.put_back(world);

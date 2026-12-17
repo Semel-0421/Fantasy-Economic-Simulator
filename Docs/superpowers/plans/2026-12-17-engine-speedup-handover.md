@@ -91,3 +91,35 @@ Basis: the Windows PC before/after check (`origin/claude/windows-speed-check`, `
 **PC measurement**: once, when the optimisation is being wrapped up (parallel gains show more on the PC's 8 cores than on the cloud's 4, so it is the final check). Otherwise judge from cloud numbers; never mix the two environments' numbers, compare ratios only. The 52-week PC timing at the latest commit is section 20 of the integrated plan (base 258.14 s, default 51.44 s = 5.02x, 1 worker 112.82 s; the cloud gave 3.77x for the same commit).
 
 **No double pushes**: two sessions never push to the same branch at once. Before pushing, `git fetch` and confirm the remote tip is the one you started from.
+
+## 10. Batch for cloud verification: nine lanes plus review fixes (2026-12-18)
+
+Built locally by Claude subagents on the owner's instruction ("skip all tests, do all the optimisation, go straight to the final test"). Only light checks ran locally: `cargo fmt --check`, `cargo check -p fes-sim --all-targets --all-features`, plain `cargo check -p fes-sim`, file length. **No test, simulation, golden check or measurement has run on this batch.** wasm is not checked (the frontend side is removing it).
+
+Lanes (merged with `--no-ff` on top of `432a4a8`; estimates are lane authors' guesses, cloud 4 workers):
+
+| Lane | Commit | Change | Estimate |
+|---|---|---|---|
+| closing | `3891c4a` | accrual retirement deferred to one pass in `settle_continuing_companies`; payroll rows from employment records; exit inventory reads only the company's shelf cells; custody estate skips empty debt ranks | 2.0-2.4 s |
+| remotesale | `d9ca7bc` | remote sale surveyed in parallel windows, applied in lot order, discard and refork after each chosen sale | 2.0-2.5 s |
+| pricing | `076e3b4` | owner currency table, parallel exchange setup and shelf offers, offer kept after own withdrawal, parallel wish survey | 1.2-1.8 s |
+| merchants | `5f1b77e` | cell-indexed bids, node values and route permission remembered per search, parallel household needs, queues with no due order skipped | 1.5-2.8 s |
+| finish | `bd1c4d2` | parallel quarter fold and weekly company tax read, one ledger walk at quarter end, parallel sale-currency refresh | 1.3-1.7 s |
+| reqcredit | `38730c8` | lines cache shared by production and requests (and across turns), parallel town scan, finance candidates and working-cash survey, request economics memo, early stop in production reach | 1.5-2.5 s |
+| hiring | `a9f4565` | rows with no room toward any destination screened out before trip sampling | 1.3-1.6 s |
+| contracts | `0a15588` | outside freight quotes priced once per signing run, party index | 1.1-1.3 s |
+| banksdef | `9563e51` | defense purchase reads each cell's units once; new sub-timers for banks and defense | 0.1-0.25 s |
+
+Review (Antigravity CLI and a ponytail review) found no result-changing bug in release builds. Fixes merged after it: `ffb3798` (remote sale: testing builds staged a lot twice on the staged path, which would have made the shadow run diverge; new test `sale_pass_tests.rs` over 1/2/4 workers and small windows, not yet run), `0ca4d35` (lines cache key covers every `lines_of` input, `RoadDistances` generation; test-only immediate retirement path removed; deferred retirements also run when `apply_exits` fails), `e5195da` (shared `ForkJoin::map_ranges`/`flat_map_ranges`/`map_ranges_with` in `parallel.rs`, one household wish body, one owner-currency rule, guard in `transfer_facility_title`).
+
+**What the cloud session should do**
+1. Run section 4 in full on the branch tip (no wasm check). Expect "identical N turns" (seed 1 and 2: 73, S1: 54) at every worker count, shadow build with 3 workers, golden check with `--steps` exit 0, faults 21 passed, and `cargo test` including the new `sale_pass_tests` (if it fails only on `choices > 0`, the test world sells nothing at turn 13: move it to a later turn, do not weaken the equality checks).
+2. Assumptions the shadow run must confirm, and where to look if it fails:
+   - closing: nothing reads `company_tax.accruals()` by position between `apply_exits` and `settle_continuing_companies` (`agents/intermediation/tax/retiring.rs`).
+   - remotesale: staging then unstaging a lot whose holder carries none of its good leaves `CargoTable` unchanged (`remote_sale/sale_pass.rs`, `unstocked`).
+   - reqcredit: no lot ever offers fewer than zero units (`production/job.rs` `reach_short`); the lines cache key is complete (`production/lines_cache.rs`).
+   - contracts: an outside quote reads nothing signing writes (`contract_system/carriage_plan/outside_costs.rs`).
+3. If one lane breaks identity, revert only that lane's merge commit (`git revert -m 1 <merge>`), re-run, and report which lane.
+4. If all pass: measure 52 played weeks (default workers and 1 worker), add a column to the measurement summary and a plan section (KO/EN) with the new counters, then push.
+
+New counters and timers are listed in each lane commit message and appended at the end of `probe.rs`.

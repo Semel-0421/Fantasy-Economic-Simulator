@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const {pathToFileURL} = require('node:url')
-const {chromium} = require('../../../web/node_modules/playwright')
+const {chromium} = require('playwright-core')
 const dir = path.join(__dirname, 'dist')
 const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/'))
 assert(!files.some(f=>/\.wasm$|engine43|legacy|\.csv$|\.ron$|\.cjs$/.test(f)))
@@ -11,7 +11,7 @@ for (const file of files.filter(f=>f.endsWith('.js'))) {
   assert.doesNotMatch(fs.readFileSync(path.join(dir,file),'utf8'), /new Worker\(|indexedDB|WasmSim|localhost|127\.0\.0\.1/)
 }
 async function test(){
-  const browser = await chromium.launch({executablePath:process.env.V44_CHROMIUM})
+  const browser = await chromium.launch({...(process.env.V44_CHROMIUM ? {executablePath:process.env.V44_CHROMIUM} : {channel:"msedge"})})
   try {
     for(const height of [720,800]){
       const page = await browser.newPage({viewport:{width:1280,height},offline:true})

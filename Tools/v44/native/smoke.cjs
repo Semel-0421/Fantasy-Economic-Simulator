@@ -1,5 +1,5 @@
 // Windows smoke check against the embedded Tauri page, isolated from player profiles.
-const {chromium} = require('../../../web/node_modules/playwright')
+const {chromium} = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
 const {spawn} = require('node:child_process')

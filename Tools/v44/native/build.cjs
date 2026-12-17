@@ -1,7 +1,7 @@
 // Build presentation assets only. No engine snapshot, build toolchain or server.
 const fs = require('node:fs')
 const path = require('node:path')
-const {buildSync} = require('../../../web/node_modules/esbuild')
+const {buildSync} = require('esbuild')
 const root = path.resolve(__dirname, '..')
 const out = path.join(__dirname, 'dist')
 const input = file => path.join(root,file)
@@ -38,7 +38,7 @@ for (const file of fs.readdirSync(out).filter(f=>f.endsWith('.css'))) {
     if (!fs.existsSync(output(asset))) throw Error(file+' references '+asset)
 }
 function bundle(folder,filename,contents){
-  const resolveDir=path.resolve(__dirname,'../../../web/src',folder)
+  const resolveDir=path.resolve(__dirname,'locale',folder)
   buildSync({stdin:{contents,resolveDir,loader:'ts'},bundle:true,outfile:output(filename)})
 }
 bundle('data','names.js',"import {names} from './name-data/ko';import {createNames} from './name-generator';window.names43=createNames(names)")

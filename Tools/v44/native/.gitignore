@@ -3,3 +3,4 @@
 /gen/
 /title-*.png
 /*.log
+/node_modules/

@@ -237,6 +237,12 @@ counters! {
     ProductionFacility => "production_job.facilities_run",
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
     WholesaleWorkers => "wholesale_bids.workers",
+    RequestsVisited => "requests.raise.visited",
+    RequestsFacilityPriced => "requests.raise.facility_priced",
+    RequestsRaised => "requests.raise.raised",
+    FinanceEntries => "credit.finance.entries",
+    FinanceGuildLookups => "credit.finance.guild_lookups",
+    FinanceBills => "credit.finance.bills",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

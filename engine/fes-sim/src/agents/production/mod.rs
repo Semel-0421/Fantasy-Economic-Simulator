@@ -128,6 +128,7 @@ impl Week {
 /// Every facility's lines, rebuilt each turn.
 pub fn lines_of(ctx: &SimContext) -> Lines {
     let w = &ctx.world;
+    let mark = w.probe().timer();
     let mut lines = build_lines(
         &ctx.services.database,
         ctx.services.get::<NodeTable>(),
@@ -138,7 +139,10 @@ pub fn lines_of(ctx: &SimContext) -> Lines {
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
     );
-    super::start::history::crop_yields(ctx, &mut lines);
+    w.probe().stop("lines_of/build", mark);
+    w.probe().time("lines_of/crop_yields", || {
+        super::start::history::crop_yields(ctx, &mut lines)
+    });
     lines
 }
 

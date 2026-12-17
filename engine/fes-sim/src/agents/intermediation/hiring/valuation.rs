@@ -33,7 +33,9 @@ pub(in crate::agents::intermediation) fn row_transfer_values(
     payer_group: i32,
     consideration_currency: i32,
 ) -> Option<RowTransferValues> {
-    transfer_values(ctx, row, payer_group, consideration_currency, false)
+    ctx.world.probe().time("valuation/row_transfer", || {
+        transfer_values(ctx, row, payer_group, consideration_currency, false)
+    })
 }
 
 /// A final exit prices the group's transferable inventory with the row's assets.
@@ -44,9 +46,11 @@ pub(in crate::agents::intermediation) fn closing_transfer_values(
     group: i32,
     consideration_currency: i32,
 ) -> Option<RowTransferValues> {
-    can_transfer_company_title(ctx, group)
-        .then(|| transfer_values(ctx, row, group, consideration_currency, true))
-        .flatten()
+    ctx.world.probe().time("valuation/closing_transfer", || {
+        can_transfer_company_title(ctx, group)
+            .then(|| transfer_values(ctx, row, group, consideration_currency, true))
+            .flatten()
+    })
 }
 
 /// Price only the inventory retained by a closing estate after its member left.
@@ -111,7 +115,10 @@ pub(in crate::agents::intermediation) fn transfer_company_title(
     ctx.world
         .get_mut::<CargoTable>()
         .transfer_company_stock(group, row, implicit_currency);
-    MarketStore::refresh_sale_currencies(ctx);
+    ctx.timed(
+        "valuation/transfer_title/refresh_sale_currencies",
+        MarketStore::refresh_sale_currencies,
+    );
 }
 
 fn transfer_values(

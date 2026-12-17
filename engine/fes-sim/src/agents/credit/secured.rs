@@ -8,6 +8,7 @@ use crate::context::SimContext;
 use crate::economy::settlement::{charges_seller, record_shelf_sale};
 use crate::economy::MarketStore;
 use crate::error::SimError;
+use crate::probe::Counter;
 use crate::stats::{distribute_sale_proceeds, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -575,7 +576,14 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         return;
     }
     let markets = world.get::<MarketStore>();
+    let mark = world.probe().timer();
     let entries: Vec<_> = markets.finance_candidates(|account| borrowers.contains_key(&account));
+    world
+        .probe()
+        .stop("credit/finance_consignments/candidates", mark);
+    world
+        .probe()
+        .count(Counter::FinanceEntries, entries.len() as u64);
     for (cell, borrower, units) in entries {
         let Some(&need) = borrowers.get(&borrower) else {
             continue;
@@ -599,6 +607,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
             market_of(markets, cell).unwrap() as i32,
         );
         let category = markets.good_category[markets.cell_good[cell] as usize];
+        ctx.world.probe().count(Counter::FinanceGuildLookups, 1);
         let guild = (0..groups.count())
             .find(|&g| {
                 groups.kind[g] == KIND_GUILD
@@ -615,6 +624,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         .flatten()
         {
             if issue_bill(ctx, cell, borrower, lender, units, face, true).is_some() {
+                ctx.world.probe().count(Counter::FinanceBills, 1);
                 borrowers.remove(&borrower);
                 break;
             }

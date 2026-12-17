@@ -406,10 +406,19 @@ impl MerchantSystem {
                 .copied(),
         );
         ctx.world.probe().stop("merchants/prepare_scratch", mark);
-        let needs = (&mut self.scratch.household_need, &mut self.curve);
+        let workers = ctx.services.fork_join.workers();
+        if self.bid_curves.len() < workers - 1 {
+            self.bid_curves.resize_with(workers - 1, CurveMemo::default);
+        }
+        let mut memos: Vec<&mut CurveMemo> = std::iter::once(&mut self.curve)
+            .chain(&mut self.bid_curves)
+            .take(workers)
+            .collect();
+        let need = &mut self.scratch.household_need;
         ctx.timed("merchants/refresh_needs", |ctx| {
-            refresh_needs(ctx, needs.0, needs.1)
+            refresh_needs(ctx, need, &mut memos)
         });
+        drop(memos);
         ctx.timed("merchants/refresh_insurers", |ctx| {
             self.caches.refresh_insurers(ctx)
         });

@@ -337,7 +337,7 @@ fn apply_opening(
     }
 
     let exits = |ctx: &mut SimContext| apply_exits(ctx, forced, mandatory, ordinary, &prepared);
-    let exits = ctx.timed("open_quarter/apply_exits", exits);
+    let exits = crate::agents::cargo::CargoTable::with_exit_stock(ctx, exits);
     let forced_releases = exits.inspect_err(|_| retire_closings(&mut ctx.world))?;
     let settle = succession::settle_continuing_companies;
     ctx.timed("open_quarter/settle_continuing_companies", settle);

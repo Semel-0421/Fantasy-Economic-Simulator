@@ -330,6 +330,11 @@ counters! {
     HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
     HireRowPlansReused => "queue_facility_hires.row_plans_reused",
     FacilityStockSharedLines => "facility_stock.shared_lines",
+    ExitStockBuild => "closing.cargo_index.builds",
+    ExitStockLookup => "closing.cargo_index.lookups",
+    ExitStockScan => "closing.cargo_index.full_scans",
+    ProfitParallel => "company_tax.profit.parallel",
+    ProfitSerial => "company_tax.profit.serial",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

@@ -82,15 +82,12 @@ pub(in crate::agents::intermediation) fn can_transfer_company_title(
     group: i32,
 ) -> bool {
     let world = &ctx.world;
-    let agents = world.get::<AgentTable>();
     let seller = Account::Group(group);
     let cells = MarketStore::shelf_cells(ctx, seller);
     world
         .get::<MarketStore>()
         .can_transfer_company_stock(group, cells.as_ref())
-        && !world
-            .get::<CargoTable>()
-            .company_stock_encumbered(group, &agents.destination)
+        && !CargoTable::company_stock_encumbered(ctx, group)
         && !world
             .get::<ContractTable>()
             .intermediation
@@ -122,9 +119,7 @@ pub(in crate::agents::intermediation) fn transfer_company_title(
         implicit_currency,
         cells.as_ref(),
     );
-    ctx.world
-        .get_mut::<CargoTable>()
-        .transfer_company_stock(group, row, implicit_currency);
+    CargoTable::transfer_company_stock(ctx, group, row, implicit_currency);
     ctx.timed("valuation/transfer_title/refresh_sale_currencies", |ctx| {
         MarketStore::refresh_retitled_sale_currencies(ctx, seller, recipient, cells)
     });

@@ -656,7 +656,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, relocation_locations, relocation_cash_posted);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, relocation_locations, relocation_cash_posted, week);
 
 mod intermediation;
 #[cfg(feature = "testing")]

@@ -4,7 +4,7 @@ use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntry
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
 use crate::probe::Counter;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{Account, TransferKind, WeekStart};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -83,7 +83,8 @@ pub fn accrue_week(world: &mut WorldState, nodes: &NodeTable) {
         return;
     }
     let turn = world.get::<SimClock>().turn;
-    let entries = week_entries(world, nodes, turn);
+    let start = world.journal.week_start(turn);
+    let entries = week_entries(world, nodes, turn, start);
     for entry in entries {
         book(
             world,
@@ -106,11 +107,12 @@ struct Entry {
     links: Vec<(i32, i32)>,
 }
 
-fn week_entries(world: &WorldState, nodes: &NodeTable, turn: i32) -> Vec<Entry> {
+fn week_entries(world: &WorldState, nodes: &NodeTable, turn: i32, start: WeekStart) -> Vec<Entry> {
     let mut week = Week {
         world,
         nodes,
         turn,
+        start,
         out: Vec::new(),
     };
     week.cash_postings();
@@ -125,6 +127,8 @@ struct Week<'a> {
     world: &'a WorldState,
     nodes: &'a NodeTable,
     turn: i32,
+    /// Where this week's rows start in each journal lane.
+    start: WeekStart,
     out: Vec<Entry>,
 }
 
@@ -189,11 +193,12 @@ impl Week<'_> {
         let journal = &world.journal;
         let probe = world.probe();
         probe.count(Counter::TaxWeekScans, 1);
-        probe.count(Counter::TaxWeekRecords, journal.records().len() as u64);
+        let rows = self.start.records;
+        probe.count(Counter::TaxWeekRecords, rows.visited(journal.records()));
         probe.count_with(Counter::TaxWeekRecordsMatched, || {
-            this_week(journal.records(), |record| record.turn == turn)
+            this_week(rows.rows(journal.records()), |record| record.turn == turn)
         });
-        for (index, record) in journal.records().iter().enumerate() {
+        for (index, record) in rows.rows(journal.records()) {
             if record.turn != turn
                 || record.amount <= 0
                 // Storage is deducted when the market assesses it. A cash leg pays that claim.
@@ -224,14 +229,12 @@ impl Week<'_> {
     fn accrued_charges(&mut self) {
         let (world, turn) = (self.world, self.turn);
         let probe = world.probe();
-        probe.count(
-            Counter::TaxWeekAccruals,
-            world.journal.accruals().len() as u64,
-        );
+        let (rows, accruals) = (self.start.accruals, world.journal.accruals());
+        probe.count(Counter::TaxWeekAccruals, rows.visited(accruals));
         probe.count_with(Counter::TaxWeekAccrualsMatched, || {
-            this_week(world.journal.accruals(), |accrual| accrual.week == turn)
+            this_week(rows.rows(accruals), |accrual| accrual.week == turn)
         });
-        for accrual in world.journal.accruals() {
+        for (_, accrual) in rows.rows(accruals) {
             if accrual.week != self.turn
                 || accrual.amount <= 0
                 || matches!(accrual.kind, TransferKind::Wage | TransferKind::WeeklyWage)
@@ -256,11 +259,12 @@ impl Week<'_> {
         let (world, turn) = (self.world, self.turn);
         let goods = world.journal.goods();
         let probe = world.probe();
-        probe.count(Counter::TaxWeekGoods, goods.len() as u64);
+        let rows = self.start.goods;
+        probe.count(Counter::TaxWeekGoods, rows.visited(goods));
         probe.count_with(Counter::TaxWeekGoodsMatched, || {
-            this_week(goods, |sale| sale.turn == turn)
+            this_week(rows.rows(goods), |sale| sale.turn == turn)
         });
-        for (index, sale) in goods.iter().enumerate() {
+        for (index, sale) in rows.rows(goods) {
             if sale.turn == turn && sale.value > 0 && !same_taxpayer(world, sale.seller, sale.buyer)
             {
                 let currency = world
@@ -307,8 +311,11 @@ impl Week<'_> {
 }
 
 /// Probe only: how many journal rows belong to the booked week.
-fn this_week<T>(rows: &[T], in_week: impl Fn(&T) -> bool) -> u64 {
-    rows.iter().filter(|row| in_week(row)).count() as u64
+fn this_week<'a, T: 'a>(
+    rows: impl Iterator<Item = (usize, &'a T)>,
+    in_week: impl Fn(&T) -> bool,
+) -> u64 {
+    rows.filter(|(_, row)| in_week(row)).count() as u64
 }
 
 /// The cost a payer deducts when it pays (or accrues) this kind of posting.

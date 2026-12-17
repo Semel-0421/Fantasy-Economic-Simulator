@@ -257,6 +257,11 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    PricingSetupWorkers => "pricing.exchange_setup.workers",
+    PricingOfferPrefilled => "pricing.offer.prefilled_in_parallel",
+    PricingOfferKeptForOwner => "pricing.offer.kept_after_own_withdrawal",
+    PricingOfferForOthers => "pricing.offer.rescanned_for_another_buyer",
+    PricingWishSurveyed => "pricing.wish.surveyed_in_parallel",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

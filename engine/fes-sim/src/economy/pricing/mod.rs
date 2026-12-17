@@ -5,8 +5,11 @@
 pub mod consumption;
 pub mod decay;
 pub mod demand;
+mod exchange_setup;
 mod foreign;
+mod owners;
 pub mod reprice;
+mod wish_survey;
 
 use self::consumption::{Books, Scratch};
 use self::demand::{CurveMemo, DemandParams};
@@ -44,6 +47,8 @@ pub fn luxury_share(config: &SimulationConfig, good: &GoodDef) -> Fx {
 pub struct PricingSystem {
     /// The household necessity curve by price ratio, kept across turns.
     curve: CurveMemo,
+    /// The same, one per worker of the wish survey.
+    survey_curves: Vec<CurveMemo>,
 }
 
 impl System for PricingSystem {
@@ -95,6 +100,7 @@ impl System for PricingSystem {
             &mut wanted,
             &mut met,
             &mut self.curve,
+            &mut self.survey_curves,
         );
 
         let mark = ctx.world.probe().timer();
@@ -176,11 +182,12 @@ fn run(
     wanted: &mut [i64],
     met: &mut [i64],
     curve: &mut CurveMemo,
+    survey_curves: &mut Vec<CurveMemo>,
 ) -> MarketReservations {
     let db = &ctx.services.database;
     let turn = ctx.turn();
     let mark = ctx.world.probe().timer();
-    let scratch = scratch(&ctx.services, &ctx.world, turn, cash);
+    let mut scratch = scratch(&ctx.services, &ctx.world, turn, cash);
     curve.prepare(&scratch.demand);
     ctx.world.probe().stop("pricing/scratch", mark);
 
@@ -199,6 +206,17 @@ fn run(
             level_elapsed[l] = ctx.schedule.elapsed_turns(*level, turn);
         }
     }
+    // Every market of a slow level consumes now, and every due market of an inline level
+    // consumes when it is served.
+    let mark = ctx.world.probe().timer();
+    scratch.survey_wishes(
+        ctx.services.fork_join,
+        ctx.world.probe(),
+        markets,
+        survey_curves,
+        slow_mask | (inline_mask & due_mask),
+    );
+    ctx.world.probe().stop("pricing/wish_survey", mark);
     let mark = ctx.world.probe().timer();
     let fx = foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn);
     fx.world.probe().stop("pricing/exchange_setup", mark);
@@ -261,6 +279,7 @@ fn scratch<'a>(
         modifier_mul: &flows.multipliers,
         reach_start: Vec::with_capacity(count + 1),
         reach_market: Vec::new(),
+        wishes: Vec::new(),
     };
     let roads = services.get::<RoadDistances>();
     for n in 0..count {

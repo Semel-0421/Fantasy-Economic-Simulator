@@ -37,6 +37,9 @@ pub struct Scratch<'a> {
     /// `reach_market[reach_start[n]..reach_start[n + 1]]` (economy-flow 13.1).
     pub reach_start: Vec<u32>,
     pub reach_market: Vec<i32>,
+    /// Per cell: its households' weekly wish, worked out before the pass changes anything
+    /// (`survey_wishes`); empty or `None` where it was not.
+    pub wishes: Vec<Option<super::demand::WeeklyWish>>,
 }
 
 /// The mutable state a pricing job works on.
@@ -149,7 +152,7 @@ impl Scratch<'_> {
         (units, value)
     }
 
-    fn wish(
+    pub(super) fn wish(
         &self,
         market: usize,
         good: usize,
@@ -192,11 +195,22 @@ impl Scratch<'_> {
         let cash = &mut *b.cash;
         let good = m.cell_good[c] as usize;
         let price = m.price[c];
-        let wish = self.wish(market, good, price, value_mul, m, b.curve);
+        let wish = match self.wishes.get(c).copied().flatten() {
+            Some(wish) => {
+                #[cfg(feature = "testing")]
+                assert_eq!(
+                    wish,
+                    self.wish(market, good, price, value_mul, m, b.curve),
+                    "surveyed wish differs from the cell's"
+                );
+                wish
+            }
+            None => self.wish(market, good, price, value_mul, m, b.curve),
+        };
         let home = i64::from(cash.home_grown[c]).min(wish.met);
         cash.home_grown[c] -= home as i32;
-        let buyer =
-            crate::stats::Account::Households(b.fx.world.household_account_node(market as i32));
+        let household = b.fx.world.household_account_node(market as i32);
+        let buyer = crate::stats::Account::Households(household);
         let withdrawn = if m.owned_units(c) > 0 {
             let probe = b.fx.world.probe();
             probe.count_with(Counter::PricingWithdrawLots, || {
@@ -211,7 +225,8 @@ impl Scratch<'_> {
             0
         };
         if withdrawn > 0 {
-            b.fx.shelf_changed(c);
+            // Only the buyer's own lots left the shelf.
+            b.fx.own_withdrawn(c, household);
         }
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;

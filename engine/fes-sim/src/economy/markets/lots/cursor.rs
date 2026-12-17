@@ -196,6 +196,19 @@ impl MarketStore {
         (others, own)
     }
 
+    /// `titled_lots` of the cells in `cells` only, in the same order.
+    pub(crate) fn titled_lots_in(
+        &self,
+        cells: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = (usize, LotFill)> + '_ {
+        self.lots.cells.range(cells).flat_map(move |(&cell, lots)| {
+            let custody = self.lots.custody.get(&cell);
+            lots.entries
+                .iter()
+                .map(move |lot| (cell, lot.fill(custody)))
+        })
+    }
+
     pub(crate) fn titled_lot_count(&self, cell: usize) -> usize {
         self.lots
             .cells

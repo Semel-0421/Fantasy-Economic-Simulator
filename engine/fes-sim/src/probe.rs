@@ -269,6 +269,11 @@ counters! {
     HireRowScreens => "queue_facility_hires.row_room_screens_computed",
     MerchantBeyondReused => "merchants_execute.beyond_node_values_reused",
     WholesaleQueuesWithoutDue => "wholesale_bids.retail_queue.skipped_without_due",
+    PricingSetupWorkers => "pricing.exchange_setup.workers",
+    PricingOfferPrefilled => "pricing.offer.prefilled_in_parallel",
+    PricingOfferKeptForOwner => "pricing.offer.kept_after_own_withdrawal",
+    PricingOfferForOthers => "pricing.offer.rescanned_for_another_buyer",
+    PricingWishSurveyed => "pricing.wish.surveyed_in_parallel",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

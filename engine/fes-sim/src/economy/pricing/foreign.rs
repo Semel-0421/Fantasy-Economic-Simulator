@@ -1,4 +1,6 @@
 //! Household purchases of stock titled in another currency area.
+use super::exchange_setup::{self, Readers};
+use super::owners::OwnerCurrencies;
 use crate::agents::intermediation::{
     agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
@@ -8,7 +10,7 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{lot_owner_currency, LotFill, ShelfOffer, ShelfWalk};
+use crate::economy::markets::{LotFill, ShelfOffer, ShelfWalk};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -20,7 +22,6 @@ use crate::world::{NodeBanks, NodeTable};
 use crate::{Services, SimContext, WorldState};
 use fes_core::Fx;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 pub(super) struct MarketExchange<'a> {
     pub world: &'a mut WorldState,
@@ -30,7 +31,16 @@ pub(super) struct MarketExchange<'a> {
     fee_rate: Fx,
     turn: i32,
     /// Per cell: its home-currency offer, kept until the pass changes the shelf.
-    offers: RefCell<Vec<Option<ShelfOffer>>>,
+    offers: RefCell<Vec<Option<KeptOffer>>>,
+    /// The currency of every titled account, read once for the pass.
+    owners: OwnerCurrencies,
+}
+
+/// A cell's kept home-currency offer. After its households took back their own lots it holds
+/// for them only: their lots never count in what they are offered, and no other lot changed.
+struct KeptOffer {
+    offer: ShelfOffer,
+    only_for: Option<i32>,
 }
 
 /// One quote's own view of the conversion room. It copies the pass's budget only when it first
@@ -59,35 +69,24 @@ impl<'a> MarketExchange<'a> {
     ) -> Self {
         let nodes = services.get::<NodeTable>();
         let mut budget = ExchangeBudget::take(world);
-        let mut pairs = BTreeMap::<CurrencyPair, i64>::new();
-        let mut shelf = None;
-        for (cell, lot) in markets.titled_lots() {
-            world.probe().count(Counter::PricingSetupLots, 1);
-            // Lots arrive cell by cell.
-            let market = match shelf {
-                Some((last, market)) if last == cell => market,
-                _ => markets.market_for_cell(cell),
-            };
-            shelf = Some((cell, market));
-            #[cfg(feature = "testing")]
-            assert_eq!(market, markets.market_for_cell(cell));
-            let Some(pair) = currency_pair(world, nodes, market, lot.owner) else {
-                continue;
-            };
-            if pair.0 == pair.1 {
-                continue;
+        let owners = OwnerCurrencies::new(world, nodes);
+        let readers = Readers {
+            world,
+            nodes,
+            owners: &owners,
+            markets,
+        };
+        let pairs = exchange_setup::pair_needs(services, readers, &budget);
+        let mut offers: Vec<Option<KeptOffer>> = Vec::new();
+        offers.resize_with(markets.cell_count(), || None);
+        if pairs.is_empty() {
+            // Only home-currency purchases: every cell's offer is read now, on several threads.
+            for (cell, offer) in exchange_setup::home_offers(services, readers) {
+                offers[cell] = Some(KeptOffer {
+                    offer,
+                    only_for: None,
+                });
             }
-            if !agency::listed_at(world, &lot, pair.0, i64::from(markets.price[cell])) {
-                continue;
-            }
-            let rate = exchange_rate(world, pair);
-            let max_source = budget.source_limit(pair, rate);
-            let gross = i64::from(markets.price[cell]).max(0) * i64::from(lot.units);
-            let total = pairs.entry(pair).or_default();
-            // Separate fills can round the same gross value differently.
-            *total = total
-                .saturating_add(rate.mul_int(gross.min(max_source)))
-                .saturating_add(i64::from(lot.units));
         }
         for (&pair, &want) in &pairs {
             budget.reserve(pair, want);
@@ -102,7 +101,8 @@ impl<'a> MarketExchange<'a> {
             },
             fee_rate: services.database.config.exchange_fee,
             turn,
-            offers: RefCell::new(vec![None; markets.cell_count()]),
+            offers: RefCell::new(offers),
+            owners,
         }
     }
 
@@ -114,15 +114,26 @@ impl<'a> MarketExchange<'a> {
             return i64::from(markets.eligible_owned_units(cell, buyer, local(markets)));
         };
         let mut offers = self.offers.borrow_mut();
-        let offer = offers[cell].get_or_insert_with(|| {
+        let slot = &mut offers[cell];
+        if slot
+            .as_ref()
+            .is_some_and(|kept| kept.only_for.is_some_and(|only| only != household))
+        {
+            self.world.probe().count(Counter::PricingOfferForOthers, 1);
+            *slot = None;
+        }
+        let kept = slot.get_or_insert_with(|| {
             let probe = self.world.probe();
             probe.count(Counter::PricingOfferScans, 1);
             probe.count_with(Counter::PricingOfferLots, || {
                 markets.titled_lot_count(cell) as u64
             });
-            markets.shelf_offer(cell, local(markets))
+            KeptOffer {
+                offer: markets.shelf_offer(cell, local(markets)),
+                only_for: None,
+            }
         });
-        let units = offer.to_household(household);
+        let units = kept.offer.to_household(household);
         #[cfg(feature = "testing")]
         assert_eq!(
             units,
@@ -137,12 +148,33 @@ impl<'a> MarketExchange<'a> {
         self.offers.get_mut()[cell] = None;
     }
 
+    /// The households of account `household` took back only their own lots of `cell`
+    /// (`MarketStore::withdraw_owned`): the kept offer still holds for them.
+    pub(super) fn own_withdrawn(&mut self, cell: usize, household: i32) {
+        let slot = &mut self.offers.get_mut()[cell];
+        match slot {
+            Some(kept) if kept.only_for.is_none_or(|only| only == household) => {
+                kept.only_for = Some(household);
+                self.world
+                    .probe()
+                    .count(Counter::PricingOfferKeptForOwner, 1);
+            }
+            _ => *slot = None,
+        }
+    }
+
     pub(super) fn finish(self) -> MarketReservations {
         self.reservations
     }
 
     pub(super) fn pair(&self, market: i32, owner: Account) -> Option<CurrencyPair> {
-        currency_pair(self.world, self.nodes, market, owner)
+        let from = self.nodes.continent[market as usize];
+        self.currency(owner).map(|to| (from, to))
+    }
+
+    /// `lot_owner_currency` of `owner`.
+    fn currency(&self, owner: Account) -> Option<i32> {
+        exchange_setup::owner_currency(&self.owners, self.world, self.nodes, owner)
     }
 
     pub(super) fn has_foreign(&self) -> bool {
@@ -156,10 +188,8 @@ impl<'a> MarketExchange<'a> {
     }
 
     fn local(&self, market: i32) -> impl Fn(Account) -> bool + '_ {
-        move |owner| {
-            self.pair(market, owner)
-                .is_some_and(|(from, to)| from == to)
-        }
+        let home = self.nodes.continent[market as usize];
+        move |owner| self.currency(owner) == Some(home)
     }
 
     /// Every listed fill of the cell in shelf order, read from the shelf as it is asked for.
@@ -456,16 +486,6 @@ impl MarketReservations {
         self.release_sales();
         self.budget.put_back(world);
     }
-}
-
-fn currency_pair(
-    world: &WorldState,
-    nodes: &NodeTable,
-    market: i32,
-    owner: Account,
-) -> Option<CurrencyPair> {
-    let from = nodes.continent[market as usize];
-    lot_owner_currency(world, nodes, owner).map(|to| (from, to))
 }
 
 fn exchange_rate(world: &WorldState, (from, to): CurrencyPair) -> Fx {

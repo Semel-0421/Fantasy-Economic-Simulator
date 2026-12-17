@@ -22,11 +22,34 @@ pub fn refresh_needs(ctx: &SimContext, units: &mut Vec<i64>, memos: &mut [&mut C
     }
     let markets = ctx.world.get::<MarketStore>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
-    for (c, wished) in units.iter_mut().enumerate() {
-        let at_hand = i64::from(home_grown[c]) + i64::from(markets.owned_units(c));
-        *wished = (*wished - at_hand).max(0);
+    let probe = ctx.world.probe();
+    let mark = probe.timer();
+    // Each cell's stock is read alone, so the cells are read on several threads and joined in
+    // cell order.
+    let at_hand =
+        ctx.services
+            .fork_join
+            .flat_map_ranges(probe, 0..units.len(), AT_HAND_CHUNK, |cells| {
+                cells
+                    .map(|c| i64::from(home_grown[c]) + i64::from(markets.owned_units(c)))
+                    .collect()
+            });
+    probe.stop("merchants/refresh_needs/at_hand", mark);
+    #[cfg(feature = "testing")]
+    for (c, &held) in at_hand.iter().enumerate() {
+        assert_eq!(
+            held,
+            i64::from(home_grown[c]) + i64::from(markets.owned_units(c)),
+            "units at hand in cell {c}"
+        );
+    }
+    for (wished, held) in units.iter_mut().zip(at_hand) {
+        *wished = (*wished - held).max(0);
     }
 }
+
+/// Cells in one piece of the parallel stock reading.
+const AT_HAND_CHUNK: usize = 4096;
 
 /// Markets in one piece of the parallel wish.
 const WISH_CHUNK: usize = 32;

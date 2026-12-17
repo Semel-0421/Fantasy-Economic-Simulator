@@ -35,11 +35,34 @@ struct Leg {
 }
 
 /// A market a request's goods could be bought at, ranked before the exact weighing.
+#[derive(Clone, Copy)]
 struct Source {
     rough: i64,
     turns: i32,
     node: i32,
     cell: i32,
+}
+
+impl Source {
+    /// Better sources first.
+    fn key(&self) -> (i64, i32, i32) {
+        (-self.rough, self.turns, self.node)
+    }
+}
+
+/// Keeps `best` the two smallest keys seen, smallest first.
+fn keep_best_two(best: &mut [Option<Source>; 2], source: Source) {
+    let key = source.key();
+    match best {
+        [None, _] => best[0] = Some(source),
+        [Some(first), _] if key < first.key() => {
+            best[1] = best[0];
+            best[0] = Some(source);
+        }
+        [_, None] => best[1] = Some(source),
+        [_, Some(second)] if key < second.key() => best[1] = Some(source),
+        _ => {}
+    }
 }
 
 impl DetailedJob<'_> {
@@ -85,6 +108,10 @@ impl DetailedJob<'_> {
             .min(taken)
             .min(q.open);
         let upkeep = self.upkeep(a);
+        // The two best sources by `(-rough, turns, node)`, kept as found: each node comes once,
+        // so the keys differ and the two are those a full sort would put first.
+        let mut best: [Option<Source>; 2] = [None, None];
+        #[cfg(feature = "testing")]
         let mut sources: Vec<Source> = Vec::new();
         let near = self.p.roads.within(search.node, self.r.request_reach);
         for (s, t1) in std::iter::once((search.node, 0)).chain(near.iter().copied()) {
@@ -100,17 +127,25 @@ impl DetailedJob<'_> {
             }
             let price = i64::from(self.p.price[u(cell)]);
             let units = fit.min(self.available_to(a, cell));
-            sources.push(Source {
+            let source = Source {
                 rough: (q.reward - price) * units - i64::from(t1 + t2) * upkeep,
                 turns: t1 + t2,
                 node: s,
                 cell,
-            });
+            };
+            #[cfg(feature = "testing")]
+            sources.push(source);
+            keep_best_two(&mut best, source);
         }
-        sources.sort_by_key(|s| (-s.rough, s.turns, s.node));
-        sources
-            .iter()
-            .take(2)
+        #[cfg(feature = "testing")]
+        {
+            sources.sort_by_key(Source::key);
+            let kept: Vec<_> = best.iter().flatten().map(Source::key).collect();
+            let sorted: Vec<_> = sources.iter().take(2).map(Source::key).collect();
+            assert_eq!(kept, sorted, "best sources of request {r}");
+        }
+        best.iter()
+            .flatten()
             .filter_map(|s| self.weigh_source(a, r, s, search, fit))
             .reduce(|best, p| if p.score > best.score { p } else { best })
     }

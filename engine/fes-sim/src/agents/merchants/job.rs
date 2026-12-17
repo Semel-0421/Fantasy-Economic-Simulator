@@ -442,7 +442,7 @@ impl DetailedJob<'_> {
             self.depart(a, node, carry_on);
             sampled.stop("merchants/execute/rows/step_sampled/act/depart", mark);
         } else {
-            self.try_start_trip(a);
+            self.try_start_trip(a, sampled);
             sampled.stop(
                 "merchants/execute/rows/step_sampled/act/try_start_trip",
                 mark,

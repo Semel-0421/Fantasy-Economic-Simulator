@@ -300,6 +300,7 @@ counters! {
     BankruptTitleLotsRead => "merchants.bankrupt.title_index.lots_read",
     CustodyDueReused => "custody.close.due_ranks_reused",
     CustodyDueRescanned => "custody.close.due_ranks_rescanned",
+    MerchantBidRoutesKept => "merchants_execute.bid_routes_kept_from_search",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

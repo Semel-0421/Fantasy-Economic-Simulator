@@ -118,7 +118,32 @@ impl ShelfWalk {
     }
 }
 
+/// A cell's ordinary stock on offer, and the part of it each household seller holds itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ShelfOffer {
+    units: i64,
+    households: Vec<(i32, i64)>,
+}
+
+impl ShelfOffer {
+    /// `eligible_owned_units` for the household account `buyer`.
+    pub(crate) fn to_household(&self, buyer: i32) -> i64 {
+        let own = self
+            .households
+            .binary_search_by_key(&buyer, |held| held.0)
+            .map_or(0, |index| self.households[index].1);
+        self.units - own
+    }
+}
+
 impl LotBook {
+    fn has_holds(&self, cell: usize) -> bool {
+        self.cell_reservations(cell)
+            .chain(self.cell_pledges(cell))
+            .next()
+            .is_some()
+    }
+
     fn fills<'a, F: Fn(&LotFill) -> bool + 'a>(
         &'a self,
         cell: usize,
@@ -141,6 +166,47 @@ impl MarketStore {
             .cells
             .get(&cell)
             .map_or(0, |lots| lots.entries.len())
+    }
+
+    /// `eligible_owned_units` of a cell for every household buyer at once.
+    pub(crate) fn shelf_offer(
+        &self,
+        cell: usize,
+        eligible: impl Fn(Account) -> bool,
+    ) -> ShelfOffer {
+        let book = &self.lots;
+        let mut offer = ShelfOffer::default();
+        let Some(lots) = book.cells.get(&cell) else {
+            return offer;
+        };
+        let custody = book.custody.get(&cell);
+        let holds = book.has_holds(cell);
+        for lot in &lots.entries {
+            if custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
+                || !book.local_sale(cell, lot.owner)
+                || !eligible(lot.owner)
+            {
+                continue;
+            }
+            let held = if holds {
+                book.held_units(cell, lot.sequence)
+            } else {
+                0
+            };
+            let units = i64::from(lot.units - held);
+            offer.units += units;
+            if let Account::Households(id) = lot.owner {
+                offer.households.push((id, units));
+            }
+        }
+        offer.households.sort_unstable_by_key(|held| held.0);
+        offer.households.dedup_by(|next, kept| {
+            kept.0 == next.0 && {
+                kept.1 += next.1;
+                true
+            }
+        });
+        offer
     }
 
     /// `quote_shelf` as an iterator over the unchanged shelf.
@@ -279,6 +345,27 @@ mod tests {
                 assert_eq!(read(&mut market, walk, consume), copied);
             }
         }
+    }
+
+    #[test]
+    fn shelf_offer_equals_the_eligible_units_of_every_buyer() {
+        let mut market = shelf();
+        assert!(market.consign_owned(0, Account::Households(0), 6));
+        market
+            .lots
+            .reserve_for_foreign_settlement(0, Account::Group(1));
+        let fills = market.quote_owned(0, Account::Genesis, 4);
+        market.lots.reserve_order(0, 0, 0, fills);
+        let eligible = |owner: Account| owner != Account::Group(2);
+        let offer = market.shelf_offer(0, eligible);
+        for buyer in 0..3 {
+            assert_eq!(
+                offer.to_household(buyer),
+                i64::from(market.eligible_owned_units(0, Account::Households(buyer), eligible))
+            );
+        }
+        assert_eq!(offer.to_household(0), 3);
+        assert_eq!(market.shelf_offer(1, eligible), ShelfOffer::default());
     }
 
     #[test]

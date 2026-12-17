@@ -8,7 +8,7 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{lot_owner_currency, LotFill, ShelfWalk};
+use crate::economy::markets::{lot_owner_currency, LotFill, ShelfOffer, ShelfWalk};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -19,6 +19,7 @@ use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Journal, Record, 
 use crate::world::{NodeBanks, NodeTable};
 use crate::{Services, SimContext, WorldState};
 use fes_core::Fx;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 pub(super) struct MarketExchange<'a> {
@@ -28,6 +29,8 @@ pub(super) struct MarketExchange<'a> {
     reservations: MarketReservations,
     fee_rate: Fx,
     turn: i32,
+    /// Per cell: its home-currency offer, kept until the pass changes the shelf.
+    offers: RefCell<Vec<Option<ShelfOffer>>>,
 }
 
 /// One quote's own view of the conversion room. It copies the pass's budget only when it first
@@ -57,9 +60,17 @@ impl<'a> MarketExchange<'a> {
         let nodes = services.get::<NodeTable>();
         let mut budget = ExchangeBudget::take(world);
         let mut pairs = BTreeMap::<CurrencyPair, i64>::new();
+        let mut shelf = None;
         for (cell, lot) in markets.titled_lots() {
             world.probe().count(Counter::PricingSetupLots, 1);
-            let market = markets.market_for_cell(cell);
+            // Lots arrive cell by cell.
+            let market = match shelf {
+                Some((last, market)) if last == cell => market,
+                _ => markets.market_for_cell(cell),
+            };
+            shelf = Some((cell, market));
+            #[cfg(feature = "testing")]
+            assert_eq!(market, markets.market_for_cell(cell));
             let Some(pair) = currency_pair(world, nodes, market, lot.owner) else {
                 continue;
             };
@@ -91,7 +102,39 @@ impl<'a> MarketExchange<'a> {
             },
             fee_rate: services.database.config.exchange_fee,
             turn,
+            offers: RefCell::new(vec![None; markets.cell_count()]),
         }
+    }
+
+    /// `MarketStore::eligible_owned_units` of home-currency sellers, scanned once per cell until
+    /// `shelf_changed`.
+    pub(super) fn domestic_offer(&self, markets: &MarketStore, cell: usize, buyer: Account) -> i64 {
+        let local = |markets: &MarketStore| self.local(markets.market_for_cell(cell));
+        let Account::Households(household) = buyer else {
+            return i64::from(markets.eligible_owned_units(cell, buyer, local(markets)));
+        };
+        let mut offers = self.offers.borrow_mut();
+        let offer = offers[cell].get_or_insert_with(|| {
+            let probe = self.world.probe();
+            probe.count(Counter::PricingOfferScans, 1);
+            probe.count_with(Counter::PricingOfferLots, || {
+                markets.titled_lot_count(cell) as u64
+            });
+            markets.shelf_offer(cell, local(markets))
+        });
+        let units = offer.to_household(household);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            units,
+            i64::from(markets.eligible_owned_units(cell, buyer, local(markets))),
+            "kept shelf offer differs from the shelf"
+        );
+        units
+    }
+
+    /// The pass took lots from `cell`, or cut them.
+    pub(super) fn shelf_changed(&mut self, cell: usize) {
+        self.offers.get_mut()[cell] = None;
     }
 
     pub(super) fn finish(self) -> MarketReservations {

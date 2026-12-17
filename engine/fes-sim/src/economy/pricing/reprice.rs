@@ -150,6 +150,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         });
         let lot = b.markets.clip_fill(cell, lot, units as i32);
         assert!(b.markets.consume_owned(cell, &[lot]));
+        b.fx.shelf_changed(cell);
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
             agency: lot.agency,
@@ -378,6 +379,7 @@ impl Reprice {
         probe.count(Counter::PricingSpoilCells, 1);
         probe.count_with(Counter::PricingSpoilLots, || m.titled_lot_count(c) as u64);
         let (_, lots) = m.spoil_with_owners(c, loss);
+        b.fx.shelf_changed(c);
         let held = m.owned_by(
             c,
             crate::stats::Account::Households(b.fx.world.household_account_node(market as i32)),

@@ -78,14 +78,7 @@ impl Scratch<'_> {
                 .map(|lot| i64::from(lot.units))
                 .sum();
         }
-        probe.count(Counter::PricingOfferScans, 1);
-        probe.count_with(Counter::PricingOfferLots, || {
-            m.titled_lot_count(cell) as u64
-        });
-        i64::from(m.eligible_owned_units(cell, buyer, |owner| {
-            fx.pair(m.market_for_cell(cell), owner)
-                .is_some_and(|(from, to)| from == to)
-        }))
+        fx.domestic_offer(m, cell, buyer)
     }
 
     fn modifier_base(&self, market: usize, good: usize, markets: &MarketStore) -> usize {
@@ -217,6 +210,9 @@ impl Scratch<'_> {
         } else {
             0
         };
+        if withdrawn > 0 {
+            b.fx.shelf_changed(c);
+        }
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
         let luxuries = wish.units - home - withdrawn - to_buy;

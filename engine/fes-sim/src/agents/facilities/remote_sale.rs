@@ -22,6 +22,7 @@ mod destinations;
 mod hire_pass;
 mod opening;
 mod quotes;
+mod sale_pass;
 mod scratch;
 
 pub(crate) use opening::plan_opening;
@@ -51,20 +52,12 @@ impl System for FacilityRemoteSale {
             return Ok(());
         }
         count_origin_goods(ctx, Counter::SaleLotKeys, &lots);
-        let mut retail = FacilityRetailQuotes::default();
-        let mut inputs = ctx.timed("facility_remote_sale/inputs", |ctx| {
+        let inputs = ctx.timed("facility_remote_sale/inputs", |ctx| {
             quotes::QuoteInputs::for_lots(ctx, &lots)
         });
-        let mut scratch = scratch::QuoteScratch::default();
-        for lot in lots {
-            if planned.contains(&(lot.facility, lot.good)) {
-                continue;
-            }
-            if lot.sell(ctx, &retail, &mut inputs, &mut scratch)? {
-                retail = FacilityRetailQuotes::default();
-            }
-        }
-        Ok(())
+        let mut lots = lots;
+        lots.retain(|lot| !planned.contains(&(lot.facility, lot.good)));
+        sale_pass::SalePass::new(lots, inputs).run(ctx)
     }
 }
 
@@ -187,26 +180,6 @@ struct FacilityLot {
 }
 
 impl FacilityLot {
-    fn sell(
-        self,
-        ctx: &mut SimContext,
-        retail: &FacilityRetailQuotes,
-        inputs: &mut quotes::QuoteInputs,
-        scratch: &mut scratch::QuoteScratch,
-    ) -> Result<bool, SimError> {
-        let choice = ctx.timed("facility_remote_sale/best_sale", |ctx| {
-            self.with_staged(ctx, self.fill, |ctx| {
-                quotes::best_sale(ctx, self, retail, Some(inputs), Some(scratch))
-            })
-        });
-        if choice.is_some() {
-            // A sale attempt may change contracts, cargo, rows and shelves.
-            scratch.clear();
-        }
-        let sell = |ctx: &mut SimContext| self.sell_choice(ctx, choice, inputs);
-        ctx.timed("facility_remote_sale/sell", sell)
-    }
-
     fn sell_choice(
         self,
         ctx: &mut SimContext,

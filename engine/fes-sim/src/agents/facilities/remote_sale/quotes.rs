@@ -103,6 +103,7 @@ impl Site {
 }
 
 mod hiring;
+mod sale;
 #[cfg(test)]
 #[path = "quotes_tests.rs"]
 mod tests;
@@ -110,6 +111,7 @@ mod tests;
 #[cfg(test)]
 pub(super) use hiring::plan_direct;
 pub(super) use hiring::{DirectSurvey, HireEvaluator};
+pub(super) use sale::SaleEvaluator;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Method {
@@ -773,6 +775,9 @@ impl Choice {
     }
 }
 
+/// The sale pass's comparison of a lot staged in the cargo table; the reference its surveys
+/// are checked against.
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn best_sale(
     ctx: &SimContext,
     lot: FacilityLot,
@@ -780,31 +785,39 @@ pub(super) fn best_sale(
     inputs: Option<&QuoteInputs>,
     scratch: Option<&QuoteScratch>,
 ) -> Option<Choice> {
-    let comparison = Comparison::new(ctx, lot, false, retail, inputs, scratch)?;
-    let mut best = None;
-    let probe = ctx.world.probe();
-    probe.time("facility_remote_sale/non_direct", || {
-        comparison.non_direct(&mut best)
-    });
-    probe.count(Counter::BestSaleLots, 1);
-    comparison.in_direct.set(true);
-    let mark = probe.timer();
-    for &row in &comparison.rows.automated {
-        if lot.group < 0 || payroll_employer(&ctx.world, row) != Some(lot.group) {
-            continue;
-        }
-        for destination in comparison.destinations() {
-            probe.count(Counter::BestSaleDestinations, 1);
-            if let Some((hire, receipt)) = comparison.direct(row, destination, true) {
-                comparison.consider(
-                    &mut best,
-                    Method::Direct { row, destination },
-                    hire.load.units,
-                    receipt,
-                );
+    Comparison::new(ctx, lot, false, retail, inputs, scratch)?.best_sale()
+}
+
+impl Comparison<'_> {
+    /// The lot's best sale: its other sales, then direct trips on the rows its group employs.
+    fn best_sale(&self) -> Option<Choice> {
+        let ctx = self.ctx;
+        let lot = self.lot;
+        let mut best = None;
+        let probe = ctx.world.probe();
+        probe.time("facility_remote_sale/non_direct", || {
+            self.non_direct(&mut best)
+        });
+        probe.count(Counter::BestSaleLots, 1);
+        self.in_direct.set(true);
+        let mark = probe.timer();
+        for &row in &self.rows.automated {
+            if lot.group < 0 || payroll_employer(&ctx.world, row) != Some(lot.group) {
+                continue;
+            }
+            for destination in self.destinations() {
+                probe.count(Counter::BestSaleDestinations, 1);
+                if let Some((hire, receipt)) = self.direct(row, destination, true) {
+                    self.consider(
+                        &mut best,
+                        Method::Direct { row, destination },
+                        hire.load.units,
+                        receipt,
+                    );
+                }
             }
         }
+        probe.stop("facility_remote_sale/direct", mark);
+        best
     }
-    probe.stop("facility_remote_sale/direct", mark);
-    best
 }

@@ -257,6 +257,13 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    SaleWorkers => "facility_remote_sale.workers",
+    SaleLotsSurveyed => "facility_remote_sale.lots_surveyed_in_parallel",
+    SaleLotsDiscarded => "facility_remote_sale.lots_discarded_after_a_sale",
+    SaleResurveys => "facility_remote_sale.resurveys",
+    SaleLotsStaged => "facility_remote_sale.lots_compared_staged",
+    SaleChoices => "facility_remote_sale.choices",
+    SaleSold => "facility_remote_sale.sold",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

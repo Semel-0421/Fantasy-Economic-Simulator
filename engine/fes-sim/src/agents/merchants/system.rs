@@ -519,7 +519,6 @@ impl MerchantSystem {
             return;
         }
         let groups = ctx.world.get::<GroupTable>();
-        let markets = ctx.world.get::<MarketStore>();
         let dealers = &self.caches.dealer;
         let targets: Vec<i32> = (0..dealers.len())
             .filter(|&node| dealers[node] >= 0 && groups.cash[dealers[node] as usize] > 0)
@@ -532,14 +531,8 @@ impl MerchantSystem {
         let mut evaluator = pass.scratch(ctx);
         for &node in &targets {
             let dealer = dealers[node as usize];
-            let start = markets.market_cell_start[node as usize] as usize;
-            let end = start + markets.market_cell_count[node as usize] as usize;
-            self.scratch
-                .wholesale_bids
-                .extend((start..end).filter_map(|cell| {
-                    pass.bids(ctx, &mut evaluator, node, cell, dealer)
-                        .map(|bids| (cell, bids))
-                }));
+            let bids = &mut self.scratch.wholesale_bids;
+            pass.node_bids(ctx, &mut evaluator, node, dealer, bids);
         }
         #[cfg(feature = "testing")]
         self.check_wholesale_bids(ctx);

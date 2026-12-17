@@ -27,7 +27,6 @@ use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::{quote_facility_wholesale, FacilityWholesaleQuote};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
-use crate::world::RoadDistances;
 use crate::SimContext;
 use fes_core::Fx;
 use std::borrow::Cow;
@@ -103,9 +102,14 @@ impl Site {
     }
 }
 
+mod hiring;
 #[cfg(test)]
 #[path = "quotes_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(super) use hiring::plan_direct;
+pub(super) use hiring::{DirectSurvey, HireEvaluator};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Method {
@@ -122,7 +126,7 @@ pub(super) struct Choice {
     gain: ExpectedProfit,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct HireLoad {
     pub load: CarriageLoad,
     pub weeks: i32,
@@ -130,7 +134,7 @@ pub(super) struct HireLoad {
     pub outside: Option<CarriageQuote>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct HiringComparison {
     pub hire: Option<(i32, Option<HireLoad>)>,
     pub travel_weeks: Option<i32>,
@@ -190,6 +194,44 @@ impl QuoteInputs {
             markets,
             destinations: DestinationIndex::default(),
         }
+    }
+}
+
+/// The rows of a pass that never change inside it; several evaluators read them at once.
+#[derive(Clone, Copy)]
+pub(super) struct PassRows<'a> {
+    markets: &'a [MarketRows],
+    destinations: &'a DestinationIndex,
+}
+
+/// `PassRows` with the carriage inputs of one evaluator.
+#[derive(Clone, Copy)]
+pub(super) struct QuoteView<'a> {
+    carriage: &'a CarriageQuoteInputs,
+    rows: PassRows<'a>,
+}
+
+impl<'a> PassRows<'a> {
+    pub(super) fn with(self, carriage: &'a CarriageQuoteInputs) -> QuoteView<'a> {
+        QuoteView {
+            carriage,
+            rows: self,
+        }
+    }
+}
+
+impl QuoteInputs {
+    pub(super) fn rows(&self) -> PassRows<'_> {
+        PassRows {
+            markets: &self.markets,
+            destinations: &self.destinations,
+        }
+    }
+}
+
+impl<'a> From<&'a QuoteInputs> for QuoteView<'a> {
+    fn from(inputs: &'a QuoteInputs) -> Self {
+        inputs.rows().with(&inputs.carriage)
     }
 }
 
@@ -254,12 +296,13 @@ impl<'a> Comparison<'a> {
         lot: FacilityLot,
         before_markets: bool,
         retail: &'a FacilityRetailQuotes,
-        inputs: Option<&'a QuoteInputs>,
+        inputs: Option<impl Into<QuoteView<'a>>>,
         scratch: Option<&'a QuoteScratch>,
     ) -> Option<Self> {
+        let inputs: Option<QuoteView<'a>> = inputs.map(Into::into);
         let rows = inputs.map_or_else(
             || Cow::Owned(MarketRows::at(ctx, lot.origin)),
-            |inputs| Cow::Borrowed(&inputs.markets[lot.origin as usize]),
+            |inputs| Cow::Borrowed(&inputs.rows.markets[lot.origin as usize]),
         );
         Some(Self {
             ctx,
@@ -267,8 +310,8 @@ impl<'a> Comparison<'a> {
             lot,
             currency: lot_owner_currency(&ctx.world, ctx.services.get(), lot.fill.owner)?,
             rows,
-            inputs: inputs.map(|inputs| &inputs.carriage),
-            indexed: inputs.map(|inputs| &inputs.destinations),
+            inputs: inputs.map(|inputs| inputs.carriage),
+            indexed: inputs.map(|inputs| inputs.rows.destinations),
             scratch,
             outside_quotes: RefCell::default(),
             local_returns: RefCell::default(),
@@ -764,147 +807,4 @@ pub(super) fn best_sale(
     }
     probe.stop("facility_remote_sale/direct", mark);
     best
-}
-
-pub(super) fn plan_direct(
-    ctx: &SimContext,
-    lot: FacilityLot,
-    assigned: &BTreeSet<i32>,
-    retail: &FacilityRetailQuotes,
-    inputs: Option<&QuoteInputs>,
-    scratch: Option<&QuoteScratch>,
-) -> Option<HiringComparison> {
-    let probe = ctx.world.probe();
-    probe.count(Counter::PlanDirectLots, 1);
-    let mark = probe.timer();
-    let comparison = Comparison::new(ctx, lot, true, retail, inputs, scratch);
-    probe.stop(
-        "queue_facility_hires/lot_loop/plan_direct/comparison_new",
-        mark,
-    );
-    let mut comparison = comparison?;
-    comparison.site = Site::Hiring;
-    let comparison = comparison;
-    let rows = comparison.rows.automated.len();
-    probe.count(Counter::PlanDirectRows, rows as u64);
-    let mut incumbent = None;
-    probe.time(
-        "queue_facility_hires/lot_loop/plan_direct/non_direct",
-        || comparison.non_direct(&mut incumbent),
-    );
-    let mut employed_choice = None;
-    let mut new_choice = None;
-    let agents = ctx.world.get::<AgentTable>();
-    let hurdle = incumbent.as_ref().map_or(ExpectedProfit::ZERO, |c| c.gain);
-    let ties = incumbent
-        .as_ref()
-        .is_some_and(|c| matches!(c.method, Method::Outside(_)));
-    let mut compared: Option<(ExpectedProfit, i32)> = None;
-    comparison.in_direct.set(true);
-    let rows_loop = probe.timer();
-    for &row in &comparison.rows.automated {
-        let row_mark = probe.timer();
-        let employer = payroll_employer(&ctx.world, row);
-        let employed = employer == Some(lot.group);
-        if agents.owner[row as usize] != super::super::OWNER_NPC
-            || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
-            || employer.is_some_and(|id| id != lot.group)
-        {
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/row_skipped",
-                row_mark,
-            );
-            continue;
-        }
-        let mut row_destinations = 0u64;
-        let mut row_capacity = false;
-        let choice = if employed {
-            &mut employed_choice
-        } else {
-            &mut new_choice
-        };
-        for destination in comparison.destinations() {
-            probe.count(Counter::PlanDirectDestinations, 1);
-            row_destinations += 1;
-            let Some((load, trip)) = comparison.direct_trip(row, destination, employed) else {
-                continue;
-            };
-            row_capacity = true;
-            let mark = probe.timer();
-            let local = comparison.local(load.units);
-            let market_gain = comparison
-                .retail(load.units, trip.variable_delivery())
-                .net_of(local);
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/market_gain",
-                mark,
-            );
-            if market_gain > ExpectedProfit::ZERO
-                && compared.is_none_or(|(gain, _)| market_gain > gain)
-            {
-                compared = Some((market_gain, trip.delivery.weeks - 1));
-            }
-            if assigned.contains(&row) {
-                continue;
-            }
-            let mark = probe.timer();
-            let compared_direct = comparison.compare_direct(load, trip);
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/compare_direct",
-                mark,
-            );
-            let Some((hire, receipt)) = compared_direct else {
-                continue;
-            };
-            let gain = receipt.net_of(local);
-            if gain > ExpectedProfit::ZERO
-                && (gain > hurdle || ties && gain == hurdle)
-                && choice.as_ref().is_none_or(|&(value, _, _)| gain > value)
-            {
-                *choice = Some((gain, row, hire));
-            }
-        }
-        if row_capacity {
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/row_with_capacity",
-                row_mark,
-            );
-        } else {
-            probe.count(Counter::PlanDirectRowsZero, 1);
-            probe.count(Counter::PlanDirectZeroRowDestinations, row_destinations);
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/row_zero_capacity",
-                row_mark,
-            );
-        }
-    }
-    probe.stop(
-        "queue_facility_hires/lot_loop/plan_direct/rows_loop",
-        rows_loop,
-    );
-    probe.count(
-        Counter::PlanDirectLotDestinations,
-        comparison.scanned_destinations() as u64,
-    );
-    let choice = employed_choice.or(new_choice);
-    let travel_weeks =
-        choice
-            .as_ref()
-            .map(|(_, _, trip)| trip.weeks - 1)
-            .or_else(|| match incumbent.map(|choice| choice.method) {
-                Some(Method::Outside(quote)) => ctx
-                    .services
-                    .get::<RoadDistances>()
-                    .turns(lot.origin, quote.order().destination),
-                _ => compared.map(|(_, weeks)| weeks),
-            });
-    Some(HiringComparison {
-        hire: choice.map(|(_, row, hire)| {
-            (
-                row,
-                (payroll_employer(&ctx.world, row) != Some(lot.group)).then_some(hire),
-            )
-        }),
-        travel_weeks,
-    })
 }

@@ -11,6 +11,13 @@ impl CargoLot {
         self
     }
 
+    /// The owner's uncommitted title, as `CargoTable::add_titled_lot` gives it without a contract.
+    pub(crate) fn with_open_title(mut self, owner: Account) -> Self {
+        assert!(legal_title(owner));
+        self.title = Some((owner, None));
+        self
+    }
+
     /// A newly signed shipment begins at this loading node, retaining the acquisition basis.
     pub(crate) fn with_loading_node(mut self, node: i32) -> Self {
         self.origin = Some(CargoOrigin::Loaded(node));

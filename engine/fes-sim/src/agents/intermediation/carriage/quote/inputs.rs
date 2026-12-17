@@ -1,6 +1,6 @@
 //! Inputs reused across read-only quotes against the same carrying commitments.
 use super::{group_utilisation, AggregateRoute};
-use crate::agents::cargo::{merchant_holder, CargoCapacity};
+use crate::agents::cargo::{merchant_holder, CargoCapacity, CargoLot};
 use crate::agents::intermediation::carriage::{route_fee, vehicle_upkeep};
 use crate::agents::intermediation::SettlementStatus;
 use crate::agents::merchants::statics::unit_factor;
@@ -13,9 +13,9 @@ use crate::SimContext;
 use fes_core::Fx;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct RowCommitments {
     destination: Option<i32>,
     carrier_mode: Option<(Account, bool)>,
@@ -33,7 +33,17 @@ struct RowCargo {
     units: BTreeMap<i32, i32>,
 }
 
-type Routes = BTreeMap<(i32, i32), Option<Rc<AggregateRoute>>>;
+/// A market lot offered as cargo without entering the cargo table. A quote reads it as the last
+/// lot of its holder and good, where `CargoTable::add_titled_lot` would have put it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StagedTitle {
+    pub holder: i32,
+    pub good: i32,
+    pub owner: Account,
+    pub lot: CargoLot,
+}
+
+type Routes = BTreeMap<(i32, i32), Option<Arc<AggregateRoute>>>;
 
 /// Use for one comparison pass. Source title, money and legal permissions are
 /// still read from the live world when screening each candidate.
@@ -43,6 +53,7 @@ pub(crate) struct CarriageQuoteInputs {
     reserved: BTreeMap<i32, i64>,
     pending: BTreeMap<(i32, i32), i64>,
     traits: MerchantTraitTable,
+    staged: Option<StagedTitle>,
     cargo: RefCell<BTreeMap<i32, RowCargo>>,
     vehicles: RefCell<BTreeMap<i32, VehicleCosts>>,
     capacities: RefCell<BTreeMap<i32, CargoCapacity>>,
@@ -58,6 +69,7 @@ impl CarriageQuoteInputs {
             reserved: BTreeMap::new(),
             pending: BTreeMap::new(),
             traits: MerchantTraitTable::new(&ctx.services.database.config),
+            staged: None,
             cargo: RefCell::default(),
             vehicles: RefCell::default(),
             capacities: RefCell::default(),
@@ -66,6 +78,61 @@ impl CarriageQuoteInputs {
         };
         inputs.add_commitments(ctx, i32::MIN);
         inputs
+    }
+
+    /// The same commitments for another evaluator of the same unchanged world, with nothing
+    /// looked up yet.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            active: self.active.clone(),
+            agencies: self.agencies.clone(),
+            reserved: self.reserved.clone(),
+            pending: self.pending.clone(),
+            traits: self.traits.clone(),
+            staged: None,
+            cargo: RefCell::default(),
+            vehicles: RefCell::default(),
+            capacities: RefCell::default(),
+            routes: RefCell::default(),
+            utilisation: RefCell::default(),
+        }
+    }
+
+    /// Offers `staged` to every quote made with these inputs until the next call.
+    pub(crate) fn stage(&mut self, staged: Option<StagedTitle>) {
+        self.staged = staged;
+    }
+
+    /// `CargoTable::available_title_lots`, followed by the staged lot when it answers the same
+    /// holder, good and owner.
+    pub(crate) fn available_title_lots<'a>(
+        inputs: Option<&'a Self>,
+        ctx: &'a SimContext,
+        holder: i32,
+        good: i32,
+        owner: Account,
+    ) -> impl Iterator<Item = CargoLot> + 'a {
+        let staged = inputs
+            .and_then(|inputs| inputs.staged)
+            .filter(|staged| (staged.holder, staged.good, staged.owner) == (holder, good, owner))
+            .map(|staged| staged.lot.with_open_title(owner));
+        ctx.world
+            .get::<CargoTable>()
+            .probed(ctx.world.probe())
+            .available_title_lots(holder, good, owner)
+            .chain(staged)
+    }
+
+    pub(crate) fn available_title(
+        inputs: Option<&Self>,
+        ctx: &SimContext,
+        holder: i32,
+        good: i32,
+        owner: Account,
+    ) -> i32 {
+        Self::available_title_lots(inputs, ctx, holder, good, owner)
+            .map(|lot| lot.units)
+            .sum()
     }
 
     /// A facility sale can append commitments and load their carrying rows. None
@@ -173,13 +240,13 @@ impl CarriageQuoteInputs {
         ctx: &SimContext,
         origin: i32,
         destination: i32,
-    ) -> Option<Rc<AggregateRoute>> {
+    ) -> Option<Arc<AggregateRoute>> {
         self.routes
             .borrow_mut()
             .entry((origin, destination))
             .or_insert_with(|| {
                 AggregateRoute::between(ctx.services.get(), ctx.services.get(), origin, destination)
-                    .map(Rc::new)
+                    .map(Arc::new)
             })
             .clone()
     }

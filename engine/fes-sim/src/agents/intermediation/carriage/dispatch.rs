@@ -393,14 +393,16 @@ fn preflight(
         .checked_add(order.risk.replacement_weeks)
         .ok_or_else(|| invalid("carriage replacement deadline overflows"))?;
 
-    let cargo = world.get::<CargoTable>();
     if order.source_holder == merchant_holder(order.row)
         || holder_node(world, order.source_holder) != Some(source)
         || require_title
-            && cargo
-                .probed(world.probe())
-                .available_title(order.source_holder, order.good, owner)
-                < order.units
+            && CarriageQuoteInputs::available_title(
+                inputs,
+                ctx,
+                order.source_holder,
+                order.good,
+                owner,
+            ) < order.units
     {
         return Err(invalid(
             "shipper does not have the available stock at the source",

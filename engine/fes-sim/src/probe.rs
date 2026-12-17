@@ -237,6 +237,10 @@ counters! {
     ProductionFacility => "production_job.facilities_run",
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
     WholesaleWorkers => "wholesale_bids.workers",
+    HireWorkers => "queue_facility_hires.workers",
+    HireLotsSurveyed => "queue_facility_hires.lots_surveyed_in_parallel",
+    HireLotsRedecided => "queue_facility_hires.lots_redecided_after_a_row_was_taken",
+    HireLotsStaged => "queue_facility_hires.lots_compared_staged",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

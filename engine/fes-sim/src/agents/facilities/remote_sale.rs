@@ -2,14 +2,10 @@
 use super::{FacilityTable, MODE_AUTOMATED};
 use crate::agents::cargo::{CargoLot, CargoTable};
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
-use crate::agents::intermediation::carriage::utilisation::record_compared_load;
 use crate::agents::intermediation::carriage::{
-    dispatch_facility_direct, facility_market_holder, CarriageQuoteInputs,
+    dispatch_facility_direct, facility_market_holder, CarriageQuoteInputs, StagedTitle,
 };
-use crate::agents::intermediation::hiring::lifecycle::{
-    facility_hire_window_is_open, queue_facility_opening_hire,
-};
-use crate::agents::intermediation::{DatedHireLoad, HireRequest};
+use crate::agents::intermediation::hiring::lifecycle::facility_hire_window_is_open;
 use crate::agents::production::lines::build_lines;
 use crate::agents::{AgentTable, ContractTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -23,6 +19,7 @@ use crate::{SimContext, SimError};
 use std::collections::BTreeSet;
 
 mod destinations;
+mod hire_pass;
 mod opening;
 mod quotes;
 mod scratch;
@@ -156,8 +153,6 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
     {
         return Ok(());
     }
-    let mut assigned = BTreeSet::new();
-    let retail = FacilityRetailQuotes::default();
     let lots = ctx.timed("queue_facility_hires/stock", |ctx| stock(ctx));
     if lots.is_empty() {
         return Ok(());
@@ -166,73 +161,7 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
     let inputs = ctx.timed("queue_facility_hires/inputs", |ctx| {
         quotes::QuoteInputs::for_lots(ctx, &lots)
     });
-    // Nothing the scratch depends on changes inside this loop.
-    let scratch = scratch::QuoteScratch::default();
-    let lot_loop = ctx.world.probe().timer();
-    for lot in lots {
-        if lot.group < 0 {
-            ctx.world.probe().count(Counter::HireLotsWithoutGroup, 1);
-            continue;
-        }
-        let mark = ctx.world.probe().timer();
-        lot.stage(ctx, lot.fill);
-        ctx.world
-            .probe()
-            .stop("queue_facility_hires/lot_loop/stage", mark);
-        let mark = ctx.world.probe().timer();
-        let candidate =
-            quotes::plan_direct(ctx, lot, &assigned, &retail, Some(&inputs), Some(&scratch));
-        ctx.world
-            .probe()
-            .stop("queue_facility_hires/lot_loop/plan_direct", mark);
-        let mark = ctx.world.probe().timer();
-        lot.unstage(ctx, lot.fill.units);
-        ctx.world
-            .probe()
-            .stop("queue_facility_hires/lot_loop/unstage", mark);
-        let Some(candidate) = candidate else {
-            continue;
-        };
-        if ctx.turn() > 0 {
-            if let Some(weeks) = candidate.travel_weeks {
-                let home = ctx.world.get::<FacilityTable>().node[lot.facility as usize];
-                let mark = ctx.world.probe().timer();
-                record_compared_load(ctx, home, weeks);
-                ctx.world
-                    .probe()
-                    .stop("queue_facility_hires/lot_loop/record_compared_load", mark);
-            }
-        }
-        let Some((row, hire)) = candidate.hire else {
-            continue;
-        };
-        assigned.insert(row);
-        let Some(load) = hire else {
-            continue;
-        };
-        let mark = ctx.world.probe().timer();
-        queue_facility_opening_hire(
-            ctx,
-            HireRequest {
-                employer: lot.group,
-                row,
-                loads: vec![DatedHireLoad {
-                    load: load.load,
-                    departure: ctx.turn(),
-                    available_again: ctx.turn() + load.weeks,
-                    trip_cost: load.trip_cost,
-                    outside: load.outside,
-                }],
-            },
-        )?;
-        ctx.world
-            .probe()
-            .stop("queue_facility_hires/lot_loop/opening_hire", mark);
-    }
-    ctx.world
-        .probe()
-        .stop("queue_facility_hires/lot_loop", lot_loop);
-    Ok(())
+    hire_pass::HirePass::new(ctx, lots, inputs).run(ctx)
 }
 
 /// Probe counter: how many distinct (origin, good) pairs the lots span.
@@ -312,13 +241,27 @@ impl FacilityLot {
         facility_market_holder(self.origin)
     }
 
+    fn cargo_lot(fill: LotFill) -> CargoLot {
+        CargoLot::in_currency(fill.units, fill.basis, fill.basis_currency)
+    }
+
+    /// The whole lot as `stage` would put it in the cargo table.
+    fn staged_title(self) -> StagedTitle {
+        StagedTitle {
+            holder: self.holder(),
+            good: self.good,
+            owner: self.fill.owner,
+            lot: Self::cargo_lot(self.fill),
+        }
+    }
+
     fn stage(self, ctx: &mut SimContext, fill: LotFill) {
         ctx.world.get_mut::<CargoTable>().add_titled_lot(
             self.holder(),
             self.good,
             fill.owner,
             None,
-            CargoLot::in_currency(fill.units, fill.basis, fill.basis_currency),
+            Self::cargo_lot(fill),
         );
     }
 

@@ -596,6 +596,27 @@ impl ShortRows {
     }
 }
 
+/// The first guild of each `(city, trade)` in row order, read once per pass.
+fn first_guilds(groups: &GroupTable) -> std::collections::BTreeMap<(i32, i32), i32> {
+    let mut first = std::collections::BTreeMap::new();
+    for g in (0..groups.count()).filter(|&g| groups.kind[g] == KIND_GUILD) {
+        first
+            .entry((groups.node[g], groups.category[g]))
+            .or_insert(g as i32);
+    }
+    first
+}
+
+/// The guild lookup `first_guilds` replaces, kept to check it.
+#[cfg(feature = "testing")]
+fn first_guild_by_scan(groups: &GroupTable, city: i32, category: i32) -> Option<Account> {
+    (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == KIND_GUILD && groups.node[g] == city && groups.category[g] == category
+        })
+        .map(|g| Account::Group(g as i32))
+}
+
 /// When enabled, a cash-short trader tenders only its own available domestic lots.
 pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     let config = &ctx.services.database.config;
@@ -622,6 +643,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     world
         .probe()
         .count(Counter::FinanceEntries, entries.len() as u64);
+    let guilds = first_guilds(world.get::<GroupTable>());
     for (cell, borrower, units) in entries {
         let Some(&need) = borrowers.get(&borrower) else {
             continue;
@@ -638,7 +660,6 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         if face <= 0 {
             continue;
         }
-        let groups = ctx.world.get::<GroupTable>();
         let markets = ctx.world.get::<MarketStore>();
         let city = super::super::groups::city_of(
             ctx.services.get::<NodeTable>(),
@@ -646,13 +667,12 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         );
         let category = markets.good_category[markets.cell_good[cell] as usize];
         ctx.world.probe().count(Counter::FinanceGuildLookups, 1);
-        let guild = (0..groups.count())
-            .find(|&g| {
-                groups.kind[g] == KIND_GUILD
-                    && groups.node[g] == city
-                    && groups.category[g] == category
-            })
-            .map(|g| Account::Group(g as i32));
+        let guild = guilds.get(&(city, category)).map(|&g| Account::Group(g));
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            guild,
+            first_guild_by_scan(ctx.world.get::<GroupTable>(), city, category)
+        );
         for lender in [
             Some(Account::BankReserve(nation)),
             (group >= 0).then_some(Account::Group(group)),
@@ -667,5 +687,35 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
                 break;
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod tests {
+    use super::*;
+    use crate::agents::groups::KIND_COMPANY;
+
+    #[test]
+    fn first_guilds_match_the_row_scan() {
+        let mut groups = GroupTable::default();
+        for (kind, node, category) in [
+            (KIND_COMPANY, 3, 1),
+            (KIND_GUILD, 3, 1),
+            (KIND_GUILD, 3, 1),
+            (KIND_GUILD, 3, 2),
+            (KIND_GUILD, 4, 1),
+        ] {
+            groups.add(kind, node, category, 0, false);
+        }
+        let first = first_guilds(&groups);
+        for city in 2..=4 {
+            for category in 0..=2 {
+                assert_eq!(
+                    first.get(&(city, category)).map(|&g| Account::Group(g)),
+                    first_guild_by_scan(&groups, city, category)
+                );
+            }
+        }
+        assert_eq!(first[&(3, 1)], 1);
     }
 }

@@ -39,7 +39,7 @@ pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
 }
 
 /// State that is saved, loaded and included in the determinism hash.
-pub trait Component: Any + Send {
+pub trait Component: Any + Send + Sync {
     /// Stable save-section key, e.g. `"economy.markets"`. Never rename once shipped.
     fn key(&self) -> &'static str;
     /// Schema version of the section.

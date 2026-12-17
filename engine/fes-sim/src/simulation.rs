@@ -86,11 +86,21 @@ impl Simulation {
         self.pipeline.advance_clocked(&mut self.ctx, now)
     }
 
+    /// How many threads this simulation's parallel sections use from now on (at least one). The
+    /// turn's results are the same for every count.
+    pub fn set_workers(&mut self, workers: usize) {
+        self.ctx.services.fork_join = crate::parallel::ForkJoin::new(workers);
+    }
+
+    pub fn workers(&self) -> usize {
+        self.ctx.services.fork_join.workers()
+    }
+
     /// Feature `probe`: the clock (milliseconds) this simulation's probe timers read during
     /// `step_clocked`; without it the probe keeps counters only.
     #[cfg(feature = "probe")]
     pub fn set_probe_clock(&mut self, clock: crate::probe::ProbeClock) {
-        self.ctx.world.probe().set_clock(clock);
+        self.ctx.world.probe.set_clock(clock);
     }
 
     /// Feature `probe`: the counters of this simulation's last `step_clocked` (reset each turn).

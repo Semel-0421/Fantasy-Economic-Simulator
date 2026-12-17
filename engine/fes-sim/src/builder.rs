@@ -32,6 +32,7 @@ pub struct SimulationBuilder {
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
     for_load: bool,
+    workers: Option<usize>,
     #[cfg(feature = "probe")]
     probe_clock: Option<crate::probe::ProbeClock>,
 }
@@ -62,6 +63,7 @@ impl SimulationBuilder {
             scenario: None,
             scenario_def: None,
             for_load: false,
+            workers: None,
             #[cfg(feature = "probe")]
             probe_clock: None,
         }
@@ -133,6 +135,13 @@ impl SimulationBuilder {
         self
     }
 
+    /// How many threads the simulation's parallel sections use, instead of `FES_WORKERS` or the
+    /// machine's count (`ForkJoin::detect`). Results are the same for every count.
+    pub fn workers(mut self, workers: usize) -> Self {
+        self.workers = Some(workers);
+        self
+    }
+
     /// Feature `probe`: the clock (milliseconds) the new simulation's probe reads, from the opening
     /// assignment (`opening:*` rows) on; the same as `Simulation::set_probe_clock` afterwards.
     #[cfg(feature = "probe")]
@@ -192,6 +201,9 @@ impl SimulationBuilder {
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut services = Services::new(Arc::clone(&self.database), Arc::clone(&self.map));
+        if let Some(workers) = self.workers {
+            services.fork_join = crate::parallel::ForkJoin::new(workers);
+        }
         let mut rules = self.scenario;
         let opening = rules.as_ref().map(|r| r.opening);
         if self.for_load && prehistory == 0 {
@@ -203,7 +215,7 @@ impl SimulationBuilder {
         let mut world = WorldState::new();
         #[cfg(feature = "probe")]
         if let Some(clock) = self.probe_clock {
-            world.probe().set_clock(clock);
+            world.probe.set_clock(clock);
         }
         world.add(SimClock::new(self.seed))?;
         world.add(StartMark {

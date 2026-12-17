@@ -6,11 +6,19 @@
 //! or writes the RNG or saved state, and it is not a component, so saves, checkpoints and hashes
 //! never see it. Without the feature `Probe` is a unit struct with empty inline methods.
 //!
+//! Inside a parallel section (`crate::parallel::ForkJoin`) each worker thread records into its
+//! own `WorkerSink`; the sinks are summed into the probe in worker order when the section ends,
+//! so a timer row filled by workers is CPU time over all of them, not elapsed time.
+//!
 //! Labels: top-level rows are `begin:*` and `finish:*`; sub-timers contain a `/` and are nested
 //! inside a top-level row or a system row, so a profiler sums only labels without `/`. The
 //! opening assignment (`SimulationBuilder::pause_before_prehistory`) is probed too: `opening:*`.
 use crate::context::SimContext;
 use crate::world::WorldState;
+#[cfg(feature = "probe")]
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(feature = "probe")]
+use std::sync::{Mutex, PoisonError};
 
 macro_rules! counters {
     ($($variant:ident => $label:literal,)*) => {
@@ -230,9 +238,9 @@ counters! {
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
 }
 
-/// The probe clock: milliseconds from any origin.
+/// The probe clock: milliseconds from any origin. Fork-join workers read it too.
 #[cfg(feature = "probe")]
-pub type ProbeClock = Box<dyn FnMut() -> f64 + Send>;
+pub type ProbeClock = Box<dyn Fn() -> f64 + Send + Sync>;
 
 /// The start of a timed span (`Probe::timer`), closed by `Probe::stop`.
 #[cfg(feature = "probe")]
@@ -254,16 +262,93 @@ impl Counter {
     }
 }
 
-/// One simulation's turn probe.
+/// Timer rows: label, milliseconds and calls.
 #[cfg(feature = "probe")]
 #[derive(Default)]
+struct Rows {
+    rows: Vec<(&'static str, f64, u64)>,
+    /// Row slot by label address and length, so a hot `add` skips the string search.
+    slots: std::collections::HashMap<(usize, usize), usize>,
+}
+
+#[cfg(feature = "probe")]
+impl Rows {
+    fn clear(&mut self) {
+        self.rows.clear();
+        self.slots.clear();
+    }
+
+    fn add(&mut self, label: &'static str, ms: f64, calls: u64) {
+        let rows = &mut self.rows;
+        let slot = *self
+            .slots
+            .entry((label.as_ptr() as usize, label.len()))
+            .or_insert_with(|| {
+                rows.iter()
+                    .position(|row| row.0 == label)
+                    .unwrap_or_else(|| {
+                        rows.push((label, 0.0, 0));
+                        rows.len() - 1
+                    })
+            });
+        let row = &mut rows[slot];
+        row.1 += ms;
+        row.2 += calls;
+    }
+}
+
+/// What one fork-join worker records, until the calling thread merges it into the probe.
+#[cfg(feature = "probe")]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct WorkerSink {
+    rows: Rows,
+    counters: Vec<u64>,
+}
+
+/// What one fork-join worker records (nothing without the feature).
+#[cfg(not(feature = "probe"))]
+pub(crate) struct WorkerSink;
+
+#[cfg(feature = "probe")]
+thread_local! {
+    static SINK: std::cell::RefCell<Option<WorkerSink>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(feature = "probe")]
+#[cfg_attr(not(test), allow(dead_code))]
+impl WorkerSink {
+    /// Runs `f` with this thread's probe calls recorded apart, and returns the record.
+    pub(crate) fn record<R>(f: impl FnOnce() -> R) -> (R, WorkerSink) {
+        let sink = WorkerSink {
+            rows: Rows::default(),
+            counters: vec![0; Counter::ALL.len()],
+        };
+        SINK.with(|slot| *slot.borrow_mut() = Some(sink));
+        let result = f();
+        let sink = SINK.with(|slot| slot.borrow_mut().take());
+        (result, sink.expect("the worker sink is taken once"))
+    }
+}
+
+#[cfg(not(feature = "probe"))]
+#[cfg_attr(not(test), allow(dead_code))]
+impl WorkerSink {
+    #[inline(always)]
+    pub(crate) fn record<R>(f: impl FnOnce() -> R) -> (R, WorkerSink) {
+        (f(), WorkerSink)
+    }
+}
+
+/// One simulation's turn probe. The thread that owns the simulation records straight into it;
+/// fork-join workers record into their `WorkerSink`.
+#[cfg(feature = "probe")]
 pub(crate) struct Probe {
-    clock: std::cell::RefCell<Option<ProbeClock>>,
-    open: std::cell::Cell<bool>,
-    rows: std::cell::RefCell<Vec<(&'static str, f64, u64)>>,
-    /// Row slot by label address and length, so a hot `stop` skips the string search.
-    slots: std::cell::RefCell<std::collections::HashMap<(usize, usize), usize>>,
-    counters: std::cell::RefCell<Vec<u64>>,
+    clock: Option<ProbeClock>,
+    open: AtomicBool,
+    /// Set during a parallel section: only then may a thread hold a worker sink.
+    forked: AtomicBool,
+    rows: Mutex<Rows>,
+    counters: Box<[AtomicU64]>,
 }
 
 /// One simulation's turn probe.
@@ -272,37 +357,57 @@ pub(crate) struct Probe {
 pub(crate) struct Probe;
 
 #[cfg(feature = "probe")]
+impl Default for Probe {
+    fn default() -> Self {
+        Self {
+            clock: None,
+            open: AtomicBool::new(false),
+            forked: AtomicBool::new(false),
+            rows: Mutex::default(),
+            counters: Counter::ALL.iter().map(|_| AtomicU64::new(0)).collect(),
+        }
+    }
+}
+
+#[cfg(feature = "probe")]
 impl Probe {
-    pub(crate) fn set_clock(&self, clock: ProbeClock) {
-        *self.clock.borrow_mut() = Some(clock);
+    pub(crate) fn set_clock(&mut self, clock: ProbeClock) {
+        self.clock = Some(clock);
+    }
+
+    fn is_open(&self) -> bool {
+        self.open.load(Ordering::Relaxed)
+    }
+
+    fn main_rows(&self) -> std::sync::MutexGuard<'_, Rows> {
+        self.rows.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Starts a turn: clears the rows and counters of the previous one.
     pub(crate) fn open(&self) {
-        self.open.set(true);
-        self.rows.borrow_mut().clear();
-        self.slots.borrow_mut().clear();
-        let mut counters = self.counters.borrow_mut();
-        counters.clear();
-        counters.resize(Counter::ALL.len(), 0);
+        self.open.store(true, Ordering::Relaxed);
+        self.main_rows().clear();
+        for counter in self.counters.iter() {
+            counter.store(0, Ordering::Relaxed);
+        }
     }
 
     /// Ends the turn and returns its timer rows in milliseconds.
     pub(crate) fn close(&self) -> Vec<(&'static str, f64)> {
-        self.open.set(false);
+        self.open.store(false, Ordering::Relaxed);
         self.rows()
     }
 
     /// The timer rows of the last opened span, in milliseconds.
     pub(crate) fn rows(&self) -> Vec<(&'static str, f64)> {
-        self.rows.borrow().iter().map(|r| (r.0, r.1)).collect()
+        self.main_rows().rows.iter().map(|r| (r.0, r.1)).collect()
     }
 
     fn now(&self) -> Option<f64> {
-        if !self.open.get() {
+        if !self.is_open() {
             return None;
         }
-        self.clock.borrow_mut().as_mut().map(|clock| clock())
+        self.clock.as_ref().map(|clock| clock())
     }
 
     pub(crate) fn timer(&self) -> Mark {
@@ -317,7 +422,7 @@ impl Probe {
 
     /// Adds `ms()` to the row when it is above zero; `ms` runs only while a turn is probed.
     pub(crate) fn add_with(&self, label: &'static str, ms: impl FnOnce() -> f64) {
-        if self.open.get() {
+        if self.is_open() {
             let ms = ms();
             if ms > 0.0 {
                 self.add(label, ms);
@@ -325,67 +430,93 @@ impl Probe {
         }
     }
 
+    /// Runs `f` on this thread's worker sink and returns its answer; `None` on the thread that
+    /// records straight into the probe.
+    fn in_worker<R>(&self, f: impl FnOnce(&mut WorkerSink) -> R) -> Option<R> {
+        if !self.forked.load(Ordering::Relaxed) {
+            return None;
+        }
+        SINK.with(|slot| slot.borrow_mut().as_mut().map(f))
+    }
+
     fn add(&self, label: &'static str, ms: f64) {
-        let mut rows = self.rows.borrow_mut();
-        let mut slots = self.slots.borrow_mut();
-        let slot = *slots
-            .entry((label.as_ptr() as usize, label.len()))
-            .or_insert_with(|| {
-                rows.iter()
-                    .position(|row| row.0 == label)
-                    .unwrap_or_else(|| {
-                        rows.push((label, 0.0, 0));
-                        rows.len() - 1
-                    })
-            });
-        let row = &mut rows[slot];
-        row.1 += ms;
-        row.2 += 1;
+        if self.in_worker(|sink| sink.rows.add(label, ms, 1)).is_none() {
+            self.main_rows().add(label, ms, 1);
+        }
+    }
+
+    /// Changes a counter of the last opened turn; `change` returns the new value from the old.
+    fn update(&self, counter: Counter, change: impl Fn(u64) -> u64) -> u64 {
+        let at = counter as usize;
+        let in_sink = self.in_worker(|sink| {
+            sink.counters[at] = change(sink.counters[at]);
+            sink.counters[at]
+        });
+        in_sink.unwrap_or_else(|| {
+            let slot = &self.counters[at];
+            let value = change(slot.load(Ordering::Relaxed));
+            slot.store(value, Ordering::Relaxed);
+            value
+        })
     }
 
     pub(crate) fn count(&self, counter: Counter, n: u64) {
-        if self.open.get() {
-            self.counters.borrow_mut()[counter as usize] += n;
+        if self.is_open() {
+            self.update(counter, |old| old + n);
         }
     }
 
+    /// Sets the counter. A worker's value is added to the others when its sink is merged.
     pub(crate) fn set(&self, counter: Counter, n: u64) {
-        if self.open.get() {
-            self.counters.borrow_mut()[counter as usize] = n;
+        if self.is_open() {
+            self.update(counter, |_| n);
         }
     }
 
-    /// Counts one event and says whether it is the first of each `every` (a sampling gate).
+    /// Counts one event and says whether it is the first of each `every` (a sampling gate; a
+    /// worker counts its own events).
     pub(crate) fn sample(&self, counter: Counter, every: u64) -> bool {
-        if !self.open.get() {
-            return false;
-        }
-        let mut counters = self.counters.borrow_mut();
-        let slot = &mut counters[counter as usize];
-        *slot += 1;
-        *slot % every == 0
+        self.is_open() && self.update(counter, |old| old + 1).is_multiple_of(every)
     }
 
     /// Adds `n()` to the counter; `n` runs only while a turn is probed.
     pub(crate) fn count_with(&self, counter: Counter, n: impl FnOnce() -> u64) {
-        if self.open.get() {
+        if self.is_open() {
             let n = n();
-            self.counters.borrow_mut()[counter as usize] += n;
+            self.update(counter, |old| old + n);
         }
     }
 
     /// The counters of the last probed turn, in declaration order.
     pub(crate) fn counters(&self) -> Vec<(&'static str, u64)> {
-        let counters = self.counters.borrow();
         Counter::ALL
             .iter()
-            .map(|&c| (c.label(), counters.get(c as usize).copied().unwrap_or(0)))
+            .map(|&c| (c.label(), self.counters[c as usize].load(Ordering::Relaxed)))
             .collect()
     }
 
     /// How many times each timer row ran in the last probed turn.
     pub(crate) fn calls(&self) -> Vec<(&'static str, u64)> {
-        self.rows.borrow().iter().map(|r| (r.0, r.2)).collect()
+        self.main_rows().rows.iter().map(|r| (r.0, r.2)).collect()
+    }
+
+    /// Runs a parallel section. `section` returns its result and the sinks of its workers in
+    /// worker order; their timers and counters are summed into the probe in that order.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn forked<R>(&self, section: impl FnOnce() -> (R, Vec<WorkerSink>)) -> R {
+        self.forked.store(true, Ordering::Relaxed);
+        let (result, sinks) = section();
+        self.forked.store(false, Ordering::Relaxed);
+        let mut rows = self.main_rows();
+        for sink in sinks {
+            for (label, ms, calls) in sink.rows.rows {
+                rows.add(label, ms, calls);
+            }
+            for (slot, n) in self.counters.iter().zip(sink.counters) {
+                slot.store(slot.load(Ordering::Relaxed) + n, Ordering::Relaxed);
+            }
+        }
+        result
     }
 }
 
@@ -420,6 +551,12 @@ impl Probe {
     #[inline(always)]
     pub(crate) fn sample(&self, _counter: Counter, _every: u64) -> bool {
         false
+    }
+
+    #[inline(always)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn forked<R>(&self, section: impl FnOnce() -> (R, Vec<WorkerSink>)) -> R {
+        section().0
     }
 }
 

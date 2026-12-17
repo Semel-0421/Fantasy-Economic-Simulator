@@ -145,7 +145,7 @@ impl Saved {
     }
 }
 
-fn restore<T: std::any::Any + Send>(ctx: &mut SimContext, saved: Option<T>) {
+fn restore<T: std::any::Any + Send + Sync>(ctx: &mut SimContext, saved: Option<T>) {
     if let (Some(value), Some(slot)) = (saved, ctx.services.try_get_mut::<T>()) {
         *slot = value;
     }

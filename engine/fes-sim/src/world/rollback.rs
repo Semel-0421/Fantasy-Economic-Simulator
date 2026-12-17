@@ -21,7 +21,7 @@ pub enum RollbackRegion {
 }
 
 /// A component's typed copy of the parts a region writes, taken in place of its section.
-pub trait PartialUndo: Send {
+pub trait PartialUndo: Send + Sync {
     /// Bytes held for the undo.
     fn bytes(&self, component: &dyn Any) -> u64;
     /// Puts `component` back as it was when the undo began. The undo ends.

@@ -5,6 +5,7 @@ use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::{MarketExchange, SupplyDraft};
 use crate::economy::markets::MODIFIER_TARGETS;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::probe::Counter;
 use fes_core::Fx;
 
 /// C# `ModifierTarget.Value` and `ModifierTarget.Demand`.
@@ -65,6 +66,8 @@ impl Scratch<'_> {
         cell: usize,
         buyer: crate::stats::Account,
     ) -> i64 {
+        let probe = fx.world.probe();
+        probe.count(Counter::PricingOfferCalls, 1);
         if m.has_agency_stock(cell) {
             return fx
                 .shelf(m, cell, buyer)
@@ -75,6 +78,10 @@ impl Scratch<'_> {
                 .map(|lot| i64::from(lot.units))
                 .sum();
         }
+        probe.count(Counter::PricingOfferScans, 1);
+        probe.count_with(Counter::PricingOfferLots, || {
+            m.titled_lot_count(cell) as u64
+        });
         i64::from(m.eligible_owned_units(cell, buyer, |owner| {
             fx.pair(m.market_for_cell(cell), owner)
                 .is_some_and(|(from, to)| from == to)
@@ -121,6 +128,7 @@ impl Scratch<'_> {
         supply: Option<SupplyDraft>,
     ) -> (i64, i64) {
         let (mut units, mut value) = (0i64, 0i64);
+        fx.world.probe().count(Counter::PricingOfferReachCalls, 1);
         let buyer =
             crate::stats::Account::Households(fx.world.household_account_node(market as i32));
         let mut supply = supply.or_else(|| fx.has_foreign().then(SupplyDraft::default));
@@ -197,6 +205,10 @@ impl Scratch<'_> {
         let buyer =
             crate::stats::Account::Households(b.fx.world.household_account_node(market as i32));
         let withdrawn = if m.owned_units(c) > 0 {
+            let probe = b.fx.world.probe();
+            probe.count_with(Counter::PricingWithdrawLots, || {
+                m.titled_lot_count(c) as u64
+            });
             i64::from(m.withdraw_owned(
                 c,
                 buyer,

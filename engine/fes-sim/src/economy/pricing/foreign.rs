@@ -58,6 +58,7 @@ impl<'a> MarketExchange<'a> {
         let mut budget = ExchangeBudget::take(world);
         let mut pairs = BTreeMap::<CurrencyPair, i64>::new();
         for (cell, lot) in markets.titled_lots() {
+            world.probe().count(Counter::PricingSetupLots, 1);
             let market = markets.market_for_cell(cell);
             let Some(pair) = currency_pair(world, nodes, market, lot.owner) else {
                 continue;

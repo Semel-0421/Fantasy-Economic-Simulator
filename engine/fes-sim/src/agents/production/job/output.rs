@@ -1,3 +1,4 @@
+use super::survey::CellMarks;
 use super::{
     clamp, InventoryBasis, Observation, Observe, ProductionClass, ProductionCost, ProductionJob,
 };
@@ -128,6 +129,7 @@ impl ProductionJob<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_costed(
         &mut self,
         f: usize,
@@ -136,6 +138,7 @@ impl ProductionJob<'_> {
         cost: ProductionCost,
         tax_group: Option<i32>,
         observe: &mut Observe,
+        marks: &mut CellMarks,
     ) {
         let total = (cost.financial.is_some() || tax_group.is_some())
             .then(|| {
@@ -170,7 +173,8 @@ impl ProductionJob<'_> {
                     )
                 });
             start += i64::from(out.units) * weight;
-            self.emit(f, out, player_owned, (stored_basis, market_basis), observe);
+            let bases = (stored_basis, market_basis);
+            self.emit(f, out, player_owned, bases, observe, marks);
         }
     }
 
@@ -191,6 +195,7 @@ impl ProductionJob<'_> {
         player_owned: bool,
         (stored_basis, market_basis): (Option<InventoryBasis>, Option<InventoryBasis>),
         observe: &mut Observe,
+        marks: &mut CellMarks,
     ) {
         let Output {
             good,
@@ -229,6 +234,7 @@ impl ProductionJob<'_> {
         }
         let handed = out.handed();
         if handed > 0 {
+            marks.mark(cell as usize);
             self.consign_to_market(f, good, cell as usize, handed, market_basis, observe);
             self.pay_haul(f, i64::from(handed) * i64::from(haul), observe);
         }

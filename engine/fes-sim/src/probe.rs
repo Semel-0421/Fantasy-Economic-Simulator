@@ -295,6 +295,12 @@ counters! {
     ContractOutsidePriced => "contracts.outside_quotes.priced",
     ContractOutsideReused => "contracts.outside_quotes.reused",
     ContractPartyScans => "contracts.parties.indexed_lookups",
+    ProductionSerialRuns => "production_job.serial_runs",
+    ProductionBatches => "production_job.batches_surveyed",
+    ProductionPlans => "production_job.facilities_surveyed_in_parallel",
+    ProductionLinesReused => "production_job.lines_reused",
+    ProductionLinesReread => "production_job.lines_reread_after_a_change",
+    BankruptTitleScans => "production.bankrupt.title_scans",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

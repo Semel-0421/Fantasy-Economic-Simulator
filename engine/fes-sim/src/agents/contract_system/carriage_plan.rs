@@ -41,36 +41,36 @@ pub(crate) struct CarrierOption {
     pub own: bool,
 }
 
-/// Positions cannot change during annual signing. Keep rows in scan order and
-/// recheck employment, commitments and new bookings on every quote.
-pub(super) struct SigningRows {
-    by_turn: i32,
-    sources: BTreeMap<i32, Vec<i32>>,
+mod pass;
+
+pub(super) use pass::{SigningPass, SigningRows};
+
+/// The row facts a quote reads: scanned live, or answered by a signing pass's record.
+pub(super) trait RowFacts {
+    fn self_booked(&self, ctx: &SimContext, row: i32, turn: i32) -> bool;
+    fn open_carriage(&self, ctx: &SimContext, row: i32) -> bool;
+    fn own_available(&self, ctx: &SimContext, row: i32, turn: i32) -> bool;
+    /// The trait's vehicle capacity factor, raw.
+    fn capacity_factor(&self, ctx: &SimContext, trait_id: usize) -> i64;
 }
 
-impl SigningRows {
-    pub(super) fn new(ctx: &SimContext, by_turn: i32) -> Self {
-        let agents = ctx.world.get::<AgentTable>();
-        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
-        for at in 0..agents.count() {
-            let destination = agents.destination[at];
-            if destination < 0 {
-                sources.entry(agents.node[at]).or_default().push(at as i32);
-            } else if agents.arrival_turn[at] <= by_turn {
-                sources.entry(destination).or_default().push(at as i32);
-            }
-        }
-        Self { by_turn, sources }
+pub(super) struct Live;
+
+impl RowFacts for Live {
+    fn self_booked(&self, ctx: &SimContext, row: i32, turn: i32) -> bool {
+        self_carriage_booked(ctx, row, turn)
     }
 
-    fn rows(&self, ctx: &SimContext, source: i32) -> Vec<(i32, i32)> {
-        let rows = self.sources.get(&source).into_iter().flatten().copied();
-        available_rows(ctx, self.by_turn, rows)
+    fn open_carriage(&self, ctx: &SimContext, row: i32) -> bool {
+        has_open_carriage(ctx, row)
     }
 
-    pub(super) fn options(&self, ctx: &SimContext, party: i32, lane: Lane) -> Vec<CarrierOption> {
-        let rows = self.rows(ctx, lane.origin);
-        price_options(ctx, party, None, lane, self.by_turn, rows)
+    fn own_available(&self, ctx: &SimContext, row: i32, turn: i32) -> bool {
+        aggregate_own_available(ctx, row, turn)
+    }
+
+    fn capacity_factor(&self, ctx: &SimContext, trait_id: usize) -> i64 {
+        MerchantTraitTable::new(&ctx.services.database.config).capacity_raw[trait_id]
     }
 }
 
@@ -132,37 +132,46 @@ fn self_carriage_bookings(ctx: &SimContext, turn: i32) -> impl Iterator<Item = i
 }
 
 fn has_open_carriage(ctx: &SimContext, row: i32) -> bool {
+    open_carriage_rows(ctx).any(|open| open == row)
+}
+
+fn open_carriage_rows(ctx: &SimContext) -> impl Iterator<Item = i32> + '_ {
     let contracts = ctx.world.get::<ContractTable>();
-    contracts.detailed_carriage.iter().any(|(&id, assignment)| {
-        assignment.row == row
-            && contracts.intermediation.carriage[&id].status != SettlementStatus::Closed
-    })
+    let open = move |id| contracts.intermediation.carriage[id].status != SettlementStatus::Closed;
+    let assignments = contracts.detailed_carriage.iter();
+    assignments.filter_map(move |(id, assignment)| open(id).then_some(assignment.row))
 }
 
 /// The owning row is tied until the supply stops dispatching. Aggregate jobs use a saved
 /// shipment clock and leave the row at the origin, so reserve the return interval explicitly.
 fn aggregate_own_available(ctx: &SimContext, row: i32, turn: i32) -> bool {
+    !aggregate_own_rows(ctx, turn).any(|held| held == row)
+}
+
+/// The row of each aggregate own job still holding its vehicle at `turn`, in dispatch order.
+fn aggregate_own_rows(ctx: &SimContext, turn: i32) -> impl Iterator<Item = i32> + '_ {
     let contracts = ctx.world.get::<ContractTable>();
     let roads = ctx.services.get::<RoadDistances>();
-    !contracts.intermediation.supply.values().any(|terms| {
-        terms.dispatch_schedule.iter().any(|dispatch| {
-            let id = dispatch.shipment;
-            let Some(aggregate) = contracts.aggregate_carriage.get(&id) else {
-                return false;
-            };
-            let assignment = &contracts.detailed_carriage[&id];
-            let carriage = &contracts.intermediation.carriage[&id];
-            if assignment.row != row || carriage.shipper != carriage.carrier {
-                return false;
-            }
-            let Some(closed_turn) = carriage.closed_turn else {
-                return true;
-            };
+    let dispatches = contracts
+        .intermediation
+        .supply
+        .values()
+        .flat_map(|terms| terms.dispatch_schedule.iter());
+    dispatches.filter_map(move |dispatch| {
+        let id = dispatch.shipment;
+        let aggregate = contracts.aggregate_carriage.get(&id)?;
+        let assignment = &contracts.detailed_carriage[&id];
+        let carriage = &contracts.intermediation.carriage[&id];
+        if carriage.shipper != carriage.carrier {
+            return None;
+        }
+        let held = carriage.closed_turn.is_none_or(|closed_turn| {
             let inbound = roads
                 .turns(assignment.destination, aggregate.origin)
                 .unwrap_or(i32::MAX);
             turn < closed_turn.saturating_add(inbound)
-        })
+        });
+        held.then_some(assignment.row)
     })
 }
 
@@ -202,6 +211,7 @@ fn cost_of(ctx: &SimContext, row: i32, shipper: Account, lane: Lane, own: bool) 
 
 fn self_option(
     ctx: &SimContext,
+    facts: &dyn RowFacts,
     row: i32,
     booked: bool,
     lane: Lane,
@@ -216,14 +226,14 @@ fn self_option(
         || agents.mode[at] != MODE_AUTOMATED
         || (!booked && payroll_employer(&ctx.world, row).is_some())
         || blocked_row(ctx, row)
-        || !aggregate_own_available(ctx, row, by_turn)
+        || !facts.own_available(ctx, row, by_turn)
         || !licensed(ctx, row, shipper, lane)
     {
         return None;
     }
     if !booked
-        && (self_carriage_booked(ctx, row, by_turn)
-            || has_open_carriage(ctx, row)
+        && (facts.self_booked(ctx, row, by_turn)
+            || facts.open_carriage(ctx, row)
             || has_cargo(ctx, row))
     {
         return None;
@@ -263,6 +273,7 @@ fn price_options(
     if party < 0 {
         own.extend(self_option(
             ctx,
+            &Live,
             booked.unwrap_or(!party),
             booked.is_some(),
             lane,
@@ -306,13 +317,12 @@ fn price_options(
 }
 
 /// The same vehicle capacity used by the executable load checks.
-fn row_capacity(ctx: &SimContext, row: i32) -> CargoCapacity {
+fn row_capacity(ctx: &SimContext, facts: &dyn RowFacts, row: i32) -> CargoCapacity {
     let agents = ctx.world.get::<AgentTable>();
     let config = &ctx.services.database.config;
-    let traits = MerchantTraitTable::new(config);
     let at = row as usize;
     let vehicle = config.merchant_vehicle_capacity[agents.vehicle[at] as usize];
-    let factor = traits.capacity_raw[agents.trait_id[at] as usize];
+    let factor = facts.capacity_factor(ctx, agents.trait_id[at] as usize);
     let scale = agents.scale[at] as usize;
     let capacity = |limit| vehicle.mul_int(Fx::mul_int_raw(limit, factor));
     CargoCapacity {
@@ -322,14 +332,20 @@ fn row_capacity(ctx: &SimContext, row: i32) -> CargoCapacity {
 }
 
 /// The units a candidate can fit at signing while preserving any cargo already held.
-pub(super) fn prospective_room(ctx: &SimContext, row: i32, good: i32) -> i32 {
-    if has_open_carriage(ctx, row) {
+pub(super) fn prospective_room(ctx: &SimContext, facts: &dyn RowFacts, row: i32, good: i32) -> i32 {
+    if facts.open_carriage(ctx, row) {
         return 0;
     }
-    available_room(ctx, row, good, false)
+    available_room(ctx, facts, row, good, false)
 }
 
-fn available_room(ctx: &SimContext, row: i32, good: i32, returned: bool) -> i32 {
+fn available_room(
+    ctx: &SimContext,
+    facts: &dyn RowFacts,
+    row: i32,
+    good: i32,
+    returned: bool,
+) -> i32 {
     let markets = ctx.world.get::<MarketStore>();
     let cargo = ctx.world.get::<CargoTable>();
     let holder = merchant_holder(row);
@@ -340,7 +356,7 @@ fn available_room(ctx: &SimContext, row: i32, good: i32, returned: bool) -> i32 
             .probed(ctx.world.probe())
             .load_of(holder, &markets.good_weight, &markets.good_size)
     };
-    let mut capacity = row_capacity(ctx, row);
+    let mut capacity = row_capacity(ctx, facts, row);
     if CarriageMode::for_row(ctx, row).is_some_and(CarriageMode::aggregate) {
         capacity.max_size = i64::MAX;
     }
@@ -371,8 +387,9 @@ pub(crate) fn round_trip_weeks(ctx: &SimContext, origin: i32, destination: i32) 
 
 /// l.340: own vehicles must hold a weekly load for every week of a round trip, in weight units.
 /// A merchant row carries alone; a trading company staggers its member rows at the source.
-pub(crate) fn own_capacity_fits(
+pub(super) fn own_capacity_fits(
     ctx: &SimContext,
+    facts: &dyn RowFacts,
     rows: &[i32],
     good: i32,
     weekly: i32,
@@ -381,13 +398,13 @@ pub(crate) fn own_capacity_fits(
     let unit = i128::from(ctx.world.get::<MarketStore>().good_weight[good as usize]);
     let capacity: i128 = rows
         .iter()
-        .map(|&row| i128::from(row_capacity(ctx, row).max_weight))
+        .map(|&row| i128::from(row_capacity(ctx, facts, row).max_weight))
         .sum();
     capacity >= unit * i128::from(weekly) * i128::from(round_trip)
 }
 
 /// Actual and prospective company bookings occupy half-open intervals of dispatch weeks.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Booking {
     supply: i32,
     row: i32,
@@ -398,7 +415,7 @@ struct Booking {
     shipment: Option<i32>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct CompanyCalendar {
     returns: BTreeMap<i32, Booking>,
     dates: BTreeMap<i32, Vec<Booking>>,
@@ -418,6 +435,25 @@ impl CompanyCalendar {
         ctx.world
             .probe()
             .count(crate::probe::Counter::CalendarRebuild, 1);
+        Self::build(ctx, first, None)
+    }
+
+    /// The same calendar, its company rows read from the signing pass's record.
+    pub(super) fn rebuild_in(ctx: &SimContext, pass: &SigningPass) -> Self {
+        ctx.world
+            .probe()
+            .count(crate::probe::Counter::CalendarRebuild, 1);
+        let calendar = Self::build(ctx, pass.by_turn(), Some(pass));
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            calendar,
+            Self::build(ctx, pass.by_turn(), None),
+            "signing pass calendar"
+        );
+        calendar
+    }
+
+    fn build(ctx: &SimContext, first: i32, pass: Option<&SigningPass>) -> Self {
         let mut calendar = Self {
             returns: company_returns(ctx),
             ..Self::default()
@@ -444,7 +480,7 @@ impl CompanyCalendar {
                 units: row.weekly,
                 unit_value: row.unit,
             };
-            let candidates = calendar.own_candidates(ctx, lane, row.carrying(), first);
+            let candidates = calendar.own_candidates(ctx, pass, lane, row.carrying(), first);
             let (_, dates) = calendar.project_dates(
                 lane,
                 row.id,
@@ -499,15 +535,16 @@ impl CompanyCalendar {
     pub(super) fn signing_plan(
         &self,
         ctx: &SimContext,
+        pass: Option<&SigningPass>,
         lane: Lane,
         party: i32,
         first: i32,
         term: i32,
     ) -> Option<(i64, i32)> {
-        let candidates = self.own_candidates(ctx, lane, party, first);
+        let candidates = self.own_candidates(ctx, pass, lane, party, first);
         let rows: Vec<_> = candidates.iter().map(|row| row.option.row).collect();
         let travel = round_trip_weeks(ctx, lane.origin, lane.destination)?;
-        if !own_capacity_fits(ctx, &rows, lane.good, lane.units, travel) {
+        if !own_capacity_fits(ctx, facts(pass), &rows, lane.good, lane.units, travel) {
             return None;
         }
         let (fit, dates) = self.project_dates(lane, i32::MAX, first, term, 0, &candidates);
@@ -523,21 +560,28 @@ impl CompanyCalendar {
     fn own_candidates(
         &self,
         ctx: &SimContext,
+        pass: Option<&SigningPass>,
         lane: Lane,
         party: i32,
         first: i32,
     ) -> Vec<DatedCapacity> {
         let agents = ctx.world.get::<AgentTable>();
-        let mut rows: Vec<_> = (0..agents.count() as i32)
-            .filter_map(|row| {
+        let shipper = account(party);
+        let pass = pass.filter(|pass| pass.by_turn() == first);
+        let facts = facts(pass);
+        let walked;
+        let members = match pass {
+            Some(pass) => pass.members(party),
+            None => {
+                walked = company_rows(ctx, party, first);
+                &walked
+            }
+        };
+        let mut rows: Vec<_> = members
+            .iter()
+            .filter_map(|&row| {
                 let at = row as usize;
-                let shipper = account(party);
-                if agents.mode[at] != MODE_AUTOMATED
-                    || payroll_employer(&ctx.world, row) != Some(party)
-                    || blocked_row(ctx, row)
-                    || self_carriage_booked(ctx, row, first)
-                    || !licensed(ctx, row, shipper, lane)
-                {
+                if !licensed(ctx, row, shipper, lane) {
                     return None;
                 }
                 let returning = self.returns.get(&row);
@@ -552,9 +596,9 @@ impl CompanyCalendar {
                 };
                 let aggregate = CarriageMode::for_row(ctx, row)?.aggregate();
                 let units = if returning.is_some() {
-                    available_room(ctx, row, lane.good, true)
+                    available_room(ctx, facts, row, lane.good, true)
                 } else if !has_cargo(ctx, row) {
-                    prospective_room(ctx, row, lane.good)
+                    prospective_room(ctx, facts, row, lane.good)
                 } else {
                     return None;
                 };
@@ -629,6 +673,22 @@ impl CompanyCalendar {
             })
         })
     }
+}
+
+fn facts(pass: Option<&SigningPass>) -> &dyn RowFacts {
+    pass.map_or(&Live, |pass| pass)
+}
+
+/// The party's rows that can take a company load from `first`, in row order.
+fn company_rows(ctx: &SimContext, party: i32, first: i32) -> Vec<i32> {
+    let agents = ctx.world.get::<AgentTable>();
+    let free = |&row: &i32| {
+        agents.mode[row as usize] == MODE_AUTOMATED
+            && payroll_employer(&ctx.world, row) == Some(party)
+            && !blocked_row(ctx, row)
+            && !self_carriage_booked(ctx, row, first)
+    };
+    (0..agents.count() as i32).filter(free).collect()
 }
 
 fn trip_weeks(ctx: &SimContext, from: i32, to: i32, aggregate: bool) -> Option<i32> {
@@ -871,7 +931,7 @@ mod tests {
             agents.arrival_turn[at] = arrival;
             added.push((at as i32, group));
         }
-        let index = SigningRows::new(ctx, first);
+        let mut index = SigningRows::new(ctx, first);
         let rows = index.rows(ctx, 0);
         assert!(rows.ends_with(&added[..2]));
         assert_eq!(rows, rows_at_source(ctx, 0, first));
@@ -884,6 +944,7 @@ mod tests {
             .get_mut(&id)
             .unwrap()
             .linked_shipment = Some(added[0].0);
+        index.refresh(ctx);
         let remaining = index.rows(ctx, 0);
         assert_eq!(remaining, rows_at_source(ctx, 0, first));
         assert!(!remaining.contains(&added[0]));

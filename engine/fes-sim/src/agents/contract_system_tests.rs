@@ -196,9 +196,10 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     let turn = ctx.turn();
     let seed = ctx.seed();
     let mut system = ContractSystem::default();
-    let calendar = carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
+    let carriers = carriage_plan::SigningRows::new(ctx, turn + 1);
+    let calendar = carriage_plan::CompanyCalendar::rebuild_in(ctx, carriers.pass());
     let mut s = Signer {
-        carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
+        carriers,
         sys: &mut system,
         ctx,
         demand: DemandParams::from_config(&db.config),

@@ -1,0 +1,321 @@
+//! What annual signing records instead of rescanning: where rows stand (fixed for the year's
+//! signing) and, per signing pass, which rows are free, booked or busy. A signing changes the
+//! contract table, so `SigningRows::refresh` rebuilds the pass record after each one.
+use super::{
+    account, aggregate_own_rows, blocked_row, cost_of, licensed, open_carriage_rows, party_group,
+    payroll_employer, prospective_room, self_carriage_bookings, self_option, AgentTable,
+    CarrierOption, CompanyCalendar, Lane, MerchantTraitTable, RowFacts, MODE_AUTOMATED,
+};
+use crate::stats::Account;
+use crate::SimContext;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The answers of the per-row scans, valid while no contract is signed.
+pub(in crate::agents::contract_system) struct SigningPass {
+    by_turn: i32,
+    /// By agent row: its payroll employer when the row can be offered a load.
+    employer: Vec<Option<i32>>,
+    /// By employer: its rows that can be offered a load, in row order.
+    members: BTreeMap<i32, Vec<i32>>,
+    self_booked: BTreeSet<i32>,
+    open_carriage: BTreeSet<i32>,
+    own_held: BTreeSet<i32>,
+    capacity_raw: Vec<i64>,
+}
+
+impl SigningPass {
+    fn new(ctx: &SimContext, by_turn: i32) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let self_booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
+        let mut employer = vec![None; agents.count()];
+        let mut members = BTreeMap::<i32, Vec<i32>>::new();
+        for at in 0..agents.count() {
+            let row = at as i32;
+            if agents.mode[at] != MODE_AUTOMATED
+                || self_booked.contains(&row)
+                || blocked_row(ctx, row)
+            {
+                continue;
+            }
+            employer[at] = payroll_employer(&ctx.world, row);
+            if let Some(group) = employer[at] {
+                members.entry(group).or_default().push(row);
+            }
+        }
+        let pass = Self {
+            by_turn,
+            employer,
+            members,
+            self_booked,
+            open_carriage: open_carriage_rows(ctx).collect(),
+            own_held: aggregate_own_rows(ctx, by_turn).collect(),
+            capacity_raw: MerchantTraitTable::new(&ctx.services.database.config).capacity_raw,
+        };
+        #[cfg(feature = "testing")]
+        pass.check(ctx);
+        pass
+    }
+
+    pub(in crate::agents::contract_system) fn by_turn(&self) -> i32 {
+        self.by_turn
+    }
+
+    pub(super) fn members(&self, employer: i32) -> &[i32] {
+        self.members.get(&employer).map_or(&[], Vec::as_slice)
+    }
+
+    fn available(&self, rows: &[i32]) -> Vec<(i32, i32)> {
+        let employed = |&row: &i32| self.employer[row as usize].map(|group| (row, group));
+        rows.iter().filter_map(employed).collect()
+    }
+
+    /// Every recorded answer against the live scan it stands for, over all rows.
+    #[cfg(feature = "testing")]
+    fn check(&self, ctx: &SimContext) {
+        use super::{available_rows, company_rows, Live};
+        let count = ctx.world.get::<AgentTable>().count();
+        assert_eq!(self.employer.len(), count, "signing pass rows");
+        let mut employers = BTreeSet::new();
+        for row in 0..count as i32 {
+            let live = available_rows(ctx, self.by_turn, std::iter::once(row));
+            assert_eq!(self.available(&[row]), live, "available row {row}");
+            employers.extend(payroll_employer(&ctx.world, row));
+            for (name, mine, live) in [
+                (
+                    "booked",
+                    self.self_booked(ctx, row, self.by_turn),
+                    Live.self_booked(ctx, row, self.by_turn),
+                ),
+                (
+                    "open",
+                    self.open_carriage(ctx, row),
+                    Live.open_carriage(ctx, row),
+                ),
+                (
+                    "own",
+                    self.own_available(ctx, row, self.by_turn),
+                    Live.own_available(ctx, row, self.by_turn),
+                ),
+            ] {
+                assert_eq!(mine, live, "signing pass {name} row {row}");
+            }
+        }
+        for (id, &factor) in self.capacity_raw.iter().enumerate() {
+            assert_eq!(
+                factor,
+                Live.capacity_factor(ctx, id),
+                "capacity factor {id}"
+            );
+        }
+        assert!(self.members.keys().all(|group| employers.contains(group)));
+        for group in employers {
+            let live = company_rows(ctx, group, self.by_turn);
+            assert_eq!(self.members(group), live, "members of {group}");
+        }
+    }
+}
+
+impl RowFacts for SigningPass {
+    fn self_booked(&self, _ctx: &SimContext, row: i32, turn: i32) -> bool {
+        debug_assert_eq!(turn, self.by_turn);
+        self.self_booked.contains(&row)
+    }
+
+    fn open_carriage(&self, _ctx: &SimContext, row: i32) -> bool {
+        self.open_carriage.contains(&row)
+    }
+
+    fn own_available(&self, _ctx: &SimContext, row: i32, turn: i32) -> bool {
+        debug_assert_eq!(turn, self.by_turn);
+        !self.own_held.contains(&row)
+    }
+
+    fn capacity_factor(&self, _ctx: &SimContext, trait_id: usize) -> i64 {
+        self.capacity_raw[trait_id]
+    }
+}
+
+/// Positions cannot change during annual signing: rows stay in scan order by the source they
+/// stand at, and the pass record answers what a signing can change.
+pub(in crate::agents::contract_system) struct SigningRows {
+    by_turn: i32,
+    sources: BTreeMap<i32, Vec<i32>>,
+    pass: SigningPass,
+}
+
+impl SigningRows {
+    pub(in crate::agents::contract_system) fn new(ctx: &SimContext, by_turn: i32) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
+        for at in 0..agents.count() {
+            let destination = agents.destination[at];
+            if destination < 0 {
+                sources.entry(agents.node[at]).or_default().push(at as i32);
+            } else if agents.arrival_turn[at] <= by_turn {
+                sources.entry(destination).or_default().push(at as i32);
+            }
+        }
+        let pass = ctx
+            .world
+            .probe()
+            .time("contracts/signing_pass", || SigningPass::new(ctx, by_turn));
+        Self {
+            by_turn,
+            sources,
+            pass,
+        }
+    }
+
+    /// A signing books rows and adds a contract: record the pass again.
+    pub(in crate::agents::contract_system) fn refresh(&mut self, ctx: &SimContext) {
+        let probe = ctx.world.probe();
+        self.pass = probe.time("contracts/signing_pass", || {
+            SigningPass::new(ctx, self.by_turn)
+        });
+    }
+
+    pub(in crate::agents::contract_system) fn pass(&self) -> &SigningPass {
+        &self.pass
+    }
+
+    fn source(&self, source: i32) -> &[i32] {
+        self.sources.get(&source).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn rows(&self, ctx: &SimContext, source: i32) -> Vec<(i32, i32)> {
+        let rows = self.pass.available(self.source(source));
+        #[cfg(feature = "testing")]
+        assert_eq!(rows, self.live_rows(ctx, source), "rows at {source}");
+        #[cfg(not(feature = "testing"))]
+        let _ = ctx;
+        rows
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_rows(&self, ctx: &SimContext, source: i32) -> Vec<(i32, i32)> {
+        super::available_rows(ctx, self.by_turn, self.source(source).iter().copied())
+    }
+
+    /// The direct computation the lazy answers are checked against: every option, priced.
+    #[cfg(feature = "testing")]
+    pub(in crate::agents::contract_system) fn options(
+        &self,
+        ctx: &SimContext,
+        party: i32,
+        lane: Lane,
+    ) -> Vec<CarrierOption> {
+        let rows = self.live_rows(ctx, lane.origin);
+        super::price_options(ctx, party, None, lane, self.by_turn, rows)
+    }
+
+    /// A merchant party's own vehicle (R-46), the only own option it has.
+    pub(in crate::agents::contract_system) fn own_option(
+        &self,
+        ctx: &SimContext,
+        party: i32,
+        lane: Lane,
+    ) -> Option<CarrierOption> {
+        self_option(ctx, &self.pass, !party, false, lane, self.by_turn)
+    }
+
+    /// The outside row with the lowest freight, then row, that has room for the weekly load.
+    pub(in crate::agents::contract_system) fn outside(
+        &self,
+        ctx: &SimContext,
+        calendar: &CompanyCalendar,
+        party: i32,
+        lane: Lane,
+    ) -> Option<CarrierOption> {
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            calendar.returns,
+            super::company_returns(ctx),
+            "company returns"
+        );
+        let shipper = account(party);
+        let own_group = party_group(ctx, party);
+        let returning = |row: &i32| {
+            let booking = calendar.returns.get(row);
+            booking.is_some_and(|booking| booking.until > self.by_turn)
+        };
+        self.rows(ctx, lane.origin)
+            .into_iter()
+            .filter(|&(row, group)| {
+                Some(group) != own_group
+                    && !returning(&row)
+                    && licensed(ctx, row, shipper, lane)
+                    && prospective_room(ctx, &self.pass, row, lane.good) >= lane.units
+            })
+            .filter_map(|(row, group)| {
+                Some(CarrierOption {
+                    row,
+                    carrier: Account::Group(group),
+                    cost: cost_of(ctx, row, shipper, lane, false)?,
+                    own: false,
+                })
+            })
+            .min_by_key(|option| (option.cost, option.row))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{prospective_room, CompanyCalendar, Lane, Live};
+    use super::SigningRows;
+    use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+    use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
+    use crate::agents::merchants::AgentTable;
+    use crate::world::NodeTable;
+    use crate::SimulationBuilder;
+    use fes_core::testing::flat_free_data_dir;
+    use fes_data::FileDataSource;
+
+    #[test]
+    fn the_lazy_outside_row_is_the_first_priced_option_with_room() {
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut sim = SimulationBuilder::from_data(&source, 1)
+            .and_then(|builder| builder.build())
+            .unwrap();
+        let ctx = sim.context_mut();
+        let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+        config.labor_weekly_wage = 0;
+        config.merchant_upkeep.iter_mut().for_each(|cost| *cost = 0);
+        let first = ctx.turn() + 1;
+        let nodes = ctx.services.get::<NodeTable>().count() as i32;
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let carrier = groups.add(KIND_CARRIER, 0, -1, 1_000_000, false);
+        let company = groups.add(KIND_TRADING_COMPANY, 0, -1, 1_000_000, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        for (node, group) in
+            (0..nodes).flat_map(|node| [carrier, company, carrier].map(|g| (node, g)))
+        {
+            let at = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 1_000);
+            agents.group[at] = group;
+        }
+        let rows = SigningRows::new(ctx, first);
+        let calendar = CompanyCalendar::rebuild_in(ctx, rows.pass());
+        let mut found = 0;
+        let parties = [(company, 1), (company, i32::MAX), (!0, 1), (carrier, 1)];
+        let lanes = (0..nodes).flat_map(|from| (0..nodes).map(move |to| (from, to)));
+        for ((origin, destination), (party, units)) in lanes.flat_map(|l| parties.map(|p| (l, p))) {
+            let lane = Lane {
+                origin,
+                destination,
+                good: 0,
+                units,
+                unit_value: 1_000,
+            };
+            let options = rows.options(ctx, party, lane);
+            let direct = options.iter().copied().find(|option| {
+                !option.own && prospective_room(ctx, &Live, option.row, lane.good) >= lane.units
+            });
+            let lazy = rows.outside(ctx, &calendar, party, lane);
+            assert_eq!(
+                lazy, direct,
+                "party {party} units {units} lane {origin}-{destination}"
+            );
+            found += usize::from(lazy.is_some());
+        }
+        assert!(found > 0, "the fixture prices no outside row");
+    }
+}

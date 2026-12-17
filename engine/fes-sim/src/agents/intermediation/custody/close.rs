@@ -1,7 +1,5 @@
 use super::freight::{begin_return, return_legs, settle_escrow};
-use super::payment::{
-    due_for_row, operating_cost_for_row, settle_claims, settle_debts, settle_operating_costs,
-};
+use super::payment::{settle_claims, settle_debts, settle_operating_costs, RowPayer};
 use super::DebtKind;
 use crate::agents::intermediation::{agency, SettlementStatus};
 use crate::agents::ContractTable;
@@ -11,8 +9,12 @@ use crate::SimContext;
 /// Close the failed row's client obligations and pay the V44 ranks in order.
 /// The result indicates whether physical or escrow custody still blocks recapitalization.
 pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
-    let clear = prepare_company_estate(ctx, row);
-    settle_estate(ctx, Some(row), None);
+    let clear = ctx.timed("custody/close/prepare", |ctx| {
+        prepare_company_estate(ctx, row)
+    });
+    ctx.timed("custody/close/settle_estate", |ctx| {
+        settle_estate(ctx, Some(row), None)
+    });
     clear
 }
 
@@ -129,11 +131,18 @@ fn has_payable_debt(ctx: &SimContext, row: i32) -> bool {
         .claims
         .iter()
         .any(|claim| claim.debt.row == Some(row) && claim.remaining() > 0)
-        || table.intermediation.debts.iter().any(|debt| {
-            due_for_row(ctx, row, DebtKind::Wage, debt)
-                || due_for_row(ctx, row, DebtKind::Tax, debt)
-                || operating_cost_for_row(ctx, row, debt).is_some()
-        })
+        || {
+            let debts = &table.intermediation.debts;
+            let payer = (!debts.is_empty()).then(|| RowPayer::of(ctx, row));
+            debts.iter().any(|debt| {
+                payer.is_some_and(|payer| {
+                    payer.check(ctx, debt);
+                    payer.owes(DebtKind::Wage, debt)
+                        || payer.owes(DebtKind::Tax, debt)
+                        || payer.operating_cost(debt).is_some()
+                })
+            })
+        }
 }
 
 fn return_transports(ctx: &mut SimContext, transports: &[i32]) -> bool {

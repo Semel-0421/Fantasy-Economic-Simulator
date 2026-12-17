@@ -92,6 +92,9 @@ counters! {
     Contracts => "size.contracts",
     Loans => "size.loans",
     NpcLoans => "size.npc_loans",
+    Debts => "size.debts",
+    CustodyClaims => "size.custody_claims",
+    Orders => "size.orders",
     JournalRecords => "journal.records",
     JournalGoods => "journal.goods",
     JournalAccruals => "journal.accruals",
@@ -176,6 +179,15 @@ counters! {
     WholesaleShelfLotsReset => "wholesale_bids.retail_queue.shelf_lots_restored",
     WholesaleSchedules => "wholesale_bids.schedules",
     MerchantStep => "merchants_execute.rows_stepped",
+    MerchantCellsWeighed => "merchants_execute.cells_weighed",
+    MerchantRoutesWeighed => "merchants_execute.cell_route_pairs",
+    BankruptRows => "merchants.bankrupt.rows",
+    BankruptDismissal => "merchants.bankrupt.dismissal_pending",
+    BankruptHeld => "merchants.bankrupt.custody_opened_this_turn",
+    BankruptUnsettled => "merchants.bankrupt.unsettled_or_custody",
+    BankruptAssets => "merchants.bankrupt.assets_or_title",
+    BankruptCashShort => "merchants.bankrupt.group_cash_short",
+    BankruptRecapitalized => "merchants.bankrupt.recapitalized",
     ProductionFacility => "production_job.facilities_run",
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
 }
@@ -472,6 +484,19 @@ pub(crate) fn record_sizes(ctx: &SimContext) {
             w.try_get::<ContractTable>().map(|t| t.count()),
         );
         size(Counter::Loans, w.try_get::<LoanTable>().map(|t| t.count()));
+        let contracts = w.try_get::<ContractTable>();
+        size(
+            Counter::Debts,
+            contracts.map(|t| t.intermediation.debts.len()),
+        );
+        size(
+            Counter::CustodyClaims,
+            contracts.map(|t| t.custody.claims.len()),
+        );
+        size(
+            Counter::Orders,
+            w.try_get::<crate::agents::OrderTable>().map(|t| t.count()),
+        );
         size(
             Counter::NpcLoans,
             w.try_get::<NpcLoanTable>().map(|t| t.count()),

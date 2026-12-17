@@ -4,6 +4,7 @@ use super::job::{may_buy_for_own_trade, u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
+use crate::probe::Counter;
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
@@ -82,7 +83,14 @@ impl DetailedJob<'_> {
         }
         self.list_stocked_cells(node);
         let start = u(self.x.stocked_start[u(node)]);
-        for s in start..start + u(self.x.stocked_count[u(node)]) {
+        let cells = u(self.x.stocked_count[u(node)]);
+        self.p
+            .probe
+            .count_with(Counter::MerchantCellsWeighed, || cells as u64);
+        self.p.probe.count_with(Counter::MerchantRoutesWeighed, || {
+            (cells * u(self.p.out_count[u(node)])) as u64
+        });
+        for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
             self.weigh_cell(a, cell, &mut search);
         }

@@ -241,7 +241,13 @@ pub fn cancel_buy_order(world: &mut WorldState, buyer: Account, id: u64) -> bool
 
 /// Unwind a failing merchant operator's purchases before another operator takes its slot.
 pub(crate) fn cancel_merchant_orders(world: &mut WorldState, merchant: i32) {
-    let count = world.get::<OrderTable>().count();
+    let orders = world.get::<OrderTable>();
+    if !orders.buyer.contains(&merchant) {
+        #[cfg(feature = "testing")]
+        assert!((0..orders.count()).all(|row| orders.buyer[row] != merchant));
+        return;
+    }
+    let count = orders.count();
     for row in (0..count).rev() {
         if world.get::<OrderTable>().buyer[row] == merchant {
             cancel_row(world, row);

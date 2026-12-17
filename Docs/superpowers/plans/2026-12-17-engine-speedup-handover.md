@@ -5,7 +5,7 @@ A new session reads only this note, `AGENTS.md`, `Docs/superpowers/agent-rules.m
 ## 1. Goal and policy
 
 - **Goal**: fullscale seed 1, 52 play weeks, total run time to 10% of the original: run B 179.17 s → 17.9 s. Cloud numbers are references; acceptance is the before/after ratio measured the same way on a Windows machine.
-- **Release target**: Steam native desktop, Windows first. No wasm/browser (removal plan awaits approval; CI still compiles wasm).
+- **Release target**: Steam native desktop, Windows first. No wasm/browser (removal plan approved 2026-12-17; until [remove-wasm](2026-12-17-remove-wasm.md) is carried out, CI and the verification steps keep the wasm compile check). The front end is Codex's Tauri native shell.
 - **Owner policy**: result changes are allowed, but all work in this stage has been result-identical. Keep determinism, accounting exactness, NPC and market counts, old-save compatibility. Shadow checks (testing builds compare against the old computation) are mandatory.
 - **Rollback method**: keep the undo-log checkpoint (R1, copy on first write and edit logs).
 
@@ -19,7 +19,7 @@ A new session reads only this note, `AGENTS.md`, `Docs/superpowers/agent-rules.m
 
 ## 3. Next work (suggested order)
 
-1. **Check the incremental sale currency refresh.** In the section 19 run the `refresh_sale_currencies.retitled_*` counters were 0 (the incremental path was never taken; full refreshes visited 22.95 million lots). Look at `economy/markets/lots/succession/shelf_owners.rs`, the full refresh call in `hiring/checkpoint.rs` and the sync point at `hiring/valuation.rs:108`. Much of the 3.1 s succession release remains.
+1. **Tax assessment in closing settlements** (`closing/final_estate/assess_tax` 1.79 s, `closing/settle` 2.24 s). The former item 1, the incremental sale currency refresh, already worked (`retitled_calls` 107, no cell to read again, 0.22 s of refreshes during closings). See section 20.2 of the integrated plan.
 2. **Parallel remote sale** (`agents.facility_remote_sale` 4.4 s). Reuse the hiring queue's `StagedTitle`, `HireEvaluator`, `fork`, `PassRows`. A successful sale changes contracts, cargo, shelf lots and cash, so: survey a batch in parallel → apply in order → after the first success drop the rest and survey again. Measure the sale success rate with a counter first.
 3. Re-analyse **pricing** (5.4 s), the **merchant retail queue and execute**, and **`finish:stats`**.
 4. **Parallel candidates in requests and credit**: `post_towns` `household_wish` and scan, credit `finance_candidates` are read-only per cell → concatenate in cell order. `lines_of` is built twice per turn (production and requests); sharing needs a dirty flag.
@@ -63,7 +63,7 @@ Keep run output in the scratchpad. **Do not commit raw profile CSVs**; add a col
 ## 7. Owner decisions and held items
 
 - **PC before/after measurement**: a prompt for local Codex was given to the user (base `6a00c8c` vs latest, fullscale seed 1 `--weeks 13`, default and 1 thread). Record results in the plan as ratios, never mixed with cloud numbers.
-- **wasm removal plan**: awaiting approval (3 sub-decisions).
+- **wasm removal plan**: approved 2026-12-17. Decisions are in section 3 of the plan (turn bench moves to the native harness, `web` and `release` workflows keep static checks only, the last Pages deployment stays). Codex builds it.
 - **Deferred to the balancing pass**: auction close defect fix (commit `7e20d09`, reverted by `6785bef`; changes golden fixtures, needs re-recording), R3 rule, NPC bankruptcy and storage-debt blocks, fixture re-record (owner confirmation needed).
 - **Held commit**: LOD mode 1 lock `0c7b18d` is not on the remote; kept as [held/0c7b18d-lod-mode-1.patch](held/0c7b18d-lod-mode-1.patch). Apply it with the LOD aggregate-code removal plan.
 - **Deferred**: test-shortening task 6, clippy cleanup, 5 known failing tests, full nextest, `fes-golden --runs`, cleanup of shadow and probe code (after the optimisation ends).
@@ -88,6 +88,6 @@ Basis: the Windows PC before/after check (`origin/claude/windows-speed-check`, `
 2. If all pass, add a column to the measurement summary, record a plan section and push. If anything fails, do not push; report which branch or section diverged.
 3. Follow the disk rules of section 6.
 
-**PC measurement**: once, when the optimisation is being wrapped up (parallel gains show more on the PC's 8 cores than on the cloud's 4, so it is the final check). Otherwise judge from cloud numbers; never mix the two environments' numbers, compare ratios only.
+**PC measurement**: once, when the optimisation is being wrapped up (parallel gains show more on the PC's 8 cores than on the cloud's 4, so it is the final check). Otherwise judge from cloud numbers; never mix the two environments' numbers, compare ratios only. The 52-week PC timing at the latest commit is section 20 of the integrated plan (base 258.14 s, default 51.44 s = 5.02x, 1 worker 112.82 s; the cloud gave 3.77x for the same commit).
 
 **No double pushes**: two sessions never push to the same branch at once. Before pushing, `git fetch` and confirm the remote tip is the one you started from.

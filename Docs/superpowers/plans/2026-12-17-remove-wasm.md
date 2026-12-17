@@ -54,6 +54,16 @@ The owner must know these results before work starts.
 2. **`web` and `release` workflows.** Either turn them off, or keep only the static checks on the UI side (lint, type check, unit tests that do not need an engine). We recommend keeping only the static checks. Then the asset work of Codex is still checked.
 3. **Pages deploy of the `rust-port` branch.** Either leave the last deployed build as it is, or take it down.
 
+### Decisions (owner, 2026-12-17)
+
+The plan is approved.
+
+1. **Turn bench** moves to the native harness: rule 16's criteria (worst case under 1 second, average under 0.7 seconds) apply to the values of `Docs/superpowers/research/2026-12-16-refactor-baseline/`.
+2. **`web` and `release` workflows** keep static checks only (lint, type check, unit tests that need no engine).
+3. **Pages**: the last deployed build stays.
+
+Section 1's "no playable screen" no longer holds: the front end is Codex's Tauri native shell, which is being tried against an older engine. Removing wasm does not affect it. Whether Codex's branch uses `web/scripts/prepare.mjs` or `web/src/sim/` (section 6) is checked in task 3.
+
 ## 4. Tasks
 
 | # | Task | Pass condition |

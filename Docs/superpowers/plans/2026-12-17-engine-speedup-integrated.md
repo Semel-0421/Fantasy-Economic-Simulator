@@ -662,3 +662,32 @@ Run with the same set-up as section 18.1, all results the same: seed 1 (4 and 1 
 - **Contracts.** Of 88,731 plans made ahead, 86,815 were used and 1,916 discarded (2.2%).
 - **Sale currency refresh.** The incremental refresh path was never taken in this run (0 rereads, 22.95 million lots visited by full refreshes). The drop in release time comes from the owner index shortening the closing walks (1,111 indexed calls, 89 full walks). Why the incremental path is not taken is checked in the next batch.
 - 29.6 s remain to the 17.9 s target.
+
+## 20. 52 played weeks on the local Windows PC (2026-12-17)
+
+The base commit `6a00c8c` and the latest `8619030` (its engine is the same as `19442c7`) were timed under the same conditions on the user's PC. The earlier PC check (`origin/claude/windows-speed-check` `b07d484`) covered 13 played weeks up to `9b08fa6`; this section covers 52 weeks (including the year opening) at the latest commit. Under the roles in section 9 of the handover, batches are judged on cloud numbers; this section is the PC-side reference.
+
+- **Machine.** Windows 10 Pro, AMD Ryzen 7 2700 (8 cores, 16 threads), 16 GB memory, `cargo +1.99.1 build --locked --release`.
+- **Conditions.** `fes-refactor-baseline <data> --dataset fullscale --seed 1 --pass normal`, 52 played weeks (turns 20-71), one run each, runs one after another (none at the same time). The default worker count is 8, the core-count cap.
+
+### 20.1 Time 〔measured, one run each〕
+
+| Part | Base `6a00c8c` (s) | Latest, 1 worker (s) | Latest default, 8 workers (s) |
+|---|---:|---:|---:|
+| Total (52 played weeks) | 258.14 | 112.82 (2.29x) | **51.44 (5.02x)** |
+| 44 ordinary weeks | 78.98 | 54.80 | 27.21 |
+| 3 quarter openings | 106.49 | 29.26 | 13.33 |
+| 1 year opening | 50.00 | 20.93 | 5.55 |
+| 3 quarter closings | 17.70 | 6.32 | 4.10 |
+| 1 year closing | 4.97 | 1.51 | 1.24 |
+| For reference: startup (outside the total) | 73.73 | 47.06 | 45.51 |
+
+- **Goal.** 10% of the base is 25.81 s. With the default worker count 25.63 s remain.
+- **Against the cloud.** For the same commit the cloud (4 cores) ratios were 3.77x with 4 workers and 3.09x with 1 worker. At `9b08fa6` the 13-week ratio was 3.32x in both, but with more parallel work (P3, P4) the PC's default run is now well ahead of the cloud (5.02x against 3.77x), while with 1 worker the PC is lower (2.29x against 3.09x). The cloud's default-run ratio is therefore a conservative lower bound for the PC's default run, but single-thread gains may come out smaller on the PC.
+- **Tool.** For both the base and the latest, `Docs/superpowers/research/2026-12-16-refactor-baseline` was built from that commit with that commit's engine. Raw CSVs are not committed.
+
+### 20.2 Correction to item 1 of section 3 of the handover
+
+Section 19.2's "the incremental refresh was never taken" misread the counters. In the summary table `refresh_sale_currencies.retitled_calls` is 107; what is 0 is the cells (`retitled_cells`) and lots read again. Most closing companies hold no shelf lots, so there is no cell to read again. Sale currency refreshes during closings take 0.22 s in all. The 76 remaining full refreshes (22.95 million lots) are the refresh at the start of each turn (0.54 s) and the ones after a rewind.
+
+The real cost of releasing succession closings (`open_quarter/apply_exits/release`, 3.06 s with 4 workers) is the closing settlement `closing/settle` at 2.24 s, of which tax assessment `closing/final_estate/assess_tax` is 1.79 s. The next batch targets this tax assessment, not the sale currency refresh.

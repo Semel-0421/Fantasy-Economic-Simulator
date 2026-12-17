@@ -292,6 +292,9 @@ counters! {
     RequestsEconomicsWorked => "requests.economics_worked",
     FinanceCandidateChunks => "credit.finance.candidate_chunks",
     WorkingCashSurveyed => "credit.keep_in_cash.surveyed_in_parallel",
+    ContractOutsidePriced => "contracts.outside_quotes.priced",
+    ContractOutsideReused => "contracts.outside_quotes.reused",
+    ContractPartyScans => "contracts.parties.indexed_lookups",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

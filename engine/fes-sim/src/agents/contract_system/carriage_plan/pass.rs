@@ -2,9 +2,10 @@
 //! signing) and, per signing pass, which rows are free, booked or busy. A signing changes the
 //! contract table, so `SigningRows::refresh` rebuilds the pass record after each one.
 use super::{
-    account, aggregate_own_rows, blocked_row, cost_of, licensed, open_carriage_rows, party_group,
+    account, aggregate_own_rows, blocked_row, licensed, open_carriage_rows, party_group,
     payroll_employer, prospective_room, self_carriage_bookings, self_option, AgentTable,
-    CarrierOption, CompanyCalendar, Lane, MerchantTraitTable, RowFacts, MODE_AUTOMATED,
+    CarrierOption, CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts,
+    MODE_AUTOMATED,
 };
 use crate::stats::Account;
 use crate::SimContext;
@@ -219,12 +220,13 @@ impl SigningRows {
     }
 
     /// The outside row with the lowest freight, then row, that has room for the weekly load.
+    /// Freight comes from the run's quotes (`OutsideCosts`), priced on first need.
     pub(in crate::agents::contract_system) fn outside(
         &self,
         ctx: &SimContext,
         calendar: &CompanyCalendar,
-        party: i32,
-        lane: Lane,
+        (party, lane): (i32, Lane),
+        (costs, fresh): (&OutsideCosts, &mut FreshCosts),
     ) -> Option<CarrierOption> {
         #[cfg(feature = "testing")]
         assert_eq!(
@@ -250,7 +252,7 @@ impl SigningRows {
                 Some(CarrierOption {
                     row,
                     carrier: Account::Group(group),
-                    cost: cost_of(ctx, row, shipper, lane, false)?,
+                    cost: costs.cost(fresh, ctx, row, party, lane)?,
                     own: false,
                 })
             })
@@ -309,7 +311,9 @@ mod tests {
             let direct = options.iter().copied().find(|option| {
                 !option.own && prospective_room(ctx, &Live, option.row, lane.good) >= lane.units
             });
-            let lazy = rows.outside(ctx, &calendar, party, lane);
+            let costs = super::super::OutsideCosts::default();
+            let mut fresh = super::super::FreshCosts::default();
+            let lazy = rows.outside(ctx, &calendar, (party, lane), (&costs, &mut fresh));
             assert_eq!(
                 lazy, direct,
                 "party {party} units {units} lane {origin}-{destination}"

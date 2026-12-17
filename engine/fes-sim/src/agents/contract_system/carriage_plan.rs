@@ -22,7 +22,7 @@ use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One weekly lane of a supply contract, priced in the carrying party's currency.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Lane {
     pub origin: i32,
     pub destination: i32,
@@ -41,8 +41,10 @@ pub(crate) struct CarrierOption {
     pub own: bool,
 }
 
+mod outside_costs;
 mod pass;
 
+pub(super) use outside_costs::{FreshCosts, OutsideCosts};
 pub(super) use pass::{SigningPass, SigningRows};
 
 /// The row facts a quote reads: scanned live, or answered by a signing pass's record.

@@ -10,7 +10,8 @@ use crate::SimContext;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-/// Rows per range. A table shorter than one range is scanned on the calling thread.
+/// Rows per range. A table shorter than one range is scanned on the calling thread. Tests pass
+/// smaller steps to the `*_by` scans to reach the parallel path on a small world.
 const DEBT_STEP: usize = 1 << 16;
 const CARGO_STEP: usize = 1 << 15;
 const AGENT_STEP: usize = 1 << 15;
@@ -40,7 +41,7 @@ fn ranges<R: Send>(
 /// The cargo lots `account` owns as `transfer_values` reads them: titled to it at any holder, or
 /// untitled at its own holder. Same lots and order as filtering `CargoTable::basis_lots`.
 pub(super) fn owned_cargo(ctx: &SimContext, account: Account) -> Vec<(i32, CargoLot)> {
-    cargo_lots(ctx, |holder, lot| {
+    cargo_lots(ctx, CARGO_STEP, |holder, lot| {
         lot.title.map_or_else(
             || holder_owns(holder, account),
             |(title, _)| title == account,
@@ -50,33 +51,28 @@ pub(super) fn owned_cargo(ctx: &SimContext, account: Account) -> Vec<(i32, Cargo
 
 /// The cargo lots whose legal title is `owner`, in `basis_lots` order.
 pub(super) fn titled_cargo(ctx: &SimContext, owner: Account) -> Vec<(i32, CargoLot)> {
-    cargo_lots(ctx, |_, lot| lot.title() == Some(owner))
+    cargo_lots(ctx, CARGO_STEP, |_, lot| lot.title() == Some(owner))
 }
 
 fn cargo_lots(
     ctx: &SimContext,
+    step: usize,
     keep: impl Fn(i32, &CargoLot) -> bool + Sync,
 ) -> Vec<(i32, CargoLot)> {
     let cargo = ctx.world.get::<CargoTable>();
     let (holders, goods, units) = (cargo.holders(), cargo.goods(), cargo.quantities());
-    let parts = ranges(
-        ctx,
-        "opening_scans/cargo",
-        cargo.count(),
-        CARGO_STEP,
-        |rows| {
-            let mut found = Vec::new();
-            for row in rows {
-                let (holder, good) = (holders[row], goods[row]);
-                for lot in cargo.basis.lots((holder, good), units[row]) {
-                    if keep(holder, &lot) {
-                        found.push((good, lot));
-                    }
+    let parts = ranges(ctx, "opening_scans/cargo", cargo.count(), step, |rows| {
+        let mut found = Vec::new();
+        for row in rows {
+            let (holder, good) = (holders[row], goods[row]);
+            for lot in cargo.basis.lots((holder, good), units[row]) {
+                if keep(holder, &lot) {
+                    found.push((good, lot));
                 }
             }
-            found
-        },
-    );
+        }
+        found
+    });
     let lots: Vec<_> = parts.into_iter().flatten().collect();
     #[cfg(feature = "testing")]
     assert!(
@@ -96,9 +92,17 @@ pub(super) fn debt_amounts(
     ctx: &SimContext,
     keep: impl Fn(&Debt) -> bool + Sync,
 ) -> Vec<(i32, i64)> {
+    debt_amounts_by(ctx, DEBT_STEP, keep)
+}
+
+fn debt_amounts_by(
+    ctx: &SimContext,
+    step: usize,
+    keep: impl Fn(&Debt) -> bool + Sync,
+) -> Vec<(i32, i64)> {
     let table = ctx.world.get::<ContractTable>();
     let debts = &table.intermediation.debts;
-    let parts = ranges(ctx, "opening_scans/debts", debts.len(), DEBT_STEP, |part| {
+    let parts = ranges(ctx, "opening_scans/debts", debts.len(), step, |part| {
         debts[part]
             .iter()
             .filter(|debt| keep(debt))
@@ -139,8 +143,12 @@ pub(super) fn debt_amounts(
 
 /// Whether any intermediation debt (not toll arrear) satisfies `test`.
 pub(super) fn any_debt(ctx: &SimContext, test: impl Fn(&Debt) -> bool + Sync) -> bool {
+    any_debt_by(ctx, DEBT_STEP, test)
+}
+
+fn any_debt_by(ctx: &SimContext, step: usize, test: impl Fn(&Debt) -> bool + Sync) -> bool {
     let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
-    let found = ranges(ctx, "opening_scans/debts", debts.len(), DEBT_STEP, |part| {
+    let found = ranges(ctx, "opening_scans/debts", debts.len(), step, |part| {
         debts[part].iter().any(&test)
     })
     .contains(&true);
@@ -151,26 +159,24 @@ pub(super) fn any_debt(ctx: &SimContext, test: impl Fn(&Debt) -> bool + Sync) ->
 
 /// The rows of each listed group in ascending row order; a listed group without rows is absent.
 pub(super) fn group_rows(ctx: &SimContext, wanted: &BTreeSet<i32>) -> BTreeMap<i32, Vec<i32>> {
+    group_rows_by(ctx, AGENT_STEP, wanted)
+}
+
+fn group_rows_by(ctx: &SimContext, step: usize, wanted: &BTreeSet<i32>) -> BTreeMap<i32, Vec<i32>> {
     let mut rows = BTreeMap::<i32, Vec<i32>>::new();
     if wanted.is_empty() {
         return rows;
     }
     let owners = &ctx.world.get::<AgentTable>().group;
-    let parts = ranges(
-        ctx,
-        "opening_scans/agents",
-        owners.len(),
-        AGENT_STEP,
-        |part| {
-            let start = part.start;
-            owners[part]
-                .iter()
-                .enumerate()
-                .filter(|&(_, &owner)| wanted.contains(&owner))
-                .map(|(at, &owner)| (owner, (start + at) as i32))
-                .collect::<Vec<_>>()
-        },
-    );
+    let parts = ranges(ctx, "opening_scans/agents", owners.len(), step, |part| {
+        let start = part.start;
+        owners[part]
+            .iter()
+            .enumerate()
+            .filter(|&(_, &owner)| wanted.contains(&owner))
+            .map(|(at, &owner)| (owner, (start + at) as i32))
+            .collect::<Vec<_>>()
+    });
     for (owner, row) in parts.into_iter().flatten() {
         rows.entry(owner).or_default().push(row);
     }
@@ -183,17 +189,19 @@ pub(super) fn group_rows(ctx: &SimContext, wanted: &BTreeSet<i32>) -> BTreeMap<i
 /// Sum of the positive cash of the rows `count` accepts, saturating at `i64::MAX`. Every term is
 /// at least zero, so the sum does not depend on how the rows are grouped.
 pub(super) fn positive_row_cash(ctx: &SimContext, count: impl Fn(usize) -> bool + Sync) -> i64 {
+    positive_row_cash_by(ctx, AGENT_STEP, count)
+}
+
+fn positive_row_cash_by(
+    ctx: &SimContext,
+    step: usize,
+    count: impl Fn(usize) -> bool + Sync,
+) -> i64 {
     let cash = &ctx.world.get::<AgentTable>().cash;
-    let parts = ranges(
-        ctx,
-        "opening_scans/agents",
-        cash.len(),
-        AGENT_STEP,
-        |part| {
-            part.filter(|&row| count(row))
-                .fold(0i64, |sum, row| sum.saturating_add(cash[row].max(0)))
-        },
-    );
+    let parts = ranges(ctx, "opening_scans/agents", cash.len(), step, |part| {
+        part.filter(|&row| count(row))
+            .fold(0i64, |sum, row| sum.saturating_add(cash[row].max(0)))
+    });
     let total = parts.into_iter().fold(0i64, i64::saturating_add);
     #[cfg(feature = "testing")]
     assert_eq!(
@@ -205,3 +213,7 @@ pub(super) fn positive_row_cash(ctx: &SimContext, count: impl Fn(usize) -> bool 
     );
     total
 }
+
+#[cfg(test)]
+#[path = "scans_tests.rs"]
+mod tests;

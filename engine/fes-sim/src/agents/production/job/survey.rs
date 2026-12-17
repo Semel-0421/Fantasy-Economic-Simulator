@@ -16,13 +16,27 @@ use crate::stats::Account;
 use fes_core::{Fx, SimDetail};
 use std::ops::Range;
 
-/// Facilities read together before any of them is applied: large enough that a fork's thread
-/// start-up stays small against the reading, small enough that few cells change under it.
-const BATCH: usize = 2048;
-/// Facilities a worker reads in a row.
-const CHUNK: usize = 64;
-/// With fewer facilities than this the job runs serially: a fork would cost more than it saves.
-const MIN_FORKED: usize = 4 * CHUNK;
+/// How the forked job splits the facilities. Tests use small sizes to reach the forked path.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Batching {
+    /// Facilities read together before any of them is applied: large enough that a fork's
+    /// thread start-up stays small against the reading, small enough that few cells change
+    /// under it.
+    pub(crate) batch: usize,
+    /// Facilities a worker reads in a row.
+    pub(crate) chunk: usize,
+    /// With fewer facilities than this the job runs serially: a fork would cost more than it
+    /// saves.
+    pub(crate) min_forked: usize,
+}
+
+impl Batching {
+    pub(crate) const RELEASE: Self = Self {
+        batch: 2048,
+        chunk: 64,
+        min_forked: 4 * 64,
+    };
+}
 
 /// Which market cells the job changed during the current batch.
 pub(crate) struct CellMarks {
@@ -120,19 +134,20 @@ impl ProductionJob<'_> {
     pub(crate) fn execute_forked(
         &mut self,
         fork: ForkJoin,
+        sizes: Batching,
         probe: &Probe,
         may_produce: impl Fn(usize) -> bool,
         in_company_tax: impl Fn(Account, i32) -> bool,
         mut observe: impl FnMut(usize, Observation),
     ) {
         let count = self.facility_node.len();
-        if fork.workers() <= 1 || count < MIN_FORKED {
+        if fork.workers() <= 1 || count < sizes.min_forked {
             probe.count(Counter::ProductionSerialRuns, 1);
             self.execute_probed(probe, may_produce, in_company_tax, observe);
             return;
         }
         let mut marks = CellMarks::new(self.markets.price.len());
-        for batch in ranges(0..count, BATCH) {
+        for batch in ranges(0..count, sizes.batch) {
             marks.next_batch();
             // `may_produce` reads only the world, which the job does not change.
             let allowed: Vec<bool> = batch.clone().map(&may_produce).collect();
@@ -140,7 +155,7 @@ impl ProductionJob<'_> {
             let job = &*self;
             let start = batch.start;
             let plans: Vec<Option<Plan>> =
-                fork.flat_map_ranges(probe, batch.clone(), CHUNK, |range| {
+                fork.flat_map_ranges(probe, batch.clone(), sizes.chunk, |range| {
                     range
                         .map(|f| allowed[f - start].then(|| job.plan(f)))
                         .collect()
@@ -336,3 +351,7 @@ impl ProductionJob<'_> {
             clamp(i64::from(self.markets.input_bid[cell]) + need - available);
     }
 }
+
+#[cfg(test)]
+#[path = "survey_tests.rs"]
+mod tests;

@@ -164,10 +164,12 @@ impl System for ContractSystem {
         }
         self.refused.clear();
         let demand = DemandParams::from_config(&ctx.services.database.config);
-        let first = |ctx: &mut SimContext| carriage_plan::CompanyCalendar::rebuild(ctx, turn + 1);
+        let carriers = carriage_plan::SigningRows::new(ctx, turn + 1);
+        let first =
+            |ctx: &mut SimContext| carriage_plan::CompanyCalendar::rebuild_in(ctx, carriers.pass());
         let calendar = ctx.timed("contracts/first_calendar", first);
         let mut s = Signer {
-            carriers: carriage_plan::SigningRows::new(ctx, turn + 1),
+            carriers,
             sys: self,
             ctx,
             demand,
@@ -417,10 +419,12 @@ impl Signer<'_> {
         terms.linked_shipment = plan.booked;
         self.ctx.world.probe().stop("contracts/sign", mark);
         let mark = self.ctx.world.probe().timer();
-        let rebuild = || carriage_plan::CompanyCalendar::rebuild(self.ctx, self.turn + 1);
+        // A new booking and deposit affect the next pair's feasible costs and ranking.
+        self.carriers.refresh(self.ctx);
+        let pass = self.carriers.pass();
+        let rebuild = || carriage_plan::CompanyCalendar::rebuild_in(self.ctx, pass);
         let probe = self.ctx.world.probe();
         self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
-        // A new booking and deposit affect the next pair's feasible costs and ranking.
         self.plans.clear();
         self.ctx.events.publish(SupplyContractSigned {
             seller,

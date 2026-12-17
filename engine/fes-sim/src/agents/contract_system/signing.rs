@@ -3,6 +3,7 @@
 //! carriage per side, and the ranking subtracts the lower side's unit carriage cost.
 use super::carriage_plan::{
     fitted_term, own_capacity_fits, prospective_room, round_trip_weeks, CarrierOption, Lane,
+    RowFacts,
 };
 use super::{account, ContractRoute, Signer, Terms, WEEKS_PER_YEAR};
 use crate::agents::contracts::ContractTable;
@@ -28,7 +29,7 @@ pub(super) struct PairPlan {
 }
 
 /// One side's cheapest feasible carriage for the weekly load.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Side {
     cost: i64,
     /// Last week whose cumulative obligations all fit on dated departures.
@@ -208,41 +209,67 @@ impl Signer<'_> {
     }
 
     /// The party's cheapest feasible carriage: its own vehicle when it fits the round trip,
-    /// else the cheapest outside row (l.340: if own carriage fails, outsource).
+    /// else the cheapest outside row (l.340: if own carriage fails, outsource). Outside rows
+    /// are priced only when own carriage fails: pricing reads the world and changes nothing.
     fn side(&self, party: i32, lane: Lane, term: i32) -> Option<Side> {
+        let ctx = &*self.ctx;
+        let probe = ctx.world.probe();
+        let pass = self.carriers.pass();
+        let min_term = self.db().config.contract_min_weeks;
+        let own = probe.time("contracts/side_own", || {
+            if party < 0 {
+                let option = self.carriers.own_option(ctx, party, lane);
+                option.and_then(|option| merchant_side(ctx, pass, lane, term, option))
+            } else {
+                self.calendar
+                    .signing_plan(ctx, Some(pass), lane, party, self.turn + 1, term)
+                    .map(|(cost, term)| Side::unbooked(cost, term))
+            }
+        });
+        let outside = || {
+            let cheapest = || self.carriers.outside(ctx, &self.calendar, party, lane);
+            let option = probe.time("contracts/side_outside", cheapest)?;
+            Some(Side::unbooked(option.cost, term))
+        };
+        let side = own.filter(|side| side.term >= min_term).or_else(outside);
+        let side = side.map(|side| self.in_destination_coins(side, party, lane));
+        #[cfg(feature = "testing")]
+        assert_eq!(side, self.direct_side(party, lane, term), "carriage side");
+        side
+    }
+
+    /// Every option priced first, as before lazy evaluation: the reference for `side`.
+    #[cfg(feature = "testing")]
+    fn direct_side(&self, party: i32, lane: Lane, term: i32) -> Option<Side> {
+        use super::carriage_plan::Live;
         let ctx = &*self.ctx;
         let options = self.carriers.options(ctx, party, lane);
         let own = if party < 0 {
             options
                 .iter()
                 .find(|option| option.own)
-                .and_then(|option| merchant_side(ctx, lane, term, *option))
+                .and_then(|option| merchant_side(ctx, &Live, lane, term, *option))
         } else {
             self.calendar
-                .signing_plan(ctx, lane, party, self.turn + 1, term)
-                .map(|(cost, term)| Side {
-                    cost,
-                    term,
-                    booked: None,
-                })
+                .signing_plan(ctx, None, lane, party, self.turn + 1, term)
+                .map(|(cost, term)| Side::unbooked(cost, term))
         };
-        let mut side = own
+        let side = own
             .filter(|side| side.term >= self.db().config.contract_min_weeks)
             .or_else(|| {
-                options
-                    .iter()
-                    .find(|option| {
-                        !option.own && prospective_room(ctx, option.row, lane.good) >= lane.units
-                    })
-                    .map(|option| Side {
-                        cost: option.cost,
-                        term,
-                        booked: None,
-                    })
+                let fits = |option: &&CarrierOption| {
+                    !option.own && prospective_room(ctx, &Live, option.row, lane.good) >= lane.units
+                };
+                let option = options.iter().find(fits)?;
+                Some(Side::unbooked(option.cost, term))
             })?;
-        side.cost =
-            self.to_destination_coins(side.cost, account(party).node(&ctx.world), lane.destination);
-        Some(side)
+        Some(self.in_destination_coins(side, party, lane))
+    }
+
+    fn in_destination_coins(&self, mut side: Side, party: i32, lane: Lane) -> Side {
+        let origin = account(party).node(&self.ctx.world);
+        side.cost = self.to_destination_coins(side.cost, origin, lane.destination);
+        side
     }
 
     fn to_destination_coins(&self, value: i64, origin: i32, destination: i32) -> i64 {
@@ -254,8 +281,20 @@ impl Signer<'_> {
     }
 }
 
+impl Side {
+    /// Carriage with no merchant row tied to the contract.
+    fn unbooked(cost: i64, term: i32) -> Self {
+        Self {
+            cost,
+            term,
+            booked: None,
+        }
+    }
+}
+
 fn merchant_side(
     ctx: &crate::SimContext,
+    facts: &dyn RowFacts,
     lane: Lane,
     term: i32,
     option: CarrierOption,
@@ -264,10 +303,10 @@ fn merchant_side(
         return None;
     };
     let travel = round_trip_weeks(ctx, lane.origin, lane.destination)?;
-    if !own_capacity_fits(ctx, &[row], lane.good, lane.units, travel) {
+    if !own_capacity_fits(ctx, facts, &[row], lane.good, lane.units, travel) {
         return None;
     }
-    let room = prospective_room(ctx, row, lane.good);
+    let room = prospective_room(ctx, facts, row, lane.good);
     Some(Side {
         cost: option.cost,
         term: merchant_term(lane.units, room, term, travel.checked_add(1)?),

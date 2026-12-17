@@ -88,3 +88,57 @@ fn a_second_pass_over_a_changed_world_starts_from_nothing() {
     }
     assert!(seen.windows(2).any(|pair| pair[0] != pair[1]));
 }
+
+/// `target_bids` over every dealer node of `sim` as `workers` workers price it.
+fn bids_with(sim: &mut Simulation, workers: usize) -> Vec<(usize, WholesaleBids)> {
+    sim.set_workers(workers);
+    let ctx = sim.context();
+    let order = dealers(ctx);
+    let targets: Vec<i32> = order.iter().map(|&(node, _)| node).collect();
+    let mut by_node = vec![-1; ctx.services.get::<NodeTable>().count()];
+    for &(node, dealer) in &order {
+        by_node[node as usize] = dealer;
+    }
+    assert!(targets.len() > 8, "too few dealer nodes to share out");
+    let used = ctx.services.fork_join.workers_for(targets.len());
+    assert_eq!(used, workers.min(targets.len()), "workers for the targets");
+    let mut curves: Vec<CurveMemo> = (0..used).map(|_| CurveMemo::default()).collect();
+    let pass = WholesaleBidPass::build(ctx, &targets);
+    let mut evaluators: Vec<_> = curves
+        .iter_mut()
+        .map(|curve| pass.scratch(ctx, curve))
+        .collect();
+    pass.target_bids(ctx, &mut evaluators, &targets, &by_node)
+}
+
+#[test]
+fn target_bids_are_the_same_for_any_worker_count() {
+    let mut sim = world();
+    let mut priced = 0;
+    for _ in 0..6 {
+        sim.step().unwrap();
+        let ctx = sim.context();
+        let single: Vec<_> = dealers(ctx)
+            .into_iter()
+            .flat_map(|(node, dealer)| single_bids(ctx, node, dealer))
+            .collect();
+        for workers in [1, 2, 3, 8] {
+            assert_eq!(bids_with(&mut sim, workers), single, "{workers} workers");
+        }
+        priced += single.len();
+    }
+    assert!(priced > 0, "no cell was priced");
+}
+
+#[test]
+fn turns_are_the_same_for_any_worker_count() {
+    let mut serial = world();
+    serial.set_workers(1);
+    let mut parallel = world();
+    parallel.set_workers(5);
+    for turn in 0..10 {
+        assert_eq!(serial.step().unwrap(), parallel.step().unwrap());
+        assert_eq!(serial.world_hash(), parallel.world_hash(), "turn {turn}");
+    }
+    assert!(serial.save() == parallel.save(), "the saves differ");
+}

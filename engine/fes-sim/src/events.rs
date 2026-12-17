@@ -29,7 +29,7 @@ impl<T: Any + Debug + Send + Sync> SimEvent for T {
     }
 }
 
-type Handler = Box<dyn FnMut(&dyn Any, &mut SimContext) -> Result<(), SimError> + Send>;
+type Handler = Box<dyn FnMut(&dyn Any, &mut SimContext) -> Result<(), SimError> + Send + Sync>;
 
 #[derive(Default)]
 pub struct EventBus {
@@ -51,7 +51,7 @@ impl EventBus {
     /// The handler may change the world, publish events or subscribe more handlers while it runs.
     pub fn subscribe<E: SimEvent>(
         &mut self,
-        mut handler: impl FnMut(&E, &mut SimContext) -> Result<(), SimError> + Send + 'static,
+        mut handler: impl FnMut(&E, &mut SimContext) -> Result<(), SimError> + Send + Sync + 'static,
     ) {
         let wrapped: Handler = Box::new(move |e, ctx| match e.downcast_ref::<E>() {
             Some(e) => handler(e, ctx),

@@ -21,7 +21,7 @@ const _: fn() = || {
 };
 
 /// A wall clock in milliseconds, as `advance_timed` uses.
-fn ticks() -> impl FnMut() -> f64 {
+fn ticks() -> impl Fn() -> f64 + Send + Sync {
     let origin = std::time::Instant::now();
     move || origin.elapsed().as_secs_f64() * 1000.0
 }

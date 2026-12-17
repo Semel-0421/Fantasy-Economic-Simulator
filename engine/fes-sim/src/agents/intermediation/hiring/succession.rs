@@ -122,8 +122,10 @@ pub(super) fn plan_roles<'a>(
 ) -> Vec<RoleDecision> {
     let candidates: Vec<_> = candidates.into_iter().collect();
     // One pass over the rows finds every specialist candidate group's rows.
+    // Entrants skip every specialist, so they need no rows.
     let specialists: BTreeSet<_> = candidates
         .iter()
+        .filter(|_| !entrants)
         .filter_map(|candidate| old_owner(ctx, candidate.row))
         .filter(|&group| group_exists(ctx, group) && specialist(ctx, group))
         .collect();
@@ -762,12 +764,26 @@ fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
             .any(|claim| claim.debt.creditor == owner && claim.remaining() > 0)
 }
 
+fn is_refund_to(debt: &Debt, creditor: Account) -> bool {
+    debt.kind == DebtKind::TaxRefund && debt.creditor == creditor
+}
+
 fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
     // Without a refund to pay or a settled debt to drop the pass changes nothing.
     let creditor = Account::Group(group);
     if !scans::any_debt(ctx, |debt| {
-        debt.outstanding <= 0 || (debt.kind == DebtKind::TaxRefund && debt.creditor == creditor)
+        debt.outstanding <= 0 || is_refund_to(debt, creditor)
     }) {
+        #[cfg(feature = "testing")]
+        assert!(
+            ctx.world
+                .get::<ContractTable>()
+                .intermediation
+                .debts
+                .iter()
+                .all(|debt| debt.outstanding > 0 && !is_refund_to(debt, creditor)),
+            "skipped estate refunds of group {group} would have changed debts"
+        );
         ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);
         return;
     }
@@ -775,7 +791,7 @@ fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut refunds: Vec<_> = debts
         .iter_mut()
-        .filter(|debt| debt.kind == DebtKind::TaxRefund && debt.creditor == Account::Group(group))
+        .filter(|debt| is_refund_to(debt, creditor))
         .collect();
     if !refunds.is_empty() {
         refunds.sort_by_key(|debt| (debt.accrual_turn, debt.debtor, debt.currency));
@@ -805,11 +821,23 @@ const LIQUIDATED: [DebtKind; 4] = [
     DebtKind::EmployerRouteFee,
 ];
 
+fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {
+    debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
+}
+
 fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     // With no liquidated debt of the debtor the pass keeps every debt and writes nothing off.
-    if !scans::any_debt(ctx, |debt| {
-        debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
-    }) {
+    if !scans::any_debt(ctx, |debt| is_liquidated_of(debt, debtor)) {
+        #[cfg(feature = "testing")]
+        assert!(
+            ctx.world
+                .get::<ContractTable>()
+                .intermediation
+                .debts
+                .iter()
+                .all(|debt| !is_liquidated_of(debt, debtor)),
+            "skipped write-off of {debtor:?} would have changed debts"
+        );
         ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);
         return;
     }
@@ -817,7 +845,7 @@ fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut unpaid = BTreeMap::<_, Debt>::new();
     debts.retain(|debt| {
-        if debt.debtor != debtor || !LIQUIDATED.contains(&debt.kind) {
+        if !is_liquidated_of(debt, debtor) {
             return true;
         }
         crate::agents::intermediation::tax::discard_company_tax_allotment(&mut ctx.world, debt);

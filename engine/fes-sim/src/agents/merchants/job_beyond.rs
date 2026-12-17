@@ -61,6 +61,11 @@ impl NodeValues {
         self.edge_may.resize(slots, false);
     }
 
+    /// Whether `begin_search` has sized the route stamps for `slots` route slots.
+    pub(super) fn sized_for_routes(&self, slots: usize) -> bool {
+        self.edge_stamp.len() == slots && self.edge_round > 0
+    }
+
     /// Hands the reuse count to the probe.
     pub(super) fn flush(&mut self, probe: &crate::probe::Probe) {
         probe.count(

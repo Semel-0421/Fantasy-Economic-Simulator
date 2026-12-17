@@ -1,4 +1,5 @@
 //! Common carriage inputs for a candidate that may still be an independent merchant.
+use super::prospect::ceil_coins;
 use super::*;
 use crate::agents::intermediation::carriage::utilisation::group_headquarters;
 use crate::agents::intermediation::carriage::CarriageQuoteInputs;

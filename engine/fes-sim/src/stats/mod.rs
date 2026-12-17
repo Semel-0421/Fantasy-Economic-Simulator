@@ -37,7 +37,7 @@ pub use journal::{
 pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, WeekStart};
 #[cfg(feature = "testing")]
 pub(crate) use save::{apply_journal_observations, JournalCursor};
-pub(crate) use save::{load_section, save_section};
+pub(crate) use save::{load_section, save_section, StatsRollback};
 pub use save::{JournalArchive, JournalPeriod};
 
 #[cfg(test)]

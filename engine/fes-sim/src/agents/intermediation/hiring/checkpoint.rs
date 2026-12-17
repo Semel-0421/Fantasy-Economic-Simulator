@@ -6,12 +6,13 @@ use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
+use crate::stats::StatsRollback;
 use crate::{SimContext, SimError};
 use fes_save::RawSection;
 
 pub(super) struct OpeningCheckpoint {
     sections: Vec<RawSection>,
-    stats: RawSection,
+    stats: StatsRollback,
     budget: Option<(i32, ExchangeBudget)>,
     trip_stats: MerchantTripStats,
     capitalized: tax_books::CapitalizedPostings,
@@ -24,7 +25,7 @@ impl OpeningCheckpoint {
         let mark = ctx.world.probe().timer();
         let checkpoint = Self {
             sections: ctx.world.sections(),
-            stats: crate::stats::save_section(&ctx.world),
+            stats: StatsRollback::capture(&ctx.world),
             budget: ctx.world.exchange_budget.clone(),
             trip_stats: ctx.services.get::<MerchantTripStats>().clone(),
             capitalized: ctx
@@ -40,12 +41,20 @@ impl OpeningCheckpoint {
         probe.count(Counter::CheckpointCapture, 1);
         probe.count(site, 1);
         probe.count(Counter::CheckpointBytes, checkpoint.bytes());
+        probe.count(
+            Counter::CheckpointArchiveBytes,
+            checkpoint.stats.archive_bytes(),
+        );
+        probe.count(
+            Counter::CheckpointArchiveSkipped,
+            checkpoint.stats.skipped_bytes(),
+        );
         checkpoint
     }
 
     fn bytes(&self) -> u64 {
         let sections = self.sections.iter().map(|s| s.bytes.len()).sum::<usize>();
-        (sections + self.stats.bytes.len()) as u64
+        sections as u64 + self.stats.bytes()
     }
 
     /// `site` counts the restore by call site.
@@ -54,14 +63,7 @@ impl OpeningCheckpoint {
         ctx.world.probe().count(Counter::CheckpointRestore, 1);
         ctx.world.probe().count(site, 1);
         ctx.world.load_sections(&self.sections)?;
-        crate::stats::load_section(
-            &mut ctx.world,
-            &RawSection {
-                key: self.stats.key.clone(),
-                version: self.stats.version,
-                bytes: self.stats.bytes.as_slice(),
-            },
-        )?;
+        self.stats.restore(&mut ctx.world)?;
         ctx.world.exchange_budget = self.budget.clone();
         ctx.world.get_mut::<ContractTable>().company_tax.capitalized = self.capitalized.clone();
         MarketStore::refresh_sale_currencies(ctx);

@@ -7,13 +7,14 @@ use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMarg
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
 use crate::agents::{ContractTable, GroupTable};
 use crate::stats::Account;
-use crate::world::{Component, NodeBanks, NodeTable};
+use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, RollbackRegion};
 use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 use storage::StorageBook;
 
+mod basis_edits;
 mod bid_pass;
 mod commissions;
 mod lots;
@@ -67,6 +68,8 @@ pub struct MarketStore {
     pub weekly_demand: Vec<i32>,
     /// Exact demand at the last price clearing. Statistics consume this on that turn only.
     pub(crate) cleared_demand: Vec<i32>,
+    /// The lot bases a closing settlement replaced.
+    basis_log: basis_edits::BasisLog,
 }
 
 /// Maximum whole-coin bid with positive resale margin before other costs.
@@ -484,6 +487,7 @@ impl MarketStore {
             consigned_owed: vec![0; cell_count],
             weekly_demand: vec![0; cell_count],
             cleared_demand: vec![0; cell_count],
+            basis_log: basis_edits::BasisLog::default(),
         }
     }
 
@@ -624,6 +628,10 @@ impl Component for MarketStore {
             self.storage = StorageBook::default();
         }
         Ok(())
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 

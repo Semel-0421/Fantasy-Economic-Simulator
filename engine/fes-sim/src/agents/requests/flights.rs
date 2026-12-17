@@ -6,6 +6,7 @@
 //! or swept away meanwhile.
 use super::{Poster, RequestBoard};
 use crate::economy::markets::InventoryBasis;
+use crate::world::{EditLog, SettlementEdits};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// Goods an aggregate flow has on the road to a request's node.
@@ -26,18 +27,51 @@ pub struct Flight {
     pub arrives: i32,
 }
 
+pub(super) type BasisLog = EditLog<usize, Option<InventoryBasis>>;
+
+impl SettlementEdits for RequestBoard {
+    type Place = usize;
+    type Value = Option<InventoryBasis>;
+
+    fn edit_log(&self) -> &BasisLog {
+        &self.basis_log
+    }
+
+    fn edit_log_mut(&mut self) -> &mut BasisLog {
+        &mut self.basis_log
+    }
+
+    fn edited_mut(&mut self, flight: usize) -> &mut Option<InventoryBasis> {
+        &mut self.flights[flight].basis
+    }
+}
+
 impl RequestBoard {
     pub fn flights(&self) -> &[Flight] {
         &self.flights
+    }
+
+    /// The basis of each flight to a facility, with the facility.
+    pub(crate) fn facility_flight_bases(
+        &self,
+    ) -> impl Iterator<Item = (i32, Option<InventoryBasis>)> + '_ {
+        self.flights
+            .iter()
+            .filter_map(|flight| match flight.poster {
+                Poster::Facility(id) => Some((id, flight.basis)),
+                Poster::Town(_) => None,
+            })
     }
 
     pub(crate) fn for_each_facility_flight_basis(
         &mut self,
         mut visit: impl FnMut(i32, &mut Option<InventoryBasis>),
     ) {
-        for flight in &mut self.flights {
+        for (position, flight) in self.flights.iter_mut().enumerate() {
             if let Poster::Facility(id) = flight.poster {
-                visit(id, &mut flight.basis);
+                let basis = &mut flight.basis;
+                self.basis_log
+                    .edit(position, basis, |basis| visit(id, basis));
             }
         }
     }

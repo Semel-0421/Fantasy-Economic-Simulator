@@ -795,7 +795,7 @@ fn record_opening_cash_move(
 
 fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
     match account {
-        Account::Households(id) => &mut world.get_mut::<HouseholdCash>().cash[id as usize],
+        Account::Households(id) => world.get_mut::<HouseholdCash>().balance_mut(id as usize),
         Account::Merchant(id) => &mut world.get_mut::<AgentTable>().cash[id as usize],
         Account::Facility(id) => &mut world.get_mut::<FacilityTable>().cash[id as usize],
         Account::Group(id) => &mut world.get_mut::<GroupTable>().cash[id as usize],

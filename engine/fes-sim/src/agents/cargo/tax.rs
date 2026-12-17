@@ -2,6 +2,11 @@
 use super::CargoTable;
 use crate::economy::markets::InventoryBasis;
 use crate::stats::Account;
+use crate::world::{EditLog, SettlementEdits};
+
+/// A lot by its holder and good row and its position there.
+type LotPlace = ((i32, i32), usize);
+pub(super) type BasisLog = EditLog<LotPlace, InventoryBasis>;
 
 const HOLDER_ID_MASK: i32 = (1 << 28) - 1;
 
@@ -53,24 +58,53 @@ impl CargoTable {
         }
     }
 
+    /// Whether a lot of a legal owner `owns` accepts has a recorded basis.
+    pub(crate) fn holds_basis(&self, owns: impl Fn(Account) -> bool) -> bool {
+        self.basis.0.iter().any(|(&(holder, _), lots)| {
+            lots.iter()
+                .any(|lot| lot.basis.is_some() && legal_owner(holder, lot).is_some_and(&owns))
+        })
+    }
+
     /// Visit every recorded lot basis with its legal owner and basis currency.
     pub(crate) fn for_each_basis(
         &mut self,
         mut visit: impl FnMut(Account, Option<i32>, &mut InventoryBasis),
     ) {
-        let lots = self
-            .basis
-            .0
-            .iter_mut()
-            .flat_map(|(&(holder, _), lots)| lots.iter_mut().map(move |lot| (holder, lot)));
-        for (holder, lot) in lots {
-            let owner = lot
-                .title
-                .map(|(owner, _)| owner)
-                .or_else(|| implicit_owner(holder));
-            if let (Some(owner), Some(basis)) = (owner, &mut lot.basis) {
-                visit(owner, lot.basis_currency, basis);
+        let log = &mut self.basis_log;
+        for (&key, lots) in &mut self.basis.0 {
+            for (position, lot) in lots.iter_mut().enumerate() {
+                let owner = legal_owner(key.0, lot);
+                if let (Some(owner), Some(basis)) = (owner, &mut lot.basis) {
+                    let currency = lot.basis_currency;
+                    log.edit((key, position), basis, |basis| {
+                        visit(owner, currency, basis)
+                    });
+                }
             }
         }
+    }
+}
+
+fn legal_owner(holder: i32, lot: &super::CargoLot) -> Option<Account> {
+    let titled = lot.title.map(|(owner, _)| owner);
+    titled.or_else(|| implicit_owner(holder))
+}
+
+impl SettlementEdits for CargoTable {
+    type Place = LotPlace;
+    type Value = InventoryBasis;
+
+    fn edit_log(&self) -> &BasisLog {
+        &self.basis_log
+    }
+
+    fn edit_log_mut(&mut self) -> &mut BasisLog {
+        &mut self.basis_log
+    }
+
+    fn edited_mut(&mut self, (row, position): LotPlace) -> &mut InventoryBasis {
+        let lot = &mut self.basis.0.get_mut(&row).expect("a row with lots")[position];
+        lot.basis.as_mut().expect("a lot with a basis")
     }
 }

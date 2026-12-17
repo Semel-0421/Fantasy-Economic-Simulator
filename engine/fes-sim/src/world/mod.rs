@@ -1,4 +1,5 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
+mod edit_log;
 pub mod extras;
 pub mod nodes;
 pub mod road_distance;
@@ -24,6 +25,7 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub(crate) use edit_log::{EditLog, EditUndo, SettlementEdits};
 pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;

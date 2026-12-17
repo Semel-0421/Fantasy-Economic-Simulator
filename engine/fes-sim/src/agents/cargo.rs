@@ -3,7 +3,7 @@ use super::columns::{read_list, write_col};
 use crate::economy::markets::InventoryBasis;
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
-use crate::world::Component;
+use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -19,6 +19,8 @@ pub struct CargoTable {
     quantity: Vec<i32>,
     pub(crate) basis: CargoBasis,
     index: index::CargoIndex,
+    /// The lot bases a closing settlement replaced.
+    basis_log: tax::BasisLog,
 }
 
 impl PartialEq for CargoTable {
@@ -328,6 +330,10 @@ impl Component for CargoTable {
             self.check_index();
         }
         result
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 

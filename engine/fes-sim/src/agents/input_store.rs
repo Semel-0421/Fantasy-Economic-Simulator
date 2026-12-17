@@ -6,7 +6,10 @@ use super::production::lines::find_nearest_market;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
 use crate::stats::Account;
-use crate::world::{Component, NodeTable, WorldState};
+use crate::world::{
+    Component, EditLog, EditUndo, NodeTable, PartialUndo, RollbackRegion, SettlementEdits,
+    WorldState,
+};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
@@ -30,6 +33,29 @@ pub struct InputLot {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InputStore {
     rows: Vec<Vec<Slot>>,
+    /// The lot bases a closing settlement replaced.
+    basis_log: BasisLog,
+}
+
+/// A lot by its facility, its slot there and its position in the slot.
+type LotPlace = (usize, usize, usize);
+type BasisLog = EditLog<LotPlace, Option<InventoryBasis>>;
+
+impl SettlementEdits for InputStore {
+    type Place = LotPlace;
+    type Value = Option<InventoryBasis>;
+
+    fn edit_log(&self) -> &BasisLog {
+        &self.basis_log
+    }
+
+    fn edit_log_mut(&mut self) -> &mut BasisLog {
+        &mut self.basis_log
+    }
+
+    fn edited_mut(&mut self, (facility, slot, lot): LotPlace) -> &mut Option<InventoryBasis> {
+        &mut self.rows[facility][slot].lots[lot].basis
+    }
 }
 
 impl InputStore {
@@ -45,6 +71,12 @@ impl InputStore {
             .map_or(&[], |slot| slot.lots.as_slice())
     }
 
+    /// Whether the facility holds a lot with a recorded basis, or any lot when `unvalued` counts.
+    pub(crate) fn holds_basis(&self, facility: usize, unvalued: bool) -> bool {
+        let mut lots = self.slots(facility).iter().flat_map(|slot| &slot.lots);
+        lots.any(|lot| unvalued || lot.basis.is_some())
+    }
+
     pub(crate) fn for_each_basis(
         &mut self,
         facility: usize,
@@ -53,8 +85,11 @@ impl InputStore {
         let Some(slots) = self.rows.get_mut(facility) else {
             return;
         };
-        for lot in slots.iter_mut().flat_map(|slot| &mut slot.lots) {
-            visit(&mut lot.basis);
+        for (slot, held) in slots.iter_mut().enumerate() {
+            for (position, lot) in held.lots.iter_mut().enumerate() {
+                let place = (facility, slot, position);
+                self.basis_log.edit(place, &mut lot.basis, &mut visit);
+            }
         }
     }
 
@@ -281,6 +316,10 @@ impl Component for InputStore {
             self.rows.push(row);
         }
         Ok(())
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 

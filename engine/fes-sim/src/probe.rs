@@ -301,6 +301,12 @@ counters! {
     CustodyDueReused => "custody.close.due_ranks_reused",
     CustodyDueRescanned => "custody.close.due_ranks_rescanned",
     MerchantBidRoutesKept => "merchants_execute.bid_routes_kept_from_search",
+    ProductionSerialRuns => "production_job.serial_runs",
+    ProductionBatches => "production_job.batches_surveyed",
+    ProductionPlans => "production_job.facilities_surveyed_in_parallel",
+    ProductionLinesReused => "production_job.lines_reused",
+    ProductionLinesReread => "production_job.lines_reread_after_a_change",
+    BankruptTitleScans => "production.bankrupt.title_scans",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

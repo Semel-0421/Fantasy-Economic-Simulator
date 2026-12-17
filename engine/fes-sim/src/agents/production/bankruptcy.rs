@@ -10,6 +10,7 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
+use crate::probe::Counter;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{set_facility_group, transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -53,9 +54,63 @@ fn start_cash(ctx: &SimContext, f: usize) -> i64 {
 
 /// A new NPC operator takes over the same row, so facility ids stay stable.
 pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
-    if has_outstanding_claims(&ctx.world, f as i32) {
+    if has_other_claims(&ctx.world, f as i32) || has_title(&ctx.world, f as i32) {
         return;
     }
+    take_over(ctx, f);
+}
+
+/// `go_bankrupt` of every row in `rows`, in order. The first time a row has no other claim and
+/// more rows follow, one walk of the shelves tells which of the remaining rows own market lots,
+/// instead of one walk each. Nothing `go_bankrupt` does moves a market lot, so the walk holds for
+/// the rest of the list; testing builds check each answer against a fresh walk.
+pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
+    let mut titled: Option<Vec<bool>> = None;
+    for (at, &f) in rows.iter().enumerate() {
+        if has_other_claims(&ctx.world, f as i32) {
+            continue;
+        }
+        let owns_lots = if at + 1 == rows.len() && titled.is_none() {
+            has_title(&ctx.world, f as i32)
+        } else {
+            let titled = titled.get_or_insert_with(|| {
+                ctx.world.probe().count(Counter::BankruptTitleScans, 1);
+                titled_rows(&ctx.world, rows)
+            });
+            titled[at]
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            owns_lots,
+            has_title(&ctx.world, f as i32),
+            "the one walk must match a walk per facility"
+        );
+        if !owns_lots {
+            take_over(ctx, f);
+        }
+    }
+}
+
+/// Per row of `rows`, whether the facility owns a market lot.
+fn titled_rows(world: &WorldState, rows: &[usize]) -> Vec<bool> {
+    let markets = world.get::<crate::economy::MarketStore>();
+    let mut wanted = vec![false; rows.iter().max().map_or(0, |&f| f + 1)];
+    for &f in rows {
+        wanted[f] = true;
+    }
+    let mut titled = vec![false; wanted.len()];
+    for (_, lot) in markets.titled_lots_in(0..markets.cell_count()) {
+        if let Account::Facility(id) = lot.owner {
+            if wanted.get(id as usize) == Some(&true) {
+                titled[id as usize] = true;
+            }
+        }
+    }
+    rows.iter().map(|&f| titled[f]).collect()
+}
+
+/// `go_bankrupt` once the facility is known to have no outstanding claim.
+fn take_over(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
@@ -242,10 +297,16 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
     }
 }
 
-fn has_outstanding_claims(world: &WorldState, facility: i32) -> bool {
+fn has_title(world: &WorldState, facility: i32) -> bool {
+    world
+        .get::<crate::economy::MarketStore>()
+        .has_title(Account::Facility(facility))
+}
+
+/// Claims on the facility other than its market lots: bills it owes and requests in flight.
+fn has_other_claims(world: &WorldState, facility: i32) -> bool {
     let owner = Account::Facility(facility);
     world.get::<crate::agents::BillRoom>().owes(owner)
-        || world.get::<crate::economy::MarketStore>().has_title(owner)
         || world
             .get::<RequestBoard>()
             .flights()

@@ -6,12 +6,11 @@ use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
-use crate::economy::settlement::inventory_sale_cost;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
-use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
-use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
+use crate::stats::{Account, Accrual, Journal, Record, TransferKind};
+use fes_core::{DetRandom, Fx, QualityGrade, SimDetail};
 
 /// C# `BillHolders.Bank`.
 pub const BILL_HOLDER_BANK: i32 = -1;
@@ -115,6 +114,11 @@ fn clamp(value: i64) -> i32 {
 }
 
 mod output;
+mod purchase;
+mod reach;
+pub(crate) mod survey;
+
+use survey::CellMarks;
 
 type Observe<'a> = dyn FnMut(Observation) + 'a;
 
@@ -242,6 +246,7 @@ impl ProductionJob<'_> {
         in_company_tax: impl Fn(Account, i32) -> bool,
         mut observe: impl FnMut(usize, Observation),
     ) {
+        let mut marks = CellMarks::off();
         for f in 0..self.facility_node.len() {
             let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
             let total = sampled.timer();
@@ -249,7 +254,7 @@ impl ProductionJob<'_> {
             sampled.stop("production/job/facility_sampled/may_produce", total);
             if allowed {
                 let on_event = &mut |event| observe(f, event);
-                self.run_facility(f, &in_company_tax, on_event, &sampled);
+                self.run_facility(f, &in_company_tax, on_event, &sampled, &mut marks);
             }
             sampled.stop("production/job/facility_sampled/total", total);
         }
@@ -275,21 +280,10 @@ impl ProductionJob<'_> {
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
         sampled: &Sampled<'_>,
+        marks: &mut CellMarks,
     ) {
         let mark = sampled.timer();
-        let capacity = self.capacity_output(f);
-        self.facility_output_capacity[f] = self
-            .range(f)
-            .filter(|&k| self.lines.is_input[k] == 0)
-            .map(|k| {
-                let mut units = Fx::mul_int_raw(self.units(k, capacity), self.lines.output_mul[k]);
-                let modifier = self.lines.modifier[k];
-                if modifier >= 0 {
-                    units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
-                }
-                units.max(0)
-            })
-            .sum();
+        self.facility_output_capacity[f] = self.output_capacity(f);
         self.facility_handed[f] = 0;
         self.facility_output_wage[f] = 0;
         let node = self.facility_node[f] as usize;
@@ -321,9 +315,26 @@ impl ProductionJob<'_> {
                 has_aids && !aided,
                 in_company_tax,
                 observe,
+                marks,
             );
             sampled.stop("production/job/facility_sampled/make_goods", mark);
         }
+    }
+
+    /// Units the facility's outputs make at capacity, after their multipliers.
+    fn output_capacity(&self, f: usize) -> i64 {
+        let capacity = self.capacity_output(f);
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0)
+            .map(|k| {
+                let mut units = Fx::mul_int_raw(self.units(k, capacity), self.lines.output_mul[k]);
+                let modifier = self.lines.modifier[k];
+                if modifier >= 0 {
+                    units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
+                }
+                units.max(0)
+            })
+            .sum()
     }
 
     /// A full destination must delay production before recipes consume their inputs.
@@ -464,90 +475,6 @@ impl ProductionJob<'_> {
         (i64::from(others), i64::from(own))
     }
 
-    /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
-    /// buy from after its store (12.4).
-    #[cfg(feature = "testing")]
-    fn reach_stock(&self, f: usize, k: usize) -> i64 {
-        self.lines
-            .inputs(k)
-            .map(|(_, c, _)| self.available(f, c))
-            .sum::<i64>()
-    }
-
-    /// `reach_stock(f, k) < need`, reading cells only until they cover the need (a cell never
-    /// offers fewer than zero units).
-    fn reach_short(&self, f: usize, k: usize, need: i64) -> bool {
-        let mut reach = 0;
-        let short = self.lines.inputs(k).all(|(_, c, _)| {
-            reach += self.available(f, c);
-            reach < need
-        });
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            short,
-            self.reach_stock(f, k) < need,
-            "the early stop must agree"
-        );
-        short
-    }
-
-    /// `spend_on` when `reach_stock` covers `need`, reading each cell's stock once and no cell
-    /// after the need is met: no lot offers fewer than zero units (a hold never exceeds its lot),
-    /// so the cells after it could not take the reach back under the need.
-    fn spend_in_reach(&self, f: usize, k: usize, need: i64) -> Option<Spend> {
-        let (mut reach, mut left, mut spend) = (0, need, Spend::default());
-        for (_, cell, haul) in self.lines.inputs(k) {
-            if left == 0 {
-                break;
-            }
-            let (others, owned) = self.on_offer(f, cell);
-            reach += others + owned;
-            let units = left.min(others + owned);
-            if units > 0 {
-                spend.pay += (units - owned.min(units)) * i64::from(self.markets.price[cell]);
-                spend.haul += units * i64::from(haul);
-                left -= units;
-            }
-        }
-        let spend = (reach >= need).then_some(spend);
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            spend,
-            (self.reach_stock(f, k) >= need).then(|| self.spend_on(f, k, need)),
-            "the fused reading must match the reach test and the spend"
-        );
-        spend
-    }
-
-    /// What `need` units of line `k` cost: the own cell first, then each market above it, nearest
-    /// first, each as far as it holds. The caller has checked `reach_stock(k) >= need`.
-    #[cfg(feature = "testing")]
-    fn spend_on(&self, f: usize, k: usize, need: i64) -> Spend {
-        let mut spend = Spend::default();
-        self.draw(f, k, need, |cell, units, haul| {
-            let owned = i64::from(self.markets.owned_by(cell, Account::Facility(f as i32)));
-            spend.pay += (units - owned.min(units)) * i64::from(self.markets.price[cell]);
-            spend.haul += units * i64::from(haul);
-        });
-        spend
-    }
-
-    /// Splits `need` units over line `k`'s cells in buying order, calling `each(cell, units, haul)`.
-    #[cfg(feature = "testing")]
-    fn draw(&self, f: usize, k: usize, need: i64, mut each: impl FnMut(usize, i64, i32)) {
-        let mut left = need;
-        for (_, c, haul) in self.lines.inputs(k) {
-            if left == 0 {
-                return;
-            }
-            let units = left.min(self.available(f, c));
-            if units > 0 {
-                each(c, units, haul);
-                left -= units;
-            }
-        }
-    }
-
     fn units(&self, k: usize, output: Fx) -> i64 {
         Fx::mul_int_raw(i64::from(self.lines.quantity[k]), output.raw())
     }
@@ -651,6 +578,7 @@ impl ProductionJob<'_> {
         aid_value < output_worth && cost + aid_value <= self.facility_cash[f]
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn make_goods(
         &mut self,
         f: usize,
@@ -659,6 +587,7 @@ impl ProductionJob<'_> {
         unaided: bool,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
+        marks: &mut CellMarks,
     ) {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
@@ -676,7 +605,7 @@ impl ProductionJob<'_> {
                 output_lines += usize::from(outputs.len() > previous_outputs);
                 continue;
             }
-            let grade = self.use_input(f, k, quantity, observe, &mut cost, in_company_tax);
+            let grade = self.use_input(f, k, quantity, observe, &mut cost, in_company_tax, marks);
             if kind == INPUT_LINE {
                 lowest = lowest.min(grade);
             }
@@ -710,126 +639,8 @@ impl ProductionJob<'_> {
         let tax_group = self
             .group_of(owner)
             .filter(|&group| in_company_tax(owner, group));
-        self.emit_costed(f, outputs, output_lines > 1, cost, tax_group, observe);
-    }
-
-    fn use_stored_input(
-        &mut self,
-        f: usize,
-        k: usize,
-        quantity: i64,
-        observe: &mut Observe,
-        basis: &mut ProductionCost,
-    ) -> (i64, QualityGrade) {
-        let mut lowest = QualityGrade::Best;
-        let mut left = quantity;
-        for good in input_grades(self.lines.good[k]) {
-            let owner = Account::Facility(f as i32);
-            let group = self.group_of(owner);
-            let lots = self.store.take_with_basis(f, good, left);
-            let taken = lots.iter().map(|lot| lot.units).sum::<i64>();
-            if taken == 0 {
-                continue;
-            }
-            for lot in lots {
-                basis.add(ProductionCost::from_inventory(lot.basis, group, None));
-            }
-            let quote = self.lines.inputs(k).find(|&(g, _, _)| g == good);
-            let cost = quote.map(|(_, cell, _)| i64::from(self.markets.price[cell]) * taken);
-            observe(Observation::goods(
-                ProductionClass::input(self.lines.is_input[k] == AID_LINE, true),
-                good,
-                taken,
-                cost,
-            ));
-            if let Some((_, _, haul)) = quote.filter(|&(_, _, haul)| haul > 0) {
-                observe(Observation::coins(
-                    ProductionClass::StoredDeliveryQuote,
-                    i64::from(haul) * taken,
-                ));
-            }
-            lowest = lowest.min(GoodId(good).grade());
-            left -= taken;
-        }
-        (left, lowest)
-    }
-
-    /// The store goes first; only the rest is bought from the market, then from the markets above.
-    fn use_input(
-        &mut self,
-        f: usize,
-        k: usize,
-        quantity: i64,
-        observe: &mut Observe,
-        basis: &mut ProductionCost,
-        in_company_tax: &dyn Fn(Account, i32) -> bool,
-    ) -> QualityGrade {
-        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis);
-        let lines = self.lines;
-        for (good, c, haul) in lines.inputs(k) {
-            if left == 0 {
-                break;
-            }
-            let price = i64::from(self.markets.price[c]);
-            let local = self.local_market(f, c);
-            let own_lots =
-                self.markets
-                    .withdraw_owned_with_basis(c, Account::Facility(f as i32), clamp(left));
-            let own = own_lots
-                .iter()
-                .map(|fill| i64::from(fill.units))
-                .sum::<i64>();
-            for fill in own_lots {
-                basis.add(self.input_basis(f, fill, None, local, in_company_tax));
-            }
-            if own > 0 {
-                lowest = lowest.min(GoodId(good).grade());
-                observe(Observation::goods(
-                    ProductionClass::input(self.lines.is_input[k] == AID_LINE, true),
-                    good,
-                    own,
-                    Some(own * price),
-                ));
-                self.pay_haul(f, own * i64::from(haul), observe);
-                basis.add(ProductionCost::operating_expense(
-                    own * i64::from(haul.max(0)),
-                ));
-                left -= own;
-            }
-            let fills = self.owned_inputs(f, c, clamp(left));
-            let units: i64 = fills.iter().map(|fill| i64::from(fill.units)).sum();
-            if units == 0 {
-                continue;
-            }
-            lowest = lowest.min(GoodId(good).grade());
-            assert!(self.markets.consume_owned(c, &fills));
-            for fill in fills {
-                self.buy_input(f, c, fill, good, price, in_company_tax);
-                basis.add(self.input_basis(
-                    f,
-                    fill,
-                    Some(i64::from(fill.units) * price),
-                    local,
-                    in_company_tax,
-                ));
-            }
-            let cost = units * price;
-            observe(Observation::goods(
-                ProductionClass::input(self.lines.is_input[k] == AID_LINE, false),
-                good,
-                units,
-                Some(cost),
-            ));
-            self.pay_haul(f, units * i64::from(haul), observe);
-            basis.add(ProductionCost::operating_expense(
-                units * i64::from(haul.max(0)),
-            ));
-            left -= units;
-        }
-        if left > 0 {
-            basis.financial = None;
-        }
-        lowest
+        let joint = output_lines > 1;
+        self.emit_costed(f, outputs, joint, cost, tax_group, observe, marks);
     }
 
     fn group_of(&self, owner: Account) -> Option<i32> {
@@ -845,120 +656,6 @@ impl ProductionJob<'_> {
     fn local_market(&self, f: usize, cell: usize) -> bool {
         let market = self.markets.market_for_cell(cell) as usize;
         self.continent.get(market) == Some(&self.continent[self.facility_node[f] as usize])
-    }
-
-    fn input_basis(
-        &self,
-        f: usize,
-        fill: LotFill,
-        price: Option<i64>,
-        local: bool,
-        in_company_tax: &dyn Fn(Account, i32) -> bool,
-    ) -> ProductionCost {
-        if !local {
-            return ProductionCost::UNVALUED;
-        }
-        let owner = Account::Facility(f as i32);
-        let own_group = self.group_of(owner);
-        let internal = own_group.is_some() && own_group == self.group_of(fill.owner);
-        if let Some(price) = price.filter(|_| !internal) {
-            return ProductionCost::external(price);
-        }
-        let mut cost = ProductionCost::from_inventory(fill.basis, own_group, price);
-        if let (Some(price), Some(group)) = (price, own_group) {
-            if in_company_tax(owner, group) && !in_company_tax(fill.owner, group) {
-                cost.tax_raw = i128::from(price) * i128::from(Fx::ONE_RAW);
-            }
-        }
-        cost
-    }
-
-    fn buy_input(
-        &mut self,
-        f: usize,
-        cell: usize,
-        lot: LotFill,
-        good: i32,
-        price: i64,
-        in_company_tax: &dyn Fn(Account, i32) -> bool,
-    ) {
-        let seller = lot.owner;
-        let qty = i64::from(lot.units);
-        let buyer = Account::Facility(f as i32);
-        let turn = self.p.turn;
-        let (payer, payee) = match seller {
-            Account::Facility(id) => {
-                let id = id as usize;
-                let (low, high) = self.facility_cash.split_at_mut(f.max(id));
-                if f < id {
-                    (&mut low[f], &mut high[0])
-                } else {
-                    (&mut high[0], &mut low[id])
-                }
-            }
-            Account::Households(node) => (
-                &mut self.facility_cash[f],
-                &mut self.household_cash[node as usize],
-            ),
-            Account::Group(id) => (
-                &mut self.facility_cash[f],
-                &mut self.group_cash[id as usize],
-            ),
-            Account::Merchant(id) => (
-                &mut self.facility_cash[f],
-                &mut self.merchant_cash[id as usize],
-            ),
-            Account::Player(coin) => (
-                &mut self.facility_cash[f],
-                &mut self.player_cash[coin as usize],
-            ),
-            _ => unreachable!("eligible input seller"),
-        };
-        let value = self.journal.transfer_buffered(
-            Record {
-                payer: buyer,
-                payee: seller,
-                amount: qty * price,
-                kind: TransferKind::Purchase,
-                turn,
-            },
-            payer,
-            payee,
-        );
-        assert_eq!(
-            value,
-            qty * price,
-            "facility input purchase was fully funded"
-        );
-        let goods = GoodsRecord {
-            seller,
-            buyer,
-            good,
-            qty,
-            value,
-            turn,
-        };
-        if matches!(seller, Account::Player(_)) {
-            self.journal.record_consignment_sale(
-                self.markets.market_for_cell(cell),
-                goods,
-                value,
-                0,
-            );
-        }
-        let groups = (self.group_of(seller), self.group_of(buyer));
-        if let Some((group, basis)) =
-            inventory_sale_cost(seller, buyer, groups, lot.basis, in_company_tax)
-        {
-            let continent = self.continent[self.facility_node[f] as usize];
-            self.journal
-                .note_external_inventory(group, continent, Some(basis));
-        }
-        self.journal.record_goods(goods);
-        if matches!(seller, Account::Player(_)) && value > 0 {
-            self.journal
-                .note_player_sale_costs([(qty, lot.sale_cost())]);
-        }
     }
 
     fn pay_haul(&mut self, f: usize, amount: i64, observe: &mut Observe) {

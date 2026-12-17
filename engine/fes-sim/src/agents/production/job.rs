@@ -42,7 +42,7 @@ pub struct JobParams {
 
 /// What a facility's purchases cost: coins to the market's traders, and the road's per-unit charge
 /// for units bought from a market above its node (economy-flow 12.4).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Spend {
     pay: i64,
     haul: i64,
@@ -452,12 +452,16 @@ impl ProductionJob<'_> {
     }
 
     fn available(&self, f: usize, cell: usize) -> i64 {
-        i64::from(
-            self.markets
-                .eligible_owned_units(cell, Account::Facility(f as i32), |owner| {
-                    self.eligible_owner(f, owner)
-                }),
-        ) + i64::from(self.markets.owned_by(cell, Account::Facility(f as i32)))
+        let (others, own) = self.on_offer(f, cell);
+        others + own
+    }
+
+    /// Units `f` may buy in `cell` from other sellers, and its own units there.
+    fn on_offer(&self, f: usize, cell: usize) -> (i64, i64) {
+        let buyer = Account::Facility(f as i32);
+        let eligible = |owner| self.eligible_owner(f, owner);
+        let (others, own) = self.markets.buyable_units(cell, buyer, eligible);
+        (i64::from(others), i64::from(own))
     }
 
     /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
@@ -469,8 +473,32 @@ impl ProductionJob<'_> {
             .sum::<i64>()
     }
 
+    /// `spend_on` when `reach_stock` covers `need`, reading each cell's stock once.
+    fn spend_in_reach(&self, f: usize, k: usize, need: i64) -> Option<Spend> {
+        let (mut reach, mut left, mut spend) = (0, need, Spend::default());
+        for (_, cell, haul) in self.lines.inputs(k) {
+            let (others, owned) = self.on_offer(f, cell);
+            reach += others + owned;
+            let units = left.min(others + owned);
+            if units > 0 {
+                spend.pay += (units - owned.min(units)) * i64::from(self.markets.price[cell]);
+                spend.haul += units * i64::from(haul);
+                left -= units;
+            }
+        }
+        let spend = (reach >= need).then_some(spend);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            spend,
+            (self.reach_stock(f, k) >= need).then(|| self.spend_on(f, k, need)),
+            "the fused reading must match the reach test and the spend"
+        );
+        spend
+    }
+
     /// What `need` units of line `k` cost: the own cell first, then each market above it, nearest
     /// first, each as far as it holds. The caller has checked `reach_stock(k) >= need`.
+    #[cfg(feature = "testing")]
     fn spend_on(&self, f: usize, k: usize, need: i64) -> Spend {
         let mut spend = Spend::default();
         self.draw(f, k, need, |cell, units, haul| {
@@ -482,6 +510,7 @@ impl ProductionJob<'_> {
     }
 
     /// Splits `need` units over line `k`'s cells in buying order, calling `each(cell, units, haul)`.
+    #[cfg(feature = "testing")]
     fn draw(&self, f: usize, k: usize, need: i64, mut each: impl FnMut(usize, i64, i32)) {
         let mut left = need;
         for (_, c, haul) in self.lines.inputs(k) {
@@ -522,10 +551,7 @@ impl ProductionJob<'_> {
             if need == 0 {
                 continue;
             }
-            if self.reach_stock(f, k) < need {
-                return None;
-            }
-            cost += self.spend_on(f, k, need);
+            cost += self.spend_in_reach(f, k, need)?;
         }
         Some(cost)
     }
@@ -569,9 +595,13 @@ impl ProductionJob<'_> {
             has_aids = true;
             let cell = self.lines.cell[k];
             let need = self.market_need(f, k, output);
-            let short = need > 0 && self.reach_stock(f, k) < need;
-            if !short {
-                aid_cost += self.spend_on(f, k, need);
+            let spend = if need > 0 {
+                self.spend_in_reach(f, k, need)
+            } else {
+                Some(Spend::default())
+            };
+            if let Some(spend) = spend {
+                aid_cost += spend;
                 continue;
             }
             aided = false;

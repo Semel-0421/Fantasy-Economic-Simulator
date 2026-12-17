@@ -43,12 +43,23 @@ pub fn luxury_share(config: &SimulationConfig, good: &GoodDef) -> Fx {
     shares[good.grade() as usize]
 }
 
-#[derive(Default)]
 pub struct PricingSystem {
     /// The household necessity curve by price ratio, kept across turns.
     curve: CurveMemo,
     /// The same, one per worker of the wish survey.
     survey_curves: Vec<CurveMemo>,
+    /// `Reprice::step_markets`; tests change it to reach the parallel and serial steps.
+    step_markets: usize,
+}
+
+impl Default for PricingSystem {
+    fn default() -> Self {
+        Self {
+            curve: CurveMemo::default(),
+            survey_curves: Vec::new(),
+            step_markets: reprice::STEP_MARKETS,
+        }
+    }
 }
 
 impl System for PricingSystem {
@@ -93,15 +104,7 @@ impl System for PricingSystem {
         );
         ctx.world.probe().stop("pricing/grow_at_home", mark);
         ctx.world.production_evidence.current = production;
-        let mut reservations = run(
-            ctx,
-            &mut markets,
-            &mut cash,
-            &mut wanted,
-            &mut met,
-            &mut self.curve,
-            &mut self.survey_curves,
-        );
+        let mut reservations = run(ctx, &mut markets, &mut cash, &mut wanted, &mut met, self);
 
         let mark = ctx.world.probe().timer();
         close_spoilage(ctx, &markets, &mut cash);
@@ -181,9 +184,13 @@ fn run(
     cash: &mut HouseholdCash,
     wanted: &mut [i64],
     met: &mut [i64],
-    curve: &mut CurveMemo,
-    survey_curves: &mut Vec<CurveMemo>,
+    system: &mut PricingSystem,
 ) -> MarketReservations {
+    let PricingSystem {
+        curve,
+        survey_curves,
+        step_markets,
+    } = system;
     let db = &ctx.services.database;
     let turn = ctx.turn();
     let mark = ctx.world.probe().timer();
@@ -240,6 +247,7 @@ fn run(
         inline_level_mask: inline_mask,
         level_elapsed,
         fork: ctx.services.fork_join,
+        step_markets: *step_markets,
     };
     reprice.run(&scratch, &mut books);
     books.fx.finish()

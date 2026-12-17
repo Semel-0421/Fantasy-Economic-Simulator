@@ -3,22 +3,23 @@
 //! so ranges of markets are stepped read-only (`Reprice::stepped`) and the results written in
 //! market and cell order on the calling thread (`Reprice::apply_step`), each spoilage with them.
 //! A cell with agency stock quotes its shelf with the pass's shared conversion draft, so it is
-//! stepped there as before; when any currency pair is in play every cell is.
+//! stepped there as before; when any currency pair is in play every cell is, and so with
+//! `Reprice::step_markets` 0 (tests compare against it).
 use super::{Books, Reprice, Scratch, Stepped, SupplyDraft};
 use crate::economy::markets::CellTitles;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe};
 use std::ops::Range;
 
-/// Markets one survey piece steps.
-const STEP_MARKETS: usize = 64;
+/// Markets one survey piece steps (`Reprice::step_markets` in release).
+pub(crate) const STEP_MARKETS: usize = 64;
 
 impl Reprice {
     /// Steps every cell of every due market, in market and cell order.
     pub(super) fn step_markets(&self, s: &Scratch<'_>, b: &mut Books) {
         let count = b.markets.market_count();
         let mut supply = SupplyDraft::default();
-        if b.fx.has_foreign() {
+        if b.fx.has_foreign() || self.step_markets == 0 {
             b.fx.world.probe().count(Counter::PricingStepSerial, 1);
             for market in 0..count {
                 if self.due(s, market) {
@@ -34,7 +35,7 @@ impl Reprice {
             let mark = probe.timer();
             let parts = self
                 .fork
-                .map_ranges(probe, 0..count, STEP_MARKETS, |range| {
+                .map_ranges(probe, 0..count, self.step_markets, |range| {
                     self.survey_steps(s, markets, titles, probe, range)
                 });
             probe.stop("pricing/step_market/survey_wall", mark);
@@ -115,3 +116,7 @@ impl Reprice {
         out
     }
 }
+
+#[cfg(test)]
+#[path = "step_survey_tests.rs"]
+mod tests;

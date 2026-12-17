@@ -130,13 +130,15 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
     if !b.fx.has_foreign() && !titles.agency && titles.free == 0 {
         // A home-currency walk of a shelf without free units finds no fill.
         b.fx.world.probe().count(Counter::PricingBuyEmptySkipped, 1);
+        // The walk counts into a dropped sink, so testing and release counters agree. `buy`
+        // runs on the calling thread only (it holds the books mutably), never in a worker.
         #[cfg(feature = "testing")]
-        {
+        crate::probe::WorkerSink::record(|| {
             let mut fills =
                 b.fx.open_purchase(b.markets, market as i32, cell, buyer, funded);
             let fill = b.fx.next_fill(b.markets, market as i32, &mut fills);
             assert!(fill.is_none(), "a skipped purchase would have found a fill");
-        }
+        });
         return 0;
     }
     let mut fills =
@@ -206,6 +208,9 @@ pub struct Reprice {
     pub level_elapsed: Vec<i32>,
     /// The threads the price steps are worked out on (`step_markets`).
     pub fork: crate::parallel::ForkJoin,
+    /// Markets one piece of the price-step survey steps (`STEP_MARKETS`); 0 steps every market
+    /// serially.
+    pub step_markets: usize,
 }
 
 impl Reprice {
@@ -461,6 +466,7 @@ pub(super) struct Stepped {
 
 #[path = "reprice/step_survey.rs"]
 mod step_survey;
+pub(crate) use step_survey::STEP_MARKETS;
 
 #[cfg(test)]
 #[path = "reprice/market_tests.rs"]

@@ -202,6 +202,7 @@ fn with_signer<R>(workers: usize, run: impl FnOnce(&mut Signer<'_>) -> R) -> R {
     let mut system = ContractSystem::default();
     let carriers = carriage_plan::SigningRows::new(ctx, turn + 1);
     let calendar = carriage_plan::CompanyCalendar::rebuild_in(ctx, carriers.pass());
+    let parties = super::parties::PartyIndex::new(&ctx.world);
     let mut s = Signer {
         carriers,
         sys: &mut system,
@@ -213,6 +214,8 @@ fn with_signer<R>(workers: usize, run: impl FnOnce(&mut Signer<'_>) -> R) -> R {
         scan: None,
         plans: HashMap::new(),
         ahead: speculation::Ahead::default(),
+        outside: carriage_plan::OutsideCosts::default(),
+        parties,
         calendar,
     };
     let table = s.ctx.world.get::<ContractTable>();

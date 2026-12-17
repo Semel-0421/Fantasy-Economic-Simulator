@@ -257,6 +257,9 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    ContractOutsidePriced => "contracts.outside_quotes.priced",
+    ContractOutsideReused => "contracts.outside_quotes.reused",
+    ContractPartyScans => "contracts.parties.indexed_lookups",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

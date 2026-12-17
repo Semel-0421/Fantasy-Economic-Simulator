@@ -2,8 +2,8 @@
 //! company standing for its rows; each priced pair is planned once with its cheapest feasible
 //! carriage per side, and the ranking subtracts the lower side's unit carriage cost.
 use super::carriage_plan::{
-    fitted_term, own_capacity_fits, prospective_room, round_trip_weeks, CarrierOption, Lane,
-    RowFacts,
+    fitted_term, own_capacity_fits, prospective_room, round_trip_weeks, CarrierOption, FreshCosts,
+    Lane, RowFacts,
 };
 use super::{account, ContractRoute, Signer, Terms, WEEKS_PER_YEAR};
 use crate::agents::contracts::ContractTable;
@@ -12,6 +12,7 @@ use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::DeliveryTerm;
 use crate::agents::merchants::AgentTable;
 use crate::economy::CurrencyState;
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::node_currency;
 
@@ -41,6 +42,18 @@ impl Signer<'_> {
     /// V27: the node's possible parties, best first. Directly hired rows and carrier rows are not
     /// parties; a trading-company row ranks by its group's cash and stands for its group.
     pub(super) fn ranked_parties(&self, node: i32) -> Vec<i32> {
+        self.ctx.world.probe().count(Counter::ContractPartyScans, 1);
+        let parties = self.rank_parties(node, self.parties.homes(node).iter().copied());
+        #[cfg(feature = "testing")]
+        {
+            let every = 0..self.ctx.world.get::<AgentTable>().count();
+            assert_eq!(parties, self.rank_parties(node, every), "parties at {node}");
+        }
+        parties
+    }
+
+    /// `ranked_parties` over the rows `rows`, in row order: every row of the node among them.
+    fn rank_parties(&self, node: i32, rows: impl Iterator<Item = usize>) -> Vec<i32> {
         let agents = self.ctx.world.get::<AgentTable>();
         let groups = self.ctx.world.get::<GroupTable>();
         let hired = &self
@@ -50,7 +63,7 @@ impl Signer<'_> {
             .intermediation
             .employment;
         let mut ranked: Vec<(i64, i32, i32)> = Vec::new();
-        for a in 0..agents.count() {
+        for a in rows {
             if agents.home[a] != node
                 || agents.owner[a] != OWNER_NPC
                 || hired.contains_key(&(a as i32))
@@ -97,16 +110,29 @@ impl Signer<'_> {
         if let Some(&plan) = self.plans.get(&key) {
             if self.ahead.used(probe, key) {
                 #[cfg(feature = "testing")]
-                assert_eq!(plan, self.plan_pair(route), "the plan made ahead");
+                assert_eq!(
+                    plan,
+                    self.plan_pair(route, &mut FreshCosts::default()),
+                    "the plan made ahead"
+                );
             }
             return plan;
         }
-        let plan = probe.time("contracts/gap_pair_plan", || self.plan_pair(route));
+        let mut fresh = FreshCosts::default();
+        let plan = probe.time("contracts/gap_pair_plan", || {
+            self.plan_pair(route, &mut fresh)
+        });
+        self.outside.absorb(probe, fresh);
         self.plans.insert(key, plan);
         plan
     }
 
-    pub(super) fn plan_pair(&self, route: ContractRoute) -> Option<PairPlan> {
+    /// The pair's plan. Outside quotes the run does not know yet are priced into `fresh`.
+    pub(super) fn plan_pair(
+        &self,
+        route: ContractRoute,
+        fresh: &mut FreshCosts,
+    ) -> Option<PairPlan> {
         let probe = self.ctx.world.probe();
         let traded = self.markets().cell_good[route.from_cell as usize];
         let parties = || {
@@ -139,11 +165,11 @@ impl Signer<'_> {
         let sides = [
             (
                 DeliveryTerm::SupplierCarries,
-                self.side(seller, lane, base.term),
+                self.side(seller, lane, base.term, fresh),
             ),
             (
                 DeliveryTerm::BuyerCarries,
-                self.side(buyer, lane, base.term),
+                self.side(buyer, lane, base.term, fresh),
             ),
         ];
         probe.stop("contracts/carriage_sides", mark);
@@ -215,7 +241,7 @@ impl Signer<'_> {
     /// The party's cheapest feasible carriage: its own vehicle when it fits the round trip,
     /// else the cheapest outside row (l.340: if own carriage fails, outsource). Outside rows
     /// are priced only when own carriage fails: pricing reads the world and changes nothing.
-    fn side(&self, party: i32, lane: Lane, term: i32) -> Option<Side> {
+    fn side(&self, party: i32, lane: Lane, term: i32, fresh: &mut FreshCosts) -> Option<Side> {
         let ctx = &*self.ctx;
         let probe = ctx.world.probe();
         let pass = self.carriers.pass();
@@ -231,7 +257,11 @@ impl Signer<'_> {
             }
         });
         let outside = || {
-            let cheapest = || self.carriers.outside(ctx, &self.calendar, party, lane);
+            let costs = (&self.outside, fresh);
+            let cheapest = || {
+                self.carriers
+                    .outside(ctx, &self.calendar, (party, lane), costs)
+            };
             let option = probe.time("contracts/side_outside", cheapest)?;
             Some(Side::unbooked(option.cost, term))
         };

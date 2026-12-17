@@ -6,6 +6,7 @@
 //! A wave is the pairs from the scan's position on that the scan will plan if its best gap stays
 //! where the last scan of the nation ended, plus a bounded number that beat the best gap now. One
 //! worker makes no wave: the scan plans each pair as it reaches it.
+use super::carriage_plan::FreshCosts;
 use super::{route_key, ContractRoute, GapScan, Signer};
 use crate::probe::{Counter, Probe};
 use std::collections::HashSet;
@@ -83,11 +84,15 @@ impl Signer<'_> {
         let probe = self.ctx.world.probe();
         let mark = probe.timer();
         let this = &*self;
-        let mut scratch = vec![(); fork.workers_for(routes.len().div_ceil(Ahead::CHUNK))];
-        let plan = |_: &mut (), _, &route: &ContractRoute| {
-            probe.time("contracts/gap_pair_plan", || this.plan_pair(route))
+        let workers = fork.workers_for(routes.len().div_ceil(Ahead::CHUNK));
+        let mut scratch: Vec<_> = (0..workers).map(|_| FreshCosts::default()).collect();
+        let plan = |fresh: &mut FreshCosts, _, &route: &ContractRoute| {
+            probe.time("contracts/gap_pair_plan", || this.plan_pair(route, fresh))
         };
         let plans = fork.map(probe, &routes, Ahead::CHUNK, &mut scratch, plan);
+        for fresh in scratch {
+            self.outside.absorb(probe, fresh);
+        }
         probe.stop("contracts/plan_ahead_wall", mark);
         probe.count(Counter::ContractPlanWaves, 1);
         probe.count(Counter::ContractPlansAhead, routes.len() as u64);

@@ -103,6 +103,7 @@ impl ContractTable {
 
 mod accept;
 mod carriage_plan;
+mod parties;
 mod payment;
 mod signing;
 mod speculation;
@@ -169,6 +170,8 @@ impl System for ContractSystem {
         let first =
             |ctx: &mut SimContext| carriage_plan::CompanyCalendar::rebuild_in(ctx, carriers.pass());
         let calendar = ctx.timed("contracts/first_calendar", first);
+        let index = |ctx: &mut SimContext| parties::PartyIndex::new(&ctx.world);
+        let parties = ctx.timed("contracts/party_index", index);
         let mut s = Signer {
             carriers,
             sys: self,
@@ -180,6 +183,8 @@ impl System for ContractSystem {
             scan: None,
             plans: HashMap::new(),
             ahead: speculation::Ahead::default(),
+            outside: carriage_plan::OutsideCosts::default(),
+            parties,
             calendar,
         };
         let table = s.ctx.world.get::<ContractTable>();
@@ -289,6 +294,10 @@ struct Signer<'a> {
     plans: HashMap<i64, Option<signing::PairPlan>>,
     /// Which of `plans` were computed ahead of the scan, and how far ahead the next wave looks.
     ahead: speculation::Ahead,
+    /// Outside rows' quotes priced so far this signing run (none of them changes in the run).
+    outside: carriage_plan::OutsideCosts,
+    /// The facilities and rows each node's party lookups read (fixed for the run).
+    parties: parties::PartyIndex,
     calendar: carriage_plan::CompanyCalendar,
     carriers: carriage_plan::SigningRows,
 }
@@ -397,7 +406,10 @@ impl Signer<'_> {
         };
         // Re-plan at signing: an earlier signing this year may have spent the buyer's cash.
         let probe = self.ctx.world.probe();
-        let Some(plan) = probe.time("contracts/replan", || self.plan_pair(route)) else {
+        let mut fresh = carriage_plan::FreshCosts::default();
+        let replan = probe.time("contracts/replan", || self.plan_pair(route, &mut fresh));
+        self.outside.absorb(probe, fresh);
+        let Some(plan) = replan else {
             self.sys
                 .refused
                 .insert(refuse_key(route.from_cell, route.to_cell));
@@ -670,9 +682,24 @@ impl Signer<'_> {
 
     /// The group making the good there, else the richest merchant based there.
     fn seller_at(&self, node: i32, good: i32) -> i32 {
+        let seller = self.seller_in(node, good, self.parties.facilities(node).iter().copied());
+        #[cfg(feature = "testing")]
+        {
+            let every = 0..self.ctx.world.get::<FacilityTable>().count();
+            assert_eq!(
+                seller,
+                self.seller_in(node, good, every),
+                "seller at {node}"
+            );
+        }
+        seller
+    }
+
+    /// `seller_at` over the facilities `rows`, in row order: every facility of the node among them.
+    fn seller_in(&self, node: i32, good: i32, rows: impl Iterator<Item = usize>) -> i32 {
         let f = self.ctx.world.get::<FacilityTable>();
         let groups = self.ctx.world.get::<GroupTable>();
-        for i in 0..f.count() {
+        for i in rows {
             if f.node[i] != node
                 || f.owner[i] != OWNER_NPC
                 || f.group[i] < 0
@@ -696,10 +723,33 @@ impl Signer<'_> {
     /// never the seller (a same-group draw advances to the next candidate, V27).
     fn buyer_at(&self, node: i32, pick: i32, seller: i32) -> i32 {
         let merchant = self.ranked_party(node, seller);
+        let best = self.richest_group(node, seller, self.parties.facilities(node).iter().copied());
+        #[cfg(feature = "testing")]
+        {
+            let every = 0..self.ctx.world.get::<FacilityTable>().count();
+            assert_eq!(
+                best,
+                self.richest_group(node, seller, every),
+                "buyer at {node}"
+            );
+        }
+        if best < 0 {
+            return merchant;
+        }
+        if merchant != i32::MIN && pick % 2 == 0 {
+            merchant
+        } else {
+            best
+        }
+    }
+
+    /// The group with the most cash owning one of the facilities `rows` at the node, other than
+    /// `seller`, or -1: every facility of the node must be among `rows`, in row order.
+    fn richest_group(&self, node: i32, seller: i32, rows: impl Iterator<Item = usize>) -> i32 {
         let f = self.ctx.world.get::<FacilityTable>();
         let groups = self.ctx.world.get::<GroupTable>();
         let mut best = -1i32;
-        for i in 0..f.count() {
+        for i in rows {
             if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
                 continue;
             }
@@ -711,14 +761,7 @@ impl Signer<'_> {
                 best = g;
             }
         }
-        if best < 0 {
-            return merchant;
-        }
-        if merchant != i32::MIN && pick % 2 == 0 {
-            merchant
-        } else {
-            best
-        }
+        best
     }
 }
 

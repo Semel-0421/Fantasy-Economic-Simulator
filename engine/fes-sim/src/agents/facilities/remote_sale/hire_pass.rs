@@ -105,7 +105,9 @@ impl Applied {
 }
 
 impl HirePass {
-    const BATCH: usize = 4096;
+    /// Each batch ends at a barrier where idle workers wait for the slowest chunk; the surveys
+    /// name the same decisions for any batch size.
+    const BATCH: usize = 16384;
     const CHUNK: usize = 32;
 
     pub(super) fn new(ctx: &SimContext, mut lots: Vec<FacilityLot>, inputs: QuoteInputs) -> Self {

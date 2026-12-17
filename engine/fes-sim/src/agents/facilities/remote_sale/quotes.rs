@@ -83,7 +83,32 @@ const SALE_LABELS: TripLabels =
     trip_labels!("facility_remote_sale/best_sale/direct/direct_trip_sampled");
 const OPENING_LABELS: TripLabels = trip_labels!("opening_direct/direct_trip_sampled");
 
+/// Probe row labels of the sampled parts of `non_direct`: wholesale, agency, outside carriers.
+type NonDirectLabels = [&'static str; 3];
+
+macro_rules! non_direct_labels {
+    ($p:literal) => {
+        [
+            concat!($p, "/wholesale"),
+            concat!($p, "/agency"),
+            concat!($p, "/outside"),
+        ]
+    };
+}
+
 impl Site {
+    fn non_direct_labels(self) -> &'static NonDirectLabels {
+        const HIRING: NonDirectLabels =
+            non_direct_labels!("queue_facility_hires/lot_loop/plan_direct/non_direct_sampled");
+        const SALE: NonDirectLabels = non_direct_labels!("facility_remote_sale/non_direct_sampled");
+        const OPENING: NonDirectLabels = non_direct_labels!("opening_direct/non_direct_sampled");
+        match self {
+            Site::Hiring => &HIRING,
+            Site::Sale => &SALE,
+            Site::Opening => &OPENING,
+        }
+    }
+
     fn labels(self) -> &'static TripLabels {
         match self {
             Site::Hiring => &HIRING_LABELS,
@@ -463,6 +488,23 @@ impl<'a> Comparison<'a> {
     fn non_direct(&self, best: &mut Option<Choice>) {
         let ctx = self.ctx;
         let lot = self.lot;
+        // One lot in `TRIP_SAMPLE_EVERY` is timed in parts (the others only counted).
+        let probe = ctx.world.probe();
+        let sampled = probe.sample(Counter::NonDirectCalls, TRIP_SAMPLE_EVERY);
+        let [wholesale, agency, outside] = self.site.non_direct_labels();
+        let part = || {
+            if sampled {
+                probe.timer()
+            } else {
+                Default::default()
+            }
+        };
+        let end = |label, mark| {
+            if sampled {
+                probe.stop(label, mark);
+            }
+        };
+        let mark = part();
         for &buyer in &self.rows.wholesale {
             if let Some(quote) = quote_facility_wholesale(
                 ctx,
@@ -484,6 +526,8 @@ impl<'a> Comparison<'a> {
                 self.consider(best, Method::Wholesale(quote), units, receipt);
             }
         }
+        end(wholesale, mark);
+        let mark = part();
         for &(row, _) in self
             .rows
             .service
@@ -509,11 +553,14 @@ impl<'a> Comparison<'a> {
                 self.consider(best, Method::Agency(quote), units, receipt);
             }
         }
+        end(agency, mark);
+        let mark = part();
         if !self.rows.service.is_empty() {
             for destination in self.destinations() {
                 self.outside_sales(destination, best);
             }
         }
+        end(outside, mark);
     }
 
     fn outside_sales(&self, destination: i32, best: &mut Option<Choice>) {
@@ -524,9 +571,7 @@ impl<'a> Comparison<'a> {
             .rows
             .service
             .iter()
-            .map(|&(row, _)| {
-                facility_carriage_room(self.ctx, load, row, self.inputs).min(self.lot.fill.units)
-            })
+            .map(|&(row, _)| self.carriage_room(load, row).min(self.lot.fill.units))
             .filter(|&units| units > 0)
             .collect();
         for units in sizes {
@@ -540,6 +585,26 @@ impl<'a> Comparison<'a> {
             let receipt = self.retail(units, delivery);
             self.consider(best, Method::Outside(quote), units, receipt);
         }
+    }
+
+    /// `facility_carriage_room` of an outside carrier's row, from the scratch when there is one.
+    /// The room depends only on the row, the destination and the good (see `QuoteScratch`).
+    fn carriage_room(&self, load: CarriageLoad, row: i32) -> i32 {
+        let fresh = || facility_carriage_room(self.ctx, load, row, self.inputs);
+        let Some(scratch) = self.scratch else {
+            return fresh();
+        };
+        let (room, computed) = scratch.carriage_room((row, load.destination, load.good), fresh);
+        let probe = self.ctx.world.probe();
+        probe.count(
+            if computed {
+                Counter::QuoteServiceRoomsComputed
+            } else {
+                Counter::QuoteServiceRoomsReused
+            },
+            1,
+        );
+        room
     }
 
     fn direct(
@@ -801,23 +866,52 @@ impl Comparison<'_> {
         probe.count(Counter::BestSaleLots, 1);
         self.in_direct.set(true);
         let mark = probe.timer();
-        for &row in &self.rows.automated {
-            if lot.group < 0 || payroll_employer(&ctx.world, row) != Some(lot.group) {
-                continue;
-            }
-            for destination in self.destinations() {
-                probe.count(Counter::BestSaleDestinations, 1);
-                if let Some((hire, receipt)) = self.direct(row, destination, true) {
-                    self.consider(
-                        &mut best,
-                        Method::Direct { row, destination },
-                        hire.load.units,
-                        receipt,
-                    );
-                }
+        if lot.group >= 0 {
+            match self.scratch {
+                Some(scratch) => scratch.employed_rows(
+                    (lot.origin, lot.group),
+                    || self.employed_rows(),
+                    |rows, built| {
+                        probe.count(Counter::SaleEmployedRowListsBuilt, u64::from(built));
+                        self.direct_sales(rows, &mut best);
+                    },
+                ),
+                None => self.direct_sales(&self.employed_rows(), &mut best),
             }
         }
         probe.stop("facility_remote_sale/direct", mark);
         best
+    }
+
+    /// Direct trips on `rows`, which the lot's group employs, in row and destination order.
+    fn direct_sales(&self, rows: &[i32], best: &mut Option<Choice>) {
+        let probe = self.ctx.world.probe();
+        let trips = rows.iter().flat_map(|&row| {
+            self.destinations()
+                .map(move |destination| (row, destination))
+        });
+        for (row, destination) in trips {
+            probe.count(Counter::BestSaleDestinations, 1);
+            let Some((hire, receipt)) = self.direct(row, destination, true) else {
+                continue;
+            };
+            self.consider(
+                best,
+                Method::Direct { row, destination },
+                hire.load.units,
+                receipt,
+            );
+        }
+    }
+
+    /// The origin's automated rows the lot's group employs, in row order.
+    fn employed_rows(&self) -> Vec<i32> {
+        let (ctx, group) = (self.ctx, self.lot.group);
+        self.rows
+            .automated
+            .iter()
+            .copied()
+            .filter(|&row| payroll_employer(&ctx.world, row) == Some(group))
+            .collect()
     }
 }

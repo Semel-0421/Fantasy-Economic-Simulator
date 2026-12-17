@@ -323,6 +323,13 @@ counters! {
     PricingReachCellsKept => "pricing.reach.cells_kept",
     PricingStepSurveyed => "pricing.step.surveyed_in_parallel",
     PricingStepSerial => "pricing.step.serial_passes",
+    QuoteServiceRoomsComputed => "facility_quotes.service_rooms_computed",
+    QuoteServiceRoomsReused => "facility_quotes.service_rooms_reused",
+    NonDirectCalls => "facility_quotes.non_direct.calls",
+    SaleEmployedRowListsBuilt => "facility_remote_sale.employed_row_lists_built",
+    HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
+    HireRowPlansReused => "queue_facility_hires.row_plans_reused",
+    FacilityStockSharedLines => "facility_stock.shared_lines",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

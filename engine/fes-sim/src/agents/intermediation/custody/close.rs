@@ -1,9 +1,12 @@
 use super::freight::{begin_return, return_legs, settle_escrow};
 use super::payment::{settle_claims, settle_debts, settle_operating_costs, RowPayer};
-use super::DebtKind;
+use super::{Debt, DebtKind};
+use crate::agents::intermediation::arrears::operating_cost_kind;
 use crate::agents::intermediation::{agency, SettlementStatus};
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::probe::Counter;
+use crate::stats::Account;
 use crate::SimContext;
 
 /// Close the failed row's client obligations and pay the V44 ranks in order.
@@ -87,11 +90,118 @@ pub(crate) fn company_estate_blocked(ctx: &SimContext, row: i32) -> bool {
 
 fn settle_estate(ctx: &mut SimContext, row: Option<i32>, company: Option<i32>) {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
-    settle_debts(ctx, &mut budget, row, DebtKind::Wage, company);
+    // A debt rank with nothing to pay only drops paid-off debts, so it runs when it selects a
+    // debt or a paid-off debt is still listed. The custody claims between the ranks leave the
+    // debt table alone.
+    let due = DueRanks::of(ctx, row, company);
+    let mut paid_off = due.paid_off;
+    if run_rank(ctx, due.wage || paid_off) {
+        settle_debts(ctx, &mut budget, row, DebtKind::Wage, company);
+        paid_off = false;
+    } else {
+        DueRanks::assert_skipped(ctx, row, company, Rank::Wage);
+    }
     settle_claims(ctx, &mut budget, row, company);
-    settle_debts(ctx, &mut budget, row, DebtKind::Tax, company);
-    settle_operating_costs(ctx, &mut budget, row, company);
+    if run_rank(ctx, due.tax || paid_off) {
+        settle_debts(ctx, &mut budget, row, DebtKind::Tax, company);
+        paid_off = false;
+    } else {
+        DueRanks::assert_skipped(ctx, row, company, Rank::Tax);
+    }
+    if run_rank(ctx, due.operating || paid_off) {
+        settle_operating_costs(ctx, &mut budget, row, company);
+    } else {
+        DueRanks::assert_skipped(ctx, row, company, Rank::Operating);
+    }
     budget.put_back(&mut ctx.world);
+}
+
+fn run_rank(ctx: &SimContext, run: bool) -> bool {
+    let counter = if run {
+        Counter::CustodyRanksRun
+    } else {
+        Counter::CustodyRanksSkipped
+    };
+    ctx.world.probe().count(counter, 1);
+    run
+}
+
+#[derive(Clone, Copy)]
+enum Rank {
+    Wage,
+    Tax,
+    Operating,
+}
+
+/// Which debt ranks of an estate select a debt, and whether a paid-off debt is listed, from one
+/// read of the debt table.
+#[derive(Default)]
+struct DueRanks {
+    wage: bool,
+    tax: bool,
+    operating: bool,
+    paid_off: bool,
+}
+
+impl DueRanks {
+    fn of(ctx: &SimContext, row: Option<i32>, company: Option<i32>) -> Self {
+        let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
+        let payer = row.map(|row| RowPayer::of(ctx, row));
+        let mut due = Self::default();
+        for debt in debts {
+            due.wage |= selects(ctx, payer, company, Rank::Wage, debt);
+            due.tax |= selects(ctx, payer, company, Rank::Tax, debt);
+            due.operating |= selects(ctx, payer, company, Rank::Operating, debt);
+            due.paid_off |= debt.outstanding <= 0;
+        }
+        due
+    }
+
+    /// The skipped rank would have selected nothing and dropped nothing.
+    #[cfg(feature = "testing")]
+    fn assert_skipped(ctx: &SimContext, row: Option<i32>, company: Option<i32>, rank: Rank) {
+        let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
+        let payer = row.map(|row| RowPayer::of(ctx, row));
+        assert!(
+            debts
+                .iter()
+                .all(|debt| { debt.outstanding > 0 && !selects(ctx, payer, company, rank, debt) }),
+            "a skipped estate debt rank must have nothing to pay or drop"
+        );
+    }
+
+    #[cfg(not(feature = "testing"))]
+    #[inline(always)]
+    fn assert_skipped(_: &SimContext, _: Option<i32>, _: Option<i32>, _: Rank) {}
+}
+
+/// The selection of `settle_debts` (wage and tax ranks) and `settle_operating_costs`.
+fn selects(
+    ctx: &SimContext,
+    payer: Option<RowPayer>,
+    company: Option<i32>,
+    rank: Rank,
+    debt: &Debt,
+) -> bool {
+    let company_owes = company.map(Account::Group) == Some(debt.debtor);
+    let kind = match rank {
+        Rank::Wage => DebtKind::Wage,
+        Rank::Tax => DebtKind::Tax,
+        Rank::Operating => {
+            return if company_owes {
+                operating_cost_kind(debt.kind).is_some()
+            } else {
+                payer.is_some_and(|payer| {
+                    payer.check(ctx, debt);
+                    payer.operating_cost(debt).is_some()
+                })
+            };
+        }
+    };
+    payer.is_some_and(|payer| {
+        payer.check(ctx, debt);
+        payer.owes(kind, debt)
+    }) || (debt.kind == kind && company_owes)
 }
 
 /// Retry only physical returns while a mandatory release waits for the next opening.

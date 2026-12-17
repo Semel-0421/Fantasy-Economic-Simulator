@@ -257,6 +257,12 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    ClosingRetirementsDeferred => "closing.accruals.retirements_deferred",
+    ClosingRetirementPasses => "closing.accruals.retirement_passes",
+    ExitInventoryShelfIndexed => "closing.exit_inventory.shelf_indexed",
+    ExitInventoryShelfFull => "closing.exit_inventory.shelf_full_scans",
+    CustodyRanksRun => "custody.settle_estate.debt_ranks_run",
+    CustodyRanksSkipped => "custody.settle_estate.debt_ranks_skipped",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

@@ -10,6 +10,7 @@ use crate::agents::intermediation::tax_books;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::ContractTable;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
+use crate::context::Services;
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -26,6 +27,7 @@ pub(crate) fn settle_weekly_company_tax(
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) -> Result<(), SimError> {
+    retire_closings(world);
     let clock = world.get::<SimClock>();
     let (week, quarter_end) = (clock.turn, clock.is_quarter_end());
     let Some(table) = world.try_get::<ContractTable>() else {
@@ -88,6 +90,23 @@ pub(crate) fn settle_weekly_company_tax(
     }
     ledger.settled_week = Some(week);
     Ok(())
+}
+
+/// Removes the accruals that closings left in the ledger, in one pass. The quarter opening calls
+/// it when its exits end; the weekly settlement calls it in case an opening stopped early.
+pub(crate) fn retire_closings(world: &mut WorldState) {
+    let deferred = world
+        .try_get::<ContractTable>()
+        .is_some_and(|table| table.company_tax.has_deferred_retirement());
+    if deferred {
+        world.probe().count(Counter::ClosingRetirementPasses, 1);
+        world.timed("company_tax/retire_closings", |world| {
+            world
+                .get_mut::<ContractTable>()
+                .company_tax
+                .retire_deferred()
+        });
+    }
 }
 
 fn recognize_tax_fx_fees(world: &mut WorldState, week: i32) {
@@ -258,6 +277,7 @@ pub(crate) fn pending_company_taxpayers(world: &WorldState) -> Vec<i32> {
 
 /// Assess one pending taxpayer. Closure defers the resulting tax payable to V44 rank ④.
 /// Returns after-tax profit by original currency, in Q32 coins, for P6.
+#[cfg(test)]
 pub(crate) fn assess_pending_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -267,7 +287,29 @@ pub(crate) fn assess_pending_company_tax(
     rank_tax: bool,
 ) -> Vec<(i32, i128)> {
     let terms = (final_inventory, rank_tax);
-    assess_pending(world, nodes, conversion, group, terms, None)
+    let pass = Pass {
+        retire: Retire::Now,
+        services: None,
+    };
+    assess_pending(world, nodes, conversion, group, terms, pass)
+}
+
+/// `assess_pending_company_tax` for a company closing in a quarter opening's exits. Its retired
+/// accruals wait in the ledger for one pass (`CompanyTaxLedger::retire_deferred`), and its final
+/// inventory reads only its shelf cells when `services` hold the opening's shelf owner index.
+pub(crate) fn assess_closing_company_tax(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    group: i32,
+    terms: (bool, bool),
+    services: &Services,
+) -> Vec<(i32, i128)> {
+    let pass = Pass {
+        retire: Retire::Defer,
+        services: Some(services),
+    };
+    assess_pending(world, nodes, conversion, group, terms, pass)
 }
 
 /// Assess one pending taxpayer that stays in business and pays now. Its accruals stay in the
@@ -279,14 +321,27 @@ pub(crate) fn assess_continuing_company_tax(
     group: i32,
     settled: &mut SettledAccruals,
 ) -> Vec<(i32, i128)> {
-    assess_pending(
-        world,
-        nodes,
-        conversion,
-        group,
-        (false, false),
-        Some(settled),
-    )
+    let pass = Pass {
+        retire: Retire::Settled(settled),
+        services: None,
+    };
+    assess_pending(world, nodes, conversion, group, (false, false), pass)
+}
+
+/// How an assessment retires the taxpayer's accruals of the assessed quarter.
+enum Retire<'a> {
+    /// Removed from the ledger at once.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Now,
+    /// Left for the ledger's one retirement pass at the end of a quarter opening's exits.
+    Defer,
+    /// Left for the continuing companies' batch.
+    Settled(&'a mut SettledAccruals),
+}
+
+struct Pass<'a> {
+    retire: Retire<'a>,
+    services: Option<&'a Services>,
 }
 
 fn assess_pending(
@@ -295,7 +350,7 @@ fn assess_pending(
     conversion: &mut Conversion,
     group: i32,
     (final_inventory, rank_tax): (bool, bool),
-    settled: Option<&mut SettledAccruals>,
+    Pass { retire, services }: Pass,
 ) -> Vec<(i32, i128)> {
     let taxpayer = Account::Group(group);
     let open_week = world.get::<SimClock>().turn;
@@ -316,7 +371,9 @@ fn assess_pending(
     debug_assert_eq!(open_week, week + 1);
     let quarter = week / WEEKS_PER_QUARTER;
     if final_inventory {
-        deduct_final_inventory(world, nodes, group, week, &mut totals);
+        world.timed("company_tax/exit_inventory", |world| {
+            deduct_final_inventory(world, nodes, (group, services), week, &mut totals)
+        });
     }
     let ledger = &mut world.get_mut::<ContractTable>().company_tax;
     let mut funds = BTreeMap::<_, i128>::new();
@@ -351,11 +408,16 @@ fn assess_pending(
     if pending.profits.is_empty() {
         ledger.pending_quarter = None;
     }
-    match settled {
-        Some(settled) => settled.settle(ledger, taxpayer, week),
-        None => {
+    let deferred = matches!(retire, Retire::Defer);
+    match retire {
+        Retire::Settled(settled) => settled.settle(ledger, taxpayer, week),
+        Retire::Defer => ledger.defer_retirement(taxpayer, week),
+        Retire::Now => {
             ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week)
         }
+    }
+    if deferred {
+        world.probe().count(Counter::ClosingRetirementsDeferred, 1);
     }
     for ((nation, currency), net) in funds {
         let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
@@ -423,7 +485,7 @@ fn settle_treasury(
 fn deduct_final_inventory(
     world: &mut WorldState,
     nodes: &NodeTable,
-    group: i32,
+    (group, services): (i32, Option<&Services>),
     week: i32,
     totals: &mut Totals,
 ) {
@@ -432,7 +494,7 @@ fn deduct_final_inventory(
         return;
     };
     let currency = ledger.periods()[&period].currency;
-    let deductions = tax_books::take_exit_inventory(world, nodes, group);
+    let deductions = tax_books::take_exit_inventory_in(world, nodes, group, services);
     let rates = world.get::<CurrencyState>();
     for (from, amount) in deductions {
         let rate = rates.rate(from as usize, currency as usize).raw();

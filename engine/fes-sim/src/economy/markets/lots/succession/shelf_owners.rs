@@ -2,7 +2,7 @@
 //! cells and refreshes sale currencies only where the shelf changed since the last refresh.
 use super::super::LotBook;
 use super::{MarketStore, OwnerCurrencies};
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::NodeTable;
@@ -110,6 +110,20 @@ impl OwnerCells {
         Some(cells)
     }
 
+    /// `of` for several owners at once, reading the added lots once.
+    fn of_any(&self, book: &LotBook, owners: &BTreeSet<Account>) -> Option<BTreeSet<usize>> {
+        if book.next_sequence < self.cutoff {
+            return None;
+        }
+        let mut cells = BTreeSet::new();
+        for owner in owners {
+            cells.extend(self.cells.get(owner).into_iter().flatten());
+        }
+        let added = self.added(book).filter(|(_, lot)| owners.contains(lot));
+        cells.extend(added.map(|(cell, _)| cell));
+        Some(cells)
+    }
+
     fn retitle(&mut self, seller: Account, recipient: Account, moved: &BTreeSet<usize>) {
         self.cells.remove(&seller);
         self.cells.entry(recipient).or_default().extend(moved);
@@ -199,6 +213,18 @@ impl MarketStore {
             Some(index) if markets.lots.next_sequence >= index.cutoff => index.sync(&markets.lots),
             index => *index = Some(OwnerCells::build(&markets.lots)),
         }
+    }
+
+    /// A superset of the shelf cells of every owner in `owners` in a quarter opening, read
+    /// without counting an owner walk. `None` outside an opening or for a book older than the
+    /// index.
+    pub(crate) fn shelf_cells_of_any(
+        services: &Services,
+        markets: &Self,
+        owners: &BTreeSet<Account>,
+    ) -> Option<BTreeSet<usize>> {
+        let index = services.try_get::<ShelfOwners>()?.index.as_ref()?;
+        index.of_any(&markets.lots, owners)
     }
 
     /// A superset of `owner`'s shelf cells in a quarter opening, for `lots_owned_by`.

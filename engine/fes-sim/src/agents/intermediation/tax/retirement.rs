@@ -22,6 +22,8 @@ pub(crate) struct SettledAccruals {
 
 impl SettledAccruals {
     pub(super) fn settle(&mut self, ledger: &mut CompanyTaxLedger, taxpayer: Account, week: i32) {
+        // Positions count from the list with the closings' deferred entries gone.
+        ledger.retire_deferred();
         if self.settled.contains_key(&taxpayer) {
             self.retire(ledger);
         }
@@ -38,9 +40,13 @@ impl SettledAccruals {
     }
 
     fn retire(&mut self, ledger: &mut CompanyTaxLedger) {
+        // No closing runs among the settlements; were one to, its entries leave in this pass.
+        #[cfg(feature = "testing")]
+        assert!(!ledger.has_deferred_retirement());
         #[cfg(feature = "testing")]
         self.reference.follow(&ledger.accruals);
         let settled = std::mem::take(&mut self.settled);
+        let retiring = std::mem::take(&mut ledger.retiring);
         let mut position = 0;
         ledger.accruals.retain(|entry| {
             let index = position;
@@ -48,6 +54,7 @@ impl SettledAccruals {
             !settled
                 .get(&entry.period.taxpayer)
                 .is_some_and(|&(week, length)| index < length && entry.week <= week)
+                && !retiring.retires(index, entry)
         });
         #[cfg(feature = "testing")]
         std::mem::take(&mut self.reference).check(&ledger.accruals);

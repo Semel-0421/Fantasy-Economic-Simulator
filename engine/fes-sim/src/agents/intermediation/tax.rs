@@ -3,6 +3,7 @@
 mod allotment;
 mod records;
 mod retirement;
+mod retiring;
 mod save;
 mod scope;
 mod severance;
@@ -14,6 +15,7 @@ mod weekly;
 pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
 pub use records::*;
 pub(crate) use retirement::SettledAccruals;
+pub(crate) use retiring::RetiringAccruals;
 pub(crate) use scope::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
     prepare_company_tax_periods, prepare_opening_company_tax_periods, quarterly_taxpayer,
@@ -22,8 +24,9 @@ pub(crate) use scope::{
 pub(crate) use severance::settle_severance;
 pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
-    assess_continuing_company_tax, assess_pending_company_tax, defer_tax_fx_fee,
-    pay_company_refund, pay_company_tax, pending_company_taxpayers, settle_weekly_company_tax,
+    assess_closing_company_tax, assess_continuing_company_tax, defer_tax_fx_fee,
+    pay_company_refund, pay_company_tax, pending_company_taxpayers, retire_closings,
+    settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
@@ -65,7 +68,7 @@ fn assess_scaled_profit(raw_profit: i128, scale: i128, rate_permille: i32) -> i6
 
 /// Saved tax evidence. Cash and the outstanding tax and refund claims stay in the
 /// existing journal and debt records.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct CompanyTaxLedger {
     rates: BTreeMap<i32, Vec<NationalTaxRate>>,
     periods: BTreeMap<TaxPeriodKey, TaxJurisdictionPeriod>,
@@ -78,7 +81,27 @@ pub struct CompanyTaxLedger {
     pending_fx_fees: Vec<PendingTaxFxFee>,
     pending_quarter: Option<PendingTaxQuarter>,
     allotment: allotment::AllotmentLedger,
+    /// Closings' accruals waiting for one retirement pass. Transient, never saved.
+    retiring: RetiringAccruals,
 }
+
+/// Equality reads the accruals as saved: entries a closing retired are left out.
+impl PartialEq for CompanyTaxLedger {
+    fn eq(&self, other: &Self) -> bool {
+        self.rates == other.rates
+            && self.periods == other.periods
+            && self.kept_accruals().eq(other.kept_accruals())
+            && self.vehicle_books == other.vehicle_books
+            && self.quarter_payments == other.quarter_payments
+            && self.capitalized == other.capitalized
+            && self.settled_week == other.settled_week
+            && self.pending_fx_fees == other.pending_fx_fees
+            && self.pending_quarter == other.pending_quarter
+            && self.allotment == other.allotment
+    }
+}
+
+impl Eq for CompanyTaxLedger {}
 
 impl CompanyTaxLedger {
     pub(crate) fn deferred_rates_match_currencies(&self, currencies: usize) -> bool {
@@ -90,7 +113,7 @@ impl CompanyTaxLedger {
     pub(crate) fn is_empty(&self) -> bool {
         self.rates.is_empty()
             && self.periods.is_empty()
-            && self.accruals.is_empty()
+            && self.kept_accruals().next().is_none()
             && self.vehicle_books.is_empty()
             && self.quarter_payments.is_empty()
             && self.settled_week.is_none()
@@ -150,9 +173,7 @@ impl CompanyTaxLedger {
         };
         if period.end_turn.is_some()
             || end_turn < key.start_turn
-            || self
-                .accruals
-                .iter()
+            || retiring::kept(&self.accruals, &self.retiring)
                 .any(|entry| entry.period == key && entry.week >= end_turn)
         {
             return false;
@@ -209,11 +230,17 @@ impl CompanyTaxLedger {
     }
 
     pub fn accruals(&self) -> &[TaxAccrual] {
+        #[cfg(feature = "testing")]
+        assert!(
+            self.retiring.is_empty(),
+            "accruals are read by position only after deferred retirements"
+        );
         &self.accruals
     }
 
     /// Retire entries once their quarter is fixed and reproducible from the settlement.
     pub fn retain_accruals(&mut self, keep: impl FnMut(&TaxAccrual) -> bool) {
+        self.retire_deferred();
         self.accruals.retain(keep);
     }
 

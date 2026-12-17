@@ -17,6 +17,19 @@ impl MarketStore {
             log.edit(place, basis, |basis| visit(owner, currency, basis));
         });
     }
+
+    /// `for_each_basis` on the lots of `cells` only, in the same order.
+    pub(crate) fn for_each_basis_in(
+        &mut self,
+        cells: &std::collections::BTreeSet<usize>,
+        mut visit: impl FnMut(Account, Option<i32>, &mut InventoryBasis),
+    ) {
+        let log = &mut self.basis_log;
+        self.lots
+            .for_each_basis_in(cells, |place, owner, currency, basis| {
+                log.edit(place, basis, |basis| visit(owner, currency, basis));
+            });
+    }
 }
 
 impl SettlementEdits for MarketStore {

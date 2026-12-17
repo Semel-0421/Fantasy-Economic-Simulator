@@ -14,7 +14,7 @@ use crate::probe::Counter;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
-pub(crate) use employer_rows::EmployerRows;
+pub(crate) use employer_rows::{payroll_rows, EmployerRows};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 

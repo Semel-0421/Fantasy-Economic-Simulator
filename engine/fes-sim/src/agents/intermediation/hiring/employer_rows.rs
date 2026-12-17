@@ -1,8 +1,45 @@
 //! Rows on each employer group's payroll, fixed for one payment pass.
 use super::payroll_employer;
-use crate::agents::AgentTable;
+use crate::agents::facilities::OWNER_NPC;
+use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::world::WorldState;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One group's payroll rows, as a scan of every row with `payroll_employer` finds them: the NPC
+/// rows the group employs, and when it is a trading company or a carrier its own NPC rows that
+/// nobody employs. Reads the employment records and the row groups instead of looking up each row.
+pub(crate) fn payroll_rows(world: &WorldState, group: i32) -> BTreeSet<i32> {
+    let agents = world.get::<AgentTable>();
+    let employment = &world.get::<ContractTable>().intermediation.employment;
+    let count = agents.group.len();
+    let npc = |row: i32| agents.owner.get(row as usize) == Some(&OWNER_NPC);
+    let mut rows: BTreeSet<i32> = employment
+        .iter()
+        .filter(|&(&row, hired)| {
+            hired.employer == group && row >= 0 && (row as usize) < count && npc(row)
+        })
+        .map(|(&row, _)| row)
+        .collect();
+    let kind = usize::try_from(group)
+        .ok()
+        .and_then(|group| world.get::<GroupTable>().kind.get(group));
+    if kind.is_some_and(|&kind| matches!(kind, KIND_TRADING_COMPANY | KIND_CARRIER)) {
+        let own = (0..count).filter(|&row| agents.group[row] == group);
+        rows.extend(
+            own.map(|row| row as i32)
+                .filter(|&row| npc(row) && !employment.contains_key(&row)),
+        );
+    }
+    #[cfg(feature = "testing")]
+    assert!(
+        rows.iter()
+            .copied()
+            .eq((0..count as i32).filter(|&row| payroll_employer(world, row) == Some(group))),
+        "the payroll rows of group {group} must match the scan of every row"
+    );
+    rows
+}
 
 /// A payment pass moves only cash, so employment, ownership and group kinds stay as built.
 pub(crate) struct EmployerRows(BTreeMap<i32, Vec<i32>>);

@@ -15,8 +15,8 @@ use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, Spe
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
-    assess_continuing_company_tax, assess_pending_company_tax, pay_company_refund,
-    pending_company_taxpayers, quarterly_taxpayer, SettledAccruals,
+    assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
+    pending_company_taxpayers, quarterly_taxpayer, retire_closings, SettledAccruals,
 };
 use crate::agents::intermediation::{
     check_opening_member_group, custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
@@ -399,9 +399,21 @@ pub(super) fn assess_tax(
     final_inventory: bool,
     rank_tax: bool,
 ) -> Vec<(i32, i128)> {
-    with_tax_conversion(ctx, |world, nodes, conversion| {
-        assess_pending_company_tax(world, nodes, conversion, group, final_inventory, rank_tax)
-    })
+    // Every assessment here closes a company in a quarter opening's exits, which end in
+    // `settle_continuing_companies`; its retired accruals wait there for one pass.
+    let services = &ctx.services;
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate: services.database.config.exchange_fee,
+    };
+    let terms = (final_inventory, rank_tax);
+    let nodes = services.get::<NodeTable>();
+    let world = &mut ctx.world;
+    let assessed =
+        assess_closing_company_tax(world, nodes, &mut conversion, group, terms, services);
+    budget.put_back(&mut ctx.world);
+    assessed
 }
 
 fn with_tax_conversion<T>(
@@ -420,6 +432,7 @@ fn with_tax_conversion<T>(
 }
 
 pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {
+    retire_closings(&mut ctx.world);
     let mut settled = SettledAccruals::default();
     for group in pending_company_taxpayers(&ctx.world) {
         let profits = with_tax_conversion(ctx, |world, nodes, conversion| {

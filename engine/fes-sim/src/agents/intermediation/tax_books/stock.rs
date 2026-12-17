@@ -1,14 +1,14 @@
 //! V48 and V49: the company-tax cost of stock, at entry, loss, replacement and exit.
 use super::{account_currency, book, company_period, taxpayer_group};
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::intermediation::hiring::payroll_rows;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
-use crate::agents::{
-    AgentTable, CargoTable, ContractTable, FacilityTable, InputStore, RequestBoard,
-};
+use crate::agents::{CargoTable, ContractTable, FacilityTable, InputStore, RequestBoard};
 use crate::clock::SimClock;
+use crate::context::Services;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use crate::stats::losses::CarryingLossKey;
 use crate::stats::Account;
 use crate::world::{NodeTable, WorldState};
@@ -42,7 +42,7 @@ fn zero_entry_books(world: &mut WorldState, owned: &Ownership, group: i32) {
     visit_stock(
         world,
         owned,
-        Some(InventoryBasis::tax_only(group, 0)),
+        (Some(InventoryBasis::tax_only(group, 0)), None),
         |_, basis| {
             *basis = basis.with_tax(group, 0);
         },
@@ -104,6 +104,17 @@ pub(crate) fn take_exit_inventory(
     nodes: &NodeTable,
     group: i32,
 ) -> Vec<(i32, TaxAmount)> {
+    take_exit_inventory_in(world, nodes, group, None)
+}
+
+/// `take_exit_inventory` that reads only the group's shelf cells when `services` hold a quarter
+/// opening's shelf owner index.
+pub(crate) fn take_exit_inventory_in(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    group: i32,
+    services: Option<&Services>,
+) -> Vec<(i32, TaxAmount)> {
     let owned = Ownership::of(world, group);
     let mut owners = BTreeMap::<Account, i32>::new();
     for &row in &owned.rows {
@@ -116,13 +127,18 @@ pub(crate) fn take_exit_inventory(
         owners.extend(account_currency(world, nodes, owner).map(|currency| (owner, currency)));
     }
     let mut totals = BTreeMap::<i32, i128>::new();
-    visit_stock(world, &owned, None, |(owner, currency), basis| {
-        let cost = basis.tax_cost_raw(group);
-        if let Some(currency) = currency.or_else(|| owners.get(&owner).copied()) {
-            *totals.entry(currency).or_default() += cost;
-            *basis = basis.with_tax(group, 0);
-        }
-    });
+    visit_stock(
+        world,
+        &owned,
+        (None, services),
+        |(owner, currency), basis| {
+            let cost = basis.tax_cost_raw(group);
+            if let Some(currency) = currency.or_else(|| owners.get(&owner).copied()) {
+                *totals.entry(currency).or_default() += cost;
+                *basis = basis.with_tax(group, 0);
+            }
+        },
+    );
     totals
         .into_iter()
         .filter(|&(_, raw)| raw > 0)
@@ -229,9 +245,7 @@ impl Ownership {
     fn of(world: &WorldState, group: i32) -> Self {
         Self {
             group: Some(group),
-            rows: (0..world.get::<AgentTable>().group.len() as i32)
-                .filter(|&row| payroll_employer(world, row) == Some(group))
-                .collect(),
+            rows: payroll_rows(world, group),
             facilities: world
                 .try_get::<FacilityTable>()
                 .map_or_else(BTreeSet::new, |facilities| {
@@ -253,14 +267,27 @@ impl Ownership {
             _ => false,
         }
     }
+
+    /// Every owner `owns` accepts.
+    fn accounts(&self) -> BTreeSet<Account> {
+        let rows = self.rows.iter().map(|&row| Account::Merchant(row));
+        let facilities = self.facilities.iter().map(|&id| Account::Facility(id));
+        self.group
+            .map(Account::Group)
+            .into_iter()
+            .chain(rows)
+            .chain(facilities)
+            .collect()
+    }
 }
 
 /// Visit recorded bases of the group's own lots on shelves, in cargo and at facilities. A store
-/// that holds none of them is only read.
+/// that holds none of them is only read. With a quarter opening's shelf owner index in
+/// `services`, only the owners' shelf cells are read.
 fn visit_stock(
     world: &mut WorldState,
     owned: &Ownership,
-    unvalued_at_entry: Option<InventoryBasis>,
+    (unvalued_at_entry, services): (Option<InventoryBasis>, Option<&Services>),
     mut visit: impl FnMut((Account, Option<i32>), &mut InventoryBasis),
 ) {
     let owns = |owner| owned.owns(owner);
@@ -271,10 +298,36 @@ fn visit_stock(
         }
     };
     let markets = world.try_get::<MarketStore>();
-    if markets.is_some_and(|markets| markets.lots.holds_basis(owns)) {
-        world
-            .get_mut::<MarketStore>()
-            .for_each_basis(&mut visit_own);
+    let cells = markets.zip(services).and_then(|(markets, services)| {
+        MarketStore::shelf_cells_of_any(services, markets, &owned.accounts())
+    });
+    let probe = world.probe();
+    match cells {
+        Some(cells) => {
+            probe.count(Counter::ExitInventoryShelfIndexed, 1);
+            let markets = world.get::<MarketStore>();
+            #[cfg(feature = "testing")]
+            assert!(
+                !markets.lots.holds_basis_outside(&cells, owns),
+                "an owner's shelf lot outside its indexed cells"
+            );
+            if markets.lots.holds_basis_in(&cells, owns) {
+                world
+                    .get_mut::<MarketStore>()
+                    .for_each_basis_in(&cells, &mut visit_own);
+            }
+        }
+        None => {
+            probe.count(
+                Counter::ExitInventoryShelfFull,
+                u64::from(markets.is_some()),
+            );
+            if markets.is_some_and(|markets| markets.lots.holds_basis(owns)) {
+                world
+                    .get_mut::<MarketStore>()
+                    .for_each_basis(&mut visit_own);
+            }
+        }
     }
     let cargo = world.try_get::<CargoTable>();
     if cargo.is_some_and(|cargo| cargo.holds_basis(owns)) {

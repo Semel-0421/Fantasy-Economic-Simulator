@@ -14,6 +14,8 @@ use std::ops::Range;
 mod relocation;
 pub(crate) use relocation::relocation_transfer;
 pub(super) use relocation::RelocationLocation;
+mod week;
+pub(crate) use week::WeekStart;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -212,6 +214,7 @@ pub struct Journal {
     pub(super) relocation_locations: BTreeMap<Account, Vec<RelocationLocation>>,
     pub(super) relocation_cash_posted: bool,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
+    pub(super) week: week::WeekLanes,
 }
 
 impl Journal {
@@ -591,6 +594,7 @@ impl Journal {
         self.relocation_locations.clear();
         self.relocation_cash_posted = false;
         self.goods_currencies.clear();
+        self.week = week::WeekLanes::default();
     }
 
     pub(crate) fn record_consignment_sale(

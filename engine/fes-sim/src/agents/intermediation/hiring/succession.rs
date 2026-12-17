@@ -15,7 +15,8 @@ use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, Spe
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
-    assess_pending_company_tax, pay_company_refund, pending_company_taxpayers, quarterly_taxpayer,
+    assess_continuing_company_tax, assess_pending_company_tax, pay_company_refund,
+    pending_company_taxpayers, quarterly_taxpayer, SettledAccruals,
 };
 use crate::agents::intermediation::{
     custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
@@ -28,7 +29,7 @@ use crate::economy::settlement::exchange::{
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
-use crate::world::{node_currency, NodeTable};
+use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimContext, SimError};
 use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
@@ -398,27 +399,32 @@ pub(super) fn assess_tax(
     final_inventory: bool,
     rank_tax: bool,
 ) -> Vec<(i32, i128)> {
+    with_tax_conversion(ctx, |world, nodes, conversion| {
+        assess_pending_company_tax(world, nodes, conversion, group, final_inventory, rank_tax)
+    })
+}
+
+fn with_tax_conversion<T>(
+    ctx: &mut SimContext,
+    assess: impl FnOnce(&mut WorldState, &NodeTable, &mut Conversion) -> T,
+) -> T {
     let nodes = ctx.services.get::<NodeTable>();
     let mut budget = ExchangeBudget::take(&mut ctx.world);
     let mut conversion = Conversion {
         budget: &mut budget,
         fee_rate: ctx.services.database.config.exchange_fee,
     };
-    let profits = assess_pending_company_tax(
-        &mut ctx.world,
-        nodes,
-        &mut conversion,
-        group,
-        final_inventory,
-        rank_tax,
-    );
+    let assessed = assess(&mut ctx.world, nodes, &mut conversion);
     budget.put_back(&mut ctx.world);
-    profits
+    assessed
 }
 
 pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {
+    let mut settled = SettledAccruals::default();
     for group in pending_company_taxpayers(&ctx.world) {
-        let profits = assess_tax(ctx, group, false, false);
+        let profits = with_tax_conversion(ctx, |world, nodes, conversion| {
+            assess_continuing_company_tax(world, nodes, conversion, group, &mut settled)
+        });
         if !ctx
             .world
             .get::<ContractTable>()
@@ -429,6 +435,7 @@ pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {
             service_spin_off(ctx, group, &profits, false);
         }
     }
+    settled.retire_from(&mut ctx.world);
 }
 
 fn service_spin_off(ctx: &mut SimContext, group: i32, profits: &[(i32, i128)], closing: bool) {

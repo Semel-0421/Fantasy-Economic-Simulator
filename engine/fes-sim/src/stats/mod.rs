@@ -34,7 +34,7 @@ pub use journal::{
     record_goods, transfer, Accrual, ForeignFlow, GoodsRecord, Journal, PlayerSaleCost, Record,
     TransferKind,
 };
-pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer};
+pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, WeekStart};
 #[cfg(feature = "testing")]
 pub(crate) use save::{apply_journal_observations, JournalCursor};
 pub(crate) use save::{load_section, save_section};

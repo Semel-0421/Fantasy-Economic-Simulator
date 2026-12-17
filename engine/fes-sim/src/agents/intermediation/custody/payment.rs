@@ -119,6 +119,14 @@ impl RowPayer {
         self.employs(debt).then_some(kind)
     }
 
+    /// False only for a debt that neither `owes` nor `operating_cost` can select: those need the
+    /// row as debtor or debt row, or the row's group as debtor.
+    pub(super) fn may_owe(&self, debt: &Debt) -> bool {
+        debt.row == Some(self.row)
+            || debt.debtor == Account::Merchant(self.row)
+            || self.group == Some(debt.debtor)
+    }
+
     fn employs(&self, debt: &Debt) -> bool {
         debt.row == Some(self.row) && self.employer == Some(debt.debtor)
     }

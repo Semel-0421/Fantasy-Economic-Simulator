@@ -178,7 +178,7 @@ fn underfunded_auction_refuses_atomically() {
         turn,
         spent_loans: 0,
     }
-    .close(0);
+    .close_due_auctions();
 
     assert_eq!(world.hash(), opening);
     assert_eq!(ctx.events.pending_len(), pending);
@@ -619,7 +619,7 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
         turn,
         spent_loans: 0,
     };
-    bank.close(0);
+    bank.close_due_auctions();
     assert_eq!(bank.world.get::<FacilityTable>().owner[f], OWNER_BANK);
     assert_eq!(bank.world.get::<AuctionTable>().count(), 1);
     assert!(bank.world.journal.records().is_empty());

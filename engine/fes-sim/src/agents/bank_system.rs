@@ -205,7 +205,12 @@ impl Bank<'_> {
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
                 self.world.probe().count(Counter::AuctionDue, 1);
-                let held = titles.get_or_insert_with(|| PendingTitles::build(self.world));
+                let held = titles.get_or_insert_with(|| {
+                    let mark = self.world.probe().timer();
+                    let built = PendingTitles::build(self.world);
+                    self.world.probe().stop("bank/auctions/titles", mark);
+                    built
+                });
                 if self.close(a, held) {
                     titles = None;
                 }

@@ -28,6 +28,10 @@ pub struct DefenseSystem {
     carry: Vec<i64>,
     nation_routes: Vec<i64>,
     purchases: Vec<(usize, GoodsRecord, crate::economy::markets::LotFill)>,
+    /// By market cell, the units the value pass counted for the buyer's reserve; the buy pass
+    /// reads them back instead of walking the lots again (a cell's lots change only by its own
+    /// purchase, which comes after the read).
+    cell_units: Vec<i32>,
 }
 
 impl System for DefenseSystem {
@@ -77,14 +81,18 @@ impl System for DefenseSystem {
         if turn % config.defense_interval_weeks != 0 {
             return Ok(());
         }
+        let mark = ctx.world.probe().timer();
         let (purses, markets) = ctx.world.get2_mut::<PurseState, MarketStore>();
         self.purchase(&purses.node_float, markets, turn);
+        ctx.world.probe().stop("defense/purchase", mark);
         for n in 0..self.paid.len() {
             ctx.world.get_mut::<DevelopmentState>().defense_spent[n] += self.paid[n];
         }
+        let mark = ctx.world.probe().timer();
         for (cell, purchase, lot) in self.purchases.drain(..) {
             settle_market_purchase(&mut ctx.world, cell, purchase, lot);
         }
+        ctx.world.probe().stop("defense/settle", mark);
         Ok(())
     }
 
@@ -147,20 +155,20 @@ impl DefenseSystem {
         self.paid.fill(0);
         self.carry.fill(0);
         let nations = self.value.len();
+        if self.cell_units.len() < m.price.len() {
+            self.cell_units.resize(m.price.len(), 0);
+        }
         for (node, &float) in node_float.iter().enumerate() {
             let nation = float as usize;
             if nation >= nations || self.spend[nation] <= 0 {
                 continue;
             }
             for c in cells(m, node) {
-                self.value[nation] = self.value[nation].wrapping_add(
-                    i64::from(m.eligible_owned_units(
-                        c,
-                        Account::BankReserve(nation as i32),
-                        |_| true,
-                    ))
-                    .wrapping_mul(i64::from(m.price[c])),
-                );
+                let units =
+                    m.eligible_owned_units(c, Account::BankReserve(nation as i32), |_| true);
+                self.cell_units[c] = units;
+                self.value[nation] = self.value[nation]
+                    .wrapping_add(i64::from(units).wrapping_mul(i64::from(m.price[c])));
             }
         }
         for (node, &float) in node_float.iter().enumerate() {
@@ -201,16 +209,17 @@ impl DefenseSystem {
     /// A cell's share of the nation's purchase; the part short of a unit carries to the next cell.
     fn units_at(&mut self, m: &MarketStore, c: usize, nation: usize) -> i64 {
         let (spend, value) = (self.spend[nation], self.value[nation]);
+        let owned = self.cell_units[c];
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            owned,
+            m.eligible_owned_units(c, Account::BankReserve(nation as i32), |_| true),
+            "defense cell {c} units changed between the value and buy passes"
+        );
         if value <= spend {
-            return i64::from(m.eligible_owned_units(
-                c,
-                Account::BankReserve(nation as i32),
-                |_| true,
-            ));
+            return i64::from(owned);
         }
-        let share =
-            i64::from(m.eligible_owned_units(c, Account::BankReserve(nation as i32), |_| true))
-                .wrapping_mul(spend);
+        let share = i64::from(owned).wrapping_mul(spend);
         let mut units = share / value;
         self.carry[nation] += share % value;
         if self.carry[nation] >= value {

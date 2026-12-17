@@ -8,6 +8,7 @@ use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::stats::StatsRollback;
+use crate::world::RollbackRegion;
 use crate::{SimContext, SimError};
 
 pub(super) struct OpeningCheckpoint {
@@ -24,11 +25,16 @@ pub(super) struct OpeningCheckpoint {
 impl OpeningCheckpoint {
     /// `site` counts the capture by call site. Every opened point is closed.
     pub(super) fn open(ctx: &mut SimContext, site: Counter) -> Self {
+        Self::open_for(ctx, site, RollbackRegion::Any)
+    }
+
+    /// A point for a region that writes no more than `region` allows.
+    pub(super) fn open_for(ctx: &mut SimContext, site: Counter, region: RollbackRegion) -> Self {
         let mark = ctx.world.probe().timer();
         let checkpoint = Self {
             #[cfg(feature = "testing")]
             whole: shadow::WholeCapture::of(ctx),
-            depth: ctx.world.open_rollback(),
+            depth: ctx.world.open_rollback(region),
             stats: StatsRollback::capture(&ctx.world),
             budget: ctx.world.exchange_budget.clone(),
             trip_stats: ctx.services.get::<MerchantTripStats>().clone(),
@@ -88,6 +94,7 @@ impl OpeningCheckpoint {
         let probe = ctx.world.probe();
         probe.count(Counter::CheckpointSections, cost.sections);
         probe.count(Counter::CheckpointBytes, cost.bytes + self.stats.bytes());
+        probe.count(Counter::CopiedStatsJournal, self.stats.bytes());
     }
 
     /// Restores and ends the region.

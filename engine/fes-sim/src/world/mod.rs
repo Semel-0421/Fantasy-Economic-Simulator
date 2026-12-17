@@ -6,6 +6,7 @@ pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+mod undo_list;
 
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
@@ -27,8 +28,10 @@ pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards}
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
+pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{build_routes, RouteTable};
 pub use start_mark::StartMark;
+pub(crate) use undo_list::UndoList;
 
 /// The coin denomination for a location, including higher-level nodes.
 pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
@@ -43,6 +46,10 @@ pub trait Component: Any + Send {
     fn version(&self) -> i32;
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>);
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError>;
+    /// Starts a typed undo of what `region` writes here. `None` has the section copied whole.
+    fn begin_undo(&mut self, _region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        None
+    }
 }
 
 /// Every piece of simulation state, registered once by its module.
@@ -85,14 +92,14 @@ pub struct WorldState {
 
 impl WorldState {
     fn write_component(&self, component: &dyn Component, writer: &mut DotNetWriter<Vec<u8>>) {
-        if component.key() == "agents.contracts" {
-            if let Some(cargo) = self.try_get::<CargoTable>() {
-                self.get::<ContractTable>()
-                    .write_with_titles(writer, &cargo.titles());
-                return;
-            }
+        let any: &dyn Any = component;
+        match (
+            any.downcast_ref::<ContractTable>(),
+            self.try_get::<CargoTable>(),
+        ) {
+            (Some(contracts), Some(cargo)) => contracts.write_with_titles(writer, &cargo.titles()),
+            _ => component.write(writer),
         }
-        component.write(writer);
     }
 
     fn restore_cargo_titles(&mut self) -> Result<(), SimError> {
@@ -439,7 +446,10 @@ impl WorldState {
     }
 
     fn section(&self, index: usize) -> RawSection {
-        let component = self.components[index].as_ref();
+        self.section_of(self.components[index].as_ref())
+    }
+
+    fn section_of(&self, component: &dyn Component) -> RawSection {
         let mut w = DotNetWriter::new(Vec::new());
         self.write_component(component, &mut w);
         RawSection {

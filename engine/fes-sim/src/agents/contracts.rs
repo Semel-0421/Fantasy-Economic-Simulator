@@ -7,9 +7,11 @@ use super::intermediation::{
     read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Dismissal,
     IntermediationState, SettlementStatus, SupplyTerms,
 };
-use crate::world::Component;
+use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
+
+mod settlement_undo;
 
 const TITLE_VERSION: i32 = 4;
 const DETAILED_VERSION: i32 = 5;
@@ -359,6 +361,11 @@ impl Component for ContractTable {
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
         self.write_with_titles(writer, &self.loaded_titles);
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        (region == RollbackRegion::Settlement)
+            .then(|| Box::new(settlement_undo::SettlementUndo::begin(self)) as Box<dyn PartialUndo>)
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {

@@ -8,6 +8,7 @@ mod scope;
 mod severance;
 #[cfg(test)]
 mod tests;
+mod undo;
 mod weekly;
 
 pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
@@ -19,12 +20,14 @@ pub(crate) use scope::{
     update_facility_tax_regimes,
 };
 pub(crate) use severance::settle_severance;
+pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
     assess_continuing_company_tax, assess_pending_company_tax, defer_tax_fx_fee,
     pay_company_refund, pay_company_tax, pending_company_taxpayers, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
+use crate::world::UndoList;
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
@@ -66,7 +69,7 @@ fn assess_scaled_profit(raw_profit: i128, scale: i128, rate_permille: i32) -> i6
 pub struct CompanyTaxLedger {
     rates: BTreeMap<i32, Vec<NationalTaxRate>>,
     periods: BTreeMap<TaxPeriodKey, TaxJurisdictionPeriod>,
-    accruals: Vec<TaxAccrual>,
+    accruals: UndoList<TaxAccrual>,
     pub vehicle_books: BTreeMap<i32, TaxVehicleBook>,
     pub quarter_payments: BTreeMap<TaxQuarterKey, TaxQuarterPayments>,
     /// This week's postings already carried in a lot's cost basis. Transient, never saved.

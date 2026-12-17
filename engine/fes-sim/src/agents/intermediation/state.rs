@@ -1,5 +1,6 @@
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
+use crate::world::UndoList;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
@@ -123,18 +124,32 @@ pub(crate) fn read_count(reader: &mut Reader) -> Result<usize, IoError> {
     Ok(count)
 }
 
+fn write_items<T: Wire>(items: &[T], writer: &mut Writer) {
+    i32::try_from(items.len())
+        .expect("saved obligations count")
+        .write(writer);
+    for item in items {
+        item.write(writer);
+    }
+}
+
 impl<T: Wire> Wire for Vec<T> {
     fn write(&self, writer: &mut Writer) {
-        i32::try_from(self.len())
-            .expect("saved obligations count")
-            .write(writer);
-        for item in self {
-            item.write(writer);
-        }
+        write_items(self, writer);
     }
 
     fn read(reader: &mut Reader) -> Result<Self, IoError> {
         (0..read_count(reader)?).map(|_| T::read(reader)).collect()
+    }
+}
+
+impl<T: Wire> Wire for UndoList<T> {
+    fn write(&self, writer: &mut Writer) {
+        write_items(self, writer);
+    }
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        Vec::read(reader).map(Self::from)
     }
 }
 

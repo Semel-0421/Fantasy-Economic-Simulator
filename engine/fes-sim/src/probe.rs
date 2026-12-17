@@ -267,6 +267,8 @@ counters! {
     HireRowsSkipped => "queue_facility_hires.rows_not_takeable",
     HireRowsScreenedOut => "queue_facility_hires.rows_without_room_screened_out",
     HireRowScreens => "queue_facility_hires.row_room_screens_computed",
+    MerchantBeyondReused => "merchants_execute.beyond_node_values_reused",
+    WholesaleQueuesWithoutDue => "wholesale_bids.retail_queue.skipped_without_due",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

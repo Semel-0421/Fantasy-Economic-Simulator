@@ -19,6 +19,9 @@ use crate::type_map::IntMap;
 use crate::world::NodeTable;
 use crate::SimContext;
 
+/// Runs of targets per worker in the parallel pass: enough for an even share of the work.
+const TARGET_CHUNKS_PER_WORKER: usize = 16;
+
 /// Read-only data of the pass, built before the first cell.
 pub(crate) struct WholesaleBidPass {
     regions: RetailRegions,
@@ -91,10 +94,14 @@ impl WholesaleBidPass {
             self.node_bids(ctx, scratch, node, dealers[node as usize], &mut bids);
             bids
         };
-        let by_node = ctx
-            .services
-            .fork_join
-            .map(probe, targets, 1, evaluators, node_bids);
+        // Targets run in node order, a subtree after its root; neighbouring targets ask for the
+        // same member cells, so a worker takes a run of them and reuses its orders. Any chunk
+        // gives the same bids.
+        let chunk = targets.len() / (evaluators.len() * TARGET_CHUNKS_PER_WORKER);
+        let by_node =
+            ctx.services
+                .fork_join
+                .map(probe, targets, chunk.max(1), evaluators, node_bids);
         probe.stop("wholesale_bids/parallel_wall", mark);
         by_node.into_iter().flatten().collect()
     }
@@ -131,10 +138,10 @@ impl WholesaleBidPass {
                 continue;
             }
             probe.count(Counter::WholesaleProjections, 1);
-            let retail = self
-                .regions
-                .projection(ctx, &mut scratch.retail, node, cell);
-            if retail.queue.units > 0 {
+            if let Some(retail) =
+                self.regions
+                    .projection_if_sold(ctx, &mut scratch.retail, node, cell)
+            {
                 queued.push((cell, capacity, retail));
             }
         }

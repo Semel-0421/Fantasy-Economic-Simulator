@@ -247,8 +247,9 @@ pub struct Scratch {
     pub cells_before: Vec<i32>,
     pub household_need: Vec<i64>,
     pub resale_room: std::collections::BTreeMap<usize, i32>,
-    pub(crate) wholesale_bids:
-        std::collections::BTreeMap<usize, crate::economy::markets::WholesaleBids>,
+    pub(crate) wholesale_bids: super::cell_bids::CellBids,
+    /// What nodes pay for the good a trip search is weighing (see `job_beyond`).
+    pub(crate) node_values: super::job_beyond::NodeValues,
     pub hedge_room: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,

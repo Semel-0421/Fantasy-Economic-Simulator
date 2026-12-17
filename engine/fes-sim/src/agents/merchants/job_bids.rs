@@ -1,6 +1,7 @@
 //! Bids for goods a market lacks (C# `MerchantJobTrips.cs`: `AddBid`, `BidForWhatIsMissing`,
 //! `MostPaidNearby`, `PrepareBidBounds`, `WeighBid`; DEC-095, DEC-096).
 use super::job::{u, DetailedJob};
+use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use super::job_search::{CellOffer, TripSearch};
 use crate::economy::MarketStore;
@@ -51,6 +52,8 @@ impl DetailedJob<'_> {
         } else {
             i64::MAX
         };
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        memo.begin_search(self.p.route_index.len());
         let start = self.p.cell_start[u(node)];
         for cell in start..start + self.p.cell_count[u(node)] {
             if self.available_to(a, cell) > 0 {
@@ -71,9 +74,12 @@ impl DetailedJob<'_> {
                     fit,
                     cap: fit,
                 };
-                self.weigh_bid(a, &offer, search, &mut bid);
+                memo.begin(self.p.continent.len());
+                self.weigh_bid(a, &offer, search, &mut bid, &mut memo);
             }
         }
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
         if bid.cell >= 0 {
             self.add_bid(bid.cell, bid.units);
         }
@@ -186,12 +192,19 @@ impl DetailedJob<'_> {
         own - Fx::mul_int_raw(own, self.r.exchange_fee_raw)
     }
 
-    fn weigh_bid(&self, a: usize, offer: &CellOffer, search: &TripSearch, bid: &mut BestBid) {
+    fn weigh_bid(
+        &self,
+        a: usize,
+        offer: &CellOffer,
+        search: &TripSearch,
+        bid: &mut BestBid,
+        memo: &mut NodeValues,
+    ) {
         let first = u(self.p.out_start[u(search.node)]);
         for k in first..first + u(self.p.out_count[u(search.node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if !self.may_go(a, search.node, to, &search.reach) {
+            if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
                 continue;
             }
             let to_cell = self.find_cell(to, offer.good);
@@ -199,7 +212,7 @@ impl DetailedJob<'_> {
                 continue;
             }
             let there = self.earn(a, to, self.sale_unit_price(a, to, to_cell));
-            let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search) else {
+            let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
                 continue;
             };
             let units = offer

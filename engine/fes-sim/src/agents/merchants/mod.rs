@@ -2,9 +2,11 @@
 //! `MerchantCapital`, `MerchantVehicles.AtStart`; section `agents.merchants`).
 mod aggregate;
 mod bankrupt;
+mod cell_bids;
 pub mod flow_job;
 mod flow_requests;
 mod job;
+mod job_beyond;
 mod job_bids;
 mod job_carry;
 mod job_coins;

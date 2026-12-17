@@ -50,6 +50,12 @@ impl DetailedJob<'_> {
         let home = self.p.continent[u(self.g.home[a])];
         let bound_row =
             u(self.p.continent[u(node)] * continents + home) * goods(self.r.base_good_count);
+        debug_assert!(
+            self.x
+                .node_values
+                .sized_for_routes(self.p.route_index.len()),
+            "bid search without begin_search for group {a}"
+        );
         let mut memo = std::mem::take(&mut self.x.node_values);
         self.p.probe.count(Counter::MerchantBidRoutesKept, 1);
         let paid = if self.r.judge_coin_units > 0 {

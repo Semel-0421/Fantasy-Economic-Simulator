@@ -50,6 +50,11 @@ impl Services {
         self.extras.get_mut(&TypeId::of::<T>())?.downcast_mut()
     }
 
+    pub(crate) fn remove<T: Any>(&mut self) -> Option<T> {
+        let service = self.extras.remove(&TypeId::of::<T>())?;
+        service.downcast().ok().map(|service| *service)
+    }
+
     /// Panics when the service was never registered (a wiring bug).
     pub fn get<T: Any>(&self) -> &T {
         self.try_get()

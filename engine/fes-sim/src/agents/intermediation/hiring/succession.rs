@@ -26,7 +26,7 @@ use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
-use crate::economy::CurrencyState;
+use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, RollbackRegion, WorldState};
@@ -577,6 +577,7 @@ fn try_closing<T>(
     settle: impl FnOnce(&mut SimContext) -> Result<Option<T>, SimError>,
     commit: impl FnOnce(&mut SimContext, T) -> Result<(), SimError>,
 ) -> Result<bool, SimError> {
+    MarketStore::index_shelf_owners(ctx);
     if group_is_relocating(&ctx.world, company)
         || !can_transfer_company_title(ctx, company)
         || operating_commitments(ctx, company)

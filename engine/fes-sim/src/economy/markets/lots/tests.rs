@@ -195,12 +195,17 @@ fn one_reading_of_a_cell_matches_the_owner_filter_and_the_two_unit_sums() {
     assert!(market.pledge(0, group, 1, 1));
 
     for owner in [maker, group, trader, Account::Merchant(9)] {
+        let owned: Vec<_> = market
+            .titled_lots()
+            .filter(|(_, lot)| lot.owner == owner)
+            .collect();
+        let cells = owned.iter().map(|&(cell, _)| cell).chain([3]).collect();
+        assert_eq!(market.lots_owned_by(owner, None).collect::<Vec<_>>(), owned);
         assert_eq!(
-            market.lots_owned_by(owner).collect::<Vec<_>>(),
             market
-                .titled_lots()
-                .filter(|(_, lot)| lot.owner == owner)
-                .collect::<Vec<_>>()
+                .lots_owned_by(owner, Some(&cells))
+                .collect::<Vec<_>>(),
+            owned
         );
         for excluded in [None, Some(trader)] {
             let eligible = |seller| Some(seller) != excluded;

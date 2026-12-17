@@ -1,0 +1,123 @@
+use super::*;
+use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
+use crate::agents::{AgentTable, GroupTable};
+use crate::world::node_currency;
+
+fn full_refresh(ctx: &SimContext) -> BTreeSet<(usize, Account)> {
+    let nodes = ctx.services.get::<NodeTable>();
+    let owners = OwnerCurrencies::new(&ctx.world, nodes);
+    ctx.world
+        .get::<MarketStore>()
+        .foreign_sales_by_cell(nodes, &owners)
+        .0
+}
+
+fn owner_lots(ctx: &SimContext, owner: Account) -> Vec<(usize, crate::economy::markets::LotFill)> {
+    let cells = MarketStore::shelf_cells(ctx, owner);
+    assert!(cells.is_some());
+    let markets = ctx.world.get::<MarketStore>();
+    markets.lots_owned_by(owner, cells.as_ref()).collect()
+}
+
+#[test]
+fn a_retitled_refresh_reads_only_changed_cells_and_matches_the_full_refresh() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = ctx.world.get::<MarketStore>().market_for_cell(0);
+    let local = node_currency(nodes, home);
+    let away = (0..nodes.count() as i32)
+        .find(|&node| node_currency(nodes, node) != local)
+        .unwrap();
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let company = groups.add(KIND_PRIVATE_ENTERPRISE, away, -1, 0, false);
+    let neighbour = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+    let moving = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 0) as i32;
+    let traveller = agents.add(away, OWNER_NPC, 0, MODE_AUTOMATED, 0) as i32;
+    let (seller, recipient) = (Account::Group(company), Account::Merchant(row));
+    let markets = ctx.world.get::<MarketStore>();
+    let c: Vec<usize> = (0..markets.cell_count())
+        .filter(|&cell| markets.market_for_cell(cell) == home)
+        .take(4)
+        .collect();
+    assert_eq!(c.len(), 4);
+
+    MarketStore::with_shelf_owners(ctx, |ctx| {
+        let markets = ctx.world.get_mut::<MarketStore>();
+        for &cell in &c {
+            markets.price[cell] = 10;
+        }
+        for (cell, owner) in [
+            (c[0], seller),
+            (c[0], Account::Group(neighbour)),
+            (c[1], Account::Group(moving)),
+            (c[1], seller),
+            (c[2], Account::Merchant(traveller)),
+        ] {
+            assert!(markets.consign_owned(cell, owner, 2));
+        }
+        assert!(MarketStore::retitled_sales(ctx, &BTreeSet::new()).is_none());
+        MarketStore::refresh_sale_currencies(ctx);
+        MarketStore::index_shelf_owners(ctx);
+
+        // Changes the closing did not make: a foreign lot with no reserved sale, an emptied
+        // owner, a group that moved abroad and a new group.
+        let markets = ctx.world.get_mut::<MarketStore>();
+        assert!(markets.consign_owned(c[3], Account::Merchant(traveller), 1));
+        assert_eq!(
+            markets.withdraw_owned(c[0], Account::Group(neighbour), 2),
+            2
+        );
+        ctx.world.get_mut::<GroupTable>().node[moving as usize] = away;
+        ctx.world
+            .get_mut::<GroupTable>()
+            .add(KIND_PRIVATE_ENTERPRISE, away, -1, 0, false);
+        assert_ne!(
+            ctx.world.get::<MarketStore>().lots.foreign_sales,
+            full_refresh(ctx)
+        );
+        assert_eq!(
+            owner_lots(ctx, Account::Merchant(traveller)).len(),
+            2,
+            "a lot added after indexing is found at its cell's end"
+        );
+
+        MarketStore::index_shelf_owners(ctx);
+        let cells = MarketStore::shelf_cells(ctx, seller);
+        assert_eq!(cells, Some(BTreeSet::from([c[0], c[1]])));
+        let (read, _, _) = MarketStore::retitled_sales(ctx, cells.as_ref().unwrap()).unwrap();
+        assert_eq!(read, BTreeSet::from([c[0], c[1], c[3]]));
+        ctx.world.get_mut::<MarketStore>().transfer_company_stock(
+            company,
+            row,
+            None,
+            cells.as_ref(),
+        );
+        MarketStore::refresh_retitled_sale_currencies(ctx, seller, recipient, cells);
+
+        assert_eq!(
+            ctx.world.get::<MarketStore>().lots.foreign_sales,
+            full_refresh(ctx)
+        );
+        assert!(owner_lots(ctx, seller).is_empty());
+        assert_eq!(owner_lots(ctx, recipient).len(), 2);
+        assert!(ctx.services.try_get::<ShelfOwners>().is_some());
+    });
+    assert!(ctx.services.try_get::<ShelfOwners>().is_none());
+}
+
+#[test]
+fn a_shelf_diff_names_added_removed_and_changed_cells() {
+    let shelf = |cells: Vec<(usize, (usize, u64))>| Refreshed {
+        cells,
+        currencies: Currencies(Default::default()),
+    };
+    let before = shelf(vec![(0, (1, 4)), (2, (2, 7)), (5, (1, 9))]);
+    let after = shelf(vec![(0, (1, 4)), (2, (2, 8)), (3, (1, 10))]);
+    let mut changed = BTreeSet::new();
+    before.changed_cells(&after, &mut changed);
+    assert_eq!(changed, BTreeSet::from([2, 3, 5]));
+}

@@ -241,6 +241,10 @@ counters! {
     ContractPlansAhead => "contracts.plan_ahead.planned",
     ContractPlansAheadUsed => "contracts.plan_ahead.used",
     ContractPlansAheadDiscarded => "contracts.plan_ahead.discarded",
+    HireWorkers => "queue_facility_hires.workers",
+    HireLotsSurveyed => "queue_facility_hires.lots_surveyed_in_parallel",
+    HireLotsRedecided => "queue_facility_hires.lots_redecided_after_a_row_was_taken",
+    HireLotsStaged => "queue_facility_hires.lots_compared_staged",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

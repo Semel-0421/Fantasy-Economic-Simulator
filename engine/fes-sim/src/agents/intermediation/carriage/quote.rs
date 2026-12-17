@@ -22,13 +22,13 @@ use crate::{SimContext, SimError};
 use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
 use inputs::VehicleCosts;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const FACILITY_MARKET_HOLDER: i32 = 4 << 28;
 
 pub(super) mod inputs;
 pub(crate) mod role;
-pub(crate) use inputs::CarriageQuoteInputs;
+pub(crate) use inputs::{CarriageQuoteInputs, StagedTitle};
 
 /// Temporary quote stock at the actual shelf can be above the producer's own node.
 pub(crate) fn facility_market_holder(node: i32) -> i32 {
@@ -492,12 +492,12 @@ pub(super) fn route_between(
     origin: i32,
     destination: i32,
     inputs: Option<&CarriageQuoteInputs>,
-) -> Option<Rc<AggregateRoute>> {
+) -> Option<Arc<AggregateRoute>> {
     if let Some(inputs) = inputs {
         return inputs.route(ctx, origin, destination);
     }
     AggregateRoute::between(ctx.services.get(), ctx.services.get(), origin, destination)
-        .map(Rc::new)
+        .map(Arc::new)
 }
 
 fn operating_forecast(

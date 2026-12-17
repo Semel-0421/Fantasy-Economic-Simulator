@@ -1,5 +1,7 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
-use super::hiring::{pay_from_unit, payroll_employer, Conversion};
+use super::hiring::{
+    pay_from_unit, pay_from_unit_with, payroll_employer, Conversion, EmployerRows,
+};
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -155,10 +157,12 @@ pub(crate) fn collect_operating_arrears(
     world
         .probe()
         .count(Counter::OperatingArrearsDebts, order.len() as u64);
+    let rows = EmployerRows::build(world);
     for (debt, kind) in order {
         let first = world.journal.records().len();
         let mark = world.probe().timer();
-        debt.outstanding -= pay_from_unit(world, nodes, Some(conversion), debt, kind);
+        debt.outstanding -=
+            pay_from_unit_with(world, nodes, Some(conversion), debt, kind, Some(&rows));
         world.probe().stop("operating_arrears/pay", mark);
         let mark = world.probe().timer();
         super::tax::defer_tax_fx_fee(world, first);

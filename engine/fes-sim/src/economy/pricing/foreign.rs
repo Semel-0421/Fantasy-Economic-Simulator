@@ -1,5 +1,6 @@
 //! Household purchases of stock titled in another currency area.
 use super::exchange_setup::{self, Readers};
+use super::titles::PassTitles;
 use crate::agents::intermediation::{
     agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
@@ -9,7 +10,7 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk};
+use crate::economy::markets::{CellTitles, KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -33,10 +34,13 @@ pub(super) struct MarketExchange<'a> {
     offers: RefCell<Vec<Option<KeptOffer>>>,
     /// The currency of every titled account, read once for the pass.
     owners: KeptOwnerCurrencies,
+    /// Every cell's titled stock, kept until the pass changes the cell's shelf.
+    titles: PassTitles,
 }
 
 /// A cell's kept home-currency offer. After its households took back their own lots it holds
 /// for them only: their lots never count in what they are offered, and no other lot changed.
+#[derive(Default)]
 struct KeptOffer {
     offer: ShelfOffer,
     only_for: Option<i32>,
@@ -76,17 +80,28 @@ impl<'a> MarketExchange<'a> {
             markets,
         };
         let pairs = exchange_setup::pair_needs(services, readers, &budget);
+        // Only home-currency purchases: every cell's offer is read now, on several threads, with
+        // every cell's titles.
+        let home_only = pairs.is_empty();
+        let surveyed = exchange_setup::shelf_survey(services, readers, home_only);
         let mut offers: Vec<Option<KeptOffer>> = Vec::new();
-        offers.resize_with(markets.cell_count(), || None);
-        if pairs.is_empty() {
-            // Only home-currency purchases: every cell's offer is read now, on several threads.
-            for (cell, offer) in exchange_setup::home_offers(services, readers) {
-                offers[cell] = Some(KeptOffer {
+        offers.resize_with(markets.cell_count(), || home_only.then(KeptOffer::default));
+        if home_only {
+            for (cell, _, offer) in &surveyed {
+                offers[*cell] = offer.clone().map(|offer| KeptOffer {
                     offer,
                     only_for: None,
                 });
             }
+            let prefilled = offers.iter().filter(|offer| offer.is_some()).count();
+            world
+                .probe()
+                .count(Counter::PricingOfferPrefilled, prefilled as u64);
         }
+        let titles = PassTitles::new(
+            markets.cell_count(),
+            surveyed.into_iter().map(|(cell, titles, _)| (cell, titles)),
+        );
         for (&pair, &want) in &pairs {
             budget.reserve(pair, want);
         }
@@ -102,6 +117,7 @@ impl<'a> MarketExchange<'a> {
             turn,
             offers: RefCell::new(offers),
             owners,
+            titles,
         }
     }
 
@@ -143,13 +159,25 @@ impl<'a> MarketExchange<'a> {
     }
 
     /// The pass took lots from `cell`, or cut them.
-    pub(super) fn shelf_changed(&mut self, cell: usize) {
+    pub(super) fn shelf_changed(&mut self, markets: &MarketStore, cell: usize) {
         self.offers.get_mut()[cell] = None;
+        self.titles.refresh(self.world, markets, cell);
+    }
+
+    /// The cell's titled stock now (`PassTitles`).
+    pub(super) fn titles(&self, markets: &MarketStore, cell: usize) -> CellTitles {
+        self.titles.get(self.world, markets, cell)
+    }
+
+    /// Every cell's titled stock, for a read-only survey.
+    pub(super) fn all_titles(&self) -> &[CellTitles] {
+        self.titles.all()
     }
 
     /// The households of account `household` took back only their own lots of `cell`
     /// (`MarketStore::withdraw_owned`): the kept offer still holds for them.
-    pub(super) fn own_withdrawn(&mut self, cell: usize, household: i32) {
+    pub(super) fn own_withdrawn(&mut self, markets: &MarketStore, cell: usize, household: i32) {
+        self.titles.refresh(self.world, markets, cell);
         let slot = &mut self.offers.get_mut()[cell];
         match slot {
             Some(kept) if kept.only_for.is_none_or(|only| only == household) => {
@@ -220,7 +248,7 @@ impl<'a> MarketExchange<'a> {
         probe.count_with(Counter::PricingBuyLots, || {
             markets.titled_lot_count(cell) as u64
         });
-        if self.has_foreign() || markets.has_agency_stock(cell) {
+        if self.has_foreign() || self.titles(markets, cell).agency {
             markets.walk_shelf(cell, buyer, i32::MAX, self.listed(markets, cell))
         } else {
             let units = MarketStore::clamp_to_non_negative_int(funded);

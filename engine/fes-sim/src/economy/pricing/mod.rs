@@ -8,6 +8,7 @@ pub mod demand;
 mod exchange_setup;
 mod foreign;
 pub mod reprice;
+mod titles;
 mod wish_survey;
 
 use self::consumption::{Books, Scratch};
@@ -238,6 +239,7 @@ fn run(
         due_level_mask: due_mask,
         inline_level_mask: inline_mask,
         level_elapsed,
+        fork: ctx.services.fork_join,
     };
     reprice.run(&scratch, &mut books);
     books.fx.finish()
@@ -278,6 +280,8 @@ fn scratch<'a>(
         modifier_mul: &flows.multipliers,
         reach_start: Vec::with_capacity(count + 1),
         reach_market: Vec::new(),
+        reach_span: Vec::new(),
+        reach_cells: Vec::new(),
         wishes: Vec::new(),
     };
     let roads = services.get::<RoadDistances>();

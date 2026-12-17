@@ -1,7 +1,9 @@
 //! Rollback points that copy a component's section the first time it is written after the point
 //! opened. A point that is never rewound costs only the sections its region wrote. A component
 //! with a typed undo for the point's region copies only the parts that region writes.
-use super::{Component, WorldState};
+#[cfg(feature = "testing")]
+use super::Component;
+use super::WorldState;
 use crate::probe::Counter;
 use crate::SimError;
 use fes_save::RawSection;

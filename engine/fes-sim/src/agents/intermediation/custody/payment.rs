@@ -82,7 +82,69 @@ pub(super) fn group_payer(ctx: &SimContext, row: i32) -> Option<Account> {
     (group >= 0).then_some(Account::Group(group))
 }
 
-pub(super) fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Debt) -> bool {
+/// Who answers for a row's debts, resolved once for one scan of the debt table.
+#[derive(Clone, Copy)]
+pub(super) struct RowPayer {
+    row: i32,
+    employer: Option<Account>,
+    group: Option<Account>,
+}
+
+impl RowPayer {
+    pub(super) fn of(ctx: &SimContext, row: i32) -> Self {
+        Self {
+            row,
+            employer: super::super::hiring::payroll_employer(&ctx.world, row).map(Account::Group),
+            group: group_payer(ctx, row),
+        }
+    }
+
+    pub(super) fn owes(&self, kind: DebtKind, debt: &Debt) -> bool {
+        let own = debt.debtor == Account::Merchant(self.row);
+        if kind == DebtKind::Tax && debt.kind == DebtKind::SeveranceTax {
+            return own;
+        }
+        if debt.kind != kind {
+            return false;
+        }
+        match kind {
+            DebtKind::Wage => self.employs(debt),
+            DebtKind::Tax => own || self.group == Some(debt.debtor),
+            _ => false,
+        }
+    }
+
+    pub(super) fn operating_cost(&self, debt: &Debt) -> Option<TransferKind> {
+        let kind = super::super::arrears::operating_cost_kind(debt.kind)?;
+        self.employs(debt).then_some(kind)
+    }
+
+    fn employs(&self, debt: &Debt) -> bool {
+        debt.row == Some(self.row) && self.employer == Some(debt.debtor)
+    }
+
+    /// The per-debt lookups this replaces must give the same answers.
+    #[cfg(feature = "testing")]
+    pub(super) fn check(&self, ctx: &SimContext, debt: &Debt) {
+        for kind in [DebtKind::Wage, DebtKind::Tax] {
+            assert_eq!(
+                self.owes(kind, debt),
+                due_for_row(ctx, self.row, kind, debt)
+            );
+        }
+        assert_eq!(
+            self.operating_cost(debt),
+            operating_cost_for_row(ctx, self.row, debt)
+        );
+    }
+
+    #[cfg(not(feature = "testing"))]
+    #[inline(always)]
+    pub(super) fn check(&self, _ctx: &SimContext, _debt: &Debt) {}
+}
+
+#[cfg(feature = "testing")]
+fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Debt) -> bool {
     if kind == DebtKind::Tax && debt.kind == DebtKind::SeveranceTax {
         return debt.debtor == Account::Merchant(row);
     }
@@ -109,11 +171,14 @@ pub(super) fn settle_debts(
     company: Option<i32>,
 ) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
+    let payer = row.map(|row| RowPayer::of(ctx, row));
     let mut selected: Vec<_> = debts
         .iter_mut()
         .filter(|debt| {
-            row.is_some_and(|row| due_for_row(ctx, row, rank, debt))
-                || (debt.kind == rank && company.map(Account::Group) == Some(debt.debtor))
+            payer.is_some_and(|payer| {
+                payer.check(ctx, debt);
+                payer.owes(rank, debt)
+            }) || (debt.kind == rank && company.map(Account::Group) == Some(debt.debtor))
         })
         .collect();
     selected.sort_by_key(|debt| (debt.accrual_turn, debt.creditor, debt.currency));
@@ -165,11 +230,8 @@ pub(super) fn settle_debts(
     ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
 }
 
-pub(super) fn operating_cost_for_row(
-    ctx: &SimContext,
-    row: i32,
-    debt: &Debt,
-) -> Option<TransferKind> {
+#[cfg(feature = "testing")]
+fn operating_cost_for_row(ctx: &SimContext, row: i32, debt: &Debt) -> Option<TransferKind> {
     let kind = super::super::arrears::operating_cost_kind(debt.kind)?;
     let employer = super::super::hiring::payroll_employer(&ctx.world, row).map(Account::Group);
     (debt.row == Some(row) && employer == Some(debt.debtor)).then_some(kind)
@@ -183,13 +245,17 @@ pub(super) fn settle_operating_costs(
     company: Option<i32>,
 ) {
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
+    let payer = row.map(|row| RowPayer::of(ctx, row));
     let mut selected: Vec<_> = debts
         .iter_mut()
         .filter_map(|debt| {
             let kind = if company.map(Account::Group) == Some(debt.debtor) {
                 super::super::arrears::operating_cost_kind(debt.kind)
             } else {
-                row.and_then(|row| operating_cost_for_row(ctx, row, debt))
+                payer.and_then(|payer| {
+                    payer.check(ctx, debt);
+                    payer.operating_cost(debt)
+                })
             }?;
             Some((kind, debt))
         })
@@ -423,5 +489,85 @@ fn update_paid_claim(ctx: &mut SimContext, claim: &super::CustodyClaim, paid: i6
                     });
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod tests {
+    use super::*;
+    use crate::agents::groups::KIND_CARRIER;
+    use crate::agents::intermediation::Employment;
+    use crate::agents::GroupTable;
+
+    const KINDS: [DebtKind; 11] = [
+        DebtKind::Wage,
+        DebtKind::Toll,
+        DebtKind::Tax,
+        DebtKind::SpinOff,
+        DebtKind::AdvanceRefund,
+        DebtKind::Shipper,
+        DebtKind::Consignor,
+        DebtKind::TaxRefund,
+        DebtKind::EmployerUpkeep,
+        DebtKind::EmployerRouteFee,
+        DebtKind::SeveranceTax,
+    ];
+
+    fn debts(groups: &[i32]) -> Vec<Debt> {
+        let mut debtors = vec![Account::Merchant(0), Account::Merchant(1)];
+        debtors.extend(groups.iter().map(|&group| Account::Group(group)));
+        let mut debts = Vec::new();
+        for kind in KINDS {
+            for &debtor in &debtors {
+                for row in [Some(0), Some(1), None] {
+                    debts.push(Debt {
+                        debtor,
+                        creditor: Account::Households(0),
+                        currency: 0,
+                        kind,
+                        accrual_turn: 0,
+                        row,
+                        outstanding: 1,
+                    });
+                }
+            }
+        }
+        debts
+    }
+
+    #[test]
+    fn row_payer_matches_the_per_debt_lookups() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let home = ctx.world.get::<AgentTable>().home[0];
+        let own = ctx.world.get::<AgentTable>().group[0];
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let carrier = groups.add(KIND_CARRIER, home, -1, 5, false);
+        let employer = groups.add(KIND_CARRIER, home, -1, 5, false);
+        let debts = debts(&[own, carrier, employer]);
+        let matched = |ctx: &SimContext| {
+            let payer = RowPayer::of(ctx, 0);
+            let due = |debt: &&Debt| {
+                payer.check(ctx, debt);
+                payer.owes(DebtKind::Wage, debt)
+                    || payer.owes(DebtKind::Tax, debt)
+                    || payer.operating_cost(debt).is_some()
+            };
+            debts.iter().filter(due).count()
+        };
+        let plain = matched(ctx);
+        ctx.world.get_mut::<AgentTable>().group[0] = carrier;
+        let carried = matched(ctx);
+        let employment = Employment {
+            employer,
+            pre_hire_group: Some(carrier),
+        };
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .employment
+            .insert(0, employment);
+        let employed = matched(ctx);
+        assert_eq!((plain, carried, employed), (12, 12, 12));
     }
 }

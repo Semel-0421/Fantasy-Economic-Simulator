@@ -173,7 +173,7 @@ fn legacy_title_does_not_inherit_collateral_value_as_cost() {
 }
 
 #[test]
-fn one_reading_of_a_cell_matches_the_two_unit_sums() {
+fn one_reading_of_a_cell_matches_the_owner_filter_and_the_two_unit_sums() {
     let mut market = MarketStore::new(1, 1, 1);
     let (maker, group, trader) = (
         Account::Facility(0),
@@ -195,6 +195,13 @@ fn one_reading_of_a_cell_matches_the_two_unit_sums() {
     assert!(market.pledge(0, group, 1, 1));
 
     for owner in [maker, group, trader, Account::Merchant(9)] {
+        assert_eq!(
+            market.lots_owned_by(owner).collect::<Vec<_>>(),
+            market
+                .titled_lots()
+                .filter(|(_, lot)| lot.owner == owner)
+                .collect::<Vec<_>>()
+        );
         for excluded in [None, Some(trader)] {
             let eligible = |seller| Some(seller) != excluded;
             assert_eq!(

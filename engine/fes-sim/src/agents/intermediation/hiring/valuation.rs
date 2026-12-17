@@ -164,10 +164,7 @@ fn transfer_values(
             add_lot(good, lot.units, lot.basis, lot.basis_currency);
         }
     }
-    for (cell, lot) in markets
-        .titled_lots()
-        .filter(|(_, lot)| lot.owner == account)
-    {
+    for (cell, lot) in markets.lots_owned_by(account) {
         add_lot(
             markets.cell_good[cell],
             lot.units,
@@ -220,8 +217,7 @@ fn company_stock_market_raw(
     let owner = Account::Group(group);
     let markets = ctx.world.get::<MarketStore>();
     let shelf = markets
-        .titled_lots()
-        .filter(|(_, lot)| lot.owner == owner)
+        .lots_owned_by(owner)
         .map(|(cell, lot)| price(markets.cell_good[cell], lot.units));
     let cargo = ctx
         .world

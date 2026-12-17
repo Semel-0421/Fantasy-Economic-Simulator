@@ -1,4 +1,4 @@
-use super::MarketStore;
+use super::{LotFill, MarketStore};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::probe::Counter;
@@ -121,11 +121,34 @@ impl MarketStore {
 
     fn can_transfer_lot_title(&self, seller: Account, check_agency: bool) -> bool {
         !self.has_storage_debt(seller)
-            && !self.titled_lots().any(|(cell, lot)| {
-                lot.owner == seller
-                    && (self.lots.held_units(cell, lot.sequence) > 0
-                        || check_agency && lot.agency.is_some())
+            && !self.lots_owned_by(seller).any(|(cell, lot)| {
+                self.lots.held_units(cell, lot.sequence) > 0 || check_agency && lot.agency.is_some()
             })
+    }
+
+    /// `titled_lots` of one owner in the same order, read without copying the other lots.
+    pub(crate) fn lots_owned_by(
+        &self,
+        owner: Account,
+    ) -> impl Iterator<Item = (usize, LotFill)> + '_ {
+        #[cfg(feature = "testing")]
+        assert!(
+            self.titled_lots()
+                .filter(|(_, lot)| lot.owner == owner)
+                .eq(self.owner_walk(owner)),
+            "the owner walk must match the filtered walk of every lot"
+        );
+        self.owner_walk(owner)
+    }
+
+    fn owner_walk(&self, owner: Account) -> impl Iterator<Item = (usize, LotFill)> + '_ {
+        self.lots.cells.iter().flat_map(move |(&cell, lots)| {
+            let custody = self.lots.custody.get(&cell);
+            lots.entries
+                .iter()
+                .filter(move |lot| lot.owner == owner)
+                .map(move |lot| (cell, lot.fill(custody)))
+        })
     }
 
     /// Keep arrival order, intake value and custody when the business changes ownership.

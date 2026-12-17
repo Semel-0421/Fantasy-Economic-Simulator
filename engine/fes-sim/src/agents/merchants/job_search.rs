@@ -1,6 +1,7 @@
 //! How a group chooses a load and a route (C# `MerchantJobTrips.cs`; SYS-MERCHANTS, DEC-093,
 //! DEC-095, DEC-096, DEC-122).
 use super::job::{may_buy_for_own_trade, u, DetailedJob};
+use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -227,10 +228,14 @@ impl DetailedJob<'_> {
             fit,
             cap,
         };
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        memo.begin(self.p.continent.len());
         let first = u(self.p.out_start[u(search.node)]);
         for k in first..first + u(self.p.out_count[u(search.node)]) {
-            self.weigh_route(a, self.p.route_index[k], &offer, search);
+            self.weigh_route(a, self.p.route_index[k], &offer, search, &mut memo);
         }
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
     }
 
     pub(super) fn fit(&self, good: i32, room_weight: i64, room_size: i64) -> i64 {
@@ -246,7 +251,14 @@ impl DetailedJob<'_> {
         fit
     }
 
-    fn weigh_route(&self, a: usize, r: i32, offer: &CellOffer, search: &mut TripSearch) {
+    fn weigh_route(
+        &self,
+        a: usize,
+        r: i32,
+        offer: &CellOffer,
+        search: &mut TripSearch,
+        memo: &mut NodeValues,
+    ) {
         let to = self.p.route_to[u(r)];
         if !self.may_go(a, search.node, to, &search.reach) {
             return;
@@ -261,7 +273,7 @@ impl DetailedJob<'_> {
             direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
         }
         let there = self.earn(a, to, direct.max(self.offer_at(to_cell)));
-        let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search) else {
+        let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
             return;
         };
         let affordable = (search.budget - unit.base_fee) / unit.unit_cost;
@@ -296,6 +308,7 @@ impl DetailedJob<'_> {
 
     /// What a unit brings on a route at this price there; `None` when that falls short of what
     /// the group asks.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn weigh_unit(
         &self,
         a: usize,
@@ -304,6 +317,7 @@ impl DetailedJob<'_> {
         there: i64,
         offer: &CellOffer,
         search: &TripSearch,
+        memo: &mut NodeValues,
     ) -> Option<UnitOnRoute> {
         let to = self.p.route_to[u(r)];
         let vehicle = self.vehicle_cost(a);
@@ -320,13 +334,28 @@ impl DetailedJob<'_> {
         } else {
             0
         };
-        let beyond = self.beyond(
+        let beyond = self.beyond_with(
+            memo,
             a,
             to,
             search.node,
             offer.good,
             &search.reach,
             self.r.judge_hops - 1,
+        );
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            beyond,
+            self.beyond(
+                a,
+                to,
+                search.node,
+                offer.good,
+                &search.reach,
+                self.r.judge_hops - 1
+            ),
+            "beyond of group {a} at node {to} for good {}",
+            offer.good
         );
         let sell = there.max(beyond);
         let base_fee = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
@@ -541,7 +570,7 @@ impl DetailedJob<'_> {
         best
     }
 
-    fn sold_at(
+    pub(super) fn sold_at(
         &self,
         a: usize,
         node: i32,

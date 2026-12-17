@@ -257,6 +257,8 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    MerchantBeyondReused => "merchants_execute.beyond_node_values_reused",
+    WholesaleQueuesWithoutDue => "wholesale_bids.retail_queue.skipped_without_due",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

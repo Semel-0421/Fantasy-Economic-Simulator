@@ -8,12 +8,13 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{lot_owner_currency, LotFill};
+use crate::economy::markets::{lot_owner_currency, LotFill, ShelfWalk};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
 use crate::economy::settlement::take_operator_charges;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::probe::Counter;
 use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Journal, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
 use crate::{Services, SimContext, WorldState};
@@ -27,6 +28,17 @@ pub(super) struct MarketExchange<'a> {
     reservations: MarketReservations,
     fee_rate: Fx,
     turn: i32,
+}
+
+/// One quote's own view of the conversion room. It copies the pass's budget only when it first
+/// draws on it, so it must not outlive a change to that budget (`reserve_fill`).
+#[derive(Default)]
+pub(super) struct SupplyDraft(Option<ExchangeBudget>);
+
+impl SupplyDraft {
+    fn room<'a>(&'a self, shared: &'a ExchangeBudget) -> &'a ExchangeBudget {
+        self.0.as_ref().unwrap_or(shared)
+    }
 }
 
 /// Pair reservations shared by market clearing and weekly household settlement.
@@ -89,26 +101,92 @@ impl<'a> MarketExchange<'a> {
         currency_pair(self.world, self.nodes, market, owner)
     }
 
-    pub(super) fn supply_budget(&self) -> ExchangeBudget {
-        self.available.clone()
-    }
-
     pub(super) fn has_foreign(&self) -> bool {
         !self.reservations.pairs.is_empty()
     }
 
-    pub(super) fn quote_shelf(
-        &self,
-        markets: &MarketStore,
-        cell: usize,
-        buyer: Account,
-        want: i32,
-    ) -> Vec<LotFill> {
+    fn listed<'s>(&'s self, markets: &MarketStore, cell: usize) -> impl Fn(&LotFill) -> bool + 's {
         let currency = self.nodes.continent[markets.market_for_cell(cell) as usize];
         let price = i64::from(markets.price[cell]);
-        markets.quote_shelf(cell, buyer, want, |lot| {
-            agency::listed_at(self.world, lot, currency, price)
-        })
+        move |lot| agency::listed_at(self.world, lot, currency, price)
+    }
+
+    fn local(&self, market: i32) -> impl Fn(Account) -> bool + '_ {
+        move |owner| {
+            self.pair(market, owner)
+                .is_some_and(|(from, to)| from == to)
+        }
+    }
+
+    /// Every listed fill of the cell in shelf order, read from the shelf as it is asked for.
+    pub(super) fn shelf<'s>(
+        &'s self,
+        markets: &'s MarketStore,
+        cell: usize,
+        buyer: Account,
+    ) -> impl Iterator<Item = LotFill> + 's {
+        let probe = self.world.probe();
+        probe.count(Counter::PricingShelfReads, 1);
+        probe.count_with(Counter::PricingShelfLots, || {
+            markets.titled_lot_count(cell) as u64
+        });
+        markets
+            .shelf_fills(cell, buyer, i32::MAX, self.listed(markets, cell))
+            .inspect(move |_| probe.count(Counter::PricingShelfLotsRead, 1))
+    }
+
+    /// The fills a household purchase is offered: every listed lot when a currency or an agency
+    /// is involved, otherwise home-currency stock up to `funded` units.
+    pub(super) fn open_purchase(
+        &self,
+        markets: &MarketStore,
+        market: i32,
+        cell: usize,
+        buyer: Account,
+        funded: i64,
+    ) -> ShelfWalk {
+        let probe = self.world.probe();
+        probe.count(Counter::PricingBuyWalks, 1);
+        probe.count_with(Counter::PricingBuyLots, || {
+            markets.titled_lot_count(cell) as u64
+        });
+        if self.has_foreign() || markets.has_agency_stock(cell) {
+            markets.walk_shelf(cell, buyer, i32::MAX, self.listed(markets, cell))
+        } else {
+            let units = MarketStore::clamp_to_non_negative_int(funded);
+            markets.walk_owned_where(cell, buyer, units, self.local(market))
+        }
+    }
+
+    pub(super) fn next_fill(
+        &self,
+        markets: &MarketStore,
+        market: i32,
+        walk: &mut ShelfWalk,
+    ) -> Option<LotFill> {
+        let fill = if walk.local() {
+            let local = self.local(market);
+            markets.next_fill(walk, |lot| local(lot.owner))
+        } else {
+            let listed = self.listed(markets, walk.cell());
+            markets.next_fill(walk, listed)
+        };
+        if fill.is_some() {
+            self.world.probe().count(Counter::PricingBuyLotsRead, 1);
+        }
+        fill
+    }
+
+    /// Shadow check: the fills the purchase left unread still equal the copied quote.
+    #[cfg(feature = "testing")]
+    pub(super) fn close_purchase(&self, markets: &MarketStore, market: i32, walk: ShelfWalk) {
+        if walk.local() {
+            let local = self.local(market);
+            markets.finish_walk(walk, |lot| local(lot.owner));
+        } else {
+            let listed = self.listed(markets, walk.cell());
+            markets.finish_walk(walk, listed);
+        }
     }
 
     pub(super) fn quote_stock(
@@ -117,12 +195,12 @@ impl<'a> MarketExchange<'a> {
         cell: usize,
         buyer: Account,
         want: i32,
-        supply: &mut ExchangeBudget,
+        supply: &mut SupplyDraft,
     ) -> i64 {
         let market = markets.market_for_cell(cell);
         let price = i64::from(markets.price[cell]);
         let mut total = 0;
-        for lot in self.quote_shelf(markets, cell, buyer, i32::MAX) {
+        for lot in self.shelf(markets, cell, buyer) {
             let remaining = i64::from(want) - total;
             if remaining <= 0 {
                 break;
@@ -139,14 +217,21 @@ impl<'a> MarketExchange<'a> {
                 continue;
             }
             let rate = exchange_rate(self.world, pair);
-            let units = units.min(supply.source_limit(pair, rate) / price);
+            let units = units.min(supply.room(&self.available).source_limit(pair, rate) / price);
             let gross = rate.mul_int(price * units);
             if gross > 0 {
-                supply.use_capacity(pair, gross);
+                self.draw(supply).use_capacity(pair, gross);
                 total += units;
             }
         }
         total
+    }
+
+    fn draw<'d>(&self, supply: &'d mut SupplyDraft) -> &'d mut ExchangeBudget {
+        supply.0.get_or_insert_with(|| {
+            self.world.probe().count(Counter::PricingBudgetCopies, 1);
+            self.available.clone()
+        })
     }
 
     /// Commit gross capacity for a whole-unit fill in the clearing pass only.

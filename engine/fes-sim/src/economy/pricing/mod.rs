@@ -199,8 +199,11 @@ fn run(
             level_elapsed[l] = ctx.schedule.elapsed_turns(*level, turn);
         }
     }
+    let mark = ctx.world.probe().timer();
+    let fx = foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn);
+    fx.world.probe().stop("pricing/exchange_setup", mark);
     let mut books = Books {
-        fx: foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn),
+        fx,
         markets,
         cash,
         necessity_wanted: wanted,

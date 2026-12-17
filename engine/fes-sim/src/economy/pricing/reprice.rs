@@ -2,6 +2,7 @@
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
 use super::decay::decay_loss;
+use super::foreign::SupplyDraft;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use fes_core::Fx;
@@ -121,21 +122,10 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
     if funded == 0 {
         return 0;
     }
-    let fills = if b.fx.has_foreign() || b.markets.has_agency_stock(cell) {
-        b.fx.quote_shelf(b.markets, cell, buyer, i32::MAX)
-    } else {
-        b.markets.quote_owned_where(
-            cell,
-            buyer,
-            MarketStore::clamp_to_non_negative_int(funded),
-            |owner| {
-                b.fx.pair(market as i32, owner)
-                    .is_some_and(|(from, to)| from == to)
-            },
-        )
-    };
+    let mut fills =
+        b.fx.open_purchase(b.markets, market as i32, cell, buyer, funded);
     let mut taken = 0;
-    for lot in fills {
+    while let Some(lot) = b.fx.next_fill(b.markets, market as i32, &mut fills) {
         let units = i64::from(lot.units).min(funded - taken);
         if units == 0 {
             break;
@@ -170,6 +160,8 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         b.cash.reserve_for_consumption(payer as usize, value, reach);
         taken += units;
     }
+    #[cfg(feature = "testing")]
+    b.fx.close_purchase(b.markets, market as i32, fills);
     taken
 }
 
@@ -218,7 +210,7 @@ impl Reprice {
         }
         b.fx.world.probe().stop("pricing/buy_up_chain", mark);
         let mark = b.fx.world.probe().timer();
-        let mut supply = b.fx.supply_budget();
+        let mut supply = SupplyDraft::default();
         for market in 0..count {
             if self.due(s, market) {
                 self.step_market(s, market, b, &mut supply);
@@ -296,13 +288,7 @@ impl Reprice {
     }
 
     /// Price the observed supply and demand after reserving the actual purchases.
-    fn step_market(
-        &self,
-        s: &Scratch<'_>,
-        market: usize,
-        b: &mut Books,
-        supply: &mut crate::economy::settlement::exchange::ExchangeBudget,
-    ) {
+    fn step_market(&self, s: &Scratch<'_>, market: usize, b: &mut Books, supply: &mut SupplyDraft) {
         let level = usize::from(s.level[market]);
         let start = b.markets.market_cell_start[market] as usize;
         let end = start + b.markets.market_cell_count[market] as usize;
@@ -318,7 +304,7 @@ impl Reprice {
         c: usize,
         level: usize,
         b: &mut Books,
-        supply: &mut crate::economy::settlement::exchange::ExchangeBudget,
+        supply: &mut SupplyDraft,
     ) {
         let value_mul = s.value_mul(market, c, b.markets);
         let m = &mut *b.markets;

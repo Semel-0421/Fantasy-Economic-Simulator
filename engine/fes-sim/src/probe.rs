@@ -132,6 +132,13 @@ counters! {
     CheckpointArchiveBytes => "open_quarter.checkpoint_archive_bytes",
     SaleCurrencyRefresh => "refresh_sale_currencies.calls",
     SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
+    PricingShelfReads => "pricing.shelf_quote.calls",
+    PricingShelfLots => "pricing.shelf_quote.lots_on_shelf",
+    PricingShelfLotsRead => "pricing.shelf_quote.lots_read",
+    PricingBuyWalks => "pricing.buy.calls",
+    PricingBuyLots => "pricing.buy.lots_on_shelf",
+    PricingBuyLotsRead => "pricing.buy.lots_read",
+    PricingBudgetCopies => "pricing.budget_copies",
     MerchantStep => "merchants_execute.rows_stepped",
     ProductionFacility => "production_job.facilities_run",
 }

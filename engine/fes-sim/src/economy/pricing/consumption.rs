@@ -2,9 +2,8 @@
 //! every turn and by C# `ConsumptionJob` for the others (ported as a plain loop over markets in
 //! order).
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
-use super::foreign::MarketExchange;
+use super::foreign::{MarketExchange, SupplyDraft};
 use crate::economy::markets::MODIFIER_TARGETS;
-use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{HouseholdCash, MarketStore};
 use fes_core::Fx;
 
@@ -68,8 +67,7 @@ impl Scratch<'_> {
     ) -> i64 {
         if m.has_agency_stock(cell) {
             return fx
-                .quote_shelf(m, cell, buyer, i32::MAX)
-                .iter()
+                .shelf(m, cell, buyer)
                 .filter(|lot| {
                     fx.pair(m.market_for_cell(cell), lot.owner)
                         .is_some_and(|(from, to)| from == to)
@@ -120,12 +118,12 @@ impl Scratch<'_> {
         market: usize,
         good: i32,
         want: i64,
-        supply: Option<ExchangeBudget>,
+        supply: Option<SupplyDraft>,
     ) -> (i64, i64) {
         let (mut units, mut value) = (0i64, 0i64);
         let buyer =
             crate::stats::Account::Households(fx.world.household_account_node(market as i32));
-        let mut supply = supply.or_else(|| fx.has_foreign().then(|| fx.supply_budget()));
+        let mut supply = supply.or_else(|| fx.has_foreign().then(SupplyDraft::default));
         for &a in self.ancestors(market) {
             if units == want {
                 break;
@@ -210,7 +208,7 @@ impl Scratch<'_> {
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
         let luxuries = wish.units - home - withdrawn - to_buy;
-        let mut own_supply = b.fx.has_foreign().then(|| b.fx.supply_budget());
+        let mut own_supply = b.fx.has_foreign().then(SupplyDraft::default);
         let available = if let Some(supply) = &mut own_supply {
             b.fx.quote_stock(m, c, buyer, i32::MAX, supply)
         } else {

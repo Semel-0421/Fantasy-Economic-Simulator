@@ -10,8 +10,8 @@ mod taxpayers;
 mod tests;
 mod vehicles;
 
-pub(crate) use postings::append_capitalized;
 pub use postings::{accrue_week, mark_capitalized, CapitalizedPostings};
+pub(crate) use postings::{accrue_week_on, append_capitalized};
 pub use stock::{
     carry_replacement_cost, enter_company_tax, exit_inventory, record_lost_lot,
     settle_carrier_fault_damages,

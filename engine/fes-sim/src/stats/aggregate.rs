@@ -1,6 +1,7 @@
 use super::{Sector, TransferKind};
 use std::collections::{BTreeMap, VecDeque};
 
+mod collect;
 mod merchant_ownership;
 mod reconciliation;
 mod relocation;
@@ -257,6 +258,8 @@ struct Fold<'a> {
     closing_rates: &'a [Fx],
     facility_groups: &'a [i32],
     merchant_groups: &'a [i32],
+    /// Threads `collect` may use; one unless the caller hands its own fork-join over.
+    fork: crate::parallel::ForkJoin,
 }
 
 impl<'a> Fold<'a> {
@@ -282,6 +285,7 @@ impl<'a> Fold<'a> {
             merchant_groups: world
                 .try_get::<AgentTable>()
                 .map_or(&[], |table| table.group.as_slice()),
+            fork: crate::parallel::ForkJoin::new(1),
         }
     }
 
@@ -770,55 +774,6 @@ impl<'a> Fold<'a> {
             }
         }
     }
-
-    fn collect(&self, stats: &mut QuarterStats, foreign: &[Option<ForeignPosting>]) {
-        for (index, entry) in self.journal.records().iter().enumerate() {
-            self.add_cash(
-                stats,
-                Posting {
-                    payer: entry.payer,
-                    payee: entry.payee,
-                    amount: entry.amount,
-                    kind: entry.kind,
-                    index,
-                    accrued: false,
-                    currency: None,
-                    foreign: foreign[index],
-                },
-            );
-        }
-        for (index, entry) in self.journal.accruals().iter().enumerate() {
-            self.add_cash(
-                stats,
-                Posting {
-                    payer: entry.payer,
-                    payee: entry.payee,
-                    amount: entry.amount,
-                    kind: entry.kind,
-                    index,
-                    accrued: true,
-                    currency: self
-                        .journal
-                        .freight_services
-                        .get(&index)
-                        .map(|delivery| delivery.currency)
-                        .or_else(|| {
-                            (entry.kind == TransferKind::StorageFee)
-                                .then(|| {
-                                    self.party(entry.payee, Lane::Accrual, index)
-                                        .place
-                                        .continent
-                                })
-                                .flatten()
-                        }),
-                    foreign: None,
-                },
-            );
-        }
-        for (index, entry) in self.journal.goods().iter().enumerate() {
-            self.add_goods(stats, index, entry);
-        }
-    }
 }
 
 fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
@@ -917,19 +872,25 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
     {
         let due = std::array::from_fn(|i| ctx.is_due(WorldLevel::ALL[i]));
         // The section is held outside the component table to keep observations out of the world hash.
+        let mark = ctx.world.probe().timer();
         let mut prices = std::mem::take(&mut ctx.world.price_evidence);
         let nodes = ctx.services.get::<NodeTable>();
         let markets = ctx.world.get::<MarketStore>();
         let rates = &ctx.world.get::<CurrencyState>().exchange_rate;
         prices.observe_week(ctx.clock(), nodes, markets, rates, due);
         ctx.world.price_evidence = prices;
+        ctx.world.probe().stop("stats/prices", mark);
+        let mark = ctx.world.probe().timer();
         let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
         regional.finish_week(&ctx.world, nodes);
         ctx.world.regional_evidence = regional;
+        ctx.world.probe().stop("stats/regional", mark);
+        let mark = ctx.world.probe().timer();
         let clock = ctx.clock().clone();
         ctx.world.loss_evidence.finish_week(&clock);
         super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
         ctx.world.production_evidence.finish_week(&clock);
+        ctx.world.probe().stop("stats/losses_and_carriage", mark);
         ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
     }
     if !ctx.clock().is_quarter_end()
@@ -940,7 +901,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
     }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>() {
         let fold_t = ctx.world.probe().timer();
-        let fold = Fold::new(&ctx.world, nodes, &ctx.world.journal);
+        let fold =
+            Fold::new(&ctx.world, nodes, &ctx.world.journal).with_fork(ctx.services.fork_join);
         let foreign = fold.foreign_postings();
         let mut closing_sales = vec![0; ctx.world.get::<GroupTable>().count()];
         for (index, record) in ctx
@@ -985,7 +947,11 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
                 closing_sales[g] += record.amount;
             }
         }
+        let collect_t = ctx.world.probe().timer();
         let stats = fold.quarter(&foreign);
+        ctx.world
+            .probe()
+            .stop("quarter_close/fold_collect", collect_t);
         let reconciliation = fold.intragroup_reconciliation(&foreign);
         ctx.world.probe().stop("quarter_close/fold", fold_t);
         crate::stats::JournalArchive::close(ctx, reconciliation);

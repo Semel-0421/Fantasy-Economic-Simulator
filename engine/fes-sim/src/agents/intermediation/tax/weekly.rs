@@ -12,6 +12,7 @@ use crate::agents::ContractTable;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
+use crate::parallel::ForkJoin;
 use crate::probe::Counter;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
@@ -21,10 +22,12 @@ use std::collections::BTreeMap;
 
 type Totals = BTreeMap<TaxPeriodKey, i128>;
 
+/// `fork` reads this week's journal for the tax books; the result is the same for any count.
 pub(crate) fn settle_weekly_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
+    fork: ForkJoin,
 ) -> Result<(), SimError> {
     let clock = world.get::<SimClock>();
     let (week, quarter_end) = (clock.turn, clock.is_quarter_end());
@@ -40,7 +43,7 @@ pub(crate) fn settle_weekly_company_tax(
         });
         return Ok(());
     }
-    tax_books::accrue_week(world, nodes);
+    tax_books::accrue_week_on(world, nodes, fork);
     world.timed("company_tax/vehicles", |world| {
         tax_books::accrue_vehicle_depreciation(world, nodes)
     });
@@ -51,15 +54,12 @@ pub(crate) fn settle_weekly_company_tax(
     let probe = world.probe();
     probe.set(Counter::TaxLedgerAccruals, ledger.accruals().len() as u64);
     let quarter = week / WEEKS_PER_QUARTER;
-    let weekly = probe.time("company_tax/weekly_profit", || {
-        profit_by_period(ledger, week, week)
+    let first = quarter * WEEKS_PER_QUARTER;
+    let (weekly, quarterly) = probe.time("company_tax/weekly_profit", || {
+        week_and_quarter_profit(ledger, week, quarter_end.then_some(first))
     })?;
     probe.count(Counter::TaxPrepayments, weekly.len() as u64);
-    let closing = if quarter_end {
-        let first = quarter * WEEKS_PER_QUARTER;
-        let mut profits = probe.time("company_tax/closing_profit", || {
-            profit_by_period(ledger, first, week)
-        })?;
+    let closing = if let Some(mut profits) = quarterly {
         for (key, period) in ledger.periods() {
             if key.start_turn <= week && period.end_turn.is_none_or(|end| end > first) {
                 profits.entry(*key).or_default();
@@ -198,6 +198,50 @@ fn profit_by_period(
         *total = total.checked_add(signed).ok_or_else(overflow)?;
     }
     Ok(totals)
+}
+
+/// This week's profit and, with `quarter_from`, the profit from that week through this one,
+/// summed in one walk of the ledger. Each total adds the same entries in the same order as
+/// `profit_by_period` over its own weeks, and an overflow in either is the same error.
+fn week_and_quarter_profit(
+    ledger: &CompanyTaxLedger,
+    week: i32,
+    quarter_from: Option<i32>,
+) -> Result<(Totals, Option<Totals>), SimError> {
+    let Some(from) = quarter_from else {
+        return Ok((profit_by_period(ledger, week, week)?, None));
+    };
+    let (mut weekly, mut quarterly) = (Totals::new(), Totals::new());
+    let overflow = || SimError::Invalid("company-tax profit exceeds the ledger range".into());
+    for entry in ledger
+        .accruals()
+        .iter()
+        .filter(|entry| (from..=week).contains(&entry.week))
+    {
+        let translated = entry
+            .amount
+            .raw()
+            .checked_mul(i128::from(entry.to_jurisdiction_raw))
+            .ok_or_else(overflow)?;
+        let signed = if entry.kind.is_revenue() {
+            translated
+        } else {
+            -translated
+        };
+        if entry.week == week {
+            let total = weekly.entry(entry.period).or_default();
+            *total = total.checked_add(signed).ok_or_else(overflow)?;
+        }
+        let total = quarterly.entry(entry.period).or_default();
+        *total = total.checked_add(signed).ok_or_else(overflow)?;
+    }
+    #[cfg(feature = "testing")]
+    assert!(
+        Some(&weekly) == profit_by_period(ledger, week, week).ok().as_ref()
+            && Some(&quarterly) == profit_by_period(ledger, from, week).ok().as_ref(),
+        "the one-walk weekly and quarter profit must match two walks"
+    );
+    Ok((weekly, Some(quarterly)))
 }
 
 fn assessment(raw: i128, rate: i32) -> i64 {

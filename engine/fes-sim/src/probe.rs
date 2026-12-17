@@ -287,6 +287,11 @@ counters! {
     TaxWeekReadParallel => "company_tax_week.read_parallel",
     SaleCurrencySerial => "refresh_sale_currencies.serial",
     SaleCurrencyParallel => "refresh_sale_currencies.parallel",
+    LinesCacheHits => "lines_cache.hits",
+    LinesCacheBuilds => "lines_cache.builds",
+    RequestsEconomicsWorked => "requests.economics_worked",
+    FinanceCandidateChunks => "credit.finance.candidate_chunks",
+    WorkingCashSurveyed => "credit.keep_in_cash.surveyed_in_parallel",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

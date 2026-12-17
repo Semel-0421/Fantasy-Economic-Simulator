@@ -14,8 +14,17 @@ impl MarketStore {
         &self,
         eligible: impl Fn(Account) -> bool,
     ) -> Vec<(usize, Account, i32)> {
+        self.finance_candidates_in(.., eligible)
+    }
+
+    /// `finance_candidates` of the cells in `cells` only, in the same order.
+    pub(crate) fn finance_candidates_in(
+        &self,
+        cells: impl std::ops::RangeBounds<usize>,
+        eligible: impl Fn(Account) -> bool,
+    ) -> Vec<(usize, Account, i32)> {
         let mut candidates = Vec::new();
-        for (&cell, lots) in &self.lots.cells {
+        for (&cell, lots) in self.lots.cells.range(cells) {
             let mut owners = std::collections::BTreeMap::new();
             let custody = self.lots.custody.get(&cell);
             let eligible_lots = lots.entries.iter().filter(|lot| {

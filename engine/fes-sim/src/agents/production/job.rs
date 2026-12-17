@@ -466,6 +466,7 @@ impl ProductionJob<'_> {
 
     /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
     /// buy from after its store (12.4).
+    #[cfg(feature = "testing")]
     fn reach_stock(&self, f: usize, k: usize) -> i64 {
         self.lines
             .inputs(k)
@@ -473,10 +474,32 @@ impl ProductionJob<'_> {
             .sum::<i64>()
     }
 
-    /// `spend_on` when `reach_stock` covers `need`, reading each cell's stock once.
+    /// `reach_stock(f, k) < need`, reading cells only until they cover the need (a cell never
+    /// offers fewer than zero units).
+    fn reach_short(&self, f: usize, k: usize, need: i64) -> bool {
+        let mut reach = 0;
+        let short = self.lines.inputs(k).all(|(_, c, _)| {
+            reach += self.available(f, c);
+            reach < need
+        });
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            short,
+            self.reach_stock(f, k) < need,
+            "the early stop must agree"
+        );
+        short
+    }
+
+    /// `spend_on` when `reach_stock` covers `need`, reading each cell's stock once and no cell
+    /// after the need is met: no lot offers fewer than zero units (a hold never exceeds its lot),
+    /// so the cells after it could not take the reach back under the need.
     fn spend_in_reach(&self, f: usize, k: usize, need: i64) -> Option<Spend> {
         let (mut reach, mut left, mut spend) = (0, need, Spend::default());
         for (_, cell, haul) in self.lines.inputs(k) {
+            if left == 0 {
+                break;
+            }
             let (others, owned) = self.on_offer(f, cell);
             reach += others + owned;
             let units = left.min(others + owned);
@@ -578,7 +601,7 @@ impl ProductionJob<'_> {
                 continue;
             }
             let need = self.market_need(f, k, output);
-            if need > 0 && self.reach_stock(f, k) < need {
+            if need > 0 && self.reach_short(f, k, need) {
                 self.bid(f, cell as usize, need);
             }
         }

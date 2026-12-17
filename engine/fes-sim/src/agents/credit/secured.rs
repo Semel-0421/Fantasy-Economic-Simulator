@@ -617,6 +617,34 @@ fn first_guild_by_scan(groups: &GroupTable, city: i32, category: i32) -> Option<
         .map(|g| Account::Group(g as i32))
 }
 
+/// Cells per chunk of the candidate walk.
+const CANDIDATE_CHUNK: usize = 4096;
+
+/// `finance_candidates` of the cash-short rows, walked in cell chunks on several threads
+/// (read-only) and joined in cell order: the serial list for any worker count.
+fn parallel_candidates(
+    ctx: &SimContext,
+    markets: &MarketStore,
+    short: &ShortRows,
+) -> Vec<(usize, Account, i32)> {
+    let cells = markets.cell_count();
+    let chunks: Vec<_> = (0..cells)
+        .step_by(CANDIDATE_CHUNK)
+        .map(|start| start..(start + CANDIDATE_CHUNK).min(cells))
+        .collect();
+    let fork = ctx.services.fork_join;
+    let mut scratch = vec![(); fork.workers_for(chunks.len())];
+    let probe = ctx.world.probe();
+    probe.count(Counter::FinanceCandidateChunks, chunks.len() as u64);
+    let parts = fork.map(probe, &chunks, 1, &mut scratch, |_, _, range| {
+        markets.finance_candidates_in(range.clone(), |account| short.contains(account))
+    });
+    let mut entries: Vec<_> = parts.into_iter().flatten().collect();
+    // Lots outside the cell table (none expected) keep the serial walk's place: last.
+    entries.extend(markets.finance_candidates_in(cells.., |account| short.contains(account)));
+    entries
+}
+
 /// When enabled, a cash-short trader tenders only its own available domestic lots.
 pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     let config = &ctx.services.database.config;
@@ -631,12 +659,17 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     let markets = world.get::<MarketStore>();
     let short = ShortRows::of(world, &borrowers);
     let mark = world.probe().timer();
-    let entries: Vec<_> = markets.finance_candidates(|account| {
-        let listed = short.contains(account);
-        #[cfg(feature = "testing")]
-        assert_eq!(listed, borrowers.contains_key(&account));
-        listed
-    });
+    let entries = parallel_candidates(ctx, markets, &short);
+    #[cfg(feature = "testing")]
+    assert_eq!(
+        entries,
+        markets.finance_candidates(|account| {
+            let listed = short.contains(account);
+            assert_eq!(listed, borrowers.contains_key(&account));
+            listed
+        }),
+        "the chunked candidates must match the serial walk"
+    );
     world
         .probe()
         .stop("credit/finance_consignments/candidates", mark);

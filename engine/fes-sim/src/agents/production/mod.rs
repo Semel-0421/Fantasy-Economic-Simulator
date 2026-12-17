@@ -3,6 +3,7 @@
 pub mod bankruptcy;
 pub mod job;
 pub mod lines;
+pub(crate) mod lines_cache;
 pub mod upkeep;
 
 use self::bankruptcy::{expire_warehouse_claims, go_bankrupt};
@@ -159,7 +160,7 @@ fn run_production(ctx: &mut SimContext) -> Week {
         .world
         .probe()
         .time("production/job_params", || job_params(ctx));
-    let lines = ctx.world.probe().time("production/lines", || lines_of(ctx));
+    let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let mut markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));

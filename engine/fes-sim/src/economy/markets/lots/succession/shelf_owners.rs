@@ -1,20 +1,12 @@
 //! Shelf owners indexed for one quarter opening, so a company closing reads only its owners'
 //! cells and refreshes sale currencies only where the shelf changed since the last refresh.
 use super::super::LotBook;
-use super::{MarketStore, OwnerCurrencies};
+use super::{MarketStore, OwnerCurrencies, KINDS};
 use crate::context::{Services, SimContext};
 use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::NodeTable;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The owner kinds whose currency can change, in `OwnerCurrencies::count` order.
-const KINDS: [fn(i32) -> Account; 4] = [
-    Account::Households,
-    Account::Merchant,
-    Account::Facility,
-    Account::Group,
-];
 
 /// Lives in the services while a quarter opens. Every full refresh replaces `refreshed`, and one
 /// after a rewind drops `index`, since a rewind can bring back lots the index never saw.

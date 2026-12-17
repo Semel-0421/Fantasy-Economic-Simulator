@@ -504,11 +504,11 @@ fn survey_working_needs(
     nodes: &NodeTable,
     fork: &ForkJoin,
 ) -> Vec<Option<Option<i64>>> {
-    let rows: Vec<usize> = (0..world.get::<FacilityTable>().count()).collect();
-    let mut scratch = vec![(); fork.workers_for(rows.len().div_ceil(NEED_CHUNK))];
+    let rows = 0..world.get::<FacilityTable>().count();
     let probe = world.probe();
-    let needs = fork.map(probe, &rows, NEED_CHUNK, &mut scratch, |_, _, &f| {
-        tops_up(world, f).then(|| working_cash_need(world, db, nodes, f))
+    let needs = fork.flat_map_ranges(probe, rows, NEED_CHUNK, |rows| {
+        rows.map(|f| tops_up(world, f).then(|| working_cash_need(world, db, nodes, f)))
+            .collect()
     });
     let surveyed = needs.iter().filter(|need| need.is_some()).count();
     probe.count(Counter::WorkingCashSurveyed, surveyed as u64);

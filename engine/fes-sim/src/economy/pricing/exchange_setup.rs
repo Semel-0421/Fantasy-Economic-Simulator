@@ -3,13 +3,12 @@
 //! read the shelves, the owners' currencies and the contracts only, so ranges of cells are read on
 //! several threads (`ForkJoin::map`) and the results are used in cell order on the calling
 //! thread, as the single-threaded loop would.
-use super::owners::OwnerCurrencies;
+use super::foreign::exchange_rate;
 use crate::agents::intermediation::agency;
-use crate::economy::markets::ShelfOffer;
+use crate::economy::markets::{KeptOwnerCurrencies, ShelfOffer};
 use crate::economy::settlement::exchange::{CurrencyPair, ExchangeBudget};
-use crate::economy::{CurrencyState, MarketStore};
+use crate::economy::MarketStore;
 use crate::probe::Counter;
-use crate::stats::Account;
 use crate::world::NodeTable;
 use crate::{Services, WorldState};
 use std::collections::BTreeMap;
@@ -25,35 +24,8 @@ const OFFER_MARKETS: usize = 64;
 pub(super) struct Readers<'a> {
     pub world: &'a WorldState,
     pub nodes: &'a NodeTable,
-    pub owners: &'a OwnerCurrencies,
+    pub owners: &'a KeptOwnerCurrencies,
     pub markets: &'a MarketStore,
-}
-
-impl Readers<'_> {
-    /// `lot_owner_currency` of `owner`, read from the pass's table.
-    #[inline]
-    pub(super) fn currency(&self, owner: Account) -> Option<i32> {
-        owner_currency(self.owners, self.world, self.nodes, owner)
-    }
-}
-
-#[inline]
-pub(super) fn owner_currency(
-    owners: &OwnerCurrencies,
-    world: &WorldState,
-    nodes: &NodeTable,
-    owner: Account,
-) -> Option<i32> {
-    let currency = owners.of(owner);
-    #[cfg(feature = "testing")]
-    assert_eq!(
-        currency,
-        crate::economy::markets::lot_owner_currency(world, nodes, owner),
-        "kept owner currency differs from the tables"
-    );
-    #[cfg(not(feature = "testing"))]
-    let _ = (world, nodes);
-    currency
 }
 
 /// One foreign lot's part of its pair's conversion: the converted gross value and the units.
@@ -64,12 +36,6 @@ type PairAdd = (CurrencyPair, i64, i64);
 struct SetupPart {
     lots: u64,
     adds: Vec<PairAdd>,
-}
-
-fn exchange_rate(world: &WorldState, (from, to): CurrencyPair) -> fes_core::Fx {
-    world
-        .get::<CurrencyState>()
-        .rate(from as usize, to as usize)
 }
 
 fn survey_cells(r: Readers<'_>, budget: &ExchangeBudget, cells: Range<usize>) -> SetupPart {
@@ -86,7 +52,7 @@ fn survey_cells(r: Readers<'_>, budget: &ExchangeBudget, cells: Range<usize>) ->
         };
         shelf = Some((cell, market));
         let from = r.nodes.continent[market as usize];
-        let Some(to) = r.currency(lot.owner) else {
+        let Some(to) = r.owners.of(r.world, r.nodes, lot.owner) else {
             continue;
         };
         if from == to {
@@ -117,16 +83,13 @@ pub(super) fn pair_needs(
     budget: &ExchangeBudget,
 ) -> BTreeMap<CurrencyPair, i64> {
     let probe = r.world.probe();
-    let ranges: Vec<Range<usize>> = (0..r.markets.cell_count())
-        .step_by(SETUP_CELLS)
-        .map(|start| start..(start + SETUP_CELLS).min(r.markets.cell_count()))
-        .collect();
+    let cells = r.markets.cell_count();
     let fork = services.fork_join;
-    let mut scratch = vec![(); fork.workers_for(ranges.len())];
-    probe.set(Counter::PricingSetupWorkers, scratch.len() as u64);
+    let workers = fork.workers_for(cells.div_ceil(SETUP_CELLS));
+    probe.set(Counter::PricingSetupWorkers, workers as u64);
     let mark = probe.timer();
-    let parts = fork.map(probe, &ranges, 1, &mut scratch, |_, _, cells| {
-        survey_cells(r, budget, cells.clone())
+    let parts = fork.map_ranges(probe, 0..cells, SETUP_CELLS, |cells| {
+        survey_cells(r, budget, cells)
     });
     probe.stop("pricing/exchange_setup/survey_wall", mark);
     let mut pairs = BTreeMap::<CurrencyPair, i64>::new();
@@ -186,34 +149,30 @@ fn serial_pair_needs(
 pub(super) fn home_offers(services: &Services, r: Readers<'_>) -> Vec<(usize, ShelfOffer)> {
     let probe = r.world.probe();
     let count = r.markets.market_count();
-    let ranges: Vec<Range<usize>> = (0..count)
-        .step_by(OFFER_MARKETS)
-        .map(|start| start..(start + OFFER_MARKETS).min(count))
-        .collect();
-    let fork = services.fork_join;
-    let mut scratch = vec![(); fork.workers_for(ranges.len())];
     let mark = probe.timer();
-    let parts = fork.map(probe, &ranges, 1, &mut scratch, |_, _, markets| {
-        let mut out = Vec::new();
-        for market in markets.clone() {
-            let start = r.markets.market_cell_start[market] as usize;
-            let end = start + r.markets.market_cell_count[market] as usize;
-            let home = r.nodes.continent[market];
-            for cell in start..end {
-                #[cfg(feature = "testing")]
-                assert_eq!(r.markets.market_for_cell(cell), market as i32);
-                if r.markets.has_agency_stock(cell) {
-                    continue;
+    let offers = services
+        .fork_join
+        .flat_map_ranges(probe, 0..count, OFFER_MARKETS, |markets| {
+            let mut out = Vec::new();
+            for market in markets {
+                let start = r.markets.market_cell_start[market] as usize;
+                let end = start + r.markets.market_cell_count[market] as usize;
+                let home = r.nodes.continent[market];
+                for cell in start..end {
+                    #[cfg(feature = "testing")]
+                    assert_eq!(r.markets.market_for_cell(cell), market as i32);
+                    if r.markets.has_agency_stock(cell) {
+                        continue;
+                    }
+                    let local = |owner| r.owners.of(r.world, r.nodes, owner) == Some(home);
+                    out.push((cell, r.markets.shelf_offer(cell, local)));
                 }
-                let local = |owner| r.currency(owner) == Some(home);
-                out.push((cell, r.markets.shelf_offer(cell, local)));
             }
-        }
-        r.world
-            .probe()
-            .count(Counter::PricingOfferPrefilled, out.len() as u64);
-        out
-    });
+            r.world
+                .probe()
+                .count(Counter::PricingOfferPrefilled, out.len() as u64);
+            out
+        });
     probe.stop("pricing/exchange_setup/offers_wall", mark);
-    parts.into_iter().flatten().collect()
+    offers
 }

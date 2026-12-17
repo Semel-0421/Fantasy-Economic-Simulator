@@ -13,8 +13,16 @@ mod shelf_owners;
 /// Below this many lots per worker the sale currencies are refreshed on the calling thread.
 const PARALLEL_LOTS: usize = 32_768;
 
+/// The owner kinds whose currency can change, in `OwnerCurrencies::count` order.
+const KINDS: [fn(i32) -> Account; 4] = [
+    Account::Households,
+    Account::Merchant,
+    Account::Facility,
+    Account::Group,
+];
+
 /// `lot_owner_currency` with the owner tables looked up once.
-struct OwnerCurrencies<'a> {
+pub(crate) struct OwnerCurrencies<'a> {
     world: &'a WorldState,
     nodes: &'a NodeTable,
     agents: Option<&'a AgentTable>,
@@ -23,7 +31,7 @@ struct OwnerCurrencies<'a> {
 }
 
 impl<'a> OwnerCurrencies<'a> {
-    fn new(world: &'a WorldState, nodes: &'a NodeTable) -> Self {
+    pub(crate) fn new(world: &'a WorldState, nodes: &'a NodeTable) -> Self {
         Self {
             world,
             nodes,
@@ -33,7 +41,7 @@ impl<'a> OwnerCurrencies<'a> {
         }
     }
 
-    fn of(&self, owner: Account) -> Option<i32> {
+    pub(crate) fn of(&self, owner: Account) -> Option<i32> {
         let home = match owner {
             Account::Player(currency) => {
                 return (0..self.nodes.continent_count())
@@ -64,6 +72,52 @@ impl<'a> OwnerCurrencies<'a> {
                 .map_or(0, |facilities| facilities.node.len()),
             _ => self.groups.map_or(0, |groups| groups.node.len()),
         }
+    }
+}
+
+/// `OwnerCurrencies` of every owner, read once for a pass that changes the world while it reads
+/// them; the owner tables do not change while it runs.
+pub(crate) struct KeptOwnerCurrencies {
+    continents: i32,
+    /// By kind, in `KINDS` order.
+    kinds: [Vec<Option<i32>>; 4],
+}
+
+impl KeptOwnerCurrencies {
+    pub(crate) fn new(world: &WorldState, nodes: &NodeTable) -> Self {
+        let owners = OwnerCurrencies::new(world, nodes);
+        Self {
+            continents: nodes.continent_count(),
+            kinds: std::array::from_fn(|kind| {
+                let ids = 0..owners.count(kind) as i32;
+                ids.map(|id| owners.of(KINDS[kind](id))).collect()
+            }),
+        }
+    }
+
+    /// `lot_owner_currency(world, nodes, owner)` as it was when the pass began.
+    #[inline]
+    pub(crate) fn of(&self, world: &WorldState, nodes: &NodeTable, owner: Account) -> Option<i32> {
+        let read = |kind: usize, id: i32| self.kinds[kind].get(id as usize).copied().flatten();
+        let currency = match owner {
+            Account::Player(currency) => {
+                (0..self.continents).contains(&currency).then_some(currency)
+            }
+            Account::Households(id) => read(0, id),
+            Account::Merchant(id) => read(1, id),
+            Account::Facility(id) => read(2, id),
+            Account::Group(id) => read(3, id),
+            _ => None,
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            currency,
+            super::lot_owner_currency(world, nodes, owner),
+            "kept owner currency differs from the tables"
+        );
+        #[cfg(not(feature = "testing"))]
+        let _ = (world, nodes);
+        currency
     }
 }
 
@@ -266,11 +320,21 @@ impl MarketStore {
             })
     }
 
-    /// Keep arrival order, intake value and custody when the business changes ownership.
-    pub(crate) fn transfer_facility_title(&mut self, facility: i32, previous_group: i32) {
+    /// Keep arrival order, intake value and custody when the business changes ownership. Never
+    /// runs in a quarter opening, whose shelf owner index this would leave stale.
+    pub(crate) fn transfer_facility_title(
+        ctx: &mut SimContext,
+        facility: i32,
+        previous_group: i32,
+    ) {
+        debug_assert!(
+            ctx.services.try_get::<ShelfOwners>().is_none(),
+            "a facility title moved while the shelf owner index is live"
+        );
+        let markets = ctx.world.get_mut::<Self>();
         let seller = Account::Facility(facility);
-        assert!(previous_group >= 0 && self.can_transfer_facility_title(facility));
-        self.transfer_lot_title(seller, Account::Group(previous_group), None, None);
+        assert!(previous_group >= 0 && markets.can_transfer_facility_title(facility));
+        markets.transfer_lot_title(seller, Account::Group(previous_group), None, None);
     }
 
     /// Leave each lot in shelf order and preserve its acquisition currency across account changes.

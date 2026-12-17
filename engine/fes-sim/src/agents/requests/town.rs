@@ -82,16 +82,12 @@ struct Scan {
 /// Cells are surveyed in chunks on several threads (read-only) and the chunks joined in cell
 /// order, so the result is the serial one for any worker count.
 fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
-    let chunks: Vec<_> = (0..wish.len())
-        .step_by(SCAN_CHUNK)
-        .map(|start| start..(start + SCAN_CHUNK).min(wish.len()))
-        .collect();
-    let fork = ctx.services.fork_join;
-    let mut scratch = vec![(); fork.workers_for(chunks.len())];
-    let probe = ctx.world.probe();
-    let parts = fork.map(probe, &chunks, 1, &mut scratch, |_, _, cells| {
-        scan_cells(ctx, db, wish, cells.clone())
-    });
+    let parts =
+        ctx.services
+            .fork_join
+            .map_ranges(ctx.world.probe(), 0..wish.len(), SCAN_CHUNK, |cells| {
+                scan_cells(ctx, db, wish, cells)
+            });
     let mut found = Scan {
         streaks: Vec::new(),
         due: Vec::new(),

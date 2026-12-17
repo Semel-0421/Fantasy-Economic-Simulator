@@ -334,22 +334,13 @@ impl<'a> Week<'a> {
         }
         probe.count(Counter::TaxWeekReadParallel, 1);
         let step = rows.len().div_ceil(workers);
-        let parts: Vec<Range<usize>> = rows
-            .clone()
-            .step_by(step)
-            .map(|at| at..(at + step).min(rows.end))
-            .collect();
         let (world, nodes, turn, start) = (self.world, self.nodes, self.turn, self.start);
-        let mut scratch = vec![(); workers];
-        let read_part = |_: &mut (), _, part: &Range<usize>| {
+        let entries = self.fork.flat_map_ranges(probe, rows, step, |part| {
             let mut reader = Week::new(world, nodes, turn, start, true);
-            read(&mut reader, part.clone());
+            read(&mut reader, part);
             reader.out
-        };
-        let read = self.fork.map(probe, &parts, 1, &mut scratch, read_part);
-        for entries in read {
-            self.out.extend(entries);
-        }
+        });
+        self.out.extend(entries);
     }
 
     /// The cash postings at `rows`, which hold every row of this week from their start on.

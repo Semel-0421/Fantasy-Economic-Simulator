@@ -1,6 +1,5 @@
 //! Household purchases of stock titled in another currency area.
 use super::exchange_setup::{self, Readers};
-use super::owners::OwnerCurrencies;
 use crate::agents::intermediation::{
     agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
@@ -10,7 +9,7 @@ use crate::agents::labor::LaborState;
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{LotFill, ShelfOffer, ShelfWalk};
+use crate::economy::markets::{KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -33,7 +32,7 @@ pub(super) struct MarketExchange<'a> {
     /// Per cell: its home-currency offer, kept until the pass changes the shelf.
     offers: RefCell<Vec<Option<KeptOffer>>>,
     /// The currency of every titled account, read once for the pass.
-    owners: OwnerCurrencies,
+    owners: KeptOwnerCurrencies,
 }
 
 /// A cell's kept home-currency offer. After its households took back their own lots it holds
@@ -69,7 +68,7 @@ impl<'a> MarketExchange<'a> {
     ) -> Self {
         let nodes = services.get::<NodeTable>();
         let mut budget = ExchangeBudget::take(world);
-        let owners = OwnerCurrencies::new(world, nodes);
+        let owners = KeptOwnerCurrencies::new(world, nodes);
         let readers = Readers {
             world,
             nodes,
@@ -169,12 +168,9 @@ impl<'a> MarketExchange<'a> {
 
     pub(super) fn pair(&self, market: i32, owner: Account) -> Option<CurrencyPair> {
         let from = self.nodes.continent[market as usize];
-        self.currency(owner).map(|to| (from, to))
-    }
-
-    /// `lot_owner_currency` of `owner`.
-    fn currency(&self, owner: Account) -> Option<i32> {
-        exchange_setup::owner_currency(&self.owners, self.world, self.nodes, owner)
+        self.owners
+            .of(self.world, self.nodes, owner)
+            .map(|to| (from, to))
     }
 
     pub(super) fn has_foreign(&self) -> bool {
@@ -189,7 +185,7 @@ impl<'a> MarketExchange<'a> {
 
     fn local(&self, market: i32) -> impl Fn(Account) -> bool + '_ {
         let home = self.nodes.continent[market as usize];
-        move |owner| self.currency(owner) == Some(home)
+        move |owner| self.owners.of(self.world, self.nodes, owner) == Some(home)
     }
 
     /// Every listed fill of the cell in shelf order, read from the shelf as it is asked for.
@@ -488,7 +484,7 @@ impl MarketReservations {
     }
 }
 
-fn exchange_rate(world: &WorldState, (from, to): CurrencyPair) -> Fx {
+pub(super) fn exchange_rate(world: &WorldState, (from, to): CurrencyPair) -> Fx {
     world
         .get::<CurrencyState>()
         .rate(from as usize, to as usize)

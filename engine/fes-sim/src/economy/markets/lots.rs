@@ -56,6 +56,7 @@ mod tests;
 pub use basis::{InventoryBasis, LotTax};
 use pledges::Pledge;
 use reservations::Reservation;
+pub(crate) use succession::KeptOwnerCurrencies;
 
 /// Part of a lot selected at its persisted arrival sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

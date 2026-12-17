@@ -8,17 +8,14 @@ const good43=i=>{
 }
 Object.assign(window,{stage,esc43,pic,good43})
 const townName=i=>S.map.nodes[i]?.name||'위치 미확인'
-const send=new Worker('engine43.js',{type:'module'})
-const jobs=new Map()
-let serial=0,busy=false,timer,popup='',previous=[],leaf=0,selected=0,saveData=null
-const rpc=(op,arg)=>new Promise((resolve,reject)=>{const id=++serial;jobs.set(id,{resolve,reject});send.postMessage({id,op,arg})})
-send.onmessage=({data:{id,value,error}})=>{const j=jobs.get(id);jobs.delete(id);error?j.reject(Error(error)):j.resolve(value)}
-send.onerror=e=>{for(const j of jobs.values())j.reject(Error(e.message));jobs.clear();toast43('엔진 연결 오류 · '+e.message)}
+let busy=false,timer,popup='',previous=[],leaf=0,selected=0,saveData=null
+const {rpc}=window.gamePort
 const money=n=>n==null?'미공개':n.toLocaleString('ko-KR')+' G'
 const explanation=t=>business44.translate(t)||({'Not enough collateral.':'담보가 부족합니다.','No one is buying this week.':'이번 주에는 매수자가 없습니다.','You do not hold that much.':'보유 액면액이 부족합니다.','Not enough cash.':'현금이 부족합니다.','The account does not hold that much.':'예금 잔액이 부족합니다.','No funded buyer is bidding for this good here.':'지금 이 상품을 살 매수자가 없습니다.','Cannot trade while travelling.':'도착 후 거래할 수 있습니다.','There is no bank branch here.':'현지에 은행이 없습니다.',"Selling this good here needs this nation's license.":'현지 판매 면허가 필요합니다.'}[t]||t)
 function toast43(t){const box=document.querySelector('#toast');box.textContent=explanation(t);clearTimeout(timer);timer=setTimeout(()=>box.textContent='',4300)}
 async function run43(msg,fn){
  if(busy)return false
+ if(!gamePort.available){toast43(gamePort.reason);return false}
  busy=true
  const wait=document.querySelector('#wait43')
  wait.textContent=msg;wait.hidden=false;stage.inert=head.inert=foot.inert=true
@@ -35,21 +32,13 @@ async function queue43(command,label){
   return true
  })
 }
-const store43=async(value)=>{
- const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('fes-live44',1);r.onupgradeneeded=()=>r.result.createObjectStore('saves');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
- return new Promise((resolve,reject)=>{
-  const tx=db.transaction('saves',value?'readwrite':'readonly'),os=tx.objectStore('saves')
-  const req=value?os.put(value,'manual'):os.get('manual')
-  tx.oncomplete=()=>{db.close();resolve(req.result)}
-  tx.onabort=()=>{db.close();reject(tx.error)}
- })
-}
 async function save43(){
+ if(!gamePort.available||!S.purse)return toast43(gamePort.reason)
  if(S.scenario||S.pending.length)return toast43('자유 모드에서 주문 정산 후 저장하세요.')
- if(saveData&&!confirm('기존 V44 저장 기록을 교체할까요?'))return
+ if(saveData&&!await ask43('기존 V44 저장 기록을 교체할까요?',true))return
  await run43('장부 저장 중',async()=>{
- const bytes=await rpc('save'),value={bytes,turn:S.turn,history:S.history,records:S.records,seed:S.seed}
- await store43(value);saveData=value;toast43('저장 완료 · '+date43());bar43()
+ const value=await gamePort.save({turn:S.turn,history:S.history,records:S.records,seed:S.seed})
+ saveData=value;toast43('저장 완료 · '+date43());bar43()
  })
 }
 const storyText=t=>translate43(t).replace(/\{(\w+)\}/g,(_,id)=>names43.goodName(id)).replace(/k\d+(?:n\d+)?(?:r\d+)?(?:c\d+)?(?:v\d+)?/g,id=>names43.placeName(id))
@@ -63,10 +52,11 @@ function sync43(data){
  S.pending=[]
 }
 async function begin43(id,load=false){
- if(!load&&S.purse&&!confirm('진행 중인 게임을 떠나 새로 시작할까요?'))return
+ if(load&&!saveData)return toast43('저장한 기록이 없습니다.')
+ if(!load&&S.purse&&!await ask43('진행 중인 게임을 떠나 새로 시작할까요?',true))return
  await run43('교역의 계절 · 세계 경제와 시장을 준비하는 중입니다',async()=>{
   const seed=load?saveData.seed:crypto.getRandomValues(new Uint32Array(1))[0]
-  const data=await rpc('start',{seed,id,bytes:load?saveData.bytes:null})
+  const data=await gamePort.start(id,seed,load?saveData:null)
   for(const node of data.map.nodes){
    node.name=/^k\d+/.test(node.key)?names43.placeName(node.key):node.name.replace('Aurelia','아우렐리아').replace('Borealis','보레알리스').replace(' City ',' 도시 ').replace(' Village ',' 마을 ').replace(' Hamlet ',' 촌락 ').replace(' Kingdom',' 왕국')
   }
@@ -94,7 +84,7 @@ async function next43(){
    }
   }
   const fills=data.events.flatMap(e=>e.GoodsTraded?[e.GoodsTraded]:[])
-  for(const d of data.dialogs)alert(storyText(d.text)+(d.coins>0?' +'+money(d.coins):''))
+  for(const d of data.dialogs)await ask43(storyText(d.text)+(d.coins>0?' +'+money(d.coins):''))
   if(S.results){previous=[];S.page='goals'}
   else if(arrived){previous=[];S.page='town'}
   else if(S.purse.travel_destination>=0)S.page='gate'
@@ -109,7 +99,7 @@ function link43(page,label,icon,off=false){return btn43(label,"go43('"+page+"')"
 const titles={work:'회사와 사업',start:'교역의 계절',map:'월드맵',town:'도시와 마을',gate:'여행 계획',shop:'잡화 상점',bank:'금융과 면허',cargo:'마차 화물',guild:'상인 길드',ledger:'거래 장부',news:'신문',stats:'정부 지표',reports:'기업 공시',goals:'상행 목표',menu:'상단 관리',orders:'접수한 주문'}
 const groups={여행:[['map','compass'],['town','home'],['gate','flag']],교역:[['shop','market'],['cargo','cart'],['guild','scroll']],경영:[['bank','bank'],['orders','receipt'],['ledger','ledger'],['work','market'],['crew','lock','인재 고용']], '소식·목표':[['news','mail'],['stats','chart'],['reports','ledger'],['goals','flag'],['rank','lock','세계 순위']]}
 function bar43(){
- if(S.page==='start'){head.innerHTML='<b>'+pic('ui/decor/merchant-seal')+' 나루 상단</b><span>교역의 계절</span>';foot.innerHTML='<span>V44　·　실제 엔진 연결판</span>';return}
+ if(S.page==='start'){head.innerHTML='<b>'+pic('ui/decor/merchant-seal')+' 나루 상단</b><span>교역의 계절</span>';foot.textContent=gamePort.available?'V44　·　실제 엔진 연결판':'V44　·　데스크톱 화면 확인용';return}
  const p=S.purse
  head.innerHTML=btn43('이전','back43()','back')+'<b>'+titles[S.page]+'</b><span class="place43">'+pic('pin')+esc43(townName(p.node))+'</span><span style="margin-left:auto">'+pic('calendar')+date43()+'</span><strong class="gold">'+pic('coin')+money(p.coins[p.local_continent])+'</strong><span>'+pic('cart')+S.records[0].load+'개</span>'+btn43('다음 주','next43()','next',!!S.results)+link43('menu','메뉴','menu')
  foot.innerHTML=link43('ledger','장부','ledger')+Object.keys(groups).map((g,i)=>'<button class="category '+(groups[g].some(([pg])=>pg===S.page)?'on':'')+'" aria-expanded="'+(popup===g)+'" onclick="group43('+i+')">'+pic(['compass','market','bank','mail'][i])+g+' <i></i></button>').join('')+link43('orders','접수 '+S.pending.length+'건','receipt')
@@ -215,7 +205,7 @@ function panels43(){
  case 'menu':return sheet43('<h2>상단 관리</h2>'+row43('현재 위치',townName(p.node))+row43('진행',date43())+row43('대기 주문',S.pending.length+'건')+'<p>F 사업　 F2 장부　 M 지도　 T 상점　 B 금융　 N 다음 주　 Esc 이전</p>','<h2>저장 기록</h2><p>'+esc43(saveData?'자유 모드 · '+saveData.turn+'주 정산 완료':'저장한 기록이 없습니다.')+'</p><p>자유 모드에서 접수한 주문을 정산한 뒤 저장할 수 있습니다.</p>',btn43('시작 화면','title43()','home'),btn43('저장','save43()','save',!!S.scenario||!!S.pending.length)+btn43('불러오기','begin43(0,true)','ledger',!saveData))
  }
 }
-function title43(){if(confirm('시작 화면으로 돌아갈까요? 저장하지 않은 진행은 사라집니다.'))location.reload()}
+async function title43(){if(await ask43('시작 화면으로 돌아갈까요? 저장하지 않은 진행은 사라집니다.',true))location.reload()}
 function scene43(page){
  const old=stage.dataset.view
  if(!old||old===page||matchMedia('(prefers-reduced-motion: reduce)').matches)return
@@ -252,7 +242,7 @@ function render43(){
  stage.classList.toggle('consign34',page==='shop'&&stage.classList.contains('consign34'))
  bar43()
  if(page==='start'){
- stage.innerHTML='<div class="welcome"><div class="title43">나루 상단<small>교역의 계절</small></div><section class="paper">'+[['자유 모드','새 게임','compass',0],['첫 상행','시나리오 1','cart',1],['주식과 채권','시나리오 2','chart',2],['해외 면허','시나리오 3','scroll',3],['이어하기','저장 기록','save',-1]].map(([a,b,c,i])=>'<button id="start'+i+'" onclick="begin43('+Math.max(0,i)+','+(i<0)+')" '+(i<0&&!saveData?'disabled':'')+'>'+pic(c)+a+'<small>'+b+'</small></button>').join('')+'<small>주문은 다음 턴에 정산합니다.</small></section></div>';return
+ stage.innerHTML='<div class="welcome"><div class="title43">나루 상단<small>교역의 계절</small></div><section class="paper">'+[['자유 모드','새 게임','compass',0],['첫 상행','시나리오 1','cart',1],['주식과 채권','시나리오 2','chart',2],['해외 면허','시나리오 3','scroll',3],['이어하기','저장 기록','save',-1]].map(([a,b,c,i])=>'<button id="start'+i+'" onclick="begin43('+Math.max(0,i)+','+(i<0)+')" '+(!gamePort.available||(i<0&&!saveData)?'disabled':'')+'>'+pic(c)+a+'<small>'+b+'</small></button>').join('')+(gamePort.available?'<small>주문은 다음 턴에 정산합니다.</small>':'<p class="offline43" role="status">'+esc43(gamePort.reason)+' <a class="help43" href="#connection">연결 안내</a></p>')+'</section></div>';stage.querySelector('.help43')?.addEventListener('click',connectionHelp43);return
  }
  if(page==='town')stage.innerHTML='<div class="townName">'+pic('pin')+esc43(townName(S.purse.node))+'</div>'+[['shop','상점','market',14,43],['guild','상인 길드','scroll',80,36],['bank','은행','bank',28,32],['work','회사와 사업','market',39,49],['cargo','마차 보관소','cart',70,58],['gate','성문','flag',57,28]].map(([k,t,i,x,y])=>'<button class="sign" style="left:'+x+'%;top:'+y+'%" onclick="go43(\''+k+'\')" '+'>'+pic(i)+t+'</button>').join('')
  else stage.innerHTML=({work:business44, map:world43,gate:gate43,bank:finance43,shop:trade43}[page]||panels43)()
@@ -260,19 +250,5 @@ function render43(){
 }
 function resize43(){document.documentElement.style.setProperty('--s',Math.min(innerWidth/1600,innerHeight/900))}
 window.addEventListener('resize',resize43);resize43()
-document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||busy||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey)return
- if(e.target.matches('input,select,textarea')){if(e.key==='Escape'){e.preventDefault();e.target.blur()}return}
- if(e.key==='Escape')return back43()
- if(e.key.startsWith('Arrow')){
-  const group=popup?foot.querySelector('.group43'):e.target.closest('header,footer')||stage
-  const all=[...group.querySelectorAll('button:enabled')].filter(el=>el.offsetWidth)
-  const d=['ArrowDown','ArrowRight'].includes(e.key)?1:-1
-  e.preventDefault();all[(all.indexOf(e.target)+all.length+d)%all.length]?.focus()
- }
- if(!S.purse||e.repeat)return
- const page={KeyF:'work',KeyM:'map',KeyT:'shop',KeyB:'bank',KeyG:'gate',KeyL:'ledger',F2:'ledger',KeyH:'town',KeyC:'cargo'}[e.code]
- if(page){e.preventDefault();go43(page)}
- if(e.code==='KeyN'){e.preventDefault();next43()}
-})
-render43();store43().then(v=>{saveData=v;if(S.page==='start')render43()}).catch(()=>toast43('저장소를 열 수 없습니다.'))
+installKeys43()
+render43();if(gamePort.available)gamePort.read().then(v=>{saveData=v;if(S.page==='start')render43()}).catch(()=>toast43('저장소를 열 수 없습니다.'))

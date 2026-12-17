@@ -91,10 +91,14 @@ impl DetailedJob<'_> {
         self.p.probe.count_with(Counter::MerchantRoutesWeighed, || {
             (cells * u(self.p.out_count[u(node)])) as u64
         });
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        memo.begin_search(self.p.route_index.len());
         for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
-            self.weigh_cell(a, cell, &mut search);
+            self.weigh_cell(a, cell, &mut search, &mut memo);
         }
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
         if self.took_a_request(a, &search) {
             return;
         }
@@ -209,7 +213,7 @@ impl DetailedJob<'_> {
         i64::from(owned)
     }
 
-    fn weigh_cell(&mut self, a: usize, cell: i32, search: &mut TripSearch) {
+    fn weigh_cell(&self, a: usize, cell: i32, search: &mut TripSearch, memo: &mut NodeValues) {
         let stock = self.available_to(a, cell);
         if stock <= 0 {
             return;
@@ -228,14 +232,11 @@ impl DetailedJob<'_> {
             fit,
             cap,
         };
-        let mut memo = std::mem::take(&mut self.x.node_values);
         memo.begin(self.p.continent.len());
         let first = u(self.p.out_start[u(search.node)]);
         for k in first..first + u(self.p.out_count[u(search.node)]) {
-            self.weigh_route(a, self.p.route_index[k], &offer, search, &mut memo);
+            self.weigh_route(a, k, &offer, search, memo);
         }
-        memo.flush(self.p.probe);
-        self.x.node_values = memo;
     }
 
     pub(super) fn fit(&self, good: i32, room_weight: i64, room_size: i64) -> i64 {
@@ -251,16 +252,18 @@ impl DetailedJob<'_> {
         fit
     }
 
+    /// The route in slot `k` of the search node's out-list.
     fn weigh_route(
         &self,
         a: usize,
-        r: i32,
+        k: usize,
         offer: &CellOffer,
         search: &mut TripSearch,
         memo: &mut NodeValues,
     ) {
+        let r = self.p.route_index[k];
         let to = self.p.route_to[u(r)];
-        if !self.may_go(a, search.node, to, &search.reach) {
+        if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
             return;
         }
         let to_cell = self.find_cell(to, offer.good);

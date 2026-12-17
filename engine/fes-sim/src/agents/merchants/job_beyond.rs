@@ -22,39 +22,81 @@ struct NodeValue {
     toll_rate: i64,
 }
 
-/// Node values of one good of one group's search; valid until the next `begin`.
+/// Node values of one good of one group's search, valid until the next `begin`; and whether
+/// the group may take each route out of a node (`may_go`, which reads only the group, its reach
+/// and the map), valid for every good until the next `begin_search`.
 #[derive(Default)]
 pub(crate) struct NodeValues {
     round: u32,
     stamp: Vec<u32>,
     value: Vec<NodeValue>,
+    /// Per route slot of the out-lists (`route_index`).
+    edge_round: u32,
+    edge_stamp: Vec<u32>,
+    edge_may: Vec<bool>,
     /// Values answered from the memo since the last `flush`.
     reused: u64,
 }
 
+/// Advances a stamp round over `stamp` (sized `len`), clearing it when the round would wrap.
+fn next_round(round: &mut u32, stamp: &mut Vec<u32>, len: usize) {
+    if stamp.len() != len || *round == u32::MAX {
+        stamp.clear();
+        stamp.resize(len, 0);
+        *round = 0;
+    }
+    *round += 1;
+}
+
 impl NodeValues {
-    /// Forgets every value; call before each good.
+    /// Forgets every node value; call before each good.
     pub(super) fn begin(&mut self, nodes: usize) {
-        if self.stamp.len() != nodes {
-            self.stamp.clear();
-            self.stamp.resize(nodes, 0);
-            self.value.resize(nodes, NodeValue::default());
-            self.round = 0;
-        }
-        if self.round == u32::MAX {
-            self.stamp.fill(0);
-            self.round = 0;
-        }
-        self.round += 1;
+        next_round(&mut self.round, &mut self.stamp, nodes);
+        self.value.resize(nodes, NodeValue::default());
+    }
+
+    /// Forgets the routes as well; call before each group's search (`slots` route slots).
+    pub(super) fn begin_search(&mut self, slots: usize) {
+        next_round(&mut self.edge_round, &mut self.edge_stamp, slots);
+        self.edge_may.resize(slots, false);
     }
 
     /// Hands the reuse count to the probe.
     pub(super) fn flush(&mut self, probe: &crate::probe::Probe) {
-        probe.count(Counter::MerchantBeyondReused, std::mem::take(&mut self.reused));
+        probe.count(
+            Counter::MerchantBeyondReused,
+            std::mem::take(&mut self.reused),
+        );
     }
 }
 
 impl DetailedJob<'_> {
+    /// `may_go(a, at, to, reach)` for the route in slot `k` of `at`'s out-list.
+    pub(super) fn may_go_slot(
+        &self,
+        memo: &mut NodeValues,
+        a: usize,
+        k: usize,
+        at: i32,
+        reach: &GroupReach,
+    ) -> bool {
+        let to = self.p.route_to[u(self.p.route_index[k])];
+        if memo.edge_stamp[k] == memo.edge_round {
+            memo.reused += 1;
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                memo.edge_may[k],
+                self.may_go(a, at, to, reach),
+                "may_go of group {a} from {at} to {to}"
+            );
+            return memo.edge_may[k];
+        }
+        let may = self.may_go(a, at, to, reach);
+        memo.edge_stamp[k] = memo.edge_round;
+        memo.edge_may[k] = may;
+        may
+    }
+
     fn node_value(
         &self,
         memo: &mut NodeValues,
@@ -85,8 +127,8 @@ impl DetailedJob<'_> {
         value
     }
 
-    /// `beyond` with node values taken from `memo`, which must hold only values of this group,
-    /// this good and this reach.
+    /// `beyond` with node values and routes taken from `memo`, which must hold only values of
+    /// this group, this good and this reach.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn beyond_with(
         &self,
@@ -106,7 +148,7 @@ impl DetailedJob<'_> {
         for k in first..first + u(self.p.out_count[u(at)]) {
             let r = self.p.route_index[k];
             let next = self.p.route_to[u(r)];
-            if next == from || !self.may_go(a, at, next, reach) {
+            if next == from || !self.may_go_slot(memo, a, k, at, reach) {
                 continue;
             }
             let value = self.node_value(memo, a, next, good, reach);

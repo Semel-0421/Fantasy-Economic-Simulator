@@ -52,6 +52,8 @@ impl DetailedJob<'_> {
         } else {
             i64::MAX
         };
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        memo.begin_search(self.p.route_index.len());
         let start = self.p.cell_start[u(node)];
         for cell in start..start + self.p.cell_count[u(node)] {
             if self.available_to(a, cell) > 0 {
@@ -72,13 +74,12 @@ impl DetailedJob<'_> {
                     fit,
                     cap: fit,
                 };
-                let mut memo = std::mem::take(&mut self.x.node_values);
                 memo.begin(self.p.continent.len());
                 self.weigh_bid(a, &offer, search, &mut bid, &mut memo);
-                memo.flush(self.p.probe);
-        self.x.node_values = memo;
             }
         }
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
         if bid.cell >= 0 {
             self.add_bid(bid.cell, bid.units);
         }
@@ -203,7 +204,7 @@ impl DetailedJob<'_> {
         for k in first..first + u(self.p.out_count[u(search.node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if !self.may_go(a, search.node, to, &search.reach) {
+            if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
                 continue;
             }
             let to_cell = self.find_cell(to, offer.good);

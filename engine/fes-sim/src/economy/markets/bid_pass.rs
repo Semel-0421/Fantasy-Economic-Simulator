@@ -98,10 +98,10 @@ impl WholesaleBidPass {
         // same member cells, so a worker takes a run of them and reuses its orders. Any chunk
         // gives the same bids.
         let chunk = targets.len() / (evaluators.len() * TARGET_CHUNKS_PER_WORKER);
-        let by_node = ctx
-            .services
-            .fork_join
-            .map(probe, targets, chunk.max(1), evaluators, node_bids);
+        let by_node =
+            ctx.services
+                .fork_join
+                .map(probe, targets, chunk.max(1), evaluators, node_bids);
         probe.stop("wholesale_bids/parallel_wall", mark);
         by_node.into_iter().flatten().collect()
     }

@@ -307,6 +307,12 @@ counters! {
     ProductionLinesReused => "production_job.lines_reused",
     ProductionLinesReread => "production_job.lines_reread_after_a_change",
     BankruptTitleScans => "production.bankrupt.title_scans",
+    OpeningScanSerial => "opening_scans.serial",
+    OpeningScanParallel => "opening_scans.parallel",
+    OpeningScanRows => "opening_scans.rows",
+    OpeningGroupRowsIndexed => "opening_scans.group_rows_indexed",
+    ClosingDebtPassSkipped => "closing.debts.pass_skipped",
+    ClosingDebtPassRun => "closing.debts.pass_run",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

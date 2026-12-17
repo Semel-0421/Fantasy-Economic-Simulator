@@ -1,6 +1,7 @@
 //! Weekly group payroll, including claims retained after a row leaves employment.
 mod employer_rows;
 pub mod lifecycle;
+mod scans;
 mod valuation;
 use super::{carriage, custody, Debt, DebtKind, Dismissal, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;

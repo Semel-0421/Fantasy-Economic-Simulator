@@ -135,7 +135,7 @@ impl CarriageQuote {
             self.load,
             (self.deadline, self.currency),
             CarriageFaultForecast::default(),
-            (&route, None, inputs),
+            (&route, None, inputs, None),
         )?;
         Some(RetailDelivery {
             market: self.load.destination,
@@ -474,7 +474,7 @@ fn freight_forecast(
         load,
         (deadline, currency),
         fault,
-        (&route, None, inputs),
+        (&route, None, inputs, None),
     )
 }
 
@@ -500,6 +500,14 @@ pub(super) fn route_between(
         .map(Arc::new)
 }
 
+/// The route, return route, cached quote inputs and, when known, the carrier's utilisation.
+type QuoteSources<'a> = (
+    &'a AggregateRoute,
+    Option<&'a AggregateRoute>,
+    Option<&'a CarriageQuoteInputs>,
+    Option<(i64, i64)>,
+);
+
 fn operating_forecast(
     ctx: &SimContext,
     order: &DetailedOrder,
@@ -507,11 +515,7 @@ fn operating_forecast(
     load: CarriageLoad,
     (deadline, currency): (i32, i32),
     fault: CarriageFaultForecast,
-    (route, return_route, inputs): (
-        &AggregateRoute,
-        Option<&AggregateRoute>,
-        Option<&CarriageQuoteInputs>,
-    ),
+    (route, return_route, inputs, known): QuoteSources,
 ) -> Option<FreightForecast> {
     let row = order.row as usize;
     let agents = ctx.world.get::<AgentTable>();
@@ -544,10 +548,12 @@ fn operating_forecast(
         vehicle.danger,
         cargo_value,
     );
-    let ratio = inputs.map_or_else(
-        || group_utilisation(ctx, order.carrier),
-        |inputs| inputs.utilisation(ctx, order.carrier),
-    );
+    let ratio = known.unwrap_or_else(|| {
+        inputs.map_or_else(
+            || group_utilisation(ctx, order.carrier),
+            |inputs| inputs.utilisation(ctx, order.carrier),
+        )
+    });
     let cost = projected_cost(
         mode,
         config.labor_weekly_wage,
@@ -602,7 +608,7 @@ pub(crate) fn agency_leg_economics(
         load,
         (deadline, currency),
         CarriageFaultForecast::default(),
-        (&route, None, inputs),
+        (&route, None, inputs, None),
     )?;
     let haul = if own_vehicle {
         forecast.costs
@@ -842,6 +848,17 @@ const PROSPECT_CASH_CAP: i64 = 1 << 40;
 /// and expected loss at cost. A merchant row carrying for itself (R-46) is booked for the round
 /// trip, so its travel weeks count twice.
 pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<i64> {
+    let live = &mut |carrier| group_utilisation(ctx, carrier);
+    prospective_cost_with(ctx, prospect, live)
+}
+
+/// `prospective_cost` with the carrier group's utilisation read from `utilisation`, which must
+/// answer what `group_utilisation` answers now.
+pub(crate) fn prospective_cost_with(
+    ctx: &SimContext,
+    prospect: Prospect,
+    utilisation: &mut dyn FnMut(i32) -> (i64, i64),
+) -> Option<i64> {
     ctx.world
         .probe()
         .count(crate::probe::Counter::ProspectiveCost, 1);
@@ -896,6 +913,7 @@ pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<i
         risk: approved_terms(&ctx.services.database.config),
     };
     let deadline = ctx.turn() + route.weeks + order.risk.deadline_margin;
+    let ratio = Some(utilisation(carrier));
     let forecast = operating_forecast(
         ctx,
         &order,
@@ -903,7 +921,7 @@ pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<i
         load,
         (deadline, currency),
         CarriageFaultForecast::default(),
-        (&route, return_route.as_ref(), None),
+        (&route, return_route.as_ref(), None, ratio),
     )?;
     if prospect.own {
         let value = load.unit_value.checked_mul(i64::from(load.units))?;

@@ -295,6 +295,9 @@ counters! {
     ContractOutsidePriced => "contracts.outside_quotes.priced",
     ContractOutsideReused => "contracts.outside_quotes.reused",
     ContractPartyScans => "contracts.parties.indexed_lookups",
+    ContractUtilisationRead => "contracts.outside_quotes.utilisation_read",
+    ContractUtilisationReused => "contracts.outside_quotes.utilisation_reused",
+    ContractOutsideRowsScreened => "contracts.outside_quotes.rows_screened",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

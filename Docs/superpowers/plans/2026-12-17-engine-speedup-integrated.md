@@ -433,3 +433,52 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 - The inside of the about 22.7 s not analyzed is not known.
 - Most memory values in section 5 are hypotheses made before measurement.
 - The Steam hardware survey figure must be re-checked on the original page.
+
+## 13. Measured result of stages 0–3 (2026-12-17)
+
+Stage 0 (checking tools, probes) and stages 1–3 were merged, then checked and measured once. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage1-3-run1.csv`. One run in a cloud Linux container, with the same seed, data and probe method as run B. The before / after ratio on the Windows reference machine (the pass line) is not measured yet.
+
+### 13.1 Checks [measured]
+
+| Check | Result |
+|---|---|
+| Per-turn save and event comparison, fullscale seed 1 (73 turns) | Same as the reference |
+| Same comparison, fullscale seed 2 (73 turns) | Same as the reference |
+| Same comparison, S1 seed 11 (54 turns) | Same as the reference |
+| Fullscale seed 1 with shadow checks on (index against full scan assertions) | No assertion failed, same as the reference |
+| 13 invariants, every turn of the four runs above | No violation |
+| Save load check (before turn 26, before turn 32, 4 weeks after) | Same bytes when saved again, same every week |
+| 21 fault injection tests | Pass |
+| 5 cargo index unit tests | Pass |
+| `fes-golden check`, `--steps` | 0 different |
+| Format, all-features compile, wasm compile, file length | Pass |
+
+Not done: clippy, full nextest, `fes-golden --runs` (the 30-year run and others).
+
+### 13.2 Time [measured, one run]
+
+| Part | Run B (s) | After stages 1–3 (s) | Difference (s) | Expected saving (s) |
+|---|---:|---:|---:|---:|
+| Total (52 play weeks) | 179.17 | 121.54 | −57.63 (1.47x) | 42.0–63.1 |
+| Hiring queue | 43.92 | 8.46 | −35.45 | 26–35.5 |
+| Remote sale | 18.63 | 4.08 | −14.55 | 9.3–15.2 |
+| Merchants (wholesale bids 20.31 → 8.81) | 28.24 | 17.21 | −11.03 | 6.7–12.4 |
+| Everything not changed | 88.38 | 91.79 | +3.40 | 0 |
+
+- The systems not changed came out 2–11% slower. The cost of the new probe rows and run-to-run variation are mixed, and one run cannot separate them.
+- By turn kind: ordinary 57.08 → 49.80, quarter open 70.77 → 34.51, year open 34.57 → 21.09, quarter close 13.01 → 12.48, year close 3.75 → 3.65.
+- 103.6 s remain to the 17.9 s goal. With all of the earlier estimate for stages 4–6 (19.5–38.6 s) the total is 82.9–102.0 s [estimate]. The verdict stays: result-identical single-thread changes alone do not reach the goal.
+
+### 13.3 What the new probes show [measured, 72 turns including start-up weeks]
+
+| Item | Value | Meaning |
+|---|---|---|
+| Exits at quarter open | `release` is 19.57 s of 20.06 s (checkpoint capture 13.18 s inside) | Nearly all remaining time is the release step |
+| Merchants, 3.80 s not split before | `bankruptcies` 3.44 s | One step, bankruptcy handling, is most of it |
+| Wholesale bids, remaining | Retail queue 6.55 s, schedule 0.55 s | R5 (bottom-up retail queue) can only act on 6.55 s |
+| Group fund search | 279,518 calls, 362.71 million rows visited | The real target of the employer index in stage 4 |
+| Payable without reserve limit | 224,373 calls, all early exits, 0 rows visited | Nothing to save here; removed from the stage 4 estimate |
+| Weekly company tax | 46.08 million records visited, 6.74 million of this week | About 85% of the visits are waste |
+| Auctions | All 4,979 due auctions fail on `pending_title`, 0 closed, 21.97 million lot rows scanned | No auction closes in a year. Whether this is the rule or a defect needs a look (linked to R3) |
+| Sale currency refresh | 183 calls, 53.96 million lot rows visited, 0.93 s | Small, but a full scan |
+| Checkpoint capture, cumulative | 2.85 GB | Target of stage 6 and R1 |

@@ -1,4 +1,4 @@
-use super::MarketStore;
+use super::{LotFill, MarketStore};
 use crate::stats::Account;
 
 impl MarketStore {
@@ -16,9 +16,13 @@ impl MarketStore {
         !self.has_storage_debt(seller)
             && !self.titled_lots().any(|(cell, lot)| {
                 lot.owner == seller
-                    && (self.lots.held_units(cell, lot.sequence) > 0
-                        || check_agency && lot.agency.is_some())
+                    && (self.is_committed(cell, &lot) || check_agency && lot.agency.is_some())
             })
+    }
+
+    /// A reservation or a pledge still names units of the lot.
+    pub(crate) fn is_committed(&self, cell: usize, lot: &LotFill) -> bool {
+        self.lots.held_units(cell, lot.sequence) > 0
     }
 
     /// Keep arrival order, intake value and custody when the business changes ownership.

@@ -123,3 +123,25 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 4. 모두 통과하면 플레이 52주를 측정하고(기본 작업자 수, 작업자 1개), 측정 요약에 열을, 계획서에 절(한·영)을 새 카운터와 함께 추가한 뒤 푸시한다.
 
 새 카운터와 타이머는 각 갈래 커밋 메시지에 있고 `probe.rs` 목록 끝에 붙어 있다.
+
+## 11. 클라우드 검증용 2차 묶음 (2026-12-18)
+
+기준 `c95b40f`(통합 계획 21절: 작업자 4개 30.48초, 클라우드 목표 17.9초). 10절과 같은 규칙으로 Claude 하위 에이전트가 로컬에서 만들었다. 형식, `cargo check`(all-targets/all-features와 기본), 파일 길이만 돌렸고 **이 묶음에는 테스트, 시뮬레이션, 골든 검사, 측정이 하나도 돌지 않았다.** wasm은 검사하지 않는다.
+
+| 갈래 | 커밋 | 변경 | 추정(작업자 4개) |
+|---|---|---|---|
+| custody2 | `d599dc0` | 상인 파산 단계마다 소유권 색인 하나; 수탁 종료가 채무 표를 한 번만 읽음(`DueRanks` 재사용); 은행 경매 소유권은 로트 주인만 읽음 | 1.1-1.6초 |
+| merchants2 | `adaeebc` | 한 번 훑는 `LotBook::available_to`; 입찰이 탐색의 경로 허용을 그대로 씀; 딜러 입찰 한 번 읽기; 요청 출처 상위 둘을 훑으면서 유지; `refresh_needs` 재고 병렬 읽기; `try_start_trip/*` 세부 타이머 | 0.4-0.7초 |
+| production2 | `9fc685d` | 생산 작업을 시설 묶음 단위로 여러 스레드에서 조사, 시설 순서로 적용; 바뀐 칸 표시 후 그 칸을 읽은 줄만 다시 읽음; job.rs 분리(996 → 693줄) | 0.6-1.2초 |
+| opening2 | `955ca50` | 분기 개장의 평가·채무·현금·그룹 행 조사를 범위 병렬로; 폐업 채무 처리 두 곳 조기 종료 | 0.6-1.0초 |
+| contracts2 | `44f57fc` | 외부 견적 열쇠 (행, 화주 통화, 노선); 그룹 가동률을 체결 실행 동안 캐시; 면허 추첨을 행당 한 번 | 0.5-0.7초 |
+| pricing2 | `a5f6b8e` | 단계별 칸 소유권 표; 빈 칸의 인출·구매 건너뛰기; 상위 칸 한 번 찾기; 가격 갱신 병렬(대리 칸과 환전 단계는 순차) | 0.6-1.1초 |
+| quotes2 | `5a246b4` | 재고 준비가 공유 라인 캐시 사용; 외부 운송 여력·고용 행 기억; 고용 행 계획 기억; 판매 사이 단가 유지; 고용 묶음 4096 → 16384 | 약 1-2초 |
+
+검토: Antigravity CLI와 포니테일 리뷰 모두 결과를 바꾸는 버그와 상태를 바꾸는 테스트 전용 코드를 찾지 못했다. 그 뒤 병합한 수정: `ff8a700`(폐업 채무 조기 종료 두 곳에 공용 조건과 테스트 확인; 신규 진입 때 그룹 행 훑기 생략; `quote/prospect.rs`로 분리해 `carriage/quote.rs` 994 → 827줄; 상인 입찰 전제 조건 확인), `0b79e2c`(두 파산 단계가 쓰는 `OwnerCells` 소유권 색인 하나로; `BankruptTitles` 이름 변경; 테스트 전용 `go_bankrupt` 삭제), `7f4a11b`(작업자 수별 테스트 `production/job/survey_tests.rs`, `pricing/reprice/step_survey_tests.rs`, `hiring/scans_tests.rs`: 기준값을 낮춰 병렬과 순차를 작업자 1·2·4개로 비교; 테스트 전용 가격 대조가 계측 카운터를 올리지 않게 함).
+
+**클라우드 세션이 할 일**
+1. 10절처럼 브랜치 끝에서 4절 전체를 돌린다. 새 테스트 파일 셋을 포함한 `cargo test`도. 새 테스트가 "병렬 경로를 실제로 탔다"는 확인에서만 실패하면 시험 세계가 작은 것이니 세계나 턴을 조정한다. 동일성 검사는 약하게 하지 않는다.
+2. 섀도 실행이 확인할 가정: 생산은 모든 로트 쓰기를 표시하고 표시된 칸을 읽은 줄을 다시 읽는다(`production/job/survey.rs`, `purchase.rs`, `output.rs`); 파산 단계 안에서 진열은 칸 끝에 로트가 늘기만 한다(`OwnerCells::has_title`); 화주는 통화로만 외부 견적에 영향을 주고 체결은 그룹 가동률을 바꾸지 않는다(`contract_system/carriage_plan/outside_costs.rs`); 가격은 인출·구매·부패 때마다 칸 소유권을 갱신한다(`economy/pricing/titles.rs`); quotes2의 기억은 판매 뒤 비운다(`remote_sale/scratch.rs`).
+3. 한 갈래가 동일성을 깨면 그 병합 커밋만 되돌리고 어느 갈래인지 보고한다.
+4. 모두 통과하면 플레이 52주를 측정하고(기본, 작업자 1개) 요약 열과 계획서 절(한·영)을 추가한 뒤 푸시한다. 3차 대상을 고르도록 새 카운터 `production_job.lines_reread_after_a_change`, `contracts.outside_quotes.reused`, `opening_scans.parallel`, `queue_facility_hires.row_plans_reused`와 `try_start_trip/*` 타이머를 확인한다.

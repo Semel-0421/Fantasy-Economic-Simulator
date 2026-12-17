@@ -123,3 +123,25 @@ Review (Antigravity CLI and a ponytail review) found no result-changing bug in r
 4. If all pass: measure 52 played weeks (default workers and 1 worker), add a column to the measurement summary and a plan section (KO/EN) with the new counters, then push.
 
 New counters and timers are listed in each lane commit message and appended at the end of `probe.rs`.
+
+## 11. Round-2 batch for cloud verification (2026-12-18)
+
+Base `c95b40f` (section 21 of the integrated plan: 30.48 s at 4 workers, cloud goal 17.9 s). Built locally by Claude subagents under the same rules as section 10: only fmt, `cargo check` (all-targets/all-features and plain) and file length ran; **no test, simulation, golden check or measurement has run on this batch**. wasm not checked.
+
+| Lane | Commit | Change | Estimate (4 workers) |
+|---|---|---|---|
+| custody2 | `d599dc0` | one title index per merchant bankruptcy pass; custody close reads the debt table once (`DueRanks` reused); bank auction titles read lot owners only | 1.1-1.6 s |
+| merchants2 | `adaeebc` | one-walk `LotBook::available_to`; bids keep the search's route permissions; dealer bid read once; two best request sources kept while scanning; parallel `refresh_needs` stock read; new `try_start_trip/*` sub-timers | 0.4-0.7 s |
+| production2 | `9fc685d` | production job surveyed in facility batches on several threads, applied in facility order; changed cells marked and lines that read them re-read; job.rs split (996 -> 693 lines) | 0.6-1.2 s |
+| opening2 | `955ca50` | parallel range scans for valuations, debts, agent cash and group rows at quarter opening; early returns in two closing debt passes | 0.6-1.0 s |
+| contracts2 | `44f57fc` | outside quote key (row, shipper currency, lane); group utilisation cached for the signing run; licence draw once per row | 0.5-0.7 s |
+| pricing2 | `a5f6b8e` | per-pass cell titles table; withdrawal and purchase skips when nothing is free; reach cells found once; parallel price steps (agency cells and currency-pair passes stay serial) | 0.6-1.1 s |
+| quotes2 | `5a246b4` | stock from the shared lines cache; outside carrier room and employed-row memos; hiring row plan memo; unit values kept across sales; hiring batch 4096 -> 16384 | about 1-2 s |
+
+Review: Antigravity CLI and a ponytail review found no result-changing bug and no testing-only code that writes state. Fixes merged after it: `ff8a700` (testing asserts on the two closing-debt skips with shared predicates; no group-row scan for entrants; `carriage/quote.rs` 994 -> 827 lines via `quote/prospect.rs`; precondition assert in merchant bids), `0b79e2c` (one `OwnerCells` title index used by both bankruptcy passes; `BankruptTitles` rename; test-only `go_bankrupt` removed), `7f4a11b` (worker-count tests: `production/job/survey_tests.rs`, `pricing/reprice/step_survey_tests.rs`, `hiring/scans_tests.rs`, all comparing parallel and serial at 1/2/4 workers with lowered thresholds; testing-only pricing shadow no longer bumps probe counters).
+
+**What the cloud session should do**
+1. Section 4 in full on the branch tip, as in section 10, including `cargo test` with the three new test files. A new test that fails only on its "the parallel path was really taken" assertion means the test world is too small: adjust the world or turn, do not weaken the equality checks.
+2. Assumptions the shadow run must confirm: production marks every lot write and re-reads lines that read a marked cell (`production/job/survey.rs`, `purchase.rs`, `output.rs`); within a bankruptcy pass the shelf only gains lots at the end of cells (`OwnerCells::has_title`); the shipper reaches outside quotes only through its currency and signing never changes group utilisation (`contract_system/carriage_plan/outside_costs.rs`); pricing refreshes a cell's titles on every withdrawal, purchase and spoilage (`economy/pricing/titles.rs`); the quotes2 memos are cleared after each sale (`remote_sale/scratch.rs`).
+3. If a lane breaks identity, revert only its merge commit and report which.
+4. If all pass: measure 52 played weeks (default and 1 worker), add the summary columns and a plan section (KO/EN), push. Check the new counters `production_job.lines_reread_after_a_change`, `contracts.outside_quotes.reused`, `opening_scans.parallel`, `queue_facility_hires.row_plans_reused` and the `try_start_trip/*` timers to pick round 3.

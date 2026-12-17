@@ -21,7 +21,7 @@ mod lots;
 mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
-pub(crate) use lots::{lot_owner_currency, KeptOwnerCurrencies};
+pub(crate) use lots::{lot_owner_currency, KeptOwnerCurrencies, OwnerCells};
 pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,

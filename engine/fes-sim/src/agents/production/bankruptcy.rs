@@ -9,6 +9,8 @@ use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
+use crate::economy::markets::OwnerCells;
+use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::probe::Counter;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
@@ -61,11 +63,12 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
 }
 
 /// `go_bankrupt` of every row in `rows`, in order. The first time a row has no other claim and
-/// more rows follow, one walk of the shelves tells which of the remaining rows own market lots,
-/// instead of one walk each. Nothing `go_bankrupt` does moves a market lot, so the walk holds for
-/// the rest of the list; testing builds check each answer against a fresh walk.
+/// more rows follow, one owner walk of the shelves indexes the facilities' cells, so each later row
+/// reads only its own cells instead of the whole shelf. Nothing `go_bankrupt` does moves a market
+/// lot in place, so the index holds for the rest of the list; testing builds check each answer
+/// against a fresh walk.
 pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
-    let mut titled: Option<Vec<bool>> = None;
+    let mut titled: Option<OwnerCells> = None;
     for (at, &f) in rows.iter().enumerate() {
         if has_other_claims(&ctx.world, f as i32) {
             continue;
@@ -73,11 +76,14 @@ pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
         let owns_lots = if at + 1 == rows.len() && titled.is_none() {
             has_title(&ctx.world, f as i32)
         } else {
-            let titled = titled.get_or_insert_with(|| {
+            let markets = ctx.world.get::<MarketStore>();
+            let index = titled.get_or_insert_with(|| {
                 ctx.world.probe().count(Counter::BankruptTitleScans, 1);
-                titled_rows(&ctx.world, rows)
+                markets.owner_cells(|owner| matches!(owner, Account::Facility(_)))
             });
-            titled[at]
+            let owner = Account::Facility(f as i32);
+            let found = index.has_title(markets, owner).map(|(found, _)| found);
+            found.unwrap_or_else(|| markets.has_title(owner))
         };
         #[cfg(feature = "testing")]
         assert_eq!(
@@ -89,24 +95,6 @@ pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
             take_over(ctx, f);
         }
     }
-}
-
-/// Per row of `rows`, whether the facility owns a market lot.
-fn titled_rows(world: &WorldState, rows: &[usize]) -> Vec<bool> {
-    let markets = world.get::<crate::economy::MarketStore>();
-    let mut wanted = vec![false; rows.iter().max().map_or(0, |&f| f + 1)];
-    for &f in rows {
-        wanted[f] = true;
-    }
-    let mut titled = vec![false; wanted.len()];
-    for (_, lot) in markets.titled_lots_in(0..markets.cell_count()) {
-        if let Account::Facility(id) = lot.owner {
-            if wanted.get(id as usize) == Some(&true) {
-                titled[id as usize] = true;
-            }
-        }
-    }
-    rows.iter().map(|&f| titled[f]).collect()
 }
 
 /// `go_bankrupt` once the facility is known to have no outstanding claim.

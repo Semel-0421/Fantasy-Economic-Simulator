@@ -18,7 +18,7 @@ use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::DetRandom;
 use std::sync::Arc;
-use titles::PassTitles;
+use titles::BankruptTitles;
 
 mod titles;
 
@@ -35,21 +35,15 @@ pub struct MerchantBankrupt {
     pub turn: i32,
 }
 
-/// One row on its own (tests); a pass over many rows goes through `go_bankrupt_all`.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
-    go_bankrupt_in(ctx, a, &mut PassTitles::default());
-}
-
 /// The rows in order, sharing one walk of the shelf's merchant titles.
-pub(super) fn go_bankrupt_all(ctx: &mut SimContext, rows: impl IntoIterator<Item = usize>) {
-    let mut titles = PassTitles::default();
+pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: impl IntoIterator<Item = usize>) {
+    let mut titles = BankruptTitles::default();
     for a in rows {
         go_bankrupt_in(ctx, a, &mut titles);
     }
 }
 
-fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut PassTitles) {
+fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
     count(ctx, Counter::BankruptRows);
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;

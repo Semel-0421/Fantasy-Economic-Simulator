@@ -603,7 +603,7 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
     let fill = markets.consign_room(cell) - 2;
     assert!(markets.consign_owned(cell, other, fill));
     ctx.world.journal.clear();
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 2);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, owner), 2);
     let freight = (source, node, good);
@@ -618,7 +618,7 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
             .withdraw_owned(cell, other, 2),
         2
     );
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, owner), 4);
     let total_cost: i64 = ctx
@@ -630,7 +630,7 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
         .sum();
     assert_eq!(total_cost, 25);
 
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], -1);
     assert_eq!(
         ctx.world.merchant_freight.quarter(1, 1).unwrap().delivered[&freight],
@@ -698,7 +698,7 @@ fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
     cargo.basis.mark_dispatched((holder, good), 2);
     ctx.world.journal.clear();
 
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
 
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], -92);
     assert_eq!(ctx.world.get::<GroupTable>().cash[dealer], 0);
@@ -760,11 +760,11 @@ fn named_owner_alone_funds_a_replacement() {
         .cash
         .clone();
     ctx.world.journal.clear();
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], -1);
     assert!(ctx.world.journal.records().is_empty());
     ctx.world.get_mut::<GroupTable>().cash[group] += 1;
-    super::go_bankrupt(ctx, a);
+    super::go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], start);
     assert_eq!(ctx.world.get::<GroupTable>().cash[group], 0);
     assert_eq!(

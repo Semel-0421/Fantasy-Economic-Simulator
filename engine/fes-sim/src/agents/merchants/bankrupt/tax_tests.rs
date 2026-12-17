@@ -59,9 +59,9 @@ fn a_listed_vehicle_deducts_its_remaining_book_once() {
             depreciated: TaxAmount::from_coins(2),
         },
     );
-    go_bankrupt(ctx, a);
+    go_bankrupt_all(ctx, [a]);
     assert_eq!(ctx.world.get::<AgentTable>().vehicle[a], VEHICLE_PACK);
-    go_bankrupt(ctx, a);
+    go_bankrupt_all(ctx, [a]);
     let ledger = &ctx.world.get::<ContractTable>().company_tax;
     assert!(!ledger.vehicle_books.contains_key(&(a as i32)));
     let disposals: Vec<_> = ledger

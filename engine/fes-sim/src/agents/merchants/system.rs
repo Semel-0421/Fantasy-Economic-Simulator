@@ -2,8 +2,6 @@
 //! the step after it (coins, price cover, tolls, bankruptcies, trip statistics), then
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
-#[cfg(test)]
-use super::bankrupt::go_bankrupt;
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;

@@ -1,10 +1,15 @@
 //! Each rollback path of the quarter opening is forced here. With feature `testing` every
 //! restore also replays the whole-world restore it replaced and compares the two saves.
 use super::*;
+use crate::agents::cargo::{merchant_holder, CargoLot};
+use crate::agents::requests::{NewRequest, Poster, Request};
+use crate::agents::{CargoTable, FacilityTable, InputStore};
+use crate::economy::HouseholdCash;
 use crate::probe::Counter;
 use crate::stats::Accrual;
 use crate::world::RollbackRegion;
 use crate::Simulation;
+use fes_core::QualityGrade;
 use std::collections::BTreeMap;
 
 type Counters = BTreeMap<&'static str, u64>;
@@ -68,14 +73,23 @@ fn nested_rollback_points_restore_the_saved_world() {
         let events = ctx.events.pending_len();
         let outer = OpeningCheckpoint::open(ctx, Counter::CaptureOpenQuarter);
         disturb(ctx, 0);
+        let home = ctx.world.get::<AgentTable>().home[0];
+        let owner = group(ctx, home, 0);
+        stock(ctx, home, 3, 35, InventoryBasis::tax_only(owner, 0));
         let middle = sim.save();
         let ctx = sim.context_mut();
         let inner = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
         disturb(ctx, 1);
         assert_eq!(ctx.world.rollback_undoes("agents.contracts"), typed);
-        let home = ctx.world.get::<AgentTable>().home[0];
-        let owner = group(ctx, home, 0);
-        stock(ctx, home, 3, 35, InventoryBasis::tax_only(owner, 0));
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.for_each_basis(|_, _, basis| *basis = basis.with_tax(owner, 9));
+        *ctx.world.get_mut::<HouseholdCash>().balance_mut(0) += 3;
+        for key in ["economy.markets", "economy.household_cash"] {
+            assert_eq!(ctx.world.rollback_undoes(key), typed);
+        }
+        if !typed {
+            stock(ctx, home, 2, 36, InventoryBasis::tax_only(owner, 0));
+        }
         inner.undo(ctx, Counter::RestoreClosing).unwrap();
         assert!(
             sim.save() == middle,
@@ -348,9 +362,62 @@ fn blocked_company(mode: i32) -> (Simulation, i32, i32) {
     (sim, company, creditor)
 }
 
+/// The sections whose closing settlement is undone by parts.
+const TYPED: [Counter; 6] = [
+    Counter::CopiedAgentsContracts,
+    Counter::CopiedEconomyHouseholdCash,
+    Counter::CopiedEconomyMarkets,
+    Counter::CopiedAgentsCargo,
+    Counter::CopiedAgentsInputStore,
+    Counter::CopiedAgentsRequests,
+];
+
+const TAX_COST: i128 = 7;
+
+/// Gives the company a shelf lot, a cargo lot, an input lot at a facility of its own and a
+/// flight to that facility, each with a tax cost. Returns the facility and the input good.
+fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
+    let owner = Account::Group(company);
+    let basis = InventoryBasis::tax_only(company, TAX_COST);
+    let (_, cell) = stock(ctx, home, 1, 35, basis);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned_with_basis(cell, owner, 2, basis));
+    let good = markets.cell_good[cell];
+    ctx.world.get_mut::<AgentTable>().destination[0] = -1;
+    let lot = CargoLot::in_currency(2, Some(basis), None);
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.add_titled_lot(merchant_holder(0), good, owner, None, lot);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let facility = (0..facilities.count())
+        .find(|&row| facilities.owner[row] == OWNER_NPC)
+        .unwrap();
+    facilities.group[facility] = company;
+    let inputs = ctx.world.get_mut::<InputStore>();
+    inputs.set_cap(facility, good, 9);
+    assert_eq!(inputs.add_with_basis(facility, good, 4, Some(basis)), 0);
+    let board = ctx.world.get_mut::<RequestBoard>();
+    let request = board.push(Request::new(NewRequest {
+        poster: Poster::Facility(facility as i32),
+        node: home,
+        good,
+        min_grade: QualityGrade::Mid,
+        quantity: 2,
+        reward: 60,
+        posted: 26,
+        deadline: 40,
+    }));
+    let sent = board.send_flight_with_basis(request, 1, home, 30, Some(basis));
+    assert_eq!(sent, Some(60));
+    (facility, good)
+}
+
 #[test]
 fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
-    for (mode, attached) in [(1, true), (1, false), (2, true), (2, false)] {
+    let cases = [(1, true), (1, false), (2, true), (2, false)];
+    for ((mode, attached), stocked) in cases
+        .into_iter()
+        .flat_map(|case| [(case, false), (case, true)])
+    {
         let (mut sim, company, receiver) = blocked_company(mode);
         let ctx = sim.context_mut();
         let accruals = ctx
@@ -364,6 +431,11 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
             ctx.world.get_mut::<AgentTable>().group[0] = receiver;
             succession::retain_estate(ctx, company, 0, receiver);
         }
+        let held = stocked.then(|| {
+            let home = ctx.world.get::<GroupTable>().node[company as usize];
+            ctx.world.get_mut::<GroupTable>().cash[receiver as usize] = 100_000;
+            hold_stock(ctx, company, home)
+        });
         let saved = sim.save();
         let (closed, counters) = probed(sim.context_mut(), |ctx| {
             if attached {
@@ -375,10 +447,17 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
         assert!(!closed.unwrap());
         assert!(restores(&counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
         assert!(restores(&counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
-        // Every byte copied of the contracts is a typed undo's: the section was never copied.
+        // Every byte copied of these sections is a typed undo's: none was copied whole.
         let typed = restores(&counters, Counter::CheckpointUndoBytes);
         assert!(typed.is_none_or(|bytes| bytes > 0));
-        assert_eq!(restores(&counters, Counter::CopiedAgentsContracts), typed);
+        let copied = TYPED.map(|section| restores(&counters, section));
+        assert_eq!(copied.into_iter().sum::<Option<u64>>(), typed);
+        assert!(copied[0].is_none_or(|bytes| bytes > 0));
+        // The stock sections hold only the bases the closing replaced.
+        for bytes in copied[2..].iter().flatten() {
+            assert_eq!(*bytes > 0, stocked);
+            assert!(*bytes < 1024);
+        }
         assert!(
             sim.save() == saved,
             "the typed undo restores the saved bytes"
@@ -388,7 +467,7 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
         // The same settlement completes once the reserve can carry the sweep.
         let ctx = sim.context_mut();
         let reserve = &mut ctx.world.get_mut::<BankState>().international_reserve;
-        reserve.fill(1_000);
+        reserve.fill(if stocked { 1_000_000 } else { 1_000 });
         if attached {
             assert!(succession::close_with_member(ctx, company, 0, receiver, true, false).unwrap());
         } else {
@@ -402,6 +481,14 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
         assert!(table.company_tax.accruals().len() < accruals);
         assert!(table.intermediation.debts.is_empty());
         assert!(table.intermediation.spin_off_claims[&company].closed);
+        if let Some((facility, good)) = held {
+            // The closed point keeps the bases its settlement zeroed.
+            let zeroed = Some(InventoryBasis::tax_only(company, TAX_COST).with_tax(company, 0));
+            let inputs = ctx.world.get::<InputStore>();
+            assert_eq!(inputs.lots(facility, good)[0].basis, zeroed);
+            let flights = ctx.world.get::<RequestBoard>().flights();
+            assert_eq!(flights.last().unwrap().basis, zeroed);
+        }
         assert!(reload(&sim).save() == sim.save());
     }
 }
@@ -441,5 +528,18 @@ fn a_settlement_point_catches_a_write_outside_its_typed_undo() {
     let point = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
     let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
     state.annual_merchant_openings.insert(0, 26);
+    point.close(ctx);
+}
+
+#[cfg(feature = "testing")]
+#[test]
+#[should_panic(expected = "economy.markets changed outside its typed undo")]
+fn a_settlement_point_catches_a_shelf_write_that_is_no_basis_edit() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let region = RollbackRegion::Settlement;
+    let point = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
+    ctx.world.get_mut::<MarketStore>().price[0] += 1;
     point.close(ctx);
 }

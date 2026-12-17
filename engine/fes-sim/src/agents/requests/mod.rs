@@ -21,7 +21,7 @@ pub mod town;
 #[cfg(test)]
 mod lookup_tests;
 
-use crate::world::Component;
+use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
@@ -142,6 +142,8 @@ pub struct RequestBoard {
     owed: Vec<Owed>,
     /// Goods the aggregate flows have on the road to requests, in the order they were sent.
     flights: Vec<Flight>,
+    /// The flight bases a closing settlement replaced.
+    basis_log: flights::BasisLog,
 }
 
 impl RequestBoard {
@@ -520,6 +522,10 @@ impl Component for RequestBoard {
             self.read_flights(r, version)?;
         }
         Ok(())
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 

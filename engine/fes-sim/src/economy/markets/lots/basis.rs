@@ -253,19 +253,36 @@ mod tests {
 }
 
 impl super::LotBook {
-    /// Visit every shelf lot's basis with its owner and basis currency.
-    pub(crate) fn for_each_basis(
+    /// Whether a lot of an owner `owns` accepts has a recorded basis.
+    pub(crate) fn holds_basis(&self, owns: impl Fn(crate::stats::Account) -> bool) -> bool {
+        let mut lots = self.cells.values().flat_map(|cell| &cell.entries);
+        lots.any(|lot| lot.basis.is_some() && owns(lot.owner))
+    }
+
+    /// Visit every shelf lot's basis with its cell and position, its owner and basis currency.
+    pub(in crate::economy::markets) fn for_each_basis(
         &mut self,
-        mut visit: impl FnMut(crate::stats::Account, Option<i32>, &mut InventoryBasis),
+        mut visit: impl FnMut((usize, usize), crate::stats::Account, Option<i32>, &mut InventoryBasis),
     ) {
-        let lots = self
-            .cells
-            .values_mut()
-            .flat_map(|cell| cell.entries.iter_mut());
-        for lot in lots {
-            if let Some(basis) = &mut lot.basis {
-                visit(lot.owner, lot.basis_currency, basis);
+        for (&cell, lots) in &mut self.cells {
+            for (position, lot) in lots.entries.iter_mut().enumerate() {
+                if let Some(basis) = &mut lot.basis {
+                    visit((cell, position), lot.owner, lot.basis_currency, basis);
+                }
             }
         }
+    }
+
+    /// The recorded basis of the lot at `position` on `cell`.
+    pub(in crate::economy::markets) fn basis_mut(
+        &mut self,
+        (cell, position): (usize, usize),
+    ) -> &mut InventoryBasis {
+        let lot = &mut self
+            .cells
+            .get_mut(&cell)
+            .expect("a shelf with lots")
+            .entries[position];
+        lot.basis.as_mut().expect("a lot with a basis")
     }
 }

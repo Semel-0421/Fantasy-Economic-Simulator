@@ -94,7 +94,7 @@ pub(crate) fn transfer_row_tax_bases(
             *basis = basis.with_tax(receiving_group, raw);
         }
     };
-    world.get_mut::<MarketStore>().lots.for_each_basis(update);
+    world.get_mut::<MarketStore>().for_each_basis(update);
     world.get_mut::<CargoTable>().for_each_basis(update);
 }
 
@@ -255,28 +255,30 @@ impl Ownership {
     }
 }
 
-/// Visit recorded bases of the group's own lots on shelves, in cargo and at facilities.
+/// Visit recorded bases of the group's own lots on shelves, in cargo and at facilities. A store
+/// that holds none of them is only read.
 fn visit_stock(
     world: &mut WorldState,
     owned: &Ownership,
     unvalued_at_entry: Option<InventoryBasis>,
     mut visit: impl FnMut((Account, Option<i32>), &mut InventoryBasis),
 ) {
-    if world.try_get::<MarketStore>().is_some() {
-        let markets = world.get_mut::<MarketStore>();
-        markets.lots.for_each_basis(|owner, currency, basis| {
-            if owned.owns(owner) {
-                visit((owner, currency), basis);
-            }
-        });
+    let owns = |owner| owned.owns(owner);
+    let unvalued = unvalued_at_entry.is_some();
+    let mut visit_own = |owner, currency, basis: &mut InventoryBasis| {
+        if owned.owns(owner) {
+            visit((owner, currency), basis);
+        }
+    };
+    let markets = world.try_get::<MarketStore>();
+    if markets.is_some_and(|markets| markets.lots.holds_basis(owns)) {
+        world
+            .get_mut::<MarketStore>()
+            .for_each_basis(&mut visit_own);
     }
-    if world.try_get::<CargoTable>().is_some() {
-        let cargo = world.get_mut::<CargoTable>();
-        cargo.for_each_basis(|owner, currency, basis| {
-            if owned.owns(owner) {
-                visit((owner, currency), basis);
-            }
-        });
+    let cargo = world.try_get::<CargoTable>();
+    if cargo.is_some_and(|cargo| cargo.holds_basis(owns)) {
+        world.get_mut::<CargoTable>().for_each_basis(&mut visit_own);
     }
     let mut visit_facility_basis = |facility, basis: &mut Option<InventoryBasis>| {
         *basis = basis.or(unvalued_at_entry);
@@ -284,7 +286,9 @@ fn visit_stock(
             visit((Account::Facility(facility), None), basis);
         }
     };
-    if world.try_get::<InputStore>().is_some() {
+    let mut held = owned.facilities.iter();
+    let inputs = world.try_get::<InputStore>();
+    if inputs.is_some_and(|inputs| held.any(|&id| inputs.holds_basis(id as usize, unvalued))) {
         let inputs = world.get_mut::<InputStore>();
         for &facility in &owned.facilities {
             inputs.for_each_basis(facility as usize, |basis| {
@@ -292,7 +296,11 @@ fn visit_stock(
             });
         }
     }
-    if world.try_get::<RequestBoard>().is_some() {
+    let flown = |(facility, basis): (i32, Option<InventoryBasis>)| {
+        owned.facilities.contains(&facility) && (unvalued || basis.is_some())
+    };
+    let board = world.try_get::<RequestBoard>();
+    if board.is_some_and(|board| board.facility_flight_bases().any(flown)) {
         let board = world.get_mut::<RequestBoard>();
         board.for_each_facility_flight_basis(|facility, basis| {
             if owned.facilities.contains(&facility) {

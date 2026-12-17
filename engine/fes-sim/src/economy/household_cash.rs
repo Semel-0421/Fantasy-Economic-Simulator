@@ -2,7 +2,7 @@
 //! The settlement and budget maths serve `economy.pricing`.
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::clock::WEEKS_PER_YEAR;
-use crate::world::Component;
+use crate::world::{Component, EditLog, EditUndo, PartialUndo, RollbackRegion, SettlementEdits};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
@@ -66,6 +66,8 @@ pub struct HouseholdCash {
     /// this week's harvest, used only to bound the origin of later consignments.
     pub(crate) before_harvest: Vec<i32>,
     pub(crate) spoilage: Vec<crate::stats::losses::MarketSpoilage>,
+    /// The balances a closing settlement replaced, by node.
+    cash_log: EditLog<usize, i64>,
 }
 
 impl HouseholdCash {
@@ -89,6 +91,7 @@ impl HouseholdCash {
             consumption_sales: Vec::new(),
             before_harvest: Vec::new(),
             spoilage: Vec::new(),
+            cash_log: EditLog::default(),
         }
     }
 
@@ -97,6 +100,29 @@ impl HouseholdCash {
         self.cash[market] -= spent;
         self.spent[market] += spent;
         self.reach_out[market] += reach;
+    }
+
+    /// A node's coins for a payment, the one write a closing settlement makes here.
+    pub(crate) fn balance_mut(&mut self, node: usize) -> &mut i64 {
+        self.cash_log.keep(node, self.cash[node]);
+        &mut self.cash[node]
+    }
+}
+
+impl SettlementEdits for HouseholdCash {
+    type Place = usize;
+    type Value = i64;
+
+    fn edit_log(&self) -> &EditLog<usize, i64> {
+        &self.cash_log
+    }
+
+    fn edit_log_mut(&mut self) -> &mut EditLog<usize, i64> {
+        &mut self.cash_log
+    }
+
+    fn edited_mut(&mut self, node: usize) -> &mut i64 {
+        &mut self.cash[node]
     }
 }
 
@@ -153,6 +179,10 @@ impl Component for HouseholdCash {
             self.pending_necessity.fill(0);
         }
         Ok(())
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 

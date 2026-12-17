@@ -53,12 +53,9 @@ impl PendingTitles {
             Account::Facility(f) => Some(f),
             _ => None,
         };
-        let lots = world.get::<MarketStore>().titled_lots();
-        titles.read(
-            world,
-            TitleSource::Lot,
-            lots.map(|(_, lot)| facility(lot.owner)),
-        );
+        // Only the owner of each lot matters: no `LotFill` or custody record is read.
+        let owners = world.get::<MarketStore>().lot_owners();
+        titles.read(world, TitleSource::Lot, owners.map(facility));
         let bills = world.get::<BillRoom>().secured.iter();
         titles.read(
             world,

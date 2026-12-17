@@ -5,6 +5,7 @@ use super::decay::decay_loss;
 use super::foreign::SupplyDraft;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
 
@@ -107,6 +108,9 @@ pub fn step(
     cell.demand = 0;
 }
 
+/// One served cell in this many is timed (`pricing/serve_own/cell_sampled/*`).
+const CELL_SAMPLE_EVERY: u64 = 16;
+
 /// Reserve only whole units covered by the buyer's remaining coins. The pricing pass holds
 /// exclusive access to both books until settlement.
 fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i64) -> i64 {
@@ -140,8 +144,13 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         if units == 0 {
             continue;
         }
+        let probe = b.fx.world.probe();
+        probe.count_with(Counter::PricingFillShelfLots, || {
+            b.markets.titled_lot_count(cell) as u64
+        });
         let lot = b.markets.clip_fill(cell, lot, units as i32);
         assert!(b.markets.consume_owned(cell, &[lot]));
+        b.fx.shelf_changed(cell);
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
             agency: lot.agency,
@@ -228,9 +237,16 @@ impl Reprice {
         let mut tally = Tally::default();
         for c in start..end {
             b.markets.cleared_demand[c] = 0;
+            let probe = b.fx.world.probe();
+            let timed = probe.sample(Counter::PricingServedCells, CELL_SAMPLE_EVERY);
+            let mark = timed.then(|| probe.timer());
             if inline {
                 let value_mul = s.value_mul(market, c, b.markets);
                 s.consume_cell(market, c, value_mul, b, &mut tally);
+            }
+            if let Some(mark) = mark {
+                let probe = b.fx.world.probe();
+                probe.stop("pricing/serve_own/cell_sampled/consume", mark);
             }
             let pending = std::mem::take(&mut b.cash.pending_units[c]);
             let necessities = i64::from(std::mem::take(&mut b.cash.pending_necessity[c]));
@@ -238,7 +254,12 @@ impl Reprice {
                 continue;
             }
             b.markets.demand[c] = b.markets.demand[c].saturating_sub(pending).max(0);
+            let mark = timed.then(|| b.fx.world.probe().timer());
             let own = buy(b, market, market, c, i64::from(pending));
+            if let Some(mark) = mark {
+                let probe = b.fx.world.probe();
+                probe.stop("pricing/serve_own/cell_sampled/buy", mark);
+            }
             let own_met = own.min(necessities);
             tally.met += own_met;
             let units = i64::from(pending) - own;
@@ -307,6 +328,7 @@ impl Reprice {
         supply: &mut SupplyDraft,
     ) {
         let value_mul = s.value_mul(market, c, b.markets);
+        b.fx.world.probe().count(Counter::PricingStepCells, 1);
         let m = &mut *b.markets;
         let sold = i64::from(std::mem::take(&mut m.sold_owned[c]));
         let available = if b.fx.has_foreign() || m.has_agency_stock(c) {
@@ -353,7 +375,11 @@ impl Reprice {
         if loss <= 0 {
             return;
         }
+        let probe = b.fx.world.probe();
+        probe.count(Counter::PricingSpoilCells, 1);
+        probe.count_with(Counter::PricingSpoilLots, || m.titled_lot_count(c) as u64);
         let (_, lots) = m.spoil_with_owners(c, loss);
+        b.fx.shelf_changed(c);
         let held = m.owned_by(
             c,
             crate::stats::Account::Households(b.fx.world.household_account_node(market as i32)),

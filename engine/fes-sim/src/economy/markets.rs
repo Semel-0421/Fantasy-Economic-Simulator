@@ -19,7 +19,7 @@ mod commissions;
 mod lots;
 mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
-pub(crate) use lots::cursor::ShelfWalk;
+pub(crate) use lots::cursor::{ShelfOffer, ShelfWalk};
 pub(crate) use lots::lot_owner_currency;
 pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 

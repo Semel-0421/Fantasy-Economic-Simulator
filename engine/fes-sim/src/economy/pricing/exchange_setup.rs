@@ -1,11 +1,12 @@
 //! The read-only surveys a pricing pass makes before it changes anything: the conversion each
-//! currency pair may need (`MarketExchange::new`) and the home-currency offer of every cell. Both
+//! currency pair may need (`MarketExchange::new`), and the titled stock (`PassTitles`) and
+//! home-currency offer of every cell, read for the cells with any title only. Both
 //! read the shelves, the owners' currencies and the contracts only, so ranges of cells are read on
 //! several threads (`ForkJoin::map`) and the results are used in cell order on the calling
 //! thread, as the single-threaded loop would.
 use super::foreign::exchange_rate;
 use crate::agents::intermediation::agency;
-use crate::economy::markets::{KeptOwnerCurrencies, ShelfOffer};
+use crate::economy::markets::{CellTitles, KeptOwnerCurrencies, ShelfOffer};
 use crate::economy::settlement::exchange::{CurrencyPair, ExchangeBudget};
 use crate::economy::MarketStore;
 use crate::probe::Counter;
@@ -144,35 +145,95 @@ fn serial_pair_needs(
     pairs
 }
 
-/// `MarketStore::shelf_offer` of every cell without agency stock, with home-currency sellers
-/// eligible, as `(cell, offer)` in cell order. The pass keeps each until it changes the shelf.
-pub(super) fn home_offers(services: &Services, r: Readers<'_>) -> Vec<(usize, ShelfOffer)> {
+/// One titled cell as the shelf survey read it: its titles, and its home-currency offer when
+/// offers were asked for and it holds no agency stock.
+pub(super) type SurveyedCell = (usize, CellTitles, Option<ShelfOffer>);
+
+/// `CellTitles` of every cell with any title, and, with `offers`, `MarketStore::shelf_offer` of
+/// each without agency stock, with home-currency sellers eligible; in cell order. A cell left out
+/// holds nothing: its titles are the default and its offer is empty (`titled_cells_in`). The
+/// pass keeps both until it changes the cell's shelf.
+pub(super) fn shelf_survey(services: &Services, r: Readers<'_>, offers: bool) -> Vec<SurveyedCell> {
     let probe = r.world.probe();
     let count = r.markets.market_count();
     let mark = probe.timer();
-    let offers = services
+    let cells = services
         .fork_join
         .flat_map_ranges(probe, 0..count, OFFER_MARKETS, |markets| {
-            let mut out = Vec::new();
-            for market in markets {
-                let start = r.markets.market_cell_start[market] as usize;
-                let end = start + r.markets.market_cell_count[market] as usize;
-                let home = r.nodes.continent[market];
-                for cell in start..end {
-                    #[cfg(feature = "testing")]
-                    assert_eq!(r.markets.market_for_cell(cell), market as i32);
-                    if r.markets.has_agency_stock(cell) {
-                        continue;
-                    }
-                    let local = |owner| r.owners.of(r.world, r.nodes, owner) == Some(home);
-                    out.push((cell, r.markets.shelf_offer(cell, local)));
-                }
-            }
-            r.world
-                .probe()
-                .count(Counter::PricingOfferPrefilled, out.len() as u64);
-            out
+            survey_markets(r, markets, offers)
         });
     probe.stop("pricing/exchange_setup/offers_wall", mark);
-    offers
+    #[cfg(feature = "testing")]
+    serial_shelf_survey(r, offers, &cells);
+    cells
+}
+
+fn survey_markets(r: Readers<'_>, markets: Range<usize>, offers: bool) -> Vec<SurveyedCell> {
+    let mut out = Vec::new();
+    let Some(last) = markets
+        .end
+        .checked_sub(1)
+        .filter(|&last| last >= markets.start)
+    else {
+        return out;
+    };
+    let from = r.markets.market_cell_start[markets.start] as usize;
+    let to =
+        r.markets.market_cell_start[last] as usize + r.markets.market_cell_count[last] as usize;
+    let titled = r.markets.titled_cells_in(from..to);
+    let mut next = titled.iter().copied().peekable();
+    for market in markets {
+        let start = r.markets.market_cell_start[market] as usize;
+        let end = start + r.markets.market_cell_count[market] as usize;
+        let home = r.nodes.continent[market];
+        let owner = super::titles::cell_owner(r.world, market);
+        while let Some(cell) = next.next_if(|&cell| cell < end) {
+            debug_assert!(cell >= start);
+            let titles = r.markets.cell_titles(cell, owner);
+            let offer = (offers && !titles.agency).then(|| {
+                let local = |owner| r.owners.of(r.world, r.nodes, owner) == Some(home);
+                r.markets.shelf_offer(cell, local)
+            });
+            out.push((cell, titles, offer));
+        }
+    }
+    let probe = r.world.probe();
+    probe.count(Counter::PricingTitledCells, out.len() as u64);
+    out
+}
+
+/// Shadow check: every cell, titled or not, read one at a time as before the survey.
+#[cfg(feature = "testing")]
+fn serial_shelf_survey(r: Readers<'_>, offers: bool, surveyed: &[SurveyedCell]) {
+    let mut next = surveyed.iter().peekable();
+    for market in 0..r.markets.market_count() {
+        let start = r.markets.market_cell_start[market] as usize;
+        let end = start + r.markets.market_cell_count[market] as usize;
+        let home = r.nodes.continent[market];
+        let owner = super::titles::cell_owner(r.world, market);
+        for cell in start..end {
+            assert_eq!(r.markets.market_for_cell(cell), market as i32);
+            let titles = r.markets.cell_titles(cell, owner);
+            let offer = (offers && !r.markets.has_agency_stock(cell)).then(|| {
+                let local = |owner| r.owners.of(r.world, r.nodes, owner) == Some(home);
+                r.markets.shelf_offer(cell, local)
+            });
+            let kept = match next.next_if(|kept| kept.0 == cell) {
+                Some(kept) => (kept.1, kept.2.clone()),
+                None => (
+                    CellTitles::default(),
+                    offers.then(ShelfOffer::default).filter(|_| !titles.agency),
+                ),
+            };
+            assert_eq!(
+                kept,
+                (titles, offer),
+                "surveyed shelf of cell {cell} differs"
+            );
+        }
+    }
+    assert!(
+        next.next().is_none(),
+        "a surveyed cell lies outside every market"
+    );
 }

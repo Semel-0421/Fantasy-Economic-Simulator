@@ -345,6 +345,85 @@ impl MarketStore {
     }
 }
 
+/// One cell's titled stock as a pricing pass reads it for every cell it serves and steps
+/// (`economy::pricing`): read once, then again only for a cell the pass changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CellTitles {
+    /// `MarketStore::owned_units`.
+    pub owned: i32,
+    /// `MarketStore::shelf_units`.
+    pub physical: i32,
+    /// `MarketStore::has_agency_stock`.
+    pub agency: bool,
+    /// The free units (held units off, at least zero a lot) of the asked owner's lots without
+    /// agency: zero exactly when `withdraw_owned` of that owner takes nothing.
+    pub own: i64,
+    /// The free units of every lot without agency in a local sale: zero exactly when no buyer's
+    /// `walk_owned_where` finds a fill.
+    pub free: i64,
+}
+
+impl MarketStore {
+    /// The cells in `cells` with lots, agency custody, reservations or pledges, ascending. Every
+    /// other cell has no units of any kind (`CellTitles::default`, an empty `shelf_offer`).
+    pub(crate) fn titled_cells_in(&self, cells: std::ops::Range<usize>) -> Vec<usize> {
+        let book = &self.lots;
+        let reserved = (cells.start, 0)..(cells.end, 0);
+        let mut out: Vec<usize> = book
+            .cells
+            .range(cells.clone())
+            .map(|(&cell, _)| cell)
+            .chain(book.custody.range(cells.clone()).map(|(&cell, _)| cell))
+            .chain(book.pledges_by_cell.range(cells).map(|(&cell, _)| cell))
+            .chain(
+                book.reservations
+                    .range(reserved)
+                    .map(|(&(cell, _), _)| cell),
+            )
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// `CellTitles` of `cell`, with `owner` the account whose own lots `own` counts.
+    pub(crate) fn cell_titles(&self, cell: usize, owner: Account) -> CellTitles {
+        let book = &self.lots;
+        let mut titles = CellTitles {
+            owned: self.owned_units(cell),
+            physical: book.physical_units(cell),
+            agency: self.has_agency_stock(cell),
+            own: 0,
+            free: 0,
+        };
+        let Some(lots) = book.cells.get(&cell) else {
+            return titles;
+        };
+        let custody = book.custody.get(&cell);
+        let holds = book.has_holds(cell);
+        for lot in &lots.entries {
+            if lot.sequence >= book.next_sequence
+                || custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
+            {
+                continue;
+            }
+            let held = if holds {
+                book.held_units(cell, lot.sequence)
+            } else {
+                0
+            };
+            let free = i64::from(lot.units - held).max(0);
+            if lot.owner == owner {
+                titles.own += free;
+            }
+            if book.local_sale(cell, lot.owner) {
+                titles.free += free;
+            }
+        }
+        titles
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

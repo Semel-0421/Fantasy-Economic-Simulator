@@ -37,6 +37,12 @@ pub struct Scratch<'a> {
     /// `reach_market[reach_start[n]..reach_start[n + 1]]` (economy-flow 13.1).
     pub reach_start: Vec<u32>,
     pub reach_market: Vec<i32>,
+    /// Per cell surveyed (`survey_wishes`): `(start, len)` of its good's cells in the markets of
+    /// `ancestors`, in `reach_cells`; `None` where it was not.
+    pub reach_span: Vec<Option<(u32, u32)>>,
+    /// `(market, cell)` of a surveyed cell's good in each market above it that has the good, in
+    /// the order of `ancestors`.
+    pub reach_cells: Vec<(u32, u32)>,
     /// Per cell: its households' weekly wish, worked out before the pass changes anything
     /// (`survey_wishes`); empty or `None` where it was not.
     pub wishes: Vec<Option<super::demand::WeeklyWish>>,
@@ -51,6 +57,21 @@ pub struct Books<'a> {
     pub necessity_met: &'a mut [i64],
     /// `prepare`d with `Scratch::demand` before the first cell.
     pub curve: &'a mut CurveMemo,
+}
+
+/// The cells of a cell's good in the markets above its own (`Scratch::reach_cells`).
+pub(super) enum ReachCells<'s> {
+    Kept(&'s [(u32, u32)]),
+    Found(Vec<(u32, u32)>),
+}
+
+impl ReachCells<'_> {
+    pub(super) fn as_slice(&self) -> &[(u32, u32)] {
+        match self {
+            Self::Kept(kept) => kept,
+            Self::Found(found) => found,
+        }
+    }
 }
 
 /// One cell's consumption, as the market tallies it.
@@ -71,7 +92,7 @@ impl Scratch<'_> {
     ) -> i64 {
         let probe = fx.world.probe();
         probe.count(Counter::PricingOfferCalls, 1);
-        if m.has_agency_stock(cell) {
+        if fx.titles(m, cell).agency {
             return fx
                 .shelf(m, cell, buyer)
                 .filter(|lot| {
@@ -112,14 +133,50 @@ impl Scratch<'_> {
         }
     }
 
-    /// What the markets above `market` could deliver of `want` units of `good` now, nearest
-    /// first, each as far as it holds: `(units, value at those markets' prices)`.
+    /// The good's cells in the markets of `ancestors(market)` that have it, as `(market, cell)`
+    /// in that order, searched one market at a time.
+    pub(super) fn find_reach(&self, m: &MarketStore, market: usize, good: i32) -> Vec<(u32, u32)> {
+        self.ancestors(market)
+            .iter()
+            .filter_map(|&a| {
+                m.try_find_cell(a as usize, good)
+                    .map(|cell| (a as u32, cell as u32))
+            })
+            .collect()
+    }
+
+    /// `find_reach` of `cell`'s good, kept by the wish survey where it ran.
+    pub(super) fn reach_cells(
+        &self,
+        m: &MarketStore,
+        market: usize,
+        cell: usize,
+    ) -> ReachCells<'_> {
+        let good = m.cell_good[cell];
+        match self.reach_span.get(cell).copied().flatten() {
+            Some((from, len)) => {
+                let kept = &self.reach_cells[from as usize..(from + len) as usize];
+                #[cfg(feature = "testing")]
+                assert_eq!(
+                    kept,
+                    self.find_reach(m, market, good).as_slice(),
+                    "surveyed reach cells differ from the search"
+                );
+                ReachCells::Kept(kept)
+            }
+            None => ReachCells::Found(self.find_reach(m, market, good)),
+        }
+    }
+
+    /// What the markets above `market` could deliver of `want` units of the good of `own` (the
+    /// market's cell) now, nearest first, each as far as it holds: `(units, value at those
+    /// markets' prices)`.
     fn reach_offer(
         &self,
         fx: &MarketExchange<'_>,
         m: &MarketStore,
         market: usize,
-        good: i32,
+        own: usize,
         want: i64,
         supply: Option<SupplyDraft>,
     ) -> (i64, i64) {
@@ -128,13 +185,11 @@ impl Scratch<'_> {
         let buyer =
             crate::stats::Account::Households(fx.world.household_account_node(market as i32));
         let mut supply = supply.or_else(|| fx.has_foreign().then(SupplyDraft::default));
-        for &a in self.ancestors(market) {
+        for &(_, cell) in self.reach_cells(m, market, own).as_slice() {
             if units == want {
                 break;
             }
-            let Some(cell) = m.try_find_cell(a as usize, good) else {
-                continue;
-            };
+            let cell = cell as usize;
             let take = if let Some(supply) = &mut supply {
                 fx.quote_stock(
                     m,
@@ -211,7 +266,9 @@ impl Scratch<'_> {
         cash.home_grown[c] -= home as i32;
         let household = b.fx.world.household_account_node(market as i32);
         let buyer = crate::stats::Account::Households(household);
-        let withdrawn = if m.owned_units(c) > 0 {
+        let titles = b.fx.titles(m, c);
+        // Without own free lots the withdrawal takes nothing and changes nothing.
+        let withdrawn = if titles.owned > 0 && titles.own > 0 {
             let probe = b.fx.world.probe();
             probe.count_with(Counter::PricingWithdrawLots, || {
                 m.titled_lot_count(c) as u64
@@ -222,11 +279,20 @@ impl Scratch<'_> {
                 MarketStore::clamp_to_non_negative_int(wish.units - home),
             ))
         } else {
+            if titles.owned > 0 {
+                let probe = b.fx.world.probe();
+                probe.count(Counter::PricingWithdrawSkipped, 1);
+            }
+            #[cfg(feature = "testing")]
+            assert!(
+                titles.owned <= 0 || m.owned_by(c, buyer) <= 0,
+                "a skipped withdrawal would have taken units"
+            );
             0
         };
         if withdrawn > 0 {
             // Only the buyer's own lots left the shelf.
-            b.fx.own_withdrawn(c, household);
+            b.fx.own_withdrawn(m, c, household);
         }
         let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
@@ -245,34 +311,20 @@ impl Scratch<'_> {
         // What the own cell cannot deliver, the markets above it may (economy-flow 13.1).
         if own_all < to_buy + luxuries {
             tally.desired += self
-                .reach_offer(
-                    &b.fx,
-                    m,
-                    market,
-                    good as i32,
-                    to_buy + luxuries - own_all,
-                    None,
-                )
+                .reach_offer(&b.fx, m, market, c, to_buy + luxuries - own_all, None)
                 .1;
         }
         if own_necessity < to_buy {
             // The allowance quotes one basket of this good over own and ancestor shelves.
             tally.desired_necessity += self
-                .reach_offer(
-                    &b.fx,
-                    m,
-                    market,
-                    good as i32,
-                    to_buy - own_necessity,
-                    own_supply,
-                )
+                .reach_offer(&b.fx, m, market, c, to_buy - own_necessity, own_supply)
                 .1;
         }
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
         if available + home + withdrawn > 0
-            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, good as i32, 1, None).0 > 0)
+            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, c, 1, None).0 > 0)
         {
             cash.last_offered[c] = self.turn;
         }

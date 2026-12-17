@@ -2,6 +2,8 @@
 //! threads before the pass changes anything. A wish reads the cell's price, its good and the
 //! node's weights only; no price moves before every market has consumed and been served
 //! (`Reprice::run` steps prices last), so the surveyed wish is the one the cell would work out.
+//! The same survey finds each cell's good in the markets above it (`Scratch::reach_cells`): the
+//! market layout never changes in a pass.
 use super::consumption::Scratch;
 use super::demand::{CurveMemo, WeeklyWish};
 use crate::economy::MarketStore;
@@ -11,6 +13,14 @@ use std::ops::Range;
 
 /// Markets one survey piece reads.
 const MARKETS: usize = 64;
+
+/// One survey piece: per surveyed cell its wish and how many reach cells it has, and the reach
+/// cells of all of them in cell order.
+#[derive(Default)]
+struct Part {
+    cells: Vec<(usize, WeeklyWish, u32)>,
+    reach: Vec<(u32, u32)>,
+}
 
 impl Scratch<'_> {
     /// Fills `wishes` for every cell of the markets whose level bit is set in `level_mask`.
@@ -38,17 +48,28 @@ impl Scratch<'_> {
             MARKETS,
             &mut curves[..workers],
             |curve, range| {
-                let wishes = this.survey_markets(markets, curve, range, level_mask);
-                probe.count(Counter::PricingWishSurveyed, wishes.len() as u64);
-                wishes
+                let part = this.survey_markets(markets, curve, range, level_mask);
+                probe.count(Counter::PricingWishSurveyed, part.cells.len() as u64);
+                probe.count(Counter::PricingReachCellsKept, part.reach.len() as u64);
+                part
             },
         );
         probe.stop("pricing/wish_survey_wall", mark);
         let mut wishes = vec![None; markets.cell_count()];
-        for (cell, wish) in parts.into_iter().flatten() {
-            wishes[cell] = Some(wish);
+        let mut reach_span = vec![None; markets.cell_count()];
+        let mut reach_cells = Vec::with_capacity(parts.iter().map(|p| p.reach.len()).sum());
+        for part in parts {
+            let mut from = reach_cells.len() as u32;
+            for (cell, wish, len) in part.cells {
+                wishes[cell] = Some(wish);
+                reach_span[cell] = Some((from, len));
+                from += len;
+            }
+            reach_cells.extend(part.reach);
         }
         self.wishes = wishes;
+        self.reach_span = reach_span;
+        self.reach_cells = reach_cells;
     }
 
     fn survey_markets(
@@ -57,21 +78,46 @@ impl Scratch<'_> {
         curve: &mut CurveMemo,
         range: Range<usize>,
         level_mask: i32,
-    ) -> Vec<(usize, WeeklyWish)> {
-        let mut out = Vec::new();
+    ) -> Part {
+        let mut out = Part::default();
+        let mut at = Vec::new();
         for market in range {
             if level_mask & (1 << i32::from(self.level[market])) == 0 {
                 continue;
             }
             let start = markets.market_cell_start[market] as usize;
             let end = start + markets.market_cell_count[market] as usize;
+            let ancestors = self.ancestors(market);
+            at.clear();
+            at.extend(
+                ancestors
+                    .iter()
+                    .map(|&a| markets.market_cell_start[a as usize] as usize),
+            );
             for c in start..end {
                 let value_mul = self.value_mul(market, c, markets);
                 let good = markets.cell_good[c] as usize;
                 let wish = self.wish(market, good, markets.price[c], value_mul, markets, curve);
-                out.push((c, wish));
+                let before = out.reach.len();
+                for (&a, at) in ancestors.iter().zip(at.iter_mut()) {
+                    if let Some(cell) = next_cell(markets, a as usize, at, good as i32) {
+                        out.reach.push((a as u32, cell as u32));
+                    }
+                }
+                out.cells.push((c, wish, (out.reach.len() - before) as u32));
             }
         }
         out
     }
+}
+
+/// `MarketStore::try_find_cell(market, good)` for goods asked in ascending order: `at` walks
+/// the market's sorted cells forward from where the last search left it.
+fn next_cell(markets: &MarketStore, market: usize, at: &mut usize, good: i32) -> Option<usize> {
+    let end =
+        markets.market_cell_start[market] as usize + markets.market_cell_count[market] as usize;
+    while *at < end && markets.cell_good[*at] < good {
+        *at += 1;
+    }
+    (*at < end && markets.cell_good[*at] == good).then_some(*at)
 }

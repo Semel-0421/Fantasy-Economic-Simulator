@@ -48,7 +48,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 9. Branch `rust-port` unless told otherwise. Stage by path; never `git add -A`.
 10. Never stage `Packages/`, `ProjectSettings/` (Unity updates), `.serena/`, build output (`engine/target`, `web/dist`, `node_modules`), files over 5 MB, secrets or `.env`.
 11. Every commit message ends with the agent's co-author trailer: `Co-Authored-By: <model name> <noreply@<vendor domain>>` (Claude: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
-12. Before each commit batch, Copilot's fast check passes. Before each push, Copilot's full gate passes **and** the user says yes. No force-push, no history rewrite.
+12. Copilot must pass the applicable checks in section 4 before each commit batch and each push. Asset-only changes use the asset checks at both stages. Every push also requires the user's approval. No force-push or history rewrite.
 
 **Correctness**
 13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the 30-year run to `--until 520`). Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why.
@@ -60,6 +60,16 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
 
 ## 4. Copilot checks
+
+**Asset-only commits and pushes (standing rule).** Before a commit, inspect the staged diff. Before a push, inspect every outgoing commit relative to the remote tip or the verified branch point for a new branch. Include deletions and both sides of renames. Ignore unrelated unstaged work. If any commit in the range contains other changes or the scope cannot be verified, use the normal checks below.
+
+- Eligible changes include images, audio, models, animations, fonts and their own metadata, crop maps, production records, review notes and standalone previews. An isolated NPC gallery with its HTML, JS and CSV qualifies. Verify how each file is used. Game or shared tool code, gameplay data, runtime integration, settings, dependencies and CI changes use the normal checks even inside an asset folder.
+- Run only the asset checks. Check scope, prohibited files, actual file sizes, commit trailers and Git LFS pointers and objects where applicable. Verify that the affected assets open, meet their format and content requirements and have valid references. Check affected crops, counts and preview behavior when relevant. Check for broken references after moves or removals. Reuse results for unchanged files and dependencies.
+- Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the operation. Mark the full gate as inapplicable under this rule. Skip Rust, WASM, web suites and builds, golden replay and benchmarks without a separate waiver. Push approval and release CI remain unchanged.
+
+**GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, skip the engine and web jobs, including Pages publication. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
+
+**Normal checks for other changes**
 
 **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.
 

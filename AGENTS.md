@@ -7,14 +7,14 @@ Three AI agents work on this project, each in one role. Orca (`orca` CLI) starts
 |---|---|---|---|
 | Planner | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and fixture questions; hands out tasks with model and effort | Implement plan tasks unless the user asks |
 | Builder | Codex | Executes plan tasks: code, tests, gates, one commit per task, a report per task | Change a plan's scope; push |
-| Gatekeeper | GitHub Copilot CLI | Fast check before each commit batch; full gate before each push; reports pass or numbered blockers | Edit code; push |
+| Gatekeeper | GitHub Copilot CLI | Selects the checks in §4 for each commit batch and push and reports pass or numbered blockers | Edit code or push |
 
 ## Flow
 
 1. Claude writes the plan (with a Korean `.ko.md` copy for the user) and briefs Codex, choosing model and effort for the task.
 2. Codex implements, runs the gates, commits locally, and writes `.superpowers/sdd/<plan>/task-N-report.md`.
 3. Claude checks the report against the plan; gaps go back to Codex.
-4. Before a push, Copilot runs the full gate and writes `.superpowers/sdd/<plan>/gate-report.md`.
+4. For asset-only commits and pushes, Copilot runs only the asset checks in §4. Other changes use the fast commit check and full pre-push gate. Copilot records the push result in `.superpowers/sdd/<plan>/gate-report.md`.
 5. A push happens only after Copilot's pass **and** the user's yes.
 
 ## Key rules (see the full file)

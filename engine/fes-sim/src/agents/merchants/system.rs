@@ -41,7 +41,8 @@ pub struct MerchantSystem {
     scratch: Scratch,
     pool: Pool,
     caches: Caches,
-    /// The household necessity curve per cell, kept across turns (`refresh_needs`).
+    /// The household necessity curve by price ratio, kept across turns (`refresh_needs`, the
+    /// wholesale bid pass).
     curve: CurveMemo,
 }
 
@@ -519,7 +520,6 @@ impl MerchantSystem {
             return;
         }
         let groups = ctx.world.get::<GroupTable>();
-        let markets = ctx.world.get::<MarketStore>();
         let dealers = &self.caches.dealer;
         let targets: Vec<i32> = (0..dealers.len())
             .filter(|&node| dealers[node] >= 0 && groups.cash[dealers[node] as usize] > 0)
@@ -528,18 +528,14 @@ impl MerchantSystem {
         if targets.is_empty() {
             return;
         }
+        let mark = ctx.world.probe().timer();
         let pass = WholesaleBidPass::build(ctx, &targets);
-        let mut evaluator = pass.scratch(ctx);
+        let mut evaluator = pass.scratch(ctx, &mut self.curve);
+        ctx.world.probe().stop("wholesale_bids/build", mark);
         for &node in &targets {
             let dealer = dealers[node as usize];
-            let start = markets.market_cell_start[node as usize] as usize;
-            let end = start + markets.market_cell_count[node as usize] as usize;
-            self.scratch
-                .wholesale_bids
-                .extend((start..end).filter_map(|cell| {
-                    pass.bids(ctx, &mut evaluator, node, cell, dealer)
-                        .map(|bids| (cell, bids))
-                }));
+            let bids = &mut self.scratch.wholesale_bids;
+            pass.node_bids(ctx, &mut evaluator, node, dealer, bids);
         }
         #[cfg(feature = "testing")]
         self.check_wholesale_bids(ctx);

@@ -3,14 +3,18 @@
 //! another stage.
 use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
 use crate::context::{Services, SimContext};
-use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::type_map::IntMap;
 use crate::world::{NodeTable, RoadDistances, WorldState};
 use fes_core::Fx;
 use std::ops::Range;
+
+/// One retail queue in this many is timed by part (`wholesale_bids/retail_queue_sampled/*`).
+const QUEUE_SAMPLE_EVERY: u64 = 64;
 
 /// Per bid target: the sub-regions its next clearance serves, in node order. Read-only once
 /// built, so evaluations may share it.
@@ -108,7 +112,7 @@ impl RetailRegions {
     pub(crate) fn projection(
         &self,
         ctx: &SimContext,
-        scratch: &mut RetailScratch,
+        scratch: &mut RetailScratch<'_>,
         target: i32,
         cell: usize,
     ) -> RetailProjection {
@@ -148,7 +152,7 @@ impl RetailRegions {
         &self,
         world: &WorldState,
         services: &Services,
-        scratch: &mut RetailScratch,
+        scratch: &mut RetailScratch<'_>,
         target: i32,
         cell: usize,
     ) -> RetailQueue {
@@ -156,9 +160,40 @@ impl RetailRegions {
         if !region.due {
             return RetailQueue::default();
         }
+        let probe = world.probe();
+        let sampled = probe.sampled(Counter::WholesaleQueues, QUEUE_SAMPLE_EVERY);
+        let whole = sampled.timer();
         let markets = world.get::<MarketStore>();
         let nodes = services.get::<NodeTable>();
         let good = markets.cell_good[cell];
+        let members = &self.members[region.members.clone()];
+        let worked = scratch.demand.worked;
+        let mark = sampled.timer();
+        scratch.asks.clear();
+        for (at, member) in members.iter().enumerate() {
+            let own = if member.node == target {
+                #[cfg(feature = "testing")]
+                assert_eq!(
+                    markets.try_find_cell(target as usize, good),
+                    Some(cell),
+                    "cell {cell} is not the cell of its good at node {target}"
+                );
+                Some(cell)
+            } else {
+                markets.try_find_cell(member.node as usize, good)
+            };
+            let Some(own) = own else {
+                continue;
+            };
+            let buyer = Account::Households(member.payer);
+            let order =
+                scratch
+                    .demand
+                    .weekly_order(world, services, member.node as usize, own, buyer);
+            scratch.asks.push(Ask { at, own, order });
+        }
+        sampled.stop("wholesale_bids/retail_queue_sampled/orders", mark);
+        let mark = sampled.timer();
         let mut service = PassService {
             world,
             nodes,
@@ -170,22 +205,18 @@ impl RetailRegions {
             units: 0,
             taxed: 0,
         };
-        let members = &self.members[region.members.clone()];
         scratch.shorts.clear();
-        for (at, member) in members.iter().enumerate() {
-            let Some(own) = markets.try_find_cell(member.node as usize, good) else {
-                continue;
-            };
-            let buyer = Account::Households(member.payer);
-            let (owned, order, luxury) =
-                scratch
-                    .demand
-                    .weekly_order(world, services, member.node as usize, own, buyer);
-            let short = service.serve(own, member.payer, order, owned, luxury);
+        for ask in &scratch.asks {
+            let member = &members[ask.at];
+            let (owned, order, luxury) = ask.order;
+            let short = service.serve(ask.own, member.payer, order, owned, luxury);
             if short > 0 && member.node != target {
-                scratch.shorts.push((at, short));
+                scratch.shorts.push((ask.at, short));
             }
         }
+        sampled.stop("wholesale_bids/retail_queue_sampled/serve", mark);
+        let mark = sampled.timer();
+        let mut climbed = 0;
         for &(at, mut short) in &scratch.shorts {
             let member = &members[at];
             for &ancestor in &self.climbs[member.climbs.clone()] {
@@ -194,27 +225,61 @@ impl RetailRegions {
                 }
                 if let Some(at) = markets.try_find_cell(ancestor as usize, good) {
                     short = service.serve(at, member.payer, short, 0, 0);
+                    climbed += 1;
                 }
             }
         }
-        service.finish()
+        sampled.stop("wholesale_bids/retail_queue_sampled/climb", mark);
+        let mark = sampled.timer();
+        let queue = service.finish();
+        sampled.stop("wholesale_bids/retail_queue_sampled/finish", mark);
+        probe.count(Counter::WholesaleQueueMembers, members.len() as u64);
+        probe.count(Counter::WholesaleQueueOrders, scratch.asks.len() as u64);
+        probe.count(
+            Counter::WholesaleQueueOrdersWorked,
+            scratch.demand.worked - worked,
+        );
+        probe.count(Counter::WholesaleQueueShorts, scratch.shorts.len() as u64);
+        probe.count(Counter::WholesaleQueueClimbs, climbed);
+        let (read, reset) = scratch.ledger.take_lot_counts();
+        probe.count(Counter::WholesaleShelfLotsRead, read);
+        probe.count(Counter::WholesaleShelfLotsReset, reset);
+        sampled.stop("wholesale_bids/retail_queue_sampled/total", whole);
+        queue
     }
 }
 
+/// A member's own cell and its weekly order, waiting to be served.
+struct Ask {
+    at: usize,
+    own: usize,
+    order: (i64, i64, i64),
+}
+
 /// What one evaluator keeps between cells of a pass. Each parallel evaluator would own one.
-pub(crate) struct RetailScratch {
-    demand: NodeDemands,
+pub(crate) struct RetailScratch<'a> {
+    demand: NodeDemands<'a>,
     ledger: Ledger,
+    asks: Vec<Ask>,
     shorts: Vec<(usize, i64)>,
 }
 
-impl RetailScratch {
-    pub(crate) fn new(ctx: &SimContext) -> Self {
+impl<'a> RetailScratch<'a> {
+    /// `curve` may hold factors of earlier passes and turns; it is keyed by the price ratio and
+    /// the demand parameters only.
+    pub(crate) fn new(ctx: &SimContext, curve: &'a mut CurveMemo) -> Self {
         let nodes = ctx.services.get::<NodeTable>().count();
+        let params = DemandParams::from_config(&ctx.services.database.config);
+        curve.prepare(&params);
         Self {
             demand: NodeDemands {
-                params: DemandParams::from_config(&ctx.services.database.config),
+                params,
+                curve,
                 terms: vec![None; nodes],
+                orders: vec![None; ctx.world.get::<MarketStore>().cell_count()],
+                #[cfg(test)]
+                reused: 0,
+                worked: 0,
             },
             ledger: Ledger {
                 round: 0,
@@ -224,9 +289,20 @@ impl RetailScratch {
                 owners: Vec::new(),
                 stock: Vec::new(),
                 left: Vec::new(),
+                lots_read: 0,
+                lots_reset: 0,
             },
+            asks: Vec::new(),
             shorts: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+impl RetailScratch<'_> {
+    /// Orders answered from the pass instead of being worked out again.
+    pub(crate) fn orders_reused(&self) -> u64 {
+        self.demand.reused
     }
 }
 
@@ -275,14 +351,23 @@ impl NodeDemand {
     }
 }
 
-/// Node demand terms, worked out on a node's first order of the pass.
-struct NodeDemands {
+/// Node demand terms and cell orders, each worked out on its first use of the pass. The world
+/// is not written during a pass, so they hold until the scratch is dropped at its end.
+struct NodeDemands<'a> {
     params: DemandParams,
+    curve: &'a mut CurveMemo,
     terms: Vec<Option<NodeDemand>>,
+    /// Per cell: the weekly order of the cell's own households.
+    orders: Vec<Option<(i64, i64, i64)>>,
+    #[cfg(test)]
+    reused: u64,
+    /// Orders worked out so far, for the probe.
+    worked: u64,
 }
 
-impl NodeDemands {
-    /// `weekly_order` with the node's part taken from the pass.
+impl NodeDemands<'_> {
+    /// `weekly_order` of a cell for the households of its own node, from the pass when the cell
+    /// was asked before.
     fn weekly_order(
         &mut self,
         world: &WorldState,
@@ -291,7 +376,40 @@ impl NodeDemands {
         cell: usize,
         buyer: Account,
     ) -> (i64, i64, i64) {
+        let order = match self.orders[cell] {
+            Some(order) => {
+                #[cfg(test)]
+                {
+                    self.reused += 1;
+                }
+                order
+            }
+            None => {
+                let order = self.work_out(world, services, node, cell, buyer);
+                self.orders[cell] = Some(order);
+                order
+            }
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            order,
+            super::weekly_order(world, services, node, cell, buyer),
+            "weekly order of cell {cell} at node {node}"
+        );
+        order
+    }
+
+    /// `weekly_order` with the node's part taken from the pass.
+    fn work_out(
+        &mut self,
+        world: &WorldState,
+        services: &Services,
+        node: usize,
+        cell: usize,
+        buyer: Account,
+    ) -> (i64, i64, i64) {
         let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
+        self.worked += u64::from(cfg!(feature = "probe"));
         let markets = world.get::<MarketStore>();
         let cash = world.get::<HouseholdCash>();
         let config = &services.database.config;
@@ -311,8 +429,9 @@ impl NodeDemands {
             demand_mul,
             value.raw(),
         );
-        let wish = weekly(
+        let wish = weekly_memo(
             &self.params,
+            self.curve,
             base,
             markets.price[cell],
             anchor,
@@ -329,18 +448,11 @@ impl NodeDemands {
         let necessities = Fx::mul_int_raw(necessity, terms.necessity_budget);
         let luxuries = Fx::mul_int_raw(luxury, terms.luxury_budget);
         let due = (necessities + luxuries).saturating_add(i64::from(cash.pending_units[cell]));
-        let order = (
+        (
             owned,
             i64::from(MarketStore::clamp_to_non_negative_int(due)),
             luxuries,
-        );
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            order,
-            super::weekly_order(world, services, node, cell, buyer),
-            "weekly order of cell {cell} at node {node}"
-        );
-        order
+        )
     }
 }
 
@@ -355,6 +467,9 @@ struct Ledger {
     owners: Vec<Account>,
     stock: Vec<i32>,
     left: Vec<i32>,
+    /// Lots read from the market and lots restored for a round, for the probe.
+    lots_read: u64,
+    lots_reset: u64,
 }
 
 struct Shelf {
@@ -366,6 +481,13 @@ impl Ledger {
     fn open(&mut self) -> &mut Self {
         self.round += 1;
         self
+    }
+
+    fn take_lot_counts(&mut self) -> (u64, u64) {
+        (
+            std::mem::take(&mut self.lots_read),
+            std::mem::take(&mut self.lots_reset),
+        )
     }
 
     fn wallet(&mut self, world: &WorldState, payer: i32) -> &mut i64 {
@@ -403,6 +525,9 @@ impl Ledger {
                     self.stock.push(lot.units);
                 }
                 self.left.resize(self.owners.len(), 0);
+                if cfg!(feature = "probe") {
+                    self.lots_read += (self.owners.len() - first) as u64;
+                }
                 self.shelves.push(Shelf {
                     lots: first..self.owners.len(),
                     round: 0,
@@ -416,6 +541,9 @@ impl Ledger {
         let lots = shelf.lots.clone();
         if shelf.round != self.round {
             shelf.round = self.round;
+            if cfg!(feature = "probe") {
+                self.lots_reset += lots.len() as u64;
+            }
             self.left[lots.clone()].copy_from_slice(&self.stock[lots.clone()]);
             #[cfg(feature = "testing")]
             assert!(

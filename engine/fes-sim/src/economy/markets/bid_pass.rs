@@ -5,9 +5,11 @@ use super::{
     wholesale_tax_rates, MarketStore, ShelfTerms, WholesaleBids, WholesaleProjection,
     KIND_WHOLESALER,
 };
-use crate::agents::demand_forecast::{RetailRegions, RetailScratch};
+use crate::agents::demand_forecast::{RetailProjection, RetailRegions, RetailScratch};
 use crate::agents::intermediation::tax::NationalTaxRate;
 use crate::agents::GroupTable;
+use crate::economy::pricing::demand::CurveMemo;
+use crate::probe::Counter;
 use crate::type_map::IntMap;
 use crate::world::NodeTable;
 use crate::SimContext;
@@ -20,9 +22,11 @@ pub(crate) struct WholesaleBidPass {
 }
 
 /// What one evaluator carries from cell to cell.
-pub(crate) struct WholesaleBidScratch {
-    retail: RetailScratch,
+pub(crate) struct WholesaleBidScratch<'a> {
+    retail: RetailScratch<'a>,
     tax: IntMap<i32, DealerTax>,
+    /// The cells of the node in hand that have a retail queue, waiting for their schedule.
+    queued: Vec<(usize, i32, RetailProjection)>,
 }
 
 struct DealerTax {
@@ -51,10 +55,15 @@ impl WholesaleBidPass {
         }
     }
 
-    pub(crate) fn scratch(&self, ctx: &SimContext) -> WholesaleBidScratch {
+    pub(crate) fn scratch<'a>(
+        &self,
+        ctx: &SimContext,
+        curve: &'a mut CurveMemo,
+    ) -> WholesaleBidScratch<'a> {
         WholesaleBidScratch {
-            retail: RetailScratch::new(ctx),
+            retail: RetailScratch::new(ctx, curve),
             tax: IntMap::default(),
+            queued: Vec::new(),
         }
     }
 
@@ -62,57 +71,74 @@ impl WholesaleBidPass {
         dealer >= 0 && self.first_wholesaler[node as usize] == dealer
     }
 
-    /// `WholesaleBids::at`, for a cell of one of the pass targets.
-    pub(crate) fn bids(
+    /// `WholesaleBids::at` for every cell of `node`, a target of the pass, in cell order.
+    pub(crate) fn node_bids(
         &self,
         ctx: &SimContext,
-        scratch: &mut WholesaleBidScratch,
+        scratch: &mut WholesaleBidScratch<'_>,
         node: i32,
-        cell: usize,
         dealer: i32,
-    ) -> Option<WholesaleBids> {
-        let markets = ctx.world.get::<MarketStore>();
-        let capacity = markets.consign_room(cell);
-        let groups = ctx.world.try_get::<GroupTable>()?;
-        if groups.blocks_new_business(dealer) {
-            return None;
-        }
-        if markets.price[cell] <= 1 || capacity <= 0 {
-            return None;
-        }
-        let probe = ctx.world.probe();
-        let mark = probe.timer();
-        let retail = self
-            .regions
-            .projection(ctx, &mut scratch.retail, node, cell);
-        probe.stop("wholesale_bids/retail_queue", mark);
-        if retail.queue.units <= 0 {
-            return None;
-        }
-        let mark = probe.timer();
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            self.own_shelf(node, dealer),
-            (0..groups.count())
-                .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
-                == Some(dealer as usize),
-            "first wholesaler of node {node}"
-        );
-        let tax = scratch.tax(ctx, dealer);
-        let shelf = ShelfTerms {
-            own_shelf: self.own_shelf(node, dealer),
-            initial_rate: tax.initial_rate,
-            rates: &tax.rates,
-            capacity,
-            commission_permille: 0,
+        bids: &mut impl Extend<(usize, WholesaleBids)>,
+    ) {
+        let Some(groups) = ctx.world.try_get::<GroupTable>() else {
+            return;
         };
-        let bids = WholesaleProjection::of(ctx, cell, retail, shelf).schedule(dealer);
-        probe.stop("wholesale_bids/schedule", mark);
-        Some(bids)
+        if groups.blocks_new_business(dealer) {
+            return;
+        }
+        let markets = ctx.world.get::<MarketStore>();
+        let start = markets.market_cell_start[node as usize] as usize;
+        let end = start + markets.market_cell_count[node as usize] as usize;
+        let probe = ctx.world.probe();
+        probe.count(Counter::WholesaleCells, (end - start) as u64);
+        let mark = probe.timer();
+        let mut queued = std::mem::take(&mut scratch.queued);
+        for cell in start..end {
+            let capacity = markets.consign_room(cell);
+            if markets.price[cell] <= 1 || capacity <= 0 {
+                continue;
+            }
+            probe.count(Counter::WholesaleProjections, 1);
+            let retail = self
+                .regions
+                .projection(ctx, &mut scratch.retail, node, cell);
+            if retail.queue.units > 0 {
+                queued.push((cell, capacity, retail));
+            }
+        }
+        probe.stop("wholesale_bids/retail_queue", mark);
+        if !queued.is_empty() {
+            let mark = probe.timer();
+            probe.count(Counter::WholesaleSchedules, queued.len() as u64);
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                self.own_shelf(node, dealer),
+                (0..groups.count())
+                    .find(|&group| groups.kind[group] == KIND_WHOLESALER
+                        && groups.node[group] == node)
+                    == Some(dealer as usize),
+                "first wholesaler of node {node}"
+            );
+            let own_shelf = self.own_shelf(node, dealer);
+            let tax = scratch.tax(ctx, dealer);
+            bids.extend(queued.drain(..).map(|(cell, capacity, retail)| {
+                let shelf = ShelfTerms {
+                    own_shelf,
+                    initial_rate: tax.initial_rate,
+                    rates: &tax.rates,
+                    capacity,
+                    commission_permille: 0,
+                };
+                let bids = WholesaleProjection::of(ctx, cell, retail, shelf).schedule(dealer);
+                (cell, bids)
+            }));
+            probe.stop("wholesale_bids/schedule", mark);
+        }
+        scratch.queued = queued;
     }
 }
 
-impl WholesaleBidScratch {
+impl WholesaleBidScratch<'_> {
     /// The dealer's tax rates, worked out on the dealer's first schedule of the pass.
     fn tax(&mut self, ctx: &SimContext, dealer: i32) -> &DealerTax {
         let tax = self.tax.entry(dealer).or_insert_with(|| {
@@ -134,3 +160,7 @@ impl WholesaleBidScratch {
         tax
     }
 }
+
+#[cfg(test)]
+#[path = "bid_pass_tests.rs"]
+mod tests;

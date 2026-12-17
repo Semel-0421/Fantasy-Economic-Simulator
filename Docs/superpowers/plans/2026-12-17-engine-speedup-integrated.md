@@ -563,3 +563,40 @@ The items of section 13.1 were run again with the same result (seed 1, seed 2 an
 | Hiring queue | 8.53 | |
 | Pricing | 4.92 | |
 | Remote sale, contracts, production | about 4.2 each | |
+
+## 17. Measured result of merchants, contract undo and compression off-thread (P2) (2026-12-17)
+
+Four branches (merchant retail queue, merchant bankruptcy and execute, partial undo of the contracts section in the rollback, quarter-close compression on another thread) were merged and measured. All are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage7b-run1.csv`. One run in a cloud Linux container (4 cores).
+
+### 17.1 Checks [measured]
+
+The items of section 13.1 were run again with the same result (seed 1, seed 2 and S1 the same as the reference, the shadow run the same, invariants, save load check, 21 fault injection tests, `fes-golden check` and `--steps` pass). 33 new unit tests (restore, partial undo, pending compressed period, bid pass, debt payer) pass.
+
+### 17.2 Time [measured, one run]
+
+| Part | Before (s) | Now (s) | Difference (s) |
+|---|---:|---:|---:|
+| Total (52 play weeks) | 77.61 | 59.23 | −18.38 (3.02x against run B) |
+| `finish:stats` (compression) | 11.39 | 2.33 | −9.06 |
+| Quarter open (checkpoint capture 6.96 → 3.08) | 15.12 | 10.81 | −4.31 |
+| Merchants | 16.55 | 13.24 | −3.30 |
+
+- **Compression.** The compression itself still takes 8.76 s, but on another thread, and the simulation thread never waited (0 waits). The last quarter's compression is waited for when the run ends, and that time is not in the turn total. A run that saves every turn gains nothing. A machine with one core gains nothing.
+- **Checkpoint capture.** Copied bytes 8.0 GB → 3.5 GB. Most of the rest is the markets section, 2.75 GB (contracts 0.24 GB, household cash 0.27 GB), because the code that zeroes the tax basis of stock writes the markets section at every succession case without condition. This is the next target.
+- **Merchants.** Bankruptcy handling 3.42 → 1.85 s (left: custody close 1.34, title test 0.44). Wholesale bids 8.34 → 6.84 s, with the retail queue only 6.20 → 5.67 s: the order memo helps only cells that sit under several targets. Execute, 3.39 s, is the route search itself.
+- 41.3 s remain to the 17.9 s goal.
+
+### 17.3 Remaining time [measured]
+
+| Item | s |
+|---|---:|
+| Merchants (wholesale bids 6.84, execute 3.39, bankruptcy 1.85) | 13.24 |
+| Quarter open (checkpoint capture 3.08 inside) | 10.81 |
+| Hiring queue | 7.70 |
+| Pricing | 4.63 |
+| Remote sale | 4.34 |
+| Production | 4.05 |
+| Contracts | 4.01 |
+| Requests, stats, credit, company tax, banks | 2.3 or less each |
+
+No single large waste is left. The remaining time is spread over several systems of 4–13 s each, so reaching the goal needs the structural change that runs the loops inside a system in parallel (P1, P3, P4).

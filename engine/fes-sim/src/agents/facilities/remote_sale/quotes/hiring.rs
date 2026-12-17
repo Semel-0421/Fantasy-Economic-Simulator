@@ -228,34 +228,20 @@ impl Comparison<'_> {
     fn direct_rows(
         &self,
         bar: &Bar,
-        mut screen: Option<&mut RowScreen>,
+        screen: Option<&mut RowScreen>,
         offers: &mut impl DirectOffers,
     ) -> Compared {
-        let ctx = self.ctx;
-        let lot = self.lot;
-        let probe = ctx.world.probe();
-        let agents = ctx.world.get::<AgentTable>();
+        let probe = self.ctx.world.probe();
         let mut compared = None;
-        let mut skipped = 0u64;
-        let mut screened = Screened::default();
-        for &row in &self.rows.automated {
-            let employer = payroll_employer(&ctx.world, row);
-            let employed = employer == Some(lot.group);
-            if agents.owner[row as usize] != OWNER_NPC
-                || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
-                || employer.is_some_and(|id| id != lot.group)
-            {
-                skipped += 1;
-                continue;
+        let unscreened;
+        let plan = match screen {
+            Some(screen) => screen.plan(self),
+            None => {
+                unscreened = self.row_plan(None);
+                &unscreened
             }
-            if let Some(screen) = screen.as_deref_mut() {
-                if !screen.has_room(self, row) {
-                    #[cfg(feature = "testing")]
-                    self.assert_no_room(row, employed);
-                    screened.add(self.destinations().count() as u64);
-                    continue;
-                }
-            }
+        };
+        for &(row, employed) in &plan.tried {
             let row_mark = probe.timer();
             let (destinations, capacity) =
                 self.direct_row((row, employed), bar, &mut compared, offers);
@@ -273,9 +259,47 @@ impl Comparison<'_> {
                 );
             }
         }
-        probe.count(Counter::HireRowsSkipped, skipped);
+        probe.count(Counter::HireRowsSkipped, plan.skipped);
+        let mut screened = Screened::default();
+        for &(row, employed) in &plan.screened {
+            #[cfg(feature = "testing")]
+            self.assert_no_room(row, employed);
+            #[cfg(not(feature = "testing"))]
+            let _ = (row, employed);
+            screened.add(self.destinations().count() as u64);
+        }
         screened.record(self);
         compared
+    }
+
+    /// Which of the origin's automated rows the lot's group may take on, in row order: those
+    /// whose trips are tried, those `screen` passes over for want of room, and how many it may
+    /// not take. Reads only the lot's origin, good and group.
+    fn row_plan(&self, mut screen: Option<&mut RowScreen>) -> RowPlan {
+        let ctx = self.ctx;
+        let lot = self.lot;
+        let agents = ctx.world.get::<AgentTable>();
+        let mut plan = RowPlan::default();
+        for &row in &self.rows.automated {
+            let employer = payroll_employer(&ctx.world, row);
+            let employed = employer == Some(lot.group);
+            if agents.owner[row as usize] != OWNER_NPC
+                || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
+                || employer.is_some_and(|id| id != lot.group)
+            {
+                plan.skipped += 1;
+                continue;
+            }
+            if screen
+                .as_deref_mut()
+                .is_some_and(|screen| !screen.has_room(self, row))
+            {
+                plan.screened.push((row, employed));
+                continue;
+            }
+            plan.tried.push((row, employed));
+        }
+        plan
     }
 
     /// The old per-destination room of a screened row: zero everywhere, so `direct_trip` would
@@ -344,15 +368,50 @@ impl Screened {
     }
 }
 
+/// The rows of one lot's hiring comparison, as `Comparison::row_plan` lists them.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RowPlan {
+    /// Rows whose trips are tried, with whether the lot's group already employs them.
+    tried: Vec<(i32, bool)>,
+    /// Rows passed over for want of room toward every destination.
+    screened: Vec<(i32, bool)>,
+    /// Rows the lot's group may not take.
+    skipped: u64,
+}
+
 /// Whether a row at an origin has room for a good toward any of the origin's destinations, by
 /// (row, origin, good). Each evaluator keeps its own; it holds as long as the room memo of the
 /// evaluator's `QuoteScratch` does, which it is filled from.
 #[derive(Default)]
 pub(in crate::agents::facilities::remote_sale) struct RowScreen {
     any_room: IntMap<(i32, i32, i32), bool>,
+    /// The row plan of every (origin, good, group) compared so far. A plan reads the rows'
+    /// owners, groups and employers and `any_room`, none of which a hiring pass changes: its
+    /// hires are only queued. Testing builds compare every reused plan with a fresh one.
+    plans: IntMap<(i32, i32, i32), RowPlan>,
 }
 
 impl RowScreen {
+    /// The comparison's row plan, listed once per (origin, good, group).
+    fn plan(&mut self, comparison: &Comparison<'_>) -> &RowPlan {
+        let lot = comparison.lot;
+        let key = (lot.origin, lot.good, lot.group);
+        let probe = comparison.ctx.world.probe();
+        if self.plans.contains_key(&key) {
+            probe.count(Counter::HireRowPlansReused, 1);
+            #[cfg(feature = "testing")]
+            {
+                let fresh = comparison.row_plan(Some(self));
+                assert_eq!(self.plans[&key], fresh, "stale row plan for {key:?}");
+            }
+        } else {
+            probe.count(Counter::HireRowPlansBuilt, 1);
+            let plan = comparison.row_plan(Some(self));
+            self.plans.insert(key, plan);
+        }
+        &self.plans[&key]
+    }
+
     /// False when every destination of the comparison leaves `row` without room. Always true
     /// without a scratch: then there is no room memo to fill from.
     fn has_room(&mut self, comparison: &Comparison<'_>, row: i32) -> bool {

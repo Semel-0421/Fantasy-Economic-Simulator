@@ -295,6 +295,13 @@ counters! {
     ContractOutsidePriced => "contracts.outside_quotes.priced",
     ContractOutsideReused => "contracts.outside_quotes.reused",
     ContractPartyScans => "contracts.parties.indexed_lookups",
+    QuoteServiceRoomsComputed => "facility_quotes.service_rooms_computed",
+    QuoteServiceRoomsReused => "facility_quotes.service_rooms_reused",
+    NonDirectCalls => "facility_quotes.non_direct.calls",
+    SaleEmployedRowListsBuilt => "facility_remote_sale.employed_row_lists_built",
+    HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
+    HireRowPlansReused => "queue_facility_hires.row_plans_reused",
+    FacilityStockSharedLines => "facility_stock.shared_lines",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

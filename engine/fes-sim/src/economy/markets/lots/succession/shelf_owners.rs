@@ -16,9 +16,12 @@ pub(super) struct ShelfOwners {
     refreshed: Option<Refreshed>,
 }
 
-/// A superset of each owner's cells: every cell it held a lot in at `cutoff`, plus the cells it was
-/// given since. Later lots have sequences from `cutoff` on and sit at the end of their cells.
-struct OwnerCells {
+/// A superset of each indexed owner's cells: every cell it held a lot in at `cutoff`, plus the cells
+/// it was given since. Later lots have sequences from `cutoff` on and sit at the end of their cells,
+/// so the indexed cells plus the lots read back to `cutoff` answer `has_title` while lots are only
+/// added, removed or changed in units; a title moved in place (`transfer_lot_title`) or a rewind
+/// past the walk needs a new walk.
+pub(crate) struct OwnerCells {
     cutoff: u64,
     cells: BTreeMap<Account, BTreeSet<usize>>,
 }
@@ -54,14 +57,17 @@ impl ShelfOwners {
 }
 
 impl OwnerCells {
-    fn build(book: &LotBook) -> Self {
+    /// One walk of the shelf, indexing the owners `keep` selects.
+    fn build(book: &LotBook, keep: impl Fn(Account) -> bool) -> Self {
         let mut cells = BTreeMap::<_, BTreeSet<_>>::new();
         for (&cell, lots) in &book.cells {
             let mut last = None;
             for lot in &lots.entries {
                 if last != Some(lot.owner) {
                     last = Some(lot.owner);
-                    cells.entry(lot.owner).or_default().insert(cell);
+                    if keep(lot.owner) {
+                        cells.entry(lot.owner).or_default().insert(cell);
+                    }
                 }
             }
         }
@@ -100,6 +106,31 @@ impl OwnerCells {
         let added = self.added(book).filter(|&(_, lot)| lot == owner);
         cells.extend(added.map(|(cell, _)| cell));
         Some(cells)
+    }
+
+    /// `MarketStore::has_title(owner)` for an indexed owner, with the lots read. `None` when the
+    /// book is older than the index.
+    pub(crate) fn has_title(&self, markets: &MarketStore, owner: Account) -> Option<(bool, u64)> {
+        let book = &markets.lots;
+        if book.next_sequence < self.cutoff {
+            return None;
+        }
+        let mut read = 0;
+        for cell in self.cells.get(&owner).into_iter().flatten() {
+            if let Some(lots) = book.cells.get(cell) {
+                read += lots.entries.len() as u64;
+                if lots.entries.iter().any(|lot| lot.owner == owner) {
+                    return Some((true, read));
+                }
+            }
+        }
+        for (_, lot) in self.added(book) {
+            read += 1;
+            if lot == owner {
+                return Some((true, read));
+            }
+        }
+        Some((false, read))
     }
 
     /// `of` for several owners at once, reading the added lots once.
@@ -180,6 +211,11 @@ impl Currencies {
 }
 
 impl MarketStore {
+    /// One walk of the shelf indexing the owners `keep` selects, for `OwnerCells::has_title`.
+    pub(crate) fn owner_cells(&self, keep: impl Fn(Account) -> bool) -> OwnerCells {
+        OwnerCells::build(&self.lots, keep)
+    }
+
     /// Runs a quarter opening with its shelf owner index.
     pub(crate) fn with_shelf_owners<R>(
         ctx: &mut SimContext,
@@ -203,7 +239,7 @@ impl MarketStore {
         };
         match &mut shelf.index {
             Some(index) if markets.lots.next_sequence >= index.cutoff => index.sync(&markets.lots),
-            index => *index = Some(OwnerCells::build(&markets.lots)),
+            index => *index = Some(OwnerCells::build(&markets.lots, |_| true)),
         }
     }
 

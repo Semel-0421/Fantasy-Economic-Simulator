@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::intermediation::custody::ClaimCause;
-use crate::agents::merchants::go_bankrupt;
+use crate::agents::merchants::go_bankrupt_all;
 
 #[test]
 fn bankrupt_agent_releases_its_shelf_and_solvent_carrier_finishes() {
@@ -78,7 +78,7 @@ fn bankrupt(rig: &mut Rig, row: i32, group: i32) {
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[row as usize] = -10_000;
     ctx.world.get_mut::<GroupTable>().cash[group as usize] = 0;
-    go_bankrupt(ctx, row as usize);
+    go_bankrupt_all(ctx, [row as usize]);
 }
 
 #[test]

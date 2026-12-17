@@ -5,6 +5,7 @@ use crate::parallel::ForkJoin;
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, WorldState};
+pub(crate) use shelf_owners::OwnerCells;
 use shelf_owners::ShelfOwners;
 use std::collections::BTreeSet;
 

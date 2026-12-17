@@ -436,7 +436,7 @@ Windows measurement cannot be done in the cloud. It must run on a local Windows 
 
 ## 13. Measured result of stages 0–3 (2026-12-17)
 
-Stage 0 (checking tools, probes) and stages 1–3 were merged, then checked and measured once. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage1-3-run1.csv`. One run in a cloud Linux container, with the same seed, data and probe method as run B. The before / after ratio on the Windows reference machine (the pass line) is not measured yet.
+Stage 0 (checking tools, probes) and stages 1–3 were merged, then checked and measured once. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, column `stage1-3-run1` (the raw profile CSV is in commit `19442c7`). One run in a cloud Linux container, with the same seed, data and probe method as run B. The before / after ratio on the Windows reference machine (the pass line) is not measured yet.
 
 ### 13.1 Checks [measured]
 
@@ -485,7 +485,7 @@ Not done: clippy, full nextest, `fes-golden --runs` (the 30-year run and others)
 
 ## 14. Measured result of stages 4–6 (2026-12-17)
 
-Six result-identical branches (auction title set, employer index, weekly company tax and settlement of continuing companies, checkpoint capture without archived periods, lazy pricing traversal, contract signing) were merged, then checked and measured as in section 13. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage4-6-run1.csv`. One run in a cloud Linux container.
+Six result-identical branches (auction title set, employer index, weekly company tax and settlement of continuing companies, checkpoint capture without archived periods, lazy pricing traversal, contract signing) were merged, then checked and measured as in section 13. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, column `stage4-6-run1` (the raw profile CSV is in commit `19442c7`). One run in a cloud Linux container.
 
 ### 14.1 Checks [measured]
 
@@ -533,7 +533,7 @@ Every item of section 13.1 was run again with the same result. Fullscale seed 1 
 
 ## 16. Measured result of the undo-style rollback (R1) and of the re-analysis (2026-12-17)
 
-The owner approved R1 (from now on the checkpoint uses this method), and pricing and weekly company tax, which fell short in section 14.2, were analyzed again and fixed. All three branches are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage7a-run1.csv`. One run in a cloud Linux container.
+The owner approved R1 (from now on the checkpoint uses this method), and pricing and weekly company tax, which fell short in section 14.2, were analyzed again and fixed. All three branches are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, column `stage7a-run1` (the raw profile CSV is in commit `19442c7`). One run in a cloud Linux container.
 
 ### 16.1 Checks [measured]
 
@@ -566,7 +566,7 @@ The items of section 13.1 were run again with the same result (seed 1, seed 2 an
 
 ## 17. Measured result of merchants, contract undo and compression off-thread (P2) (2026-12-17)
 
-Four branches (merchant retail queue, merchant bankruptcy and execute, partial undo of the contracts section in the rollback, quarter-close compression on another thread) were merged and measured. All are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage7b-run1.csv`. One run in a cloud Linux container (4 cores).
+Four branches (merchant retail queue, merchant bankruptcy and execute, partial undo of the contracts section in the rollback, quarter-close compression on another thread) were merged and measured. All are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, column `stage7b-run1` (the raw profile CSV is in commit `19442c7`). One run in a cloud Linux container (4 cores).
 
 ### 17.1 Checks [measured]
 
@@ -603,7 +603,7 @@ No single large waste is left. The remaining time is spread over several systems
 
 ## 18. Measured result of the parallel groundwork, the parallel wholesale bid pass (P1) and removing section copies at succession closings (2026-12-17)
 
-Three branches were merged and measured. (1) Groundwork that lets the simulation context be read from several threads (`ForkJoin`, per-worker probe sinks, a compile-time `SimContext: Sync` check), (2) pricing the nodes of the wholesale bid pass on several threads, (3) undoing a succession closing's stock, cargo, input store, requests and household cash from an edit log instead of copying whole sections. All are result-identical. The worker count comes from the environment variable `FES_WORKERS` or the core count (at most 8) and can be set with `SimulationBuilder::workers(n)`. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage8a-w1-run1.csv` (1 worker) and `-w4-run1.csv` (4 workers). One run each in a cloud Linux container (4 cores).
+Three branches were merged and measured. (1) Groundwork that lets the simulation context be read from several threads (`ForkJoin`, per-worker probe sinks, a compile-time `SimContext: Sync` check), (2) pricing the nodes of the wholesale bid pass on several threads, (3) undoing a succession closing's stock, cargo, input store, requests and household cash from an edit log instead of copying whole sections. All are result-identical. The worker count comes from the environment variable `FES_WORKERS` or the core count (at most 8) and can be set with `SimulationBuilder::workers(n)`. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage8a-w1-run1` and `stage8a-w4-run1` (the raw profile CSV is in commit `19442c7`) (4 workers). One run each in a cloud Linux container (4 cores).
 
 ### 18.1 Checks [measured]
 
@@ -636,7 +636,7 @@ In progress in parallel: the hiring queue on several threads, contract pair eval
 
 ## 19. Measured result of the parallel hiring queue (P4), contract pairs planned ahead (P3) and fixes in open quarter, production and credit (2026-12-17)
 
-Four branches were merged and measured. (1) The quarter-opening hiring lots are surveyed on several threads and the decisions are applied on the calling thread in lot order, (2) the year-open signing's pair plans are computed ahead on several threads (signings, refusals and world writes stay in order), (3) one stock reading per cell in production, owner lookups batched in the sale currency refresh, a short-row flag and a first-guild index in credit, (4) a shelf owner index during a quarter opening and a sale currency refresh that rereads only changed cells. All are result-identical, and testing builds compare each against the old computation. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage8b-w1-run1.csv` and `-w4-run1.csv`. One run each in a cloud Linux container (4 cores).
+Four branches were merged and measured. (1) The quarter-opening hiring lots are surveyed on several threads and the decisions are applied on the calling thread in lot order, (2) the year-open signing's pair plans are computed ahead on several threads (signings, refusals and world writes stay in order), (3) one stock reading per cell in production, owner lookups batched in the sale currency refresh, a short-row flag and a first-guild index in credit, (4) a shelf owner index during a quarter opening and a sale currency refresh that rereads only changed cells. All are result-identical, and testing builds compare each against the old computation. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage8b-w1-run1` and `stage8b-w4-run1` (the raw profile CSV is in commit `19442c7`). One run each in a cloud Linux container (4 cores).
 
 ### 19.1 Checks [measured]
 

@@ -1,12 +1,14 @@
 //! V37 and V49 entries for this week's cash postings, accrued charges and goods sales.
-use super::{account_currency, book, has_company_tax};
-use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount, TaxEntryKind};
+use super::taxpayers::Taxpayers;
+use super::{account_currency, has_company_tax, rate_raw};
+use crate::agents::intermediation::tax::{TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey};
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
-use crate::probe::Counter;
+use crate::probe::{Counter, Probe};
 use crate::stats::{Account, TransferKind, WeekStart};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeSet;
+use std::iter::Peekable;
 use std::ops::Range;
 
 /// This week's journal postings whose amount is already in a lot's cost basis, such as the
@@ -84,20 +86,29 @@ pub fn accrue_week(world: &mut WorldState, nodes: &NodeTable) {
     }
     let turn = world.get::<SimClock>().turn;
     let start = world.journal.week_start(turn);
-    let entries = week_entries(world, nodes, turn, start);
+    let entries = Week::new(world, nodes, turn, start, true).entries();
+    #[cfg(feature = "testing")]
+    assert!(
+        entries == Week::new(world, nodes, turn, start, false).entries(),
+        "the memoised reading of week {turn} differs from the plain one"
+    );
     let probe = world.probe();
     probe.count(Counter::TaxWeekEntries, entries.len() as u64);
     let mark = probe.timer();
     let mut booked = 0;
     for entry in entries {
-        booked += u64::from(book(
-            world,
-            entry.actor,
-            entry.kind,
-            entry.currency,
-            entry.amount,
-            entry.links,
-        ));
+        // Booking only appends accruals, which no entry's period or rate reads.
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            entry.booking,
+            super::booking(world, entry.actor, turn, entry.currency),
+            "stale period or rate of {:?}",
+            entry.actor
+        );
+        if let Some(accrual) = entry.accrual(turn) {
+            let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+            booked += u64::from(ledger.accrue(accrual));
+        }
     }
     let probe = world.probe();
     probe.stop("company_tax/book", mark);
@@ -106,28 +117,44 @@ pub fn accrue_week(world: &mut WorldState, nodes: &NodeTable) {
     marks.indices.clear();
 }
 
+#[derive(Debug, PartialEq)]
 struct Entry {
     actor: Account,
     kind: TaxEntryKind,
     currency: i32,
     amount: TaxAmount,
     links: Vec<(i32, i32)>,
+    /// The period the entry books to and the rate into its jurisdiction, if it has both.
+    booking: Option<(TaxPeriodKey, i64)>,
 }
 
-fn week_entries(world: &WorldState, nodes: &NodeTable, turn: i32, start: WeekStart) -> Vec<Entry> {
-    let mut week = Week {
-        world,
-        nodes,
-        turn,
-        start,
-        out: Vec::new(),
-    };
-    let probe = world.probe();
-    probe.time("company_tax/read_cash", || week.cash_postings());
-    probe.time("company_tax/read_accrued", || week.accrued_charges());
-    probe.time("company_tax/read_freight", || week.earned_freight());
-    probe.time("company_tax/read_sales", || week.sales());
-    week.out
+impl Entry {
+    /// What `book` accrues for this event in `week`.
+    fn accrual(self, week: i32) -> Option<TaxAccrual> {
+        let (period, to_jurisdiction_raw) = self.booking.filter(|_| self.amount.raw() > 0)?;
+        Some(TaxAccrual {
+            actor: self.actor,
+            week,
+            period,
+            currency: self.currency,
+            to_jurisdiction_raw,
+            kind: self.kind,
+            amount: self.amount,
+            links: self.links,
+        })
+    }
+}
+
+/// Looks up ascending keys in entries sorted by key, walking them once.
+struct Ascending<I: Iterator>(Peekable<I>);
+
+impl<V, I: Iterator<Item = (usize, V)>> Ascending<I> {
+    fn at(&mut self, key: usize) -> Option<V> {
+        while self.0.next_if(|&(next, _)| next < key).is_some() {}
+        self.0
+            .next_if(|&(next, _)| next == key)
+            .map(|(_, value)| value)
+    }
 }
 
 /// This week's entries, collected from the journal of one world.
@@ -137,10 +164,53 @@ struct Week<'a> {
     turn: i32,
     /// Where this week's rows start in each journal lane.
     start: WeekStart,
+    taxpayers: Taxpayers<'a>,
     out: Vec<Entry>,
 }
 
-impl Week<'_> {
+impl<'a> Week<'a> {
+    /// The plain reader resolves every party and index anew; the memoised one must agree.
+    fn new(
+        world: &'a WorldState,
+        nodes: &'a NodeTable,
+        turn: i32,
+        start: WeekStart,
+        memoised: bool,
+    ) -> Self {
+        let taxpayers = match memoised {
+            true => Taxpayers::memoised(world, turn),
+            false => Taxpayers::resolving(world, turn),
+        };
+        Self {
+            world,
+            nodes,
+            turn,
+            start,
+            taxpayers,
+            out: Vec::new(),
+        }
+    }
+
+    fn entries(mut self) -> Vec<Entry> {
+        let Some(probe) = self.probe() else {
+            self.cash_postings();
+            self.accrued_charges();
+            self.earned_freight();
+            self.sales();
+            return self.out;
+        };
+        probe.time("company_tax/read_cash", || self.cash_postings());
+        probe.time("company_tax/read_accrued", || self.accrued_charges());
+        probe.time("company_tax/read_freight", || self.earned_freight());
+        probe.time("company_tax/read_sales", || self.sales());
+        self.out
+    }
+
+    /// The probe of the reading that counts: the plain one only checks it.
+    fn probe(&self) -> Option<&'a Probe> {
+        self.taxpayers.is_memoised().then(|| self.world.probe())
+    }
+
     fn push(&mut self, account: Account, kind: TaxEntryKind, amount: i64, links: &[(i32, i32)]) {
         let currency = account_currency(self.world, self.nodes, account);
         self.push_in_currency(account, kind, amount, links, currency);
@@ -154,27 +224,44 @@ impl Week<'_> {
         links: &[(i32, i32)],
         currency: Option<i32>,
     ) {
-        let Some(actor) = taxpayer(self.world, account) else {
+        let Some(actor) = self.taxpayer(account) else {
             return;
         };
         let Some(currency) = currency else {
             return;
         };
+        self.book(actor, kind, currency, TaxAmount::from_coins(amount), links);
+    }
+
+    fn book(
+        &mut self,
+        actor: Account,
+        kind: TaxEntryKind,
+        currency: i32,
+        amount: TaxAmount,
+        links: &[(i32, i32)],
+    ) {
+        let jurisdiction = self.taxpayers.jurisdiction(actor);
+        let booking = jurisdiction
+            .and_then(|(period, target)| Some((period, rate_raw(self.world, currency, target)?)));
         self.out.push(Entry {
             actor,
             kind,
             currency,
-            amount: TaxAmount::from_coins(amount),
+            amount,
             links: links.to_vec(),
+            booking,
         });
     }
 
     fn earned_freight(&mut self) {
-        let services = || self.world.journal.freight_services();
-        let probe = self.world.probe();
-        probe.count_with(Counter::TaxWeekFreight, || services().count() as u64);
+        let world = self.world;
+        let services = || world.journal.freight_services();
+        if let Some(probe) = self.probe() {
+            probe.count_with(Counter::TaxWeekFreight, || services().count() as u64);
+        }
         for (entry, delivery) in services() {
-            if entry.week != self.turn || same_taxpayer(self.world, entry.payer, entry.payee) {
+            if entry.week != self.turn || self.same_taxpayer(entry.payer, entry.payee) {
                 continue;
             }
             let links = [(delivery.contract, delivery.dispatch)];
@@ -202,32 +289,48 @@ impl Week<'_> {
         let (world, turn) = (self.world, self.turn);
         let marks = &world.get::<ContractTable>().company_tax.capitalized;
         let journal = &world.journal;
-        let probe = world.probe();
-        probe.count(Counter::TaxWeekScans, 1);
-        probe.count(Counter::TaxWeekCapitalized, marks.indices.len() as u64);
-        let links = journal.carriage_links().len() as u64;
-        probe.count(Counter::TaxWeekCarriageLinks, links);
         let rows = self.start.records;
-        probe.count(Counter::TaxWeekRecords, rows.visited(journal.records()));
-        probe.count_with(Counter::TaxWeekRecordsMatched, || {
-            this_week(rows.rows(journal.records()), |record| record.turn == turn)
-        });
+        if let Some(probe) = self.probe() {
+            probe.count(Counter::TaxWeekScans, 1);
+            probe.count(Counter::TaxWeekCapitalized, marks.indices.len() as u64);
+            let links = journal.carriage_links().len() as u64;
+            probe.count(Counter::TaxWeekCarriageLinks, links);
+            probe.count(Counter::TaxWeekRecords, rows.visited(journal.records()));
+            probe.count_with(Counter::TaxWeekRecordsMatched, || {
+                this_week(rows.rows(journal.records()), |record| record.turn == turn)
+            });
+        }
+        let memoised = self.taxpayers.is_memoised();
+        let first = rows.rows(journal.records()).next().map_or(0, |(at, _)| at);
+        let mut marked = Ascending(marks.indices.range(first..).map(|&at| (at, ())).peekable());
+        let links = journal.carriage_links();
+        let mut linked = Ascending(
+            links
+                .range(first..)
+                .map(|(&at, tags)| (at, tags))
+                .peekable(),
+        );
         for (index, record) in rows.rows(journal.records()) {
+            let capitalized = match memoised {
+                true => marked.at(index).is_some(),
+                false => marks.indices.contains(&index),
+            };
+            let tags = match memoised {
+                true => linked.at(index),
+                false => links.get(&index),
+            };
             if record.turn != turn
                 || record.amount <= 0
                 // Storage is deducted when the market assesses it. A cash leg pays that claim.
                 || record.kind == TransferKind::StorageFee
-                || marks.turn == turn && marks.indices.contains(&index)
-                || same_taxpayer(world, record.payer, record.payee)
+                || marks.turn == turn && capitalized
+                || self.same_taxpayer(record.payer, record.payee)
             {
                 continue;
             }
-            let links = journal
-                .carriage_links()
-                .get(&index)
-                .map_or(&[][..], Vec::as_slice);
+            let links = tags.map_or(&[][..], Vec::as_slice);
             let replacement = record.kind == TransferKind::Purchase
-                && funds_replacement(world, record.payer, links);
+                && self.funds_replacement(record.payer, links);
             let cost = deduction(record.kind).or(replacement.then_some(TaxEntryKind::Replacement));
             if let Some(kind) = cost {
                 self.push(record.payer, kind, record.amount, links);
@@ -242,17 +345,18 @@ impl Week<'_> {
     /// paid later as weekly wages, so they are deducted when paid.
     fn accrued_charges(&mut self) {
         let (world, turn) = (self.world, self.turn);
-        let probe = world.probe();
         let (rows, accruals) = (self.start.accruals, world.journal.accruals());
-        probe.count(Counter::TaxWeekAccruals, rows.visited(accruals));
-        probe.count_with(Counter::TaxWeekAccrualsMatched, || {
-            this_week(rows.rows(accruals), |accrual| accrual.week == turn)
-        });
+        if let Some(probe) = self.probe() {
+            probe.count(Counter::TaxWeekAccruals, rows.visited(accruals));
+            probe.count_with(Counter::TaxWeekAccrualsMatched, || {
+                this_week(rows.rows(accruals), |accrual| accrual.week == turn)
+            });
+        }
         for (_, accrual) in rows.rows(accruals) {
             if accrual.week != self.turn
                 || accrual.amount <= 0
                 || matches!(accrual.kind, TransferKind::Wage | TransferKind::WeeklyWage)
-                || same_taxpayer(world, accrual.payer, accrual.payee)
+                || self.same_taxpayer(accrual.payer, accrual.payee)
             {
                 continue;
             }
@@ -272,15 +376,17 @@ impl Week<'_> {
     fn sales(&mut self) {
         let (world, turn) = (self.world, self.turn);
         let goods = world.journal.goods();
-        let probe = world.probe();
         let rows = self.start.goods;
-        probe.count(Counter::TaxWeekGoods, rows.visited(goods));
-        probe.count_with(Counter::TaxWeekGoodsMatched, || {
-            this_week(rows.rows(goods), |sale| sale.turn == turn)
-        });
+        let notes = world.journal.external_inventory_costs();
+        if let Some(probe) = self.probe() {
+            probe.count(Counter::TaxWeekGoods, rows.visited(goods));
+            probe.count_with(Counter::TaxWeekGoodsMatched, || {
+                this_week(rows.rows(goods), |sale| sale.turn == turn)
+            });
+            probe.count(Counter::TaxWeekExternalNotes, notes.len() as u64);
+        }
         for (index, sale) in rows.rows(goods) {
-            if sale.turn == turn && sale.value > 0 && !same_taxpayer(world, sale.seller, sale.buyer)
-            {
+            if sale.turn == turn && sale.value > 0 && !self.same_taxpayer(sale.seller, sale.buyer) {
                 let currency = world
                     .journal
                     .goods_currency(index)
@@ -294,22 +400,16 @@ impl Week<'_> {
                 );
             }
         }
-        let notes = world.journal.external_inventory_costs();
-        probe.count(Counter::TaxWeekExternalNotes, notes.len() as u64);
         for note in notes {
             let sold = goods.get(note.goods_index).filter(|sale| {
                 sale.turn == turn
-                    && !same_taxpayer(world, sale.seller, sale.buyer)
-                    && active_taxpayer(world, sale.seller) == Some(Account::Group(note.group))
+                    && !self.same_taxpayer(sale.seller, sale.buyer)
+                    && self.taxpayers.active(sale.seller) == Some(Account::Group(note.group))
             });
             if let (Some(sale), Some(basis)) = (sold, note.basis) {
-                self.out.push(Entry {
-                    actor: sale.seller,
-                    kind: TaxEntryKind::CostOfGoodsSold,
-                    currency: note.continent,
-                    amount: TaxAmount::from_raw(basis.tax_cost_raw(note.group)),
-                    links: Vec::new(),
-                });
+                let cost = TaxAmount::from_raw(basis.tax_cost_raw(note.group));
+                let kind = TaxEntryKind::CostOfGoodsSold;
+                self.book(sale.seller, kind, note.continent, cost, &[]);
             }
         }
         for (sale, currency, commission) in world.journal.foreign_household_commissions() {
@@ -370,10 +470,33 @@ fn income(kind: TransferKind) -> Option<TaxEntryKind> {
     })
 }
 
-/// The taxable account behind a posting party: a carriage escrow stands for its principal.
-fn taxpayer(world: &WorldState, account: Account) -> Option<Account> {
-    let account = principal(world, account)?;
-    active_taxpayer(world, account).map(|_| account)
+impl Week<'_> {
+    /// The taxable account behind a posting party: a carriage escrow stands for its principal.
+    fn taxpayer(&self, account: Account) -> Option<Account> {
+        let account = principal(self.world, account)?;
+        self.taxpayers.active(account).map(|_| account)
+    }
+
+    /// Both parties belong to one taxpayer group: an internal movement, not a taxable event.
+    fn same_taxpayer(&self, payer: Account, payee: Account) -> bool {
+        let taxpayer =
+            |account| principal(self.world, account).and_then(|a| self.taxpayers.active(a));
+        matches!((taxpayer(payer), taxpayer(payee)), (Some(a), Some(b)) if a == b)
+    }
+
+    /// A carriage-linked purchase by a party outside the shipper's group buys replacement
+    /// goods at the carrier's expense (V49).
+    fn funds_replacement(&self, payer: Account, links: &[(i32, i32)]) -> bool {
+        let Some(taxpayer) = self.taxpayers.active(payer) else {
+            return false;
+        };
+        let escrows = &self.world.get::<ContractTable>().intermediation.escrows;
+        links.iter().any(|(contract, _)| {
+            escrows
+                .get(contract)
+                .is_some_and(|escrow| self.taxpayers.active(escrow.principal) != Some(taxpayer))
+        })
+    }
 }
 
 fn principal(world: &WorldState, account: Account) -> Option<Account> {
@@ -388,27 +511,16 @@ fn principal(world: &WorldState, account: Account) -> Option<Account> {
     }
 }
 
-/// Both parties belong to one taxpayer group: an internal movement, not a taxable event.
-fn same_taxpayer(world: &WorldState, payer: Account, payee: Account) -> bool {
-    let taxpayer = |account| principal(world, account).and_then(|a| active_taxpayer(world, a));
-    matches!((taxpayer(payer), taxpayer(payee)), (Some(a), Some(b)) if a == b)
-}
+#[cfg(test)]
+mod tests {
+    use super::Ascending;
 
-fn active_taxpayer(world: &WorldState, actor: Account) -> Option<Account> {
-    world.probe().count(Counter::TaxWeekTaxpayerLookups, 1);
-    quarterly_taxpayer(world, actor, world.get::<SimClock>().turn)
-}
-
-/// A carriage-linked purchase by a party outside the shipper's group buys replacement goods
-/// at the carrier's expense (V49).
-fn funds_replacement(world: &WorldState, payer: Account, links: &[(i32, i32)]) -> bool {
-    let Some(taxpayer) = active_taxpayer(world, payer) else {
-        return false;
-    };
-    let escrows = &world.get::<ContractTable>().intermediation.escrows;
-    links.iter().any(|(contract, _)| {
-        escrows
-            .get(contract)
-            .is_some_and(|escrow| active_taxpayer(world, escrow.principal) != Some(taxpayer))
-    })
+    #[test]
+    fn ascending_lookups_find_the_listed_keys_and_skip_the_others() {
+        let listed = [2usize, 3, 7];
+        let mut cursor = Ascending(listed.iter().map(|&key| (key, key * 10)).peekable());
+        let asked = [0, 3, 4, 7, 8];
+        let found: Vec<_> = asked.iter().map(|&key| cursor.at(key)).collect();
+        assert_eq!(found, [None, Some(30), None, Some(70), None]);
+    }
 }

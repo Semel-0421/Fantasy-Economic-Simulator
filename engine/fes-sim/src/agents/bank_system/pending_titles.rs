@@ -1,4 +1,5 @@
-//! The facility accounts that still hold a title, read once for a pass over the auctions.
+//! The facility accounts whose commitments hold up a handover, read once for a pass over the
+//! auctions.
 use crate::agents::requests::{Poster, RequestBoard};
 use crate::agents::BillRoom;
 use crate::economy::MarketStore;
@@ -6,7 +7,7 @@ use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::WorldState;
 
-/// Where a facility's title sits, in the order the close looks for it.
+/// What binds a facility to its outgoing operator, in the order the close looks for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TitleSource {
     Lot,
@@ -38,8 +39,9 @@ impl TitleSource {
     }
 }
 
-/// Derived from the shelves, the secured bills and the request flights; stale once any of them
-/// changes, so the owner drops it then.
+/// Derived from the committed shelf lots, the storage debts, the secured bills and the request
+/// flights; stale once any of them changes, so the owner drops it then. Free lots do not bind:
+/// they pass with the facility.
 #[derive(Default)]
 pub(super) struct PendingTitles {
     /// By facility row, the sources that name it.
@@ -53,12 +55,17 @@ impl PendingTitles {
             Account::Facility(f) => Some(f),
             _ => None,
         };
-        let lots = world.get::<MarketStore>().titled_lots();
-        titles.read(
-            world,
-            TitleSource::Lot,
-            lots.map(|(_, lot)| facility(lot.owner)),
-        );
+        let markets = world.get::<MarketStore>();
+        let committed = markets.titled_lots().map(|(cell, lot)| {
+            markets
+                .is_committed(cell, &lot)
+                .then(|| facility(lot.owner))
+                .flatten()
+        });
+        let debtors = markets
+            .storage_claims()
+            .map(|(_, payer, _, _)| facility(payer));
+        titles.read(world, TitleSource::Lot, committed.chain(debtors));
         let bills = world.get::<BillRoom>().secured.iter();
         titles.read(
             world,
@@ -116,7 +123,10 @@ impl PendingTitles {
     pub(super) fn scan(world: &WorldState, f: usize) -> Option<TitleSource> {
         let prior = Account::Facility(f as i32);
         let poster = Poster::Facility(f as i32);
-        if world.get::<MarketStore>().has_title(prior) {
+        if !world
+            .get::<MarketStore>()
+            .can_transfer_facility_title(f as i32)
+        {
             Some(TitleSource::Lot)
         } else if world.get::<BillRoom>().owes(prior) {
             Some(TitleSource::Bill)

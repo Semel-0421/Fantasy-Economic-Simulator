@@ -482,3 +482,43 @@ Not done: clippy, full nextest, `fes-golden --runs` (the 30-year run and others)
 | Auctions | All 4,979 due auctions fail on `pending_title`, 0 closed, 21.97 million lot rows scanned | No auction closes in a year. Whether this is the rule or a defect needs a look (linked to R3) |
 | Sale currency refresh | 183 calls, 53.96 million lot rows visited, 0.93 s | Small, but a full scan |
 | Checkpoint capture, cumulative | 2.85 GB | Target of stage 6 and R1 |
+
+## 14. Measured result of stages 4–6 (2026-12-17)
+
+Six result-identical branches (auction title set, employer index, weekly company tax and settlement of continuing companies, checkpoint capture without archived periods, lazy pricing traversal, contract signing) were merged, then checked and measured as in section 13. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage4-6-run1.csv`. One run in a cloud Linux container.
+
+### 14.1 Checks [measured]
+
+Every item of section 13.1 was run again with the same result. Fullscale seed 1 and seed 2 (73 turns each) and S1 (54 turns) are the same as the reference; the shadow run is the same with no assertion failed; the 13 invariants hold; the save load check passes; the 21 fault injection tests pass; `fes-golden check` and `--steps` show 0 different; format, all-features compile, wasm compile and file length pass. Not done is also the same (clippy, full nextest, `fes-golden --runs`).
+
+### 14.2 Time [measured, one run]
+
+| Part | After stages 1–3 (s) | After stages 4–6 (s) | Difference (s) | Expected saving (s) |
+|---|---:|---:|---:|---:|
+| Total (52 play weeks) | 121.54 | 85.01 | −36.53 (2.11x against run B) | 19.5–38.6 |
+| Wages (`agents.labor`) | 7.84 | 0.22 | −7.62 | 4–9 for wages and arrears together |
+| Arrears (`finish:operating_arrears`) | 6.79 | 0.05 | −6.74 | 〃 |
+| Contract signing | 14.58 | 3.82 | −10.77 | 6–10 |
+| Banks (auctions) | 4.65 | 0.94 | −3.71 | 2.5–3.8 |
+| Quarter open | 25.10 | 20.35 | −4.75 | Settlement 1–2.5, checkpoint 3–5.5 |
+| Weekly company tax | 3.71 | 3.36 | −0.35 | 1.5–2.8 |
+| Pricing | 7.31 | 7.08 | −0.24 | 1.5–3.5 |
+
+- By turn kind: ordinary 49.80 → 32.79, quarter open 34.51 → 29.87, year open 21.09 → 8.80, quarter close 12.48 → 10.50, year close 3.65 → 3.06.
+- Inside quarter open, settlement of continuing companies went 3.40 → 0.12 s and checkpoint capture 13.18 → 11.98 s.
+- Why three items fell short [measured].
+  - **Checkpoint capture.** The archived periods were only 17% of the captured bytes (2.85 GB of 16.55 GB). The 41% estimate in section 4.4 was wrong.
+  - **Weekly company tax.** Journal visits fell from 46.08 million to 13.54 million, but the time hardly moved. The cost is in handling this week's records, not in the visits.
+  - **Pricing.** 3.67 million purchase calls now read 1.30 million of 27.33 million shelf lots, but the time hardly moved. The shelf copy was not the main cost. Currency lookup, exchange rate work and the per-turn exchange set-up (0.81 s) are the remaining candidates.
+- 67.1 s remain to the 17.9 s goal.
+
+### 14.3 Next targets [measured]
+
+| Item | Remaining (s) | Basis |
+|---|---:|---|
+| Checkpoint capture | 11.98 | 115 captures, 0 restores. Time goes into captures that are never used. Target of R1 (undo log) or of capturing only when a restore becomes necessary |
+| Merchants | 16.14 | Retail queue 6.55, bankruptcy handling 3.44, execute 3.69 |
+| `finish:stats` | 11.04 | Compression 8.95 (target of P2 / R2) |
+| Hiring queue | 8.15 | What stage 1 left |
+| Pricing | 7.08 | Needs a new analysis |
+| Exits, outside the checkpoint capture | about 6.1 | `release` 18.10 minus checkpoint capture 11.98 |

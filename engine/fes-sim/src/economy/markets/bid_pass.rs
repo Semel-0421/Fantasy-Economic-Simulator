@@ -8,6 +8,7 @@ use super::{
 use crate::agents::demand_forecast::{RetailProjection, RetailRegions, RetailScratch};
 use crate::agents::intermediation::tax::NationalTaxRate;
 use crate::agents::GroupTable;
+use crate::economy::pricing::demand::CurveMemo;
 use crate::probe::Counter;
 use crate::type_map::IntMap;
 use crate::world::NodeTable;
@@ -21,8 +22,8 @@ pub(crate) struct WholesaleBidPass {
 }
 
 /// What one evaluator carries from cell to cell.
-pub(crate) struct WholesaleBidScratch {
-    retail: RetailScratch,
+pub(crate) struct WholesaleBidScratch<'a> {
+    retail: RetailScratch<'a>,
     tax: IntMap<i32, DealerTax>,
     /// The cells of the node in hand that have a retail queue, waiting for their schedule.
     queued: Vec<(usize, i32, RetailProjection)>,
@@ -54,9 +55,13 @@ impl WholesaleBidPass {
         }
     }
 
-    pub(crate) fn scratch(&self, ctx: &SimContext) -> WholesaleBidScratch {
+    pub(crate) fn scratch<'a>(
+        &self,
+        ctx: &SimContext,
+        curve: &'a mut CurveMemo,
+    ) -> WholesaleBidScratch<'a> {
         WholesaleBidScratch {
-            retail: RetailScratch::new(ctx),
+            retail: RetailScratch::new(ctx, curve),
             tax: IntMap::default(),
             queued: Vec::new(),
         }
@@ -70,7 +75,7 @@ impl WholesaleBidPass {
     pub(crate) fn node_bids(
         &self,
         ctx: &SimContext,
-        scratch: &mut WholesaleBidScratch,
+        scratch: &mut WholesaleBidScratch<'_>,
         node: i32,
         dealer: i32,
         bids: &mut impl Extend<(usize, WholesaleBids)>,
@@ -133,7 +138,7 @@ impl WholesaleBidPass {
     }
 }
 
-impl WholesaleBidScratch {
+impl WholesaleBidScratch<'_> {
     /// The dealer's tax rates, worked out on the dealer's first schedule of the pass.
     fn tax(&mut self, ctx: &SimContext, dealer: i32) -> &DealerTax {
         let tax = self.tax.entry(dealer).or_insert_with(|| {
@@ -155,3 +160,7 @@ impl WholesaleBidScratch {
         tax
     }
 }
+
+#[cfg(test)]
+#[path = "bid_pass_tests.rs"]
+mod tests;

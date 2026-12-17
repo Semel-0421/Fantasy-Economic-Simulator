@@ -41,7 +41,8 @@ pub struct MerchantSystem {
     scratch: Scratch,
     pool: Pool,
     caches: Caches,
-    /// The household necessity curve per cell, kept across turns (`refresh_needs`).
+    /// The household necessity curve by price ratio, kept across turns (`refresh_needs`, the
+    /// wholesale bid pass).
     curve: CurveMemo,
 }
 
@@ -528,7 +529,7 @@ impl MerchantSystem {
             return;
         }
         let pass = WholesaleBidPass::build(ctx, &targets);
-        let mut evaluator = pass.scratch(ctx);
+        let mut evaluator = pass.scratch(ctx, &mut self.curve);
         for &node in &targets {
             let dealer = dealers[node as usize];
             let bids = &mut self.scratch.wholesale_bids;

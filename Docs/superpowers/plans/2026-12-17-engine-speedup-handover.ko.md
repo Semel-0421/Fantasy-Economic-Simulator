@@ -72,3 +72,21 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 
 - 사용자 보고는 한국어, 간결하게. 측정값과 추정을 구분하고, 다른 시드·실행의 수치를 합산·연결하지 않는다.
 - 스테이징은 경로로(`git add -A` 금지). `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물, 5MB 초과 파일, 비밀은 올리지 않는다. 강제 푸시·이력 재작성 금지. 픽스처는 계획 단계와 소유자 확인이 있을 때만 재기록.
+
+## 9. 로컬 Windows에서 이어갈 때 (세션 시작 시 자동으로 할 일)
+
+이 메모를 읽은 세션은 먼저 실행 환경을 확인한다. Windows이면 사용자에게 묻지 말고 아래를 순서대로 처리한 뒤 3절 작업을 이어간다. 4~6절의 명령은 클라우드 Linux 기준이므로 아래 대응표대로 바꿔 쓴다.
+
+1. **브랜치 맞추기.** `git fetch origin claude/relaxed-gates-83gt3t` 후 그 브랜치로 전환하고 원격 최신과 같은지 확인한다. 로컬에만 있는 변경이 있으면 덮어쓰지 말고 사용자에게 알린다.
+2. **도구 확인.** `rustup toolchain list`에 1.99.1이 없으면 `rustup toolchain install 1.99.1`. `python`(또는 `py -3`), Git Bash(`bash`) 위치를 확인해 이후 명령에 쓴다. 없으면 무엇이 빠졌는지만 보고한다.
+3. **기기 정보 기록.** CPU, 코어·스레드 수, 메모리, 여유 디스크를 확인해 측정 보고에 쓴다. 공유 빌드 폴더는 `CARGO_TARGET_DIR=<저장소>\engine\target` 하나로 둔다.
+4. **명령 대응.**
+   - 환경 변수: `FES_WORKERS=4 명령` → PowerShell `$env:FES_WORKERS=4; 명령; Remove-Item Env:FES_WORKERS`
+   - 실행 파일: `target/release/fes-refactor-baseline` → `target\release\fes-refactor-baseline.exe`
+   - 셸 스크립트: `bash scripts/check_file_length.sh`는 Git Bash로 실행
+   - `python3` → `python` 또는 `py -3`
+   - `/tmp/...` 작업 공간 → 저장소 밖 임시 폴더(예: `%TEMP%\fes-verify`). 결과 파일을 저장소에 두지 않는다.
+5. **메모리.** 기기 메모리가 32GB 미만이면 4절 3번의 대조 실행을 동시에 돌리지 말고 하나씩 순서대로 돌린다. 작업자 수 조합(1·2·3·4·8)은 그대로 지킨다.
+6. **측정 기준.** 이 기기가 합격 판정 기기다. 처음 한 번은 기준 커밋 `6a00c8c`와 현재 최신을 같은 조건(fullscale 시드 1, 52주, 기본 작업자 수와 `FES_WORKERS=1`)으로 재서 계획서에 새 절로 기록하고, 이후 묶음도 이 기기의 같은 조건 수치로만 비교한다. 클라우드 수치와 섞지 않는다.
+7. **하위 에이전트.** 5절 규칙을 그대로 쓰되 공유 빌드 폴더 경로만 이 기기의 경로로 바꾼다. 디스크가 넉넉하면 6절의 정리 규칙은 생략해도 된다.
+8. **중복 방지.** 클라우드 세션은 2026-12-17에 멈췄다. 같은 브랜치에 다른 세션이 동시에 푸시하지 않게, 시작 전 `git log origin/claude/relaxed-gates-83gt3t -1`로 최신 커밋을 확인한다.

@@ -72,3 +72,21 @@ Keep run output in the scratchpad. **Do not commit raw profile CSVs**; add a col
 
 - Report to the user in Korean, concisely. Separate measured from estimated; never sum or chain numbers across seeds or runs.
 - Stage by path (no `git add -A`). Never commit `Packages/`, `ProjectSettings/`, `.serena/`, build output, files over 5 MB, secrets. No force push or history rewrite. Re-record fixtures only when a plan step says so and the owner confirms.
+
+## 9. Continuing on local Windows (do this automatically at session start)
+
+A session reading this note first checks where it runs. On Windows it does the steps below in order without asking the user, then continues with section 3. The commands in sections 4–6 are written for cloud Linux; translate them with the table below.
+
+1. **Branch.** `git fetch origin claude/relaxed-gates-83gt3t`, switch to that branch and confirm it matches the remote tip. If there are local-only changes, do not overwrite them; tell the user.
+2. **Tools.** If `rustup toolchain list` lacks 1.99.1, run `rustup toolchain install 1.99.1`. Find `python` (or `py -3`) and Git Bash (`bash`) and use them below. If one is missing, report only what is missing.
+3. **Machine record.** Record CPU, cores and threads, memory and free disk for the measurement reports. Use one shared build folder, `CARGO_TARGET_DIR=<repo>\engine\target`.
+4. **Command mapping.**
+   - Environment variable: `FES_WORKERS=4 cmd` → PowerShell `$env:FES_WORKERS=4; cmd; Remove-Item Env:FES_WORKERS`
+   - Executable: `target/release/fes-refactor-baseline` → `target\release\fes-refactor-baseline.exe`
+   - Shell scripts: run `bash scripts/check_file_length.sh` with Git Bash
+   - `python3` → `python` or `py -3`
+   - `/tmp/...` scratch → a temporary folder outside the repository (e.g. `%TEMP%\fes-verify`). Never leave result files in the repository.
+5. **Memory.** With less than 32 GB of memory, run the comparisons of section 4 step 3 one after another, not together. Keep the worker-count mix (1, 2, 3, 4, 8).
+6. **Measurement baseline.** This machine is the acceptance machine. Once, measure base commit `6a00c8c` and the current tip under the same conditions (fullscale seed 1, 52 weeks, default worker count and `FES_WORKERS=1`) and record them in a new plan section; afterwards compare batches only with this machine's numbers under the same conditions. Never mix them with cloud numbers.
+7. **Subagents.** Follow section 5, changing only the shared build folder path to this machine's. With enough disk, the cleanup rules of section 6 may be skipped.
+8. **No double work.** The cloud session stopped on 2026-12-17. To avoid two sessions pushing to the same branch, check the tip with `git log origin/claude/relaxed-gates-83gt3t -1` before starting.

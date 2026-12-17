@@ -18,6 +18,7 @@ use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::Counter;
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
@@ -179,7 +180,11 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
     if rise == 0 {
         return;
     }
-    for r in 0..ctx.world.get::<RequestBoard>().len() {
+    let requests = ctx.world.get::<RequestBoard>().len();
+    ctx.world
+        .probe()
+        .count(Counter::RequestsVisited, requests as u64);
+    for r in 0..requests {
         let q = ctx.world.get::<RequestBoard>().requests()[r];
         let Poster::Facility(f) = q.poster else {
             town::raise_reward(ctx, db, r);
@@ -200,6 +205,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
         else {
             continue;
         };
+        ctx.world.probe().count(Counter::RequestsFacilityPriced, 1);
         let e = economics(db, facilities, markets, lines, f);
         let cap = reward_cap(db, markets, lines, &e, k);
         let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
@@ -208,6 +214,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
         if next <= q.reward {
             continue;
         }
+        ctx.world.probe().count(Counter::RequestsRaised, 1);
         let extra = (next - q.reward) * q.outstanding();
         let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
         transfer(

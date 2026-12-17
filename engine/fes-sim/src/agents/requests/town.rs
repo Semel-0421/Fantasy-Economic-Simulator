@@ -116,16 +116,23 @@ fn market_of(markets: &MarketStore, cell: usize) -> usize {
 /// One week of town posting: counts the weeks each necessity has been short and posts or tops up.
 pub fn post_towns(ctx: &mut SimContext, db: &GameDatabase, memo: &mut CurveMemo, turn: i32) {
     let mut wish = Vec::new();
+    let mark = ctx.world.probe().timer();
     household_wish(ctx, &mut wish, memo, |node, cell| {
         is_necessity_cell(db, ctx.world.get::<MarketStore>(), node, cell)
     });
-    let found = scan(ctx, db, &wish);
-    ctx.world
-        .get_mut::<RequestBoard>()
-        .set_short_streaks(found.streaks);
-    for (node, cell, shortfall) in found.due {
-        post_for_cell(ctx, db, (node, cell), shortfall, turn);
-    }
+    ctx.world.probe().stop("requests/post_towns/wish", mark);
+    let found = ctx
+        .world
+        .probe()
+        .time("requests/post_towns/scan", || scan(ctx, db, &wish));
+    ctx.timed("requests/post_towns/post", |ctx| {
+        ctx.world
+            .get_mut::<RequestBoard>()
+            .set_short_streaks(found.streaks);
+        for (node, cell, shortfall) in found.due {
+            post_for_cell(ctx, db, (node, cell), shortfall, turn);
+        }
+    });
 }
 
 /// Posts for the cell's necessity, or raises the quantity of the town's open request for it.

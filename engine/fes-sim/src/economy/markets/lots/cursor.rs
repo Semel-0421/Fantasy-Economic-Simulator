@@ -161,6 +161,41 @@ impl LotBook {
 }
 
 impl MarketStore {
+    /// `eligible_owned_units` and `owned_by` of `buyer`, in that order, from one reading of the
+    /// cell.
+    pub(crate) fn buyable_units(
+        &self,
+        cell: usize,
+        buyer: Account,
+        eligible: impl Fn(Account) -> bool,
+    ) -> (i32, i32) {
+        let book = &self.lots;
+        let (mut others, mut own) = (0, 0);
+        if let Some(lots) = book.cells.get(&cell) {
+            let custody = book.custody.get(&cell);
+            for lot in &lots.entries {
+                if custody.is_some_and(|entries| entries.contains_key(&lot.sequence)) {
+                    continue;
+                }
+                if lot.owner == buyer {
+                    own += lot.units - book.held_units(cell, lot.sequence);
+                } else if book.local_sale(cell, lot.owner) && eligible(lot.owner) {
+                    others += lot.units - book.held_units(cell, lot.sequence);
+                }
+            }
+        }
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            (others, own),
+            (
+                self.eligible_owned_units(cell, buyer, &eligible),
+                self.owned_by(cell, buyer)
+            ),
+            "one reading of the cell must match the two it replaces"
+        );
+        (others, own)
+    }
+
     pub(crate) fn titled_lot_count(&self, cell: usize) -> usize {
         self.lots
             .cells

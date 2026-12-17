@@ -108,3 +108,28 @@ Method: detached worktree at `ec92bf3` (`D:/cache/v44-diag`), `data/free` seed 1
 
 Engine steps follow AGENTS rules 13–14; a hash change from a new saved section is re-recorded in that step and reported (section 3, D10). Benchmarks and investigative golden-hash comparisons are excluded as requested. No push; nothing committed.
 Not read: the later half of `settle` (how several bid prices become the event's single price), `settlement.rs`, `securities.rs`, `places.rs`. The README's figures (seed 1, hashes, 55-step path) were quoted, not reproduced.
+
+## 8. Codex review (73def0e) and further decisions (12-18)
+
+**User decision**
+| ID | Content |
+|---|---|
+| D12 | **No turning back while travelling (user, 12-18).** A departed trip runs to arrival; each week offers only move or wait. Intended game risk on trade journeys |
+
+**Settled by the question review** (derived from existing decisions, not user questions)
+- Cancel scope: D2 plus existing rules (sell only from the cart at the current market; no trading on the road). Goods moved to a warehouse and back in the same turn keep their lot ids and stay cancellable.
+- No partial cancel: D11 (per receipt) means the whole receipt. The earlier partial-cancel reading is withdrawn, and with it the split of coins and deposit.
+- Waiting has no extra cost or encounter: DEC-017 (fee once per trip), DEC-026 (one roll per trip).
+- Toll: per DEC-014 (charged on entering), quote fixed and held at departure, paid on entry; the amount equals current behaviour. With D12 there is no refund path.
+- Seller proceeds hold: the seller of a cancellable purchase cannot use those proceeds to pay for the player's sales that turn (mechanism guaranteeing D2).
+
+**Codex points**
+- Adopted: `try_quote` is already public (my error); sales emit one event per bid; corrected meaning of `RetailQueue.units/ahead` (conclusion unchanged); good 117 only passed validation; never expose raw `TripQuote` (destination prices); a new saved section changes hashes of runs that do not use it (state the re-record step); E1 is separate from 1-8; deposit-funded part returns to the deposit and the bank-run withdrawal record is restored; lot ids, shelf title restored in original order, all or nothing.
+- Modified: six symbols were widened in the scratch tree (not four or five); Copilot gate steps no longer apply after 12-17.
+- Rejected: locking the cart and staging actions until week close (the cancel scope above suffices); proportional split for partial cancel (none); deferring departure to the next week boundary (unneeded); turning-back design (D12).
+
+**Optimization overlap** (checked): in `c95b40f..c0ec38c` only `economy/markets.rs` and `economy/markets/lots/*` touch the build areas. Only `CancelPurchase` waits for the opt2 merge; the rest can start now. The blanket "after merge" barrier in section 4 is withdrawn.
+
+**Build order** (Codex's, adopted): reject codes (4) → receipts (3) → immediate apply (1) → purchase cancel (2, after opt2) → views (5, 6, 7) → known quotes (8) → weekly travel (9) → securities (10); wire format (11) schema now.
+- Immediate apply runs after `begin_turn` (tax periods, currency refresh, quarter open, relocation; `pipeline.rs:220`): split the week into opening → player immediate commands → the rest. Order is preserved, so no rule change.
+- Answers to Codex: the natural older-cargo sale control is test material for receipts (3). The first plan covers free mode only; scenarios get an unchanged-behaviour regression check, adoption is a separate milestone.

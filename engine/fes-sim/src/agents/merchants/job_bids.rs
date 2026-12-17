@@ -5,6 +5,7 @@ use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use super::job_search::{CellOffer, TripSearch};
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use fes_core::{Fx, QualityGrade};
 
 /// The best bid found so far (C# `BestBid`).
@@ -36,6 +37,8 @@ impl DetailedJob<'_> {
     }
 
     /// A group says what it would carry if the market had it, when that beats what it found.
+    /// Called right after the group's trip search, whose route permissions (`may_go`, which reads
+    /// only the group, its reach and the map) the node memo still holds for this search.
     pub(super) fn bid_for_what_is_missing(&mut self, a: usize, beat: i64, search: &TripSearch) {
         let mut bid = BestBid {
             cell: -1,
@@ -47,13 +50,21 @@ impl DetailedJob<'_> {
         let home = self.p.continent[u(self.g.home[a])];
         let bound_row =
             u(self.p.continent[u(node)] * continents + home) * goods(self.r.base_good_count);
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        self.p.probe.count(Counter::MerchantBidRoutesKept, 1);
         let paid = if self.r.judge_coin_units > 0 {
-            self.most_paid_nearby(a, node, -1, &search.reach, self.r.judge_hops)
+            let paid =
+                self.most_paid_nearby(&mut memo, a, node, -1, &search.reach, self.r.judge_hops);
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                paid,
+                self.most_paid_nearby_unmemoized(a, node, -1, &search.reach, self.r.judge_hops),
+                "most paid near node {node} for group {a}"
+            );
+            paid
         } else {
             i64::MAX
         };
-        let mut memo = std::mem::take(&mut self.x.node_values);
-        memo.begin_search(self.p.route_index.len());
         let start = self.p.cell_start[u(node)];
         for cell in start..start + self.p.cell_count[u(node)] {
             if self.available_to(a, cell) > 0 {
@@ -86,8 +97,44 @@ impl DetailedJob<'_> {
     }
 
     /// No trader pays more for a unit than a fair lot of it fits the purse, so this bounds a
-    /// group's sales at this moment, whatever the good.
-    fn most_paid_nearby(&self, a: usize, at: i32, from: i32, reach: &GroupReach, hops: i32) -> i64 {
+    /// group's sales at this moment, whatever the good. Route permissions come from `memo`,
+    /// which holds this group's search.
+    fn most_paid_nearby(
+        &self,
+        memo: &mut NodeValues,
+        a: usize,
+        at: i32,
+        from: i32,
+        reach: &GroupReach,
+        hops: i32,
+    ) -> i64 {
+        let mut best = 0i64;
+        let first = u(self.p.out_start[u(at)]);
+        for k in first..first + u(self.p.out_count[u(at)]) {
+            let next = self.p.route_to[u(self.p.route_index[k])];
+            if next == from || !self.may_go_slot(memo, a, k, at, reach) {
+                continue;
+            }
+            let held = self.trader_cash(next);
+            let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
+            best = best.max(self.earn(a, next, price));
+            if hops > 1 {
+                best = best.max(self.most_paid_nearby(memo, a, next, at, reach, hops - 1));
+            }
+        }
+        best
+    }
+
+    /// `most_paid_nearby` as it was, for the testing builds' check.
+    #[cfg(feature = "testing")]
+    fn most_paid_nearby_unmemoized(
+        &self,
+        a: usize,
+        at: i32,
+        from: i32,
+        reach: &GroupReach,
+        hops: i32,
+    ) -> i64 {
         let mut best = 0i64;
         let first = u(self.p.out_start[u(at)]);
         for k in first..first + u(self.p.out_count[u(at)]) {
@@ -99,7 +146,7 @@ impl DetailedJob<'_> {
             let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
             best = best.max(self.earn(a, next, price));
             if hops > 1 {
-                best = best.max(self.most_paid_nearby(a, next, at, reach, hops - 1));
+                best = best.max(self.most_paid_nearby_unmemoized(a, next, at, reach, hops - 1));
             }
         }
         best

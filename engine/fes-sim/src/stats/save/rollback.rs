@@ -27,7 +27,7 @@ impl StatsRollback {
     pub(crate) fn capture(world: &WorldState) -> Self {
         let rollback = Self {
             journal: JournalParts::capture(world),
-            skipped: world.journal_archive.stored_len(),
+            skipped: world.journal_archive.settled_len(),
             #[cfg(feature = "testing")]
             live: write_section(world, Periods::Live, None),
             #[cfg(feature = "testing")]
@@ -35,7 +35,7 @@ impl StatsRollback {
         };
         #[cfg(feature = "testing")]
         assert_eq!(
-            rollback.live.bytes.len() + rollback.skipped,
+            rollback.live.bytes.len() + world.journal_archive.stored_len(),
             rollback.full.bytes.len(),
             "the rollback section is the saved section without the archived periods"
         );
@@ -56,7 +56,8 @@ impl StatsRollback {
         }
     }
 
-    /// Bytes of archived periods the rollback point left in the world.
+    /// Bytes of archived periods the rollback point left in the world, without a period that is
+    /// still compressing.
     pub(crate) fn skipped_bytes(&self) -> u64 {
         self.skipped as u64
     }

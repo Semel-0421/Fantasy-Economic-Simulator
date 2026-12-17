@@ -166,6 +166,7 @@ counters! {
     PricingSpoilLots => "pricing.step.spoiled_lots_on_shelf",
     MerchantStep => "merchants_execute.rows_stepped",
     ProductionFacility => "production_job.facilities_run",
+    ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
 }
 
 /// The probe clock: milliseconds from any origin.
@@ -234,9 +235,22 @@ impl Probe {
     }
 
     pub(crate) fn stop(&self, label: &'static str, mark: Mark) {
-        let (Some(start), Some(end)) = (mark, self.now()) else {
-            return;
-        };
+        if let (Some(start), Some(end)) = (mark, self.now()) {
+            self.add(label, end - start);
+        }
+    }
+
+    /// Adds `ms()` to the row when it is above zero; `ms` runs only while a turn is probed.
+    pub(crate) fn add_with(&self, label: &'static str, ms: impl FnOnce() -> f64) {
+        if self.open.get() {
+            let ms = ms();
+            if ms > 0.0 {
+                self.add(label, ms);
+            }
+        }
+    }
+
+    fn add(&self, label: &'static str, ms: f64) {
         let mut rows = self.rows.borrow_mut();
         let mut slots = self.slots.borrow_mut();
         let slot = *slots
@@ -250,7 +264,7 @@ impl Probe {
                     })
             });
         let row = &mut rows[slot];
-        row.1 += end - start;
+        row.1 += ms;
         row.2 += 1;
     }
 
@@ -315,6 +329,9 @@ impl Probe {
 
     #[inline(always)]
     pub(crate) fn stop(&self, _label: &'static str, _mark: Mark) {}
+
+    #[inline(always)]
+    pub(crate) fn add_with(&self, _label: &'static str, _ms: impl FnOnce() -> f64) {}
 
     #[inline(always)]
     pub(crate) fn count(&self, _counter: Counter, _n: u64) {}

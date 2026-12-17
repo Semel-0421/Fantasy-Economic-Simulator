@@ -1,3 +1,4 @@
+use super::deferred::{Deferred, Meter};
 use super::intermediation::validate_foreign_household_sales;
 use super::relocation::read_archived_relocation_links;
 use super::validation::validate_merchant_ownership;
@@ -28,6 +29,22 @@ const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
 const DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG: u8 = 4;
 const DEFLATE_WITH_RELOCATION_TAG: u8 = 5;
+/// The compression runs inside the hand-over where there are no threads.
+const HAND_OVER_TIMER: &str = if cfg!(target_arch = "wasm32") {
+    "quarter_close/archive_compress"
+} else {
+    "quarter_close/archive_hand_over"
+};
+
+fn links_version(tag: u8) -> i32 {
+    match tag {
+        DEFLATE_WITH_RELOCATION_TAG => RELOCATION_VERSION,
+        DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG => MERCHANT_OWNERSHIP_VERSION,
+        DEFLATE_WITH_FREIGHT_SERVICES_TAG => FREIGHT_SERVICES_VERSION,
+        DEFLATE_WITH_CARRIAGE_LINKS_TAG => CARRIAGE_LINKS_VERSION,
+        _ => super::LEGACY_VERSION,
+    }
+}
 
 fn write_archive_links(journal: &Journal, out: &mut Writer) -> u8 {
     let (tag, version) = if journal.has_relocation_evidence() {
@@ -48,6 +65,7 @@ fn write_archive_links(journal: &Journal, out: &mut Writer) -> u8 {
     tag
 }
 
+#[derive(PartialEq)]
 enum ArchivedPeriod {
     Raw(Vec<u8>),
     Deflate {
@@ -122,6 +140,14 @@ impl ArchivedPeriod {
         }
     }
 
+    /// Starts the compression of `raw`; the slot's readers wait for it.
+    fn compress_later(raw: Vec<u8>, tag: u8) -> ArchivedSlot {
+        ArchivedSlot {
+            pending_tag: tag,
+            period: Deferred::start((raw, tag), |(raw, tag)| Self::compress(raw, *tag)),
+        }
+    }
+
     fn compress(raw: &[u8], tag: u8) -> Self {
         assert!(
             raw.len() <= MAX_RAW_PERIOD_LEN,
@@ -137,26 +163,15 @@ impl ArchivedPeriod {
         }
     }
 
-    fn links_version(&self) -> i32 {
+    fn tag(&self) -> u8 {
         match self {
-            Self::Deflate {
-                tag: DEFLATE_WITH_RELOCATION_TAG,
-                ..
-            } => RELOCATION_VERSION,
-            Self::Deflate {
-                tag: DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG,
-                ..
-            } => MERCHANT_OWNERSHIP_VERSION,
-            Self::Deflate {
-                tag: DEFLATE_WITH_FREIGHT_SERVICES_TAG,
-                ..
-            } => FREIGHT_SERVICES_VERSION,
-            Self::Deflate {
-                tag: DEFLATE_WITH_CARRIAGE_LINKS_TAG,
-                ..
-            } => CARRIAGE_LINKS_VERSION,
-            _ => super::LEGACY_VERSION,
+            Self::Raw(_) => 0,
+            Self::Deflate { tag, .. } => *tag,
         }
+    }
+
+    fn links_version(&self) -> i32 {
+        links_version(self.tag())
     }
 
     fn raw_bytes(&self) -> Result<Cow<'_, [u8]>, SimError> {
@@ -208,10 +223,35 @@ impl ArchivedPeriod {
     }
 }
 
+/// A closed period whose bytes may still be compressing. The tag is fixed before the compression
+/// starts, so reading it never waits; `get` is the only way to the bytes.
+struct ArchivedSlot {
+    pending_tag: u8,
+    period: Deferred<ArchivedPeriod>,
+}
+
+impl ArchivedSlot {
+    fn ready(period: ArchivedPeriod) -> Self {
+        Self {
+            pending_tag: period.tag(),
+            period: Deferred::ready(period),
+        }
+    }
+
+    fn get(&self, meter: &Meter) -> &ArchivedPeriod {
+        self.period.get(meter)
+    }
+
+    fn links_version(&self) -> i32 {
+        links_version(self.period.peek().map_or(self.pending_tag, |p| p.tag()))
+    }
+}
+
 /// Closed periods stay encoded until an audit requests a specific closing turn.
 #[derive(Default)]
 pub struct JournalArchive {
-    periods: BTreeMap<i32, ArchivedPeriod>,
+    periods: BTreeMap<i32, ArchivedSlot>,
+    meter: Meter,
     pub(super) reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
 }
 
@@ -288,9 +328,10 @@ impl JournalArchive {
             &inventory,
             &world.journal,
         );
+        world.journal_archive.settled().for_each(drop);
         let zip = world.probe().timer();
-        let period = ArchivedPeriod::compress(&out.into_inner(), tag);
-        world.probe().stop("quarter_close/archive_compress", zip);
+        let period = ArchivedPeriod::compress_later(out.into_inner(), tag);
+        world.probe().stop(HAND_OVER_TIMER, zip);
         world.journal_archive.periods.insert(turn, period);
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
@@ -304,10 +345,51 @@ impl JournalArchive {
         world.probe().stop("quarter_close/archive", mark);
     }
 
+    /// Every period with its bytes, waiting for the ones still compressing.
+    fn settled(&self) -> impl Iterator<Item = (i32, &ArchivedPeriod)> {
+        let periods = self.periods.iter();
+        periods.map(|(&turn, slot)| (turn, slot.get(&self.meter)))
+    }
+
+    fn period(&self, closing_turn: i32) -> Option<&ArchivedPeriod> {
+        Some(self.periods.get(&closing_turn)?.get(&self.meter))
+    }
+
+    #[cfg(test)]
+    fn period_mut(&mut self, closing_turn: i32) -> Option<&mut ArchivedPeriod> {
+        Some(
+            self.periods
+                .get_mut(&closing_turn)?
+                .period
+                .get_mut(&self.meter),
+        )
+    }
+
     /// The byte length `write` produces for the periods.
+    #[cfg(feature = "testing")]
     pub(super) fn stored_len(&self) -> usize {
-        let periods = self.periods.values().map(ArchivedPeriod::stored_len);
+        let periods = self.settled().map(|(_, period)| period.stored_len());
         usize::MIN_BYTES + periods.sum::<usize>()
+    }
+
+    /// `stored_len` without the periods no reader has waited for yet. It follows the readers on
+    /// this thread, never the worker's progress.
+    pub(super) fn settled_len(&self) -> usize {
+        let periods = self.periods.values().filter_map(|slot| slot.period.peek());
+        usize::MIN_BYTES + periods.map(ArchivedPeriod::stored_len).sum::<usize>()
+    }
+
+    /// Moves the time spent compressing, and waiting for it, into the turn's probe rows.
+    pub(crate) fn report(&self, probe: &crate::probe::Probe) {
+        probe.add_with("quarter_close/archive_compress", || {
+            self.meter.take_worked_ms()
+        });
+        probe.add_with("quarter_close/archive_resolve_wait", || {
+            self.meter.take_waited_ms()
+        });
+        probe.count_with(crate::probe::Counter::ArchiveResolveWaits, || {
+            self.meter.take_waits()
+        });
     }
 
     pub fn closing_turns(&self) -> impl Iterator<Item = i32> + '_ {
@@ -363,7 +445,7 @@ impl JournalArchive {
 
     /// Decode this period only. No raw rows are decoded during ordinary save loading.
     pub fn read_period(&self, closing_turn: i32) -> Result<Option<JournalPeriod>, SimError> {
-        let Some(archived) = self.periods.get(&closing_turn) else {
+        let Some(archived) = self.period(closing_turn) else {
             return Ok(None);
         };
         let bytes = archived.raw_bytes()?;
@@ -445,7 +527,7 @@ impl Wire for JournalArchive {
 
     fn write(&self, w: &mut Writer) -> io::Result<()> {
         self.periods.len().write(w)?;
-        for (turn, period) in &self.periods {
+        for (turn, period) in self.settled() {
             turn.write(w)?;
             period.write(w)?;
         }
@@ -479,11 +561,11 @@ impl JournalArchive {
             {
                 return Err(invalid("invalid journal archive closing turn"));
             }
-            periods.insert(turn, ArchivedPeriod::read(r, version)?);
+            periods.insert(turn, ArchivedSlot::ready(ArchivedPeriod::read(r, version)?));
         }
         Ok(Self {
             periods,
-            reconciliation: BTreeMap::new(),
+            ..Self::default()
         })
     }
 }
@@ -670,8 +752,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .context_mut()
         .world
         .journal_archive
-        .periods
-        .get_mut(&(closing_turn + 13))
+        .period_mut(closing_turn + 13)
         .unwrap();
     let ArchivedPeriod::Deflate { sha256, .. } = later else {
         panic!("new quarter must be compressed");
@@ -738,7 +819,7 @@ fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     }
     let closing_turn = 12i32;
     let archive = &mut sim.context_mut().world.journal_archive;
-    let encoded = archive.periods.get_mut(&closing_turn).unwrap();
+    let encoded = archive.period_mut(closing_turn).unwrap();
     let raw = encoded.raw_bytes().unwrap().into_owned();
     *encoded = ArchivedPeriod::Raw(raw.clone());
 
@@ -779,10 +860,10 @@ fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     .unwrap();
     let archive = &loaded.world().journal_archive;
     assert!(
-        matches!(archive.periods.get(&closing_turn), Some(ArchivedPeriod::Raw(bytes)) if bytes == &raw)
+        matches!(archive.period(closing_turn), Some(ArchivedPeriod::Raw(bytes)) if bytes == &raw)
     );
     assert!(matches!(
-        archive.periods.get(&25),
+        archive.period(25),
         Some(ArchivedPeriod::Deflate { .. })
     ));
     assert!(archive.read_period(closing_turn).unwrap().is_some());
@@ -868,3 +949,6 @@ fn ownership_at_each_posting_survives_save_and_quarter_close() {
         .by_node
         .is_empty());
 }
+
+#[cfg(test)]
+mod pending_tests;

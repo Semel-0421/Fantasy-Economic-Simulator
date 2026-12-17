@@ -71,6 +71,9 @@ pub(crate) fn collect_arrears(
         })
         .collect();
     order.sort();
+    world
+        .probe()
+        .count(Counter::TaxArrearClaims, order.len() as u64);
     let mut discharged = 0;
     for (_, _, _, _, index) in order {
         let debt = &mut debts[index];

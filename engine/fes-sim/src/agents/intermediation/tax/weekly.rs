@@ -12,6 +12,7 @@ use crate::agents::ContractTable;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimError;
@@ -34,18 +35,31 @@ pub(crate) fn settle_weekly_company_tax(
     if (ledger.periods().is_empty() && ledger.pending_fx_fees.is_empty())
         || ledger.settled_week.is_some_and(|settled| settled >= week)
     {
-        collect_arrears(world, nodes, conversion);
+        world.timed("company_tax/arrears", |world| {
+            collect_arrears(world, nodes, conversion)
+        });
         return Ok(());
     }
     tax_books::accrue_week(world, nodes);
-    tax_books::accrue_vehicle_depreciation(world, nodes);
-    recognize_tax_fx_fees(world, week);
+    world.timed("company_tax/vehicles", |world| {
+        tax_books::accrue_vehicle_depreciation(world, nodes)
+    });
+    world.timed("company_tax/fx_fees", |world| {
+        recognize_tax_fx_fees(world, week)
+    });
     let ledger = &world.get::<ContractTable>().company_tax;
+    let probe = world.probe();
+    probe.set(Counter::TaxLedgerAccruals, ledger.accruals().len() as u64);
     let quarter = week / WEEKS_PER_QUARTER;
-    let weekly = profit_by_period(ledger, week, week)?;
+    let weekly = probe.time("company_tax/weekly_profit", || {
+        profit_by_period(ledger, week, week)
+    })?;
+    probe.count(Counter::TaxPrepayments, weekly.len() as u64);
     let closing = if quarter_end {
         let first = quarter * WEEKS_PER_QUARTER;
-        let mut profits = profit_by_period(ledger, first, week)?;
+        let mut profits = probe.time("company_tax/closing_profit", || {
+            profit_by_period(ledger, first, week)
+        })?;
         for (key, period) in ledger.periods() {
             if key.start_turn <= week && period.end_turn.is_none_or(|end| end > first) {
                 profits.entry(*key).or_default();
@@ -58,8 +72,12 @@ pub(crate) fn settle_weekly_company_tax(
     } else {
         None
     };
-    collect_arrears(world, nodes, conversion);
-    prepay(world, nodes, conversion, week, weekly);
+    world.timed("company_tax/arrears", |world| {
+        collect_arrears(world, nodes, conversion)
+    });
+    world.timed("company_tax/prepay", |world| {
+        prepay(world, nodes, conversion, week, weekly)
+    });
     let ledger = &mut world.get_mut::<ContractTable>().company_tax;
     if closing.is_some() {
         assert!(

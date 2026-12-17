@@ -85,16 +85,23 @@ pub fn accrue_week(world: &mut WorldState, nodes: &NodeTable) {
     let turn = world.get::<SimClock>().turn;
     let start = world.journal.week_start(turn);
     let entries = week_entries(world, nodes, turn, start);
+    let probe = world.probe();
+    probe.count(Counter::TaxWeekEntries, entries.len() as u64);
+    let mark = probe.timer();
+    let mut booked = 0;
     for entry in entries {
-        book(
+        booked += u64::from(book(
             world,
             entry.actor,
             entry.kind,
             entry.currency,
             entry.amount,
             entry.links,
-        );
+        ));
     }
+    let probe = world.probe();
+    probe.stop("company_tax/book", mark);
+    probe.count(Counter::TaxWeekBooked, booked);
     let marks = &mut world.get_mut::<ContractTable>().company_tax.capitalized;
     marks.indices.clear();
 }
@@ -115,10 +122,11 @@ fn week_entries(world: &WorldState, nodes: &NodeTable, turn: i32, start: WeekSta
         start,
         out: Vec::new(),
     };
-    week.cash_postings();
-    week.accrued_charges();
-    week.earned_freight();
-    week.sales();
+    let probe = world.probe();
+    probe.time("company_tax/read_cash", || week.cash_postings());
+    probe.time("company_tax/read_accrued", || week.accrued_charges());
+    probe.time("company_tax/read_freight", || week.earned_freight());
+    probe.time("company_tax/read_sales", || week.sales());
     week.out
 }
 
@@ -162,7 +170,10 @@ impl Week<'_> {
     }
 
     fn earned_freight(&mut self) {
-        for (entry, delivery) in self.world.journal.freight_services() {
+        let services = || self.world.journal.freight_services();
+        let probe = self.world.probe();
+        probe.count_with(Counter::TaxWeekFreight, || services().count() as u64);
+        for (entry, delivery) in services() {
             if entry.week != self.turn || same_taxpayer(self.world, entry.payer, entry.payee) {
                 continue;
             }
@@ -193,6 +204,9 @@ impl Week<'_> {
         let journal = &world.journal;
         let probe = world.probe();
         probe.count(Counter::TaxWeekScans, 1);
+        probe.count(Counter::TaxWeekCapitalized, marks.indices.len() as u64);
+        let links = journal.carriage_links().len() as u64;
+        probe.count(Counter::TaxWeekCarriageLinks, links);
         let rows = self.start.records;
         probe.count(Counter::TaxWeekRecords, rows.visited(journal.records()));
         probe.count_with(Counter::TaxWeekRecordsMatched, || {
@@ -280,7 +294,9 @@ impl Week<'_> {
                 );
             }
         }
-        for note in world.journal.external_inventory_costs() {
+        let notes = world.journal.external_inventory_costs();
+        probe.count(Counter::TaxWeekExternalNotes, notes.len() as u64);
+        for note in notes {
             let sold = goods.get(note.goods_index).filter(|sale| {
                 sale.turn == turn
                     && !same_taxpayer(world, sale.seller, sale.buyer)
@@ -379,6 +395,7 @@ fn same_taxpayer(world: &WorldState, payer: Account, payee: Account) -> bool {
 }
 
 fn active_taxpayer(world: &WorldState, actor: Account) -> Option<Account> {
+    world.probe().count(Counter::TaxWeekTaxpayerLookups, 1);
     quarterly_taxpayer(world, actor, world.get::<SimClock>().turn)
 }
 

@@ -17,6 +17,7 @@ use crate::agents::intermediation::expected_profit::ExpectedProfit;
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::AgentTable;
 use crate::probe::Counter;
+use crate::type_map::IntMap;
 use crate::world::RoadDistances;
 use crate::SimContext;
 use std::collections::BTreeSet;
@@ -222,27 +223,40 @@ impl Comparison<'_> {
         (destinations, capacity)
     }
 
-    /// Offers the trips of every row the lot's group may take on.
-    fn direct_rows(&self, bar: &Bar, offers: &mut impl DirectOffers) -> Compared {
+    /// Offers the trips of every row the lot's group may take on. A row that `screen` knows has
+    /// no room toward any destination is passed over: each of its trips would end at the room.
+    fn direct_rows(
+        &self,
+        bar: &Bar,
+        mut screen: Option<&mut RowScreen>,
+        offers: &mut impl DirectOffers,
+    ) -> Compared {
         let ctx = self.ctx;
         let lot = self.lot;
         let probe = ctx.world.probe();
         let agents = ctx.world.get::<AgentTable>();
         let mut compared = None;
+        let mut skipped = 0u64;
+        let mut screened = Screened::default();
         for &row in &self.rows.automated {
-            let row_mark = probe.timer();
             let employer = payroll_employer(&ctx.world, row);
             let employed = employer == Some(lot.group);
             if agents.owner[row as usize] != OWNER_NPC
                 || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
                 || employer.is_some_and(|id| id != lot.group)
             {
-                probe.stop(
-                    "queue_facility_hires/lot_loop/plan_direct/row_skipped",
-                    row_mark,
-                );
+                skipped += 1;
                 continue;
             }
+            if let Some(screen) = screen.as_deref_mut() {
+                if !screen.has_room(self, row) {
+                    #[cfg(feature = "testing")]
+                    self.assert_no_room(row, employed);
+                    screened.add(self.destinations().count() as u64);
+                    continue;
+                }
+            }
+            let row_mark = probe.timer();
             let (destinations, capacity) =
                 self.direct_row((row, employed), bar, &mut compared, offers);
             if capacity {
@@ -259,7 +273,119 @@ impl Comparison<'_> {
                 );
             }
         }
+        probe.count(Counter::HireRowsSkipped, skipped);
+        screened.record(self);
         compared
+    }
+
+    /// The old per-destination room of a screened row: zero everywhere, so `direct_trip` would
+    /// have returned nothing for any destination.
+    #[cfg(feature = "testing")]
+    fn assert_no_room(&self, row: i32, employed: bool) {
+        use crate::agents::intermediation::carriage::{
+            direct_facility_room_with_inputs, facility_vehicle_room,
+        };
+        let (ctx, lot) = (self.ctx, self.lot);
+        for destination in self.destinations() {
+            let (origin, good) = (lot.origin, lot.good);
+            let cap = if employed {
+                direct_facility_room_with_inputs(
+                    ctx,
+                    row,
+                    lot.facility,
+                    origin,
+                    destination,
+                    good,
+                    self.inputs,
+                )
+            } else {
+                self.inputs.map_or_else(
+                    || facility_vehicle_room(ctx, row, origin, destination, good),
+                    |inputs| inputs.facility_vehicle_room(ctx, row, origin, destination, good),
+                )
+            };
+            assert!(
+                cap <= 0,
+                "screened row {row} has room {cap} from {origin} to {destination}, good {good}"
+            );
+        }
+    }
+}
+
+/// Rows a lot passed over for want of room, counted as the trips they would have tried.
+#[derive(Default)]
+struct Screened {
+    rows: u64,
+    destinations: u64,
+}
+
+impl Screened {
+    fn add(&mut self, destinations: u64) {
+        self.rows += 1;
+        self.destinations += destinations;
+    }
+
+    /// Adds the counters each of the rows' trips and the rows themselves would have added.
+    fn record(&self, comparison: &Comparison<'_>) {
+        if self.rows == 0 {
+            return;
+        }
+        let probe = comparison.ctx.world.probe();
+        let trips = self.destinations;
+        let (calls, zeros) = comparison.site.trip_counters();
+        probe.count(Counter::HireRowsScreenedOut, self.rows);
+        probe.count(Counter::PlanDirectRowsZero, self.rows);
+        probe.count(Counter::PlanDirectZeroRowDestinations, trips);
+        probe.count(Counter::PlanDirectDestinations, trips);
+        probe.count(Counter::DirectTrip, trips);
+        probe.count(calls, trips);
+        probe.count(zeros, trips);
+        probe.count(Counter::DirectTripZeroCapacity, trips);
+    }
+}
+
+/// Whether a row at an origin has room for a good toward any of the origin's destinations, by
+/// (row, origin, good). Each evaluator keeps its own; it holds as long as the room memo of the
+/// evaluator's `QuoteScratch` does, which it is filled from.
+#[derive(Default)]
+pub(in crate::agents::facilities::remote_sale) struct RowScreen {
+    any_room: IntMap<(i32, i32, i32), bool>,
+}
+
+impl RowScreen {
+    /// False when every destination of the comparison leaves `row` without room. Always true
+    /// without a scratch: then there is no room memo to fill from.
+    fn has_room(&mut self, comparison: &Comparison<'_>, row: i32) -> bool {
+        let Some(scratch) = comparison.scratch else {
+            return true;
+        };
+        let lot = comparison.lot;
+        *self
+            .any_room
+            .entry((row, lot.origin, lot.good))
+            .or_insert_with(|| {
+                let ctx = comparison.ctx;
+                let probe = ctx.world.probe();
+                probe.count(Counter::HireRowScreens, 1);
+                let mark = probe.timer();
+                let any = comparison.destinations().any(|destination| {
+                    let room = scratch.room(
+                        ctx,
+                        row,
+                        None,
+                        lot.origin,
+                        destination,
+                        lot.good,
+                        comparison.inputs,
+                    );
+                    room > 0
+                });
+                probe.stop(
+                    "queue_facility_hires/lot_loop/plan_direct/row_screen_computed",
+                    mark,
+                );
+                any
+            })
     }
 }
 
@@ -271,6 +397,7 @@ fn scan(
     retail: &FacilityRetailQuotes,
     inputs: Option<QuoteView<'_>>,
     scratch: Option<&QuoteScratch>,
+    screen: Option<&mut RowScreen>,
     offers: &mut impl DirectOffers,
 ) -> Option<Option<i32>> {
     let probe = ctx.world.probe();
@@ -294,7 +421,7 @@ fn scan(
     let bar = Bar::of(incumbent.as_ref());
     comparison.in_direct.set(true);
     let rows_loop = probe.timer();
-    let compared = comparison.direct_rows(&bar, offers);
+    let compared = comparison.direct_rows(&bar, screen, offers);
     probe.stop(
         "queue_facility_hires/lot_loop/plan_direct/rows_loop",
         rows_loop,
@@ -320,9 +447,10 @@ fn plan(
     retail: &FacilityRetailQuotes,
     inputs: Option<QuoteView<'_>>,
     scratch: Option<&QuoteScratch>,
+    screen: Option<&mut RowScreen>,
 ) -> Option<HiringComparison> {
     let mut chosen = Chosen::new(assigned);
-    let otherwise = scan(ctx, lot, retail, inputs, scratch, &mut chosen)?;
+    let otherwise = scan(ctx, lot, retail, inputs, scratch, screen, &mut chosen)?;
     Some(chosen.finish(otherwise))
 }
 
@@ -336,7 +464,7 @@ pub(in crate::agents::facilities::remote_sale) fn plan_direct(
     scratch: Option<&QuoteScratch>,
 ) -> Option<HiringComparison> {
     let inputs = inputs.map(QuoteView::from);
-    plan(ctx, lot, assigned, retail, inputs, scratch)
+    plan(ctx, lot, assigned, retail, inputs, scratch, None)
 }
 
 /// What one evaluator of a hiring pass looked up; valid while the world stays unchanged.
@@ -344,6 +472,7 @@ pub(in crate::agents::facilities::remote_sale) struct HireEvaluator {
     carriage: CarriageQuoteInputs,
     retail: FacilityRetailQuotes,
     scratch: QuoteScratch,
+    screen: RowScreen,
 }
 
 impl HireEvaluator {
@@ -352,6 +481,7 @@ impl HireEvaluator {
             carriage,
             retail: FacilityRetailQuotes::default(),
             scratch: QuoteScratch::default(),
+            screen: RowScreen::default(),
         }
     }
 
@@ -365,7 +495,9 @@ impl HireEvaluator {
         &self.carriage
     }
 
-    /// `plan_direct` with this evaluator's lookups, for a lot staged in the cargo table.
+    /// `plan_direct` with this evaluator's lookups, for a lot staged in the cargo table. Every
+    /// row's trips are tried; the shadow checks compare against this.
+    #[cfg(feature = "testing")]
     pub(in crate::agents::facilities::remote_sale) fn plan(
         &self,
         ctx: &SimContext,
@@ -381,6 +513,27 @@ impl HireEvaluator {
             &self.retail,
             Some(view),
             Some(&self.scratch),
+            None,
+        )
+    }
+
+    /// `plan`, passing over the rows this evaluator found without room for the lot's good.
+    pub(in crate::agents::facilities::remote_sale) fn plan_screened(
+        &mut self,
+        ctx: &SimContext,
+        rows: PassRows<'_>,
+        lot: FacilityLot,
+        assigned: &BTreeSet<i32>,
+    ) -> Option<HiringComparison> {
+        let view = rows.with(&self.carriage);
+        plan(
+            ctx,
+            lot,
+            assigned,
+            &self.retail,
+            Some(view),
+            Some(&self.scratch),
+            Some(&mut self.screen),
         )
     }
 
@@ -404,6 +557,7 @@ impl HireEvaluator {
             &self.retail,
             Some(rows.with(&self.carriage)),
             Some(&self.scratch),
+            Some(&mut self.screen),
             &mut bests,
         );
         self.carriage.stage(None);

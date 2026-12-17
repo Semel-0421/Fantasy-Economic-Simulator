@@ -14,6 +14,7 @@ use fes_save::{RawSection, STATISTICS_SECTION_KEY};
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
+mod deferred;
 mod journal_archive;
 mod rollback;
 mod validation;

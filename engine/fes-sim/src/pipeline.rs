@@ -134,6 +134,7 @@ impl TurnPipeline {
         // rows (see `crate::probe`); without it the probe rows are empty.
         ctx.world.probe().open();
         let times = self.run_clocked(ctx, now);
+        ctx.world.journal_archive.report(ctx.world.probe());
         let rows = ctx.world.probe().close();
         let mut times = times?;
         times.extend(rows);

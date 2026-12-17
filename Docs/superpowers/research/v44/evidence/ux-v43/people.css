@@ -1,0 +1,121 @@
+/* The V34 stage is a scaled 1600 × 900 canvas. Keep the side rail clear. */
+#personBadge[hidden]{display:none}
+#personBadge{z-index:5;position:absolute;right:10px;top:92px;width:108px;padding:4px;
+ display:grid;grid-template-columns:1fr;gap:0;color:#ffedbf;background:#184f4c;
+ border:2px solid #ffd993;border-radius:6px;box-shadow:0 0 0 3px #472435,0 5px 0 2px #472435}
+#personBadge .artNpc{width:96px;height:144px}
+#personBadge b{font-size:17px;padding:5px 0 2px;line-height:1.1}
+#personBadge small{font-size:15px;line-height:1.25}
+#personBadge[data-place="cart9"]{top:auto;bottom:99px}
+#personBadge[data-place="cart9"] .artNpc{height:80px}
+#personBadge[data-place="board"] .artNpc{height:112px}
+#personBadge[data-place="start"]{top:590px;right:1106px}
+#personBadge:hover,#personBadge:focus-visible{outline:4px solid #ffda56;outline-offset:4px;filter:none}
+.artNpc{display:block;overflow:hidden;position:relative;aspect-ratio:2/3;background:#fdf4df}
+.artNpc::before{content:'';position:absolute;left:0;top:0;width:100%;aspect-ratio:2/3;
+ background:var(--sheet) var(--position)/300% 200% no-repeat;image-rendering:pixelated}
+.artNpc.merchantNpc::before{background-size:var(--crop)}
+/* The lower guides share a gutter slightly left of the nominal column boundary. */
+.artNpc[data-group="5"][data-cell="4"]::before{background-position:48% 100%}
+.artNpc[data-group="5"][data-cell="5"]::before{background-size:290% auto;clip-path:inset(3.4% 0 0)}
+/* Include the clear strip above the lower accountants and scribes. */
+.artNpc:is([data-group="0"],[data-group="6"]):is([data-cell="3"],[data-cell="4"],[data-cell="5"])::before{background-size:300% 196%}
+#luna .artNpc{position:absolute;width:clamp(80px,10vw,175px);bottom:calc(100% + 2.6em);left:1em;
+ box-shadow:0 0 0 3px #ffd783,0 0 0 6px #472435;border-radius:4px}
+#personBook{
+ --ink:#44252b;--teal:#155851;--gold:#ffd68d;
+ width:min(90vw,150vh,1100px);max-width:none;padding:0;
+ font:clamp(15px,min(1.65vw,2.85vh),22px)/1.4 pixel,"Malgun Gothic",sans-serif;
+ color:var(--ink);background:#ffefc9;border:4px solid #532d27;
+ box-shadow:0 0 0 3px #ffd68d,0 0 0 6px #432237,inset 0 0 0 3px #ce8d4a;border-radius:6px}
+#personBook::backdrop{background:#24142ab3}
+#personBook button,#personBook select{font:inherit;color:var(--ink);background:#ffe5ae;cursor:pointer;
+ padding:.25em .65em;border:2px solid #8b5534;border-radius:5px;box-shadow:0 2px #683524}
+#personBook button:hover,#personBook button[aria-pressed=true]{filter:none;color:#fff4c8;background:var(--teal)}
+#personBook :focus-visible{outline:3px solid #cf491e;outline-offset:3px}
+#personBook .topNpc,#personBook .turnNpc,#personBook .fieldsNpc{display:flex;align-items:center;gap:.75em}
+#personBook .topNpc{background:var(--teal);color:#fff5cc;border-bottom:4px solid #cc904b;padding:.65em 1.1em}
+#personBook h2,#personBook h3,#personBook p{margin:0;font-size:1.25em}
+#personBook select{background:#fff5d6;width:11.8em}
+#personBook .topNpc small{margin-left:auto;color:#ffedb5}
+#personBook .fieldsNpc{align-items:stretch;padding:1.15em;gap:1.3em}
+#personBook .heroNpc{width:26%;align-self:center;border:3px solid #835333;box-shadow:0 0 0 3px #e5ad6c}
+#personBook .infoNpc{flex:1;min-width:0;display:flex;flex-direction:column;gap:.45em}
+#personBook h3{color:var(--teal);font-size:1.33em}
+#personBook .infoNpc p{font-size:1em;word-break:keep-all;min-height:2.8em}
+#personBook .turnNpc{justify-content:space-between;margin-top:auto;padding-top:.35em;border-top:2px solid #c89154}
+#personBook .turnNpc strong{color:#82432b}
+#personBook .trioNpc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7em}
+#personBook .trioNpc button{display:flex;flex-direction:column;gap:.25em;font-size:.9em;padding:.35em .3em}
+#personBook .trioNpc .artNpc{width:min(8.45vw,14vh,103px);border-radius:2px}
+#personBook .notesNpc{color:#ffefcf;background:#482b37;padding:.52em 1.4em;text-align:center;font-size:.82em}
+
+.artNpc[data-art=draft]::after,.artNpc[data-art=missing]::after{content:'초안';position:absolute;bottom:0;right:0;background:#4b3034;color:#ffeccf;padding:.16em .36em;font:14px pixel}
+#personBook .heroNpc[data-art=draft]::after{font-size:17px}
+.artNpc[data-art=missing]::after{content:'준비 중';inset:0;display:grid;place-content:center}
+
+/* V33 uses the original full figures in the directory and closer framing at the counter. */
+#personBadge .artNpc:before{transform:scale(1.43);transform-origin:50% 6%}
+#personBadge[data-place="town"] .artNpc:before{transform:none}
+#personBadge b{font-size:18px}
+#personBadge small{font-size:15px;color:#ffe3a7;white-space:nowrap}
+#personBadge:after{content:'F3';position:absolute;right:2px;top:2px;padding:1px 4px;font:14px pixel;background:#432b30;color:#ffedbb}
+#personBadge:has(small:empty):after{display:none}
+.face33{display:inline-block;overflow:hidden;border:2px solid #60302c;background:#fff3cf;vertical-align:middle;border-radius:50%;width:58px;height:58px;flex:none;box-shadow:0 0 0 2px #ffe4a3,0 0 0 4px #65332a}
+.face33 .artNpc{width:100%;height:100%}
+.face33 .artNpc:before{transform:scale(1.5);transform-origin:50% 9%}
+.sign:has(.face33){padding-left:56px!important;overflow:visible}
+.sign .face33{position:absolute;left:-33px;top:50%;transform:translateY(-50%);width:68px;height:68px}
+.sign:has(.face33)>img,h2:has(.face33)>img{display:none}
+.sign:is(:hover,:focus-visible,.active) .face33{box-shadow:0 0 0 3px #ffe29a,0 0 0 6px #16514c}
+h2 .face33{width:44px;height:44px;margin-right:12px}
+#quote31 h2 .face33{width:54px;height:54px}
+
+body:has(#luna[open],#quote31[open]) #personBadge{visibility:hidden}
+body:has(#luna[open]) .sign{visibility:hidden}
+
+:is(#stage,.stageCopy)[data-view=town]{background-image:url(art/town.png)!important;background-size:100% 100%!important}
+:is(#stage,.stageCopy)[data-view=town] .arrivalBox{bottom:1.4%}
+body:has(#luna[open]) main header button{filter:brightness(.47);pointer-events:none}
+body:has(#luna[open]) :is(#book22,#routeLuna,.rail11,#findKey21,.arrivalBox,#warning21,main footer,main #stage>*:not(.book)){visibility:hidden}
+#luna::backdrop{background:linear-gradient(#2012283d,#23152f66 55%,#24152fd4)}
+#luna .luna34{position:absolute;left:3%;bottom:calc(100% + 4px);width:min(44vw,55vh);height:min(39vw,49vh);background:url(art/luna.png) center bottom/contain no-repeat;box-shadow:none;aspect-ratio:auto;pointer-events:none;z-index:-1}
+#luna .luna34:before{display:none}
+#luna .voiceL{z-index:1}
+#luna p{text-wrap:balance;word-break:keep-all}
+#luna:has(.voiceL){margin-bottom:4vh}
+#personBadge[data-place=town],#personBadge[data-place=shop],#personBadge[data-place=start],#personBadge[data-place=profile10]{display:none}
+#personBadge{border:none;box-shadow:none;background:none;justify-items:center;padding:0;gap:0;width:112px;right:9px;top:94px}
+#personBadge .artNpc,#personBadge[data-place=board] .artNpc,#personBadge[data-place=cart9] .artNpc{width:98px;height:98px;aspect-ratio:1;border:3px solid #ffda90;border-radius:50%;box-shadow:0 0 0 3px #402230,0 4px 0 2px #351829}
+#personBadge .artNpc:before{transform:scale(1.68);transform-origin:50% 11%}
+#personBadge b{background:#14534f;border:2px solid #ffd389;padding:6px 6px 4px;margin-top:-6px;min-width:92px;font-size:18px;color:#fff0d0;border-radius:5px;box-shadow:0 0 0 2px #3e2335;position:relative}
+#personBadge small{margin-top:3px;background:#382134;color:#ffe8b9;border-radius:4px;padding:2px 5px}
+#personBadge:after{display:none}
+#personBadge[data-place=cart9] small{display:none}
+#personBadge[data-place=cart9] .artNpc{width:74px;height:74px}
+#personBadge[data-place=cart9]{bottom:96px;top:auto}
+#routeLuna:not([hidden]){top:15%;left:1%;bottom:auto}
+
+:is(#stage,.stageCopy)[data-view=town] canvas.backdrop{display:none}
+:is(#stage,.stageCopy)[data-view=town] .sign{font-size:25px}
+:is(#stage,.stageCopy)[data-view=town]:has(.arrivalBox) .hint11{display:none}
+#stage[data-view=shop] .hint11{left:auto;right:12%;transform:none;max-width:45%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#stage:is([data-view=cart9],[data-view=board],[data-view=gate],[data-view=market9]) .hint11{left:auto;right:4px;max-width:37%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transform:none}
+#routeLuna:not([hidden]){left:.52vw;top:31%;padding:.5em .35em;font-size:min(1.19vw,2.1vh);width:min(8.2vw,14.6vh)}
+#book22:empty,#dispatch18:empty{display:none!important}
+#personBadge.small34:not([hidden]){display:block;top:116px;right:10px;left:auto;width:108px;height:44px;border-radius:5px;box-shadow:0 0 0 2px #533143;background:#16554f;border:2px solid #fed689}
+#personBadge.small34 :is(.artNpc,b){display:none}
+#personBadge.small34 small{font-size:17px;background:none;color:#ffefc1}
+#personBadge.small34[data-place=town]{top:180px}
+#personBadge.small34[data-place=start]{top:98px}
+#personBadge.small34[data-place=shop]{top:138px}
+body:has(#luna[open]) :is(#dispatch18,#toast){visibility:hidden}
+
+#stage[data-view=cart9] .hint11{right:10%;max-width:29%;padding-inline:8px}
+body:has(#routeLuna:not([hidden])) .trim11{display:none}
+body:has(#luna[open]) #dispatch18{visibility:hidden}
+
+#stage[data-view=town] .sign{overflow:visible}
+.actor34{position:absolute;transform:translate(-50%,-50%);display:block;cursor:pointer;border-radius:45%}
+.sign:focus-visible .actor34,.actor34:hover{box-shadow:0 0 0 2px #ffe28b,0 0 12px 4px #ffdd704d}
+#stage[data-view=town] .sign[onclick*="cargo"]{margin-left:0}

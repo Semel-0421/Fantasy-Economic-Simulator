@@ -1,0 +1,12 @@
+#trade43 .tabs { gap:6px }
+#trade43 .tabs button { font-size:19px; width:65px }
+#trade43 .tabs [data-shop=prev] { margin-left:auto }
+#trade43 .tabs small { margin:0 }
+#trade43 .items { display:grid; gap:3px; grid-template-rows:repeat(5,70px) }
+#trade43 .entry b { font-size:21px }
+#trade43 .entry small, #trade43 section>small { display:block; font-size:18px; line-height:1.35 }
+#trade43 .parts43 { max-height:68px; overflow:auto }
+#trade43 .error43 { color:#922e20; overflow-wrap:anywhere; max-height:72px; overflow:auto }
+#trade43 :focus-visible { outline:4px solid #0c6b67; outline-offset:1px }
+#trade43 .detail button { padding:3px 10px; min-width:46px }
+#qty43 { font:inherit; font-size:20px; width:118px; background:#fff8dc; color:#412728; border:2px solid #876146; border-radius:6px; text-align:center }

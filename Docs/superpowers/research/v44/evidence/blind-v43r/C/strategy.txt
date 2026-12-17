@@ -1,0 +1,32 @@
+global.write=s=>fs.appendFileSync('progress.ko.md',s+'\n')
+write('# 자유 모드 시장 관찰\n같은 마을에서 식료품 5종의 고저차로 수익을 내는 것이 목표. 중급 채소·과일 11개를 3코인에 주문해 체결. 판매 참고가 2코인.')
+global.hist={};global.cost={'채소·과일 (중급)':3}
+global.run=async()=>{
+for(;;){
+let b=await body()
+if(b.includes('판매 견적')){await press('구매');b=await body()}
+let [date,y,w]=b.match(/(\d+)년차 (\d+)주/), n=(y-1)*52+(+w)-27, cash=+b.match(/([\d,]+) G/)[1].replaceAll(',','')
+if(n%52===0){await shot('year'+y);if(n===520){await shot('final');write(date+' 최종 '+cash+' G '+b.split(' G\n')[1].split('\n')[0]);break}}
+let rows=[...b.matchAll(/([^\n]+)\n상점 재고 ([\d,]+)개 · 마차 (\d+)개\n([\d,]+) 코인/g)].map(([,name,q,h,v])=>{
+let price=+v.replaceAll(',',''),a=hist[name]??=[];a.push(price);if(a.length>52)a.shift()
+return {name,q:+q.replaceAll(',',''),h:+h,price,high:Math.max(...a),low:Math.min(...a)}})
+if(rows.length!==5)throw Error(b)
+let sell=rows.find(r=>r.h&&r.price>cost[r.name]+1)
+let buy=rows.find(r=>r.q>=11&&!r.h&&cash>=11*r.price+50&&r.price===r.low&&r.high>=r.price+2)
+let t=sell||buy,decision='관망'
+if(t){
+if(sell)await press('판매')
+await press(t.name);await press(sell?'최대':'+10');await press(sell?'판매 검토':'구매 검토')
+let preview=await body()
+if(await p.getByText('주문 접수',{exact:true}).isEnabled({timeout:1000}).catch(()=>false)){
+await press('주문 접수');decision=t.name+(sell?' 판매':' 구매')+' 접수'
+if(!sell)cost[t.name]=t.price
+}else{decision=t.name+' 체결 조건 미충족';if(preview.includes('수정'))await press('수정')}
+}
+write(date+' '+cash+' G | 곡물 하·중, 채소 하·중, 생선 하 가격 '+rows.map(r=>r.price).join('/')+' | '+decision+' | '+b.split(' G\n')[1].split('\n')[0])
+await click('다음 주')
+let next=(n+28)%52||52
+await p.getByText(Math.floor((n+27)/52)+1+'년차 '+next+'주',{exact:true}).first().waitFor({timeout:180000})
+}
+}
+await run()

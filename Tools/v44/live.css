@@ -1,0 +1,24 @@
+#stage[data-mode=side]{background:linear-gradient(#301c3459,#32152288),url(art/town.png) center/cover}
+#stage[data-view=start]{background:url(art/town.png) center/cover}
+.title43{position:absolute;left:170px;top:190px;color:#ffe693;text-shadow:4px 5px #472034,-4px -4px #472034,6px 10px #321821;font:bold 112px pixel}
+.title43 small{display:block;font:52px pixel;color:white;text-align:center}
+#stage .welcome section.paper{top:105px}
+#stage .fol43 .items .entry{height:81px}
+#stage .fol43 .entry small{display:block;font-size:18px;color:#653e2e}
+#stage .fol43 .entry .grow{flex:1;text-align:left}
+#stage .fol43 .entry[aria-pressed=true]{background:#bde6d2;box-shadow:inset 6px 0 #14776d}
+#stage .fol43 section{min-width:0;overflow:hidden}
+.folioDetail{overflow:auto;max-height:495px}
+.fol43 input{font:24px pixel;width:140px;padding:6px}
+.fol43 .detail span{overflow-wrap:anywhere}
+footer .group43{position:absolute;bottom:80px;display:grid;width:300px;gap:8px;padding:14px;z-index:20}
+main footer .group43 button{width:100%;justify-content:flex-start}
+#wait43:not([hidden]){position:absolute;z-index:100;top:85px;left:50%;transform:translateX(-50%);background:#174d4c;color:#fff6d7;padding:15px 30px;box-shadow:0 0 0 4px #efc375}
+.place43{max-width:290px;white-space:nowrap;overflow:hidden}
+#toast{max-width:80%;overflow-wrap:anywhere}
+#stage .fol43 .detail{font:21px pixel;display:flex;justify-content:space-between;padding:8px}
+#stage .fol43 .entry{display:flex;align-items:center;width:100%;gap:12px;padding:6px}
+main button:focus-visible{outline:4px solid #e47a25;outline-offset:0}
+main header .btn,main footer .btn{white-space:nowrap}
+main header{gap:12px}
+#stage .fol43 h2{display:flex;gap:10px;align-items:center}

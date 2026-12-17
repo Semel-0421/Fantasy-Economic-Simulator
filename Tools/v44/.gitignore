@@ -1,0 +1,6 @@
+/.snapshot/
+/pkg/
+/names.js
+/paths.js
+/translate.js
+/*.log

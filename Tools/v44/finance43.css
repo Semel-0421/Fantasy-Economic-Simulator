@@ -1,0 +1,15 @@
+#stage .finance43 .entry {display:flex;align-items:center;justify-content:space-between;height:76px}
+#stage .finance43 .entry span {min-width:0}
+#stage .finance43 .entry b {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stage .finance43 .entry strong {white-space:nowrap;font-size:20px}
+#stage .finance43 .tabs {display:flex;gap:4px}
+#stage .finance43 .tabs button {padding:0 6px;font-size:19px;white-space:nowrap}
+#stage .finance43 .bottom {gap:9px}
+#stage .finance43 .detail {height:44px}
+#stage .finance43 .chart43 {display:block;width:100%;height:158px;fill:#165349;font-size:18px}
+#stage .finance43 .qty43 {display:flex;gap:9px;align-items:center;margin:12px 0}
+#stage .finance43 .qty43 b {margin-left:auto}
+#stage .finance43 input {width:116px;padding:5px;font:inherit;color:#432b1a;background:#fff3d1;border:2px solid #795933}
+#stage .finance43 :focus-visible {outline:3px solid #12675f;outline-offset:1px}
+
+#bankAmount{width:210px;padding:9px;font:24px pixel;color:#452639;background:#fff8dc;border:2px solid #8e5738}

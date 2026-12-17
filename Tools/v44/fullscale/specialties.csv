@@ -1,0 +1,24 @@
+# Terrain tag -> goods it makes specialties. affinity: the terrain favours the good; exclusive: only a facility on exactly that terrain makes it (catalogue spec 5).
+tag,good,kind
+plains,grain,affinity
+plains,produce,affinity
+plains,fibre,affinity
+pasture,livestock,affinity
+pasture,fibre,affinity
+forest,timber,affinity
+hills,stone,affinity
+hills,clay,affinity
+mountain,ore,affinity
+coast,fish,affinity
+coast,salt,affinity
+aether_vein,aether_stone,exclusive
+sp_saffra,saffra,exclusive
+sp_mirel,mirel,exclusive
+sp_luneth,luneth,exclusive
+sp_varn,varn,exclusive
+sp_elowen,elowen,exclusive
+sp_solith,solith,exclusive
+sp_argen,argen,exclusive
+sp_keshite,keshite,exclusive
+sp_dravine,dravine,exclusive
+sp_mythar,mythar,exclusive

@@ -236,6 +236,7 @@ counters! {
     BankruptRecapitalized => "merchants.bankrupt.recapitalized",
     ProductionFacility => "production_job.facilities_run",
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
+    WholesaleWorkers => "wholesale_bids.workers",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.
@@ -297,9 +298,10 @@ impl Rows {
     }
 }
 
-/// What one fork-join worker records, until the calling thread merges it into the probe.
+/// What one fork-join worker records, until the calling thread merges it into the probe
+/// (`wasm32` never forks).
 #[cfg(feature = "probe")]
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct WorkerSink {
     rows: Rows,
     counters: Vec<u64>,
@@ -307,6 +309,7 @@ pub(crate) struct WorkerSink {
 
 /// What one fork-join worker records (nothing without the feature).
 #[cfg(not(feature = "probe"))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct WorkerSink;
 
 #[cfg(feature = "probe")]
@@ -315,7 +318,7 @@ thread_local! {
 }
 
 #[cfg(feature = "probe")]
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl WorkerSink {
     /// Runs `f` with this thread's probe calls recorded apart, and returns the record.
     pub(crate) fn record<R>(f: impl FnOnce() -> R) -> (R, WorkerSink) {
@@ -331,7 +334,7 @@ impl WorkerSink {
 }
 
 #[cfg(not(feature = "probe"))]
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl WorkerSink {
     #[inline(always)]
     pub(crate) fn record<R>(f: impl FnOnce() -> R) -> (R, WorkerSink) {
@@ -502,7 +505,7 @@ impl Probe {
 
     /// Runs a parallel section. `section` returns its result and the sinks of its workers in
     /// worker order; their timers and counters are summed into the probe in that order.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn forked<R>(&self, section: impl FnOnce() -> (R, Vec<WorkerSink>)) -> R {
         self.forked.store(true, Ordering::Relaxed);
         let (result, sinks) = section();
@@ -554,7 +557,7 @@ impl Probe {
     }
 
     #[inline(always)]
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn forked<R>(&self, section: impl FnOnce() -> (R, Vec<WorkerSink>)) -> R {
         section().0
     }

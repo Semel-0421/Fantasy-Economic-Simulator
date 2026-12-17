@@ -5,7 +5,6 @@
 //!
 //! One worker runs the same code on the calling thread. `wasm32` has no threads and always
 //! does.
-#![cfg_attr(not(test), allow(dead_code))]
 use crate::context::SimContext;
 use crate::probe::Probe;
 #[cfg(not(target_arch = "wasm32"))]

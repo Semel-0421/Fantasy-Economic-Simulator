@@ -44,6 +44,8 @@ pub struct MerchantSystem {
     /// The household necessity curve by price ratio, kept across turns (`refresh_needs`, the
     /// wholesale bid pass).
     curve: CurveMemo,
+    /// The curve memos of the wholesale bid pass's other workers.
+    bid_curves: Vec<CurveMemo>,
 }
 
 /// Per-turn derived inputs, and the insurer cache C# keys on the group count.
@@ -528,22 +530,33 @@ impl MerchantSystem {
         if targets.is_empty() {
             return;
         }
+        let workers = ctx.services.fork_join.workers_for(targets.len());
+        if self.bid_curves.len() < workers - 1 {
+            self.bid_curves.resize_with(workers - 1, CurveMemo::default);
+        }
         let mark = ctx.world.probe().timer();
         let pass = WholesaleBidPass::build(ctx, &targets);
-        let mut evaluator = pass.scratch(ctx, &mut self.curve);
+        let mut evaluators: Vec<_> = std::iter::once(&mut self.curve)
+            .chain(&mut self.bid_curves)
+            .take(workers)
+            .map(|curve| pass.scratch(ctx, curve))
+            .collect();
         ctx.world.probe().stop("wholesale_bids/build", mark);
-        for &node in &targets {
-            let dealer = dealers[node as usize];
-            let bids = &mut self.scratch.wholesale_bids;
-            pass.node_bids(ctx, &mut evaluator, node, dealer, bids);
-        }
+        let bids = pass.target_bids(ctx, &mut evaluators, &targets, dealers);
+        drop(evaluators);
         #[cfg(feature = "testing")]
-        self.check_wholesale_bids(ctx);
+        self.check_wholesale_bids(ctx, &bids);
+        self.scratch.wholesale_bids.extend(bids);
     }
 
-    /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell.
+    /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell
+    /// on this thread, however many workers priced them.
     #[cfg(feature = "testing")]
-    fn check_wholesale_bids(&self, ctx: &SimContext) {
+    fn check_wholesale_bids(
+        &self,
+        ctx: &SimContext,
+        priced: &[(usize, crate::economy::markets::WholesaleBids)],
+    ) {
         use crate::economy::markets::WholesaleBids;
 
         let groups = ctx.world.get::<GroupTable>();
@@ -559,14 +572,11 @@ impl MerchantSystem {
                 WholesaleBids::at(ctx, node as i32, cell, dealer).map(|bids| (cell, bids))
             }));
         }
-        let mut walked = std::collections::BTreeMap::new();
-        for (cell, bids) in expected {
-            assert!(
-                walked.insert(cell, bids).is_none(),
-                "cell {cell} priced twice"
-            );
+        assert_eq!(priced, expected, "wholesale bid pass");
+        let mut walked = std::collections::BTreeSet::new();
+        for (cell, _) in &expected {
+            assert!(walked.insert(cell), "cell {cell} priced twice");
         }
-        assert_eq!(self.scratch.wholesale_bids, walked, "wholesale bid pass");
     }
 
     fn prepare_scratch(&mut self, ctx: &SimContext) {

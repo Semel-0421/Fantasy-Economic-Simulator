@@ -1,6 +1,11 @@
 //! One wholesale bid pass: `WholesaleBids::at` for many cells of the same turn, with what stays
 //! fixed during the pass looked up instead of recomputed. Other stages keep calling
 //! `WholesaleBids::at`; nothing here is shared with them.
+//!
+//! The pass only reads the context and its nodes do not read each other's results, so
+//! `target_bids` prices them on several threads. The rows `wholesale_bids/retail_queue` and
+//! `wholesale_bids/schedule` are then CPU time over all workers; `wholesale_bids/parallel_wall`
+//! is the elapsed time of the same work.
 use super::{
     wholesale_tax_rates, MarketStore, ShelfTerms, WholesaleBids, WholesaleProjection,
     KIND_WHOLESALER,
@@ -65,6 +70,33 @@ impl WholesaleBidPass {
             tax: IntMap::default(),
             queued: Vec::new(),
         }
+    }
+
+    /// `node_bids` of every target in `targets` order (`dealers` is indexed by node). The nodes
+    /// are shared out among `evaluators`, one per worker (`ForkJoin::workers_for` the targets);
+    /// an evaluator only remembers what the unchanged world says, so the bids do not depend on
+    /// how many there are.
+    pub(crate) fn target_bids(
+        &self,
+        ctx: &SimContext,
+        evaluators: &mut [WholesaleBidScratch<'_>],
+        targets: &[i32],
+        dealers: &[i32],
+    ) -> Vec<(usize, WholesaleBids)> {
+        let probe = ctx.world.probe();
+        probe.set(Counter::WholesaleWorkers, evaluators.len() as u64);
+        let mark = probe.timer();
+        let node_bids = |scratch: &mut WholesaleBidScratch<'_>, _, &node: &i32| {
+            let mut bids = Vec::new();
+            self.node_bids(ctx, scratch, node, dealers[node as usize], &mut bids);
+            bids
+        };
+        let by_node = ctx
+            .services
+            .fork_join
+            .map(probe, targets, 1, evaluators, node_bids);
+        probe.stop("wholesale_bids/parallel_wall", mark);
+        by_node.into_iter().flatten().collect()
     }
 
     fn own_shelf(&self, node: i32, dealer: i32) -> bool {

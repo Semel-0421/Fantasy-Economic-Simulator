@@ -530,3 +530,36 @@ Every item of section 13.1 was run again with the same result. Fullscale seed 1 
 - **Fix, measured.** Invariants, save load check and determinism pass. Closed 0 → 34, pending-title failures 4,979 → 417, no local family or not enough cash 3,907, asking price 250, open auctions in the last week 326 → 290. The main cause of the block only moves to "nobody to buy".
 - **Why deferred.** What remains is the rule for an auction with no buyer (R3) and tuning, and the fix changes the golden fixtures (`fes-golden check --steps`, `Default_Seed1_ThirtyYears` from turn 51). Fixtures are re-recorded once, in the balancing pass. Until then the fix is reverted on this branch.
 - **To look at together.** Ordinary NPC bankruptcy (`go_bankrupt`) may be blocked by the same test. With storage fees on, storage debt blocks the auction again.
+
+## 16. Measured result of the undo-style rollback (R1) and of the re-analysis (2026-12-17)
+
+The owner approved R1 (from now on the checkpoint uses this method), and pricing and weekly company tax, which fell short in section 14.2, were analyzed again and fixed. All three branches are result-identical. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage7a-run1.csv`. One run in a cloud Linux container.
+
+### 16.1 Checks [measured]
+
+The items of section 13.1 were run again with the same result (seed 1, seed 2 and S1 the same as the reference, the shadow run the same, invariants, save load check, 21 fault injection tests, `fes-golden check` and `--steps` pass). In addition 6 tests that force a restore gave the same bytes as the old full restore. No restore happens in the real one-year run, so the restore path rests on these tests and on the shadow check.
+
+### 16.2 Time [measured, one run]
+
+| Part | After stages 4–6 (s) | Now (s) | Difference (s) |
+|---|---:|---:|---:|
+| Total (52 play weeks) | 85.01 | 77.61 | −7.40 (2.31x against run B) |
+| Checkpoint capture | 11.98 | 6.96 | −5.02 |
+| Pricing | 7.08 | 4.92 | −2.16 |
+| Weekly company tax | 3.36 | 1.29 | −2.07 |
+
+- **Checkpoint capture.** A section is copied only when it is first written. The 111 succession cases close the point once the part that can fail is over. Copied bytes fell from 13.7 GB to 8.0 GB, only 41% (the estimate before the work was 75–80%), because each case still copies the contracts section of about 23 MB. To cut more, only the changed parts inside the contract table must be recorded.
+- **Pricing.** The cause was not the shelf copy but counting the whole shelf again each time the stock a household can buy is asked for. The per-cell sum is now kept for the pass. Of 17.35 million lookups, 10.85 million still count again (the sum is dropped whenever the shelf changes). `serve_own` 5.00 → 2.84 s.
+- **Weekly company tax.** The cause was finding the taxpayer again for every record. It is now computed once per pass.
+- 59.7 s remain to the 17.9 s goal.
+
+### 16.3 Remaining time [measured]
+
+| Item | s | Note |
+|---|---:|---|
+| Merchants | 16.55 | Retail queue, bankruptcy handling, execute. Next target |
+| Quarter open | 15.12 | Exit release 13.13 (checkpoint capture 6.96 inside) |
+| `finish:stats` | 11.39 | Compression (target of P2 / R2) |
+| Hiring queue | 8.53 | |
+| Pricing | 4.92 | |
+| Remote sale, contracts, production | about 4.2 each | |

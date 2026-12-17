@@ -49,9 +49,9 @@ pub fn set_member_group(world: &mut WorldState, row: i32, group: i32) -> Result<
     set_opening_member_group(world, row, group)
 }
 
-/// Change ownership after the old owner's settlement in the opening transaction.
-pub(crate) fn set_opening_member_group(
-    world: &mut WorldState,
+/// Why the opening transaction cannot move `row` to `group`, if it cannot.
+pub(crate) fn check_opening_member_group(
+    world: &WorldState,
     row: i32,
     group: i32,
 ) -> Result<(), SimError> {
@@ -64,11 +64,21 @@ pub(crate) fn set_opening_member_group(
     if group < 0 || group as usize >= world.get::<GroupTable>().count() {
         return Err(SimError::Invalid("invalid receiving group".into()));
     }
-    let previous = world
-        .get_mut::<AgentTable>()
-        .group
-        .get_mut(row as usize)
-        .ok_or_else(|| SimError::Invalid("invalid member row".into()))?;
+    if world.get::<AgentTable>().group.get(row as usize).is_none() {
+        return Err(SimError::Invalid("invalid member row".into()));
+    }
+    Ok(())
+}
+
+/// Change ownership after the old owner's settlement in the opening transaction.
+pub(crate) fn set_opening_member_group(
+    world: &mut WorldState,
+    row: i32,
+    group: i32,
+) -> Result<(), SimError> {
+    check_opening_member_group(world, row, group)?;
+    let turn = world.get::<SimClock>().turn;
+    let previous = &mut world.get_mut::<AgentTable>().group[row as usize];
     if *previous != group {
         let previous_group = std::mem::replace(previous, group);
         world

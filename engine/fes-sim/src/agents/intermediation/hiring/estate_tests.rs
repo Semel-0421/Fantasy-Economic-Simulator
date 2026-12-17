@@ -12,7 +12,7 @@ fn coin_balances(ctx: &SimContext) -> Vec<i128> {
     by_currency
 }
 
-fn trigger_exit(ctx: &mut SimContext, company: i32, forced: bool) {
+pub(super) fn trigger_exit(ctx: &mut SimContext, company: i32, forced: bool) {
     let turn = ctx.turn();
     if forced {
         ctx.world.get_mut::<ContractTable>().dismissals.insert(

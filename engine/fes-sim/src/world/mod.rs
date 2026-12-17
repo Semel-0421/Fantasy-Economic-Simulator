@@ -3,6 +3,7 @@ pub mod extras;
 pub mod nodes;
 pub mod road_distance;
 pub mod roads;
+mod rollback;
 pub mod routes;
 pub mod start_mark;
 
@@ -50,6 +51,7 @@ pub struct WorldState {
     components: Vec<Box<dyn Component>>,
     by_type: TypeMap<usize>,
     by_key: HashMap<&'static str, usize>,
+    rollback: rollback::RollbackPoints,
     /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
     pub journal_archive: crate::stats::JournalArchive,
@@ -395,6 +397,7 @@ impl WorldState {
 
     pub fn get_mut<C: Component>(&mut self) -> &mut C {
         let index = self.index_of::<C>();
+        self.before_write(index);
         let any: &mut dyn Any = self.components[index].as_mut();
         any.downcast_mut::<C>()
             .expect("type index matches component")
@@ -404,6 +407,8 @@ impl WorldState {
     pub fn get2_mut<A: Component, B: Component>(&mut self) -> (&mut A, &mut B) {
         let (ia, ib) = (self.index_of::<A>(), self.index_of::<B>());
         assert_ne!(ia, ib, "get2_mut needs two distinct components");
+        self.before_write(ia);
+        self.before_write(ib);
         let (low, high) = self.components.split_at_mut(ia.max(ib));
         let (first, second) = (low[ia.min(ib)].as_mut(), high[0].as_mut());
         let (a, b): (&mut dyn Any, &mut dyn Any) = if ia < ib {
@@ -433,20 +438,21 @@ impl WorldState {
         }
     }
 
+    fn section(&self, index: usize) -> RawSection {
+        let component = self.components[index].as_ref();
+        let mut w = DotNetWriter::new(Vec::new());
+        self.write_component(component, &mut w);
+        RawSection {
+            key: component.key().to_string(),
+            version: component.version(),
+            bytes: w.into_inner(),
+        }
+    }
+
     /// Serialized sections ordered by key (UTF-16 code units, like C# `StringComparer.Ordinal`).
     pub fn sections(&self) -> Vec<RawSection> {
-        let mut out: Vec<RawSection> = self
-            .components
-            .iter()
-            .map(|c| {
-                let mut w = DotNetWriter::new(Vec::new());
-                self.write_component(c.as_ref(), &mut w);
-                RawSection {
-                    key: c.key().to_string(),
-                    version: c.version(),
-                    bytes: w.into_inner(),
-                }
-            })
+        let mut out: Vec<_> = (0..self.components.len())
+            .map(|index| self.section(index))
             .collect();
         out.sort_by(|a, b| a.key.encode_utf16().cmp(b.key.encode_utf16()));
         out
@@ -454,18 +460,9 @@ impl WorldState {
 
     /// The sections of every component whose key is not in `skip`, in registration order.
     pub fn sections_except(&self, skip: &[&str]) -> Vec<RawSection> {
-        self.components
-            .iter()
-            .filter(|c| !skip.contains(&c.key()))
-            .map(|c| {
-                let mut w = DotNetWriter::new(Vec::new());
-                self.write_component(c.as_ref(), &mut w);
-                RawSection {
-                    key: c.key().to_string(),
-                    version: c.version(),
-                    bytes: w.into_inner(),
-                }
-            })
+        (0..self.components.len())
+            .filter(|&index| !skip.contains(&self.components[index].key()))
+            .map(|index| self.section(index))
             .collect()
     }
 
@@ -475,6 +472,7 @@ impl WorldState {
             .by_key
             .get(s.key.as_str())
             .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
+        self.before_write(index);
         let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
         let mut r = DotNetReader::new(&s.bytes);
         self.components[index].read(&mut r, s.version)?;
@@ -489,6 +487,14 @@ impl WorldState {
 
     /// Reads every component from its section. An unknown or missing key is an error.
     pub fn load_sections<B: AsRef<[u8]>>(
+        &mut self,
+        sections: &[RawSection<B>],
+    ) -> Result<(), SimError> {
+        (0..self.components.len()).for_each(|index| self.before_write(index));
+        self.read_sections(sections)
+    }
+
+    fn read_sections<B: AsRef<[u8]>>(
         &mut self,
         sections: &[RawSection<B>],
     ) -> Result<(), SimError> {

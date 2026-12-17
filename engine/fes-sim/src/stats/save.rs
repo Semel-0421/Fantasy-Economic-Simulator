@@ -61,14 +61,68 @@ enum Periods {
 }
 
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
-    write_section(world, Periods::Stored)
+    write_section(world, Periods::Stored, None)
 }
 
-fn write_section(world: &WorldState, periods: Periods) -> RawSection {
-    let version = stats_version(world);
+/// The journal's parts of the section, in section order.
+const JOURNAL_PARTS: usize = 6;
+
+fn write_journal_part(
+    journal: &Journal,
+    version: i32,
+    part: usize,
+    w: &mut Writer,
+) -> io::Result<()> {
+    match part {
+        0 => journal.write(w),
+        1 => write_external_inventory_costs(journal, w),
+        2 => journal.quoted_purchases.write(w),
+        3 => journal.withheld_resale_fees.write(w),
+        4 => journal.player_sale_costs.write(w),
+        _ => write_journal_links(journal, version, w),
+    }
+}
+
+/// The journal as it is written into a section of `version`.
+struct JournalParts {
+    version: i32,
+    parts: [Vec<u8>; JOURNAL_PARTS],
+}
+
+impl JournalParts {
+    fn capture(world: &WorldState) -> Self {
+        let version = stats_version(world);
+        let parts = std::array::from_fn(|part| {
+            let mut w = Writer::new(Vec::new());
+            write_journal_part(&world.journal, version, part, &mut w).expect("writing to Vec");
+            w.into_inner()
+        });
+        Self { version, parts }
+    }
+
+    fn bytes(&self) -> usize {
+        self.parts.iter().map(Vec::len).sum()
+    }
+}
+
+/// With `journal`, the section holds those journal parts beside the world's other evidence.
+fn write_section(
+    world: &WorldState,
+    periods: Periods,
+    journal: Option<&JournalParts>,
+) -> RawSection {
+    let version = journal.map_or_else(|| stats_version(world), |saved| saved.version);
     let mut w = Writer::new(Vec::new());
+    let journal_part = |w: &mut Writer, part: usize| match journal {
+        Some(saved) => {
+            let mut bytes = std::mem::replace(w, Writer::new(Vec::new())).into_inner();
+            bytes.extend_from_slice(&saved.parts[part]);
+            *w = Writer::new(bytes);
+        }
+        None => write_journal_part(&world.journal, version, part, w).expect("writing to Vec"),
+    };
     world.stats_history.write(&mut w).expect("writing to Vec");
-    world.journal.write(&mut w).expect("writing to Vec");
+    journal_part(&mut w, 0);
     world.price_evidence.write(&mut w).expect("writing to Vec");
     world.loss_evidence.write(&mut w).expect("writing to Vec");
     world
@@ -96,18 +150,10 @@ fn write_section(world: &WorldState, periods: Periods) -> RawSection {
     if periods == Periods::Stored {
         world.journal_archive.write(&mut w).expect("writing to Vec");
     }
-    write_external_inventory_costs(&world.journal, &mut w).expect("writing to Vec");
+    journal_part(&mut w, 1);
     world.inventory_notes.write(&mut w).expect("writing to Vec");
-    world
-        .journal
-        .quoted_purchases
-        .write(&mut w)
-        .expect("writing to Vec");
-    world
-        .journal
-        .withheld_resale_fees
-        .write(&mut w)
-        .expect("writing to Vec");
+    journal_part(&mut w, 2);
+    journal_part(&mut w, 3);
     world
         .freight_evidence
         .write(&mut w)
@@ -122,17 +168,13 @@ fn write_section(world: &WorldState, periods: Periods) -> RawSection {
         .carrying
         .write(&mut w)
         .expect("writing to Vec");
-    world
-        .journal
-        .player_sale_costs
-        .write(&mut w)
-        .expect("writing to Vec");
+    journal_part(&mut w, 4);
     world
         .journal_archive
         .reconciliation
         .write(&mut w)
         .expect("writing to Vec");
-    write_journal_links(&world.journal, version, &mut w).expect("writing to Vec");
+    journal_part(&mut w, 5);
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version,

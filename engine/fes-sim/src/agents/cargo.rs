@@ -489,6 +489,12 @@ impl CargoTable {
         &self.quantity
     }
 
+    /// Fault injection only: moves a row's quantity away from its lots.
+    #[cfg(feature = "testing")]
+    pub fn skew_quantity(&mut self, row: usize, delta: i32) {
+        self.quantity[row] += delta;
+    }
+
     /// Hands the row columns to a caller that edits them detached; the table is left empty.
     pub(crate) fn take_rows(&mut self) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
         self.index.rebuild(&[], &[]);

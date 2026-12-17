@@ -59,7 +59,7 @@ fn goods_catches_a_cargo_row_that_disagrees_with_its_lots() {
     caught("goods", &[], |world, _| {
         let cargo = world.get_mut::<CargoTable>();
         assert!(cargo.count() > 0, "the world has cargo");
-        cargo.quantity[0] += 1;
+        cargo.skew_quantity(0, 1);
     });
 }
 
@@ -132,7 +132,7 @@ fn ownership_catches_an_unknown_owner() {
 #[test]
 fn holders_catches_cargo_held_by_nobody() {
     caught("holders", &[], |world, _| {
-        world.get_mut::<CargoTable>().holder[0] = i32::MAX
+        world.get_mut::<CargoTable>().change(i32::MAX, 0, 1)
     });
 }
 

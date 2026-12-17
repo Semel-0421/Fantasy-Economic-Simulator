@@ -278,7 +278,7 @@ pub fn holders(world: &WorldState, nodes: &NodeTable) -> Check {
     let cargo = world.get::<CargoTable>();
     let (warehouses, carriers) = (warehouse_holder(0), merchant_holder(0));
     for row in 0..cargo.count() {
-        let holder = cargo.holder[row];
+        let holder = cargo.holders()[row];
         let known = if holder == PLAYER_CART {
             true
         } else if let Some(guild) = guild_hall_of(holder) {
@@ -291,7 +291,7 @@ pub fn holders(world: &WorldState, nodes: &NodeTable) -> Check {
         if !known {
             return fail(format!(
                 "cargo row {row}: holder {holder} (good {}) is no cart, warehouse, merchant or guild hall",
-                cargo.good[row]
+                cargo.goods()[row]
             ));
         }
     }

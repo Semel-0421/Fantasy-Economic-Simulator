@@ -173,11 +173,11 @@ impl Invariants {
         let cargo = world.get::<CargoTable>();
         let mut rows = BTreeMap::new();
         for row in 0..cargo.count() {
-            let key = (cargo.holder[row], cargo.good[row]);
-            if cargo.quantity[row] <= 0 || rows.insert(key, cargo.quantity[row]).is_some() {
+            let key = (cargo.holders()[row], cargo.goods()[row]);
+            let quantity = cargo.quantities()[row];
+            if quantity <= 0 || rows.insert(key, quantity).is_some() {
                 return fail(format!(
-                    "cargo row {row} {key:?}: {} units or repeated",
-                    cargo.quantity[row]
+                    "cargo row {row} {key:?}: {quantity} units or repeated"
                 ));
             }
         }

@@ -528,8 +528,10 @@ impl MerchantSystem {
         if targets.is_empty() {
             return;
         }
+        let mark = ctx.world.probe().timer();
         let pass = WholesaleBidPass::build(ctx, &targets);
         let mut evaluator = pass.scratch(ctx, &mut self.curve);
+        ctx.world.probe().stop("wholesale_bids/build", mark);
         for &node in &targets {
             let dealer = dealers[node as usize];
             let bids = &mut self.scratch.wholesale_bids;

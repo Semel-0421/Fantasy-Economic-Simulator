@@ -600,3 +600,36 @@ The items of section 13.1 were run again with the same result (seed 1, seed 2 an
 | Requests, stats, credit, company tax, banks | 2.3 or less each |
 
 No single large waste is left. The remaining time is spread over several systems of 4–13 s each, so reaching the goal needs the structural change that runs the loops inside a system in parallel (P1, P3, P4).
+
+## 18. Measured result of the parallel groundwork, the parallel wholesale bid pass (P1) and removing section copies at succession closings (2026-12-17)
+
+Three branches were merged and measured. (1) Groundwork that lets the simulation context be read from several threads (`ForkJoin`, per-worker probe sinks, a compile-time `SimContext: Sync` check), (2) pricing the nodes of the wholesale bid pass on several threads, (3) undoing a succession closing's stock, cargo, input store, requests and household cash from an edit log instead of copying whole sections. All are result-identical. The worker count comes from the environment variable `FES_WORKERS` or the core count (at most 8) and can be set with `SimulationBuilder::workers(n)`. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage8a-w1-run1.csv` (1 worker) and `-w4-run1.csv` (4 workers). One run each in a cloud Linux container (4 cores).
+
+### 18.1 Checks [measured]
+
+The items of section 13.1 were run with varying worker counts and all results are the same: seed 1 (4 workers and 1 worker), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are the same as the reference (73, 73 and 54 turns). 13 invariants, save load check, 21 fault injection tests, `fes-golden check` and `--steps` (0 different) pass. The thread count does not change the result.
+
+### 18.2 Time [measured, one run each]
+
+| Part | Before (s) | 1 worker (s) | 4 workers (s) |
+|---|---:|---:|---:|
+| Total (52 play weeks) | 59.23 | 54.85 | 52.89 (3.39x against run B) |
+| Merchants | 13.24 | 12.92 | 8.85 |
+| └ wholesale bids | 6.84 | 6.66 | 2.47 |
+| Open quarter | 10.81 | 7.68 | 7.96 |
+| └ rollback capture | 3.08 | 0.30 | 0.32 |
+| Hiring queue | 7.70 | 8.27 | 8.85 |
+| Pricing | 4.63 | 4.50 | 4.75 |
+| Remote sale | 4.34 | 3.83 | 4.01 |
+| Production | 4.05 | 4.00 | 4.31 |
+| Contracts | 4.01 | 3.84 | 3.71 |
+| `finish:stats` | 2.33 | 2.19 | 2.27 |
+
+- **Rollback capture.** Bytes copied 3.46 GB → 0.42 GB. This gain does not depend on the worker count.
+- **Wholesale bids.** Wall time of the parallel part 5.99 → 1.82 s (3.3x on 4 cores).
+- **Systems not yet parallel.** With 4 workers the hiring queue, pricing and production look 0.2 to 0.6 s slower. With one run this cannot be told from noise. It is measured again in the next batch.
+- 35.0 s remain to the 17.9 s target.
+
+### 18.3 Next
+
+In progress in parallel: the hiring queue on several threads, contract pair evaluation (P3), and waste analysis with result-identical fixes for open quarter, production, requests and credit. Remote sale reuses the hiring queue's overlay.

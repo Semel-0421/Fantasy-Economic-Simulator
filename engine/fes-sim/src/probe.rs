@@ -257,6 +257,11 @@ counters! {
     FinanceEntries => "credit.finance.entries",
     FinanceGuildLookups => "credit.finance.guild_lookups",
     FinanceBills => "credit.finance.bills",
+    LinesCacheHits => "lines_cache.hits",
+    LinesCacheBuilds => "lines_cache.builds",
+    RequestsEconomicsWorked => "requests.economics_worked",
+    FinanceCandidateChunks => "credit.finance.candidate_chunks",
+    WorkingCashSurveyed => "credit.keep_in_cash.surveyed_in_parallel",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

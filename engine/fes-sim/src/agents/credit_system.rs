@@ -15,7 +15,9 @@ use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
+use crate::parallel::ForkJoin;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::database::GameDatabase;
@@ -113,6 +115,7 @@ impl System for CreditSystem {
             db: &s.database,
             nodes: s.get::<NodeTable>(),
             banks: s.get::<NodeBanks>(),
+            fork: s.fork_join,
             turn,
         };
         c.stage("credit/service_bonds", Credit::service_bonds);
@@ -162,6 +165,7 @@ struct Credit<'a> {
     db: &'a GameDatabase,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
+    fork: ForkJoin,
     turn: i32,
 }
 
@@ -324,16 +328,26 @@ impl Credit<'_> {
             return;
         }
         self.sys.rooms.refresh(self.world, self.db);
+        // What each facility needs before its cash reads only prices and the facility table,
+        // which the top-ups leave alone: surveyed on several threads, then applied in row order.
+        let needs = survey_working_needs(self.world, self.db, self.nodes, &self.fork);
         for f in 0..self.world.get::<FacilityTable>().count() {
             let facilities = self.world.get::<FacilityTable>();
             let group = facilities.group[f];
-            if group < 0
-                || facilities.owner[f] != OWNER_NPC
-                || self.world.get::<GroupTable>().is_player[group as usize] != 0
-            {
+            if !tops_up(self.world, f) {
                 continue;
             }
-            let gap = working_cash_gap(self.world, self.db, self.nodes, f);
+            let need = match needs.get(f) {
+                Some(&Some(need)) => need,
+                _ => working_cash_need(self.world, self.db, self.nodes, f),
+            };
+            let gap = need.map_or(0, |need| need - facilities.cash[f]);
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                gap,
+                working_cash_gap(self.world, self.db, self.nodes, f),
+                "the surveyed need must give the gap read now"
+            );
             if gap > 0 {
                 self.top_up(f, group as usize, gap);
             }
@@ -470,9 +484,52 @@ impl Credit<'_> {
     }
 }
 
+/// Whether `keep_facilities_in_cash` looks at facility `f`: an NPC facility of a non-player group.
+fn tops_up(world: &WorldState, f: usize) -> bool {
+    let facilities = world.get::<FacilityTable>();
+    let group = facilities.group[f];
+    group >= 0
+        && facilities.owner[f] == OWNER_NPC
+        && world.get::<GroupTable>().is_player[group as usize] == 0
+}
+
+/// Facilities per chunk of the working-need survey.
+const NEED_CHUNK: usize = 512;
+
+/// `working_cash_need` of every facility `keep_facilities_in_cash` looks at (`Some`), by row;
+/// `None` for the rest.
+fn survey_working_needs(
+    world: &WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    fork: &ForkJoin,
+) -> Vec<Option<Option<i64>>> {
+    let rows: Vec<usize> = (0..world.get::<FacilityTable>().count()).collect();
+    let mut scratch = vec![(); fork.workers_for(rows.len().div_ceil(NEED_CHUNK))];
+    let probe = world.probe();
+    let needs = fork.map(probe, &rows, NEED_CHUNK, &mut scratch, |_, _, &f| {
+        tops_up(world, f).then(|| working_cash_need(world, db, nodes, f))
+    });
+    let surveyed = needs.iter().filter(|need| need.is_some()).count();
+    probe.count(Counter::WorkingCashSurveyed, surveyed as u64);
+    needs
+}
+
 /// C# `WorkingCashGap`: what a facility worth running lacks for its next weeks; 0 when its goods
 /// are not worth making.
 pub fn working_cash_gap(world: &WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) -> i64 {
+    working_cash_need(world, db, nodes, f)
+        .map_or(0, |need| need - world.get::<FacilityTable>().cash[f])
+}
+
+/// `working_cash_gap` before the facility's cash is taken off; `None` when its goods are not worth
+/// making.
+fn working_cash_need(
+    world: &WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    f: usize,
+) -> Option<i64> {
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
     let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
@@ -492,11 +549,12 @@ pub fn working_cash_gap(world: &WorldState, db: &GameDatabase, nodes: &NodeTable
         .map(|l| i64::from(l.quantity) * price_of(l.good.0))
         .sum();
     if outputs <= inputs {
-        return 0;
+        return None;
     }
-    i64::from(db.config.working_weeks)
-        * (facility_upkeep(db, facilities, f) + inputs * i64::from(facilities.level[f]))
-        - facilities.cash[f]
+    Some(
+        i64::from(db.config.working_weeks)
+            * (facility_upkeep(db, facilities, f) + inputs * i64::from(facilities.level[f])),
+    )
 }
 
 /// C# `RefreshRoom`: traders may owe weeks of what households wish to buy, and the bank may

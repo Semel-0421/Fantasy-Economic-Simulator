@@ -33,7 +33,9 @@ pub(in crate::agents::intermediation) fn row_transfer_values(
     payer_group: i32,
     consideration_currency: i32,
 ) -> Option<RowTransferValues> {
-    transfer_values(ctx, row, payer_group, consideration_currency, false)
+    ctx.world.probe().time("valuation/row_transfer", || {
+        transfer_values(ctx, row, payer_group, consideration_currency, false)
+    })
 }
 
 /// A final exit prices the group's transferable inventory with the row's assets.
@@ -44,9 +46,11 @@ pub(in crate::agents::intermediation) fn closing_transfer_values(
     group: i32,
     consideration_currency: i32,
 ) -> Option<RowTransferValues> {
-    can_transfer_company_title(ctx, group)
-        .then(|| transfer_values(ctx, row, group, consideration_currency, true))
-        .flatten()
+    ctx.world.probe().time("valuation/closing_transfer", || {
+        can_transfer_company_title(ctx, group)
+            .then(|| transfer_values(ctx, row, group, consideration_currency, true))
+            .flatten()
+    })
 }
 
 /// Price only the inventory retained by a closing estate after its member left.
@@ -79,7 +83,10 @@ pub(in crate::agents::intermediation) fn can_transfer_company_title(
     let world = &ctx.world;
     let agents = world.get::<AgentTable>();
     let seller = Account::Group(group);
-    world.get::<MarketStore>().can_transfer_company_stock(group)
+    let cells = MarketStore::shelf_cells(ctx, seller);
+    world
+        .get::<MarketStore>()
+        .can_transfer_company_stock(group, cells.as_ref())
         && !world
             .get::<CargoTable>()
             .company_stock_encumbered(group, &agents.destination)
@@ -98,20 +105,28 @@ pub(in crate::agents::intermediation) fn transfer_company_title(
     group: i32,
     row: i32,
 ) {
+    MarketStore::index_shelf_owners(ctx);
     assert!(can_transfer_company_title(ctx, group));
+    let (seller, recipient) = (Account::Group(group), Account::Merchant(row));
     let nodes = ctx.services.get::<NodeTable>();
-    let source = lot_owner_currency(&ctx.world, nodes, Account::Group(group))
-        .expect("closing company has a currency");
-    let destination = lot_owner_currency(&ctx.world, nodes, Account::Merchant(row))
+    let source =
+        lot_owner_currency(&ctx.world, nodes, seller).expect("closing company has a currency");
+    let destination = lot_owner_currency(&ctx.world, nodes, recipient)
         .expect("departing merchant has a currency");
     let implicit_currency = (source != destination).then_some(source);
-    ctx.world
-        .get_mut::<MarketStore>()
-        .transfer_company_stock(group, row, implicit_currency);
+    let cells = MarketStore::shelf_cells(ctx, seller);
+    ctx.world.get_mut::<MarketStore>().transfer_company_stock(
+        group,
+        row,
+        implicit_currency,
+        cells.as_ref(),
+    );
     ctx.world
         .get_mut::<CargoTable>()
         .transfer_company_stock(group, row, implicit_currency);
-    MarketStore::refresh_sale_currencies(ctx);
+    ctx.timed("valuation/transfer_title/refresh_sale_currencies", |ctx| {
+        MarketStore::refresh_retitled_sale_currencies(ctx, seller, recipient, cells)
+    });
 }
 
 fn transfer_values(
@@ -157,10 +172,8 @@ fn transfer_values(
             add_lot(good, lot.units, lot.basis, lot.basis_currency);
         }
     }
-    for (cell, lot) in markets
-        .titled_lots()
-        .filter(|(_, lot)| lot.owner == account)
-    {
+    let cells = MarketStore::shelf_cells(ctx, account);
+    for (cell, lot) in markets.lots_owned_by(account, cells.as_ref()) {
         add_lot(
             markets.cell_good[cell],
             lot.units,
@@ -212,9 +225,9 @@ fn company_stock_market_raw(
 ) -> i128 {
     let owner = Account::Group(group);
     let markets = ctx.world.get::<MarketStore>();
+    let cells = MarketStore::shelf_cells(ctx, owner);
     let shelf = markets
-        .titled_lots()
-        .filter(|(_, lot)| lot.owner == owner)
+        .lots_owned_by(owner, cells.as_ref())
         .map(|(cell, lot)| price(markets.cell_good[cell], lot.units));
     let cargo = ctx
         .world

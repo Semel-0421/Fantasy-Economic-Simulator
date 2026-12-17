@@ -248,7 +248,9 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         if !moving {
             ctx.timed("begin:queue_facility_hires", queue_facility_hires)?;
         }
-        ctx.timed("begin:open_quarter", open_quarter)?;
+        ctx.timed("begin:open_quarter", |ctx| {
+            MarketStore::with_shelf_owners(ctx, open_quarter)
+        })?;
         if ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0 {
             ctx.timed(
                 "begin:prepare_company_tax_periods",

@@ -195,6 +195,12 @@ counters! {
     CopiedOther => "checkpoint.copied_bytes.other",
     SaleCurrencyRefresh => "refresh_sale_currencies.calls",
     SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
+    SaleCurrencyRetitles => "refresh_sale_currencies.retitled_calls",
+    SaleCurrencyRetitledCells => "refresh_sale_currencies.retitled_cells",
+    SaleCurrencyRetitledLots => "refresh_sale_currencies.retitled_lots_visited",
+    OwnerWalkIndexed => "shelf_owner_walk.indexed_calls",
+    OwnerWalkFull => "shelf_owner_walk.full_calls",
+    OwnerWalkLots => "shelf_owner_walk.lots_on_cells_read",
     PricingShelfReads => "pricing.shelf_quote.calls",
     PricingShelfLots => "pricing.shelf_quote.lots_on_shelf",
     PricingShelfLotsRead => "pricing.shelf_quote.lots_read",
@@ -245,6 +251,12 @@ counters! {
     HireLotsSurveyed => "queue_facility_hires.lots_surveyed_in_parallel",
     HireLotsRedecided => "queue_facility_hires.lots_redecided_after_a_row_was_taken",
     HireLotsStaged => "queue_facility_hires.lots_compared_staged",
+    RequestsVisited => "requests.raise.visited",
+    RequestsFacilityPriced => "requests.raise.facility_priced",
+    RequestsRaised => "requests.raise.raised",
+    FinanceEntries => "credit.finance.entries",
+    FinanceGuildLookups => "credit.finance.guild_lookups",
+    FinanceBills => "credit.finance.bills",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

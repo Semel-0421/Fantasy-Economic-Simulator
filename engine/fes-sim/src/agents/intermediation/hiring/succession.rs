@@ -26,7 +26,7 @@ use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
-use crate::economy::CurrencyState;
+use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, RollbackRegion, WorldState};
@@ -577,6 +577,7 @@ fn try_closing<T>(
     settle: impl FnOnce(&mut SimContext) -> Result<Option<T>, SimError>,
     commit: impl FnOnce(&mut SimContext, T) -> Result<(), SimError>,
 ) -> Result<bool, SimError> {
+    MarketStore::index_shelf_owners(ctx);
     if group_is_relocating(&ctx.world, company)
         || !can_transfer_company_title(ctx, company)
         || operating_commitments(ctx, company)
@@ -590,7 +591,7 @@ fn try_closing<T>(
         RollbackRegion::Any
     };
     let checkpoint = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
-    let settled = match settle(ctx) {
+    let settled = match ctx.timed("closing/settle", settle) {
         Ok(Some(settled)) => settled,
         declined => {
             checkpoint.undo(ctx, Counter::RestoreClosing)?;
@@ -656,8 +657,12 @@ pub(super) fn close_with_member(
         Ok(settle_final_estate(ctx, group, row, true).then_some((paid, book)))
     };
     try_closing(ctx, group, commits, settle, |ctx, (paid, book)| {
-        transfer_company_title(ctx, group, row);
-        super::tax_books::transfer_row_tax_bases(&mut ctx.world, row, group, receiver);
+        ctx.timed("closing/commit/transfer_title", |ctx| {
+            transfer_company_title(ctx, group, row)
+        });
+        ctx.timed("closing/commit/row_tax_bases", |ctx| {
+            super::tax_books::transfer_row_tax_bases(&mut ctx.world, row, group, receiver)
+        });
         finish_exit(ctx, row, receiver, true)?;
         if !paid && book.raw() > 0 {
             super::settle_severance(ctx, row, group, receiver, book);
@@ -699,22 +704,31 @@ pub(super) fn retry_estate(ctx: &mut SimContext, group: i32) -> Result<(), SimEr
 }
 
 fn settle_final_estate(ctx: &mut SimContext, group: i32, row: i32, attached: bool) -> bool {
-    collect_estate_refunds(ctx, group);
-    assess_tax(ctx, group, true, true);
+    ctx.timed("closing/final_estate/refunds", |ctx| {
+        collect_estate_refunds(ctx, group)
+    });
+    ctx.timed("closing/final_estate/assess_tax", |ctx| {
+        assess_tax(ctx, group, true, true)
+    });
     if holds_receivables(ctx, group) {
         return false;
     }
-    if attached {
-        custody::settle_company_estate(ctx, group, row);
-    } else {
-        custody::settle_memberless_estate(ctx, group);
-    }
-    service_spin_off(ctx, group, &[], true);
-    let debtor = Account::Group(group);
-    write_off_liquidation_debts(ctx, debtor);
-    if !attached {
-        custody::write_off_memberless_claims(ctx, group);
-    }
+    ctx.timed("closing/final_estate/custody", |ctx| {
+        if attached {
+            custody::settle_company_estate(ctx, group, row);
+        } else {
+            custody::settle_memberless_estate(ctx, group);
+        }
+    });
+    ctx.timed("closing/final_estate/spin_off", |ctx| {
+        service_spin_off(ctx, group, &[], true)
+    });
+    ctx.timed("closing/final_estate/write_offs", |ctx| {
+        write_off_liquidation_debts(ctx, Account::Group(group));
+        if !attached {
+            custody::write_off_memberless_claims(ctx, group);
+        }
+    });
     sweep_company(ctx, group, row)
 }
 

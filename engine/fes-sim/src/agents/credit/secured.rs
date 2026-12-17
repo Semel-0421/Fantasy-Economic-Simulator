@@ -8,6 +8,7 @@ use crate::context::SimContext;
 use crate::economy::settlement::{charges_seller, record_shelf_sale};
 use crate::economy::MarketStore;
 use crate::error::SimError;
+use crate::probe::Counter;
 use crate::stats::{distribute_sale_proceeds, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -563,6 +564,59 @@ fn cash_short_consignors(
     borrowers
 }
 
+/// The cash-short merchants and facilities by row: `cash_short_consignors` keys, read per lot.
+struct ShortRows {
+    merchants: Vec<bool>,
+    facilities: Vec<bool>,
+}
+
+impl ShortRows {
+    fn of(world: &WorldState, borrowers: &std::collections::BTreeMap<Account, i64>) -> Self {
+        let mut rows = Self {
+            merchants: vec![false; world.get::<AgentTable>().count()],
+            facilities: vec![false; world.get::<FacilityTable>().count()],
+        };
+        for &borrower in borrowers.keys() {
+            match borrower {
+                Account::Merchant(row) => rows.merchants[row as usize] = true,
+                Account::Facility(row) => rows.facilities[row as usize] = true,
+                _ => unreachable!("a cash-short consignor is a merchant or a facility"),
+            }
+        }
+        rows
+    }
+
+    fn contains(&self, account: Account) -> bool {
+        let (rows, row) = match account {
+            Account::Merchant(row) => (&self.merchants, row),
+            Account::Facility(row) => (&self.facilities, row),
+            _ => return false,
+        };
+        usize::try_from(row).is_ok_and(|row| rows.get(row) == Some(&true))
+    }
+}
+
+/// The first guild of each `(city, trade)` in row order, read once per pass.
+fn first_guilds(groups: &GroupTable) -> std::collections::BTreeMap<(i32, i32), i32> {
+    let mut first = std::collections::BTreeMap::new();
+    for g in (0..groups.count()).filter(|&g| groups.kind[g] == KIND_GUILD) {
+        first
+            .entry((groups.node[g], groups.category[g]))
+            .or_insert(g as i32);
+    }
+    first
+}
+
+/// The guild lookup `first_guilds` replaces, kept to check it.
+#[cfg(feature = "testing")]
+fn first_guild_by_scan(groups: &GroupTable, city: i32, category: i32) -> Option<Account> {
+    (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == KIND_GUILD && groups.node[g] == city && groups.category[g] == category
+        })
+        .map(|g| Account::Group(g as i32))
+}
+
 /// When enabled, a cash-short trader tenders only its own available domestic lots.
 pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     let config = &ctx.services.database.config;
@@ -575,7 +629,21 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         return;
     }
     let markets = world.get::<MarketStore>();
-    let entries: Vec<_> = markets.finance_candidates(|account| borrowers.contains_key(&account));
+    let short = ShortRows::of(world, &borrowers);
+    let mark = world.probe().timer();
+    let entries: Vec<_> = markets.finance_candidates(|account| {
+        let listed = short.contains(account);
+        #[cfg(feature = "testing")]
+        assert_eq!(listed, borrowers.contains_key(&account));
+        listed
+    });
+    world
+        .probe()
+        .stop("credit/finance_consignments/candidates", mark);
+    world
+        .probe()
+        .count(Counter::FinanceEntries, entries.len() as u64);
+    let guilds = first_guilds(world.get::<GroupTable>());
     for (cell, borrower, units) in entries {
         let Some(&need) = borrowers.get(&borrower) else {
             continue;
@@ -592,20 +660,19 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         if face <= 0 {
             continue;
         }
-        let groups = ctx.world.get::<GroupTable>();
         let markets = ctx.world.get::<MarketStore>();
         let city = super::super::groups::city_of(
             ctx.services.get::<NodeTable>(),
             market_of(markets, cell).unwrap() as i32,
         );
         let category = markets.good_category[markets.cell_good[cell] as usize];
-        let guild = (0..groups.count())
-            .find(|&g| {
-                groups.kind[g] == KIND_GUILD
-                    && groups.node[g] == city
-                    && groups.category[g] == category
-            })
-            .map(|g| Account::Group(g as i32));
+        ctx.world.probe().count(Counter::FinanceGuildLookups, 1);
+        let guild = guilds.get(&(city, category)).map(|&g| Account::Group(g));
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            guild,
+            first_guild_by_scan(ctx.world.get::<GroupTable>(), city, category)
+        );
         for lender in [
             Some(Account::BankReserve(nation)),
             (group >= 0).then_some(Account::Group(group)),
@@ -615,9 +682,40 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         .flatten()
         {
             if issue_bill(ctx, cell, borrower, lender, units, face, true).is_some() {
+                ctx.world.probe().count(Counter::FinanceBills, 1);
                 borrowers.remove(&borrower);
                 break;
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod tests {
+    use super::*;
+    use crate::agents::groups::KIND_COMPANY;
+
+    #[test]
+    fn first_guilds_match_the_row_scan() {
+        let mut groups = GroupTable::default();
+        for (kind, node, category) in [
+            (KIND_COMPANY, 3, 1),
+            (KIND_GUILD, 3, 1),
+            (KIND_GUILD, 3, 1),
+            (KIND_GUILD, 3, 2),
+            (KIND_GUILD, 4, 1),
+        ] {
+            groups.add(kind, node, category, 0, false);
+        }
+        let first = first_guilds(&groups);
+        for city in 2..=4 {
+            for category in 0..=2 {
+                assert_eq!(
+                    first.get(&(city, category)).map(|&g| Account::Group(g)),
+                    first_guild_by_scan(&groups, city, category)
+                );
+            }
+        }
+        assert_eq!(first[&(3, 1)], 1);
     }
 }

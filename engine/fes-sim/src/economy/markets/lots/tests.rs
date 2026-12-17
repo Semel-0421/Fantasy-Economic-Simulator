@@ -171,3 +171,53 @@ fn legacy_title_does_not_inherit_collateral_value_as_cost() {
     assert_eq!(quote[0].intake_price, 20);
     assert_eq!(quote[0].basis, None);
 }
+
+#[test]
+fn one_reading_of_a_cell_matches_the_owner_filter_and_the_two_unit_sums() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let (maker, group, trader) = (
+        Account::Facility(0),
+        Account::Group(0),
+        Account::Merchant(1),
+    );
+    let custody = ShelfCustody {
+        contract: 1,
+        custodian: trader,
+    };
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, group, 2));
+    assert!(market.consign_owned(0, maker, 3));
+    assert!(market.consign_owned(0, trader, 5));
+    assert!(market.consign_owned(0, group, 7));
+    assert!(market
+        .consign_agency(0, (group, 4, None, None), custody)
+        .is_some());
+    assert!(market.pledge(0, group, 1, 1));
+
+    for owner in [maker, group, trader, Account::Merchant(9)] {
+        let owned: Vec<_> = market
+            .titled_lots()
+            .filter(|(_, lot)| lot.owner == owner)
+            .collect();
+        let cells = owned.iter().map(|&(cell, _)| cell).chain([3]).collect();
+        assert_eq!(market.lots_owned_by(owner, None).collect::<Vec<_>>(), owned);
+        assert_eq!(
+            market
+                .lots_owned_by(owner, Some(&cells))
+                .collect::<Vec<_>>(),
+            owned
+        );
+        for excluded in [None, Some(trader)] {
+            let eligible = |seller| Some(seller) != excluded;
+            assert_eq!(
+                market.buyable_units(0, owner, eligible),
+                (
+                    market.eligible_owned_units(0, owner, eligible),
+                    market.owned_by(0, owner)
+                )
+            );
+        }
+    }
+    assert_eq!(market.buyable_units(0, maker, |_| true), (13, 3));
+    assert_eq!(market.buyable_units(3, maker, |_| true), (0, 0));
+}

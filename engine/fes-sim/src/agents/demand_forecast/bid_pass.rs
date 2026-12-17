@@ -148,6 +148,74 @@ impl RetailRegions {
         }
     }
 
+    /// `projection` when its queue would hold units, otherwise `None`. Units are only counted
+    /// where a member's order or its shortfall is served at `cell`, and a shortfall never exceeds
+    /// the member's order; so when no member's order is due the queue holds none, and the
+    /// shelves, wallets and climbs are not worked through.
+    pub(crate) fn projection_if_sold(
+        &self,
+        ctx: &SimContext,
+        scratch: &mut RetailScratch<'_>,
+        target: i32,
+        cell: usize,
+    ) -> Option<RetailProjection> {
+        let probe = ctx.world.probe();
+        let worked = scratch.demand.worked;
+        let due = self.any_order_due(&ctx.world, &ctx.services, scratch, target, cell);
+        probe.count(
+            Counter::WholesaleQueueOrdersWorked,
+            scratch.demand.worked - worked,
+        );
+        if !due {
+            probe.count(Counter::WholesaleQueuesWithoutDue, 1);
+            #[cfg(feature = "testing")]
+            assert!(
+                self.projection(ctx, scratch, target, cell).queue.units <= 0,
+                "queue of cell {cell} at node {target} holds units with no order due"
+            );
+            return None;
+        }
+        let projection = self.projection(ctx, scratch, target, cell);
+        (projection.queue.units > 0).then_some(projection)
+    }
+
+    /// Whether any member of the target's due region orders the good this week (the orders are
+    /// kept in the scratch for the queue that follows).
+    fn any_order_due(
+        &self,
+        world: &WorldState,
+        services: &Services,
+        scratch: &mut RetailScratch<'_>,
+        target: i32,
+        cell: usize,
+    ) -> bool {
+        let region = self.region(target);
+        if !region.due {
+            return false;
+        }
+        let markets = world.get::<MarketStore>();
+        let good = markets.cell_good[cell];
+        for member in &self.members[region.members.clone()] {
+            let own = if member.node == target {
+                Some(cell)
+            } else {
+                markets.try_find_cell(member.node as usize, good)
+            };
+            let Some(own) = own else {
+                continue;
+            };
+            let buyer = Account::Households(member.payer);
+            let (_, due, _) =
+                scratch
+                    .demand
+                    .weekly_order(world, services, member.node as usize, own, buyer);
+            if due > 0 {
+                return true;
+            }
+        }
+        false
+    }
+
     fn queue(
         &self,
         world: &WorldState,

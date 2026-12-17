@@ -16,7 +16,7 @@ use crate::stats::Account;
 use crate::world::node_currency;
 
 /// A pair's signing plan: the parties, the agreed terms and who carries.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PairPlan {
     pub seller: i32,
     pub buyer: i32,
@@ -93,10 +93,14 @@ impl Signer<'_> {
     /// The pair's cached plan (R-44).
     pub(super) fn plan(&mut self, route: ContractRoute) -> Option<PairPlan> {
         let key = super::route_key(route.from_cell, route.to_cell);
-        if let Some(plan) = self.plans.get(&key) {
-            return *plan;
-        }
         let probe = self.ctx.world.probe();
+        if let Some(&plan) = self.plans.get(&key) {
+            if self.ahead.used(probe, key) {
+                #[cfg(feature = "testing")]
+                assert_eq!(plan, self.plan_pair(route), "the plan made ahead");
+            }
+            return plan;
+        }
         let plan = probe.time("contracts/gap_pair_plan", || self.plan_pair(route));
         self.plans.insert(key, plan);
         plan

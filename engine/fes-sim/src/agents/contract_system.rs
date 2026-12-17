@@ -105,6 +105,7 @@ mod accept;
 mod carriage_plan;
 mod payment;
 mod signing;
+mod speculation;
 mod supply_week;
 
 pub(crate) use accept::{accept_supply_arrivals, SupplyArrival, SupplyIntake};
@@ -178,6 +179,7 @@ impl System for ContractSystem {
             contracted: HashSet::new(),
             scan: None,
             plans: HashMap::new(),
+            ahead: speculation::Ahead::default(),
             calendar,
         };
         let table = s.ctx.world.get::<ContractTable>();
@@ -194,6 +196,7 @@ impl System for ContractSystem {
                 k += 1;
             }
         }
+        s.ahead.discard(s.ctx.world.probe());
         s.ctx.world.probe().stop("contracts/signing_loop", signing);
         Ok(())
     }
@@ -264,7 +267,7 @@ fn refuse_key(from_cell: i32, to_cell: i32) -> i64 {
 }
 
 /// The terms both sides agree on (C# `AgreeTerms` outputs).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Terms {
     quantity: i32,
     unit: i64,
@@ -284,6 +287,8 @@ struct Signer<'a> {
     scan: Option<GapScan>,
     /// Each priced pair's carriage plan (R-44), or `None` when no side can carry it this year.
     plans: HashMap<i64, Option<signing::PairPlan>>,
+    /// Which of `plans` were computed ahead of the scan, and how far ahead the next wave looks.
+    ahead: speculation::Ahead,
     calendar: carriage_plan::CompanyCalendar,
     carriers: carriage_plan::SigningRows,
 }
@@ -296,6 +301,17 @@ struct GapGroup {
     price: i64,
     /// `anchor - price` of the sell cell: the scan skips the group when it cannot beat the best.
     reach: i64,
+}
+
+impl GapGroup {
+    fn route_to(&self, target: &GapTarget) -> ContractRoute {
+        ContractRoute {
+            from_cell: self.from_cell as i32,
+            to_cell: target.cell as i32,
+            from_node: self.from_node,
+            to_node: target.node,
+        }
+    }
 }
 
 /// A buy-side cell of a good that is short of stock, in the order of the nation's nodes.
@@ -313,6 +329,9 @@ struct GapScan {
     groups: Vec<GapGroup>,
     /// By good: its buy-side cells, built when a scan first reaches a group selling the good.
     targets: Vec<Option<Vec<GapTarget>>>,
+    /// The best net gap of the nation's last scan, `i64::MAX` before one: where the next scan
+    /// is expected to end.
+    hint: i64,
 }
 
 impl Signer<'_> {
@@ -426,6 +445,7 @@ impl Signer<'_> {
         let probe = self.ctx.world.probe();
         self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
         self.plans.clear();
+        self.ahead.discard(self.ctx.world.probe());
         self.ctx.events.publish(SupplyContractSigned {
             seller,
             buyer,
@@ -469,22 +489,33 @@ impl Signer<'_> {
             Some(scan) if scan.nation == nation => scan,
             _ => self.build_gap_scan(nation),
         };
+        self.ahead.open_scan();
         let mut best_gap = 0i64;
         let mut route = ContractRoute::default();
         for gi in 0..scan.groups.len() {
-            let g = &scan.groups[gi];
-            if g.reach <= best_gap {
-                continue;
+            if scan.groups[gi].reach > best_gap {
+                self.best_in_group(&mut scan, gi, &mut best_gap, &mut route);
             }
-            if scan.targets[g.good].is_none() {
-                scan.targets[g.good] = Some(self.gap_targets(nation, g.good as i32));
-            }
-            let g = &scan.groups[gi];
-            let targets = scan.targets[g.good].as_mut().expect("built above");
-            self.best_in_group(g, targets, &mut best_gap, &mut route);
+        }
+        if best_gap > 0 {
+            scan.hint = best_gap;
         }
         self.scan = Some(scan);
         (best_gap > 0).then_some(route)
+    }
+
+    /// One sell-side cell and its targets, built when a scan first reaches the cell's good.
+    fn group_targets<'s>(
+        &self,
+        scan: &'s mut GapScan,
+        gi: usize,
+    ) -> (&'s GapGroup, &'s mut [GapTarget]) {
+        let g = &scan.groups[gi];
+        let targets = &mut scan.targets[g.good];
+        (
+            g,
+            targets.get_or_insert_with(|| self.gap_targets(scan.nation, g.good as i32)),
+        )
     }
 
     /// Applies one sell-side cell's targets, in order, to the best net gap and route so far. A
@@ -492,22 +523,22 @@ impl Signer<'_> {
     /// carry is refused for the year.
     fn best_in_group(
         &mut self,
-        g: &GapGroup,
-        targets: &mut [GapTarget],
+        scan: &mut GapScan,
+        gi: usize,
         best_gap: &mut i64,
         route: &mut ContractRoute,
     ) {
-        for e in targets {
+        for ti in 0.. {
+            let (g, targets) = self.group_targets(scan, gi);
+            let Some(e) = targets.get_mut(ti) else {
+                break;
+            };
             let gap = e.price - g.price;
             if !self.beats(g, e, gap, *best_gap) {
                 continue;
             }
-            let pair = ContractRoute {
-                from_cell: g.from_cell as i32,
-                to_cell: e.cell as i32,
-                from_node: g.from_node,
-                to_node: e.node,
-            };
+            let pair = g.route_to(e);
+            self.plan_ahead(scan, (gi, ti), *best_gap);
             let Some(plan) = self.plan(pair) else {
                 self.sys
                     .refused
@@ -566,6 +597,7 @@ impl Signer<'_> {
             nation,
             groups,
             targets,
+            hint: i64::MAX,
         }
     }
 

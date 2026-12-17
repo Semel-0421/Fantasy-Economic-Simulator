@@ -274,6 +274,12 @@ counters! {
     PricingOfferKeptForOwner => "pricing.offer.kept_after_own_withdrawal",
     PricingOfferForOthers => "pricing.offer.rescanned_for_another_buyer",
     PricingWishSurveyed => "pricing.wish.surveyed_in_parallel",
+    ClosingRetirementsDeferred => "closing.accruals.retirements_deferred",
+    ClosingRetirementPasses => "closing.accruals.retirement_passes",
+    ExitInventoryShelfIndexed => "closing.exit_inventory.shelf_indexed",
+    ExitInventoryShelfFull => "closing.exit_inventory.shelf_full_scans",
+    CustodyRanksRun => "custody.settle_estate.debt_ranks_run",
+    CustodyRanksSkipped => "custody.settle_estate.debt_ranks_skipped",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

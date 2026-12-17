@@ -1,14 +1,15 @@
 //! The ledger's typed undo of one closing settlement.
 use super::allotment::AllotmentLedger;
 use super::{
-    CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter, TaxAccrual, TaxPeriodKey, TaxQuarterKey,
-    TaxQuarterPayments,
+    CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter, RetiringAccruals, TaxAccrual,
+    TaxPeriodKey, TaxQuarterKey, TaxQuarterPayments,
 };
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
 /// The parts of the ledger a closing settlement writes, as they were when it began. The accrual
-/// list is not copied: it keeps what the settlement retires. A settlement leaves the rates, the
+/// list is not copied: it keeps what the settlement retires, and the record of retirements a
+/// closing defers is copied with the rest. A settlement leaves the rates, the
 /// periods, the vehicle books and the settled week alone.
 #[derive(Clone)]
 pub(crate) struct LedgerUndo {
@@ -16,6 +17,7 @@ pub(crate) struct LedgerUndo {
     pending_fx_fees: Vec<PendingTaxFxFee>,
     pending_quarter: Option<PendingTaxQuarter>,
     allotment: AllotmentLedger,
+    retiring: RetiringAccruals,
 }
 
 impl LedgerUndo {
@@ -26,6 +28,7 @@ impl LedgerUndo {
             pending_fx_fees: ledger.pending_fx_fees.clone(),
             pending_quarter: ledger.pending_quarter.clone(),
             allotment: ledger.allotment.clone(),
+            retiring: ledger.retiring().clone(),
         }
     }
 
@@ -35,6 +38,7 @@ impl LedgerUndo {
         ledger.pending_fx_fees.clone_from(&self.pending_fx_fees);
         ledger.pending_quarter.clone_from(&self.pending_quarter);
         ledger.allotment.clone_from(&self.allotment);
+        ledger.set_retiring(self.retiring.clone());
     }
 
     /// Ends the undo and keeps the ledger as it is.
@@ -50,6 +54,7 @@ impl LedgerUndo {
             + self.pending_fx_fees.len() * size_of::<PendingTaxFxFee>()
             + pending.map_or(0, |quarter| quarter.profits.len()) * size_of::<(TaxPeriodKey, i128)>()
             + self.allotment.bytes()
+            + self.retiring.bytes()
     }
 }
 

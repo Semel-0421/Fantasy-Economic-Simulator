@@ -11,7 +11,17 @@ impl CompanyTaxLedger {
     pub(crate) fn write_extension(&self, writer: &mut Writer) {
         self.rates.write(writer);
         self.periods.write(writer);
-        self.accruals.write(writer);
+        if self.has_deferred_retirement() {
+            let kept: Vec<_> = self.kept_accruals().collect();
+            i32::try_from(kept.len())
+                .expect("saved obligations count")
+                .write(writer);
+            for entry in kept {
+                entry.write(writer);
+            }
+        } else {
+            self.accruals.write(writer);
+        }
         self.vehicle_books.write(writer);
         self.quarter_payments.write(writer);
         self.settled_week.write(writer);
@@ -52,6 +62,7 @@ impl CompanyTaxLedger {
             } else {
                 Default::default()
             },
+            retiring: Default::default(),
         };
         if ledger.valid_wire() && ledger.has_allotment_state() == allotment {
             Ok(ledger)

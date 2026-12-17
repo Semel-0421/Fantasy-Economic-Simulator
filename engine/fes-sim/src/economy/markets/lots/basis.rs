@@ -259,6 +259,52 @@ impl super::LotBook {
         lots.any(|lot| lot.basis.is_some() && owns(lot.owner))
     }
 
+    /// `holds_basis` read only on `cells`.
+    pub(crate) fn holds_basis_in(
+        &self,
+        cells: &std::collections::BTreeSet<usize>,
+        owns: impl Fn(crate::stats::Account) -> bool,
+    ) -> bool {
+        let mut lots = cells
+            .iter()
+            .filter_map(|cell| self.cells.get(cell))
+            .flat_map(|cell| &cell.entries);
+        lots.any(|lot| lot.basis.is_some() && owns(lot.owner))
+    }
+
+    /// Whether a lot with a recorded basis of an owner `owns` accepts sits outside `cells`.
+    #[cfg(feature = "testing")]
+    pub(crate) fn holds_basis_outside(
+        &self,
+        cells: &std::collections::BTreeSet<usize>,
+        owns: impl Fn(crate::stats::Account) -> bool,
+    ) -> bool {
+        let mut lots = self
+            .cells
+            .iter()
+            .filter(|(cell, _)| !cells.contains(cell))
+            .flat_map(|(_, lots)| &lots.entries);
+        lots.any(|lot| lot.basis.is_some() && owns(lot.owner))
+    }
+
+    /// `for_each_basis` on `cells` only, in the same cell and position order.
+    pub(in crate::economy::markets) fn for_each_basis_in(
+        &mut self,
+        cells: &std::collections::BTreeSet<usize>,
+        mut visit: impl FnMut((usize, usize), crate::stats::Account, Option<i32>, &mut InventoryBasis),
+    ) {
+        for &cell in cells {
+            let Some(lots) = self.cells.get_mut(&cell) else {
+                continue;
+            };
+            for (position, lot) in lots.entries.iter_mut().enumerate() {
+                if let Some(basis) = &mut lot.basis {
+                    visit((cell, position), lot.owner, lot.basis_currency, basis);
+                }
+            }
+        }
+    }
+
     /// Visit every shelf lot's basis with its cell and position, its owner and basis currency.
     pub(in crate::economy::markets) fn for_each_basis(
         &mut self,

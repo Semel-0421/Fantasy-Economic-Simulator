@@ -628,18 +628,15 @@ fn parallel_candidates(
     short: &ShortRows,
 ) -> Vec<(usize, Account, i32)> {
     let cells = markets.cell_count();
-    let chunks: Vec<_> = (0..cells)
-        .step_by(CANDIDATE_CHUNK)
-        .map(|start| start..(start + CANDIDATE_CHUNK).min(cells))
-        .collect();
-    let fork = ctx.services.fork_join;
-    let mut scratch = vec![(); fork.workers_for(chunks.len())];
     let probe = ctx.world.probe();
-    probe.count(Counter::FinanceCandidateChunks, chunks.len() as u64);
-    let parts = fork.map(probe, &chunks, 1, &mut scratch, |_, _, range| {
-        markets.finance_candidates_in(range.clone(), |account| short.contains(account))
-    });
-    let mut entries: Vec<_> = parts.into_iter().flatten().collect();
+    let chunks = cells.div_ceil(CANDIDATE_CHUNK);
+    probe.count(Counter::FinanceCandidateChunks, chunks as u64);
+    let mut entries =
+        ctx.services
+            .fork_join
+            .flat_map_ranges(probe, 0..cells, CANDIDATE_CHUNK, |range| {
+                markets.finance_candidates_in(range, |account| short.contains(account))
+            });
     // Lots outside the cell table (none expected) keep the serial walk's place: last.
     entries.extend(markets.finance_candidates_in(cells.., |account| short.contains(account)));
     entries

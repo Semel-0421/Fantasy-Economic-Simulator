@@ -234,9 +234,7 @@ impl Command for BuyFacility {
             crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
-        ctx.world
-            .get_mut::<crate::economy::MarketStore>()
-            .transfer_facility_title(self.facility, seller);
+        crate::economy::MarketStore::transfer_facility_title(ctx, self.facility, seller);
         let seller = Account::Group(seller);
         transfer(
             &mut ctx.world,

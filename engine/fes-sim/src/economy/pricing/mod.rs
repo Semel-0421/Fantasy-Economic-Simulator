@@ -7,7 +7,6 @@ pub mod decay;
 pub mod demand;
 mod exchange_setup;
 mod foreign;
-mod owners;
 pub mod reprice;
 mod wish_survey;
 

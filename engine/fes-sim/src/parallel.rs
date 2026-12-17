@@ -9,6 +9,7 @@ use crate::context::SimContext;
 use crate::probe::Probe;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::probe::WorkerSink;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A parallel section reads the whole context from several threads.
@@ -101,6 +102,53 @@ impl ForkJoin {
         }
         ordered
     }
+
+    /// `f(scratch, range)` for each range of `ranges(span, step)`, one result per range in range
+    /// order. Each worker owns one element of `scratch` for the whole call.
+    pub(crate) fn map_ranges_with<S: Send, R: Send>(
+        &self,
+        probe: &Probe,
+        span: Range<usize>,
+        step: usize,
+        scratch: &mut [S],
+        f: impl Fn(&mut S, Range<usize>) -> R + Sync,
+    ) -> Vec<R> {
+        let pieces: Vec<Range<usize>> = ranges(span, step).collect();
+        self.map(probe, &pieces, 1, scratch, |scratch, _, range| {
+            f(scratch, range.clone())
+        })
+    }
+
+    /// `map_ranges_with` without scratch.
+    pub(crate) fn map_ranges<R: Send>(
+        &self,
+        probe: &Probe,
+        span: Range<usize>,
+        step: usize,
+        f: impl Fn(Range<usize>) -> R + Sync,
+    ) -> Vec<R> {
+        let mut scratch = vec![(); self.workers_for(span.len().div_ceil(step.max(1)))];
+        self.map_ranges_with(probe, span, step, &mut scratch, |_, range| f(range))
+    }
+
+    /// `map_ranges` with each range's items joined in range order.
+    pub(crate) fn flat_map_ranges<T: Send>(
+        &self,
+        probe: &Probe,
+        span: Range<usize>,
+        step: usize,
+        f: impl Fn(Range<usize>) -> Vec<T> + Sync,
+    ) -> Vec<T> {
+        let parts = self.map_ranges(probe, span, step, f);
+        parts.into_iter().flatten().collect()
+    }
+}
+
+/// `span` cut into ranges of `step` indices, in order; the last may be shorter.
+pub(crate) fn ranges(span: Range<usize>, step: usize) -> impl Iterator<Item = Range<usize>> {
+    let (step, end) = (step.max(1), span.end);
+    span.step_by(step)
+        .map(move |start| start..(start + step).min(end))
 }
 
 impl Default for ForkJoin {

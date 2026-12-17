@@ -25,24 +25,20 @@ impl Scratch<'_> {
         level_mask: i32,
     ) {
         let count = markets.market_count();
-        let ranges: Vec<Range<usize>> = (0..count)
-            .step_by(MARKETS)
-            .map(|start| start..(start + MARKETS).min(count))
-            .collect();
-        let workers = fork.workers_for(ranges.len());
+        let workers = fork.workers_for(count.div_ceil(MARKETS));
         curves.resize_with(workers.max(curves.len()), CurveMemo::default);
         for curve in curves.iter_mut() {
             curve.prepare(&self.demand);
         }
         let mark = probe.timer();
         let this = &*self;
-        let parts = fork.map(
+        let parts = fork.map_ranges_with(
             probe,
-            &ranges,
-            1,
+            0..count,
+            MARKETS,
             &mut curves[..workers],
-            |curve, _, range| {
-                let wishes = this.survey_markets(markets, curve, range.clone(), level_mask);
+            |curve, range| {
+                let wishes = this.survey_markets(markets, curve, range, level_mask);
                 probe.count(Counter::PricingWishSurveyed, wishes.len() as u64);
                 wishes
             },

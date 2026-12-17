@@ -6,6 +6,7 @@
 //! every key a posting touches still appears, so the result equals the one-thread fold.
 use super::{Fold, ForeignPosting, GroupFlows, Posting, QuarterStats, TransferKind};
 use crate::agents::GroupTable;
+use crate::parallel::ranges;
 use crate::probe::Counter;
 use std::ops::Range;
 
@@ -40,10 +41,8 @@ impl Fold<'_> {
         let parts: Vec<(Part, Range<usize>)> = lanes
             .into_iter()
             .flat_map(|(part, len)| {
-                let step = len.div_ceil(workers).max(1);
-                (0..len)
-                    .step_by(step)
-                    .map(move |start| (part, start..(start + step).min(len)))
+                let step = len.div_ceil(workers);
+                ranges(0..len, step).map(move |rows| (part, rows))
             })
             .collect();
         probe.count(Counter::StatsFoldParts, parts.len() as u64);

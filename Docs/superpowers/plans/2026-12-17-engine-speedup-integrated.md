@@ -691,3 +691,35 @@ The base commit `6a00c8c` and the latest `8619030` (its engine is the same as `1
 Section 19.2's "the incremental refresh was never taken" misread the counters. In the summary table `refresh_sale_currencies.retitled_calls` is 107; what is 0 is the cells (`retitled_cells`) and lots read again. Most closing companies hold no shelf lots, so there is no cell to read again. Sale currency refreshes during closings take 0.22 s in all. The 76 remaining full refreshes (22.95 million lots) are the refresh at the start of each turn (0.54 s) and the ones after a rewind.
 
 The real cost of releasing succession closings (`open_quarter/apply_exits/release`, 3.06 s with 4 workers) is the closing settlement `closing/settle` at 2.24 s, of which tax assessment `closing/final_estate/assess_tax` is 1.79 s. The next batch targets this tax assessment, not the sale currency refresh.
+
+## 21. Measured result of the speed-up lanes merged at `e1ea2d1` (2026-12-17)
+
+Ten lanes were merged and measured: hiring row screening, merchants (trip search index, household needs and wholesale bid runs on several threads), remote sale surveys in parallel windows, bank and defense reuse, pricing read-only surveys with an owner currency table, cheaper closing settlement, turn-end work (quarter fold, weekly tax books, sale currency refresh) on several threads, requests, credit and production, contracts (outside carriers priced once per signing run), and review fixes. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage9-w1-run1` and `stage9-w4-run1` (the raw profile CSV is not committed). One run each in a cloud Linux container (4 cores), commit `e1ea2d1`. Not mixed with the Windows figures of section 20.
+
+### 21.1 Checks [measured]
+
+All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are identical (73, 73, 73, 54 and 73 turns). 13 invariants hold, the save load check passes, 21 fault injection tests pass, `fes-golden check` and `--steps` exit 0 (0 different). Format, compile (all targets, plain, wasm32) and file length checks pass. The fixtures needed `git lfs pull` first (they were LFS pointers in the fresh checkout).
+
+### 21.2 Time [measured, one run each]
+
+| Part | Section 19, 1 worker (s) | Section 19, 4 workers (s) | 1 worker (s) | 4 workers (s) |
+|---|---:|---:|---:|---:|
+| Total (52 play weeks) | 57.96 | 47.47 | 37.28 | 30.48 |
+| Merchants | 15.30 | 10.21 | 9.32 | 7.19 |
+| Hiring queue | 8.89 | 5.41 | 4.23 | 2.73 |
+| Pricing | 5.29 | 5.40 | 4.64 | 3.83 |
+| Open quarter | 5.19 | 5.57 | 2.93 | 3.13 |
+| Remote sale | 4.57 | 4.37 | 3.28 | 2.50 |
+| Contracts | 4.12 | 1.93 | 2.66 | 1.31 |
+| Production | 3.95 | 3.92 | 2.39 | 2.61 |
+| Requests | 2.73 | 2.59 | 1.42 | 1.42 |
+| `finish:stats` | 2.40 | 2.61 | 1.96 | 1.44 |
+| Credit | 0.98 | 0.96 | 0.80 | 0.64 |
+
+- **Total.** 4 workers: 47.47 s to 30.48 s (1.56x); 1 worker: 57.96 s to 37.28 s (1.55x). The 4-worker run is 1.22x faster than the 1-worker run (section 19: 1.22x). Each figure is one run; section 19 itself noted machine noise of 1 to 2.5 s.
+- **Systems touched by the lanes.** Every touched system got faster in both columns. The largest gains at 4 workers: merchants -3.0 s, hiring queue -2.7 s, remote sale -1.9 s, pricing -1.6 s, open quarter -2.4 s (section 19: 5.57 s to 3.13 s, `begin:open_quarter`), contracts -0.6 s, `finish:stats` -1.2 s.
+- **Closing settlement.** `closing/settle` fell from 2.24 s to 0.37 s and `closing/final_estate/assess_tax` from 1.79 s to 0.03 s (4 workers).
+- **Production.** 4 workers (2.61 s) is slower than 1 worker (2.39 s), as it was in section 19 (3.92 s against 3.95 s): this system gains nothing from workers yet.
+- **Turn kinds (4 workers, s).** Ordinary 24.02 to 16.96, quarter open 13.20 to 7.56, quarter close 3.24 to 1.91, year open 5.89 to 3.40, year close 1.11 to 0.64.
+- **Remaining.** 12.6 s remain to the 17.9 s target (4 workers, 30.48 s). Largest rest (4 workers): merchants 7.19 s, pricing 3.83 s, hiring queue 2.73 s, production 2.61 s, remote sale 2.50 s.
+- This is a measurement of the whole merged batch. The lanes are not measured one by one.

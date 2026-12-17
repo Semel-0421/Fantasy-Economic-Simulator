@@ -237,6 +237,10 @@ counters! {
     ProductionFacility => "production_job.facilities_run",
     ArchiveResolveWaits => "quarter_close.archive_resolves_waited",
     WholesaleWorkers => "wholesale_bids.workers",
+    ContractPlanWaves => "contracts.plan_ahead.waves",
+    ContractPlansAhead => "contracts.plan_ahead.planned",
+    ContractPlansAheadUsed => "contracts.plan_ahead.used",
+    ContractPlansAheadDiscarded => "contracts.plan_ahead.discarded",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

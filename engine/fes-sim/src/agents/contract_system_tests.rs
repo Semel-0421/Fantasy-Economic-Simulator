@@ -169,11 +169,11 @@ fn add_carriers(ctx: &mut SimContext) {
     }
 }
 
-#[test]
-fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
+/// The flat world a year in, set up so that pairs are profitable and signing is exercised.
+fn signing_world(workers: usize) -> crate::Simulation {
     let source = FileDataSource::new(flat_free_data_dir());
     let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.build())
+        .and_then(|b| b.workers(workers).build())
         .expect("build");
     for _ in 0..WEEKS_PER_YEAR {
         sim.step().expect("step");
@@ -183,15 +183,19 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     }
     let ctx = sim.context_mut();
     add_carriers(ctx);
-    {
-        // Free fixture carriage, so that pairs are profitable and signing is exercised.
-        let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
-        config.labor_weekly_wage = 0;
-        config
-            .merchant_upkeep
-            .iter_mut()
-            .for_each(|upkeep| *upkeep = 0);
-    }
+    let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+    config.labor_weekly_wage = 0;
+    config
+        .merchant_upkeep
+        .iter_mut()
+        .for_each(|upkeep| *upkeep = 0);
+    sim
+}
+
+/// `run` on a signer of `signing_world`, as the year's signing starts.
+fn with_signer<R>(workers: usize, run: impl FnOnce(&mut Signer<'_>) -> R) -> R {
+    let mut sim = signing_world(workers);
+    let ctx = sim.context_mut();
     let db = std::sync::Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let seed = ctx.seed();
@@ -208,6 +212,7 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         contracted: HashSet::new(),
         scan: None,
         plans: HashMap::new(),
+        ahead: speculation::Ahead::default(),
         calendar,
     };
     let table = s.ctx.world.get::<ContractTable>();
@@ -215,20 +220,108 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         s.contracted
             .insert(route_key(table.from_cell[r], table.to_cell[r]));
     }
-    let mut compared = 0;
-    let nations = s.banks().nation_count(s.nodes());
-    for n in 0..nations {
-        for _ in 0..db.config.contracts_per_nation.max(8) * 2 {
-            let expected = reference_gap(&mut s, n);
-            let got = s.widest_gap(n);
-            assert_eq!(expected, got, "nation {n} after {compared} scans");
-            compared += 1;
-            if !s.sign(n) {
-                break;
+    run(&mut s)
+}
+
+fn signs_per_nation(s: &Signer<'_>) -> i32 {
+    s.db().config.contracts_per_nation.max(8) * 2
+}
+
+#[test]
+fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
+    let compared = with_signer(1, |s| {
+        let mut compared = 0;
+        for n in 0..s.banks().nation_count(s.nodes()) {
+            for _ in 0..signs_per_nation(s) {
+                let expected = reference_gap(s, n);
+                let got = s.widest_gap(n);
+                assert_eq!(expected, got, "nation {n} after {compared} scans");
+                compared += 1;
+                if !s.sign(n) {
+                    break;
+                }
             }
         }
-    }
+        compared
+    });
     assert!(compared > 5, "the run scanned: {compared}");
+}
+
+/// What a signing run leaves: each scan's route, the contract table, the refusals and the cash.
+#[derive(Debug, PartialEq, Eq)]
+struct Signed {
+    routes: Vec<Option<ContractRoute>>,
+    contracts: Vec<[i64; 8]>,
+    refused: Vec<i64>,
+    cash: Vec<i64>,
+    events: usize,
+    hash: u64,
+}
+
+fn signing_run(workers: usize) -> (Signed, u64) {
+    with_signer(workers, |s| {
+        let before = s.ctx.world.get::<ContractTable>().count();
+        let mut routes = Vec::new();
+        for n in 0..s.banks().nation_count(s.nodes()) {
+            for _ in 0..signs_per_nation(s) {
+                routes.push(s.widest_gap(n));
+                if !s.sign(n) {
+                    break;
+                }
+            }
+        }
+        let table = s.ctx.world.get::<ContractTable>();
+        let contracts: Vec<[i64; 8]> = (before..table.count())
+            .map(|r| {
+                [
+                    i64::from(table.seller[r]),
+                    i64::from(table.buyer[r]),
+                    i64::from(table.from_cell[r]),
+                    i64::from(table.to_cell[r]),
+                    i64::from(table.quantity[r]),
+                    table.unit_price[r],
+                    i64::from(table.end_turn[r]),
+                    table.prepaid[r],
+                ]
+            })
+            .collect();
+        let mut refused: Vec<i64> = s.sys.refused.iter().copied().collect();
+        refused.sort_unstable();
+        let signed = Signed {
+            routes,
+            contracts,
+            refused,
+            cash: s.ctx.world.get::<GroupTable>().cash.clone(),
+            events: s.ctx.events.turn_log().len(),
+            hash: s.ctx.world.hash(),
+        };
+        (signed, s.ahead.planned())
+    })
+}
+
+#[test]
+fn signing_is_the_same_for_any_worker_count() {
+    let (serial, ahead) = signing_run(1);
+    assert_eq!(ahead, 0, "one worker plans nothing ahead");
+    assert!(serial.contracts.len() > 2, "signed: {:?}", serial.contracts);
+    for workers in [2, 5] {
+        let (parallel, ahead) = signing_run(workers);
+        assert!(ahead > 0, "{workers} workers planned nothing ahead");
+        assert_eq!(parallel, serial, "{workers} workers");
+    }
+}
+
+#[test]
+fn a_year_opening_saves_the_same_for_any_worker_count() {
+    let mut serial = signing_world(1);
+    let mut parallel = signing_world(5);
+    let contracts = |sim: &crate::Simulation| sim.context().world.get::<ContractTable>().count();
+    let before = contracts(&serial);
+    assert!(serial.context().clock().is_new_year(), "the year opens");
+    assert_eq!(serial.step().unwrap(), parallel.step().unwrap());
+    assert!(contracts(&serial) > before + 2, "the turn signed contracts");
+    assert_eq!(serial.world_hash(), parallel.world_hash());
+    assert!(serial.save() == parallel.save(), "the saves differ");
 }
 
 /// V25: units a raid takes from a supplier-carried leg leave transit and rejoin the next tender

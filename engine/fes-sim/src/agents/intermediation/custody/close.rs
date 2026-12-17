@@ -9,8 +9,12 @@ use crate::SimContext;
 /// Close the failed row's client obligations and pay the V44 ranks in order.
 /// The result indicates whether physical or escrow custody still blocks recapitalization.
 pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
-    let clear = prepare_company_estate(ctx, row);
-    settle_estate(ctx, Some(row), None);
+    let clear = ctx.timed("custody/close/prepare", |ctx| {
+        prepare_company_estate(ctx, row)
+    });
+    ctx.timed("custody/close/settle_estate", |ctx| {
+        settle_estate(ctx, Some(row), None)
+    });
     clear
 }
 

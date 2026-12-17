@@ -313,12 +313,18 @@ impl DetailedJob<'_> {
     }
 
     fn reset_scratch(&mut self) {
+        let probe = self.p.probe;
         self.x.stocked_start.fill(-1);
-        self.index_cells();
+        probe.time("merchants/execute/reset_scratch/index_cells", || {
+            self.index_cells()
+        });
         self.x.stocked_cells.clear();
         if self.r.bids || self.r.bids_while_loaded {
-            self.prepare_bid_bounds();
+            probe.time("merchants/execute/reset_scratch/bid_bounds", || {
+                self.prepare_bid_bounds()
+            });
         }
+        let mark = probe.timer();
         self.x.first_row.fill(-1);
         self.x.next_row.clear();
         let groups = self.x.first_row.len() as i32;
@@ -335,6 +341,7 @@ impl DetailedJob<'_> {
         if self.r.rumors {
             self.x.board.fill(NodeMemory::EMPTY);
         }
+        probe.stop("merchants/execute/reset_scratch/cargo_chains", mark);
     }
 
     fn is_stepped(&self, a: usize) -> bool {
@@ -396,7 +403,7 @@ impl DetailedJob<'_> {
                 && self.s.destination[a] < 0
                 && !self.has_client_cargo(a)
             {
-                self.act(a);
+                self.act(a, &sampled);
             }
             sampled.stop("merchants/execute/rows/step_sampled/act", mark);
             let mark = sampled.timer();
@@ -411,20 +418,34 @@ impl DetailedJob<'_> {
         sampled.stop("merchants/execute/rows/step_sampled/total", total);
     }
 
-    fn act(&mut self, a: usize) {
+    fn act(&mut self, a: usize, sampled: &crate::probe::Sampled) {
         if self.r.rumors {
             self.listen(a);
         }
         let sold_before = self.x.trip_stats[SOLD];
         let node = self.s.node[a];
-        if self.serve_lot(a, node) {
+        let mark = sampled.timer();
+        let served = self.serve_lot(a, node);
+        sampled.stop("merchants/execute/rows/step_sampled/act/serve_lot", mark);
+        if served {
             return;
         }
+        let mark = sampled.timer();
         let carry_on = self.sell_or_carry(a, node);
+        sampled.stop(
+            "merchants/execute/rows/step_sampled/act/sell_or_carry",
+            mark,
+        );
+        let mark = sampled.timer();
         if carry_on >= 0 {
             self.depart(a, node, carry_on);
+            sampled.stop("merchants/execute/rows/step_sampled/act/depart", mark);
         } else {
             self.try_start_trip(a);
+            sampled.stop(
+                "merchants/execute/rows/step_sampled/act/try_start_trip",
+                mark,
+            );
         }
         if self.r.must_act && self.s.destination[a] < 0 && self.x.trip_stats[SOLD] == sold_before {
             self.set_off(a, self.s.node[a]);

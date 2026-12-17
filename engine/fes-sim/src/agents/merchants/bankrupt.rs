@@ -12,6 +12,7 @@ use crate::economy::settlement::{
     acquisition_basis, note_inventory_sale_cost, settle_funded_purchase,
 };
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
@@ -32,6 +33,7 @@ pub struct MerchantBankrupt {
 }
 
 pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
+    count(ctx, Counter::BankruptRows);
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
     if ctx
@@ -41,7 +43,10 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
         .get(&merchant)
         .is_some_and(|obligation| obligation.pending)
     {
-        custody::retry_returns(ctx, merchant);
+        ctx.timed("merchants/bankruptcies/retry_returns", |ctx| {
+            custody::retry_returns(ctx, merchant)
+        });
+        count(ctx, Counter::BankruptDismissal);
         return;
     }
     let turn = ctx.turn();
@@ -53,26 +58,57 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
         .get(&merchant)
         == Some(&turn)
     {
+        count(ctx, Counter::BankruptHeld);
         return;
     }
-    crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a);
-    crate::agents::order_system::cancel_merchant_orders(&mut ctx.world, merchant);
-    if has_unsettled_business(ctx, merchant) || !custody::close(ctx, merchant) {
-        return;
-    }
-    if has_unsettled_business(ctx, merchant)
-        || list_remaining_assets(ctx, a)
-        || ctx
-            .world
-            .get::<crate::economy::MarketStore>()
-            .has_title(Account::Merchant(merchant))
+    ctx.timed("merchants/bankruptcies/end_lot", |ctx| {
+        crate::agents::requests::settle::end_lot_of_bankrupt(&mut ctx.world, a)
+    });
+    ctx.timed("merchants/bankruptcies/cancel_orders", |ctx| {
+        crate::agents::order_system::cancel_merchant_orders(&mut ctx.world, merchant)
+    });
+    let unsettled = |ctx: &mut SimContext| {
+        ctx.timed("merchants/bankruptcies/unsettled", |ctx| {
+            has_unsettled_business(ctx, merchant)
+        })
+    };
+    if unsettled(ctx)
+        || !ctx.timed("merchants/bankruptcies/custody_close", |ctx| {
+            custody::close(ctx, merchant)
+        })
     {
+        count(ctx, Counter::BankruptUnsettled);
         return;
     }
-    recapitalize(ctx, a);
+    if unsettled(ctx)
+        || ctx.timed("merchants/bankruptcies/remaining_assets", |ctx| {
+            list_remaining_assets(ctx, a)
+        })
+        || ctx.timed("merchants/bankruptcies/has_title", |ctx| {
+            ctx.world
+                .get::<crate::economy::MarketStore>()
+                .has_title(Account::Merchant(merchant))
+        })
+    {
+        count(ctx, Counter::BankruptAssets);
+        return;
+    }
+    let replaced = ctx.timed("merchants/bankruptcies/recapitalize", |ctx| {
+        recapitalize(ctx, a)
+    });
+    let outcome = if replaced {
+        Counter::BankruptRecapitalized
+    } else {
+        Counter::BankruptCashShort
+    };
+    count(ctx, outcome);
 }
 
-fn recapitalize(ctx: &mut SimContext, a: usize) {
+fn count(ctx: &SimContext, counter: Counter) {
+    ctx.world.probe().count(counter, 1);
+}
+
+fn recapitalize(ctx: &mut SimContext, a: usize) -> bool {
     let merchant = a as i32;
     let db = Arc::clone(&ctx.services.database);
     let config = &db.config;
@@ -83,7 +119,7 @@ fn recapitalize(ctx: &mut SimContext, a: usize) {
     let cash_needed = start.saturating_sub(old_cash).max(0);
     if group < 0 || ctx.world.get::<crate::agents::GroupTable>().cash[group as usize] < cash_needed
     {
-        return;
+        return false;
     }
     crate::stats::statement_history::force_discovery(&mut ctx.world, &mut ctx.events, group);
     let w = &mut ctx.world;
@@ -149,6 +185,7 @@ fn recapitalize(ctx: &mut SimContext, a: usize) {
         merchant: a as i32,
         turn,
     });
+    true
 }
 
 fn has_unsettled_business(ctx: &SimContext, merchant: i32) -> bool {

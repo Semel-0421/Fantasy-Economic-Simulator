@@ -383,10 +383,10 @@ mod tests {
         ctx.world.get_mut::<SimClock>().turn = 13;
         let nodes = ctx.services.get::<NodeTable>();
         assert_eq!(
-            tax_books::take_exit_inventory(&mut ctx.world, nodes, group),
+            tax_books::take_exit_inventory_in(&mut ctx.world, nodes, group, None),
             vec![(node_currency(nodes, home), TaxAmount::from_coins(50))]
         );
-        assert!(tax_books::take_exit_inventory(&mut ctx.world, nodes, group).is_empty());
+        assert!(tax_books::take_exit_inventory_in(&mut ctx.world, nodes, group, None).is_empty());
         prepare_company_tax_periods(ctx);
         assert!(tax_books::company_period(&ctx.world, owner, 13).is_none());
     }

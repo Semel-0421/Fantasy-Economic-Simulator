@@ -10,7 +10,9 @@ use crate::world::Component;
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::{testing::flat_free_data_dir, Fx, WorldLevel};
+use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef, SimulationConfig};
+use std::sync::Arc;
 
 fn enable_allotment(
     world: &mut WorldState,
@@ -176,19 +178,7 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
     enter(&mut world, period, 12, 100);
     settle(&mut world, &nodes);
     world.get_mut::<SimClock>().turn = 13;
-    let mut budget = ExchangeBudget::take(&mut world);
-    assess_pending_company_tax(
-        &mut world,
-        &nodes,
-        &mut Conversion {
-            budget: &mut budget,
-            fee_rate: Fx::ZERO,
-        },
-        0,
-        false,
-        true,
-    );
-    budget.put_back(&mut world);
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
     let debt = world.get::<ContractTable>().intermediation.debts[0].clone();
     assert_eq!(debt.outstanding, 8);
     assert_eq!(Account::Noble(home).spendable(&world), Some(10));
@@ -303,19 +293,34 @@ fn settle(world: &mut WorldState, nodes: &NodeTable) {
 }
 
 fn assess_at_opening(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
+    assess_closing(world, nodes, fee_rate, false);
+}
+
+/// Group 0 closes in a quarter opening's exits, as the opening does it: the assessment, then the
+/// retirement pass that ends the exits.
+fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_tax: bool) {
+    let source = FileDataSource::new(flat_free_data_dir());
+    let database = GameDatabase::load(&source).unwrap();
+    let services = Services::new(Arc::new(database), Arc::new(MapDef::default()));
     let mut budget = ExchangeBudget::take(world);
-    assess_pending_company_tax(
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate,
+    };
+    assess_closing_company_tax(
         world,
         nodes,
-        &mut Conversion {
-            budget: &mut budget,
-            fee_rate,
-        },
+        &mut conversion,
         0,
-        false,
-        false,
+        (false, rank_tax),
+        &services,
     );
     budget.put_back(world);
+    assert!(world
+        .get::<ContractTable>()
+        .company_tax
+        .has_deferred_retirement());
+    retire_closings(world);
 }
 
 #[test]

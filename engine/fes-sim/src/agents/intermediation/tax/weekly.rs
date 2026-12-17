@@ -93,7 +93,8 @@ pub(crate) fn settle_weekly_company_tax(
 }
 
 /// Removes the accruals that closings left in the ledger, in one pass. The quarter opening calls
-/// it when its exits end; the weekly settlement calls it in case an opening stopped early.
+/// it when its exits end, and at once when an exit fails (no checkpoint may undo the closings);
+/// the weekly settlement calls it in case an opening stopped early anyway.
 pub(crate) fn retire_closings(world: &mut WorldState) {
     let deferred = world
         .try_get::<ContractTable>()
@@ -319,28 +320,11 @@ pub(crate) fn pending_company_taxpayers(world: &WorldState) -> Vec<i32> {
     groups
 }
 
-/// Assess one pending taxpayer. Closure defers the resulting tax payable to V44 rank ④.
-/// Returns after-tax profit by original currency, in Q32 coins, for P6.
-#[cfg(test)]
-pub(crate) fn assess_pending_company_tax(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    conversion: &mut Conversion,
-    group: i32,
-    final_inventory: bool,
-    rank_tax: bool,
-) -> Vec<(i32, i128)> {
-    let terms = (final_inventory, rank_tax);
-    let pass = Pass {
-        retire: Retire::Now,
-        services: None,
-    };
-    assess_pending(world, nodes, conversion, group, terms, pass)
-}
-
-/// `assess_pending_company_tax` for a company closing in a quarter opening's exits. Its retired
-/// accruals wait in the ledger for one pass (`CompanyTaxLedger::retire_deferred`), and its final
-/// inventory reads only its shelf cells when `services` hold the opening's shelf owner index.
+/// Assess one pending taxpayer closing in a quarter opening's exits; closure defers the resulting
+/// tax payable to V44 rank ④. Returns after-tax profit by original currency, in Q32 coins, for P6.
+/// Its retired accruals wait in the ledger for one pass (`CompanyTaxLedger::retire_deferred`), and
+/// its final inventory reads only its shelf cells when `services` hold the opening's shelf owner
+/// index.
 pub(crate) fn assess_closing_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -374,9 +358,6 @@ pub(crate) fn assess_continuing_company_tax(
 
 /// How an assessment retires the taxpayer's accruals of the assessed quarter.
 enum Retire<'a> {
-    /// Removed from the ledger at once.
-    #[cfg_attr(not(test), allow(dead_code))]
-    Now,
     /// Left for the ledger's one retirement pass at the end of a quarter opening's exits.
     Defer,
     /// Left for the continuing companies' batch.
@@ -456,9 +437,6 @@ fn assess_pending(
     match retire {
         Retire::Settled(settled) => settled.settle(ledger, taxpayer, week),
         Retire::Defer => ledger.defer_retirement(taxpayer, week),
-        Retire::Now => {
-            ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week)
-        }
     }
     if deferred {
         world.probe().count(Counter::ClosingRetirementsDeferred, 1);

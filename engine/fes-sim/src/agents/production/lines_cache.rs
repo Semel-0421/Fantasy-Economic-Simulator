@@ -2,26 +2,70 @@
 //! while nothing the build reads has changed.
 //!
 //! `lines_of` is a pure function of the facility table (node, type, level), the land levels, the
-//! market cell layout and base demand, the roads, two config values, the node tree and the crop
-//! failures in force this turn. The cache keeps a copy of exactly those inputs and reuses the
-//! lines only while every one of them is equal, so a hit returns what a fresh build would.
-//! Testing builds check every hit against a fresh build.
+//! market cell layout and base demand, the road distances, the specialties, the flow table's
+//! category count, the definitions it reads (facility recipes and tiers, recipe lines, good
+//! categories, the crops category, two config values), the node tree and the crop failures in
+//! force this turn. The cache keeps a copy of exactly those inputs and reuses the lines only while
+//! every one of them is equal, so a hit returns what a fresh build would. Testing builds check
+//! every hit against a fresh build.
 use super::lines::Lines;
 use super::lines_of;
 use crate::agents::start::history::{HistoryKind, HistoryLog};
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::context::SimContext;
-use crate::economy::MarketStore;
+use crate::economy::{MarketFlows, MarketStore};
 use crate::probe::Counter;
-use crate::world::{NodeTable, RouteTable};
+use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
+use fes_core::IndustryTier;
+use fes_data::database::GameDatabase;
 use std::sync::Arc;
+
+/// The parts of the definitions `lines_of` reads, flattened with every list's length first.
+/// `Arc::make_mut` can change them behind the same pointer, so they are compared by value; they
+/// are a few thousand numbers, far cheaper than a build.
+fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
+    let head = [
+        db.config.specialty_output_multiplier.raw(),
+        db.config.state_land_bonus.raw(),
+        db.facilities.len() as i64,
+        db.recipes.len() as i64,
+        db.goods.len() as i64,
+        db.categories.len() as i64,
+    ];
+    let facilities = db
+        .facilities
+        .iter()
+        .flat_map(|d| [d.recipe as i64, i64::from(d.tier == IndustryTier::Primary)]);
+    let recipes = db
+        .recipes
+        .iter()
+        .flat_map(|r| [&r.inputs, &r.aids, &r.outputs])
+        .flat_map(|lines| {
+            std::iter::once(lines.len() as i64).chain(
+                lines
+                    .iter()
+                    .flat_map(|l| [i64::from(l.good.0), i64::from(l.quantity)]),
+            )
+        });
+    let goods = db.goods.iter().map(|g| i64::from(g.category_index));
+    let crops = db.categories.iter().map(|c| i64::from(c.key == "crops"));
+    head.into_iter()
+        .chain(facilities)
+        .chain(recipes)
+        .chain(goods)
+        .chain(crops)
+}
 
 /// Every input of `lines_of`, copied when the lines were built.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct LinesKey {
-    database: usize,
-    specialty_output_raw: i64,
-    land_bonus_raw: i64,
+    database: Vec<i64>,
+    flow_categories: usize,
+    /// `RoadDistances::generation`: a new number for every build of the table.
+    roads: u64,
+    specialty_start: Vec<i32>,
+    specialty_count: Vec<i32>,
+    specialty_good: Vec<i32>,
     facility_node: Vec<i32>,
     facility_def: Vec<i32>,
     facility_level: Vec<i32>,
@@ -32,17 +76,18 @@ struct LinesKey {
     good_base_demand: Vec<i32>,
     node_parent: Vec<i32>,
     node_level: Vec<u8>,
-    route_cost: Vec<i32>,
-    route_turns: Vec<i32>,
     /// The crop failures in force this turn, `(city, multiplier permille)` in log order.
     crops: Vec<(i32, i32)>,
 }
 
 /// The parts of the key borrowed from the context, compared without copying.
 struct KeyView<'a> {
-    database: usize,
-    specialty_output_raw: i64,
-    land_bonus_raw: i64,
+    database: &'a GameDatabase,
+    flow_categories: usize,
+    roads: u64,
+    specialty_start: &'a [i32],
+    specialty_count: &'a [i32],
+    specialty_good: &'a [i32],
     facility_node: &'a [i32],
     facility_def: &'a [i32],
     facility_level: &'a [i32],
@@ -53,18 +98,15 @@ struct KeyView<'a> {
     good_base_demand: &'a [i32],
     node_parent: &'a [i32],
     node_level: &'a [u8],
-    route_cost: &'a [i32],
-    route_turns: &'a [i32],
     crops: Vec<(i32, i32)>,
 }
 
 impl<'a> KeyView<'a> {
     fn of(ctx: &'a SimContext) -> Self {
-        let db = &ctx.services.database;
         let facilities = ctx.world.get::<FacilityTable>();
         let markets = ctx.world.get::<MarketStore>();
         let nodes = ctx.services.get::<NodeTable>();
-        let routes = ctx.services.try_get::<RouteTable>();
+        let specialties = ctx.services.get::<NodeSpecialties>();
         let turn = ctx.turn();
         let crops = ctx
             .world
@@ -83,9 +125,12 @@ impl<'a> KeyView<'a> {
             })
             .unwrap_or_default();
         Self {
-            database: Arc::as_ptr(db) as usize,
-            specialty_output_raw: db.config.specialty_output_multiplier.raw(),
-            land_bonus_raw: db.config.state_land_bonus.raw(),
+            database: &ctx.services.database,
+            flow_categories: ctx.services.get::<MarketFlows>().category_count,
+            roads: ctx.services.get::<RoadDistances>().generation(),
+            specialty_start: &specialties.start,
+            specialty_count: &specialties.count,
+            specialty_good: &specialties.base_good,
             facility_node: &facilities.node,
             facility_def: &facilities.def_index,
             facility_level: &facilities.level,
@@ -96,16 +141,16 @@ impl<'a> KeyView<'a> {
             good_base_demand: &markets.good_base_demand,
             node_parent: &nodes.parent,
             node_level: &nodes.level,
-            route_cost: routes.map_or(&[][..], |r| &r.cost_per_unit),
-            route_turns: routes.map_or(&[][..], |r| &r.travel_turns),
             crops,
         }
     }
 
     fn matches(&self, key: &LinesKey) -> bool {
-        self.database == key.database
-            && self.specialty_output_raw == key.specialty_output_raw
-            && self.land_bonus_raw == key.land_bonus_raw
+        self.flow_categories == key.flow_categories
+            && self.roads == key.roads
+            && self.specialty_start == key.specialty_start.as_slice()
+            && self.specialty_count == key.specialty_count.as_slice()
+            && self.specialty_good == key.specialty_good.as_slice()
             && self.facility_node == key.facility_node.as_slice()
             && self.facility_def == key.facility_def.as_slice()
             && self.facility_level == key.facility_level.as_slice()
@@ -116,16 +161,22 @@ impl<'a> KeyView<'a> {
             && self.good_base_demand == key.good_base_demand.as_slice()
             && self.node_parent == key.node_parent.as_slice()
             && self.node_level == key.node_level.as_slice()
-            && self.route_cost == key.route_cost.as_slice()
-            && self.route_turns == key.route_turns.as_slice()
             && self.crops == key.crops
+            && key
+                .database
+                .iter()
+                .copied()
+                .eq(database_inputs(self.database))
     }
 
     fn to_key(&self) -> LinesKey {
         LinesKey {
-            database: self.database,
-            specialty_output_raw: self.specialty_output_raw,
-            land_bonus_raw: self.land_bonus_raw,
+            database: database_inputs(self.database).collect(),
+            flow_categories: self.flow_categories,
+            roads: self.roads,
+            specialty_start: self.specialty_start.to_vec(),
+            specialty_count: self.specialty_count.to_vec(),
+            specialty_good: self.specialty_good.to_vec(),
             facility_node: self.facility_node.to_vec(),
             facility_def: self.facility_def.to_vec(),
             facility_level: self.facility_level.to_vec(),
@@ -136,8 +187,6 @@ impl<'a> KeyView<'a> {
             good_base_demand: self.good_base_demand.to_vec(),
             node_parent: self.node_parent.to_vec(),
             node_level: self.node_level.to_vec(),
-            route_cost: self.route_cost.to_vec(),
-            route_turns: self.route_turns.to_vec(),
             crops: self.crops.clone(),
         }
     }

@@ -98,17 +98,8 @@ pub(crate) fn transfer_row_tax_bases(
     world.get_mut::<CargoTable>().for_each_basis(update);
 }
 
-/// V48 exit: consume the unsold post-entry tax cost once, per basis currency.
-pub(crate) fn take_exit_inventory(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    group: i32,
-) -> Vec<(i32, TaxAmount)> {
-    take_exit_inventory_in(world, nodes, group, None)
-}
-
-/// `take_exit_inventory` that reads only the group's shelf cells when `services` hold a quarter
-/// opening's shelf owner index.
+/// V48 exit: consume the unsold post-entry tax cost once, per basis currency. Reads only the
+/// group's shelf cells when `services` hold a quarter opening's shelf owner index.
 pub(crate) fn take_exit_inventory_in(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -152,7 +143,7 @@ pub fn exit_inventory(
     nodes: &NodeTable,
     group: i32,
 ) -> Vec<(i32, TaxAmount)> {
-    let mut deductions = take_exit_inventory(world, nodes, group);
+    let mut deductions = take_exit_inventory_in(world, nodes, group, None);
     deductions.retain(|&(currency, amount)| {
         book(
             world,

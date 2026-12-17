@@ -3,6 +3,10 @@ use super::nodes::NodeTable;
 use super::routes::RouteTable;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The last number handed to a build: every build gets a new one.
+static GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
 /// The reach every rule needs until `request.reach_turns` exists.
 pub const DEFAULT_MAX_TURNS: i32 = 8;
@@ -21,6 +25,10 @@ pub struct RoadDistances {
     /// cost query can be added without a second search.
     costs: Vec<i32>,
     max_turns: i32,
+    /// Unique to this build (a clone keeps it with the same contents). The fields are private and
+    /// only `build` writes them, so equal numbers mean equal tables: caches of anything derived
+    /// from the roads key on it instead of comparing the table.
+    generation: u64,
 }
 
 impl RoadDistances {
@@ -82,7 +90,13 @@ impl RoadDistances {
             by_node,
             costs,
             max_turns,
+            generation: GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
         }
+    }
+
+    /// See the field: a new number for every build.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn max_turns(&self) -> i32 {

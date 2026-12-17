@@ -282,7 +282,7 @@ mod tests {
         expected_profit as forecast_profit, ExpectedProfit, ProfitForecast,
     };
     use crate::agents::intermediation::tax::TaxVehicleBook;
-    use crate::agents::intermediation::tax_books::take_exit_inventory;
+    use crate::agents::intermediation::tax_books::take_exit_inventory_in;
     use crate::agents::loans::NpcLoanTable;
     use crate::agents::merchant_vehicles::CART;
     use crate::agents::GroupTable;
@@ -431,7 +431,7 @@ mod tests {
             let terms = ctx.world.get::<ContractTable>().intermediation.agencies[&contract].clone();
             let nodes = ctx.services.get::<NodeTable>();
             assert_eq!(
-                take_exit_inventory(&mut ctx.world, nodes, company),
+                take_exit_inventory_in(&mut ctx.world, nodes, company, None),
                 vec![(source_currency, TaxAmount::from_coins(28))]
             );
             let base = row_transfer_values(ctx, row, company, currency).unwrap();

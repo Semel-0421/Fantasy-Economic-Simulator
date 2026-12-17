@@ -2,7 +2,7 @@
 use super::allotment::{self, AssessedPeriod, SettlementKey};
 use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
-    TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
+    SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
 use crate::agents::intermediation::arrears::collect_arrears;
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
@@ -250,6 +250,37 @@ pub(crate) fn assess_pending_company_tax(
     final_inventory: bool,
     rank_tax: bool,
 ) -> Vec<(i32, i128)> {
+    let terms = (final_inventory, rank_tax);
+    assess_pending(world, nodes, conversion, group, terms, None)
+}
+
+/// Assess one pending taxpayer that stays in business and pays now. Its accruals stay in the
+/// ledger until `settled` retires them.
+pub(crate) fn assess_continuing_company_tax(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    group: i32,
+    settled: &mut SettledAccruals,
+) -> Vec<(i32, i128)> {
+    assess_pending(
+        world,
+        nodes,
+        conversion,
+        group,
+        (false, false),
+        Some(settled),
+    )
+}
+
+fn assess_pending(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    group: i32,
+    (final_inventory, rank_tax): (bool, bool),
+    settled: Option<&mut SettledAccruals>,
+) -> Vec<(i32, i128)> {
     let taxpayer = Account::Group(group);
     let open_week = world.get::<SimClock>().turn;
     let ledger = &world.get::<ContractTable>().company_tax;
@@ -304,7 +335,12 @@ pub(crate) fn assess_pending_company_tax(
     if pending.profits.is_empty() {
         ledger.pending_quarter = None;
     }
-    ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week);
+    match settled {
+        Some(settled) => settled.settle(ledger, taxpayer, week),
+        None => {
+            ledger.retain_accruals(|entry| entry.period.taxpayer != taxpayer || entry.week > week)
+        }
+    }
     for ((nation, currency), net) in funds {
         let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
         let key = SettlementKey {

@@ -2,6 +2,7 @@
 
 mod allotment;
 mod records;
+mod retirement;
 mod save;
 mod scope;
 mod severance;
@@ -11,6 +12,7 @@ mod weekly;
 
 pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
 pub use records::*;
+pub(crate) use retirement::SettledAccruals;
 pub(crate) use scope::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
     prepare_company_tax_periods, prepare_opening_company_tax_periods, quarterly_taxpayer,
@@ -18,8 +20,8 @@ pub(crate) use scope::{
 };
 pub(crate) use severance::settle_severance;
 pub(crate) use weekly::{
-    assess_pending_company_tax, defer_tax_fx_fee, pay_company_refund, pay_company_tax,
-    pending_company_taxpayers, settle_weekly_company_tax,
+    assess_continuing_company_tax, assess_pending_company_tax, defer_tax_fx_fee,
+    pay_company_refund, pay_company_tax, pending_company_taxpayers, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;

@@ -7,7 +7,6 @@ use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, Rat
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::{FacilityTable, GroupTable};
 use crate::economy::{CurrencyState, MarketStore};
-use crate::probe::Counter;
 use crate::{SimError, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -16,11 +15,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
 mod journal_archive;
+mod rollback;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
 pub(super) use relocation::{validate_relocation_accounts, validate_relocation_locations};
 #[cfg(feature = "testing")]
 pub(crate) use replay::{apply_journal_observations, JournalCursor};
+pub(crate) use rollback::StatsRollback;
 use validation::{in_range, validate};
 pub(super) use validation::{validate_merchant_ownership, validate_metadata};
 
@@ -52,7 +53,18 @@ fn stats_version(world: &WorldState) -> i32 {
     }
 }
 
+/// Where a section keeps the archived journal periods.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Periods {
+    Stored,
+    Live,
+}
+
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
+    write_section(world, Periods::Stored)
+}
+
+fn write_section(world: &WorldState, periods: Periods) -> RawSection {
     let version = stats_version(world);
     let mut w = Writer::new(Vec::new());
     world.stats_history.write(&mut w).expect("writing to Vec");
@@ -81,12 +93,9 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .expect("writing to Vec");
     world.newspapers.write(&mut w).expect("writing to Vec");
     world.bond_evidence.write(&mut w).expect("writing to Vec");
-    let before = w.get_ref().len();
-    world.journal_archive.write(&mut w).expect("writing to Vec");
-    let archive = (w.get_ref().len() - before) as u64;
-    world
-        .probe()
-        .count(Counter::CheckpointArchiveBytes, archive);
+    if periods == Periods::Stored {
+        world.journal_archive.write(&mut w).expect("writing to Vec");
+    }
     write_external_inventory_costs(&world.journal, &mut w).expect("writing to Vec");
     world.inventory_notes.write(&mut w).expect("writing to Vec");
     world
@@ -166,6 +175,14 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
+    read_section(world, section, Periods::Stored)
+}
+
+fn read_section(
+    world: &mut WorldState,
+    section: &RawSection<&[u8]>,
+    periods: Periods,
+) -> Result<(), SimError> {
     if !(1..=RELOCATION_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
@@ -204,7 +221,10 @@ pub(crate) fn load_section(
     } else {
         Default::default()
     };
-    let mut journal_archive = JournalArchive::read_versioned(&mut r, section.version)?;
+    let journal_archive = match periods {
+        Periods::Stored => Some(JournalArchive::read_versioned(&mut r, section.version)?),
+        Periods::Live => None,
+    };
     journal.external_inventory_costs = read_since(&mut r, section.version, 9)?;
     let inventory_notes =
         read_since::<super::inventory::InventoryNotes>(&mut r, section.version, 10)?;
@@ -217,7 +237,7 @@ pub(crate) fn load_section(
         read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
     losses.carrying = read_since(&mut r, section.version, 14)?;
     journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
-    journal_archive.reconciliation = read_since(&mut r, section.version, 16)?;
+    let reconciliation = read_since(&mut r, section.version, 16)?;
     if section.version >= CARRIAGE_LINKS_VERSION || (section.version >= 18 && r.remaining() != 0) {
         journal.foreign_household_sales = BTreeMap::read(&mut r)?;
     }
@@ -225,7 +245,12 @@ pub(crate) fn load_section(
         read_active_journal_links(&mut r, &mut journal, world, section.version)?;
     }
     if !journal_archive
-        .valid_reconciliation(world.try_get::<GroupTable>().map_or(0, GroupTable::count))
+        .as_ref()
+        .unwrap_or(&world.journal_archive)
+        .valid_reconciliation(
+            &reconciliation,
+            world.try_get::<GroupTable>().map_or(0, GroupTable::count),
+        )
     {
         return Err(invalid("invalid archived intragroup reconciliation"));
     }
@@ -271,7 +296,10 @@ pub(crate) fn load_section(
     world.production_evidence = production;
     world.stats_history = history;
     world.journal = journal;
-    world.journal_archive = journal_archive;
+    if let Some(archive) = journal_archive {
+        world.journal_archive = archive;
+    }
+    world.journal_archive.reconciliation = reconciliation;
     world.inventory_notes = inventory_notes;
     world.price_evidence = prices;
     world.loss_evidence = losses;

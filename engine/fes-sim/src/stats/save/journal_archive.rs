@@ -81,6 +81,16 @@ impl ArchivedPeriod {
         }
     }
 
+    fn stored_len(&self) -> usize {
+        let head = i32::MIN_BYTES + u8::MIN_BYTES + usize::MIN_BYTES;
+        match self {
+            Self::Raw(bytes) => head + bytes.len(),
+            Self::Deflate { sha256, bytes, .. } => {
+                head + usize::MIN_BYTES + sha256.len() + bytes.len()
+            }
+        }
+    }
+
     fn read(r: &mut Reader, version: i32) -> Result<Self, SimError> {
         let tag = if version >= TAGGED_ARCHIVE_VERSION {
             u8::read(r)?
@@ -294,6 +304,12 @@ impl JournalArchive {
         world.probe().stop("quarter_close/archive", mark);
     }
 
+    /// The byte length `write` produces for the periods.
+    pub(super) fn stored_len(&self) -> usize {
+        let periods = self.periods.values().map(ArchivedPeriod::stored_len);
+        usize::MIN_BYTES + periods.sum::<usize>()
+    }
+
     pub fn closing_turns(&self) -> impl Iterator<Item = i32> + '_ {
         self.periods.keys().copied()
     }
@@ -330,8 +346,13 @@ impl JournalArchive {
         self.reconciliation.get(&turn)?.get(&group).copied()
     }
 
-    pub(super) fn valid_reconciliation(&self, groups: usize) -> bool {
-        self.reconciliation.iter().all(|(turn, rows)| {
+    /// Whether `reconciliation` names only archived periods and real findings.
+    pub(super) fn valid_reconciliation(
+        &self,
+        reconciliation: &BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
+        groups: usize,
+    ) -> bool {
+        reconciliation.iter().all(|(turn, rows)| {
             self.periods.contains_key(turn)
                 && !rows.is_empty()
                 && rows.iter().all(|(&group, row)| {

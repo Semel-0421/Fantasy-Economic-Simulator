@@ -130,6 +130,7 @@ counters! {
     PendingTitleBillRows => "auctions.pending_title.bill_rows",
     PendingTitleFlightRows => "auctions.pending_title.flight_rows",
     CheckpointArchiveBytes => "open_quarter.checkpoint_archive_bytes",
+    CheckpointArchiveSkipped => "open_quarter.checkpoint_archive_bytes_skipped",
     SaleCurrencyRefresh => "refresh_sale_currencies.calls",
     SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
     MerchantStep => "merchants_execute.rows_stepped",

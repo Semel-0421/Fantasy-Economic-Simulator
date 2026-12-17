@@ -144,6 +144,44 @@ counters! {
     CheckpointArchiveSkipped => "open_quarter.checkpoint_archive_bytes_skipped",
     CheckpointSections => "open_quarter.checkpoint_sections",
     CaptureSkipped => "checkpoint.capture.skipped",
+    CheckpointUndos => "open_quarter.checkpoint_typed_undos",
+    CheckpointUndoBytes => "open_quarter.checkpoint_typed_undo_bytes",
+    CopiedAgentsAssetMarkets => "checkpoint.copied_bytes.agents.asset_markets",
+    CopiedAgentsBanks => "checkpoint.copied_bytes.agents.banks",
+    CopiedAgentsBillRoom => "checkpoint.copied_bytes.agents.bill_room",
+    CopiedAgentsCargo => "checkpoint.copied_bytes.agents.cargo",
+    CopiedAgentsContracts => "checkpoint.copied_bytes.agents.contracts",
+    CopiedAgentsDemandForecast => "checkpoint.copied_bytes.agents.demand_forecast",
+    CopiedAgentsDevelopment => "checkpoint.copied_bytes.agents.development",
+    CopiedAgentsFinance => "checkpoint.copied_bytes.agents.finance",
+    CopiedAgentsGuidance => "checkpoint.copied_bytes.agents.guidance",
+    CopiedAgentsIncomeTax => "checkpoint.copied_bytes.agents.income_tax",
+    CopiedAgentsInputStore => "checkpoint.copied_bytes.agents.input_store",
+    CopiedAgentsLabor => "checkpoint.copied_bytes.agents.labor",
+    CopiedAgentsLand => "checkpoint.copied_bytes.agents.land",
+    CopiedAgentsMargin => "checkpoint.copied_bytes.agents.margin",
+    CopiedAgentsMerchantGenetics => "checkpoint.copied_bytes.agents.merchant_genetics",
+    CopiedAgentsMigration => "checkpoint.copied_bytes.agents.migration",
+    CopiedAgentsNobles => "checkpoint.copied_bytes.agents.nobles",
+    CopiedAgentsOrders => "checkpoint.copied_bytes.agents.orders",
+    CopiedAgentsPlayer => "checkpoint.copied_bytes.agents.player",
+    CopiedAgentsPolicy => "checkpoint.copied_bytes.agents.policy",
+    CopiedAgentsPurses => "checkpoint.copied_bytes.agents.purses",
+    CopiedAgentsRequests => "checkpoint.copied_bytes.agents.requests",
+    CopiedAgentsShip => "checkpoint.copied_bytes.agents.ship",
+    CopiedAgentsShortLicences => "checkpoint.copied_bytes.agents.short_licences",
+    CopiedAgentsTraderLoans => "checkpoint.copied_bytes.agents.trader_loans",
+    CopiedCoreClock => "checkpoint.copied_bytes.core.clock",
+    CopiedEconomyCurrency => "checkpoint.copied_bytes.economy.currency",
+    CopiedEconomyHouseholdCash => "checkpoint.copied_bytes.economy.household_cash",
+    CopiedEconomyHouseholds => "checkpoint.copied_bytes.economy.households",
+    CopiedEconomyMarkets => "checkpoint.copied_bytes.economy.markets",
+    CopiedEconomyModifiers => "checkpoint.copied_bytes.economy.modifiers",
+    CopiedWorldHistory => "checkpoint.copied_bytes.world.history",
+    CopiedWorldRoads => "checkpoint.copied_bytes.world.roads",
+    CopiedWorldStartMark => "checkpoint.copied_bytes.world.start_mark",
+    CopiedStatsJournal => "checkpoint.copied_bytes.stats.journal",
+    CopiedOther => "checkpoint.copied_bytes.other",
     SaleCurrencyRefresh => "refresh_sale_currencies.calls",
     SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
     PricingShelfReads => "pricing.shelf_quote.calls",
@@ -177,6 +215,20 @@ pub type ProbeClock = Box<dyn FnMut() -> f64 + Send>;
 pub(crate) type Mark = Option<f64>;
 #[cfg(not(feature = "probe"))]
 pub(crate) type Mark = ();
+
+#[cfg_attr(not(feature = "probe"), allow(dead_code))]
+impl Counter {
+    const COPIED: &'static str = "checkpoint.copied_bytes.";
+
+    /// Counts the bytes rollback points copied of the section `key`.
+    pub(crate) fn copied_bytes(key: &str) -> Counter {
+        let section = |counter: &&Counter| counter.label().strip_prefix(Self::COPIED) == Some(key);
+        *Self::ALL
+            .iter()
+            .find(section)
+            .unwrap_or(&Counter::CopiedOther)
+    }
+}
 
 /// One simulation's turn probe.
 #[cfg(feature = "probe")]

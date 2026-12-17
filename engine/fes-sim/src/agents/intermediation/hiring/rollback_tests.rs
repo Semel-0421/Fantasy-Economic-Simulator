@@ -3,14 +3,22 @@
 use super::*;
 use crate::probe::Counter;
 use crate::stats::Accrual;
+use crate::world::RollbackRegion;
+use crate::Simulation;
 use std::collections::BTreeMap;
 
-fn counted(ctx: &mut SimContext) -> (Result<(), SimError>, BTreeMap<&'static str, u64>) {
+type Counters = BTreeMap<&'static str, u64>;
+
+fn probed<R>(ctx: &mut SimContext, run: impl FnOnce(&mut SimContext) -> R) -> (R, Counters) {
     ctx.world.probe().open();
-    let opened = crate::pipeline::begin_turn(ctx);
+    let result = run(ctx);
     let counters = ctx.world.probe().counters().into_iter().collect();
     ctx.world.probe().close();
-    (opened, counters)
+    (result, counters)
+}
+
+fn counted(ctx: &mut SimContext) -> (Result<(), SimError>, Counters) {
+    probed(ctx, crate::pipeline::begin_turn)
 }
 
 /// Restores by site; `None` when the build has no probe.
@@ -47,7 +55,12 @@ fn disturb(ctx: &mut SimContext, row: usize) {
 
 #[test]
 fn nested_rollback_points_restore_the_saved_world() {
-    for mode in [1, 2] {
+    let regions = [RollbackRegion::Any, RollbackRegion::Settlement];
+    for (mode, region) in [1, 2]
+        .into_iter()
+        .flat_map(|mode| regions.map(|r| (mode, r)))
+    {
+        let typed = region == RollbackRegion::Settlement;
         let mut sim = seeded_fixture(mode);
         at(sim.context_mut(), 26);
         let saved = sim.save();
@@ -57,8 +70,9 @@ fn nested_rollback_points_restore_the_saved_world() {
         disturb(ctx, 0);
         let middle = sim.save();
         let ctx = sim.context_mut();
-        let inner = OpeningCheckpoint::open(ctx, Counter::CaptureClosing);
+        let inner = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
         disturb(ctx, 1);
+        assert_eq!(ctx.world.rollback_undoes("agents.contracts"), typed);
         let home = ctx.world.get::<AgentTable>().home[0];
         let owner = group(ctx, home, 0);
         stock(ctx, home, 3, 35, InventoryBasis::tax_only(owner, 0));
@@ -69,8 +83,9 @@ fn nested_rollback_points_restore_the_saved_world() {
         );
 
         let ctx = sim.context_mut();
-        let kept = OpeningCheckpoint::open(ctx, Counter::CaptureClosing);
+        let kept = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
         disturb(ctx, 1);
+        assert_eq!(ctx.world.rollback_undoes("agents.contracts"), typed);
         kept.close(ctx);
         outer.restore(ctx, Counter::RestoreOpeningDeclined).unwrap();
         assert!(
@@ -142,6 +157,7 @@ fn an_unpaid_last_row_exit_removes_the_receiving_group_and_waits() {
         for site in [Counter::RestoreClosing, Counter::RestoreExitFinalRow] {
             assert!(restores(&counters, site).is_none_or(|count| count == 1));
         }
+        assert!(restores(&counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
         assert!(reload(&sim).save() == sim.save());
     }
 }
@@ -191,6 +207,7 @@ fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point(
         assert_eq!(ctx.world.get::<GroupTable>().cash[estate as usize], 40);
         assert!(ctx.world.journal.records().is_empty());
         assert!(restores(&counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
+        assert!(restores(&counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
         assert!(restores(&counters, Counter::CaptureSkipped).is_none_or(|count| count == 0));
 
         at(ctx, 39);
@@ -277,4 +294,152 @@ fn a_failed_opening_is_restored_before_its_error_returns() {
         assert!(restores(&counters, Counter::RestoreOpeningError).is_none_or(|count| count == 1));
         assert!(reload(&sim).save() == sim.save());
     }
+}
+
+/// A company at week 26 whose closing settles a frozen quarter, a wage, a tax debt and its
+/// spin-off claim and then fails: its cash cannot reach the row's foreign home.
+fn blocked_company(mode: i32) -> (Simulation, i32, i32) {
+    let mut sim = fixture(mode);
+    let ctx = sim.context_mut();
+    at(ctx, 24);
+    let (company, home) = company(ctx, 400);
+    let creditor = group(ctx, home, 0);
+    let bystander = group(ctx, home, 0);
+    seed_claim(ctx, company, creditor, 6);
+    let closing = quarter_period(ctx, company, home, 13);
+    let kept = quarter_period(ctx, bystander, home, 13);
+    for week in [24, 25] {
+        for (period, amount) in [(closing, 25), (kept, 9), (closing, 75), (kept, 11)] {
+            earn(ctx, period, amount + i64::from(week));
+        }
+        crate::pipeline::finish_turn(ctx).unwrap();
+    }
+    let mut sim = reload(&sim);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let source = node_currency(nodes, home);
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, home);
+    let foreign = (0..nodes.count() as i32)
+        .find(|&node| node_currency(nodes, node) != source)
+        .unwrap();
+    let target = node_currency(nodes, foreign) as usize;
+    ctx.world.get_mut::<AgentTable>().home[0] = foreign;
+    ctx.world
+        .get_mut::<CurrencyState>()
+        .exchange_rate
+        .fill(Fx::ONE);
+    ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+    let owed = [
+        (DebtKind::Wage, Account::Households(home), 4),
+        (DebtKind::Tax, Account::BankReserve(nation), 3),
+    ];
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    state
+        .debts
+        .extend(owed.map(|(kind, creditor, outstanding)| Debt {
+            debtor: Account::Group(company),
+            creditor,
+            currency: source,
+            kind,
+            accrual_turn: 25,
+            row: (kind == DebtKind::Wage).then_some(0),
+            outstanding,
+        }));
+    (sim, company, creditor)
+}
+
+#[test]
+fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
+    for (mode, attached) in [(1, true), (1, false), (2, true), (2, false)] {
+        let (mut sim, company, receiver) = blocked_company(mode);
+        let ctx = sim.context_mut();
+        let accruals = ctx
+            .world
+            .get::<ContractTable>()
+            .company_tax
+            .accruals()
+            .len();
+        assert!(accruals >= 8);
+        if !attached {
+            ctx.world.get_mut::<AgentTable>().group[0] = receiver;
+            succession::retain_estate(ctx, company, 0, receiver);
+        }
+        let saved = sim.save();
+        let (closed, counters) = probed(sim.context_mut(), |ctx| {
+            if attached {
+                succession::close_with_member(ctx, company, 0, receiver, true, false)
+            } else {
+                succession::retry_estate(ctx, company).map(|()| false)
+            }
+        });
+        assert!(!closed.unwrap());
+        assert!(restores(&counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
+        assert!(restores(&counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
+        // Every byte copied of the contracts is a typed undo's: the section was never copied.
+        let typed = restores(&counters, Counter::CheckpointUndoBytes);
+        assert!(typed.is_none_or(|bytes| bytes > 0));
+        assert_eq!(restores(&counters, Counter::CopiedAgentsContracts), typed);
+        assert!(
+            sim.save() == saved,
+            "the typed undo restores the saved bytes"
+        );
+        assert!(reload(&sim).save() == saved);
+
+        // The same settlement completes once the reserve can carry the sweep.
+        let ctx = sim.context_mut();
+        let reserve = &mut ctx.world.get_mut::<BankState>().international_reserve;
+        reserve.fill(1_000);
+        if attached {
+            assert!(succession::close_with_member(ctx, company, 0, receiver, true, false).unwrap());
+        } else {
+            succession::retry_estate(ctx, company).unwrap();
+        }
+        let table = ctx.world.get::<ContractTable>();
+        assert_eq!(
+            ctx.world.get::<GroupTable>().kind[company as usize],
+            KIND_CLOSED_COMPANY
+        );
+        assert!(table.company_tax.accruals().len() < accruals);
+        assert!(table.intermediation.debts.is_empty());
+        assert!(table.intermediation.spin_off_claims[&company].closed);
+        assert!(reload(&sim).save() == sim.save());
+    }
+}
+
+#[test]
+fn a_settlement_point_before_any_outer_copy_leaves_both_points_restorable() {
+    let mut sim = seeded_fixture(1);
+    at(sim.context_mut(), 26);
+    let saved = sim.save();
+    let ctx = sim.context_mut();
+    let outer = OpeningCheckpoint::open(ctx, Counter::CaptureOpenQuarter);
+    let region = RollbackRegion::Settlement;
+    let inner = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
+    disturb(ctx, 1);
+    assert!(ctx.world.rollback_undoes("agents.contracts"));
+    inner.restore(ctx, Counter::RestoreClosing).unwrap();
+    assert!(sim.save() == saved);
+    let ctx = sim.context_mut();
+    disturb(ctx, 2);
+    inner.close(ctx);
+    assert!(sim.save() != saved);
+    outer
+        .undo(sim.context_mut(), Counter::RestoreOpeningDeclined)
+        .unwrap();
+    assert!(sim.save() == saved);
+    assert!(reload(&sim).save() == saved);
+}
+
+#[cfg(feature = "testing")]
+#[test]
+#[should_panic(expected = "agents.contracts changed outside its typed undo")]
+fn a_settlement_point_catches_a_write_outside_its_typed_undo() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let region = RollbackRegion::Settlement;
+    let point = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    state.annual_merchant_openings.insert(0, 26);
+    point.close(ctx);
 }

@@ -29,7 +29,7 @@ use crate::economy::settlement::exchange::{
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
-use crate::world::{node_currency, NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, RollbackRegion, WorldState};
 use crate::{SimContext, SimError};
 use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
@@ -583,7 +583,13 @@ fn try_closing<T>(
     {
         return Ok(false);
     }
-    let checkpoint = OpeningCheckpoint::open(ctx, Counter::CaptureClosing);
+    // The typed undo covers what a settlement writes, not the title transfer.
+    let region = if commits {
+        RollbackRegion::Settlement
+    } else {
+        RollbackRegion::Any
+    };
+    let checkpoint = OpeningCheckpoint::open_for(ctx, Counter::CaptureClosing, region);
     let settled = match settle(ctx) {
         Ok(Some(settled)) => settled,
         declined => {

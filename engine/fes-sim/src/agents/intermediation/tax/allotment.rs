@@ -7,6 +7,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
+use std::mem::size_of;
 
 saved_record!(
     #[derive(Copy)]
@@ -62,6 +63,14 @@ impl AllotmentLedger {
             && self.cash.is_empty()
             && self.tax_arrears.is_empty()
             && self.refunds.is_empty()
+    }
+
+    /// Bytes a copy of the ledger holds, without the lists inside its records.
+    pub fn bytes(&self) -> usize {
+        self.periods.len() * size_of::<(TaxPeriodKey, AllotmentPeriod)>()
+            + self.cash.len() * size_of::<(i32, i64)>()
+            + self.tax_arrears.len() * size_of::<(SettlementKey, Payment)>()
+            + self.refunds.len() * size_of::<(SettlementKey, Refund)>()
     }
 
     pub fn write(&self, writer: &mut Writer) {

@@ -522,3 +522,11 @@ Every item of section 13.1 was run again with the same result. Fullscale seed 1 
 | Hiring queue | 8.15 | What stage 1 left |
 | Pricing | 7.08 | Needs a new analysis |
 | Exits, outside the checkpoint capture | about 6.1 | `release` 18.10 minus checkpoint capture 11.98 |
+
+## 15. Auction close defect: deferred to the balancing pass (2026-12-17, owner decision)
+
+- **Defect.** A bank-held facility keeps producing and puts its output on shelves in the facility's name. The auction close refuses when the facility holds any lot, so an operating facility is never sold. In one year of seed 1 all 4,979 due auctions failed for this reason [measured].
+- **Fix.** Block only on what the direct facility purchase blocks on (reserved or pledged lots, storage debt, secured bills, request flights), and let plain stock pass to the buyer with the facility. Branch `parked/auction-close-fix` (commit `7e20d09`) holds the code and 5 tests.
+- **Fix, measured.** Invariants, save load check and determinism pass. Closed 0 → 34, pending-title failures 4,979 → 417, no local family or not enough cash 3,907, asking price 250, open auctions in the last week 326 → 290. The main cause of the block only moves to "nobody to buy".
+- **Why deferred.** What remains is the rule for an auction with no buyer (R3) and tuning, and the fix changes the golden fixtures (`fes-golden check --steps`, `Default_Seed1_ThirtyYears` from turn 51). Fixtures are re-recorded once, in the balancing pass. Until then the fix is reverted on this branch.
+- **To look at together.** Ordinary NPC bankruptcy (`go_bankrupt`) may be blocked by the same test. With storage fees on, storage debt blocks the auction again.

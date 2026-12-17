@@ -1,4 +1,5 @@
 //! Quarterly specialist decisions and succession (V10–V11, V50–V52 and P6).
+use super::super::scans;
 use super::super::valuation::{
     can_transfer_company_title, closing_transfer_values, company_stock_transfer_value,
     transfer_company_title,
@@ -119,7 +120,14 @@ pub(super) fn plan_roles<'a>(
     hired_or_leaving: &BTreeSet<i32>,
     entrants: bool,
 ) -> Vec<RoleDecision> {
-    let agents = ctx.world.get::<AgentTable>();
+    let candidates: Vec<_> = candidates.into_iter().collect();
+    // One pass over the rows finds every specialist candidate group's rows.
+    let specialists: BTreeSet<_> = candidates
+        .iter()
+        .filter_map(|candidate| old_owner(ctx, candidate.row))
+        .filter(|&group| group_exists(ctx, group) && specialist(ctx, group))
+        .collect();
+    let group_rows = scans::group_rows(ctx, &specialists);
     let mut selected_groups = BTreeSet::new();
     let mut selected_rows = BTreeSet::new();
     let mut decisions = Vec::new();
@@ -143,12 +151,15 @@ pub(super) fn plan_roles<'a>(
             if selected_groups.contains(&group) {
                 continue;
             }
-            agents
-                .group
-                .iter()
-                .enumerate()
-                .filter_map(|(other, &owner)| (owner == group).then_some(other as i32))
-                .collect()
+            let rows = group_rows.get(&group).cloned().unwrap_or_default();
+            #[cfg(feature = "testing")]
+            assert!(
+                (ctx.world.get::<AgentTable>().group.iter().enumerate())
+                    .filter_map(|(other, &owner)| (owner == group).then_some(other as i32))
+                    .eq(rows.iter().copied()),
+                "indexed rows of group {group}"
+            );
+            rows
         } else {
             if candidate.formation.is_none()
                 || payroll_employer(&ctx.world, row).is_some()
@@ -540,32 +551,20 @@ fn cash_after_senior(ctx: &SimContext, group: i32, denom: i32, closing: bool) ->
     let nodes = ctx.services.get::<NodeTable>();
     let agents = ctx.world.get::<AgentTable>();
     let rates = ctx.world.get::<CurrencyState>();
-    let mut cash = ctx.world.get::<GroupTable>().cash[group as usize].max(0);
-    for row in 0..agents.count() {
-        if payroll_employer(&ctx.world, row as i32) == Some(group)
+    let cash = ctx.world.get::<GroupTable>().cash[group as usize].max(0);
+    let rows = scans::positive_row_cash(ctx, |row| {
+        payroll_employer(&ctx.world, row as i32) == Some(group)
             && node_currency(nodes, agents.home[row]) == from
-        {
-            cash = cash.saturating_add(agents.cash[row].max(0));
-        }
-    }
-    let cash = rates.convert(cash, from as usize, denom as usize);
+    });
+    let cash = rates.convert(cash.saturating_add(rows), from as usize, denom as usize);
     if closing {
         return cash;
     }
     let debtor = Account::Group(group);
     let table = ctx.world.get::<ContractTable>();
-    let cash_claims = table
-        .intermediation
-        .debts
-        .iter()
-        .chain(
-            table
-                .carriage_progress
-                .values()
-                .flat_map(|progress| progress.toll_arrears.iter().map(|toll| &toll.debt)),
-        )
-        .filter(|debt| debt.debtor == debtor && debt.kind != DebtKind::SpinOff)
-        .map(|debt| (debt.currency, debt.outstanding));
+    let cash_claims = scans::debt_amounts(ctx, |debt| {
+        debt.debtor == debtor && debt.kind != DebtKind::SpinOff
+    });
     let custody_claims = table
         .custody
         .claims
@@ -573,6 +572,7 @@ fn cash_after_senior(ctx: &SimContext, group: i32, denom: i32, closing: bool) ->
         .filter(|claim| claim.debt.debtor == debtor)
         .map(|claim| (claim.debt.currency, claim.remaining()));
     cash_claims
+        .into_iter()
         .chain(custody_claims)
         .fold(cash, |remaining, (currency, amount)| {
             remaining.saturating_sub(rates.convert(amount, currency as usize, denom as usize))
@@ -748,10 +748,7 @@ fn settle_final_estate(ctx: &mut SimContext, group: i32, row: i32, attached: boo
 fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
     let owner = Account::Group(group);
     let state = &ctx.world.get::<ContractTable>().intermediation;
-    state
-        .debts
-        .iter()
-        .any(|debt| debt.creditor == owner && debt.outstanding > 0)
+    scans::any_debt(ctx, |debt| debt.creditor == owner && debt.outstanding > 0)
         || state
             .spin_off_claims
             .values()
@@ -766,6 +763,15 @@ fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
 }
 
 fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
+    // Without a refund to pay or a settled debt to drop the pass changes nothing.
+    let creditor = Account::Group(group);
+    if !scans::any_debt(ctx, |debt| {
+        debt.outstanding <= 0 || (debt.kind == DebtKind::TaxRefund && debt.creditor == creditor)
+    }) {
+        ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);
+        return;
+    }
+    ctx.world.probe().count(Counter::ClosingDebtPassRun, 1);
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut refunds: Vec<_> = debts
         .iter_mut()
@@ -792,19 +798,26 @@ fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
     ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
 }
 
+const LIQUIDATED: [DebtKind; 4] = [
+    DebtKind::Wage,
+    DebtKind::Tax,
+    DebtKind::EmployerUpkeep,
+    DebtKind::EmployerRouteFee,
+];
+
 fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
+    // With no liquidated debt of the debtor the pass keeps every debt and writes nothing off.
+    if !scans::any_debt(ctx, |debt| {
+        debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
+    }) {
+        ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);
+        return;
+    }
+    ctx.world.probe().count(Counter::ClosingDebtPassRun, 1);
     let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let mut unpaid = BTreeMap::<_, Debt>::new();
     debts.retain(|debt| {
-        if debt.debtor != debtor
-            || !matches!(
-                debt.kind,
-                DebtKind::Wage
-                    | DebtKind::Tax
-                    | DebtKind::EmployerUpkeep
-                    | DebtKind::EmployerRouteFee
-            )
-        {
+        if debt.debtor != debtor || !LIQUIDATED.contains(&debt.kind) {
             return true;
         }
         crate::agents::intermediation::tax::discard_company_tax_allotment(&mut ctx.world, debt);

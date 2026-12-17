@@ -295,6 +295,12 @@ counters! {
     ContractOutsidePriced => "contracts.outside_quotes.priced",
     ContractOutsideReused => "contracts.outside_quotes.reused",
     ContractPartyScans => "contracts.parties.indexed_lookups",
+    OpeningScanSerial => "opening_scans.serial",
+    OpeningScanParallel => "opening_scans.parallel",
+    OpeningScanRows => "opening_scans.rows",
+    OpeningGroupRowsIndexed => "opening_scans.group_rows_indexed",
+    ClosingDebtPassSkipped => "closing.debts.pass_skipped",
+    ClosingDebtPassRun => "closing.debts.pass_run",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

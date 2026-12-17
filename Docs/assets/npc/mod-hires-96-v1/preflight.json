@@ -1,0 +1,1205 @@
+{
+  "method": "Reviewed each original 3x2 sheet visually at source resolution. Single-view pose and contact plan. Character R/L. For both modes check shoulder, elbow and wrist to prop and hips to knees to feet, with the same camera as the source. Behind-edge thumb for grip, palm under load for cups, curled digits offset at pinches. Keep tail behind limbs and preserve boot separation.",
+  "sheets": [
+    {
+      "key": "e1",
+      "mode": "elf",
+      "role": "회계사",
+      "slug": "01-accountant",
+      "file": "elf/01-accountant.png",
+      "people": [
+        {
+          "name": "리나",
+          "age": 22,
+          "trait": "진취적인 검산가",
+          "action": "주판으로 장부의 합계부터 확인한다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "wide stance, R palm under green ledger, L fingertips on abacus top, beads clear"
+        },
+        {
+          "name": "이젤",
+          "age": 31,
+          "trait": "냉철한 감사인",
+          "action": "같은 날 발행한 영수증 두 장의 차이를 찾는다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "staggered boots, R pinches short slip and upper arm holds ledger against ribs, L pinches tall slip"
+        },
+        {
+          "name": "마야",
+          "age": 28,
+          "trait": "붙임성 좋은 출납원",
+          "action": "손님이 보는 앞에서 동전을 나눠 센다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "lean to tray, R rests on divider, L grips tilted purse above free compartment"
+        },
+        {
+          "name": "네리",
+          "age": 23,
+          "trait": "몰입하는 계산가",
+          "action": "복잡한 셈을 만나면 주판을 눈높이로 든다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "balanced, R index slides bead, L wraps outer abacus rail against waist"
+        },
+        {
+          "name": "연화",
+          "age": 30,
+          "trait": "반듯한 장부 담당",
+          "action": "돈의 출처가 바뀔 때마다 줄을 바꿔 쓴다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "narrow stance, R tripod pen touches page, L cups book spine against ribs"
+        },
+        {
+          "name": "피아",
+          "age": 26,
+          "trait": "낙천적인 분석가",
+          "action": "매출이 오른 주간을 그래프로 보여 준다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "feet wide, R rests on hip, L palm under chart book"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/01-accountant.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female accountant characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. wide stance, R palm under green ledger, L fingertips on abacus top, beads clear\n2. staggered boots, R pinches short slip and upper arm holds ledger against ribs, L pinches tall slip\n3. lean to tray, R rests on divider, L grips tilted purse above free compartment\n4. balanced, R index slides bead, L wraps outer abacus rail against waist\n5. narrow stance, R tripod pen touches page, L cups book spine against ribs\n6. feet wide, R rests on hip, L palm under chart book"
+    },
+    {
+      "key": "f1",
+      "mode": "furry",
+      "role": "회계사",
+      "slug": "01-accountant",
+      "file": "furry/01-accountant.png",
+      "people": [
+        {
+          "name": "리나",
+          "age": 22,
+          "trait": "진취적인 검산가",
+          "action": "주판으로 장부의 합계부터 확인한다.",
+          "cell": 1,
+          "species": "밤색다람쥐",
+          "form": "chestnut squirrel",
+          "pose": "wide stance, R palm under green ledger, L fingertips on abacus top, beads clear"
+        },
+        {
+          "name": "이젤",
+          "age": 31,
+          "trait": "냉철한 감사인",
+          "action": "같은 날 발행한 영수증 두 장의 차이를 찾는다.",
+          "cell": 2,
+          "species": "은여우",
+          "form": "silver fox",
+          "pose": "staggered boots, R pinches short slip and upper arm holds ledger against ribs, L pinches tall slip"
+        },
+        {
+          "name": "마야",
+          "age": 28,
+          "trait": "붙임성 좋은 출납원",
+          "action": "손님이 보는 앞에서 동전을 나눠 센다.",
+          "cell": 3,
+          "species": "갈색수달",
+          "form": "brown otter",
+          "pose": "lean to tray, R rests on divider, L grips tilted purse above free compartment"
+        },
+        {
+          "name": "네리",
+          "age": 23,
+          "trait": "몰입하는 계산가",
+          "action": "복잡한 셈을 만나면 주판을 눈높이로 든다.",
+          "cell": 4,
+          "species": "붉은토끼",
+          "form": "auburn rabbit",
+          "pose": "balanced, R index slides bead, L wraps outer abacus rail against waist"
+        },
+        {
+          "name": "연화",
+          "age": 30,
+          "trait": "반듯한 장부 담당",
+          "action": "돈의 출처가 바뀔 때마다 줄을 바꿔 쓴다.",
+          "cell": 5,
+          "species": "검은고양이",
+          "form": "black cat",
+          "pose": "narrow stance, R tripod pen touches page, L cups book spine against ribs"
+        },
+        {
+          "name": "피아",
+          "age": 26,
+          "trait": "낙천적인 분석가",
+          "action": "매출이 오른 주간을 그래프로 보여 준다.",
+          "cell": 6,
+          "species": "황금빛개",
+          "form": "golden retriever",
+          "pose": "feet wide, R rests on hip, L palm under chart book"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/01-accountant.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female accountant characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. chestnut squirrel, wide stance, R palm under green ledger, L fingertips on abacus top, beads clear\n2. silver fox, staggered boots, R pinches short slip and upper arm holds ledger against ribs, L pinches tall slip\n3. brown otter, lean to tray, R rests on divider, L grips tilted purse above free compartment\n4. auburn rabbit, balanced, R index slides bead, L wraps outer abacus rail against waist\n5. black cat, narrow stance, R tripod pen touches page, L cups book spine against ribs\n6. golden retriever, feet wide, R rests on hip, L palm under chart book"
+    },
+    {
+      "key": "e2",
+      "mode": "elf",
+      "role": "감정사",
+      "slug": "02-appraiser",
+      "file": "elf/02-appraiser.png",
+      "people": [
+        {
+          "name": "오웬",
+          "age": 30,
+          "trait": "꼼꼼한 감정사",
+          "action": "푸른 보석의 흠집을 확대경으로 살핀다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "feet apart, R wraps loupe stem, L pinches blue gem beyond lens"
+        },
+        {
+          "name": "로제",
+          "age": 24,
+          "trait": "호기심 많은 원석 감정사",
+          "action": "호박색 원석을 빛에 비춰 속을 들여다본다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "planted wide, R shades brow palm down, L pinches amber crystal high clear of R"
+        },
+        {
+          "name": "자하라",
+          "age": 32,
+          "trait": "공정한 계량사",
+          "action": "의뢰인이 보는 앞에서 붉은 보석의 무게를 잰다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "centered, R palm up just below pans, L pinches ring over pivot with taut chains"
+        },
+        {
+          "name": "베카",
+          "age": 27,
+          "trait": "집요한 원석 전문가",
+          "action": "깨진 돌 속 보랏빛 결정까지 살핀다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "grounded, R index on geode edge, L palm under stone, lens clipped to eye"
+        },
+        {
+          "name": "릴리안",
+          "age": 29,
+          "trait": "섬세한 진주 감정사",
+          "action": "진주 한 알씩 지름을 재고 짝을 맞춘다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "centered, R wraps calipers, L pinches pearls beside jaws with loop clear"
+        },
+        {
+          "name": "코라",
+          "age": 23,
+          "trait": "활달한 견본상",
+          "action": "견본함을 활짝 열고 색 차이를 짚어 준다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "soft knees, R holds loupe near eye, L cups bottom of open case"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/02-appraiser.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female gem appraiser characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. feet apart, R wraps loupe stem, L pinches blue gem beyond lens\n2. planted wide, R shades brow palm down, L pinches amber crystal high clear of R\n3. centered, R palm up just below pans, L pinches ring over pivot with taut chains\n4. grounded, R index on geode edge, L palm under stone, lens clipped to eye\n5. centered, R wraps calipers, L pinches pearls beside jaws with loop clear\n6. soft knees, R holds loupe near eye, L cups bottom of open case"
+    },
+    {
+      "key": "f2",
+      "mode": "furry",
+      "role": "감정사",
+      "slug": "02-appraiser",
+      "file": "furry/02-appraiser.png",
+      "people": [
+        {
+          "name": "오웬",
+          "age": 30,
+          "trait": "꼼꼼한 감정사",
+          "action": "푸른 보석의 흠집을 확대경으로 살핀다.",
+          "cell": 1,
+          "species": "보랏빛고양이",
+          "form": "violet cat",
+          "pose": "feet apart, R wraps loupe stem, L pinches blue gem beyond lens"
+        },
+        {
+          "name": "로제",
+          "age": 24,
+          "trait": "호기심 많은 원석 감정사",
+          "action": "호박색 원석을 빛에 비춰 속을 들여다본다.",
+          "cell": 2,
+          "species": "붉은여우",
+          "form": "red fox",
+          "pose": "planted wide, R shades brow palm down, L pinches amber crystal high clear of R"
+        },
+        {
+          "name": "자하라",
+          "age": 32,
+          "trait": "공정한 계량사",
+          "action": "의뢰인이 보는 앞에서 붉은 보석의 무게를 잰다.",
+          "cell": 3,
+          "species": "검은표범",
+          "form": "black panther",
+          "pose": "centered, R palm up just below pans, L pinches ring over pivot with taut chains"
+        },
+        {
+          "name": "베카",
+          "age": 27,
+          "trait": "집요한 원석 전문가",
+          "action": "깨진 돌 속 보랏빛 결정까지 살핀다.",
+          "cell": 4,
+          "species": "카라칼",
+          "form": "caracal",
+          "pose": "grounded, R index on geode edge, L palm under stone, lens clipped to eye"
+        },
+        {
+          "name": "릴리안",
+          "age": 29,
+          "trait": "섬세한 진주 감정사",
+          "action": "진주 한 알씩 지름을 재고 짝을 맞춘다.",
+          "cell": 5,
+          "species": "설표",
+          "form": "snow leopard",
+          "pose": "centered, R wraps calipers, L pinches pearls beside jaws with loop clear"
+        },
+        {
+          "name": "코라",
+          "age": 23,
+          "trait": "활달한 견본상",
+          "action": "견본함을 활짝 열고 색 차이를 짚어 준다.",
+          "cell": 6,
+          "species": "코기",
+          "form": "corgi",
+          "pose": "soft knees, R holds loupe near eye, L cups bottom of open case"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/02-appraiser.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female gem appraiser characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. violet cat, feet apart, R wraps loupe stem, L pinches blue gem beyond lens\n2. red fox, planted wide, R shades brow palm down, L pinches amber crystal high clear of R\n3. black panther, centered, R palm up just below pans, L pinches ring over pivot with taut chains\n4. caracal, grounded, R index on geode edge, L palm under stone, lens clipped to eye\n5. snow leopard, centered, R wraps calipers, L pinches pearls beside jaws with loop clear\n6. corgi, soft knees, R holds loupe near eye, L cups bottom of open case"
+    },
+    {
+      "key": "e3",
+      "mode": "elf",
+      "role": "통역사",
+      "slug": "03-interpreter",
+      "file": "elf/03-interpreter.png",
+      "people": [
+        {
+          "name": "미라",
+          "age": 27,
+          "trait": "사교적인 통역사",
+          "action": "대화에 끼지 못한 손님에게 먼저 말을 건넨다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "wide stance, R open palm up, L cups book spine, ribbons hang free"
+        },
+        {
+          "name": "린",
+          "age": 22,
+          "trait": "경청하는 통역사",
+          "action": "낯선 억양을 들으면 사전을 덮고 귀를 기울인다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "lean forward, R cups ear base with elbow clear, L holds book against chest"
+        },
+        {
+          "name": "오델리아",
+          "age": 31,
+          "trait": "당당한 외교 통역사",
+          "action": "두 나라의 조약문을 나란히 들어 읽는다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "R boot forward, R holds blue sealed paper, L holds red sealed paper, papers separate"
+        },
+        {
+          "name": "티나",
+          "age": 24,
+          "trait": "재치 있는 시장 통역사",
+          "action": "통하지 않는 단어는 그림과 손짓으로 설명한다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "staggered feet, R palm welcomes, L cups open atlas from below"
+        },
+        {
+          "name": "수련",
+          "age": 29,
+          "trait": "침착한 중재자",
+          "action": "말이 겹치면 두 언어의 문서를 안고 순서를 정한다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "narrow stance, R arm hugs two books at chest, L palm out calming"
+        },
+        {
+          "name": "사라",
+          "age": 26,
+          "trait": "기민한 대조 번역가",
+          "action": "같은 뜻의 단어를 두 언어로 짚어 보인다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "broad stance, R index points to row on open page, L supports spine from below"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/03-interpreter.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female interpreter characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. wide stance, R open palm up, L cups book spine, ribbons hang free\n2. lean forward, R cups ear base with elbow clear, L holds book against chest\n3. R boot forward, R holds blue sealed paper, L holds red sealed paper, papers separate\n4. staggered feet, R palm welcomes, L cups open atlas from below\n5. narrow stance, R arm hugs two books at chest, L palm out calming\n6. broad stance, R index points to row on open page, L supports spine from below"
+    },
+    {
+      "key": "f3",
+      "mode": "furry",
+      "role": "통역사",
+      "slug": "03-interpreter",
+      "file": "furry/03-interpreter.png",
+      "people": [
+        {
+          "name": "미라",
+          "age": 27,
+          "trait": "사교적인 통역사",
+          "action": "대화에 끼지 못한 손님에게 먼저 말을 건넨다.",
+          "cell": 1,
+          "species": "가젤",
+          "form": "gazelle",
+          "pose": "wide stance, R open palm up, L cups book spine, ribbons hang free"
+        },
+        {
+          "name": "린",
+          "age": 22,
+          "trait": "경청하는 통역사",
+          "action": "낯선 억양을 들으면 사전을 덮고 귀를 기울인다.",
+          "cell": 2,
+          "species": "회색토끼",
+          "form": "gray rabbit",
+          "pose": "lean forward, R cups ear base with elbow clear, L holds book against chest"
+        },
+        {
+          "name": "오델리아",
+          "age": 31,
+          "trait": "당당한 외교 통역사",
+          "action": "두 나라의 조약문을 나란히 들어 읽는다.",
+          "cell": 3,
+          "species": "황금사자",
+          "form": "lioness",
+          "pose": "R boot forward, R holds blue sealed paper, L holds red sealed paper, papers separate"
+        },
+        {
+          "name": "티나",
+          "age": 24,
+          "trait": "재치 있는 시장 통역사",
+          "action": "통하지 않는 단어는 그림과 손짓으로 설명한다.",
+          "cell": 4,
+          "species": "붉은다람쥐",
+          "form": "red squirrel",
+          "pose": "staggered feet, R palm welcomes, L cups open atlas from below"
+        },
+        {
+          "name": "수련",
+          "age": 29,
+          "trait": "침착한 중재자",
+          "action": "말이 겹치면 두 언어의 문서를 안고 순서를 정한다.",
+          "cell": 5,
+          "species": "흑담비",
+          "form": "dark sable",
+          "pose": "narrow stance, R arm hugs two books at chest, L palm out calming"
+        },
+        {
+          "name": "사라",
+          "age": 26,
+          "trait": "기민한 대조 번역가",
+          "action": "같은 뜻의 단어를 두 언어로 짚어 보인다.",
+          "cell": 6,
+          "species": "흰여우",
+          "form": "white fox",
+          "pose": "broad stance, R index points to row on open page, L supports spine from below"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/03-interpreter.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female interpreter characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. gazelle, wide stance, R open palm up, L cups book spine, ribbons hang free\n2. gray rabbit, lean forward, R cups ear base with elbow clear, L holds book against chest\n3. lioness, R boot forward, R holds blue sealed paper, L holds red sealed paper, papers separate\n4. red squirrel, staggered feet, R palm welcomes, L cups open atlas from below\n5. dark sable, narrow stance, R arm hugs two books at chest, L palm out calming\n6. white fox, broad stance, R index points to row on open page, L supports spine from below"
+    },
+    {
+      "key": "e4",
+      "mode": "elf",
+      "role": "마부",
+      "slug": "04-driver",
+      "file": "elf/04-driver.png",
+      "people": [
+        {
+          "name": "테오",
+          "age": 24,
+          "trait": "모험적인 마부",
+          "action": "새로운 길에 들어서면 고삐를 고쳐 쥔다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "wide, R grips reins at hip, L grips raised loop, wheel behind L boot"
+        },
+        {
+          "name": "비비안",
+          "age": 32,
+          "trait": "절도 있는 의전 마부",
+          "action": "손님의 승차에 맞춰 고삐의 길이를 맞춘다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "upright, R grips at belt, L grips slightly higher, continuous loose U rein loops"
+        },
+        {
+          "name": "니아",
+          "age": 27,
+          "trait": "쾌활한 짐마차 마부",
+          "action": "출발 전에 말의 목걸이 마구를 직접 챙긴다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "chest up, R on hip, L hooks padded harness resting on shoulder, buckle hangs free"
+        },
+        {
+          "name": "유나",
+          "age": 23,
+          "trait": "세심한 설원 마부",
+          "action": "눈길에 오르기 전 마구의 방울을 확인한다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "feet close, R pinches bell link, L holds strap above, bell hangs below"
+        },
+        {
+          "name": "브린",
+          "age": 30,
+          "trait": "실용적인 정비 담당",
+          "action": "짐을 싣기 전 예비 바퀴부터 살핀다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "planted, R on hip with reins over forearm, L flat on grounded wheel rim"
+        },
+        {
+          "name": "키라",
+          "age": 25,
+          "trait": "대담한 급행 마부",
+          "action": "고삐를 짧게 잡고 다음 정거장을 바라본다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "L boot advances, rear R toe down, R grips low rein ends, L grips high loops, slack curves clear of legs"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/04-driver.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female carriage driver characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. wide, R grips reins at hip, L grips raised loop, wheel behind L boot\n2. upright, R grips at belt, L grips slightly higher, continuous loose U rein loops\n3. chest up, R on hip, L hooks padded harness resting on shoulder, buckle hangs free\n4. feet close, R pinches bell link, L holds strap above, bell hangs below\n5. planted, R on hip with reins over forearm, L flat on grounded wheel rim\n6. L boot advances, rear R toe down, R grips low rein ends, L grips high loops, slack curves clear of legs"
+    },
+    {
+      "key": "f4",
+      "mode": "furry",
+      "role": "마부",
+      "slug": "04-driver",
+      "file": "furry/04-driver.png",
+      "people": [
+        {
+          "name": "테오",
+          "age": 24,
+          "trait": "모험적인 마부",
+          "action": "새로운 길에 들어서면 고삐를 고쳐 쥔다.",
+          "cell": 1,
+          "species": "갈색말",
+          "form": "chestnut mare",
+          "pose": "wide, R grips reins at hip, L grips raised loop, wheel behind L boot"
+        },
+        {
+          "name": "비비안",
+          "age": 32,
+          "trait": "절도 있는 의전 마부",
+          "action": "손님의 승차에 맞춰 고삐의 길이를 맞춘다.",
+          "cell": 2,
+          "species": "검은늑대",
+          "form": "black wolf",
+          "pose": "upright, R grips at belt, L grips slightly higher, continuous loose U rein loops"
+        },
+        {
+          "name": "니아",
+          "age": 27,
+          "trait": "쾌활한 짐마차 마부",
+          "action": "출발 전에 말의 목걸이 마구를 직접 챙긴다.",
+          "cell": 3,
+          "species": "갈색곰",
+          "form": "brown bear",
+          "pose": "chest up, R on hip, L hooks padded harness resting on shoulder, buckle hangs free"
+        },
+        {
+          "name": "유나",
+          "age": 23,
+          "trait": "세심한 설원 마부",
+          "action": "눈길에 오르기 전 마구의 방울을 확인한다.",
+          "cell": 4,
+          "species": "북극여우",
+          "form": "arctic fox",
+          "pose": "feet close, R pinches bell link, L holds strap above, bell hangs below"
+        },
+        {
+          "name": "브린",
+          "age": 30,
+          "trait": "실용적인 정비 담당",
+          "action": "짐을 싣기 전 예비 바퀴부터 살핀다.",
+          "cell": 5,
+          "species": "호랑이",
+          "form": "tigress",
+          "pose": "planted, R on hip with reins over forearm, L flat on grounded wheel rim"
+        },
+        {
+          "name": "키라",
+          "age": 25,
+          "trait": "대담한 급행 마부",
+          "action": "고삐를 짧게 잡고 다음 정거장을 바라본다.",
+          "cell": 6,
+          "species": "회색살쾡이",
+          "form": "gray lynx",
+          "pose": "L boot advances, rear R toe down, R grips low rein ends, L grips high loops, slack curves clear of legs"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/04-driver.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female carriage driver characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. chestnut mare, wide, R grips reins at hip, L grips raised loop, wheel behind L boot\n2. black wolf, upright, R grips at belt, L grips slightly higher, continuous loose U rein loops\n3. brown bear, chest up, R on hip, L hooks padded harness resting on shoulder, buckle hangs free\n4. arctic fox, feet close, R pinches bell link, L holds strap above, bell hangs below\n5. tigress, planted, R on hip with reins over forearm, L flat on grounded wheel rim\n6. gray lynx, L boot advances, rear R toe down, R grips low rein ends, L grips high loops, slack curves clear of legs"
+    },
+    {
+      "key": "e5",
+      "mode": "elf",
+      "role": "창고지기",
+      "slug": "05-keeper",
+      "file": "elf/05-keeper.png",
+      "people": [
+        {
+          "name": "엘라",
+          "age": 32,
+          "trait": "신중한 창고지기",
+          "action": "출고표와 상자의 봉인이 맞는지 확인한다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "upright by crates, R pinches ribbon below seal, L holds tag top"
+        },
+        {
+          "name": "다프네",
+          "age": 30,
+          "trait": "엄격한 열쇠 관리인",
+          "action": "자물쇠에 새긴 표식부터 대조한다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "planted wide, R pinches raised key, L grips padlock edge clear of keyhole"
+        },
+        {
+          "name": "보니",
+          "age": 23,
+          "trait": "적극적인 입고 담당",
+          "action": "새 짐이 도착하면 앞장서 받아 든다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "L supports weight, R foot out, R under near crate lip, L cups opposite corner close to body"
+        },
+        {
+          "name": "세실",
+          "age": 27,
+          "trait": "빈틈없는 재고 조사원",
+          "action": "실물을 센 다음에만 목록에 표시한다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "upright, R pencil tripod marks board, L grips low board edge, keys on forearm"
+        },
+        {
+          "name": "모나",
+          "age": 28,
+          "trait": "느긋한 저장고 관리인",
+          "action": "통을 살피며 알맞은 창고 열쇠를 고른다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "R boot forward, R index hooks key ring, L flat on barrel supports slight lean"
+        },
+        {
+          "name": "렉시",
+          "age": 25,
+          "trait": "힘 좋은 포장 담당",
+          "action": "운송 중에 풀리지 않도록 밧줄을 당긴다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "R boot grounded, L sole flat on crate, R grips rope at hip and L over knee, taut span clear of boot"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/05-keeper.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female warehouse keeper characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. upright by crates, R pinches ribbon below seal, L holds tag top\n2. planted wide, R pinches raised key, L grips padlock edge clear of keyhole\n3. L supports weight, R foot out, R under near crate lip, L cups opposite corner close to body\n4. upright, R pencil tripod marks board, L grips low board edge, keys on forearm\n5. R boot forward, R index hooks key ring, L flat on barrel supports slight lean\n6. R boot grounded, L sole flat on crate, R grips rope at hip and L over knee, taut span clear of boot"
+    },
+    {
+      "key": "f5",
+      "mode": "furry",
+      "role": "창고지기",
+      "slug": "05-keeper",
+      "file": "furry/05-keeper.png",
+      "people": [
+        {
+          "name": "엘라",
+          "age": 32,
+          "trait": "신중한 창고지기",
+          "action": "출고표와 상자의 봉인이 맞는지 확인한다.",
+          "cell": 1,
+          "species": "라쿤",
+          "form": "raccoon",
+          "pose": "upright by crates, R pinches ribbon below seal, L holds tag top"
+        },
+        {
+          "name": "다프네",
+          "age": 30,
+          "trait": "엄격한 열쇠 관리인",
+          "action": "자물쇠에 새긴 표식부터 대조한다.",
+          "cell": 2,
+          "species": "검은도베르만",
+          "form": "black Doberman",
+          "pose": "planted wide, R pinches raised key, L grips padlock edge clear of keyhole"
+        },
+        {
+          "name": "보니",
+          "age": 23,
+          "trait": "적극적인 입고 담당",
+          "action": "새 짐이 도착하면 앞장서 받아 든다.",
+          "cell": 3,
+          "species": "크림색토끼",
+          "form": "cream rabbit",
+          "pose": "L supports weight, R foot out, R under near crate lip, L cups opposite corner close to body"
+        },
+        {
+          "name": "세실",
+          "age": 27,
+          "trait": "빈틈없는 재고 조사원",
+          "action": "실물을 센 다음에만 목록에 표시한다.",
+          "cell": 4,
+          "species": "회색고양이",
+          "form": "gray cat",
+          "pose": "upright, R pencil tripod marks board, L grips low board edge, keys on forearm"
+        },
+        {
+          "name": "모나",
+          "age": 28,
+          "trait": "느긋한 저장고 관리인",
+          "action": "통을 살피며 알맞은 창고 열쇠를 고른다.",
+          "cell": 5,
+          "species": "레서판다",
+          "form": "red panda",
+          "pose": "R boot forward, R index hooks key ring, L flat on barrel supports slight lean"
+        },
+        {
+          "name": "렉시",
+          "age": 25,
+          "trait": "힘 좋은 포장 담당",
+          "action": "운송 중에 풀리지 않도록 밧줄을 당긴다.",
+          "cell": 6,
+          "species": "갈색곰",
+          "form": "brown bear",
+          "pose": "R boot grounded, L sole flat on crate, R grips rope at hip and L over knee, taut span clear of boot"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/05-keeper.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female warehouse keeper characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. raccoon, upright by crates, R pinches ribbon below seal, L holds tag top\n2. black Doberman, planted wide, R pinches raised key, L grips padlock edge clear of keyhole\n3. cream rabbit, L supports weight, R foot out, R under near crate lip, L cups opposite corner close to body\n4. gray cat, upright, R pencil tripod marks board, L grips low board edge, keys on forearm\n5. red panda, R boot forward, R index hooks key ring, L flat on barrel supports slight lean\n6. brown bear, R boot grounded, L sole flat on crate, R grips rope at hip and L over knee, taut span clear of boot"
+    },
+    {
+      "key": "e6",
+      "mode": "elf",
+      "role": "길잡이",
+      "slug": "06-guide",
+      "file": "elf/06-guide.png",
+      "people": [
+        {
+          "name": "노아",
+          "age": 30,
+          "trait": "독립적인 길잡이",
+          "action": "갈림길에서 지도와 나침반을 함께 본다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "R grounded, L on rock, R palm supports compass, L holds map edge"
+        },
+        {
+          "name": "아마라",
+          "age": 32,
+          "trait": "과묵한 사막 안내인",
+          "action": "하늘의 별과 해를 기준으로 방향을 잰다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "upright, R cups astrolabe base, L grasps side rim clear of spokes"
+        },
+        {
+          "name": "로빈",
+          "age": 22,
+          "trait": "열정적인 정찰꾼",
+          "action": "먼 지형부터 망원경으로 훑는다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "weight L, R on hip, L grips spyglass aligned to L eye, R eye shut"
+        },
+        {
+          "name": "이르마",
+          "age": 29,
+          "trait": "담대한 산악 안내인",
+          "action": "오를 곳을 정하면 밧줄과 지팡이를 챙긴다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "grounded, R relaxed fist beside belt rope with gap, L wraps forked staff planted by boot"
+        },
+        {
+          "name": "헤이즐",
+          "age": 24,
+          "trait": "끈기 있는 추적자",
+          "action": "흙 위의 작은 흔적을 수첩과 대조한다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "R knee grounded, L foot flat, R index touches dirt by track, L supports open book on L thigh"
+        },
+        {
+          "name": "레이",
+          "age": 26,
+          "trait": "결단력 있는 지름길 개척자",
+          "action": "우회할 때는 먼저 방향을 가리킨다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "wide stance, R grips map roll, L index points outward within frame"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/06-guide.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female trail guide characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. R grounded, L on rock, R palm supports compass, L holds map edge\n2. upright, R cups astrolabe base, L grasps side rim clear of spokes\n3. weight L, R on hip, L grips spyglass aligned to L eye, R eye shut\n4. grounded, R relaxed fist beside belt rope with gap, L wraps forked staff planted by boot\n5. R knee grounded, L foot flat, R index touches dirt by track, L supports open book on L thigh\n6. wide stance, R grips map roll, L index points outward within frame"
+    },
+    {
+      "key": "f6",
+      "mode": "furry",
+      "role": "길잡이",
+      "slug": "06-guide",
+      "file": "furry/06-guide.png",
+      "people": [
+        {
+          "name": "노아",
+          "age": 30,
+          "trait": "독립적인 길잡이",
+          "action": "갈림길에서 지도와 나침반을 함께 본다.",
+          "cell": 1,
+          "species": "황금여우",
+          "form": "golden fox",
+          "pose": "R grounded, L on rock, R palm supports compass, L holds map edge"
+        },
+        {
+          "name": "아마라",
+          "age": 32,
+          "trait": "과묵한 사막 안내인",
+          "action": "하늘의 별과 해를 기준으로 방향을 잰다.",
+          "cell": 2,
+          "species": "사막여우",
+          "form": "fennec fox",
+          "pose": "upright, R cups astrolabe base, L grasps side rim clear of spokes"
+        },
+        {
+          "name": "로빈",
+          "age": 22,
+          "trait": "열정적인 정찰꾼",
+          "action": "먼 지형부터 망원경으로 훑는다.",
+          "cell": 3,
+          "species": "붉은고양이",
+          "form": "ginger tabby cat",
+          "pose": "weight L, R on hip, L grips spyglass aligned to L eye, R eye shut"
+        },
+        {
+          "name": "이르마",
+          "age": 29,
+          "trait": "담대한 산악 안내인",
+          "action": "오를 곳을 정하면 밧줄과 지팡이를 챙긴다.",
+          "cell": 4,
+          "species": "흰늑대",
+          "form": "white wolf",
+          "pose": "grounded, R relaxed fist beside belt rope with gap, L wraps forked staff planted by boot"
+        },
+        {
+          "name": "헤이즐",
+          "age": 24,
+          "trait": "끈기 있는 추적자",
+          "action": "흙 위의 작은 흔적을 수첩과 대조한다.",
+          "cell": 5,
+          "species": "스라소니",
+          "form": "lynx",
+          "pose": "R knee grounded, L foot flat, R index touches dirt by track, L supports open book on L thigh"
+        },
+        {
+          "name": "레이",
+          "age": 26,
+          "trait": "결단력 있는 지름길 개척자",
+          "action": "우회할 때는 먼저 방향을 가리킨다.",
+          "cell": 6,
+          "species": "갈색늑대",
+          "form": "brown wolf",
+          "pose": "wide stance, R grips map roll, L index points outward within frame"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/06-guide.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female trail guide characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. golden fox, R grounded, L on rock, R palm supports compass, L holds map edge\n2. fennec fox, upright, R cups astrolabe base, L grasps side rim clear of spokes\n3. ginger tabby cat, weight L, R on hip, L grips spyglass aligned to L eye, R eye shut\n4. white wolf, grounded, R relaxed fist beside belt rope with gap, L wraps forked staff planted by boot\n5. lynx, R knee grounded, L foot flat, R index touches dirt by track, L supports open book on L thigh\n6. brown wolf, wide stance, R grips map roll, L index points outward within frame"
+    },
+    {
+      "key": "e7",
+      "mode": "elf",
+      "role": "서기관",
+      "slug": "07-scribe",
+      "file": "elf/07-scribe.png",
+      "people": [
+        {
+          "name": "안나",
+          "age": 31,
+          "trait": "차분한 서기관",
+          "action": "제자에게 보여 줄 한 줄을 천천히 쓴다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "planted by books, R tripod quill clear of braid, L holds upper edge of hanging scroll"
+        },
+        {
+          "name": "벨",
+          "age": 22,
+          "trait": "명랑한 장식 필사가",
+          "action": "원고 첫 장에 작은 꽃을 그려 넣는다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "feet apart, R tripod brush at flower, L palm under book braced on torso"
+        },
+        {
+          "name": "사비나",
+          "age": 32,
+          "trait": "엄정한 공증 서기관",
+          "action": "문서의 마지막 줄을 읽은 뒤 봉인을 찍는다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "lean to desk, R grips stamp vertical on red wax, L flat on paper clear of ink"
+        },
+        {
+          "name": "에바",
+          "age": 26,
+          "trait": "까다로운 교정자",
+          "action": "두 사본에서 어긋난 글자를 찾는다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "upright, R pinches one sheet with quill against its edge, L pinches separate sheet"
+        },
+        {
+          "name": "나디아",
+          "age": 24,
+          "trait": "부지런한 기록 보관인",
+          "action": "관련 장부와 문서들을 한 묶음으로 옮긴다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "wide counterbalanced stance, R forearm under stack, L braces other lower corner, separate wrists"
+        },
+        {
+          "name": "아린",
+          "age": 28,
+          "trait": "고요한 서예가",
+          "action": "먹을 고르고 붓으로 세로 글씨를 쓴다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "planted, R tripod brush touches scroll, L grips top roller, bottom hangs freely"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/07-scribe.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female scribe characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. planted by books, R tripod quill clear of braid, L holds upper edge of hanging scroll\n2. feet apart, R tripod brush at flower, L palm under book braced on torso\n3. lean to desk, R grips stamp vertical on red wax, L flat on paper clear of ink\n4. upright, R pinches one sheet with quill against its edge, L pinches separate sheet\n5. wide counterbalanced stance, R forearm under stack, L braces other lower corner, separate wrists\n6. planted, R tripod brush touches scroll, L grips top roller, bottom hangs freely"
+    },
+    {
+      "key": "f7",
+      "mode": "furry",
+      "role": "서기관",
+      "slug": "07-scribe",
+      "file": "furry/07-scribe.png",
+      "people": [
+        {
+          "name": "안나",
+          "age": 31,
+          "trait": "차분한 서기관",
+          "action": "제자에게 보여 줄 한 줄을 천천히 쓴다.",
+          "cell": 1,
+          "species": "남색고양이",
+          "form": "midnight blue cat",
+          "pose": "planted by books, R tripod quill clear of braid, L holds upper edge of hanging scroll"
+        },
+        {
+          "name": "벨",
+          "age": 22,
+          "trait": "명랑한 장식 필사가",
+          "action": "원고 첫 장에 작은 꽃을 그려 넣는다.",
+          "cell": 2,
+          "species": "살구색토끼",
+          "form": "apricot rabbit",
+          "pose": "feet apart, R tripod brush at flower, L palm under book braced on torso"
+        },
+        {
+          "name": "사비나",
+          "age": 32,
+          "trait": "엄정한 공증 서기관",
+          "action": "문서의 마지막 줄을 읽은 뒤 봉인을 찍는다.",
+          "cell": 3,
+          "species": "흑표범",
+          "form": "black panther",
+          "pose": "lean to desk, R grips stamp vertical on red wax, L flat on paper clear of ink"
+        },
+        {
+          "name": "에바",
+          "age": 26,
+          "trait": "까다로운 교정자",
+          "action": "두 사본에서 어긋난 글자를 찾는다.",
+          "cell": 4,
+          "species": "흰족제비",
+          "form": "white ferret",
+          "pose": "upright, R pinches one sheet with quill against its edge, L pinches separate sheet"
+        },
+        {
+          "name": "나디아",
+          "age": 24,
+          "trait": "부지런한 기록 보관인",
+          "action": "관련 장부와 문서들을 한 묶음으로 옮긴다.",
+          "cell": 5,
+          "species": "갈색다람쥐",
+          "form": "brown squirrel",
+          "pose": "wide counterbalanced stance, R forearm under stack, L braces other lower corner, separate wrists"
+        },
+        {
+          "name": "아린",
+          "age": 28,
+          "trait": "고요한 서예가",
+          "action": "먹을 고르고 붓으로 세로 글씨를 쓴다.",
+          "cell": 6,
+          "species": "꽃사슴",
+          "form": "spotted doe",
+          "pose": "planted, R tripod brush touches scroll, L grips top roller, bottom hangs freely"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/07-scribe.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female scribe characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. midnight blue cat, planted by books, R tripod quill clear of braid, L holds upper edge of hanging scroll\n2. apricot rabbit, feet apart, R tripod brush at flower, L palm under book braced on torso\n3. black panther, lean to desk, R grips stamp vertical on red wax, L flat on paper clear of ink\n4. white ferret, upright, R pinches one sheet with quill against its edge, L pinches separate sheet\n5. brown squirrel, wide counterbalanced stance, R forearm under stack, L braces other lower corner, separate wrists\n6. spotted doe, planted, R tripod brush touches scroll, L grips top roller, bottom hangs freely"
+    },
+    {
+      "key": "e8",
+      "mode": "elf",
+      "role": "교섭가",
+      "slug": "08-negotiator",
+      "file": "elf/08-negotiator.png",
+      "people": [
+        {
+          "name": "루카",
+          "age": 31,
+          "trait": "승부욕 강한 교섭가",
+          "action": "수정된 조건을 먼저 내밀어 답을 재촉한다.",
+          "cell": 1,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "slightly crossed stance with separate soles, R rests on hip, L grips certificate from top above seal"
+        },
+        {
+          "name": "알마",
+          "age": 29,
+          "trait": "다정한 조정자",
+          "action": "계약을 맺은 상대에게 먼저 악수를 청한다.",
+          "cell": 2,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "small step, R open welcoming palm up, L wraps two narrow sealed rolls together"
+        },
+        {
+          "name": "베라",
+          "age": 28,
+          "trait": "냉정한 전략가",
+          "action": "불리한 제안에는 팔짱을 끼고 기다린다.",
+          "cell": 3,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "crossed boots distinct heels, R gloved forearm pins scroll to L chest, L glove on R upper arm, elbows offset"
+        },
+        {
+          "name": "메이",
+          "age": 30,
+          "trait": "속내를 감추는 협상가",
+          "action": "부채 뒤에서 반응을 읽고 새 조건을 꺼낸다.",
+          "cell": 4,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "weight on front shoe, R offers document thumb in front, L pinches fan pivot below face"
+        },
+        {
+          "name": "페니",
+          "age": 23,
+          "trait": "재기 넘치는 흥정꾼",
+          "action": "대안을 손가락으로 짚어 가며 제시한다.",
+          "cell": 5,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "feet apart, R index and middle form clear V, remaining fingers folded under thumb, L grips scroll top"
+        },
+        {
+          "name": "카밀",
+          "age": 32,
+          "trait": "단호한 계약 책임자",
+          "action": "합의가 끝나는 순간 직접 인장을 찍는다.",
+          "cell": 6,
+          "species": "엘프",
+          "form": "elf",
+          "pose": "staggered boots, R grips upright stamp on contract, L rests on far lectern lip with wrists apart"
+        }
+      ],
+      "digit": "Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled.",
+      "refs": [
+        "human/08-negotiator.jpg",
+        "mod-world-v1/elf/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its ELF edition. Square 1:1 game roster sheet with six different adult female negotiator characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six have distinctly visible long, slender pointed elf ears extending sideways from the hair as in image 2. Preserve original skin tones, hair, adult faces and hats. No round ears, no animal traits. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each hand has four fingers plus an opposing thumb. On a grip thumb wraps behind. A pinch leaves three fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. slightly crossed stance with separate soles, R rests on hip, L grips certificate from top above seal\n2. small step, R open welcoming palm up, L wraps two narrow sealed rolls together\n3. crossed boots distinct heels, R gloved forearm pins scroll to L chest, L glove on R upper arm, elbows offset\n4. weight on front shoe, R offers document thumb in front, L pinches fan pivot below face\n5. feet apart, R index and middle form clear V, remaining fingers folded under thumb, L grips scroll top\n6. staggered boots, R grips upright stamp on contract, L rests on far lectern lip with wrists apart"
+    },
+    {
+      "key": "f8",
+      "mode": "furry",
+      "role": "교섭가",
+      "slug": "08-negotiator",
+      "file": "furry/08-negotiator.png",
+      "people": [
+        {
+          "name": "루카",
+          "age": 31,
+          "trait": "승부욕 강한 교섭가",
+          "action": "수정된 조건을 먼저 내밀어 답을 재촉한다.",
+          "cell": 1,
+          "species": "붉은여우",
+          "form": "red fox",
+          "pose": "slightly crossed stance with separate soles, R rests on hip, L grips certificate from top above seal"
+        },
+        {
+          "name": "알마",
+          "age": 29,
+          "trait": "다정한 조정자",
+          "action": "계약을 맺은 상대에게 먼저 악수를 청한다.",
+          "cell": 2,
+          "species": "황갈색사자",
+          "form": "tawny lioness",
+          "pose": "small step, R open welcoming palm up, L wraps two narrow sealed rolls together"
+        },
+        {
+          "name": "베라",
+          "age": 28,
+          "trait": "냉정한 전략가",
+          "action": "불리한 제안에는 팔짱을 끼고 기다린다.",
+          "cell": 3,
+          "species": "은회색늑대",
+          "form": "silver gray wolf",
+          "pose": "crossed boots distinct heels, R gloved forearm pins scroll to L chest, L glove on R upper arm, elbows offset"
+        },
+        {
+          "name": "메이",
+          "age": 30,
+          "trait": "속내를 감추는 협상가",
+          "action": "부채 뒤에서 반응을 읽고 새 조건을 꺼낸다.",
+          "cell": 4,
+          "species": "검은고양이",
+          "form": "black cat",
+          "pose": "weight on front shoe, R offers document thumb in front, L pinches fan pivot below face"
+        },
+        {
+          "name": "페니",
+          "age": 23,
+          "trait": "재기 넘치는 흥정꾼",
+          "action": "대안을 손가락으로 짚어 가며 제시한다.",
+          "cell": 5,
+          "species": "레서판다",
+          "form": "red panda",
+          "pose": "feet apart, R index and middle form clear V, remaining fingers folded under thumb, L grips scroll top"
+        },
+        {
+          "name": "카밀",
+          "age": 32,
+          "trait": "단호한 계약 책임자",
+          "action": "합의가 끝나는 순간 직접 인장을 찍는다.",
+          "cell": 6,
+          "species": "황금빛살쾡이",
+          "form": "golden lynx",
+          "pose": "staggered boots, R grips upright stamp on contract, L rests on far lectern lip with wrists apart"
+        }
+      ],
+      "digit": "Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled.",
+      "refs": [
+        "human/08-negotiator.jpg",
+        "mod-world-v1/furry/09-town.png"
+      ],
+      "prompt": "Use case: identity-preserve. Redraw reference 1 as its FURRY edition. Square 1:1 game roster sheet with six different adult female negotiator characters. EXACTLY three equal columns and two equal rows, same order and framing as image 1. Keep each individual face expression, hairstyle and hair color, clothes, tools, action, pose and ground shadow. Image 2 is ONLY the race and chunky pixel technique reference. No clothing, props or characters from image 2. All six must be fully anthropomorphic animal women as in image 2, with their respective animal faces, muzzles, fur, animal ears, and a single species-specific tail attached behind waist clear of props. Preserve human reference hair and fitted boots. Match the existing coarse 16-bit storybook pixel art precisely, bold dark pixel outlines and clean stair-stepped edges, compact clusters of flat color and stepped shadows. Absolutely no smoothing, painterly strokes, haze, blurry gradients, yellow filter or vignette. Plain flat pale neutral ivory backdrop. Full figures from ear tips to soles, even scale, center each in own cell, leave visible empty margins around every silhouette including tails, props and shadows, keep central horizontal and vertical gutters blank. No frames, dividers, numbers, lettering, titles or labels. Each furred paw including gloves has exactly FOUR digits: three stubby fingers plus an opposing thumb. On a grip three fingers face us and thumb wraps behind. A pinch leaves two fingers curled. Row-major positions as in first image. R/L are character's own. Two arms, two grounded feet unless specified.\n1. red fox, slightly crossed stance with separate soles, R rests on hip, L grips certificate from top above seal\n2. tawny lioness, small step, R open welcoming palm up, L wraps two narrow sealed rolls together\n3. silver gray wolf, crossed boots distinct heels, R gloved forearm pins scroll to L chest, L glove on R upper arm, elbows offset\n4. black cat, weight on front shoe, R offers document thumb in front, L pinches fan pivot below face\n5. red panda, feet apart, R index and middle form clear V, remaining fingers folded under thumb, L grips scroll top\n6. golden lynx, staggered boots, R grips upright stamp on contract, L rests on far lectern lip with wrists apart"
+    }
+  ]
+}

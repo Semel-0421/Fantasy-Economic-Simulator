@@ -11,9 +11,9 @@ mod tests;
 mod vehicles;
 
 pub use postings::{accrue_week, mark_capitalized, CapitalizedPostings};
+pub(crate) use postings::{accrue_week_on, append_capitalized};
 #[cfg(test)]
 pub(crate) use stock::take_exit_inventory;
-pub(crate) use postings::{accrue_week_on, append_capitalized};
 pub use stock::{
     carry_replacement_cost, enter_company_tax, exit_inventory, record_lost_lot,
     settle_carrier_fault_damages,

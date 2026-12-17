@@ -264,6 +264,9 @@ counters! {
     SaleLotsStaged => "facility_remote_sale.lots_compared_staged",
     SaleChoices => "facility_remote_sale.choices",
     SaleSold => "facility_remote_sale.sold",
+    HireRowsSkipped => "queue_facility_hires.rows_not_takeable",
+    HireRowsScreenedOut => "queue_facility_hires.rows_without_room_screened_out",
+    HireRowScreens => "queue_facility_hires.row_room_screens_computed",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

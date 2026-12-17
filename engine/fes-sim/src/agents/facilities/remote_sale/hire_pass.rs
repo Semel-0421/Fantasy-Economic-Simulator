@@ -149,7 +149,7 @@ impl HirePass {
     /// The lot's comparison with the lot in the cargo table.
     fn staged_plan(
         ctx: &mut SimContext,
-        evaluator: &HireEvaluator,
+        evaluator: &mut HireEvaluator,
         rows: PassRows<'_>,
         lot: FacilityLot,
         assigned: &BTreeSet<i32>,
@@ -160,7 +160,7 @@ impl HirePass {
             .probe()
             .stop("queue_facility_hires/lot_loop/stage", mark);
         let mark = ctx.world.probe().timer();
-        let candidate = evaluator.plan(ctx, rows, lot, assigned);
+        let candidate = evaluator.plan_screened(ctx, rows, lot, assigned);
         ctx.world
             .probe()
             .stop("queue_facility_hires/lot_loop/plan_direct", mark);
@@ -175,12 +175,12 @@ impl HirePass {
     /// One lot after another, each staged in the cargo table while it is compared.
     fn staged(&self, ctx: &mut SimContext, applied: &mut Applied) -> Result<(), SimError> {
         let rows = self.inputs.rows();
-        let evaluator = HireEvaluator::new(self.inputs.carriage.fork());
+        let mut evaluator = HireEvaluator::new(self.inputs.carriage.fork());
         ctx.world
             .probe()
             .count(Counter::HireLotsStaged, self.lots.len() as u64);
         for &lot in &self.lots {
-            let candidate = Self::staged_plan(ctx, &evaluator, rows, lot, &applied.assigned);
+            let candidate = Self::staged_plan(ctx, &mut evaluator, rows, lot, &applied.assigned);
             applied.apply(ctx, lot, candidate)?;
         }
         Ok(())

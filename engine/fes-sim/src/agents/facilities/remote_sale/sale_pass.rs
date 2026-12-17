@@ -40,6 +40,13 @@ pub(super) struct SalePass {
     lots: Vec<FacilityLot>,
     inputs: QuoteInputs,
     evaluators: Vec<SaleEvaluator>,
+    /// Lots in a row that go to the same worker; `CHUNK` outside tests.
+    chunk: usize,
+    /// The most lots surveyed between two rounds of decisions; `MAX_WINDOW` outside tests.
+    max_window: usize,
+    /// Lots with a chosen sale so far.
+    #[cfg(test)]
+    choices: usize,
     #[cfg(feature = "testing")]
     shadow: shadow::Sequential,
 }
@@ -50,22 +57,30 @@ impl SalePass {
             lots,
             inputs,
             evaluators: Vec::new(),
+            chunk: CHUNK,
+            max_window: MAX_WINDOW,
+            #[cfg(test)]
+            choices: 0,
             #[cfg(feature = "testing")]
             shadow: shadow::Sequential::default(),
         }
     }
 
     pub(super) fn run(mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        self.sell_all(ctx)
+    }
+
+    fn sell_all(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let lot_loop = ctx.world.probe().timer();
         let workers = ctx
             .services
             .fork_join
-            .workers_for(self.lots.len().div_ceil(CHUNK));
+            .workers_for(self.lots.len().div_ceil(self.chunk));
         ctx.world.probe().set(Counter::SaleWorkers, workers as u64);
         let (least, most) = if workers == 1 {
             (1, 1)
         } else {
-            (workers * CHUNK, MAX_WINDOW)
+            (workers * self.chunk, self.max_window)
         };
         self.refork(workers);
         let mut window = least;
@@ -86,7 +101,10 @@ impl SalePass {
             let mut used = free;
             let mut changed = false;
             for (offset, choice) in surveys.into_iter().enumerate() {
-                if self.apply(ctx, self.lots[next + offset], choice)? {
+                let lot = self.lots[next + offset];
+                #[cfg(feature = "testing")]
+                self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
+                if self.apply(ctx, lot, choice)? {
                     used = offset + 1;
                     changed = true;
                     break;
@@ -134,14 +152,23 @@ impl SalePass {
     }
 
     /// The lot at `next` compared staged in the cargo table, then applied; true when it had a
-    /// chosen sale.
+    /// chosen sale. The shadow compares inside the same staging, so testing builds stage the
+    /// lot as often as release builds: staging then unstaging is no exact restore here, since
+    /// unstaging takes the holder's oldest title.
     fn staged(&mut self, ctx: &mut SimContext, next: usize) -> Result<bool, SimError> {
         let lot = self.lots[next];
         ctx.world.probe().count(Counter::SaleLotsStaged, 1);
         let mark = ctx.world.probe().timer();
         let rows: PassRows<'_> = self.inputs.rows();
         let evaluator = &self.evaluators[0];
-        let choice = lot.with_staged(ctx, lot.fill, |ctx| evaluator.staged(ctx, rows, lot));
+        #[cfg(feature = "testing")]
+        let (shadow, inputs) = (&self.shadow, &self.inputs);
+        let choice = lot.with_staged(ctx, lot.fill, |ctx| {
+            let choice = evaluator.staged(ctx, rows, lot);
+            #[cfg(feature = "testing")]
+            shadow.compare(ctx, inputs, lot, choice.as_ref());
+            choice
+        });
         ctx.world.probe().stop("facility_remote_sale/staged", mark);
         self.apply(ctx, lot, choice)
     }
@@ -160,26 +187,28 @@ impl SalePass {
             probe.stop("facility_remote_sale/best_sale", mark);
             choice
         };
-        let choices = ctx
-            .services
-            .fork_join
-            .map(probe, lots, CHUNK, &mut self.evaluators, survey);
+        let choices =
+            ctx.services
+                .fork_join
+                .map(probe, lots, self.chunk, &mut self.evaluators, survey);
         probe.stop("facility_remote_sale/parallel_wall", mark);
         choices
     }
 
     /// Sells the lot by its chosen sale; true when the lot had one, so the world may have
-    /// changed and the evaluators were forked again.
+    /// changed and the evaluators were forked again. The caller has shadow-checked the choice.
     fn apply(
         &mut self,
         ctx: &mut SimContext,
         lot: FacilityLot,
         choice: Option<Choice>,
     ) -> Result<bool, SimError> {
-        #[cfg(feature = "testing")]
-        self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
         if choice.is_none() {
             return Ok(false);
+        }
+        #[cfg(test)]
+        {
+            self.choices += 1;
         }
         let probe = ctx.world.probe();
         probe.count(Counter::SaleChoices, 1);
@@ -212,19 +241,33 @@ mod shadow {
     }
 
     impl Sequential {
+        /// Checks a surveyed lot, which was never staged: stages it in the cargo table to
+        /// compare. Only for lots whose market holder carries none of the good, where staging
+        /// then unstaging restores the cargo table exactly.
         pub(super) fn check(
-            &mut self,
+            &self,
             ctx: &mut SimContext,
             inputs: &QuoteInputs,
             lot: FacilityLot,
             surveyed: Option<&Choice>,
         ) {
-            let (retail, scratch) = (&self.retail, &self.scratch);
-            let staged = lot.with_staged(ctx, lot.fill, |ctx| {
-                quotes::best_sale(ctx, lot, retail, Some(inputs), Some(scratch))
+            lot.with_staged(ctx, lot.fill, |ctx| {
+                self.compare(ctx, inputs, lot, surveyed)
             });
+        }
+
+        /// Checks a lot's choice against the sequential pass's, the lot already staged.
+        pub(super) fn compare(
+            &self,
+            ctx: &SimContext,
+            inputs: &QuoteInputs,
+            lot: FacilityLot,
+            chosen: Option<&Choice>,
+        ) {
+            let staged =
+                quotes::best_sale(ctx, lot, &self.retail, Some(inputs), Some(&self.scratch));
             assert_eq!(
-                surveyed,
+                chosen,
                 staged.as_ref(),
                 "best sale of facility {} lot {}",
                 lot.facility,
@@ -241,3 +284,7 @@ mod shadow {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sale_pass_tests.rs"]
+mod tests;

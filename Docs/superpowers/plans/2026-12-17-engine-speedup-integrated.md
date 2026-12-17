@@ -633,3 +633,32 @@ The items of section 13.1 were run with varying worker counts and all results ar
 ### 18.3 Next
 
 In progress in parallel: the hiring queue on several threads, contract pair evaluation (P3), and waste analysis with result-identical fixes for open quarter, production, requests and credit. Remote sale reuses the hiring queue's overlay.
+
+## 19. Measured result of the parallel hiring queue (P4), contract pairs planned ahead (P3) and fixes in open quarter, production and credit (2026-12-17)
+
+Four branches were merged and measured. (1) The quarter-opening hiring lots are surveyed on several threads and the decisions are applied on the calling thread in lot order, (2) the year-open signing's pair plans are computed ahead on several threads (signings, refusals and world writes stay in order), (3) one stock reading per cell in production, owner lookups batched in the sale currency refresh, a short-row flag and a first-guild index in credit, (4) a shelf owner index during a quarter opening and a sale currency refresh that rereads only changed cells. All are result-identical, and testing builds compare each against the old computation. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-stage8b-w1-run1.csv` and `-w4-run1.csv`. One run each in a cloud Linux container (4 cores).
+
+### 19.1 Checks [measured]
+
+Run with the same set-up as section 18.1, all results the same: seed 1 (4 and 1 workers), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are the same as the reference (73, 73 and 54 turns). 13 invariants, save load check, 21 fault injection tests, `fes-golden check` and `--steps` (0 different) pass.
+
+### 19.2 Time [measured, one run each]
+
+| Part | Section 18, 4 workers (s) | 1 worker (s) | 4 workers (s) |
+|---|---:|---:|---:|
+| Total (52 play weeks) | 52.89 | 57.96 | 47.47 (3.77x against run B) |
+| Hiring queue | 8.84 | 8.89 | 5.41 |
+| Open quarter | 7.96 | 5.19 | 5.57 |
+| └ succession release | 5.89 | 2.82 | 3.06 |
+| Contracts | 3.71 | 4.12 | 1.93 |
+| Merchants | 8.85 | 15.30 | 10.21 |
+| Pricing | 4.75 | 5.29 | 5.40 |
+| Remote sale | 4.01 | 4.57 | 4.37 |
+| Production | 4.31 | 3.95 | 3.92 |
+| Credit | 1.43 | 0.98 | 0.96 |
+
+- **Machine noise.** Merchants, pricing and remote sale, which this batch did not touch, came out 1 to 2.5 s slower. This is also why the 1-worker total (57.96 s) is above section 18 (54.85 s). It is read as machine load in a single run; the effect of the changes is judged only from the rows of the systems they touch.
+- **Hiring queue.** 1.3 million lots were surveyed in parallel and none was evaluated again (2,082 lots whose surveyed row was taken by an earlier lot were decided without a re-evaluation). The serial fallback was never used.
+- **Contracts.** Of 88,731 plans made ahead, 86,815 were used and 1,916 discarded (2.2%).
+- **Sale currency refresh.** The incremental refresh path was never taken in this run (0 rereads, 22.95 million lots visited by full refreshes). The drop in release time comes from the owner index shortening the closing walks (1,111 indexed calls, 89 full walks). Why the incremental path is not taken is checked in the next batch.
+- 29.6 s remain to the 17.9 s target.

@@ -3,6 +3,7 @@ use super::{book, company_period, has_company_tax, taxpayer_group};
 use crate::agents::intermediation::tax::{TaxAmount, TaxEntryKind, TaxVehicleBook};
 use crate::agents::ContractTable;
 use crate::clock::SimClock;
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::{NodeTable, WorldState};
 use fes_core::Fx;
@@ -99,6 +100,9 @@ pub fn accrue_vehicle_depreciation(world: &mut WorldState, _nodes: &NodeTable) {
         .iter()
         .map(|(&row, &vehicle)| (row, vehicle))
         .collect();
+    world
+        .probe()
+        .count(Counter::TaxVehicleBooks, books.len() as u64);
     for (row, mut vehicle) in books {
         let Some(life) = vehicle.life_weeks else {
             continue;

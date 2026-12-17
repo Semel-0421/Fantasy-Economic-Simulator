@@ -5,13 +5,14 @@ use super::{
     SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
 use crate::agents::intermediation::arrears::collect_arrears;
-use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
+use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
 use crate::agents::intermediation::tax_books;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::ContractTable;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
+use crate::probe::Counter;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimError;
@@ -34,18 +35,31 @@ pub(crate) fn settle_weekly_company_tax(
     if (ledger.periods().is_empty() && ledger.pending_fx_fees.is_empty())
         || ledger.settled_week.is_some_and(|settled| settled >= week)
     {
-        collect_arrears(world, nodes, conversion);
+        world.timed("company_tax/arrears", |world| {
+            collect_arrears(world, nodes, conversion)
+        });
         return Ok(());
     }
     tax_books::accrue_week(world, nodes);
-    tax_books::accrue_vehicle_depreciation(world, nodes);
-    recognize_tax_fx_fees(world, week);
+    world.timed("company_tax/vehicles", |world| {
+        tax_books::accrue_vehicle_depreciation(world, nodes)
+    });
+    world.timed("company_tax/fx_fees", |world| {
+        recognize_tax_fx_fees(world, week)
+    });
     let ledger = &world.get::<ContractTable>().company_tax;
+    let probe = world.probe();
+    probe.set(Counter::TaxLedgerAccruals, ledger.accruals().len() as u64);
     let quarter = week / WEEKS_PER_QUARTER;
-    let weekly = profit_by_period(ledger, week, week)?;
+    let weekly = probe.time("company_tax/weekly_profit", || {
+        profit_by_period(ledger, week, week)
+    })?;
+    probe.count(Counter::TaxPrepayments, weekly.len() as u64);
     let closing = if quarter_end {
         let first = quarter * WEEKS_PER_QUARTER;
-        let mut profits = profit_by_period(ledger, first, week)?;
+        let mut profits = probe.time("company_tax/closing_profit", || {
+            profit_by_period(ledger, first, week)
+        })?;
         for (key, period) in ledger.periods() {
             if key.start_turn <= week && period.end_turn.is_none_or(|end| end > first) {
                 profits.entry(*key).or_default();
@@ -58,8 +72,12 @@ pub(crate) fn settle_weekly_company_tax(
     } else {
         None
     };
-    collect_arrears(world, nodes, conversion);
-    prepay(world, nodes, conversion, week, weekly);
+    world.timed("company_tax/arrears", |world| {
+        collect_arrears(world, nodes, conversion)
+    });
+    world.timed("company_tax/prepay", |world| {
+        prepay(world, nodes, conversion, week, weekly)
+    });
     let ledger = &mut world.get_mut::<ContractTable>().company_tax;
     if closing.is_some() {
         assert!(
@@ -144,15 +162,11 @@ pub(crate) fn pay_company_tax(
     nodes: &NodeTable,
     conversion: &mut Conversion,
     obligation: &Debt,
+    rows: Option<&EmployerRows>,
 ) -> i64 {
     let start = world.journal.records().len();
-    let paid = pay_from_unit(
-        world,
-        nodes,
-        Some(conversion),
-        obligation,
-        TransferKind::CompanyTax,
-    );
+    let kind = TransferKind::CompanyTax;
+    let paid = pay_from_unit_with(world, nodes, Some(conversion), obligation, kind, rows);
     defer_tax_fx_fee(world, start);
     allotment::record_company_tax_payment(world, nodes, obligation, paid);
     paid
@@ -197,6 +211,8 @@ fn prepay(
     week: i32,
     totals: Totals,
 ) {
+    // Advances are paid in cash only, so the payroll rows of every taxpayer stay as built.
+    let rows = (!totals.is_empty()).then(|| EmployerRows::build(world));
     for (period, profit) in totals {
         let record = world.get::<ContractTable>().company_tax.periods()[&period];
         let due = assessment(profit, record.rate_permille);
@@ -208,7 +224,7 @@ fn prepay(
             period,
         };
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
-        let paid = pay_company_tax(world, nodes, conversion, &obligation);
+        let paid = pay_company_tax(world, nodes, conversion, &obligation, rows.as_ref());
         allotment::hold_advance(world, period, &obligation, paid);
         world
             .get_mut::<ContractTable>()
@@ -375,7 +391,7 @@ fn settle_treasury(
     let debt = if net > 0 {
         let mut debt = tax_debt(taxpayer, nation, currency, week, net);
         if !rank_tax {
-            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt);
+            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt, None);
         } else {
             allotment::record_company_tax_payment(world, nodes, &debt, 0);
         }

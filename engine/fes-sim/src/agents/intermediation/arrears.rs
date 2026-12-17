@@ -1,7 +1,5 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
-use super::hiring::{
-    pay_from_unit, pay_from_unit_with, payroll_employer, Conversion, EmployerRows,
-};
+use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -71,14 +69,20 @@ pub(crate) fn collect_arrears(
         })
         .collect();
     order.sort();
+    world
+        .probe()
+        .count(Counter::TaxArrearClaims, order.len() as u64);
     let mut discharged = 0;
+    // Claims are paid in cash only, so the payroll rows of every debtor group stay as built.
+    let rows = (!order.is_empty()).then(|| EmployerRows::build(world));
     for (_, _, _, _, index) in order {
         let debt = &mut debts[index];
         let link = index
             .checked_sub(ordinary)
             .and_then(|offset| links.get(offset));
         let first = world.journal.records().len();
-        let principal = pay_claim(world, nodes, conversion, debt, link.is_some());
+        let claim = (&*debt, link.is_some());
+        let principal = pay_claim(world, nodes, conversion, claim, rows.as_ref());
         if let Some(link) = link {
             let end = world.journal.records().len();
             world.journal.link_carriage(first..end, &[*link]);
@@ -101,12 +105,12 @@ fn pay_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    debt: &Debt,
-    linked_toll: bool,
+    (debt, linked_toll): (&Debt, bool),
+    rows: Option<&EmployerRows>,
 ) -> i64 {
     let kind = match debt.kind {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
-        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt),
+        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, rows),
         DebtKind::SeveranceTax => {
             return crate::agents::income_tax::pay_severance_tax_arrears(
                 world, nodes, conversion, debt,
@@ -120,7 +124,7 @@ fn pay_claim(
         DebtKind::Toll => TransferKind::Tax,
         _ => unreachable!("claim outside the weekly collector"),
     };
-    pay_from_unit(world, nodes, Some(conversion), debt, kind)
+    pay_from_unit_with(world, nodes, Some(conversion), debt, kind, rows)
 }
 
 pub(super) fn operating_cost_kind(kind: DebtKind) -> Option<TransferKind> {

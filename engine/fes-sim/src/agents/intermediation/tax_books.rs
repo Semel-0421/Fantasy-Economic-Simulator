@@ -5,6 +5,7 @@
 //! the current turn, so worlds without company taxpayers are unchanged.
 mod postings;
 mod stock;
+mod taxpayers;
 #[cfg(test)]
 mod tests;
 mod vehicles;
@@ -76,6 +77,24 @@ pub fn account_currency(world: &WorldState, nodes: &NodeTable, account: Account)
         .then(|| node_currency(nodes, node))
 }
 
+/// The actor's open period at `turn` and that period's jurisdiction currency.
+fn jurisdiction(world: &WorldState, actor: Account, turn: i32) -> Option<(TaxPeriodKey, i32)> {
+    let period = company_period(world, actor, turn)?;
+    let ledger = &world.get::<ContractTable>().company_tax;
+    Some((period, ledger.periods()[&period].currency))
+}
+
+/// The period an event of `actor` books to and the rate from `currency` into its jurisdiction.
+fn booking(
+    world: &WorldState,
+    actor: Account,
+    week: i32,
+    currency: i32,
+) -> Option<(TaxPeriodKey, i64)> {
+    let (period, target) = jurisdiction(world, actor, week)?;
+    Some((period, rate_raw(world, currency, target)?))
+}
+
 /// Book one taxable event of `actor`, an amount in `currency`, at this week's exchange rate.
 /// Accounts outside company tax and zero amounts book nothing.
 pub(crate) fn book(
@@ -90,11 +109,7 @@ pub(crate) fn book(
         return false;
     }
     let week = world.get::<SimClock>().turn;
-    let Some(period) = company_period(world, actor, week) else {
-        return false;
-    };
-    let target = world.get::<ContractTable>().company_tax.periods()[&period].currency;
-    let Some(to_jurisdiction_raw) = rate_raw(world, currency, target) else {
+    let Some((period, to_jurisdiction_raw)) = booking(world, actor, week, currency) else {
         return false;
     };
     world

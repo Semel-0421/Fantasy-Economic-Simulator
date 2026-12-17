@@ -19,7 +19,7 @@ use crate::agents::intermediation::tax::{
     pending_company_taxpayers, quarterly_taxpayer, SettledAccruals,
 };
 use crate::agents::intermediation::{
-    custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
+    check_opening_member_group, custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
 };
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -568,10 +568,14 @@ fn cash_after_senior(ctx: &SimContext, group: i32, denom: i32, closing: bool) ->
 }
 
 /// V50 is atomic: a blocked receipt, title or sweep restores the old estate and treasury.
-fn try_closing(
+/// `settle` decides; `None` declines. With `commits` the title transfer in `commit` cannot fail
+/// after a settlement, so the rollback point ends before it.
+fn try_closing<T>(
     ctx: &mut SimContext,
     company: i32,
-    act: impl FnOnce(&mut SimContext) -> Result<bool, SimError>,
+    commits: bool,
+    settle: impl FnOnce(&mut SimContext) -> Result<Option<T>, SimError>,
+    commit: impl FnOnce(&mut SimContext, T) -> Result<(), SimError>,
 ) -> Result<bool, SimError> {
     if group_is_relocating(&ctx.world, company)
         || !can_transfer_company_title(ctx, company)
@@ -579,12 +583,28 @@ fn try_closing(
     {
         return Ok(false);
     }
-    let checkpoint = OpeningCheckpoint::capture(ctx, Counter::CaptureClosing);
-    let result = act(ctx);
-    if !matches!(result, Ok(true)) {
-        checkpoint.restore(ctx, Counter::RestoreClosing)?;
+    let checkpoint = OpeningCheckpoint::open(ctx, Counter::CaptureClosing);
+    let settled = match settle(ctx) {
+        Ok(Some(settled)) => settled,
+        declined => {
+            checkpoint.undo(ctx, Counter::RestoreClosing)?;
+            return declined.map(|_| false);
+        }
+    };
+    if commits {
+        checkpoint.close(ctx);
+        ctx.world.probe().count(Counter::CaptureSkipped, 1);
+        let committed = commit(ctx, settled);
+        #[cfg(feature = "testing")]
+        assert!(committed.is_ok(), "a checked closing commit cannot fail");
+        return committed.map(|()| true);
     }
-    result
+    let committed = commit(ctx, settled);
+    match committed {
+        Ok(()) => checkpoint.close(ctx),
+        Err(_) => checkpoint.undo(ctx, Counter::RestoreClosing)?,
+    }
+    committed.map(|()| true)
 }
 
 fn operating_commitments(ctx: &SimContext, group: i32) -> bool {
@@ -616,7 +636,8 @@ pub(super) fn close_with_member(
     if custody::company_estate_blocked(ctx, row) {
         return Ok(false);
     }
-    try_closing(ctx, group, |ctx| {
+    let commits = check_opening_member_group(&ctx.world, row, receiver).is_ok();
+    let settle = |ctx: &mut SimContext| {
         let paid = settle_consideration(ctx, group, receiver, |ctx, currency| {
             closing_transfer_values(ctx, row, group, currency).map(|value| value.market)
         })?;
@@ -624,11 +645,11 @@ pub(super) fn close_with_member(
             .ok_or_else(|| SimError::Invalid("missing book value for closing company".into()))?
             .book;
         if !paid && !forced && (purchase || book.raw() < 0) {
-            return Ok(false);
+            return Ok(None);
         }
-        if !settle_final_estate(ctx, group, row, true) {
-            return Ok(false);
-        }
+        Ok(settle_final_estate(ctx, group, row, true).then_some((paid, book)))
+    };
+    try_closing(ctx, group, commits, settle, |ctx, (paid, book)| {
         transfer_company_title(ctx, group, row);
         super::tax_books::transfer_row_tax_bases(&mut ctx.world, row, group, receiver);
         finish_exit(ctx, row, receiver, true)?;
@@ -636,7 +657,7 @@ pub(super) fn close_with_member(
             super::settle_severance(ctx, row, group, receiver, book);
         }
         mark_closed(ctx, group);
-        Ok(true)
+        Ok(())
     })
 }
 
@@ -656,19 +677,17 @@ pub(super) fn retry_estate(ctx: &mut SimContext, group: i32) -> Result<(), SimEr
         .intermediation
         .company_estates[&group]
         .clone();
-    try_closing(ctx, group, |ctx| {
+    let settle = |ctx: &mut SimContext| {
         let home = ctx.world.get::<AgentTable>().home[estate.row as usize];
-        if !settle_consideration(ctx, group, estate.receiver, |ctx, currency| {
+        let paid = settle_consideration(ctx, group, estate.receiver, |ctx, currency| {
             company_stock_transfer_value(ctx, group, home, currency)
-        })? {
-            return Ok(false);
-        }
-        if !settle_final_estate(ctx, group, estate.row, false) {
-            return Ok(false);
-        }
+        })?;
+        Ok((paid && settle_final_estate(ctx, group, estate.row, false)).then_some(()))
+    };
+    try_closing(ctx, group, true, settle, |ctx, ()| {
         transfer_company_title(ctx, group, estate.row);
         mark_closed(ctx, group);
-        Ok(true)
+        Ok(())
     })?;
     Ok(())
 }

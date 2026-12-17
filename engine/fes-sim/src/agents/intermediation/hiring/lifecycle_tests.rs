@@ -48,7 +48,7 @@ pub(super) fn at(ctx: &mut SimContext, turn: i32) {
     ctx.world.journal.clear();
 }
 
-fn dated_load(ctx: &SimContext, employer: i32, row: i32) -> DatedHireLoad {
+pub(super) fn dated_load(ctx: &SimContext, employer: i32, row: i32) -> DatedHireLoad {
     let home = ctx.world.get::<AgentTable>().home[row as usize];
     let roads = ctx.services.get::<RouteTable>();
     let edge = roads.from.iter().position(|&from| from == home).unwrap();

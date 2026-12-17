@@ -142,6 +142,8 @@ counters! {
     PendingTitleFlightRows => "auctions.pending_title.flight_rows",
     CheckpointArchiveBytes => "open_quarter.checkpoint_archive_bytes",
     CheckpointArchiveSkipped => "open_quarter.checkpoint_archive_bytes_skipped",
+    CheckpointSections => "open_quarter.checkpoint_sections",
+    CaptureSkipped => "checkpoint.capture.skipped",
     SaleCurrencyRefresh => "refresh_sale_currencies.calls",
     SaleCurrencyLots => "refresh_sale_currencies.lots_visited",
     PricingShelfReads => "pricing.shelf_quote.calls",

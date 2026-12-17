@@ -239,34 +239,32 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
 
     // Earlier stages can consume a candidate's funds. Replay the opening
     // without failed candidates whose old annual windows were closed.
-    let checkpoint =
-        (!plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty())
-            .then(|| OpeningCheckpoint::capture(ctx, Counter::CaptureOpenQuarter));
-    let forced_releases = loop {
+    let guard = !plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty();
+    let site = Counter::CaptureOpenQuarter;
+    let forced_releases = OpeningCheckpoint::guarded(ctx, site, guard, |ctx, checkpoint| loop {
         ctx.world.probe().count(Counter::OpeningApplyRounds, 1);
         let apply = |ctx: &mut SimContext| apply_opening(ctx, &forced, &mandatory, &plan);
         let result = ctx.timed("open_quarter/apply_opening", apply);
         let (releases, declined) = match result {
             Ok(result) => result,
             Err(error) => {
-                if let Some(checkpoint) = &checkpoint {
+                if let Some(checkpoint) = checkpoint {
                     checkpoint.restore(ctx, Counter::RestoreOpeningError)?;
                 }
                 return Err(error);
             }
         };
         if declined.hires.is_empty() && declined.roles.is_empty() {
-            break releases;
+            break Ok(releases);
         }
         checkpoint
-            .as_ref()
             .expect("group-changing hires have an opening checkpoint")
             .restore(ctx, Counter::RestoreOpeningDeclined)?;
         plan.hires
             .retain(|hire| !declined.hires.contains(&hire.row));
         plan.roles
             .retain(|role| !declined.roles.contains(&role.row));
-    };
+    })?;
     let insolvent_pending = ctx.world.get::<ContractTable>().custody.pending_rows.len();
     if ctx.services.try_get::<OpeningRequests>().is_none() {
         ctx.services.add(OpeningRequests::default())?;
@@ -902,43 +900,45 @@ fn release(
     let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
         .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
     let final_row = succession::last_specialist_row(ctx, employer, row);
-    let pre_receiver = (!forced && receiver.is_none())
-        .then(|| OpeningCheckpoint::capture(ctx, Counter::CaptureCompanyExit));
-    let receiver = receiver.unwrap_or_else(|| {
-        ctx.world
-            .get_mut::<GroupTable>()
-            .add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false)
-    });
-    if final_row {
-        if target.is_none_or(|requested| requested == receiver)
-            && succession::close_with_member(ctx, employer, row, receiver, forced, purchase)?
-        {
-            return Ok(true);
-        }
-        if !forced {
-            if let Some(checkpoint) = pre_receiver {
-                checkpoint.restore(ctx, Counter::RestoreExitFinalRow)?;
+    let guard = !forced && receiver.is_none();
+    let site = Counter::CaptureCompanyExit;
+    OpeningCheckpoint::guarded(ctx, site, guard, |ctx, pre_receiver| {
+        let receiver = receiver.unwrap_or_else(|| {
+            ctx.world
+                .get_mut::<GroupTable>()
+                .add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false)
+        });
+        if final_row {
+            if target.is_none_or(|requested| requested == receiver)
+                && succession::close_with_member(ctx, employer, row, receiver, forced, purchase)?
+            {
+                return Ok(true);
             }
-            save_pending_exit(ctx, row, employer, target, purchase);
+            if !forced {
+                if let Some(checkpoint) = pre_receiver {
+                    checkpoint.restore(ctx, Counter::RestoreExitFinalRow)?;
+                }
+                save_pending_exit(ctx, row, employer, target, purchase);
+                return Ok(false);
+            }
+        }
+        let paid = succession::pay_exit_consideration(ctx, row, employer, receiver)?;
+        if !paid && !forced && (purchase || value.book.raw() < 0) {
+            if let Some(checkpoint) = pre_receiver {
+                checkpoint.restore(ctx, Counter::RestoreExitUnpaid)?;
+            }
             return Ok(false);
         }
-    }
-    let paid = succession::pay_exit_consideration(ctx, row, employer, receiver)?;
-    if !paid && !forced && (purchase || value.book.raw() < 0) {
-        if let Some(checkpoint) = pre_receiver {
-            checkpoint.restore(ctx, Counter::RestoreExitUnpaid)?;
+        tax_books::transfer_row_tax_bases(&mut ctx.world, row, employer, receiver);
+        succession::finish_exit(ctx, row, receiver, was_quarterly)?;
+        if !paid && value.book.raw() > 0 {
+            settle_severance(ctx, row, employer, receiver, value.book);
         }
-        return Ok(false);
-    }
-    tax_books::transfer_row_tax_bases(&mut ctx.world, row, employer, receiver);
-    succession::finish_exit(ctx, row, receiver, was_quarterly)?;
-    if !paid && value.book.raw() > 0 {
-        settle_severance(ctx, row, employer, receiver, value.book);
-    }
-    if final_row {
-        succession::retain_estate(ctx, employer, row, receiver);
-    }
-    Ok(true)
+        if final_row {
+            succession::retain_estate(ctx, employer, row, receiver);
+        }
+        Ok(true)
+    })
 }
 
 fn save_pending_exit(

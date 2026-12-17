@@ -1,5 +1,6 @@
-//! A rollback point for the quarter opening: the saved sections plus the unsaved state an
-//! opening attempt touches.
+//! A rollback point for the quarter opening. Component sections are copied when the guarded
+//! region first writes them; the journal and the unsaved state a region touches are copied at
+//! once. A restore reloads the world exactly as a whole-world capture would.
 use crate::agents::intermediation::tax_books;
 use crate::agents::orders::MerchantTripStats;
 use crate::agents::ContractTable;
@@ -8,23 +9,26 @@ use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::stats::StatsRollback;
 use crate::{SimContext, SimError};
-use fes_save::RawSection;
 
 pub(super) struct OpeningCheckpoint {
-    sections: Vec<RawSection>,
+    depth: usize,
     stats: StatsRollback,
     budget: Option<(i32, ExchangeBudget)>,
     trip_stats: MerchantTripStats,
     capitalized: tax_books::CapitalizedPostings,
     events: usize,
+    #[cfg(feature = "testing")]
+    whole: shadow::WholeCapture,
 }
 
 impl OpeningCheckpoint {
-    /// `site` counts the capture by call site.
-    pub(super) fn capture(ctx: &SimContext, site: Counter) -> Self {
+    /// `site` counts the capture by call site. Every opened point is closed.
+    pub(super) fn open(ctx: &mut SimContext, site: Counter) -> Self {
         let mark = ctx.world.probe().timer();
         let checkpoint = Self {
-            sections: ctx.world.sections(),
+            #[cfg(feature = "testing")]
+            whole: shadow::WholeCapture::of(ctx),
+            depth: ctx.world.open_rollback(),
             stats: StatsRollback::capture(&ctx.world),
             budget: ctx.world.exchange_budget.clone(),
             trip_stats: ctx.services.get::<MerchantTripStats>().clone(),
@@ -40,7 +44,6 @@ impl OpeningCheckpoint {
         probe.stop("open_quarter/checkpoint_capture", mark);
         probe.count(Counter::CheckpointCapture, 1);
         probe.count(site, 1);
-        probe.count(Counter::CheckpointBytes, checkpoint.bytes());
         probe.count(
             Counter::CheckpointArchiveBytes,
             checkpoint.stats.archive_bytes(),
@@ -52,26 +55,116 @@ impl OpeningCheckpoint {
         checkpoint
     }
 
-    fn bytes(&self) -> u64 {
-        let sections = self.sections.iter().map(|s| s.bytes.len()).sum::<usize>();
-        sections as u64 + self.stats.bytes()
-    }
-
-    /// `site` counts the restore by call site.
+    /// `site` counts the restore by call site. The point stays open for another attempt.
     pub(super) fn restore(&self, ctx: &mut SimContext, site: Counter) -> Result<(), SimError> {
         let mark = ctx.world.probe().timer();
         ctx.world.probe().count(Counter::CheckpointRestore, 1);
         ctx.world.probe().count(site, 1);
-        ctx.world.load_sections(&self.sections)?;
+        ctx.world.rewind(self.depth)?;
         self.stats.restore(&mut ctx.world)?;
-        ctx.world.exchange_budget = self.budget.clone();
-        ctx.world.get_mut::<ContractTable>().company_tax.capitalized = self.capitalized.clone();
-        MarketStore::refresh_sale_currencies(ctx);
-        *ctx.services.get_mut::<MerchantTripStats>() = self.trip_stats.clone();
-        ctx.events.truncate_pending(self.events);
+        #[cfg(feature = "testing")]
+        self.whole.assert_same_restore(ctx, &self.stats)?;
+        self.restore_unsaved(ctx);
         ctx.world
             .probe()
             .stop("open_quarter/checkpoint_restore", mark);
         Ok(())
+    }
+
+    fn restore_unsaved(&self, ctx: &mut SimContext) {
+        ctx.world.exchange_budget = self.budget.clone();
+        let capitalized = self.capitalized.clone();
+        ctx.world.get_mut::<ContractTable>().company_tax.capitalized = capitalized;
+        MarketStore::refresh_sale_currencies(ctx);
+        *ctx.services.get_mut::<MerchantTripStats>() = self.trip_stats.clone();
+        ctx.events.truncate_pending(self.events);
+    }
+
+    /// Ends the guarded region and counts what the point copied.
+    pub(super) fn close(self, ctx: &mut SimContext) {
+        #[cfg(feature = "testing")]
+        self.whole.assert_copies_cover(ctx, self.depth, &self.stats);
+        let cost = ctx.world.close_rollback(self.depth);
+        let probe = ctx.world.probe();
+        probe.count(Counter::CheckpointSections, cost.sections);
+        probe.count(Counter::CheckpointBytes, cost.bytes + self.stats.bytes());
+    }
+
+    /// Restores and ends the region.
+    pub(super) fn undo(self, ctx: &mut SimContext, site: Counter) -> Result<(), SimError> {
+        let restored = self.restore(ctx, site);
+        self.close(ctx);
+        restored
+    }
+
+    /// Runs `region` and closes its rollback point, which exists when `guard` is set.
+    pub(super) fn guarded<R>(
+        ctx: &mut SimContext,
+        site: Counter,
+        guard: bool,
+        region: impl FnOnce(&mut SimContext, Option<&Self>) -> R,
+    ) -> R {
+        let checkpoint = guard.then(|| Self::open(ctx, site));
+        let result = region(ctx, checkpoint.as_ref());
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.close(ctx);
+        }
+        result
+    }
+}
+
+/// The whole-world capture this rollback point replaces, kept to check it.
+#[cfg(feature = "testing")]
+mod shadow {
+    use crate::stats::StatsRollback;
+    use crate::{SimContext, SimError};
+    use fes_save::RawSection;
+
+    pub(super) struct WholeCapture(Vec<RawSection>);
+
+    impl WholeCapture {
+        pub(super) fn of(ctx: &SimContext) -> Self {
+            Self(ctx.world.sections())
+        }
+
+        fn saved(ctx: &SimContext) -> (Vec<RawSection>, RawSection) {
+            (
+                ctx.world.sections(),
+                StatsRollback::live_section(&ctx.world),
+            )
+        }
+
+        /// Call after the new restore: replays the whole-world restore and compares the saves.
+        pub(super) fn assert_same_restore(
+            &self,
+            ctx: &mut SimContext,
+            stats: &StatsRollback,
+        ) -> Result<(), SimError> {
+            let restored = Self::saved(ctx);
+            ctx.world.reload_whole(&self.0)?;
+            stats.restore_whole(&mut ctx.world)?;
+            assert!(
+                restored == Self::saved(ctx),
+                "the rollback point must restore what a whole-world capture restores"
+            );
+            Ok(())
+        }
+
+        /// Every section the point did not copy still has its captured bytes.
+        pub(super) fn assert_copies_cover(
+            &self,
+            ctx: &SimContext,
+            depth: usize,
+            stats: &StatsRollback,
+        ) {
+            for (now, then) in ctx.world.sections().iter().zip(&self.0) {
+                assert!(
+                    ctx.world.rollback_copied(depth, &now.key) || now == then,
+                    "{} changed without a rollback copy",
+                    now.key
+                );
+            }
+            stats.assert_restorable(&ctx.world);
+        }
     }
 }

@@ -1,12 +1,16 @@
-//! The statistics section as an in-memory rollback point. Archived journal periods change only
-//! at a quarter close, so a rollback inside one turn leaves them in place instead of copying them.
-use super::{read_section, write_section, Periods};
+//! The statistics section as an in-memory rollback point. A rollback region inside the quarter
+//! opening posts to the journal and leaves the other evidence alone, and archived journal periods
+//! change only at a quarter close, so the point copies the journal and keeps the rest in place.
+use super::{read_section, write_section, JournalParts, Periods};
 use crate::{SimError, WorldState};
 use fes_save::RawSection;
 
 pub(crate) struct StatsRollback {
-    section: RawSection,
+    journal: JournalParts,
     skipped: usize,
+    /// The section the earlier rollback point copied whole.
+    #[cfg(feature = "testing")]
+    live: RawSection,
     #[cfg(feature = "testing")]
     full: RawSection,
 }
@@ -22,27 +26,25 @@ fn borrowed(section: &RawSection) -> RawSection<&[u8]> {
 impl StatsRollback {
     pub(crate) fn capture(world: &WorldState) -> Self {
         let rollback = Self {
-            section: write_section(world, Periods::Live),
+            journal: JournalParts::capture(world),
             skipped: world.journal_archive.stored_len(),
+            #[cfg(feature = "testing")]
+            live: write_section(world, Periods::Live, None),
             #[cfg(feature = "testing")]
             full: super::save_section(world),
         };
         #[cfg(feature = "testing")]
         assert_eq!(
-            rollback.section.bytes.len() + rollback.skipped,
+            rollback.live.bytes.len() + rollback.skipped,
             rollback.full.bytes.len(),
             "the rollback section is the saved section without the archived periods"
         );
         rollback
     }
 
-    /// Bytes held by the rollback point, the comparison copy included.
+    /// Bytes the rollback point copied.
     pub(crate) fn bytes(&self) -> u64 {
-        #[cfg(feature = "testing")]
-        let shadow = self.full.bytes.len();
-        #[cfg(not(feature = "testing"))]
-        let shadow = 0;
-        (self.section.bytes.len() + shadow) as u64
+        self.journal.bytes() as u64
     }
 
     /// Bytes of archived periods the rollback point copied: only the comparison copy has them.
@@ -59,8 +61,37 @@ impl StatsRollback {
         self.skipped as u64
     }
 
+    /// The section at the rollback point: the copied journal beside the evidence left in place.
+    fn section(&self, world: &WorldState) -> RawSection {
+        let section = write_section(world, Periods::Live, Some(&self.journal));
+        #[cfg(feature = "testing")]
+        assert!(
+            section == self.live,
+            "a rollback region changed statistics outside the journal"
+        );
+        section
+    }
+
+    /// Checks that only the journal changed since the capture.
+    #[cfg(feature = "testing")]
+    pub(crate) fn assert_restorable(&self, world: &WorldState) {
+        self.section(world);
+    }
+
+    /// The section the earlier rollback point would copy now.
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_section(world: &WorldState) -> RawSection {
+        write_section(world, Periods::Live, None)
+    }
+
+    /// The earlier restore: reads the section copied whole at the capture.
+    #[cfg(feature = "testing")]
+    pub(crate) fn restore_whole(&self, world: &mut WorldState) -> Result<(), SimError> {
+        read_section(world, &borrowed(&self.live), Periods::Live)
+    }
+
     pub(crate) fn restore(&self, world: &mut WorldState) -> Result<(), SimError> {
-        read_section(world, &borrowed(&self.section), Periods::Live)?;
+        read_section(world, &borrowed(&self.section(world)), Periods::Live)?;
         #[cfg(feature = "testing")]
         self.check_against_full_restore(world)?;
         Ok(())
@@ -95,7 +126,6 @@ fn rollback_keeps_archived_periods_and_matches_the_saved_section() {
     assert!(rollback.skipped_bytes() > 0);
 
     world.journal.clear();
-    world.stats_history = Default::default();
     assert_ne!(super::save_section(world).bytes, saved.bytes);
 
     rollback.restore(world).unwrap();

@@ -4,6 +4,8 @@ use super::{
 };
 #[path = "estate_tests.rs"]
 mod estate_tests;
+#[path = "rollback_tests.rs"]
+mod rollback_tests;
 use crate::agents::contract_system::{of_merchant, ContractRoute, ContractSystem, NewContract};
 use crate::agents::groups::KIND_CLOSED_COMPANY;
 use crate::agents::intermediation::expected_profit::{

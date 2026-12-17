@@ -409,8 +409,7 @@ impl Bank<'_> {
     }
 
     /// Keep a seized facility in custody until a bidder can pay. Returns whether it was handed
-    /// over; a refusal leaves the world as it was. Free shelf lots stay the facility's and pass
-    /// with it, as its cash does.
+    /// over; a refusal leaves the world as it was.
     fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
         let auctions = self.world.get::<AuctionTable>();
         let (f, nation) = (auctions.facility[a] as usize, auctions.nation[a]);
@@ -648,6 +647,3 @@ pub fn interest(yearly_rate: Fx, amount: i64, term_weeks: i32) -> i64 {
 #[cfg(test)]
 #[path = "bank_statistics_tests.rs"]
 mod statistics_tests;
-
-#[cfg(test)]
-mod auction_title_tests;

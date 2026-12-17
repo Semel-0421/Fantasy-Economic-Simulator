@@ -244,8 +244,6 @@ P9 built the player's banking; P9b added NPC loans, money totals, records, stati
   `ShortLicences` (`agents.short_licences`) and `ShortSystem`, after the records, hold and run the player's short
   sales, whose margin locks part of the deposit (DEC-133). A seized facility belongs to
   `OwnerIds.Bank` until its auction closes; it keeps producing like an NPC facility. It cannot go bankrupt while held (DEC-109).
-  Its unsold shelf lots do not hold the close: they stay the facility's and pass to the buyer with its cash. A
-  reserved or pledged lot, a storage debt, a secured bill or a request flight holds it, as for a direct purchase.
 - `NpcLoanTable` (persistent, with a borrower lookup) holds NPC loans; `BankSystem` services them and lends
   to NPCs below zero each week (a managed scan, about 0.3 ms per full-scale turn). `NpcLending` holds the
   shared lending and seizure steps; `AuctionTable` (version 2) marks whether a sale repays the player's

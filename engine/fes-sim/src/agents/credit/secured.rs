@@ -564,6 +564,38 @@ fn cash_short_consignors(
     borrowers
 }
 
+/// The cash-short merchants and facilities by row: `cash_short_consignors` keys, read per lot.
+struct ShortRows {
+    merchants: Vec<bool>,
+    facilities: Vec<bool>,
+}
+
+impl ShortRows {
+    fn of(world: &WorldState, borrowers: &std::collections::BTreeMap<Account, i64>) -> Self {
+        let mut rows = Self {
+            merchants: vec![false; world.get::<AgentTable>().count()],
+            facilities: vec![false; world.get::<FacilityTable>().count()],
+        };
+        for &borrower in borrowers.keys() {
+            match borrower {
+                Account::Merchant(row) => rows.merchants[row as usize] = true,
+                Account::Facility(row) => rows.facilities[row as usize] = true,
+                _ => unreachable!("a cash-short consignor is a merchant or a facility"),
+            }
+        }
+        rows
+    }
+
+    fn contains(&self, account: Account) -> bool {
+        let (rows, row) = match account {
+            Account::Merchant(row) => (&self.merchants, row),
+            Account::Facility(row) => (&self.facilities, row),
+            _ => return false,
+        };
+        usize::try_from(row).is_ok_and(|row| rows.get(row) == Some(&true))
+    }
+}
+
 /// When enabled, a cash-short trader tenders only its own available domestic lots.
 pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     let config = &ctx.services.database.config;
@@ -576,8 +608,14 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         return;
     }
     let markets = world.get::<MarketStore>();
+    let short = ShortRows::of(world, &borrowers);
     let mark = world.probe().timer();
-    let entries: Vec<_> = markets.finance_candidates(|account| borrowers.contains_key(&account));
+    let entries: Vec<_> = markets.finance_candidates(|account| {
+        let listed = short.contains(account);
+        #[cfg(feature = "testing")]
+        assert_eq!(listed, borrowers.contains_key(&account));
+        listed
+    });
     world
         .probe()
         .stop("credit/finance_consignments/candidates", mark);

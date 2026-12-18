@@ -1,5 +1,5 @@
 //! C# `TraderMarginTests`: the traders' margin, idle coins and far flows paying their carriers.
-mod common;
+use crate::common;
 
 use common::{build, continent_count, continent_money, sample_config};
 use fes_core::{QualityGrade, WorldLevel};

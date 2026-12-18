@@ -1,7 +1,7 @@
 //! Scripted scenario events and objectives: each trigger (and its deadline fallback), each effect,
 //! the end of a scenario and a deterministic replay.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::data_dir;
 use fes_data::FileDataSource;

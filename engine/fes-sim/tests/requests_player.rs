@@ -1,6 +1,6 @@
 //! The player's board (economy-flow spec 6.6): taking a lot with a bond, delivering at the
 //! poster's node, losing the bond when late, the opt-in command and the stable request id.
-mod common;
+use crate::common;
 
 use common::{build_sample, continent_count, continent_money, quiet_merchants};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};

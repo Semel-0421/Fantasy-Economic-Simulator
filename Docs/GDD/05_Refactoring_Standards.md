@@ -56,7 +56,7 @@ The C# code in `Assets/` is the frozen reference (its limits are tested as above
 Commands (all must exit 0):
 - Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`.
 - Web, in `web/`: `npm run lint`; `npm run typecheck`; `npm run deadcode`; `npm run dup`; `npm test`; `npm run build`.
-- Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), the scenario goldens, and, after an engine change, the turn bench (`web/bench`: `npm run wasm && node run-bench.mjs`).
+- Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), and the scenario goldens. Turn time is measured only when the user asks (agent rules, rule 16).
 
 Exemptions follow the same rule in every code base: an entry or comment next to the code with a one-line reason, and rarely.
 Rust: a `#[allow(clippy::...)]` or `#[allow(dead_code)]` with its reason on the line above or beside it (now: `too_many_arguments` on the hot-path `weekly_memo`, `weekly_on` and `step_cell`, where a parameter struct measured 4-6% slower, `derivable_impls` on

@@ -73,4 +73,4 @@
 - [차량 적재량 1:3:10 확대](plans/2026-12-06-vehicle-capacity-spread.ko.md)
 - [거래 일지·국가통계청·이익집단 공시 구현 계획 (한국어 검토판)](plans/2026-12-08-statistics-office.ko.md)
 
-상인 작업 3의 기존 실험에서는 임금 공제 폐지 후 3년 차 가계 소비 충족률이 세 시드에서 90.8~91.7%로 기준 95%에 미달했다. 경제 3b 이후에는 시대·레시피 변화, 연구, 가계 및 산업 수요 분리, 병렬 공장과 상품 업그레이드가 남는다. 후속 시대 아트의 일부도 여기에 의존한다. 심사용 릴리스와 제출은 소유자 절차다. [상인 실험](../../.superpowers/sdd/2026-12-06-merchant-algorithm/probe-report.ko.md) · [경제 3a 이후](plans/2026-11-15-economy-step3a.ko.md) · [판매 시장 후속](plans/2026-11-19-forecast-output-market.ko.md) · [에셋 계획](plans/2026-11-11-ui-assets.ko.md) · [출시 절차](../release/judged-release.ko.md)
+상인 작업 3의 기존 실험에서는 임금 공제 폐지 후 3년 차 가계 소비 충족률이 세 시드에서 90.8~91.7%로 기준 95%에 미달했다. 경제 3b 이후에는 시대·레시피 변화, 연구, 가계 및 산업 수요 분리, 병렬 공장과 상품 업그레이드가 남는다. 후속 시대 아트의 일부도 여기에 의존한다. 심사용 릴리스와 제출은 소유자 절차다. [상인 실험](../../.superpowers/sdd/2026-12-06-merchant-algorithm/probe-report.ko.md) · [경제 3a 이후](plans/2026-11-15-economy-step3a.ko.md) · [판매 시장 후속](plans/2026-11-19-forecast-output-market.ko.md) · [에셋 계획](plans/2026-11-11-ui-assets.ko.md)

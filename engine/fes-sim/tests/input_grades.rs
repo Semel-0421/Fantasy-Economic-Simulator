@@ -1,5 +1,5 @@
 //! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
-mod common;
+use crate::common;
 #[path = "common/shared_world.rs"]
 mod shared_world;
 
@@ -314,6 +314,7 @@ fn input_haul_matches_reach_rules() {
 }
 
 #[test]
+#[ignore = "long gate: two worlds stepped twenty turns"]
 fn input_grades_replay_is_deterministic_for_twenty_turns() {
     let mut a = common::build_sample(&[]);
     let mut b = common::build_sample(&[]);
@@ -461,6 +462,7 @@ fn alternate_grade_store_is_still_used_after_repurposing() {
 }
 
 #[test]
+#[ignore = "long gate: Full-scale worlds, three seeds with prehistory"]
 fn fullscale_supply_covers_opening_balances() {
     use fes_core::testing::fullscale_data_dir;
     use fes_data::{database::GameDatabase, FileDataSource};

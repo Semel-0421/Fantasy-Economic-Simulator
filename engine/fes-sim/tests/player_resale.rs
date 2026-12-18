@@ -1,5 +1,5 @@
 //! A funded dealer still needs demand left over after competing supply and a positive margin.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build_sample};
 use fes_core::QualityGrade;

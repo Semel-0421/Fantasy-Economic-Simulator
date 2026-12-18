@@ -1,8 +1,5 @@
 {
   "error": "Nothing can be bought: no stock, room or cash.",
-  "consignments": [],
-  "trades": [],
-  "consignment_changes": [],
   "purse": {
     "node": 16,
     "local_continent": 0,
@@ -40,7 +37,7 @@
     ],
     [
       5,
-      91
+      53
     ],
     [
       16,
@@ -216,7 +213,7 @@
     ],
     [
       153,
-      95
+      44
     ],
     [
       156,
@@ -330,5 +327,8 @@
       209,
       0
     ]
-  ]
+  ],
+  "consignments": [],
+  "trades": [],
+  "consignment_changes": []
 }

@@ -696,6 +696,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
 
 #[cfg(test)]
 #[test]
+#[ignore = "long gate: steps 26 turns across two quarter closes"]
 fn closed_journal_survives_save_without_entering_the_next_quarter() {
     let mut sim = crate::stats::journal_tests::fixture();
     for _ in 0..12 {
@@ -812,6 +813,7 @@ fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
 
 #[cfg(test)]
 #[test]
+#[ignore = "long gate: steps 26 turns of a seeded world"]
 fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     let mut sim = crate::stats::journal_tests::seeded_fixture();
     while sim.turn() < 13 {

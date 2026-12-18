@@ -1,5 +1,5 @@
 //! Consigned household surplus retains title until a purchase, withdrawal or physical loss.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::WorldLevel;
@@ -148,6 +148,7 @@ fn consigned_household_units_have_sale_priority() {
 }
 
 #[test]
+#[ignore = "long gate: 120 turns with conservation each turn"]
 fn money_is_conserved_with_consignment() {
     let mut sim = build_sample(&[]);
     let (node, cell) = village_cell(&sim);

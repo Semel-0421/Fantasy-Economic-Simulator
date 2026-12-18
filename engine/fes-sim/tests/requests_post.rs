@@ -1,7 +1,7 @@
 //! The request board and facility requests (economy-flow spec 6.2, 6.3): posting with escrow, the
 //! reward rise and its cap, the upkeep floor, one request per poster and good, the deadline refund,
 //! withdrawal, and the money ledger counting the escrow.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::QualityGrade;
@@ -491,6 +491,7 @@ fn closing_facility_withdraws_and_refunds() {
 }
 
 #[test]
+#[ignore = "long gate: 52-turn conservation sweep of whole sample world"]
 fn money_is_conserved_with_open_requests() {
     let mut sim = build_sample(&[]);
     // Strip every store so facilities fall back on their markets and some run short.

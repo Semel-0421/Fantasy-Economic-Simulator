@@ -721,6 +721,7 @@ fn outside_in_kind_replacement_retains_title_after_agency_expiry() {
 }
 
 #[test]
+#[ignore = "long gate: fullscale world with foreign parties"]
 fn outside_fault_damages_use_consignor_currency_at_original_deadline() {
     let mut rig = Rig::new(1, false, false, true);
     let world = rig.sim.world();

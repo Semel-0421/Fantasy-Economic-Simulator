@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use common::{build_sample, clear_market_cell, market_seller};
 use fes_core::{Fx, QualityGrade};

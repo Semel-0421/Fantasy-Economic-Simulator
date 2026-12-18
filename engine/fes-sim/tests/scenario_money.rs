@@ -1,7 +1,7 @@
 //! Scenario effects never make or destroy money: what a script pays comes from someone who has
 //! it, and what it takes goes to someone. Also the protected opening's cap and the shipped files.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::{assert_conserved, data_dir};
 use fes_core::WorldLevel;

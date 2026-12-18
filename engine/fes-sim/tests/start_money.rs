@@ -1,5 +1,5 @@
 //! Opening issuance and real holders' balances, by currency.
-mod common;
+use crate::common;
 #[path = "common/opening_ledger.rs"]
 mod opening_ledger;
 use fes_core::{Fx, GoodId, QualityGrade};

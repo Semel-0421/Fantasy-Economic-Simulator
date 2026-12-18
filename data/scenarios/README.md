@@ -2,11 +2,10 @@
 
 One file per teaching scenario (spec section 5), written in
 [RON](https://github.com/ron-rs/ron) and read by `fes_sim::scenario::ScenarioDef::parse`
-(crate feature `scenario`, which the wasm build enables). Player-facing text lives here, not in code.
+(crate feature `scenario`). Player-facing text lives here, not in code.
 
-**Shipping.** `web/scripts/prepare.mjs` copies every `*.ron` here to `web/public/data/scenarios/`, so the
-web build serves them next to the game's CSV data; the app passes a file's text to
-`WasmSim.new_scenario(files, text)`.
+**Loading.** The client reads a file's text, parses it with `ScenarioDef::parse` and passes the result to
+`SimulationBuilder::scenario`.
 
 **Keys.** Places are map node keys (`map_nodes.csv`), goods are base good keys (`goods.csv`, the middle
 grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world.

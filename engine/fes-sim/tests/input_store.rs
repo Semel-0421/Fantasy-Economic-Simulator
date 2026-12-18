@@ -1,6 +1,6 @@
 //! The facility input store (economy-flow spec 6.7-6.9): used before the market, filled at world
 //! start, capped, and kept by the facility.
-mod common;
+use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample, set_market_offer};
 use fes_core::{Fx, IndustryTier};

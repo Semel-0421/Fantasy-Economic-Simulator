@@ -1,6 +1,6 @@
 //! Front-end plain data (commands, events, views) survives a JSON round trip.
 #![cfg(feature = "serde")]
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::travel::PlayerArrived;

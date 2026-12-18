@@ -273,13 +273,6 @@ impl PausedSimulation {
         Ok(())
     }
 
-    /// Starts history for measurements that observe the individual prehistory turns.
-    #[cfg(test)]
-    pub(crate) fn start_prehistory(mut self) -> Result<Simulation, SimError> {
-        self.initialize_history()?;
-        Ok(self.sim)
-    }
-
     /// Initializes statement and world history, then runs prehistory, warm-up and player placement.
     pub fn resume(self) -> Result<Simulation, SimError> {
         self.warm_up()?.arrive()

@@ -1,6 +1,6 @@
 //! Contract dialog values come from the contract and the actual payment, never a literal promise.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use fes_data::FileDataSource;
 use fes_sim::agents::banks::BankState;

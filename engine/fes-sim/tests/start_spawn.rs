@@ -1,5 +1,5 @@
 //! Living-start sizing reaches the actual turn-0 facilities; the default keeps its fixture.
-mod common;
+use crate::common;
 use fes_core::testing::{fixture_json, free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::{DataError, DataSource, FileDataSource};
@@ -101,6 +101,7 @@ fn sized_start_off_matches_today() {
 }
 
 #[test]
+#[ignore = "long gate: builds the full-scale sized start"]
 fn hand_tools_supply_meets_primary_need() {
     for dir in [free_data_dir(), fullscale_data_dir()] {
         let sim = sized(dir.clone(), &[]);

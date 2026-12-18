@@ -1,7 +1,7 @@
 //! Economy-flow spec 12.4: a facility's inputs and aids reach up the chain (its store, its own
 //! market, then each ancestor market that carries the good, nearest first), all or nothing; aids
 //! post requests like inputs; hand tools are a common good the toolsmith makes outside the core.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};

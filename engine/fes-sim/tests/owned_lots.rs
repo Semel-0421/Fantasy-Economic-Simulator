@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_sim::agents::AgentTable;

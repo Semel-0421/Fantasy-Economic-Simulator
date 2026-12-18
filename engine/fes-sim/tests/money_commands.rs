@@ -1,7 +1,7 @@
 //! The command cases of C# `MoneyTests`: player actions conserve money, selling is capped by the
 //! local wholesaler's available coins, the owner's deposit and withdrawal against the income tax, and exchange needs
 //! coins at the international bank.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build_sample};
 use fes_core::{GuidanceAxis, QualityGrade};

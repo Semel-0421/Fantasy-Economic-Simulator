@@ -1,6 +1,6 @@
 //! Economy-flow spec 13.1: when a household's own cell for a good is short, the rest of its wish is
 //! bought from its ancestor markets, nearest first, paid at that market's price to its seller; the signals are booked on the market that sold. The own cell goes first.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build_sample};
 use fes_core::{GoodId, WorldLevel};
@@ -195,6 +195,7 @@ fn reach_pays_the_owner_at_the_selling_market() {
 }
 
 #[test]
+#[ignore = "long gate: 80 turns, with a save/load copy for 20 of them"]
 fn money_is_conserved_with_household_reach() {
     let mut sim = build_sample(&[]);
     let villages = villages(&sim);

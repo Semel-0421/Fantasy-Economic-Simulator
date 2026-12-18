@@ -1,7 +1,7 @@
 //! Aggregate regions fill requests by flow (economy-flow spec 6.5): units leave the source
 //! market's real stock, the escrow pays the source, the rest of the reward stays with the flow,
 //! the goods arrive after the road travel time, all within the region's pooled capacity.
-mod common;
+use crate::common;
 
 use common::{continent_count, continent_money, sample_config};
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
@@ -517,24 +517,6 @@ fn save_in_flight_resumes_identically() {
     }
 }
 
-#[test]
-#[ignore = "full-scale timing benchmark"]
-fn fullscale_turn_timing() {
-    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
-    let mut sim = fes_sim::SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .build()
-        .expect("build");
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..53 {
-        let t = std::time::Instant::now();
-        sim.step().expect("step");
-        worst = worst.max(t.elapsed());
-    }
-    let flights = sim.world().get::<RequestBoard>().flights().len();
-    println!("full scale: worst turn {worst:?}, {flights} flights in the air");
-}
-
 fn mine(s: &Scene) -> Vec<fes_sim::agents::requests::Flight> {
     board(s)
         .flights()
@@ -596,6 +578,7 @@ impl fes_data::DataSource for Agg {
 }
 
 #[test]
+#[ignore = "long gate: full-scale world, 53 turns"]
 fn fullscale_aggregate_fills_requests() {
     let source = Agg(fes_data::FileDataSource::new(
         fes_core::testing::fullscale_data_dir(),

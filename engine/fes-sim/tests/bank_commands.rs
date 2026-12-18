@@ -1,6 +1,6 @@
 //! The command cases of C# `BankTests`: deposits, purchases from the deposit, exchange, loans,
 //! the auction guard and the bank state surviving save and load. Merchants are idle, as in C#.
-mod common;
+use crate::common;
 
 use common::sample_with_config;
 use fes_sim::agents::asset_prices::{facility_value, Refs};

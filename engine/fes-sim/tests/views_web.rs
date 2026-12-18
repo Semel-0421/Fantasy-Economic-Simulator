@@ -1,6 +1,6 @@
 //! The read-only views the web panels need beyond the player's position: the shares listed at the
 //! bank the player stands in (exchange panel) and the merchant caravans on the road (map).
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};

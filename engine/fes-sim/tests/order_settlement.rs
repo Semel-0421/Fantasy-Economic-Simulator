@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::order_system::{cancel_buy_order, place_buy_order, OrderSystem};

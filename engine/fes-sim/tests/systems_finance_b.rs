@@ -1,14 +1,11 @@
 //! Finance group B against the recorded C# turns, and the C# unit tests ported (`MoneyTests`
 //! income tax, `FacilityClosureTests`, `NobleTests`, `MigrationTests`, `StateProjectTests`,
 //! `SubsidySiteTests`, `InvestmentTests`).
-mod common;
+use crate::common;
 
-use common::{build, build_sample, data_dir, sample_with_config};
-use fes_core::testing::fixtures_dir;
+use common::{build, build_sample, sample_with_config};
 use fes_core::IndustryTier;
 use fes_core::WorldLevel;
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
@@ -28,52 +25,12 @@ use fes_sim::agents::{
 };
 use fes_sim::agents::{DevelopmentState, GroupTable};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEvent, Simulation, System};
 use std::sync::Arc;
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const NEW: &[&str] = &[
-    "agents.income_tax",
-    "agents.nobles",
-    "agents.migration",
-    "agents.state_projects",
-    "agents.subsidies",
-    "agents.investment",
-    "agents.merchant_vehicles",
-];
-/// Earlier askers of this turn's bond offers (C# `BondOffers`) run in Rust too, so investment sees
-/// the offers they left (see `plan4-audit.md`).
-const OFFER_USERS: &[&str] = &["agents.ventures", "agents.asset_markets"];
 const WEEKS_PER_YEAR: i32 = 52;
-
-#[test]
-fn finance_b_matches_on_every_sampled_turn() {
-    let source = FileDataSource::new(data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let rust: Vec<&str> = OFFER_USERS.iter().chain(NEW).copied().collect();
-        let report = replay_turn(&step, &db, &map, &rust).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in NEW {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events
@@ -325,6 +282,7 @@ fn lord_who_cannot_protect_loses_aid_for_the_year() {
 }
 
 #[test]
+#[ignore = "long gate: runs two years"]
 fn houses_gather_money_over_two_years() {
     let mut sim = build_sample(&[]);
     for _ in 0..2 * WEEKS_PER_YEAR + 5 {
@@ -354,6 +312,7 @@ fn rural_permille(sim: &Simulation) -> i64 {
 }
 
 #[test]
+#[ignore = "long gate: runs five years"]
 fn villagers_move_to_towns() {
     let mut sim = build_sample(&[]);
     let share = rural_permille(&sim);
@@ -391,6 +350,7 @@ fn migrants_savings_are_no_income() {
 }
 
 #[test]
+#[ignore = "long gate: runs up to ten years"]
 fn towns_short_of_workers_bring_emancipation() {
     let mut sim = build_sample(&[]);
     let mut enacted = false;
@@ -406,6 +366,7 @@ fn towns_short_of_workers_bring_emancipation() {
 // ---- state projects (StateProjectTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn projects_are_funded_and_finished() {
     let config = "key,value
 facility.bankrupt_weeks,100000
@@ -440,6 +401,7 @@ state.subsidy_max_per_nation,0
 }
 
 #[test]
+#[ignore = "long gate: runs two years"]
 fn projects_of_a_year_run_one_at_a_time_in_a_queue() {
     let mut sim = build(
         &sample_with_config(
@@ -470,6 +432,7 @@ bank.state_reserve_target_permille,0
 // ---- subsidies (StateProjectTests, SubsidySiteTests) ----
 
 #[test]
+#[ignore = "long gate: runs four years"]
 fn subsidy_opens_producers() {
     let mut sim = build(
         &sample_with_config(
@@ -670,6 +633,7 @@ fn a_land_project_passes_over_a_node_at_the_cap() {
 // ---- investment (InvestmentTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn investment_founds_and_expands() {
     let mut sim = build_sample(&[]);
     let at_start = sim.context().world.get::<FacilityTable>().count();

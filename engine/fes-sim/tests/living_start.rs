@@ -2,7 +2,7 @@
 //! full-scale world: what the player meets at arrival, after the prehistory. It prints its numbers.
 //!
 //! The full gate checks year one. The long gate checks all 30 years for each seed.
-//! Run with: `cargo test --release -p fes-sim --test living_start -- --nocapture`
+//! Run with: `cargo test --release -p fes-sim --test integration living_start:: -- --nocapture`
 //!
 //! Living: price gaps wider than the merchant's trade band in at least 30% of (road-linked city
 //! pair, raw good) entries: seeds 1/2/3 show 45.0/43.6/36.4% after the bulk-trade change (41.4/40.7/37.1% before it).
@@ -12,7 +12,7 @@
 //! the first year (asserted) and no later year above 20% (OPEN: printed, not asserted; the measured
 //! numbers and cause are in `economy_health.rs`). Sized: hand tools made per week at least 80% of
 //! the primary facilities' tool need on every continent. Chronicle: every applied event is listed.
-mod common;
+use crate::common;
 #[path = "common/shared_world.rs"]
 mod shared_world;
 
@@ -184,6 +184,7 @@ fn check_sized(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
 }
 
 #[test]
+#[ignore = "long gate: Three seeds, one year each after arrival"]
 fn living_start_free_mode() {
     check_free_start(1..=3, 1)
 }
@@ -251,6 +252,7 @@ fn check_free_start(seeds: std::ops::RangeInclusive<u64>, years: usize) {
 }
 
 #[test]
+#[ignore = "long gate: Full-scale arrival world"]
 fn living_start_full_scale() {
     let started = std::time::Instant::now();
     let sim = &shared_world::fullscale_arrival();
@@ -271,6 +273,7 @@ fn living_start_full_scale() {
 /// can buy at the start village (at least two units of some good; the old flat start left some
 /// villages with none, and the web smoke test pinned its seed because of it).
 #[test]
+#[ignore = "long gate: Builds 40 seeded arrival worlds"]
 fn every_random_start_has_saleable_stock() {
     let mut poor = Vec::new();
     for seed in 1..=40u64 {
@@ -348,6 +351,7 @@ fn check_vehicle_makers(sim: &Simulation, label: &str) {
 }
 
 #[test]
+#[ignore = "long gate: Includes full-scale arrival world"]
 fn vehicle_makers_are_placed() {
     for seed in 1..=3u64 {
         check_vehicle_makers(

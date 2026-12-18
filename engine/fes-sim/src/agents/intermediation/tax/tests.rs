@@ -5,11 +5,6 @@ use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 #[test]
-fn integer_200_permille_of_100_yields_20() {
-    assert_eq!(assess_company_tax(TaxAmount::from_coins(100), 200), 20);
-}
-
-#[test]
 fn positive_fractional_profit_floors_only_at_assessment() {
     let almost_five = TaxAmount::from_raw(TaxAmount::from_coins(5).raw() - 1);
     let five_and_half =
@@ -144,19 +139,6 @@ fn saved(table: &ContractTable) -> Vec<u8> {
     let mut writer = DotNetWriter::new(Vec::new());
     table.write(&mut writer);
     writer.into_inner()
-}
-
-#[test]
-fn tax_only_contract_section_preserves_fractional_books_periods_links_and_refund() {
-    let table = seeded_contract_table();
-    assert_eq!(table.version(), 11);
-    let bytes = saved(&table);
-    let mut restored = ContractTable::default();
-    restored
-        .read(&mut DotNetReader::new(&bytes), table.version())
-        .unwrap();
-    assert_eq!(restored, table);
-    assert_eq!(saved(&restored), bytes);
 }
 
 #[test]

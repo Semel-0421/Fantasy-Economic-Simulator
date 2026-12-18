@@ -344,6 +344,7 @@ counters! {
     OpeningCandidatesResurvey => "opening_candidates.resurveyed",
     DispatchUtilisationRead => "contracts.dispatch_utilisation.read",
     DispatchUtilisationReused => "contracts.dispatch_utilisation.reused",
+    MerchantSearchSlotsKept => "merchants_execute.search_slots_kept",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

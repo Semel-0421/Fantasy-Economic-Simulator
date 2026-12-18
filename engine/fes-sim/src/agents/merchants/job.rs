@@ -245,11 +245,15 @@ pub struct Scratch {
     pub bid_top_price: i64,
     pub cell_bits: Vec<u64>,
     pub cells_before: Vec<i32>,
+    /// Words of `cell_bits` per market, set by `index_cells`; 0 until then.
+    pub cell_words: usize,
     pub household_need: Vec<i64>,
     pub resale_room: std::collections::BTreeMap<usize, i32>,
     pub(crate) wholesale_bids: super::cell_bids::CellBids,
     /// What nodes pay for the good a trip search is weighing (see `job_beyond`).
     pub(crate) node_values: super::job_beyond::NodeValues,
+    /// The route slots a trip search may take from its node (reused buffer).
+    pub(crate) search_slots: Vec<usize>,
     pub hedge_room: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,
@@ -294,13 +298,24 @@ impl DetailedJob<'_> {
             self.x.node_values.reset_stops(self.p.price.len());
         });
         let mark = probe.timer();
+        // Both sets ascend, as the rows do: walk them beside the rows instead of searching them.
+        let mut facility = facility_rows.iter().copied().peekable();
+        let mut aggregate = aggregate_rows.iter().copied().peekable();
         for a in 0..self.s.node.len() {
-            if facility_rows.contains(&a) {
+            let is_facility = facility.next_if_eq(&a).is_some();
+            let is_aggregate = aggregate.next_if_eq(&a).is_some();
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                (is_facility, is_aggregate),
+                (facility_rows.contains(&a), aggregate_rows.contains(&a)),
+                "row sets at row {a}"
+            );
+            if is_facility {
                 continue;
             }
             if self.x.insolvent.binary_search(&(a as i32)).is_ok() {
                 self.finish_insolvent_trip(a);
-            } else if !aggregate_rows.contains(&a) && self.is_stepped(a) {
+            } else if !is_aggregate && self.is_stepped(a) {
                 self.step(a);
             }
         }
@@ -820,7 +835,13 @@ impl DetailedJob<'_> {
     /// A market's cells run in the order of their goods, so a cell's place is how many of its
     /// goods come before.
     pub(super) fn find_cell(&self, market: i32, good: i32) -> i32 {
-        let words = self.x.cell_bits.len() / self.p.cell_start.len();
+        // The division is kept for scratches indexed by hand (tests), which leave `cell_words` 0.
+        let words = match self.x.cell_words {
+            0 => self.x.cell_bits.len() / self.p.cell_start.len(),
+            words => words,
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(words, self.x.cell_bits.len() / self.p.cell_start.len());
         let word = u(market) * words + u(good >> 6);
         let bits = self.x.cell_bits[word];
         let bit = 1u64 << (good & 63);
@@ -835,6 +856,7 @@ impl DetailedJob<'_> {
     fn index_cells(&mut self) {
         let markets = self.p.cell_start.len();
         let words = self.x.cell_bits.len() / markets;
+        self.x.cell_words = words;
         self.x.cell_bits.fill(0);
         for market in 0..markets {
             let start = u(self.p.cell_start[market]);

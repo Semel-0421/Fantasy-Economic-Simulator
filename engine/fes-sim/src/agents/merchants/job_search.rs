@@ -106,10 +106,24 @@ impl DetailedJob<'_> {
         // not called again before `bid_for_what_is_missing`).
         let mut memo = std::mem::take(&mut self.x.node_values);
         memo.begin_search(self.p.route_index.len());
+        // The routes the group may take from here, asked once instead of once per cell: the
+        // answer reads only the group, its reach and the map.
+        let mut slots = std::mem::take(&mut self.x.search_slots);
+        slots.clear();
+        let first = u(self.p.out_start[u(node)]);
+        for k in first..first + u(self.p.out_count[u(node)]) {
+            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+                slots.push(k);
+            }
+        }
+        self.p
+            .probe
+            .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
         for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
-            self.weigh_cell(a, cell, &mut search, &mut memo);
+            self.weigh_cell(a, cell, &mut search, &mut memo, &slots);
         }
+        self.x.search_slots = slots;
         memo.flush(self.p.probe);
         self.x.node_values = memo;
         sampled.stop(WEIGH, mark);
@@ -236,7 +250,15 @@ impl DetailedJob<'_> {
         i64::from(self.s.lots.available_to(u(cell), Self::merchant(a)))
     }
 
-    fn weigh_cell(&self, a: usize, cell: i32, search: &mut TripSearch, memo: &mut NodeValues) {
+    /// `slots` are the route slots out of the search node that the group may take, in order.
+    fn weigh_cell(
+        &self,
+        a: usize,
+        cell: i32,
+        search: &mut TripSearch,
+        memo: &mut NodeValues,
+        slots: &[usize],
+    ) {
         let stock = self.available_to(a, cell);
         if stock <= 0 {
             return;
@@ -256,8 +278,7 @@ impl DetailedJob<'_> {
             cap,
         };
         memo.begin(self.p.continent.len());
-        let first = u(self.p.out_start[u(search.node)]);
-        for k in first..first + u(self.p.out_count[u(search.node)]) {
+        for &k in slots {
             self.weigh_route(a, k, &offer, search, memo);
         }
     }
@@ -275,7 +296,7 @@ impl DetailedJob<'_> {
         fit
     }
 
-    /// The route in slot `k` of the search node's out-list.
+    /// The route in slot `k` of the search node's out-list, which the group may take.
     fn weigh_route(
         &self,
         a: usize,
@@ -286,9 +307,11 @@ impl DetailedJob<'_> {
     ) {
         let r = self.p.route_index[k];
         let to = self.p.route_to[u(r)];
-        if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
-            return;
-        }
+        #[cfg(feature = "testing")]
+        assert!(
+            self.may_go(a, search.node, to, &search.reach),
+            "slot {k} kept for group {a} that may not go to {to}"
+        );
         let to_cell = self.find_cell(to, offer.good);
         if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
             return;

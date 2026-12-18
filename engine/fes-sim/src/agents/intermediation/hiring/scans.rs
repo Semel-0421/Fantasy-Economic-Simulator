@@ -1,7 +1,7 @@
 //! Read-only scans of the large tables at a quarter opening, cut into row ranges for several
 //! threads. Every scan returns what the serial scan finds, in the same row order, so the caller
 //! applies it exactly as before; testing builds run the serial scan too and compare.
-use crate::agents::cargo::{holder_owns, CargoLot, CargoTable};
+use crate::agents::cargo::{holder_owns, merchant_holder, warehouse_holder, CargoLot, CargoTable};
 use crate::agents::intermediation::Debt;
 use crate::agents::{AgentTable, ContractTable};
 use crate::probe::Counter;
@@ -41,17 +41,49 @@ fn ranges<R: Send>(
 /// The cargo lots `account` owns as `transfer_values` reads them: titled to it at any holder, or
 /// untitled at its own holder. Same lots and order as filtering `CargoTable::basis_lots`.
 pub(super) fn owned_cargo(ctx: &SimContext, account: Account) -> Vec<(i32, CargoLot)> {
-    cargo_lots(ctx, CARGO_STEP, |holder, lot| {
+    let keep = |holder, lot: &CargoLot| {
         lot.title.map_or_else(
             || holder_owns(holder, account),
             |(title, _)| title == account,
         )
-    })
+    };
+    // `holder_owns` accepts one holder for these accounts; a player owns several.
+    let own = match account {
+        Account::Merchant(id) => merchant_holder(id),
+        Account::Facility(id) => warehouse_holder(id),
+        _ => return cargo_lots(ctx, CARGO_STEP, keep),
+    };
+    lot_lists(ctx, Some(own), keep)
 }
 
 /// The cargo lots whose legal title is `owner`, in `basis_lots` order.
 pub(super) fn titled_cargo(ctx: &SimContext, owner: Account) -> Vec<(i32, CargoLot)> {
-    cargo_lots(ctx, CARGO_STEP, |_, lot| lot.title() == Some(owner))
+    lot_lists(ctx, None, |_, lot| lot.title() == Some(owner))
+}
+
+/// `cargo_lots` read from the lot lists (`CargoTable::lots_where`) instead of one lot lookup
+/// per cargo row: the same lots in the same order.
+fn lot_lists(
+    ctx: &SimContext,
+    own_holder: Option<i32>,
+    keep: impl Fn(i32, &CargoLot) -> bool,
+) -> Vec<(i32, CargoLot)> {
+    let cargo = ctx.world.get::<CargoTable>();
+    let probe = ctx.world.probe();
+    probe.count(Counter::OpeningScanLotLists, 1);
+    let lots = probe.time("opening_scans/cargo_lists", || {
+        cargo.lots_where(own_holder, &keep)
+    });
+    #[cfg(feature = "testing")]
+    assert!(
+        cargo
+            .basis_lots()
+            .filter(|(holder, _, lot)| keep(*holder, lot))
+            .map(|(_, good, lot)| (good, lot))
+            .eq(lots.iter().copied()),
+        "the lot-list scan must find the row scan's lots"
+    );
+    lots
 }
 
 fn cargo_lots(

@@ -157,6 +157,42 @@ impl CargoTable {
         }
     }
 
+    /// The `(good, lot)` pairs `keep` accepts, in `basis_lots` order, read from the lot lists and
+    /// the rows of `own_holder` without looking up every row's lots. `keep` must reject a lot
+    /// without title at any holder but `own_holder` (whose implicit stock it may accept).
+    pub(crate) fn lots_where(
+        &self,
+        own_holder: Option<i32>,
+        keep: impl Fn(i32, &super::CargoLot) -> bool,
+    ) -> Vec<(i32, super::CargoLot)> {
+        // (row, position in the row's lots, good, lot); a list without a row is not stock.
+        let mut found = Vec::new();
+        for (&(holder, good), lots) in &self.basis.0 {
+            for (position, lot) in lots.iter().enumerate() {
+                if keep(holder, lot) {
+                    if let Some(row) = self.index.row(holder, good) {
+                        found.push((row, position, good, *lot));
+                    }
+                }
+            }
+        }
+        for &row in own_holder.map_or(&[][..], |holder| self.index.rows_of(holder)) {
+            let row = row as usize;
+            let (holder, good, units) = (self.holder[row], self.good[row], self.quantity[row]);
+            if units > 0 && !self.basis.0.contains_key(&(holder, good)) {
+                let lot = super::CargoLot::new(units, None);
+                if keep(holder, &lot) {
+                    found.push((row, 0, good, lot));
+                }
+            }
+        }
+        found.sort_unstable_by_key(|&(row, position, ..)| (row, position));
+        found
+            .into_iter()
+            .map(|(_, _, good, lot)| (good, lot))
+            .collect()
+    }
+
     /// Whether a lot of a legal owner `owns` accepts has a recorded basis.
     pub(crate) fn holds_basis(&self, owns: impl Fn(Account) -> bool) -> bool {
         self.basis.0.iter().any(|(&(holder, _), lots)| {

@@ -17,7 +17,10 @@ type Counters = BTreeMap<&'static str, u64>;
 fn probed<R>(ctx: &mut SimContext, run: impl FnOnce(&mut SimContext) -> R) -> (R, Counters) {
     ctx.world.probe().open();
     let result = run(ctx);
+    #[cfg(feature = "probe")]
     let counters = ctx.world.probe().counters().into_iter().collect();
+    #[cfg(not(feature = "probe"))]
+    let counters = Counters::new();
     ctx.world.probe().close();
     (result, counters)
 }

@@ -231,7 +231,9 @@ impl LotBook {
     /// the held units and the lots are each looked up once instead of once per lot and query.
     pub fn available_to(&self, cell: usize, buyer: crate::stats::Account) -> i32 {
         let custody = self.custody.get(&cell);
-        let fast = self.foreign_sales.is_empty() && custody.is_none();
+        let all_local = self.all_local(cell);
+        // Every lot of the cell free and local: its total minus its holds (see `units`).
+        let fast = all_local && custody.is_none();
         let lots = self
             .cells
             .get(&cell)
@@ -246,20 +248,8 @@ impl LotBook {
             );
             return 0;
         }
-        let held: Vec<(u64, i32)> = if self.reservations.is_empty() && self.pledges.is_empty() {
-            Vec::new()
-        } else {
-            self.cell_reservations(cell)
-                .chain(self.cell_pledges(cell))
-                .map(|lot| (lot.sequence, lot.units))
-                .collect()
-        };
-        let held_of = |sequence: u64| -> i32 {
-            held.iter()
-                .filter(|&&(at, _)| at == sequence)
-                .map(|&(_, units)| units)
-                .sum()
-        };
+        let held = self.cell_holds(cell);
+        let held_of = |sequence: u64| super::queries::held_of(&held, sequence);
         let (mut units, mut owned) = (0i32, 0i32);
         if fast {
             units = self.physical_units(cell) - held.iter().map(|&(_, units)| units).sum::<i32>();
@@ -270,7 +260,7 @@ impl LotBook {
                 if !free {
                     continue;
                 }
-                let local = !fast && !self.foreign_sales.contains(&(cell, lot.owner));
+                let local = !fast && (all_local || self.local_sale(cell, lot.owner));
                 let mine = lot.owner == buyer;
                 if !local && !mine {
                     continue;

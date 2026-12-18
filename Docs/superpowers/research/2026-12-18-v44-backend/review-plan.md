@@ -182,3 +182,23 @@ Codex agrees with the direction and the toll hold. Three additions. User decisio
 - Events dispatch after each phase. A save after immediate commands can hold undispatched events (`GoodsTraded`, `ConsignmentChanged`, ...). The pending event queue goes into the saved section and dispatches once, in original order, after load. Do not switch to immediate dispatch (subscriber results could change).
 - Receipts are kept for the slot's life (D4). At turn end only the cancellable flag clears.
 - Regression tests: (a) immediate buy→save→load→close the turn equals the uninterrupted run in event list and state hash (nothing lost or doubled); (b) loading the same save twice and closing each gives the same result; (c) after several turns a save/load keeps past receipts and cancel on them is rejected.
+
+## 11. Commission carry, event delivery correction, consultation closed (12-18)
+
+Codex (re-review of 59f09fd) agrees. Its last request (A then B from the same seller, cancel A) is settled below. User decisions stand.
+
+**Facts checked:** player purchases pay a sale commission per seller (`economy/settlement/charges.rs` `cash_market_sale` → operator commission and storage). The commission keeps one rounding remainder per (market, seller) (`commission_carry`, permille fraction) shared by every sale. Load accepts only 1..999 (`read_commissions`).
+
+**Rule:** B's settlement never changes; A's cancel absorbs the rounding.
+- A receipt keeps per key `milli = gross × permille` and the coins charged.
+- On cancelling A: `c = carry_now − milli_A + 1000 × coins_A`, which lies in −999..1998 (coins are floored, so `1000 × coins − milli ≥ carry_before − 999` and `≤ carry_before ≤ 999`).
+- c < 0: the operator returns `coins_A + 1`, carry `c + 1000` (a later receipt paid one extra coin because of A's fraction; that coin comes from the later receipt's held commission, same turn).
+- c ≥ 1000: return `coins_A − 1` (then coins_A ≥ 1), carry `c − 1000` (A crossed the coin boundary).
+- Otherwise return `coins_A`, carry c; carry 0 deletes the key.
+- Invariant: `1000 × operator coins kept for the key + carry = carry before A + Σ milli of surviving receipts`. Cancelling both A and B restores the pre-A state exactly.
+- Storage has no rounding; the owed storage is restored as is.
+- Regression tests are in Task 6 of the build plan (three cases, both cancel orders, save/load, 1,000 random cases).
+
+**Correction to 10-3 (events):** no production code subscribes an event handler (`subscribe` is called only in tests). Instead of saving an undispatched queue, `apply_now` returns the events its command published and drains them from the turn log; after a save and load, `step` reports only the rest, so nothing is lost or doubled. A test fails if a handler is ever subscribed to these events.
+
+**Consultation closed:** no open issues. The build plan is `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (Korean `.ko.md`), covering builds 4, 3, 1, 2, 5, 6, 7; builds 8–9 follow as Plan B, 10–11 as Plan C.

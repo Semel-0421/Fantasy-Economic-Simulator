@@ -293,24 +293,14 @@ impl DetailedJob<'_> {
         if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
             return;
         }
-        // `sale_unit_price` with the dealer's bid read once for both uses.
-        let dealer_bid = self.offer_at(to_cell);
-        let mut direct = if self.household_units(a, to, to_cell, 1) > 0 {
-            i64::from(self.p.price[u(to_cell)])
-        } else {
-            dealer_bid
-        };
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            direct,
-            self.sale_unit_price(a, to, to_cell),
-            "sale price at {to}"
-        );
+        let stop = self.stop_value(memo, a, to, to_cell);
+        let mut direct = stop.sale;
         if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
             let base = i64::from(self.p.good_base_price[u(offer.good)]);
             direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
         }
-        let there = self.earn(a, to, direct.max(dealer_bid));
+        let there = self.earn(a, to, direct.max(stop.bid));
+        let there = if stop.pays { there } else { 0 };
         let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
             return;
         };
@@ -367,11 +357,7 @@ impl DetailedJob<'_> {
             to,
             Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
         );
-        let there = if self.traders_pay(a, to, to_cell, price) {
-            there
-        } else {
-            0
-        };
+
         let beyond = self.beyond_with(
             memo,
             a,

@@ -290,6 +290,9 @@ impl DetailedJob<'_> {
         let aggregate_rows = probe.time("merchants/execute/aggregate_carriage", || {
             self.step_aggregate_carriage()
         });
+        probe.time("merchants/execute/reset_stop_values", || {
+            self.x.node_values.reset_stops(self.p.price.len());
+        });
         let mark = probe.timer();
         for a in 0..self.s.node.len() {
             if facility_rows.contains(&a) {

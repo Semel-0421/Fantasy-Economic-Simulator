@@ -330,6 +330,11 @@ counters! {
     HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
     HireRowPlansReused => "queue_facility_hires.row_plans_reused",
     FacilityStockSharedLines => "facility_stock.shared_lines",
+    MerchantStopBuilt => "merchants_execute.stop_values_built",
+    MerchantStopReused => "merchants_execute.stop_values_reused",
+    MerchantStopChanged => "merchants_execute.stop_values_changed",
+    WholesaleQueueSharedCells => "wholesale_bids.retail_queue.shared_cells",
+    WholesaleQueueSharedReads => "wholesale_bids.retail_queue.shared_reads",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

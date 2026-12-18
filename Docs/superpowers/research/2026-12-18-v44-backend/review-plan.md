@@ -277,7 +277,7 @@ Rejected points: none. Points 1 and 2 are met by moving the settlement time rath
 
 ## 15. Plan A rev 4 re-review (bd74560) (12-18)
 
-Codex's report `D:/FES-work/v44-plan-bd74560-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 5; one economic-rule question (U1) waits for the user.
+Codex's report `D:/FES-work/v44-plan-bd74560-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 5; one economic-rule question (U1) was approved by the user as recommended.
 
 | Point | Verdict | Reason and change |
 |---|---|---|

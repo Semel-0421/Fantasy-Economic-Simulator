@@ -338,7 +338,6 @@ counters! {
     MerchantStopBuilt => "merchants_execute.stop_values_built",
     MerchantStopReused => "merchants_execute.stop_values_reused",
     MerchantStopChanged => "merchants_execute.stop_values_changed",
-    WholesaleQueueSharedCells => "wholesale_bids.retail_queue.shared_cells",
     WholesaleQueueSharedReads => "wholesale_bids.retail_queue.shared_reads",
     OpeningCandidatesParallel => "opening_candidates.parallel",
     OpeningCandidatesFallback => "opening_candidates.serial_fallback",

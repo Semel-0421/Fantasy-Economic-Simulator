@@ -4,55 +4,11 @@ on:
     branches: [rust-port]
   workflow_dispatch:
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
-  engine:
-    uses: ./.github/workflows/engine.yml
-
-  build:
-    needs: engine
-    if: needs.engine.outputs.assets_only != 'true'
+  static-checks:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: true
       - uses: ./.github/actions/web-build
-      - name: Playwright smoke against vite preview
-        working-directory: web
-        env:
-          BROWSER_CHANNEL: chromium
-        run: npm run smoke
-      - name: Production UI and accessibility on Chromium
-        working-directory: web
-        env:
-          BROWSER_CHANNEL: chromium
-        run: npm run test:ui
-      - name: UI screenshots and accessibility reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-review
-          path: web/test-results/ui/
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/dist
-
-  # Runs once the user enables Pages (Settings > Pages > Source: GitHub Actions) and sets the repository
-  # variable PAGES_ENABLED=true. See Docs/superpowers/delivery.md.
-  deploy:
-    needs: build
-    if: vars.PAGES_ENABLED == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

@@ -4,8 +4,8 @@ WebAssembly 빌드와 GitHub Pages 배포는 중단했습니다. 마지막 Pages
 
 ## 워크플로
 
-- `.github/workflows/engine.yml`은 네이티브 엔진 검사를 실행합니다.
-- `.github/workflows/web.yml`과 `.github/workflows/release.yml`에는 아직 wasm 빌드 단계가 남아 있습니다. wasm 크레이트가 삭제되었으므로, 엔진 없이 도는 웹 검사(`npm run lint`, `npm run typecheck`, `npm test`)만 남기도록 고치기 전까지 이 작업들은 실패합니다. 그 수정은 아직 병합되지 않은 `codex/remove-wasm` 브랜치에 있습니다.
+- `.github/workflows/engine.yml`은 모든 브랜치 푸시와 풀 리퀘스트에서 네이티브 엔진 검사를 실행합니다.
+- `.github/workflows/web.yml`(`rust-port` 푸시, 수동 실행)과 `.github/workflows/release.yml`(`v*` 태그)은 `web/`에서 엔진이 필요 없는 검사만 실행합니다: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`. 브라우저 테스트, 동작 확인, 배포용 웹 빌드는 중단했으므로 통과해도 브라우저에서 플레이할 수 있다는 뜻은 아닙니다.
 - 태그를 만들어도 웹 ZIP이나 itch.io 빌드를 올리지 않습니다.
 
 ## 푸시 전 점검

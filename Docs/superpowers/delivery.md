@@ -4,8 +4,8 @@ WebAssembly builds and GitHub Pages deployments have stopped. Leave the last Pag
 
 ## Workflows
 
-- `.github/workflows/engine.yml` runs the native engine checks.
-- `.github/workflows/web.yml` and `.github/workflows/release.yml` still contain the wasm build steps. The wasm crate is gone, so those jobs fail until they are cut down to the engine-free web checks (`npm run lint`, `npm run typecheck`, `npm test`). That change is on the unmerged `codex/remove-wasm` branch.
+- `.github/workflows/engine.yml` runs the native engine checks on every branch push and pull request.
+- `.github/workflows/web.yml` (pushes to `rust-port`, manual runs) and `.github/workflows/release.yml` (`v*` tags) run only the engine-free web checks in `web/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`. Browser tests, smoke tests and production web builds have stopped, so a pass says nothing about a playable browser build.
 - Tags no longer publish a web ZIP or an itch.io build.
 
 ## Checks before a push

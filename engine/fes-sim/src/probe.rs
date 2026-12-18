@@ -335,6 +335,11 @@ counters! {
     ExitStockScan => "closing.cargo_index.full_scans",
     ProfitParallel => "company_tax.profit.parallel",
     ProfitSerial => "company_tax.profit.serial",
+    MerchantStopBuilt => "merchants_execute.stop_values_built",
+    MerchantStopReused => "merchants_execute.stop_values_reused",
+    MerchantStopChanged => "merchants_execute.stop_values_changed",
+    WholesaleQueueSharedCells => "wholesale_bids.retail_queue.shared_cells",
+    WholesaleQueueSharedReads => "wholesale_bids.retail_queue.shared_reads",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

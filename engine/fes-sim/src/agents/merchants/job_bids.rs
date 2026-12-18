@@ -264,7 +264,9 @@ impl DetailedJob<'_> {
             if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
                 continue;
             }
-            let there = self.earn(a, to, self.sale_unit_price(a, to, to_cell));
+            let stop = self.stop_value(memo, a, to, to_cell);
+            let there = self.earn(a, to, stop.sale);
+            let there = if stop.pays { there } else { 0 };
             let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
                 continue;
             };

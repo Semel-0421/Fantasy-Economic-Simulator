@@ -80,7 +80,7 @@ impl WholesaleBidPass {
     /// an evaluator only remembers what the unchanged world says, so the bids do not depend on
     /// how many there are.
     pub(crate) fn target_bids(
-        &self,
+        mut self,
         ctx: &SimContext,
         evaluators: &mut [WholesaleBidScratch<'_>],
         targets: &[i32],
@@ -88,6 +88,15 @@ impl WholesaleBidPass {
     ) -> Vec<(usize, WholesaleBids)> {
         let probe = ctx.world.probe();
         probe.set(Counter::WholesaleWorkers, evaluators.len() as u64);
+        let chunk = (targets.len() / (evaluators.len() * TARGET_CHUNKS_PER_WORKER)).max(1);
+        if evaluators.len() > 1 {
+            let groups = ctx.world.get::<GroupTable>();
+            let mut workers: Vec<_> = evaluators.iter_mut().map(|e| &mut e.retail).collect();
+            self.regions
+                .prepare_orders(ctx, &mut workers, targets, chunk, |node| {
+                    !groups.blocks_new_business(dealers[node as usize])
+                });
+        }
         let mark = probe.timer();
         let node_bids = |scratch: &mut WholesaleBidScratch<'_>, _, &node: &i32| {
             let mut bids = Vec::new();
@@ -97,12 +106,15 @@ impl WholesaleBidPass {
         // Targets run in node order, a subtree after its root; neighbouring targets ask for the
         // same member cells, so a worker takes a run of them and reuses its orders. Any chunk
         // gives the same bids.
-        let chunk = targets.len() / (evaluators.len() * TARGET_CHUNKS_PER_WORKER);
-        let by_node =
-            ctx.services
-                .fork_join
-                .map(probe, targets, chunk.max(1), evaluators, node_bids);
+        let by_node = ctx
+            .services
+            .fork_join
+            .map(probe, targets, chunk, evaluators, node_bids);
         probe.stop("wholesale_bids/parallel_wall", mark);
+        probe.count(
+            Counter::WholesaleQueueSharedReads,
+            evaluators.iter().map(|e| e.retail.shared_reads()).sum(),
+        );
         by_node.into_iter().flatten().collect()
     }
 

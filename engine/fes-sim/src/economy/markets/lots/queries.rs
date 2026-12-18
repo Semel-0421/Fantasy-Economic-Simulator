@@ -149,9 +149,6 @@ impl LotBook {
     }
 
     fn units_reference(&self, cell: usize) -> i32 {
-        if self.foreign_sales.is_empty() && !self.custody.contains_key(&cell) {
-            return self.physical_units(cell) - self.reserved_total(cell);
-        }
         self.units_where_reference(cell, |lot| {
             lot.agency.is_none() && self.local_sale(cell, lot.owner)
         })

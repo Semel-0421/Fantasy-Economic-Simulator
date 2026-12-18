@@ -413,7 +413,8 @@ fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
             fill,
         });
     });
-    let stock = by_facility(stock, facilities.level.len());
+    // Stable: lots arrive in (cell, sequence) order, so this orders by (facility, cell, sequence).
+    stock.sort_by_key(|lot| lot.facility);
     #[cfg(feature = "testing")]
     assert!(
         stock
@@ -425,25 +426,6 @@ fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
         "facility stock read cell by cell"
     );
     stock
-}
-
-/// `lots`, read in cell and sequence order, stably grouped by facility: ordered by facility,
-/// cell and sequence, as `sort_by_key` would order them.
-fn by_facility(lots: Vec<FacilityLot>, facilities: usize) -> Vec<FacilityLot> {
-    let mut next = vec![0usize; facilities + 1];
-    for lot in &lots {
-        next[lot.facility as usize + 1] += 1;
-    }
-    for facility in 0..facilities {
-        next[facility + 1] += next[facility];
-    }
-    let mut sorted = lots.clone();
-    for lot in &lots {
-        let slot = &mut next[lot.facility as usize];
-        sorted[*slot] = *lot;
-        *slot += 1;
-    }
-    sorted
 }
 
 /// The facility lots of `lines` read lot by lot; the reference of `stock_with`.

@@ -1,4 +1,5 @@
 //! `LotBook::select` one fill at a time: the same lots, order and values, without the copy.
+use super::queries::held_of;
 use super::{CellCustody, LotBook, LotFill, StoredLot};
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -148,13 +149,6 @@ impl ShelfOffer {
 }
 
 impl LotBook {
-    fn has_holds(&self, cell: usize) -> bool {
-        self.cell_reservations(cell)
-            .chain(self.cell_pledges(cell))
-            .next()
-            .is_some()
-    }
-
     fn fills<'a, F: Fn(&LotFill) -> bool + 'a>(
         &'a self,
         cell: usize,
@@ -231,17 +225,13 @@ impl MarketStore {
         let book = &self.lots;
         for (&cell, lots) in &book.cells {
             let custody = book.custody.get(&cell);
-            let holds = book.has_holds(cell);
+            let holds = book.cell_holds(cell);
             for lot in &lots.entries {
                 if !keep(cell, lot.owner) {
                     continue;
                 }
                 let fill = lot.fill(custody);
-                let held = if holds {
-                    book.held_units(cell, lot.sequence)
-                } else {
-                    0
-                };
+                let held = held_of(&holds, lot.sequence);
                 let units = lot.units.min(lot.units - held);
                 if fill.agency.is_none() && units > 0 {
                     f(cell, fill.allocate(units));
@@ -269,7 +259,7 @@ impl MarketStore {
             return offer;
         };
         let custody = book.custody.get(&cell);
-        let holds = book.has_holds(cell);
+        let holds = book.cell_holds(cell);
         for lot in &lots.entries {
             if custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
                 || !book.local_sale(cell, lot.owner)
@@ -277,11 +267,7 @@ impl MarketStore {
             {
                 continue;
             }
-            let held = if holds {
-                book.held_units(cell, lot.sequence)
-            } else {
-                0
-            };
+            let held = held_of(&holds, lot.sequence);
             let units = i64::from(lot.units - held);
             offer.units += units;
             if let Account::Households(id) = lot.owner {
@@ -435,18 +421,14 @@ impl MarketStore {
             return titles;
         };
         let custody = book.custody.get(&cell);
-        let holds = book.has_holds(cell);
+        let holds = book.cell_holds(cell);
         for lot in &lots.entries {
             if lot.sequence >= book.next_sequence
                 || custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
             {
                 continue;
             }
-            let held = if holds {
-                book.held_units(cell, lot.sequence)
-            } else {
-                0
-            };
+            let held = held_of(&holds, lot.sequence);
             let free = i64::from(lot.units - held).max(0);
             if lot.owner == owner {
                 titles.own += free;
@@ -483,7 +465,7 @@ impl MarketStore {
             return (titles, shelf);
         };
         let custody = book.custody.get(&cell);
-        let holds = book.has_holds(cell);
+        let holds = book.cell_holds(cell);
         for lot in &lots.entries {
             let fill = lot.fill(custody);
             let lot_currency = currency(lot.owner);
@@ -491,11 +473,7 @@ impl MarketStore {
             if fill.agency.is_some() {
                 continue;
             }
-            let held = if holds {
-                book.held_units(cell, lot.sequence)
-            } else {
-                0
-            };
+            let held = held_of(&holds, lot.sequence);
             let local = book.local_sale(cell, lot.owner);
             if lot.sequence < book.next_sequence {
                 let free = i64::from(lot.units - held).max(0);

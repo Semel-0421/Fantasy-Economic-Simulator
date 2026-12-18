@@ -34,7 +34,7 @@ RUSTFLAGS="-Cprofile-generate=$(win "$RAW")" CARGO_TARGET_DIR="$(win "$PGO_DIR/g
 echo "== 2/3 training run: fullscale, seed 1, $WEEKS weeks =="
 "$PGO_DIR/gen/release/fes-refactor-baseline" ../../../../data --dataset fullscale --seed 1 \
   --weeks "$WEEKS" --pass normal > "$PGO_DIR/training.csv"
-"$PROFDATA" merge -o "$MERGED" "$RAW"
+"$PROFDATA" merge -o "$(win "$MERGED")" "$(win "$RAW")"
 
 echo "== 3/3 optimised build =="
 RUSTFLAGS="-Cprofile-use=$(win "$MERGED") -Cllvm-args=-pgo-warn-missing-function" \

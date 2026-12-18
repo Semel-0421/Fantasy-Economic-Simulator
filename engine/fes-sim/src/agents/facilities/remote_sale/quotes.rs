@@ -587,11 +587,16 @@ impl<'a> Comparison<'a> {
         sizes.dedup();
         #[cfg(feature = "testing")]
         {
+            // Computed fresh, not through `carriage_room`: the shadow touches no probe counter,
+            // and `WorkerSink::record` would drop the sink of a fork worker this runs in.
             let set: std::collections::BTreeSet<_> = self
                 .rows
                 .service
                 .iter()
-                .map(size)
+                .map(|&(row, _)| {
+                    facility_carriage_room(self.ctx, load, row, self.inputs)
+                        .min(self.lot.fill.units)
+                })
                 .filter(|&units| units > 0)
                 .collect();
             assert!(

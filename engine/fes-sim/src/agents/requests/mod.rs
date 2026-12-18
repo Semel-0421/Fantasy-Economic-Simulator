@@ -302,6 +302,12 @@ impl RequestBoard {
             }
             if has_lot[r] {
                 self.drop_lots_of(r, true);
+            } else {
+                #[cfg(feature = "testing")]
+                assert!(
+                    self.lots.iter().all(|lot| lot.request != r),
+                    "request {r} skipped lot drop but holds a lot"
+                );
             }
             let q = &mut self.requests[r];
             let before = *q;

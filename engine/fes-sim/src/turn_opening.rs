@@ -182,21 +182,20 @@ impl Simulation {
         request: Option<u64>,
     ) -> Result<ApplyOutcome, SimError> {
         let payload = payload(&cmd);
-        if let Some(id) = request {
-            if let Some(record) = self.ctx.world.get::<ReceiptBook>().request(id) {
-                if record.payload != payload {
-                    return Ok(ApplyOutcome::refused(
-                        RejectCode::RequestConflict,
-                        "This request id was used for another command.",
-                    ));
-                }
-                return Ok(ApplyOutcome {
-                    result: record.result.clone(),
-                    events: record.events.clone().unwrap_or_default(),
-                    replayed: true,
-                    events_expired: record.events.is_none(),
-                });
+        let book = self.ctx.world.get::<ReceiptBook>();
+        if let Some(record) = request.and_then(|id| book.request(id)) {
+            if record.payload != payload {
+                return Ok(ApplyOutcome::refused(
+                    RejectCode::RequestConflict,
+                    "This request id was used for another command.",
+                ));
             }
+            return Ok(ApplyOutcome {
+                result: record.result.clone(),
+                events: record.events.clone().unwrap_or_default(),
+                replayed: true,
+                events_expired: record.events.is_none(),
+            });
         }
         if let Some(refusal) = self.window_refusal(&cmd) {
             return Ok(refusal);
@@ -260,7 +259,7 @@ impl Simulation {
         ctx.events.publish(CommandApplied { command, turn });
         let events = take_events(ctx, start);
         let book = ctx.world.get_mut::<ReceiptBook>();
-        let receipt = (first_id < book.next_id()).then(|| ReceiptId(first_id));
+        let receipt = (first_id < book.next_id()).then_some(ReceiptId(first_id));
         if let (Some(id), Some(request)) = (receipt, request) {
             book.set_request(id, request);
         }

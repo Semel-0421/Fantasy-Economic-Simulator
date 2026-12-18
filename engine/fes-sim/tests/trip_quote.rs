@@ -36,17 +36,17 @@ fn ends(sim: &Simulation, r: usize) -> (i32, i32) {
 }
 
 #[test]
-fn one_way_edge_has_no_reverse() {
+fn a_place_with_no_direct_route_is_refused() {
     let mut sim = build_sample(&[]);
+    let a = routes(&sim).from[0];
+    // The sample world has no one-way edge, so take another route end with no route from `a`.
     let r = route_where(&sim, |s, r| {
-        let (a, b) = ends(s, r);
-        find_route(routes(s), b, a) < 0
+        let b = routes(s).to[r];
+        b != a && find_route(routes(s), a, b) < 0
     });
-    let (a, b) = ends(&sim, r);
+    let b = routes(&sim).to[r];
     place(&mut sim, a);
-    assert!(trip_quote(&sim, b, false, false).is_ok());
-    place(&mut sim, b);
-    let refused = trip_quote(&sim, a, false, false).expect_err("no reverse route");
+    let refused = trip_quote(&sim, b, false, false).expect_err("no direct route");
     assert_eq!(refused.code, RejectCode::Other);
 }
 

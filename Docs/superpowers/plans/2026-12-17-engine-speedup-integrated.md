@@ -723,3 +723,33 @@ All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 worke
 - **Turn kinds (4 workers, s).** Ordinary 24.02 to 16.96, quarter open 13.20 to 7.56, quarter close 3.24 to 1.91, year open 5.89 to 3.40, year close 1.11 to 0.64.
 - **Remaining.** 12.6 s remain to the 17.9 s target (4 workers, 30.48 s). Largest rest (4 workers): merchants 7.19 s, pricing 3.83 s, hiring queue 2.73 s, production 2.61 s, remote sale 2.50 s.
 - This is a measurement of the whole merged batch. The lanes are not measured one by one.
+
+## 22. Measured result of speed-up round 3 merged at `7ad3b37` (2026-12-18)
+
+Round 3 (merchants, tax, opening quarter and review-fix lanes) was merged on top of section 21 and measured. Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage10-w1-run1` and `stage10-w4-run1` (the raw profile CSV is not committed). One run each in a cloud Linux container (4 cores), commit `7ad3b37`. Not mixed with the Windows figures of section 20.
+
+### 22.1 Checks [measured]
+
+All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are identical (73, 73, 73, 73 and 54 turns). 13 invariants hold, the save load check passes, 21 fault injection tests pass, `fes-golden check` and `--steps` exit 0 (0 different). Format, compile (all targets, plain, wasm32) and file length checks pass.
+
+### 22.2 Time [measured, one run each]
+
+| Part | Section 21, 1 worker (s) | Section 21, 4 workers (s) | 1 worker (s) | 4 workers (s) |
+|---|---:|---:|---:|---:|
+| Total (52 play weeks) | 37.28 | 30.48 | 36.08 | 27.55 |
+| Merchants | 9.32 | 7.19 | 9.73 | 6.26 |
+| Hiring queue | 4.23 | 2.73 | 3.73 | 2.33 |
+| Pricing | 4.64 | 3.83 | 4.51 | 2.90 |
+| Open quarter | 2.93 | 3.13 | 3.12 | 2.35 |
+| Remote sale | 3.28 | 2.50 | 2.82 | 2.37 |
+| Contracts | 2.66 | 1.31 | 0.63 | 0.61 |
+| Production | 2.39 | 2.61 | 3.17 | 3.77 |
+| Requests | 1.42 | 1.42 | 1.56 | 1.45 |
+| `finish:stats` | 1.96 | 1.44 | 2.22 | 1.53 |
+
+- **Total.** 4 workers: 30.48 s to 27.55 s (1.11x); 1 worker: 37.28 s to 36.08 s (1.03x). Each figure is one run.
+- **Gains (4 workers).** Merchants -0.9 s, pricing -0.9 s, open quarter -0.8 s, hiring queue -0.4 s, year open 3.40 s to 2.46 s. Contracts at 1 worker fell from 2.66 s to 0.63 s.
+- **Production got slower** in both columns (1 worker +0.8 s, 4 workers +1.2 s). Whether this is machine noise or a regression of this round is not decided by one run; hypothesis only: a change to shared production reads. Check it in the next batch.
+- **Merchants at 1 worker** rose 0.4 s (9.32 s to 9.73 s) while 4 workers fell; one run, noise not excluded.
+- **Turn kinds (4 workers, s).** Ordinary 16.96 to 16.07, quarter open 7.56 to 6.51, quarter close 1.91 to 1.89, year open 3.40 to 2.46, year close 0.64 to 0.62.
+- **Remaining.** 9.7 s remain to the 17.9 s target (4 workers, 27.55 s).

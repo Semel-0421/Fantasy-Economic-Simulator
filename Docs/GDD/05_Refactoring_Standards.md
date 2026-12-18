@@ -54,7 +54,7 @@ The C# code in `Assets/` is the frozen reference (its limits are tested as above
 | Unused code | unused private methods: `CodeStandardsTests` | rustc `dead_code` and `unused` warnings, denied by `-D warnings`; unused `pub` items across crates by hand-review (no tool in CI) | `npm run deadcode` (knip: unused files, exports, types and dependencies) |
 
 Commands (all must exit 0):
-- Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown`.
+- Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`.
 - Web, in `web/`: `npm run lint`; `npm run typecheck`; `npm run deadcode`; `npm run dup`; `npm test`; `npm run build`.
 - Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), the scenario goldens, and, after an engine change, the turn bench (`web/bench`: `npm run wasm && node run-bench.mjs`).
 

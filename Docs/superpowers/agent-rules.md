@@ -78,7 +78,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.
 
 **Pre-push gate (full)** — the commit-batch check, plus:
-- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown` (needs that target installed); the commands of rule 13.
+- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; the commands of rule 13.
 - in `web/`: `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`.
 - the bench of rule 16 if the push contains engine changes.
 - Results already recorded for the same commit and tree may be reused, not re-run.

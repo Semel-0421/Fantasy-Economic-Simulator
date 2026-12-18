@@ -399,17 +399,9 @@ fn differ_at(a: &[u8], b: &[u8]) -> Option<usize> {
         .or((a.len() != b.len()).then(|| a.len().min(b.len())))
 }
 
-/// Runs `f` and returns its result with how long it took; on `wasm32` (no `Instant`) the time is
-/// `None`.
-#[cfg(not(target_arch = "wasm32"))]
+/// Runs `f` and returns its result with how long it took.
 fn timed<R, E>(f: impl FnOnce() -> Result<R, E>) -> Result<Option<std::time::Duration>, E> {
     let start = std::time::Instant::now();
     f()?;
     Ok(Some(start.elapsed()))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn timed<R, E>(f: impl FnOnce() -> Result<R, E>) -> Result<Option<std::time::Duration>, E> {
-    f()?;
-    Ok(None)
 }

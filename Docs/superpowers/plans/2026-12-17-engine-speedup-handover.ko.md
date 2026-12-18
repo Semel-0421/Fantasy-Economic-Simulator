@@ -145,3 +145,17 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 2. 섀도 실행이 확인할 가정: 생산은 모든 로트 쓰기를 표시하고 표시된 칸을 읽은 줄을 다시 읽는다(`production/job/survey.rs`, `purchase.rs`, `output.rs`); 파산 단계 안에서 진열은 칸 끝에 로트가 늘기만 한다(`OwnerCells::has_title`); 화주는 통화로만 외부 견적에 영향을 주고 체결은 그룹 가동률을 바꾸지 않는다(`contract_system/carriage_plan/outside_costs.rs`); 가격은 인출·구매·부패 때마다 칸 소유권을 갱신한다(`economy/pricing/titles.rs`); quotes2의 기억은 판매 뒤 비운다(`remote_sale/scratch.rs`).
 3. 한 갈래가 동일성을 깨면 그 병합 커밋만 되돌리고 어느 갈래인지 보고한다.
 4. 모두 통과하면 플레이 52주를 측정하고(기본, 작업자 1개) 요약 열과 계획서 절(한·영)을 추가한 뒤 푸시한다. 3차 대상을 고르도록 새 카운터 `production_job.lines_reread_after_a_change`, `contracts.outside_quotes.reused`, `opening_scans.parallel`, `queue_facility_hires.row_plans_reused`와 `try_start_trip/*` 타이머를 확인한다.
+
+## 12. 3차 묶음 (2026-12-18)
+
+기준 `c0ec38c`(11절, 2차. 푸시했지만 아직 검증·측정 전). Claude 한도가 부족해 Codex CLI 갈래가 만들었고 Claude가 합치고 커밋했다. 형식, `cargo check`(all-targets/all-features와 기본), 파일 길이만 돌렸고 **테스트, 시뮬레이션, 골든 검사, 측정은 하지 않았다.**
+
+| 갈래 | 커밋 | 변경 | 추정(작업자 4개) |
+|---|---|---|---|
+| tax3 | `f4eeeed` | 폐업용 회사별 담보 화물 색인(단계마다); 주간 회사세 발생액 병렬 조사, 회사 순서로 납부 | 0.1-0.3초 |
+| merchants3 | `0d215dc` | `try_start_trip`이 도착 칸별 첫 정거장 판매가·딜러 입찰·지불 가능 여부 재사용(가계 수요·입찰 잔량 변경 시 무효화); 도매 입찰 전에 지역 가계 주문을 한 번 계산 | 0.2-0.6초 |
+| opening3 | `61dc1b2` | 분기 개장 후보 병렬 조사 후 순서대로 선택, 앞선 선택이 읽은 예약을 바꾸면 재조사; 화물 조사 병렬; 주간 배차가 그룹 가동률 캐시 재사용 | 0.2-0.5초 |
+
+검토(Antigravity CLI, 포니테일): 반드시 고칠 것 1건. 같은 범위에서 수탁 반환이 화물을 옮기면 폐업 화물 색인이 낡을 수 있었다. 수정: `325e649`(색인 범위를 `release_mandatory` 뒤 폐업 처리로 좁힘; 수탁 반환과 이전 자산 이동이 색인을 비움; 회귀 테스트 `cargo/tax_tests.rs`), `99ce667`(개장 대조 검사가 선택 루프를 복사하지 않음; `carriage_plan.rs` 996 → 860, `opportunities.rs` 981 → 904줄; 중복 카운터 제거; 작업자 1·2·4개 재조사 테스트).
+
+**클라우드 세션:** 11절처럼 브랜치 끝에서 11절과 12절을 함께 검증한다. 동일성이 깨지면 3차 병합부터 되돌려 범위를 좁힌다. 새 카운터: `opening_candidates.{parallel,serial_fallback,resurveyed}`, `contracts.dispatch_utilisation.{read,reused}`, 폐업 화물 색인 카운터, `MerchantStopReused`.

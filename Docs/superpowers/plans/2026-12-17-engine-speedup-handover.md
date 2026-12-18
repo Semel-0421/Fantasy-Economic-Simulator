@@ -145,3 +145,17 @@ Review: Antigravity CLI and a ponytail review found no result-changing bug and n
 2. Assumptions the shadow run must confirm: production marks every lot write and re-reads lines that read a marked cell (`production/job/survey.rs`, `purchase.rs`, `output.rs`); within a bankruptcy pass the shelf only gains lots at the end of cells (`OwnerCells::has_title`); the shipper reaches outside quotes only through its currency and signing never changes group utilisation (`contract_system/carriage_plan/outside_costs.rs`); pricing refreshes a cell's titles on every withdrawal, purchase and spoilage (`economy/pricing/titles.rs`); the quotes2 memos are cleared after each sale (`remote_sale/scratch.rs`).
 3. If a lane breaks identity, revert only its merge commit and report which.
 4. If all pass: measure 52 played weeks (default and 1 worker), add the summary columns and a plan section (KO/EN), push. Check the new counters `production_job.lines_reread_after_a_change`, `contracts.outside_quotes.reused`, `opening_scans.parallel`, `queue_facility_hires.row_plans_reused` and the `try_start_trip/*` timers to pick round 3.
+
+## 12. Round-3 batch (2026-12-18)
+
+Base `c0ec38c` (section 11, round 2, pushed but not yet verified or measured). Built by Codex CLI lanes (Claude usage was low); Claude merged and committed. Only fmt, `cargo check` (all-targets/all-features and plain) and file length ran; **no test, simulation, golden check or measurement**.
+
+| Lane | Commit | Change | Estimate (4 workers) |
+|---|---|---|---|
+| tax3 | `f4eeeed` | per-pass index of each company's encumbered cargo for exits; weekly company tax surveys accruals in parallel, pays in company order | 0.1-0.3 s |
+| merchants3 | `0d215dc` | `try_start_trip` reuses first-stop sale value, dealer bid and affordability per destination cell (invalidated on household-demand and bid-remainder writes); wholesale bids precompute region household orders before the fork | 0.2-0.6 s |
+| opening3 | `61dc1b2` | opening candidates surveyed in parallel, picked in order, re-surveyed when an earlier pick changed a reservation they read; parallel cargo survey; weekly dispatch reuses the group utilisation cache | 0.2-0.5 s |
+
+Review (Antigravity CLI, ponytail): one must-fix, the exit cargo index could go stale when custody returns moved cargo in the same scope. Fixes: `325e649` (index scope narrowed to the exit actions after `release_mandatory`; custody returns and relocation asset moves drop it; regression test `cargo/tax_tests.rs`), `99ce667` (opening shadow no longer copies the selection loop; `carriage_plan.rs` 996 -> 860 and `opportunities.rs` 981 -> 904 lines; duplicate counter removed; opening re-survey test at 1/2/4 workers).
+
+**Cloud session:** verify sections 11 and 12 together on the branch tip, as in section 11. If identity breaks, bisect by reverting merge commits round-3 first. New counters: `opening_candidates.{parallel,serial_fallback,resurveyed}`, `contracts.dispatch_utilisation.{read,reused}`, exit-stock index counters, `MerchantStopReused`.

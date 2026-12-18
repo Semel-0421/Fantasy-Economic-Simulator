@@ -4,11 +4,11 @@ Branch to read from: `claude/v44-backend-review-plan`. Engine base: `origin/code
 
 ---
 
-You are the Builder (see `AGENTS.md` and `Docs/superpowers/agent-rules.md` on `rust-port` since `81b0bc6`). Build Plan A task by task. The design is final: build it exactly as written.
+You are the Builder. The rules are those on `rust-port` since `81b0bc6`; your base tree holds older copies, so read them with `git show origin/rust-port:AGENTS.md` and `git show origin/rust-port:Docs/superpowers/agent-rules.md`. Build Plan A task by task. The design is final: build it exactly as written.
 
 ## Read first
 
-1. `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (rev 6.1, final). It is the spec you build. The user reads the `.ko.md` copy.
+1. `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (rev 7). It is the spec you build. The user reads the `.ko.md` copy.
 2. `Docs/superpowers/research/2026-12-18-v44-backend/review-plan.md` §3 and §8–§16. These sections give the reasons behind the plan. Read §14–§16 before Tasks 5 and 6.
 3. The source files that each task names, before you change them.
 
@@ -32,13 +32,13 @@ If source and plan disagree, stop that task and report the exact lines. Do not c
 
 ## Rules for every task
 
-- Start from a failing test (rule 15) and make one commit per task. Stage by path (`git commit -- <paths>`). Never stage `Packages/` or `ProjectSettings/`.
-- Run the section 4 checks after every engine task, including `fes-golden check` exactly as `.github/workflows/engine.yml` runs it.
+- Start from a failing test (rule 15) and make one commit per task. Stage by path: `git add -- <paths>`, then `git commit -- <paths>` (new files need the add first). End each message with the `Co-Authored-By` trailer that rule 11 gives for your model. Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output, files over 5 MB or secrets (rule 10).
+- After every task run the task's tests, `cargo test -p fes-sim`, the commit-batch check and `fes-golden check` exactly as `.github/workflows/engine.yml` runs it. Run the full section 4 gate (including `web/` and the rule 16 bench) once per task group, before asking for review.
 - Re-record fixtures only in Task 2 (`agents.receipts`), Task 3 (`core.turn_opening`) and Task 4 (the lot codec's receipt tag). List every changed file and the reason. Any other fixture change is a defect.
 - Keep the shelf view (U1) out of buying stock and out of every NPC query.
 - Scenario mode keeps the queued path. `open_week`, `apply_now` and `CancelPurchase` are refused there with `ScenarioUnsupported`.
-- Write a report for each task in `.superpowers/sdd/v44-trade-core/task-N-report.md` with the commands run, their results, the fixtures re-recorded, and any accumulator found by the equivalence tests.
+- Write a report for each task in `.superpowers/sdd/v44-trade-core/task-N-report.md`: model and effort, commit hash, commands run and their results, fixtures re-recorded, any accumulator found by the equivalence tests, deviations from the plan, and concerns.
 
 ## Gate
 
-When a task group is done, run the Antigravity CLI review (`agy -p`) on the diff and record its findings. Push nothing without the user's yes. Report back to the user through Claude: what was built, test and golden results, open risks.
+When a task group is done, stop and report to Claude: what was built, commit hashes, test and golden results, open risks. Claude, not the builder, runs the Antigravity CLI review (`agy -p ... --mode plan`) on the diff (rule 25: the builder never runs its own gate). Fix what that review confirms. Push nothing without the user's yes.

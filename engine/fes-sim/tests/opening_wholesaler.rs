@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 #[path = "common/opening_ledger.rs"]
 mod opening_ledger;
 

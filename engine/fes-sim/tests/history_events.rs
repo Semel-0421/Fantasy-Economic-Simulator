@@ -1,5 +1,5 @@
 //! Prehistory effects use the live economy and leave a saved chronicle.
-mod common;
+use crate::common;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};

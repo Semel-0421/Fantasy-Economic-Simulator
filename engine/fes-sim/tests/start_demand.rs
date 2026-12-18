@@ -1,6 +1,6 @@
 //! The build-time demand solver of the living start (spec 5.1): regions, household and industry
 //! demand, the placements that serve it, the balance factor.
-mod common;
+use crate::common;
 use common::{build, data_dir};
 use fes_core::{IndustryTier, QualityGrade, WorldLevel};
 use fes_data::FileDataSource;

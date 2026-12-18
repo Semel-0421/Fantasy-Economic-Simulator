@@ -1,7 +1,7 @@
 //! Finance group B against the recorded C# turns, and the C# unit tests ported (`MoneyTests`
 //! income tax, `FacilityClosureTests`, `NobleTests`, `MigrationTests`, `StateProjectTests`,
 //! `SubsidySiteTests`, `InvestmentTests`).
-mod common;
+use crate::common;
 
 use common::{build, build_sample, data_dir, sample_with_config};
 use fes_core::testing::fixtures_dir;

@@ -1,5 +1,5 @@
 //! Living-start sizing reaches the actual turn-0 facilities; the default keeps its fixture.
-mod common;
+use crate::common;
 use fes_core::testing::{fixture_json, free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::{DataError, DataSource, FileDataSource};

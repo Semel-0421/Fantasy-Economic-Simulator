@@ -1,6 +1,6 @@
 //! The C# keep-the-coins tests: after every turn each continent's money equals its coin supply
 //! (`MoneyLedger.ContinentMoney`), and the saved world loads back to the same hash.
-mod common;
+use crate::common;
 
 use common::{
     assert_conserved, assert_saved_and_loaded, build, build_sample, sample_config,

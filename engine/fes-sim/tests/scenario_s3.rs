@@ -2,7 +2,7 @@
 //! path (trade licence, insured and guarded trip, the foreign licence and profitable sales), the
 //! passive path, and the refusals without either licence.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::Travel;

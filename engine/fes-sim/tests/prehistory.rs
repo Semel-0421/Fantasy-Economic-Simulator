@@ -1,5 +1,5 @@
 //! The economy runs before arrival; the player's clock starts only at placement.
-mod common;
+use crate::common;
 #[path = "prehistory/opening.rs"]
 mod opening;
 

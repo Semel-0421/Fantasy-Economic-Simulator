@@ -2,7 +2,7 @@
 //! (`MoneyTests.RichMerchant_PaysWages_ScaledByEmployment`,
 //! `StateProjectTests.Defense_PassesWhatItBuysThroughSupply_SoStockFallsOnce`,
 //! `InfrastructureTests.NationRoads_*`, `MoneyTests.Employment_FollowsRealSpending`).
-mod common;
+use crate::common;
 
 use common::{build_sample, data_dir};
 use fes_core::testing::{fixture_json, fixtures_dir};

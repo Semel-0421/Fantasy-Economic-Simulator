@@ -1,5 +1,5 @@
 //! `agents.credit` C# unit tests ported (`CreditTests`, `BillMarketTests`), coin conservation included.
-mod common;
+use crate::common;
 
 use common::{build, continent_count, continent_money, sample_config};
 use fes_core::WorldLevel;

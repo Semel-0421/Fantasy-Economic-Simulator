@@ -1,7 +1,7 @@
 //! The last three systems (`agents.guidance`, `agents.groups`, `agents.licenses`) against the
 //! recorded C# turns, and the C# cleanup tests ported (`GroupTests` membership expiry,
 //! `LicenseTests` expiry). The command-driven guidance tests wait for the commands (Task 8).
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::testing::fixtures_dir;

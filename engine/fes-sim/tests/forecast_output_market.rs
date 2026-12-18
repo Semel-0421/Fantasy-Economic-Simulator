@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use fes_core::testing::free_data_dir;
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};

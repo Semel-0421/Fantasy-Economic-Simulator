@@ -1,6 +1,6 @@
 //! Plan 3 step 6 tax books at their event sites: a merchant row of a company taxpayer that
 //! collects a vehicle order capitalizes its price (R7). The regime is injected directly.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::QualityGrade;

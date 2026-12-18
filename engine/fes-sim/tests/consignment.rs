@@ -1,5 +1,5 @@
 //! Consigned household surplus retains title until a purchase, withdrawal or physical loss.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::WorldLevel;

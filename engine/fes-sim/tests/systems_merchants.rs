@@ -1,7 +1,7 @@
 //! `agents.travel` and `agents.merchants` against the recorded C# turns, and the C# `MerchantTests`,
 //! `MerchantInsuranceTests` and travel tests ported. The Burst-against-managed parity tests have no
 //! Rust counterpart: the job runs as one plain loop.
-mod common;
+use crate::common;
 
 use common::{
     build, build_sample, continent_count, continent_money, data_dir, sample_config,

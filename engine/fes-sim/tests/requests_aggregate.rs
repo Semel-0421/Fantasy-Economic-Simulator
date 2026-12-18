@@ -1,7 +1,7 @@
 //! Aggregate regions fill requests by flow (economy-flow spec 6.5): units leave the source
 //! market's real stock, the escrow pays the source, the rest of the reward stays with the flow,
 //! the goods arrive after the road travel time, all within the region's pooled capacity.
-mod common;
+use crate::common;
 
 use common::{continent_count, continent_money, sample_config};
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};

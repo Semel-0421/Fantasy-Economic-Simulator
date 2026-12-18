@@ -2,7 +2,7 @@
 //! the workshop before its orders, sell on the rumour, buy the nation's bonds), the passive path,
 //! the holder who stays through the losses, and the dividend and coupon presentations.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::commands::securities::BuyShare;

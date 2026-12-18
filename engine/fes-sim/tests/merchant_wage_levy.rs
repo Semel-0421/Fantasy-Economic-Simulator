@@ -1,5 +1,5 @@
 //! Merchant surplus levy and V03 payroll are recorded as separate cash postings.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::facilities::OWNER_NPC;

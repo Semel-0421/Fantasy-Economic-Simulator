@@ -1,6 +1,6 @@
 //! Merchants take requests (economy-flow spec 6.4): weighing, the bond, the road hop by hop, the
 //! payment from escrow, the deadline, bankruptcy and saving mid-delivery.
-mod common;
+use crate::common;
 
 use common::{build_sample, continent_count, continent_money, sample_config};
 use fes_sim::agents::facilities::MODE_AUTOMATED;
@@ -385,7 +385,7 @@ fn assert_money(s: &Scene, what: &str) {
     assert_eq!(s.money0, money(&s.sim), "{what}");
 }
 
-/// Rough full-scale turn time: `cargo test --release -p fes-sim --test requests_merchants -- --ignored --nocapture`.
+/// Rough full-scale turn time: `cargo test --release -p fes-sim --test integration requests_merchants:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "timing printout"]
 fn fullscale_turn_time() {

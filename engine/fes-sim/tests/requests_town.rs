@@ -2,7 +2,7 @@
 //! house that holds it; a house with no purse falls back on its lord, and a town nobody can pay for
 //! posts nothing. Deliveries go into the town's market stock and a refund goes back to the house
 //! that paid.
-mod common;
+use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample};
 use fes_sim::agents::nobles::{fief_purse, NobleState};

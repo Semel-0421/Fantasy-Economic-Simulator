@@ -2,7 +2,7 @@
 //! (`VentureTests`, `AssetMarketTests`, `RentTests`, `FinanceTests`, `ShortTests`). Commands are not
 //! ported yet, so holdings are set as the commands' `Apply` leaves them, and the systems run alone,
 //! one turn per run, unless a test says otherwise.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::det::det_hash;

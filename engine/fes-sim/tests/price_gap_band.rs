@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use common::price_gap::allowed_gap;
 

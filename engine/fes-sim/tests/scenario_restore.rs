@@ -3,7 +3,7 @@
 mod files;
 #[path = "common/future.rs"]
 mod future;
-mod scenario_play;
+use crate::scenario_play;
 use fes_sim::{
     stats::Account,
     world::{node_currency, NodeTable},

@@ -1,6 +1,6 @@
 //! Player commands (C# `PlayerRuleTests`, `LandTests`, `FacilityRepurposeTests`,
 //! `TradeLicenseTests`, `MarginTests` and the command cases of `SimulationTests`).
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::{GuidanceAxis, QualityGrade, WorldLevel};

@@ -2,7 +2,7 @@
 //! of a running world, to `web/tests/fixtures/`. The web app's Vitest suite parses them, so the
 //! hand-written TypeScript types in `web/src/sim/types.ts` cannot drift from the serde shapes.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::Fx;

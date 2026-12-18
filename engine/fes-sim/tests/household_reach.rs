@@ -1,6 +1,6 @@
 //! Economy-flow spec 13.1: when a household's own cell for a good is short, the rest of its wish is
 //! bought from its ancestor markets, nearest first, paid at that market's price to its seller; the signals are booked on the market that sold. The own cell goes first.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build_sample};
 use fes_core::{GoodId, WorldLevel};

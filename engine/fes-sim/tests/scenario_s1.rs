@@ -2,7 +2,7 @@
 //! times the starting coins, the passive path, the protected opening, and the scripted raid met
 //! with guards, with insurance only and with nothing.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::commands::travel::{LOSS_CARGO, LOSS_NONE};
 use fes_sim::stats::{Account, TransferKind};

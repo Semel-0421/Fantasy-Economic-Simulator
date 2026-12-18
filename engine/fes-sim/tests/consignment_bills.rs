@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::credit::{fill_pledged, issue_bill, CollateralOrder};

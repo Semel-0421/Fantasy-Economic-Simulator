@@ -1,6 +1,6 @@
 //! Stock-decay plan, Task 1: unsold raw stock above a few weeks of demand shrinks a little each
 //! price step (storage loss). The loss goes through `MarketStore::spoil` and moves no coins.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build_sample};
 use fes_sim::economy::pricing::decay::decay_loss;

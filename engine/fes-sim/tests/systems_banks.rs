@@ -2,7 +2,7 @@
 //! `MoneyTests.IncomeTax_DoesNotCount...Loan`). Commands are not ported yet, so loans, deposits and
 //! bids are set up as the C# commands' `Apply` leaves them, and the bank system runs alone, one
 //! turn per run.
-mod common;
+use crate::common;
 
 use common::{build_sample, continent_count, continent_money};
 use fes_core::QualityGrade;

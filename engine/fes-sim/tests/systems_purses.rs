@@ -47,7 +47,7 @@ fn purse_systems_match_on_every_sampled_turn() {
     }
 }
 
-mod common;
+use crate::common;
 
 #[test]
 fn retail_buyer_pays_the_titled_seller_for_affordable_units() {

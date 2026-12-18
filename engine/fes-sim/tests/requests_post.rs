@@ -1,7 +1,7 @@
 //! The request board and facility requests (economy-flow spec 6.2, 6.3): posting with escrow, the
 //! reward rise and its cap, the upkeep floor, one request per poster and good, the deadline refund,
 //! withdrawal, and the money ledger counting the escrow.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::QualityGrade;

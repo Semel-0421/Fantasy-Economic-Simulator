@@ -35,3 +35,12 @@ workspace = true
 [[test]]
 name = "build_speed"
 path = "benches/build.rs"
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+# Its counting #[global_allocator] would see every other test's allocations.
+[[test]]
+name = "preview_fullscale"
+path = "tests/preview_fullscale.rs"

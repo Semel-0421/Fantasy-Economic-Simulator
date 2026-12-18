@@ -1,5 +1,5 @@
 //! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
-mod common;
+use crate::common;
 #[path = "common/shared_world.rs"]
 mod shared_world;
 

@@ -1,7 +1,7 @@
 //! Finance group C against the recorded C# turns, and the C# unit tests ported
 //! (`InvestmentTests` orders, contracts and associations, `ForecastTests`, `CreditTests`,
 //! `TraderLoanTests`, `PolicyTests`, `MerchantTests` generations).
-mod common;
+use crate::common;
 
 use common::{build, build_sample, sample_config};
 use fes_core::testing::fixtures_dir;

@@ -1,7 +1,7 @@
 //! Economy-flow spec 12.3: a village's output sells at its own node only when something there
 //! uses the good; otherwise it goes to the nearest ancestor that carries it, and the producer pays
 //! the road's per-unit charge for the hops.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build, build_sample, data_dir};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};

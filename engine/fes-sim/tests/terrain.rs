@@ -1,5 +1,5 @@
 //! Terrain tags on facilities: placement, the primary fallback, repurposing and exclusive goods.
-mod common;
+use crate::common;
 
 use common::{build, data_dir};
 use fes_core::WorldLevel;

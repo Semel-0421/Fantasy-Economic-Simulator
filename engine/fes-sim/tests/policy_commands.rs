@@ -1,6 +1,6 @@
 //! The command cases of C# `PolicyTests`: lobbying in the company's name, heavy lobbying tipping
 //! the review (and the licence it makes necessary), and licence prices following the step.
-mod common;
+use crate::common;
 
 use common::sample_with_config;
 use fes_core::{GuidanceAxis, QualityGrade, WorldLevel};

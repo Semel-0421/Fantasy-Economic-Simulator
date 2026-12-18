@@ -1,6 +1,6 @@
 //! `agents.production` against the recorded C# turns, plus unit tests ported from the C#
 //! `ProductionTests` (only the systems ported so far run in these worlds).
-mod common;
+use crate::common;
 
 use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;

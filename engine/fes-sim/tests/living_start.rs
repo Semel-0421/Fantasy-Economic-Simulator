@@ -2,7 +2,7 @@
 //! full-scale world: what the player meets at arrival, after the prehistory. It prints its numbers.
 //!
 //! The full gate checks year one. The long gate checks all 30 years for each seed.
-//! Run with: `cargo test --release -p fes-sim --test living_start -- --nocapture`
+//! Run with: `cargo test --release -p fes-sim --test integration living_start:: -- --nocapture`
 //!
 //! Living: price gaps wider than the merchant's trade band in at least 30% of (road-linked city
 //! pair, raw good) entries: seeds 1/2/3 show 45.0/43.6/36.4% after the bulk-trade change (41.4/40.7/37.1% before it).
@@ -12,7 +12,7 @@
 //! the first year (asserted) and no later year above 20% (OPEN: printed, not asserted; the measured
 //! numbers and cause are in `economy_health.rs`). Sized: hand tools made per week at least 80% of
 //! the primary facilities' tool need on every continent. Chronicle: every applied event is listed.
-mod common;
+use crate::common;
 #[path = "common/shared_world.rs"]
 mod shared_world;
 

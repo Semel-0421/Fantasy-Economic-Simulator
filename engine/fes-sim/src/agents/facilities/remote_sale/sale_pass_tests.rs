@@ -16,9 +16,16 @@ fn definitions() -> (GameDatabase, MapDef) {
 }
 
 /// The world saved in `bytes` after the sale pass over its stock with `workers` workers,
-/// `chunk` lots per worker and windows of at most `max_window` lots: its save, its hash and
-/// how many lots had a chosen sale.
-fn sold(bytes: &[u8], workers: usize, chunk: usize, max_window: usize) -> (Vec<u8>, u64, usize) {
+/// `chunk` lots per worker, windows of at most `max_window` lots and windows of at most
+/// `serial_window` lots surveyed serially: its save, its hash and how many lots had a chosen
+/// sale.
+fn sold(
+    bytes: &[u8],
+    workers: usize,
+    chunk: usize,
+    max_window: usize,
+    serial_window: usize,
+) -> (Vec<u8>, u64, usize) {
     let (db, map) = definitions();
     let mut sim = Simulation::load(db, map, bytes).unwrap();
     sim.set_workers(workers);
@@ -28,6 +35,7 @@ fn sold(bytes: &[u8], workers: usize, chunk: usize, max_window: usize) -> (Vec<u
     let mut pass = SalePass::new(lots, inputs);
     pass.chunk = chunk;
     pass.max_window = max_window;
+    pass.serial_window = serial_window;
     pass.sell_all(ctx).unwrap();
     let choices = pass.choices;
     (sim.save(), sim.world_hash(), choices)
@@ -46,22 +54,28 @@ fn windows_discards_and_resurveys_sell_as_one_worker_for_any_worker_count() {
         sim.step().unwrap();
     }
     let bytes = sim.save();
-    let (save, hash, choices) = sold(&bytes, 1, CHUNK, MAX_WINDOW);
+    let (save, hash, choices) = sold(&bytes, 1, CHUNK, MAX_WINDOW, SERIAL_WINDOW);
     assert!(choices > 0, "the pass sold no lot");
     // Tiny chunks and windows put several sales in one window, so the loop discards and
     // resurveys; the defaults check the release settings. Windows hold at least one chunk
-    // per worker.
-    for (workers, chunk, max_window) in [
-        (1, 1, 1),
-        (2, CHUNK, MAX_WINDOW),
-        (2, 1, 2),
-        (2, 1, 3),
-        (4, CHUNK, MAX_WINDOW),
-        (4, 1, 4),
-        (4, 2, 8),
+    // per worker. A serial window of 0 surveys every window in parallel, so the early stop
+    // after a chosen sale skips lots.
+    for (workers, chunk, max_window, serial) in [
+        (1, 1, 1, SERIAL_WINDOW),
+        (2, CHUNK, MAX_WINDOW, SERIAL_WINDOW),
+        (2, 1, 2, 0),
+        (2, 1, 3, 0),
+        (4, CHUNK, MAX_WINDOW, SERIAL_WINDOW),
+        (4, CHUNK, MAX_WINDOW, 0),
+        (4, 1, 4, 0),
+        (4, 2, 8, 0),
+        (4, 2, 8, 4),
     ] {
-        let (other, other_hash, other_choices) = sold(&bytes, workers, chunk, max_window);
-        let at = format!("{workers} workers, chunks of {chunk}, windows of at most {max_window}");
+        let (other, other_hash, other_choices) = sold(&bytes, workers, chunk, max_window, serial);
+        let at = format!(
+            "{workers} workers, chunks of {chunk}, windows of at most {max_window}, \
+             serial up to {serial}"
+        );
         assert_eq!(other_choices, choices, "{at}: lots with a chosen sale");
         assert_eq!(other_hash, hash, "{at}: world hash");
         assert!(other == save, "{at}: the saves differ");

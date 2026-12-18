@@ -209,6 +209,36 @@ impl MarketStore {
         })
     }
 
+    /// `f(cell, quote_named_lot(cell, lot.owner, lot.sequence, lot.units))` of every titled lot
+    /// whose cell and owner `keep` takes and whose quote is some, in `titled_lots` order. Each
+    /// cell is looked up once instead of once per lot.
+    pub(crate) fn for_each_named_lot(
+        &self,
+        keep: impl Fn(usize, Account) -> bool,
+        mut f: impl FnMut(usize, LotFill),
+    ) {
+        let book = &self.lots;
+        for (&cell, lots) in &book.cells {
+            let custody = book.custody.get(&cell);
+            let holds = book.has_holds(cell);
+            for lot in &lots.entries {
+                if !keep(cell, lot.owner) {
+                    continue;
+                }
+                let fill = lot.fill(custody);
+                let held = if holds {
+                    book.held_units(cell, lot.sequence)
+                } else {
+                    0
+                };
+                let units = lot.units.min(lot.units - held);
+                if fill.agency.is_none() && units > 0 {
+                    f(cell, fill.allocate(units));
+                }
+            }
+        }
+    }
+
     pub(crate) fn titled_lot_count(&self, cell: usize) -> usize {
         self.lots
             .cells

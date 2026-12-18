@@ -31,7 +31,9 @@ use crate::SimContext;
 use fes_core::Fx;
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 const ALL: i128 = Fx::ONE_RAW as i128;
 
@@ -309,6 +311,8 @@ struct Comparison<'a> {
     scratch: Option<&'a QuoteScratch>,
     outside_quotes: RefCell<BTreeMap<(i32, i32), Option<CarriageQuote>>>,
     local_returns: RefCell<BTreeMap<i32, ExpectedProfit>>,
+    /// The load sizes of `outside_sales`, kept to reuse its allocation across destinations.
+    sizes: RefCell<Vec<i32>>,
     destinations: OnceCell<Cow<'a, [i32]>>,
     before_markets: bool,
     horizon: i32,
@@ -342,6 +346,7 @@ impl<'a> Comparison<'a> {
             scratch,
             outside_quotes: RefCell::default(),
             local_returns: RefCell::default(),
+            sizes: RefCell::default(),
             destinations: OnceCell::new(),
             before_markets,
             horizon: WEEKS_PER_QUARTER,
@@ -567,14 +572,34 @@ impl<'a> Comparison<'a> {
         let Some(mut load) = self.load(destination, self.lot.fill.units) else {
             return;
         };
-        let sizes: BTreeSet<_> = self
-            .rows
-            .service
-            .iter()
-            .map(|&(row, _)| self.carriage_room(load, row).min(self.lot.fill.units))
-            .filter(|&units| units > 0)
-            .collect();
-        for units in sizes {
+        // The distinct sizes in ascending order, as a `BTreeSet` would hold them.
+        let size = |&(row, _): &(i32, u8)| self.carriage_room(load, row).min(self.lot.fill.units);
+        let mut sizes = self.sizes.take();
+        sizes.clear();
+        sizes.extend(
+            self.rows
+                .service
+                .iter()
+                .map(size)
+                .filter(|&units| units > 0),
+        );
+        sizes.sort_unstable();
+        sizes.dedup();
+        #[cfg(feature = "testing")]
+        {
+            let set: std::collections::BTreeSet<_> = self
+                .rows
+                .service
+                .iter()
+                .map(size)
+                .filter(|&units| units > 0)
+                .collect();
+            assert!(
+                set.into_iter().eq(sizes.iter().copied()),
+                "outside load sizes"
+            );
+        }
+        for &units in &sizes {
             load.units = units;
             let Some(quote) = self.outside(load) else {
                 continue;
@@ -585,6 +610,7 @@ impl<'a> Comparison<'a> {
             let receipt = self.retail(units, delivery);
             self.consider(best, Method::Outside(quote), units, receipt);
         }
+        self.sizes.replace(sizes);
     }
 
     /// `facility_carriage_room` of an outside carrier's row, from the scratch when there is one.

@@ -177,6 +177,8 @@ impl Comparison<'_> {
         let probe = self.ctx.world.probe();
         let mut destinations = 0u64;
         let mut capacity = false;
+        // `offers` takes no offer while a row's trips are compared, so its answer holds.
+        let skips = offers.skips(row);
         for destination in self.destinations() {
             probe.count(Counter::PlanDirectDestinations, 1);
             destinations += 1;
@@ -198,7 +200,9 @@ impl Comparison<'_> {
             {
                 *compared = Some((market_gain, trip.delivery.weeks - 1));
             }
-            if offers.skips(row) {
+            #[cfg(feature = "testing")]
+            assert_eq!(skips, offers.skips(row), "row {row} skip changed");
+            if skips {
                 continue;
             }
             let mark = probe.timer();
@@ -261,12 +265,15 @@ impl Comparison<'_> {
         }
         probe.count(Counter::HireRowsSkipped, plan.skipped);
         let mut screened = Screened::default();
-        for &(row, employed) in &plan.screened {
-            #[cfg(feature = "testing")]
-            self.assert_no_room(row, employed);
-            #[cfg(not(feature = "testing"))]
-            let _ = (row, employed);
-            screened.add(self.destinations().count() as u64);
+        if !plan.screened.is_empty() {
+            let destinations = self.destinations().count() as u64;
+            for &(row, employed) in &plan.screened {
+                #[cfg(feature = "testing")]
+                self.assert_no_room(row, employed);
+                #[cfg(not(feature = "testing"))]
+                let _ = (row, employed);
+                screened.add(destinations);
+            }
         }
         screened.record(self);
         compared

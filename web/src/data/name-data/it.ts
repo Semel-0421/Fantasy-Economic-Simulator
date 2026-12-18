@@ -1,0 +1,24 @@
+import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
+import { englishNames } from './en';
+// it name tables. Latin script: the English fantasy place names are kept.
+const landforms = ['Valle', 'Palude', 'Colli', 'Riva', 'Brughiera', 'Conca', 'Marca'];
+
+const patterns: NameData["patterns"] = { place: (name,landform) => `${landform} di ${name}` };
+const goods = nameTable(`
+grain=Cereali|produce=Frutta e verdura|livestock=Bestiame|fish=Pesce|fibre=Fibre|timber=Legname grezzo|stone=Pietra|clay=Argilla|ore=Minerale|salt=Sale|aether_stone=Pietra d'etere
+flour=Farina|malt=Malto|meat=Carne|hides=Pelli|leather=Cuoio|yarn=Filato|cloth=Stoffa|lumber=Legname segato|charcoal=Carbone di legna|cut_stone=Pietra squadrata|brick=Mattoni|iron=Ferro|copper=Rame|paper=Carta|glass=Vetro|aether_fuel=Combustibile d'etere|rune_gears=Ingranaggi runici|sunseed_oil=Olio di semi di sole|rune_steel=Acciaio runico|alchemic_reagent=Reagente alchemico|mana_wire=Filo di mana|alchemic_cement=Cemento alchemico|aether_cell=Cella d'etere
+bread=Pane|porridge=Farinata|cheese=Formaggio|salt_fish=Pesce sotto sale|sausage=Salsiccia|pickles=Sottaceti|ale=Birra|clothes=Abiti|shoes=Scarpe|pottery=Ceramiche|cookware=Pentolame|candles=Candele|furniture=Mobili|pastries=Dolci|spirits=Distillati|fine_clothes=Abiti pregiati|soap=Sapone|books=Libri|glassware=Vetreria|mirrors=Specchi|canned_food=Cibo in scatola|aether_stove=Stufa a etere|aether_lamp=Lampada a etere|herald_sheet=Foglio dell'araldo|rune_clock=Orologio runico|rune_cutlery=Posate di acciaio runico|resonance_horn=Corno di risonanza|stitching_engine=Macchina da cucire|gear_cycle=Bicicletta a ingranaggi|vigor_tonic=Tonico di vigore
+hand_tools=Attrezzi manuali|barrels=Botti|cart=Carro leggero|mill_gear=Ingranaggio da mulino|millstone=Macina|wagon=Carro pesante|aether_engine=Motore a etere|aether_conduit=Condotto d'etere|rune_lathe=Tornio runico|precision_runetools=Attrezzi runici di precisione|aether_dynamo=Dinamo a etere|rune_frame=Telaio di acciaio runico
+saffra=Saffra|mirel=Mirel|luneth=Luneth|varn=Varn|elowen=Elowen|solith=Solith|argen=Argen|keshite=Keshite|dravine=Dravine|mythar=Mythar
+saffra_spice=Spezia di saffra|luneth_silk=Seta di luneth|varn_cloth=Stoffa tinta con varn|solith_jewellery=Gioielli di solith|argen_plate=Vasellame di argen|mirel_tea=Tè di mirel|saffra_perfume=Profumo di saffra|argen_fittings=Guarnizioni di argen|elowen_elixir=Elisir di elowen|keshite_bearings=Cuscinetti di keshite|mythar_alloy=Lega di mythar|dravine_filament=Filamento di dravine
+`);
+const facilities = nameTable(`
+grain_farm=Fattoria di cereali|produce_farm=Orto|ranch=Allevamento|hunting_lodge=Capanna di caccia|fishery=Peschiera|fibre_farm=Fattoria di fibre|logging_camp=Campo di taglialegna|quarry=Cava|clay_pit=Cava di argilla|mine=Miniera|salt_works=Saline|aether_mine=Miniera d'etere
+mill=Mulino|malthouse=Malteria|butchery=Macelleria|tannery=Conceria|spinnery=Filanda|weavery=Tessitoria|sawmill=Segheria|charcoal_kiln=Carbonaia|stoneyard=Laboratorio di scalpellino|brickworks=Fornace di mattoni|iron_smelter=Fonderia del ferro|copper_smelter=Fonderia del rame|paper_mill=Cartiera|glassworks=Vetreria|aether_refinery=Raffineria d'etere|gear_foundry=Fonderia di ingranaggi|oil_press=Frantoio|reagent_works=Laboratorio di reagenti|steelworks=Acciaieria|wire_works=Trafileria|cement_kiln=Fornace di cemento|cell_works=Fabbrica di celle
+bakery=Panificio|porridge_kitchen=Cucina delle farinate|brewery=Birrificio|dairy=Caseificio|fish_salter=Salatura del pesce|pickler=Laboratorio di sottaceti|sausage_maker=Salumificio|tailor=Sartoria|cobbler=Calzolaio|potter=Vasaio|ironmonger=Ferramenta|joinery=Falegnameria|chandlery=Candelaio|printing_house=Tipografia|glassblower=Soffiatore di vetro|cannery=Conservificio|lampworks=Fabbrica di lampade|clockmaker=Orologiaio|artifice_works=Officina degli artifici|apothecary=Speziale
+toolsmith=Fabbro di attrezzi|cooperage=Bottaio|cartwright=Carradore|engine_works=Officina di motori|lathe_works=Officina di torni|heavy_works=Officina pesante
+saffra_garden=Giardino di saffra|mirel_terrace=Terrazza di mirel|luneth_grove=Boschetto di luneth|varn_field=Campo di varn|elowen_bog=Palude di elowen|solith_mine=Miniera di solith|argen_mine=Miniera di argen|keshite_dig=Scavo di keshite|dravine_pit=Cava di dravine|mythar_mine=Miniera di mythar
+spice_house=Casa delle spezie|silk_mill=Setificio|dye_works=Tintoria|goldsmith=Orafo|silversmith=Argentiere|tea_house=Casa da tè|perfumery=Profumeria|lapidary=Lapidario|elixir_house=Casa degli elisir|mythar_forge=Forgia di mythar|filament_works=Laboratorio di filamenti
+`);
+export const names: NameData = { ...englishNames, goods, facilities, landforms, curatedPlaces: { ...englishNames.curatedPlaces, k0n0r0: patterns.place("Ashford", landforms[0]!) }, code: "it", patterns, banned: new RegExp("\\b(?:cazzo|merda|stronzo)\\b", "iu") };

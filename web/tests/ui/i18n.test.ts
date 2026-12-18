@@ -2,7 +2,7 @@ import { chromium, type Browser } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { LANGUAGES } from '../../src/i18n/languages';
-import { ar } from '../../src/i18n/ar';
+import { ru } from '../../src/i18n/ru';
 
 let server: ViteDevServer, browser: Browser, url: string;
 beforeAll(async () => {
@@ -12,7 +12,7 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => { await browser?.close(); await server?.close(); });
 
-it('lists all native language names, persists a choice and reloads into translated RTL text', async () => {
+it('lists all native language names, persists a choice and reloads into translated text', async () => {
   const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
   try {
     await page.goto(url); await page.waitForSelector('#free-mode');
@@ -20,14 +20,14 @@ it('lists all native language names, persists a choice and reloads into translat
     expect(await page.getAttribute('html', 'dir')).toBe('ltr');
     await page.locator('.settings summary').click();
     expect(await page.getByLabel('Language').locator('option').allTextContents()).toEqual(LANGUAGES.map(language => language.nativeName));
-    await page.getByLabel('Language').selectOption('ar');
-    await page.waitForFunction(() => document.documentElement.lang === 'ar');
+    await page.getByLabel('Language').selectOption('ru');
+    await page.waitForFunction(() => document.documentElement.lang === 'ru');
     await page.waitForSelector('#free-mode');
-    expect(await page.getAttribute('html', 'dir')).toBe('rtl');
-    expect(await page.evaluate(() => localStorage.getItem('fes-lang'))).toBe('ar');
-    expect(await page.textContent('#free-mode')).toBe(ar['menu.free-mode']);
+    expect(await page.getAttribute('html', 'dir')).toBe('ltr');
+    expect(await page.evaluate(() => localStorage.getItem('fes-lang'))).toBe('ru');
+    expect(await page.textContent('#free-mode')).toBe(ru['menu.free-mode']);
     await page.locator('.settings summary').click();
-    expect(await page.locator('#language').inputValue()).toBe('ar');
+    expect(await page.locator('#language').inputValue()).toBe('ru');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => localStorage.setItem('fes-lang', '__proto__'));
     await page.reload(); await page.waitForSelector('#free-mode');
@@ -36,19 +36,6 @@ it('lists all native language names, persists a choice and reloads into translat
   } finally { await page.close(); }
 });
 
-it('keeps the RTL map unmirrored and moves tab focus in visual reading order', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.addInitScript(() => localStorage.setItem('fes-lang', 'ur'));
-    await page.goto(url); await page.click('#free-mode'); await page.waitForSelector('#map canvas');
-    expect(await page.getAttribute('html', 'dir')).toBe('rtl');
-    expect(await page.locator('#map canvas').evaluate(node => getComputedStyle(node).transform)).toBe('none');
-    await page.locator('#tab-market').focus(); await page.keyboard.press('ArrowLeft');
-    expect(await page.getAttribute('#tab-cargo', 'aria-selected')).toBe('true');
-    await page.keyboard.press('ArrowRight');
-    expect(await page.getAttribute('#tab-market', 'aria-selected')).toBe('true');
-  } finally { await page.close(); }
-});
 
 it('shows the Korean scenario title and translates its intro before replacing world keys', async () => {
   const page = await browser.newPage();

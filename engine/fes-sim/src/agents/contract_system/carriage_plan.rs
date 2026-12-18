@@ -44,7 +44,7 @@ pub(crate) struct CarrierOption {
 mod outside_costs;
 mod pass;
 
-pub(super) use outside_costs::{FreshCosts, OutsideCosts};
+pub(super) use outside_costs::{DispatchCosts, FreshCosts, OutsideCosts};
 pub(super) use pass::{SigningPass, SigningRows};
 
 /// The row facts a quote reads: scanned live, or answered by a signing pass's record.
@@ -196,19 +196,20 @@ fn licensed(ctx: &SimContext, row: i32, shipper: Account, lane: Lane) -> bool {
 }
 
 fn cost_of(ctx: &SimContext, row: i32, shipper: Account, lane: Lane, own: bool) -> Option<i64> {
-    prospective_cost(
-        ctx,
-        Prospect {
-            shipper,
-            row,
-            origin: lane.origin,
-            destination: lane.destination,
-            good: lane.good,
-            units: lane.units,
-            unit_value: lane.unit_value,
-            own,
-        },
-    )
+    prospective_cost(ctx, prospect(row, shipper, lane, own))
+}
+
+fn prospect(row: i32, shipper: Account, lane: Lane, own: bool) -> Prospect {
+    Prospect {
+        shipper,
+        row,
+        origin: lane.origin,
+        destination: lane.destination,
+        good: lane.good,
+        units: lane.units,
+        unit_value: lane.unit_value,
+        own,
+    }
 }
 
 fn self_option(
@@ -251,7 +252,8 @@ fn self_option(
 /// The carrying party's options for one lane: its own vehicle first, by lowest cost then row,
 /// then outside rows by lowest freight then row (R-44, l.340). `booked` is a merchant row already
 /// tied to the contract (R-46); `by_turn` is when the row must stand at the source.
-pub(crate) fn carrier_options(
+pub(super) fn carrier_options(
+    costs: &mut DispatchCosts,
     ctx: &SimContext,
     party: i32,
     booked: Option<i32>,
@@ -259,7 +261,7 @@ pub(crate) fn carrier_options(
     by_turn: i32,
 ) -> Vec<CarrierOption> {
     let rows = rows_at_source(ctx, lane.origin, by_turn);
-    price_options(ctx, party, booked, lane, by_turn, rows)
+    price_options(ctx, party, booked, lane, by_turn, rows, Some(costs))
 }
 
 fn price_options(
@@ -269,6 +271,7 @@ fn price_options(
     lane: Lane,
     by_turn: i32,
     rows: Vec<(i32, i32)>,
+    mut costs: Option<&mut DispatchCosts>,
 ) -> Vec<CarrierOption> {
     let shipper = account(party);
     let mut own = Vec::new();
@@ -297,7 +300,11 @@ fn price_options(
         {
             continue;
         }
-        let Some(cost) = cost_of(ctx, row, shipper, lane, mine) else {
+        let cost = match &mut costs {
+            Some(cache) => cache.cost(ctx, prospect(row, shipper, lane, mine)),
+            None => cost_of(ctx, row, shipper, lane, mine),
+        };
+        let Some(cost) = cost else {
             continue;
         };
         let option = CarrierOption {

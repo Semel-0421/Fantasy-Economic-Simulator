@@ -2,7 +2,7 @@
 //! carriage leg (R-43), and close a contract once it has stopped dispatching and nothing is left
 //! in transit (V26).
 use super::carriage_plan::{
-    carrier_options, company_return_pending, CarrierOption, CompanyCalendar, Lane,
+    carrier_options, company_return_pending, CarrierOption, CompanyCalendar, DispatchCosts, Lane,
 };
 use super::payment::{record_supply_sale, SupplyPayment};
 use super::{account, cash, SupplyContractBroken};
@@ -10,7 +10,7 @@ use crate::agents::contracts::ContractTable;
 use crate::agents::intermediation::carriage::market_load::{
     commit_market_leg, market_leg_room, prepare_market_leg, MarketLeg,
 };
-use crate::agents::intermediation::carriage::{approved_terms, prospective_cost, Prospect};
+use crate::agents::intermediation::carriage::{approved_terms, Prospect};
 use crate::agents::intermediation::{
     CarriageTerms, Debt, DebtKind, DeliveryTerm, Settlement, SettlementStatus, SupplyDispatch,
     SupplyTerms, TitleEvent,
@@ -157,6 +157,7 @@ pub(super) fn run_week(ctx: &mut SimContext) {
         .supply_ids
         .clone();
     ids.sort_unstable();
+    let mut costs = DispatchCosts::default();
     for id in ids {
         let table = ctx.world.get::<ContractTable>();
         let r = table
@@ -177,7 +178,7 @@ pub(super) fn run_week(ctx: &mut SimContext) {
             turn < table.end_turn[r] && table.intermediation.supply[&row.id].closed_turn.is_none();
         let transit = reconcile(&mut ctx.world, row, turn, dispatching);
         if dispatching {
-            dispatch(ctx, row, turn, &calendar);
+            dispatch(ctx, row, turn, &calendar, &mut costs);
         } else if transit == 0 {
             finish(ctx, row, turn);
             if !company_return_pending(ctx, id) {
@@ -185,6 +186,7 @@ pub(super) fn run_week(ctx: &mut SimContext) {
             }
         }
     }
+    costs.record(ctx.world.probe());
 }
 
 /// What the seller can offer at the source: its titled lots, then spot lots it can afford.
@@ -284,13 +286,14 @@ fn procure(ctx: &mut SimContext, row: Row, units: i32, turn: i32) -> Vec<LotFill
 
 /// The first carrier option whose row has room this week, with that room.
 fn pick_carrier(
+    costs: &mut DispatchCosts,
     ctx: &SimContext,
     row: Row,
     lane: Lane,
     booked: Option<i32>,
     calendar: &CompanyCalendar,
 ) -> Option<(CarrierOption, i32)> {
-    let options = carrier_options(ctx, row.carrying(), booked, lane, ctx.turn());
+    let options = carrier_options(costs, ctx, row.carrying(), booked, lane, ctx.turn());
     options
         .into_iter()
         .filter(|option| booked.is_none() || option.own)
@@ -316,6 +319,7 @@ fn leg_for(row: Row, option: CarrierOption, freight: i64, good: i32) -> MarketLe
 }
 
 fn freight_for(
+    costs: &mut DispatchCosts,
     ctx: &SimContext,
     row: Row,
     lane: Lane,
@@ -325,7 +329,7 @@ fn freight_for(
     if carrier.own || units == 0 {
         return Some(0);
     }
-    prospective_cost(
+    costs.cost(
         ctx,
         Prospect {
             shipper: account(row.carrying()),
@@ -348,6 +352,7 @@ struct DispatchPlan {
 }
 
 fn plan_load(
+    costs: &mut DispatchCosts,
     ctx: &SimContext,
     row: Row,
     lane: Lane,
@@ -366,7 +371,7 @@ fn plan_load(
         };
     };
     let max = offered.min(i64::from(room)).min(guard);
-    let freight_for = |qty| freight_for(ctx, row, lane, carrier, qty);
+    let mut freight_for = |qty| freight_for(costs, ctx, row, lane, carrier, qty);
     if row.term == DeliveryTerm::SupplierCarries {
         let units = funded_units(max, |qty| {
             freight_for(qty).is_some_and(|freight| {
@@ -409,7 +414,13 @@ fn plan_load(
 }
 
 /// One week's tender: new units plus the rolled-over remainder (l.342).
-fn dispatch(ctx: &mut SimContext, row: Row, turn: i32, calendar: &CompanyCalendar) {
+fn dispatch(
+    ctx: &mut SimContext,
+    row: Row,
+    turn: i32,
+    calendar: &CompanyCalendar,
+    costs: &mut DispatchCosts,
+) {
     let table = ctx.world.get_mut::<ContractTable>();
     table.undelivered[row.r] += i64::from(row.weekly);
     let tender = table.undelivered[row.r];
@@ -425,8 +436,10 @@ fn dispatch(ctx: &mut SimContext, row: Row, turn: i32, calendar: &CompanyCalenda
         units: tender.min(i64::from(i32::MAX)) as i32,
         unit_value: row.unit,
     };
-    let carrier = pick_carrier(ctx, row, lane, booked, calendar);
-    let plan = plan_load(ctx, row, lane, tender, guard, carrier);
+    let mark = ctx.world.probe().timer();
+    let carrier = pick_carrier(costs, ctx, row, lane, booked, calendar);
+    let plan = plan_load(costs, ctx, row, lane, tender, guard, carrier);
+    ctx.world.probe().stop("contracts/dispatch_pricing", mark);
     let dispatched = carrier.filter(|_| plan.units > 0).map_or(0, |(option, _)| {
         send(ctx, row, option, plan.units, plan.freight, good)
     });

@@ -231,7 +231,7 @@ impl SigningRows {
         lane: Lane,
     ) -> Vec<CarrierOption> {
         let rows = self.live_rows(ctx, lane.origin);
-        super::price_options(ctx, party, None, lane, self.by_turn, rows)
+        super::price_options(ctx, party, None, lane, self.by_turn, rows, None)
     }
 
     /// A merchant party's own vehicle (R-46), the only own option it has.

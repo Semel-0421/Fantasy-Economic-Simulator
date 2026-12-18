@@ -340,6 +340,11 @@ counters! {
     MerchantStopChanged => "merchants_execute.stop_values_changed",
     WholesaleQueueSharedCells => "wholesale_bids.retail_queue.shared_cells",
     WholesaleQueueSharedReads => "wholesale_bids.retail_queue.shared_reads",
+    OpeningCandidatesParallel => "opening_candidates.parallel",
+    OpeningCandidatesFallback => "opening_candidates.serial_fallback",
+    OpeningCandidatesResurvey => "opening_candidates.resurveyed",
+    DispatchUtilisationRead => "contracts.dispatch_utilisation.read",
+    DispatchUtilisationReused => "contracts.dispatch_utilisation.reused",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

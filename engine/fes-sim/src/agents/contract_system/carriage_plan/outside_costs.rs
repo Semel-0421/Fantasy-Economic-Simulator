@@ -94,7 +94,8 @@ impl OutsideCosts {
                 unit_value: lane.unit_value,
                 own: false,
             };
-            let mut utilisation = |carrier| self.utilisation(fresh, ctx, carrier);
+            let mut utilisation =
+                |carrier| fresh.utilisation(ctx, carrier, self.utilisation.get(&carrier));
             let cost = prospective_cost_with(ctx, prospect, &mut utilisation);
             fresh.found.insert(key, cost);
             cost
@@ -107,16 +108,22 @@ impl OutsideCosts {
         );
         cost
     }
+}
 
+impl FreshCosts {
     /// The carrier group's utilisation, read once in the run.
-    fn utilisation(&self, fresh: &mut FreshCosts, ctx: &SimContext, carrier: i32) -> (i64, i64) {
-        let known = self.utilisation.get(&carrier);
-        let Some(&ratio) = known.or_else(|| fresh.utilisation.get(&carrier)) else {
+    fn utilisation(
+        &mut self,
+        ctx: &SimContext,
+        carrier: i32,
+        known: Option<&(i64, i64)>,
+    ) -> (i64, i64) {
+        let Some(&ratio) = known.or_else(|| self.utilisation.get(&carrier)) else {
             let ratio = group_utilisation(ctx, carrier);
-            fresh.utilisation.insert(carrier, ratio);
+            self.utilisation.insert(carrier, ratio);
             return ratio;
         };
-        fresh.utilisation_reused += 1;
+        self.utilisation_reused += 1;
         #[cfg(feature = "testing")]
         assert_eq!(
             ratio,
@@ -124,5 +131,41 @@ impl OutsideCosts {
             "reused utilisation of group {carrier}"
         );
         ratio
+    }
+}
+
+/// One weekly pass. Dispatch changes loads, bookings, cash and positions, but never
+/// group membership, headquarters, opening records or previous-quarter trip weeks.
+/// Keep only the ratios and price each prospect against the live world.
+#[derive(Default)]
+pub(in crate::agents::contract_system) struct DispatchCosts(FreshCosts);
+
+impl DispatchCosts {
+    pub(in crate::agents::contract_system) fn cost(
+        &mut self,
+        ctx: &SimContext,
+        prospect: Prospect,
+    ) -> Option<i64> {
+        let cost = prospective_cost_with(ctx, prospect, &mut |carrier| {
+            self.0.utilisation(ctx, carrier, None)
+        });
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            cost,
+            super::prospective_cost(ctx, prospect),
+            "dispatch quote"
+        );
+        cost
+    }
+
+    pub(in crate::agents::contract_system) fn record(&self, probe: &Probe) {
+        probe.count(
+            Counter::DispatchUtilisationRead,
+            self.0.utilisation.len() as u64,
+        );
+        probe.count(
+            Counter::DispatchUtilisationReused,
+            self.0.utilisation_reused,
+        );
     }
 }

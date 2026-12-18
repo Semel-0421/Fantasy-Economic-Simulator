@@ -31,6 +31,7 @@ use crate::SimContext;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod relocation;
+mod survey;
 pub(crate) use relocation::{OperatingRow, RelocationOpportunities};
 
 #[cfg(test)]
@@ -84,8 +85,14 @@ pub(crate) fn quarterly_role_candidates(
         return Vec::new();
     };
     let groups = ctx.world.get::<GroupTable>();
+    #[cfg(feature = "testing")]
+    let mut reference = reservations.clone();
     let mut market = Opportunities::new(ctx, [], std::mem::take(reservations));
-    live_loads(&mut market, None);
+    ctx.world
+        .probe()
+        .time("open_quarter/candidates/loads_wall", || {
+            survey::loads(&mut market)
+        });
     let mut by_group = BTreeMap::<i32, Vec<i32>>::new();
     let travelling_groups: BTreeSet<_> = agents
         .group
@@ -95,7 +102,7 @@ pub(crate) fn quarterly_role_candidates(
             (agents.destination[row] >= 0 || agents.node[row] != agents.home[row]).then_some(group)
         })
         .collect();
-    let mut result = Vec::new();
+    let mut items = Vec::new();
     for row in 0..agents.count() as i32 {
         if !eligible_row(ctx, row) {
             continue;
@@ -113,17 +120,7 @@ pub(crate) fn quarterly_role_candidates(
                     && payroll_employer(&ctx.world, row).is_none()
                     && !supplied.contains(&(owner, row)) =>
             {
-                let opportunity = market.for_row(row, None, 0);
-                let forecast = opportunity.forecast();
-                if let Some(role) = forecast.choose(ctx, &[row], None) {
-                    let working_cash = opportunity.retain_and_allocate(&mut market, role);
-                    result.push(QuarterlyRoleCandidate {
-                        turn: ctx.turn(),
-                        row,
-                        forecasts: forecast,
-                        formation: Some(Formation::SelfBuyout { working_cash }),
-                    });
-                }
+                items.push(survey::Candidate::Entrant(row));
             }
             _ => {}
         }
@@ -139,9 +136,14 @@ pub(crate) fn quarterly_role_candidates(
         if travelling_groups.contains(&group) {
             continue;
         }
-        if let Some(candidate) = market.for_group(group, &rows) {
-            result.push(candidate);
-        }
+        items.push(survey::Candidate::Company(group, rows));
+    }
+    let result = survey::candidates(&mut market, &items);
+    #[cfg(feature = "testing")]
+    {
+        let expected = survey::serial(ctx, entrants, supplied, &mut reference);
+        survey::check(&result, &expected);
+        assert_eq!(market.reservations, reference);
     }
     *reservations = market.reservations;
     result
@@ -178,6 +180,7 @@ type RoleLoad = (LoadKey, (CarriageLoad, i64));
 
 /// Funded demand and available titles shared across the role choices of one opening.
 #[derive(Clone, Default)]
+#[cfg_attr(feature = "testing", derive(Debug, PartialEq, Eq))]
 pub(crate) struct RoleReservations {
     used_loads: BTreeSet<LoadKey>,
     shipper_cash: BTreeMap<Account, i64>,
@@ -232,6 +235,7 @@ struct Opportunities<'a> {
     owned_stock: BTreeMap<(usize, i32, Option<i32>), i32>,
     loads: BTreeMap<i32, Vec<RoleLoad>>,
     reservations: RoleReservations,
+    reads: Option<survey::Reads>,
 }
 
 impl<'a> Opportunities<'a> {
@@ -254,6 +258,7 @@ impl<'a> Opportunities<'a> {
             owned_stock: BTreeMap::new(),
             loads: by_origin,
             reservations,
+            reads: None,
         }
     }
 
@@ -292,7 +297,7 @@ impl<'a> Opportunities<'a> {
     }
 
     fn best_freight(
-        &self,
+        &mut self,
         row: i32,
         home: i32,
         company: Option<i32>,
@@ -310,6 +315,10 @@ impl<'a> Opportunities<'a> {
             .filter_map(|&(index, load)| {
                 if self.reservations.used_loads.contains(&index) {
                     return None;
+                }
+                // Already used loads stay used and never read shipper cash.
+                if let Some(reads) = &mut self.reads {
+                    reads.freight.push(index);
                 }
                 let spent = self
                     .reservations
@@ -359,6 +368,7 @@ impl<'a> Opportunities<'a> {
             .map(|(_, freight)| freight)
     }
 
+    #[cfg(feature = "testing")]
     fn for_group(&mut self, group: i32, rows: &[i32]) -> Option<QuarterlyRoleCandidate> {
         let row = *rows.first()?;
         let rate = company_rate(self.ctx, group, self.ctx.turn());
@@ -552,6 +562,9 @@ impl<'a> Opportunities<'a> {
                         .is_none_or(|group| seller != Account::Group(group))
                 })
             });
+        if let Some(reads) = &mut self.reads {
+            reads.purchases.push(source);
+        }
         let stock = i64::from(stock)
             - self
                 .reservations
@@ -567,6 +580,9 @@ impl<'a> Opportunities<'a> {
         let weeks = distances.turns(origin, destination)?;
         let cycle = weeks + distances.turns(destination, origin)?;
         let clearings = (WEEKS_PER_QUARTER - weeks - retail.next_clearance).max(0) / retail.period;
+        if let Some(reads) = &mut self.reads {
+            reads.sales.push(target);
+        }
         let demand = retail.funded_sales * i64::from(clearings)
             - retail.queue.ahead
             - self.reservations.sales.get(&target).copied().unwrap_or(0);
@@ -877,10 +893,21 @@ fn group_working_cash_at(ctx: &SimContext, group: i32, headquarters: i32, balanc
 }
 
 fn live_loads(market: &mut Opportunities<'_>, origins: Option<&BTreeSet<i32>>) {
+    scan_loads(
+        market,
+        origins,
+        market.ctx.world.get::<MarketStore>().titled_lots(),
+    );
+}
+fn scan_loads(
+    market: &mut Opportunities<'_>,
+    origins: Option<&BTreeSet<i32>>,
+    lots: impl Iterator<Item = (usize, crate::economy::markets::LotFill)>,
+) {
     let ctx = market.ctx;
     let store = ctx.world.get::<MarketStore>();
     let routes = ctx.services.get::<RouteTable>();
-    for (cell, lot) in store.titled_lots() {
+    for (cell, lot) in lots {
         if !matches!(lot.owner, Account::Facility(_)) || lot.agency.is_some() {
             continue;
         }

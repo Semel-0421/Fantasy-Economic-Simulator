@@ -50,7 +50,17 @@ pub struct PricingSystem {
     survey_curves: Vec<CurveMemo>,
     /// `Reprice::step_markets`; tests change it to reach the parallel and serial steps.
     step_markets: usize,
+    /// The last pass's per-cell tables, refilled by the next (only their memory carries over).
+    tables: foreign::CellTables,
+    wish_tables: WishTables,
 }
+
+/// `Scratch::wishes`, `reach_span` and `reach_cells` of the last pass, for their memory.
+type WishTables = (
+    Vec<Option<demand::WeeklyWish>>,
+    Vec<Option<(u32, u32)>>,
+    Vec<(u32, u32)>,
+);
 
 impl Default for PricingSystem {
     fn default() -> Self {
@@ -58,6 +68,8 @@ impl Default for PricingSystem {
             curve: CurveMemo::default(),
             survey_curves: Vec::new(),
             step_markets: reprice::STEP_MARKETS,
+            tables: foreign::CellTables::default(),
+            wish_tables: WishTables::default(),
         }
     }
 }
@@ -190,11 +202,14 @@ fn run(
         curve,
         survey_curves,
         step_markets,
+        tables,
+        wish_tables,
     } = system;
     let db = &ctx.services.database;
     let turn = ctx.turn();
     let mark = ctx.world.probe().timer();
     let mut scratch = scratch(&ctx.services, &ctx.world, turn, cash);
+    (scratch.wishes, scratch.reach_span, scratch.reach_cells) = std::mem::take(wish_tables);
     curve.prepare(&scratch.demand);
     ctx.world.probe().stop("pricing/scratch", mark);
 
@@ -225,7 +240,8 @@ fn run(
     );
     ctx.world.probe().stop("pricing/wish_survey", mark);
     let mark = ctx.world.probe().timer();
-    let fx = foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn);
+    let kept = std::mem::take(tables);
+    let fx = foreign::MarketExchange::new(&mut ctx.world, &ctx.services, markets, turn, kept);
     fx.world.probe().stop("pricing/exchange_setup", mark);
     let mut books = Books {
         fx,
@@ -250,7 +266,10 @@ fn run(
         step_markets: *step_markets,
     };
     reprice.run(&scratch, &mut books);
-    books.fx.finish()
+    *wish_tables = (scratch.wishes, scratch.reach_span, scratch.reach_cells);
+    let reservations;
+    (reservations, *tables) = books.fx.finish();
+    reservations
 }
 
 /// Settles every node's households and derives the per-node weights and budgets of this turn.

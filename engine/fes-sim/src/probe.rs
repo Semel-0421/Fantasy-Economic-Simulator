@@ -350,6 +350,10 @@ counters! {
     RequestsShortLines => "requests.post.short_lines",
     PriceCellsObserved => "stats.prices.cells",
     NpcLoanEvidenceBatched => "bank.npc_loans.evidence_batched",
+    PricingSurveyAgainForOffers => "pricing.exchange_setup.surveyed_again_for_offers",
+    PricingSurveyOffersUnused => "pricing.exchange_setup.offers_read_unused",
+    PricingReachOffersKept => "pricing.offer.reach_offers_kept",
+    PricingBuyRefreshesSaved => "pricing.buy.title_refreshes_saved",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

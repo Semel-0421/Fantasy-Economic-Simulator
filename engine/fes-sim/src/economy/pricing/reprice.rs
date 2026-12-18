@@ -141,10 +141,12 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         });
         return 0;
     }
-    let mut fills =
+    let mut walk =
         b.fx.open_purchase(b.markets, market as i32, cell, buyer, funded);
     let mut taken = 0;
-    while let Some(lot) = b.fx.next_fill(b.markets, market as i32, &mut fills) {
+    // The walk reads neither the kept titles nor the kept offer: they are read again once it ends.
+    let mut fills = 0u64;
+    while let Some(lot) = b.fx.next_fill(b.markets, market as i32, &mut walk) {
         let units = i64::from(lot.units).min(funded - taken);
         if units == 0 {
             break;
@@ -165,7 +167,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         });
         let lot = b.markets.clip_fill(cell, lot, units as i32);
         assert!(b.markets.consume_owned(cell, &[lot]));
-        b.fx.shelf_changed(b.markets, cell);
+        fills += 1;
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
             agency: lot.agency,
@@ -185,7 +187,12 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         taken += units;
     }
     #[cfg(feature = "testing")]
-    b.fx.close_purchase(b.markets, market as i32, fills);
+    b.fx.close_purchase(b.markets, market as i32, walk);
+    if fills > 0 {
+        b.fx.shelf_changed(b.markets, cell);
+        let probe = b.fx.world.probe();
+        probe.count(Counter::PricingBuyRefreshesSaved, fills - 1);
+    }
     taken
 }
 
@@ -256,8 +263,7 @@ impl Reprice {
             let timed = probe.sample(Counter::PricingServedCells, CELL_SAMPLE_EVERY);
             let mark = timed.then(|| probe.timer());
             if inline {
-                let value_mul = s.value_mul(market, c, b.markets);
-                s.consume_cell(market, c, value_mul, b, &mut tally);
+                s.consume_cell(market, c, None, b, &mut tally);
             }
             if let Some(mark) = mark {
                 let probe = b.fx.world.probe();

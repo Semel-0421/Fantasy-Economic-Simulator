@@ -20,12 +20,16 @@ pub(super) fn cell_owner(world: &WorldState, market: usize) -> Account {
 }
 
 impl PassTitles {
-    /// The table from the surveyed cells; every other cell holds nothing.
+    /// The table from the surveyed cells; every other cell holds nothing. It is written into
+    /// `buffer`, a former table's memory.
     pub(super) fn new(
         cells: usize,
         surveyed: impl IntoIterator<Item = (usize, CellTitles)>,
+        mut buffer: Vec<CellTitles>,
     ) -> Self {
-        let mut titles = vec![CellTitles::default(); cells];
+        buffer.clear();
+        buffer.resize(cells, CellTitles::default());
+        let mut titles = buffer;
         for (cell, read) in surveyed {
             titles[cell] = read;
         }
@@ -59,6 +63,11 @@ impl PassTitles {
         world
             .probe()
             .count(crate::probe::Counter::PricingTitlesRefreshed, 1);
+    }
+
+    /// The table's memory, for the next pass's table.
+    pub(super) fn into_buffer(self) -> Vec<CellTitles> {
+        self.titles
     }
 
     /// Every cell's titles, for a read-only survey on several threads.

@@ -179,6 +179,7 @@ pub(super) fn lock(
     quotes: Vec<StockQuote>,
     relocations: &mut Relocations,
 ) -> Vec<ManifestItem> {
+    CargoTable::drop_exit_stock(ctx);
     quotes
         .into_iter()
         .map(|quote| {
@@ -462,6 +463,7 @@ pub(super) fn release(
     let Some(plan) = release_plan(ctx, group, movement, returning, portions) else {
         return false;
     };
+    CargoTable::drop_exit_stock(ctx);
     let mut shelved = false;
     for Delivery {
         stock,

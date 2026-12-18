@@ -337,11 +337,10 @@ fn apply_opening(
     }
 
     let exits = |ctx: &mut SimContext| apply_exits(ctx, forced, mandatory, ordinary, &prepared);
-    let exits = crate::agents::cargo::CargoTable::with_exit_stock(ctx, exits);
+    let exits = ctx.timed("open_quarter/apply_exits", exits);
     let forced_releases = exits.inspect_err(|_| retire_closings(&mut ctx.world))?;
     let settle = succession::settle_continuing_companies;
     ctx.timed("open_quarter/settle_continuing_companies", settle);
-
     let completed = ctx.timed("open_quarter/complete_hires", |ctx| {
         complete_hires(ctx, &plan.hires, &prepared)
     })?;
@@ -416,7 +415,8 @@ fn apply_exits(
     let mut forced_releases = ctx.timed("open_quarter/apply_exits/mandatory", |ctx| {
         release_mandatory(ctx, forced, &mut actions)
     })?;
-    let mark = ctx.world.probe().timer();
+    let probe = ctx.world.probe();
+    let mark = probe.timer();
     actions.extend(
         ordinary
             .into_iter()
@@ -449,39 +449,39 @@ fn apply_exits(
             .map(|&group| (group, -1, ExitAction::Estate)),
     );
     actions.sort_by_key(|&(group, row, _)| (group, row));
-    ctx.world
-        .probe()
-        .stop("open_quarter/apply_exits/collect", mark);
-    for (group, _, action) in actions {
-        let mark = ctx.world.probe().timer();
-        let label = match action {
-            ExitAction::FacilityReturn => {
-                succession::assess_tax(ctx, group, true, false);
-                "open_quarter/apply_exits/facility_return_tax"
-            }
-            ExitAction::Estate => {
-                succession::retry_estate(ctx, group)?;
-                "open_quarter/apply_exits/retry_estate"
-            }
-            ExitAction::Release {
-                row,
-                receiver,
-                forced,
-                purchase,
-            } => {
-                if payroll_employer(&ctx.world, row) != Some(group) {
-                    continue;
+    probe.stop("open_quarter/apply_exits/collect", mark);
+    crate::agents::cargo::CargoTable::with_exit_stock(ctx, |ctx| {
+        for (group, _, action) in actions {
+            let mark = ctx.world.probe().timer();
+            let label = match action {
+                ExitAction::FacilityReturn => {
+                    succession::assess_tax(ctx, group, true, false);
+                    "open_quarter/apply_exits/facility_return_tax"
                 }
-                if forced || row_available(ctx, row) {
-                    let released = release(ctx, row, group, receiver, forced, purchase)?;
-                    forced_releases += usize::from(forced && released);
+                ExitAction::Estate => {
+                    succession::retry_estate(ctx, group)?;
+                    "open_quarter/apply_exits/retry_estate"
                 }
-                "open_quarter/apply_exits/release"
-            }
-        };
-        ctx.world.probe().stop(label, mark);
-    }
-    Ok(forced_releases)
+                ExitAction::Release {
+                    row,
+                    receiver,
+                    forced,
+                    purchase,
+                } => {
+                    if payroll_employer(&ctx.world, row) != Some(group) {
+                        continue;
+                    }
+                    if forced || row_available(ctx, row) {
+                        let released = release(ctx, row, group, receiver, forced, purchase)?;
+                        forced_releases += usize::from(forced && released);
+                    }
+                    "open_quarter/apply_exits/release"
+                }
+            };
+            ctx.world.probe().stop(label, mark);
+        }
+        Ok(forced_releases)
+    })
 }
 
 fn ordinary_exits(ctx: &SimContext, plan: &OpeningRequests) -> Vec<OrdinaryExit> {

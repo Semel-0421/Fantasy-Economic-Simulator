@@ -1,6 +1,6 @@
 //! The week's opening and immediate trades (V44 Plan A Task 3): `open_week` runs `begin_turn`
 //! once, `apply_now` trades in the input window, and request ids make resends safe.
-mod common;
+use crate::common;
 
 use common::{build_sample, clear_market_cell, market_seller};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};

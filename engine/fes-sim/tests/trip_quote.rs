@@ -1,5 +1,5 @@
 //! The trip quote view (V44 Plan A Task 8): the costs `Travel` pays, read-only.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};

@@ -1,6 +1,6 @@
 //! Typed reject reasons (V44 Plan A Task 1): each refusal keeps its old English text and gains a
 //! stable code; only `Ok` ever applies.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::testing::free_data_dir;

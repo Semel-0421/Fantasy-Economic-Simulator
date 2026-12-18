@@ -1,5 +1,5 @@
 //! The settlement view (V44 Plan A Task 9): places where the player stands and each action's lock.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::GuidanceAxis;

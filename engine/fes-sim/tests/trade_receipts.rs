@@ -1,6 +1,6 @@
 //! Trade receipts (V44 Plan A Task 2): every player trade writes a saved receipt with its fills
 //! and the journal postings made while it settled; the public view shows the player's own amounts.
-mod common;
+use crate::common;
 
 use common::{build_sample, clear_market_cell, market_seller};
 use fes_core::testing::free_data_dir;

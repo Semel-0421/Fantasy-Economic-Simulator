@@ -202,3 +202,30 @@ Codex (re-review of 59f09fd) agrees. Its last request (A then B from the same se
 **Correction to 10-3 (events):** no production code subscribes an event handler (`subscribe` is called only in tests). Instead of saving an undispatched queue, `apply_now` returns the events its command published and drains them from the turn log; after a save and load, `step` reports only the rest, so nothing is lost or doubled. A test fails if a handler is ever subscribed to these events.
 
 **Consultation closed:** no open issues. The build plan is `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (Korean `.ko.md`), covering builds 4, 3, 1, 2, 5, 6, 7; builds 8–9 follow as Plan B, 10–11 as Plan C.
+
+## 12. Plan A re-review (8a4879f) (12-18)
+
+Codex's report `D:/FES-work/v44-plan-8a4879f-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 2.
+
+| Point | Verdict | Reason and change |
+|---|---|---|
+| 1 hold mismatch | adopted | Example confirmed: 13-coin A and B at 4%, B charged 1 coin, carry 40; cancelling A returns 1 coin (carry 520), the operator really holds 0, yet B's legs would hold 1. Legs also run seller-gross then seller→operator commission, so summing inflows double counts. Hold = per-account net + per-key rounding adjustment; commission legs are left out of the plain reversal and returned only through `reverse_commission`; after B is disposed the operator's commission stays held while a same-key receipt is open. Storage records and restores custody (`storage_owed_for`) |
+| 2 first rejection vs opening | adopted (separation) | Opening changes state (quarter, relocation, tax), so a rejection after it is not neutral. `open_week()` is separate; `apply_now` on an unopened week is `WeekNotOpen` and changes nothing; views and trades see the same opened state; one guard on three pipeline paths; a counter instead of probe labels |
+| 3a `Rejected` must block | adopted | `commands/mod.rs` line 145 filters only `Error`; apply only on `Ok`, `preview.rs` `run` too |
+| 3b request replay | adopted | Hash plus receipt id cannot replay events or a cancel. Store the canonical request and the outcome (receipt, events); look up before opening and queue checks; six immediate commands listed; rejections are not stored |
+| 3c event slice | adopted | `publish` only queues; the turn log fills at dispatch (`events.rs`). Return and remove only the slice after the command's start; keep earlier events. `open_week` returns the opening events (load empties the queue) |
+| 4 several deposit draws | adopted | Confirmed `commands/bank.rs` direct withdrawals also set `last_withdraw_turn`. Recompute from the value at week open plus a count of surviving withdrawals |
+| Tasks 2/7 public vs internal | adopted | public `ReceiptView`, no counterparty |
+| §8 controls missing | adopted | natural older-cargo sale and no-demand control added to Task 2 |
+| FX test | adopted | confirmed `BuyGoods` buys in local coin; test on a real exchange path, else assert fee 0 |
+| Task 4 ordinary sale | adopted | D2 (reselling this turn = cancel) applied as is: `SellGoods` never sells tagged units, `CancelInstead`; disposal only by consigned sale or departure |
+| Task 7 order | adopted | after Task 6 |
+| Task 8 equal-fields test | adopted | confirmed guards and insurance depend on cargo value; compare with actual departure postings; base vs adjusted weeks |
+| Task 9 `RemoteNode` | adopted | `Result`, place keys, per-action locks, facility purchase |
+| Re-record scope | adopted | Tasks 2, 3, 4 only |
+| Gate owner | adopted | `rust-port` `81b0bc6` rules, not the base tree's AGENTS.md |
+| opt3/integrate | adopted | include `e1ba6a8` in the integration tree for Tasks 4–6; cargo-tax and bid regressions first |
+
+Rejected points: none. Codex's arithmetic check (546,273 cases) agrees with the §11 formula.
+
+**Further approval needed:** none. Refusing `SellGoods` follows D2; separating `open_week` keeps the existing order of work.

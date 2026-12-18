@@ -16,6 +16,14 @@ cognitive_complexity = "deny"
 too_many_lines = "deny"
 excessive_nesting = "deny"
 
+# Line tables keep panic backtraces readable; full debug info made each test binary's PDB about
+# 200 MB and its link the build's peak memory.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = true

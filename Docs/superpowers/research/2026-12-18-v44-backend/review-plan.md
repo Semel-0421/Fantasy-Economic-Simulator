@@ -159,3 +159,26 @@ Codex agrees with the direction and the order. Four additions go into the build 
 - `AGENTS.md` and `Docs/superpowers/agent-rules.md` still describe Orca launches and the Copilot gate (section 4). The user's rules of 12-17: no Orca, no Copilot for now, pre-push review by the Antigravity CLI (`agy -p ... --mode plan --effort high`, read-only, output to a file).
 - This plan's gate follows 12-17: Codex runs tests and gates and commits locally → Antigravity pre-push review → push after the user's yes. Consultation docs skip the review.
 - Whether to edit `AGENTS.md` itself is for the user to approve.
+
+## 10. Codex re-review (3dbdfe7) (12-18)
+
+Codex agrees with the direction and the toll hold. Three additions. User decisions D2, D8, D11, D12 stand.
+
+**Corrections to 9-1 (checked in source).**
+- A withdraw command exists: `WithdrawConsignment` (`commands/trade/consignment.rs`). The "no withdraw command" sentence is withdrawn.
+- Cart lots (`CargoLot`) have no id: bases merge on add, consigning turns them into market-owned lots, and withdrawing rebuilds them with `CargoLot::in_currency`. So "lot ids survive a warehouse round trip" does not hold today; receipts must add their own tag.
+
+**10-1. Keep the original receipt through consignment and withdrawal**
+- `CargoLot` and market-owned lots carry a receipt tag (`receipt_id`, lot index in the receipt). Cart→warehouse→cart and consign (`ConsignGoods`)→withdraw (`WithdrawConsignment`) move the tag; bases merge only within the same tag.
+- Units consigned and withdrawn in the same turn, with every unit of the receipt back in the cart, can be cancelled. If any unit sells while consigned, no cancel (9-1 unchanged).
+- Tests: consign→withdraw→cancel succeeds with the same receipt id and lot indices; partial withdrawal rejects; same good under different tags never merges.
+
+**10-2. The proceeds hold covers every real recipient**
+- The hold covers every account the receipt's settlement paid: seller net, sale commission (`charge_commission`, including the rounding remainder `commission_carry`), taxes and other fees. The receipt records settlement legs per account; holds and reversal follow those legs.
+- Cancel reverses the legs in reverse order, returning every account to its pre-purchase state, the commission remainder included. This is what D2 (full refund) requires in the books; not a rule change.
+- Tests: in a market with commission, buy→cancel leaves every balance and `commission_carry` as before the buy; a held commission recipient cannot use that money to pay for the player's sales.
+
+**10-3. No lost or doubled events across a mid-week save; receipt retention**
+- Events dispatch after each phase. A save after immediate commands can hold undispatched events (`GoodsTraded`, `ConsignmentChanged`, ...). The pending event queue goes into the saved section and dispatches once, in original order, after load. Do not switch to immediate dispatch (subscriber results could change).
+- Receipts are kept for the slot's life (D4). At turn end only the cancellable flag clears.
+- Regression tests: (a) immediate buy→save→load→close the turn equals the uninterrupted run in event list and state hash (nothing lost or doubled); (b) loading the same save twice and closing each gives the same result; (c) after several turns a save/load keeps past receipts and cancel on them is rejected.

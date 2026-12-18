@@ -27,16 +27,17 @@ impl MarketStore {
         for (&cell, lots) in self.lots.cells.range(cells) {
             let mut owners = std::collections::BTreeMap::new();
             let custody = self.lots.custody.get(&cell);
+            let holds = self.lots.cell_holds(cell);
             let eligible_lots = lots.entries.iter().filter(|lot| {
                 custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
                     && eligible(lot.owner)
                     && lot.intake_price > 0
             });
             let free_units = eligible_lots.map(|lot| {
-                (
-                    lot.owner,
-                    lot.units - self.lots.held_units(cell, lot.sequence),
-                )
+                let held = super::queries::held_of(&holds, lot.sequence);
+                #[cfg(feature = "testing")]
+                assert_eq!(held, self.lots.held_units(cell, lot.sequence));
+                (lot.owner, lot.units - held)
             });
             for (owner, free) in free_units.filter(|&(_, free)| free > 0) {
                 let (_, units) = owners

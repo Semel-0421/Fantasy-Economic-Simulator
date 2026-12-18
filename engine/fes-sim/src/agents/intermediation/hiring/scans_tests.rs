@@ -103,3 +103,30 @@ fn parallel_opening_scans_find_what_the_serial_scans_find() {
         }
     }
 }
+
+#[test]
+fn lot_list_scans_find_what_the_row_scan_finds() {
+    let sim = world();
+    let ctx = sim.context();
+    let rows = ctx.world.get::<AgentTable>().cash.len() as i32;
+    let groups = ctx.world.get::<AgentTable>().group.clone();
+    let mut found = 0;
+    for row in 0..rows {
+        let account = Account::Merchant(row);
+        let lots = owned_cargo(ctx, account);
+        let by_rows = cargo_lots(ctx, CARGO_STEP, |holder, lot| {
+            lot.title.map_or_else(
+                || holder_owns(holder, account),
+                |(title, _)| title == account,
+            )
+        });
+        assert_eq!(lots, by_rows, "merchant {row}");
+        found += lots.len();
+    }
+    for group in groups.into_iter().collect::<BTreeSet<_>>() {
+        let owner = Account::Group(group);
+        let by_rows = cargo_lots(ctx, CARGO_STEP, |_, lot| lot.title() == Some(owner));
+        assert_eq!(titled_cargo(ctx, owner), by_rows, "group {group}");
+    }
+    assert!(found > 0, "no merchant holds cargo");
+}

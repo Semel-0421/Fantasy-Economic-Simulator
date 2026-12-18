@@ -7,7 +7,7 @@ use fes_sim::economy::pricing::decay::decay_loss;
 use fes_sim::economy::{MarketStore, PricingSystem};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
-use fes_sim::Simulation;
+use fes_sim::{Simulation, System};
 
 #[test]
 fn stock_at_or_below_cover_is_untouched() {

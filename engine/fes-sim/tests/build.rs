@@ -4,7 +4,7 @@ use fes_core::testing::fixtures_dir;
 use fes_core::testing::free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
-use fes_save::{read_save, RawSection};
+use fes_save::read_save;
 use fes_sim::agents::{ContractTable, FacilityTable};
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder, TURN0_KEYS};
@@ -66,7 +66,6 @@ struct Run {
     dir: PathBuf,
     bytes: Vec<u8>,
     seed: u64,
-    saved: Vec<RawSection>,
 }
 
 fn runs() -> Vec<Run> {
@@ -76,12 +75,11 @@ fn runs() -> Vec<Run> {
         let Ok(bytes) = std::fs::read(dir.join("start.save")) else {
             continue;
         };
-        let (header, saved) = read_save(&bytes).expect("save");
+        let (header, _) = read_save(&bytes).expect("save");
         out.push(Run {
             dir,
             bytes,
             seed: header.seed,
-            saved,
         });
     }
     out.sort_by(|a, b| a.dir.cmp(&b.dir));

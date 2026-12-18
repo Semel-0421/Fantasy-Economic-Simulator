@@ -21,6 +21,10 @@ fn stockout_quotes_and_uncleared_demand_remain_distinct() {
         &markets,
         &[Fx::ONE],
         [false; WorldLevel::COUNT],
+        (
+            crate::parallel::ForkJoin::new(2),
+            &crate::probe::Probe::default(),
+        ),
     );
     clock.advance();
     markets.price[0] = 9;
@@ -33,6 +37,10 @@ fn stockout_quotes_and_uncleared_demand_remain_distinct() {
         &markets,
         &[Fx::from_ratio(3, 2)],
         [true; WorldLevel::COUNT],
+        (
+            crate::parallel::ForkJoin::new(2),
+            &crate::probe::Probe::default(),
+        ),
     );
     assert_eq!(evidence.current.cells.len(), 1);
     let cell = &evidence.current.cells[0];

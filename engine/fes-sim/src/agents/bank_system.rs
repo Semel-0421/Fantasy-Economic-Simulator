@@ -188,9 +188,14 @@ impl Bank<'_> {
         });
         self.stage("bank/check_margin", Self::check_margin);
         self.stage("bank/service_npc_loans", |bank| {
+            let mut repaid = crate::stats::bond_evidence::NpcRepaid::default();
             for l in (0..bank.world.get::<super::NpcLoanTable>().count()).rev() {
-                bank.service_npc(l);
+                bank.service_npc_into(l, &mut repaid);
             }
+            let nations = repaid.post(bank.world);
+            bank.world
+                .probe()
+                .count(crate::probe::Counter::NpcLoanEvidenceBatched, nations);
         });
         self.stage("bank/lend_to_npcs", Self::lend_to_npcs);
         self.stage("bank/auctions", Self::close_due_auctions);

@@ -12,7 +12,7 @@ use super::merchants::AgentTable;
 use super::money_ledger::merchant_settles_at;
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
 use crate::economy::{markets::InventoryBasis, MarketStore};
-use crate::stats::bond_evidence::record_npc_loan;
+use crate::stats::bond_evidence::{record_npc_loan, NpcRepaid};
 use crate::stats::{
     distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
 };
@@ -118,7 +118,15 @@ pub(crate) fn close_npc_loan(world: &mut WorldState, row: usize, proceeds: i64) 
 impl Bank<'_> {
     /// Instalments come out of the borrower's cash; after the grace period the bank takes the
     /// facility, or a merchant group's cargo, and writes off what that does not cover.
+    #[cfg(test)]
     pub(crate) fn service_npc(&mut self, l: usize) {
+        let mut repaid = NpcRepaid::default();
+        self.service_npc_into(l, &mut repaid);
+        repaid.post(self.world);
+    }
+
+    /// `service_npc` with the repayment's bond evidence summed into `repaid`; the caller posts it.
+    pub(crate) fn service_npc_into(&mut self, l: usize, repaid: &mut NpcRepaid) {
         let loans = self.world.get::<NpcLoanTable>();
         let (borrower, nation) = (loans.borrower[l], loans.nation[l]);
         let merchant = borrower >= MERCHANT_BASE;
@@ -139,7 +147,7 @@ impl Bank<'_> {
             due,
             TransferKind::Repay,
         );
-        record_npc_loan(self.world, nation, 0, 0, paid, 0);
+        repaid.add(self.world, nation, paid);
         if merchant {
             self.world
                 .get_mut::<IncomeTaxState>()

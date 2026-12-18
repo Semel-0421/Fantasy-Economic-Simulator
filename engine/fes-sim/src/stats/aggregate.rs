@@ -877,7 +877,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         let nodes = ctx.services.get::<NodeTable>();
         let markets = ctx.world.get::<MarketStore>();
         let rates = &ctx.world.get::<CurrencyState>().exchange_rate;
-        prices.observe_week(ctx.clock(), nodes, markets, rates, due);
+        let fork = (ctx.services.fork_join, ctx.world.probe());
+        prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
         ctx.world.price_evidence = prices;
         ctx.world.probe().stop("stats/prices", mark);
         let mark = ctx.world.probe().timer();

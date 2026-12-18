@@ -2,10 +2,12 @@
 //! built from the components that own the data, and holds no reference into the world.
 mod publications;
 mod receipt;
+mod trip_quote;
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
+pub use trip_quote::{trip_quote, TripQuoteView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};

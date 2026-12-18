@@ -8,7 +8,7 @@ You are the Builder. The rules are those on `rust-port` since `81b0bc6`; your ba
 
 ## Read first
 
-1. `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (rev 7). It is the spec you build. The user reads the `.ko.md` copy.
+1. `Docs/superpowers/plans/2026-12-18-v44-trade-core.md` (rev 7.1). It is the spec you build. The user reads the `.ko.md` copy.
 2. `Docs/superpowers/research/2026-12-18-v44-backend/review-plan.md` §3 and §8–§16. These sections give the reasons behind the plan. Read §14–§16 before Tasks 5 and 6.
 3. The source files that each task names, before you change them.
 
@@ -41,4 +41,4 @@ If source and plan disagree, stop that task and report the exact lines. Do not c
 
 ## Gate
 
-When a task group is done, stop and report to Claude: what was built, commit hashes, test and golden results, open risks. Claude, not the builder, runs the Antigravity CLI review (`agy -p ... --mode plan`) on the diff (rule 25: the builder never runs its own gate). Fix what that review confirms. Push nothing without the user's yes.
+When a task group is done, stop and report to Claude: what was built, commit hashes, test and golden results, open risks. Claude, not the builder, runs the Antigravity CLI review (`agy -p ... --mode plan`) on the diff (agent-rules.md: "The gate that checks a commit is never run by the agent that built it."). Fix what that review confirms. Push nothing without the user's yes.

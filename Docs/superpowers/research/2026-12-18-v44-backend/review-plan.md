@@ -298,3 +298,25 @@ Rejected points: none.
 - NPC phases run after close and see no open receipt.
 
 **User question U1:** count this turn's still-cancellable purchases as remaining on the shelf, until the window closes, when computing the player's sale room and consign room? Recommended: yes. With no, "buy → sell old cargo → cancel" jumps the shelf queue at no cost. The alternative "no cancel after a related sale or consignment" narrows D2 (cancel allowed within the turn) and is not recommended.
+
+## 16. Plan A rev 5 re-review (7eba0a5) and plan close (12-18)
+
+Codex's report `D:/FES-work/v44-plan-7eba0a5-review.ko.md` was checked against source. User decisions (D2, D8, D11, D12, U1) stand. Plan A is now rev 6 and final.
+
+| Point | Verdict | Reason and change |
+|---|---|---|
+| 1 bank reserve double-booked | adopted | Confirmed: `BuyGoods::funds` (`commands/trade.rs`) is `withdrawable(n).min(reserve[n])`. Taking the reservation off the deposit only gives a second limit of 30 with cash 0, deposit 100, reserve 30, reserved 20, and close would have to pay 40 from a reserve of 30. Limit = `max(0, min(withdrawable, reserve) − open reservations)`, one function for every path |
+| 2a U1 and consign room | adopted, §15 corrected | Confirmed: `consign_room` (`lots/intake.rs`) is the lesser of sequence room and `i32::MAX − physical − pending intake`; it is not a shelf-space limit, so §15's "the shelf exceeds its capacity after a cancel" was wrong. U1 counts open receipt units as physical: a buy never raises the limit and a cancel's restore always fits |
+| 2b U1 and bid prices | adopted | Confirmed: besides `resale_room`, `SellGoods` uses `WholesaleBids::at`, whose bid price bands come from the retail queue's `room` and `ahead` (`economy/markets.rs`). Capping quantity only would still move prices. One queue computation over the shelf with open receipts' source lots back at their original owner, sequence and agency feeds sale room, contract protection and dealer bids |
+| 3a escrow deposit field | adopted | `Escrow.deposit` added; rev 5 already dropped the withdrawal-counter instruction (checked) |
+| 3b public receipt scope | adopted | A test expecting seller charges in the public view contradicted the spec. Seller side is checked on internal legs; the public view on the player's own amounts and status |
+| 3c failure after close | adopted | Confirmed: systems and event dispatch after close can fail (`pipeline.rs`), and `step` is not transactional (existing behaviour). A related gap found: after such a failure `opened_turn` stays set and `apply_now` would accept trades after close. `window_closed` blocks it; close settles only `Open` receipts, so a rerun pays nothing twice |
+
+Rejected points: none.
+
+**Double-booking and spec-consistency sweep:**
+- The limits of an immediate buy that read a balance the window leaves unchanged are the deposit and bank reserve (point 1) and the international reserve (`purchase_capacity`). Player buys are in local coin (`BuyGoods::order`, `pair.0 == pair.1`), so the international reserve is not used; asserted in the immediate path.
+- Seller bid funds, shelf stock and cart space are either updated at the buy or not paid before close, so nothing is double-booked.
+- Checked that rev 4's withdrawal counters and rev 3's disposed state, holds and commission reversal appear nowhere in the plan.
+
+**Plan close:** no further issue; Plan A rev 6 is final. Implementation goes to Codex on the user's instruction.

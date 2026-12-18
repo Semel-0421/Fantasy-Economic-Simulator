@@ -93,7 +93,13 @@ impl MarketFixture {
         let household = ctx.world.get_mut::<HouseholdCash>();
         let mut cash = std::mem::replace(household, HouseholdCash::new(0, 0));
         let mut books = Books {
-            fx: MarketExchange::new(&mut ctx.world, &ctx.services, &markets, 0),
+            fx: MarketExchange::new(
+                &mut ctx.world,
+                &ctx.services,
+                &markets,
+                0,
+                Default::default(),
+            ),
             markets: &mut markets,
             cash: &mut cash,
             necessity_wanted: &mut [],
@@ -101,7 +107,7 @@ impl MarketFixture {
             curve: &mut CurveMemo::default(),
         };
         let bought = buy(&mut books, self.market, self.market, self.cell, units);
-        let mut reservations = books.fx.finish();
+        let mut reservations = books.fx.finish().0;
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
         crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
@@ -477,7 +483,13 @@ fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
         let mut curve = CurveMemo::default();
         curve.prepare(&scratch.demand);
         let mut books = Books {
-            fx: MarketExchange::new(&mut ctx.world, &ctx.services, &markets, 0),
+            fx: MarketExchange::new(
+                &mut ctx.world,
+                &ctx.services,
+                &markets,
+                0,
+                Default::default(),
+            ),
             markets: &mut markets,
             cash: &mut cash,
             necessity_wanted: &mut [],
@@ -485,9 +497,15 @@ fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
             curve: &mut curve,
         };
         let mut tally = Tally::default();
-        scratch.consume_cell(rig.market, rig.cell, Fx::ONE.raw(), &mut books, &mut tally);
+        scratch.consume_cell(
+            rig.market,
+            rig.cell,
+            Some(Fx::ONE.raw()),
+            &mut books,
+            &mut tally,
+        );
         assert_eq!(tally.desired_necessity, expected);
-        books.fx.finish().finish(&mut ctx.world);
+        books.fx.finish().0.finish(&mut ctx.world);
     }
 }
 

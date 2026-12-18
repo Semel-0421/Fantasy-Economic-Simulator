@@ -55,21 +55,24 @@ impl Scratch<'_> {
             },
         );
         probe.stop("pricing/wish_survey_wall", mark);
-        let mut wishes = vec![None; markets.cell_count()];
-        let mut reach_span = vec![None; markets.cell_count()];
-        let mut reach_cells = Vec::with_capacity(parts.iter().map(|p| p.reach.len()).sum());
+        // The tables may hold a former pass's memory (`PricingSystem`): refilled, never read.
+        let cells = markets.cell_count();
+        self.wishes.clear();
+        self.wishes.resize(cells, None);
+        self.reach_span.clear();
+        self.reach_span.resize(cells, None);
+        self.reach_cells.clear();
+        self.reach_cells
+            .reserve(parts.iter().map(|p| p.reach.len()).sum());
         for part in parts {
-            let mut from = reach_cells.len() as u32;
+            let mut from = self.reach_cells.len() as u32;
             for (cell, wish, len) in part.cells {
-                wishes[cell] = Some(wish);
-                reach_span[cell] = Some((from, len));
+                self.wishes[cell] = Some(wish);
+                self.reach_span[cell] = Some((from, len));
                 from += len;
             }
-            reach_cells.extend(part.reach);
+            self.reach_cells.extend(part.reach);
         }
-        self.wishes = wishes;
-        self.reach_span = reach_span;
-        self.reach_cells = reach_cells;
     }
 
     fn survey_markets(

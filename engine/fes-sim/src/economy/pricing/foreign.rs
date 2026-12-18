@@ -38,6 +38,16 @@ pub(super) struct MarketExchange<'a> {
     titles: PassTitles,
 }
 
+/// A pass's per-cell tables, handed on to the next pass, which refills their memory instead of
+/// allocating it again (the contents never carry over).
+#[derive(Default)]
+pub(super) struct CellTables {
+    offers: Vec<Option<KeptOffer>>,
+    titles: Vec<CellTitles>,
+    /// The pass converted currencies: the next one reads offers only if it needs them.
+    foreign: bool,
+}
+
 /// A cell's kept home-currency offer. After its households took back their own lots it holds
 /// for them only: their lots never count in what they are offered, and no other lot changed.
 #[derive(Default)]
@@ -69,6 +79,7 @@ impl<'a> MarketExchange<'a> {
         services: &'a Services,
         markets: &MarketStore,
         turn: i32,
+        tables: CellTables,
     ) -> Self {
         let nodes = services.get::<NodeTable>();
         let mut budget = ExchangeBudget::take(world);
@@ -79,29 +90,43 @@ impl<'a> MarketExchange<'a> {
             owners: &owners,
             markets,
         };
-        let pairs = exchange_setup::pair_needs(services, readers, &budget);
-        // Only home-currency purchases: every cell's offer is read now, on several threads, with
-        // every cell's titles.
-        let home_only = pairs.is_empty();
-        let surveyed = exchange_setup::shelf_survey(services, readers, home_only);
-        let mut offers: Vec<Option<KeptOffer>> = Vec::new();
-        offers.resize_with(markets.cell_count(), || home_only.then(KeptOffer::default));
-        if home_only {
-            for (cell, _, offer) in &surveyed {
-                offers[*cell] = offer.clone().map(|offer| KeptOffer {
+        // Offers are read with everything else unless the last pass converted currencies, when
+        // they would most likely go unused.
+        let offers_read = !tables.foreign;
+        let mut survey = exchange_setup::survey(services, readers, &budget, offers_read);
+        // Only home-currency purchases: every cell's offer is kept from the survey.
+        let home_only = survey.pairs.is_empty();
+        if home_only && !offers_read {
+            world.probe().count(Counter::PricingSurveyAgainForOffers, 1);
+            survey.cells = exchange_setup::survey(services, readers, &budget, true).cells;
+        } else if !home_only && offers_read {
+            world.probe().count(Counter::PricingSurveyOffersUnused, 1);
+        }
+        let CellTables {
+            mut offers,
+            titles: kept_titles,
+            ..
+        } = tables;
+        let cells = markets.cell_count();
+        offers.clear();
+        offers.resize_with(cells, || home_only.then(KeptOffer::default));
+        let surveyed = survey.cells.into_iter().map(|(cell, titles, offer)| {
+            if home_only {
+                offers[cell] = offer.map(|offer| KeptOffer {
                     offer,
                     only_for: None,
                 });
             }
+            (cell, titles)
+        });
+        let titles = PassTitles::new(cells, surveyed, kept_titles);
+        if home_only {
             let prefilled = offers.iter().filter(|offer| offer.is_some()).count();
             world
                 .probe()
                 .count(Counter::PricingOfferPrefilled, prefilled as u64);
         }
-        let titles = PassTitles::new(
-            markets.cell_count(),
-            surveyed.into_iter().map(|(cell, titles, _)| (cell, titles)),
-        );
+        let pairs = survey.pairs;
         for (&pair, &want) in &pairs {
             budget.reserve(pair, want);
         }
@@ -190,8 +215,14 @@ impl<'a> MarketExchange<'a> {
         }
     }
 
-    pub(super) fn finish(self) -> MarketReservations {
-        self.reservations
+    /// The reservations for settlement, and the pass's tables for the next pass to refill.
+    pub(super) fn finish(self) -> (MarketReservations, CellTables) {
+        let tables = CellTables {
+            foreign: self.has_foreign(),
+            offers: self.offers.into_inner(),
+            titles: self.titles.into_buffer(),
+        };
+        (self.reservations, tables)
     }
 
     pub(super) fn pair(&self, market: i32, owner: Account) -> Option<CurrencyPair> {

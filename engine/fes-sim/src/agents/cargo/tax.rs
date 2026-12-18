@@ -33,16 +33,24 @@ struct CompanyStock {
 type ExitStock = OnceLock<IntMap<i32, CompanyStock>>;
 
 impl CargoTable {
-    /// Exits change bases in place and only retitle group lots to merchants.
-    /// Neither holder destinations nor positions change until the pass ends.
+    /// Index the sorted actions after mandatory custody returns. Basis edits leave
+    /// the index intact and title transfers remove the departing group's entry.
+    /// Drop the index before moving lots or changing contracts or destinations.
     pub(crate) fn with_exit_stock<R>(
         ctx: &mut SimContext,
         exits: impl FnOnce(&mut SimContext) -> R,
     ) -> R {
         ctx.services.add(ExitStock::new()).expect("one exit pass");
-        let result = ctx.timed("open_quarter/apply_exits", exits);
+        let result = exits(ctx);
         ctx.services.remove::<ExitStock>();
         result
+    }
+
+    /// Rebuild lazily on the next lookup, if an exit pass is active.
+    pub(crate) fn drop_exit_stock(ctx: &mut SimContext) {
+        if let Some(pass) = ctx.services.try_get_mut::<ExitStock>() {
+            pass.take();
+        }
     }
 
     fn exit_stock(&self, destinations: &[i32]) -> IntMap<i32, CompanyStock> {

@@ -274,3 +274,27 @@ Rejected points: none. Points 1 and 2 are met by moving the settlement time rath
 - Can close-time settlement fail? The quote-time check (`check_market_receipts`) tests only for overflow; no failing path was found, and the 1,000-window random test checks it.
 
 **Further approval needed:** none. The seller is paid at the window close instead of at the click, but no NPC acts in between, so game rules and results are unchanged.
+
+## 15. Plan A rev 4 re-review (bd74560) (12-18)
+
+Codex's report `D:/FES-work/v44-plan-bd74560-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 5; one economic-rule question (U1) waits for the user.
+
+| Point | Verdict | Reason and change |
+|---|---|---|
+| 1 buy to open sale room, then cancel | valid, rule question U1 | Confirmed: `resale_room` is `retail_queue_at`'s `room`, computed from the shelf left (`demand_forecast.rs` `serve`, `finish`). Buying the shelf opens room; selling old cargo and then cancelling the buy restores the shelf but keeps the sale. `consign_room` (`consignment.rs`) has the same shape: consign into the freed shelf space, cancel, and the shelf exceeds its capacity. Recommended: until close, units of open receipts count as still on the shelf for both |
+| 2 quote vs settled charges | adopted | Confirmed: the quote's commission and storage predate the settlement of the same seller's earlier receipts. Seller charges are only the legs posted at close; an open buy receipt shows "counterparty settlement pending". The quote-time check only tests overflow, so close safety rests on asserting that close payments never exceed the receipt's escrow and deposit reservation, and on writing settlement and `Closed` in one call with no fallible step between |
+| 3 deposit cancel and withdrawal evidence | adopted, simpler | Confirmed: `change_deposit` records deposits and withdrawals separately in `bond_evidence::record_deposit`; a reversal inflates both by 20. The deposit part is now reserved at the buy and drawn at close exactly as `BuyGoods` draws it today, so a cancelled buy leaves no `Withdraw` line, deposit, reserve, `last_withdraw_turn` or bond-evidence change. Rev 4's withdrawal counters are dropped; the bank-run limit counts reservations |
+| Property-test baseline | adopted | Full equivalence for buy/cancel-only windows; mixed windows reconcile confirmed sales and surviving buys; counterparty compared on recorded fills (original seller, shelf sequence, agency contract) |
+| `settle_market_money` dependencies | adopted | takes `ctx` (services, exchange budget) |
+
+Rejected points: none.
+
+**Similar paths:**
+- The player's immediate commands that read shelf quantity are `SellGoods` (sale room, contract protection) and `ConsignGoods` (consign room); U1 covers both.
+- Prices change only in `step`'s repricing, so window buys cannot move them.
+- Bidder funds exclude a seller's unpaid proceeds through the escrow design.
+- Cart space is only taken by a buy and freed by its cancel, with no gain.
+- Warehouse moves are blocked by the cancel condition (all units in the cart).
+- NPC phases run after close and see no open receipt.
+
+**User question U1:** count this turn's still-cancellable purchases as remaining on the shelf, until the window closes, when computing the player's sale room and consign room? Recommended: yes. With no, "buy → sell old cargo → cancel" jumps the shelf queue at no cost. The alternative "no cancel after a related sale or consignment" narrows D2 (cancel allowed within the turn) and is not recommended.

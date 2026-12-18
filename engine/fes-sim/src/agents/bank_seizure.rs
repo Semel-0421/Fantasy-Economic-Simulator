@@ -505,78 +505,91 @@ impl Bank<'_> {
             if bid.units == 0 {
                 continue;
             }
-            let gross = i64::from(bid.units) * bid.price;
-            let applied = gross.min(needed);
-            let value = self.convert(applied, here, continent);
-            let reserve = Account::BankReserve(self.loans().nation[l]);
-            let recipient = if here == continent {
-                reserve
-            } else {
-                Account::InternationalReserve(here)
-            };
-            let first = self.world.journal.records().len();
-            let sold = self
-                .world
-                .get_mut::<CargoTable>()
-                .take_with_basis(holder, good, bid.units);
-            assert!(self
-                .world
-                .get_mut::<MarketStore>()
-                .consign_owned_with_basis(
-                    cell,
-                    bid.buyer,
-                    bid.units,
-                    crate::economy::markets::InventoryBasis {
-                        book: gross,
-                        group: None,
-                        tax: None
-                    }
-                ));
-            let sale = GoodsRecord {
-                seller: Account::Player(here),
-                buyer: bid.buyer,
-                good,
-                qty: i64::from(bid.units),
-                value: gross,
-                turn: self.turn,
-            };
-            distribute_sale_proceeds(
-                self.world,
-                sale,
-                &[(recipient, applied, TransferKind::CollateralSeizure)],
-                None,
-            );
-            record_goods(self.world, sale);
-            self.world
-                .journal
-                .note_player_sale_costs(sold.into_iter().map(|lot| {
-                    let basis = lot
-                        .basis_currency
-                        .zip(lot.basis.and_then(|basis| basis.book_cost()));
-                    (i64::from(lot.units), basis)
-                }));
-            if here != continent {
-                let received = transfer(
-                    self.world,
-                    Account::InternationalReserve(continent),
-                    reserve,
-                    value,
-                    TransferKind::CollateralSeizure,
-                );
-                assert_eq!(received, value);
-                self.world.journal.link_foreign(here, continent, first + 1);
-            }
-            let recovered = value.min(self.owed(l));
-            self.reduce_loan_balance(l, recovered);
-            transfer(
-                self.world,
-                reserve,
-                Account::Player(continent),
-                value - recovered,
-                TransferKind::Transfer,
-            );
-            total += recovered;
+            total += self.sell_lot(l, (holder, good), (cell, bid), (here, continent), needed);
         }
         total
+    }
+
+    /// Sells one lot of a holder's cargo to the dealer bid and applies the proceeds to the loan;
+    /// returns what the loan recovered.
+    fn sell_lot(
+        &mut self,
+        l: usize,
+        (holder, good): (i32, i32),
+        (cell, bid): (usize, DealerBid),
+        (here, continent): (i32, i32),
+        needed: i64,
+    ) -> i64 {
+        let gross = i64::from(bid.units) * bid.price;
+        let applied = gross.min(needed);
+        let value = self.convert(applied, here, continent);
+        let reserve = Account::BankReserve(self.loans().nation[l]);
+        let recipient = if here == continent {
+            reserve
+        } else {
+            Account::InternationalReserve(here)
+        };
+        let first = self.world.journal.records().len();
+        let sold = self
+            .world
+            .get_mut::<CargoTable>()
+            .take_with_basis(holder, good, bid.units);
+        assert!(self
+            .world
+            .get_mut::<MarketStore>()
+            .consign_owned_with_basis(
+                cell,
+                bid.buyer,
+                bid.units,
+                crate::economy::markets::InventoryBasis {
+                    book: gross,
+                    group: None,
+                    tax: None
+                }
+            ));
+        let sale = GoodsRecord {
+            seller: Account::Player(here),
+            buyer: bid.buyer,
+            good,
+            qty: i64::from(bid.units),
+            value: gross,
+            turn: self.turn,
+        };
+        distribute_sale_proceeds(
+            self.world,
+            sale,
+            &[(recipient, applied, TransferKind::CollateralSeizure)],
+            None,
+        );
+        record_goods(self.world, sale);
+        self.world
+            .journal
+            .note_player_sale_costs(sold.into_iter().map(|lot| {
+                let basis = lot
+                    .basis_currency
+                    .zip(lot.basis.and_then(|basis| basis.book_cost()));
+                (i64::from(lot.units), basis)
+            }));
+        if here != continent {
+            let received = transfer(
+                self.world,
+                Account::InternationalReserve(continent),
+                reserve,
+                value,
+                TransferKind::CollateralSeizure,
+            );
+            assert_eq!(received, value);
+            self.world.journal.link_foreign(here, continent, first + 1);
+        }
+        let recovered = value.min(self.owed(l));
+        self.reduce_loan_balance(l, recovered);
+        transfer(
+            self.world,
+            reserve,
+            Account::Player(continent),
+            value - recovered,
+            TransferKind::Transfer,
+        );
+        recovered
     }
 }

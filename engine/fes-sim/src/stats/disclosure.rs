@@ -163,17 +163,35 @@ pub(super) fn balance_sheets(ctx: &SimContext) -> Vec<Balance> {
     balance_sheets_at(ctx, ctx.turn())
 }
 
+/// Currency conversion between the continents of nodes and the groups that file there.
+struct Rates<'a> {
+    fx: &'a CurrencyState,
+    nodes: &'a NodeTable,
+    groups: &'a GroupTable,
+}
+
+impl Rates<'_> {
+    fn continent(&self, node: i32) -> usize {
+        self.nodes.continent[node as usize] as usize
+    }
+
+    fn convert(&self, amount: i64, from: usize, group: usize) -> i64 {
+        let to = self.continent(self.groups.node[group]);
+        self.fx.convert(amount, from, to)
+    }
+}
+
 pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balance> {
     let w = &ctx.world;
     let groups = w.get::<GroupTable>();
-    let facilities = w.get::<FacilityTable>();
     let merchants = w.get::<AgentTable>();
-    let requests = w.try_get::<crate::agents::RequestBoard>();
     let nodes = ctx.services.get::<NodeTable>();
-    let fx = w.get::<CurrencyState>();
-    let purses = w.get::<PurseState>();
-    let continent = |n: i32| nodes.continent[n as usize] as usize;
-    let convert = |amount, from, g: usize| fx.convert(amount, from, continent(groups.node[g]));
+    let rates = Rates {
+        fx: w.get::<CurrencyState>(),
+        nodes,
+        groups,
+    };
+    let convert = |amount, from, g: usize| rates.convert(amount, from, g);
     let relocation_cash = |group| {
         w.try_get::<ContractTable>()
             .map_or(0, |table| table.relocations.locked_cash_for_group(group))
@@ -190,81 +208,122 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
             ..Default::default()
         })
         .collect();
-    for f in 0..facilities.count() {
-        let g = facilities.group[f] as usize;
-        if let Some(b) = out.get_mut(g) {
-            let facility_funds =
-                facilities.cash[f] + requests.map_or(0, |board| board.escrow_of(f as i32));
-            b.cash += convert(facility_funds, continent(facilities.node[f]), g);
-            if facilities.level[f] > 0 {
-                let value = w.facility_basis.value(
-                    f,
-                    as_of_turn,
-                    ctx.services.database.config.statistics_facility_life_years,
-                );
-                b.facilities = b
-                    .facilities
-                    .zip(value)
-                    .map(|(total, local)| total + convert(local, continent(facilities.node[f]), g));
-            }
-        }
-    }
-    for ((group, currency), inventory) in super::inventory::group_inventory(w, nodes) {
-        let group = group as usize;
-        if let Some(balance) = out.get_mut(group) {
-            balance.inputs = balance.inputs.and_then(|total| {
-                if inventory.unknown_units > 0 {
-                    return None;
-                }
-                let from = currency as usize;
-                let to = continent(groups.node[group]);
-                let cost = inventory.group_cost;
-                // Match CurrencyState's rounding and retain a wide total until the filing.
-                let converted = if from == to {
-                    cost
-                } else {
-                    let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
-                    cost.checked_mul(i128::from(rate))?
-                        .checked_add(i128::from(Fx::ONE_RAW / 2))?
-                        >> Fx::FRACTION_BITS
-                };
-                (i128::from(total) + converted).try_into().ok()
-            });
-        }
-    }
+    add_facility_balances(ctx, &rates, &mut out, as_of_turn);
+    add_inventory_balances(w, &rates, &mut out);
     for (buyer, amount) in crate::agents::order_system::reserved_balances(w) {
         if let Account::Merchant(a) = buyer {
             let a = a as usize;
             let group = merchants.group[a] as usize;
             if let Some(balance) = out.get_mut(group) {
-                balance.cash += convert(amount, continent(merchants.home[a]), group);
+                balance.cash += convert(amount, rates.continent(merchants.home[a]), group);
             }
         }
     }
-    for (market, debtor, creditor, amount) in
-        w.get::<crate::economy::MarketStore>().storage_claims()
-    {
+    add_storage_claims(w, &rates, &mut out);
+    for a in 0..merchants.count() {
+        let g = merchants.group[a] as usize;
+        if let Some(b) = out.get_mut(g) {
+            b.cash += convert(merchants.cash[a], rates.continent(merchants.home[a]), g);
+        }
+    }
+    add_credit_balances(w, nodes, &mut out, convert);
+    add_contract_balances(w, nodes, &mut out, convert);
+    add_bond_balances(w, &rates, &mut out);
+    out
+}
+
+fn add_facility_balances(
+    ctx: &SimContext,
+    rates: &Rates<'_>,
+    out: &mut [Balance],
+    as_of_turn: i32,
+) {
+    let w = &ctx.world;
+    let facilities = w.get::<FacilityTable>();
+    let requests = w.try_get::<crate::agents::RequestBoard>();
+    for f in 0..facilities.count() {
+        let g = facilities.group[f] as usize;
+        let Some(b) = out.get_mut(g) else {
+            continue;
+        };
+        let node_continent = rates.continent(facilities.node[f]);
+        let facility_funds =
+            facilities.cash[f] + requests.map_or(0, |board| board.escrow_of(f as i32));
+        b.cash += rates.convert(facility_funds, node_continent, g);
+        if facilities.level[f] > 0 {
+            let value = w.facility_basis.value(
+                f,
+                as_of_turn,
+                ctx.services.database.config.statistics_facility_life_years,
+            );
+            b.facilities = b
+                .facilities
+                .zip(value)
+                .map(|(total, local)| total + rates.convert(local, node_continent, g));
+        }
+    }
+}
+
+fn add_inventory_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
+    for ((group, currency), inventory) in super::inventory::group_inventory(w, rates.nodes) {
+        let group = group as usize;
+        if let Some(balance) = out.get_mut(group) {
+            let to = rates.continent(rates.groups.node[group]);
+            balance.inputs = balance.inputs.and_then(|total| {
+                inventory_total(total, &inventory, rates.fx, currency as usize, to)
+            });
+        }
+    }
+}
+
+fn inventory_total(
+    total: i64,
+    inventory: &super::inventory::MarketInventory,
+    fx: &CurrencyState,
+    from: usize,
+    to: usize,
+) -> Option<i64> {
+    if inventory.unknown_units > 0 {
+        return None;
+    }
+    let converted = converted_cost(fx, inventory.group_cost, from, to)?;
+    (i128::from(total) + converted).try_into().ok()
+}
+
+/// Match CurrencyState's rounding and retain a wide total until the filing.
+fn converted_cost(fx: &CurrencyState, cost: i128, from: usize, to: usize) -> Option<i128> {
+    if from == to {
+        return Some(cost);
+    }
+    let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
+    Some(
+        cost.checked_mul(i128::from(rate))?
+            .checked_add(i128::from(Fx::ONE_RAW / 2))?
+            >> Fx::FRACTION_BITS,
+    )
+}
+
+fn add_storage_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
+    let claims = w.get::<crate::economy::MarketStore>().storage_claims();
+    for (market, debtor, creditor, amount) in claims {
         let debtor = super::inventory::owner_group(w, debtor);
         let creditor = super::inventory::owner_group(w, creditor);
         if debtor == creditor {
             continue;
         }
+        let from = rates.continent(market);
         if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].claims_due += convert(amount, continent(market), group);
+            out[group].claims_due += rates.convert(amount, from, group);
         }
         if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].receivables += convert(amount, continent(market), group);
+            out[group].receivables += rates.convert(amount, from, group);
         }
     }
-    for a in 0..merchants.count() {
-        let g = merchants.group[a] as usize;
-        if let Some(b) = out.get_mut(g) {
-            b.cash += convert(merchants.cash[a], continent(merchants.home[a]), g);
-        }
-    }
-    add_credit_balances(w, nodes, &mut out, convert);
-    add_contract_balances(w, nodes, &mut out, convert);
+}
+
+fn add_bond_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
     let bonds = w.get::<BondTable>();
+    let purses = w.get::<PurseState>();
     for r in 0..bonds.count() {
         let issuer = bonds.issuer[r];
         if issuer >= 0 && bonds.holder[r] == !issuer {
@@ -278,12 +337,11 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
             let from = if issuer < 0 {
                 purses.continent_of((!issuer) as usize) as usize
             } else {
-                continent(groups.node[issuer as usize])
+                rates.continent(rates.groups.node[issuer as usize])
             };
-            out[g].bond_holdings += convert(bonds.face[r] + bonds.interest[r], from, g);
+            out[g].bond_holdings += rates.convert(bonds.face[r] + bonds.interest[r], from, g);
         }
     }
-    out
 }
 
 fn add_contract_balances(

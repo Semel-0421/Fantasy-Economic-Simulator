@@ -455,35 +455,59 @@ fn apply_exits(
     crate::agents::cargo::CargoTable::with_exit_stock(ctx, |ctx| {
         for (group, _, action) in actions {
             let mark = ctx.world.probe().timer();
-            let label = match action {
-                ExitAction::FacilityReturn => {
-                    succession::assess_tax(ctx, group, true, false);
-                    "open_quarter/apply_exits/facility_return_tax"
-                }
-                ExitAction::Estate => {
-                    succession::retry_estate(ctx, group)?;
-                    "open_quarter/apply_exits/retry_estate"
-                }
-                ExitAction::Release {
-                    row,
-                    receiver,
-                    forced,
-                    purchase,
-                } => {
-                    if payroll_employer(&ctx.world, row) != Some(group) {
-                        continue;
-                    }
-                    if forced || row_available(ctx, row) {
-                        let released = release(ctx, row, group, receiver, forced, purchase)?;
-                        forced_releases += usize::from(forced && released);
-                    }
-                    "open_quarter/apply_exits/release"
-                }
+            let Some((label, forced)) = apply_exit(ctx, group, action)? else {
+                continue;
             };
+            forced_releases += forced;
             ctx.world.probe().stop(label, mark);
         }
         Ok(forced_releases)
     })
+}
+
+/// Applies one exit; the step's label and the forced releases made, or `None` when the row no
+/// longer belongs to the group.
+fn apply_exit(
+    ctx: &mut SimContext,
+    group: i32,
+    action: ExitAction,
+) -> Result<Option<(&'static str, usize)>, SimError> {
+    Ok(Some(match action {
+        ExitAction::FacilityReturn => {
+            succession::assess_tax(ctx, group, true, false);
+            ("open_quarter/apply_exits/facility_return_tax", 0)
+        }
+        ExitAction::Estate => {
+            succession::retry_estate(ctx, group)?;
+            ("open_quarter/apply_exits/retry_estate", 0)
+        }
+        ExitAction::Release {
+            row,
+            receiver,
+            forced,
+            purchase,
+        } => {
+            if payroll_employer(&ctx.world, row) != Some(group) {
+                return Ok(None);
+            }
+            let exit = (row, receiver, forced, purchase);
+            let released = release_if_available(ctx, group, exit)?;
+            ("open_quarter/apply_exits/release", released)
+        }
+    }))
+}
+
+/// Releases a row that is forced or still available; returns 1 when a forced release took place.
+fn release_if_available(
+    ctx: &mut SimContext,
+    group: i32,
+    (row, receiver, forced, purchase): (i32, Option<i32>, bool, bool),
+) -> Result<usize, SimError> {
+    if !(forced || row_available(ctx, row)) {
+        return Ok(0);
+    }
+    let released = release(ctx, row, group, receiver, forced, purchase)?;
+    Ok(usize::from(forced && released))
 }
 
 fn ordinary_exits(ctx: &SimContext, plan: &OpeningRequests) -> Vec<OrdinaryExit> {
@@ -873,10 +897,7 @@ fn release(
                 return Ok(true);
             }
             if !forced {
-                if let Some(checkpoint) = pre_receiver {
-                    checkpoint.restore(ctx, Counter::RestoreExitFinalRow)?;
-                }
-                save_pending_exit(ctx, row, employer, target, purchase);
+                defer_final_row_exit(ctx, pre_receiver, row, employer, target, purchase)?;
                 return Ok(false);
             }
         }
@@ -897,6 +918,21 @@ fn release(
         }
         Ok(true)
     })
+}
+
+fn defer_final_row_exit(
+    ctx: &mut SimContext,
+    pre_receiver: Option<&OpeningCheckpoint>,
+    row: i32,
+    employer: i32,
+    target: Option<i32>,
+    purchase: bool,
+) -> Result<(), SimError> {
+    if let Some(checkpoint) = pre_receiver {
+        checkpoint.restore(ctx, Counter::RestoreExitFinalRow)?;
+    }
+    save_pending_exit(ctx, row, employer, target, purchase);
+    Ok(())
 }
 
 fn save_pending_exit(

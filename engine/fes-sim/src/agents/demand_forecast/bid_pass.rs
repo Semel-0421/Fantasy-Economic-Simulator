@@ -42,6 +42,30 @@ struct Region {
     members: Range<usize>,
 }
 
+/// The nodes whose clearing falls on one turn, and the roads between them.
+struct ClearingPass<'a> {
+    ctx: &'a SimContext,
+    nodes: &'a NodeTable,
+    roads: &'a RoadDistances,
+    closing: i32,
+}
+
+impl ClearingPass<'_> {
+    fn is_due(&self, node: i32) -> bool {
+        self.ctx
+            .schedule
+            .is_due(self.nodes.level_of(node), self.closing)
+    }
+
+    fn joins(&self, node: i32, target: i32) -> bool {
+        self.is_due(node) && self.roads.cost(node, target).is_some()
+    }
+
+    fn reaches(&self, node: i32, to: i32) -> bool {
+        self.is_due(to) && self.roads.cost(node, to).is_some()
+    }
+}
+
 struct Member {
     node: i32,
     payer: i32,
@@ -68,38 +92,21 @@ impl RetailRegions {
             let next_clearance = (-(i64::from(turn) + i64::from(cadence.offset)))
                 .rem_euclid(i64::from(cadence.period)) as i32;
             let closing = turn.saturating_add(next_clearance);
-            let is_due = |node: i32| ctx.schedule.is_due(nodes.level_of(node), closing);
+            let pass = ClearingPass {
+                ctx,
+                nodes,
+                roads,
+                closing,
+            };
             let first = regions.members.len();
-            let due = is_due(target);
+            let due = pass.is_due(target);
             subtree.clear();
             if due {
                 nodes.collect_subtree(target, &mut subtree);
                 subtree.sort_unstable();
             }
             for &node in &subtree {
-                if node != target && (!is_due(node) || roads.cost(node, target).is_none()) {
-                    continue;
-                }
-                let climbs = regions.climbs.len();
-                let mut ancestor = if node == target {
-                    -1
-                } else {
-                    nodes.parent[node as usize]
-                };
-                while ancestor >= 0 {
-                    if is_due(ancestor) && roads.cost(node, ancestor).is_some() {
-                        regions.climbs.push(ancestor);
-                    }
-                    if ancestor == target {
-                        break;
-                    }
-                    ancestor = nodes.parent[ancestor as usize];
-                }
-                regions.members.push(Member {
-                    node,
-                    payer: ctx.world.household_account_node(node),
-                    climbs: climbs..regions.climbs.len(),
-                });
+                regions.push_member(&pass, target, node);
             }
             regions.regions.push(Region {
                 next_clearance,
@@ -112,10 +119,55 @@ impl RetailRegions {
         regions
     }
 
+    fn push_member(&mut self, pass: &ClearingPass, target: i32, node: i32) {
+        if node != target && !pass.joins(node, target) {
+            return;
+        }
+        let climbs = self.climbs.len();
+        let mut ancestor = if node == target {
+            -1
+        } else {
+            pass.nodes.parent[node as usize]
+        };
+        while ancestor >= 0 {
+            if pass.reaches(node, ancestor) {
+                self.climbs.push(ancestor);
+            }
+            if ancestor == target {
+                break;
+            }
+            ancestor = pass.nodes.parent[ancestor as usize];
+        }
+        self.members.push(Member {
+            node,
+            payer: pass.ctx.world.household_account_node(node),
+            climbs: climbs..self.climbs.len(),
+        });
+    }
+
     fn region(&self, target: i32) -> &Region {
         let slot = self.slot[target as usize];
         assert!(slot > 0, "node {target} is not a target of this bid pass");
         &self.regions[slot as usize - 1]
+    }
+
+    /// Per node, the chunk and target of every bid target it is a member of.
+    fn consumers_by_node(
+        &self,
+        targets: &[i32],
+        chunk: usize,
+        active: impl Fn(i32) -> bool,
+    ) -> Vec<Vec<(usize, usize)>> {
+        let mut consumers = vec![Vec::new(); self.slot.len()];
+        for (index, &target) in targets.iter().enumerate() {
+            if !active(target) {
+                continue;
+            }
+            for member in &self.members[self.region(target).members.clone()] {
+                consumers[member.node as usize].push((index / chunk, target as usize));
+            }
+        }
+        consumers
     }
 
     /// A chunk stays on one worker. Only members in multiple chunks can miss
@@ -131,14 +183,7 @@ impl RetailRegions {
         let probe = ctx.world.probe();
         let mark = probe.timer();
         let markets = ctx.world.get::<MarketStore>();
-        let mut consumers = vec![Vec::new(); self.slot.len()];
-        for (index, &target) in targets.iter().enumerate() {
-            if active(target) {
-                for member in &self.members[self.region(target).members.clone()] {
-                    consumers[member.node as usize].push((index / chunk, target as usize));
-                }
-            }
-        }
+        let consumers = self.consumers_by_node(targets, chunk, active);
         let nodes: Vec<_> = consumers
             .iter()
             .enumerate()
@@ -150,39 +195,7 @@ impl RetailRegions {
                 .services
                 .fork_join
                 .map(probe, &nodes, 8, workers, |worker, _, &node| {
-                    let cols = OrderCols::of(&ctx.world, &ctx.services);
-                    let start = markets.market_cell_start[node] as usize;
-                    let end = start + markets.market_cell_count[node] as usize;
-                    let buyer = Account::Households(ctx.world.household_account_node(node as i32));
-                    let mut orders = Vec::with_capacity(end - start);
-                    let before = worker.demand.worked;
-                    for cell in start..end {
-                        // Either the due check exhausts the members or the queue visits all.
-                        let eligible =
-                            |at: usize| markets.price[at] > 1 && markets.consign_room(at) > 0;
-                        let wanted = consumers[node].iter().rev().any(|&(_, target)| {
-                            if target == node {
-                                eligible(cell)
-                            } else {
-                                markets
-                                    .try_find_cell(target, markets.cell_good[cell])
-                                    .is_some_and(eligible)
-                            }
-                        });
-                        orders.push(wanted.then(|| {
-                            worker.demand.work_out(
-                                &ctx.world,
-                                &ctx.services,
-                                cols,
-                                node,
-                                cell,
-                                buyer,
-                            )
-                        }));
-                    }
-                    let worked = worker.demand.worked - before;
-                    probe.count(Counter::WholesaleQueueOrdersWorked, worked);
-                    SharedOrders { start, orders }
+                    shared_orders_at(ctx, markets, &consumers[node], worker, node)
                 });
             self.shared
                 .resize_with(self.slot.len(), SharedOrders::default);
@@ -280,13 +293,8 @@ impl RetailRegions {
         }
         let cols = OrderCols::of(world, services);
         let markets = cols.markets;
-        let good = markets.cell_good[cell];
         for member in &self.members[region.members.clone()] {
-            let own = if member.node == target {
-                Some(cell)
-            } else {
-                markets.try_find_cell(member.node as usize, good)
-            };
+            let own = own_cell(markets, target, member.node, cell);
             let Some(own) = own else {
                 continue;
             };
@@ -299,6 +307,40 @@ impl RetailRegions {
             }
         }
         false
+    }
+
+    /// Serve each short member from its ancestors, nearest first; returns the serves made.
+    fn climb(
+        &self,
+        service: &mut PassService<'_>,
+        shorts: &[(usize, i64)],
+        members: &[Member],
+        good: i32,
+    ) -> u64 {
+        shorts
+            .iter()
+            .map(|&(at, short)| self.climb_member(service, &members[at], short, good))
+            .sum()
+    }
+
+    fn climb_member(
+        &self,
+        service: &mut PassService<'_>,
+        member: &Member,
+        mut short: i64,
+        good: i32,
+    ) -> u64 {
+        let mut climbed = 0;
+        for &ancestor in &self.climbs[member.climbs.clone()] {
+            if short <= 0 {
+                break;
+            }
+            if let Some(at) = service.markets.try_find_cell(ancestor as usize, good) {
+                short = service.serve(at, member.payer, short, 0, 0);
+                climbed += 1;
+            }
+        }
+        climbed
     }
 
     fn queue(
@@ -370,19 +412,7 @@ impl RetailRegions {
         }
         sampled.stop("wholesale_bids/retail_queue_sampled/serve", mark);
         let mark = sampled.timer();
-        let mut climbed = 0;
-        for &(at, mut short) in &scratch.shorts {
-            let member = &members[at];
-            for &ancestor in &self.climbs[member.climbs.clone()] {
-                if short <= 0 {
-                    break;
-                }
-                if let Some(at) = markets.try_find_cell(ancestor as usize, good) {
-                    short = service.serve(at, member.payer, short, 0, 0);
-                    climbed += 1;
-                }
-            }
-        }
+        let climbed = self.climb(&mut service, &scratch.shorts, members, good);
         sampled.stop("wholesale_bids/retail_queue_sampled/climb", mark);
         let mark = sampled.timer();
         let queue = service.finish();
@@ -400,6 +430,70 @@ impl RetailRegions {
         probe.count(Counter::WholesaleShelfLotsReset, reset);
         sampled.stop("wholesale_bids/retail_queue_sampled/total", whole);
         queue
+    }
+}
+
+/// The orders of one node's cells that a bid target in another chunk also needs.
+fn shared_orders_at(
+    ctx: &SimContext,
+    markets: &MarketStore,
+    consumers: &[(usize, usize)],
+    worker: &mut RetailScratch<'_>,
+    node: usize,
+) -> SharedOrders {
+    let cols = OrderCols::of(&ctx.world, &ctx.services);
+    let start = markets.market_cell_start[node] as usize;
+    let end = start + markets.market_cell_count[node] as usize;
+    let buyer = Account::Households(ctx.world.household_account_node(node as i32));
+    let mut orders = Vec::with_capacity(end - start);
+    let before = worker.demand.worked;
+    for cell in start..end {
+        let wanted = cell_wanted(markets, consumers, node, cell);
+        orders.push(wanted.then(|| {
+            worker
+                .demand
+                .work_out(&ctx.world, &ctx.services, cols, node, cell, buyer)
+        }));
+    }
+    let worked = worker.demand.worked - before;
+    ctx.world
+        .probe()
+        .count(Counter::WholesaleQueueOrdersWorked, worked);
+    SharedOrders { start, orders }
+}
+
+fn cell_wanted(
+    markets: &MarketStore,
+    consumers: &[(usize, usize)],
+    node: usize,
+    cell: usize,
+) -> bool {
+    // Either the due check exhausts the members or the queue visits all.
+    let eligible = |at: usize| markets.price[at] > 1 && markets.consign_room(at) > 0;
+    consumers.iter().rev().any(|&(_, target)| {
+        if target == node {
+            eligible(cell)
+        } else {
+            markets
+                .try_find_cell(target, markets.cell_good[cell])
+                .is_some_and(eligible)
+        }
+    })
+}
+
+/// The cell a queue member buys from: the target's own, or the member node's cell of that good.
+fn own_cell(markets: &MarketStore, target: i32, node: i32, cell: usize) -> Option<usize> {
+    let good = markets.cell_good[cell];
+    if node == target {
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            markets.try_find_cell(target as usize, good),
+            Some(cell),
+            "cell {cell} is not the cell of its good at node {target}"
+        );
+        Some(cell)
+    } else {
+        markets.try_find_cell(node as usize, good)
     }
 }
 

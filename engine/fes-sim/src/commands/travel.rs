@@ -478,44 +478,10 @@ impl Travel {
                 TransferKind::Seizure,
             )
         } else {
-            let mut write_offs = Vec::new();
-            let lost = take_cargo_with(
-                ctx.world.get_mut::<CargoTable>(),
-                PLAYER_CART,
-                cargo_share,
-                |good, lot| {
-                    write_offs.push((good, lot));
-                },
-            );
-            for (good, lot) in write_offs {
-                ctx.world.loss_evidence.carrying.record(
-                    CarryingLossKey {
-                        group: None,
-                        node,
-                        good,
-                        owner: Account::Player(q.fee_continent),
-                        currency: lot.basis_currency.unwrap_or(q.fee_continent),
-                        cause: CarryingLossCause::RoadTheft,
-                    },
-                    i64::from(lot.units),
-                    lot.basis,
-                );
-            }
-            let lost_quote = quote(
-                &ctx.world,
-                &ctx.services,
-                q.route as usize,
-                &lost,
-                TripOptions::default(),
-            );
-            ctx.world.get::<CurrencyState>().convert(
-                lost_quote.cargo_value,
-                q.toll_continent as usize,
-                fc,
-            )
+            lose_cargo(ctx, q, node, cargo_share)
         };
         let refund = if self.insurance && loss == LOSS_CARGO {
-            let promised = config.insurance_refund.mul_int(value);
+            let promised = ctx.services.database.config.insurance_refund.mul_int(value);
             settle_trip_claim(ctx, node, q.fee_continent, promised)
         } else {
             0
@@ -528,6 +494,44 @@ impl Travel {
             turn,
         });
     }
+}
+
+/// Takes `cargo_share` of the player's cart on the road; returns its value in fee-continent coins.
+fn lose_cargo(ctx: &mut SimContext, q: TripQuote, node: i32, cargo_share: Fx) -> i64 {
+    let fc = q.fee_continent as usize;
+    let mut write_offs = Vec::new();
+    let lost = take_cargo_with(
+        ctx.world.get_mut::<CargoTable>(),
+        PLAYER_CART,
+        cargo_share,
+        |good, lot| {
+            write_offs.push((good, lot));
+        },
+    );
+    for (good, lot) in write_offs {
+        ctx.world.loss_evidence.carrying.record(
+            CarryingLossKey {
+                group: None,
+                node,
+                good,
+                owner: Account::Player(q.fee_continent),
+                currency: lot.basis_currency.unwrap_or(q.fee_continent),
+                cause: CarryingLossCause::RoadTheft,
+            },
+            i64::from(lot.units),
+            lot.basis,
+        );
+    }
+    let lost_quote = quote(
+        &ctx.world,
+        &ctx.services,
+        q.route as usize,
+        &lost,
+        TripOptions::default(),
+    );
+    ctx.world
+        .get::<CurrencyState>()
+        .convert(lost_quote.cargo_value, q.toll_continent as usize, fc)
 }
 
 fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: i64) -> i64 {

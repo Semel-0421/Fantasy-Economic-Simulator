@@ -1,6 +1,6 @@
 //! Per-cell unit queries. Each reads the cell's custody, foreign sales and holds once per call
 //! instead of once per lot; the answers equal the per-lot walks kept as testing references.
-use super::{LotBook, LotFill};
+use super::{CellCustody, LotBook, LotFill};
 use crate::stats::Account;
 
 /// Units held (reserved or pledged) on one lot sequence, from the cell's holds read once.
@@ -79,6 +79,25 @@ impl LotBook {
         })
     }
 
+    fn units_of_free_lots(
+        &self,
+        cell: usize,
+        all_local: bool,
+        custody: Option<&CellCustody>,
+    ) -> i32 {
+        self.cells.get(&cell).map_or(0, |lots| {
+            let holds = self.cell_holds(cell);
+            lots.entries
+                .iter()
+                .filter(|lot| {
+                    custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                        && (all_local || self.local_sale(cell, lot.owner))
+                })
+                .map(|lot| lot.units - held_of(&holds, lot.sequence))
+                .sum()
+        })
+    }
+
     pub fn units(&self, cell: usize) -> i32 {
         let all_local = self.all_local(cell);
         let custody = self.custody.get(&cell);
@@ -87,17 +106,7 @@ impl LotBook {
         let units = if all_local && custody.is_none() {
             self.physical_units(cell) - self.reserved_total(cell)
         } else {
-            self.cells.get(&cell).map_or(0, |lots| {
-                let holds = self.cell_holds(cell);
-                lots.entries
-                    .iter()
-                    .filter(|lot| {
-                        custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
-                            && (all_local || self.local_sale(cell, lot.owner))
-                    })
-                    .map(|lot| lot.units - held_of(&holds, lot.sequence))
-                    .sum()
-            })
+            self.units_of_free_lots(cell, all_local, custody)
         };
         #[cfg(feature = "testing")]
         assert_eq!(units, self.units_reference(cell), "units of cell {cell}");

@@ -1,4 +1,4 @@
-use super::{CellLots, LotFill, MarketStore};
+use super::{CellLots, LotFill, MarketStore, StoredLot};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::parallel::ForkJoin;
@@ -365,23 +365,25 @@ impl MarketStore {
     ) {
         let retitle = |lots: &mut CellLots| {
             for lot in lots.entries.iter_mut().filter(|lot| lot.owner == seller) {
-                lot.owner = recipient;
-                if lot.basis.is_some() {
-                    lot.basis_currency = lot.basis_currency.or(implicit_currency);
-                }
+                retitle_lot(lot, recipient, implicit_currency);
             }
         };
         match cells {
-            Some(cells) => {
-                for cell in cells {
-                    if let Some(lots) = self.lots.cells.get_mut(cell) {
-                        retitle(lots);
-                    }
+            Some(cells) => cells.iter().for_each(|cell| {
+                if let Some(lots) = self.lots.cells.get_mut(cell) {
+                    retitle(lots);
                 }
-            }
+            }),
             None => self.lots.cells.values_mut().for_each(retitle),
         }
         let debts = self.remove_market_fee_account(seller);
         debug_assert!(debts.is_empty());
+    }
+}
+
+fn retitle_lot(lot: &mut StoredLot, recipient: Account, implicit_currency: Option<i32>) {
+    lot.owner = recipient;
+    if lot.basis.is_some() {
+        lot.basis_currency = lot.basis_currency.or(implicit_currency);
     }
 }

@@ -26,7 +26,7 @@ use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::{quote_facility_wholesale, FacilityWholesaleQuote};
 use crate::economy::{CurrencyState, MarketStore};
-use crate::probe::Counter;
+use crate::probe::{Counter, Mark};
 use crate::SimContext;
 use fes_core::Fx;
 use std::borrow::Cow;
@@ -688,11 +688,7 @@ impl<'a> Comparison<'a> {
         let probe = ctx.world.probe();
         let sampled = probe.sample(Counter::DirectTrip, TRIP_SAMPLE_EVERY);
         let labels = self.site.labels();
-        let total = if sampled {
-            probe.timer()
-        } else {
-            Default::default()
-        };
+        let total = self.sampled_timer(sampled);
         if sampled {
             let pair = probe.timer();
             let overhead = probe.timer();
@@ -700,12 +696,69 @@ impl<'a> Comparison<'a> {
             probe.stop(labels.pair_cost, pair);
         }
         let lot = self.lot;
-        let room = if sampled {
-            probe.timer()
+        let room = self.sampled_timer(sampled);
+        let cap = self.trip_room(row, destination, employed);
+        let zero = cap <= 0;
+        if sampled {
+            probe.stop(
+                if zero {
+                    labels.room_zero
+                } else {
+                    labels.room_cap
+                },
+                room,
+            );
+        }
+        let units = lot.fill.units.min(cap);
+        let (calls, zeros) = self.site.trip_counters();
+        probe.count(calls, 1);
+        probe.count(zeros, u64::from(zero));
+        probe.count(Counter::DirectTripZeroCapacity, u64::from(zero));
+        if units <= 0 {
+            self.stop_total(sampled, zero, total);
+            return None;
+        }
+        let mark = self.sampled_timer(sampled);
+        let load = self.load(destination, units);
+        if sampled {
+            probe.stop(labels.load_cap, mark);
+        }
+        let result = load.and_then(|load| {
+            let mark = self.sampled_timer(sampled);
+            let trip = facility_direct_forecast_with_inputs(ctx, load, row, lot.group, self.inputs);
+            if sampled {
+                probe.stop(labels.forecast, mark);
+            }
+            Some((load, trip?))
+        });
+        self.stop_total(sampled, zero, total);
+        result
+    }
+
+    fn sampled_timer(&self, sampled: bool) -> Mark {
+        if sampled {
+            self.ctx.world.probe().timer()
         } else {
             Default::default()
-        };
-        let cap = if let Some(scratch) = self.scratch {
+        }
+    }
+
+    fn stop_total(&self, sampled: bool, zero: bool, total: Mark) {
+        if sampled {
+            let labels = self.site.labels();
+            let label = if zero {
+                labels.total_zero
+            } else {
+                labels.total_cap
+            };
+            self.ctx.world.probe().stop(label, total);
+        }
+    }
+
+    fn trip_room(&self, row: i32, destination: i32, employed: bool) -> i32 {
+        let ctx = self.ctx;
+        let lot = self.lot;
+        if let Some(scratch) = self.scratch {
             scratch.room(
                 ctx,
                 row,
@@ -730,68 +783,7 @@ impl<'a> Comparison<'a> {
                 || facility_vehicle_room(ctx, row, lot.origin, destination, lot.good),
                 |inputs| inputs.facility_vehicle_room(ctx, row, lot.origin, destination, lot.good),
             )
-        };
-        let zero = cap <= 0;
-        if sampled {
-            probe.stop(
-                if zero {
-                    labels.room_zero
-                } else {
-                    labels.room_cap
-                },
-                room,
-            );
         }
-        let units = lot.fill.units.min(cap);
-        let (calls, zeros) = self.site.trip_counters();
-        probe.count(calls, 1);
-        probe.count(zeros, u64::from(zero));
-        probe.count(Counter::DirectTripZeroCapacity, u64::from(zero));
-        if units <= 0 {
-            if sampled {
-                probe.stop(
-                    if zero {
-                        labels.total_zero
-                    } else {
-                        labels.total_cap
-                    },
-                    total,
-                );
-            }
-            return None;
-        }
-        let mark = if sampled {
-            probe.timer()
-        } else {
-            Default::default()
-        };
-        let load = self.load(destination, units);
-        if sampled {
-            probe.stop(labels.load_cap, mark);
-        }
-        let result = load.and_then(|load| {
-            let mark = if sampled {
-                probe.timer()
-            } else {
-                Default::default()
-            };
-            let trip = facility_direct_forecast_with_inputs(ctx, load, row, lot.group, self.inputs);
-            if sampled {
-                probe.stop(labels.forecast, mark);
-            }
-            Some((load, trip?))
-        });
-        if sampled {
-            probe.stop(
-                if zero {
-                    labels.total_zero
-                } else {
-                    labels.total_cap
-                },
-                total,
-            );
-        }
-        result
     }
 
     fn consider(

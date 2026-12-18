@@ -77,27 +77,38 @@ impl System for OrderSystem {
             let r = row_of_order[original];
             let nodes = ctx.services.get::<NodeTable>();
             if fund_legacy_order(&mut ctx.world, nodes, r, turn, expiry) {
-                let orders = ctx.world.get::<OrderTable>();
-                if orders.funding[r].standing {
-                    fill_standing(ctx, r, turn);
-                } else if orders.ready_turn[r] < 0 {
-                    reserve_goods(&mut ctx.world, r, turn, lead);
-                } else if turn >= orders.ready_turn[r] {
-                    let wear = ctx.services.database.config.merchant_vehicle_wear;
-                    let place = (nodes, wear);
-                    spent += collect(&mut ctx.world, &mut ctx.events, place, r, turn);
-                }
+                spent += advance_funded_order(ctx, r, turn, lead);
             }
             if ctx.world.get::<OrderTable>().count() < order_at_row.len() {
-                order_at_row.swap_remove(r);
-                if let Some(&moved) = order_at_row.get(r) {
-                    row_of_order[moved] = r;
-                }
+                remove_order_row(&mut order_at_row, &mut row_of_order, r);
             }
         }
         ctx.services.get_mut::<MerchantTripStats>().spent_vehicles += spent;
         Ok(())
     }
+}
+
+/// Drops row `r` by swapping the last row into it, and points that order at its new row.
+fn remove_order_row(order_at_row: &mut Vec<usize>, row_of_order: &mut [usize], r: usize) {
+    order_at_row.swap_remove(r);
+    if let Some(&moved) = order_at_row.get(r) {
+        row_of_order[moved] = r;
+    }
+}
+
+/// Moves a funded order along; returns the vehicle spending of collecting it.
+fn advance_funded_order(ctx: &mut SimContext, r: usize, turn: i32, lead: i32) -> i64 {
+    let orders = ctx.world.get::<OrderTable>();
+    if orders.funding[r].standing {
+        fill_standing(ctx, r, turn);
+    } else if orders.ready_turn[r] < 0 {
+        reserve_goods(&mut ctx.world, r, turn, lead);
+    } else if turn >= orders.ready_turn[r] {
+        let nodes = ctx.services.get::<NodeTable>();
+        let wear = ctx.services.database.config.merchant_vehicle_wear;
+        return collect(&mut ctx.world, &mut ctx.events, (nodes, wear), r, turn);
+    }
+    0
 }
 
 fn buyer_account(world: &WorldState, buyer: i32, node: i32) -> Account {

@@ -15,6 +15,7 @@ use crate::agents::{
     PurseState,
 };
 use crate::context::SimContext;
+use crate::economy::markets::LotBook;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::probe::Counter;
 use crate::stats::Account;
@@ -167,10 +168,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     let config = &ctx.services.database.config;
     let w = &mut ctx.world;
     let mut balances = FlowAccounts::take(w);
-    let markets = w.get_mut::<MarketStore>();
-    let mut lots = take(&mut markets.lots);
-    let mut sold = take(&mut markets.sold_owned);
-    let mut deposited = take(&mut markets.deposited_owned);
+    let (mut lots, mut sold, mut deposited) = take_owned_flow(w);
     let markets = ctx.world.get::<MarketStore>();
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
@@ -223,16 +221,8 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         &mut balances.journal,
         ctx.turn(),
         nodes.absorbed().then_some(&nodes.core),
-        &|buyer, group| {
-            tax_books::company_period(&ctx.world, buyer, ctx.turn())
-                .is_some_and(|period| period.taxpayer == Account::Group(group))
-        },
-        &|row| {
-            may_buy_for_own_trade(
-                ctx.world.get::<AgentTable>().group[row],
-                &ctx.world.get::<GroupTable>().kind,
-            )
-        },
+        &|buyer, group| is_group_taxpayer(ctx, buyer, group),
+        &|row| row_may_buy(ctx, row),
         OwnedFlow {
             cutoff: lots.arrival_cutoff(),
             lots: &mut lots,
@@ -250,13 +240,43 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     );
     let w = &mut ctx.world;
     balances.restore(w);
+    restore_owned_flow(w, lots, sold, deposited);
+    for (key, units, basis) in losses {
+        tax_books::record_carrying_loss(w, key, units, basis);
+    }
+}
+
+fn take_owned_flow(w: &mut crate::world::WorldState) -> (LotBook, Vec<i32>, Vec<i32>) {
+    let markets = w.get_mut::<MarketStore>();
+    (
+        take(&mut markets.lots),
+        take(&mut markets.sold_owned),
+        take(&mut markets.deposited_owned),
+    )
+}
+
+fn restore_owned_flow(
+    w: &mut crate::world::WorldState,
+    lots: LotBook,
+    sold: Vec<i32>,
+    deposited: Vec<i32>,
+) {
     let markets = w.get_mut::<MarketStore>();
     markets.lots = lots;
     markets.sold_owned = sold;
     markets.deposited_owned = deposited;
-    for (key, units, basis) in losses {
-        tax_books::record_carrying_loss(w, key, units, basis);
-    }
+}
+
+fn is_group_taxpayer(ctx: &SimContext, buyer: Account, group: i32) -> bool {
+    tax_books::company_period(&ctx.world, buyer, ctx.turn())
+        .is_some_and(|period| period.taxpayer == Account::Group(group))
+}
+
+fn row_may_buy(ctx: &SimContext, row: usize) -> bool {
+    may_buy_for_own_trade(
+        ctx.world.get::<AgentTable>().group[row],
+        &ctx.world.get::<GroupTable>().kind,
+    )
 }
 
 struct FlowAccounts {

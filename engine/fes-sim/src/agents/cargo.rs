@@ -301,23 +301,7 @@ impl Component for CargoTable {
             w.write_i32(row.map_or(0, |lots| lots.len()) as i32)
                 .unwrap();
             for lot in row.into_iter().flatten() {
-                w.write_i32(lot.units).unwrap();
-                InventoryBasis::write(lot.basis, w);
-                match lot.origin {
-                    None => w.write_u8(0).unwrap(),
-                    Some(CargoOrigin::Loaded(node)) => {
-                        w.write_u8(1).unwrap();
-                        w.write_i32(node).unwrap();
-                    }
-                    Some(CargoOrigin::Dispatched(node)) => {
-                        w.write_u8(2).unwrap();
-                        w.write_i32(node).unwrap();
-                    }
-                    Some(CargoOrigin::DispatchedUnknown) => w.write_u8(3).unwrap(),
-                }
-                if lot.basis.is_some() {
-                    w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
-                }
+                write_lot(w, lot);
             }
         }
     }
@@ -335,6 +319,79 @@ impl Component for CargoTable {
     fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
         EditUndo::begin(self, region)
     }
+}
+
+fn write_lot(w: &mut DotNetWriter<Vec<u8>>, lot: &CargoLot) {
+    w.write_i32(lot.units).unwrap();
+    InventoryBasis::write(lot.basis, w);
+    match lot.origin {
+        None => w.write_u8(0).unwrap(),
+        Some(CargoOrigin::Loaded(node)) => {
+            w.write_u8(1).unwrap();
+            w.write_i32(node).unwrap();
+        }
+        Some(CargoOrigin::Dispatched(node)) => {
+            w.write_u8(2).unwrap();
+            w.write_i32(node).unwrap();
+        }
+        Some(CargoOrigin::DispatchedUnknown) => w.write_u8(3).unwrap(),
+    }
+    if lot.basis.is_some() {
+        w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
+    }
+}
+
+fn read_origin(r: &mut DotNetReader) -> Result<Option<CargoOrigin>, IoError> {
+    Ok(match r.read_u8()? {
+        0 => None,
+        3 => Some(CargoOrigin::DispatchedUnknown),
+        tag @ (1 | 2) => {
+            let node = r.read_i32()?;
+            if node < 0 {
+                return Err(IoError::InvalidLength);
+            }
+            Some(if tag == 1 {
+                CargoOrigin::Loaded(node)
+            } else {
+                CargoOrigin::Dispatched(node)
+            })
+        }
+        _ => return Err(IoError::InvalidLength),
+    })
+}
+
+/// Reads `count` lots of a holding of `quantity` units; returns the lots and the units left unassigned.
+fn read_lots(
+    r: &mut DotNetReader,
+    version: i32,
+    quantity: i32,
+    count: i32,
+) -> Result<(VecDeque<CargoLot>, i32), IoError> {
+    let mut remaining = quantity;
+    let mut lots = VecDeque::new();
+    for _ in 0..count {
+        let units = r.read_i32()?;
+        if !(1..=remaining).contains(&units) {
+            return Err(IoError::InvalidLength);
+        }
+        remaining -= units;
+        let basis = InventoryBasis::read(r)?;
+        let origin = if version == 2 { None } else { read_origin(r)? };
+        let basis_currency = if version >= 4 && basis.is_some() {
+            InventoryBasis::read_currency(r)?
+        } else {
+            None
+        };
+        lots.push_back(CargoLot {
+            units,
+            basis,
+            basis_currency,
+            origin,
+            title: None,
+            replacement: false,
+        });
+    }
+    Ok((lots, remaining))
 }
 
 impl CargoTable {
@@ -368,49 +425,7 @@ impl CargoTable {
             if count == 0 {
                 continue;
             }
-            let mut remaining = quantity;
-            let mut lots = VecDeque::new();
-            for _ in 0..count {
-                let units = r.read_i32()?;
-                if !(1..=remaining).contains(&units) {
-                    return Err(IoError::InvalidLength);
-                }
-                remaining -= units;
-                let basis = InventoryBasis::read(r)?;
-                let origin = if version == 2 {
-                    None
-                } else {
-                    match r.read_u8()? {
-                        0 => None,
-                        3 => Some(CargoOrigin::DispatchedUnknown),
-                        tag @ (1 | 2) => {
-                            let node = r.read_i32()?;
-                            if node < 0 {
-                                return Err(IoError::InvalidLength);
-                            }
-                            Some(if tag == 1 {
-                                CargoOrigin::Loaded(node)
-                            } else {
-                                CargoOrigin::Dispatched(node)
-                            })
-                        }
-                        _ => return Err(IoError::InvalidLength),
-                    }
-                };
-                let basis_currency = if version >= 4 && basis.is_some() {
-                    InventoryBasis::read_currency(r)?
-                } else {
-                    None
-                };
-                lots.push_back(CargoLot {
-                    units,
-                    basis,
-                    basis_currency,
-                    origin,
-                    title: None,
-                    replacement: false,
-                });
-            }
+            let (lots, remaining) = read_lots(r, version, quantity, count)?;
             let key = (self.holder[i], self.good[i]);
             if remaining != 0 || self.basis.0.insert(key, lots).is_some() {
                 return Err(IoError::InvalidLength);

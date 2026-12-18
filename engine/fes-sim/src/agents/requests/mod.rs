@@ -148,13 +148,27 @@ pub struct RequestBoard {
 
 impl RequestBoard {
     pub(crate) fn reward_escrow_mut(&mut self, id: i32) -> &mut i64 {
-        let request = self
-            .requests
-            .iter_mut()
-            .rev()
-            .find(|request| request_id(request.poster, request.good) == id)
+        let r = self
+            .escrow_row(id)
             .expect("escrow account has an active request or a pending settlement");
-        &mut request.escrow
+        &mut self.requests[r].escrow
+    }
+
+    /// The last entry whose id is `id`. A packed id names its poster, whose rows the index keeps
+    /// in board order, so only that poster's rows are read; a saturated or negative id falls back
+    /// to the whole board.
+    fn escrow_row(&self, id: i32) -> Option<usize> {
+        let matches = |r: usize| request_id(self.requests[r].poster, self.requests[r].good) == id;
+        let linear = || (0..self.requests.len()).rev().find(|&r| matches(r));
+        if id < 0 || id == i32::MAX {
+            return linear();
+        }
+        let rows = self.index.rows_of(poster_for_request_id(id));
+        let indexed = rows.iter().rev().copied().find(|&r| matches(r));
+        #[cfg(feature = "testing")]
+        assert_eq!(indexed, linear(), "the poster index finds the escrow row");
+        // shortcut: trusts good ids below ID_GOODS (true for the catalogue); a larger one could alias another poster.
+        indexed.or_else(linear)
     }
 
     pub fn requests(&self) -> &[Request] {
@@ -274,12 +288,21 @@ impl RequestBoard {
     /// and the bonds go to the poster.
     pub(crate) fn expire_due(&mut self, turn: i32) -> Vec<Refund> {
         let mut out = Vec::new();
+        // Dropping lots scans every lot; most expiring requests hold none.
+        let mut has_lot = vec![false; self.requests.len()];
+        for lot in &self.lots {
+            if let Some(flag) = has_lot.get_mut(lot.request) {
+                *flag = true;
+            }
+        }
         for r in 0..self.requests.len() {
             let q = self.requests[r];
             if turn < q.deadline || q.is_done() {
                 continue;
             }
-            self.drop_lots_of(r, true);
+            if has_lot[r] {
+                self.drop_lots_of(r, true);
+            }
             let q = &mut self.requests[r];
             let before = *q;
             let units = q.outstanding();

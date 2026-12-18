@@ -120,6 +120,61 @@ pub(crate) fn record_npc_loan(
         [issued, interest, repaid, written_off],
     );
 }
+
+/// NPC loan repayments of one servicing pass, summed by nation and posted once at its end. A
+/// posting adds the amount and amount times rate, so the sum posts the same values as each part,
+/// provided the nation's rate holds through the pass (testing builds check it).
+#[derive(Default)]
+pub(crate) struct NpcRepaid {
+    by_nation: Vec<Option<i64>>,
+    #[cfg(feature = "testing")]
+    rates: Vec<Option<i128>>,
+}
+
+impl NpcRepaid {
+    /// What `record_npc_loan(world, nation, 0, 0, paid, 0)` would post.
+    pub(crate) fn add(&mut self, world: &WorldState, nation: i32, paid: i64) {
+        if world.bond_evidence.current.year == 0 {
+            return;
+        }
+        let n = usize::try_from(nation).expect("a nation index");
+        if self.by_nation.len() <= n {
+            self.by_nation.resize(n + 1, None);
+        }
+        let sum = self.by_nation[n].get_or_insert(0);
+        *sum = sum.checked_add(paid).expect("repaid coins fit in i64");
+        #[cfg(feature = "testing")]
+        {
+            let now = rate(world, Account::BankReserve(nation).node(world));
+            if self.rates.len() <= n {
+                self.rates.resize(n + 1, None);
+            }
+            assert_eq!(
+                *self.rates[n].get_or_insert(now),
+                now,
+                "rate moved in a pass"
+            );
+        }
+    }
+
+    /// Posts the sums in nation order; returns how many nations were posted.
+    pub(crate) fn post(self, world: &mut WorldState) -> u64 {
+        let mut posted = 0;
+        for (nation, sum) in self.by_nation.into_iter().enumerate() {
+            let Some(sum) = sum else { continue };
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                self.rates[nation],
+                Some(rate(world, Account::BankReserve(nation as i32).node(world))),
+                "rate moved before the repayments were posted"
+            );
+            record_npc_loan(world, nation as i32, 0, 0, sum, 0);
+            posted += 1;
+        }
+        posted
+    }
+}
+
 pub(crate) fn record_player_loan(
     world: &mut WorldState,
     nation: i32,

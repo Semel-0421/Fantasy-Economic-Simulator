@@ -133,3 +133,29 @@ Not read: the later half of `settle` (how several bid prices become the event's 
 **Build order** (Codex's, adopted): reject codes (4) → receipts (3) → immediate apply (1) → purchase cancel (2, after opt2) → views (5, 6, 7) → known quotes (8) → weekly travel (9) → securities (10); wire format (11) schema now.
 - Immediate apply runs after `begin_turn` (tax periods, currency refresh, quarter open, relocation; `pipeline.rs:220`): split the week into opening → player immediate commands → the rest. Order is preserved, so no rule change.
 - Answers to Codex: the natural older-cargo sale control is test material for receipts (3). The first plan covers free mode only; scenarios get an unchanged-behaviour regression check, adoption is a separate milestone.
+
+## 9. Codex re-review (3dfb834) (12-18)
+
+Codex agrees with the direction and the order. Four additions go into the build plan. User decisions D2, D8, D11, D12 stand.
+
+**9-1. Part of a receipt in a warehouse or on consignment** (derived from D2, D11)
+- Cancel is accepted only when every lot of the receipt is in the cart at the market of purchase. If some are in a warehouse, reject with `RejectReason::ReceiptNotInCart`; moved back to the cart in the same turn they keep their lot ids and can be cancelled.
+- Consigned units can be cancelled only after the consignment is withdrawn to the cart. If there is no withdraw command, consigning makes the receipt uncancellable. No new withdraw command is built.
+- Once any unit is sold (to anyone) or departs, the receipt cannot be cancelled that turn. No partial cancel (D11).
+- Proceeds hold: the whole receipt amount is held on the seller's side until the turn ends or the receipt becomes uncancellable, whichever is first. The seller cannot use it to pay for the player's sales. NPC phases are unaffected (the hold ends within the turn).
+- Tests: part in warehouse → reject; back to cart → cancel succeeds, same lot ids; part sold → reject; consigned → reject; both hold-release points.
+
+**9-2. No double `begin_turn` across a mid-week save and load**
+- Today saves happen only between turns. After the turn split (opening → immediate commands → rest) a save can happen right after the opening, so the save gains "this week opened" (`opened_turn: Option<i32>`); `step` skips `begin_turn` when it equals the current turn.
+- The turn's receipts, cancellable state, proceeds holds and bank-run withdrawal record go in the same saved section, so cancel still works after a load.
+- Regression tests: (a) opening → save → load → rest equals an uninterrupted run (state hash); (b) immediate buy → save → load → cancel equals the uninterrupted run; (c) a between-turn save has the new section empty.
+- The new section changes hashes; it is part of the re-record step in section 8.
+
+**9-3. Held tolls are excluded from cash robbery**
+- Player travel (`commands/travel.rs` `apply`) pays the toll before rolling the encounter, so robbery works on cash after the toll. Excluding the held toll gives the same result; not a rule change.
+- The held toll sits in its own account inside the trip state, outside the cash at risk. Test: same seed, robbery amount equal under hold and under current payment.
+
+**9-4. Gate procedure**
+- `AGENTS.md` and `Docs/superpowers/agent-rules.md` still describe Orca launches and the Copilot gate (section 4). The user's rules of 12-17: no Orca, no Copilot for now, pre-push review by the Antigravity CLI (`agy -p ... --mode plan --effort high`, read-only, output to a file).
+- This plan's gate follows 12-17: Codex runs tests and gates and commits locally → Antigravity pre-push review → push after the user's yes. Consultation docs skip the review.
+- Whether to edit `AGENTS.md` itself is for the user to approve.

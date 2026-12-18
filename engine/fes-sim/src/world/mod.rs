@@ -431,6 +431,13 @@ impl WorldState {
         )
     }
 
+    pub fn try_get_mut<C: Component>(&mut self) -> Option<&mut C> {
+        let index = *self.by_type.get(&TypeId::of::<C>())?;
+        self.before_write(index);
+        let any: &mut dyn Any = self.components[index].as_mut();
+        any.downcast_mut::<C>()
+    }
+
     pub fn try_get<C: Component>(&self) -> Option<&C> {
         let index = *self.by_type.get(&TypeId::of::<C>())?;
         let any: &dyn Any = self.components[index].as_ref();

@@ -23,6 +23,7 @@ pub mod scenario;
 pub mod schedule;
 pub mod simulation;
 pub mod stats;
+pub mod turn_opening;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod type_map;
@@ -44,6 +45,7 @@ pub use module::{module_order, Module, SimBuilder};
 pub use pipeline::{ordinal_cmp, sim_order, SimPhase, System, TurnPipeline};
 pub use schedule::TierSchedule;
 pub use simulation::{Simulation, TurnReport};
+pub use turn_opening::{ApplyOutcome, TurnOpening};
 pub use world::{Component, WorldState};
 
 use fes_data::database::GameDatabase;
@@ -92,6 +94,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.trader_loans",
     "agents.ventures",
     "core.clock",
+    "core.turn_opening",
     "economy.currency",
     "economy.household_cash",
     "economy.households",

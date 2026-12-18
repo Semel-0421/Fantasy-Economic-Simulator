@@ -322,9 +322,10 @@ pub(super) fn write_book(book: &ReceiptBook, w: &mut W) {
     w.write_u64(book.next).unwrap();
     write_len(w, book.receipts.len());
     book.receipts.values().for_each(|t| write_receipt(w, t));
-    // Request records are written from Task 3 (immediate trades), the only path that stores them.
-    assert!(book.requests.is_empty(), "request records are not saved yet");
-    write_len(w, 0);
+    write_len(w, book.requests.len());
+    for (&id, record) in &book.requests {
+        super::requests::write_request(w, id, record);
+    }
 }
 
 pub(super) fn read_book(r: &mut DotNetReader) -> Result<ReceiptBook, IoError> {
@@ -340,7 +341,16 @@ pub(super) fn read_book(r: &mut DotNetReader) -> Result<ReceiptBook, IoError> {
         }
         book.receipts.insert(receipt.id.0, receipt);
     }
-    if read_len(r)? != 0 || r.remaining() != 0 {
+    for _ in 0..read_len(r)? {
+        let (id, record) = super::requests::read_request(r)?;
+        let receipt = record.result.as_ref().ok().copied().flatten();
+        if receipt.is_some_and(|id| !book.receipts.contains_key(&id.0))
+            || book.requests.insert(id, record).is_some()
+        {
+            return bad();
+        }
+    }
+    if r.remaining() != 0 {
         return bad();
     }
     Ok(book)

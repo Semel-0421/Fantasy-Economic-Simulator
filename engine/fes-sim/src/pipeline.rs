@@ -147,8 +147,7 @@ impl TurnPipeline {
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         let mut times = Vec::with_capacity(self.systems.len() + 9);
-        ctx.events.begin_turn();
-        begin_turn(ctx)?;
+        crate::turn_opening::start_systems(ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -182,8 +181,7 @@ impl TurnPipeline {
         ctx: &mut SimContext,
         observe: &mut dyn FnMut(&str, &SimContext) -> Result<(), SimError>,
     ) -> Result<(), SimError> {
-        ctx.events.begin_turn();
-        begin_turn(ctx)?;
+        crate::turn_opening::start_systems(ctx)?;
         observe("opening", ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
@@ -201,8 +199,7 @@ impl TurnPipeline {
     }
 
     pub fn advance(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        ctx.events.begin_turn();
-        begin_turn(ctx)?;
+        crate::turn_opening::start_systems(ctx)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -316,6 +313,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
     }
+    crate::turn_opening::reset(ctx);
     ctx.clock_mut().advance();
     Ok(())
 }

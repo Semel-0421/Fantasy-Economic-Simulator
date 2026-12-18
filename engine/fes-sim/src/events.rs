@@ -63,6 +63,13 @@ impl EventBus {
             .push(wrapped);
     }
 
+    /// True when a handler is subscribed to `E`.
+    pub fn subscribed<E: SimEvent>(&self) -> bool {
+        self.handlers
+            .get(&TypeId::of::<E>())
+            .is_some_and(|h| !h.is_empty())
+    }
+
     pub fn publish<E: SimEvent>(&mut self, e: E) {
         self.pending.push(Arc::new(e));
     }
@@ -76,6 +83,11 @@ impl EventBus {
         self.pending[start..]
             .iter()
             .filter_map(|event| event.as_ref().as_any().downcast_ref())
+    }
+
+    /// Removes and returns the events published after the first `start` (immediate trades).
+    pub(crate) fn take_pending_since(&mut self, start: usize) -> Vec<Arc<dyn SimEvent>> {
+        self.pending.split_off(start)
     }
 
     /// Drops the events published after the first `len` (a preview's scratch events).

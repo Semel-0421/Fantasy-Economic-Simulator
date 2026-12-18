@@ -218,6 +218,7 @@ impl SimulationBuilder {
             world.probe.set_clock(clock);
         }
         world.add(SimClock::new(self.seed))?;
+        world.add(crate::turn_opening::TurnOpening::default())?;
         world.add(StartMark {
             turn: prehistory + warmup,
         })?;

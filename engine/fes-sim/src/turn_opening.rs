@@ -1,0 +1,283 @@
+//! The week's opening and the player's input window (V44 Plan A, Task 3).
+//!
+//! A week runs opening (`begin_turn`, once) → the input window of immediate trades → the rest of
+//! the pipeline. `Simulation::open_week` runs the opening early; `step` then skips it and closes
+//! the window (`ReceiptBook::close_window`) before any system runs.
+use crate::agents::receipts::{ReceiptBook, ReceiptId, RequestRecord};
+use crate::commands::player_command::PlayerCommand;
+use crate::commands::{CommandApplied, RejectCode, RejectReason};
+use crate::context::SimContext;
+use crate::error::SimError;
+use crate::event_record::SimEventRecord;
+use crate::simulation::Simulation;
+use crate::world::Component;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::sync::Arc;
+
+/// Section `core.turn_opening`, version 1. `opened_turn` is -1 until this turn's opening ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnOpening {
+    pub opened_turn: i32,
+    pub window_closed: bool,
+    /// `begin_turn` calls since this world was built or loaded (tests); not saved.
+    runs: u64,
+}
+
+impl Default for TurnOpening {
+    fn default() -> Self {
+        Self {
+            opened_turn: -1,
+            window_closed: false,
+            runs: 0,
+        }
+    }
+}
+
+impl Component for TurnOpening {
+    fn key(&self) -> &'static str {
+        "core.turn_opening"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        w.write_i32(self.opened_turn).unwrap();
+        w.write_bool(self.window_closed).unwrap();
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        let opened_turn = r.read_i32()?;
+        let window_closed = r.read_bool()?;
+        if opened_turn < -1 || (opened_turn == -1 && window_closed) {
+            return Err(IoError::InvalidLength);
+        }
+        self.opened_turn = opened_turn;
+        self.window_closed = window_closed;
+        Ok(())
+    }
+}
+
+fn opened(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.opened_turn == ctx.turn())
+}
+
+/// Runs this turn's opening unless it already ran. The one guard of every pipeline path.
+pub(crate) fn open(ctx: &mut SimContext) -> Result<(), SimError> {
+    if opened(ctx) {
+        return Ok(());
+    }
+    ctx.events.begin_turn();
+    crate::pipeline::begin_turn(ctx)?;
+    let turn = ctx.turn();
+    if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
+        o.opened_turn = turn;
+        o.runs += 1;
+    }
+    Ok(())
+}
+
+/// Opens the turn if needed, then closes the input window before any system runs.
+pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
+    open(ctx)?;
+    let turn = ctx.turn();
+    if let Some(book) = ctx.world.try_get_mut::<ReceiptBook>() {
+        book.close_window(turn);
+    }
+    if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
+        o.window_closed = true;
+    }
+    Ok(())
+}
+
+/// Called by `finish_turn`: the next turn starts unopened.
+pub(crate) fn reset(ctx: &mut SimContext) {
+    if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
+        o.opened_turn = -1;
+        o.window_closed = false;
+    }
+}
+
+/// What `apply_now` did. `replayed`: the stored outcome of an earlier identical request;
+/// `events_expired`: that outcome's events are no longer kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplyOutcome {
+    pub result: Result<Option<ReceiptId>, RejectReason>,
+    pub events: Vec<SimEventRecord>,
+    pub replayed: bool,
+    pub events_expired: bool,
+}
+
+impl ApplyOutcome {
+    fn refused(code: RejectCode, text: &str) -> Self {
+        Self {
+            result: Err(RejectReason::new(code, &[], text)),
+            events: Vec::new(),
+            replayed: false,
+            events_expired: false,
+        }
+    }
+}
+
+fn immediate(cmd: &PlayerCommand) -> bool {
+    matches!(
+        cmd,
+        PlayerCommand::BuyGoods { .. }
+            | PlayerCommand::SellGoods { .. }
+            | PlayerCommand::MoveCargo { .. }
+            | PlayerCommand::ConsignGoods { .. }
+            | PlayerCommand::WithdrawConsignment { .. }
+    )
+}
+
+/// The request's canonical payload: the command's debug form, stable for equal commands.
+fn payload(cmd: &PlayerCommand) -> Vec<u8> {
+    format!("{cmd:?}").into_bytes()
+}
+
+fn take_events(ctx: &mut SimContext, start: usize) -> Vec<SimEventRecord> {
+    ctx.events
+        .take_pending_since(start)
+        .iter()
+        .map(|e| SimEventRecord::of(e.as_ref()))
+        .collect()
+}
+
+impl Simulation {
+    /// Runs this turn's opening once and returns the events it published (removed from the
+    /// queue, so they are delivered once); later calls in the same turn return none.
+    pub fn open_week(&mut self) -> Result<Result<Vec<SimEventRecord>, RejectReason>, SimError> {
+        if self.is_scenario() {
+            return Ok(Err(RejectReason::new(
+                RejectCode::ScenarioUnsupported,
+                &[],
+                "Scenarios trade through the weekly queue.",
+            )));
+        }
+        let ctx = &mut self.ctx;
+        if opened(ctx) {
+            return Ok(Ok(Vec::new()));
+        }
+        let start = ctx.events.pending_len();
+        open(ctx)?;
+        Ok(Ok(take_events(ctx, start)))
+    }
+
+    /// `begin_turn` calls since this world was built or loaded.
+    pub fn opening_runs(&self) -> u64 {
+        self.ctx.world.try_get::<TurnOpening>().map_or(0, |o| o.runs)
+    }
+
+    /// Applies an immediate trade in this turn's input window. A `request` id makes a resend
+    /// safe: the same command returns the stored outcome without running again.
+    pub fn apply_now(
+        &mut self,
+        cmd: PlayerCommand,
+        request: Option<u64>,
+    ) -> Result<ApplyOutcome, SimError> {
+        let payload = payload(&cmd);
+        if let Some(id) = request {
+            if let Some(record) = self.ctx.world.get::<ReceiptBook>().request(id) {
+                if record.payload != payload {
+                    return Ok(ApplyOutcome::refused(
+                        RejectCode::RequestConflict,
+                        "This request id was used for another command.",
+                    ));
+                }
+                return Ok(ApplyOutcome {
+                    result: record.result.clone(),
+                    events: record.events.clone().unwrap_or_default(),
+                    replayed: true,
+                    events_expired: record.events.is_none(),
+                });
+            }
+        }
+        if let Some(refusal) = self.window_refusal(&cmd) {
+            return Ok(refusal);
+        }
+        Ok(self.run_now(cmd, request, payload))
+    }
+
+    fn window_refusal(&self, cmd: &PlayerCommand) -> Option<ApplyOutcome> {
+        let ctx = &self.ctx;
+        let open_window = ctx
+            .world
+            .try_get::<TurnOpening>()
+            .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed);
+        let (code, text) = if self.is_scenario() {
+            (
+                RejectCode::ScenarioUnsupported,
+                "Scenarios trade through the weekly queue.",
+            )
+        } else if !open_window {
+            (RejectCode::WeekNotOpen, "The week is not open for trading.")
+        } else if !ctx.commands.is_empty() {
+            (
+                RejectCode::QueueNotEmpty,
+                "Queued commands must run with the week first.",
+            )
+        } else if !immediate(cmd) {
+            (
+                RejectCode::NotImmediate,
+                "This command runs with the week, not immediately.",
+            )
+        } else if !ctx.player_started() {
+            (RejectCode::NotArrived, "The player has not arrived.")
+        } else {
+            return None;
+        };
+        Some(ApplyOutcome::refused(code, text))
+    }
+
+    /// Prepare, validate and apply as the Commands phase does; only `Ok` applies.
+    fn run_now(
+        &mut self,
+        cmd: PlayerCommand,
+        request: Option<u64>,
+        payload: Vec<u8>,
+    ) -> ApplyOutcome {
+        let ctx = &mut self.ctx;
+        let command: Arc<dyn crate::commands::Command> = Arc::from(cmd.into_command());
+        command.prepare(ctx);
+        if let Some(reason) = command.validate(ctx).reject() {
+            return ApplyOutcome {
+                result: Err(reason),
+                events: Vec::new(),
+                replayed: false,
+                events_expired: false,
+            };
+        }
+        let start = ctx.events.pending_len();
+        let first_id = ctx.world.get::<ReceiptBook>().next_id();
+        command.apply(ctx);
+        let turn = ctx.turn();
+        ctx.events.publish(CommandApplied { command, turn });
+        let events = take_events(ctx, start);
+        let book = ctx.world.get_mut::<ReceiptBook>();
+        let receipt = (first_id < book.next_id()).then(|| ReceiptId(first_id));
+        if let (Some(id), Some(request)) = (receipt, request) {
+            book.set_request(id, request);
+        }
+        let result = Ok(receipt);
+        if let Some(request) = request {
+            book.record_request(
+                request,
+                RequestRecord {
+                    payload,
+                    turn,
+                    result: result.clone(),
+                    events: Some(events.clone()),
+                },
+            );
+        }
+        ApplyOutcome {
+            result,
+            events,
+            replayed: false,
+            events_expired: false,
+        }
+    }
+}

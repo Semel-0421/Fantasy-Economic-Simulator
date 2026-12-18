@@ -13,6 +13,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
 mod codec;
+mod requests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReceiptId(pub u64);
@@ -123,6 +124,18 @@ impl ReceiptBook {
     pub fn replace_for_tests(&mut self, receipt: TradeReceipt) {
         assert!(receipt.id.0 < self.next);
         self.receipts.insert(receipt.id.0, receipt);
+    }
+
+    /// The id the next receipt will get.
+    pub(crate) fn next_id(&self) -> u64 {
+        self.next
+    }
+
+    /// Ties a receipt to the request that made it.
+    pub(crate) fn set_request(&mut self, id: ReceiptId, request: u64) {
+        if let Some(receipt) = self.receipts.get_mut(&id.0) {
+            receipt.request = Some(request);
+        }
     }
 
     pub(crate) fn request(&self, id: u64) -> Option<&RequestRecord> {

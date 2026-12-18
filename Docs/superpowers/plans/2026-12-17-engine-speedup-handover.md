@@ -169,3 +169,14 @@ Review (Antigravity CLI, ponytail): one must-fix, the exit cargo index could go 
 Cloud measurement: use the same source commit and the same seed (fullscale, seed 1, 52 weeks, `--pass profile`) for both the normal release (section 4 build) and `target-pgo/use/release/fes-refactor-baseline`; run each with `FES_WORKERS=1` and with the default worker count, alone on the machine. Report both totals as two summary columns (PGO is a build option, not a code change).
 
 Results must stay identical: run the section 4 comparisons once on the PGO binary (digest compare at least seed 1 with 4 workers, plus 1 worker; expect "identical 73 turns"). Any difference means stop and report; do not adopt PGO.
+
+## 14. Merchant detail measurement (2026-12-18)
+
+Purpose: find where the serial merchant row loop spends its time (`merchants/execute/rows`, 2.92 s of 6.36 s at 4 workers in section 23). Measurement only: no code change to verify beyond new probe timers.
+
+New sampled timers (one search in 32 is timed, `STEP_SAMPLE_EVERY`), under `merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/`: `prepare` (stocked cell list and route slots), `stock` (the lot query per cell) and `routes` (the route loop per cell with stock).
+
+1. Build the section 4 release (normal build only; no PGO) at this commit and run fullscale, seed 1, 52 weeks, `--pass profile`, with `FES_WORKERS=1` and with the default worker count.
+2. Run the section 4 comparison for seed 1 at 4 workers once (expect "identical 73 turns"): probe timers must not change results.
+3. Add summary columns `stage12-w1-run1` and `stage12-w4-run1`. In both new columns, write the `timer_s` row of **every** timer name that starts with `merchants/` or `wholesale_bids/` (not only the rows already in the summary), including all `step_sampled/*` and `try_start_trip/*` rows. Older columns may stay empty for the new rows.
+4. In a short plan section (KO/EN), give a table of the `try_start_trip/*` and `weigh_cells/*` timers multiplied by 32 (the estimated full time), next to `merchants/execute/rows`. Do not commit the raw profile CSV.

@@ -76,6 +76,8 @@ impl DetailedJob<'_> {
         const REQUESTS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/requests";
         const BIDS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/bids";
         const LOAD: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/buy_and_depart";
+        const PREPARE: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/prepare";
         let node = self.s.node[a];
         if self.s.cash[a] <= 0 {
             self.sell_or_go_home(a, node);
@@ -93,6 +95,7 @@ impl DetailedJob<'_> {
             }
             return;
         }
+        let prepare = sampled.timer();
         self.list_stocked_cells(node);
         let start = u(self.x.stocked_start[u(node)]);
         let cells = u(self.x.stocked_count[u(node)]);
@@ -119,9 +122,10 @@ impl DetailedJob<'_> {
         self.p
             .probe
             .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
+        sampled.stop(PREPARE, prepare);
         for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
-            self.weigh_cell(a, cell, &mut search, &mut memo, &slots);
+            self.weigh_cell(a, cell, &mut search, &mut memo, &slots, sampled);
         }
         self.x.search_slots = slots;
         memo.flush(self.p.probe);
@@ -258,8 +262,15 @@ impl DetailedJob<'_> {
         search: &mut TripSearch,
         memo: &mut NodeValues,
         slots: &[usize],
+        sampled: &Sampled,
     ) {
+        const STOCK: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/stock";
+        const ROUTES: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/routes";
+        let mark = sampled.timer();
         let stock = self.available_to(a, cell);
+        sampled.stop(STOCK, mark);
         if stock <= 0 {
             return;
         }
@@ -277,10 +288,12 @@ impl DetailedJob<'_> {
             fit,
             cap,
         };
+        let mark = sampled.timer();
         memo.begin(self.p.continent.len());
         for &k in slots {
             self.weigh_route(a, k, &offer, search, memo);
         }
+        sampled.stop(ROUTES, mark);
     }
 
     pub(super) fn fit(&self, good: i32, room_weight: i64, room_size: i64) -> i64 {

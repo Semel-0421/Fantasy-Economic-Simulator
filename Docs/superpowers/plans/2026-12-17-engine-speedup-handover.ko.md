@@ -169,3 +169,14 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 클라우드 측정: 같은 소스 커밋, 같은 시드(fullscale, 시드 1, 52주, `--pass profile`)로 일반 릴리스(4절 빌드)와 `target-pgo/use/release/fes-refactor-baseline`을 각각 `FES_WORKERS=1`과 기본 작업자 수로, 다른 작업 없이 단독 실행한다. 두 합계를 요약표에 열 두 개로 기록한다(PGO는 코드 변경이 아니라 빌드 옵션).
 
 결과는 동일해야 한다: PGO 바이너리로 4절 비교를 한 번 실행한다(최소 시드 1 작업자 4개와 1개 다이제스트 비교, "identical 73 turns" 기대). 차이가 하나라도 있으면 중단하고 보고하며 PGO를 채택하지 않는다.
+
+## 14. 상인 세부 계측 (2026-12-18)
+
+목적: 직렬로 도는 상인 행 처리(`merchants/execute/rows`, 23절 작업자 4개 기준 6.36초 중 2.92초)가 어디에 시간을 쓰는지 찾는다. 측정만 한다. 새 계측 타이머 외에 검증할 코드 변경은 없다.
+
+새 표본 타이머(탐색 32번 중 1번만 잰다, `STEP_SAMPLE_EVERY`), `merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/` 아래: `prepare`(재고가 있는 칸 목록과 경로 슬롯), `stock`(칸마다 로트 조회), `routes`(재고가 있는 칸마다 경로 반복).
+
+1. 이 커밋에서 4절의 릴리스 빌드(일반 빌드만, PGO 없음)를 만들고 fullscale, seed 1, 52주, `--pass profile`을 `FES_WORKERS=1`과 기본 작업자 수로 돌린다.
+2. 4절의 seed 1 작업자 4개 비교를 한 번 돌린다("identical 73 turns" 기대). 계측 타이머가 결과를 바꾸면 안 된다.
+3. 요약에 `stage12-w1-run1`, `stage12-w4-run1` 열을 추가한다. 두 새 열에는 `merchants/` 또는 `wholesale_bids/`로 시작하는 **모든** 타이머 이름의 `timer_s` 행을 적는다(요약에 이미 있는 행만이 아니다). 모든 `step_sampled/*`와 `try_start_trip/*` 행을 포함한다. 이전 열은 새 행에서 비워 둬도 된다.
+4. 짧은 계획 절(KO/EN)에 `try_start_trip/*`와 `weigh_cells/*` 타이머에 32를 곱한 값(전체 시간 추정)을 `merchants/execute/rows` 옆에 표로 적는다. 원본 프로파일 CSV는 커밋하지 않는다.

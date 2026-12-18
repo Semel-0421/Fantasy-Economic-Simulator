@@ -80,7 +80,11 @@ pub fn receipt(sim: &Simulation, id: ReceiptId) -> Option<ReceiptView> {
         side: r.side,
         requested: r.requested,
         filled: r.filled,
-        fills: r.fills.iter().map(|f| (f.units, f.unit_price, f.currency)).collect(),
+        fills: r
+            .fills
+            .iter()
+            .map(|f| (f.units, f.unit_price, f.currency))
+            .collect(),
         gross,
         buyer_costs,
         seller_charges,

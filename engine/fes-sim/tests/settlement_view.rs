@@ -62,7 +62,11 @@ fn branch_absent_and_present() {
     for node in 0..node_count(&sim) {
         place(&mut sim, node, 100);
         let v = view(&sim);
-        let banks = v.places.iter().filter(|p| p.key.starts_with("bank:")).count();
+        let banks = v
+            .places
+            .iter()
+            .filter(|p| p.key.starts_with("bank:"))
+            .count();
         assert_eq!(banks, usize::from(v.bank_branch.is_some()));
         if v.bank_branch.is_some() {
             seen.0 = true;
@@ -70,7 +74,11 @@ fn branch_absent_and_present() {
             seen.1 = true;
         }
     }
-    assert_eq!(seen, (true, true), "the sample has nodes with and without a branch");
+    assert_eq!(
+        seen,
+        (true, true),
+        "the sample has nodes with and without a branch"
+    );
 }
 
 #[test]
@@ -109,7 +117,11 @@ fn facility_purchase_lock() {
     assert!(price > 0);
     place(&mut sim, node, price - 1);
     let key = format!("facility:{f}");
-    let entry = view(&sim).places.into_iter().find(|p| p.key == key).unwrap();
+    let entry = view(&sim)
+        .places
+        .into_iter()
+        .find(|p| p.key == key)
+        .unwrap();
     assert_eq!(
         entry.actions,
         vec![(PlaceAction::BuyFacility, Some(RejectCode::NoFunds))]

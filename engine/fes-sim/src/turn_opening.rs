@@ -168,7 +168,10 @@ impl Simulation {
 
     /// `begin_turn` calls since this world was built or loaded.
     pub fn opening_runs(&self) -> u64 {
-        self.ctx.world.try_get::<TurnOpening>().map_or(0, |o| o.runs)
+        self.ctx
+            .world
+            .try_get::<TurnOpening>()
+            .map_or(0, |o| o.runs)
     }
 
     /// Applies an immediate trade in this turn's input window. A `request` id makes a resend

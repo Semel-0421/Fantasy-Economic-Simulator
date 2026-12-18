@@ -94,7 +94,10 @@ fn base_and_adjusted_weeks() {
     place(&mut sim, a);
     let q = trip_quote(&sim, b, false, false).unwrap();
     let r = find_route(routes(&sim), a, b) as usize;
-    assert_eq!(q.base_weeks, sim.context().services.map.routes[r].travel_turns);
+    assert_eq!(
+        q.base_weeks,
+        sim.context().services.map.routes[r].travel_turns
+    );
     assert_eq!(q.weeks, routes(&sim).travel_turns[r]);
 }
 

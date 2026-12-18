@@ -147,7 +147,10 @@ fn buy_then_sell_old_cargo_same_week() {
             assert_eq!(book.get(id).unwrap().side, Side::Sell);
         }
         Ok(None) => panic!("a sale always leaves a receipt"),
-        Err(r) => assert!(matches!(r.code, RejectCode::NoBidder | RejectCode::NoDemand)),
+        Err(r) => assert!(matches!(
+            r.code,
+            RejectCode::NoBidder | RejectCode::NoDemand
+        )),
     }
 }
 
@@ -362,11 +365,18 @@ impl System for Probe {
 fn step_closes_window_before_systems() {
     let (mut sim, good, _) = market_sim();
     open(&mut sim);
-    let id = sim.apply_now(buy(good, 1), None).unwrap().result.unwrap().unwrap();
+    let id = sim
+        .apply_now(buy(good, 1), None)
+        .unwrap()
+        .result
+        .unwrap()
+        .unwrap();
     let mut receipt = sim.world().get::<ReceiptBook>().get(id).unwrap().clone();
     receipt.status = ReceiptStatus::Open;
     let ctx = sim.context_mut();
-    ctx.world.get_mut::<ReceiptBook>().replace_for_tests(receipt);
+    ctx.world
+        .get_mut::<ReceiptBook>()
+        .replace_for_tests(receipt);
     let seen = Arc::new(Mutex::new(None));
     TurnPipeline::new(vec![Box::new(Probe(Arc::clone(&seen)))])
         .advance(ctx)

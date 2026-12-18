@@ -23,9 +23,9 @@ pub mod scenario;
 pub mod schedule;
 pub mod simulation;
 pub mod stats;
-pub mod turn_opening;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod turn_opening;
 pub mod type_map;
 pub mod views;
 pub mod world;

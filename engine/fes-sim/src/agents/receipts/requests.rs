@@ -201,7 +201,11 @@ pub(super) fn read_request(r: &mut DotNetReader) -> Result<(u64, RequestRecord),
         if n > r.remaining() {
             return bad();
         }
-        Some((0..n).map(|_| read_event(r)).collect::<Result<Vec<_>, _>>()?)
+        Some(
+            (0..n)
+                .map(|_| read_event(r))
+                .collect::<Result<Vec<_>, _>>()?,
+        )
     } else {
         None
     };

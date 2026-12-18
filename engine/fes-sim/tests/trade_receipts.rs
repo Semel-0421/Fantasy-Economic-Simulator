@@ -151,10 +151,7 @@ fn buy_split_over_two_sellers_has_two_fills() {
     assert_eq!(r.status, ReceiptStatus::Closed);
     let owners: Vec<_> = r.fills.iter().map(|f| f.source.unwrap().owner).collect();
     assert_eq!(owners, [a, b]);
-    assert_eq!(
-        r.fills.iter().map(|f| f.units).collect::<Vec<_>>(),
-        [3, 2]
-    );
+    assert_eq!(r.fills.iter().map(|f| f.units).collect::<Vec<_>>(), [3, 2]);
     assert!(r.fills.iter().all(|f| f.cell == cell && f.unit_price == 1));
 }
 
@@ -325,11 +322,7 @@ fn preview_does_not_issue_ids() {
 
 fn reloaded(sim: &Simulation, bytes: &[u8]) -> Result<Simulation, fes_sim::SimError> {
     let services = &sim.context().services;
-    Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        bytes,
-    )
+    Simulation::load((*services.database).clone(), (*services.map).clone(), bytes)
 }
 
 fn traded_sim() -> Simulation {
@@ -381,7 +374,10 @@ fn receipt_view_hides_counterparty() {
     assert_eq!(view.wallet.iter().map(|w| w.1).sum::<i64>(), -3);
     assert_eq!(view.status, ReceiptStatus::Closed);
     let text = format!("{view:?}");
-    assert!(!text.contains("Group") && !text.contains("Households"), "{text}");
+    assert!(
+        !text.contains("Group") && !text.contains("Households"),
+        "{text}"
+    );
     assert!(fes_sim::views::receipt(&sim, ReceiptId(99)).is_none());
 }
 

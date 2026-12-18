@@ -69,7 +69,10 @@ fn bank(ctx: &SimContext) -> Option<PlaceEntry> {
         owned_by_player: false,
         actions: vec![
             (PlaceAction::Deposit, lock(ctx, &BankTransfer { amount: 1 })),
-            (PlaceAction::Withdraw, lock(ctx, &BankTransfer { amount: -1 })),
+            (
+                PlaceAction::Withdraw,
+                lock(ctx, &BankTransfer { amount: -1 }),
+            ),
         ],
     })
 }

@@ -8,12 +8,12 @@ use crate::agents::banks::BankState;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
-use crate::commands::{Command, CommandResult, RejectCode};
-use crate::context::SimContext;
-use crate::economy::settlement::quote_with_funds;
 use crate::agents::receipts::{
     record_receipt, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side, TradeReceipt,
 };
+use crate::commands::{Command, CommandResult, RejectCode};
+use crate::context::SimContext;
+use crate::economy::settlement::quote_with_funds;
 use crate::economy::{clear_market_order, MarketOrder, MarketOrderQuote, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeBanks;

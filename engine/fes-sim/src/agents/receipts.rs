@@ -201,8 +201,7 @@ impl ReceiptRecorder {
                 from: r.payer,
                 to: r.payee,
                 amount: r.amount,
-                currency: leg_currency(ctx, nodes, r.payer, r.payee)
-                    .unwrap_or(fallback_currency),
+                currency: leg_currency(ctx, nodes, r.payer, r.payee).unwrap_or(fallback_currency),
                 kind: r.kind,
             })
             .collect()

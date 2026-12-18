@@ -229,3 +229,26 @@ Codex's report `D:/FES-work/v44-plan-8a4879f-review.ko.md` was checked against s
 Rejected points: none. Codex's arithmetic check (546,273 cases) agrees with the §11 formula.
 
 **Further approval needed:** none. Refusing `SellGoods` follows D2; separating `open_week` keeps the existing order of work.
+
+## 13. Plan A rev 2 re-review (f78dac7) (12-18)
+
+Codex's report `D:/FES-work/v44-plan-f78dac7-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 3.
+
+| Point | Verdict | Reason and change |
+|---|---|---|
+| 1 reversal order | adopted | Confirmed: `transfer` pays only up to the payer's balance (`stats/journal.rs` `post_transfer` → `payable`); a normal sale credits the seller the gross and passes the commission on at once, leaving only the net (`distribute_sale_proceeds`). Reclaiming the gross before returning the commission refunds only 24 from a seller with no other cash. Plan the whole cancel, check it, post commission returns and storage refunds first and the gross last; assert each transfer pays in full |
+| 2 shared storage | adopted | Confirmed: owed storage accumulates per (market, owner, payer, agency) key in permille and the key is deleted when paid off (`storage.rs` `record_storage_payment_for`). Writing an old value erases B's payment. Receipts keep the full key, operator and amount; cancel adds only its share to the current balance and recreates a deleted key |
+| 3 leftover cargo of disposed receipts | adopted (simpler) | Right that a disposed receipt's tag would block selling next week. More basically, consigned sales and departures all happen inside `step`, after the input window. `step` now closes receipts before any system and clears tags in every holder; disposal can never happen inside the window, so the `Disposed` state and `ReceiptDisposed` are removed |
+| 4 replay after week close | adopted | Rev 2's `close_turn` dropped events, contradicting the replay contract. Request results (including receipt-less ones) and events are kept until the end of the next turn; later replays return the result with `events_expired`. A replay executes and publishes nothing |
+| 5 NPC hold scope | adopted (simpler) | Confirmed rev 2 closed receipts in `finish_turn`, after NPC systems. Now `step` closes them before any system, so holds are 0 in NPC phases; `held` is read only by the immediate `SellGoods` bidder check. Equivalence test against a run with holds forced to 0 |
+| Facility `NoFunds` | adopted | Confirmed `commands/facility.rs` "Not enough cash."; coded in Task 1 with the price fixed at the asking price |
+| Direct withdrawal test order | adopted | Confirmed bank withdrawal is a queued command and during a bank run a same-turn withdrawal makes `withdrawable` 0 (`support.rs`); test follows deposit buy → cancel → queued withdrawal → `step` |
+
+Rejected points: none.
+
+**Further sweep (similar gaps, as asked):**
+- Non-transfer accumulators: goods statistics (`record_goods`) and the seller's tax-book cost (`note_player_market_cost` / `note_market_cost`) are reversed explicitly. Others (e.g. repricing inputs) could not all be found by reading, so a full equivalence test — buy → cancel → `step` against `step` alone over every saved section, economic totals and next week's prices — catches them; any found is named in the report.
+- The agency's running `sold` total in `check_agency_receipts` is a local of one order's quote, not saved state; nothing to reverse.
+- Owed storage grows only in `finish_turn` (`accrue_storage`), so inside the input window there are only payments; adding back the cancelled share is enough.
+
+**Further approval needed:** none. "The turn" for cancel being the input window is D2 as stated: it is the only time the player acts in that turn.

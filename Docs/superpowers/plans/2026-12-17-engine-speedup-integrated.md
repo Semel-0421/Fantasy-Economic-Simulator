@@ -753,3 +753,31 @@ All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 worke
 - **Merchants at 1 worker** rose 0.4 s (9.32 s to 9.73 s) while 4 workers fell; one run, noise not excluded.
 - **Turn kinds (4 workers, s).** Ordinary 16.96 to 16.07, quarter open 7.56 to 6.51, quarter close 1.91 to 1.89, year open 3.40 to 2.46, year close 0.64 to 0.62.
 - **Remaining.** 9.7 s remain to the 17.9 s target (4 workers, 27.55 s).
+
+## 23. Measured result of speed-up round 5 merged at `2c9331f`, and a PGO build (2026-12-18)
+
+Round 5 (merchants, opening quarter, hiring and facility stock, requests and pricing, lots, production fixes, review fixes) was merged on top of section 22 and measured, together with the profile-guided build (PGO, `engine/scripts/pgo_build.sh`, training run 26 weeks). Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage11-w1-run1`, `stage11-w4-run1` (normal build) and `stage11-pgo-w1-run1`, `stage11-pgo-w4-run1` (PGO build); the raw profile CSV is not committed. One run each in a cloud Linux container (4 cores), commit `2c9331f`. Not mixed with the Windows figures of section 20. PGO is a build option, not a code change.
+
+### 23.1 Checks [measured]
+
+All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are identical (73, 73, 73, 73 and 54 turns). The PGO binary is also identical to the reference for seed 1 with 4 and 1 workers (73 turns each). 13 invariants hold, the save load check passes, 21 fault injection tests pass, `fes-golden check` and `--steps` exit 0 (0 different). Format, compile (all targets, plain, wasm32) and file length checks pass. `llvm-tools-preview` was added to the toolchain for the PGO run.
+
+### 23.2 Time [measured, one run each]
+
+| Part | Section 22, 1 worker (s) | Section 22, 4 workers (s) | 1 worker (s) | 4 workers (s) | PGO 1 worker (s) | PGO 4 workers (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| Total (52 play weeks) | 36.08 | 27.55 | 35.51 | 25.45 | 40.94 | 30.06 |
+| Merchants | 9.73 | 6.26 | 9.94 | 6.36 | 10.94 | 7.18 |
+| Hiring queue | 3.73 | 2.33 | 3.76 | 2.25 | 4.13 | 2.61 |
+| Pricing | 4.51 | 2.90 | 3.99 | 2.72 | 4.36 | 3.14 |
+| Open quarter | 3.12 | 2.35 | 2.91 | 2.07 | 3.69 | 2.70 |
+| Remote sale | 2.82 | 2.37 | 2.69 | 1.99 | 3.27 | 2.43 |
+| Production | 3.17 | 3.77 | 2.81 | 2.74 | 3.29 | 3.24 |
+| Requests | 1.56 | 1.45 | 1.19 | 1.00 | 1.36 | 1.17 |
+| `finish:stats` | 2.22 | 1.53 | 2.58 | 1.48 | 3.33 | 1.90 |
+
+- **Total (normal build).** 4 workers: 27.55 s to 25.45 s (1.08x); 1 worker: 36.08 s to 35.51 s (1.02x). Each figure is one run.
+- **Gains (4 workers).** Production 3.77 s to 2.74 s (the section 22 slowdown is gone), requests 1.45 s to 1.00 s, remote sale 2.37 s to 1.99 s, open quarter 2.35 s to 2.07 s, pricing 2.90 s to 2.72 s. Merchants (6.26 s to 6.36 s), the hiring queue and `finish:stats` did not change beyond one-run noise.
+- **PGO is slower here.** The PGO binary took 40.94 s (1 worker) and 30.06 s (4 workers) against 35.51 s and 25.45 s for the normal build: 15% and 18% slower, in every part. The result is identical, so it is safe but gives no gain in this setup. It should not be adopted on this evidence. Hypothesis only: the 26-week training run covers a different mix of code than the 52-week profile run; not tested.
+- **Turn kinds (4 workers, s).** Ordinary 16.07 to 14.90, quarter open 6.51 to 5.86, quarter close 1.89 to 1.78, year open 2.46 to 2.30, year close 0.62 to 0.60.
+- **Remaining.** 7.5 s remain to the 17.9 s target (4 workers, 25.45 s, normal build).

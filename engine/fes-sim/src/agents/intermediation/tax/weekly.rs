@@ -14,8 +14,9 @@ use crate::context::Services;
 use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
 use crate::parallel::ForkJoin;
-use crate::probe::Counter;
+use crate::probe::{Counter, Probe};
 use crate::stats::{transfer, Account, TransferKind};
+use crate::type_map::IntMap;
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimError;
 use fes_core::Fx;
@@ -58,7 +59,11 @@ pub(crate) fn settle_weekly_company_tax(
     let quarter = week / WEEKS_PER_QUARTER;
     let first = quarter * WEEKS_PER_QUARTER;
     let (weekly, quarterly) = probe.time("company_tax/weekly_profit", || {
-        week_and_quarter_profit(ledger, week, quarter_end.then_some(first))
+        let from = quarter_end.then_some(first);
+        let result = survey_profit(ledger, week, from, fork, probe);
+        #[cfg(feature = "testing")]
+        assert_eq!(result, week_and_quarter_profit(ledger, week, from));
+        result
     })?;
     probe.count(Counter::TaxPrepayments, weekly.len() as u64);
     let closing = if let Some(mut profits) = quarterly {
@@ -192,6 +197,107 @@ pub(crate) fn pay_company_tax(
     paid
 }
 
+/// A period gets one slot on first use. Only the final ordered maps drive payments.
+#[derive(Default)]
+struct PeriodSums {
+    slots: IntMap<(Account, i32), usize>,
+    sums: Vec<(TaxPeriodKey, i128, Option<i128>)>,
+}
+
+impl PeriodSums {
+    fn add(&mut self, key: TaxPeriodKey, signed: i128, current: bool) -> Option<()> {
+        let slot = self
+            .slots
+            .entry((key.taxpayer, key.start_turn))
+            .or_insert_with(|| {
+                self.sums.push((key, 0, None));
+                self.sums.len() - 1
+            });
+        let (_, total, weekly) = &mut self.sums[*slot];
+        if current {
+            *weekly = Some(weekly.unwrap_or_default().checked_add(signed)?);
+        }
+        *total = total.checked_add(signed)?;
+        Some(())
+    }
+
+    fn finish(self, closing: bool) -> (Totals, Option<Totals>) {
+        let mut weekly = Totals::new();
+        let mut quarterly = closing.then(Totals::new);
+        for (key, total, current) in self.sums {
+            if let Some(quarter) = &mut quarterly {
+                quarter.insert(key, total);
+                if let Some(value) = current {
+                    weekly.insert(key, value);
+                }
+            } else {
+                weekly.insert(key, total);
+            }
+        }
+        (weekly, quarterly)
+    }
+}
+
+/// Select and translate company accruals independently. Never combine partial sums:
+/// an intermediate checked addition can overflow even when the final sum fits.
+fn survey_profit(
+    ledger: &CompanyTaxLedger,
+    week: i32,
+    quarter_from: Option<i32>,
+    fork: ForkJoin,
+    probe: &Probe,
+) -> Result<(Totals, Option<Totals>), SimError> {
+    let rows = ledger.accruals();
+    let from = quarter_from.unwrap_or(week);
+    let closing = quarter_from.is_some();
+    let selected = |entry: &&TaxAccrual| (from..=week).contains(&entry.week);
+    let translate = |entry: &TaxAccrual| {
+        let value = entry
+            .amount
+            .raw()
+            .checked_mul(i128::from(entry.to_jurisdiction_raw))?;
+        let signed = if entry.kind.is_revenue() {
+            value
+        } else {
+            -value
+        };
+        Some((entry.period, signed, closing && entry.week == week))
+    };
+    let overflow = || SimError::Invalid("company-tax profit exceeds the ledger range".into());
+    let mut sums = PeriodSums::default();
+    let workers = fork.workers_for(rows.len() / 32768);
+    if workers <= 1 {
+        probe.count(Counter::ProfitSerial, 1);
+        for entry in rows.iter().filter(selected) {
+            let (key, signed, current) = translate(entry).ok_or_else(overflow)?;
+            sums.add(key, signed, current).ok_or_else(overflow)?;
+        }
+    } else {
+        probe.count(Counter::ProfitParallel, 1);
+        let parts = probe.time("company_tax/profit_survey_wall", || {
+            fork.map_ranges(
+                probe,
+                0..rows.len(),
+                rows.len().div_ceil(workers),
+                |range| {
+                    rows[range]
+                        .iter()
+                        .filter(selected)
+                        .map(translate)
+                        .collect::<Option<Vec<_>>>()
+                },
+            )
+        });
+        for part in parts {
+            for (key, signed, current) in part.ok_or_else(overflow)? {
+                sums.add(key, signed, current).ok_or_else(overflow)?;
+            }
+        }
+    }
+    Ok(sums.finish(closing))
+}
+
+#[cfg(feature = "testing")]
 fn profit_by_period(
     ledger: &CompanyTaxLedger,
     from: i32,
@@ -223,6 +329,7 @@ fn profit_by_period(
 /// This week's profit and, with `quarter_from`, the profit from that week through this one,
 /// summed in one walk of the ledger. Each total adds the same entries in the same order as
 /// `profit_by_period` over its own weeks, and an overflow in either is the same error.
+#[cfg(feature = "testing")]
 fn week_and_quarter_profit(
     ledger: &CompanyTaxLedger,
     week: i32,

@@ -1,8 +1,13 @@
 //! Company-tax access to lot bases and title transfer at final company closure.
 use super::CargoTable;
+use crate::agents::AgentTable;
 use crate::economy::markets::InventoryBasis;
+use crate::probe::Counter;
 use crate::stats::Account;
+use crate::type_map::IntMap;
 use crate::world::{EditLog, SettlementEdits};
+use crate::SimContext;
+use std::sync::OnceLock;
 
 /// A lot by its holder and good row and its position there.
 type LotPlace = ((i32, i32), usize);
@@ -19,8 +24,67 @@ fn implicit_owner(holder: i32) -> Option<Account> {
     }
 }
 
+#[derive(Default)]
+struct CompanyStock {
+    places: Vec<LotPlace>,
+    encumbered: bool,
+}
+
+type ExitStock = OnceLock<IntMap<i32, CompanyStock>>;
+
 impl CargoTable {
-    pub(crate) fn company_stock_encumbered(&self, company: i32, destinations: &[i32]) -> bool {
+    /// Exits change bases in place and only retitle group lots to merchants.
+    /// Neither holder destinations nor positions change until the pass ends.
+    pub(crate) fn with_exit_stock<R>(
+        ctx: &mut SimContext,
+        exits: impl FnOnce(&mut SimContext) -> R,
+    ) -> R {
+        ctx.services.add(ExitStock::new()).expect("one exit pass");
+        let result = ctx.timed("open_quarter/apply_exits", exits);
+        ctx.services.remove::<ExitStock>();
+        result
+    }
+
+    fn exit_stock(&self, destinations: &[i32]) -> IntMap<i32, CompanyStock> {
+        let mut index = IntMap::<i32, CompanyStock>::default();
+        for (&key, lots) in &self.basis.0 {
+            for (position, lot) in lots.iter().enumerate() {
+                let Some(Account::Group(group)) = lot.title() else {
+                    continue;
+                };
+                let stock = index.entry(group).or_default();
+                stock.places.push((key, position));
+                stock.encumbered |= lot.contract_id().is_some()
+                    || matches!(
+                        implicit_owner(key.0),
+                        Some(Account::Merchant(row))
+                            if destinations.get(row as usize).is_some_and(|&at| at >= 0)
+                    );
+            }
+        }
+        index
+    }
+
+    pub(crate) fn company_stock_encumbered(ctx: &SimContext, company: i32) -> bool {
+        let cargo = ctx.world.get::<Self>();
+        let destinations = &ctx.world.get::<AgentTable>().destination;
+        let probe = ctx.world.probe();
+        let Some(pass) = ctx.services.try_get::<ExitStock>() else {
+            probe.count(Counter::ExitStockScan, 1);
+            return cargo.scan_encumbered(company, destinations);
+        };
+        let index = pass.get_or_init(|| {
+            probe.count(Counter::ExitStockBuild, 1);
+            probe.time("closing/cargo_index", || cargo.exit_stock(destinations))
+        });
+        probe.count(Counter::ExitStockLookup, 1);
+        let found = index.get(&company).is_some_and(|stock| stock.encumbered);
+        #[cfg(feature = "testing")]
+        assert_eq!(found, cargo.scan_encumbered(company, destinations));
+        found
+    }
+
+    fn scan_encumbered(&self, company: i32, destinations: &[i32]) -> bool {
         let seller = Account::Group(company);
         self.basis.0.iter().any(|(&(holder, _), lots)| {
             let travelling = matches!(
@@ -36,24 +100,51 @@ impl CargoTable {
 
     /// Keep stock at its current holder, with the same lot order and acquisition basis.
     pub(crate) fn transfer_company_stock(
-        &mut self,
+        ctx: &mut SimContext,
         company: i32,
         row: i32,
         implicit_currency: Option<i32>,
     ) {
         let seller = Account::Group(company);
         let recipient = Account::Merchant(row);
-        let stock = self
-            .basis
-            .0
-            .values_mut()
-            .flatten()
-            .filter(|lot| lot.title() == Some(seller));
-        for lot in stock {
+        let transfer = |lot: &mut super::CargoLot| {
             assert!(lot.contract_id().is_none());
             lot.title = Some((recipient, None));
             if lot.basis.is_some() {
                 lot.basis_currency = lot.basis_currency.or(implicit_currency);
+            }
+        };
+        let cargo = ctx.world.get_mut::<Self>();
+        if let Some(index) = ctx
+            .services
+            .try_get_mut::<ExitStock>()
+            .and_then(OnceLock::get_mut)
+        {
+            // A transfer removes every place of this group and adds no group title.
+            let stock = index.remove(&company).unwrap_or_default();
+            #[cfg(feature = "testing")]
+            assert!(cargo
+                .basis
+                .0
+                .iter()
+                .flat_map(|(&key, lots)| {
+                    lots.iter().enumerate().filter_map(move |(i, lot)| {
+                        (lot.title() == Some(seller)).then_some((key, i))
+                    })
+                })
+                .eq(stock.places.iter().copied()));
+            for (key, position) in stock.places {
+                transfer(&mut cargo.basis.0.get_mut(&key).expect("indexed cargo")[position]);
+            }
+        } else {
+            for lot in cargo
+                .basis
+                .0
+                .values_mut()
+                .flatten()
+                .filter(|lot| lot.title() == Some(seller))
+            {
+                transfer(lot);
             }
         }
     }

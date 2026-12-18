@@ -1,14 +1,14 @@
 //! Guilds, land and roads (C# `Guilds.cs`, `Land.cs` and `Roads.cs` commands).
 use super::facility::coins_at;
 use super::support::{
-    fail, known_good, load_capacity, local_coins, local_continent, nodes, player,
+    fail, fail_code, known_good, load_capacity, local_coins, local_continent, nodes, player,
 };
 use super::travel::find_route;
 use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
@@ -78,7 +78,7 @@ impl Command for JoinGuild {
         if local_coins(ctx) >= ctx.services.database.config.guild_fee {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(Code::NoFunds, &[], "Not enough cash.")
         }
     }
 
@@ -208,7 +208,7 @@ impl Command for BuyPlot {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         let p = player(ctx);
         if p.is_travelling() {
-            return fail("The player is travelling.");
+            return fail_code(Code::Travelling, &[], "The player is travelling.");
         }
         if ctx.world.get::<LandState>().free(p.node as usize) <= 0 {
             return fail("No land is for sale here.");
@@ -216,7 +216,7 @@ impl Command for BuyPlot {
         if coins_at(ctx, p.node) >= plot_price(ctx, p.node) {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(Code::NoFunds, &[], "Not enough cash.")
         }
     }
 

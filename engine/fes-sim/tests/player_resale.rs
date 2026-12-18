@@ -274,7 +274,7 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     let consignment = fes_sim::commands::trade::ConsignGoods { good, quantity: 5 };
     assert!(matches!(
         consignment.validate(ctx),
-        CommandResult::Error(reason) if reason.contains("guaranteed first-sale price")
+        CommandResult::Rejected(reason) if reason.text.contains("guaranteed first-sale price")
     ));
     let sale = SellGoods { good, quantity: 5 };
     assert_eq!(sale.validate(ctx), CommandResult::Ok);

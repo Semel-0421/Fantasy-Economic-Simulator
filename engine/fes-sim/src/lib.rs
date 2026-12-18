@@ -34,6 +34,7 @@ pub use clock::SimClock;
 pub use commands::player_command::PlayerCommand;
 pub use commands::{
     Command, CommandApplied, CommandQueue, CommandRejected, CommandResult, CommandSystem,
+    RejectCode, RejectReason,
 };
 pub use context::{Services, SimContext};
 pub use error::SimError;

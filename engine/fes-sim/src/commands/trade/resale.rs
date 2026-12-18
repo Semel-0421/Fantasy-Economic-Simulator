@@ -2,6 +2,8 @@
 use super::{local_continent, nodes, player, GoodsTraded, SellGoods};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, KIND_WHOLESALER};
+use crate::commands::support::fail_code;
+use crate::commands::{CommandResult, RejectCode};
 use crate::context::{Services, SimContext};
 use crate::economy::markets::{dealer_offer, WholesaleBids};
 use crate::economy::settlement::settle_funded_purchase;
@@ -209,6 +211,21 @@ impl SellGoods {
         bids
     }
 
+    /// The refusal when `bids` is empty: no funded retail demand left after competing stock
+    /// (`resale_room == 0` with shelf room and a dealer offer) is `NoDemand`, else `NoBidder`.
+    /// With no bid at all no contract unit was protected, so the room is the plain one.
+    pub(super) fn no_bid(&self, ctx: &SimContext, cell: usize) -> CommandResult {
+        let text = "No funded buyer is bidding for this good here.";
+        let shelf = ctx.world.get::<MarketStore>().consign_room(cell);
+        if shelf > 0 && self.market_offer(ctx, cell) > 0 {
+            let room = super::resale_room(ctx, player(ctx).node, cell).max(0);
+            if room == 0 {
+                return fail_code(RejectCode::NoDemand, &[("room", 0)], text);
+            }
+        }
+        fail_code(RejectCode::NoBidder, &[], text)
+    }
+
     pub(super) fn settle(&self, ctx: &mut SimContext, cell: usize) {
         let bids = self.bids(ctx, cell);
         let market = player(ctx).node;
@@ -284,6 +301,7 @@ impl SellGoods {
             });
         }
     }
+
 }
 
 #[cfg(test)]

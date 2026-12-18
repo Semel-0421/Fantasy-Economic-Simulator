@@ -169,6 +169,7 @@ impl WasmSim {
         let result = match self.sim.preview(boxed.as_ref()) {
             CommandResult::Ok => PreviewJs::Ok,
             CommandResult::Error(m) => PreviewJs::Error(m),
+            CommandResult::Rejected(r) => PreviewJs::Error(r.text),
         };
         to_js(&result)
     }

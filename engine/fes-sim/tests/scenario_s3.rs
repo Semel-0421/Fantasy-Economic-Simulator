@@ -23,6 +23,7 @@ fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
 fn refused(r: CommandResult) -> String {
     match r {
         CommandResult::Error(e) => e,
+        CommandResult::Rejected(r) => r.text,
         CommandResult::Ok => "accepted".into(),
     }
 }

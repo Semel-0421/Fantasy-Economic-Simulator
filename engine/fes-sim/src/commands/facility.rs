@@ -1,6 +1,8 @@
 //! The player's facilities (C# `FacilityCommands.cs`, `ExpandFacilityCommand`,
 //! `RepurposeFacilityCommand`).
-use super::support::{fail, is_at, local_coins, local_continent, nodes, player, refs, site_check};
+use super::support::{
+    fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, site_check,
+};
 use crate::agents::asset_prices::asking_price;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
@@ -208,7 +210,11 @@ impl Command for BuyFacility {
             return fail("The seller asks more.");
         }
         if coins_at(ctx, node) < self.price {
-            return fail("Not enough cash.");
+            return fail_code(
+                crate::commands::RejectCode::NoFunds,
+                &[],
+                "Not enough cash.",
+            );
         }
         CommandResult::Ok
     }

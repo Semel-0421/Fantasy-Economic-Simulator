@@ -14,6 +14,7 @@ jobs:
 
   build:
     needs: engine
+    if: needs.engine.outputs.assets_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

@@ -5,10 +5,12 @@ use crate::parallel::ForkJoin;
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, WorldState};
+pub(crate) use shelf_owners::OwnerCells;
 use shelf_owners::ShelfOwners;
 use std::collections::BTreeSet;
 
 mod shelf_owners;
+mod title_walk;
 
 /// Below this many lots per worker the sale currencies are refreshed on the calling thread.
 const PARALLEL_LOTS: usize = 32_768;

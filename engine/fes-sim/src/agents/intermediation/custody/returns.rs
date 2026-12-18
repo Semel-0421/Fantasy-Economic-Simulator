@@ -77,6 +77,7 @@ impl Leg {
     }
 
     fn release(self, ctx: &mut SimContext, target: Target, units: i32) {
+        CargoTable::drop_exit_stock(ctx);
         let lots = ctx.world.get_mut::<CargoTable>().take_carriage_leg(
             self.holder,
             self.good,
@@ -97,6 +98,10 @@ impl Leg {
         }
     }
 }
+
+#[cfg(all(test, feature = "testing"))]
+#[path = "../../cargo/tax_tests.rs"]
+mod tax_tests;
 
 fn release_to_shelf(ctx: &mut SimContext, node: i32, cell: usize, owner: Account, lot: CargoLot) {
     let nodes = ctx.services.get::<NodeTable>();

@@ -49,6 +49,7 @@ mod basis;
 pub(super) mod cursor;
 mod intake;
 mod pledges;
+mod queries;
 mod reservations;
 mod succession;
 #[cfg(test)]
@@ -56,7 +57,7 @@ mod tests;
 pub use basis::{InventoryBasis, LotTax};
 use pledges::Pledge;
 use reservations::Reservation;
-pub(crate) use succession::KeptOwnerCurrencies;
+pub(crate) use succession::{KeptOwnerCurrencies, OwnerCells};
 
 /// Part of a lot selected at its persisted arrival sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,12 +327,23 @@ impl MarketStore {
         buyer: Account,
         eligible: impl Fn(Account) -> bool,
     ) -> i32 {
-        self.lots.units_where(cell, |lot| {
+        let units = self.lots.units_where(cell, |lot, all_local| {
             lot.agency.is_none()
                 && lot.owner != buyer
-                && self.lots.local_sale(cell, lot.owner)
+                && (all_local || self.lots.local_sale(cell, lot.owner))
                 && eligible(lot.owner)
-        })
+        });
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            units,
+            self.lots.units_where_reference(cell, |lot| {
+                lot.agency.is_none()
+                    && lot.owner != buyer
+                    && self.lots.local_sale(cell, lot.owner)
+                    && eligible(lot.owner)
+            })
+        );
+        units
     }
 
     pub(crate) fn has_title(&self, account: Account) -> bool {
@@ -741,35 +753,6 @@ impl LotBook {
         self.foreign_sales.insert((cell, owner));
     }
 
-    pub fn owned_by(&self, cell: usize, owner: Account) -> i32 {
-        self.units_where(cell, |lot| lot.owner == owner && lot.agency.is_none())
-    }
-
-    fn units_where(&self, cell: usize, eligible: impl Fn(&LotFill) -> bool) -> i32 {
-        self.cells.get(&cell).map_or(0, |lots| {
-            let custody = self.custody.get(&cell);
-            lots.entries
-                .iter()
-                .map(|lot| lot.fill(custody))
-                .filter(|lot| eligible(lot))
-                .map(|lot| lot.units - self.held_units(cell, lot.sequence))
-                .sum()
-        })
-    }
-
-    pub fn units(&self, cell: usize) -> i32 {
-        if self.foreign_sales.is_empty() && !self.custody.contains_key(&cell) {
-            return self.physical_units(cell) - self.reserved_total(cell);
-        }
-        self.units_where(cell, |lot| {
-            lot.agency.is_none() && self.local_sale(cell, lot.owner)
-        })
-    }
-
-    fn local_sale(&self, cell: usize, owner: Account) -> bool {
-        !self.foreign_sales.contains(&(cell, owner))
-    }
-
     pub(crate) fn physical_units(&self, cell: usize) -> i32 {
         self.cells.get(&cell).map_or(0, |lots| lots.units)
     }
@@ -780,21 +763,6 @@ impl LotBook {
 
     pub(crate) fn arrival_cutoff(&self) -> u64 {
         self.next_sequence
-    }
-
-    pub(crate) fn units_before(&self, cell: usize, cutoff: u64) -> i32 {
-        self.cells.get(&cell).map_or(0, |lots| {
-            let custody = self.custody.get(&cell);
-            lots.entries
-                .iter()
-                .take_while(|lot| lot.sequence < cutoff)
-                .filter(|lot| {
-                    custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
-                        && self.local_sale(cell, lot.owner)
-                })
-                .map(|lot| lot.units - self.held_units(cell, lot.sequence))
-                .sum()
-        })
     }
 
     pub(crate) fn quote_before(
@@ -834,6 +802,7 @@ impl LotBook {
         let households = candidates().filter(|lot| matches!(lot.owner, Account::Households(_)));
         let ordinary = candidates().filter(|lot| !matches!(lot.owner, Account::Households(_)));
         let custody = self.custody.get(&cell);
+        let holds = self.cell_holds(cell);
         for lot in households.chain(ordinary) {
             if units <= 0 {
                 break;
@@ -842,7 +811,10 @@ impl LotBook {
             if !eligible(&lot) {
                 continue;
             }
-            let take = (lot.units - self.held_units(cell, lot.sequence)).min(units);
+            let held = queries::held_of(&holds, lot.sequence);
+            #[cfg(feature = "testing")]
+            assert_eq!(held, self.held_units(cell, lot.sequence));
+            let take = (lot.units - held).min(units);
             if take > 0 {
                 fills.push(lot.allocate(take));
                 units -= take;

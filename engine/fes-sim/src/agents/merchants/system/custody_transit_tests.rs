@@ -97,7 +97,7 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
     let loans = ctx.world.get_mut::<crate::agents::NpcLoanTable>();
     let loan = loans.borrower.len();
     loans.add(borrower, 0, 10, 10);
-    go_bankrupt(ctx, row);
+    go_bankrupt_all(ctx, [row]);
     assert_eq!(
         ctx.world.get::<ContractTable>().intermediation.escrows[&id].balance,
         100
@@ -107,7 +107,7 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
         .get_mut::<crate::agents::NpcLoanTable>()
         .remove_row_swap_back(loan);
 
-    go_bankrupt(ctx, row);
+    go_bankrupt_all(ctx, [row]);
 
     let markets = ctx.world.get::<MarketStore>();
     let cell = markets.try_find_cell(rig.origin as usize, good).unwrap();

@@ -1,21 +1,21 @@
 # Agent roles
 
-Three AI agents work on this project, each in one role. Orca (`orca` CLI) starts and connects them.
+Three AI agents work on this project, each in one role. Since 2026-12-17 (user rule) Orca and GitHub Copilot are not used until the user says otherwise; agents are started directly.
 **The full shared rules are in `Docs/superpowers/agent-rules.md` (Korean: `agent-rules.ko.md`). Every agent reads and follows them.**
 
 | Role | Agent | Does | Does not |
 |---|---|---|---|
 | Planner | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and fixture questions; hands out tasks with model and effort | Implement plan tasks unless the user asks |
 | Builder | Codex | Executes plan tasks: code, tests, gates, one commit per task, a report per task | Change a plan's scope; push |
-| Gatekeeper | GitHub Copilot CLI | Fast check before each commit batch; full gate before each push; reports pass or numbered blockers | Edit code; push |
+| Pre-push reviewer | Antigravity CLI (`agy`) | Reviews every outgoing commit read-only before a push, against the plan and the recorded §4 results; reports pass or numbered blockers | Edit code, run builds, or push |
 
 ## Flow
 
 1. Claude writes the plan (with a Korean `.ko.md` copy for the user) and briefs Codex, choosing model and effort for the task.
-2. Codex implements, runs the gates, commits locally, and writes `.superpowers/sdd/<plan>/task-N-report.md`.
+2. Codex implements, runs the §4 checks, commits locally, and writes `.superpowers/sdd/<plan>/task-N-report.md` with the check output. Claude subagents build instead only when the user asks Claude to run the work.
 3. Claude checks the report against the plan; gaps go back to Codex.
-4. Before a push, Copilot runs the full gate and writes `.superpowers/sdd/<plan>/gate-report.md`.
-5. A push happens only after Copilot's pass **and** the user's yes.
+4. Before a push, Antigravity reviews the outgoing range (`agy -p "<brief>" --mode plan --effort high`, run from the checkout, read-only, output saved to `.superpowers/sdd/<plan>/gate-report.md`). Asset-only pushes are reviewed against the asset checks in §4. Consultation documents (plans, specs and research notes still under discussion) skip this review; code never does.
+5. A push happens only after Antigravity's pass **and** the user's yes.
 
 ## Key rules (see the full file)
 

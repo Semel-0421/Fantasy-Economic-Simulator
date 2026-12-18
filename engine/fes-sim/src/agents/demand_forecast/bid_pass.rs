@@ -24,6 +24,15 @@ pub(crate) struct RetailRegions {
     regions: Vec<Region>,
     members: Vec<Member>,
     climbs: Vec<i32>,
+    shared: Vec<SharedOrders>,
+}
+
+type Order = (i64, i64, i64);
+
+#[derive(Default)]
+struct SharedOrders {
+    start: usize,
+    orders: Vec<Option<Order>>,
 }
 
 struct Region {
@@ -51,6 +60,7 @@ impl RetailRegions {
             regions: Vec::with_capacity(targets.len()),
             members: Vec::new(),
             climbs: Vec::new(),
+            shared: Vec::new(),
         };
         let mut subtree = Vec::new();
         for &target in targets {
@@ -106,6 +116,81 @@ impl RetailRegions {
         let slot = self.slot[target as usize];
         assert!(slot > 0, "node {target} is not a target of this bid pass");
         &self.regions[slot as usize - 1]
+    }
+
+    /// A chunk stays on one worker. Only members in multiple chunks can miss
+    /// more than one memo, so prepare those rows before pricing the targets.
+    pub(crate) fn prepare_orders(
+        &mut self,
+        ctx: &SimContext,
+        workers: &mut [&mut RetailScratch<'_>],
+        targets: &[i32],
+        chunk: usize,
+        active: impl Fn(i32) -> bool,
+    ) {
+        let probe = ctx.world.probe();
+        let mark = probe.timer();
+        let markets = ctx.world.get::<MarketStore>();
+        let mut consumers = vec![Vec::new(); self.slot.len()];
+        for (index, &target) in targets.iter().enumerate() {
+            if active(target) {
+                for member in &self.members[self.region(target).members.clone()] {
+                    consumers[member.node as usize].push((index / chunk, target as usize));
+                }
+            }
+        }
+        let nodes: Vec<_> = consumers
+            .iter()
+            .enumerate()
+            .filter(|(_, uses)| uses.len() > 1 && uses[0].0 != uses.last().unwrap().0)
+            .map(|(node, _)| node)
+            .collect();
+        if !nodes.is_empty() {
+            let rows = ctx
+                .services
+                .fork_join
+                .map(probe, &nodes, 8, workers, |worker, _, &node| {
+                    let cols = OrderCols::of(&ctx.world, &ctx.services);
+                    let start = markets.market_cell_start[node] as usize;
+                    let end = start + markets.market_cell_count[node] as usize;
+                    let buyer = Account::Households(ctx.world.household_account_node(node as i32));
+                    let mut orders = Vec::with_capacity(end - start);
+                    let before = worker.demand.worked;
+                    for cell in start..end {
+                        // Either the due check exhausts the members or the queue visits all.
+                        let eligible =
+                            |at: usize| markets.price[at] > 1 && markets.consign_room(at) > 0;
+                        let wanted = consumers[node].iter().rev().any(|&(_, target)| {
+                            if target == node {
+                                eligible(cell)
+                            } else {
+                                markets
+                                    .try_find_cell(target, markets.cell_good[cell])
+                                    .is_some_and(eligible)
+                            }
+                        });
+                        orders.push(wanted.then(|| {
+                            worker.demand.work_out(
+                                &ctx.world,
+                                &ctx.services,
+                                cols,
+                                node,
+                                cell,
+                                buyer,
+                            )
+                        }));
+                    }
+                    let worked = worker.demand.worked - before;
+                    probe.count(Counter::WholesaleQueueOrdersWorked, worked);
+                    SharedOrders { start, orders }
+                });
+            self.shared
+                .resize_with(self.slot.len(), SharedOrders::default);
+            for (node, row) in nodes.into_iter().zip(rows) {
+                self.shared[node] = row;
+            }
+        }
+        probe.stop("wholesale_bids/shared_orders_wall", mark);
     }
 
     /// `RetailProjection::at` for a target of this pass.
@@ -193,7 +278,8 @@ impl RetailRegions {
         if !region.due {
             return false;
         }
-        let markets = world.get::<MarketStore>();
+        let cols = OrderCols::of(world, services);
+        let markets = cols.markets;
         let good = markets.cell_good[cell];
         for member in &self.members[region.members.clone()] {
             let own = if member.node == target {
@@ -204,11 +290,10 @@ impl RetailRegions {
             let Some(own) = own else {
                 continue;
             };
-            let buyer = Account::Households(member.payer);
             let (_, due, _) =
                 scratch
                     .demand
-                    .weekly_order(world, services, member.node as usize, own, buyer);
+                    .weekly_order(world, services, cols, member, own, &self.shared);
             if due > 0 {
                 return true;
             }
@@ -231,7 +316,8 @@ impl RetailRegions {
         let probe = world.probe();
         let sampled = probe.sampled(Counter::WholesaleQueues, QUEUE_SAMPLE_EVERY);
         let whole = sampled.timer();
-        let markets = world.get::<MarketStore>();
+        let cols = OrderCols::of(world, services);
+        let markets = cols.markets;
         let nodes = services.get::<NodeTable>();
         let good = markets.cell_good[cell];
         let members = &self.members[region.members.clone()];
@@ -253,17 +339,17 @@ impl RetailRegions {
             let Some(own) = own else {
                 continue;
             };
-            let buyer = Account::Households(member.payer);
             let order =
                 scratch
                     .demand
-                    .weekly_order(world, services, member.node as usize, own, buyer);
+                    .weekly_order(world, services, cols, member, own, &self.shared);
             scratch.asks.push(Ask { at, own, order });
         }
         sampled.stop("wholesale_bids/retail_queue_sampled/orders", mark);
         let mark = sampled.timer();
         let mut service = PassService {
             world,
+            cash: cols.cash,
             nodes,
             markets,
             target,
@@ -348,6 +434,7 @@ impl<'a> RetailScratch<'a> {
                 #[cfg(test)]
                 reused: 0,
                 worked: 0,
+                shared_reads: 0,
             },
             ledger: Ledger {
                 round: 0,
@@ -364,6 +451,10 @@ impl<'a> RetailScratch<'a> {
             shorts: Vec::new(),
         }
     }
+
+    pub(crate) fn shared_reads(&self) -> u64 {
+        self.demand.shared_reads
+    }
 }
 
 #[cfg(test)]
@@ -371,6 +462,24 @@ impl RetailScratch<'_> {
     /// Orders answered from the pass instead of being worked out again.
     pub(crate) fn orders_reused(&self) -> u64 {
         self.demand.reused
+    }
+}
+
+/// The world columns a weekly order reads, looked up once per queue instead of once per order.
+#[derive(Clone, Copy)]
+struct OrderCols<'w> {
+    markets: &'w MarketStore,
+    cash: &'w HouseholdCash,
+    flows: &'w MarketFlows,
+}
+
+impl<'w> OrderCols<'w> {
+    fn of(world: &'w WorldState, services: &'w Services) -> Self {
+        Self {
+            markets: world.get::<MarketStore>(),
+            cash: world.get::<HouseholdCash>(),
+            flows: services.get::<MarketFlows>(),
+        }
     }
 }
 
@@ -426,7 +535,8 @@ struct NodeDemands<'a> {
     curve: &'a mut CurveMemo,
     terms: Vec<Option<NodeDemand>>,
     /// Per cell: the weekly order of the cell's own households.
-    orders: Vec<Option<(i64, i64, i64)>>,
+    orders: Vec<Option<Order>>,
+    shared_reads: u64,
     #[cfg(test)]
     reused: u64,
     /// Orders worked out so far, for the probe.
@@ -440,23 +550,32 @@ impl NodeDemands<'_> {
         &mut self,
         world: &WorldState,
         services: &Services,
-        node: usize,
+        cols: OrderCols<'_>,
+        member: &Member,
         cell: usize,
-        buyer: Account,
-    ) -> (i64, i64, i64) {
-        let order = match self.orders[cell] {
-            Some(order) => {
-                #[cfg(test)]
-                {
-                    self.reused += 1;
+        shared: &[SharedOrders],
+    ) -> Order {
+        let node = member.node as usize;
+        let buyer = Account::Households(member.payer);
+        let order = match shared.get(node).filter(|row| !row.orders.is_empty()) {
+            Some(row) => {
+                self.shared_reads += u64::from(cfg!(feature = "probe"));
+                row.orders[cell - row.start].expect("eligible order missing from shared row")
+            }
+            None => match self.orders[cell] {
+                Some(order) => {
+                    #[cfg(test)]
+                    {
+                        self.reused += 1;
+                    }
+                    order
                 }
-                order
-            }
-            None => {
-                let order = self.work_out(world, services, node, cell, buyer);
-                self.orders[cell] = Some(order);
-                order
-            }
+                None => {
+                    let order = self.work_out(world, services, cols, node, cell, buyer);
+                    self.orders[cell] = Some(order);
+                    order
+                }
+            },
         };
         #[cfg(feature = "testing")]
         assert_eq!(
@@ -472,17 +591,20 @@ impl NodeDemands<'_> {
         &mut self,
         world: &WorldState,
         services: &Services,
+        cols: OrderCols<'_>,
         node: usize,
         cell: usize,
         buyer: Account,
     ) -> (i64, i64, i64) {
         let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
         self.worked += u64::from(cfg!(feature = "probe"));
-        let markets = world.get::<MarketStore>();
-        let cash = world.get::<HouseholdCash>();
+        let OrderCols {
+            markets,
+            cash,
+            flows: modifiers,
+        } = cols;
         let config = &services.database.config;
         let good = markets.cell_good[cell] as usize;
-        let modifiers = services.get::<MarketFlows>();
         let category = markets.good_category[good] as usize;
         let demand_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 1)];
         let value_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 2)];
@@ -558,13 +680,10 @@ impl Ledger {
         )
     }
 
-    fn wallet(&mut self, world: &WorldState, payer: i32) -> &mut i64 {
+    fn wallet(&mut self, cash: &HouseholdCash, payer: i32) -> &mut i64 {
         let wallet = &mut self.wallets[payer as usize];
         if wallet.0 != self.round {
-            *wallet = (
-                self.round,
-                world.get::<HouseholdCash>().cash[payer as usize].max(0),
-            );
+            *wallet = (self.round, cash.cash[payer as usize].max(0));
         }
         &mut wallet.1
     }
@@ -660,6 +779,7 @@ impl Ledger {
 /// `RetailService` over the pass ledger.
 struct PassService<'a> {
     world: &'a WorldState,
+    cash: &'a HouseholdCash,
     nodes: &'a NodeTable,
     markets: &'a MarketStore,
     target: i32,
@@ -685,7 +805,7 @@ impl PassService<'_> {
         let lots = self
             .ledger
             .shelf(self.world, self.nodes, self.markets, at, currency);
-        let funded = want.min(*self.ledger.wallet(self.world, payer) / price);
+        let funded = want.min(*self.ledger.wallet(self.cash, payer) / price);
         let mut left = self.ledger.allocate(lots, buyer, funded, owned);
         if at == self.cell {
             self.units += funded;
@@ -696,7 +816,7 @@ impl PassService<'_> {
             left = 0;
         }
         let taken = funded - left;
-        *self.ledger.wallet(self.world, payer) -= price * taken;
+        *self.ledger.wallet(self.cash, payer) -= price * taken;
         want - taken
     }
 

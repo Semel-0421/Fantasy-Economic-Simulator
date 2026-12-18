@@ -28,7 +28,6 @@ binary_id(=fes-sim::scenario_s1)
     | test(=agents::intermediation::agency::transport_tests::outside_fault_damages_use_consignor_currency_at_original_deadline)
     | test(=stats::office_tests::fullscale_price_windows_and_loss_classes)
   ))
-| binary_id(=fes-wasm::node)
 '''
 test-group = "fullscale"
 

@@ -225,3 +225,61 @@ impl LotBook {
         Ok(fills)
     }
 }
+
+impl LotBook {
+    /// `units(cell) - owned_by(cell, buyer)` in one walk of the cell's lots: the custody map,
+    /// the held units and the lots are each looked up once instead of once per lot and query.
+    pub fn available_to(&self, cell: usize, buyer: crate::stats::Account) -> i32 {
+        let custody = self.custody.get(&cell);
+        let all_local = self.all_local(cell);
+        // Every lot of the cell free and local: its total minus its holds (see `units`).
+        let fast = all_local && custody.is_none();
+        let lots = self
+            .cells
+            .get(&cell)
+            .filter(|lots| !lots.entries.is_empty());
+        if !fast && lots.is_none() {
+            // Both sums run over no lot.
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                self.units(cell) - self.owned_by(cell, buyer),
+                0,
+                "empty cell {cell}"
+            );
+            return 0;
+        }
+        let held = self.cell_holds(cell);
+        let held_of = |sequence: u64| super::queries::held_of(&held, sequence);
+        let (mut units, mut owned) = (0i32, 0i32);
+        if fast {
+            units = self.physical_units(cell) - held.iter().map(|&(_, units)| units).sum::<i32>();
+        }
+        if let Some(lots) = lots {
+            for lot in &lots.entries {
+                let free = custody.is_none_or(|entries| !entries.contains_key(&lot.sequence));
+                if !free {
+                    continue;
+                }
+                let local = !fast && (all_local || self.local_sale(cell, lot.owner));
+                let mine = lot.owner == buyer;
+                if !local && !mine {
+                    continue;
+                }
+                let left = lot.units - held_of(lot.sequence);
+                if local {
+                    units += left;
+                }
+                if mine {
+                    owned += left;
+                }
+            }
+        }
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            units - owned,
+            self.units(cell) - self.owned_by(cell, buyer),
+            "units of cell {cell} available to {buyer:?}"
+        );
+        units - owned
+    }
+}

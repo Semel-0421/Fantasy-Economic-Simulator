@@ -7,7 +7,7 @@ mod scenario_play;
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::Travel;
 use fes_sim::commands::CommandResult;
-use fes_sim::{SimEventRecord as E, Simulation};
+use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation};
 use scenario_play::*;
 
 fn s3() -> Simulation {
@@ -107,4 +107,20 @@ fn ignoring_everything_ends_with_an_honest_statement() {
     assert_eq!((s.weeks, s.net_profit, s.revenue), (30, 0, 0));
     assert_eq!(ended(&ev), Some((0, 0)));
     assert!(!dialogs(&ev).iter().any(|d| d.0 == "abroad"));
+}
+
+/// Scenarios trade through the weekly queue only (V44 Plan A Task 3).
+#[test]
+fn scenario_mode_refuses_immediate_trades() {
+    let mut sim = s3();
+    let refused = sim.open_week().unwrap().expect_err("refused");
+    assert_eq!(refused.code, RejectCode::ScenarioUnsupported);
+    let cmd = PlayerCommand::BuyGoods {
+        good: 0,
+        quantity: 1,
+        pay_from_deposit: false,
+    };
+    let outcome = sim.apply_now(cmd, None).unwrap();
+    let reason = outcome.result.expect_err("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

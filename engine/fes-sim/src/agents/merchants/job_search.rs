@@ -5,7 +5,7 @@ use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
-use crate::probe::Counter;
+use crate::probe::{Counter, Sampled};
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
@@ -69,19 +69,33 @@ impl DetailedJob<'_> {
         }
     }
 
-    pub(super) fn try_start_trip(&mut self, a: usize) {
+    /// `sampled` times the parts of the search for one call in `STEP_SAMPLE_EVERY` (rows
+    /// `.../act/try_start_trip/*`).
+    pub(super) fn try_start_trip(&mut self, a: usize, sampled: &Sampled) {
+        const WEIGH: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells";
+        const REQUESTS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/requests";
+        const BIDS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/bids";
+        const LOAD: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/buy_and_depart";
+        const PREPARE: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/prepare";
         let node = self.s.node[a];
         if self.s.cash[a] <= 0 {
             self.sell_or_go_home(a, node);
             return;
         }
+        let mark = sampled.timer();
         let mut search = self.new_search(a, node);
         if !may_buy_for_own_trade(self.g.companies[a], self.g.group_kinds) {
-            if !self.took_a_request(a, &search) {
+            sampled.stop(WEIGH, mark);
+            let mark = sampled.timer();
+            let took = self.took_a_request(a, &search);
+            sampled.stop(REQUESTS, mark);
+            if !took {
                 self.sell_or_go_home(a, node);
             }
             return;
         }
+        let prepare = sampled.timer();
         self.list_stocked_cells(node);
         let start = u(self.x.stocked_start[u(node)]);
         let cells = u(self.x.stocked_count[u(node)]);
@@ -91,20 +105,48 @@ impl DetailedJob<'_> {
         self.p.probe.count_with(Counter::MerchantRoutesWeighed, || {
             (cells * u(self.p.out_count[u(node)])) as u64
         });
+        // The route permissions this search learns stay valid for its bids (`begin_search` is
+        // not called again before `bid_for_what_is_missing`).
         let mut memo = std::mem::take(&mut self.x.node_values);
         memo.begin_search(self.p.route_index.len());
+        // The routes the group may take from here, asked once instead of once per cell: the
+        // answer reads only the group, its reach and the map.
+        let mut slots = std::mem::take(&mut self.x.search_slots);
+        slots.clear();
+        let first = u(self.p.out_start[u(node)]);
+        for k in first..first + u(self.p.out_count[u(node)]) {
+            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+                slots.push(k);
+            }
+        }
+        self.p
+            .probe
+            .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
+        sampled.stop(PREPARE, prepare);
+        // What each stocked cell has for this group, kept for its bids: no lot changes between
+        // the weighing and `bid_for_what_is_missing`.
+        let mut stock = std::mem::take(&mut self.x.search_stock);
+        stock.clear();
         for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
-            self.weigh_cell(a, cell, &mut search, &mut memo);
+            stock.push(self.weigh_cell(a, cell, &mut search, &mut memo, &slots, sampled));
         }
+        self.x.search_stock = stock;
+        self.x.search_slots = slots;
         memo.flush(self.p.probe);
         self.x.node_values = memo;
-        if self.took_a_request(a, &search) {
+        sampled.stop(WEIGH, mark);
+        let mark = sampled.timer();
+        let took = self.took_a_request(a, &search);
+        sampled.stop(REQUESTS, mark);
+        if took {
             return;
         }
         if search.route < 0 {
             if self.r.bids {
+                let mark = sampled.timer();
                 self.bid_for_what_is_missing(a, 0, &search);
+                sampled.stop(BIDS, mark);
             }
             self.sell_or_go_home(a, node);
             return;
@@ -113,16 +155,21 @@ impl DetailedJob<'_> {
             self.add_bid(search.cell, search.wanted - search.quantity);
         }
         if self.r.bids_while_loaded {
+            let mark = sampled.timer();
             self.bid_for_what_is_missing(a, search.profit, &search);
+            sampled.stop(BIDS, mark);
         }
+        let mark = sampled.timer();
         let quantity = self.within_the_bank_there(a, node, search.cell, search.quantity);
         if quantity <= 0 {
             self.sell_or_go_home(a, node);
+            sampled.stop(LOAD, mark);
             return;
         }
         if self.buy_load(a, node, search.cell, quantity) {
             self.depart(a, node, search.route);
         }
+        sampled.stop(LOAD, mark);
     }
 
     /// A group with no cargo takes its best request when that beats its best free load.
@@ -207,22 +254,37 @@ impl DetailedJob<'_> {
         self.x.stocked_count[n] = self.x.stocked_cells.len() as i32 - self.x.stocked_start[n];
     }
 
+    /// The cell's units on sale less the group's own, in one walk of its lots.
     pub(super) fn available_to(&self, a: usize, cell: i32) -> i64 {
-        let c = u(cell);
-        let owned = self.s.lots.units(c) - self.s.lots.owned_by(c, Self::merchant(a));
-        i64::from(owned)
+        i64::from(self.s.lots.available_to_lean(u(cell), Self::merchant(a)))
     }
 
-    fn weigh_cell(&self, a: usize, cell: i32, search: &mut TripSearch, memo: &mut NodeValues) {
+    /// `slots` are the route slots out of the search node that the group may take, in order.
+    /// Returns what the cell has for the group.
+    fn weigh_cell(
+        &self,
+        a: usize,
+        cell: i32,
+        search: &mut TripSearch,
+        memo: &mut NodeValues,
+        slots: &[usize],
+        sampled: &Sampled,
+    ) -> i64 {
+        const STOCK: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/stock";
+        const ROUTES: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/routes";
+        let mark = sampled.timer();
         let stock = self.available_to(a, cell);
+        sampled.stop(STOCK, mark);
         if stock <= 0 {
-            return;
+            return stock;
         }
         let good = self.p.cell_good[u(cell)];
         let fit = self.fit(good, search.room_weight, search.room_size).max(0);
         let cap = stock.min(fit);
         if cap <= 0 {
-            return;
+            return stock;
         }
         let buy = self.spend(a, search.node, i64::from(self.p.price[u(cell)]));
         let offer = CellOffer {
@@ -232,11 +294,13 @@ impl DetailedJob<'_> {
             fit,
             cap,
         };
+        let mark = sampled.timer();
         memo.begin(self.p.continent.len());
-        let first = u(self.p.out_start[u(search.node)]);
-        for k in first..first + u(self.p.out_count[u(search.node)]) {
+        for &k in slots {
             self.weigh_route(a, k, &offer, search, memo);
         }
+        sampled.stop(ROUTES, mark);
+        stock
     }
 
     pub(super) fn fit(&self, good: i32, room_weight: i64, room_size: i64) -> i64 {
@@ -252,7 +316,7 @@ impl DetailedJob<'_> {
         fit
     }
 
-    /// The route in slot `k` of the search node's out-list.
+    /// The route in slot `k` of the search node's out-list, which the group may take.
     fn weigh_route(
         &self,
         a: usize,
@@ -263,19 +327,23 @@ impl DetailedJob<'_> {
     ) {
         let r = self.p.route_index[k];
         let to = self.p.route_to[u(r)];
-        if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
-            return;
-        }
+        #[cfg(feature = "testing")]
+        assert!(
+            self.may_go(a, search.node, to, &search.reach),
+            "slot {k} kept for group {a} that may not go to {to}"
+        );
         let to_cell = self.find_cell(to, offer.good);
         if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
             return;
         }
-        let mut direct = self.sale_unit_price(a, to, to_cell);
+        let stop = self.stop_value(memo, a, to, to_cell);
+        let mut direct = stop.sale;
         if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
             let base = i64::from(self.p.good_base_price[u(offer.good)]);
             direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
         }
-        let there = self.earn(a, to, direct.max(self.offer_at(to_cell)));
+        let there = self.earn(a, to, direct.max(stop.bid));
+        let there = if stop.pays { there } else { 0 };
         let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
             return;
         };
@@ -332,11 +400,7 @@ impl DetailedJob<'_> {
             to,
             Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
         );
-        let there = if self.traders_pay(a, to, to_cell, price) {
-            there
-        } else {
-            0
-        };
+
         let beyond = self.beyond_with(
             memo,
             a,

@@ -24,14 +24,15 @@ impl SaleEvaluator {
         }
     }
 
-    /// Forgets every lookup and takes `carriage`, the pass's commitments after a sale.
+    /// Forgets every lookup a sale can change and takes `carriage`, the pass's commitments
+    /// after a sale. The unit values stay (see `QuoteScratch::after_sale`).
     pub(in crate::agents::facilities::remote_sale) fn reset(
         &mut self,
         carriage: CarriageQuoteInputs,
     ) {
         self.carriage = carriage;
         self.retail = FacilityRetailQuotes::default();
-        self.scratch.clear();
+        self.scratch.after_sale();
     }
 
     /// `best_sale` with this evaluator's lookups, for a lot staged in the cargo table.

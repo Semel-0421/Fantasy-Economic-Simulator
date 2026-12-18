@@ -6,7 +6,10 @@ use crate::agents::intermediation::carriage::{
     dispatch_facility_direct, facility_market_holder, CarriageQuoteInputs, StagedTitle,
 };
 use crate::agents::intermediation::hiring::lifecycle::facility_hire_window_is_open;
+#[cfg(any(test, feature = "testing"))]
 use crate::agents::production::lines::build_lines;
+use crate::agents::production::lines::Lines;
+use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::{AgentTable, ContractTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::LotFill;
@@ -47,7 +50,7 @@ impl System for FacilityRemoteSale {
         if !quarter_opening(ctx) {
             return Ok(());
         }
-        let lots = ctx.timed("facility_remote_sale/stock", |ctx| stock(ctx));
+        let lots = ctx.timed("facility_remote_sale/stock", shared_stock);
         if lots.is_empty() {
             return Ok(());
         }
@@ -102,7 +105,7 @@ fn sell_planned_loads(ctx: &mut SimContext) -> Result<BTreeSet<(i32, i32)>, SimE
         .map(|&(_, _, workload)| workload)
         .collect();
     let mut retail = FacilityRetailQuotes::default();
-    let lots = stock(ctx);
+    let lots = shared_stock(ctx);
     if lots.is_empty() {
         return Ok(planned);
     }
@@ -146,7 +149,7 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
     {
         return Ok(());
     }
-    let lots = ctx.timed("queue_facility_hires/stock", |ctx| stock(ctx));
+    let lots = ctx.timed("queue_facility_hires/stock", shared_stock);
     if lots.is_empty() {
         return Ok(());
     }
@@ -160,7 +163,9 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
 /// Probe counter: how many distinct (origin, good) pairs the lots span.
 fn count_origin_goods(ctx: &SimContext, counter: Counter, lots: &[FacilityLot]) {
     ctx.world.probe().count_with(counter, || {
-        let keys: BTreeSet<_> = lots.iter().map(|lot| (lot.origin, lot.good)).collect();
+        let mut keys: Vec<_> = lots.iter().map(|lot| (lot.origin, lot.good)).collect();
+        keys.sort_unstable();
+        keys.dedup();
         keys.len() as u64
     });
 }
@@ -208,6 +213,19 @@ impl FacilityLot {
         self.ship(ctx, fill, choice.method, &inputs.carriage)?;
         inputs.carriage.add_commitments(ctx, first_id);
         Ok(true)
+    }
+
+    /// Every field, for comparing lot lists.
+    #[cfg(feature = "testing")]
+    fn key(&self) -> (i32, i32, i32, usize, i32, LotFill) {
+        (
+            self.facility,
+            self.group,
+            self.origin,
+            self.cell,
+            self.good,
+            self.fill,
+        )
     }
 
     fn holder(self) -> i32 {
@@ -303,6 +321,36 @@ impl FacilityLot {
     }
 }
 
+/// The facility lots a pass compares. The lines come from the shared lines cache: `lines_of` is
+/// `build_lines` with the same inputs, then crop yields, which change only `output_mul`; this
+/// reads `start`, `is_input` and `output_grades`. The cache reuses a build only while its inputs
+/// are unchanged, so the hiring pass, the remote sale and production of one turn build at most
+/// once between changes. Testing builds compare the lots with those of a fresh `build_lines`.
+fn shared_stock(ctx: &mut SimContext) -> Vec<FacilityLot> {
+    if ctx
+        .world
+        .try_get::<AgentTable>()
+        .is_none_or(|rows| rows.count() == 0)
+    {
+        return Vec::new();
+    }
+    let lines = shared_lines(ctx);
+    ctx.world
+        .probe()
+        .count(Counter::FacilityStockSharedLines, 1);
+    let lots = stock_with(ctx, &lines);
+    #[cfg(feature = "testing")]
+    assert!(
+        lots.iter()
+            .map(FacilityLot::key)
+            .eq(stock(ctx).iter().map(FacilityLot::key)),
+        "facility stock from the shared lines"
+    );
+    lots
+}
+
+/// The facility lots from freshly built lines; the reference of `shared_stock`.
+#[cfg(any(test, feature = "testing"))]
 fn stock(ctx: &SimContext) -> Vec<FacilityLot> {
     if ctx
         .world
@@ -311,18 +359,80 @@ fn stock(ctx: &SimContext) -> Vec<FacilityLot> {
     {
         return Vec::new();
     }
-    let markets = ctx.world.get::<MarketStore>();
-    let facilities = ctx.world.get::<FacilityTable>();
     let lines = build_lines(
         &ctx.services.database,
         ctx.services.get(),
-        markets,
+        ctx.world.get(),
         ctx.services.get(),
         ctx.services.get(),
         ctx.services.get(),
-        facilities,
+        ctx.world.get(),
         ctx.world.get(),
     );
+    stock_with(ctx, &lines)
+}
+
+/// The facility lots of `lines`, ordered by facility, cell and sequence. Each cell is looked up
+/// once, the origin is found once per cell, and the lots, read in cell and sequence order, are
+/// grouped by facility with a stable counting sort. Testing builds compare with
+/// `stock_with_reference`.
+fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
+    let markets = ctx.world.get::<MarketStore>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let eligible = |facility: usize, cell: usize| {
+        facilities.level[facility] > 0
+            && facilities.mode[facility] == MODE_AUTOMATED
+            && (lines.start[facility]..lines.start[facility + 1])
+                .filter(|&line| lines.is_input[line] == 0)
+                .any(|line| {
+                    lines.output_grades[line]
+                        .iter()
+                        .any(|&(_, output, _, _)| output == cell as i32)
+                })
+    };
+    let keep = |cell: usize, owner: Account| matches!(owner, Account::Facility(id) if eligible(id as usize, cell));
+    let mut stock = Vec::new();
+    let mut origin = (usize::MAX, 0);
+    markets.for_each_named_lot(keep, |cell, fill| {
+        let Account::Facility(id) = fill.owner else {
+            unreachable!("only facility lots are kept");
+        };
+        if origin.0 != cell {
+            let at = markets
+                .market_cell_start
+                .partition_point(|&start| start <= cell as i32)
+                - 1;
+            origin = (cell, at as i32);
+        }
+        stock.push(FacilityLot {
+            facility: id,
+            group: facilities.group[id as usize],
+            origin: origin.1,
+            cell,
+            good: markets.cell_good[cell],
+            fill,
+        });
+    });
+    // Stable: lots arrive in (cell, sequence) order, so this orders by (facility, cell, sequence).
+    stock.sort_by_key(|lot| lot.facility);
+    #[cfg(feature = "testing")]
+    assert!(
+        stock
+            .iter()
+            .map(FacilityLot::key)
+            .eq(stock_with_reference(ctx, lines)
+                .iter()
+                .map(FacilityLot::key)),
+        "facility stock read cell by cell"
+    );
+    stock
+}
+
+/// The facility lots of `lines` read lot by lot; the reference of `stock_with`.
+#[cfg(any(test, feature = "testing"))]
+fn stock_with_reference(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
+    let markets = ctx.world.get::<MarketStore>();
+    let facilities = ctx.world.get::<FacilityTable>();
     let eligible = |facility: usize, cell: usize| {
         facilities.level[facility] > 0
             && facilities.mode[facility] == MODE_AUTOMATED

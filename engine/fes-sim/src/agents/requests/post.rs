@@ -288,7 +288,14 @@ fn post_requests(
     memo: &mut EconomicsMemo,
     turn: i32,
 ) {
-    for f in 0..ctx.world.get::<FacilityTable>().count() {
+    let short = ctx.timed("requests/post_requests/survey", |ctx| {
+        short_lines(ctx, db, lines)
+    });
+    ctx.world
+        .probe()
+        .count(Counter::RequestsShortLines, short.len() as u64);
+    for group in short.chunk_by(|a, b| a.0 == b.0) {
+        let f = group[0].0;
         let board = ctx.world.get::<RequestBoard>();
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
@@ -304,12 +311,58 @@ fn post_requests(
             facilities.level[f],
             db.config.facility_expansion_bonus.raw(),
         );
-        for k in lines.start[f]..lines.start[f + 1] {
-            if lines.is_input[k] != 0 && lines.cell[k] >= 0 {
-                post_for_line(ctx, db, (lines, k), (output, &mut *memo), (f, turn));
-            }
+        for &(_, k) in group {
+            post_for_line(ctx, db, (lines, k), (output, &mut *memo), (f, turn));
         }
     }
+}
+
+/// Facilities per chunk of the posting survey.
+const SHORT_CHUNK: usize = 1024;
+
+/// Every input line the market of its cell cannot cover a week of, as `(facility, line)` in
+/// facility and line order, surveyed read-only on several threads. Prices, stocks and outputs do
+/// not move while requests post, so each line left out would return at once in `post_for_line`.
+fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize, usize)> {
+    let facilities = ctx.world.get::<FacilityTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let bonus = db.config.facility_expansion_bonus.raw();
+    let survey = |range: std::ops::Range<usize>| {
+        let mut out = Vec::new();
+        for f in range {
+            if facilities.level[f] == 0 {
+                continue; // may not post
+            }
+            let output = capacity_output(facilities.efficiency[f], facilities.level[f], bonus);
+            out.extend(
+                (lines.start[f]..lines.start[f + 1])
+                    .filter(|&k| is_short(markets, lines, k, output))
+                    .map(|k| (f, k)),
+            );
+        }
+        out
+    };
+    let count = facilities.count();
+    let short =
+        ctx.services
+            .fork_join
+            .flat_map_ranges(ctx.world.probe(), 0..count, SHORT_CHUNK, survey);
+    #[cfg(feature = "testing")]
+    assert_eq!(
+        short,
+        survey(0..count),
+        "the posting survey is the serial one"
+    );
+    short
+}
+
+/// An input line whose need the market of its cell cannot cover.
+fn is_short(markets: &MarketStore, lines: &Lines, k: usize, output: Fx) -> bool {
+    if lines.is_input[k] == 0 || lines.cell[k] < 0 {
+        return false;
+    }
+    let need = units(lines, k, output);
+    need != 0 && i64::from(markets.owned_units(lines.cell[k] as usize)) < need
 }
 
 /// One input line of facility `f` (`at` is the facility and the turn): posts, raises or does nothing.

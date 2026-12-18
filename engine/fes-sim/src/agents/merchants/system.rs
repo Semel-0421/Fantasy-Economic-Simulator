@@ -2,7 +2,7 @@
 //! the step after it (coins, price cover, tolls, bankruptcies, trip statistics), then
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
-use super::bankrupt::{go_bankrupt, MERCHANT_HOLDER_BASE};
+use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -470,9 +470,7 @@ impl MerchantSystem {
         bankrupt.extend_from_slice(&self.scratch.insolvent);
         bankrupt.sort_unstable();
         bankrupt.dedup();
-        for a in bankrupt {
-            go_bankrupt(ctx, a as usize);
-        }
+        go_bankrupt_all(ctx, bankrupt.into_iter().map(|a| a as usize));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
     }
@@ -605,6 +603,7 @@ impl MerchantSystem {
         x.bid_bound.resize(continents * continents * goods, 0);
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
+        x.cell_words = 0;
         x.bankrupt.clear();
         let bank = ctx.world.get::<BankState>();
         let purses = ctx.world.get::<PurseState>();

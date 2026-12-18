@@ -237,6 +237,7 @@ impl DetailedJob<'_> {
         }
         self.s.household_deliveries.push((node, good, units));
         self.x.household_need[u(cell)] -= units;
+        self.x.node_values.invalidate_stop(u(cell));
         if let Some(room) = self.x.resale_room.get_mut(&u(cell)) {
             *room = room.saturating_sub(units as i32).max(0);
         }
@@ -303,6 +304,7 @@ impl DetailedJob<'_> {
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
         if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
             bids.record_fill(units);
+            self.x.node_values.invalidate_stop(c);
         } else if let Some(room) = self.x.resale_room.get_mut(&c) {
             *room -= units as i32;
         }

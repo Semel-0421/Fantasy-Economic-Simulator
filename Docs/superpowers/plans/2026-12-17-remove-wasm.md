@@ -2,7 +2,7 @@
 
 Owner decision (2026-12-17): Remove the wasm build and its checks now, all of them. The release target is the Steam native desktop (Windows first). The browser is not used.
 
-This document is a plan. After the owner approves it, it goes to the implementer (Codex). The research was done only by reading the files at commit e1edf93.
+This document is a plan. The frontend side carries out the wasm separation while wiring the Tauri frontend; Claude and the engine lanes do not touch it. The research was done only by reading the files at commit e1edf93.
 
 ## 1. What stops when we remove it
 
@@ -63,6 +63,8 @@ The plan is approved.
 3. **Pages**: the last deployed build stays.
 
 Section 1's "no playable screen" no longer holds: the front end is Codex's Tauri native shell, which is being tried against an older engine. Removing wasm does not affect it. Whether Codex's branch uses `web/scripts/prepare.mjs` or `web/src/sim/` (section 6) is checked in task 3.
+
+Ownership (2026-12-18): the frontend side separates wasm while wiring the Tauri frontend; Claude and the engine lanes do not touch it.
 
 ## 4. Tasks
 

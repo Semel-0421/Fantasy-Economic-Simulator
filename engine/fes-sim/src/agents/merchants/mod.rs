@@ -23,7 +23,7 @@ mod system;
 pub mod traits;
 
 #[cfg(test)]
-pub(crate) use bankrupt::go_bankrupt;
+pub(crate) use bankrupt::go_bankrupt_all;
 pub use bankrupt::MerchantBankrupt;
 pub use system::{refresh_tolls, MerchantSystem};
 pub use traits::MerchantTraitTable;

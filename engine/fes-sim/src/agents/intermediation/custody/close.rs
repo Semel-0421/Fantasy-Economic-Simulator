@@ -12,17 +12,22 @@ use crate::SimContext;
 /// Close the failed row's client obligations and pay the V44 ranks in order.
 /// The result indicates whether physical or escrow custody still blocks recapitalization.
 pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
-    let clear = ctx.timed("custody/close/prepare", |ctx| {
-        prepare_company_estate(ctx, row)
-    });
+    let (clear, due) = ctx.timed("custody/close/prepare", |ctx| prepare_estate(ctx, row));
     ctx.timed("custody/close/settle_estate", |ctx| {
-        settle_estate(ctx, Some(row), None)
+        settle_estate_with(ctx, Some(row), None, due)
     });
     clear
 }
 
 /// Complete client returns and rank ① without consuming funds for later ranks.
 pub(crate) fn prepare_company_estate(ctx: &mut SimContext, row: i32) -> bool {
+    prepare_estate(ctx, row).0
+}
+
+/// `prepare_company_estate`, with the estate's debt ranks when nothing was left to prepare: the
+/// read that found no payable debt is then the one `settle_estate` would make, since nothing
+/// changed in between.
+fn prepare_estate(ctx: &mut SimContext, row: i32) -> (bool, Option<DueRanks>) {
     let table = ctx.world.get::<ContractTable>();
     let agencies: Vec<_> = table
         .intermediation
@@ -41,10 +46,16 @@ pub(crate) fn prepare_company_estate(ctx: &mut SimContext, row: i32) -> bool {
     if agencies.is_empty()
         && transports.is_empty()
         && !direct_in_transit
-        && !has_payable_debt(ctx, row)
         && !table.custody.pending_rows.contains_key(&row)
+        && !has_payable_claim(table, row)
     {
-        return true;
+        // `has_payable_debt` is exactly "some rank selects a debt" for the row alone.
+        let due = DueRanks::of(ctx, Some(row), None);
+        #[cfg(feature = "testing")]
+        assert_eq!(due.selects_any(), has_payable_debt(ctx, row));
+        if !due.selects_any() {
+            return (true, Some(due));
+        }
     }
     let now = ctx.turn();
     let table = ctx.world.get_mut::<ContractTable>();
@@ -59,7 +70,7 @@ pub(crate) fn prepare_company_estate(ctx: &mut SimContext, row: i32) -> bool {
         escrow_clear &= settle_escrow(ctx, &mut budget, id);
     }
     budget.put_back(&mut ctx.world);
-    returned && escrow_clear && !direct_in_transit
+    (returned && escrow_clear && !direct_in_transit, None)
 }
 
 /// V50 pays old group claims, including arrears for rows already released.
@@ -89,11 +100,32 @@ pub(crate) fn company_estate_blocked(ctx: &SimContext, row: i32) -> bool {
 }
 
 fn settle_estate(ctx: &mut SimContext, row: Option<i32>, company: Option<i32>) {
+    settle_estate_with(ctx, row, company, None);
+}
+
+/// `settle_estate` with the debt ranks already read, when the caller has them.
+fn settle_estate_with(
+    ctx: &mut SimContext,
+    row: Option<i32>,
+    company: Option<i32>,
+    known: Option<DueRanks>,
+) {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
     // A debt rank with nothing to pay only drops paid-off debts, so it runs when it selects a
     // debt or a paid-off debt is still listed. The custody claims between the ranks leave the
     // debt table alone.
-    let due = DueRanks::of(ctx, row, company);
+    let counter = match known {
+        Some(_) => Counter::CustodyDueReused,
+        None => Counter::CustodyDueRescanned,
+    };
+    ctx.world.probe().count(counter, 1);
+    let due = known.unwrap_or_else(|| DueRanks::of(ctx, row, company));
+    #[cfg(feature = "testing")]
+    assert_eq!(
+        due,
+        DueRanks::of(ctx, row, company),
+        "reused estate debt ranks"
+    );
     let mut paid_off = due.paid_off;
     if run_rank(ctx, due.wage || paid_off) {
         settle_debts(ctx, &mut budget, row, DebtKind::Wage, company);
@@ -135,7 +167,7 @@ enum Rank {
 
 /// Which debt ranks of an estate select a debt, and whether a paid-off debt is listed, from one
 /// read of the debt table.
-#[derive(Default)]
+#[derive(Default, Debug, PartialEq, Eq)]
 struct DueRanks {
     wage: bool,
     tax: bool,
@@ -148,13 +180,28 @@ impl DueRanks {
         let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
         let payer = row.map(|row| RowPayer::of(ctx, row));
         let mut due = Self::default();
+        let company_debtor = company.map(Account::Group);
         for debt in debts {
+            due.paid_off |= debt.outstanding <= 0;
+            // Only a debt of the row, its group or the company can be selected by a rank.
+            if company_debtor != Some(debt.debtor)
+                && !payer.is_some_and(|payer| payer.may_owe(debt))
+            {
+                #[cfg(feature = "testing")]
+                for rank in [Rank::Wage, Rank::Tax, Rank::Operating] {
+                    assert!(!selects(ctx, payer, company, rank, debt));
+                }
+                continue;
+            }
             due.wage |= selects(ctx, payer, company, Rank::Wage, debt);
             due.tax |= selects(ctx, payer, company, Rank::Tax, debt);
             due.operating |= selects(ctx, payer, company, Rank::Operating, debt);
-            due.paid_off |= debt.outstanding <= 0;
         }
         due
+    }
+
+    fn selects_any(&self) -> bool {
+        self.wage || self.tax || self.operating
     }
 
     /// The skipped rank would have selected nothing and dropped nothing.
@@ -234,25 +281,30 @@ fn is_closing_transport(table: &ContractTable, id: i32, assigned_row: i32, faile
     })
 }
 
-fn has_payable_debt(ctx: &SimContext, row: i32) -> bool {
-    let table = ctx.world.get::<ContractTable>();
+fn has_payable_claim(table: &ContractTable, row: i32) -> bool {
     table
         .custody
         .claims
         .iter()
         .any(|claim| claim.debt.row == Some(row) && claim.remaining() > 0)
-        || {
-            let debts = &table.intermediation.debts;
-            let payer = (!debts.is_empty()).then(|| RowPayer::of(ctx, row));
-            debts.iter().any(|debt| {
-                payer.is_some_and(|payer| {
-                    payer.check(ctx, debt);
-                    payer.owes(DebtKind::Wage, debt)
-                        || payer.owes(DebtKind::Tax, debt)
-                        || payer.operating_cost(debt).is_some()
-                })
+}
+
+/// The full test `prepare_estate` reads from `DueRanks` and `has_payable_claim`.
+#[cfg(feature = "testing")]
+fn has_payable_debt(ctx: &SimContext, row: i32) -> bool {
+    let table = ctx.world.get::<ContractTable>();
+    has_payable_claim(table, row) || {
+        let debts = &table.intermediation.debts;
+        let payer = (!debts.is_empty()).then(|| RowPayer::of(ctx, row));
+        debts.iter().any(|debt| {
+            payer.is_some_and(|payer| {
+                payer.check(ctx, debt);
+                payer.owes(DebtKind::Wage, debt)
+                    || payer.owes(DebtKind::Tax, debt)
+                    || payer.operating_cost(debt).is_some()
             })
-        }
+        })
+    }
 }
 
 fn return_transports(ctx: &mut SimContext, transports: &[i32]) -> bool {

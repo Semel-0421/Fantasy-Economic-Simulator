@@ -1,4 +1,5 @@
 //! `LotBook::select` one fill at a time: the same lots, order and values, without the copy.
+use super::queries::held_of;
 use super::{CellCustody, LotBook, LotFill, StoredLot};
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -126,6 +127,17 @@ pub(crate) struct ShelfOffer {
 }
 
 impl ShelfOffer {
+    /// Sorts the household sellers and adds up each one's parts.
+    fn merge_households(&mut self) {
+        self.households.sort_unstable_by_key(|held| held.0);
+        self.households.dedup_by(|next, kept| {
+            kept.0 == next.0 && {
+                kept.1 += next.1;
+                true
+            }
+        });
+    }
+
     /// `eligible_owned_units` for the household account `buyer`.
     pub(crate) fn to_household(&self, buyer: i32) -> i64 {
         let own = self
@@ -137,13 +149,6 @@ impl ShelfOffer {
 }
 
 impl LotBook {
-    fn has_holds(&self, cell: usize) -> bool {
-        self.cell_reservations(cell)
-            .chain(self.cell_pledges(cell))
-            .next()
-            .is_some()
-    }
-
     fn fills<'a, F: Fn(&LotFill) -> bool + 'a>(
         &'a self,
         cell: usize,
@@ -209,6 +214,32 @@ impl MarketStore {
         })
     }
 
+    /// `f(cell, quote_named_lot(cell, lot.owner, lot.sequence, lot.units))` of every titled lot
+    /// whose cell and owner `keep` takes and whose quote is some, in `titled_lots` order. Each
+    /// cell is looked up once instead of once per lot.
+    pub(crate) fn for_each_named_lot(
+        &self,
+        keep: impl Fn(usize, Account) -> bool,
+        mut f: impl FnMut(usize, LotFill),
+    ) {
+        let book = &self.lots;
+        for (&cell, lots) in &book.cells {
+            let custody = book.custody.get(&cell);
+            let holds = book.cell_holds(cell);
+            for lot in &lots.entries {
+                if !keep(cell, lot.owner) {
+                    continue;
+                }
+                let fill = lot.fill(custody);
+                let held = held_of(&holds, lot.sequence);
+                let units = lot.units.min(lot.units - held);
+                if fill.agency.is_none() && units > 0 {
+                    f(cell, fill.allocate(units));
+                }
+            }
+        }
+    }
+
     pub(crate) fn titled_lot_count(&self, cell: usize) -> usize {
         self.lots
             .cells
@@ -228,7 +259,7 @@ impl MarketStore {
             return offer;
         };
         let custody = book.custody.get(&cell);
-        let holds = book.has_holds(cell);
+        let holds = book.cell_holds(cell);
         for lot in &lots.entries {
             if custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
                 || !book.local_sale(cell, lot.owner)
@@ -236,24 +267,14 @@ impl MarketStore {
             {
                 continue;
             }
-            let held = if holds {
-                book.held_units(cell, lot.sequence)
-            } else {
-                0
-            };
+            let held = held_of(&holds, lot.sequence);
             let units = i64::from(lot.units - held);
             offer.units += units;
             if let Account::Households(id) = lot.owner {
                 offer.households.push((id, units));
             }
         }
-        offer.households.sort_unstable_by_key(|held| held.0);
-        offer.households.dedup_by(|next, kept| {
-            kept.0 == next.0 && {
-                kept.1 += next.1;
-                true
-            }
-        });
+        offer.merge_households();
         offer
     }
 
@@ -342,6 +363,142 @@ impl MarketStore {
     #[cfg(feature = "testing")]
     pub(crate) fn finish_walk(&self, mut walk: ShelfWalk, eligible: impl Fn(&LotFill) -> bool) {
         while self.next_fill(&mut walk, &eligible).is_some() {}
+    }
+}
+
+/// One cell's titled stock as a pricing pass reads it for every cell it serves and steps
+/// (`economy::pricing`): read once, then again only for a cell the pass changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CellTitles {
+    /// `MarketStore::owned_units`.
+    pub owned: i32,
+    /// `MarketStore::shelf_units`.
+    pub physical: i32,
+    /// `MarketStore::has_agency_stock`.
+    pub agency: bool,
+    /// The free units (held units off, at least zero a lot) of the asked owner's lots without
+    /// agency: zero exactly when `withdraw_owned` of that owner takes nothing.
+    pub own: i64,
+    /// The free units of every lot without agency in a local sale: zero exactly when no buyer's
+    /// `walk_owned_where` finds a fill.
+    pub free: i64,
+}
+
+impl MarketStore {
+    /// The cells in `cells` with lots, agency custody, reservations or pledges, ascending. Every
+    /// other cell has no units of any kind (`CellTitles::default`, an empty `shelf_offer`).
+    pub(crate) fn titled_cells_in(&self, cells: std::ops::Range<usize>) -> Vec<usize> {
+        let book = &self.lots;
+        let reserved = (cells.start, 0)..(cells.end, 0);
+        let mut out: Vec<usize> = book
+            .cells
+            .range(cells.clone())
+            .map(|(&cell, _)| cell)
+            .chain(book.custody.range(cells.clone()).map(|(&cell, _)| cell))
+            .chain(book.pledges_by_cell.range(cells).map(|(&cell, _)| cell))
+            .chain(
+                book.reservations
+                    .range(reserved)
+                    .map(|(&(cell, _), _)| cell),
+            )
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// `CellTitles` of `cell`, with `owner` the account whose own lots `own` counts.
+    pub(crate) fn cell_titles(&self, cell: usize, owner: Account) -> CellTitles {
+        let book = &self.lots;
+        let mut titles = CellTitles {
+            owned: self.owned_units(cell),
+            physical: book.physical_units(cell),
+            agency: self.has_agency_stock(cell),
+            own: 0,
+            free: 0,
+        };
+        let Some(lots) = book.cells.get(&cell) else {
+            return titles;
+        };
+        let custody = book.custody.get(&cell);
+        let holds = book.cell_holds(cell);
+        for lot in &lots.entries {
+            if lot.sequence >= book.next_sequence
+                || custody.is_some_and(|entries| entries.contains_key(&lot.sequence))
+            {
+                continue;
+            }
+            let held = held_of(&holds, lot.sequence);
+            let free = i64::from(lot.units - held).max(0);
+            if lot.owner == owner {
+                titles.own += free;
+            }
+            if book.local_sale(cell, lot.owner) {
+                titles.free += free;
+            }
+        }
+        titles
+    }
+
+    /// `cell_titles(cell, owner)` and, with `offer` and no agency stock, `shelf_offer` of the
+    /// sellers whose currency is `home`, from one reading of the cell's lots (the pricing pass's
+    /// shelf survey). `each` sees every lot as `titled_lots_in` gives it, in order, with its
+    /// owner's `currency`.
+    pub(crate) fn survey_cell(
+        &self,
+        cell: usize,
+        owner: Account,
+        (offer, home): (bool, i32),
+        currency: impl Fn(Account) -> Option<i32>,
+        mut each: impl FnMut(&LotFill, Option<i32>),
+    ) -> (CellTitles, Option<ShelfOffer>) {
+        let book = &self.lots;
+        let mut titles = CellTitles {
+            owned: self.owned_units(cell),
+            physical: book.physical_units(cell),
+            agency: self.has_agency_stock(cell),
+            own: 0,
+            free: 0,
+        };
+        let mut shelf = (offer && !titles.agency).then(ShelfOffer::default);
+        let Some(lots) = book.cells.get(&cell) else {
+            return (titles, shelf);
+        };
+        let custody = book.custody.get(&cell);
+        let holds = book.cell_holds(cell);
+        for lot in &lots.entries {
+            let fill = lot.fill(custody);
+            let lot_currency = currency(lot.owner);
+            each(&fill, lot_currency);
+            if fill.agency.is_some() {
+                continue;
+            }
+            let held = held_of(&holds, lot.sequence);
+            let local = book.local_sale(cell, lot.owner);
+            if lot.sequence < book.next_sequence {
+                let free = i64::from(lot.units - held).max(0);
+                if lot.owner == owner {
+                    titles.own += free;
+                }
+                if local {
+                    titles.free += free;
+                }
+            }
+            if let Some(shelf) = shelf
+                .as_mut()
+                .filter(|_| local && lot_currency == Some(home))
+            {
+                let units = i64::from(lot.units - held);
+                shelf.units += units;
+                if let Account::Households(id) = lot.owner {
+                    shelf.households.push((id, units));
+                }
+            }
+        }
+        if let Some(shelf) = &mut shelf {
+            shelf.merge_households();
+        }
+        (titles, shelf)
     }
 }
 

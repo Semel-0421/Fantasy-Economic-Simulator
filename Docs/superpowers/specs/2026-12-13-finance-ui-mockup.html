@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>은행 화면 시안</title>
+<style>
+:root{--wood-dark:#2B2118;--parchment:#F3E9D2;--parchment-dark:#E4D4AE;--gold:#B07716;--wood:#6B5135;--forest:#3F5F43;--sea:#2F5D62;--rust:#8C2F1F;--gold-bright:#F3C14A;--ink:var(--wood-dark);--paper:var(--parchment);--paper-dark:var(--parchment-dark)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--wood-dark);color:var(--parchment);font:16px/1.5 'Atkinson Hyperlegible',system-ui,sans-serif;padding:16px}
+h1{font-size:24px;margin:0 0 4px}
+.note{font-size:14px;opacity:.8;margin:0 0 16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start}
+.screen{background:var(--paper);color:var(--ink);border:2px solid var(--wood);padding:12px;min-width:0}
+.screen>.tag{font-size:12px;letter-spacing:.04em;color:var(--wood);margin:0 0 8px}
+h2{font-size:20px;margin:0 0 8px}
+h3{font-size:16px;margin:12px 0 4px}
+p{margin:4px 0}
+.small{font-size:14px}
+.muted{color:var(--wood)}
+.counter{display:block;width:100%;text-align:start;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--ink);padding:10px 12px;margin:8px 0;min-height:44px}
+.counter b{display:block}
+.counter.closed{border-style:dashed;background:var(--paper-dark)}
+.rows{list-style:none;margin:4px 0;padding:0}
+.rows li{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px dotted var(--paper-dark)}
+.rows li span:last-child{font-variant-numeric:tabular-nums;text-align:end}
+details{border:1px solid var(--ink);padding:10px 12px;margin:8px 0}
+summary{cursor:pointer;min-height:32px;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+input,select{font:inherit;min-height:40px;padding:8px 10px;border:1px solid var(--ink);background:#fff8e8;color:var(--ink);max-width:100%}
+input{width:7.5em}
+button.act{font:inherit;min-height:40px;padding:8px 12px;border:1px solid var(--ink);background:var(--paper-dark);color:var(--ink)}
+button.primary{background:var(--gold);font-weight:700}
+.warn{color:var(--rust)}
+.good{color:var(--forest)}
+.bar{height:10px;background:var(--paper-dark);border:1px solid var(--wood);position:relative;margin:4px 0}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--sea)}
+.bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--rust)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:3px 4px;border-bottom:1px dotted var(--paper-dark);text-align:end;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:start}
+th{font-weight:700;border-bottom:1px solid var(--ink)}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border:1px solid currentColor}
+</style>
+</head>
+<body>
+<h1>은행 화면 시안</h1>
+<p class="note">창구별 구성. 수치는 모두 예시이고, 접힌 항목은 눌러서 펼칠 수 있습니다.</p>
+<div class="grid">
+
+<section class="screen">
+<p class="tag">① 도시에서 연 은행 탭</p>
+<h2>은행 · 리벤나 시</h2>
+<p class="small muted">가진 주화 12,400 · 예금 합계 3,000 · 빚 합계 1,200</p>
+<button class="counter closed"><b>국립은행</b><span class="small">회사를 세우면 이용할 수 있습니다 · 보관 예금, 정책 대출</span></button>
+<button class="counter"><b>우편은행</b><span class="small">정기예금 예상 연 3.1% · 대출 연 6.4% · 내 예금 3,000</span></button>
+<button class="counter"><b>무역은행 <span class="pill">주거래</span></b><span class="small">정기예금 예상 연 3.6% · 대출 연 6.9% · 표준 주화 웃돈 1.08</span></button>
+<h3>마을에서는</h3>
+<button class="counter"><b>우체국</b><span class="small">우편환만 취급합니다</span></button>
+<p class="small muted">금리를 창구 목록에 함께 적어, 창구를 오가지 않고 비교합니다.</p>
+</section>
+
+<section class="screen">
+<p class="tag">② 창구 안: 무역은행</p>
+<h2>‹ 무역은행 · 리벤나 지점</h2>
+<p class="small muted">자기자본 84,000 · 보증에 묶인 돈 21,000 · 내 주식 0 / 10,000 (0.0%)</p>
+
+<details open><summary>예금</summary>
+<ul class="rows"><li><span>요구불 예금 (이자 없음)</span><span>0</span></li></ul>
+<div class="row"><input value="500" aria-label="금액"><button class="act">넣기</button><button class="act">찾기</button></div>
+<h3>정기예금</h3>
+<p class="small">만기 전에는 찾을 수 없습니다. 이자는 예상치이고, 대출 손실은 예금자가 나눠 집니다.</p>
+<table><tr><th>기간</th><th>예상 연이율</th></tr>
+<tr><td>26주</td><td>2.2%</td></tr><tr><td>52주</td><td>3.6%</td></tr><tr><td>104주</td><td>4.0%</td></tr></table>
+<p class="small">이 은행 정기예금의 74%가 대출로 나가 있습니다.</p>
+<div class="row"><select aria-label="기간"><option>52주</option></select><input value="1000" aria-label="금액"><button class="act primary">가입</button></div>
+</details>
+
+<details><summary>대출</summary>
+<ul class="rows"><li><span>금리</span><span>연 6.9%</span></li><li><span>담보로 빌릴 수 있는 돈</span><span>4,200</span></li></ul>
+<div class="row"><input value="2000" aria-label="금액"><button class="act primary">빌리기</button><button class="act">갚기</button></div>
+</details>
+
+<details><summary>펀드</summary>
+<ul class="rows"><li><span>좌당 가치</span><span>104.2</span></li><li><span>연 수수료</span><span>1.0%</span></li><li><span>내 보유</span><span>0좌</span></li></ul>
+<p class="small">가치는 오르내립니다. 원금은 보장되지 않습니다.</p>
+<div class="row"><input value="10" aria-label="좌수"><button class="act">사기</button><button class="act">환매</button></div>
+</details>
+
+<details open><summary>주화 비축 (환전상)</summary>
+<p class="small">좋은 주화를 따로 모아 둡니다. 이자는 없고, 순도 인하가 나도 가치를 지킵니다.</p>
+<ul class="rows"><li><span>표준 주화</span><span>아스텔 은화 · 순도 1000</span></li><li><span>웃돈</span><span>1.08</span></li><li><span class="warn">위험 가산 (인하 임박)</span><span class="warn">+10%</span></li><li><span>수수료</span><span>1.0%</span></li></ul>
+<div class="row"><input value="900" aria-label="닢"><button class="act primary">사기</button><span class="small">내는 돈 1,079 (수수료 포함)</span></div>
+<table><tr><th>내 비축</th><th>닢</th><th>올해 팔 값</th></tr><tr><td>아스텔 은화 1000</td><td>400</td><td>432</td></tr></table>
+<div class="row"><button class="act">팔기</button></div>
+</details>
+
+<details><summary>은행 주식</summary>
+<ul class="rows"><li><span>주가</span><span>8.40</span></li><li><span>발행 주식</span><span>10,000주</span></li><li><span>지난 분기 배당</span><span>전체 1,260 · 내 몫 0</span></li></ul>
+<div class="row"><input value="500" aria-label="주"><button class="act">사기</button><button class="act">팔기</button></div>
+<p class="small muted">지분이 절반을 넘으면 경영 설정(예금 마진, 대출 금리, 배당, 투자 비율)이 여기에 열립니다.</p>
+</details>
+</section>
+
+<section class="screen">
+<p class="tag">③ 금융 탭의 화폐 카드 (보기 전용)</p>
+<h2>화폐 · 서대륙</h2>
+<ul class="rows">
+<li><span>표준 주화</span><span>아스텔 은화</span></li>
+<li><span>주화 품질</span><span class="warn">0.93</span></li>
+<li><span>통화 신뢰</span><span>0.96</span></li>
+</ul>
+<h3>통화량과 경로</h3>
+<div class="bar"><i style="width:88%"></i><u style="left:80%"></u></div>
+<p class="small">통화량 5,720,000 · 경로 목표 5,300,000 <span class="warn">(8% 초과, 표준 주조 중단)</span></p>
+<h3>나라별</h3>
+<table>
+<tr><th>나라</th><th>순도</th><th>주화 신뢰</th><th>재정 신용</th><th>비축 금속</th></tr>
+<tr><td>아스텔</td><td>1000</td><td class="good">1.05</td><td>0.92</td><td>310k</td></tr>
+<tr><td>리벤나</td><td class="warn">900</td><td class="warn">0.80</td><td class="warn">0.45</td><td>40k</td></tr>
+<tr><td>도른</td><td>1000</td><td>1.00</td><td>0.71</td><td>120k</td></tr>
+</table>
+<h3>지금 일어나는 일</h3>
+<p class="small"><span class="pill warn">전쟁</span> 리벤나 · 2년째, 국채 한도 96%</p>
+<p class="small"><span class="pill warn">순도 인하</span> 리벤나 · 올해 1000 → 900</p>
+<p class="small muted">신문에는 순도 인하, 재주조, 표준 주화 교체, 비상사태 기사만 골라 보는 걸러 보기를 둡니다.</p>
+</section>
+
+</div>
+</body>
+</html>

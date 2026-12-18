@@ -19,7 +19,7 @@ fn aggregate_custody_retries_held_returns_after_reload() {
     let owner = Account::Merchant(rig.shipper);
     let holder = merchant_holder(rig.row);
     block_returns(&mut rig, good);
-    go_bankrupt(rig.sim.context_mut(), row);
+    go_bankrupt_all(rig.sim.context_mut(), [row]);
 
     let table = rig.sim.world().get::<ContractTable>();
     assert_eq!(table.custody.returns[&id].original_held, 10);
@@ -38,7 +38,7 @@ fn aggregate_custody_retries_held_returns_after_reload() {
     rig.sim.context_mut().world.get_mut::<SimClock>().turn = 2;
     rig.restore();
     let saved = rig.sim.save();
-    go_bankrupt(rig.sim.context_mut(), row);
+    go_bankrupt_all(rig.sim.context_mut(), [row]);
     let table = rig.sim.world().get::<ContractTable>();
     assert_eq!(table.custody.returns[&id].original_returned, 0);
     assert!(table.custody.claims.is_empty());
@@ -61,7 +61,7 @@ fn aggregate_custody_retries_held_returns_after_reload() {
         market.withdraw_owned(cell, Account::Households(rig.origin), 10),
         10
     );
-    go_bankrupt(ctx, row);
+    go_bankrupt_all(ctx, [row]);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, owner), 10);
     assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
     let table = ctx.world.get::<ContractTable>();
@@ -140,7 +140,7 @@ fn mandatory_release_waits_for_customer_title_and_reloads_the_latch() {
             market.withdraw_owned(cell, Account::Households(rig.origin), 10),
             10
         );
-        go_bankrupt(ctx, row as usize);
+        go_bankrupt_all(ctx, [row as usize]);
         let table = ctx.world.get::<ContractTable>();
         assert_eq!(table.custody.returns[&id].original_returned, 10);
         assert!(table.dismissals[&row].pending);
@@ -250,7 +250,7 @@ fn bankruptcy_prefers_a_reachable_shelf_then_uses_a_warehouse() {
                 6
             );
         }
-        go_bankrupt(ctx, rig.row as usize);
+        go_bankrupt_all(ctx, [rig.row as usize]);
         let market = ctx.world.get::<MarketStore>();
         assert_eq!(
             market.owned_by(cell, owner),
@@ -276,7 +276,7 @@ fn same_turn_bank_service_does_not_seize_returned_title() {
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
     ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
-    go_bankrupt(ctx, row);
+    go_bankrupt_all(ctx, [row]);
     let turn = ctx.turn();
     let loans = ctx.world.get_mut::<NpcLoanTable>();
     let loan = loans.borrower.len();
@@ -346,7 +346,7 @@ fn bankruptcy_payments_follow_v44_and_write_off_client_residue_once() {
     table
         .custody
         .add_claim(id, ClaimCause::Damages, debt(DebtKind::Shipper, owner, 40));
-    go_bankrupt(ctx, row as usize);
+    go_bankrupt_all(ctx, [row as usize]);
     let table = ctx.world.get::<ContractTable>();
     let progress = &table.carriage_progress[&id];
     assert_eq!(
@@ -385,7 +385,7 @@ fn bankruptcy_payments_follow_v44_and_write_off_client_residue_once() {
     rig.restore();
     let ctx = rig.sim.context_mut();
     let before = ctx.world.journal.accruals().len();
-    go_bankrupt(ctx, row as usize);
+    go_bankrupt_all(ctx, [row as usize]);
     assert_eq!(ctx.world.journal.accruals().len(), before);
     let claim = &ctx.world.get::<ContractTable>().custody.claims[0];
     assert_eq!((claim.paid, claim.written_off), (15, 25));

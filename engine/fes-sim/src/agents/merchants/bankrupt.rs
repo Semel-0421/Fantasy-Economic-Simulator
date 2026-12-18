@@ -18,6 +18,9 @@ use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::DetRandom;
 use std::sync::Arc;
+use titles::BankruptTitles;
+
+mod titles;
 
 /// C# `CargoHolders.MerchantBase`.
 pub const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
@@ -32,7 +35,15 @@ pub struct MerchantBankrupt {
     pub turn: i32,
 }
 
-pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
+/// The rows in order, sharing one walk of the shelf's merchant titles.
+pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: impl IntoIterator<Item = usize>) {
+    let mut titles = BankruptTitles::default();
+    for a in rows {
+        go_bankrupt_in(ctx, a, &mut titles);
+    }
+}
+
+fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
     count(ctx, Counter::BankruptRows);
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
@@ -85,9 +96,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, a: usize) {
             list_remaining_assets(ctx, a)
         })
         || ctx.timed("merchants/bankruptcies/has_title", |ctx| {
-            ctx.world
-                .get::<crate::economy::MarketStore>()
-                .has_title(Account::Merchant(merchant))
+            titles.has_title(ctx, merchant)
         })
     {
         count(ctx, Counter::BankruptAssets);

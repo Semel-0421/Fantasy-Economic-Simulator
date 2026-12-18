@@ -2,13 +2,16 @@
 //! signing) and, per signing pass, which rows are free, booked or busy. A signing changes the
 //! contract table, so `SigningRows::refresh` rebuilds the pass record after each one.
 use super::{
-    account, aggregate_own_rows, blocked_row, licensed, open_carriage_rows, party_group,
-    payroll_employer, prospective_room, self_carriage_bookings, self_option, AgentTable,
-    CarrierOption, CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts,
-    MODE_AUTOMATED,
+    aggregate_own_rows, blocked_row, open_carriage_rows, party_group, payroll_employer,
+    prospective_room, self_carriage_bookings, self_option, AgentTable, CarrierOption,
+    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, MODE_AUTOMATED,
 };
+use crate::agents::PolicyState;
+use crate::probe::Counter;
 use crate::stats::Account;
+use crate::world::{NodeBanks, NodeTable};
 use crate::SimContext;
+use fes_core::{det::det_hash, DetRandom, QualityGrade};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The answers of the per-row scans, valid while no contract is signed.
@@ -65,6 +68,7 @@ impl SigningPass {
         self.members.get(&employer).map_or(&[], Vec::as_slice)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     fn available(&self, rows: &[i32]) -> Vec<(i32, i32)> {
         let employed = |&row: &i32| self.employer[row as usize].map(|group| (row, group));
         rows.iter().filter_map(employed).collect()
@@ -141,6 +145,8 @@ impl RowFacts for SigningPass {
 pub(in crate::agents::contract_system) struct SigningRows {
     by_turn: i32,
     sources: BTreeMap<i32, Vec<i32>>,
+    /// By agent row: whether it holds a merchant licence (a fixed draw per row and seed).
+    licensed: Vec<bool>,
     pass: SigningPass,
 }
 
@@ -160,11 +166,29 @@ impl SigningRows {
             .world
             .probe()
             .time("contracts/signing_pass", || SigningPass::new(ctx, by_turn));
+        let stream = det_hash::of("agents.licenses.merchants");
+        let permille = ctx.services.database.config.licensed_merchant_permille;
+        let draw =
+            |row| DetRandom::for_key(ctx.seed(), 0, stream, row, 0).chance_permille(permille);
         Self {
             by_turn,
             sources,
+            licensed: (0..agents.count() as i32).map(draw).collect(),
             pass,
         }
+    }
+
+    /// `licensed_for_load` for every row on `lane`: whether either end licenses the good.
+    fn needs_licence(ctx: &SimContext, lane: Lane) -> bool {
+        let nodes = ctx.services.get::<NodeTable>();
+        let banks = ctx.services.get::<NodeBanks>();
+        let policy = ctx.world.get::<PolicyState>();
+        let goods = ctx.services.database.base_good_count();
+        [lane.origin, lane.destination].into_iter().any(|node| {
+            let nation = banks.nation_of(nodes, node);
+            let index = usize::try_from(nation).unwrap_or(policy.nation_count);
+            policy.licensed[index * goods + lane.good as usize / QualityGrade::COUNT] != 0
+        })
     }
 
     /// A signing books rows and adds a contract: record the pass again.
@@ -183,6 +207,7 @@ impl SigningRows {
         self.sources.get(&source).map_or(&[], Vec::as_slice)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn rows(&self, ctx: &SimContext, source: i32) -> Vec<(i32, i32)> {
         let rows = self.pass.available(self.source(source));
         #[cfg(feature = "testing")]
@@ -206,7 +231,7 @@ impl SigningRows {
         lane: Lane,
     ) -> Vec<CarrierOption> {
         let rows = self.live_rows(ctx, lane.origin);
-        super::price_options(ctx, party, None, lane, self.by_turn, rows)
+        super::price_options(ctx, party, None, lane, self.by_turn, rows, None)
     }
 
     /// A merchant party's own vehicle (R-46), the only own option it has.
@@ -234,18 +259,36 @@ impl SigningRows {
             super::company_returns(ctx),
             "company returns"
         );
-        let shipper = account(party);
         let own_group = party_group(ctx, party);
         let returning = |row: &i32| {
             let booking = calendar.returns.get(row);
             booking.is_some_and(|booking| booking.until > self.by_turn)
         };
-        self.rows(ctx, lane.origin)
-            .into_iter()
+        let needs_licence = Self::needs_licence(ctx, lane);
+        let holds_licence = |row: i32| {
+            let held = !needs_licence || self.licensed[row as usize];
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                held,
+                super::licensed(ctx, row, super::account(party), lane),
+                "licence of row {row}"
+            );
+            held
+        };
+        #[cfg(feature = "testing")]
+        let _ = self.rows(ctx, lane.origin);
+        let employed = |&row: &i32| Some((row, self.pass.employer[row as usize]?));
+        let source = self.source(lane.origin);
+        ctx.world
+            .probe()
+            .count(Counter::ContractOutsideRowsScreened, source.len() as u64);
+        source
+            .iter()
+            .filter_map(employed)
             .filter(|&(row, group)| {
                 Some(group) != own_group
                     && !returning(&row)
-                    && licensed(ctx, row, shipper, lane)
+                    && holds_licence(row)
                     && prospective_room(ctx, &self.pass, row, lane.good) >= lane.units
             })
             .filter_map(|(row, group)| {

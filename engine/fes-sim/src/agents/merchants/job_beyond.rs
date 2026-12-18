@@ -9,6 +9,7 @@
 use super::job::{u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::probe::Counter;
+use crate::stats::Account;
 use fes_core::Fx;
 
 /// What a node pays a group for a unit of one good, as `beyond` works it out per neighbour.
@@ -27,6 +28,10 @@ struct NodeValue {
 /// and the map), valid for every good until the next `begin_search`.
 #[derive(Default)]
 pub(crate) struct NodeValues {
+    stops: Vec<Option<StopValue>>,
+    built: u64,
+    hits: u64,
+    changed: u64,
     round: u32,
     stamp: Vec<u32>,
     value: Vec<NodeValue>,
@@ -49,6 +54,17 @@ fn next_round(round: &mut u32, stamp: &mut Vec<u32>, len: usize) {
 }
 
 impl NodeValues {
+    pub(super) fn reset_stops(&mut self, cells: usize) {
+        self.stops.clear();
+        self.stops.resize(cells, None);
+    }
+
+    pub(super) fn invalidate_stop(&mut self, cell: usize) {
+        if let Some(slot) = self.stops.get_mut(cell) {
+            self.changed += u64::from(slot.take().is_some());
+        }
+    }
+
     /// Forgets every node value; call before each good.
     pub(super) fn begin(&mut self, nodes: usize) {
         next_round(&mut self.round, &mut self.stamp, nodes);
@@ -61,8 +77,19 @@ impl NodeValues {
         self.edge_may.resize(slots, false);
     }
 
+    /// Whether `begin_search` has sized the route stamps for `slots` route slots.
+    pub(super) fn sized_for_routes(&self, slots: usize) -> bool {
+        self.edge_stamp.len() == slots && self.edge_round > 0
+    }
+
     /// Hands the reuse count to the probe.
     pub(super) fn flush(&mut self, probe: &crate::probe::Probe) {
+        probe.count(Counter::MerchantStopBuilt, std::mem::take(&mut self.built));
+        probe.count(Counter::MerchantStopReused, std::mem::take(&mut self.hits));
+        probe.count(
+            Counter::MerchantStopChanged,
+            std::mem::take(&mut self.changed),
+        );
         probe.count(
             Counter::MerchantBeyondReused,
             std::mem::take(&mut self.reused),
@@ -70,7 +97,89 @@ impl NodeValues {
     }
 }
 
+/// Local prices before rumours and currency conversion. Once a route and its licence
+/// have been checked, only domestic access to households depends on the traveller.
+/// Sales invalidate the cell on need or schedule changes. Cash accounts can serve
+/// several cells, so check their balances even when this cell saw no sale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct StopValue {
+    abroad: bool,
+    household: i64,
+    dealer: i64,
+    pub(super) bid: i64,
+    pub(super) sale: i64,
+    pub(super) pays: bool,
+}
+
 impl DetailedJob<'_> {
+    pub(super) fn stop_value(
+        &self,
+        memo: &mut NodeValues,
+        a: usize,
+        node: i32,
+        cell: i32,
+    ) -> StopValue {
+        let c = u(cell);
+        let abroad = self.abroad(a, node);
+        let household = if abroad {
+            0
+        } else {
+            let Account::Households(owner) = self.household(node) else {
+                unreachable!()
+            };
+            self.s.household_cash[u(owner)]
+        };
+        let dealer = self.p.dealer[u(node)];
+        let cash = if dealer < 0 {
+            0
+        } else {
+            self.s.group_cash[u(dealer)]
+        };
+        if let Some(Some(value)) = memo.stops.get(c).copied() {
+            if value.abroad == abroad && value.household == household && value.dealer == cash {
+                memo.hits += 1;
+                #[cfg(feature = "testing")]
+                {
+                    assert_eq!(value.bid, self.offer_at(cell));
+                    assert_eq!(value.sale, self.sale_unit_price(a, node, cell));
+                    assert_eq!(
+                        value.pays,
+                        self.traders_pay(a, node, cell, i64::from(self.p.price[c]))
+                    );
+                }
+                return value;
+            }
+            memo.changed += 1;
+        }
+        memo.built += 1;
+        let price = i64::from(self.p.price[c]);
+        let schedule = self.x.wholesale_bids.get(&c);
+        let bid = schedule.map_or(0, |b| b.quote(1, self.s.group_cash[u(b.dealer)]).price);
+        let sale = if self.household_units(a, node, cell, 1) > 0 {
+            price
+        } else {
+            bid
+        };
+        let value = StopValue {
+            abroad,
+            household,
+            dealer: cash,
+            bid,
+            sale,
+            pays: self.traders_pay(a, node, cell, price),
+        };
+        #[cfg(feature = "testing")]
+        {
+            assert_eq!(bid, self.offer_at(cell));
+            assert_eq!(sale, self.sale_unit_price(a, node, cell));
+        }
+        // A schedule backed by another dealer would need a third balance check.
+        if let Some(slot) = memo.stops.get_mut(c) {
+            *slot = schedule.is_none_or(|b| b.dealer == dealer).then_some(value);
+        }
+        value
+    }
+
     /// `may_go(a, at, to, reach)` for the route in slot `k` of `at`'s out-list.
     pub(super) fn may_go_slot(
         &self,

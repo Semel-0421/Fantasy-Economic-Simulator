@@ -1,6 +1,7 @@
 //! D4 market consideration and V07 severance value at a quarter opening.
+use super::scans;
 use crate::agents::balance_sheet::merchant_loan;
-use crate::agents::cargo::{holder_owns, CargoTable};
+use crate::agents::cargo::CargoTable;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::tax_books::lot_basis;
 use crate::agents::merchant_vehicles::vehicle_good;
@@ -81,15 +82,12 @@ pub(in crate::agents::intermediation) fn can_transfer_company_title(
     group: i32,
 ) -> bool {
     let world = &ctx.world;
-    let agents = world.get::<AgentTable>();
     let seller = Account::Group(group);
     let cells = MarketStore::shelf_cells(ctx, seller);
     world
         .get::<MarketStore>()
         .can_transfer_company_stock(group, cells.as_ref())
-        && !world
-            .get::<CargoTable>()
-            .company_stock_encumbered(group, &agents.destination)
+        && !CargoTable::company_stock_encumbered(ctx, group)
         && !world
             .get::<ContractTable>()
             .intermediation
@@ -121,9 +119,7 @@ pub(in crate::agents::intermediation) fn transfer_company_title(
         implicit_currency,
         cells.as_ref(),
     );
-    ctx.world
-        .get_mut::<CargoTable>()
-        .transfer_company_stock(group, row, implicit_currency);
+    CargoTable::transfer_company_stock(ctx, group, row, implicit_currency);
     ctx.timed("valuation/transfer_title/refresh_sale_currencies", |ctx| {
         MarketStore::refresh_retitled_sale_currencies(ctx, seller, recipient, cells)
     });
@@ -164,13 +160,8 @@ fn transfer_values(
             basis_currency.unwrap_or(currency),
         );
     };
-    for (holder, good, lot) in world.get::<CargoTable>().basis_lots() {
-        if lot.title.map_or_else(
-            || holder_owns(holder, account),
-            |(title, _)| title == account,
-        ) {
-            add_lot(good, lot.units, lot.basis, lot.basis_currency);
-        }
+    for (good, lot) in scans::owned_cargo(ctx, account) {
+        add_lot(good, lot.units, lot.basis, lot.basis_currency);
     }
     let cells = MarketStore::shelf_cells(ctx, account);
     for (cell, lot) in markets.lots_owned_by(account, cells.as_ref()) {
@@ -229,12 +220,9 @@ fn company_stock_market_raw(
     let shelf = markets
         .lots_owned_by(owner, cells.as_ref())
         .map(|(cell, lot)| price(markets.cell_good[cell], lot.units));
-    let cargo = ctx
-        .world
-        .get::<CargoTable>()
-        .basis_lots()
-        .filter(|(_, _, lot)| lot.title() == Some(owner))
-        .map(|(_, good, lot)| price(good, lot.units));
+    let cargo = scans::titled_cargo(ctx, owner)
+        .into_iter()
+        .map(|(good, lot)| price(good, lot.units));
     shelf.chain(cargo).sum()
 }
 
@@ -246,18 +234,8 @@ fn row_debts(ctx: &SimContext, row: i32) -> impl Iterator<Item = (i32, i64)> + '
         ctx.services.get::<NodeBanks>(),
         row,
     );
-    let contracts = world.get::<ContractTable>();
-    let tolls = contracts
-        .carriage_progress
-        .values()
-        .flat_map(|progress| progress.toll_arrears.iter().map(|arrear| &arrear.debt));
-    let obligations = contracts
-        .intermediation
-        .debts
-        .iter()
-        .chain(tolls)
-        .filter(move |debt| debt.debtor == Account::Merchant(row))
-        .map(|debt| (debt.currency, debt.outstanding));
+    let debtor = Account::Merchant(row);
+    let obligations = scans::debt_amounts(ctx, |debt| debt.debtor == debtor);
     loan.into_iter().chain(obligations)
 }
 

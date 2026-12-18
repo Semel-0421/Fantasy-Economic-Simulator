@@ -96,19 +96,6 @@ fn queue_not_empty_is_refused() {
     assert_eq!(code(&o), RejectCode::QueueNotEmpty);
 }
 
-#[cfg(feature = "scenario")]
-mod scenario_play;
-
-#[cfg(feature = "scenario")]
-#[test]
-fn scenario_mode_is_refused() {
-    let mut sim = scenario_play::start(scenario_play::def("s3_licences_abroad"));
-    let refused = sim.open_week().unwrap().expect_err("refused");
-    assert_eq!(refused.code, RejectCode::ScenarioUnsupported);
-    let o = sim.apply_now(buy(0, 1), None).unwrap();
-    assert_eq!(code(&o), RejectCode::ScenarioUnsupported);
-}
-
 #[test]
 fn non_trade_command_is_not_immediate() {
     let (mut sim, _, _) = market_sim();

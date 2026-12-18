@@ -23,6 +23,14 @@
 //! `.resurveys` show the trade-off. One worker surveys one lot at a time, so nothing is
 //! discarded.
 //!
+//! A survey stops early: a worker skips every lot after the first lot found with a chosen sale
+//! (an atomic minimum over lot indices). Every lot up to the window's first lot with a chosen
+//! sale is still surveyed, since the minimum never falls below it, and the lots after it are
+//! discarded anyway; so skipping changes no decision, only how much work is thrown away
+//! (`facility_remote_sale.lots_skipped_after_a_sale`). Short windows, after sales close
+//! together, are surveyed on the calling thread alone (`SERIAL_WINDOW`): no thread is started
+//! and nothing is discarded. Evaluators are forked again only when next used after a sale.
+//!
 //! `facility_remote_sale/best_sale` is CPU time over all workers;
 //! `facility_remote_sale/parallel_wall` is the elapsed time of the same surveys.
 use super::quotes::{Choice, PassRows, QuoteInputs, SaleEvaluator};
@@ -30,20 +38,27 @@ use super::FacilityLot;
 use crate::agents::cargo::CargoTable;
 use crate::probe::Counter;
 use crate::{SimContext, SimError};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Lots in a row that go to the same worker.
 const CHUNK: usize = 8;
 /// The most lots surveyed between two rounds of decisions.
 const MAX_WINDOW: usize = 4096;
+/// Windows of at most this many lots are surveyed on the calling thread alone.
+const SERIAL_WINDOW: usize = 64;
 
 pub(super) struct SalePass {
     lots: Vec<FacilityLot>,
     inputs: QuoteInputs,
     evaluators: Vec<SaleEvaluator>,
+    /// How many evaluators, from the first, were forked from the current commitments.
+    fresh: usize,
     /// Lots in a row that go to the same worker; `CHUNK` outside tests.
     chunk: usize,
     /// The most lots surveyed between two rounds of decisions; `MAX_WINDOW` outside tests.
     max_window: usize,
+    /// Windows of at most this many lots are surveyed serially; `SERIAL_WINDOW` outside tests.
+    serial_window: usize,
     /// Lots with a chosen sale so far.
     #[cfg(test)]
     choices: usize,
@@ -57,8 +72,10 @@ impl SalePass {
             lots,
             inputs,
             evaluators: Vec::new(),
+            fresh: 0,
             chunk: CHUNK,
             max_window: MAX_WINDOW,
+            serial_window: SERIAL_WINDOW,
             #[cfg(test)]
             choices: 0,
             #[cfg(feature = "testing")]
@@ -82,7 +99,6 @@ impl SalePass {
         } else {
             (workers * self.chunk, self.max_window)
         };
-        self.refork(workers);
         let mut window = least;
         // Lots applied since the last lot with a chosen sale.
         let mut since = 0;
@@ -97,11 +113,17 @@ impl SalePass {
                 next += 1;
                 continue;
             }
-            let surveys = self.survey(ctx, next, free);
+            let width = if window <= self.serial_window {
+                1
+            } else {
+                workers
+            };
+            let surveys = self.survey(ctx, next, free, width);
             let mut used = free;
             let mut changed = false;
-            for (offset, choice) in surveys.into_iter().enumerate() {
+            for (offset, survey) in surveys.into_iter().enumerate() {
                 let lot = self.lots[next + offset];
+                let choice = survey.expect("only lots after a chosen sale are skipped");
                 #[cfg(feature = "testing")]
                 self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
                 if self.apply(ctx, lot, choice)? {
@@ -129,15 +151,17 @@ impl SalePass {
         Ok(())
     }
 
-    /// Fresh evaluators of the pass's current commitments, nothing looked up yet.
-    fn refork(&mut self, workers: usize) {
-        for evaluator in &mut self.evaluators {
-            evaluator.reset(self.inputs.carriage.fork());
-        }
-        while self.evaluators.len() < workers {
+    /// The first `width` evaluators of the pass's current commitments: those not forked since
+    /// the last chosen sale are forked again, with nothing looked up yet.
+    fn ready(&mut self, width: usize) {
+        for at in self.fresh..width {
             let carriage = self.inputs.carriage.fork();
-            self.evaluators.push(SaleEvaluator::new(carriage));
+            match self.evaluators.get_mut(at) {
+                Some(evaluator) => evaluator.reset(carriage),
+                None => self.evaluators.push(SaleEvaluator::new(carriage)),
+            }
         }
+        self.fresh = self.fresh.max(width);
     }
 
     /// How many lots from `next`, at most `window`, may be surveyed unstaged: their market
@@ -159,6 +183,7 @@ impl SalePass {
         let lot = self.lots[next];
         ctx.world.probe().count(Counter::SaleLotsStaged, 1);
         let mark = ctx.world.probe().timer();
+        self.ready(1);
         let rows: PassRows<'_> = self.inputs.rows();
         let evaluator = &self.evaluators[0];
         #[cfg(feature = "testing")]
@@ -173,30 +198,57 @@ impl SalePass {
         self.apply(ctx, lot, choice)
     }
 
-    /// The best sales of `count` lots from `next`, in lot order.
-    fn survey(&mut self, ctx: &SimContext, next: usize, count: usize) -> Vec<Option<Choice>> {
+    /// The best sales of `count` lots from `next`, in lot order, on `width` evaluators; `None`
+    /// for a lot skipped because an earlier lot of the window has a chosen sale.
+    fn survey(
+        &mut self,
+        ctx: &SimContext,
+        next: usize,
+        count: usize,
+        width: usize,
+    ) -> Vec<Option<Option<Choice>>> {
+        self.ready(width);
         let rows = self.inputs.rows();
         let lots = &self.lots[next..next + count];
         let probe = ctx.world.probe();
-        probe.count(Counter::SaleLotsSurveyed, count as u64);
         let mark = probe.timer();
-        let survey = |evaluator: &mut SaleEvaluator, _, &lot: &FacilityLot| {
+        // The least index with a chosen sale found so far; never below the window's first.
+        let first = AtomicUsize::new(usize::MAX);
+        let survey = |evaluator: &mut SaleEvaluator, index: usize, &lot: &FacilityLot| {
+            if index > first.load(Ordering::Relaxed) {
+                return None;
+            }
             let probe = ctx.world.probe();
             let mark = probe.timer();
             let choice = evaluator.survey(ctx, rows, lot);
             probe.stop("facility_remote_sale/best_sale", mark);
-            choice
+            if choice.is_some() {
+                first.fetch_min(index, Ordering::Relaxed);
+            }
+            Some(choice)
         };
-        let choices =
-            ctx.services
-                .fork_join
-                .map(probe, lots, self.chunk, &mut self.evaluators, survey);
-        probe.stop("facility_remote_sale/parallel_wall", mark);
+        let evaluators = &mut self.evaluators[..width];
+        let choices = ctx
+            .services
+            .fork_join
+            .map(probe, lots, self.chunk, evaluators, survey);
+        probe.stop(
+            if width == 1 {
+                "facility_remote_sale/serial_wall"
+            } else {
+                "facility_remote_sale/parallel_wall"
+            },
+            mark,
+        );
+        let skipped = choices.iter().filter(|choice| choice.is_none()).count();
+        probe.count(Counter::SaleLotsSurveyed, (count - skipped) as u64);
+        probe.count(Counter::SaleLotsSkipped, skipped as u64);
         choices
     }
 
     /// Sells the lot by its chosen sale; true when the lot had one, so the world may have
-    /// changed and the evaluators were forked again. The caller has shadow-checked the choice.
+    /// changed and every evaluator is forked again before its next use. The caller has
+    /// shadow-checked the choice.
     fn apply(
         &mut self,
         ctx: &mut SimContext,
@@ -219,8 +271,7 @@ impl SalePass {
         probe.count(Counter::SaleSold, u64::from(sold));
         #[cfg(feature = "testing")]
         self.shadow.after_sale(sold);
-        let workers = self.evaluators.len();
-        self.refork(workers);
+        self.fresh = 0;
         Ok(true)
     }
 }

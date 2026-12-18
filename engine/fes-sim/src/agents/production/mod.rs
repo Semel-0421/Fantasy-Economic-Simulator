@@ -6,7 +6,8 @@ pub mod lines;
 pub(crate) mod lines_cache;
 pub mod upkeep;
 
-use self::bankruptcy::{expire_warehouse_claims, go_bankrupt};
+use self::bankruptcy::expire_warehouse_claims;
+use self::job::survey::Batching;
 use self::job::{JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
@@ -108,6 +109,7 @@ fn job_params(ctx: &SimContext) -> JobParams {
 }
 
 /// The week's per-facility results the later steps need.
+#[derive(Debug, PartialEq)]
 struct Week {
     input_cost: Vec<i64>,
     output_wage: Vec<i64>,
@@ -155,12 +157,13 @@ fn warehouse_capacity(config: &fes_data::SimulationConfig) -> CargoCapacity {
 }
 
 /// Runs the production job over the world, moving the written columns out and back.
-fn run_production(ctx: &mut SimContext) -> Week {
+fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let p = ctx
         .world
         .probe()
         .time("production/job_params", || job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
+    let fork = ctx.services.fork_join;
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let mut markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
@@ -235,7 +238,9 @@ fn run_production(ctx: &mut SimContext) -> Week {
         group_cash: &mut group_cash,
         journal: &mut journal,
     }
-    .execute_probed(
+    .execute_forked(
+        fork,
+        sizes,
         w.probe(),
         |f| !business_blocked(w, Account::Facility(f as i32)),
         |actor, group| {
@@ -319,7 +324,7 @@ impl System for ProductionSystem {
         ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);
-        let week = run_production(ctx);
+        let week = run_production(ctx, Batching::RELEASE);
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
@@ -349,9 +354,7 @@ impl System for ProductionSystem {
         ctx.world.probe().stop("production/dividends", mark);
 
         let mark = ctx.world.probe().timer();
-        for f in bankrupt {
-            go_bankrupt(ctx, f);
-        }
+        bankruptcy::go_bankrupt_all(ctx, &bankrupt);
         expire_warehouse_claims(ctx);
         ctx.world
             .probe()

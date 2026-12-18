@@ -362,8 +362,8 @@ fn preview_and_dispatch_agree() {
 }
 
 #[test]
-fn wasm_preview_keeps_message() {
-    // `fes-wasm` maps `Rejected(r)` to the same `Error(r.text)` as the queued preview.
+fn preview_keeps_message() {
+    // A coded refusal keeps its text in both previews.
     let mut sim = build_sample(&[]);
     let (good, _) = at_market(&mut sim);
     assert_eq!(

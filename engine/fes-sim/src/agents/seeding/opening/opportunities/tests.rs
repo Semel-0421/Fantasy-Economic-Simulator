@@ -134,3 +134,95 @@ fn live_opportunity_changes_role_at_quarter_opening_after_reload() {
         assert_specialty(&reload(&restored), row, group, KIND_TRADING_COMPANY);
     }
 }
+
+#[test]
+fn competing_surveys_reserve_one_load_in_serial_order() {
+    use super::survey::{self, Candidate};
+    use super::{
+        facility_market_holder, CarriageIntake, CarriageLoad, Opportunities, RoleReservations,
+    };
+
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.lod_mode = 1;
+    db.config.merchant_upkeep.fill(0);
+    db.config.labor_weekly_wage = 1;
+    db.config.licensed_merchant_permille = 0;
+    let good = db.try_get_good("grain", QualityGrade::Low).unwrap().0;
+    let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let ctx = sim.context_mut();
+    set_detail(ctx, SimDetail::Detailed);
+    let nodes = ctx.services.get::<NodeTable>();
+    let origin = nodes.try_find("aur_n1_r1_c1_v1").unwrap().0;
+    let destination = nodes.try_find("aur_n1_r1_c1").unwrap().0;
+    // No purchases or sales can invalidate a survey. Only the freight is contested.
+    ctx.world.get_mut::<MarketStore>().price.fill(0);
+    let mut items = Vec::new();
+    for kind in [
+        KIND_CARRIER,
+        KIND_CARRIER,
+        KIND_CARRIER,
+        KIND_PRIVATE_ENTERPRISE,
+    ] {
+        let group = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(kind, origin, -1, 10_000, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 10_000);
+        agents.group[row] = group;
+        items.push(if kind == KIND_CARRIER {
+            Candidate::Company(group, vec![row as i32])
+        } else {
+            Candidate::Entrant(row as i32)
+        });
+    }
+    let shipper = Account::Group(ctx.world.get_mut::<GroupTable>().add(
+        KIND_PRIVATE_ENTERPRISE,
+        origin,
+        -1,
+        10_000,
+        false,
+    ));
+    let load = CarriageLoad {
+        shipper,
+        source_holder: facility_market_holder(origin),
+        origin,
+        destination,
+        intake: CarriageIntake::MarketShelf,
+        good,
+        units: 1,
+        unit_value: 10_000,
+        latest_deadline: ctx.turn() + WEEKS_PER_QUARTER,
+    };
+    let key = (shipper, 0);
+    for workers in [1, 2, 4] {
+        sim.set_workers(workers);
+        let ctx = sim.context();
+        let mut market =
+            Opportunities::new(ctx, [(key, (load, 10_000))], RoleReservations::default());
+        let mut reference = market.fork();
+        let expected = survey::serial(&mut reference, &items);
+        assert_eq!(expected.len(), 1);
+        assert_eq!(reference.reservations.used_loads, BTreeSet::from([key]));
+
+        ctx.world.probe().open();
+        // Even one worker must survey the full batch before applying the first pick.
+        let actual = survey::candidates(&mut market, &items, 1);
+        survey::check(&actual, &expected);
+        assert_eq!(market.reservations, reference.reservations);
+        #[cfg(feature = "probe")]
+        assert!(
+            ctx.world
+                .probe()
+                .counters()
+                .into_iter()
+                .any(|(name, n)| { name == "opening_candidates.resurveyed" && n > 0 }),
+            "no stale survey with {workers} workers"
+        );
+    }
+}

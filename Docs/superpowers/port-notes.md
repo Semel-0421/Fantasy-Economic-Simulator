@@ -1,6 +1,6 @@
 # Port notes
 
-> C# parity ended 2026-11-15. The fixtures are now recorded by the Rust engine (`fes-golden record`); the notes below are history.
+> C# parity ended 2026-11-15. The fixtures are now recorded by the Rust engine (`fes-golden record`); the notes below are history. The wasm build and the browser bench were removed on 2026-12-18, so the browser and itch.io sections are history too.
 
 Findings about the C# reference discovered during the Rust port. Each entry: what, where, how Rust handles it.
 

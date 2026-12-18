@@ -252,3 +252,25 @@ Rejected points: none.
 - Owed storage grows only in `finish_turn` (`accrue_storage`), so inside the input window there are only payments; adding back the cancelled share is enough.
 
 **Further approval needed:** none. "The turn" for cancel being the input window is D2 as stated: it is the only time the player acts in that turn.
+
+## 14. Plan A rev 3 re-review (3e48a70) (12-18)
+
+Codex's report `D:/FES-work/v44-plan-3e48a70-review.ko.md` was checked against source. User decisions stand. Plan A is now rev 4.
+
+| Point | Verdict | Reason and change |
+|---|---|---|
+| 1 one-coin shortfall with commission and storage | adopted, design change | Reproduced: carry 520, owed 25; A (commission 1, storage 12, carry 40, owed 13), B (commission 0, storage 13, carry 560, owed 0). Cancelling A under rev 3 returns 0 commission and 12 storage; the seller cannot pay 13. Cause: `take_operator_charges` (`charges.rs`) takes commission first and storage only up to what is left, so carry and owed make one sale's charges depend on the seller's earlier sale. Instead of more adjustment ledgers, the counterparty side of an immediate purchase is settled at window close (Task 5). A cancelled purchase was never paid to anyone, so nothing needs reversing |
+| 2 agency contract records | adopted (same fix) | Confirmed: after a fill `agency::settle_sale` changes `storage_withheld`, reimbursement due and paid, sales, commission balance and claims, and the reimbursement is limited by balance and the exchange budget. A cancelled purchase never reaches close-time settlement, so none of this is written. §13 was right about `sold` but missed the contract records |
+| 3 queued trades bypass the same-turn limit | adopted | Confirmed: queued commands run in `CommandSystem` after close. Queued trades settle at once as today with receipts issued `Closed`. `SellGoods`, immediate or queued, skips units of this turn's receipts; tags clear in `finish_turn`. Consigned sales stay allowed |
+| 4 event expiry | adopted | Rev 3's "older than turn − 1" was a week late. `close_window(t)` drops events of requests with turn < t: a turn-T request has events through T+1's window, `events_expired` from T+2 |
+
+Rejected points: none. Points 1 and 2 are met by moving the settlement time rather than by Codex's suggested adjustment ledger, which would have to recompute balance-limited reimbursements and exchange budgets counterfactually and would reopen the same kind of gap with every new combination.
+
+**Combined-condition sweep:**
+- Counterparty state (carry, storage owed, agency contracts, goods statistics, tax books, seller and operator cash) is produced only at close, by the existing code settling the surviving receipts in order. The result equals queuing the same purchases in the same order; a cancel never touches it.
+- A cancel reverses only the player side: escrow (exactly what was paid), the deposit draw (week-open withdrawal history), shelf lots and cart. Escrow equals the payment, so a full refund is always possible.
+- No NPC acts in the input window, so deferring settlement to its close gives the same economic result as settling at once. A seller cannot spend unpaid proceeds in the window — the same effect as rev 3's hold.
+- Exchange: player purchases (`clear_market_order`) do not use the supply exchange budget; the FX fee and reserve moves are in the money part and are deferred with it.
+- Can close-time settlement fail? The quote-time check (`check_market_receipts`) tests only for overflow; no failing path was found, and the 1,000-window random test checks it.
+
+**Further approval needed:** none. The seller is paid at the window close instead of at the click, but no NPC acts in between, so game rules and results are unchanged.

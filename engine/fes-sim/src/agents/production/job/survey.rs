@@ -31,10 +31,13 @@ pub(crate) struct Batching {
 }
 
 impl Batching {
+    /// Never forks: on the full-scale map most surveyed lines were read again at apply
+    /// (639k re-read vs 533k reused at 4 workers), so the survey cost more than it saved.
+    /// Explicit sizes (tests) still reach the forked path.
     pub(crate) const RELEASE: Self = Self {
         batch: 2048,
         chunk: 64,
-        min_forked: 4 * 64,
+        min_forked: usize::MAX,
     };
 }
 

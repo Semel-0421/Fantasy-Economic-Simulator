@@ -63,11 +63,17 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
 }
 
 /// `go_bankrupt` of every row in `rows`, in order. The first time a row has no other claim and
-/// more rows follow, one owner walk of the shelves indexes the facilities' cells, so each later row
-/// reads only its own cells instead of the whole shelf. Nothing `go_bankrupt` does moves a market
-/// lot in place, so the index holds for the rest of the list; testing builds check each answer
-/// against a fresh walk.
+/// more rows follow, one owner walk of the shelves indexes the cells of the facilities in `rows`
+/// (only those, so the walk costs no more than a plain scan), so each later row reads only its own
+/// cells instead of the whole shelf. Nothing `go_bankrupt` does moves a market lot in place, so the
+/// index holds for the rest of the list; testing builds check each answer against a fresh walk.
 pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
+    let mut wanted = vec![false; rows.iter().max().map_or(0, |&f| f + 1)];
+    for &f in rows {
+        wanted[f] = true;
+    }
+    let in_pass =
+        |owner| matches!(owner, Account::Facility(id) if wanted.get(id as usize) == Some(&true));
     let mut titled: Option<OwnerCells> = None;
     for (at, &f) in rows.iter().enumerate() {
         if has_other_claims(&ctx.world, f as i32) {
@@ -79,7 +85,7 @@ pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: &[usize]) {
             let markets = ctx.world.get::<MarketStore>();
             let index = titled.get_or_insert_with(|| {
                 ctx.world.probe().count(Counter::BankruptTitleScans, 1);
-                markets.owner_cells(|owner| matches!(owner, Account::Facility(_)))
+                markets.owner_cells(in_pass)
             });
             let owner = Account::Facility(f as i32);
             let found = index.has_title(markets, owner).map(|(found, _)| found);

@@ -781,3 +781,26 @@ All results the same as the reference: seed 1 (4 and 1 workers), seed 2 (8 worke
 - **PGO is slower here.** The PGO binary took 40.94 s (1 worker) and 30.06 s (4 workers) against 35.51 s and 25.45 s for the normal build: 15% and 18% slower, in every part. The result is identical, so it is safe but gives no gain in this setup. It should not be adopted on this evidence. Hypothesis only: the 26-week training run covers a different mix of code than the 52-week profile run; not tested.
 - **Turn kinds (4 workers, s).** Ordinary 16.07 to 14.90, quarter open 6.51 to 5.86, quarter close 1.89 to 1.78, year open 2.46 to 2.30, year close 0.62 to 0.60.
 - **Remaining.** 7.5 s remain to the 17.9 s target (4 workers, 25.45 s, normal build).
+
+## 24. Merchant row detail measurement at `b454a18` (2026-12-18)
+
+Measurement only, as handover section 14 limits it: one normal release build, fullscale, seed 1, 52 weeks, `--pass profile`, 1 worker and the default worker count (4 on this machine). No other checks were run on this commit; its only code change is sampled timers (one search in 32, `STEP_SAMPLE_EVERY`). Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage12-w1-run1` and `stage12-w4-run1` (all `merchants/` and `wholesale_bids/` timers; earlier columns hold 0 in the new rows). One run each in a cloud Linux container (4 cores). Totals of these runs: 35.53 s (1 worker) and 29.64 s (4 workers); the 4-worker total is above section 23 (25.45 s) with no relevant code change, so run-to-run machine noise of several seconds is in these runs and the totals are not compared with section 23.
+
+### 24.1 Sampled timers times 32 [measured sample, estimated whole]
+
+| Timer | Measured, 1 worker (s) | x32, 1 worker (s) | Measured, 4 workers (s) | x32, 4 workers (s) |
+|---|---:|---:|---:|---:|
+| `merchants/execute/rows` (whole, measured) | 3.02 | - | 3.31 | - |
+| `step_sampled/total` | 0.113 | 3.62 | 0.123 | 3.94 |
+| `try_start_trip` | 0.080 | 2.57 | 0.087 | 2.78 |
+| ... `weigh_cells` | 0.047 | 1.51 | 0.052 | 1.65 |
+| ...... `stock` (lot lookup per cell) | 0.018 | 0.59 | 0.021 | 0.67 |
+| ...... `routes` (route loop per stocked cell) | 0.013 | 0.42 | 0.014 | 0.45 |
+| ...... `prepare` (stocked cells, route slots) | 0.008 | 0.25 | 0.008 | 0.27 |
+| ... `bids` | 0.020 | 0.64 | 0.021 | 0.66 |
+| ... `requests` | 0.007 | 0.23 | 0.008 | 0.24 |
+| ... `buy_and_depart` | 0.004 | 0.12 | 0.004 | 0.14 |
+| `sell_or_carry` | 0.014 | 0.44 | 0.015 | 0.48 |
+
+- **Where the time goes.** In the 4-worker run, the trip search (`try_start_trip`) is about 2.8 s of the 3.3 s of `merchants/execute/rows` (estimate), and `weigh_cells` is about 1.65 s of that, split about 40% lot lookup, 27% routes and 16% preparation (the rest is in `weigh_cells` itself). The bids pass inside the trip search is about 0.66 s.
+- **Caveat.** The estimate sums to more than the measured row time (`step_sampled/total` x32 is 3.94 s against 3.31 s measured), so the sampling clock reads and the one-in-32 choice add error. Read the shares, not the seconds.

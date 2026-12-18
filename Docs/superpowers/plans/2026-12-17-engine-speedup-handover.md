@@ -161,3 +161,11 @@ Base `c0ec38c` (section 11, round 2, pushed but not yet verified or measured). B
 Review (Antigravity CLI, ponytail): one must-fix, the exit cargo index could go stale when custody returns moved cargo in the same scope. Fixes: `325e649` (index scope narrowed to the exit actions after `release_mandatory`; custody returns and relocation asset moves drop it; regression test `cargo/tax_tests.rs`), `99ce667` (opening shadow no longer copies the selection loop; `carriage_plan.rs` 996 -> 860 and `opportunities.rs` 981 -> 904 lines; duplicate counter removed; opening re-survey test at 1/2/4 workers).
 
 **Cloud session:** verify sections 11 and 12 together on the branch tip, as in section 11. If identity breaks, bisect by reverting merge commits round-3 first. New counters: `opening_candidates.{parallel,serial_fallback,resurveyed}`, `contracts.dispatch_utilisation.{read,reused}`, exit-stock index counters, `MerchantStopReused`.
+
+## 13. Profile-guided optimisation (PGO) measurement (2026-12-18)
+
+`bash engine/scripts/pgo_build.sh [WEEKS=26]` builds the harness (`fes-refactor-baseline`) with `-Cprofile-generate`, runs it on fullscale, seed 1, WEEKS weeks (`--pass normal`), merges the profile with `llvm-profdata` (rustup component `llvm-tools-preview`; the script prints the `rustup component add` command if it is missing) and rebuilds with `-Cprofile-use` into `target-pgo/use/`. No source, dependency, target-cpu, allocator or panic change. Env: `TOOLCHAIN` (default `+1.99.1`), `PGO_DIR`.
+
+Cloud measurement: use the same source commit and the same seed (fullscale, seed 1, 52 weeks, `--pass profile`) for both the normal release (section 4 build) and `target-pgo/use/release/fes-refactor-baseline`; run each with `FES_WORKERS=1` and with the default worker count, alone on the machine. Report both totals as two summary columns (PGO is a build option, not a code change).
+
+Results must stay identical: run the section 4 comparisons once on the PGO binary (digest compare at least seed 1 with 4 workers, plus 1 worker; expect "identical 73 turns"). Any difference means stop and report; do not adopt PGO.

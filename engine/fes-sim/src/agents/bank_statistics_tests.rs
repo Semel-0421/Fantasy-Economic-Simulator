@@ -14,14 +14,19 @@ use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
-fn fixture() -> Simulation {
+fn definitions() -> (GameDatabase, MapDef) {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     db.config.international_balance = false;
     db.config.npc_loan_max_reserve_share = Fx::from_permille(0);
     db.config.deposit_interest_per_year = Fx::from_permille(500);
-    SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+    (db, MapDef::load(&source).unwrap())
+}
+
+fn fixture() -> Simulation {
+    let (db, map) = definitions();
+    SimulationBuilder::new(db, map, 42)
         .with_default_modules()
         .unwrap()
         .build()
@@ -358,6 +363,9 @@ fn foreign_units(world: &WorldState, r: Refs, f: usize, v: usize, asset: Asset) 
 
 #[test]
 fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
+    // Build once; each of the 15 cases loads its own copy instead of rebuilding from the data files.
+    let (db, map) = definitions();
+    let start = fixture().save();
     for asset in [
         Asset::Deposit,
         Asset::Shares,
@@ -366,7 +374,7 @@ fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
         Asset::Cargo,
     ] {
         for funded in [0, 1, 3] {
-            let mut sim = fixture();
+            let mut sim = Simulation::load(db.clone(), map.clone(), &start).unwrap();
             let ctx = sim.context_mut();
             let r = Refs {
                 db: &ctx.services.database,

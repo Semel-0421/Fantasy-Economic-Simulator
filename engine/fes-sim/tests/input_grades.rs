@@ -314,6 +314,7 @@ fn input_haul_matches_reach_rules() {
 }
 
 #[test]
+#[ignore = "long gate: two worlds stepped twenty turns"]
 fn input_grades_replay_is_deterministic_for_twenty_turns() {
     let mut a = common::build_sample(&[]);
     let mut b = common::build_sample(&[]);

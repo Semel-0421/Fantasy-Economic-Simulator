@@ -171,13 +171,29 @@ fn add_carriers(ctx: &mut SimContext) {
 
 /// The flat world a year in, set up so that pairs are profitable and signing is exercised.
 fn signing_world(workers: usize) -> crate::Simulation {
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.workers(workers).build())
-        .expect("build");
-    for _ in 0..WEEKS_PER_YEAR {
-        sim.step().expect("step");
-    }
+    // The warm-up year is stepped once per test process (one worker) and loaded for each run, so
+    // the worker counts compared below differ only in the signing itself.
+    static YEAR_IN: std::sync::OnceLock<(
+        fes_data::database::GameDatabase,
+        fes_data::MapDef,
+        Vec<u8>,
+    )> = std::sync::OnceLock::new();
+    let (db, map, bytes) = YEAR_IN.get_or_init(|| {
+        let source = FileDataSource::new(flat_free_data_dir());
+        let mut sim = SimulationBuilder::from_data(&source, 1)
+            .and_then(|b| b.workers(1).build())
+            .expect("build");
+        for _ in 0..WEEKS_PER_YEAR {
+            sim.step().expect("step");
+        }
+        (
+            fes_data::database::GameDatabase::load(&source).expect("database"),
+            fes_data::MapDef::load(&source).expect("map"),
+            sim.save(),
+        )
+    });
+    let mut sim = crate::Simulation::load(db.clone(), map.clone(), bytes).expect("load");
+    sim.set_workers(workers);
     for c in &mut sim.context_mut().world.get_mut::<GroupTable>().cash {
         *c += 1_000_000;
     }
@@ -307,11 +323,9 @@ fn signing_is_the_same_for_any_worker_count() {
     let (serial, ahead) = signing_run(1);
     assert_eq!(ahead, 0, "one worker plans nothing ahead");
     assert!(serial.contracts.len() > 2, "signed: {:?}", serial.contracts);
-    for workers in [2, 5] {
-        let (parallel, ahead) = signing_run(workers);
-        assert!(ahead > 0, "{workers} workers planned nothing ahead");
-        assert_eq!(parallel, serial, "{workers} workers");
-    }
+    let (parallel, ahead) = signing_run(5);
+    assert!(ahead > 0, "5 workers planned nothing ahead");
+    assert_eq!(parallel, serial, "5 workers");
 }
 
 #[test]

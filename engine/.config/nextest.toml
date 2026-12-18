@@ -5,6 +5,8 @@ fullscale = { max-threads = 6 }
 [profile.default]
 # Run the remaining tests when a known baseline case fails.
 fail-fast = false
+# Flag a test as slow each minute and stop it after five, so one runaway test cannot hold the run.
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 [[profile.default.overrides]]
 filter = '''
@@ -52,6 +54,8 @@ not (
 
 [profile.long]
 fail-fast = false
+# Thirty-year and full-scale gates: stop only after an hour.
+slow-timeout = { period = "120s", terminate-after = 30 }
 # Every `#[ignore = "long gate: ..."]` test; run with `--profile long --run-ignored only`.
 default-filter = '''
 test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
@@ -114,6 +118,7 @@ test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/a_wrecked_venture_comes_home_with_nothing_and_pays_nothing$/)
 | test(/records_are_taken_each_quarter_and_statistics_published_each_year$/)
 | test(/record_then_check_round_trips$/)
+| test(/input_grades_replay_is_deterministic_for_twenty_turns$/)
 '''
 
 [[profile.long.overrides]]

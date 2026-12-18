@@ -104,6 +104,31 @@ impl LotBook {
         units
     }
 
+    /// `available_to` with no list of the cell's holds when every lot is free and local: the
+    /// cell's total less its holds' total, less the buyer's own lots less their holds. The same
+    /// sums in the same order; other cells take `available_to` itself.
+    pub fn available_to_lean(&self, cell: usize, buyer: Account) -> i32 {
+        if !self.all_local(cell) || self.custody.contains_key(&cell) {
+            return self.available_to(cell, buyer);
+        }
+        let lots = self.cells.get(&cell);
+        let units = lots.map_or(0, |lots| lots.units) - self.reserved_total(cell);
+        let owned: i32 = lots.map_or(0, |lots| {
+            lots.entries
+                .iter()
+                .filter(|lot| lot.owner == buyer)
+                .map(|lot| lot.units - self.held_units(cell, lot.sequence))
+                .sum()
+        });
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            units - owned,
+            self.available_to(cell, buyer),
+            "lean units of cell {cell} available to {buyer:?}"
+        );
+        units - owned
+    }
+
     pub(crate) fn units_before(&self, cell: usize, cutoff: u64) -> i32 {
         let units = self.cells.get(&cell).map_or(0, |lots| {
             let custody = self.custody.get(&cell);

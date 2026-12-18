@@ -354,6 +354,7 @@ counters! {
     PricingSurveyOffersUnused => "pricing.exchange_setup.offers_read_unused",
     PricingReachOffersKept => "pricing.offer.reach_offers_kept",
     PricingBuyRefreshesSaved => "pricing.buy.title_refreshes_saved",
+    MerchantBidStockReused => "merchants_execute.bid_stock_reused_from_search",
 }
 
 /// The probe clock: milliseconds from any origin. Fork-join workers read it too.

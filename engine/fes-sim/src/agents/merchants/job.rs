@@ -254,6 +254,8 @@ pub struct Scratch {
     pub(crate) node_values: super::job_beyond::NodeValues,
     /// The route slots a trip search may take from its node (reused buffer).
     pub(crate) search_slots: Vec<usize>,
+    /// What each stocked cell of a trip search's node has for the group (reused buffer).
+    pub(crate) search_stock: Vec<i64>,
     pub hedge_room: Vec<i64>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,

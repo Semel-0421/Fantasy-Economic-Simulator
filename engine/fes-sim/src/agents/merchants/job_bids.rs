@@ -72,8 +72,28 @@ impl DetailedJob<'_> {
             i64::MAX
         };
         let start = self.p.cell_start[u(node)];
+        // The trip search just weighed the node's stocked cells for this group, in cell order,
+        // and no lot changed since: their stock is reused.
+        let stocked = u(self.x.stocked_start[u(node)]);
+        let (mut next, mut reused) = (0usize, 0u64);
         for cell in start..start + self.p.cell_count[u(node)] {
-            if self.available_to(a, cell) > 0 {
+            let stock = if next < self.x.search_stock.len()
+                && self.x.stocked_cells[stocked + next] == cell
+            {
+                next += 1;
+                reused += 1;
+                let stock = self.x.search_stock[next - 1];
+                #[cfg(feature = "testing")]
+                assert_eq!(
+                    stock,
+                    self.available_to(a, cell),
+                    "stock of cell {cell} for group {a}"
+                );
+                stock
+            } else {
+                self.available_to(a, cell)
+            };
+            if stock > 0 {
                 continue;
             }
             let good = self.p.cell_good[u(cell)];
@@ -95,6 +115,12 @@ impl DetailedJob<'_> {
                 self.weigh_bid(a, &offer, search, &mut bid, &mut memo);
             }
         }
+        debug_assert_eq!(
+            next,
+            self.x.search_stock.len(),
+            "stocked cells of node {node}"
+        );
+        self.p.probe.count(Counter::MerchantBidStockReused, reused);
         memo.flush(self.p.probe);
         self.x.node_values = memo;
         if bid.cell >= 0 {

@@ -123,10 +123,15 @@ impl DetailedJob<'_> {
             .probe
             .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
         sampled.stop(PREPARE, prepare);
+        // What each stocked cell has for this group, kept for its bids: no lot changes between
+        // the weighing and `bid_for_what_is_missing`.
+        let mut stock = std::mem::take(&mut self.x.search_stock);
+        stock.clear();
         for s in start..start + cells {
             let cell = self.x.stocked_cells[s];
-            self.weigh_cell(a, cell, &mut search, &mut memo, &slots, sampled);
+            stock.push(self.weigh_cell(a, cell, &mut search, &mut memo, &slots, sampled));
         }
+        self.x.search_stock = stock;
         self.x.search_slots = slots;
         memo.flush(self.p.probe);
         self.x.node_values = memo;
@@ -251,10 +256,11 @@ impl DetailedJob<'_> {
 
     /// The cell's units on sale less the group's own, in one walk of its lots.
     pub(super) fn available_to(&self, a: usize, cell: i32) -> i64 {
-        i64::from(self.s.lots.available_to(u(cell), Self::merchant(a)))
+        i64::from(self.s.lots.available_to_lean(u(cell), Self::merchant(a)))
     }
 
     /// `slots` are the route slots out of the search node that the group may take, in order.
+    /// Returns what the cell has for the group.
     fn weigh_cell(
         &self,
         a: usize,
@@ -263,7 +269,7 @@ impl DetailedJob<'_> {
         memo: &mut NodeValues,
         slots: &[usize],
         sampled: &Sampled,
-    ) {
+    ) -> i64 {
         const STOCK: &str =
             "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/stock";
         const ROUTES: &str =
@@ -272,13 +278,13 @@ impl DetailedJob<'_> {
         let stock = self.available_to(a, cell);
         sampled.stop(STOCK, mark);
         if stock <= 0 {
-            return;
+            return stock;
         }
         let good = self.p.cell_good[u(cell)];
         let fit = self.fit(good, search.room_weight, search.room_size).max(0);
         let cap = stock.min(fit);
         if cap <= 0 {
-            return;
+            return stock;
         }
         let buy = self.spend(a, search.node, i64::from(self.p.price[u(cell)]));
         let offer = CellOffer {
@@ -294,6 +300,7 @@ impl DetailedJob<'_> {
             self.weigh_route(a, k, &offer, search, memo);
         }
         sampled.stop(ROUTES, mark);
+        stock
     }
 
     pub(super) fn fit(&self, good: i32, room_weight: i64, room_size: i64) -> i64 {

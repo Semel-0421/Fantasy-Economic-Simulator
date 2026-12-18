@@ -5,7 +5,7 @@ A new session reads only this note, `AGENTS.md`, `Docs/superpowers/agent-rules.m
 ## 1. Goal and policy
 
 - **Goal**: fullscale seed 1, 52 play weeks, total run time to 10% of the original: run B 179.17 s → 17.9 s. Cloud numbers are references; acceptance is the before/after ratio measured the same way on a Windows machine.
-- **Release target**: Steam native desktop, Windows first. No wasm/browser (removal plan approved 2026-12-17; until [remove-wasm](2026-12-17-remove-wasm.md) is carried out, CI and the verification steps keep the wasm compile check). The front end is Codex's Tauri native shell.
+- **Release target**: Steam native desktop, Windows first. No wasm/browser (removal plan approved 2026-12-17; the frontend side is separating wasm while wiring the Tauri shell, so Claude and the engine lanes do not touch [remove-wasm](2026-12-17-remove-wasm.md) and the wasm32 compile check is dropped from engine speed-up verification). The front end is Codex's Tauri native shell.
 - **Owner policy**: result changes are allowed, but all work in this stage has been result-identical. Keep determinism, accounting exactness, NPC and market counts, old-save compatibility. Shadow checks (testing builds compare against the old computation) are mandatory.
 - **Rollback method**: keep the undo-log checkpoint (R1, copy on first write and edit logs).
 
@@ -27,8 +27,10 @@ A new session reads only this note, `AGENTS.md`, `Docs/superpowers/agent-rules.m
 
 ## 4. Verification (once per batch; push only if all pass)
 
+The wasm32 check is dropped from engine speed-up verification (the frontend side is separating wasm).
+
 ```bash
-cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-features && cargo check -p fes-sim && cargo check -p fes-sim --target wasm32-unknown-unknown && bash scripts/check_file_length.sh
+cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-features && cargo check -p fes-sim && bash scripts/check_file_length.sh
 ```
 
 Harness: `Docs/superpowers/research/2026-12-16-refactor-baseline` (`fes-refactor-baseline`). Data `../../../../data`, reference digests `../2026-12-16-engine-exact-speedups/digests/{fullscale-seed1,fullscale-seed2,s1-seed11}.csv`.
@@ -48,7 +50,7 @@ Keep run output in the scratchpad. **Do not commit raw profile CSVs**; add a col
 ## 5. Subagents
 
 - Model and effort per `agent-rules.md`: Opus for engine design, determinism and parallel work; Sonnet at high effort for well-scoped fixes and probes; Haiku/Sonnet at low effort for recording and aggregation.
-- Each agent: `isolation: worktree`, shared target `CARGO_TARGET_DIR=/home/user/Fantasy-Economic-Simulator/engine/target`. Allowed: `cargo fmt --check`, `cargo check` (all-targets/all-features, plain, wasm32), its own tests (`touch fes-sim/src/lib.rs` first, confirm test names). No simulation or release build (disk, time). Commit, never push.
+- Each agent: `isolation: worktree`, shared target `CARGO_TARGET_DIR=/home/user/Fantasy-Economic-Simulator/engine/target`. Allowed: `cargo fmt --check`, `cargo check` (all-targets/all-features, plain; wasm32 check dropped), its own tests (`touch fes-sim/src/lib.rs` first, confirm test names). No simulation or release build (disk, time). Commit, never push.
 - Brief must state: result-identical for any worker count, no save format change, `#[cfg(feature = "testing")]` shadow checks, tests with 1, 2 and several workers, probes (wall-clock row, counters), no `RefCell`/`Cell`/`Rc` reachable from `SimContext`, no `unsafe`, no new dependency, no Mutex on hot paths, files ≤1000 lines (do not grow `hiring/lifecycle.rs` 992, `economy/markets/lots.rs` 979, `agents/facilities/lots.rs` ~999), file scopes separated between agents, commit or leave a handover note near a usage limit.
 - Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and a `Claude-Session:` line. No other model identifiers in pushed artifacts.
 - Merge with `--no-ff`. The counter list in `engine/fes-sim/src/probe.rs` often conflicts (keep both sides).
@@ -63,7 +65,7 @@ Keep run output in the scratchpad. **Do not commit raw profile CSVs**; add a col
 ## 7. Owner decisions and held items
 
 - **PC before/after measurement**: a prompt for local Codex was given to the user (base `6a00c8c` vs latest, fullscale seed 1 `--weeks 13`, default and 1 thread). Record results in the plan as ratios, never mixed with cloud numbers.
-- **wasm removal plan**: approved 2026-12-17. Decisions are in section 3 of the plan (turn bench moves to the native harness, `web` and `release` workflows keep static checks only, the last Pages deployment stays). Codex builds it.
+- **wasm removal plan**: approved 2026-12-17. Decisions are in section 3 of the plan (turn bench moves to the native harness, `web` and `release` workflows keep static checks only, the last Pages deployment stays). The frontend side carries it out while wiring the Tauri shell; Claude and the engine lanes do not touch it.
 - **Deferred to the balancing pass**: auction close defect fix (commit `7e20d09`, reverted by `6785bef`; changes golden fixtures, needs re-recording), R3 rule, NPC bankruptcy and storage-debt blocks, fixture re-record (owner confirmation needed).
 - **Held commit**: LOD mode 1 lock `0c7b18d` is not on the remote; kept as [held/0c7b18d-lod-mode-1.patch](held/0c7b18d-lod-mode-1.patch). Apply it with the LOD aggregate-code removal plan.
 - **Deferred**: test-shortening task 6, clippy cleanup, 5 known failing tests, full nextest, `fes-golden --runs`, cleanup of shadow and probe code (after the optimisation ends).
@@ -79,7 +81,7 @@ Basis: the Windows PC before/after check (`origin/claude/windows-speed-check`, `
 
 **Local Windows development session**
 1. At start, `git fetch origin claude/relaxed-gates-83gt3t`; never overwrite local-only changes.
-2. Write code and run only light checks: `cargo fmt --check`, `cargo check` (all-targets/all-features, plain, wasm32), its own unit tests, the file length check (Git Bash). Do not run the year-long comparisons, golden `--steps`, fault tests or profile measurements locally.
+2. Write code and run only light checks: `cargo fmt --check`, `cargo check` (all-targets/all-features, plain; wasm32 check dropped), its own unit tests, the file length check (Git Bash). Do not run the year-long comparisons, golden `--steps`, fault tests or profile measurements locally.
 3. When a batch is ready, commit and push to the working branch and ask for cloud verification. Engine changes stay on this working branch until verified.
 4. Command mapping: `FES_WORKERS=4 cmd` → `$env:FES_WORKERS=4; cmd; Remove-Item Env:FES_WORKERS`, `python3` → `python`/`py -3`, shell scripts with Git Bash, outputs in a temporary folder outside the repository.
 

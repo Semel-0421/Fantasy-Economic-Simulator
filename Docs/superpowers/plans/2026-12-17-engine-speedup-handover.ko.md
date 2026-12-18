@@ -5,7 +5,7 @@
 ## 1. 목표와 방침
 
 - **목표**: fullscale 시드 1, 플레이 52주 총 실행 시간을 원본의 10%로. 실행 B 179.17초 → 17.9초. 클라우드 수치는 참고값이고, 합격 판정은 Windows 기계에서 같은 조건으로 잰 전후 비율로 한다.
-- **출시 대상**: Steam 네이티브 데스크톱, Windows 우선. wasm/브라우저는 쓰지 않는다(제거 계획 2026-12-17 승인, [remove-wasm](2026-12-17-remove-wasm.ko.md) 실행 전까지 CI와 검증 절차에는 wasm 컴파일 검사가 남는다). 프론트엔드는 Codex의 Tauri 네이티브 셸이다.
+- **출시 대상**: Steam 네이티브 데스크톱, Windows 우선. wasm/브라우저는 쓰지 않는다(제거 계획 2026-12-17 승인; 프론트엔드 쪽에서 Tauri 셸을 연결하면서 wasm을 분리하고 있으므로 Claude와 엔진 작업 갈래는 [remove-wasm](2026-12-17-remove-wasm.ko.md)을 건드리지 않으며, 엔진 속도 개선 검증에서 wasm32 컴파일 검사를 뺐다). 프론트엔드는 Codex의 Tauri 네이티브 셸이다.
 - **소유자 방침**: 결과가 달라지는 것도 허용하지만 이 단계의 작업은 전부 결과 동일로 해 왔다. 결정성, 회계 정합성, NPC·시장 수, 옛 세이브 호환은 지킨다. 섀도 검사(테스트 빌드에서 이전 계산과 대조)는 필수.
 - **상태 저장 방식**: 되돌리기 기록(R1, 첫 쓰기 때 복사·편집 기록) 방식을 계속 쓴다.
 
@@ -27,8 +27,10 @@
 
 ## 4. 검증 절차 (묶음당 1회, 전부 통과해야 푸시)
 
+엔진 속도 개선 검증에서 wasm32 검사는 제외한다(프론트엔드 쪽에서 wasm 분리 중).
+
 ```bash
-cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-features && cargo check -p fes-sim && cargo check -p fes-sim --target wasm32-unknown-unknown && bash scripts/check_file_length.sh
+cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-features && cargo check -p fes-sim && bash scripts/check_file_length.sh
 ```
 
 측정 도구는 `Docs/superpowers/research/2026-12-16-refactor-baseline`(`fes-refactor-baseline`). 데이터 경로 `../../../../data`, 기준 다이제스트 `../2026-12-16-engine-exact-speedups/digests/{fullscale-seed1,fullscale-seed2,s1-seed11}.csv`.
@@ -48,7 +50,7 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 ## 5. 하위 에이전트 운용
 
 - 모델·강도는 `agent-rules.md` 규칙: 엔진 설계·결정성·병렬 작업은 Opus, 범위가 명확한 수정·계측은 Sonnet 높은 강도, 기록·집계 같은 기계적 작업은 Haiku/Sonnet 낮은 강도.
-- 각 에이전트는 `isolation: worktree`, 공유 target `CARGO_TARGET_DIR=/home/user/Fantasy-Economic-Simulator/engine/target`. 실행 허용: `cargo fmt --check`, `cargo check`(all-targets/all-features, plain, wasm32), 자기 테스트(`touch fes-sim/src/lib.rs` 후 테스트 이름 확인). 시뮬레이션·릴리스 빌드 금지(디스크·시간). 커밋은 하되 푸시 금지.
+- 각 에이전트는 `isolation: worktree`, 공유 target `CARGO_TARGET_DIR=/home/user/Fantasy-Economic-Simulator/engine/target`. 실행 허용: `cargo fmt --check`, `cargo check`(all-targets/all-features, plain; wasm32 검사는 제외), 자기 테스트(`touch fes-sim/src/lib.rs` 후 테스트 이름 확인). 시뮬레이션·릴리스 빌드 금지(디스크·시간). 커밋은 하되 푸시 금지.
 - 지시문에 넣을 것: 결과 동일(작업자 수와 무관), 저장 형식 변경 금지, `#[cfg(feature = "testing")]` 섀도 검사, 작업자 1·2·여러 개 동일 결과 시험, 계측(벽시계 행·카운터), `SimContext`에 `RefCell`/`Cell`/`Rc` 금지, `unsafe`·새 의존성·핫패스 Mutex 금지, 파일 1000줄 이하(`hiring/lifecycle.rs` 992, `economy/markets/lots.rs` 979, `agents/facilities/lots.rs` ~999는 더 늘리지 말 것), 다른 에이전트와 파일 범위 분리, 사용량 한도 근처면 커밋 또는 인계 메모.
 - 커밋 꼬리: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`와 `Claude-Session:` 줄. 다른 모델 식별자는 푸시하지 않는다.
 - 병합은 `--no-ff`. `engine/fes-sim/src/probe.rs`의 카운터 목록에서 충돌이 자주 난다(양쪽 다 남기면 된다).
@@ -63,7 +65,7 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 ## 7. 소유자 결정 대기·보류
 
 - **PC 전후 측정**: 로컬 Codex용 프롬프트를 사용자에게 전달함(기준 `6a00c8c` 대 최신, fullscale 시드 1 `--weeks 13`, 기본·1스레드). 결과가 오면 계획서에 기록(클라우드 수치와 섞지 말고 비율로만).
-- **wasm 제거 계획**: 2026-12-17 승인. 결정은 계획서 3절에 기록(턴 벤치는 네이티브 하네스로 이전, `web`·`release` 워크플로는 정적 검사만 유지, Pages 마지막 배포본은 그대로). 구현은 Codex 담당.
+- **wasm 제거 계획**: 2026-12-17 승인. 결정은 계획서 3절에 기록(턴 벤치는 네이티브 하네스로 이전, `web`·`release` 워크플로는 정적 검사만 유지, Pages 마지막 배포본은 그대로). 프론트엔드 쪽에서 Tauri 셸을 연결하면서 함께 처리하며, Claude와 엔진 작업 갈래는 건드리지 않는다.
 - **밸런싱 통합 단계로 미룸**: 경매 마감 결함 수정(커밋 `7e20d09`, 되돌림 `6785bef`; 골든 픽스처가 바뀌므로 재기록 필요), R3 규칙, NPC 파산·보관 채무 차단, 픽스처 재기록(소유자 확인 필요).
 - **보류 커밋**: LOD 모드 1 고정 `0c7b18d`는 원격에 없으므로 [held/0c7b18d-lod-mode-1.patch](held/0c7b18d-lod-mode-1.patch)로 보존. LOD 집계 코드 삭제 계획 때 함께 적용한다.
 - **미뤄 둔 것**: 테스트 단축 작업 6, clippy 정리, 알려진 실패 테스트 5건, 전체 nextest, `fes-golden --runs`, 대조 검사·계측 코드 정리(최적화 종료 후).
@@ -79,7 +81,7 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 
 **로컬 Windows 개발 세션**
 1. 시작 시 `git fetch origin claude/relaxed-gates-83gt3t`로 최신을 받고, 로컬에만 있는 변경은 덮어쓰지 않는다.
-2. 코드를 쓰고 가벼운 검사만 돌린다: `cargo fmt --check`, `cargo check`(all-targets/all-features, plain, wasm32), 자기 단위 테스트, 파일 길이 검사(Git Bash). 1년 대조 검증·골든 `--steps`·결함 주입·프로필 측정은 로컬에서 돌리지 않는다.
+2. 코드를 쓰고 가벼운 검사만 돌린다: `cargo fmt --check`, `cargo check`(all-targets/all-features, plain; wasm32 검사는 제외), 자기 단위 테스트, 파일 길이 검사(Git Bash). 1년 대조 검증·골든 `--steps`·결함 주입·프로필 측정은 로컬에서 돌리지 않는다.
 3. 묶음이 준비되면 작업 브랜치에 커밋·푸시하고 클라우드 검증을 요청한다. 검증 통과 전 엔진 변경은 이 작업 브랜치에만 둔다.
 4. 명령 대응: `FES_WORKERS=4 명령` → `$env:FES_WORKERS=4; 명령; Remove-Item Env:FES_WORKERS`, `python3` → `python`/`py -3`, 셸 스크립트는 Git Bash, 결과물은 저장소 밖 임시 폴더.
 

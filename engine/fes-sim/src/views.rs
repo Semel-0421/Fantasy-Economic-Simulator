@@ -1,9 +1,11 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
 mod publications;
+mod receipt;
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
+pub use receipt::{receipt, ReceiptView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};

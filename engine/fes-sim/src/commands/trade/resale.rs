@@ -2,6 +2,9 @@
 use super::{local_continent, nodes, player, GoodsTraded, SellGoods};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, KIND_WHOLESALER};
+use crate::agents::receipts::{
+    record_receipt, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side, TradeReceipt,
+};
 use crate::commands::support::fail_code;
 use crate::commands::{CommandResult, RejectCode};
 use crate::context::{Services, SimContext};
@@ -245,9 +248,11 @@ impl SellGoods {
             });
             return;
         }
+        let recorder = ReceiptRecorder::start(ctx);
         if matches!(ctx.world.opening_reserve, Some(OpeningReserve::Bid(_))) {
             release_opening(ctx);
         }
+        let mut fills = Vec::with_capacity(bids.len());
         for bid in bids {
             let seller = Account::Player(bid.continent);
             bid.deliver(ctx, market, cell, local, self.good);
@@ -289,6 +294,13 @@ impl SellGoods {
                 assert_eq!(paid, value);
                 price += premium;
             }
+            fills.push(ReceiptFill {
+                source: None,
+                cell,
+                units: bid.units,
+                unit_price: price,
+                currency: bid.continent,
+            });
             ctx.events.publish(GoodsTraded {
                 market,
                 good: self.good,
@@ -300,8 +312,33 @@ impl SellGoods {
                 turn,
             });
         }
+        self.record(ctx, recorder, fills, local);
     }
 
+    /// Stores the settled sale's receipt: one fill per bid.
+    fn record(
+        &self,
+        ctx: &mut SimContext,
+        recorder: ReceiptRecorder,
+        fills: Vec<ReceiptFill>,
+        local: i32,
+    ) {
+        let receipt = TradeReceipt {
+            id: ReceiptId(0),
+            request: None,
+            turn: ctx.turn(),
+            market: player(ctx).node,
+            good: self.good,
+            side: Side::Sell,
+            requested: self.quantity,
+            filled: fills.iter().map(|f| f.units).sum(),
+            legs: recorder.legs(ctx, local),
+            fills,
+            escrow: None,
+            status: ReceiptStatus::Closed,
+        };
+        record_receipt(ctx, receipt);
+    }
 }
 
 #[cfg(test)]

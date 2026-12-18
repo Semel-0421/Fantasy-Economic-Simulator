@@ -939,3 +939,20 @@ impl Account {
         Self::read(r)
     }
 }
+
+/// The journal's account and transfer-kind codes, shared with the receipt book.
+pub(crate) fn write_account_code(account: Account, w: &mut Writer) {
+    account.write(w).expect("in-memory write");
+}
+
+pub(crate) fn read_account_code(r: &mut Reader) -> Result<Account, IoError> {
+    Account::read(r).map_err(|_| IoError::InvalidLength)
+}
+
+pub(crate) fn write_kind_code(kind: TransferKind, w: &mut Writer) {
+    kind.write(w).expect("in-memory write");
+}
+
+pub(crate) fn read_kind_code(r: &mut Reader) -> Result<TransferKind, IoError> {
+    TransferKind::read(r).map_err(|_| IoError::InvalidLength)
+}

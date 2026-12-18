@@ -3,7 +3,8 @@
 use crate::common;
 
 use common::build_sample;
-use fes_sim::{views, PlayerCommand};
+use fes_sim::agents::travel::PlayerArrived;
+use fes_sim::{views, PlayerCommand, SimEventRecord};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fmt::Debug;
 
@@ -25,6 +26,19 @@ fn player_commands_round_trip() {
         def_key: "mill".to_string(),
     });
     round_trip(&PlayerCommand::BuyPlot);
+}
+
+#[test]
+fn event_records_round_trip() {
+    round_trip(&SimEventRecord::PlayerArrived(PlayerArrived {
+        node: 4,
+        turn: 9,
+    }));
+    round_trip(&SimEventRecord::CommandRejected {
+        command: Some(PlayerCommand::BuyShip),
+        reason: "no money".to_string(),
+        turn: 2,
+    });
 }
 
 #[test]

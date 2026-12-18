@@ -20,11 +20,11 @@ use fes_sim::agents::finance_system::{
 use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
-use fes_sim::agents::shorts::ShortSystem;
+use fes_sim::agents::shorts::{short_price, ShortCalled, ShortSystem, ShortsCovered};
 use fes_sim::agents::ventures::{venture_fundamental, VentureSystem};
 use fes_sim::agents::{
-    AgentTable, BankState, FacilityTable, FinanceState, GroupTable, LandState, MoneyTotals,
-    NpcLoanTable, PlayerState,
+    AgentTable, BankState, FacilityTable, FinanceState, GroupTable, LandState, LoanTable,
+    MoneyTotals, NpcLoanTable, PlayerState,
 };
 use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
 use fes_sim::stats::Account;
@@ -812,6 +812,64 @@ fn with_no_shorts_the_calls_are_cleared() {
     run_alone(&mut sim, &mut ShortSystem);
     let called = &sim.world().get::<ShortLicences>().called_turn;
     assert!(called.iter().all(|&t| t == -1));
+}
+
+/// C# `ShortTests.TheLender_IsPaidAFee_EachWeek`, with the system alone: exactly a week's fee
+/// leaves the deposit, to the facility's group.
+#[test]
+fn the_lender_is_paid_a_fee_each_week() {
+    let mut sim = build_sample(&[]);
+    let (f, nation) = group_facility(&sim);
+    sell_short(&mut sim, f, nation, 40, 100_000);
+    let config = sim.context().services.database.config.clone();
+    let price = short_price(sim.world(), refs(&sim), false, f as i32);
+    let fee = config.short_fee.mul_int(40 * price) / 52;
+    assert!(fee > 0);
+    let group = sim.world().get::<FacilityTable>().group[f] as usize;
+    let cash = sim.world().get::<GroupTable>().cash[group];
+    let reserve = sim.world().get::<BankState>().reserve[nation];
+    run_alone(&mut sim, &mut ShortSystem);
+    let bank = sim.world().get::<BankState>();
+    assert_eq!(bank.player_deposit[nation], 100_000 - fee);
+    assert_eq!(bank.reserve[nation], reserve - fee);
+    assert_eq!(sim.world().get::<GroupTable>().cash[group], cash + fee);
+}
+
+/// C# `ShortTests.ARisingPrice_CallsForMargin_ThenTheBankBuysBack`, with the system alone.
+#[test]
+fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
+    let mut sim = build_sample(&[]);
+    let (f, nation) = group_facility(&sim);
+    sell_short(&mut sim, f, nation, 10, 1);
+    sim.context_mut()
+        .world
+        .get_mut::<PlayerState>()
+        .coins
+        .fill(0);
+    let weeks = sim.context().services.database.config.margin_call_weeks;
+    let holder = fes_sim::agents::asset_prices::households_holder(nation as i32);
+    let mut events = Vec::new();
+    for _ in 0..=weeks + 1 {
+        markets(&mut sim).premium[nation] = Fx::from_int(4).raw();
+        events.extend(run_alone(&mut sim, &mut ShortSystem));
+    }
+    assert_eq!(of::<ShortCalled>(&events).len(), 1);
+    let covered = of::<ShortsCovered>(&events);
+    assert_eq!(covered.len(), 1);
+    assert!(
+        covered[0].lent > 0,
+        "the deposit fell short, and the bank lent the rest"
+    );
+    assert_eq!(sim.world().get::<ShortTable>().count(), 0);
+    let loans = sim.world().get::<LoanTable>();
+    assert_eq!(loans.count(), 1);
+    assert_eq!(loans.balance[0], covered[0].lent);
+    let shares = sim.world().get::<ShareTable>();
+    assert_eq!(
+        shares.held(f as i32, holder),
+        0,
+        "the shares went back to the group"
+    );
 }
 
 /// Buying back several shorts at one bank removes their rows by swap-back, last row first.

@@ -44,6 +44,7 @@ mod policy_commands;
 mod prehistory;
 mod preview_equals_applied;
 mod price_gap_band;
+mod probe;
 mod replay;
 mod requests_aggregate;
 mod requests_merchants;

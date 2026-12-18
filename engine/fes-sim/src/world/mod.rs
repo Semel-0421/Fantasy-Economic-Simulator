@@ -95,6 +95,11 @@ pub struct WorldState {
 impl WorldState {
     fn write_component(&self, component: &dyn Component, writer: &mut DotNetWriter<Vec<u8>>) {
         let any: &dyn Any = component;
+        if let Some(opening) = any.downcast_ref::<crate::turn_opening::TurnOpening>() {
+            let turn = self.get::<crate::SimClock>().turn;
+            let budget = opening.open_budget(turn, &self.exchange_budget);
+            return opening.write_with_budget(writer, budget);
+        }
         match (
             any.downcast_ref::<ContractTable>(),
             self.try_get::<CargoTable>(),
@@ -102,6 +107,27 @@ impl WorldState {
             (Some(contracts), Some(cargo)) => contracts.write_with_titles(writer, &cargo.titles()),
             _ => component.write(writer),
         }
+    }
+
+    /// Moves the exchange budget of a week saved open back to the world.
+    fn restore_open_budget(&mut self) -> Result<(), SimError> {
+        let turn = self.get::<crate::SimClock>().turn;
+        let Some(opening) = self.try_get_mut::<crate::turn_opening::TurnOpening>() else {
+            return Ok(());
+        };
+        let Some(budget) = opening.loaded_budget.take() else {
+            return Ok(());
+        };
+        let currencies = self
+            .try_get::<crate::agents::BankState>()
+            .map_or(0, |bank| bank.international_reserve.len());
+        if self.get::<crate::turn_opening::TurnOpening>().opened_turn != turn
+            || budget.currencies() != currencies
+        {
+            return Err(SimError::Invalid("invalid saved exchange budget".into()));
+        }
+        self.exchange_budget = Some((turn, budget));
+        Ok(())
     }
 
     fn restore_cargo_titles(&mut self) -> Result<(), SimError> {
@@ -534,6 +560,7 @@ impl WorldState {
             None => {
                 self.validate_contract_accounts()?;
                 self.restore_cargo_titles()?;
+                self.restore_open_budget()?;
                 self.validate_hq_relocations()
             }
         }

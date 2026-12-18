@@ -197,6 +197,8 @@ impl ReceiptRecorder {
         let nodes = ctx.services.get::<NodeTable>();
         ctx.world.journal.records()[self.first..]
             .iter()
+            // A same-owner move (an opening refund between restricted and spendable cash) is no leg.
+            .filter(|r| r.payer != r.payee)
             .map(|r| SettlementLeg {
                 from: r.payer,
                 to: r.payee,
@@ -223,4 +225,28 @@ pub(crate) fn record_receipt(ctx: &mut SimContext, mut receipt: TradeReceipt) ->
     let id = receipt.id;
     book.insert(receipt);
     id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_opening_refund_is_no_leg() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let recorder = ReceiptRecorder::start(ctx);
+        let buyer = Account::Player(0);
+        crate::stats::refund_opening_buyer_cash(&mut ctx.world, buyer, 5);
+        crate::stats::transfer(
+            &mut ctx.world,
+            buyer,
+            Account::BankReserve(0),
+            3,
+            TransferKind::Purchase,
+        );
+        let legs = recorder.legs(ctx, 0);
+        assert_eq!(legs.len(), 1);
+        assert_eq!((legs[0].from, legs[0].to), (buyer, Account::BankReserve(0)));
+    }
 }

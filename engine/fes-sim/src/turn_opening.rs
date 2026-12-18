@@ -7,6 +7,7 @@ use crate::agents::receipts::{ReceiptBook, ReceiptId, RequestRecord};
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::{CommandApplied, RejectCode, RejectReason};
 use crate::context::SimContext;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::error::SimError;
 use crate::event_record::SimEventRecord;
 use crate::simulation::Simulation;
@@ -14,11 +15,14 @@ use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::sync::Arc;
 
-/// Section `core.turn_opening`, version 1. `opened_turn` is -1 until this turn's opening ran.
+/// Section `core.turn_opening`, version 2. `opened_turn` is -1 until this turn's opening ran.
+/// Version 2 adds the exchange budget of a week saved with its input window open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnOpening {
     pub opened_turn: i32,
     pub window_closed: bool,
+    /// Read from a save; `WorldState` moves it to `exchange_budget` once every section is read.
+    pub(crate) loaded_budget: Option<ExchangeBudget>,
     /// `begin_turn` calls since this world was built or loaded (tests); not saved.
     runs: u64,
 }
@@ -28,6 +32,7 @@ impl Default for TurnOpening {
         Self {
             opened_turn: -1,
             window_closed: false,
+            loaded_budget: None,
             runs: 0,
         }
     }
@@ -39,23 +44,60 @@ impl Component for TurnOpening {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
+    /// Without the world's exchange budget; `WorldState` saves through `write_with_budget`.
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        w.write_i32(self.opened_turn).unwrap();
-        w.write_bool(self.window_closed).unwrap();
+        self.write_with_budget(w, None);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let opened_turn = r.read_i32()?;
         let window_closed = r.read_bool()?;
-        if opened_turn < -1 || (opened_turn == -1 && window_closed) {
+        let budget = if version >= 2 && r.read_bool()? {
+            Some(ExchangeBudget::read(r)?)
+        } else {
+            None
+        };
+        // Only a week left open (opened, window not yet closed) carries a budget.
+        let open = opened_turn >= 0 && !window_closed;
+        if opened_turn < -1 || (opened_turn == -1 && window_closed) || (budget.is_some() && !open) {
             return Err(IoError::InvalidLength);
         }
         self.opened_turn = opened_turn;
         self.window_closed = window_closed;
+        self.loaded_budget = budget;
         Ok(())
+    }
+}
+
+impl TurnOpening {
+    /// `budget`: the world's exchange budget when it belongs to this open week.
+    pub(crate) fn write_with_budget(
+        &self,
+        w: &mut DotNetWriter<Vec<u8>>,
+        budget: Option<&ExchangeBudget>,
+    ) {
+        w.write_i32(self.opened_turn).unwrap();
+        w.write_bool(self.window_closed).unwrap();
+        w.write_bool(budget.is_some()).unwrap();
+        if let Some(budget) = budget {
+            budget.write(w);
+        }
+    }
+
+    /// The budget to save: the world's, when this week is open and the budget is this week's.
+    pub(crate) fn open_budget<'a>(
+        &self,
+        turn: i32,
+        budget: &'a Option<(i32, ExchangeBudget)>,
+    ) -> Option<&'a ExchangeBudget> {
+        let open = self.opened_turn == turn && !self.window_closed;
+        budget
+            .as_ref()
+            .filter(|(t, _)| open && *t == turn)
+            .map(|(_, b)| b)
     }
 }
 

@@ -15,7 +15,8 @@
 ## 설정
 
 - 테스트 빌드는 `opt-level = 1`(의존성은 `3`), `debug = "line-tables-only"`입니다. 디버그 검사와 오버플로 검사는 켜져 있습니다(`engine/Cargo.toml`).
-- `engine/.cargo/config.toml`이 `FES_WORKERS=1`을 설정해서, 동시에 도는 테스트 프로세스가 각각 스레드 8개를 띄우지 않습니다. worker 수를 비교하는 테스트는 수를 직접 지정합니다. 셸에 `FES_WORKERS`가 있으면 그 값이 우선합니다.
+- `engine/.cargo/config.toml`이 `FES_WORKERS=1`을 설정해서, 동시에 도는 테스트 프로세스가 각각 스레드 8개를 띄우지 않습니다. worker 수를 비교하는 테스트는 수를 직접 지정합니다. 셸에 `FES_WORKERS`가 있으면 그 값이 우선합니다. 이 설정은 `engine/`에서 실행하는 `cargo run`에도 적용됩니다. 코어를 다 쓰려면 CI처럼 `FES_WORKERS=0`을 지정합니다(최대 8개).
+- 예전부터 ignore였던 테스트 3개는 수동 분석용이라 어느 프로필에도 없습니다: `fullscale_price_windows_and_loss_classes`, `full_scale_turns_0_to_53`, `economy_health`. 실행 방법은 각 파일에 적혀 있습니다.
 - nextest는 기본 프로필에서 5분, `long`에서 1시간이 지나면 테스트를 중단합니다(`engine/.config/nextest.toml`).
 
 ## 테스트 추가

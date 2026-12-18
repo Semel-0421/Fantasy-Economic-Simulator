@@ -30,8 +30,6 @@ use fes_sim::System;
 use fes_sim::{SimEvent, Simulation};
 use std::sync::Arc;
 
-/// Earlier askers of this turn's bond offers (C# `BondOffers`) run in Rust too, so credit sees
-/// the offers they left (see `plan4-audit.md`).
 const WEEKS_PER_YEAR: i32 = 52;
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {

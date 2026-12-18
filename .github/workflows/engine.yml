@@ -32,6 +32,9 @@ jobs:
     # PRs, release tags and manual runs skip classification and keep the full gate.
     if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
     runs-on: ubuntu-24.04
+    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    env:
+      FES_WORKERS: "0"
     defaults:
       run:
         working-directory: engine

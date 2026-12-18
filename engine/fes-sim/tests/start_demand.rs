@@ -195,7 +195,6 @@ fn solve_is_deterministic() {
     assert_eq!(first, solved(&free_world(1)));
 }
 
-/// Hand tools the primary producers of a region (every one if `region` is `None`) ask for.
 #[test]
 fn balance_does_not_compound_up_the_chain() {
     let sim = high_demand_world();

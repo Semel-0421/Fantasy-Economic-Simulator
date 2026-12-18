@@ -1,6 +1,8 @@
 # Shared Agent Rules
 
-Status: approved by the user 2026-11-09. `AGENTS.md` points here.
+Status: approved by the user 2026-11-09; gate updated 2026-12-17 (user). `AGENTS.md` points here.
+
+**2026-12-17 (user rule).** Orca and GitHub Copilot are not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4). Copilot text below is kept for when it returns.
 Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local).
 
 ## 1. Model profiles (web research 2026-11-09; mostly vendor or blog claims, not verified here)
@@ -9,7 +11,8 @@ Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local)
 |---|---|---|---|
 | Claude Code | Opus 5.5 | Planning, long multi-step work in large codebases, coordinating agents, review | Depends on effort level; long loops burn the user's shared quota; may stop at "good enough" when done-criteria are loose |
 | Codex | GPT-6.1 Sol, default effort (seen in its status bar) | Top coding scores at high effort; tracing callers, focused fixes, regression tests | Clearly worse at low effort; plausible assumptions can be wrong; long contexts can hide constraints |
-| Copilot CLI | GPT-5.6 Terra | Cheap, balanced; good at checklists, repo-state checks, routine work | Weak at subtle simulation design, long-horizon determinism, performance method |
+| Copilot CLI (paused) | GPT-5.6 Terra | Cheap, balanced; good at checklists, repo-state checks, routine work | Weak at subtle simulation design, long-horizon determinism, performance method |
+| Antigravity CLI | unknown (record when seen) | Independent read-only review of a commit range | Plan mode cannot run commands; relies on recorded check output |
 
 Rule: record the configured model and effort when they can be seen; mark unknown values as unknown.
 
@@ -19,27 +22,28 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 
 **Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit, Copilot credits), the work moves to an agent that still has room, so it does not stop.
 - Before the limit: the agent writes a handover note in `.superpowers/sdd/<plan>/handover.md`: task, plan step, files changed and uncommitted, gates run with results, next steps. Uncommitted work stays in the working tree; nothing is reverted.
-- The Planner (or, if Claude is the one out of room, the user or the next agent) picks the successor by remaining quota, from Orca's `orca account list --json` rate limits or the agent's own status: Codex <-> Copilot for building and checks; Codex or Copilot for planning or review when Claude is out of room (they follow the plans and rules, write `.ko.md` copies, and leave design decisions marked for Claude or the user).
-- The successor reads the handover note, works under the same rules and role limits of the task it takes over (for example Copilot taking build work commits but never pushes), and states in its report that it took over and from whom.
+- The Planner (or, if Claude is the one out of room, the user or the next agent) picks the successor by remaining quota, from the agent's own status: Codex <-> Claude subagents for building (only with the user's yes for Claude), Antigravity for review; Codex for planning or review when Claude is out of room (they follow the plans and rules, write `.ko.md` copies, and leave design decisions marked for Claude or the user).
+- The successor reads the handover note, works under the same rules and role limits of the task it takes over (for example a successor taking build work commits but never pushes), and states in its report that it took over and from whom.
 - The original agent resumes its role once its limit resets; the handover note is closed with the final state.
-- The gate that checks a commit is never run by the agent that built it.
+- The pre-push review of a commit is never done by the agent that built it.
 
 ## 2. Roles
 
-- **Claude — Planner and final reviewer.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that Copilot escalates. Does not implement plan tasks unless the user asks.
-- **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Launched at **high** effort for engine, fixture and scenario work (`orca agent launch --agent codex --model <id> --effort high`); default effort is enough for docs and mechanical edits.
-- **Copilot — Gatekeeper.** Runs the commit-batch check and the pre-push gate (section 4) and reports pass or numbered blockers. Stays on GPT-5.6 Terra for these mechanical checks; escalates anything ambiguous to Claude instead of deciding it.
+- **Claude — Planner and final reviewer.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that the reviewer escalates. Does not implement plan tasks unless the user asks.
+- **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Launched at **high** effort for engine, fixture and scenario work (`--model <id>` and high reasoning effort when starting Codex); default effort is enough for docs and mechanical edits.
+- **Antigravity — Pre-push reviewer.** Reviews the outgoing commits read-only (`agy -p "<brief>" --mode plan --effort high`, output to a file) against the plan and the section 4 results the builder recorded; reports pass or numbered blockers; escalates anything ambiguous to Claude.
+- **Copilot — Gatekeeper (paused since 2026-12-17).** When it returns, it runs the section 4 checks itself.
 
 ## 3. Shared rules
 
 **Authority**
 1. Only the user grants reserved approvals: every push, anything using the user's accounts, scope expansion. Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
 2. Codex keeps doing independent in-scope work but reports a blocking scope question to Claude at once and records it in the task report.
-3. Copilot does not edit code; a blocker goes back as a numbered list.
+3. The reviewer does not edit code; a blocker goes back as a numbered list.
 
 **Reports and evidence**
 4. **Everything delivered to the user is in Korean**: chat replies, questions, summaries, status updates, and any report or document handed to the user (an English original gets a `.ko.md` copy). Code, commits, and internal agent-to-agent files stay in English.
-5. Reports live in `.superpowers/sdd/<plan>/`: `task-N-report.md` (Codex), `gate-report.md` (Copilot), `review.md` (Claude). Each lists commits, tests and gates run with their result lines, deviations, concerns.
+5. Reports live in `.superpowers/sdd/<plan>/`: `task-N-report.md` (Codex), `gate-report.md` (Antigravity review), `review.md` (Claude). Each lists commits, tests and gates run with their result lines, deviations, concerns.
 6. A gate report names the commit range it checked, `git status --short`, and each command with its working directory and exit code. Any later relevant change voids the affected results.
 7. A gate that could not run is reported as "not run" with the reason, and the gate is not a pass. Never claim a result without its output.
 
@@ -48,7 +52,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 9. Branch `rust-port` unless told otherwise. Stage by path; never `git add -A`.
 10. Never stage `Packages/`, `ProjectSettings/` (Unity updates), `.serena/`, build output (`engine/target`, `web/dist`, `node_modules`), files over 5 MB, secrets or `.env`.
 11. Every commit message ends with the agent's co-author trailer: `Co-Authored-By: <model name> <noreply@<vendor domain>>` (Claude: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
-12. Copilot must pass the applicable checks in section 4 before each commit batch and each push. Asset-only changes use the asset checks at both stages. Every push also requires the user's approval. No force-push or history rewrite.
+12. The builder runs the applicable checks in section 4 before each commit batch and each push and records their output; Antigravity's review must pass before each push. Asset-only changes use the asset checks at both stages. Consultation documents (plans, specs, research notes under discussion) skip the review; code never does. Every push also requires the user's approval. No force-push or history rewrite.
 
 **Correctness**
 13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the 30-year run to `--until 520`). Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why.
@@ -59,7 +63,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 **Safety**
 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
 
-## 4. Copilot checks
+## 4. Checks (run by the builder, reviewed by Antigravity)
 
 **Asset-only commits and pushes (standing rule).** Before a commit, inspect the staged diff. Before a push, inspect every outgoing commit relative to the remote tip or the verified branch point for a new branch. Include deletions and both sides of renames. Ignore unrelated unstaged work. If any commit in the range contains other changes or the scope cannot be verified, use the normal checks below.
 

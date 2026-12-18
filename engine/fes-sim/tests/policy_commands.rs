@@ -134,6 +134,7 @@ fn lobbying_is_done_in_the_companys_name_inside_the_nation() {
 }
 
 #[test]
+#[ignore = "long gate: Two worlds run 52 weeks to the first review"]
 fn heavy_lobbying_tips_the_review() {
     let mut calm = build();
     let mut lobbied = build();

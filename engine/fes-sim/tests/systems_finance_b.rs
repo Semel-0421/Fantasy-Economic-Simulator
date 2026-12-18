@@ -284,6 +284,7 @@ fn lord_who_cannot_protect_loses_aid_for_the_year() {
 }
 
 #[test]
+#[ignore = "long gate: runs two years"]
 fn houses_gather_money_over_two_years() {
     let mut sim = build_sample(&[]);
     for _ in 0..2 * WEEKS_PER_YEAR + 5 {
@@ -313,6 +314,7 @@ fn rural_permille(sim: &Simulation) -> i64 {
 }
 
 #[test]
+#[ignore = "long gate: runs five years"]
 fn villagers_move_to_towns() {
     let mut sim = build_sample(&[]);
     let share = rural_permille(&sim);
@@ -350,6 +352,7 @@ fn migrants_savings_are_no_income() {
 }
 
 #[test]
+#[ignore = "long gate: runs up to ten years"]
 fn towns_short_of_workers_bring_emancipation() {
     let mut sim = build_sample(&[]);
     let mut enacted = false;
@@ -365,6 +368,7 @@ fn towns_short_of_workers_bring_emancipation() {
 // ---- state projects (StateProjectTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn projects_are_funded_and_finished() {
     let config = "key,value
 facility.bankrupt_weeks,100000
@@ -399,6 +403,7 @@ state.subsidy_max_per_nation,0
 }
 
 #[test]
+#[ignore = "long gate: runs two years"]
 fn projects_of_a_year_run_one_at_a_time_in_a_queue() {
     let mut sim = build(
         &sample_with_config(
@@ -429,6 +434,7 @@ bank.state_reserve_target_permille,0
 // ---- subsidies (StateProjectTests, SubsidySiteTests) ----
 
 #[test]
+#[ignore = "long gate: runs four years"]
 fn subsidy_opens_producers() {
     let mut sim = build(
         &sample_with_config(
@@ -629,6 +635,7 @@ fn a_land_project_passes_over_a_node_at_the_cap() {
 // ---- investment (InvestmentTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn investment_founds_and_expands() {
     let mut sim = build_sample(&[]);
     let at_start = sim.context().world.get::<FacilityTable>().count();

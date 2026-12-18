@@ -461,6 +461,7 @@ fn alternate_grade_store_is_still_used_after_repurposing() {
 }
 
 #[test]
+#[ignore = "long gate: Full-scale worlds, three seeds with prehistory"]
 fn fullscale_supply_covers_opening_balances() {
     use fes_core::testing::fullscale_data_dir;
     use fes_data::{database::GameDatabase, FileDataSource};

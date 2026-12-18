@@ -49,6 +49,7 @@ fn step(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
 // ---- orders (InvestmentTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn merchants_buy_better_vehicles_from_the_market() {
     let mut sim = build_sample(&[]);
     // The free-mode start has no working cart maker (lumber and iron do not reach one), so the
@@ -681,6 +682,7 @@ fn minting_policy_sets_the_continents_rate() {
 }
 
 #[test]
+#[ignore = "long gate: runs six years"]
 fn status_quo_bias_stops_policies_short_of_the_limit() {
     let mut sim = build_sample(POLICY_CONFIG);
     for _ in 0..6 * WEEKS_PER_YEAR {

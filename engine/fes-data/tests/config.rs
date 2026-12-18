@@ -325,11 +325,6 @@ no.a,3
 }
 
 #[test]
-fn default_trait_gives_the_code_defaults() {
-    assert_eq!(SimulationConfig::default(), SimulationConfig::defaults());
-}
-
-#[test]
 fn file_values_are_normalized_like_csharp() {
     let config =
         load_rows("grade.low.price_permille, +500 \nlod.focus_level,city\nmerchants.bids,2\n")

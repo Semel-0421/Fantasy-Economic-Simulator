@@ -184,6 +184,7 @@ fn check_sized(sim: &Simulation, failures: &mut Vec<String>, label: &str) {
 }
 
 #[test]
+#[ignore = "long gate: Three seeds, one year each after arrival"]
 fn living_start_free_mode() {
     check_free_start(1..=3, 1)
 }
@@ -251,6 +252,7 @@ fn check_free_start(seeds: std::ops::RangeInclusive<u64>, years: usize) {
 }
 
 #[test]
+#[ignore = "long gate: Full-scale arrival world"]
 fn living_start_full_scale() {
     let started = std::time::Instant::now();
     let sim = &shared_world::fullscale_arrival();
@@ -271,6 +273,7 @@ fn living_start_full_scale() {
 /// can buy at the start village (at least two units of some good; the old flat start left some
 /// villages with none, and the web smoke test pinned its seed because of it).
 #[test]
+#[ignore = "long gate: Builds 40 seeded arrival worlds"]
 fn every_random_start_has_saleable_stock() {
     let mut poor = Vec::new();
     for seed in 1..=40u64 {
@@ -348,6 +351,7 @@ fn check_vehicle_makers(sim: &Simulation, label: &str) {
 }
 
 #[test]
+#[ignore = "long gate: Includes full-scale arrival world"]
 fn vehicle_makers_are_placed() {
     for seed in 1..=3u64 {
         check_vehicle_makers(

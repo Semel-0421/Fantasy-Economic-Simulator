@@ -82,6 +82,7 @@ fn bankrupt(rig: &mut Rig, row: i32, group: i32) {
 }
 
 #[test]
+#[ignore = "long gate: fullscale world with foreign parties"]
 fn predeadline_carrier_fault_freezes_close_turn_value_once() {
     let mut rig = Rig::new(1, false, false, true);
     let nodes = rig.sim.context().services.get::<NodeTable>();

@@ -195,6 +195,7 @@ fn reach_pays_the_owner_at_the_selling_market() {
 }
 
 #[test]
+#[ignore = "long gate: 80 turns, with a save/load copy for 20 of them"]
 fn money_is_conserved_with_household_reach() {
     let mut sim = build_sample(&[]);
     let villages = villages(&sim);

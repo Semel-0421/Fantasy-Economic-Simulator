@@ -42,6 +42,7 @@ fn sold(
 }
 
 #[test]
+#[ignore = "long gate: worker-count determinism of sale pass over a quarter"]
 fn windows_discards_and_resurveys_sell_as_one_worker_for_any_worker_count() {
     let (db, map) = definitions();
     let mut sim = SimulationBuilder::new(db, map, 42)

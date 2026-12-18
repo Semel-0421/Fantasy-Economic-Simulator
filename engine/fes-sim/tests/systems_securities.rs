@@ -231,6 +231,7 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
 }
 
 #[test]
+#[ignore = "long gate: runs up to three years"]
 fn a_venture_raises_its_capital_sails_and_comes_home() {
     let mut sim = build_sample(&[]);
     for _ in 0..3 * WEEKS_PER_YEAR {
@@ -261,6 +262,7 @@ fn a_venture_raises_its_capital_sails_and_comes_home() {
 }
 
 #[test]
+#[ignore = "long gate: runs up to two years"]
 fn a_wrecked_venture_comes_home_with_nothing_and_pays_nothing() {
     let mut sim = build_sample(&["venture.loss_permille,1000"]);
     while ventures(&sim).sail_until[0] < 0 {
@@ -544,6 +546,7 @@ fn money_totals_count_cash_where_it_is_and_deposits_only_once() {
 }
 
 #[test]
+#[ignore = "long gate: runs years until history is full"]
 fn records_are_taken_each_quarter_and_statistics_published_each_year() {
     let mut sim = build_sample(CALM);
     let n = nation_of(&sim, city(&sim)) as usize;

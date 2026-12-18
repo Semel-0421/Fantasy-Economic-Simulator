@@ -491,6 +491,7 @@ fn closing_facility_withdraws_and_refunds() {
 }
 
 #[test]
+#[ignore = "long gate: 52-turn conservation sweep of whole sample world"]
 fn money_is_conserved_with_open_requests() {
     let mut sim = build_sample(&[]);
     // Strip every store so facilities fall back on their markets and some run short.

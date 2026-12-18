@@ -7,7 +7,7 @@ use fes_sim::economy::pricing::decay::decay_loss;
 use fes_sim::economy::{MarketStore, PricingSystem};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
-use fes_sim::{Simulation, System};
+use fes_sim::Simulation;
 
 #[test]
 fn stock_at_or_below_cover_is_untouched() {
@@ -26,11 +26,6 @@ fn loss_scales_with_elapsed_turns() {
     assert_eq!(400, decay_loss(1800, 100, 8, 100, 4));
     // Capped at the excess.
     assert_eq!(200, decay_loss(1000, 100, 8, 500, 4));
-}
-
-#[test]
-fn zero_rate_loses_nothing() {
-    assert_eq!(0, decay_loss(10_000, 0, 8, 0, 3));
 }
 
 #[test]

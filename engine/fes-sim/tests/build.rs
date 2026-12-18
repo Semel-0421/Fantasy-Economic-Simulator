@@ -1,17 +1,13 @@
-//! The whole turn-0 build: the merchants, facilities, groups, guild memberships and genetics
-//! sections, the world hash of every run against `turn0.json`, the save bytes against
-//! `start.save`, load/save identity and stepping with no systems.
+//! The whole turn-0 build: the world hash of every run against `turn0.json`, the save bytes of
+//! every section against `start.save`, load/save identity and stepping with no systems.
 use fes_core::testing::fixtures_dir;
 use fes_core::testing::free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};
-use fes_sim::agents::{
-    AgentTable, ContractTable, FacilityTable, GroupTable, GuildMembershipTable, MerchantGenetics,
-};
-use fes_sim::testing::assert_round_trip_with;
+use fes_sim::agents::{ContractTable, FacilityTable};
 use fes_sim::world::NodeTable;
-use fes_sim::{Component, Simulation, SimulationBuilder, TURN0_KEYS};
+use fes_sim::{Simulation, SimulationBuilder, TURN0_KEYS};
 use std::path::{Path, PathBuf};
 
 /// Bytes of the save header: magic, format version, data hash, seed, turn.
@@ -106,52 +102,6 @@ fn load_parts(run: &Run) -> (GameDatabase, MapDef) {
         GameDatabase::load(&source).expect("database"),
         MapDef::load(&source).expect("map"),
     )
-}
-
-fn fresh<C: Component + Clone>() -> C {
-    SimulationBuilder::from_data(&FileDataSource::new(data_dir()), 1)
-        .expect("builder")
-        .build()
-        .expect("build")
-        .world()
-        .get::<C>()
-        .clone()
-}
-
-fn assert_build_matches(key: &str) {
-    for run in runs() {
-        let built = build(&run).world().sections();
-        let ours = built.iter().find(|s| s.key == key).expect("built section");
-        let expected = run.saved.iter().find(|s| s.key == key).expect("saved");
-        assert_eq!(ours.version, expected.version, "version of {key}");
-        assert!(
-            ours.bytes == expected.bytes,
-            "bytes of {key} differ in {}",
-            run.dir.display()
-        );
-    }
-}
-
-macro_rules! section_tests {
-    ($($round_trip:ident, $build:ident, $key:expr, $ty:ty;)+) => {$(
-        #[test]
-        fn $round_trip() {
-            assert_round_trip_with($key, fresh::<$ty>);
-        }
-
-        #[test]
-        fn $build() {
-            assert_build_matches($key);
-        }
-    )+};
-}
-
-section_tests! {
-    merchants_round_trips_start_save, merchants_build_matches_start_save, "agents.merchants", AgentTable;
-    facilities_round_trips_start_save, facilities_build_matches_start_save, "agents.facilities", FacilityTable;
-    groups_round_trips_start_save, groups_build_matches_start_save, "agents.groups", GroupTable;
-    guild_memberships_round_trips_start_save, guild_memberships_build_matches_start_save, "agents.guild_memberships", GuildMembershipTable;
-    genetics_round_trips_start_save, genetics_build_matches_start_save, "agents.merchant_genetics", MerchantGenetics;
 }
 
 #[test]

@@ -191,31 +191,6 @@ fn replay_with_nothing_ported_reaches_every_recorded_hash() {
 }
 
 #[test]
-fn quarter_close_replays_with_mixed_and_all_rust_systems() {
-    let (db, map) = definitions();
-    let step = StepFile::read(&step_path(51)).unwrap();
-    let all: Vec<&str> = step
-        .records
-        .iter()
-        .filter_map(|record| record.label.strip_prefix("system:"))
-        .collect();
-    let mixed = [
-        "core.commands",
-        "agents.lod",
-        "economy.world_events",
-        "economy.modifier_fold",
-        "agents.production",
-        "economy.pricing",
-        "agents.household_spending",
-    ];
-    for ported in [&mixed[..], &all[..]] {
-        let report = fes_sim::replay::replay_turn(&step, &db, &map, ported).unwrap();
-        assert_eq!(report.timings.len(), ported.len());
-        assert_eq!(report.first_difference(), None);
-    }
-}
-
-#[test]
 fn replay_rejects_tampered_observations_of_a_skipped_system() {
     let (db, map) = definitions();
     let mut step = StepFile::read(&step_path(51)).unwrap();

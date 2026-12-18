@@ -315,6 +315,7 @@ fn signing_is_the_same_for_any_worker_count() {
 }
 
 #[test]
+#[ignore = "long gate: worker-count determinism over a year opening"]
 fn a_year_opening_saves_the_same_for_any_worker_count() {
     let mut serial = signing_world(1);
     let mut parallel = signing_world(5);

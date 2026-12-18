@@ -12,6 +12,7 @@ use fes_sim::commands::trade::BuyGoods;
 use scenario_play::*;
 
 #[test]
+#[ignore = "long gate: Full-scale world with allocation counting; own binary"]
 fn repeated_previews_with_queued_orders_change_nothing() {
     let (mut sim, _) = allocations::measure("start scenario", || start(def("s3_licences_abroad")));
     let initial_probe = BuyGoods {

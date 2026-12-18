@@ -101,6 +101,7 @@ fn sized_start_off_matches_today() {
 }
 
 #[test]
+#[ignore = "long gate: builds the full-scale sized start"]
 fn hand_tools_supply_meets_primary_need() {
     for dir in [free_data_dir(), fullscale_data_dir()] {
         let sim = sized(dir.clone(), &[]);

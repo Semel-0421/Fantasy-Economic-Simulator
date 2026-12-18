@@ -72,7 +72,7 @@ fn views_max(sim: &Simulation) -> u64 {
 }
 
 #[test]
-
+#[ignore = "long gate: 30-year replay; web still reads numbers as JS numbers"]
 fn serialized_integers_stay_below_2_pow_53_over_thirty_years() {
     let source = FileDataSource::new(free_data_dir());
     let db = GameDatabase::load(&source).expect("database");

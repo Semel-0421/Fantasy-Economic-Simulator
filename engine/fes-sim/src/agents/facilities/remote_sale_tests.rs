@@ -671,6 +671,7 @@ fn quarterly_facility_sale_can_sell_the_exact_lot_to_a_trading_company() {
 }
 
 #[test]
+#[ignore = "long gate: fullscale world with a third currency"]
 fn quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent() {
     for mode in [1, 2] {
         let source = FileDataSource::new(fullscale_data_dir());

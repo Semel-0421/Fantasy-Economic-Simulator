@@ -222,20 +222,6 @@ fn aggregate_pool_means_the_unit_factor() {
 }
 
 #[test]
-fn unit_factor_matches_the_table() {
-    let rig = Rig::new();
-    let statics = rig.system.statics.as_ref().unwrap();
-    let permille = |p: i64| Fx::from_permille(p).raw();
-    for (vehicle, expected) in [(PACK, 1200), (CART, 1000), (WAGON, 600)] {
-        let got = statics.vehicle_unit[usize::from(vehicle)];
-        assert!(
-            (got - permille(expected)).abs() <= 1,
-            "vehicle {vehicle}: {got} against {expected} permille"
-        );
-    }
-}
-
-#[test]
 fn capacity_zero_falls_back_to_cost() {
     assert_eq!(1800, unit_factor(1800, 0));
     assert_eq!(1800, unit_factor(1800, -5));

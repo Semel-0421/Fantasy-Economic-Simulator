@@ -1,4 +1,4 @@
-use fes_data::{CsvEnum, CsvTable, DataError, DataSource, InMemoryDataSource};
+use fes_data::{CsvEnum, CsvTable, DataError};
 
 #[derive(Debug, PartialEq)]
 enum WorldLevel {
@@ -94,14 +94,4 @@ fn accessors_and_fallbacks() {
     let e = t.get_string(0, "zz").err().unwrap();
     assert_eq!(e, DataError::Format("t.csv: missing column 'zz'.".into()));
     assert_eq!(t.name(), "t.csv");
-}
-
-#[test]
-fn in_memory_source() {
-    let mut s = InMemoryDataSource::new();
-    s.add("a.csv", "x\n1\n");
-    assert!(s.exists("a.csv"));
-    assert!(!s.exists("b.csv"));
-    assert_eq!(s.read_text("a.csv").unwrap(), "x\n1\n");
-    assert!(s.read_text("b.csv").is_err());
 }

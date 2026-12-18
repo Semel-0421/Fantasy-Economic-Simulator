@@ -517,24 +517,6 @@ fn save_in_flight_resumes_identically() {
     }
 }
 
-#[test]
-#[ignore = "full-scale timing benchmark"]
-fn fullscale_turn_timing() {
-    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
-    let mut sim = fes_sim::SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .build()
-        .expect("build");
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..53 {
-        let t = std::time::Instant::now();
-        sim.step().expect("step");
-        worst = worst.max(t.elapsed());
-    }
-    let flights = sim.world().get::<RequestBoard>().flights().len();
-    println!("full scale: worst turn {worst:?}, {flights} flights in the air");
-}
-
 fn mine(s: &Scene) -> Vec<fes_sim::agents::requests::Flight> {
     board(s)
         .flights()
@@ -596,6 +578,7 @@ impl fes_data::DataSource for Agg {
 }
 
 #[test]
+#[ignore = "long gate: full-scale world, 53 turns"]
 fn fullscale_aggregate_fills_requests() {
     let source = Agg(fes_data::FileDataSource::new(
         fes_core::testing::fullscale_data_dir(),

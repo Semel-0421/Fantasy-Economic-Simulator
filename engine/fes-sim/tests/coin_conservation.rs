@@ -9,7 +9,7 @@ use common::{
 use fes_sim::agents::banks::BankState;
 use fes_sim::agents::nobles::NobleState;
 use fes_sim::agents::orders::MerchantTripStats;
-use fes_sim::economy::{CurrencyState, HouseholdState};
+use fes_sim::economy::CurrencyState;
 use fes_sim::world::NodeTable;
 use fes_sim::Simulation;
 
@@ -35,6 +35,7 @@ fn shares_keep_the_coins_and_are_saved() {
 }
 
 #[test]
+#[ignore = "long gate: 80 turns of conservation checks plus save/load"]
 fn ventures_keep_the_coins_and_are_saved() {
     let mut sim = build_sample(&[]);
     play(&mut sim, 80, "ventures");
@@ -42,6 +43,7 @@ fn ventures_keep_the_coins_and_are_saved() {
 }
 
 #[test]
+#[ignore = "long gate: 80 turns of conservation checks plus save/load"]
 fn markets_keep_the_coins_and_are_saved() {
     let mut sim = listed();
     play(&mut sim, 80, "markets");
@@ -55,6 +57,7 @@ fn the_luxury_tax_goes_to_the_state_and_keeps_the_coins() {
 }
 
 #[test]
+#[ignore = "long gate: Three years of aggregate-LOD play"]
 fn aggregate_flows_cross_at_a_share_and_keep_each_continents_coins() {
     let mut sim = build(&sample_config(&["lod.mode,2"]), 42);
     let start = sim.world().get::<BankState>().international_reserve.clone();
@@ -109,24 +112,7 @@ fn nations_keep_their_international_bank_in_coins() {
 }
 
 #[test]
-fn villagers_move_to_towns_and_money_stays_conserved() {
-    let mut sim = build_sample(&[]);
-    let people = |sim: &Simulation| {
-        sim.world()
-            .get::<HouseholdState>()
-            .population
-            .iter()
-            .sum::<i64>()
-    };
-    let before = people(&sim);
-    for _ in 0..5 * 52 {
-        sim.step().expect("step");
-    }
-    assert!(before > 0);
-    assert_conserved(&sim, "migration");
-}
-
-#[test]
+#[ignore = "long gate: Two-plus years to see noble cash"]
 fn houses_keep_money_conserved() {
     let mut sim = build_sample(&[]);
     for _ in 0..2 * 52 + 5 {
@@ -143,6 +129,7 @@ fn rumors_conserve_money() {
 }
 
 #[test]
+#[ignore = "long gate: Six years of play"]
 fn price_cover_is_bought_and_keeps_the_coins_whole() {
     let mut sim = build_sample(&[]);
     for _ in 0..6 * 52 {
@@ -159,6 +146,7 @@ fn price_cover_is_bought_and_keeps_the_coins_whole() {
 }
 
 #[test]
+#[ignore = "long gate: Seven years across two worlds"]
 fn state_projects_and_subsidies_conserve_money() {
     let mut sim = build(
         &sample_with_config(

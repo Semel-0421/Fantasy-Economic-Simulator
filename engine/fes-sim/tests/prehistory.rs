@@ -370,31 +370,3 @@ fn prehistory_has_no_player_and_precedes_scenario_rules() {
         1000
     );
 }
-
-#[test]
-#[ignore = "native release timing, report only"]
-fn prehistory_build_timing() {
-    for dir in [
-        fes_core::testing::free_data_dir(),
-        fes_core::testing::fullscale_data_dir(),
-    ] {
-        let source = fes_data::FileDataSource::new(dir.clone());
-        let mut db = GameDatabase::load(&source).unwrap();
-        db.config.world_sized_start = true;
-        db.config.world_prehistory_weeks = 52;
-        let map = MapDef::load(&source).unwrap();
-        let now = std::time::Instant::now();
-        let sim = SimulationBuilder::new(db, map, 1)
-            .with_default_modules()
-            .unwrap()
-            .build()
-            .unwrap();
-        println!(
-            "{}: build + 52 weeks = {:.6} s, turn={}",
-            dir.display(),
-            now.elapsed().as_secs_f64(),
-            sim.turn()
-        );
-        assert_eq!(sim.turn(), 52);
-    }
-}

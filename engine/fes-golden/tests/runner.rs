@@ -141,6 +141,7 @@ fn record_kind(dir: &std::path::Path, kind: RecordKind) -> String {
 }
 
 #[test]
+#[ignore = "long gate: records and replays 260-turn NoBills run twice"]
 fn record_then_check_round_trips() {
     let dir = std::env::temp_dir().join("fes_golden_round_trip");
     let _ = std::fs::remove_dir_all(&dir);

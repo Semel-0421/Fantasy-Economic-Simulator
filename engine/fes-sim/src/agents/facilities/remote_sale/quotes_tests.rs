@@ -29,6 +29,7 @@ fn lots(ctx: &SimContext) -> Vec<FacilityLot> {
         .collect()
 }
 #[test]
+#[ignore = "long gate: quote cache equals full compare over a quarter, both modes"]
 fn cached_facility_quotes_match_in_rotation_through_a_quarter() {
     run(None)
 }
@@ -95,69 +96,11 @@ fn run_mode(mode: i32, group: Option<u64>) {
     }
 }
 #[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_00() {
-    run(Some(0))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_01() {
-    run(Some(1))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_02() {
-    run(Some(2))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_03() {
-    run(Some(3))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_04() {
-    run(Some(4))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_05() {
-    run(Some(5))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_06() {
-    run(Some(6))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_07() {
-    run(Some(7))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_08() {
-    run(Some(8))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_09() {
-    run(Some(9))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_10() {
-    run(Some(10))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_11() {
-    run(Some(11))
-}
-#[test]
-#[ignore = "long gate: all lots of one group in all 13 weeks"]
-fn every_facility_quote_matches_in_group_12() {
-    run(Some(12))
+#[ignore = "long gate: all lots of every group in all 13 weeks"]
+fn every_facility_quote_matches_in_every_group() {
+    for group in 0..13 {
+        run(Some(group));
+    }
 }
 struct Side<'a> {
     inputs: Option<&'a QuoteInputs>,

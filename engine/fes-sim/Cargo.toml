@@ -2,6 +2,8 @@
 name = "fes-sim"
 edition.workspace = true
 autobenches = false
+# Integration tests are listed below: one binary keeps the build's memory low (tests/main.rs).
+autotests = false
 version.workspace = true
 publish.workspace = true
 

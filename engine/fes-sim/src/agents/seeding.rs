@@ -10,10 +10,20 @@ use super::player::PlayerState;
 use super::purses::PurseState;
 use super::requests::RequestBoard;
 use super::securities::VentureTable;
+use super::ContractTable;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_data::SimulationConfig;
+
+mod opening;
+pub(crate) use opening::{
+    assign_opening, quarterly_role_candidates, OperatingRow, RelocationOpportunities,
+    RoleReservations,
+};
+
+#[cfg(test)]
+mod measure;
 
 /// Per continent: the player's coins, the cash of facilities, merchant groups (by home), interest
 /// groups and ventures on it, and its noble houses' cash.
@@ -41,6 +51,28 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     let houses = world.get::<NobleState>();
     for node in 0..nodes.count() {
         money[nodes.continent[node] as usize] += houses.cash[node];
+    }
+    for (&node, &coins) in &world.contract_cash {
+        money[continent_of(node)] += coins;
+    }
+    if let Some(contracts) = world.try_get::<ContractTable>() {
+        for escrow in contracts.intermediation.escrows.values() {
+            money[escrow.currency as usize] += escrow.balance;
+        }
+    }
+    for (buyer, amount) in super::order_system::reserved_balances(world) {
+        money[continent_of(buyer.node(world))] += amount;
+    }
+    for (treasury, amount) in Account::company_tax_hold_balances(world) {
+        money[continent_of(treasury.node(world))] += amount;
+    }
+    for (transit, amount) in Account::relocation_cash_balances(world) {
+        money[continent_of(transit.node(world))] += amount;
+    }
+    if let Some(reserve) = world.opening_reserve {
+        for (_, amount) in reserve.balances() {
+            money[reserve.currency() as usize] += amount;
+        }
     }
     // Coins held in escrow by the request board.
     for (node, escrow) in world.get::<RequestBoard>().escrow_by_node() {
@@ -86,6 +118,16 @@ pub fn seed_money(world: &mut WorldState, nodes: &NodeTable, config: &Simulation
             );
         }
     }
+    // Reserves were seeded from the original budget. Only subsequent minting is distributable.
+    let issued: Vec<i64> = (0..nodes.continent_count() as usize)
+        .map(|c| continent_money(world, nodes, c))
+        .collect();
+    let (currency, bank) = world.get2_mut::<CurrencyState, BankState>();
+    currency.coin_supply.clone_from(&issued);
+    currency.baseline_coin_supply.clone_from(&issued);
+    currency.money_total.clone_from(&issued);
+    currency.baseline_money_total.clone_from(&issued);
+    bank.distributed_supply = issued;
     world.get_mut::<HouseholdCash>().start_year();
 }
 
@@ -117,11 +159,6 @@ pub fn continent_money(world: &WorldState, nodes: &NodeTable, continent: usize) 
     for n in 0..purses.nation_count {
         if purses.continent_of(n) == tag {
             money += bank.reserve[n];
-        }
-    }
-    for p in 0..purses.count() {
-        if purses.continent_of(p) == tag {
-            money += purses.float[p];
         }
     }
     for node in 0..nodes.count() {

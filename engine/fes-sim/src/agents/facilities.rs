@@ -9,6 +9,10 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use std::collections::HashSet;
 
+pub(crate) mod remote_sale;
+#[cfg(test)]
+mod remote_sale_tests;
+
 /// C# `OwnerIds`.
 pub const OWNER_NPC: i32 = -1;
 pub const OWNER_PLAYER: i32 = 0;

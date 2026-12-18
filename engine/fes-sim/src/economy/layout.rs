@@ -46,6 +46,8 @@ impl MarketLayoutBuilder {
             ));
         }
         let mut store = MarketStore::new(nodes.count(), cells as usize, db.good_count());
+        store.commission_permille = db.config.market_commission_permille;
+        store.storage_permille_per_week = db.config.market_storage_permille_per_week;
         fill_goods(&mut store, db);
         let mut cell = 0;
         for (n, goods) in goods_per_node.iter().enumerate() {

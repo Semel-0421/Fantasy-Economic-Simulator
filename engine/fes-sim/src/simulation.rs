@@ -1,4 +1,5 @@
 //! One running world (C# `GameSimulation`): step, queue commands, save and load.
+use crate::agents::BondOffers;
 use crate::builder::SimulationBuilder;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -60,6 +61,15 @@ impl Simulation {
         Ok(TurnReport { turn, events })
     }
 
+    /// Runs one turn's pipeline only, without the event report: the start-up weeks of
+    /// `PausedSimulation::warm_up`. A running scenario steps with `step`.
+    pub fn advance_week(&mut self) -> Result<(), SimError> {
+        if self.scenario.is_some() {
+            return Err(SimError::Invalid("A scenario week runs with step.".into()));
+        }
+        self.pipeline.advance(&mut self.ctx)
+    }
+
     /// Runs one turn and returns how long each system and each phase dispatch took. Native only:
     /// `std::time::Instant` panics on `wasm32-unknown-unknown`; `step` never reads the clock.
     #[cfg(not(target_arch = "wasm32"))]
@@ -76,12 +86,55 @@ impl Simulation {
         self.pipeline.advance_clocked(&mut self.ctx, now)
     }
 
+    /// How many threads this simulation's parallel sections use from now on (at least one). The
+    /// turn's results are the same for every count.
+    pub fn set_workers(&mut self, workers: usize) {
+        self.ctx.services.fork_join = crate::parallel::ForkJoin::new(workers);
+    }
+
+    pub fn workers(&self) -> usize {
+        self.ctx.services.fork_join.workers()
+    }
+
+    /// Feature `probe`: the clock (milliseconds) this simulation's probe timers read during
+    /// `step_clocked`; without it the probe keeps counters only.
+    #[cfg(feature = "probe")]
+    pub fn set_probe_clock(&mut self, clock: crate::probe::ProbeClock) {
+        self.ctx.world.probe.set_clock(clock);
+    }
+
+    /// Feature `probe`: the counters of this simulation's last `step_clocked` (reset each turn).
+    #[cfg(feature = "probe")]
+    pub fn probe_counters(&self) -> Vec<(&'static str, u64)> {
+        self.ctx.world.probe().counters()
+    }
+
+    /// Feature `probe`: the timer rows (milliseconds) of the last probed span: the last
+    /// `step_clocked`, or the opening assignment before the first turn.
+    #[cfg(feature = "probe")]
+    pub fn probe_rows(&self) -> Vec<(&'static str, f64)> {
+        self.ctx.world.probe().rows()
+    }
+
+    /// Feature `probe`: how many times each probe row of the last `step_clocked` ran.
+    #[cfg(feature = "probe")]
+    pub fn probe_calls(&self) -> Vec<(&'static str, u64)> {
+        self.ctx.world.probe().calls()
+    }
+
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,
-    /// C# calling `ICommand.Validate`). Runs `prepare` then `validate` on the live context, so the
-    /// unsaved bond-offer cache is refreshed exactly as a C# preview refreshes it.
+    /// C# calling `ICommand.Validate`). Runs `prepare` then `validate`, then puts the unsaved
+    /// bond-offer cache back as it was, so a preview leaves no trace in the coming turn (unlike
+    /// C#, where a preview refreshes the cache; that parity is dropped by decision).
     pub fn preview(&mut self, cmd: &dyn Command) -> CommandResult {
+        let offers = self.ctx.services.try_get::<BondOffers>().cloned();
         cmd.prepare(&mut self.ctx);
-        cmd.validate(&self.ctx)
+        let result = cmd.validate(&self.ctx);
+        if let (Some(offers), Some(slot)) = (offers, self.ctx.services.try_get_mut::<BondOffers>())
+        {
+            *slot = offers;
+        }
+        result
     }
 
     /// Queues a player command for the next turn's Commands phase.
@@ -102,6 +155,18 @@ impl Simulation {
         let stats_at =
             sections.partition_point(|s| s.key.encode_utf16().lt(stats.key.encode_utf16()));
         sections.insert(stats_at, stats);
+        if self.is_scenario() {
+            // Native snapshots can be inspected, but a free-mode loader cannot restore scenario obligations.
+            let at = sections.partition_point(|s| s.key.as_str() < "scenario.run");
+            sections.insert(
+                at,
+                fes_save::RawSection {
+                    key: "scenario.run".into(),
+                    version: 1,
+                    bytes: Vec::new(),
+                },
+            );
+        }
         write_save(&header, &sections)
     }
 
@@ -120,6 +185,11 @@ impl Simulation {
         configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
     ) -> Result<Simulation, SimError> {
         let (header, mut sections) = read_save_borrowed(bytes)?;
+        if sections.iter().any(|s| s.key == "scenario.run") {
+            return Err(SimError::Invalid(
+                "Scenario snapshots cannot resume as saved games.".into(),
+            ));
+        }
         let stats_at = sections
             .iter()
             .position(|s| s.key == STATISTICS_SECTION_KEY)
@@ -137,6 +207,72 @@ impl Simulation {
             )));
         }
         sim.ctx.world.load_sections(&sections)?;
+        let world = &sim.ctx.world;
+        let pooled_claims = world
+            .try_get::<crate::agents::TraderLoans>()
+            .is_some_and(|l| {
+                l.owed_households
+                    .iter()
+                    .chain(&l.interest_households)
+                    .chain(&l.owed_bank)
+                    .chain(&l.interest_bank)
+                    .any(|&v| v != 0)
+            })
+            || world
+                .try_get::<crate::agents::BillTable>()
+                .is_some_and(|b| b.count() != 0);
+        let reason = if world
+            .try_get::<crate::agents::PurseState>()
+            .is_some_and(|p| p.float.iter().any(|&v| v != 0))
+        {
+            Some("pooled cash")
+        } else if world
+            .try_get::<crate::economy::HouseholdCash>()
+            .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
+        {
+            Some("unsettled household cash without recorded sellers")
+        } else if pooled_claims {
+            Some("pooled loans or bills")
+        } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
+            if m.consigned_owed.iter().any(|&v| v != 0) {
+                Some("unpaid pooled proceeds")
+            } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
+                || m.consigned.iter().any(|&v| v != 0)
+            {
+                Some("anonymous market stock")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
+        }
+        if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
+            markets.validate_lot_owners(&sim.ctx)?;
+            crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
+        }
+        if let Some(cargo) = sim.ctx.world.try_get::<crate::agents::CargoTable>() {
+            let good_count = sim.ctx.services.database.goods.len();
+            if cargo.goods().iter().any(|&id| id as usize >= good_count) {
+                return Err(SimError::Invalid("Invalid cargo good ID.".into()));
+            }
+            let currencies = sim
+                .ctx
+                .services
+                .get::<crate::world::NodeTable>()
+                .continent_count();
+            if cargo.basis_lots().any(|(_, _, lot)| {
+                lot.basis_currency
+                    .is_some_and(|id| !(0..currencies).contains(&id))
+            }) {
+                return Err(SimError::Invalid(
+                    "Invalid cargo acquisition currency.".into(),
+                ));
+            }
+        }
+        crate::agents::credit::validate_secured_bills(&sim.ctx)?;
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
@@ -173,7 +309,12 @@ impl Simulation {
             .scenario
             .as_mut()
             .ok_or_else(|| SimError::Invalid("Not a scenario.".into()))?;
-        run.script.accept(id).map_err(SimError::Invalid)
+        if run.ended {
+            return Err(SimError::Invalid("The scenario has ended.".into()));
+        }
+        run.script
+            .accept(&mut self.ctx, id)
+            .map_err(SimError::Invalid)
     }
 
     /// True once the scenario's last week has run.

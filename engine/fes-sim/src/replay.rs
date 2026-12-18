@@ -1,4 +1,4 @@
-//! Step-replay harness (behind the `testing` feature): replays one recorded C# turn
+//! Step-replay harness (behind the `testing` feature): replays one recorded turn
 //! (`steps/turn_<t>.bin.gz`) record by record, running ported Rust systems against the recorded
 //! state and applying the recorded changes for everything not yet ported.
 use crate::error::SimError;
@@ -14,7 +14,10 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-const MAGIC: &[u8; 8] = b"FESSTEP1";
+mod observations;
+
+const LEGACY_MAGIC: &[u8; 8] = b"FESSTEP1";
+const MAGIC: &[u8; 8] = b"FESSTEP2";
 
 /// One recorded step: the label, the world hash after it and the sections whose bytes changed.
 #[derive(Clone, Debug)]
@@ -22,6 +25,8 @@ pub struct StepRecord {
     pub label: String,
     pub world_hash: u64,
     pub sections: Vec<RawSection>,
+    /// Checksummed current-week journal and capitalization evidence outside the world sections.
+    pub observations: Option<Vec<u8>>,
 }
 
 impl StepRecord {
@@ -57,16 +62,18 @@ impl StepFile {
 
     pub fn parse(bytes: &[u8]) -> Result<StepFile, SimError> {
         let mut r = DotNetReader::new(bytes);
-        if r.read_bytes(MAGIC.len())? != MAGIC {
-            return Err(invalid("not a step file (bad magic)"));
-        }
+        let observing = match r.read_bytes(MAGIC.len())? {
+            x if x == MAGIC => true,
+            x if x == LEGACY_MAGIC => false,
+            _ => return Err(invalid("not a step file (bad magic)")),
+        };
         let turn = r.read_i32()?;
         let save_len = len(r.read_i32()?)?;
         let save = r.read_bytes(save_len)?.to_vec();
         let count = len(r.read_i32()?)?;
         let mut records = Vec::new();
         for _ in 0..count {
-            records.push(read_record(&mut r)?);
+            records.push(read_record(&mut r, observing)?);
         }
         if r.remaining() != 0 {
             return Err(invalid(format!("{} trailing bytes", r.remaining())));
@@ -83,7 +90,11 @@ impl StepFile {
     /// The file bytes before compression: the layout `parse` reads.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = DotNetWriter::new(Vec::new());
-        let _ = w.write_bytes(MAGIC);
+        let observing = self
+            .records
+            .iter()
+            .any(|record| record.observations.is_some());
+        let _ = w.write_bytes(if observing { MAGIC } else { LEGACY_MAGIC });
         let _ = w.write_i32(self.turn);
         let _ = w.write_i32(self.save.len() as i32);
         let _ = w.write_bytes(&self.save);
@@ -97,6 +108,11 @@ impl StepFile {
                 let _ = w.write_i32(s.version);
                 let _ = w.write_i32(s.bytes.len() as i32);
                 let _ = w.write_bytes(&s.bytes);
+            }
+            if observing {
+                let observations = record.observations.as_deref().unwrap_or_default();
+                let _ = w.write_i32(observations.len() as i32);
+                let _ = w.write_bytes(observations);
             }
         }
         w.into_inner()
@@ -113,8 +129,8 @@ impl StepFile {
     }
 
     /// Runs one turn of `sim` step by step and records each step: the save before the turn, then
-    /// per system, phase dispatch and the clock advance the world hash and the sections whose bytes
-    /// changed.
+    /// at the opening, per system, at phase dispatch and at the clock advance, the world hash
+    /// and the sections whose bytes changed.
     pub fn record(sim: &mut Simulation) -> Result<StepFile, SimError> {
         let turn = sim.turn();
         let save = sim.save();
@@ -126,12 +142,20 @@ impl StepFile {
             .map(|s| (s.key.clone(), s))
             .collect();
         let mut records = Vec::new();
+        let mut evidence = observations::Cursor::new(&sim.ctx.world);
         sim.pipeline
             .advance_observed(&mut sim.ctx, &mut |label, ctx| {
+                // The clock consumes these inputs and may archive the live journal.
+                let observations = (label != "clock").then(|| {
+                    let captured = evidence.capture(&ctx.world);
+                    evidence = observations::Cursor::new(&ctx.world);
+                    observations::encode(label, captured)
+                });
                 records.push(StepRecord {
                     label: label.to_string(),
                     world_hash: ctx.world.hash(),
                     sections: take_changed(&mut known, ctx.world.sections()),
+                    observations,
                 });
                 Ok(())
             })?;
@@ -160,7 +184,7 @@ fn len(n: i32) -> Result<usize, SimError> {
     usize::try_from(n).map_err(|_| invalid("negative length in step file"))
 }
 
-fn read_record(r: &mut DotNetReader) -> Result<StepRecord, SimError> {
+fn read_record(r: &mut DotNetReader, observing: bool) -> Result<StepRecord, SimError> {
     let label = r.read_string()?;
     let world_hash = r.read_u64()?;
     let n = len(r.read_i32()?)?;
@@ -175,10 +199,22 @@ fn read_record(r: &mut DotNetReader) -> Result<StepRecord, SimError> {
             bytes: r.read_bytes(size)?.to_vec(),
         });
     }
+    let observations = if observing {
+        let size = len(r.read_i32()?)?;
+        match (label.as_str(), size) {
+            ("clock", 0) => None,
+            ("clock", _) => return Err(invalid("clock cannot carry replay observations")),
+            (_, 0) => return Err(invalid(format!("{label}: missing replay observations"))),
+            (_, _) => Some(r.read_bytes(size)?.to_vec()),
+        }
+    } else {
+        None
+    };
     Ok(StepRecord {
         label,
         world_hash,
         sections,
+        observations,
     })
 }
 
@@ -215,7 +251,7 @@ impl ReplayReport {
 }
 
 /// Replays `step` with the default systems. `ported` lists the system ids (without the `system:`
-/// prefix) that run in Rust; every `dispatch:` and `clock` record also runs in Rust.
+/// prefix) that run in Rust; every `opening`, `dispatch:` and `clock` record also runs in Rust.
 pub fn replay_turn(
     step: &StepFile,
     db: &GameDatabase,
@@ -281,30 +317,26 @@ fn replay_record(
 ) -> Result<(StepResult, Option<Duration>), SimError> {
     let changed: Vec<&str> = record.world_sections().map(|s| s.key.as_str()).collect();
     let label = record.label.clone();
-    let mut took = None;
-    let runs_rust = match label.split_once(':') {
-        Some(("system", id)) if ported.contains(&id) => {
-            took = timed(|| sim.pipeline.run_system(id, &mut sim.ctx))?;
-            true
-        }
-        Some(("system", _)) => false,
-        Some(("dispatch", _)) => {
-            sim.ctx.dispatch_events()?;
-            true
-        }
-        _ if label == "clock" => {
-            crate::pipeline::finish_turn(&mut sim.ctx);
-            true
-        }
-        _ => return Err(invalid(format!("unknown record label '{label}'"))),
-    };
+    let observed = record
+        .observations
+        .as_deref()
+        .map(|encoded| observations::verify(encoded, &label))
+        .transpose()?;
+    let before = observed.map(|_| observations::Cursor::new(&sim.ctx.world));
+    let (runs_rust, took) = execute_record(sim, &label, ported)?;
     if !runs_rust {
         for s in record.world_sections() {
-            sim.ctx.world.load_section(s)?;
+            observations::load_section(&mut sim.ctx.world, s, observed.is_some())?;
+        }
+        if let Some(payload) = observed {
+            observations::apply(&mut sim.ctx.world, payload)?;
         }
         services.note(&label, &changed, false);
         return Ok((StepResult::Applied { label }, None));
     }
+    let observation_difference = before
+        .zip(observed)
+        .and_then(|(cursor, expected)| differ_at(&cursor.capture(&sim.ctx.world), expected));
     let mut first = None;
     // Resync: the recorded state wins from here on.
     let actual = sim.ctx.world.sections();
@@ -315,7 +347,7 @@ fn replay_record(
         };
         if let Some(offset) = differ_at(&s.bytes, &e.bytes) {
             first = first.or(Some((s.key.clone(), offset)));
-            sim.ctx.world.load_section(e)?;
+            observations::load_section(&mut sim.ctx.world, e, observed.is_some())?;
         }
     }
     // A recorded section Rust does not have.
@@ -329,11 +361,34 @@ fn replay_record(
     if let Some((service, index)) = services.first_difference(&sim.ctx) {
         first = first.or(Some((service.to_string(), index)));
     }
+    first =
+        first.or(observation_difference.map(|offset| ("replay.observations".to_owned(), offset)));
     let result = match first {
         Some((key, offset)) => StepResult::Different { label, key, offset },
         None => StepResult::Equal { label },
     };
     Ok((result, took))
+}
+
+fn execute_record(
+    sim: &mut Simulation,
+    label: &str,
+    ported: &[&str],
+) -> Result<(bool, Option<Duration>), SimError> {
+    match label.split_once(':') {
+        Some(("system", id)) if ported.contains(&id) => {
+            return timed(|| sim.pipeline.run_system(id, &mut sim.ctx)).map(|took| (true, took));
+        }
+        Some(("system", _)) => return Ok((false, None)),
+        Some(("dispatch", _)) => sim.ctx.dispatch_events()?,
+        _ if label == "opening" => {
+            sim.ctx.events.begin_turn();
+            crate::pipeline::begin_turn(&mut sim.ctx)?;
+        }
+        _ if label == "clock" => crate::pipeline::finish_turn(&mut sim.ctx)?,
+        _ => return Err(invalid(format!("unknown record label '{label}'"))),
+    }
+    Ok((true, None))
 }
 
 /// Offset of the first differing byte (the shorter length when one is a prefix of the other).

@@ -1,11 +1,11 @@
 //! `agents.contracts` (C# `ContractSystem`, DEC-087): supply contracts. Each week the seller buys
 //! the units from its market, the buyer pays the contract price and sells them into its own; each
 //! year in each nation the widest price gaps are signed. Off unless `contract.per_nation` is set.
-use super::bank_seizure::trader_offer;
 use super::contracts::ContractTable;
 use super::demand_forecast::at_anchor;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::GroupTable;
+use super::intermediation::{Debt, DebtKind, DeliveryTerm, SupplyTerms};
 use super::merchants::AgentTable;
 use super::order_system::QUARTER_WEEKS;
 use super::orders::DemandForecast;
@@ -13,17 +13,16 @@ use super::policy::PolicyState;
 use super::purses::PurseState;
 use crate::context::SimContext;
 use crate::economy::pricing::demand::DemandParams;
+use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
-use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{record_goods, transfer, Account, Accrual, GoodsRecord, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
-use crate::SimClock;
+use crate::stats::{Account, TransferKind};
+use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId};
 use fes_data::database::GameDatabase;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Hash key of a (from cell, to cell) pair, for the set of routes already under contract.
 fn route_key(from: i32, to: i32) -> i64 {
@@ -44,12 +43,15 @@ pub struct SupplyContractSigned {
     pub unit_price: i64,
 }
 
-/// A buyer could not pay and broke a contract (C# `SupplyContractBroken`).
+/// An accepted contract ended with unmet delivery or payment duties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SupplyContractBroken {
     pub seller: i32,
     pub buyer: i32,
+    pub responsible: i32,
+    pub undelivered: i64,
+    pub unpaid: i64,
 }
 
 /// C# `ContractParty`: a group's row, or a merchant's as its complement.
@@ -90,7 +92,32 @@ impl ContractTable {
         self.unit_price.push(new.unit_price);
         self.end_turn.push(new.end_turn);
         self.prepaid.push(new.prepaid);
+        self.undelivered.push(0);
+        let id = self.intermediation.allocate_contract_id();
+        self.intermediation.supply_ids.push(id);
+        self.intermediation
+            .supply
+            .insert(id, SupplyTerms::default());
     }
+}
+
+mod accept;
+mod carriage_plan;
+mod parties;
+mod payment;
+mod signing;
+mod speculation;
+mod supply_week;
+
+pub(crate) use accept::{accept_supply_arrivals, SupplyArrival, SupplyIntake};
+pub use carriage_plan::fitted_term;
+pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows};
+pub(crate) use payment::SupplyPayment;
+pub use signing::{buyer_carried_price, carrying_order};
+
+/// The group a party acts for: a group party itself; a merchant row acts for no group.
+fn party_group(_ctx: &SimContext, party: i32) -> Option<i32> {
+    (party >= 0).then_some(party)
 }
 
 fn cash(world: &WorldState, party: i32) -> i64 {
@@ -129,151 +156,114 @@ impl System for ContractSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let db = &ctx.services.database;
-        if db.config.contracts_per_nation <= 0 {
-            return Ok(());
-        }
         let turn = ctx.turn();
         let seed = ctx.seed();
-        deliver(&mut ctx.world, &mut ctx.events, db, turn);
-        if !ctx.clock().is_new_year() || turn == 0 {
+        close_legacy_supply(ctx, turn);
+        ctx.timed("contracts/run_week", supply_week::run_week);
+        let per_nation = ctx.services.database.config.contracts_per_nation;
+        if per_nation <= 0 || !ctx.clock().is_new_year() || turn == 0 {
             return Ok(());
         }
         self.refused.clear();
+        let demand = DemandParams::from_config(&ctx.services.database.config);
+        let carriers = carriage_plan::SigningRows::new(ctx, turn + 1);
+        let first =
+            |ctx: &mut SimContext| carriage_plan::CompanyCalendar::rebuild_in(ctx, carriers.pass());
+        let calendar = ctx.timed("contracts/first_calendar", first);
+        let index = |ctx: &mut SimContext| parties::PartyIndex::new(&ctx.world);
+        let parties = ctx.timed("contracts/party_index", index);
         let mut s = Signer {
+            carriers,
             sys: self,
-            db,
-            nodes: ctx.services.get::<NodeTable>(),
-            banks: ctx.services.get::<NodeBanks>(),
-            world: &mut ctx.world,
-            events: &mut ctx.events,
-            demand: DemandParams::from_config(&db.config),
+            ctx,
+            demand,
             seed,
             turn,
             contracted: HashSet::new(),
             scan: None,
+            plans: HashMap::new(),
+            ahead: speculation::Ahead::default(),
+            outside: carriage_plan::OutsideCosts::default(),
+            parties,
+            calendar,
         };
-        {
-            let table = s.world.get::<ContractTable>();
-            for r in 0..table.count() {
-                s.contracted
-                    .insert(route_key(table.from_cell[r], table.to_cell[r]));
-            }
-        }
-        for n in 0..s.banks.nation_count(s.nodes) {
+        let table = s.ctx.world.get::<ContractTable>();
+        s.contracted.extend((0..table.count()).filter_map(|r| {
+            let terms = &table.intermediation.supply[&table.intermediation.supply_ids[r]];
+            (table.quantity[r] > 0 && !supply_week::finalized(terms))
+                .then(|| route_key(table.from_cell[r], table.to_cell[r]))
+        }));
+        let nations = s.banks().nation_count(s.nodes());
+        let signing = s.ctx.world.probe().timer();
+        for n in 0..nations {
             let mut k = 0;
-            while k < db.config.contracts_per_nation && s.sign(n) {
+            while k < per_nation && s.sign(n) {
                 k += 1;
             }
         }
+        s.ahead.discard(s.ctx.world.probe());
+        s.ctx.world.probe().stop("contracts/signing_loop", signing);
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let mut refused: Vec<_> = self.refused.iter().copied().collect();
+        refused.sort_unstable();
+        vec![LiveValue::new(
+            "ContractSystem.refused",
+            Written::YearOpening,
+            refused,
+        )]
+    }
 }
 
-/// C# `Deliver`.
-fn deliver(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, turn: i32) {
-    let mut r = world.get::<ContractTable>().count();
-    while r > 0 {
-        r -= 1;
-        let c = world.get::<ContractTable>();
-        let (seller, buyer) = (c.seller[r], c.buyer[r]);
-        if turn >= c.end_turn[r] {
-            // What the seller did not deliver goes back, as far as it holds.
-            let promised = c.prepaid[r];
-            let payer = account(seller);
-            let payee = account(buyer);
-            let back = transfer(world, payer, payee, promised, TransferKind::Withdraw);
-            world.journal.accrue(Accrual {
-                week: turn,
-                payer,
-                payee,
-                amount: promised - back,
-                kind: TransferKind::Withdraw,
-            });
-            world.get_mut::<ContractTable>().remove_row_swap_back(r);
+fn mark_supply_closed(table: &mut ContractTable, row: usize, turn: i32) {
+    let id = table.intermediation.supply_ids[row];
+    let terms = table
+        .intermediation
+        .supply
+        .get_mut(&id)
+        .expect("supply row terms");
+    terms.pending_legacy_close = false;
+    terms.closed_turn.get_or_insert(turn);
+}
+
+fn close_legacy_supply(ctx: &mut SimContext, turn: i32) {
+    for row in (0..ctx.world.get::<ContractTable>().count()).rev() {
+        let table = ctx.world.get::<ContractTable>();
+        let id = table.intermediation.supply_ids[row];
+        if !table.intermediation.supply[&id].pending_legacy_close {
             continue;
         }
-        deliver_row(world, events, db, r);
-    }
-}
-
-fn deliver_row(world: &mut WorldState, events: &mut EventBus, db: &GameDatabase, r: usize) {
-    let config = &db.config;
-    let c = world.get::<ContractTable>();
-    let (from, to) = (c.from_cell[r] as usize, c.to_cell[r] as usize);
-    let (seller, buyer, unit, prepaid) = (c.seller[r], c.buyer[r], c.unit_price[r], c.prepaid[r]);
-    let (from_node, to_node, quantity) = (c.from_node[r], c.to_node[r], c.quantity[r]);
-    let markets = world.get::<MarketStore>();
-    let buy = i64::from(markets.price[from]);
-    let sell = i64::from(trader_offer(config.trader_spread, markets.price[to]));
-    let mut units = i64::from(quantity).min(i64::from(markets.stock[from]));
-    if buy > 0 {
-        units = units.min(cash(world, seller).max(0) / buy);
-    }
-    if units <= 0 {
-        return;
-    }
-    let from_deposit = prepaid.min(config.contract_deposit_share.mul_int(units * unit));
-    if cash(world, buyer) + units * sell < units * unit - from_deposit {
-        events.publish(SupplyContractBroken { seller, buyer });
-        world.get_mut::<ContractTable>().remove_row_swap_back(r);
-        return;
-    }
-    // What the buyer's traders cannot pay for stays with the seller's market.
-    let purses = world.get::<PurseState>();
-    let float_there = purses.float[purses.node_float[to_node as usize] as usize].max(0);
-    if sell > 0 {
-        units = units.min(float_there / sell);
-    }
-    if units <= 0 {
-        return;
-    }
-    let from_deposit = prepaid.min(config.contract_deposit_share.mul_int(units * unit));
-    world.get_mut::<ContractTable>().prepaid[r] -= from_deposit;
-    let markets = world.get_mut::<MarketStore>();
-    markets.stock[from] -= units as i32;
-    // The units leave the seller's market with no demand step: its consigned units go first.
-    markets.sell_out(from, units, config.trader_spread);
-    markets.supply[to] =
-        MarketStore::clamp_to_non_negative_int(i64::from(markets.supply[to]) + units);
-    let good = markets.cell_good[from];
-    let purses = world.get::<PurseState>();
-    let source = Account::Float(purses.node_float[from_node as usize]);
-    let destination = Account::Float(purses.node_float[to_node as usize]);
-    let seller = account(seller);
-    let buyer = account(buyer);
-    transfer(world, seller, source, units * buy, TransferKind::Purchase);
-    transfer(
-        world,
-        destination,
-        buyer,
-        units * sell,
-        TransferKind::Purchase,
-    );
-    transfer(
-        world,
-        buyer,
-        seller,
-        units * unit - from_deposit,
-        TransferKind::Purchase,
-    );
-    let turn = world.get::<SimClock>().turn;
-    for (seller, buyer, value) in [
-        (source, seller, units * buy),
-        (seller, buyer, units * unit),
-        (buyer, destination, units * sell),
-    ] {
-        record_goods(
-            world,
-            GoodsRecord {
-                seller,
-                buyer,
-                good,
-                qty: units,
-                value,
-                turn,
-            },
+        let debtor = account(table.seller[row]);
+        let creditor = account(table.buyer[row]);
+        let promised = table.prepaid[row];
+        // A legacy advance was posted to the seller's account before R-52.
+        let currency = node_currency(ctx.services.get::<NodeTable>(), debtor.node(&ctx.world));
+        let refund = SupplyPayment::new(ctx, debtor, creditor, currency).pay(
+            ctx,
+            promised,
+            TransferKind::Withdraw,
         );
+        let table = ctx.world.get_mut::<ContractTable>();
+        mark_supply_closed(table, row, turn);
+        table.remove_row_swap_back(row);
+        if refund < promised {
+            table.intermediation.debts.push(Debt {
+                debtor,
+                creditor,
+                currency,
+                kind: DebtKind::AdvanceRefund,
+                accrual_turn: turn,
+                row: match debtor {
+                    Account::Merchant(row) => Some(row),
+                    _ => None,
+                },
+                outstanding: promised - refund,
+            });
+        }
     }
 }
 
@@ -282,19 +272,17 @@ fn refuse_key(from_cell: i32, to_cell: i32) -> i64 {
 }
 
 /// The terms both sides agree on (C# `AgreeTerms` outputs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Terms {
     quantity: i32,
     unit: i64,
     term: i32,
+    deposit: i64,
 }
 
 struct Signer<'a> {
     sys: &'a mut ContractSystem,
-    db: &'a GameDatabase,
-    nodes: &'a NodeTable,
-    banks: &'a NodeBanks,
-    world: &'a mut WorldState,
-    events: &'a mut EventBus,
+    ctx: &'a mut SimContext,
     demand: DemandParams,
     seed: u64,
     turn: i32,
@@ -302,6 +290,16 @@ struct Signer<'a> {
     contracted: HashSet<i64>,
     /// The nation's gap candidates, built by its first scan and reused by the rest of its signs.
     scan: Option<GapScan>,
+    /// Each priced pair's carriage plan (R-44), or `None` when no side can carry it this year.
+    plans: HashMap<i64, Option<signing::PairPlan>>,
+    /// Which of `plans` were computed ahead of the scan, and how far ahead the next wave looks.
+    ahead: speculation::Ahead,
+    /// Outside rows' quotes priced so far this signing run (none of them changes in the run).
+    outside: carriage_plan::OutsideCosts,
+    /// The facilities and rows each node's party lookups read (fixed for the run).
+    parties: parties::PartyIndex,
+    calendar: carriage_plan::CompanyCalendar,
+    carriers: carriage_plan::SigningRows,
 }
 
 /// One sell-side cell with stock, in scan order.
@@ -312,6 +310,17 @@ struct GapGroup {
     price: i64,
     /// `anchor - price` of the sell cell: the scan skips the group when it cannot beat the best.
     reach: i64,
+}
+
+impl GapGroup {
+    fn route_to(&self, target: &GapTarget) -> ContractRoute {
+        ContractRoute {
+            from_cell: self.from_cell as i32,
+            to_cell: target.cell as i32,
+            from_node: self.from_node,
+            to_node: target.node,
+        }
+    }
 }
 
 /// A buy-side cell of a good that is short of stock, in the order of the nation's nodes.
@@ -329,25 +338,41 @@ struct GapScan {
     groups: Vec<GapGroup>,
     /// By good: its buy-side cells, built when a scan first reaches a group selling the good.
     targets: Vec<Option<Vec<GapTarget>>>,
+    /// The best net gap of the nation's last scan, `i64::MAX` before one: where the next scan
+    /// is expected to end.
+    hint: i64,
 }
 
 impl Signer<'_> {
+    fn db(&self) -> &GameDatabase {
+        &self.ctx.services.database
+    }
+
+    fn nodes(&self) -> &NodeTable {
+        self.ctx.services.get::<NodeTable>()
+    }
+
+    fn banks(&self) -> &NodeBanks {
+        self.ctx.services.get::<NodeBanks>()
+    }
+
     fn markets(&self) -> &MarketStore {
-        self.world.get::<MarketStore>()
+        self.ctx.world.get::<MarketStore>()
     }
 
     fn index_of(&self, node: i32) -> i64 {
-        self.world.get::<CurrencyState>().price_index[self.nodes.continent[node as usize] as usize]
+        self.ctx.world.get::<CurrencyState>().price_index
+            [self.nodes().continent[node as usize] as usize]
             .raw()
     }
 
     /// What a market takes a week: its households at the settled price, or what left it lately.
     fn weekly_demand(&self, node: i32, cell: usize) -> i64 {
-        let config = &self.db.config;
+        let config = &self.db().config;
         let n = node as usize;
-        let level = usize::from(self.nodes.level[n]);
-        let population = self.world.get::<HouseholdState>();
-        let good = &self.db.goods[self.markets().cell_good[cell] as usize];
+        let level = usize::from(self.nodes().level[n]);
+        let population = self.ctx.world.get::<HouseholdState>();
+        let good = &self.db().goods[self.markets().cell_good[cell] as usize];
         let households = at_anchor(
             &self.demand,
             config,
@@ -357,7 +382,8 @@ impl Signer<'_> {
             population.necessity_weight(n, level, config).raw(),
             population.luxury_weight(n, level, config).raw(),
         );
-        households.max(self.world.get::<DemandForecast>().forecast[cell] / i64::from(QUARTER_WEEKS))
+        households
+            .max(self.ctx.world.get::<DemandForecast>().forecast[cell] / i64::from(QUARTER_WEEKS))
     }
 
     fn anchor_of(&self, node: i32, cell: usize) -> i64 {
@@ -370,48 +396,38 @@ impl Signer<'_> {
         i64::from(self.markets().price[cell]).min(self.anchor_of(node, cell))
     }
 
-    /// C# `Sign`: the widest gap in the nation not yet under contract.
+    /// C# `Sign`: the widest net gap in the nation not yet under contract (R-44).
     fn sign(&mut self, nation: i32) -> bool {
-        let Some(route) = self.widest_gap(nation) else {
+        let mark = self.ctx.world.probe().timer();
+        let route = self.widest_gap(nation);
+        self.ctx.world.probe().stop("contracts/gap_scan", mark);
+        let Some(route) = route else {
             return false;
         };
-
-        let traded = self.markets().cell_good[route.from_cell as usize];
-        let seller = self.seller_at(route.from_node, traded);
-        let buyer = self.buyer_at(route.to_node, self.turn / WEEKS_PER_YEAR + route.from_cell);
-        let parties = seller != i32::MIN
-            && buyer != i32::MIN
-            && seller != buyer
-            && self.may_carry(seller, traded, route.to_node)
-            && self.may_carry(buyer, traded, route.to_node);
-
-        let terms = if parties {
-            self.agree_terms(route, buyer)
-        } else {
-            None
-        };
-        let Some(t) = terms else {
+        // Re-plan at signing: an earlier signing this year may have spent the buyer's cash.
+        let probe = self.ctx.world.probe();
+        let mut fresh = carriage_plan::FreshCosts::default();
+        let replan = probe.time("contracts/replan", || self.plan_pair(route, &mut fresh));
+        self.outside.absorb(probe, fresh);
+        let Some(plan) = replan else {
             self.sys
                 .refused
                 .insert(refuse_key(route.from_cell, route.to_cell));
             return true;
         };
-        let deposit = self
-            .db
-            .config
-            .contract_deposit_share
-            .mul_int(i64::from(t.quantity) * t.unit * i64::from(t.term));
-        let deposit = transfer(
-            self.world,
-            account(buyer),
-            account(seller),
-            deposit,
+        let mark = self.ctx.world.probe().timer();
+        let (seller, buyer, t) = (plan.seller, plan.buyer, plan.terms);
+        let currency = node_currency(self.nodes(), route.to_node);
+        let deposit = SupplyPayment::new(self.ctx, account(buyer), account(seller), currency).pay(
+            self.ctx,
+            t.deposit,
             TransferKind::Deposit,
         );
         self.contracted
             .insert(route_key(route.from_cell, route.to_cell));
-        // Delivery runs before signing, so the first week is next turn.
-        self.world.get_mut::<ContractTable>().add(NewContract {
+        // Dispatch runs before signing, so the first week is next turn.
+        let table = self.ctx.world.get_mut::<ContractTable>();
+        table.add(NewContract {
             seller,
             buyer,
             route,
@@ -420,12 +436,38 @@ impl Signer<'_> {
             end_turn: self.turn + t.term + 1,
             prepaid: deposit,
         });
-        self.events.publish(SupplyContractSigned {
+        let id = *table.intermediation.supply_ids.last().expect("added row");
+        let terms = table
+            .intermediation
+            .supply
+            .get_mut(&id)
+            .expect("added terms");
+        terms.term = Some(plan.delivery);
+        terms.shipper = Some(account(match plan.delivery {
+            DeliveryTerm::SupplierCarries => seller,
+            DeliveryTerm::BuyerCarries => buyer,
+        }));
+        terms.linked_shipment = plan.booked;
+        self.ctx.world.probe().stop("contracts/sign", mark);
+        let mark = self.ctx.world.probe().timer();
+        // A new booking and deposit affect the next pair's feasible costs and ranking.
+        self.carriers.refresh(self.ctx);
+        let pass = self.carriers.pass();
+        let rebuild = || carriage_plan::CompanyCalendar::rebuild_in(self.ctx, pass);
+        let probe = self.ctx.world.probe();
+        self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
+        self.plans.clear();
+        self.ahead.discard(self.ctx.world.probe());
+        self.ctx.events.publish(SupplyContractSigned {
             seller,
             buyer,
             quantity: t.quantity,
             unit_price: t.unit,
         });
+        self.ctx
+            .world
+            .probe()
+            .stop("contracts/signing_bookkeeping", mark);
         true
     }
 
@@ -434,8 +476,8 @@ impl Signer<'_> {
         if party >= 0 {
             return true;
         }
-        let policy = self.world.get::<PolicyState>();
-        let nation = self.banks.nation_of(self.nodes, node);
+        let policy = self.ctx.world.get::<PolicyState>();
+        let nation = self.banks().nation_of(self.nodes(), node);
         let row = if nation < 0 {
             policy.nation_count
         } else {
@@ -447,7 +489,7 @@ impl Signer<'_> {
         }
         let stream = det_hash::of("agents.licenses.merchants");
         DetRandom::for_key(self.seed, 0, stream, !party, 0)
-            .chance_permille(self.db.config.licensed_merchant_permille)
+            .chance_permille(self.db().config.licensed_merchant_permille)
     }
 
     /// The widest gap in the nation: the first candidate, in the order of the nation's nodes and
@@ -459,42 +501,66 @@ impl Signer<'_> {
             Some(scan) if scan.nation == nation => scan,
             _ => self.build_gap_scan(nation),
         };
+        self.ahead.open_scan();
         let mut best_gap = 0i64;
         let mut route = ContractRoute::default();
         for gi in 0..scan.groups.len() {
-            let g = &scan.groups[gi];
-            if g.reach <= best_gap {
-                continue;
+            if scan.groups[gi].reach > best_gap {
+                self.best_in_group(&mut scan, gi, &mut best_gap, &mut route);
             }
-            if scan.targets[g.good].is_none() {
-                scan.targets[g.good] = Some(self.gap_targets(nation, g.good as i32));
-            }
-            let g = &scan.groups[gi];
-            let targets = scan.targets[g.good].as_mut().expect("built above");
-            self.best_in_group(g, targets, &mut best_gap, &mut route);
+        }
+        if best_gap > 0 {
+            scan.hint = best_gap;
         }
         self.scan = Some(scan);
         (best_gap > 0).then_some(route)
     }
 
-    /// Applies one sell-side cell's targets, in order, to the best gap and route so far.
-    fn best_in_group(
+    /// One sell-side cell and its targets, built when a scan first reaches the cell's good.
+    fn group_targets<'s>(
         &self,
-        g: &GapGroup,
-        targets: &mut [GapTarget],
+        scan: &'s mut GapScan,
+        gi: usize,
+    ) -> (&'s GapGroup, &'s mut [GapTarget]) {
+        let g = &scan.groups[gi];
+        let targets = &mut scan.targets[g.good];
+        (
+            g,
+            targets.get_or_insert_with(|| self.gap_targets(scan.nation, g.good as i32)),
+        )
+    }
+
+    /// Applies one sell-side cell's targets, in order, to the best net gap and route so far. A
+    /// pair is planned only when its raw gap beats the best net gap (R-44); a pair no side can
+    /// carry is refused for the year.
+    fn best_in_group(
+        &mut self,
+        scan: &mut GapScan,
+        gi: usize,
         best_gap: &mut i64,
         route: &mut ContractRoute,
     ) {
-        for e in targets {
+        for ti in 0.. {
+            let (g, targets) = self.group_targets(scan, gi);
+            let Some(e) = targets.get_mut(ti) else {
+                break;
+            };
             let gap = e.price - g.price;
-            if self.beats(g, e, gap, *best_gap) {
-                *best_gap = gap;
-                *route = ContractRoute {
-                    from_cell: g.from_cell as i32,
-                    to_cell: e.cell as i32,
-                    from_node: g.from_node,
-                    to_node: e.node,
-                };
+            if !self.beats(g, e, gap, *best_gap) {
+                continue;
+            }
+            let pair = g.route_to(e);
+            self.plan_ahead(scan, (gi, ti), *best_gap);
+            let Some(plan) = self.plan(pair) else {
+                self.sys
+                    .refused
+                    .insert(refuse_key(pair.from_cell, pair.to_cell));
+                continue;
+            };
+            let net = gap - plan.unit_cost;
+            if net > *best_gap {
+                *best_gap = net;
+                *route = pair;
             }
         }
     }
@@ -519,15 +585,15 @@ impl Signer<'_> {
     }
 
     fn build_gap_scan(&self, nation: i32) -> GapScan {
-        let purses = self.world.get::<PurseState>();
+        let purses = self.ctx.world.get::<PurseState>();
         let nodes = &purses.nation_nodes[nation as usize];
         let markets = self.markets();
-        let min = self.db.config.contract_min_stock;
+        let min = self.db().config.contract_min_stock;
         let mut groups = Vec::new();
         for &a in nodes {
             let start = markets.market_cell_start[a as usize] as usize;
             let end = start + markets.market_cell_count[a as usize] as usize;
-            for c in (start..end).filter(|&c| markets.stock[c] >= min) {
+            for c in (start..end).filter(|&c| markets.owned_units(c) >= min) {
                 groups.push(GapGroup {
                     from_node: a,
                     from_cell: c,
@@ -543,20 +609,21 @@ impl Signer<'_> {
             nation,
             groups,
             targets,
+            hint: i64::MAX,
         }
     }
 
     /// The nation's cells of `good` that are short of stock, in node order, with settled prices.
     fn gap_targets(&self, nation: i32, good: i32) -> Vec<GapTarget> {
-        let purses = self.world.get::<PurseState>();
+        let purses = self.ctx.world.get::<PurseState>();
         let markets = self.markets();
-        let min = self.db.config.contract_min_stock;
+        let min = self.db().config.contract_min_stock;
         let mut out = Vec::new();
         for &b in &purses.nation_nodes[nation as usize] {
             let Some(d) = markets.try_find_cell(b as usize, good) else {
                 continue;
             };
-            if markets.stock[d] >= min {
+            if markets.owned_units(d) >= min {
                 continue;
             }
             out.push(GapTarget {
@@ -570,10 +637,11 @@ impl Signer<'_> {
     }
 
     /// C# `AgreeTerms`: none when no terms suit both sides.
-    fn agree_terms(&self, route: ContractRoute, buyer: i32) -> Option<Terms> {
-        let config = &self.db.config;
+    fn agree_terms(&self, route: ContractRoute, buyer: i32, seller: i32) -> Option<Terms> {
+        let config = &self.db().config;
         let markets = self.markets();
-        let stock = markets.stock[route.from_cell as usize];
+        let from = route.from_cell as usize;
+        let stock = markets.owned_units(from);
         let to_cell = route.to_cell as usize;
         let quantity = (i64::from(stock / config.contract_stock_weeks)).min(
             config
@@ -590,31 +658,57 @@ impl Signer<'_> {
         let unit = (i64::from(markets.price[route.from_cell as usize]) + 1)
             .max(sell - discount.mul_int(sell));
         let weekly = i64::from(quantity) * unit;
-        let held = cash(self.world, buyer);
-        let afford = held.max(0) / config.contract_deposit_share.mul_int(weekly).max(1);
-        let term = i64::from(stock / quantity)
-            .min(afford)
-            .min(i64::from(config.contract_max_weeks)) as i32;
+        let held = cash(&self.ctx.world, buyer);
+        let max_term = i64::from((stock / quantity).min(config.contract_max_weeks));
+        // Signing debits the deposit rounded once for the entire term.
+        let deposit = |weeks| config.contract_deposit_share.mul_int(weekly * weeks);
+        let currency = node_currency(self.nodes(), route.to_node);
+        let payment = SupplyPayment::new(self.ctx, account(buyer), account(seller), currency);
+        let term = funded_units(max_term, |weeks| {
+            payment.fits(self.ctx, deposit(weeks), held)
+        }) as i32;
         let ok = unit < sell
             && term >= config.contract_min_weeks
-            && held >= weekly * i64::from(config.contract_credit_weeks);
+            && payment.has_principals(deposit(i64::from(term)))
+            && payment.affordable_amount(weekly * i64::from(config.contract_credit_weeks), held);
 
         ok.then_some(Terms {
             quantity,
             unit,
             term,
+            deposit: deposit(i64::from(term)),
         })
     }
 
     /// The group making the good there, else the richest merchant based there.
     fn seller_at(&self, node: i32, good: i32) -> i32 {
-        let f = self.world.get::<FacilityTable>();
-        for i in 0..f.count() {
-            if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
+        let seller = self.seller_in(node, good, self.parties.facilities(node).iter().copied());
+        #[cfg(feature = "testing")]
+        {
+            let every = 0..self.ctx.world.get::<FacilityTable>().count();
+            assert_eq!(
+                seller,
+                self.seller_in(node, good, every),
+                "seller at {node}"
+            );
+        }
+        seller
+    }
+
+    /// `seller_at` over the facilities `rows`, in row order: every facility of the node among them.
+    fn seller_in(&self, node: i32, good: i32, rows: impl Iterator<Item = usize>) -> i32 {
+        let f = self.ctx.world.get::<FacilityTable>();
+        let groups = self.ctx.world.get::<GroupTable>();
+        for i in rows {
+            if f.node[i] != node
+                || f.owner[i] != OWNER_NPC
+                || f.group[i] < 0
+                || groups.blocks_new_business(f.group[i])
+            {
                 continue;
             }
-            let def = &self.db.facilities[f.def_index[i] as usize];
-            if self.db.recipes[def.recipe]
+            let def = &self.db().facilities[f.def_index[i] as usize];
+            if self.db().recipes[def.recipe]
                 .outputs
                 .iter()
                 .any(|l| l.good.0 == good)
@@ -622,23 +716,22 @@ impl Signer<'_> {
                 return f.group[i];
             }
         }
-        self.richest_merchant(node)
+        self.ranked_party(node, i32::MIN)
     }
 
-    /// By turns a merchant based there or the group with the most cash that owns something there.
-    fn buyer_at(&self, node: i32, pick: i32) -> i32 {
-        let merchant = self.richest_merchant(node);
-        let f = self.world.get::<FacilityTable>();
-        let groups = self.world.get::<GroupTable>();
-        let mut best = -1i32;
-        for i in 0..f.count() {
-            if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
-                continue;
-            }
-            let g = f.group[i];
-            if best < 0 || groups.cash[g as usize] > groups.cash[best as usize] {
-                best = g;
-            }
+    /// By turns a party based there or the group with the most cash that owns something there;
+    /// never the seller (a same-group draw advances to the next candidate, V27).
+    fn buyer_at(&self, node: i32, pick: i32, seller: i32) -> i32 {
+        let merchant = self.ranked_party(node, seller);
+        let best = self.richest_group(node, seller, self.parties.facilities(node).iter().copied());
+        #[cfg(feature = "testing")]
+        {
+            let every = 0..self.ctx.world.get::<FacilityTable>().count();
+            assert_eq!(
+                best,
+                self.richest_group(node, seller, every),
+                "buyer at {node}"
+            );
         }
         if best < 0 {
             return merchant;
@@ -650,22 +743,25 @@ impl Signer<'_> {
         }
     }
 
-    fn richest_merchant(&self, node: i32) -> i32 {
-        let agents = self.world.get::<AgentTable>();
+    /// The group with the most cash owning one of the facilities `rows` at the node, other than
+    /// `seller`, or -1: every facility of the node must be among `rows`, in row order.
+    fn richest_group(&self, node: i32, seller: i32, rows: impl Iterator<Item = usize>) -> i32 {
+        let f = self.ctx.world.get::<FacilityTable>();
+        let groups = self.ctx.world.get::<GroupTable>();
         let mut best = -1i32;
-        for a in 0..agents.count() {
-            if agents.home[a] == node
-                && agents.owner[a] == OWNER_NPC
-                && (best < 0 || agents.cash[a] > agents.cash[best as usize])
-            {
-                best = a as i32;
+        for i in rows {
+            if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
+                continue;
+            }
+            let g = f.group[i];
+            if g == seller || groups.blocks_new_business(g) {
+                continue;
+            }
+            if best < 0 || groups.cash[g as usize] > groups.cash[best as usize] {
+                best = g;
             }
         }
-        if best < 0 {
-            i32::MIN
-        } else {
-            of_merchant(best)
-        }
+        best
     }
 }
 

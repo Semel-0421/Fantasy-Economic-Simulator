@@ -8,10 +8,11 @@ use fes_sim::agents::licenses::LicenseTable;
 use fes_sim::agents::policy::PolicyState;
 use fes_sim::agents::policy_system::scale;
 use fes_sim::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_TOLLS};
-use fes_sim::agents::{BankState, PlayerState};
+use fes_sim::agents::PlayerState;
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::commands::licenses::{license_price, BuyLicense, Lobby};
 use fes_sim::commands::trade::player_may_sell;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation, SimulationBuilder, TurnReport};
 
@@ -115,13 +116,20 @@ fn lobbying_is_done_in_the_companys_name_inside_the_nation() {
     );
     assert_eq!(4, count(&report, "CommandRejected"));
 
-    let reserve = sim.world().get::<BankState>().reserve[index];
+    let treasury = Account::BankReserve(index as i32);
+    let nodes = sim.context().services.get::<NodeTable>();
+    let payer = Account::Player(nodes.continent[node(&sim, CITY) as usize]);
+    let journal_start = sim.world().journal.records().len();
     let report = turn(&mut sim, vec![lobby(nation, POLICY_TOLLS, 1, 400, -1)]);
     assert_eq!(0, count(&report, "CommandRejected"));
     assert_eq!(1, count(&report, "Lobbied"));
     assert_eq!(10_000 - 400, local_coins(&sim));
-    // The week's NPC loans aside.
-    assert!(sim.world().get::<BankState>().reserve[index] >= reserve + 400 - 1_000);
+    let fees: Vec<_> = sim.world().journal.records()[journal_start..]
+        .iter()
+        .filter(|record| record.payer == payer && record.kind == TransferKind::Fee)
+        .map(|record| (record.payee, record.amount))
+        .collect();
+    assert_eq!(fees, [(treasury, 400)]);
     assert_eq!(1, sim.world().get::<PolicyState>().lobbying.len());
 }
 

@@ -1,24 +1,26 @@
 use super::aggregate::{NodeFlows, QuarterStats};
-use super::TransferKind;
+use super::{Account, TransferKind};
 use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::bill_holder_facility;
 use crate::agents::{
-    AgentTable, BillTable, BondTable, ContractTable, FacilityTable, GroupTable, InputStore,
+    AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
     NpcLoanTable, PlayerState, PurseState, ShareTable,
 };
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
 use crate::world::NodeTable;
 use crate::{SimContext, WorldState};
+use fes_core::Fx;
 
 /// Amounts use the group's seat currency at period-close exchange rates.
-/// A missing amount means the underlying books do not record a valuation basis.
+/// A missing amount means incomplete valuation evidence or an unrepresentable amount.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Balance {
     pub cash: i64,
+    /// Consolidated inventory at carrying cost. Older stored filings valued facility inputs only.
     pub inputs: Option<i64>,
     pub receivables: i64,
     pub ventures: Option<i64>,
@@ -34,19 +36,18 @@ pub struct Balance {
 
 impl Balance {
     pub(super) fn net_assets(&self) -> Option<i64> {
-        Some(
-            self.cash
-                + self.inputs?
-                + self.receivables
-                + self.ventures?
-                + self.facilities?
-                + self.bond_holdings
-                + self.contract_advances
-                - self.bonds
-                - self.loans
-                - self.claims_due
-                - self.advances_received,
-        )
+        let assets = i128::from(self.cash)
+            + i128::from(self.inputs?)
+            + i128::from(self.receivables)
+            + i128::from(self.ventures?)
+            + i128::from(self.facilities?)
+            + i128::from(self.bond_holdings)
+            + i128::from(self.contract_advances);
+        let liabilities = i128::from(self.bonds)
+            + i128::from(self.loans)
+            + i128::from(self.claims_due)
+            + i128::from(self.advances_received);
+        (assets - liabilities).try_into().ok()
     }
 }
 
@@ -167,17 +168,22 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     let groups = w.get::<GroupTable>();
     let facilities = w.get::<FacilityTable>();
     let merchants = w.get::<AgentTable>();
-    let stores = w.get::<InputStore>();
+    let requests = w.try_get::<crate::agents::RequestBoard>();
     let nodes = ctx.services.get::<NodeTable>();
     let fx = w.get::<CurrencyState>();
     let purses = w.get::<PurseState>();
     let continent = |n: i32| nodes.continent[n as usize] as usize;
     let convert = |amount, from, g: usize| fx.convert(amount, from, continent(groups.node[g]));
+    let relocation_cash = |group| {
+        w.try_get::<ContractTable>()
+            .map_or(0, |table| table.relocations.locked_cash_for_group(group))
+    };
     let mut out: Vec<_> = groups
         .cash
         .iter()
-        .map(|&cash| Balance {
-            cash,
+        .enumerate()
+        .map(|(group, &cash)| Balance {
+            cash: cash + w.reserved_group_cash(group) + relocation_cash(group as i32),
             inputs: Some(0),
             facilities: Some(0),
             ventures: Some(0),
@@ -187,7 +193,9 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     for f in 0..facilities.count() {
         let g = facilities.group[f] as usize;
         if let Some(b) = out.get_mut(g) {
-            b.cash += convert(facilities.cash[f], continent(facilities.node[f]), g);
+            let facility_funds =
+                facilities.cash[f] + requests.map_or(0, |board| board.escrow_of(f as i32));
+            b.cash += convert(facility_funds, continent(facilities.node[f]), g);
             if facilities.level[f] > 0 {
                 let value = w.facility_basis.value(
                     f,
@@ -199,9 +207,53 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
                     .zip(value)
                     .map(|(total, local)| total + convert(local, continent(facilities.node[f]), g));
             }
-            if stores.slots(f).iter().any(|s| s.qty > 0) {
-                b.inputs = None;
+        }
+    }
+    for ((group, currency), inventory) in super::inventory::group_inventory(w, nodes) {
+        let group = group as usize;
+        if let Some(balance) = out.get_mut(group) {
+            balance.inputs = balance.inputs.and_then(|total| {
+                if inventory.unknown_units > 0 {
+                    return None;
+                }
+                let from = currency as usize;
+                let to = continent(groups.node[group]);
+                let cost = inventory.group_cost;
+                // Match CurrencyState's rounding and retain a wide total until the filing.
+                let converted = if from == to {
+                    cost
+                } else {
+                    let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
+                    cost.checked_mul(i128::from(rate))?
+                        .checked_add(i128::from(Fx::ONE_RAW / 2))?
+                        >> Fx::FRACTION_BITS
+                };
+                (i128::from(total) + converted).try_into().ok()
+            });
+        }
+    }
+    for (buyer, amount) in crate::agents::order_system::reserved_balances(w) {
+        if let Account::Merchant(a) = buyer {
+            let a = a as usize;
+            let group = merchants.group[a] as usize;
+            if let Some(balance) = out.get_mut(group) {
+                balance.cash += convert(amount, continent(merchants.home[a]), group);
             }
+        }
+    }
+    for (market, debtor, creditor, amount) in
+        w.get::<crate::economy::MarketStore>().storage_claims()
+    {
+        let debtor = super::inventory::owner_group(w, debtor);
+        let creditor = super::inventory::owner_group(w, creditor);
+        if debtor == creditor {
+            continue;
+        }
+        if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
+            out[group].claims_due += convert(amount, continent(market), group);
+        }
+        if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
+            out[group].receivables += convert(amount, continent(market), group);
         }
     }
     for a in 0..merchants.count() {
@@ -210,11 +262,14 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
             b.cash += convert(merchants.cash[a], continent(merchants.home[a]), g);
         }
     }
-    add_credit_balances(w, &mut out, convert);
+    add_credit_balances(w, nodes, &mut out, convert);
     add_contract_balances(w, nodes, &mut out, convert);
     let bonds = w.get::<BondTable>();
     for r in 0..bonds.count() {
         let issuer = bonds.issuer[r];
+        if issuer >= 0 && bonds.holder[r] == !issuer {
+            continue;
+        }
         if issuer >= 0 {
             out[issuer as usize].bonds += bonds.face[r] + bonds.interest[r];
         }
@@ -250,6 +305,9 @@ fn add_contract_balances(
         let from = nodes.continent[contracts.from_node[r] as usize] as usize;
         let seller = party(contracts.seller[r]) as usize;
         let buyer = party(contracts.buyer[r]) as usize;
+        if seller == buyer {
+            continue;
+        }
         if let Some(b) = out.get_mut(seller) {
             b.advances_received += convert(contracts.prepaid[r], from, seller);
         }
@@ -261,6 +319,7 @@ fn add_contract_balances(
 
 fn add_credit_balances(
     w: &WorldState,
+    nodes: &NodeTable,
     out: &mut [Balance],
     convert: impl Fn(i64, usize, usize) -> i64,
 ) {
@@ -283,6 +342,24 @@ fn add_credit_balances(
                 purses.continent_of(bills.purse[r] as usize) as usize,
                 g as usize,
             );
+        }
+    }
+    for bill in &w.get::<BillRoom>().secured {
+        let debtor = match bill.borrower {
+            Account::Facility(f) => facilities.group[f as usize],
+            Account::Merchant(a) => merchants.group[a as usize],
+            _ => continue,
+        };
+        if bill.lender == Account::Group(debtor) {
+            continue;
+        }
+        let currency = nodes.continent[bill.borrower.node(w) as usize] as usize;
+        if let Some(company) = out.get_mut(debtor as usize) {
+            company.loans += convert(bill.balance, currency, debtor as usize);
+        }
+        if let Account::Group(creditor) = bill.lender {
+            out[creditor as usize].receivables +=
+                convert(bill.balance, currency, creditor as usize);
         }
     }
     let loans = w.get::<NpcLoanTable>();
@@ -312,6 +389,11 @@ fn sales(income: &NodeFlows) -> i64 {
         + income
             .accrued_income
             .get(&TransferKind::Purchase)
+            .copied()
+            .unwrap_or_default()
+        + income
+            .accrued_income
+            .get(&TransferKind::CarriageFreight)
             .copied()
             .unwrap_or_default()
 }
@@ -354,6 +436,23 @@ fn add_postings(
     }
 }
 
+fn add_native_cash(flow: &mut [i128; 4], postings: &NodeFlows) {
+    use TransferKind::*;
+    let [operating, investing, financing, unclassified] = flow;
+    for (sign, entries) in [(1, &postings.cash_received), (-1, &postings.cash_paid)] {
+        for (&kind, &amount) in entries {
+            let target = match kind {
+                ShareIssue | BondIssue | Loan | Construction if sign < 0 => &mut *investing,
+                BondRedeem if sign > 0 => &mut *investing,
+                ShareIssue | BondIssue | BondRedeem | Loan | Repay | Seeding => &mut *financing,
+                Transfer | Deposit | Withdraw | WriteOff | Mint | Seizure => &mut *unclassified,
+                _ => &mut *operating,
+            };
+            *target += sign * i128::from(amount);
+        }
+    }
+}
+
 pub(super) fn statement_from_balance(
     ctx: &SimContext,
     group: usize,
@@ -367,12 +466,14 @@ pub(super) fn statement_from_balance(
     let currency = ctx.world.get::<CurrencyState>();
     let to = nodes.continent[groups.node[group] as usize] as usize;
     let mut income = NodeFlows::default();
+    let mut cash_by_currency = std::collections::BTreeMap::<usize, [i128; 4]>::new();
     let mut domestic = true;
     if let Some(flows) = period.by_group.get(group) {
         for (&node, postings) in &flows.by_node {
             let from = nodes.continent[node as usize] as usize;
             domestic &= from == to;
             add_postings(&mut income, postings, currency, from, to);
+            add_native_cash(cash_by_currency.entry(from).or_default(), postings);
         }
     }
     // Claim accruals record the unpaid remainder after immediate cash settlement.
@@ -384,26 +485,31 @@ pub(super) fn statement_from_balance(
             .unwrap_or(0);
     balance.equity = balance.net_assets();
     let revenue = sales(&income);
-    let mut cash_flow = CashFlow::default();
-    use TransferKind::*;
-    for (sign, entries) in [(1, &income.cash_received), (-1, &income.cash_paid)] {
-        for (&kind, &amount) in entries {
-            let target = match kind {
-                ShareIssue | BondIssue | Loan if sign < 0 => &mut cash_flow.investing,
-                Construction if sign < 0 => &mut cash_flow.investing,
-                BondRedeem if sign > 0 => &mut cash_flow.investing,
-                ShareIssue | BondIssue | BondRedeem | Loan | Repay | Seeding => {
-                    &mut cash_flow.financing
-                }
-                Transfer | Deposit | Withdraw | WriteOff | Mint | Seizure => {
-                    &mut cash_flow.unclassified
-                }
-
-                _ => &mut cash_flow.operating,
-            };
-            *target += sign * amount;
+    // Convert each net cash category once so a withheld fee cannot change the cash subtotal.
+    let mut totals = [0i128; 4];
+    for (from, flow) in cash_by_currency {
+        let rate = i128::from(if from == to {
+            Fx::ONE_RAW
+        } else {
+            (currency.exchange_rate[from] / currency.exchange_rate[to]).raw()
+        });
+        for (total, native) in totals.iter_mut().zip(flow) {
+            let scaled = native.saturating_mul(rate);
+            let rounded = scaled
+                .saturating_abs()
+                .saturating_add(i128::from(Fx::ONE_RAW / 2))
+                >> Fx::FRACTION_BITS;
+            *total = total.saturating_add(scaled.signum() * rounded);
         }
     }
+    let [operating, investing, financing, unclassified] =
+        totals.map(|total| total.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64);
+    let cash_flow = CashFlow {
+        operating,
+        investing,
+        financing,
+        unclassified,
+    };
     let flags = RedFlags {
         receivables_outrun_revenue: prior.and_then(|s| {
             let previous_sales = sales(&s.income);

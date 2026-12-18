@@ -1,0 +1,36 @@
+Finished `test` profile [optimized] target(s) in 0.17s
+────────────
+ Nextest run ID 1692c85f-31ba-48be-a4c4-d453207b4a43 with nextest profile: long
+    Starting 1 test across 1 binary (466 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>120.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>180.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>240.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>300.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>360.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>420.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>480.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>540.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>600.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>660.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>720.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        SLOW [>780.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+        PASS [ 804.974s] (1/1) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+────────────
+     Summary [ 804.978s] 1 test run: 1 passed (1 slow), 466 skipped
+        SLOW [ 804.974s] (1/1) fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+  stdout ───
+
+    running 1 test
+    test agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches has been running for over 60 seconds
+    stale group 102, first rate (15, 143)
+    active: affected 11784, selected 1009, first selected Some(40), first structural None
+    agencies: affected 41303, selected 3450, first selected Some(42), first structural None
+    automated: affected 56, selected 14, first selected Some(41), first structural Some(39)
+    pending: affected 0, selected 0, first selected None, first structural None
+    reserved: affected 11845, selected 993, first selected Some(40), first structural None
+    service: affected 0, selected 0, first selected None, first structural Some(39)
+    utilisation: affected 5859, selected 528, first selected Some(39), first structural None
+    test agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 466 filtered out; finished in 804.95s

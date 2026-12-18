@@ -1,12 +1,14 @@
 //! `agents.labor` (C# `LaborMarketSystem`, `Agents/LaborMarket.cs`): merchant groups pay wages
 //! from their cash above working capital; each quarter the employment rate follows real spending.
 use super::facilities::OWNER_NPC;
+use super::intermediation::hiring::{run_payroll, Conversion};
 use super::labor::LaborState;
 use super::merchants::{capital_start, AgentTable};
 use super::money_ledger::{merchant_settles_at, nation_wage_weights};
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
 use crate::context::SimContext;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdState};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -41,11 +43,38 @@ impl System for LaborMarketSystem {
         let purses = ctx.world.get::<PurseState>();
         self.wages.resize_with(purses.nation_count, Vec::new);
         self.people.resize(purses.count(), 0);
+        let config = &ctx.services.database.config;
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        let mark = ctx.world.probe().timer();
+        let paid = run_payroll(
+            &mut ctx.world,
+            ctx.services.get::<NodeTable>(),
+            config.labor_weekly_wage,
+            Some(&mut Conversion {
+                budget: &mut budget,
+                fee_rate: config.exchange_fee,
+            }),
+            Some(config.labor_forced_dismissal_weeks),
+        );
+        ctx.world.probe().stop("payroll/run_payroll", mark);
+        budget.put_back(&mut ctx.world);
+        ctx.services.get_mut::<MerchantTripStats>().spent_wages += paid;
         self.pay_wages(ctx);
         if ctx.clock().is_quarter_end() {
             self.update_employment(ctx);
         }
         Ok(())
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        assert!(self.wages.iter().all(Vec::is_empty), "pending wage entries");
+        vec![LiveValue::new(
+            "LaborMarketSystem.people",
+            Written::QuarterClose,
+            self.people.clone(),
+        )]
     }
 }
 
@@ -61,6 +90,9 @@ impl LaborMarketSystem {
         let count = ctx.world.get::<AgentTable>().count();
         let mut spent = 0i64;
         for a in 0..count {
+            if super::intermediation::hiring::payroll_employer(&ctx.world, a as i32).is_some() {
+                continue;
+            }
             let (owner, cash, node, home) = {
                 let agents = ctx.world.get::<AgentTable>();
                 (
@@ -103,7 +135,7 @@ impl LaborMarketSystem {
                     Account::Merchant(a as i32),
                     Account::Households(node),
                     wage,
-                    TransferKind::Wage,
+                    TransferKind::SurplusLevy,
                 );
             }
         }
@@ -185,7 +217,7 @@ fn pay_pooled_wages(
                 Account::Merchant(*merchant),
                 Account::Households(node),
                 amount,
-                TransferKind::Wage,
+                TransferKind::SurplusLevy,
             );
             due -= amount;
             *left -= amount;

@@ -14,7 +14,7 @@ use fes_sim::agents::{
 use fes_sim::economy::EconomyModule;
 use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::WorldModule;
-use fes_sim::{Component, Module, Services, SimBuilder, SimClock, WorldState};
+use fes_sim::{Component, Module, Services, SimBuilder, SimClock, SimulationBuilder, WorldState};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -87,8 +87,8 @@ fn fresh<C: Component + Clone>() -> C {
         .clone()
 }
 
-/// Calls `check(run dir, builder for that run, saved sections)` for every run with a `start.save`.
-fn for_each_run(mut check: impl FnMut(&Path, SimBuilder, &[RawSection])) {
+/// Calls the comparison with each saved run's configuration and seed.
+fn for_each_run(mut check: impl FnMut(&Path, &dyn DataSource, u64, &[RawSection])) {
     let runs = fixtures_dir().join("runs");
     let mut checked = 0;
     for entry in std::fs::read_dir(&runs).expect("runs dir") {
@@ -97,8 +97,7 @@ fn for_each_run(mut check: impl FnMut(&Path, SimBuilder, &[RawSection])) {
             continue;
         };
         let (header, saved) = read_save(&data).expect("save");
-        let builder = registered(&overridden_source(&dir), header.seed);
-        check(&dir, builder, &saved);
+        check(&dir, &overridden_source(&dir), header.seed, &saved);
         checked += 1;
     }
     assert_eq!(checked, 4);
@@ -122,7 +121,8 @@ fn assert_section_eq(dir: &Path, built: &[RawSection], saved: &[RawSection], key
 
 /// Builds each run's world and compares section `key` with the one in its `start.save`.
 fn assert_build_matches(key: &str) {
-    for_each_run(|dir, builder, saved| {
+    for_each_run(|dir, source, seed, saved| {
+        let builder = registered(source, seed);
         assert_section_eq(dir, &builder.world.sections(), saved, key);
     });
 }
@@ -156,13 +156,28 @@ section_tests! {
     income_tax_round_trips_start_save, income_tax_build_matches_start_save, "agents.income_tax", IncomeTaxState;
     labor_round_trips_start_save, labor_build_matches_start_save, "agents.labor", LaborState;
     bills_round_trips_start_save, bills_build_matches_start_save, "agents.bills", BillTable;
-    bill_room_round_trips_start_save, bill_room_build_matches_start_save, "agents.bill_room", BillRoom;
     bonds_round_trips_start_save, bonds_build_matches_start_save, "agents.bonds", BondTable;
     shares_round_trips_start_save, shares_build_matches_start_save, "agents.shares", ShareTable;
     shorts_round_trips_start_save, shorts_build_matches_start_save, "agents.shorts", ShortTable;
     short_licences_round_trips_start_save, short_licences_build_matches_start_save, "agents.short_licences", ShortLicences;
     asset_markets_round_trips_start_save, asset_markets_build_matches_start_save, "agents.asset_markets", AssetMarkets;
     ventures_round_trips_start_save, ventures_build_matches_start_save, "agents.ventures", VentureTable;
+}
+
+#[test]
+fn bill_room_round_trips_start_save() {
+    assert_round_trip_with("agents.bill_room", fresh::<BillRoom>);
+}
+
+#[test]
+fn bill_room_build_matches_start_save() {
+    for_each_run(|dir, source, seed, saved| {
+        let sim = SimulationBuilder::from_data(source, seed)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_section_eq(dir, &sim.world().sections(), saved, "agents.bill_room");
+    });
 }
 
 #[test]

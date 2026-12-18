@@ -30,8 +30,8 @@ native_table! {
 }
 
 native_table! {
-    /// Ventures: sea-trade companies, one row each (C# `VentureTable`, `agents.ventures`, version 1).
-    VentureTable, "agents.ventures", 1,
+    /// Ventures: sea-trade companies, one row each (`agents.ventures`).
+    VentureTable, "agents.ventures", 2,
     {
         continent: i32,
         port: i32,
@@ -48,6 +48,7 @@ native_table! {
         voyages: i32,
         wrecks: i32,
     }
+    since 2 { cargo_source: i32 }
 }
 
 impl VentureTable {
@@ -67,6 +68,7 @@ impl VentureTable {
         self.profit_year.push(0);
         self.voyages.push(0);
         self.wrecks.push(0);
+        self.cargo_source.push(0);
     }
 
     /// C# `VentureTable.Found`: each continent's first routes that leave it from a nation's node.

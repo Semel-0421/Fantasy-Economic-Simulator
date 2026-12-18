@@ -1,10 +1,15 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
+mod publications;
+pub use publications::{
+    company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
+};
+
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::contracts::ContractTable;
-use crate::agents::credit::BondTable;
+use crate::agents::credit::{BillRoom, BondTable};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
@@ -14,7 +19,73 @@ use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
 use crate::commands::bonds::BOND_PLAYER_HOLDER;
 use crate::context::SimContext;
+use crate::economy::MarketStore;
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ConsignmentView {
+    pub market: i32,
+    pub good: i32,
+    pub quantity: i32,
+    pub available: i32,
+    pub pledged: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerBillView {
+    pub market: i32,
+    pub good: i32,
+    pub outstanding: i64,
+    pub due: i32,
+    pub pledged: i32,
+}
+
+/// Active secured bills on the player's own facilities and personal account.
+pub fn player_bills(ctx: &SimContext) -> Vec<PlayerBillView> {
+    let markets = ctx.world.get::<MarketStore>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    ctx.world
+        .get::<BillRoom>()
+        .secured
+        .iter()
+        .filter(|bill| match bill.borrower {
+            Account::Facility(id) => facilities.owner.get(id as usize) == Some(&OWNER_PLAYER),
+            Account::Player(_) => true,
+            _ => false,
+        })
+        .map(|bill| PlayerBillView {
+            market: markets.market_for_cell(bill.cell),
+            good: markets.cell_good[bill.cell],
+            outstanding: bill.balance,
+            due: bill.due,
+            pledged: markets.pledged_units(bill.id),
+        })
+        .collect()
+}
+
+/// Goods the player still owns at each market, including goods held as collateral.
+pub fn consignments(ctx: &SimContext) -> Vec<ConsignmentView> {
+    let markets = ctx.world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
+    markets
+        .player_consignment_cells()
+        .map(|cell| {
+            let market = markets.market_for_cell(cell);
+            let seller = Account::Player(nodes.continent[market as usize]);
+            let quantity = markets.title_units(cell, seller);
+            ConsignmentView {
+                market,
+                good: markets.cell_good[cell],
+                quantity,
+                available: markets.owned_by(cell, seller),
+                pledged: markets.pledged_by(cell, seller),
+            }
+        })
+        .collect()
+}
 
 /// One lasting regional event applied before the player's arrival.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,9 +458,9 @@ pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
         .collect()
 }
 
-/// What the traders at a market pay the player per unit at this posted price (C# trader offer).
-pub fn sell_offer(ctx: &SimContext, price: i32) -> i32 {
-    crate::agents::bank_seizure::trader_offer(ctx.services.database.config.trader_spread, price)
+/// Indicative dealer price; executable quantity and payment come from the sale preview.
+pub fn sell_offer(_ctx: &SimContext, price: i32) -> i32 {
+    crate::economy::markets::dealer_offer(price)
 }
 
 /// One facility whose shares the bank the player stands in sells (C# `Exchange.Check` passes).

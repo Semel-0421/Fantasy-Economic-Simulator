@@ -7,19 +7,24 @@ use fes_sim::agents::orders::MerchantTripStats;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
-use fes_sim::scenario::ScenarioRules;
+use fes_sim::economy::MarketStore;
+use fes_sim::scenario::{Opening, ScenarioRules};
 use fes_sim::world::RouteTable;
 use fes_sim::{Simulation, SimulationBuilder};
 
 const SEED: u64 = 7;
 
-fn build(scenario: bool) -> Simulation {
+fn builder(scenario: bool) -> SimulationBuilder {
     let source = FileDataSource::new(data_dir());
     let mut b = SimulationBuilder::from_data(&source, SEED).expect("builder");
     if scenario {
         b = b.scenario_rules(ScenarioRules::scenario());
     }
-    b.build().expect("build")
+    b
+}
+
+fn build(scenario: bool) -> Simulation {
+    builder(scenario).build().expect("build")
 }
 
 /// (world events + financial events, player encounters, merchant encounters) over `turns`.
@@ -45,10 +50,20 @@ fn random_counts(sim: &mut Simulation, turns: i32) -> (usize, usize, i64) {
 #[test]
 fn free_mode_has_no_scenario_and_same_world() {
     let a = build(false);
-    let b = build(true);
+    let paused = builder(true).pause_before_prehistory().expect("opening");
+    assert!(paused
+        .context()
+        .services
+        .try_get::<ScenarioRules>()
+        .is_none());
+    let b = paused.resume().expect("resume");
     assert!(!a.is_scenario());
     assert!(a.statement().is_none());
     assert!(b.is_scenario());
+    assert_eq!(
+        b.context().services.get::<ScenarioRules>(),
+        &ScenarioRules::scenario()
+    );
     // The switch adds no state to the world.
     assert_eq!(a.world_hash(), b.world_hash());
 }
@@ -84,12 +99,24 @@ fn statement_ties_to_the_coin_change() {
     let mut sim = build(true);
     sim.step().expect("step");
     let good = first_buyable(&mut sim);
+    let node = sim.world().get::<PlayerState>().node;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node as usize, good)
+        .unwrap();
+    // A one-coin offer needs no noble premium on the funded opening bid.
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 1;
+    common::set_market_offer(&mut sim, cell, 3);
+    sim.context_mut()
+        .services
+        .get_mut::<ScenarioRules>()
+        .opening = Opening::Waiting;
     sim.queue(Box::new(BuyGoods {
         good,
         quantity: 3,
         pay_from_deposit: false,
     }));
-    let node = sim.context().world.get::<PlayerState>().node;
     let routes = sim.context().services.get::<RouteTable>();
     let route = routes.route_index[routes.out_start[node as usize] as usize] as usize;
     let destination = routes.to[route];

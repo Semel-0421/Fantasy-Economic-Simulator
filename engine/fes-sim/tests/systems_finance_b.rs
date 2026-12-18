@@ -13,6 +13,7 @@ use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::income_tax::{IncomeTaxCollected, IncomeTaxSystem};
+use fes_sim::agents::intermediation::tax_books::company_period;
 use fes_sim::agents::investment::{output_scale, FacilityFounded};
 use fes_sim::agents::merchant_vehicles::{MerchantVehicleSystem, CART, PACK};
 use fes_sim::agents::migration_system::{EmancipationEnacted, MigrationSystem};
@@ -114,28 +115,48 @@ fn income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends
     }
     // Picked at the year's end: with the traders' float kept up (consignment, economy-flow 12.2)
     // lenders may have seized the facility that was first in the table at the start.
-    let npc: Vec<usize> = {
-        let f = sim.context().world.get::<FacilityTable>();
-        (0..f.count())
-            .filter(|&i| f.owner[i] == OWNER_NPC && f.level[i] > 0)
-            .collect()
+    let ctx = sim.context();
+    let f = ctx.world.get::<FacilityTable>();
+    let board = ctx.world.get::<fes_sim::agents::RequestBoard>();
+    let is_annual = |account| {
+        [ctx.turn() - 1, ctx.turn()]
+            .into_iter()
+            .all(|week| company_period(&ctx.world, account, week).is_none())
     };
-    let (gain, loss) = (npc[0], *npc.last().unwrap());
+    let eligible = |i: usize| {
+        f.owner[i] == OWNER_NPC
+            && f.level[i] > 0
+            && is_annual(Account::Facility(i as i32))
+            && board.escrow_of(i as i32) == 0
+    };
+    let mut annual_npc = (0..f.count()).filter(|&i| eligible(i));
+    let gain = annual_npc
+        .next()
+        .expect("active annual NPC facility with a gain");
+    let loss = annual_npc
+        .next_back()
+        .expect("second active annual NPC facility for the loss");
+    assert!(eligible(gain) && eligible(loss));
+    let agents = ctx.world.get::<AgentTable>();
+    let merchant = (0..agents.count())
+        .find(|&row| agents.owner[row] == OWNER_NPC && is_annual(Account::Merchant(row as i32)))
+        .expect("annual NPC merchant");
+    assert!(is_annual(Account::Merchant(merchant as i32)));
     let world = &mut sim.context_mut().world;
     let books = world.get_mut::<IncomeTaxState>();
     books.facility_start[gain] = 1_000;
     books.facility_dividends[gain] = 5_000;
     books.facility_start[loss] = 5_000;
     books.facility_dividends[loss] = 0;
-    books.restart_merchant(0, 1_000);
+    books.restart_merchant(merchant, 1_000);
     world.get_mut::<FacilityTable>().cash[gain] = 11_000;
     world.get_mut::<FacilityTable>().cash[loss] = 1_000;
-    world.get_mut::<AgentTable>().cash[0] = 3_000;
+    world.get_mut::<AgentTable>().cash[merchant] = 3_000;
     IncomeTaxSystem.execute(sim.context_mut()).unwrap();
     let world = &sim.context().world;
     assert_eq!(world.get::<FacilityTable>().cash[gain], 11_000 - 1_500);
     assert_eq!(world.get::<FacilityTable>().cash[loss], 1_000);
-    assert_eq!(world.get::<AgentTable>().cash[0], 3_000 - 200);
+    assert_eq!(world.get::<AgentTable>().cash[merchant], 3_000 - 200);
     assert_eq!(world.get::<IncomeTaxState>().facility_start[gain], 9_500);
 }
 

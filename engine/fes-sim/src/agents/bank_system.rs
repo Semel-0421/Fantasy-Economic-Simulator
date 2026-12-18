@@ -2,15 +2,13 @@
 //! nations' banks (DEC-042), balances the international banks (DEC-096), credits deposit interest,
 //! services the player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash
 //! and closes auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
-use super::asset_prices::Refs;
+use super::asset_prices::{asking_price, Refs};
 use super::balance_sheet::{collateral_value, convert, debt, margin_shortfall, nation_continent};
 use super::banks::{AuctionTable, BankState, LoanTable, MarginState};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_NPC, OWNER_PLAYER};
 use super::groups::GroupTable;
-use super::money_ledger::{
-    family_at, family_at_node, fund_new_operator, group_payment_capacity, pay_from_group,
-};
+use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::production::bankruptcy::restart_facility;
@@ -24,10 +22,14 @@ use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{settle_international_payment, transfer, Account, Accrual, TransferKind};
+use crate::probe::Counter;
+use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
+
+mod pending_titles;
+use pending_titles::PendingTitles;
 
 /// C# `FinanceOrder.Banks`.
 pub const ORDER: i32 = sim_order::LATE;
@@ -127,6 +129,8 @@ impl System for BankSystem {
                 events: &mut ctx.events,
                 offers: &mut offers,
                 r,
+                services: &ctx.services,
+                schedule: &ctx.schedule,
                 turn,
                 spent_loans: 0,
             };
@@ -145,6 +149,8 @@ pub struct Bank<'a> {
     pub events: &'a mut EventBus,
     pub offers: &'a mut BondOffers,
     pub r: Refs<'a>,
+    pub services: &'a crate::context::Services,
+    pub schedule: &'a crate::schedule::TierSchedule,
     pub turn: i32,
     /// C# `MerchantTripStats.SpentLoans`, added when the run ends.
     pub spent_loans: i64,
@@ -152,10 +158,11 @@ pub struct Bank<'a> {
 
 impl Bank<'_> {
     fn run(&mut self) {
-        self.distribute_minted();
+        self.stage("bank/distribute_minted", Self::distribute_minted);
         if self.r.db.config.international_balance {
-            self.balance_international();
+            self.stage("bank/balance_international", Self::balance_international);
         }
+        let interest_mark = self.world.probe().timer();
         // Weekly share of the yearly rate; small deposits round down to no interest.
         let rate = self.r.db.config.deposit_interest_per_year;
         let nations = self.world.get::<BankState>().player_deposit.len();
@@ -171,19 +178,55 @@ impl Bank<'_> {
                 kind: TransferKind::Interest,
             });
         }
-        for l in (0..self.loans().count()).rev() {
-            self.service(l);
-        }
-        self.check_margin();
-        for l in (0..self.world.get::<super::NpcLoanTable>().count()).rev() {
-            self.service_npc(l);
-        }
-        self.lend_to_npcs();
+        self.world
+            .probe()
+            .stop("bank/deposit_interest", interest_mark);
+        self.stage("bank/service_loans", |bank| {
+            for l in (0..bank.loans().count()).rev() {
+                bank.service(l);
+            }
+        });
+        self.stage("bank/check_margin", Self::check_margin);
+        self.stage("bank/service_npc_loans", |bank| {
+            let mut repaid = crate::stats::bond_evidence::NpcRepaid::default();
+            for l in (0..bank.world.get::<super::NpcLoanTable>().count()).rev() {
+                bank.service_npc_into(l, &mut repaid);
+            }
+            let nations = repaid.post(bank.world);
+            bank.world
+                .probe()
+                .count(crate::probe::Counter::NpcLoanEvidenceBatched, nations);
+        });
+        self.stage("bank/lend_to_npcs", Self::lend_to_npcs);
+        self.stage("bank/auctions", Self::close_due_auctions);
+    }
+
+    fn close_due_auctions(&mut self) {
+        let world = &*self.world;
+        world.probe().count_with(Counter::AuctionRows, || {
+            world.get::<AuctionTable>().count() as u64
+        });
+        let mut titles = None;
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
-                self.close(a);
+                self.world.probe().count(Counter::AuctionDue, 1);
+                let held = titles.get_or_insert_with(|| {
+                    let mark = self.world.probe().timer();
+                    let built = PendingTitles::build(self.world);
+                    self.world.probe().stop("bank/auctions/titles", mark);
+                    built
+                });
+                if self.close(a, held) {
+                    titles = None;
+                }
             }
         }
+    }
+
+    fn stage(&mut self, label: &'static str, f: impl FnOnce(&mut Self)) {
+        let mark = self.world.probe().timer();
+        f(self);
+        self.world.probe().stop(label, mark);
     }
 
     fn distribute_minted(&mut self) {
@@ -296,7 +339,7 @@ impl Bank<'_> {
         self.reduce_loan_balance(l, from_deposit + from_coins);
 
         if self.owed(l) == 0 {
-            self.world.get_mut::<LoanTable>().remove_row_swap_back(l);
+            super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
             return;
         }
@@ -370,16 +413,22 @@ impl Bank<'_> {
                 continue;
             }
             let nation = self.loans().nation[l];
-            self.world.get_mut::<LoanTable>().remove_row_swap_back(l);
+            super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
         }
     }
 
-    /// Without a winning bid the facility goes to a new NPC operator at the reserve price (DEC-039).
-    fn close(&mut self, a: usize) {
+    /// Keep a seized facility in custody until a bidder can pay. Returns whether it was handed
+    /// over; a refusal leaves the world as it was.
+    fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
         let auctions = self.world.get::<AuctionTable>();
         let (f, nation) = (auctions.facility[a] as usize, auctions.nation[a]);
-        let for_player_loan = auctions.for_player_loan[a] != 0;
+        if self.has_pending_title(titles, f) {
+            self.world.probe().count(Counter::AuctionFailTitle, 1);
+            return false;
+        }
+        let claim = auctions.for_player_loan[a];
+        let for_player_loan = claim != 0;
         let (bid, reserve) = (auctions.player_bid[a], auctions.reserve_price[a]);
         let node = self.world.get::<FacilityTable>().node[f];
         let facility_continent = self.r.nodes.continent[node as usize];
@@ -392,46 +441,93 @@ impl Bank<'_> {
             reserve_account
         };
         let first = self.world.journal.records().len();
-        let won = bid >= reserve && bid > 0 && self.pay(facility_continent, payee, bid);
+        let clears = |price, bank: &Self| {
+            !cross_continent
+                || (bank.convert(price, facility_continent, continent) > 0
+                    && bank.world.get::<BankState>().international_reserve[continent as usize]
+                        >= bank.convert(price, facility_continent, continent))
+        };
+        let won = bid >= reserve
+            && bid > 0
+            && clears(bid, self)
+            && self.pay(facility_continent, payee, bid);
         let price = if won { bid } else { reserve };
         if !won {
             let facilities = self.world.get::<FacilityTable>();
             let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
             let start = self.r.db.config.facility_start_cash[tier];
-            let needed = price
-                .saturating_add(start)
-                .saturating_add(facilities.cash[f].saturating_neg().max(0));
+            let needed = price.saturating_add(start.saturating_sub(facilities.cash[f]).max(0));
             let family = family_at_node(self.world, node);
-            if group_payment_capacity(self.world, family, node) < needed {
-                return;
+            let failure = if !clears(price, self) {
+                Some(Counter::AuctionFailReserve)
+            } else if family < 0 || self.world.get::<GroupTable>().cash[family as usize] < needed {
+                Some(Counter::AuctionFailBuyer)
+            } else if asking_price(self.world, self.r, f) <= needed {
+                Some(Counter::AuctionFailAsking)
+            } else {
+                None
+            };
+            if let Some(reason) = failure {
+                self.world.probe().count(reason, 1);
+                return false;
             }
-            let family = family_at(self.world, &self.r.db.config, node);
-            let paid = pay_from_group(
+            let paid = transfer(
                 self.world,
-                family,
-                node,
+                Account::Group(family),
                 payee,
                 price,
                 TransferKind::Seizure,
             );
-            debug_assert_eq!(paid, price);
+            assert_eq!(paid, price);
         }
         self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
-        self.hand_over(f, node, won, for_player_loan);
+        self.world.probe().count(Counter::AuctionClosed, 1);
         let value = self.convert(price, facility_continent, continent);
         if cross_continent {
-            settle_international_payment(
+            let received = transfer(
                 self.world,
-                continent,
+                Account::InternationalReserve(continent),
                 reserve_account,
                 value,
                 TransferKind::Seizure,
             );
+            assert_eq!(received, value);
             self.world
                 .journal
                 .link_foreign(facility_continent, continent, first);
         }
-        let l = if for_player_loan {
+        self.distribute_auction_proceeds(f, nation, claim, value);
+        self.hand_over(f, node, won, for_player_loan);
+        self.events.publish(AuctionClosed {
+            facility: f as i32,
+            won_by_player: won,
+            price,
+            turn: self.turn,
+        });
+        true
+    }
+
+    fn has_pending_title(&self, titles: &PendingTitles, f: usize) -> bool {
+        let found = titles.first(f);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            found,
+            PendingTitles::scan(self.world, f),
+            "pending titles of facility {f}"
+        );
+        let probe = self.world.probe();
+        probe.count(Counter::PendingTitleCalls, 1);
+        if let Some(source) = found {
+            probe.count(source.hit_counter(), 1);
+        }
+        found.is_some()
+    }
+
+    fn distribute_auction_proceeds(&mut self, f: usize, nation: i32, claim: u8, value: i64) {
+        let continent = nation_continent(self.r, nation);
+        let previous_group = self.world.get::<FacilityTable>().group[f];
+        let reserve_account = Account::BankReserve(nation);
+        let l = if claim == 1 {
             self.loans().nation.iter().position(|&n| n == nation)
         } else {
             None
@@ -441,15 +537,30 @@ impl Bank<'_> {
             self.reduce_loan_balance(l.expect("a loan"), paid);
         }
         if let Some(l) = l.filter(|&l| self.owed(l) == 0) {
-            self.world.get_mut::<LoanTable>().remove_row_swap_back(l);
+            super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
         }
-        self.events.publish(AuctionClosed {
-            facility: f as i32,
-            won_by_player: won,
-            price,
-            turn: self.turn,
-        });
+        let residual = if claim != 0 {
+            Some((Account::Player(continent), value - paid))
+        } else if let Some(row) = crate::agents::loans::find_npc_loan(self.world, f as i32) {
+            let recovered = value.min(self.world.get::<super::NpcLoanTable>().balance[row]);
+            super::bank_npc::close_npc_loan(self.world, row, recovered);
+            (previous_group >= 0).then_some((Account::Group(previous_group), value - recovered))
+        } else {
+            None
+        };
+        if let Some((owner, surplus)) = residual {
+            if surplus > 0 {
+                let moved = transfer(
+                    self.world,
+                    reserve_account,
+                    owner,
+                    surplus,
+                    TransferKind::Transfer,
+                );
+                assert_eq!(moved, surplus);
+            }
+        }
     }
 
     fn hand_over(&mut self, f: usize, node: i32, won: bool, for_player_loan: bool) {
@@ -460,8 +571,7 @@ impl Bank<'_> {
                 .position(|g| groups.is_player[g] != 0)
                 .map_or(-1, |g| g as i32)
         } else {
-            // [Draft] Without a winning bid a local family buys it.
-            family_at(self.world, config, node)
+            family_at_node(self.world, node)
         };
         leave_board(self.world, self.events, self.turn, f);
         crate::stats::set_facility_group(self.world, f, group);
@@ -482,15 +592,16 @@ impl Bank<'_> {
         let old_cash = facilities.cash[f];
         let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
         let start = config.facility_start_cash[tier];
-        fund_new_operator(
+        let need = start.saturating_sub(old_cash).max(0);
+        let paid = transfer(
             self.world,
-            group,
-            node,
+            Account::Group(group),
             Account::Facility(f as i32),
-            old_cash,
-            start,
+            need,
+            TransferKind::Transfer,
         );
-        let money = start + self.world.get::<RequestBoard>().escrow_of(f as i32);
+        assert_eq!(paid, need);
+        let money = old_cash + paid + self.world.get::<RequestBoard>().escrow_of(f as i32);
         restart_facility(self.world.get_mut::<IncomeTaxState>(), f, money);
         self.world.get_mut::<FacilityTable>().negative_cash_weeks[f] = 0;
     }

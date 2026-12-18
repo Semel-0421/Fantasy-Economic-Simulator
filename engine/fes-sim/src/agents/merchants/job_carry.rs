@@ -67,7 +67,7 @@ impl DetailedJob<'_> {
             if cell < 0 {
                 continue;
             }
-            let item_value = quantity * self.offer_at(cell);
+            let item_value = self.local_sale_value(a, to, cell, quantity);
             value += item_value;
             cost += self.spend(a, to, Fx::mul_int_raw(item_value, self.toll_rate(to, good)));
         }
@@ -80,7 +80,7 @@ impl DetailedJob<'_> {
         }
         cost += i64::from(self.p.route_turns[u(r)]) * self.upkeep(a);
         let chance = self.encounter_chance(a, r, value);
-        let payable = self.earn(a, to, self.payable(a, to, i64::MAX / 2));
+        let payable = value.max(self.earn(a, to, self.trader_cash(to)));
         let loss = Fx::mul_int_raw(Fx::mul_int_raw(value, self.r.cargo_loss_raw), chance) / 2;
         (value.max(further).min(payable) - loss, cost)
     }

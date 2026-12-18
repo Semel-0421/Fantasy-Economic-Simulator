@@ -1,0 +1,60 @@
+Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling hashbrown v0.17.1
+   Compiling serde_json v1.0.154
+   Compiling equivalent v1.0.3
+   Compiling foldhash v0.2.0
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.9
+   Compiling wasm-bindgen-shared v0.2.100
+   Compiling syn v2.0.119
+   Compiling log v0.4.35
+   Compiling bumpalo v3.20.3
+   Compiling bitflags v2.13.2
+   Compiling rustversion v1.0.23
+   Compiling serde_derive v1.0.229
+   Compiling wasm-bindgen v0.2.100
+   Compiling wasm-bindgen-backend v0.2.100
+   Compiling wasm-bindgen-macro-support v0.2.100
+   Compiling once_cell v1.21.4
+   Compiling wasm-bindgen-test-macro v0.3.50
+   Compiling serde v1.0.229
+   Compiling wasm-bindgen-macro v0.2.100
+   Compiling fes-core v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-core)
+   Compiling ron v0.8.1
+   Compiling fes-data v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-data)
+   Compiling fes-save v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-save)
+   Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+   Compiling js-sys v0.3.77
+   Compiling wasm-bindgen-futures v0.4.50
+   Compiling serde-wasm-bindgen v0.6.5
+   Compiling wasm-bindgen-test v0.3.50
+   Compiling fes-golden v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-golden)
+   Compiling fes-wasm v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-wasm)
+    Finished `test` profile [optimized] target(s) in 9m 54s
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+fes-sim agents::facilities::remote_sale::quotes::tests::faults::rotation_catches_the_faults_that_the_full_check_catches
+fes-sim::living_start living_start_free_mode_thirty_years_seed_1
+fes-sim::living_start living_start_free_mode_thirty_years_seed_2
+fes-sim::living_start living_start_free_mode_thirty_years_seed_3
+fes-sim::save_continuation copies_made_at_four_points_match_for_a_year
+fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+fes-sim::scenario_restore restored_world_matches_for_a_year_s3

@@ -1,24 +1,28 @@
 //! `agents.merchants` (C# `MerchantSystem` with `ArbitrageMerchantBehavior`): the detailed job,
-//! the step after it (coins, bill room, price cover, tolls, bankruptcies, trip statistics), then
+//! the step after it (coins, price cover, tolls, bankruptcies, trip statistics), then
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
-use super::bankrupt::{go_bankrupt, MERCHANT_HOLDER_BASE};
+use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
+use crate::agents::intermediation::carriage::utilisation;
+use crate::agents::intermediation::relocation::row_is_committed;
+use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
-    BankState, CreditStats, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState,
-    PurseState,
+    BankState, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::Counter;
+use crate::stats::Account;
 use crate::world::{
     NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
 };
@@ -30,12 +34,18 @@ use fes_core::det::det_hash;
 pub struct MerchantSystem {
     /// C# `IdleMerchantBehavior` instead of `ArbitrageMerchantBehavior`.
     idle: bool,
+    // A route with no capacity retains irrelevant scratch from the last active turn.
+    #[cfg(feature = "testing")]
+    live_route_origins: Vec<i32>,
     statics: Option<Statics>,
     scratch: Scratch,
     pool: Pool,
     caches: Caches,
-    /// The household necessity curve per cell, kept across turns (`refresh_needs`).
+    /// The household necessity curve by price ratio, kept across turns (`refresh_needs`, the
+    /// wholesale bid pass).
     curve: CurveMemo,
+    /// The curve memos of the wholesale bid pass's other workers.
+    bid_curves: Vec<CurveMemo>,
 }
 
 /// Per-turn derived inputs, and the insurer cache C# keys on the group count.
@@ -47,6 +57,7 @@ struct Caches {
     coin_rate: Vec<i64>,
     continent_index: Vec<i64>,
     node_insurer: Vec<i32>,
+    dealer: Vec<i32>,
     insurers_for_groups: Option<usize>,
 }
 
@@ -81,16 +92,33 @@ impl System for MerchantSystem {
             refresh_tolls(ctx);
             return Ok(());
         }
+        let turn = ctx.turn();
+        ctx.world.merchant_freight.observe_week(turn);
         let traits = self.run_detailed(ctx);
         let statics = self.statics.as_ref().expect("statics");
+        let mark = ctx.world.probe().timer();
         self.pool.pool_idle_groups(ctx, &traits, statics);
+        ctx.world.probe().stop("merchants/pool_idle_groups", mark);
+        let pooled = || self.pool.carriers.iter().map(Vec::len).sum::<usize>() as u64;
+        ctx.world
+            .probe()
+            .count_with(Counter::AggregatePooledRows, pooled);
         let inputs = FlowInputs {
             statics,
             coin_rate: &self.caches.coin_rate,
             route_cost: &self.caches.route_cost,
             route_expected_loss: &self.caches.route_expected_loss,
         };
+        let mark = ctx.world.probe().timer();
         run_flow(ctx, &mut self.pool, &inputs);
+        ctx.world.probe().stop("merchants/run_flow", mark);
+        super::aggregate::probe_flow_nodes(ctx, &self.pool);
+        #[cfg(feature = "testing")]
+        if self.live_route_origins.is_empty() {
+            self.live_route_origins
+                .clone_from(&ctx.services.get::<RouteTable>().from);
+        }
+        ctx.timed("merchants/record_utilisation", utilisation::record_week);
         Ok(())
     }
 
@@ -98,6 +126,239 @@ impl System for MerchantSystem {
     fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         refresh_tolls(ctx);
         Ok(())
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        let mut result = self.live_buffers();
+        result.extend(self.live_routes());
+        result.extend(self.live_rows());
+        result.extend(self.live_markets());
+        result
+    }
+}
+impl MerchantSystem {
+    #[cfg(feature = "testing")]
+    fn live_buffers(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field("MerchantSystem.pool.capacity", self.pool.capacity.clone()),
+            field("MerchantSystem.pool.spend", self.pool.spend.clone()),
+            field(
+                "MerchantSystem.pool.min_margin",
+                self.pool.min_margin.clone(),
+            ),
+            field("MerchantSystem.pool.vehicles", self.pool.vehicles.clone()),
+            field("MerchantSystem.pool.groups", self.pool.groups.clone()),
+            field(
+                "MerchantSystem.pool.vehicle_cost",
+                self.pool.vehicle_cost.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.vehicle_unit",
+                self.pool.vehicle_unit.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.vehicle_danger",
+                self.pool.vehicle_danger.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_cost",
+                self.caches.route_cost.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_danger",
+                self.caches.route_danger.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.route_expected_loss",
+                self.caches.route_expected_loss.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.coin_rate",
+                self.caches.coin_rate.clone(),
+            ),
+            field(
+                "MerchantSystem.caches.continent_index",
+                self.caches.continent_index.clone(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_routes(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.bid_best",
+                self.scratch.bid_best.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.bid_bound",
+                self.scratch.bid_bound.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.household_need",
+                self.scratch.household_need.clone(),
+            ),
+            field(
+                "MerchantSystem.scratch.hedge_room",
+                self.scratch.hedge_room.clone(),
+            ),
+            field(
+                "MerchantSystem.pool.carriers",
+                self.pool
+                    .carriers
+                    .iter()
+                    .flat_map(|row| {
+                        std::iter::once(row.len() as i64)
+                            .chain(row.iter().flat_map(|&(a, c)| [a as i64, c]))
+                    })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.pool.route_budget",
+                self.live_route_origins
+                    .iter()
+                    .zip(&self.pool.route_budget)
+                    .map(|(&n, &b)| {
+                        if self.pool.capacity[n as usize] > 0 {
+                            b
+                        } else {
+                            0
+                        }
+                    })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.caches.node_insurer",
+                self.caches.node_insurer.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.caches.dealer",
+                self.caches.dealer.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.caches.insurers_for_groups",
+                self.caches
+                    .insurers_for_groups
+                    .into_iter()
+                    .map(|n| n as i64)
+                    .collect(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_rows(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let x = &self.scratch;
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.first_row",
+                self.scratch.first_row.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.next_row",
+                self.scratch.next_row.iter().map(|&x| x as i64).collect(),
+            ),
+            LiveValue::new(
+                "MerchantSystem.scratch.rows",
+                Written::LastUse(x.collected_at),
+                self.scratch.rows.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.board",
+                x.board
+                    .iter()
+                    .flat_map(|b| b.slots.into_iter().chain([b.next]).map(i64::from))
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_start",
+                self.scratch
+                    .stocked_start
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_count",
+                x.stocked_start
+                    .iter()
+                    .zip(&x.stocked_count)
+                    .map(|(&start, &count)| if start < 0 { 0 } else { i64::from(count) })
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.stocked_cells",
+                self.scratch
+                    .stocked_cells
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.bid_linked",
+                self.scratch.bid_linked.iter().map(|&x| x as i64).collect(),
+            ),
+        ]
+    }
+    #[cfg(feature = "testing")]
+    fn live_markets(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+        let x = &self.scratch;
+        let field = |name, values| LiveValue::new(name, Written::EveryTurn, values);
+        vec![
+            field(
+                "MerchantSystem.scratch.bid_top_price",
+                vec![x.bid_top_price],
+            ),
+            field(
+                "MerchantSystem.scratch.cell_bits",
+                self.scratch.cell_bits.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.cells_before",
+                self.scratch
+                    .cells_before
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.resale_room",
+                x.resale_room
+                    .iter()
+                    .flat_map(|(&cell, &room)| [cell as i64, i64::from(room)])
+                    .collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.wholesale_bids",
+                x.wholesale_bids
+                    .iter()
+                    .flat_map(|(&cell, b)| std::iter::once(cell as i64).chain(b.live_bids()))
+                    .collect(),
+            ),
+            field("MerchantSystem.scratch.trip_stats", x.trip_stats.to_vec()),
+            field(
+                "MerchantSystem.scratch.bankrupt",
+                self.scratch.bankrupt.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.insolvent",
+                self.scratch.insolvent.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.scratch.relocating_rows",
+                self.scratch
+                    .relocating_rows
+                    .iter()
+                    .map(|&x| x as i64)
+                    .collect(),
+            ),
+        ]
     }
 }
 
@@ -114,7 +375,7 @@ impl MerchantSystem {
     /// C# `RunDetailed` (after refreshing the tolls), without the aggregate flow. Returns the
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
-        refresh_tolls(ctx);
+        ctx.timed("merchants/refresh_tolls", refresh_tolls);
         if self.statics.is_none() {
             self.statics = Some(Statics::new(ctx));
         }
@@ -124,17 +385,67 @@ impl MerchantSystem {
     }
 
     fn run_job(&mut self, ctx: &mut SimContext, traits: &MerchantTraitTable) {
-        self.caches.prepare_routes(ctx);
+        ctx.timed("merchants/prepare_routes", |ctx| {
+            self.caches.prepare_routes(ctx)
+        });
+        let mark = ctx.world.probe().timer();
         self.caches.prepare_coins(ctx);
         self.prepare_scratch(ctx);
-        refresh_needs(ctx, &mut self.scratch.household_need, &mut self.curve);
-        self.caches.refresh_insurers(ctx);
+        self.scratch.relocating_rows.clear();
+        self.scratch.relocating_rows.extend(
+            (0..ctx.world.get::<AgentTable>().count())
+                .filter(|&row| row_is_committed(&ctx.world, row as i32)),
+        );
+        self.scratch.insolvent.clear();
+        self.scratch.insolvent.extend(
+            ctx.world
+                .get::<crate::agents::ContractTable>()
+                .custody
+                .pending_rows
+                .keys()
+                .copied(),
+        );
+        ctx.world.probe().stop("merchants/prepare_scratch", mark);
+        let workers = ctx.services.fork_join.workers();
+        if self.bid_curves.len() < workers - 1 {
+            self.bid_curves.resize_with(workers - 1, CurveMemo::default);
+        }
+        let mut memos: Vec<&mut CurveMemo> = std::iter::once(&mut self.curve)
+            .chain(&mut self.bid_curves)
+            .take(workers)
+            .collect();
+        let need = &mut self.scratch.household_need;
+        ctx.timed("merchants/refresh_needs", |ctx| {
+            refresh_needs(ctx, need, &mut memos)
+        });
+        drop(memos);
+        ctx.timed("merchants/refresh_insurers", |ctx| {
+            self.caches.refresh_insurers(ctx)
+        });
+        ctx.timed("merchants/wholesale_bids", |ctx| {
+            self.prepare_wholesale_bids(ctx)
+        });
+        let mark = ctx.world.probe().timer();
+        let company = crate::agents::contract_system::company_job_bookings(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
+        state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
+            &ctx.world,
+            ctx.services.database.config.contract_deposit_share,
+        );
+        state.booked_rows = super::state::booked_rows(&ctx.world, ctx.turn());
+        state.booked_rows.extend(company.detailed);
+        state.company_returns = company.returning;
         let rules = job_rules(ctx);
+        ctx.world.probe().stop("merchants/take_job_state", mark);
         {
+            let mark = ctx.world.probe().timer();
             let statics = self.statics.as_ref().expect("statics");
             let places = places(ctx, statics, &self.caches);
-            let groups = groups_of(ctx, statics, traits);
+            let in_company_tax = |actor, group| {
+                company_period(&ctx.world, actor, ctx.turn())
+                    .is_some_and(|period| period.taxpayer == Account::Group(group))
+            };
+            let groups = groups_of(ctx, statics, traits, &in_company_tax);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -143,13 +454,25 @@ impl MerchantSystem {
                 x: &mut self.scratch,
             }
             .execute();
+            ctx.world.probe().stop("merchants/execute", mark);
         }
+        let progress = state.carriage_progress.len() as u64;
+        ctx.world.probe().set(Counter::CarriageProgress, progress);
+        let mark = ctx.world.probe().timer();
+        let arrivals = std::mem::take(&mut state.supply_arrivals);
         state.restore(&mut ctx.world);
-        self.settle_detailed(ctx);
-        for a in std::mem::take(&mut self.scratch.bankrupt) {
-            go_bankrupt(ctx, a as usize);
-        }
+        ctx.world.probe().stop("merchants/restore_job_state", mark);
+        ctx.timed("merchants/accept_supply_arrivals", |ctx| {
+            crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
+        });
+        let mark = ctx.world.probe().timer();
+        let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
+        bankrupt.extend_from_slice(&self.scratch.insolvent);
+        bankrupt.sort_unstable();
+        bankrupt.dedup();
+        go_bankrupt_all(ctx, bankrupt.into_iter().map(|a| a as usize));
         self.record_trip_stats(ctx);
+        ctx.world.probe().stop("merchants/bankruptcies", mark);
     }
 }
 
@@ -197,6 +520,72 @@ impl Caches {
 }
 
 impl MerchantSystem {
+    fn prepare_wholesale_bids(&mut self, ctx: &SimContext) {
+        use crate::economy::markets::WholesaleBidPass;
+
+        self.scratch.resale_room.clear();
+        self.scratch.wholesale_bids.clear();
+        if ctx.services.database.config.lod_mode == 2 {
+            return;
+        }
+        let groups = ctx.world.get::<GroupTable>();
+        let dealers = &self.caches.dealer;
+        let targets: Vec<i32> = (0..dealers.len())
+            .filter(|&node| dealers[node] >= 0 && groups.cash[dealers[node] as usize] > 0)
+            .map(|node| node as i32)
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let workers = ctx.services.fork_join.workers_for(targets.len());
+        if self.bid_curves.len() < workers - 1 {
+            self.bid_curves.resize_with(workers - 1, CurveMemo::default);
+        }
+        let mark = ctx.world.probe().timer();
+        let pass = WholesaleBidPass::build(ctx, &targets);
+        let mut evaluators: Vec<_> = std::iter::once(&mut self.curve)
+            .chain(&mut self.bid_curves)
+            .take(workers)
+            .map(|curve| pass.scratch(ctx, curve))
+            .collect();
+        ctx.world.probe().stop("wholesale_bids/build", mark);
+        let bids = pass.target_bids(ctx, &mut evaluators, &targets, dealers);
+        drop(evaluators);
+        #[cfg(feature = "testing")]
+        self.check_wholesale_bids(ctx, &bids);
+        self.scratch.wholesale_bids.extend(bids);
+    }
+
+    /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell
+    /// on this thread, however many workers priced them.
+    #[cfg(feature = "testing")]
+    fn check_wholesale_bids(
+        &self,
+        ctx: &SimContext,
+        priced: &[(usize, crate::economy::markets::WholesaleBids)],
+    ) {
+        use crate::economy::markets::WholesaleBids;
+
+        let groups = ctx.world.get::<GroupTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        let mut expected = Vec::new();
+        for (node, &dealer) in self.caches.dealer.iter().enumerate() {
+            if dealer < 0 || groups.cash[dealer as usize] <= 0 {
+                continue;
+            }
+            let start = markets.market_cell_start[node] as usize;
+            let end = start + markets.market_cell_count[node] as usize;
+            expected.extend((start..end).filter_map(|cell| {
+                WholesaleBids::at(ctx, node as i32, cell, dealer).map(|bids| (cell, bids))
+            }));
+        }
+        assert_eq!(priced, expected, "wholesale bid pass");
+        let mut walked = std::collections::BTreeSet::new();
+        for (cell, _) in &expected {
+            assert!(walked.insert(cell), "cell {cell} priced twice");
+        }
+    }
+
     fn prepare_scratch(&mut self, ctx: &SimContext) {
         let db = &ctx.services.database;
         let nodes = ctx.services.get::<NodeTable>().count();
@@ -214,6 +603,7 @@ impl MerchantSystem {
         x.bid_bound.resize(continents * continents * goods, 0);
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
+        x.cell_words = 0;
         x.bankrupt.clear();
         let bank = ctx.world.get::<BankState>();
         let purses = ctx.world.get::<PurseState>();
@@ -240,6 +630,12 @@ impl Caches {
         self.node_insurer = (0..nodes.count() as i32)
             .map(|n| insurance_guild(groups, nodes, n))
             .collect();
+        self.dealer = vec![-1; nodes.count()];
+        for (g, &kind) in groups.kind.iter().enumerate() {
+            if kind == crate::agents::groups::KIND_WHOLESALER {
+                self.dealer[groups.node[g] as usize] = g as i32;
+            }
+        }
         self.insurers_for_groups = Some(groups.count());
     }
 }
@@ -250,6 +646,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
     let tolls = ctx.services.get::<NodeTolls>();
     let markets = ctx.world.get::<MarketStore>();
     JobPlaces {
+        probe: ctx.world.probe(),
         detail: &ctx.services.get::<LodState>().detail,
         household_core: nodes.absorbed().then_some(&nodes.core),
         continent: &nodes.continent,
@@ -261,6 +658,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         surcharge: &tolls.specialty_surcharge,
         license_row: &statics.license_row,
         licensed: &ctx.world.get::<PolicyState>().licensed,
+        dealer: &caches.dealer,
         node_float: &ctx.world.get::<PurseState>().node_float,
         continent_index: &caches.continent_index,
         node_port: &statics.node_port,
@@ -275,6 +673,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         route_base_fee: &routes.base_fee,
         route_cost_raw: &caches.route_cost,
         route_danger_raw: &caches.route_danger,
+        route_expected_loss: &caches.route_expected_loss,
         cell_start: &markets.market_cell_start,
         cell_count: &markets.market_cell_count,
         cell_good: &markets.cell_good,
@@ -289,13 +688,6 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
 }
 
 impl MerchantSystem {
-    fn settle_detailed(&mut self, ctx: &mut SimContext) {
-        let credit = ctx.services.get_mut::<CreditStats>();
-        credit.bills_issued += self.scratch.bill_stats[0];
-        credit.bills_discounted += self.scratch.bill_stats[1];
-        self.scratch.bill_stats = [0; 2];
-    }
-
     fn record_trip_stats(&mut self, ctx: &mut SimContext) {
         let t = std::mem::take(&mut self.scratch.trip_stats);
         let s = ctx.services.get_mut::<MerchantTripStats>();
@@ -349,6 +741,10 @@ fn job_rules(ctx: &SimContext) -> JobRules {
             .category_count as i32,
         bankrupt_weeks: c.merchant_bankrupt_weeks,
         reserve_upkeep_weeks: c.merchant_reserve_upkeep_weeks,
+        warehouse_capacity: crate::agents::cargo::CargoCapacity {
+            max_weight: c.warehouse_max_weight,
+            max_size: c.warehouse_max_size,
+        },
         merchant_holder_base: MERCHANT_HOLDER_BASE,
         cash_loss_raw: c.encounter_cash_loss.raw(),
         cargo_loss_raw: c.encounter_cargo_loss.raw(),
@@ -362,10 +758,7 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         cross_level: c.merchant_cross_level,
         continent_count: nodes.continent_count(),
         exchange_fee_raw: c.exchange_fee.raw(),
-        spread_raw: c.trader_spread.raw(),
         judge_coin_units: c.merchant_judge_coin_units,
-        bill_discount_raw: c.bill_discount.raw(),
-        bill_weeks: c.bill_weeks,
         guard_base_cost: c.guard_base_cost,
         member_premium_raw: c.merchant_member_premium.raw(),
         count_trip_costs: c.merchant_count_trip_costs,
@@ -387,11 +780,20 @@ fn groups_of<'a>(
     ctx: &'a SimContext,
     statics: &'a Statics,
     traits: &'a MerchantTraitTable,
+    in_company_tax: &'a dyn Fn(Account, i32) -> bool,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
+    let facilities = ctx.world.get::<crate::agents::FacilityTable>();
+    let groups = ctx.world.get::<GroupTable>();
     JobGroups {
+        group_nodes: &groups.node,
+        group_kinds: &groups.kind,
+        facility_nodes: &facilities.node,
+        facility_levels: &facilities.level,
         home: &agents.home,
-        owner: &agents.owner,
+        companies: &agents.group,
+        facility_companies: &facilities.group,
+        in_company_tax,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,
@@ -409,3 +811,5 @@ fn groups_of<'a>(
 
 #[cfg(test)]
 mod carriage_tests;
+#[cfg(test)]
+mod custody_transit_tests;

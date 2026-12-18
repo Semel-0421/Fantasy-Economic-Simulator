@@ -79,7 +79,77 @@ struct Scan {
 }
 
 /// Which necessity cells are short now (the offer under the share of the households' wish).
+/// Cells are surveyed in chunks on several threads (read-only) and the chunks joined in cell
+/// order, so the result is the serial one for any worker count.
 fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
+    let parts =
+        ctx.services
+            .fork_join
+            .map_ranges(ctx.world.probe(), 0..wish.len(), SCAN_CHUNK, |cells| {
+                scan_cells(ctx, db, wish, cells)
+            });
+    let mut found = Scan {
+        streaks: Vec::new(),
+        due: Vec::new(),
+    };
+    for part in parts {
+        found.streaks.extend(part.streaks);
+        found.due.extend(part.due);
+    }
+    #[cfg(feature = "testing")]
+    {
+        let serial = scan_serial(ctx, db, wish);
+        assert_eq!(
+            (&found.streaks, &found.due),
+            (&serial.streaks, &serial.due),
+            "the chunked town scan must match the serial one"
+        );
+    }
+    found
+}
+
+/// Cells per chunk of the town scan.
+const SCAN_CHUNK: usize = 4096;
+
+/// The scan of `cells`. A cell with no wish is skipped before its stock is read.
+fn scan_cells(
+    ctx: &SimContext,
+    db: &GameDatabase,
+    wish: &[i64],
+    cells: std::ops::Range<usize>,
+) -> Scan {
+    let permille = i64::from(db.config.request_town_short_permille);
+    let weeks_needed = db.config.request_town_short_weeks;
+    let markets = ctx.world.get::<MarketStore>();
+    let board = ctx.world.get::<RequestBoard>();
+    let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
+    let mut found = Scan {
+        streaks: Vec::new(),
+        due: Vec::new(),
+    };
+    for cell in cells {
+        let wished = wish[cell];
+        if wished <= 0 {
+            continue;
+        }
+        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
+        if offered * 1000 >= wished * permille {
+            continue;
+        }
+        let node = market_of(markets, cell);
+        let good = markets.cell_good[cell];
+        let weeks = board.short_weeks(node as i32, good) + 1;
+        found.streaks.push((node as i32, good, weeks));
+        if weeks >= weeks_needed {
+            found.due.push((node, cell, wished - offered));
+        }
+    }
+    found
+}
+
+/// The scan before chunking, kept to check it.
+#[cfg(feature = "testing")]
+fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
     let permille = i64::from(db.config.request_town_short_permille);
     let weeks_needed = db.config.request_town_short_weeks;
     let markets = ctx.world.get::<MarketStore>();
@@ -90,9 +160,7 @@ fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
         due: Vec::new(),
     };
     for (cell, &wished) in wish.iter().enumerate() {
-        let offered = i64::from(home_grown[cell])
-            + i64::from(markets.stock[cell])
-            + i64::from(markets.supply[cell]);
+        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
         if wished <= 0 || offered * 1000 >= wished * permille {
             continue;
         }
@@ -118,16 +186,23 @@ fn market_of(markets: &MarketStore, cell: usize) -> usize {
 /// One week of town posting: counts the weeks each necessity has been short and posts or tops up.
 pub fn post_towns(ctx: &mut SimContext, db: &GameDatabase, memo: &mut CurveMemo, turn: i32) {
     let mut wish = Vec::new();
+    let mark = ctx.world.probe().timer();
     household_wish(ctx, &mut wish, memo, |node, cell| {
         is_necessity_cell(db, ctx.world.get::<MarketStore>(), node, cell)
     });
-    let found = scan(ctx, db, &wish);
-    ctx.world
-        .get_mut::<RequestBoard>()
-        .set_short_streaks(found.streaks);
-    for (node, cell, shortfall) in found.due {
-        post_for_cell(ctx, db, (node, cell), shortfall, turn);
-    }
+    ctx.world.probe().stop("requests/post_towns/wish", mark);
+    let found = ctx
+        .world
+        .probe()
+        .time("requests/post_towns/scan", || scan(ctx, db, &wish));
+    ctx.timed("requests/post_towns/post", |ctx| {
+        ctx.world
+            .get_mut::<RequestBoard>()
+            .set_short_streaks(found.streaks);
+        for (node, cell, shortfall) in found.due {
+            post_for_cell(ctx, db, (node, cell), shortfall, turn);
+        }
+    });
 }
 
 /// Posts for the cell's necessity, or raises the quantity of the town's open request for it.

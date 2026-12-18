@@ -2,12 +2,16 @@
 //! `MerchantCapital`, `MerchantVehicles.AtStart`; section `agents.merchants`).
 mod aggregate;
 mod bankrupt;
+mod cell_bids;
 pub mod flow_job;
 mod flow_requests;
 mod job;
+mod job_beyond;
 mod job_bids;
 mod job_carry;
 mod job_coins;
+mod job_facility;
+mod job_freight;
 mod job_requests;
 mod job_sales;
 mod job_search;
@@ -18,6 +22,8 @@ pub(crate) mod statics;
 mod system;
 pub mod traits;
 
+#[cfg(test)]
+pub(crate) use bankrupt::go_bankrupt_all;
 pub use bankrupt::MerchantBankrupt;
 pub use system::{refresh_tolls, MerchantSystem};
 pub use traits::MerchantTraitTable;

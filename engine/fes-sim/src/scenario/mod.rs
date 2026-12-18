@@ -3,11 +3,17 @@
 mod contract_text;
 pub mod defs;
 pub mod objectives;
+#[cfg(test)]
+mod opening_tests;
 pub mod rules;
 pub mod script;
 pub mod statement;
+mod stock;
 
-pub use defs::{Effect, EventDef, Goal, LicensedGood, ObjectiveDef, ScenarioDef, Trigger};
+pub use defs::{
+    Effect, EventDef, Goal, LicensedGood, ObjectiveDef, OpeningBuyerHold, ScenarioDef,
+    StartingStock, Trigger,
+};
 pub use objectives::{ObjectiveView, Objectives};
 pub use rules::{Opening, ScenarioRules};
 pub use script::{ScenarioContract, Script};
@@ -21,6 +27,32 @@ use crate::event_record::SimEventRecord;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
 use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpeningDelivery {
+    pub market: i32,
+    pub buyer: Account,
+    pub good: i32,
+    pub units: i32,
+}
+
+/// Records a guaranteed delivery that cannot enter the domestic retail lot book.
+pub(crate) fn store_opening_delivery(
+    ctx: &mut SimContext,
+    market: i32,
+    buyer: Account,
+    good: i32,
+    units: i32,
+) {
+    let receipt = &mut ctx.services.get_mut::<ScenarioRules>().stored_delivery;
+    assert!(receipt.is_none() && units > 0);
+    *receipt = Some(OpeningDelivery {
+        market,
+        buyer,
+        good,
+        units,
+    });
+}
 
 /// The scenario state a running simulation keeps beside the world (never saved: scenarios do not
 /// save, spec 9.2).
@@ -40,6 +72,9 @@ impl ScenarioRun {
     pub fn start(ctx: &mut SimContext, def: Option<&ScenarioDef>) -> Result<Self, String> {
         if let Some(def) = def {
             let at = script::Keys(ctx).node(&def.start_node)?;
+            if let Some(stock) = &def.starting_stock {
+                stock::place(ctx, at, stock)?;
+            }
             place_player(ctx, at, def.start_coins)?;
             license_goods(ctx, &def.licensed)?;
         }
@@ -72,6 +107,10 @@ impl ScenarioRun {
         self.objectives
             .check(ctx, &self.script, net_profit, week, events);
         if self.weeks > 0 && week >= self.weeks {
+            rules::release_opening(ctx);
+            while let Some((&node, &amount)) = ctx.world.contract_cash.first_key_value() {
+                crate::stats::release_contract_cash(&mut ctx.world, node, amount);
+            }
             self.ended = true;
             events.push(SimEventRecord::ScenarioEnded {
                 net_profit,

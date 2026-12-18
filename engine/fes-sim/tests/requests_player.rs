@@ -9,7 +9,8 @@ use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::requests::{request_id, NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::InputStore;
 use fes_sim::commands::requests::SetFacilityRequests;
-use fes_sim::economy::MarketStore;
+use fes_sim::economy::{markets::InventoryBasis, MarketStore};
+use fes_sim::stats::{Account, PlayerSaleCost};
 use fes_sim::world::NodeTable;
 use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
 
@@ -141,6 +142,20 @@ fn bond() -> i64 {
 #[test]
 fn player_takes_and_delivers_a_request() {
     let mut s = scene(UNITS as i32, false);
+    let continent = s.sim.context().services.get::<NodeTable>().continent[s.node as usize];
+    let cargo = s.sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.clear(PLAYER_CART);
+    cargo.add_with_basis(
+        PLAYER_CART,
+        s.good,
+        3,
+        Some(InventoryBasis {
+            book: 17,
+            group: None,
+            tax: None,
+        }),
+    );
+    cargo.change(PLAYER_CART, s.good, UNITS as i32 - 3);
     let coins0 = coins(&s);
     take(&mut s, UNITS);
     s.sim.step().expect("step");
@@ -148,6 +163,27 @@ fn player_takes_and_delivers_a_request() {
     // goods, the escrow paid the player, the bond came back and the entry left the board.
     assert_eq!(s.sim.world().get::<InputStore>().held(s.f, s.good), UNITS);
     assert_eq!(coins(&s), coins0 + REWARD * UNITS);
+    let lots = s.sim.world().get::<InputStore>().lots(s.f, s.good);
+    assert_eq!(lots[0].basis.unwrap().book, REWARD * UNITS);
+    let journal = &s.sim.world().journal;
+    let sale_index = journal
+        .goods()
+        .iter()
+        .position(|sale| sale.seller == Account::Player(continent) && sale.good == s.good)
+        .unwrap();
+    assert_eq!(
+        journal.player_sale_costs()[&sale_index],
+        [
+            PlayerSaleCost {
+                units: 3,
+                valuation: None
+            },
+            PlayerSaleCost {
+                units: UNITS - 3,
+                valuation: None
+            },
+        ]
+    );
     let cart = s.sim.world().get::<CargoTable>();
     assert_eq!(cart.quantity_of(PLAYER_CART, s.good), 0);
     let board = s.sim.world().get::<RequestBoard>();
@@ -215,7 +251,7 @@ fn player_late_loses_bond() {
     take(&mut s, UNITS);
     s.sim.step().expect("step");
     assert_eq!(coins(&s), coins0 - bond());
-    let cash0 = s.sim.world().get::<FacilityTable>().cash[s.f];
+
     // The deadline comes with the player's goods still on the road.
     let turn = s.sim.context().turn();
     let r = s.sim.world().get::<RequestBoard>().find_id(id(&s)).unwrap();
@@ -226,11 +262,23 @@ fn player_late_loses_bond() {
     assert!(board.player_lot().is_none(), "the lot ended");
     assert_eq!(board.bond_coins(), 0);
     assert_eq!(coins(&s), coins0 - bond(), "the bond is lost");
-    let gain = s.sim.world().get::<FacilityTable>().cash[s.f] - cash0;
-    assert!(
-        gain >= REWARD * UNITS + bond(),
-        "escrow back and bond: {gain}"
-    );
+    // Other production purchases occur in the same week; isolate the board's two refund legs.
+    use fes_sim::stats::{Account, TransferKind};
+    let refunds: i64 = s
+        .sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|r| {
+            r.turn == turn
+                && matches!(r.payer, Account::RequestEscrow(_))
+                && r.payee == Account::Facility(s.f as i32)
+                && r.kind == TransferKind::Withdraw
+        })
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(refunds, REWARD * UNITS + bond());
     assert_money(&s, "after the deadline");
 }
 

@@ -1,0 +1,883 @@
+Checking fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+warning: this block is too nested
+   --> fes-sim\src\agents\bank_npc.rs:248:65
+    |
+248 |                   let basis = if let Some(group) = internal_group {
+    |  _________________________________________________________________^
+249 | |                     lot.basis.map(|prior| {
+250 | |                         let Some(prior_book) = prior.book_cost() else {
+251 | |                             return prior;
+...   |
+262 | |                     })
+263 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+    = note: requested on the command line with `-D clippy::excessive-nesting`
+
+warning: this block is too nested
+   --> fes-sim\src\agents\bank_npc.rs:263:24
+    |
+263 |                   } else {
+    |  ________________________^
+264 | |                     Some(InventoryBasis {
+265 | |                         book,
+266 | |                         group: None,
+267 | |                         tax: None,
+268 | |                     })
+269 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\bank_npc.rs:276:77
+    |
+276 |                   if let Some(source) = lot.freight_source().filter(|&source| {
+    |  _____________________________________________________________________________^
+277 | |                     source == crate::stats::freight::UNKNOWN_SOURCE
+278 | |                         || (source as usize) < market_count
+279 | |                 }) {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\bank_npc.rs:279:20
+    |
+279 |                   }) {
+    |  ____________________^
+280 | |                     self.world
+281 | |                         .merchant_freight
+282 | |                         .record(self.turn, source, destination, good, qty);
+283 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\bank_npc.rs:284:88
+    |
+284 |                   if let Some(group) = seller_group.filter(|_| internal_group.is_none()) {
+    |  ________________________________________________________________________________________^
+285 | |                     self.world
+286 | |                         .journal
+287 | |                         .note_external_inventory(group, continent, lot.basis);
+288 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:292:56
+    |
+292 |                       Some(CargoOrigin::Loaded(node)) => {
+    |  ________________________________________________________^
+293 | |                         w.write_u8(1).unwrap();
+294 | |                         w.write_i32(node).unwrap();
+295 | |                     }
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:296:60
+    |
+296 |                       Some(CargoOrigin::Dispatched(node)) => {
+    |  ____________________________________________________________^
+297 | |                         w.write_u8(2).unwrap();
+298 | |                         w.write_i32(node).unwrap();
+299 | |                     }
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:302:40
+    |
+302 |                   if lot.basis.is_some() {
+    |  ________________________________________^
+303 | |                     w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
+304 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:343:54
+    |
+343 |                   if !(1..=remaining).contains(&units) {
+    |  ______________________________________________________^
+344 | |                     return Err(IoError::InvalidLength);
+345 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:348:46
+    |
+348 |                   let origin = if version == 2 {
+    |  ______________________________________________^
+349 | |                     None
+350 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:350:24
+    |
+350 |                   } else {
+    |  ________________________^
+351 | |                     match r.read_u8()? {
+352 | |                         0 => None,
+353 | |                         3 => Some(CargoOrigin::DispatchedUnknown),
+...   |
+367 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:368:73
+    |
+368 |                   let basis_currency = if version >= 4 && basis.is_some() {
+    |  _________________________________________________________________________^
+369 | |                     InventoryBasis::read_currency(r)?
+370 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\cargo.rs:370:24
+    |
+370 |                   } else {
+    |  ________________________^
+371 | |                     None
+372 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\input_store.rs:220:36
+    |
+220 |                   for lot in &s.lots {
+    |  ____________________________________^
+221 | |                     let _ = w.write_i64(lot.units);
+222 | |                     InventoryBasis::write(lot.basis, w);
+223 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\input_store.rs:244:39
+    |
+244 |                   if qty < 0 || cap < 0 {
+    |  _______________________________________^
+245 | |                     return Err(IoError::InvalidLength);
+246 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\input_store.rs:248:33
+    |
+248 |                   if version >= 2 {
+    |  _________________________________^
+249 | |                     let count = r.read_i32()?;
+250 | |                     let mut left = qty;
+251 | |                     if count < 0 {
+...   |
+268 | |                 } else if qty > 0 {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\input_store.rs:268:35
+    |
+268 |                   } else if qty > 0 {
+    |  ___________________________________^
+269 | |                     lots.push(InputLot {
+270 | |                         units: qty,
+271 | |                         basis: None,
+272 | |                     });
+273 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\merchants\flow_requests.rs:335:45
+    |
+335 |                   fill.basis.and_then(|basis| {
+    |  _____________________________________________^
+336 | |                     let Some(prior_book) = basis.book_cost() else {
+337 | |                         return Some(basis.carry_tax_only(group, Fx::ONE, book - value));
+338 | |                     };
+...   |
+347 | |                     })
+348 | |                 })
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\merchants\job_requests.rs:369:99
+    |
+369 |                       if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
+    |  ___________________________________________________________________________________________________^
+370 | |                         lot.basis.map(|basis| {
+371 | |                             let Some(prior_book) = basis.book_cost() else {
+372 | |                                 return basis;
+...   |
+383 | |                         })
+384 | |                     } else {
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\merchants\job_requests.rs:384:28
+    |
+384 |                       } else {
+    |  ____________________________^
+385 | |                         (paid > 0).then_some(InventoryBasis {
+386 | |                             book: value,
+387 | |                             group: None,
+388 | |                             tax: None,
+389 | |                         })
+390 | |                     };
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\merchants\job_sales.rs:342:39
+    |
+342 |                   lot.basis.map(|prior| {
+    |  _______________________________________^
+343 | |                     let Some(prior_book) = prior.book_cost() else {
+344 | |                         return prior.carry_tax_only(dealer, self.rate(home, here), 0);
+345 | |                     };
+...   |
+356 | |                 })
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+  --> fes-sim\src\agents\order_system.rs:81:47
+   |
+81 |                   if orders.funding[r].standing {
+   |  _______________________________________________^
+82 | |                     fill_standing(ctx, r, turn);
+83 | |                 } else if orders.ready_turn[r] < 0 {
+   | |_________________^
+   |
+   = help: try refactoring your code to minimize nesting
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+  --> fes-sim\src\agents\order_system.rs:83:52
+   |
+83 |                   } else if orders.ready_turn[r] < 0 {
+   |  ____________________________________________________^
+84 | |                     reserve_goods(&mut ctx.world, r, turn, lead);
+85 | |                 } else if turn >= orders.ready_turn[r] {
+   | |_________________^
+   |
+   = help: try refactoring your code to minimize nesting
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+  --> fes-sim\src\agents\order_system.rs:85:56
+   |
+85 |                   } else if turn >= orders.ready_turn[r] {
+   |  ________________________________________________________^
+86 | |                     let wear = ctx.services.database.config.merchant_vehicle_wear;
+87 | |                     let place = (nodes, wear);
+88 | |                     spent += collect(&mut ctx.world, &mut ctx.events, place, r, turn);
+89 | |                 }
+   | |_________________^
+   |
+   = help: try refactoring your code to minimize nesting
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+  --> fes-sim\src\agents\order_system.rs:93:59
+   |
+93 |                   if let Some(&moved) = order_at_row.get(r) {
+   |  ___________________________________________________________^
+94 | |                     row_of_order[moved] = r;
+95 | |                 }
+   | |_________________^
+   |
+   = help: try refactoring your code to minimize nesting
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\agents\requests\settle.rs:245:36
+    |
+245 |                       Some(basis) => {
+    |  ____________________________________^
+246 | |                         assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
+247 | |                     }
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\economy\markets\lots.rs:930:40
+    |
+930 |                   if lot.basis.is_some() {
+    |  ________________________________________^
+931 | |                     w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
+932 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\scenario\script.rs:295:72
+    |
+295 |                       .note_player_sale_costs(sold.into_iter().map(|lot| {
+    |  ________________________________________________________________________^
+296 | |                         let cost = lot
+297 | |                             .basis_currency
+298 | |                             .zip(lot.basis.and_then(|basis| basis.book_cost()));
+299 | |                         (i64::from(lot.units), cost)
+300 | |                     }));
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+  --> fes-sim\src\stats\aggregate\reconciliation.rs:32:36
+   |
+32 |                   for &index in legs {
+   |  ____________________________________^
+33 | |                     let record = records[index];
+34 | |                     let posting = postings[index].expect("foreign clearing leg");
+35 | |                     if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
+...  |
+68 | |                         .or_insert(issue);
+69 | |                 }
+   | |_________________^
+   |
+   = help: try refactoring your code to minimize nesting
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:568:39
+    |
+568 |                   for &index in indices {
+    |  _______________________________________^
+569 | |                     foreign[index] = Some(ForeignPosting {
+570 | |                         leg,
+571 | |                         linked_once: foreign[index].is_none(),
+...   |
+575 | |                     });
+576 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:590:51
+    |
+590 |                       flow.paid.iter().all(|&index| {
+    |  ___________________________________________________^
+591 | |                         foreign[index].is_some_and(|posting| posting.linked_once)
+592 | |                             && records[index].payer == records[first].payer
+593 | |                     })
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:600:17
+    |
+600 | /                 {
+601 | |                     continue;
+602 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:603:81
+    |
+603 |                   let Some(group) = self.group_row(paid.payer, first, false) else {
+    |  _________________________________________________________________________________^
+604 | |                     continue;
+605 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:609:57
+    |
+609 |                   if let Some(&first) = flow.paid.first() {
+    |  _________________________________________________________^
+610 | |                     let payer = records[first].payer;
+611 | |                     let group = self.group_row(payer, first, false);
+612 | |                     for kind in [TransferKind::Purchase, TransferKind::Fee] {
+...   |
+617 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:685:17
+    |
+685 | /                 {
+686 | |                     return None;
+687 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:757:50
+    |
+757 |                   let through = if priced_purchase {
+    |  __________________________________________________^
+758 | |                     quote_rate.mul_int(settled)
+759 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:759:24
+    |
+759 |                   } else {
+    |  ________________________^
+760 | |                     let total = i128::from(credit);
+761 | |                     ((i128::from(debit) * i128::from(settled) + total / 2) / total) as i64
+762 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:763:36
+    |
+763 |                   if internal(index) {
+    |  ____________________________________^
+764 | |                     postings[index].as_mut().unwrap().eliminated = records[index].amount;
+765 | |                     if let Some(&payer) = paid.first() {
+766 | |                         postings[payer].as_mut().unwrap().eliminated += through - allocated;
+767 | |                     }
+768 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:807:42
+    |
+807 |   ...                   .then(|| {
+    |  ________________________________^
+808 | | ...                       self.party(entry.payee, Lane::Accrual, index)
+809 | | ...                           .place
+810 | | ...                           .continent
+811 | | ...                   })
+    | |_______________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:876:32
+    |
+876 |                   if amount == 0 {
+    |  ________________________________^
+877 | |                     continue;
+878 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:880:41
+    |
+880 |                 let actor = if incoming { record.payee } else { record.payer };
+    |                                         ^^^^^^^^^^^^^^^^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:880:63
+    |
+880 |                 let actor = if incoming { record.payee } else { record.payer };
+    |                                                               ^^^^^^^^^^^^^^^^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:897:29
+    |
+897 |                   if incoming {
+    |  _____________________________^
+898 | |                     row.received += amount;
+899 | |                     row.reference_residual_q16 -=
+900 | |                         i128::from(amount) * i128::from(rates[flow.destination as usize].raw());
+901 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\aggregate.rs:901:24
+    |
+901 |                   } else {
+    |  ________________________^
+902 | |                     row.paid += amount;
+903 | |                     row.reference_residual_q16 +=
+904 | |                         i128::from(amount) * i128::from(rates[flow.origin as usize].raw());
+905 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\disclosure.rs:216:48
+    |
+216 |                   if inventory.unknown_units > 0 {
+    |  ________________________________________________^
+217 | |                     return None;
+218 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\disclosure.rs:223:47
+    |
+223 |                   let converted = if from == to {
+    |  _______________________________________________^
+224 | |                     cost
+225 | |                 } else {
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\disclosure.rs:225:24
+    |
+225 |                   } else {
+    |  ________________________^
+226 | |                     let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
+227 | |                     cost.checked_mul(i128::from(rate))?
+228 | |                         .checked_add(i128::from(Fx::ONE_RAW / 2))?
+229 | |                         >> Fx::FRACTION_BITS
+230 | |                 };
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\inventory.rs:177:61
+    |
+177 |                   for lot in inputs.lots(facility, slot.good) {
+    |  _____________________________________________________________^
+178 | |                     totals
+179 | |                         .entry((group, nodes.continent[node as usize]))
+180 | |                         .or_default()
+181 | |                         .add(group, lot.units, lot.basis);
+182 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\inventory.rs:189:86
+    |
+189 |                   if let Some(group) = owner_group(world, Account::Facility(facility)) {
+    |  ______________________________________________________________________________________^
+190 | |                     totals
+191 | |                         .entry((group, nodes.continent[flight.node as usize]))
+192 | |                         .or_default()
+193 | |                         .add(group, flight.qty, flight.basis);
+194 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\journal.rs:349:17
+    |
+349 | /                 {
+350 | |                     shortfalls.remove(&receipt.payee);
+351 | |                 }
+    | |_________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this block is too nested
+   --> fes-sim\src\stats\losses.rs:232:45
+    |
+232 |                       Account::Venture(id) => {
+    |  _____________________________________________^
+233 | |                         key.group.is_none()
+234 | |                             && in_range(
+235 | |                                 id,
+...   |
+240 | |                     }
+    | |_____________________^
+    |
+    = help: try refactoring your code to minimize nesting
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#excessive_nesting
+
+warning: this function has too many lines (120/80)
+   --> fes-sim\src\agents\bank_npc.rs:183:5
+    |
+183 |     fn seize_merchant_cargo(&mut self, l: usize, a: usize, nation: i32) {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+    = note: requested on the command line with `-D clippy::too-many-lines`
+
+warning: this function has too many lines (97/80)
+   --> fes-sim\src\agents\bank_seizure.rs:481:5
+    |
+481 |     fn sell_cargo(&mut self, l: usize, holder: i32, node: i32) -> i64 {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (104/80)
+   --> fes-sim\src\agents\credit\secured.rs:369:1
+    |
+369 | / fn fill_collateral(
+370 | |     ctx: &mut SimContext,
+371 | |     id: u64,
+372 | |     bid: DealerBid,
+373 | |     agreed_charges: Option<(i64, i64)>,
+374 | | ) -> bool {
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (94/80)
+   --> fes-sim\src\agents\merchants\aggregate.rs:151:1
+    |
+151 | pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (102/80)
+   --> fes-sim\src\agents\merchants\flow_job\imports.rs:169:5
+    |
+169 | /     fn settle_import(
+170 | |         &mut self,
+171 | |         route: &ImportRoute,
+172 | |         trade: ImportSettlement,
+173 | |         ledger: &mut Settlement,
+174 | |     ) {
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (104/80)
+   --> fes-sim\src\agents\merchants\flow_job.rs:463:5
+    |
+463 | /     fn move_owned(
+464 | |         &mut self,
+465 | |         from: i32,
+466 | |         from_cell: i32,
+...   |
+473 | |         ledger: &mut Settlement,
+474 | |     ) {
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (133/80)
+   --> fes-sim\src\agents\merchants\flow_requests.rs:290:5
+    |
+290 | /     fn take_goods(
+291 | |         &mut self,
+292 | |         r: usize,
+293 | |         q: &Request,
+...   |
+297 | |         arrives: i32,
+298 | |     ) {
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (89/80)
+   --> fes-sim\src\agents\merchants\job_requests.rs:317:5
+    |
+317 |     fn deliver_lot(&mut self, a: usize) {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (126/80)
+   --> fes-sim\src\agents\merchants\job_sales.rs:255:5
+    |
+255 | /     pub(super) fn sell_for_coins(
+256 | |         &mut self,
+257 | |         a: usize,
+258 | |         node: i32,
+...   |
+262 | |         carried: &mut i64,
+263 | |     ) -> i64 {
+    | |____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (102/80)
+   --> fes-sim\src\agents\merchants\job_search.rs:350:5
+    |
+350 |     pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) -> bool {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (81/80)
+  --> fes-sim\src\agents\production\bankruptcy.rs:55:1
+   |
+55 | pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (105/80)
+   --> fes-sim\src\agents\production\mod.rs:153:1
+    |
+153 | fn run_production(ctx: &mut SimContext) -> Week {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (87/80)
+   --> fes-sim\src\agents\ventures.rs:306:5
+    |
+306 |     fn sail(&mut self, v: usize, cell: usize, home: i32, far_continent: i32, budget: i64) {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (89/80)
+   --> fes-sim\src\commands\travel.rs:430:5
+    |
+430 |     fn encounter(&self, ctx: &mut SimContext, q: TripQuote) {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (93/80)
+   --> fes-sim\src\simulation.rs:128:5
+    |
+128 | /     pub fn load_with(
+129 | |         db: GameDatabase,
+130 | |         map: MapDef,
+131 | |         bytes: &[u8],
+132 | |         configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
+133 | |     ) -> Result<Simulation, SimError> {
+    | |_____________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (100/80)
+   --> fes-sim\src\stats\aggregate.rs:662:5
+    |
+662 | /     fn eliminate_foreign(
+663 | |         &self,
+664 | |         flow: &super::ForeignFlow,
+665 | |         first: usize,
+...   |
+669 | |         postings: &mut [Option<ForeignPosting>],
+670 | |     ) {
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: the function has a cognitive complexity of (20/15)
+   --> fes-sim\src\stats\disclosure.rs:166:15
+    |
+166 | pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balance> {
+    |               ^^^^^^^^^^^^^^^^^
+    |
+    = help: you could split it up into multiple smaller functions
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#cognitive_complexity
+    = note: requested on the command line with `-D clippy::cognitive-complexity`
+
+warning: this function has too many lines (119/80)
+   --> fes-sim\src\stats\disclosure.rs:166:1
+    |
+166 | pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balance> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: this function has too many lines (111/80)
+   --> fes-sim\src\stats\save.rs:159:1
+    |
+159 | / pub(crate) fn load_section(
+160 | |     world: &mut WorldState,
+161 | |     section: &RawSection<&[u8]>,
+162 | | ) -> Result<(), SimError> {
+    | |_________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_lines
+
+warning: `fes-sim` (lib) generated 70 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.28s

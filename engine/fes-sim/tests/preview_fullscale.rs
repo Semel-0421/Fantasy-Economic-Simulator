@@ -13,7 +13,7 @@ use scenario_play::*;
 
 #[test]
 fn repeated_previews_with_queued_orders_change_nothing() {
-    let (mut sim, _) = allocations::measure("build scenario", || start(def("s3_licences_abroad")));
+    let (mut sim, _) = allocations::measure("start scenario", || start(def("s3_licences_abroad")));
     let initial_probe = BuyGoods {
         good: good(&sim, "solith_jewellery"),
         quantity: 2,

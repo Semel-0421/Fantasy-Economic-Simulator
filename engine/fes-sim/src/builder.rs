@@ -8,7 +8,7 @@ use crate::economy::EconomyModule;
 use crate::error::SimError;
 use crate::module::{module_order, Module, SimBuilder};
 use crate::pipeline::System;
-use crate::scenario::{ScenarioDef, ScenarioRules, ScenarioRun};
+use crate::scenario::{Opening, ScenarioDef, ScenarioRules, ScenarioRun};
 use crate::schedule::TierSchedule;
 use crate::simulation::Simulation;
 use crate::world::{NodeTable, StartMark, WorldModule, WorldState};
@@ -21,6 +21,8 @@ enum SystemOverride {
     Remove(&'static str),
 }
 
+pub(crate) struct ContractsRemoved;
+
 pub struct SimulationBuilder {
     database: Arc<GameDatabase>,
     map: Arc<MapDef>,
@@ -30,6 +32,19 @@ pub struct SimulationBuilder {
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
     for_load: bool,
+    workers: Option<usize>,
+    #[cfg(feature = "probe")]
+    probe_clock: Option<crate::probe::ProbeClock>,
+}
+
+/// A new simulation after opening assignment and before statement history and prehistory.
+pub struct PausedSimulation {
+    sim: Simulation,
+    database: Arc<GameDatabase>,
+    seed: u64,
+    rules_after_prehistory: Option<ScenarioRules>,
+    opening: Option<Opening>,
+    scenario_def: Option<ScenarioDef>,
 }
 
 impl SimulationBuilder {
@@ -48,6 +63,9 @@ impl SimulationBuilder {
             scenario: None,
             scenario_def: None,
             for_load: false,
+            workers: None,
+            #[cfg(feature = "probe")]
+            probe_clock: None,
         }
     }
 
@@ -109,11 +127,26 @@ impl SimulationBuilder {
         self.seed = def.seed;
         let mut rules = ScenarioRules::scenario();
         if def.protected_opening {
-            rules.opening = crate::scenario::Opening::Waiting;
+            rules.opening = Opening::Waiting;
         }
         rules.licences_anywhere = def.licences_anywhere;
         self.scenario = Some(rules);
         self.scenario_def = Some(def);
+        self
+    }
+
+    /// How many threads the simulation's parallel sections use, instead of `FES_WORKERS` or the
+    /// machine's count (`ForkJoin::detect`). Results are the same for every count.
+    pub fn workers(mut self, workers: usize) -> Self {
+        self.workers = Some(workers);
+        self
+    }
+
+    /// Feature `probe`: the clock (milliseconds) the new simulation's probe reads, from the opening
+    /// assignment (`opening:*` rows) on; the same as `Simulation::set_probe_clock` afterwards.
+    #[cfg(feature = "probe")]
+    pub fn probe_clock(mut self, clock: crate::probe::ProbeClock) -> Self {
+        self.probe_clock = Some(clock);
         self
     }
 
@@ -123,24 +156,67 @@ impl SimulationBuilder {
         self
     }
 
-    /// C# `SimulationBuilder.Build`: clock, services, overrides, the command system, the modules in
-    /// dependency order, the pipeline, then `initialize`.
+    /// Builds the simulation and runs its startup through player placement.
     pub fn build(self) -> Result<Simulation, SimError> {
+        if !self.for_load {
+            return self.pause_before_prehistory()?.resume();
+        }
+        let PausedSimulation {
+            mut sim, database, ..
+        } = self.initialize_pipeline()?;
+        if database.config.world_prehistory_weeks > 0 {
+            sim.ctx
+                .world
+                .add(crate::agents::start::history::HistoryLog::default())?;
+        }
+        Ok(sim)
+    }
+
+    /// Initializes the pipeline and makes the new world's opening assignments before pausing.
+    pub fn pause_before_prehistory(self) -> Result<PausedSimulation, SimError> {
+        let mut paused = self.initialize_pipeline()?;
+        if paused
+            .sim
+            .ctx
+            .services
+            .try_get::<ContractsRemoved>()
+            .is_none()
+        {
+            let probe = paused.sim.ctx.world.probe();
+            probe.open();
+            let assigned = crate::agents::seeding::assign_opening(&mut paused.sim.ctx);
+            paused.sim.ctx.world.probe().close();
+            assigned?;
+        }
+        Ok(paused)
+    }
+
+    /// Builds the seeded starting state for tests that supply their own opening evidence.
+    #[cfg(test)]
+    pub(crate) fn build_seeded_fixture(self) -> Result<Simulation, SimError> {
+        self.initialize_pipeline()?.resume()
+    }
+
+    fn initialize_pipeline(self) -> Result<PausedSimulation, SimError> {
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut services = Services::new(Arc::clone(&self.database), Arc::clone(&self.map));
-        let scenario = self.scenario.is_some();
+        if let Some(workers) = self.workers {
+            services.fork_join = crate::parallel::ForkJoin::new(workers);
+        }
         let mut rules = self.scenario;
-        let opening = rules
-            .as_ref()
-            .map_or(crate::scenario::Opening::Off, |r| r.opening);
-        if prehistory == 0 {
+        let opening = rules.as_ref().map(|r| r.opening);
+        if self.for_load && prehistory == 0 {
             if let Some(mut r) = rules.take() {
-                r.opening = crate::scenario::Opening::Off;
+                r.opening = Opening::Off;
                 services.add(r)?;
             }
         }
         let mut world = WorldState::new();
+        #[cfg(feature = "probe")]
+        if let Some(clock) = self.probe_clock {
+            world.probe.set_clock(clock);
+        }
         world.add(SimClock::new(self.seed))?;
         world.add(StartMark {
             turn: prehistory + warmup,
@@ -149,6 +225,10 @@ impl SimulationBuilder {
         for o in self.overrides {
             match o {
                 SystemOverride::Replace(s) => builder.replace_system(s)?,
+                SystemOverride::Remove(id @ "agents.contracts") => {
+                    builder.remove_system(id)?;
+                    builder.services.add(ContractsRemoved)?;
+                }
                 SystemOverride::Remove(id) => builder.remove_system(id)?,
             }
         }
@@ -161,31 +241,124 @@ impl SimulationBuilder {
         let mut ctx = SimContext::new(builder.world, builder.services, schedule)?;
         pipeline.initialize(&mut ctx)?;
         let hash = data_hash(&self.database, &self.map);
-        let mut sim = Simulation::new(ctx, pipeline, hash);
-        if self.for_load {
-            if prehistory > 0 {
-                sim.ctx
-                    .world
-                    .add(crate::agents::start::history::HistoryLog::default())?;
-            }
-            return Ok(sim);
+        Ok(PausedSimulation {
+            sim: Simulation::new(ctx, pipeline, hash),
+            database: self.database,
+            seed: self.seed,
+            rules_after_prehistory: rules,
+            opening,
+            scenario_def: self.scenario_def,
+        })
+    }
+}
+
+impl PausedSimulation {
+    /// Reads the opening state before any prehistory turns have run.
+    pub fn context(&self) -> &SimContext {
+        self.sim.context()
+    }
+
+    /// The paused simulation, read only (with feature `probe`, the opening assignment's rows).
+    pub fn simulation(&self) -> &Simulation {
+        &self.sim
+    }
+
+    fn initialize_history(&mut self) -> Result<(), SimError> {
+        crate::stats::statement_history::initialize(&mut self.sim.ctx);
+        if self.database.config.world_prehistory_weeks > 0 {
+            let history = crate::agents::start::history::plan(&self.sim.ctx)?;
+            self.sim.ctx.world.add(history)?;
         }
-        crate::stats::statement_history::initialize(&mut sim.ctx);
-        if prehistory > 0 {
-            let history = crate::agents::start::history::plan(&sim.ctx)?;
-            sim.ctx.world.add(history)?;
-        }
+        Ok(())
+    }
+
+    /// Starts history for measurements that observe the individual prehistory turns.
+    #[cfg(test)]
+    pub(crate) fn start_prehistory(mut self) -> Result<Simulation, SimError> {
+        self.initialize_history()?;
+        Ok(self.sim)
+    }
+
+    /// Initializes statement and world history, then runs prehistory, warm-up and player placement.
+    pub fn resume(self) -> Result<Simulation, SimError> {
+        self.warm_up()?.arrive()
+    }
+
+    /// Stop after the last warm-up week and before the player arrives.
+    pub fn warm_up(self) -> Result<WarmedSimulation, SimError> {
+        self.warm_up_with(&mut Simulation::advance_week)
+    }
+
+    /// Like `warm_up`, running each prehistory and warm-up week through `week`, which must run
+    /// exactly one turn (`Simulation::advance_week`, or `step_clocked` when profiling).
+    pub fn warm_up_with(
+        mut self,
+        week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+    ) -> Result<WarmedSimulation, SimError> {
+        self.initialize_history()?;
+        let prehistory = self.database.config.world_prehistory_weeks;
+        let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
+        let mut sim = self.sim;
         for _ in 0..prehistory {
             crate::agents::start::history::apply_due(&mut sim.ctx)?;
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
-        if let Some(mut r) = rules {
-            r.opening = crate::scenario::Opening::Off;
-            sim.ctx.services.add(r)?;
+        if let Some(r) = self.rules_after_prehistory {
+            WarmedSimulation::install_rules(&mut sim, r)?;
+            if let Some(ScenarioDef {
+                opening_buyer_hold: Some(hold),
+                start_node,
+                ..
+            }) = &self.scenario_def
+            {
+                crate::scenario::rules::reserve_authored_opening(&mut sim.ctx, start_node, *hold)
+                    .map_err(SimError::Invalid)?;
+            }
         }
         for _ in 0..warmup {
-            sim.pipeline.advance(&mut sim.ctx)?;
+            one_week(&mut sim, week)?;
         }
+        Ok(WarmedSimulation {
+            sim,
+            database: self.database,
+            seed: self.seed,
+            opening: self.opening,
+            scenario_def: self.scenario_def,
+        })
+    }
+}
+
+fn one_week(
+    sim: &mut Simulation,
+    week: &mut dyn FnMut(&mut Simulation) -> Result<(), SimError>,
+) -> Result<(), SimError> {
+    let turn = sim.turn();
+    week(sim)?;
+    if sim.turn() != turn + 1 {
+        return Err(SimError::Invalid(format!(
+            "a start-up week must run turn {turn} once"
+        )));
+    }
+    Ok(())
+}
+
+pub struct WarmedSimulation {
+    sim: Simulation,
+    database: Arc<GameDatabase>,
+    seed: u64,
+    opening: Option<Opening>,
+    scenario_def: Option<ScenarioDef>,
+}
+
+impl WarmedSimulation {
+    fn install_rules(sim: &mut Simulation, mut rules: ScenarioRules) -> Result<(), SimError> {
+        rules.opening = Opening::Off;
+        sim.ctx.services.add(rules)
+    }
+
+    pub fn arrive(self) -> Result<Simulation, SimError> {
+        let mut sim = self.sim;
+        let prehistory = self.database.config.world_prehistory_weeks;
         // With prehistory enabled, households held the player's unplaced coins until arrival.
         if prehistory > 0 && self.scenario_def.is_none() {
             let nodes = sim.ctx.services.get::<NodeTable>();
@@ -195,7 +368,7 @@ impl SimulationBuilder {
                 .map_err(SimError::Invalid)?;
         }
         sim.ctx.world.get_mut::<StartMark>().turn = sim.turn();
-        if scenario {
+        if let Some(opening) = self.opening {
             sim.ctx.services.get_mut::<ScenarioRules>().opening = opening;
             let run = ScenarioRun::start(&mut sim.ctx, self.scenario_def.as_ref())
                 .map_err(SimError::Invalid)?;
@@ -204,3 +377,6 @@ impl SimulationBuilder {
         Ok(sim)
     }
 }
+
+#[cfg(feature = "testing")]
+mod warmed;

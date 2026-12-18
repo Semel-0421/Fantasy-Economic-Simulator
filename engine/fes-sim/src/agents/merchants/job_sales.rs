@@ -1,8 +1,8 @@
 //! Selling a load (C# `DetailedMerchantJob`: `SellOrCarry`, `ValueHere`, `SellHere`,
-//! `SellToHouseholds`, `SellForCoins`, `SellForBills`, `ClaimCover`, `BuyCover`, `BookSale`,
+//! `SellToHouseholds`, `SellForCoins`, `ClaimCover`, `BuyCover`, `BookSale`,
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
-use crate::economy::MarketStore;
+use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use fes_core::Fx;
 
@@ -43,18 +43,47 @@ impl DetailedJob<'_> {
     /// What the load brings here now.
     fn value_here(&self, a: usize, node: i32) -> i64 {
         let licensed = self.holds_licenses(a);
-        let mut value = 0i64;
+        let Account::Households(house) = self.household(node) else {
+            unreachable!()
+        };
+        let mut household_cash = if self.abroad(a, node) {
+            0
+        } else {
+            self.s.household_cash[u(house)].max(0)
+        };
+        let mut dealer_cash = self.trader_cash(node);
+        let mut value = 0;
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             if !licensed && self.needs_license(node, good) {
                 continue;
             }
             let cell = self.find_cell(node, good);
-            if cell >= 0 {
-                value += i64::from(self.s.cargo_quantity[u(row)]) * self.offer_at(cell);
+            if cell < 0 {
+                continue;
             }
+            let c = u(cell);
+            let price = i64::from(self.p.price[c]);
+            if price <= 0 {
+                continue;
+            }
+            let qty = i64::from(self.s.cargo_quantity[u(row)]);
+            let home = qty
+                .min(self.x.household_need[c])
+                .min(household_cash / price);
+            household_cash -= home * price;
+            value += home * price;
+            let offered = self.wholesale_value(cell, home, qty - home, dealer_cash);
+            dealer_cash -= offered;
+            value += offered;
         }
-        self.earn(a, node, self.payable(a, node, value))
+        let proceeds = self.earn(a, node, value);
+        if self.abroad(a, node) {
+            let home = self.p.continent[u(self.g.home[a])];
+            proceeds.min(self.s.international[u(home)].max(0))
+        } else {
+            proceeds
+        }
     }
 
     /// The bank makes up what a sale brings below the part of the guarantee on these units.
@@ -91,7 +120,7 @@ impl DetailedJob<'_> {
 
     /// A group covers a load when the fall it fears, weighed by its loss aversion, is worth more
     /// than the fee (DEC-099).
-    pub(super) fn buy_cover(&mut self, a: usize, destination: i32, value: i64, chance_raw: i64) {
+    pub(super) fn buy_cover(&mut self, a: usize, destination: i32, offer: i64, chance_raw: i64) {
         if self.r.hedge_fee_raw <= 0 || self.s.hedge[a] > 0 || self.abroad(a, destination) {
             return;
         }
@@ -99,7 +128,6 @@ impl DetailedJob<'_> {
         if self.x.hedge_room[purse] <= 0 {
             return;
         }
-        let offer = value - Fx::mul_int_raw(value, self.r.spread_raw);
         let fee = Fx::mul_int_raw(offer, self.r.hedge_fee_raw);
         if fee <= 0 || self.s.cash[a] < fee {
             return;
@@ -160,9 +188,16 @@ impl DetailedJob<'_> {
                 continue;
             }
             self.sell_to_households(a, node, row, cell, &mut carried);
+            self.sell_to_dealer(a, node, row, cell, &mut carried);
+        }
+    }
+
+    fn sell_to_dealer(&mut self, a: usize, node: i32, row: i32, cell: i32, carried: &mut i64) {
+        loop {
             let price = self.offer_at(cell);
-            self.sell_for_coins(a, node, row, cell, price, &mut carried);
-            self.sell_for_bills(a, node, row, cell, price, &mut carried);
+            if self.sell_for_coins(a, node, row, cell, price, carried) <= 0 {
+                break;
+            }
         }
     }
 
@@ -187,14 +222,30 @@ impl DetailedJob<'_> {
         }
         let merchant = Self::merchant(a);
         let paid = self.pay(household, merchant, units * price, TransferKind::Purchase);
-        self.goods(merchant, household, self.s.cargo_good[u(row)], units, paid);
-        self.s
-            .household_deliveries
-            .push((node, self.s.cargo_good[u(row)], units));
+        let good = self.s.cargo_good[u(row)];
+        let continent = self.p.continent[u(node)];
+        let group = self.group_of(merchant);
+        for lot in self.take_cargo_at(u(row), units as i32) {
+            self.observe_unload(node, good, lot);
+            if let Some(group) = group {
+                self.s
+                    .journal
+                    .note_external_inventory(group, continent, lot.basis);
+            }
+            let units = i64::from(lot.units);
+            self.goods(merchant, household, good, units, units * price);
+        }
+        self.s.household_deliveries.push((node, good, units));
         self.x.household_need[u(cell)] -= units;
+        self.x.node_values.invalidate_stop(u(cell));
+        if let Some(room) = self.x.resale_room.get_mut(&u(cell)) {
+            *room = room.saturating_sub(units as i32).max(0);
+        }
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&u(cell)) {
+            bids.record_fill(units);
+        }
         let grown = i64::from(self.s.home_grown[u(cell)]) + units;
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);
-        self.s.cargo_quantity[u(row)] -= units as i32;
         self.count_import(a, node, paid);
         self.x.trip_stats[SOLD] += paid;
         let purse = self.p.node_float[u(node)];
@@ -202,7 +253,7 @@ impl DetailedJob<'_> {
         self.book_sale(a, units, paid, carried);
     }
 
-    fn sell_for_coins(
+    pub(super) fn sell_for_coins(
         &mut self,
         a: usize,
         node: i32,
@@ -210,107 +261,135 @@ impl DetailedJob<'_> {
         cell: i32,
         price: i64,
         carried: &mut i64,
-    ) {
+    ) -> i64 {
         let purse = self.p.node_float[u(node)];
-        let mut units = i64::from(self.s.cargo_quantity[u(row)]);
-        if price > 0 {
-            let held = self.s.float[u(purse)];
-            let payable = if held > 0 { held / price } else { 0 };
-            units = units.min(payable);
+        let c = u(cell);
+        if price <= 0
+            || (!self.x.wholesale_bids.contains_key(&c) && price >= i64::from(self.p.price[c]))
+        {
+            return 0;
         }
+        let dealer = self.p.dealer[u(node)];
+        if dealer < 0 {
+            return 0;
+        }
+        let cash = self.trader_cash(node);
+        let capacity =
+            i64::from(self.s.cargo_quantity[u(row)]).min(i64::from(self.s.lots.consign_room(c)));
+        let mut units = if let Some(bids) = self.x.wholesale_bids.get(&c) {
+            let fill = bids.quote(capacity, cash);
+            if fill.price != price {
+                return 0;
+            }
+            fill.units
+        } else {
+            capacity
+                .min(cash / price)
+                .min(i64::from(*self.x.resale_room.get(&c).unwrap_or(&0)))
+        };
         let abroad = self.abroad(a, node);
         let home = self.p.continent[u(self.g.home[a])];
+        // Apply the same rounded quote to every candidate when the paying reserve is short.
+        if abroad {
+            let bank = self.s.international[u(home)].max(0);
+            units = crate::economy::settlement::funded_units(units, |q| {
+                self.earn(a, node, q * price) <= bank
+            });
+        }
         let mut proceeds = self.earn(a, node, units * price);
-        // Foreign coins change only as far as the home bank holds its own (DEC-031).
-        let bank = self.s.international[u(home)];
-        if abroad && proceeds > bank {
-            units = if bank > 0 && proceeds > 0 {
-                units * bank / proceeds
-            } else {
-                0
-            };
-            proceeds = self.earn(a, node, units * price);
+        if units <= 0 || proceeds <= 0 {
+            return 0;
         }
-        if units <= 0 {
-            return;
+        let buyer = Account::Group(dealer);
+        self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            bids.record_fill(units);
+            self.x.node_values.invalidate_stop(c);
+        } else if let Some(room) = self.x.resale_room.get_mut(&c) {
+            *room -= units as i32;
         }
-        let supply = i64::from(self.s.supply[u(cell)]) + units;
-        self.s.supply[u(cell)] = MarketStore::clamp_to_non_negative_int(supply);
-        let buyer = Account::Float(purse);
         let merchant = Self::merchant(a);
         if abroad {
             let here = self.p.continent[u(node)];
             let first = self.s.journal.records().len();
-            self.pay(
+            let paid = self.pay(
                 buyer,
                 Account::InternationalReserve(here),
                 units * price,
                 TransferKind::Purchase,
             );
-            proceeds = self.pay(
+            assert_eq!(paid, units * price);
+            let net = self.pay(
                 Account::InternationalReserve(home),
                 merchant,
                 proceeds,
                 TransferKind::Purchase,
             );
-            self.s.journal.link_foreign(here, home, first);
+            assert_eq!(net, proceeds);
+            let gross = self.coins_in(units * price, here, home);
+            self.s
+                .journal
+                .link_resale(here, home, first, gross - proceeds);
         } else {
             proceeds = self.pay(buyer, merchant, units * price, TransferKind::Purchase);
         }
-        self.s.journal.record_goods_in_currency(
-            GoodsRecord {
-                seller: merchant,
-                buyer,
-                good: self.s.cargo_good[u(row)],
-                qty: units,
-                value: units * price,
-                turn: self.r.turn,
-            },
-            self.p.continent[u(node)],
-        );
+        let here = self.p.continent[u(node)];
+        let good = self.s.cargo_good[u(row)];
+        let seller_group = self.group_of(merchant);
+        let internal = seller_group == Some(dealer);
+        for lot in self.take_cargo_at(u(row), units as i32) {
+            let units = i64::from(lot.units);
+            let book = units * price;
+            let basis = if internal {
+                lot.basis.map(|prior| {
+                    let Some(prior_book) = prior.book_cost() else {
+                        return prior.carry_tax_only(dealer, self.rate(home, here), 0);
+                    };
+                    let cost = prior
+                        .group
+                        .filter(|&(group, _)| group == dealer)
+                        .map_or(prior_book, |(_, cost)| cost);
+                    let converted = self.coins_in(cost, home, here);
+                    InventoryBasis {
+                        book,
+                        group: Some((dealer, converted)),
+                        tax: prior.carried_tax(dealer, cost, converted, 0),
+                    }
+                })
+            } else {
+                Some(InventoryBasis {
+                    book,
+                    group: None,
+                    tax: None,
+                })
+            };
+            let basis = self.acquisition_tax_basis(merchant, buyer, book, basis);
+            assert!(match basis {
+                Some(basis) =>
+                    self.s
+                        .lots
+                        .consign_with_basis(c, buyer, lot.units, self.p.price[c], basis),
+                None => self.s.lots.consign_at(c, buyer, lot.units, self.p.price[c]),
+            });
+            self.observe_unload(node, good, lot);
+            self.note_inventory_sale_cost(merchant, buyer, home, lot.basis);
+            self.s.journal.record_goods_in_currency(
+                GoodsRecord {
+                    seller: merchant,
+                    buyer,
+                    good,
+                    qty: units,
+                    value: book,
+                    turn: self.r.turn,
+                },
+                here,
+            );
+        }
         self.count_import(a, node, units * price);
-        self.s.cargo_quantity[u(row)] -= units as i32;
         self.x.trip_stats[SOLD] += proceeds;
         self.claim_cover(a, purse, units, *carried, proceeds, abroad);
         self.book_sale(a, units, proceeds, carried);
-    }
-
-    fn sell_for_bills(
-        &mut self,
-        a: usize,
-        node: i32,
-        row: i32,
-        cell: i32,
-        price: i64,
-        carried: &mut i64,
-    ) {
-        let purse = self.p.node_float[u(node)];
-        let quantity = i64::from(self.s.cargo_quantity[u(row)]);
-        if self.abroad(a, node) || self.no_bills(a) || price <= 0 || quantity <= 0 {
-            return;
-        }
-        let billed = quantity.min(self.s.bill_room[u(purse)] / price);
-        if billed <= 0 {
-            return;
-        }
-        let face = billed * price;
-        self.sell_for_bill(a, purse, face);
-        let supply = i64::from(self.s.supply[u(cell)]) + billed;
-        self.s.supply[u(cell)] = MarketStore::clamp_to_non_negative_int(supply);
-        self.goods(
-            Self::merchant(a),
-            Account::Float(purse),
-            self.s.cargo_good[u(row)],
-            billed,
-            face,
-        );
-        self.s.cargo_quantity[u(row)] -= billed as i32;
-        self.count_import(a, node, face);
-        self.x.trip_stats[SOLD] += face;
-        let discount = Fx::mul_int_raw(face, self.r.bill_discount_raw);
-        self.claim_cover(a, purse, billed, *carried, face - discount, false);
-        self.book_sale(a, billed, face - discount, carried);
-        self.x.trip_stats[16] += discount;
+        units
     }
 
     /// A sale to traders outside the group's home nation is their import.

@@ -1,22 +1,22 @@
 //! `agents.ventures` (C# `VentureSystem`, `Agents/Ventures.cs`, DEC-132): each trading venture home
 //! from a voyage sells its cargo at its port and pays out its profit; in port it raises its capital
 //! from its households and fits out a voyage to the far port.
-use super::bank_seizure::trader_offer;
+use super::bank_seizure::dealer_bid;
+use super::banks::BankState;
 use super::bond_desk::take_from_households;
 use super::credit::BondOffers;
 use super::money_ledger::transfer_to_nation_households;
 use super::production::lines::find_nearest_market;
-use super::purses::PurseState;
 use super::securities::VentureTable;
 use crate::agents::banks::change_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::markets::dealer_offer;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{
-    record_goods, settle_international_payment, transfer, Account, GoodsRecord, TransferKind,
-};
+use crate::stats::inventory::owner_group;
+use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
@@ -66,9 +66,12 @@ impl System for VentureSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let (seed, turn) = (ctx.seed(), ctx.turn());
+        ctx.world.venture_freight.observe_week(turn);
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let mut run = Voyages {
             world: &mut ctx.world,
+            services: &ctx.services,
+            schedule: &ctx.schedule,
             offers: &mut offers,
             config: &db.config,
             nodes: ctx.services.get::<NodeTable>(),
@@ -95,6 +98,8 @@ impl System for VentureSystem {
 
 struct Voyages<'a> {
     world: &'a mut WorldState,
+    services: &'a crate::context::Services,
+    schedule: &'a crate::schedule::TierSchedule,
     offers: &'a mut BondOffers,
     config: &'a SimulationConfig,
     nodes: &'a NodeTable,
@@ -111,48 +116,92 @@ impl Voyages<'_> {
     }
 
     fn sell_cargo(&mut self, v: usize) {
-        let ventures = self.world.get_mut::<VentureTable>();
+        let ventures = self.world.get::<VentureTable>();
         if ventures.lost[v] != 0 {
-            ventures.units[v] = 0;
-        }
-        let (port, good, units) = (ventures.port[v], ventures.good[v], ventures.units[v]);
-        let found = find_nearest_market(self.nodes, self.world.get::<MarketStore>(), port, good);
-        if let (true, Some((_, cell))) = (units > 0, found) {
-            let price = i64::from(trader_offer(
-                self.config.trader_spread,
-                self.world.get::<MarketStore>().price[cell],
-            ));
-            let sold = self.world.get::<PurseState>().sellable(port, units, price);
-            if sold > 0 {
-                let worth = i64::from(sold) * price;
-                let store = self.world.get_mut::<MarketStore>();
-                store.supply[cell] = MarketStore::clamp_to_non_negative_int(
-                    i64::from(store.supply[cell]) + i64::from(sold),
-                );
-                let seller = Account::Venture(v as i32);
-                let buyer =
-                    Account::Float(self.world.get::<PurseState>().node_float[port as usize]);
-                let proceeds = transfer(self.world, buyer, seller, worth, TransferKind::Purchase);
-                record_goods(
-                    self.world,
-                    GoodsRecord {
-                        seller,
-                        buyer,
-                        good,
-                        qty: i64::from(sold),
-                        value: proceeds,
-                        turn: self.turn,
-                    },
-                );
-                let ventures = self.world.get_mut::<VentureTable>();
-                ventures.proceeds[v] += proceeds;
-                ventures.units[v] -= sold;
-            }
+            let key = crate::stats::losses::CarryingLossKey {
+                node: ventures.port[v],
+                good: ventures.good[v],
+                owner: Account::Venture(v as i32),
+                group: None,
+                currency: ventures.continent[v],
+                cause: crate::stats::losses::CarryingLossCause::SeaWreck,
+            };
+            let basis = (ventures.cargo_source[v] > 0 && ventures.stake[v] > 0).then_some(
+                crate::economy::markets::InventoryBasis {
+                    book: ventures.stake[v],
+                    group: None,
+                    tax: None,
+                },
+            );
+            let units = i64::from(ventures.units[v]);
+            self.world.loss_evidence.carrying.record(key, units, basis);
+            self.world.get_mut::<VentureTable>().units[v] = 0;
+        } else if ventures.units[v] > 0 {
+            self.offer_cargo(v, ventures.port[v], ventures.good[v], ventures.units[v]);
         }
         if self.world.get::<VentureTable>().units[v] > 0 {
             return;
         }
         self.close(v);
+    }
+
+    fn offer_cargo(&mut self, v: usize, port: i32, good: i32, units: i32) {
+        let market = self.world.get::<MarketStore>();
+        let Some((node, cell)) = find_nearest_market(self.nodes, market, port, good) else {
+            return;
+        };
+        let Some(bid) = dealer_bid(
+            self.world,
+            self.services,
+            self.schedule,
+            node as i32,
+            cell,
+            units,
+        ) else {
+            return;
+        };
+        let sold = bid.units;
+        let buyer = bid.buyer;
+        let seller = Account::Venture(v as i32);
+        let worth = i64::from(sold) * bid.price;
+        assert!(self
+            .world
+            .get_mut::<MarketStore>()
+            .consign_owned_with_basis(
+                cell,
+                buyer,
+                sold,
+                crate::economy::markets::InventoryBasis {
+                    book: worth,
+                    group: None,
+                    tax: None
+                },
+            ));
+        let proceeds = transfer(self.world, buyer, seller, worth, TransferKind::Purchase);
+        assert_eq!(proceeds, worth);
+        record_goods(
+            self.world,
+            GoodsRecord {
+                seller,
+                buyer,
+                good,
+                qty: i64::from(sold),
+                value: proceeds,
+                turn: self.turn,
+            },
+        );
+        let ventures = self.world.get_mut::<VentureTable>();
+        ventures.proceeds[v] += proceeds;
+        ventures.units[v] -= sold;
+        let source = ventures.cargo_source[v];
+        let source = if source > 0 && (source as usize) <= self.nodes.count() {
+            source - 1
+        } else {
+            crate::stats::freight::UNKNOWN_SOURCE
+        };
+        self.world
+            .venture_freight
+            .record(self.turn, source, node as i32, good, i64::from(sold));
     }
 
     /// The voyage is over: holders expect the next to earn as the last ones did, and get this
@@ -176,6 +225,7 @@ impl Voyages<'_> {
         ventures.sail_until[v] = -1;
         ventures.good[v] = -1;
         ventures.lost[v] = 0;
+        ventures.cargo_source[v] = 0;
         let cash = ventures.cash[v];
         if profit > 0 {
             self.pay_out(v, profit.min(cash));
@@ -236,88 +286,146 @@ impl Voyages<'_> {
         if market < 0 {
             return;
         }
-        let Some(cell) = self.best(port, market as usize, home, far_continent) else {
+        let cash = ventures.cash[v];
+        let budget = if home == far_continent {
+            cash
+        } else {
+            let reserve =
+                self.world.get::<BankState>().international_reserve[far_continent as usize];
+            self.world
+                .get::<CurrencyState>()
+                .convert(cash, home as usize, far_continent as usize)
+                .min(reserve)
+        };
+        let Some(cell) = self.best(port, market as usize, home, far_continent, budget) else {
             return;
         };
-        self.sail(v, cell, home, far, far_continent);
+        self.sail(v, cell, home, far_continent, budget);
     }
 
-    fn sail(&mut self, v: usize, cell: usize, home: i32, far: i32, far_continent: i32) {
-        let currency = self.world.get::<CurrencyState>();
-        let cash = self.world.get::<VentureTable>().cash[v];
-        let budget = currency.convert(cash, home as usize, far_continent as usize);
+    fn sail(&mut self, v: usize, cell: usize, home: i32, far_continent: i32, budget: i64) {
         let store = self.world.get::<MarketStore>();
         let price = i64::from(store.price[cell]);
-        let units = i64::from(store.stock[cell]).min(budget / price.max(1)) as i32;
-        if units <= 0 {
+        let good = store.cell_good[cell];
+        let cash = self.world.get::<VentureTable>().cash[v];
+        let cost_in_home = |units: i64| self.outfit_cost(units * price, far_continent, home);
+        let buyer = Account::Venture(v as i32);
+        let mut low = 0;
+        let mut high =
+            i64::from(store.eligible_owned_units(cell, buyer, |_| true)).min(budget / price);
+        while low < high {
+            let mid = low + (high - low + 1) / 2;
+            if cost_in_home(mid) <= cash {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        let units = low as i32;
+        let stake = cost_in_home(low);
+        if units <= 0 || stake <= 0 {
             return;
         }
-        let cost = i64::from(units) * price;
-        let back = currency.convert(cost, far_continent as usize, home as usize);
-        let stake = cash.min(back.max(1));
-        let good = store.cell_good[cell];
-        let seller = Account::Float(self.world.get::<PurseState>().node_float[far as usize]);
-        let buyer = Account::Venture(v as i32);
-        if home == far_continent {
-            transfer(self.world, buyer, seller, cost, TransferKind::Purchase);
+        let fills = store.quote_owned(cell, buyer, units);
+        let market = store.market_for_cell(cell);
+        let first = self.world.journal.records().len();
+        let payer = if home == far_continent {
+            buyer
         } else {
-            let first = self.world.journal.records().len();
-            transfer(
-                self.world,
-                buyer,
-                Account::InternationalReserve(home),
-                stake,
-                TransferKind::Purchase,
+            assert_eq!(
+                transfer(
+                    self.world,
+                    buyer,
+                    Account::InternationalReserve(home),
+                    stake,
+                    TransferKind::Purchase
+                ),
+                stake
             );
-            settle_international_payment(
-                self.world,
-                far_continent,
-                seller,
-                cost,
-                TransferKind::Purchase,
+            Account::InternationalReserve(far_continent)
+        };
+        assert!(self
+            .world
+            .get_mut::<MarketStore>()
+            .consume_owned(cell, &fills));
+        for fill in fills {
+            let value = i64::from(fill.units) * price;
+            assert_eq!(
+                transfer(self.world, payer, fill.owner, value, TransferKind::Purchase),
+                value
             );
-            self.world.journal.link_foreign(home, far_continent, first);
-        }
-        record_goods(
-            self.world,
-            GoodsRecord {
-                seller,
+            let sale = GoodsRecord {
+                seller: fill.owner,
                 buyer,
                 good,
-                qty: i64::from(units),
-                value: cost,
+                qty: i64::from(fill.units),
+                value,
                 turn: self.turn,
-            },
-        );
-        let store = self.world.get_mut::<MarketStore>();
-        store.stock[cell] -= units;
-        store.supply[cell] = MarketStore::clamp_to_non_negative_int(
-            i64::from(store.supply[cell]) + i64::from(units),
-        );
-        store.demand[cell] = MarketStore::clamp_to_non_negative_int(
-            i64::from(store.demand[cell]) + i64::from(units),
-        );
+            };
+            self.world
+                .journal
+                .record_consignment_sale(market, sale, value, 0);
+            if let Some(group) = owner_group(self.world, fill.owner) {
+                self.world
+                    .journal
+                    .note_external_inventory(group, far_continent, fill.basis);
+            }
+            self.world
+                .journal
+                .record_goods_in_currency(sale, far_continent);
+            if matches!(fill.owner, Account::Player(_)) && value > 0 {
+                self.world
+                    .journal
+                    .note_player_sale_costs([(sale.qty, fill.sale_cost())]);
+            }
+        }
+        if home != far_continent {
+            self.world.journal.link_foreign(home, far_continent, first);
+        }
         let mut rng = DetRandom::for_key(self.seed, self.turn, self.stream, v as i32, 0);
         let lost = rng.chance_permille(self.config.venture_loss_permille);
         let ventures = self.world.get_mut::<VentureTable>();
         ventures.stake[v] = stake;
         ventures.good[v] = good;
+        // Zero denotes an unknown loading market in a pre-v2 save.
+        ventures.cargo_source[v] = market + 1;
         ventures.units[v] = units;
         ventures.sail_until[v] = self.turn + self.config.venture_voyage_weeks;
         ventures.lost[v] = u8::from(lost);
     }
 
+    fn outfit_cost(&self, foreign_price: i64, foreign: i32, home: i32) -> i64 {
+        if foreign == home {
+            return foreign_price;
+        }
+        let home_coins = self.world.get::<CurrencyState>().convert(
+            foreign_price,
+            foreign as usize,
+            home as usize,
+        );
+        home_coins + self.config.exchange_fee.mul_int(home_coins)
+    }
+
     /// The far market's good in stock that sells at home for the most over its price there, by at
     /// least the margin.
-    fn best(&self, port: i32, market: usize, home: i32, far_continent: i32) -> Option<usize> {
+    fn best(
+        &self,
+        port: i32,
+        market: usize,
+        home: i32,
+        far_continent: i32,
+        budget: i64,
+    ) -> Option<usize> {
         let store = self.world.get::<MarketStore>();
-        let currency = self.world.get::<CurrencyState>();
         let need = Fx::ONE + self.config.venture_min_margin;
         let mut best_ratio = Fx::ZERO;
         let mut best = None;
         let start = store.market_cell_start[market] as usize;
         for cell in start..start + store.market_cell_count[market] as usize {
-            if store.stock[cell] <= 0 || store.price[cell] <= 0 {
+            if store.owned_units(cell) <= 0
+                || store.price[cell] <= 0
+                || i64::from(store.price[cell]) > budget
+            {
                 continue;
             }
             let Some((_, home_cell)) =
@@ -325,9 +433,12 @@ impl Voyages<'_> {
             else {
                 continue;
             };
-            let offer = trader_offer(self.config.trader_spread, store.price[home_cell]);
-            let there = currency.convert(i64::from(offer), home as usize, far_continent as usize);
-            let ratio = Fx::from_ratio(there, i64::from(store.price[cell]));
+            let offer = dealer_offer(store.price[home_cell]);
+            let cost = self.outfit_cost(i64::from(store.price[cell]), far_continent, home);
+            if cost <= 0 {
+                continue;
+            }
+            let ratio = Fx::from_ratio(i64::from(offer), cost);
             if ratio < need || ratio <= best_ratio {
                 continue;
             }

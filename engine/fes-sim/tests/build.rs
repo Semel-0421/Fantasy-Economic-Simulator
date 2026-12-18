@@ -7,7 +7,7 @@ use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};
 use fes_sim::agents::{
-    AgentTable, FacilityTable, GroupTable, GuildMembershipTable, MerchantGenetics,
+    AgentTable, ContractTable, FacilityTable, GroupTable, GuildMembershipTable, MerchantGenetics,
 };
 use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::NodeTable;
@@ -88,6 +88,7 @@ fn runs() -> Vec<Run> {
             saved,
         });
     }
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
     assert_eq!(out.len(), 4);
     out
 }
@@ -216,7 +217,6 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
         .remove_system("agents.contracts")
         .remove_system("agents.strategic_subsidy")
         .remove_system("agents.credit")
-        .remove_system("agents.trader_loans")
         .remove_system("agents.policy")
         .remove_system("agents.merchant_generation")
         .remove_system("agents.guidance")
@@ -228,6 +228,8 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
         .remove_system("agents.shorts")
         .build()
         .expect("build");
+    let opening = &sim.world().get::<ContractTable>().intermediation;
+    assert!(opening.opening_utilisation.is_empty());
     let before = sim.world().sections();
     let report = sim.step().expect("step");
     assert_eq!(report.turn, 0);

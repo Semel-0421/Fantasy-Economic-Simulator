@@ -56,6 +56,17 @@ investment.min_plan_permille,800
 migration.emancipation_earliest_years,5
 migration.vacancy_permille,300
 groups.payout_permille,500
+# R-82: HQ relocation amounts are in source-local coins. The cap also applies to cancellation returns.
+groups.relocation.fixed_cost,50
+groups.relocation.minimum_weeks,4
+groups.relocation.band_1_max_rows,1
+groups.relocation.band_2_max_rows,4
+groups.relocation.band_1_weekly_cap,1500
+groups.relocation.band_2_weekly_cap,3000
+groups.relocation.band_3_weekly_cap,6000
+# U-6 (2026-12-13): labor.weekly_wage = 2 coins is PROVISIONAL and will be rebalanced later. Forced dismissal threshold: 13 weeks.
+labor.weekly_wage,2
+labor.forced_dismissal_weeks,13
 # Wages follow output and the state pays towns short of money; weights from a 30-year grid (DEC-082).
 facility.output_wage_permille,25
 state.public_wage_permille,30
@@ -101,6 +112,15 @@ merchants.join_permille,300
 # Strategic grants and take-or-pay supply contracts (DEC-087).
 state.strategic_subsidy_permille,200
 contract.per_nation,8
+# Plan 3 V47 carriage terms (U-4).
+carriage.allowance_permille,50
+carriage.replacement_weeks,4
+carriage.weekly_penalty_permille,15
+carriage.deadline_margin_weeks,1
+
+# Plan 3 V47 agency terms (U-5).
+agency.contract_weeks,12
+agency.penalty_permille,200
 # Food grades: dearer and scarcer at the top (DEC-090).
 food.low.price_permille,700
 food.mid.price_permille,1000
@@ -132,8 +152,9 @@ merchants.cross_flow_permille,650
 merchants.judge_coin_units,20
 merchants.port_crossers,1
 bank.international_balance,1
-# Traders pay sellers the price less their margin and spend what they hold beyond eight weeks of trade; far flows pay carriers their margin as wages (DEC-098).
+# Legacy save data hash and C# config parity. The live engine does not use this spread.
 markets.trader_spread_permille,250
+# Historical float retention and the far-flow carrier wage (DEC-098).
 traders.float_keep_weeks,8
 merchants.flow_wage_permille,1000
 # Bills for what traders cannot pay, government and corporate bonds on idle money, groups keeping their facilities in working cash (DEC-097).
@@ -239,3 +260,4 @@ start.noble_purse_weeks,0
 start.balance_spread_permille,250
 start.history_events_min,2
 start.history_events_max,4
+policy.company_tax_step_permille,0

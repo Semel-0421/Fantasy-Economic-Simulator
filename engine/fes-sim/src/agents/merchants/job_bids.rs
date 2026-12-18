@@ -1,9 +1,11 @@
 //! Bids for goods a market lacks (C# `MerchantJobTrips.cs`: `AddBid`, `BidForWhatIsMissing`,
 //! `MostPaidNearby`, `PrepareBidBounds`, `WeighBid`; DEC-095, DEC-096).
 use super::job::{u, DetailedJob};
+use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use super::job_search::{CellOffer, TripSearch};
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use fes_core::{Fx, QualityGrade};
 
 /// The best bid found so far (C# `BestBid`).
@@ -35,6 +37,8 @@ impl DetailedJob<'_> {
     }
 
     /// A group says what it would carry if the market had it, when that beats what it found.
+    /// Called right after the group's trip search, whose route permissions (`may_go`, which reads
+    /// only the group, its reach and the map) the node memo still holds for this search.
     pub(super) fn bid_for_what_is_missing(&mut self, a: usize, beat: i64, search: &TripSearch) {
         let mut bid = BestBid {
             cell: -1,
@@ -46,14 +50,50 @@ impl DetailedJob<'_> {
         let home = self.p.continent[u(self.g.home[a])];
         let bound_row =
             u(self.p.continent[u(node)] * continents + home) * goods(self.r.base_good_count);
+        debug_assert!(
+            self.x
+                .node_values
+                .sized_for_routes(self.p.route_index.len()),
+            "bid search without begin_search for group {a}"
+        );
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        self.p.probe.count(Counter::MerchantBidRoutesKept, 1);
         let paid = if self.r.judge_coin_units > 0 {
-            self.most_paid_nearby(a, node, -1, &search.reach, self.r.judge_hops)
+            let paid =
+                self.most_paid_nearby(&mut memo, a, node, -1, &search.reach, self.r.judge_hops);
+            #[cfg(feature = "testing")]
+            assert_eq!(
+                paid,
+                self.most_paid_nearby_unmemoized(a, node, -1, &search.reach, self.r.judge_hops),
+                "most paid near node {node} for group {a}"
+            );
+            paid
         } else {
             i64::MAX
         };
         let start = self.p.cell_start[u(node)];
+        // The trip search just weighed the node's stocked cells for this group, in cell order,
+        // and no lot changed since: their stock is reused.
+        let stocked = u(self.x.stocked_start[u(node)]);
+        let (mut next, mut reused) = (0usize, 0u64);
         for cell in start..start + self.p.cell_count[u(node)] {
-            if self.s.stock[u(cell)] > 0 {
+            let stock = if next < self.x.search_stock.len()
+                && self.x.stocked_cells[stocked + next] == cell
+            {
+                next += 1;
+                reused += 1;
+                let stock = self.x.search_stock[next - 1];
+                #[cfg(feature = "testing")]
+                assert_eq!(
+                    stock,
+                    self.available_to(a, cell),
+                    "stock of cell {cell} for group {a}"
+                );
+                stock
+            } else {
+                self.available_to(a, cell)
+            };
+            if stock > 0 {
                 continue;
             }
             let good = self.p.cell_good[u(cell)];
@@ -71,17 +111,62 @@ impl DetailedJob<'_> {
                     fit,
                     cap: fit,
                 };
-                self.weigh_bid(a, &offer, search, &mut bid);
+                memo.begin(self.p.continent.len());
+                self.weigh_bid(a, &offer, search, &mut bid, &mut memo);
             }
         }
+        debug_assert_eq!(
+            next,
+            self.x.search_stock.len(),
+            "stocked cells of node {node}"
+        );
+        self.p.probe.count(Counter::MerchantBidStockReused, reused);
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
         if bid.cell >= 0 {
             self.add_bid(bid.cell, bid.units);
         }
     }
 
     /// No trader pays more for a unit than a fair lot of it fits the purse, so this bounds a
-    /// group's sales at this moment, whatever the good.
-    fn most_paid_nearby(&self, a: usize, at: i32, from: i32, reach: &GroupReach, hops: i32) -> i64 {
+    /// group's sales at this moment, whatever the good. Route permissions come from `memo`,
+    /// which holds this group's search.
+    fn most_paid_nearby(
+        &self,
+        memo: &mut NodeValues,
+        a: usize,
+        at: i32,
+        from: i32,
+        reach: &GroupReach,
+        hops: i32,
+    ) -> i64 {
+        let mut best = 0i64;
+        let first = u(self.p.out_start[u(at)]);
+        for k in first..first + u(self.p.out_count[u(at)]) {
+            let next = self.p.route_to[u(self.p.route_index[k])];
+            if next == from || !self.may_go_slot(memo, a, k, at, reach) {
+                continue;
+            }
+            let held = self.trader_cash(next);
+            let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
+            best = best.max(self.earn(a, next, price));
+            if hops > 1 {
+                best = best.max(self.most_paid_nearby(memo, a, next, at, reach, hops - 1));
+            }
+        }
+        best
+    }
+
+    /// `most_paid_nearby` as it was, for the testing builds' check.
+    #[cfg(feature = "testing")]
+    fn most_paid_nearby_unmemoized(
+        &self,
+        a: usize,
+        at: i32,
+        from: i32,
+        reach: &GroupReach,
+        hops: i32,
+    ) -> i64 {
         let mut best = 0i64;
         let first = u(self.p.out_start[u(at)]);
         for k in first..first + u(self.p.out_count[u(at)]) {
@@ -89,17 +174,11 @@ impl DetailedJob<'_> {
             if next == from || !self.may_go(a, at, next, reach) {
                 continue;
             }
-            let purse = u(self.p.node_float[u(next)]);
-            let bills = if !self.abroad(a, next) && !self.no_bills(a) {
-                self.s.bill_room[purse]
-            } else {
-                0
-            };
-            let held = self.s.float[purse].max(bills);
+            let held = self.trader_cash(next);
             let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
-            best = best.max(self.earn(a, next, price - Fx::mul_int_raw(price, self.r.spread_raw)));
+            best = best.max(self.earn(a, next, price));
             if hops > 1 {
-                best = best.max(self.most_paid_nearby(a, next, at, reach, hops - 1));
+                best = best.max(self.most_paid_nearby_unmemoized(a, next, at, reach, hops - 1));
             }
         }
         best
@@ -117,7 +196,9 @@ impl DetailedJob<'_> {
             let start = u(self.p.cell_start[node]);
             for c in start..start + u(self.p.cell_count[node]) {
                 let i = continent * goods + u(self.p.cell_good[c]);
-                self.x.bid_best[i] = self.x.bid_best[i].max(self.offer_at(c as i32));
+                let needed = self.x.household_need.get(c).copied().unwrap_or(0);
+                let direct = i64::from(needed > 0) * i64::from(self.p.price[c]);
+                self.x.bid_best[i] = self.x.bid_best[i].max(self.offer_at(c as i32).max(direct));
                 self.x.bid_top_price = self.x.bid_top_price.max(i64::from(self.p.price[c]));
             }
             if self.r.cross_level >= 0 {
@@ -190,20 +271,29 @@ impl DetailedJob<'_> {
         own - Fx::mul_int_raw(own, self.r.exchange_fee_raw)
     }
 
-    fn weigh_bid(&self, a: usize, offer: &CellOffer, search: &TripSearch, bid: &mut BestBid) {
+    fn weigh_bid(
+        &self,
+        a: usize,
+        offer: &CellOffer,
+        search: &TripSearch,
+        bid: &mut BestBid,
+        memo: &mut NodeValues,
+    ) {
         let first = u(self.p.out_start[u(search.node)]);
         for k in first..first + u(self.p.out_count[u(search.node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if !self.may_go(a, search.node, to, &search.reach) {
+            if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
                 continue;
             }
             let to_cell = self.find_cell(to, offer.good);
             if to_cell < 0 || (!search.reach.licensed && self.needs_license(to, offer.good)) {
                 continue;
             }
-            let there = self.earn(a, to, self.offer_at(to_cell));
-            let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search) else {
+            let stop = self.stop_value(memo, a, to, to_cell);
+            let there = self.earn(a, to, stop.sale);
+            let there = if stop.pays { there } else { 0 };
+            let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
                 continue;
             };
             let units = offer

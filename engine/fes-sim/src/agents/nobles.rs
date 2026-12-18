@@ -73,6 +73,41 @@ impl NobleState {
         shares
     }
 
+    /// Each title gets an equal part of the coins left after the state allotment.
+    pub(crate) fn allotted_tax_shares(
+        &self,
+        nodes: &NodeTable,
+        node: i32,
+        paid: i64,
+        state_permille: i32,
+    ) -> [(i32, i64); 3] {
+        let nation = nodes.ancestor_at(node, WorldLevel::Nation);
+        let mut shares = [(-1, 0); 3];
+        if nation < 0 {
+            return shares;
+        }
+        shares[0].0 = nation;
+        let city = nodes.ancestor_at(node, WorldLevel::City);
+        if city >= 0 {
+            shares[1].0 = self.city_holder[city as usize];
+        }
+        if nodes.level_of(node) == WorldLevel::Village {
+            shares[2].0 = node;
+        }
+        let title_count = shares.iter().filter(|&&(house, _)| house >= 0).count() as i64;
+        let state = i64::try_from(i128::from(paid) * i128::from(state_permille) / 1000)
+            .expect("tax allotment fits whole coins");
+        let balance = paid - state;
+        let per_title = balance / title_count;
+        let mut remainder = balance % title_count;
+        for (_, share) in shares.iter_mut().filter(|(house, _)| *house >= 0) {
+            let extra = i64::from(remainder > 0);
+            *share = per_title + extra;
+            remainder -= extra;
+        }
+        shares
+    }
+
     pub fn new(nodes: &NodeTable) -> Self {
         let count = nodes.count();
         let mut city_holder = vec![-1i32; count];
@@ -180,6 +215,38 @@ pub fn collect_tax(
         rest,
         TransferKind::Tax,
     )
+}
+
+pub(crate) fn collect_allotted_tax(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    node: i32,
+    payer: Account,
+    amount: i64,
+    state_permille: i32,
+) -> i64 {
+    let shares = world
+        .get::<NobleState>()
+        .allotted_tax_shares(nodes, node, amount, state_permille);
+    let state = amount - shares.iter().map(|(_, share)| *share).sum::<i64>();
+    let mut paid = transfer(
+        world,
+        payer,
+        state_account(nodes, banks, node),
+        state,
+        TransferKind::Tax,
+    );
+    for (house, share) in shares.into_iter().filter(|&(_, share)| share > 0) {
+        paid += transfer(
+            world,
+            payer,
+            Account::Noble(house),
+            share,
+            TransferKind::Tax,
+        );
+    }
+    paid
 }
 
 /// A lord failed to pay the protection owed, so the vassal withholds aid for a year (C#

@@ -143,7 +143,9 @@ impl MoveGuildHallCargo {
             markets.good_weight[g],
             markets.good_size[g],
         );
-        self.quantity.min(held.min(room))
+        self.quantity
+            .min(held.min(room))
+            .min(cargo.quantity_room(to, self.good))
     }
 }
 
@@ -175,9 +177,9 @@ impl Command for MoveGuildHallCargo {
     fn apply(&self, ctx: &mut SimContext) {
         let moved = self.fill(ctx);
         let (from, to) = self.ends();
-        let cargo = ctx.world.get_mut::<CargoTable>();
-        cargo.change(from, self.good, -moved);
-        cargo.change(to, self.good, moved);
+        ctx.world
+            .get_mut::<CargoTable>()
+            .move_player_lots(from, to, self.good, moved);
     }
 }
 

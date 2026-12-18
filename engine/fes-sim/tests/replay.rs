@@ -120,11 +120,17 @@ fn load_requires_exactly_one_statistics_section() {
 
 #[test]
 fn step_files_parse() {
+    let registry = fes_core::testing::fixture_json("build/systems.json");
+    let systems = registry["systems"]
+        .as_array()
+        .expect("recorded systems")
+        .len();
     for t in TURNS {
         let step = StepFile::read(&step_path(t)).expect("parse");
         assert_eq!(step.turn, t);
         assert!(!step.save.is_empty());
         let labels: Vec<&str> = step.records.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels.first(), Some(&"opening"), "turn {t}");
         assert_eq!(labels.last(), Some(&"clock"), "turn {t}");
         assert!(
             labels.iter().any(|l| l.starts_with("system:")),
@@ -138,9 +144,38 @@ fn step_files_parse() {
         let clock = step.records.last().unwrap();
         assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
         assert_eq!(clock.world_hash, recorded_hash(t + 1), "turn {t}");
-        // 41 systems + 9 phase dispatches + the clock.
-        assert_eq!(step.records.len(), 51, "turn {t}");
+        // Every registered system, nine phase dispatches, the opening and the clock.
+        assert_eq!(step.records.len(), systems + 9 + 2, "turn {t}");
     }
+}
+
+#[test]
+fn replay_accepts_a_legacy_step_without_an_opening_record() {
+    let (db, map) = definitions();
+    // The source is the Step 12 recording from aa11298, before the new opening assignments.
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/legacy_replay/aa11298_turn_1.bin.gz");
+    let mut step = StepFile::read(&fixture).unwrap();
+    assert_eq!(step.turn, 1);
+    // Approved data changes update the hash; this test checks the legacy step format.
+    let current = StepFile::read(&step_path(1)).unwrap();
+    let (mut header, sections) = read_save(&step.save).unwrap();
+    header.data_hash = read_save(&current.save).unwrap().0.data_hash;
+    step.save = write_save(&header, &sections);
+
+    let opening = step.records.remove(0);
+    assert_eq!(opening.label, "opening");
+    assert!(opening.sections.is_empty());
+
+    for record in &mut step.records {
+        record.observations = None;
+    }
+    let bytes = step.encode();
+    assert!(bytes.starts_with(b"FESSTEP1"));
+    let legacy = StepFile::parse(&bytes).unwrap();
+    assert_eq!(legacy.records[0].label, "system:core.commands");
+    let report = fes_sim::replay::replay_turn(&legacy, &db, &map, &["core.commands"]).unwrap();
+    assert_eq!(report.first_difference(), None);
 }
 
 #[test]
@@ -153,6 +188,55 @@ fn replay_with_nothing_ported_reaches_every_recorded_hash() {
         assert_eq!(report.steps.len(), step.records.len(), "turn {t}");
         assert!(report.first_difference().is_none(), "turn {t}");
     }
+}
+
+#[test]
+fn quarter_close_replays_with_mixed_and_all_rust_systems() {
+    let (db, map) = definitions();
+    let step = StepFile::read(&step_path(51)).unwrap();
+    let all: Vec<&str> = step
+        .records
+        .iter()
+        .filter_map(|record| record.label.strip_prefix("system:"))
+        .collect();
+    let mixed = [
+        "core.commands",
+        "agents.lod",
+        "economy.world_events",
+        "economy.modifier_fold",
+        "agents.production",
+        "economy.pricing",
+        "agents.household_spending",
+    ];
+    for ported in [&mixed[..], &all[..]] {
+        let report = fes_sim::replay::replay_turn(&step, &db, &map, ported).unwrap();
+        assert_eq!(report.timings.len(), ported.len());
+        assert_eq!(report.first_difference(), None);
+    }
+}
+
+#[test]
+fn replay_rejects_tampered_observations_of_a_skipped_system() {
+    let (db, map) = definitions();
+    let mut step = StepFile::read(&step_path(51)).unwrap();
+    let record = step
+        .records
+        .iter_mut()
+        .find(|record| {
+            record.label.starts_with("system:")
+                && record
+                    .observations
+                    .as_ref()
+                    .is_some_and(|bytes| bytes.len() > 36)
+        })
+        .expect("system with journal evidence");
+    let label = record.label.clone();
+    *record.observations.as_mut().unwrap().last_mut().unwrap() ^= 1;
+    let step = StepFile::parse(&step.encode()).unwrap();
+    assert!(matches!(
+        fes_sim::replay::replay_turn(&step, &db, &map, &[]),
+        Err(SimError::Invalid(msg)) if msg == format!("{label}: replay observation checksum differs")
+    ));
 }
 
 struct Wrong;

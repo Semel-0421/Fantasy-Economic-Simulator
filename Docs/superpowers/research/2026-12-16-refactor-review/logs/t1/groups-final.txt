@@ -1,0 +1,90 @@
+Finished `test` profile [optimized] target(s) in 0.18s
+────────────
+ Nextest run ID adc9448c-1fc3-48a0-9463-d06fa65bf214 with nextest profile: long
+    Starting 13 tests across 1 binary (454 tests skipped)
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        PASS [ 333.659s] ( 1/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_01
+        PASS [ 336.402s] ( 2/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_03
+        PASS [ 346.351s] ( 3/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_00
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        PASS [ 360.984s] ( 4/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_05
+        PASS [ 362.588s] ( 5/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_04
+        PASS [ 373.546s] ( 6/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_02
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [>300.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        PASS [ 338.355s] ( 7/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_07
+        PASS [ 323.310s] ( 8/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_10
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        PASS [ 371.073s] ( 9/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_06
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        PASS [ 371.475s] (10/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_09
+        SLOW [>360.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [> 60.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+        PASS [ 389.219s] (11/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_08
+        PASS [ 382.894s] (12/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_11
+        SLOW [>120.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+        SLOW [>180.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+        SLOW [>240.000s] (─────) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+        PASS [ 291.847s] (13/13) fes-sim agents::facilities::remote_sale::quotes::tests::every_facility_quote_matches_in_group_12
+────────────
+     Summary [ 966.609s] 13 tests run: 13 passed (13 slow), 454 skipped

@@ -1,0 +1,15 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 4.63s
+────────────
+ Nextest run ID a6cda732-c084-42af-9c8b-c15283eeb8c9 with nextest profile: long
+    Starting 1 test across 1 binary (12 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>120.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>180.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>240.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>300.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>360.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>420.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        PASS [ 474.530s] (1/1) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+────────────
+     Summary [ 474.531s] 1 test run: 1 passed (1 slow), 12 skipped

@@ -1,8 +1,8 @@
-//! Households' money (C# `HouseholdCash`, section `economy.household_cash`, version 7; DEC-061, P13b).
+//! Households' money (C# `HouseholdCash`, section `economy.household_cash`, version 8; DEC-061, P13b).
 //! The settlement and budget maths serve `economy.pricing`.
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::clock::WEEKS_PER_YEAR;
-use crate::world::Component;
+use crate::world::{Component, EditLog, EditUndo, PartialUndo, RollbackRegion, SettlementEdits};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
@@ -15,25 +15,33 @@ pub const NEVER_OFFERED: i32 = -1_000_000;
 /// A priced sale waiting for household spending to settle it this turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ConsumptionSale {
+    pub agency: Option<super::markets::ShelfCustody>,
+    pub basis: Option<super::markets::InventoryBasis>,
+    pub basis_currency: Option<i32>,
     pub buyer: i32,
+    pub seller: crate::stats::Account,
     pub market: i32,
     pub good: i32,
     pub quantity: i64,
     pub value: i64,
+    /// The reserved FX pair when the seller holds title in another currency.
+    pub exchange: Option<super::settlement::exchange::CurrencyPair>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdCash {
     /// Per node: the households' coins.
     pub cash: Vec<i64>,
-    /// Per node: paid for consumption this turn, not yet handed to the traders.
+    /// Per node: cash reserved for priced sales until the pricing pass pays the sellers.
     pub spent: Vec<i64>,
     /// Per node: last turn's wished consumption the markets could deliver, before the budget.
     pub desired: Vec<i64>,
     /// Per node: the part of `desired` that is necessities, bought first (DEC-083).
     pub desired_necessity: Vec<i64>,
-    /// Per cell: household units consumed since the market last repriced, not yet paid for.
+    /// Per cell: household demand accumulated since the market last repriced.
     pub pending_units: Vec<i32>,
+    /// Pending units that will satisfy a measured necessity when physically delivered.
+    pub(crate) pending_necessity: Vec<i32>,
     /// Per cell: the last turn the market offered the good (P13d).
     pub last_offered: Vec<i32>,
     /// Per node: paid for consumption since the year began (P13c).
@@ -48,9 +56,7 @@ pub struct HouseholdCash {
     pub spent_settled: Vec<i64>,
     /// Per cell: what households made and have not eaten (DEC-117, DEC-118).
     pub home_grown: Vec<i32>,
-    /// Per node: coins its market sold to the households of the nodes below it this turn, not yet
-    /// handed to the traders' float (economy-flow 13.1). Not saved: the household spending system
-    /// hands it over in the turn it was paid.
+    /// Per market: value of household purchases from below this turn.
     pub reach_in: Vec<i64>,
     /// Per node: the part of `spent` its households paid to the markets above them this turn (the
     /// same hand-over). Not saved.
@@ -59,7 +65,9 @@ pub struct HouseholdCash {
     /// Includes direct merchant purchases already owned by households. Snapshot before
     /// this week's harvest, used only to bound the origin of later consignments.
     pub(crate) before_harvest: Vec<i32>,
-    pub(crate) spoilage: Vec<crate::stats::losses::Spoilage>,
+    pub(crate) spoilage: Vec<crate::stats::losses::MarketSpoilage>,
+    /// The balances a closing settlement replaced, by node.
+    cash_log: EditLog<usize, i64>,
 }
 
 impl HouseholdCash {
@@ -70,6 +78,7 @@ impl HouseholdCash {
             desired: vec![0; node_count],
             desired_necessity: vec![0; node_count],
             pending_units: vec![0; cell_count],
+            pending_necessity: vec![0; cell_count],
             last_offered: vec![NEVER_OFFERED; cell_count],
             spent_year: vec![0; node_count],
             cash_year_start: vec![0; node_count],
@@ -82,6 +91,7 @@ impl HouseholdCash {
             consumption_sales: Vec::new(),
             before_harvest: Vec::new(),
             spoilage: Vec::new(),
+            cash_log: EditLog::default(),
         }
     }
 
@@ -91,6 +101,29 @@ impl HouseholdCash {
         self.spent[market] += spent;
         self.reach_out[market] += reach;
     }
+
+    /// A node's coins for a payment, the one write a closing settlement makes here.
+    pub(crate) fn balance_mut(&mut self, node: usize) -> &mut i64 {
+        self.cash_log.keep(node, self.cash[node]);
+        &mut self.cash[node]
+    }
+}
+
+impl SettlementEdits for HouseholdCash {
+    type Place = usize;
+    type Value = i64;
+
+    fn edit_log(&self) -> &EditLog<usize, i64> {
+        &self.cash_log
+    }
+
+    fn edit_log_mut(&mut self) -> &mut EditLog<usize, i64> {
+        &mut self.cash_log
+    }
+
+    fn edited_mut(&mut self, node: usize) -> &mut i64 {
+        &mut self.cash[node]
+    }
 }
 
 impl Component for HouseholdCash {
@@ -99,7 +132,7 @@ impl Component for HouseholdCash {
     }
 
     fn version(&self) -> i32 {
-        7
+        8
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -115,9 +148,10 @@ impl Component for HouseholdCash {
         write_i64s(w, &self.quintile_cash);
         write_i64s(w, &self.spent_settled);
         write_i32s(w, &self.home_grown);
+        write_i32s(w, &self.pending_necessity);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_i64s(r, &mut self.cash)?;
         read_i64s(r, &mut self.spent)?;
         read_i64s(r, &mut self.desired)?;
@@ -129,7 +163,26 @@ impl Component for HouseholdCash {
         read_i64s(r, &mut self.saved_year)?;
         read_i64s(r, &mut self.quintile_cash)?;
         read_i64s(r, &mut self.spent_settled)?;
-        read_i32s(r, &mut self.home_grown)
+        read_i32s(r, &mut self.home_grown)?;
+        if version >= 8 {
+            read_i32s(r, &mut self.pending_necessity)?;
+            if self
+                .pending_necessity
+                .iter()
+                .zip(&self.pending_units)
+                .any(|(&necessity, &units)| !(0..=units).contains(&necessity))
+            {
+                return Err(IoError::InvalidLength);
+            }
+        } else {
+            // Earlier versions counted these wishes toward fulfilment when they were placed.
+            self.pending_necessity.fill(0);
+        }
+        Ok(())
+    }
+
+    fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        EditUndo::begin(self, region)
     }
 }
 
@@ -271,5 +324,29 @@ impl HouseholdCash {
             }
         }
         self.quintile_cash[start + QUINTILES - 1] -= left;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_necessities_survive_save_without_recounting_pre_v8_wishes() {
+        let mut cash = HouseholdCash::new(1, 1);
+        cash.pending_units[0] = 5;
+        cash.pending_necessity[0] = 2;
+        let mut writer = DotNetWriter::new(Vec::new());
+        cash.write(&mut writer);
+        let bytes = writer.into_inner();
+        let mut restored = HouseholdCash::new(1, 1);
+        restored.read(&mut DotNetReader::new(&bytes), 8).unwrap();
+        assert_eq!(restored, cash);
+        // v7 ends before the appended length and one i32 element.
+        restored
+            .read(&mut DotNetReader::new(&bytes[..bytes.len() - 8]), 7)
+            .unwrap();
+        assert_eq!(restored.pending_units, [5]);
+        assert_eq!(restored.pending_necessity, [0]);
     }
 }

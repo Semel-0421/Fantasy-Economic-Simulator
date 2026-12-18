@@ -8,15 +8,17 @@
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
+use crate::agents::groups::business_blocked;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::Lines;
-use crate::agents::production::lines_of;
+use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::{FacilityTable, InputStore};
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::probe::Counter;
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
@@ -46,20 +48,37 @@ impl System for RequestSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
-        settle::land_flights(&mut ctx.world, turn);
-        if ctx.player_started() {
-            player::deliver_player_lot(&mut ctx.world, turn);
-        }
-        settle::sweep(&mut ctx.world, &mut ctx.events, turn);
-        let lines = lines_of(ctx);
-        raise_rewards(ctx, &db, &lines);
-        post_requests(ctx, &db, &lines, turn);
-        town::post_towns(ctx, &db, &mut self.curve, turn);
+        ctx.timed("requests/land_flights", |ctx| {
+            settle::land_flights(&mut ctx.world, turn);
+            if ctx.player_started() {
+                player::deliver_player_lot(&mut ctx.world, turn);
+            }
+        });
+        ctx.timed("requests/sweep", |ctx| {
+            settle::sweep(&mut ctx.world, &mut ctx.events, turn)
+        });
+        let lines = ctx.timed("requests/lines", shared_lines);
+        // Prices and the facility table stay as they are through both passes, so a facility's
+        // economics are worked out once, when first needed.
+        let mut memo = EconomicsMemo::new(ctx.world.get::<FacilityTable>().count());
+        ctx.timed("requests/raise_rewards", |ctx| {
+            raise_rewards(ctx, &db, &lines, &mut memo)
+        });
+        ctx.timed("requests/post_requests", |ctx| {
+            post_requests(ctx, &db, &lines, &mut memo, turn)
+        });
+        ctx.world
+            .probe()
+            .count(Counter::RequestsEconomicsWorked, memo.worked);
+        ctx.timed("requests/post_towns", |ctx| {
+            town::post_towns(ctx, &db, &mut self.curve, turn)
+        });
         Ok(())
     }
 }
 
 /// What one facility's week looks like at current prices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Economics {
     pub output: Fx,
     /// Upkeep and output wages a week.
@@ -103,7 +122,6 @@ pub fn economics(
             inputs += n * price;
         }
     }
-    let revenue = revenue - c.trader_spread.mul_int(revenue);
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let upkeep = c.facility_upkeep[tier] * i64::from(facilities.level[f])
         + Fx::mul_int_raw(wage_base, c.facility_output_wage.raw());
@@ -112,6 +130,49 @@ pub fn economics(
         upkeep,
         revenue,
         inputs,
+    }
+}
+
+/// Each facility's `economics` within one week's request passes, worked out when first asked.
+/// Valid while prices and the facility table are unchanged (the passes only move cash and
+/// requests); testing builds check each reuse against a fresh reading.
+struct EconomicsMemo {
+    rows: Vec<Option<Economics>>,
+    worked: u64,
+}
+
+impl EconomicsMemo {
+    fn new(facilities: usize) -> Self {
+        Self {
+            rows: vec![None; facilities],
+            worked: 0,
+        }
+    }
+
+    fn get(
+        &mut self,
+        db: &GameDatabase,
+        facilities: &FacilityTable,
+        markets: &MarketStore,
+        lines: &Lines,
+        f: usize,
+    ) -> Economics {
+        let e = match self.rows[f] {
+            Some(e) => e,
+            None => {
+                self.worked += 1;
+                let e = economics(db, facilities, markets, lines, f);
+                self.rows[f] = Some(e);
+                return e;
+            }
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            e,
+            economics(db, facilities, markets, lines, f),
+            "a facility's economics must not change within the request passes"
+        );
+        e
     }
 }
 
@@ -164,18 +225,26 @@ fn may_post(board: &RequestBoard, facilities: &FacilityTable, f: usize) -> bool 
 /// above the upkeep floor; with less than that the reward rises by what the cash covers.
 use crate::stats::{transfer, Account, TransferKind};
 
-fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
+fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, memo: &mut EconomicsMemo) {
     let rise = i64::from(db.config.request_weekly_rise_permille);
     if rise == 0 {
         return;
     }
-    for r in 0..ctx.world.get::<RequestBoard>().len() {
+    let requests = ctx.world.get::<RequestBoard>().len();
+    ctx.world
+        .probe()
+        .count(Counter::RequestsVisited, requests as u64);
+    for r in 0..requests {
         let q = ctx.world.get::<RequestBoard>().requests()[r];
         let Poster::Facility(f) = q.poster else {
             town::raise_reward(ctx, db, r);
             continue;
         };
-        if q.closed || q.open == 0 || q.reserved > 0 {
+        if q.closed
+            || q.open == 0
+            || q.reserved > 0
+            || business_blocked(&ctx.world, Account::Facility(f))
+        {
             continue;
         }
         let f = f as usize;
@@ -186,7 +255,8 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
         else {
             continue;
         };
-        let e = economics(db, facilities, markets, lines, f);
+        ctx.world.probe().count(Counter::RequestsFacilityPriced, 1);
+        let e = memo.get(db, facilities, markets, lines, f);
         let cap = reward_cap(db, markets, lines, &e, k);
         let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
         let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
@@ -194,6 +264,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
         if next <= q.reward {
             continue;
         }
+        ctx.world.probe().count(Counter::RequestsRaised, 1);
         let extra = (next - q.reward) * q.outstanding();
         let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
         transfer(
@@ -210,28 +281,88 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines) {
 }
 
 /// Each short facility posts a request, or raises the quantity of the one it has.
-fn post_requests(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, turn: i32) {
-    for f in 0..ctx.world.get::<FacilityTable>().count() {
+fn post_requests(
+    ctx: &mut SimContext,
+    db: &GameDatabase,
+    lines: &Lines,
+    memo: &mut EconomicsMemo,
+    turn: i32,
+) {
+    let short = ctx.timed("requests/post_requests/survey", |ctx| {
+        short_lines(ctx, db, lines)
+    });
+    ctx.world
+        .probe()
+        .count(Counter::RequestsShortLines, short.len() as u64);
+    for group in short.chunk_by(|a, b| a.0 == b.0) {
+        let f = group[0].0;
         let board = ctx.world.get::<RequestBoard>();
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
             || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
+            || business_blocked(&ctx.world, Account::Facility(f as i32))
         {
             continue;
         }
-        let e = economics(
-            db,
-            ctx.world.get::<FacilityTable>(),
-            ctx.world.get::<MarketStore>(),
-            lines,
-            f,
+        // The output alone decides whether a line needs the board; the rest of the economics
+        // only once one does.
+        let output = capacity_output(
+            facilities.efficiency[f],
+            facilities.level[f],
+            db.config.facility_expansion_bonus.raw(),
         );
-        for k in lines.start[f]..lines.start[f + 1] {
-            if lines.is_input[k] != 0 && lines.cell[k] >= 0 {
-                post_for_line(ctx, db, (lines, k), &e, (f, turn));
-            }
+        for &(_, k) in group {
+            post_for_line(ctx, db, (lines, k), (output, &mut *memo), (f, turn));
         }
     }
+}
+
+/// Facilities per chunk of the posting survey.
+const SHORT_CHUNK: usize = 1024;
+
+/// Every input line the market of its cell cannot cover a week of, as `(facility, line)` in
+/// facility and line order, surveyed read-only on several threads. Prices, stocks and outputs do
+/// not move while requests post, so each line left out would return at once in `post_for_line`.
+fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize, usize)> {
+    let facilities = ctx.world.get::<FacilityTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let bonus = db.config.facility_expansion_bonus.raw();
+    let survey = |range: std::ops::Range<usize>| {
+        let mut out = Vec::new();
+        for f in range {
+            if facilities.level[f] == 0 {
+                continue; // may not post
+            }
+            let output = capacity_output(facilities.efficiency[f], facilities.level[f], bonus);
+            out.extend(
+                (lines.start[f]..lines.start[f + 1])
+                    .filter(|&k| is_short(markets, lines, k, output))
+                    .map(|k| (f, k)),
+            );
+        }
+        out
+    };
+    let count = facilities.count();
+    let short =
+        ctx.services
+            .fork_join
+            .flat_map_ranges(ctx.world.probe(), 0..count, SHORT_CHUNK, survey);
+    #[cfg(feature = "testing")]
+    assert_eq!(
+        short,
+        survey(0..count),
+        "the posting survey is the serial one"
+    );
+    short
+}
+
+/// An input line whose need the market of its cell cannot cover.
+fn is_short(markets: &MarketStore, lines: &Lines, k: usize, output: Fx) -> bool {
+    if lines.is_input[k] == 0 || lines.cell[k] < 0 {
+        return false;
+    }
+    let need = units(lines, k, output);
+    need != 0 && i64::from(markets.owned_units(lines.cell[k] as usize)) < need
 }
 
 /// One input line of facility `f` (`at` is the facility and the turn): posts, raises or does nothing.
@@ -239,15 +370,23 @@ fn post_for_line(
     ctx: &mut SimContext,
     db: &GameDatabase,
     (lines, k): (&Lines, usize),
-    e: &Economics,
+    (output, memo): (Fx, &mut EconomicsMemo),
     (f, turn): (usize, i32),
 ) {
-    let need = units(lines, k, e.output);
+    let need = units(lines, k, output);
     let (good, cell) = (lines.good[k], lines.cell[k] as usize);
     let markets = ctx.world.get::<MarketStore>();
-    if need == 0 || i64::from(markets.stock[cell]) >= need {
+    let available = i64::from(markets.owned_units(cell));
+    if need == 0 || available >= need {
         return; // nothing needed, or the market covers it
     }
+    let facilities = ctx.world.get::<FacilityTable>();
+    let e = &memo.get(db, facilities, markets, lines, f);
+    #[cfg(feature = "testing")]
+    assert_eq!(
+        e.output, output,
+        "the posting output is the economics' output"
+    );
     let price = i64::from(markets.price[cell]);
     let poster = Poster::Facility(f as i32);
     let board = ctx.world.get::<RequestBoard>();

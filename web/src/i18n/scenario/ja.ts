@@ -33,12 +33,12 @@ export const scenarioJa: Record<string, string> = {
   'Two weeks until the special 8% coupon. Buy more bonds, keep your cash, or sell. Check how much you can invest before placing an order.': '特別な8%のクーポンまであと2週間です。債券を買い足すか、現金を残すか、売るか選びましょう。注文する前に、投資できる額を確認してください。',
   'k0n0 pays the special 8% coupon on the bonds you still hold.': 'k0n0が、まだ持っている債券に特別な8%のクーポンを支払います。',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.': '残り2週間です。投資を続けるか、売って現金にしましょう。最終的な資産では、株式を時価、債券を額面で数えます。',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000コインを持って、k0n0r0c0から始めます。ここで{solith_jewellery}を買い、品薄のk0n1r0c0で売りましょう。まずここで国際貿易ライセンスを300コインで買います。k0n0r0、k0n0、k0、k0n1、k0n1r0を通ってk0n1r0c0へ行き、売る前にその国の{solith_jewellery}の販売ライセンスを買ってください。',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '30,000コインを持って、k0n0r0c0から始めます。ここで{solith_jewellery}を買い、品薄のk0n1r0c1で売りましょう。まずここで国際貿易ライセンスを300コインで買います。k0n0r0、k0n0、k0、k0n1、k0n1r0を通ってk0n1r0c1へ行き、売る前にその国の{solith_jewellery}の販売ライセンスを買ってください。',
   'Earn your first coin of net profit.': '初めての純利益を出す。',
   'Earn 3,000 coins of net profit after licence costs.': 'ライセンス費用を引いて、純利益3,000コインを稼ぐ。',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1ではこの宝飾品が不足していて、今後数週間は、ずっと高く買い取ってくれます。商人の持つ現金には限りがあるので、1週間に12個ほどしか売れないでしょう。',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1ではこの宝飾品が不足していて、今後数週間は、ずっと高く買い取ってくれます。',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.': '盗賊がk0からk0n1への道を見張っています。護衛を付けると襲われる確率が70%下がります。保険に入ると、失った積荷の価値の80%が戻ります。',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':
     '売る前に、k0n1のこの宝飾品の販売ライセンスを買いましょう。ライセンスがないと、商人はこの商品を買ってくれません。',

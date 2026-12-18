@@ -11,6 +11,7 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             r.long(&format!("groups.{key}.start_cash"), c.group_start_cash[k])?;
     }
     c.companies_per_nation = r.int("groups.companies_per_nation", c.companies_per_nation)?;
+    apply_relocation(c, r)?;
     c.guild_fee = r.long("guild.fee", c.guild_fee)?;
     c.guild_insurance_discount = r.permille(
         "guild.insurance_discount_permille",
@@ -49,4 +50,53 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.auction_reserve_share =
         r.permille("bank.auction_reserve_permille", c.auction_reserve_share)?;
     Ok(())
+}
+
+fn apply_relocation(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    c.relocation_fixed_cost = r.long("groups.relocation.fixed_cost", c.relocation_fixed_cost)?;
+    c.relocation_minimum_weeks = r.int(
+        "groups.relocation.minimum_weeks",
+        c.relocation_minimum_weeks,
+    )?;
+    for (index, limit) in c.relocation_band_max_rows.iter_mut().enumerate() {
+        *limit = r.int(
+            &format!("groups.relocation.band_{}_max_rows", index + 1),
+            *limit,
+        )?;
+    }
+    for (index, cap) in c.relocation_weekly_caps.iter_mut().enumerate() {
+        *cap = r.long(
+            &format!("groups.relocation.band_{}_weekly_cap", index + 1),
+            *cap,
+        )?;
+    }
+    let [first, second] = c.relocation_band_max_rows;
+    if first < 1 || second <= first {
+        return Err(bad(
+            "config.csv: relocation row bands must have positive, increasing limits.",
+        ));
+    }
+    if c.relocation_fixed_cost < 0
+        || c.relocation_minimum_weeks < 0
+        || c.relocation_weekly_caps.iter().any(|&cap| cap < 0)
+    {
+        return Err(bad(
+            "config.csv: relocation cost, duration and caps must be nonnegative.",
+        ));
+    }
+    Ok(())
+}
+
+impl SimulationConfig {
+    /// Weekly source-currency value cap for both departure and cancellation return loads.
+    /// A zero cap disables relocation for this fleet size.
+    pub fn relocation_weekly_cap(&self, owned_rows: usize) -> i64 {
+        if owned_rows == 0 {
+            return 0;
+        }
+        let band = self
+            .relocation_band_max_rows
+            .partition_point(|&limit| owned_rows > limit as usize);
+        self.relocation_weekly_caps[band]
+    }
 }

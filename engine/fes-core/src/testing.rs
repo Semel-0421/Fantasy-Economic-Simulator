@@ -1,12 +1,26 @@
 //! Test helpers shared by every crate (behind the `testing` feature).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+fn enclosing_engine(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|dir| dir.join("fes-core/Cargo.toml").is_file())
+        .map(Path::to_path_buf)
+}
+
+fn engine_dir() -> PathBuf {
+    // Shared build artifacts can contain the compile-time path of a different checkout.
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .and_then(|dir| enclosing_engine(Path::new(&dir)))
+        .or_else(|| enclosing_engine(&std::env::current_exe().ok()?))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))
+}
 
 /// `FES_FIXTURES` if set, else `engine/fixtures`.
 pub fn fixtures_dir() -> PathBuf {
     match std::env::var_os("FES_FIXTURES") {
         Some(p) => PathBuf::from(p),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures"),
+        None => engine_dir().join("fixtures"),
     }
 }
 
@@ -19,12 +33,23 @@ pub fn fixture_json(rel: &str) -> serde_json::Value {
 
 /// The free-mode CSVs: `<repo>/data/free`.
 pub fn free_data_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/free")
+    engine_dir().join("../data/free")
 }
 
 /// The full-scale CSVs: `<repo>/data/fullscale`.
 pub fn fullscale_data_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/fullscale")
+    engine_dir().join("../data/fullscale")
+}
+
+#[test]
+fn cargo_crates_and_standalone_test_binaries_locate_their_checkout() {
+    let engine = engine_dir();
+    for path in [
+        engine.join("fes-sim"),
+        engine.join("target/debug/deps/test"),
+    ] {
+        assert_eq!(enclosing_engine(&path).as_deref(), Some(engine.as_path()));
+    }
 }
 
 /// `config.csv` text with the living-start switches off.

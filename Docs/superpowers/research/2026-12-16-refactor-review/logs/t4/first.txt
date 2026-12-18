@@ -1,0 +1,10 @@
+1. **BLOCKER:** The proposed commit ends with `Co-Authored-By: GPT-6.2-Sol <noreply@openai.com>` and lacks the required `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` trailer.
+
+The supplied evidence shows no other blockers: `MEMORY.md` is the expected untracked file, listed staged paths and sizes show no forbidden paths or files over 5 MB, and the staged secret scan is clean.
+
+
+
+Changes    +0 -0
+AI Credits 0.3 (14s)
+Tokens     ↑ 21.7k (21.7k written) • ↓ 630 (516 reasoning)
+Resume     copilot --resume=b1b1eaf9-d7fd-4198-b6f7-45d1d8529a4e

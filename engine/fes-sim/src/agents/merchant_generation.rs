@@ -69,6 +69,24 @@ impl System for MerchantGenerationSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "MerchantGenerationSystem.capital",
+                Written::YearOpening,
+                self.capital.to_vec(),
+            ),
+            LiveValue::new(
+                "MerchantGenerationSystem.count",
+                Written::YearOpening,
+                self.count.to_vec(),
+            ),
+        ]
+    }
 }
 
 impl MerchantGenerationSystem {

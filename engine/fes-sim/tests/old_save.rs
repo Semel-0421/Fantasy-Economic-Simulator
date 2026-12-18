@@ -41,3 +41,24 @@ fn current_save_with_a_different_data_hash_is_refused() {
             if text.contains("Save data hash") && text.contains("differs from the definitions")
     ));
 }
+
+#[test]
+fn unassignable_legacy_cash_or_stock_cannot_resume_play() {
+    use fes_sim::agents::PurseState;
+    use fes_sim::economy::MarketStore;
+    let (db, map) = definitions();
+    let mut sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    for (reason, cash) in [("pooled cash", true), ("anonymous market stock", false)] {
+        sim.context_mut().world.get_mut::<PurseState>().float[0] = i64::from(cash);
+        sim.context_mut().world.get_mut::<MarketStore>().stock[0] = i32::from(!cash);
+        let original = sim.save();
+        let copy = original.clone();
+        assert!(matches!(Simulation::load(db.clone(),map.clone(),&original),
+            Err(SimError::Invalid(message)) if message.contains(reason)));
+        assert_eq!(original, copy);
+    }
+}

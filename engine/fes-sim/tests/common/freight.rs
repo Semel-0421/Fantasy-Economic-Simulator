@@ -17,7 +17,7 @@ impl OutboundLoads {
         let markets = ctx.world.get::<MarketStore>();
         let mut loads = Vec::new();
         for row in 0..cargo.count() {
-            let Ok(agent) = usize::try_from(cargo.holder[row] - merchant_holder(0)) else {
+            let Ok(agent) = usize::try_from(cargo.holders()[row] - merchant_holder(0)) else {
                 continue;
             };
             let Some(&destination) = agents.destination.get(agent) else {
@@ -27,11 +27,11 @@ impl OutboundLoads {
                 && destination != agents.node[agent]
                 && agents.arrival_turn[agent] <= sim.turn()
             {
-                let unit_weight = markets.good_weight[cargo.good[row] as usize];
+                let unit_weight = markets.good_weight[cargo.goods()[row] as usize];
                 loads.push((
                     agent,
                     destination,
-                    i64::from(cargo.quantity[row]) * i64::from(unit_weight),
+                    i64::from(cargo.quantities()[row]) * i64::from(unit_weight),
                 ));
             }
         }

@@ -1,5 +1,7 @@
 //! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
 mod common;
+#[path = "common/shared_world.rs"]
+mod shared_world;
 
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::{DemandForecast, FacilityTable, InputStore, LodState, ProductionSystem};
@@ -23,11 +25,10 @@ fn bakery() -> (Simulation, usize) {
     fs.level[f] = 1;
     fs.cash[f] = 1_000_000;
     *sim.context_mut().world.get_mut::<InputStore>() = InputStore::default();
-    sim.context_mut()
-        .world
-        .get_mut::<MarketStore>()
-        .stock
-        .fill(0);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    for cell in 0..m.cell_count() {
+        common::clear_market_cell(m, cell);
+    }
     sim.context_mut()
         .world
         .get_mut::<DemandForecast>()
@@ -63,7 +64,7 @@ fn put(sim: &mut Simulation, f: usize, grade: QualityGrade, store: bool) -> usiz
         s.set_cap(f, g, 100);
         assert_eq!(0, s.add(f, g, 100));
     } else {
-        sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+        common::set_market_offer(sim, cell, 100);
     }
     cell
 }
@@ -82,7 +83,7 @@ fn bakery_uses_low_flour_when_mid_is_missing() {
         let left = if store {
             sim.world().get::<InputStore>().held(f, g)
         } else {
-            i64::from(sim.world().get::<MarketStore>().stock[cell])
+            i64::from(sim.world().get::<MarketStore>().owned_units(cell))
         };
         assert_eq!(70, left, "bakery consumes 30 low flour; store={store}");
     }
@@ -122,8 +123,8 @@ fn recipe_grade_is_preferred_when_present() {
             assert_eq!(70, sim.world().get::<InputStore>().held(f, mid));
         } else {
             let m = sim.world().get::<MarketStore>();
-            assert_eq!(100, m.stock[low]);
-            assert_eq!(70, m.stock[mid]);
+            assert_eq!(100, m.owned_units(low));
+            assert_eq!(70, m.owned_units(mid));
         }
     }
 }
@@ -133,16 +134,15 @@ fn mixed_grades_keep_all_or_nothing() {
     let (mut sim, f) = bakery();
     let low = put(&mut sim, f, QualityGrade::Low, false);
     let mid = put(&mut sim, f, QualityGrade::Mid, false);
-    let m = sim.context_mut().world.get_mut::<MarketStore>();
-    m.stock[low] = 14;
-    m.stock[mid] = 15;
+    common::set_market_offer(&mut sim, low, 14);
+    common::set_market_offer(&mut sim, mid, 15);
     produce(&mut sim);
-    assert_eq!(14, sim.world().get::<MarketStore>().stock[low]);
-    assert_eq!(15, sim.world().get::<MarketStore>().stock[mid]);
-    sim.context_mut().world.get_mut::<MarketStore>().stock[low] = 15;
+    assert_eq!(14, sim.world().get::<MarketStore>().owned_units(low));
+    assert_eq!(15, sim.world().get::<MarketStore>().owned_units(mid));
+    common::set_market_offer(&mut sim, low, 15);
     produce(&mut sim);
-    assert_eq!(0, sim.world().get::<MarketStore>().stock[low]);
-    assert_eq!(0, sim.world().get::<MarketStore>().stock[mid]);
+    assert_eq!(0, sim.world().get::<MarketStore>().owned_units(low));
+    assert_eq!(0, sim.world().get::<MarketStore>().owned_units(mid));
     let bread = good(&sim, "bread", QualityGrade::Low);
     let m = sim.world().get::<MarketStore>();
     let made = &sim.world().get::<DemandForecast>().produced;
@@ -161,8 +161,8 @@ fn nearest_grade_tie_prefers_higher() {
     let high = put(&mut sim, f, QualityGrade::High, false);
     produce(&mut sim);
     let m = sim.world().get::<MarketStore>();
-    assert_eq!(100, m.stock[low]);
-    assert_eq!(70, m.stock[high]);
+    assert_eq!(100, m.owned_units(low));
+    assert_eq!(70, m.owned_units(high));
 }
 
 #[test]
@@ -184,9 +184,9 @@ fn low_flour_is_found_in_input_reach() {
         .get::<MarketStore>()
         .try_find_cell(node as usize, g)
         .unwrap();
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    common::set_market_offer(&mut sim, cell, 100);
     produce(&mut sim);
-    assert_eq!(70, sim.world().get::<MarketStore>().stock[cell]);
+    assert_eq!(70, sim.world().get::<MarketStore>().owned_units(cell));
 }
 
 fn another_market(sim: &Simulation, from: i32, except: i32, good: i32) -> usize {
@@ -218,12 +218,13 @@ fn own_cell_low_grade_used_before_ancestor_recipe_grade() {
         .get::<MarketStore>()
         .try_find_cell(ancestor, mid)
         .unwrap();
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    common::set_market_offer(&mut sim, cell, 100);
     produce(&mut sim);
     let markets = sim.world().get::<MarketStore>();
-    assert_eq!(70, markets.stock[low], "own low flour is used first");
+    assert_eq!(70, markets.owned_units(low), "own low flour is used first");
     assert_eq!(
-        100, markets.stock[cell],
+        100,
+        markets.owned_units(cell),
         "ancestor Mid is not preferred over the own location"
     );
     let bread = good(&sim, "bread", QualityGrade::Low);
@@ -290,9 +291,8 @@ fn input_haul_matches_reach_rules() {
             legacy, actual,
             "same-grade sources preserve the existing rules"
         );
-        let m = sim.context_mut().world.get_mut::<MarketStore>();
-        m.stock[own] = if without_road { 100 } else { 15 };
-        m.stock[extra] = 100;
+        common::set_market_offer(&mut sim, own, if without_road { 100 } else { 15 });
+        common::set_market_offer(&mut sim, extra, 100);
         if !without_road {
             let cost = sim
                 .context()
@@ -308,8 +308,8 @@ fn input_haul_matches_reach_rules() {
         }
         produce(&mut sim);
         let m = sim.world().get::<MarketStore>();
-        assert_eq!(if without_road { 70 } else { 0 }, m.stock[own]);
-        assert_eq!(if without_road { 100 } else { 85 }, m.stock[extra]);
+        assert_eq!(if without_road { 70 } else { 0 }, m.owned_units(own));
+        assert_eq!(if without_road { 100 } else { 85 }, m.owned_units(extra));
     }
 }
 
@@ -451,7 +451,7 @@ fn alternate_grade_store_is_still_used_after_repurposing() {
     put(&mut sim, f, QualityGrade::Low, true);
     let g = good(&sim, "flour", QualityGrade::Low);
     let ctx = sim.context_mut();
-    fes_sim::agents::input_store::sell_unused_store(
+    fes_sim::agents::input_store::consign_unused_store(
         &mut ctx.world,
         &ctx.services.database,
         ctx.services.get::<fes_sim::world::NodeTable>(),
@@ -492,7 +492,7 @@ fn fullscale_supply_covers_opening_balances() {
                     let first = m.market_cell_start[n] as usize;
                     first..first + m.market_cell_count[n] as usize
                 })
-                .map(|i| i64::from(m.stock[i]) * i64::from(m.price[i]))
+                .map(|i| i64::from(m.owned_units(i)) * i64::from(m.price[i]))
                 .sum();
             let low = minimum_supply(coins + stock, &original.config);
             println!("fullscale seed {seed}, continent {c}: fixed coins {coins}, stock {stock}, minimum supply {low}");
@@ -506,6 +506,9 @@ fn fullscale_supply_covers_opening_balances() {
     );
     for seed in 1..=3 {
         let sim = common::build(&source, seed);
+        if seed == 1 {
+            shared_world::publish(shared_world::FREE, &sim.save());
+        }
         common::assert_conserved(&sim, "shipped fullscale arrival");
         println!("fullscale seed {seed}: shipped supply builds through prehistory");
     }
@@ -548,7 +551,7 @@ fn off_grade_input_from_far_market_needs_a_road() {
         let markets = sim.context_mut().world.get_mut::<MarketStore>();
         let own = markets.try_find_cell(node as usize, low).unwrap();
         markets.cell_good[own] = low + 1;
-        markets.stock[cell] = 100;
+        common::set_market_offer(&mut sim, cell, 100);
         if !with_road {
             let services = &mut sim.context_mut().services;
             *services.get_mut::<RoadDistances>() =

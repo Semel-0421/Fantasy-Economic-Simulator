@@ -7,6 +7,9 @@ use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
+mod market_offer;
+#[allow(unused_imports)]
+pub use market_offer::{clear_market_cell, market_seller, set_market_offer, set_owner_offer};
 pub mod price_gap;
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.

@@ -33,15 +33,37 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Purchase, "재화·서비스 매매", Ordinary),
     (Construction, "시설 건설·개조", Ordinary),
     (Wage, "임금", Ordinary),
+    (WeeklyWage, "주급", Ordinary),
+    (Upkeep, "차량 유지비", Ordinary),
+    (SurplusLevy, "상인 잉여금 분담금", Ordinary),
     (Rent, "임대료", Ordinary),
     (Interest, "이자", Ordinary),
     (Dividend, "배당", Ordinary),
     (Tax, "조세", Ordinary),
+    (CompanyTax, "기업세", Ordinary),
+    (CompanyTaxRefund, "기업세 환급", Ordinary),
+    (CompanyTaxDistribution, "기업세 배분", Ordinary),
+    (ShipperToll, "화물 통행세", Ordinary),
     (Subsidy, "보조금", Ordinary),
     (Premium, "보험료", Ordinary),
     (Claim, "보험금", Ordinary),
     (Fee, "수수료", Ordinary),
+    (LobbyFee, "로비 분담금", Ordinary),
+    (RouteFee, "운송 경로 이용료", Ordinary),
+    (EscortFee, "호위비", Ordinary),
+    (MarketCommission, "위탁 판매 수수료", Ordinary),
+    (StorageFee, "보관료", Ordinary),
+    (FxFee, "환전 수수료", Ordinary),
     (Seizure, "압류 대금", Ordinary),
+    (CollateralSeizure, "담보 압류 대금", Ordinary),
+    (StolenCash, "도난 현금", Ordinary),
+    (InternalFunding, "내부 자금 이전", Adjustment),
+    (CarriageFreight, "운송 운임", Ordinary),
+    (CarriageDamages, "운송 손해배상", Ordinary),
+    (DelayPenalty, "운송 지연 위약금", Ordinary),
+    (AgencyCommission, "판매 대리 수수료", Ordinary),
+    (AgencyPenalty, "판매 대리 위약금", Ordinary),
+    (StorageReimbursement, "대리 보관료 상환", Ordinary),
     (Transfer, "기타 이전", Ordinary),
     (ShareIssue, "주식 발행", Financing),
     (BondIssue, "채권 발행", Financing),
@@ -52,7 +74,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Withdraw, "인출", Financing),
     (Seeding, "개장자본", Adjustment),
     (Mint, "주조", Adjustment),
-    (WriteOff, "통화 상각", Adjustment),
+    (WriteOff, "상각", Adjustment),
 ];
 
 fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {
@@ -92,6 +114,9 @@ pub(super) fn sfc(flows: &Flows) -> Rows {
     let turnover = turnover(flows);
     LINES
         .iter()
+        .filter(|&&(kind, _, _)| {
+            kind != CompanyTaxDistribution || turnover.contains_key(&(kind, Sector::S13))
+        })
         .map(|&(kind, name, _)| {
             let net = SECTORS.map(|sector| {
                 let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
@@ -107,6 +132,9 @@ fn balance(flows: &Flows, sector: Sector) -> Rows {
     let mut total = [0; 3];
     let turnover = turnover(flows);
     for &(kind, name, class) in LINES {
+        if kind == CompanyTaxDistribution && !turnover.contains_key(&(kind, sector)) {
+            continue;
+        }
         let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
         // External receipts are paid by S2. Government receipts are received by S13.
         let (received, paid) = if sector == Sector::S2 {

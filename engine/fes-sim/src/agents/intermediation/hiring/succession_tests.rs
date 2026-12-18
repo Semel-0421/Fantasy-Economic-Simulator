@@ -1,0 +1,594 @@
+use super::{
+    tests::{at, fixture, group, reload, seeded_fixture},
+    *,
+};
+#[path = "estate_tests.rs"]
+mod estate_tests;
+#[path = "rollback_tests.rs"]
+mod rollback_tests;
+use crate::agents::contract_system::{of_merchant, ContractRoute, ContractSystem, NewContract};
+use crate::agents::groups::KIND_CLOSED_COMPANY;
+use crate::agents::intermediation::custody;
+use crate::agents::intermediation::expected_profit::{
+    CarrierRoleForecast, ProfitForecast, QuarterlyRoleForecasts, RoleForecast,
+};
+use crate::agents::intermediation::tax::{
+    TaxAccrual, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey, TaxQuarterKey,
+};
+use crate::agents::intermediation::{Debt, DebtKind, DeliveryTerm, TaxRegime};
+use crate::agents::merchant_vehicles::{vehicle_good, CART, PACK};
+use crate::agents::production::lines::find_nearest_market;
+use crate::agents::{BankState, IncomeTaxState, NpcLoanTable};
+use crate::economy::markets::InventoryBasis;
+use crate::economy::MarketStore;
+use crate::pipeline::System;
+use crate::world::{NodeBanks, RoadDistances};
+use fes_core::Fx;
+
+fn member(ctx: &mut SimContext, group: i32, cash: i64) {
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.group[0] = group;
+    agents.cash[0] = cash;
+    agents.vehicle[0] = PACK;
+}
+
+fn company(ctx: &mut SimContext, cash: i64) -> (i32, i32) {
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let id = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_TRADING_COMPANY, home, -1, cash, false);
+    member(ctx, id, 0);
+    (id, home)
+}
+
+fn quarter_period(ctx: &mut SimContext, company: i32, home: i32, start: i32) -> TaxPeriodKey {
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, home);
+    assert!(nation >= 0);
+    let key = TaxPeriodKey {
+        taxpayer: Account::Group(company),
+        start_turn: start,
+    };
+    assert!(ctx
+        .world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .open_period(
+            key,
+            TaxJurisdictionPeriod {
+                nation,
+                currency: node_currency(nodes, home),
+                rate_permille: 200,
+                end_turn: None,
+            }
+        ));
+    key
+}
+
+fn earn(ctx: &mut SimContext, period: TaxPeriodKey, amount: i64) {
+    let week = ctx.turn();
+    let ledger = &mut ctx.world.get_mut::<ContractTable>().company_tax;
+    assert!(ledger.accrue(TaxAccrual {
+        actor: period.taxpayer,
+        week,
+        period,
+        currency: ledger.periods()[&period].currency,
+        to_jurisdiction_raw: Fx::ONE_RAW,
+        amount: TaxAmount::from_coins(amount),
+        kind: TaxEntryKind::GoodsRevenue,
+        links: Vec::new(),
+    }));
+}
+
+fn stock(
+    ctx: &mut SimContext,
+    home: i32,
+    units: i32,
+    price: i32,
+    basis: InventoryBasis,
+) -> (i32, usize) {
+    let market = ctx.world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let (node, cell) = market
+        .cell_good
+        .iter()
+        .find_map(|&good| find_nearest_market(nodes, market, home, good))
+        .unwrap();
+    let market = ctx.world.get_mut::<MarketStore>();
+    market.price[cell] = price;
+    assert!(market.consign_owned_with_basis(cell, Account::Merchant(0), units, basis));
+    (node as i32, cell)
+}
+
+fn seed_claim(ctx: &mut SimContext, company: i32, creditor: i32, price: i64) {
+    let signed_currency = currency(ctx, creditor);
+    assert!(ctx
+        .world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .create_spin_off_claim(company, creditor, signed_currency, price)
+        .is_some());
+}
+
+#[test]
+fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal() {
+    for mode in [1, 2] {
+        let mut sim = fixture(mode);
+        let ctx = sim.context_mut();
+        at(ctx, 24);
+        let (debtor, home) = company(ctx, 5);
+        let creditor = group(ctx, home, 0);
+        let buyer = group(ctx, home, 30);
+        seed_claim(ctx, debtor, creditor, 50);
+        let (_, cell) = stock(
+            ctx,
+            home,
+            3,
+            10,
+            InventoryBasis::tax_only(debtor, TaxAmount::from_coins(50).raw()),
+        );
+        let period = quarter_period(ctx, debtor, home, 13);
+        let treasury =
+            ctx.world.get::<ContractTable>().company_tax.periods()[&period].nation as usize;
+        let initial_reserve = ctx.world.get::<BankState>().reserve[treasury];
+        earn(ctx, period, 25);
+        crate::pipeline::finish_turn(ctx).unwrap();
+        earn(ctx, period, 75);
+        crate::pipeline::finish_turn(ctx).unwrap();
+
+        let key = TaxQuarterKey { quarter: 1, period };
+        let mut sim = reload(&sim);
+        let ctx = sim.context_mut();
+        let signed_currency = currency(ctx, debtor);
+        let before = &ctx
+            .world
+            .get::<ContractTable>()
+            .company_tax
+            .quarter_payments[&key];
+        assert_eq!((before.advances_paid, before.assessment), (5, None));
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(Debt {
+                debtor: period.taxpayer,
+                creditor: Account::Households(home),
+                currency: signed_currency,
+                kind: DebtKind::Wage,
+                accrual_turn: 25,
+                row: Some(0),
+                outstanding: 4,
+            });
+        queue_quarter_company_exit(
+            ctx,
+            QuarterlyCompanyExit {
+                turn: 26,
+                row: 0,
+                receiver: Some(buyer),
+            },
+        )
+        .unwrap();
+        crate::pipeline::begin_turn(ctx).unwrap();
+
+        let table = ctx.world.get::<ContractTable>();
+        let assessment = &table.company_tax.quarter_payments[&key];
+        assert_eq!(
+            (assessment.advances_paid, assessment.assessment),
+            (5, Some(10))
+        );
+        assert_eq!(
+            table.intermediation.liquidation_write_offs[0].outstanding,
+            29
+        );
+        assert_eq!(
+            table.intermediation.liquidation_write_offs[0].currency,
+            signed_currency
+        );
+        assert!(table.intermediation.spin_off_claims[&debtor].closed);
+        assert_eq!(
+            ctx.world.get::<BankState>().reserve[treasury] - initial_reserve,
+            10
+        );
+        let records: Vec<_> = ctx
+            .world
+            .journal
+            .records()
+            .iter()
+            .map(|r| (r.turn, r.kind, r.payer, r.payee, r.amount))
+            .collect();
+        assert_eq!(
+            records,
+            [
+                (
+                    26,
+                    TransferKind::Transfer,
+                    Account::Group(buyer),
+                    period.taxpayer,
+                    30
+                ),
+                (
+                    26,
+                    TransferKind::WeeklyWage,
+                    period.taxpayer,
+                    Account::Households(home),
+                    4
+                ),
+                (
+                    26,
+                    TransferKind::CompanyTax,
+                    period.taxpayer,
+                    Account::BankReserve(treasury as i32),
+                    5
+                ),
+                (
+                    26,
+                    TransferKind::Transfer,
+                    period.taxpayer,
+                    Account::Group(creditor),
+                    21
+                ),
+            ]
+        );
+        let agents = ctx.world.get::<AgentTable>();
+        assert_eq!((agents.group[0], agents.cash[0]), (buyer, 0));
+        let market = ctx.world.get::<MarketStore>();
+        let lot = market
+            .titled_lots()
+            .find(|(id, lot)| *id == cell && lot.owner == Account::Merchant(0))
+            .unwrap()
+            .1;
+        assert_eq!(lot.basis.unwrap().tax_cost_raw(debtor), 0);
+        assert!(!table
+            .company_tax
+            .accruals()
+            .iter()
+            .any(|item| item.actor == Account::Group(buyer)));
+        let mut sim = reload(&sim);
+        let ctx = sim.context_mut();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        assert_eq!(ctx.world.journal.records().len(), records.len());
+        assert_eq!(
+            ctx.world
+                .get::<ContractTable>()
+                .intermediation
+                .liquidation_write_offs
+                .len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn v50_return_offsets_the_original_creditor_and_sweeps_residual_cash() {
+    for mode in [1, 2] {
+        let mut sim = seeded_fixture(mode);
+        let ctx = sim.context_mut();
+        // Only the company whose exit is requested participates in this opening.
+        ctx.world.get_mut::<AgentTable>().mode[1..].fill(0);
+        at(ctx, 26);
+        let (debtor, home) = company(ctx, 30);
+        let owner = group(ctx, home, 0);
+        seed_claim(ctx, debtor, owner, 105);
+        stock(ctx, home, 3, 35, InventoryBasis::tax_only(debtor, 0));
+        queue_quarter_company_exit(
+            ctx,
+            QuarterlyCompanyExit {
+                turn: 26,
+                row: 0,
+                receiver: None,
+            },
+        )
+        .unwrap();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let groups = ctx.world.get::<GroupTable>();
+        assert_eq!(groups.kind[debtor as usize], KIND_CLOSED_COMPANY);
+        assert_eq!(groups.cash[debtor as usize], 0);
+        let agents = ctx.world.get::<AgentTable>();
+        assert_eq!((agents.group[0], agents.cash[0]), (owner, 30));
+        assert_eq!(ctx.world.get::<IncomeTaxState>().merchant_start[0], 30);
+        let state = &ctx.world.get::<ContractTable>().intermediation;
+        let claim = &state.spin_off_claims[&debtor];
+        assert_eq!(claim.original_principal - 105, claim.outstanding_principal);
+        assert!(claim.closed);
+        assert!(state.liquidation_write_offs.is_empty());
+        let [sweep] = ctx.world.journal.records() else {
+            panic!("one sweep, no transfer consideration")
+        };
+        assert_eq!(
+            (sweep.payer, sweep.payee, sweep.amount, sweep.kind),
+            (
+                Account::Group(debtor),
+                Account::Merchant(0),
+                30,
+                TransferKind::InternalFunding
+            )
+        );
+    }
+}
+
+#[test]
+fn p6_profit_cap_applies_only_to_ordinary_quarter_service() {
+    for mode in [1, 2] {
+        let mut sim = fixture(mode);
+        let ctx = sim.context_mut();
+        at(ctx, 25);
+        let (debtor, home) = company(ctx, 100);
+        let creditor = group(ctx, home, 0);
+        seed_claim(ctx, debtor, creditor, 50);
+        // No profit is available for rank ⑤ during insolvency even with 100 cash.
+        assert!(custody::close(ctx, 0));
+        assert_eq!(ctx.world.get::<GroupTable>().cash[creditor as usize], 0);
+        let period = quarter_period(ctx, debtor, home, 13);
+        earn(ctx, period, 10);
+        crate::pipeline::finish_turn(ctx).unwrap();
+        let mut sim = reload(&sim);
+        let ctx = sim.context_mut();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let claim = &ctx
+            .world
+            .get::<ContractTable>()
+            .intermediation
+            .spin_off_claims[&debtor];
+        assert_eq!(claim.last_serviced_quarter, Some(1));
+        assert_eq!(claim.original_principal - 8, claim.outstanding_principal);
+        assert_eq!(ctx.world.get::<GroupTable>().cash[creditor as usize], 8);
+        crate::pipeline::begin_turn(ctx).unwrap();
+        assert_eq!(ctx.world.get::<GroupTable>().cash[creditor as usize], 8);
+    }
+}
+
+#[test]
+fn v52_groups_unpaid_wages_and_writes_off_tax_and_principal_once() {
+    for mode in [1, 2] {
+        let mut sim = fixture(mode);
+        let ctx = sim.context_mut();
+        at(ctx, 26);
+        let (debtor, home) = company(ctx, 10);
+        let creditor = group(ctx, home, 0);
+        seed_claim(ctx, debtor, creditor, 50);
+        let currency = currency(ctx, debtor);
+        let nation = ctx
+            .services
+            .get::<NodeBanks>()
+            .nation_of(ctx.services.get::<NodeTable>(), home);
+        let cases = [
+            (24, DebtKind::Wage, Account::Households(home), 11),
+            (25, DebtKind::Wage, Account::Households(home), 14),
+            (25, DebtKind::Tax, Account::BankReserve(nation), 4),
+        ];
+        let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+        state.debts.extend(
+            cases.map(|(accrual_turn, kind, creditor, outstanding)| Debt {
+                debtor: Account::Group(debtor),
+                creditor,
+                currency,
+                kind,
+                accrual_turn,
+                row: (kind == DebtKind::Wage).then_some(0),
+                outstanding,
+            }),
+        );
+        queue_quarter_company_exit(
+            ctx,
+            QuarterlyCompanyExit {
+                turn: 26,
+                row: 0,
+                receiver: None,
+            },
+        )
+        .unwrap();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let mut sim = reload(&sim);
+        let ctx = sim.context_mut();
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let state = &ctx.world.get::<ContractTable>().intermediation;
+        assert!(state.debts.is_empty());
+        let rows: Vec<_> = state
+            .liquidation_write_offs
+            .iter()
+            .map(|debt| (debt.kind, debt.currency, debt.outstanding))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (DebtKind::SpinOff, currency, 50),
+                (DebtKind::Wage, currency, 15),
+                (DebtKind::Tax, currency, 4),
+            ]
+        );
+        let [pay] = ctx.world.journal.records() else {
+            panic!("only the funded portion of wages")
+        };
+        assert_eq!(
+            (pay.kind, pay.amount, pay.payee),
+            (TransferKind::WeeklyWage, 10, Account::Households(home))
+        );
+        assert_eq!(ctx.world.get::<AgentTable>().cash[0], 0);
+    }
+}
+
+fn forecasts(carrier: bool) -> QuarterlyRoleForecasts {
+    let base = RoleForecast {
+        economics: ProfitForecast {
+            revenue: TaxAmount::from_coins(100),
+            ..ProfitForecast::default()
+        },
+        rate_permille: 200,
+        loss_risk: Fx::ZERO,
+    };
+    QuarterlyRoleForecasts {
+        trading_company: (!carrier).then_some(base),
+        carrier: carrier.then(|| CarrierRoleForecast {
+            base,
+            trips: Vec::new(),
+        }),
+    }
+}
+
+fn role(ctx: &mut SimContext, carrier: bool, formation: Option<Formation>) {
+    queue_quarter_role(
+        ctx,
+        QuarterlyRoleCandidate {
+            turn: ctx.turn(),
+            row: 0,
+            formation,
+            forecasts: forecasts(carrier),
+        },
+    )
+    .unwrap();
+}
+
+fn sign_supply(ctx: &mut SimContext, from: i32, cell: usize) -> i32 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let distances = ctx.services.get::<RoadDistances>();
+    let markets = ctx.world.get::<MarketStore>();
+    let good = markets.cell_good[cell];
+    let (to, to_cell) = (0..nodes.count() as i32)
+        .filter(|&node| node != from && node_currency(nodes, node) == node_currency(nodes, from))
+        .filter_map(|node| {
+            Some((
+                distances.turns(from, node)?,
+                node,
+                markets.try_find_cell(node as usize, good)?,
+            ))
+        })
+        .min()
+        .map(|(_, node, destination)| (node, destination))
+        .unwrap();
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.node[0] = from;
+    agents.mode[0] = crate::agents::facilities::MODE_AUTOMATED;
+    agents.home[1] = to;
+    agents.cash[1] = 100;
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.add(NewContract {
+        seller: of_merchant(0),
+        buyer: of_merchant(1),
+        route: ContractRoute {
+            from_cell: cell as i32,
+            to_cell: to_cell as i32,
+            from_node: from,
+            to_node: to,
+        },
+        quantity: 2,
+        unit_price: 10,
+        end_turn: 50,
+        prepaid: 0,
+    });
+    let id = *table.intermediation.supply_ids.last().unwrap();
+    let terms = table.intermediation.supply.get_mut(&id).unwrap();
+    terms.term = Some(DeliveryTerm::SupplierCarries);
+    terms.shipper = Some(Account::Merchant(0));
+    terms.linked_shipment = Some(0);
+    id
+}
+
+#[test]
+fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
+    for mode in [1, 2] {
+        for (formation, principal) in [
+            (Formation::SelfBuyout { working_cash: 40 }, 65),
+            (Formation::OwnerSpinOff, 105),
+        ] {
+            let mut sim = seeded_fixture(mode);
+            let ctx = sim.context_mut();
+            at(ctx, 26);
+            let home = ctx.world.get::<AgentTable>().home[0];
+            let old = ctx.world.get::<AgentTable>().group[0];
+            let annual_due = ctx.services.database.config.tax_company.mul_int(100);
+            member(ctx, old, 40 + annual_due);
+            {
+                let count = ctx.world.get::<AgentTable>().count();
+                let annual = ctx.world.get_mut::<IncomeTaxState>();
+                annual.merchant_start.resize(count, 0);
+                annual.opened = true;
+                annual.restart_merchant(0, 40 + annual_due - 100);
+            }
+            ctx.world.get_mut::<AgentTable>().vehicle[0] = CART;
+            let vehicle = vehicle_good(&ctx.services.database, CART).unwrap();
+            let (_, vehicle_cell) = find_nearest_market(
+                ctx.services.get::<NodeTable>(),
+                ctx.world.get::<MarketStore>(),
+                home,
+                vehicle,
+            )
+            .unwrap();
+            let (from, cell) = stock(
+                ctx,
+                home,
+                2,
+                10,
+                InventoryBasis {
+                    book: 60,
+                    group: None,
+                    tax: None,
+                },
+            );
+            assert_ne!(cell, vehicle_cell);
+            ctx.world.get_mut::<MarketStore>().price[vehicle_cell] = 60;
+            ctx.world.get_mut::<NpcLoanTable>().add(
+                crate::agents::bank_npc::merchant_borrower(0),
+                0,
+                15,
+                0,
+            );
+            let contract = sign_supply(ctx, from, cell);
+            let terms = ctx.world.get::<ContractTable>().intermediation.supply[&contract].clone();
+            role(ctx, false, Some(formation));
+            crate::pipeline::begin_turn(ctx).unwrap();
+            let company = ctx.world.get::<AgentTable>().group[0];
+            let state = &ctx.world.get::<ContractTable>().intermediation;
+            assert_eq!(
+                state.spin_off_claims[&company].original_principal,
+                principal
+            );
+            assert_eq!(
+                (state.regime_at(company, 25), state.regime_at(company, 26)),
+                (Some(TaxRegime::Annual), Some(TaxRegime::Quarterly))
+            );
+            assert_eq!(ctx.world.get::<AgentTable>().cash[0], 40);
+            let tax: i64 = ctx
+                .world
+                .journal
+                .records()
+                .iter()
+                .filter(|r| r.payer == Account::Merchant(0) && r.kind == TransferKind::Tax)
+                .map(|r| r.amount)
+                .sum();
+            assert_eq!(tax, annual_due);
+            assert_eq!(state.supply[&contract], terms);
+
+            let mut sim = reload(&sim);
+            let ctx = sim.context_mut();
+            at(ctx, 39);
+            role(ctx, true, None);
+            crate::pipeline::begin_turn(ctx).unwrap();
+            assert_eq!(ctx.world.get::<AgentTable>().group[0], company);
+            assert_eq!(
+                ctx.world.get::<GroupTable>().kind[company as usize],
+                KIND_CARRIER
+            );
+            let mut sim = reload(&sim);
+            let table = sim.world().get::<ContractTable>();
+            assert_eq!(table.intermediation.supply_ids[0], contract);
+            assert_eq!(table.intermediation.supply[&contract], terms);
+            assert_eq!(
+                (table.seller[0], table.buyer[0], table.unit_price[0]),
+                (of_merchant(0), of_merchant(1), 10)
+            );
+            assert_eq!(sim.world().get::<NpcLoanTable>().balance[0], 15);
+            ContractSystem::default()
+                .execute(sim.context_mut())
+                .unwrap();
+            let table = sim.world().get::<ContractTable>();
+            let [dispatch] = &table.intermediation.supply[&contract].dispatch_schedule[..] else {
+                panic!("the pre-entry booking dispatches after the specialization change");
+            };
+            assert_eq!(
+                table.intermediation.carriage[&dispatch.shipment].carrier,
+                Account::Merchant(0)
+            );
+        }
+    }
+}

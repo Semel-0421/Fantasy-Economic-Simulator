@@ -81,3 +81,9 @@ impl NpcLoanTable {
         }
     }
 }
+
+/// `NpcLoanTable::find` on the world's table, counted by the turn probe.
+pub(crate) fn find_npc_loan(world: &crate::world::WorldState, borrower: i32) -> Option<usize> {
+    world.probe().count(crate::probe::Counter::NpcLoanFind, 1);
+    world.get::<NpcLoanTable>().find(borrower)
+}

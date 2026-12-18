@@ -4,12 +4,13 @@ mod common;
 use common::{build, continent_count, continent_money, sample_config};
 use fes_core::{QualityGrade, WorldLevel};
 use fes_sim::agents::cargo::PLAYER_CART;
-use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::trader_loans::TraderLoanSystem;
-use fes_sim::agents::{CargoTable, MerchantSystem, PurseState, TraderLoans};
+use fes_sim::agents::{AgentTable, CargoTable, ContractTable, GroupTable, MerchantSystem};
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::{HouseholdCash, MarketStore};
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, Simulation, System};
 
@@ -29,9 +30,9 @@ fn good(sim: &Simulation, key: &str) -> i32 {
 }
 
 #[test]
-fn the_player_sells_at_the_traders_offer() {
+fn the_player_sells_at_the_dealer_bid_without_the_legacy_spread() {
     let mut sim = build(&sample_config(&["markets.trader_spread_permille,300"]), 42);
-    let grain = good(&sim, "grain");
+    let bread = good(&sim, "bread");
     let node = sim.world().get::<PlayerState>().node;
     let continent = sim.context().services.get::<NodeTable>().continent[node as usize] as usize;
     let cell = {
@@ -40,89 +41,73 @@ fn the_player_sells_at_the_traders_offer() {
             ctx.services.get::<NodeTable>(),
             ctx.world.get::<MarketStore>(),
             node,
-            grain,
+            bread,
         )
         .expect("a market")
         .1
     };
     let world = &mut sim.context_mut().world;
-    world.get_mut::<CargoTable>().change(PLAYER_CART, grain, 10);
-    world.get_mut::<MarketStore>().price[cell] = 100;
-    let coins = world.get::<PlayerState>().coins[continent];
-    SellGoods {
-        good: grain,
-        quantity: 10,
-    }
-    .apply(sim.context_mut());
+    world.get_mut::<CargoTable>().change(PLAYER_CART, bread, 10);
+    let markets = world.get_mut::<MarketStore>();
+    markets.price[cell] = 100;
+    markets.good_base_price[bread as usize] = 100;
+    markets.good_base_demand[bread as usize] = 5_000;
+    let buyer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(node));
     assert_eq!(
-        coins + 10 * 70,
+        transfer(
+            world,
+            Account::Households(node),
+            buyer,
+            990,
+            TransferKind::Transfer
+        ),
+        990
+    );
+    let coins = world.get::<PlayerState>().coins[continent];
+    let sale = SellGoods {
+        good: bread,
+        quantity: 10,
+    };
+    let spread = sim.context().services.database.config.trader_spread;
+    std::sync::Arc::make_mut(&mut sim.context_mut().services.database)
+        .config
+        .trader_spread = fes_core::Fx::ZERO;
+    let without_legacy_spread = sim.preview_queued(&sale);
+    assert_eq!(without_legacy_spread.error, None);
+    std::sync::Arc::make_mut(&mut sim.context_mut().services.database)
+        .config
+        .trader_spread = spread;
+    assert_eq!(
+        sim.preview_queued(&sale).trades,
+        without_legacy_spread.trades
+    );
+    sale.apply(sim.context_mut());
+    assert_eq!(
+        coins + 10 * 99,
         sim.world().get::<PlayerState>().coins[continent]
     );
 }
 
 #[test]
-fn producers_are_paid_the_offer() {
-    let paid = |spread: &str| {
+fn production_consigns_its_goods_without_a_float_purchase() {
+    for spread in ["300", "0"] {
         let spread = format!("markets.trader_spread_permille,{spread}");
         let mut sim = build(&sample_config(&[&spread, "credit.working_weeks,0"]), 42);
-        sim.step().expect("step");
-        sim.world().get::<FacilityTable>().cash.iter().sum::<i64>()
-    };
-    assert!(paid("300") < paid("0"));
-}
-
-#[test]
-fn idle_float_goes_to_households_only_beyond_the_weeks_kept() {
-    let mut sim = build(
-        &sample_config(&[
-            "traders.float_keep_weeks,8",
-            "traders.float_payout_permille,500",
-            "traders.loan_share_permille,0",
-        ]),
-        42,
-    );
-    let nodes = sim.world().get::<PurseState>().nation_nodes[0].clone();
-    let w = &mut sim.context_mut().world;
-    let cash = w.get_mut::<HouseholdCash>();
-    for &n in &nodes {
-        cash.desired[n as usize] = 0;
+        sim.context_mut().world.journal.clear();
+        fes_sim::agents::ProductionSystem
+            .execute(sim.context_mut())
+            .unwrap();
+        let world = sim.world();
+        let market = world.get::<MarketStore>();
+        assert!((0..market.cell_count()).any(|c| market.owned_units(c) > 0));
+        assert!(world
+            .journal
+            .records()
+            .iter()
+            .all(|r| !(matches!(r.payer, Account::Float(_))
+                && matches!(r.payee, Account::Facility(_))
+                && r.kind == TransferKind::Purchase)));
     }
-    cash.desired[nodes[0] as usize] = 1_000;
-    let loans = w.get_mut::<TraderLoans>();
-    for &n in &nodes {
-        loans.owed_households[n as usize] = 0;
-        loans.interest_households[n as usize] = 0;
-    }
-    loans.owed_bank[0] = 0;
-    loans.interest_bank[0] = 0;
-    let held = |sim: &Simulation| {
-        let cash = sim.world().get::<HouseholdCash>();
-        nodes.iter().map(|&n| cash.cash[n as usize]).sum::<i64>()
-    };
-    let run = |sim: &mut Simulation| {
-        TraderLoanSystem.execute(sim.context_mut()).expect("loans");
-    };
-
-    sim.context_mut().world.get_mut::<PurseState>().float[0] = 8_000;
-    let before = held(&sim);
-    run(&mut sim);
-    assert_eq!(
-        8_000,
-        sim.world().get::<PurseState>().float[0],
-        "what trade needs stays"
-    );
-    assert_eq!(before, held(&sim));
-
-    sim.context_mut().world.get_mut::<PurseState>().float[0] = 10_000;
-    let total = money(&sim);
-    run(&mut sim);
-    assert_eq!(
-        9_000,
-        sim.world().get::<PurseState>().float[0],
-        "half of the excess this week"
-    );
-    assert_eq!(before + 1_000, held(&sim));
-    assert_eq!(total, money(&sim));
 }
 
 #[test]
@@ -157,27 +142,76 @@ fn a_far_flow_pays_its_margin_as_wages_at_the_origin() {
             )
         };
         let world = &mut sim.context_mut().world;
+        let agents = world.get::<AgentTable>();
+        let kinds = &world.get::<GroupTable>().kind;
+        let contracts = world.get::<ContractTable>();
+        let terms = &contracts.intermediation;
+        let trader = (0..agents.count())
+            .find(|&a| {
+                let row = a as i32;
+                agents.mode[a] == MODE_AUTOMATED
+                    && agents.owner[a] == OWNER_NPC
+                    && agents.destination[a] < 0
+                    && matches!(
+                        kinds.get(agents.group[a] as usize),
+                        Some(&(KIND_COMPANY | KIND_PRIVATE_ENTERPRISE))
+                    )
+                    && !terms.employment.contains_key(&row)
+                    && !terms.loads.contains_key(&row)
+                    && !terms
+                        .supply
+                        .values()
+                        .any(|s| s.linked_shipment == Some(row))
+                    && !terms.shipments.values().any(|s| s.carrying_row == row)
+                    && !contracts.detailed_carriage.values().any(|s| s.row == row)
+            })
+            .expect("an idle ordinary NPC trader without bookings or commitments");
+        let merchant = world.get_mut::<AgentTable>();
+        merchant.mode.fill(0);
+        merchant.mode[trader] = MODE_AUTOMATED;
+        merchant.node[trader] = from as i32;
+        merchant.home[trader] = from as i32;
+        merchant.destination[trader] = -1;
+        merchant.cash[trader] = 1_000_000_000;
+        let provider = Account::Households(from as i32).node(world);
+        let seller = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(from as i32));
         let markets = world.get_mut::<MarketStore>();
-        let start = markets.market_cell_start[from] as usize;
-        for c in start..start + markets.market_cell_count[from] as usize {
-            markets.stock[c] = 0;
+        for c in 0..markets.cell_count() {
+            for lot in markets.quote_owned(c, Account::Genesis, i32::MAX) {
+                markets.withdraw_owned(c, lot.owner, lot.units);
+            }
         }
-        markets.stock[cell] = 1_000;
+        assert!(markets.consign_owned(cell, seller, 1_000));
         markets.price[cell] = 10;
         markets.price[dear] = 1_000;
-        let purse = world.get::<PurseState>().node_float[from] as usize;
-        world.get_mut::<PurseState>().float[purse] = 1_000_000_000;
-        let before = world.get::<HouseholdCash>().cash[from];
+        let before = world.get::<HouseholdCash>().cash[provider as usize];
+        let start = world.journal.records().len();
         let total = money(&sim);
         MerchantSystem::default()
             .execute(sim.context_mut())
             .expect("merchants");
-        let moved = 1_000 - i64::from(sim.world().get::<MarketStore>().stock[cell]);
+        let moved = 1_000 - i64::from(sim.world().get::<MarketStore>().owned_by(cell, seller));
         assert_eq!(total, money(&sim));
-        (
-            sim.world().get::<HouseholdCash>().cash[from] - before,
-            moved,
-        )
+        let origin = Account::Households(provider);
+        let mut wage = 0;
+        let mut shared_costs = 0;
+        for p in &sim.world().journal.records()[start..] {
+            if p.payee != origin {
+                continue;
+            }
+            match p.kind {
+                TransferKind::Wage if p.payer == Account::Merchant(trader as i32) => {
+                    wage += p.amount;
+                }
+                TransferKind::RouteFee | TransferKind::Upkeep => shared_costs += p.amount,
+                _ => {}
+            }
+        }
+        assert_eq!(
+            sim.world().get::<HouseholdCash>().cash[provider as usize] - before,
+            wage + shared_costs
+        );
+        (wage, moved)
     };
     let (paid, units) = wages("1000");
     assert!(units > 0);

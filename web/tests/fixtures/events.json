@@ -8,6 +8,12 @@
     }
   },
   {
+    "FraudDetected": {
+      "group": 2,
+      "turn": 5
+    }
+  },
+  {
     "BondDefaulted": {
       "group": 2,
       "turn": 5
@@ -112,6 +118,27 @@
       "requested": 7,
       "filled": 7,
       "price": 33,
+      "price_continent": null,
+      "turn": 3
+    }
+  },
+  {
+    "ConsignmentChanged": {
+      "market": 1,
+      "good": 2,
+      "requested": 7,
+      "change": 4,
+      "pending": 4
+    }
+  },
+  {
+    "PlayerConsignmentSettled": {
+      "market": 1,
+      "good": 2,
+      "filled": 3,
+      "proceeds": 99,
+      "operator_fee": 0,
+      "continent": 0,
       "turn": 3
     }
   },
@@ -315,7 +342,10 @@
   {
     "SupplyContractBroken": {
       "seller": 1,
-      "buyer": 2
+      "buyer": 2,
+      "responsible": 2,
+      "undelivered": 3,
+      "unpaid": 12
     }
   },
   {

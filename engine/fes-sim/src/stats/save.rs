@@ -1,10 +1,12 @@
-//! Versioned save payload for completed aggregates and the active quarter's source records.
-use super::aggregate::{Flows, GroupFlows, NodeFlows, QuarterStats, Scope, StatsHistory};
-use super::journal::{OwnerChange, RateSpan};
+//! Versioned save payload for aggregates, the active journal and archived source records.
+use super::aggregate::{
+    Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
+};
+use super::freight::FreightDelivery;
+use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, RateSpan};
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
-use crate::agents::requests::{poster_for_request_id, request_id, Poster};
-use crate::agents::{AgentTable, BankState, FacilityTable, GroupTable, PurseState, VentureTable};
-use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::agents::{FacilityTable, GroupTable};
+use crate::economy::{CurrencyState, MarketStore};
 use crate::{SimError, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -12,14 +14,116 @@ use fes_save::{RawSection, STATISTICS_SECTION_KEY};
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
-const VERSION: i32 = 6;
+mod deferred;
+mod journal_archive;
+mod rollback;
+mod validation;
+pub use journal_archive::{JournalArchive, JournalPeriod};
+pub(super) use relocation::{validate_relocation_accounts, validate_relocation_locations};
+#[cfg(feature = "testing")]
+pub(crate) use replay::{apply_journal_observations, JournalCursor};
+pub(crate) use rollback::StatsRollback;
+use validation::{in_range, validate};
+pub(super) use validation::{validate_merchant_ownership, validate_metadata};
+
+const LEGACY_VERSION: i32 = 18;
+const CARRIAGE_LINKS_VERSION: i32 = 19;
+const FREIGHT_SERVICES_VERSION: i32 = 20;
+const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
+const RELOCATION_VERSION: i32 = 22;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
+fn stats_version(world: &WorldState) -> i32 {
+    if world.journal.has_relocation_evidence() || world.journal_archive.has_relocation() {
+        RELOCATION_VERSION
+    } else if !world.journal.merchant_ownership.is_empty()
+        || world.journal_archive.has_merchant_ownership()
+    {
+        MERCHANT_OWNERSHIP_VERSION
+    } else if !world.journal.freight_services.is_empty()
+        || world.journal_archive.has_freight_services()
+        || world.production_evidence.has_transport_intermediate()
+    {
+        FREIGHT_SERVICES_VERSION
+    } else if !world.journal.carriage_links.is_empty() || world.journal_archive.has_carriage_links()
+    {
+        CARRIAGE_LINKS_VERSION
+    } else {
+        LEGACY_VERSION
+    }
+}
+
+/// Where a section keeps the archived journal periods.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Periods {
+    Stored,
+    Live,
+}
+
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
+    write_section(world, Periods::Stored, None)
+}
+
+/// The journal's parts of the section, in section order.
+const JOURNAL_PARTS: usize = 6;
+
+fn write_journal_part(
+    journal: &Journal,
+    version: i32,
+    part: usize,
+    w: &mut Writer,
+) -> io::Result<()> {
+    match part {
+        0 => journal.write(w),
+        1 => write_external_inventory_costs(journal, w),
+        2 => journal.quoted_purchases.write(w),
+        3 => journal.withheld_resale_fees.write(w),
+        4 => journal.player_sale_costs.write(w),
+        _ => write_journal_links(journal, version, w),
+    }
+}
+
+/// The journal as it is written into a section of `version`.
+struct JournalParts {
+    version: i32,
+    parts: [Vec<u8>; JOURNAL_PARTS],
+}
+
+impl JournalParts {
+    fn capture(world: &WorldState) -> Self {
+        let version = stats_version(world);
+        let parts = std::array::from_fn(|part| {
+            let mut w = Writer::new(Vec::new());
+            write_journal_part(&world.journal, version, part, &mut w).expect("writing to Vec");
+            w.into_inner()
+        });
+        Self { version, parts }
+    }
+
+    fn bytes(&self) -> usize {
+        self.parts.iter().map(Vec::len).sum()
+    }
+}
+
+/// With `journal`, the section holds those journal parts beside the world's other evidence.
+fn write_section(
+    world: &WorldState,
+    periods: Periods,
+    journal: Option<&JournalParts>,
+) -> RawSection {
+    let version = journal.map_or_else(|| stats_version(world), |saved| saved.version);
     let mut w = Writer::new(Vec::new());
+    let journal_part = |w: &mut Writer, part: usize| match journal {
+        Some(saved) => {
+            let mut bytes = std::mem::replace(w, Writer::new(Vec::new())).into_inner();
+            bytes.extend_from_slice(&saved.parts[part]);
+            *w = Writer::new(bytes);
+        }
+        None => write_journal_part(&world.journal, version, part, w).expect("writing to Vec"),
+    };
     world.stats_history.write(&mut w).expect("writing to Vec");
-    world.journal.write(&mut w).expect("writing to Vec");
+    journal_part(&mut w, 0);
     world.price_evidence.write(&mut w).expect("writing to Vec");
     world.loss_evidence.write(&mut w).expect("writing to Vec");
     world
@@ -36,19 +140,66 @@ pub(crate) fn save_section(world: &WorldState) -> RawSection {
         .write(&mut w)
         .expect("writing to Vec");
     world.facility_basis.write(&mut w).expect("writing to Vec");
-    let bonds = world.bond_evidence != Default::default();
-    if bonds {
-        // Version 6 follows four collection lengths reserved by versions 4 and 5.
-        for _ in 0..4 {
-            0usize.write(&mut w).expect("writing to Vec");
-        }
-        world.bond_evidence.write(&mut w).expect("writing to Vec");
+    world.fraud.write(&mut w).expect("writing to Vec");
+    world
+        .group_statements
+        .reported
+        .write(&mut w)
+        .expect("writing to Vec");
+    world.newspapers.write(&mut w).expect("writing to Vec");
+    world.bond_evidence.write(&mut w).expect("writing to Vec");
+    if periods == Periods::Stored {
+        world.journal_archive.write(&mut w).expect("writing to Vec");
     }
+    journal_part(&mut w, 1);
+    world.inventory_notes.write(&mut w).expect("writing to Vec");
+    journal_part(&mut w, 2);
+    journal_part(&mut w, 3);
+    world
+        .freight_evidence
+        .write(&mut w)
+        .expect("writing to Vec");
+    world
+        .merchant_freight
+        .write(&mut w)
+        .expect("writing to Vec");
+    world.venture_freight.write(&mut w).expect("writing to Vec");
+    world
+        .loss_evidence
+        .carrying
+        .write(&mut w)
+        .expect("writing to Vec");
+    journal_part(&mut w, 4);
+    world
+        .journal_archive
+        .reconciliation
+        .write(&mut w)
+        .expect("writing to Vec");
+    journal_part(&mut w, 5);
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
-        version: if bonds { VERSION } else { 3 },
+        version,
         bytes: w.into_inner(),
     }
+}
+
+fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::Result<()> {
+    if version >= CARRIAGE_LINKS_VERSION || !journal.foreign_household_sales.is_empty() {
+        journal.foreign_household_sales.write(w)?;
+    }
+    if version >= CARRIAGE_LINKS_VERSION {
+        journal.carriage_links.write(w)?;
+    }
+    if version >= FREIGHT_SERVICES_VERSION {
+        journal.freight_services.write(w)?;
+    }
+    if version >= MERCHANT_OWNERSHIP_VERSION {
+        journal.merchant_ownership.write(w)?;
+    }
+    if version >= RELOCATION_VERSION {
+        journal.relocation_locations.write(w)?;
+    }
+    Ok(())
 }
 
 fn read_since<T: Wire + Default>(
@@ -67,7 +218,15 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    if !(1..=VERSION).contains(&section.version) {
+    read_section(world, section, Periods::Stored)
+}
+
+fn read_section(
+    world: &mut WorldState,
+    section: &RawSection<&[u8]>,
+    periods: Periods,
+) -> Result<(), SimError> {
+    if !(1..=RELOCATION_VERSION).contains(&section.version) {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -75,15 +234,16 @@ pub(crate) fn load_section(
     }
     let mut r = Reader::new(section.bytes);
     let history = StatsHistory::read(&mut r)?;
-    let journal = Journal::read(&mut r)?;
+    let mut journal = Journal::read(&mut r)?;
     let prices: super::prices::PriceEvidence = read_since(&mut r, section.version, 2)?;
-    let losses: super::losses::LossEvidence = read_since(&mut r, section.version, 2)?;
+    let mut losses: super::losses::LossEvidence = read_since(&mut r, section.version, 2)?;
     let regional: super::regional::RegionalEvidence = read_since(&mut r, section.version, 2)?;
     let production: super::production_accounts::ProductionEvidence =
         read_since(&mut r, section.version, 2)?;
-    let statements = if section.version >= 3 {
+    let mut statements = if section.version >= 3 {
         super::statement_history::GroupStatements {
             rows: Vec::read(&mut r)?,
+            ..Default::default()
         }
     } else {
         Default::default()
@@ -93,14 +253,8 @@ pub(crate) fn load_section(
     } else {
         Default::default()
     };
-    // A nonempty reserved collection contains later features this build cannot preserve.
-    for first_version in [4, 4, 5, 5] {
-        if section.version >= first_version && usize::read(&mut r)? != 0 {
-            return Err(invalid(
-                "save contains unsupported disclosure or newspaper data",
-            ));
-        }
-    }
+    let fraud = statement_save::read_fraud(&mut r, section.version, world, &mut statements)?;
+    let newspapers = news_save::read_press(&mut r, section.version, world)?;
     let bonds = if section.version >= 6 {
         let evidence = super::bond_evidence::BondEvidence::read(&mut r)?;
         if !evidence.valid_for(world) {
@@ -110,6 +264,48 @@ pub(crate) fn load_section(
     } else {
         Default::default()
     };
+    let journal_archive = match periods {
+        Periods::Stored => Some(JournalArchive::read_versioned(&mut r, section.version)?),
+        Periods::Live => None,
+    };
+    journal.external_inventory_costs = read_since(&mut r, section.version, 9)?;
+    let inventory_notes =
+        read_since::<super::inventory::InventoryNotes>(&mut r, section.version, 10)?;
+    journal.quoted_purchases = read_since(&mut r, section.version, 11)?;
+    journal.withheld_resale_fees = read_since(&mut r, section.version, 12)?;
+    let freight = read_since::<super::freight::FreightEvidence>(&mut r, section.version, 13)?;
+    let merchant_freight =
+        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
+    let venture_freight =
+        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
+    losses.carrying = read_since(&mut r, section.version, 14)?;
+    journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
+    let reconciliation = read_since(&mut r, section.version, 16)?;
+    if section.version >= CARRIAGE_LINKS_VERSION || (section.version >= 18 && r.remaining() != 0) {
+        journal.foreign_household_sales = BTreeMap::read(&mut r)?;
+    }
+    if section.version >= CARRIAGE_LINKS_VERSION {
+        read_active_journal_links(&mut r, &mut journal, world, section.version)?;
+    }
+    if !journal_archive
+        .as_ref()
+        .unwrap_or(&world.journal_archive)
+        .valid_reconciliation(
+            &reconciliation,
+            world.try_get::<GroupTable>().map_or(0, GroupTable::count),
+        )
+    {
+        return Err(invalid("invalid archived intragroup reconciliation"));
+    }
+    if !freight.valid_for(world, false)
+        || !merchant_freight.valid_for(world, true)
+        || !venture_freight.valid_for(world, true)
+    {
+        return Err(invalid("invalid freight observations"));
+    }
+    validate_quoted_purchases(&journal)?;
+    validate_inventory_notes(world, &inventory_notes)?;
+    validate_external_inventory_costs(&journal)?;
     if !statement_save::valid_basis(&basis, world) {
         return Err(invalid("invalid facility basis vintages"));
     }
@@ -123,7 +319,7 @@ pub(crate) fn load_section(
     if !prices.valid_for(world.try_get::<MarketStore>()) {
         return Err(invalid("invalid price observations"));
     }
-    if !losses.valid_for(world.try_get::<MarketStore>()) {
+    if !losses.valid_for(world.try_get::<MarketStore>()) || !losses.carrying.valid_for(world) {
         return Err(invalid("invalid inventory loss observations"));
     }
     if !regional.valid_for(world) {
@@ -133,14 +329,86 @@ pub(crate) fn load_section(
         return Err(invalid("invalid production observations"));
     }
     world.bond_evidence = bonds;
+    world.freight_evidence = freight;
+    world.merchant_freight = merchant_freight;
+    world.venture_freight = venture_freight;
+    world.newspapers = newspapers;
+    world.fraud = fraud;
     world.facility_basis = basis;
     world.group_statements = statements;
     world.production_evidence = production;
     world.stats_history = history;
     world.journal = journal;
+    if let Some(archive) = journal_archive {
+        world.journal_archive = archive;
+    }
+    world.journal_archive.reconciliation = reconciliation;
+    world.inventory_notes = inventory_notes;
     world.price_evidence = prices;
     world.loss_evidence = losses;
     world.regional_evidence = regional;
+    Ok(())
+}
+
+fn read_active_journal_links(
+    r: &mut Reader<'_>,
+    journal: &mut Journal,
+    world: &WorldState,
+    version: i32,
+) -> Result<(), SimError> {
+    read_carriage_links(r, journal)?;
+    if version >= FREIGHT_SERVICES_VERSION {
+        journal.freight_services = BTreeMap::read(r)?;
+        let currencies = world
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        let nodes = world
+            .try_get::<MarketStore>()
+            .map_or(0, MarketStore::market_count);
+        validate_freight_services(journal, currencies, nodes)?;
+    }
+    journal.merchant_ownership = read_since(r, version, MERCHANT_OWNERSHIP_VERSION)?;
+    if version >= RELOCATION_VERSION {
+        relocation::read_relocation_links(r, journal)?;
+    }
+    Ok(())
+}
+
+fn validate_freight_services(
+    journal: &Journal,
+    currencies: usize,
+    nodes: usize,
+) -> Result<(), SimError> {
+    if journal.freight_services.iter().any(|(&index, delivery)| {
+        delivery.contract < 0
+            || delivery.dispatch < 0
+            || delivery.currency as usize >= currencies
+            || delivery.destination as usize >= nodes
+            || journal.accruals().get(index).is_none_or(|entry| {
+                entry.kind != TransferKind::CarriageFreight
+                    || !matches!(entry.payee, Account::Group(_))
+                    || entry.payer == entry.payee
+                    || entry.amount <= 0
+                    || !(0..=entry.amount).contains(&delivery.unallocated_fee)
+            })
+    }) {
+        return Err(invalid("invalid freight service evidence"));
+    }
+    Ok(())
+}
+
+fn read_carriage_links(r: &mut Reader<'_>, journal: &mut Journal) -> Result<(), SimError> {
+    journal.carriage_links = BTreeMap::read(r)?;
+    if journal.carriage_links.iter().any(|(&posting, ids)| {
+        posting >= journal.records.len()
+            || ids.is_empty()
+            || ids
+                .iter()
+                .any(|&(contract, dispatch)| contract < 0 || dispatch < 0)
+            || ids.windows(2).any(|pair| pair[0] >= pair[1])
+    }) {
+        return Err(invalid("invalid carriage posting links"));
+    }
     Ok(())
 }
 
@@ -150,27 +418,27 @@ fn invalid(reason: &str) -> SimError {
 
 #[cfg(test)]
 #[test]
-fn rejects_nonempty_later_collections_before_replacing_state() {
-    let mut sim = super::journal_tests::fixture();
-    let world = &mut sim.context_mut().world;
-    world.bond_evidence = Default::default();
-    let base = save_section(world);
-    assert_eq!(base.version, 3);
-    let before = world.group_statements.clone();
-    for index in 0..4 {
-        let mut bytes = base.bytes.clone();
-        bytes.extend_from_slice(&[0; 16]);
-        bytes[base.bytes.len() + index * 4] = 1;
-        let section = RawSection {
-            key: base.key.clone(),
-            version: 6,
-            bytes: bytes.as_slice(),
-        };
-        let error = load_section(world, &section).unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("unsupported disclosure or newspaper"));
-        assert_eq!(world.group_statements, before);
+fn carriage_links_reject_invalid_posting_or_ids() {
+    let mut journal = Journal::default();
+    journal.records.push(Record {
+        payer: Account::Genesis,
+        payee: Account::Households(0),
+        amount: 1,
+        kind: TransferKind::CarriageFreight,
+        turn: 0,
+    });
+    for (posting, ids) in [
+        (1usize, vec![(0i32, 0i32)]),
+        (0, vec![]),
+        (0, vec![(0, -1)]),
+        (0, vec![(1, 0), (0, 0)]),
+        (0, vec![(0, 0), (0, 0)]),
+    ] {
+        let mut w = Writer::new(Vec::new());
+        BTreeMap::from([(posting, ids)]).write(&mut w).unwrap();
+        let bytes = w.into_inner();
+        let result = read_carriage_links(&mut Reader::new(&bytes), &mut journal);
+        assert!(matches!(result, Err(SimError::Invalid(_))));
     }
 }
 
@@ -208,6 +476,112 @@ fn v1_keeps_original_flows_and_starts_new_observations_at_load() {
         .back()
         .unwrap()
         .complete());
+}
+
+#[cfg(test)]
+#[test]
+fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
+    use super::freight::{FreightEvidence, UNKNOWN_SOURCE};
+    let mut sim = super::journal_tests::seeded_fixture();
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<crate::SimClock>().turn = 1;
+    let world = &mut ctx.world;
+    world.freight_evidence.record(0, 0, 1, 0, 3);
+    world.merchant_freight.record(0, 0, 1, 0, 5);
+    world.venture_freight.record(0, UNKNOWN_SOURCE, 1, 0, 7);
+    let saved = save_section(world);
+    world.merchant_freight = Default::default();
+    world.venture_freight = Default::default();
+    load_section(
+        world,
+        &RawSection {
+            key: STATISTICS_SECTION_KEY.to_owned(),
+            version: saved.version,
+            bytes: saved.bytes.as_slice(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        world.merchant_freight.quarter(1, 1).unwrap().delivered[&(0, 1, 0)],
+        5
+    );
+    assert_eq!(
+        world.venture_freight.quarter(1, 1).unwrap().delivered[&(UNKNOWN_SOURCE, 1, 0)],
+        7
+    );
+
+    world.merchant_freight = Default::default();
+    world.venture_freight = Default::default();
+    let mut legacy = save_section(world).bytes;
+    legacy.truncate(
+        legacy.len()
+            - 2 * FreightEvidence::MIN_BYTES
+            - 2 * usize::MIN_BYTES
+            - super::losses::CarryingLossEvidence::MIN_BYTES,
+    );
+    load_section(
+        world,
+        &RawSection {
+            key: STATISTICS_SECTION_KEY.to_owned(),
+            version: 13,
+            bytes: legacy.as_slice(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        world.freight_evidence.quarter(1, 1).unwrap().delivered[&(0, 1, 0)],
+        3
+    );
+    assert!(world.merchant_freight.quarter(1, 1).is_none());
+    assert!(world.venture_freight.quarter(1, 1).is_none());
+}
+
+#[test]
+fn version_six_delivery_rows_keep_their_original_meaning() {
+    use super::production_accounts::{ProductionClass, ProductionTotals};
+    let mut sim = super::journal_tests::seeded_fixture();
+    let world = &mut sim.context_mut().world;
+    let facility = world.get::<FacilityTable>();
+    let node = facility.node[0];
+    let industry = facility.def_index[0];
+    let history = &mut world.production_evidence.current;
+    // Version-six wire tags for delivered offer, pooled cash and bill face.
+    for (tag, amount) in [(12, 75), (13, 30), (14, 10)] {
+        history.totals.insert(
+            (node, industry, 0, tag),
+            ProductionTotals {
+                quantity: 1,
+                local_value: amount,
+                reference_q16: amount * i128::from(Fx::ONE_RAW),
+                ..Default::default()
+            },
+        );
+    }
+    let mut bytes = save_section(world).bytes;
+    // The legacy fixture predates the archive and transaction-evidence counts.
+    bytes.truncate(
+        bytes.len() - 10 * usize::MIN_BYTES - super::losses::CarryingLossEvidence::MIN_BYTES,
+    );
+    world.production_evidence = Default::default();
+    load_section(
+        world,
+        &RawSection {
+            key: STATISTICS_SECTION_KEY.to_owned(),
+            version: 6,
+            bytes: bytes.as_slice(),
+        },
+    )
+    .unwrap();
+    assert_eq!(world.journal_archive.closing_turns().count(), 0);
+    let rows = &world.production_evidence.current.totals;
+    for (class, value) in [
+        (ProductionClass::DeliveredOffer, 75),
+        (ProductionClass::DeliveryFloatCoins, 30),
+        (ProductionClass::DeliveryBillFace, 10),
+    ] {
+        assert_eq!(rows[&(node, industry, 0, class as u8)].local_value, value);
+    }
+    assert!(!rows.contains_key(&(node, industry, 0, ProductionClass::ConsignedOutput as u8)));
 }
 
 trait Wire: Sized {
@@ -275,7 +649,7 @@ impl Wire for Fx {
 }
 
 macro_rules! wire_struct {
-    ($type:ty { $($field:tt: $field_type:ty),+ $(,)? }) => {
+    ($type:ty { $($field:tt: $field_type:ty),+ $(,)? } $(defaulting $($transient:ident),+)?) => {
         impl Wire for $type {
             const MIN_BYTES: usize = 0 $(+ <$field_type as Wire>::MIN_BYTES)+;
 
@@ -285,7 +659,10 @@ macro_rules! wire_struct {
             }
 
             fn read(r: &mut Reader) -> Result<Self, SimError> {
-                Ok(Self { $($field: <$field_type as Wire>::read(r)?),+ })
+                Ok(Self {
+                    $($field: <$field_type as Wire>::read(r)?),+,
+                    $($($transient: Default::default(),)+)?
+                })
             }
         }
     };
@@ -314,12 +691,33 @@ wire_struct!(Accrual {
     kind: TransferKind
 });
 wire_struct!(ForeignFlow { origin: i32, destination: i32, paid: Vec<usize>, received: Vec<usize> });
+wire_struct!(ForeignHouseholdSale {
+    goods: usize,
+    first_charge: usize,
+    fee: i64
+});
+wire_struct!(FreightDelivery {
+    contract: i32,
+    dispatch: i32,
+    destination: i32,
+    currency: i32,
+    unallocated_fee: i64
+});
 wire_struct!(RateSpan { cash: usize, goods: usize, accruals: usize, rates: Vec<Fx> });
 wire_struct!(OwnerChange {
     facility: i32,
     previous: i32,
     cash: usize,
     accruals: usize
+});
+wire_struct!(MerchantOwnerChange {
+    merchant: i32,
+    turn: i32,
+    previous: i32,
+    receiving: i32,
+    cash: usize,
+    accruals: usize,
+    goods: usize,
 });
 wire_struct!(Journal {
     records: Vec<Record>,
@@ -329,10 +727,20 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-});
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, relocation_locations, relocation_cash_posted, week);
 
+mod intermediation;
+#[cfg(feature = "testing")]
+mod replay;
+use intermediation::{
+    validate_external_inventory_costs, validate_inventory_notes, validate_player_sale_costs,
+    validate_quoted_purchases, write_external_inventory_costs,
+};
+
+mod freight;
 #[path = "price_save.rs"]
 mod price_save;
+mod relocation;
 #[path = "statement_save.rs"]
 mod statement_save;
 
@@ -498,10 +906,14 @@ macro_rules! wire_enum {
     (@id $r:ident, $id:ident) => { i32::read($r) };
 }
 
+#[path = "news_save.rs"]
+mod news_save;
+
 wire_enum!(Account {
     0 => Households(id), 1 => Merchant(id), 2 => Facility(id), 3 => Group(id),
     4 => Venture(id), 5 => Noble(id), 6 => Player(id), 7 => Float(id),
     8 => BankReserve(id), 9 => InternationalReserve(id), 10 => RequestEscrow(id), 11 => Genesis,
+    12 => ContractEscrow(id), 13 => CompanyTaxHold(id), 14 => RelocationCash(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });
 wire_enum!(Sector { 0 => S2, 1 => S11, 2 => S12, 3 => S13, 4 => S14, 5 => S15 });
@@ -509,168 +921,21 @@ wire_enum!(TransferKind {
     0 => Purchase, 1 => Wage, 2 => Rent, 3 => Tax, 4 => Subsidy, 5 => Interest,
     6 => Dividend, 7 => ShareIssue, 8 => BondIssue, 9 => BondRedeem, 10 => Loan, 11 => Repay,
     12 => Deposit, 13 => Withdraw, 14 => Premium, 15 => Claim, 16 => Fee, 17 => Seizure,
-    18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff, 22 => Construction,
+    18 => Transfer, 19 => Seeding, 20 => Mint, 21 => WriteOff, 22 => Construction, 23 => StorageFee, 24 => MarketCommission, 25 => FxFee,
+    26 => ShipperToll, 27 => LobbyFee, 28 => RouteFee, 29 => EscortFee, 30 => Upkeep, 31 => SurplusLevy,
+    32 => WeeklyWage, 33 => StolenCash, 34 => CollateralSeizure, 35 => InternalFunding,
+    36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
+    39 => CompanyTax, 40 => CompanyTaxRefund,
+    41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
+    44 => CompanyTaxDistribution,
 });
 
-fn in_range(id: i32, count: usize) -> bool {
-    usize::try_from(id).is_ok_and(|index| index < count)
-}
-
-fn validate(world: &WorldState, history: &StatsHistory, journal: &Journal) -> Result<(), SimError> {
-    let nodes = world
-        .try_get::<HouseholdCash>()
-        .map_or(0, |state| state.cash.len());
-    let currencies = world
-        .try_get::<CurrencyState>()
-        .map_or(0, CurrencyState::continent_count);
-    let markets = world.try_get::<MarketStore>();
-    let goods = markets.map_or(0, |state| state.good_category.len());
-    let merchants = world.try_get::<AgentTable>().map_or(0, AgentTable::count);
-    let facilities = world
-        .try_get::<FacilityTable>()
-        .map_or(0, FacilityTable::count);
-    let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
-    let ventures = world
-        .try_get::<VentureTable>()
-        .map_or(0, VentureTable::count);
-    let purses = world.try_get::<PurseState>().map_or(0, PurseState::count);
-    let banks = world
-        .try_get::<BankState>()
-        .map_or(0, |state| state.reserve.len());
-    let valid_account = |account| match account {
-        Account::Households(id) | Account::Noble(id) => in_range(id, nodes),
-        Account::Merchant(id) => in_range(id, merchants),
-        Account::Facility(id) => in_range(id, facilities),
-        Account::Group(id) => in_range(id, groups),
-        Account::Venture(id) => in_range(id, ventures),
-        Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
-        Account::Float(id) => in_range(id, purses),
-        Account::BankReserve(id) => in_range(id, banks),
-        Account::RequestEscrow(id) if id < 0 => in_range(!id, nodes),
-        Account::RequestEscrow(id) => {
-            let poster = poster_for_request_id(id);
-            let valid_poster = match poster {
-                Poster::Town(node) => in_range(node, nodes),
-                Poster::Facility(facility) => in_range(facility, facilities),
-            };
-            valid_poster && in_range(id - request_id(poster, 0), goods)
-        }
-        Account::Genesis => true,
-    };
-    for record in &journal.records {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid cash record"));
-        }
+#[cfg(feature = "testing")]
+impl Account {
+    pub(crate) fn write_snapshot(self, w: &mut Writer) {
+        self.write(w).unwrap();
     }
-    for record in &journal.goods {
-        if !valid_account(record.seller)
-            || !valid_account(record.buyer)
-            || !in_range(record.good, goods)
-            || record.qty <= 0
-        {
-            return Err(invalid("invalid goods record"));
-        }
+    pub(crate) fn read_snapshot(r: &mut Reader) -> Result<Self, SimError> {
+        Self::read(r)
     }
-    for record in &journal.accruals {
-        if !valid_account(record.payer) || !valid_account(record.payee) || record.amount <= 0 {
-            return Err(invalid("invalid accrual record"));
-        }
-    }
-
-    validate_metadata(journal, currencies, facilities, groups)?;
-    validate_history(history, nodes, currencies, groups)
-}
-
-fn validate_metadata(
-    journal: &Journal,
-    currencies: usize,
-    facilities: usize,
-    groups: usize,
-) -> Result<(), SimError> {
-    let valid_currency = |id| in_range(id, currencies);
-    for flow in &journal.foreign {
-        let paid = Account::InternationalReserve(flow.origin);
-        let received = Account::InternationalReserve(flow.destination);
-        if !valid_currency(flow.origin)
-            || !valid_currency(flow.destination)
-            || flow.origin == flow.destination
-            || (flow.paid.is_empty() && flow.received.is_empty())
-            || !flow.paid.windows(2).all(|ids| ids[0] < ids[1])
-            || !flow.received.windows(2).all(|ids| ids[0] < ids[1])
-            || !flow.paid.iter().all(|&index| {
-                journal
-                    .records
-                    .get(index)
-                    .is_some_and(|record| record.payee == paid)
-            })
-            || !flow.received.iter().all(|&index| {
-                journal
-                    .records
-                    .get(index)
-                    .is_some_and(|record| record.payer == received)
-            })
-        {
-            return Err(invalid("invalid foreign cash leg"));
-        }
-    }
-
-    let (mut cash, mut good, mut accrual) = (0, 0, 0);
-    for span in &journal.rate_spans {
-        if !(cash..=journal.records.len()).contains(&span.cash)
-            || !(good..=journal.goods.len()).contains(&span.goods)
-            || !(accrual..=journal.accruals.len()).contains(&span.accruals)
-            || (span.cash, span.goods, span.accruals) == (cash, good, accrual)
-            || span.rates.len() != currencies
-            || span.rates.iter().any(|rate| rate.raw() <= 0)
-        {
-            return Err(invalid("invalid exchange rate span"));
-        }
-        (cash, good, accrual) = (span.cash, span.goods, span.accruals);
-    }
-    (cash, accrual) = (0, 0);
-    for change in &journal.ownership {
-        if !in_range(change.facility, facilities)
-            || (change.previous != -1 && !in_range(change.previous, groups))
-            || !(cash..=journal.records.len()).contains(&change.cash)
-            || !(accrual..=journal.accruals.len()).contains(&change.accruals)
-        {
-            return Err(invalid("invalid facility ownership change"));
-        }
-        (cash, accrual) = (change.cash, change.accruals);
-    }
-    if journal
-        .goods_currencies
-        .iter()
-        .any(|(&index, &currency)| index >= journal.goods.len() || !valid_currency(currency))
-    {
-        return Err(invalid("invalid goods currency override"));
-    }
-
-    Ok(())
-}
-
-fn validate_history(
-    history: &StatsHistory,
-    nodes: usize,
-    currencies: usize,
-    groups: usize,
-) -> Result<(), SimError> {
-    for row in history.quarters.iter().chain(&history.yearly) {
-        let valid_scope = |scope| match scope {
-            Scope::World => true,
-            Scope::Continent(id) => in_range(id, currencies),
-            Scope::Nation(id) | Scope::Region(id) => in_range(id, nodes),
-        };
-        if row.by_group.len() > groups || row.by_scope.keys().any(|&scope| !valid_scope(scope)) {
-            return Err(invalid("invalid history scope or group"));
-        }
-        if row
-            .by_group
-            .iter()
-            .any(|group| group.by_node.keys().any(|&node| !in_range(node, nodes)))
-        {
-            return Err(invalid("invalid history node"));
-        }
-    }
-    Ok(())
 }

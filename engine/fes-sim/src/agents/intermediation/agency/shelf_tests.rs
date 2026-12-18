@@ -1,0 +1,408 @@
+use super::*;
+use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER};
+use crate::agents::{AgentTable, GroupTable};
+use crate::economy::settlement::accrue_storage;
+use crate::economy::{clear_market_order, quote_market_order, MarketOrder};
+use crate::SimClock;
+use crate::{Simulation, SimulationBuilder};
+use fes_core::testing::free_data_dir;
+use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+fn gain() -> ExpectedProfit {
+    use super::super::expected_profit::{expected_profit, ProfitForecast};
+    use super::super::tax::TaxAmount;
+
+    expected_profit(
+        ProfitForecast {
+            revenue: TaxAmount::from_coins(1),
+            ..ProfitForecast::default()
+        },
+        0,
+        ExpectedProfit::ZERO,
+    )
+}
+
+fn fixture(mode: i32) -> Simulation {
+    let source = FileDataSource::new(free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.world_prehistory_weeks = 0;
+    db.config.lod_mode = mode;
+    db.config.market_storage_permille_per_week = 7;
+    db.config.market_decay_permille = 50;
+    db.config.market_commission_permille = 0;
+    SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn reload(sim: &Simulation) -> Simulation {
+    Simulation::load(
+        (*sim.context().services.database).clone(),
+        (*sim.context().services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap()
+}
+
+fn set_market(ctx: &mut SimContext, cell: usize, week: i32, price: i32) {
+    ctx.world.get_mut::<SimClock>().turn = week;
+    ctx.world.get_mut::<MarketStore>().price[cell] = price;
+}
+
+fn agent_row(ctx: &mut SimContext, custodian: Account, node: i32) -> i32 {
+    let Account::Group(group) = custodian else {
+        unreachable!()
+    };
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(node, crate::agents::facilities::OWNER_NPC, 0, 0, 0);
+    agents.group[row] = group;
+    row as i32
+}
+
+fn posted(world: &WorldState, payer: Account, payee: Account, kind: TransferKind) -> i64 {
+    world
+        .journal
+        .records()
+        .iter()
+        .filter(|row| row.payer == payer && row.payee == payee && row.kind == kind)
+        .map(|row| row.amount)
+        .sum()
+}
+
+#[test]
+fn expiry_returns_only_the_part_of_the_load_that_reached_the_shelf() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    let market = ctx.world.get::<MarketStore>();
+    let cell = 0;
+    let destination = market.market_for_cell(cell);
+    let good = market.cell_good[cell];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let consignor = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 0, false));
+    let custodian = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    let agent_row = agent_row(ctx, custodian, destination);
+    set_market(ctx, cell, 0, 12);
+    let id = sign(
+        ctx,
+        ShelfAgreement {
+            consignor,
+            custodian,
+            agent_row,
+            destination,
+            good,
+            units: 10,
+            eta: 2,
+            weeks: 12,
+            unit_floor: 10,
+            minimum_units: 0,
+            minimum_revenue: 0,
+            commission_permille: 100,
+            penalty_permille: 200,
+            waive_penalty: false,
+        },
+        gain(),
+        gain(),
+    )
+    .unwrap();
+    set_market(ctx, cell, 10, 12);
+    let lot = ctx
+        .world
+        .get_mut::<MarketStore>()
+        .consign_agency(
+            cell,
+            (consignor, 4, None, None),
+            ShelfCustody {
+                contract: id,
+                custodian,
+            },
+        )
+        .unwrap();
+    let table = ctx.world.get_mut::<ContractTable>();
+    let terms = table.intermediation.agencies.get_mut(&id).unwrap();
+    terms.lot = lot;
+    terms.loading = LoadingState::Loaded;
+    table.agency_shelf.get_mut(&id).unwrap().arrived = Some(10);
+
+    set_market(ctx, cell, 11, 12);
+    finish_week(ctx);
+    let table = ctx.world.get::<ContractTable>();
+    assert_eq!(table.agency_shelf[&id].returned, 4);
+}
+
+fn exercise_shelf(mode: i32, early_recall: bool) {
+    let mut sim = fixture(mode);
+    let ctx = sim.context_mut();
+    let markets = ctx.world.get::<MarketStore>();
+    let cell = (0..markets.cell_good.len())
+        .find(|&cell| markets.owned_units(cell) == 0)
+        .expect("a market cell with no opening consignment");
+    let destination = markets.market_for_cell(cell);
+    let good = markets.cell_good[cell];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let operator = (0..groups.count())
+        .find(|&id| groups.kind[id] == KIND_WHOLESALER && groups.node[id] == destination)
+        .map(|id| id as i32)
+        .unwrap_or_else(|| groups.add_wholesaler(destination));
+    let operator = Account::Group(operator);
+    let consignor = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 0, false));
+    let custodian = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    let buyer = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 1_000, false));
+    let agreement = ShelfAgreement {
+        consignor,
+        custodian,
+        agent_row: agent_row(ctx, custodian, destination),
+        destination,
+        good,
+        units: 80,
+        eta: 2,
+        weeks: 10,
+        unit_floor: 10,
+        minimum_units: 0,
+        minimum_revenue: 700,
+        commission_permille: 100,
+        penalty_permille: 200,
+        waive_penalty: false,
+    };
+    let order = MarketOrder {
+        buyer,
+        cell,
+        units: 40,
+        limit: 12,
+    };
+
+    set_market(ctx, cell, 0, 9);
+    assert!(sign(ctx, agreement, gain(), gain()).is_err());
+    set_market(ctx, cell, 0, 12);
+    assert!(sign(ctx, agreement, ExpectedProfit::ZERO, gain()).is_err());
+    let id = sign(ctx, agreement, gain(), gain()).unwrap();
+    assert_eq!(consignor.spendable(&ctx.world), Some(0));
+    assert_eq!(custodian.spendable(&ctx.world), Some(100));
+
+    set_market(ctx, cell, 1, 9);
+    observe_week(ctx);
+    set_market(ctx, cell, 2, 12);
+    assert!(place_shelf(ctx, id, 80, None, None));
+    assert!(!place_shelf(ctx, id, 80, None, None));
+    assert!(ctx
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, consignor, 20));
+    accrue_storage(ctx).unwrap();
+    let order_at_floor = quote_market_order(ctx, order).unwrap();
+    assert_eq!(order_at_floor.fills[0].agency.unwrap().contract, id);
+    assert_eq!(order_at_floor.storage, 6);
+    for week in 3..=5 {
+        set_market(ctx, cell, week, 9);
+        observe_week(ctx);
+        observe_week(ctx);
+        let below_floor = quote_market_order(ctx, order).unwrap();
+        assert_eq!(below_floor.unfilled, 20);
+        assert!(below_floor.fills.iter().all(|lot| lot.agency.is_none()));
+    }
+    let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&id];
+    assert_eq!(terms.excluded_weeks, [3, 4, 5]);
+    assert_eq!(adjusted_minima(terms), (0, 490));
+
+    let market = ctx.world.get::<MarketStore>();
+    let before: Vec<_> = market.titled_lots().filter(|(at, _)| *at == cell).collect();
+    let mut sim = reload(&sim);
+    let ctx = sim.context_mut();
+    let market = ctx.world.get::<MarketStore>();
+    assert_eq!(
+        market
+            .titled_lots()
+            .filter(|(at, _)| *at == cell)
+            .collect::<Vec<_>>(),
+        before
+    );
+    assert_eq!(market.storage_owed(cell, consignor), 1);
+    set_market(ctx, cell, 6, 12);
+    let sale = clear_market_order(ctx, order).unwrap();
+    assert_eq!((sale.gross, sale.storage, sale.buyer_debit), (480, 6, 480));
+    assert_eq!(sale.fills[0].agency.unwrap().custodian, custodian);
+    assert_eq!(
+        ctx.world.get::<MarketStore>().storage_owed(cell, consignor),
+        1
+    );
+    assert_eq!(
+        posted(&ctx.world, buyer, consignor, TransferKind::Purchase),
+        480
+    );
+    assert_eq!(
+        posted(&ctx.world, consignor, operator, TransferKind::StorageFee),
+        6
+    );
+    assert_eq!(
+        posted(
+            &ctx.world,
+            custodian,
+            consignor,
+            TransferKind::StorageReimbursement
+        ),
+        6
+    );
+    assert_eq!(
+        posted(
+            &ctx.world,
+            consignor,
+            custodian,
+            TransferKind::AgencyCommission
+        ),
+        48
+    );
+
+    if early_recall {
+        assert!(recall(ctx, id, custodian, 20).is_empty());
+        let recalled = recall(ctx, id, consignor, 20);
+        assert_eq!(recalled.iter().map(|lot| lot.units).sum::<i32>(), 20);
+        assert_eq!(recalled[0].owner, consignor);
+        let spoiled = ctx
+            .world
+            .get_mut::<MarketStore>()
+            .spoil_with_owners(cell, 2)
+            .1;
+        assert_eq!(
+            spoiled
+                .iter()
+                .filter(|lot| lot.agency.is_some())
+                .map(|lot| lot.units)
+                .sum::<i32>(),
+            1
+        );
+        for lot in spoiled {
+            note_spoilage(&mut ctx.world, lot);
+        }
+    }
+    let mut sim = reload(&sim);
+    let ctx = sim.context_mut();
+    let contracts = ctx.world.get::<ContractTable>();
+    let terms = &contracts.intermediation.agencies[&id];
+    assert_eq!(terms.excluded_weeks, [3, 4, 5]);
+    assert_eq!(terms.sales.len(), 1);
+    assert_eq!(
+        (
+            terms.sales[0].units,
+            terms.sales[0].gross,
+            terms.sales[0].commission
+        ),
+        (40, 480, 48)
+    );
+    assert_eq!(contracts.agency_shelf[&id].storage_withheld, 6);
+    assert_eq!(contracts.agency_shelf[&id].reimbursement_paid, 6);
+    assert_eq!(
+        adjusted_minima(terms),
+        (0, if early_recall { 367 } else { 490 })
+    );
+    assert_eq!(terms.unit_floor, 10);
+
+    set_market(ctx, cell, 9, 12);
+    finish_week(ctx);
+    finish_week(ctx);
+    let contracts = ctx.world.get::<ContractTable>();
+    let terms = &contracts.intermediation.agencies[&id];
+    let penalty = if early_recall { 0 } else { 2 };
+    assert_eq!(terms.penalty, penalty);
+    assert_eq!(terms.closed_turn, Some(9));
+    assert_eq!(terms.penalty_balance, 0);
+    let returned = contracts.agency_shelf[&id].returned;
+    assert_eq!(
+        40 + terms.recalls + terms.losses.iter().map(|loss| loss.units).sum::<i32>() + returned,
+        80
+    );
+    let market = ctx.world.get::<MarketStore>();
+    assert!(market
+        .titled_lots()
+        .filter(|(at, _)| *at == cell)
+        .all(|(_, lot)| lot.agency.is_none()));
+    assert_eq!(
+        market.owned_by(cell, consignor),
+        returned + if early_recall { 19 } else { 20 }
+    );
+    assert_eq!(
+        posted(
+            &ctx.world,
+            custodian,
+            consignor,
+            TransferKind::AgencyPenalty
+        ),
+        penalty
+    );
+    assert_eq!(consignor.spendable(&ctx.world), Some(432 + penalty));
+    assert_eq!(custodian.spendable(&ctx.world), Some(142 - penalty));
+
+    set_market(ctx, cell, 10, 12);
+    accrue_storage(ctx).unwrap();
+    assert_eq!(
+        ctx.world.get::<MarketStore>().storage_owed(cell, consignor),
+        if early_recall { 4 } else { 6 }
+    );
+}
+
+#[test]
+fn detailed_shelf_restores_and_pays_the_worked_case_penalty() {
+    exercise_shelf(1, false);
+}
+
+#[test]
+fn aggregate_shelf_restores_and_pays_the_worked_case_penalty() {
+    exercise_shelf(2, false);
+}
+
+#[test]
+fn recall_and_spoilage_are_distinct_in_both_modes() {
+    for mode in [1, 2] {
+        exercise_shelf(mode, true);
+    }
+}
+
+#[test]
+fn only_cash_settled_carrier_loss_reduces_both_minima() {
+    let mut sim = fixture(2);
+    let ctx = sim.context_mut();
+    let market = ctx.world.get::<MarketStore>();
+    let cell = 0;
+    let destination = market.market_for_cell(cell);
+    let good = market.cell_good[cell];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let consignor = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, destination, -1, 0, false));
+    let custodian = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    let agreement = ShelfAgreement {
+        consignor,
+        custodian,
+        agent_row: agent_row(ctx, custodian, destination),
+        destination,
+        good,
+        units: 80,
+        eta: 2,
+        weeks: 10,
+        unit_floor: 10,
+        minimum_units: 40,
+        minimum_revenue: 700,
+        commission_permille: 100,
+        penalty_permille: 200,
+        waive_penalty: false,
+    };
+    set_market(ctx, cell, 0, 12);
+    let cash = sign(ctx, agreement, gain(), gain()).unwrap();
+    let in_kind = sign(ctx, agreement, gain(), gain()).unwrap();
+    assert!(record_cash_settled_units(&mut ctx.world, cash, 8));
+    set_market(ctx, cell, 2, 12);
+    assert!(place_shelf(ctx, cash, 72, None, None));
+    assert!(place_shelf(ctx, in_kind, 80, None, None));
+    for week in 3..=5 {
+        set_market(ctx, cell, week, 9);
+        observe_week(ctx);
+    }
+    let sim = reload(&sim);
+    let terms = &sim
+        .context()
+        .world
+        .get::<ContractTable>()
+        .intermediation
+        .agencies;
+    assert_eq!(adjusted_minima(&terms[&cash]), (36, 441));
+    assert_eq!(adjusted_minima(&terms[&in_kind]), (40, 490));
+    assert_eq!(terms[&cash].unit_floor, terms[&in_kind].unit_floor);
+}

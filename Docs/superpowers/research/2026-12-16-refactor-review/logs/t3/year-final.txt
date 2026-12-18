@@ -1,0 +1,10 @@
+Finished `test` profile [optimized] target(s) in 0.25s
+────────────
+ Nextest run ID 986710c4-c216-4c54-99bb-8a0b71ed00fd with nextest profile: long
+    Starting 1 test across 1 binary (2 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim::save_continuation copies_made_at_four_points_match_for_a_year
+        SLOW [>120.000s] (───) fes-sim::save_continuation copies_made_at_four_points_match_for_a_year
+        SLOW [>180.000s] (───) fes-sim::save_continuation copies_made_at_four_points_match_for_a_year
+        PASS [ 210.871s] (1/1) fes-sim::save_continuation copies_made_at_four_points_match_for_a_year
+────────────
+     Summary [ 210.871s] 1 test run: 1 passed (1 slow), 2 skipped

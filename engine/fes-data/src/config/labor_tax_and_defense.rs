@@ -17,8 +17,25 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.labor_merchant_wage = r.permille("labor.merchant_wage_permille", c.labor_merchant_wage)?;
     c.labor_merchant_buffer =
         r.permille("labor.merchant_buffer_permille", c.labor_merchant_buffer)?;
+    c.labor_weekly_wage = r.long("labor.weekly_wage", c.labor_weekly_wage)?;
+    if c.labor_weekly_wage < 0 {
+        return Err(bad("config.csv: labor.weekly_wage must be >= 0."));
+    }
+    c.labor_forced_dismissal_weeks = r.int(
+        "labor.forced_dismissal_weeks",
+        c.labor_forced_dismissal_weeks,
+    )?;
+    if c.labor_forced_dismissal_weeks < 1 {
+        return Err(bad(
+            "config.csv: labor.forced_dismissal_weeks must be >= 1.",
+        ));
+    }
     c.tax_household = r.permille("tax.household_permille", c.tax_household)?;
     c.tax_company = r.permille("tax.company_permille", c.tax_company)?;
+    let state_allotment = "tax.state_allotment_permille";
+    if r.get(state_allotment).is_some() {
+        c.tax_state_allotment_permille = Some(super::statistics::permille(r, state_allotment, 0)?);
+    }
     c.defense_share = r.permille("state.defense_permille", c.defense_share)?;
     c.defense_maintenance =
         r.permille("state.defense_maintenance_permille", c.defense_maintenance)?;

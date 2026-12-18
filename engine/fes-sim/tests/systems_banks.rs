@@ -101,6 +101,17 @@ fn borrow(sim: &mut Simulation, amount: i64) {
     cmd.apply(sim.context_mut());
 }
 
+fn fund_local_bidder(sim: &mut Simulation, f: usize) {
+    let node = sim.world().get::<FacilityTable>().node[f];
+    sim.context_mut().world.get_mut::<GroupTable>().add(
+        fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE,
+        node,
+        -1,
+        1_000_000,
+        false,
+    );
+}
+
 fn add_auction(
     sim: &mut Simulation,
     f: usize,
@@ -149,7 +160,7 @@ fn run_until<E: Clone + 'static>(sim: &mut Simulation, turns: i32) -> Vec<Arc<dy
 }
 
 #[test]
-fn reserves_start_as_a_share_of_coin_supply_and_receive_minted_coins() {
+fn reserves_keep_their_genesis_budget_share_and_receive_later_minting() {
     let mut sim = build_sample(QUIET);
     let nation = nation_of(&sim, CITY);
     let c = continent_of(&sim, node(&sim, CITY)) as usize;
@@ -161,7 +172,7 @@ fn reserves_start_as_a_share_of_coin_supply_and_receive_minted_coins() {
         .bank_initial_reserve_share;
     let supply = sim.world().get::<CurrencyState>().coin_supply[c];
     assert_eq!(
-        share.mul_int(supply),
+        share.mul_int(sim.context().services.database.config.initial_coin_supply),
         sim.world().get::<BankState>().reserve[nation]
     );
     run(&mut sim);
@@ -202,10 +213,23 @@ fn deposits_earn_interest() {
 }
 
 #[test]
+fn an_unfunded_auction_keeps_the_facility_in_bank_custody() {
+    let mut sim = build_sample(QUIET);
+    sim.context_mut().world.get_mut::<FacilityTable>().owner[0] = OWNER_BANK;
+    sim.context_mut().world.get_mut::<GroupTable>().cash.fill(0);
+    let turn = sim.turn();
+    add_auction(&mut sim, 0, 0, turn, 1, true);
+    assert!(of::<AuctionClosed>(&run(&mut sim)).is_empty());
+    assert_eq!(sim.world().get::<FacilityTable>().owner[0], OWNER_BANK);
+    assert_eq!(sim.world().get::<AuctionTable>().count(), 1);
+}
+
+#[test]
 fn a_facility_seized_from_the_player_leaves_a_claim_on_its_warehouse_when_an_npc_buys_it() {
     let mut sim = build_sample(QUIET);
     sim.context_mut().world.get_mut::<FacilityTable>().owner[0] = OWNER_BANK;
     let turn = sim.turn();
+    fund_local_bidder(&mut sim, 0);
     add_auction(&mut sim, 0, 0, turn, 1, true);
     run(&mut sim);
     let facilities = sim.world().get::<FacilityTable>();
@@ -257,20 +281,21 @@ fn unpaid_loan_leads_to_seizure_and_auction_to_an_npc() {
 
     let owed = sim.world().get::<LoanTable>().balance[0];
     let reserve = sim.world().get::<BankState>().reserve[nation];
+    fund_local_bidder(&mut sim, f);
     let events = run_until::<AuctionClosed>(&mut sim, config.auction_weeks + 1);
     let closed = of::<AuctionClosed>(&events);
     assert_eq!(1, closed.len());
     assert!(!closed[0].won_by_player);
     assert_eq!(reserve_price, closed[0].price);
     assert_eq!(OWNER_NPC, sim.world().get::<FacilityTable>().owner[f]);
-    // The sale repays the debt; what is left goes to the bank, not the former owner (DEC-039).
+    // The lender collects the debt and the former owner receives the surplus.
     assert!(reserve_price > owed);
     assert_eq!(1, of::<LoanRepaid>(&events).len());
     assert_eq!(
-        reserve + reserve_price,
+        reserve + owed,
         sim.world().get::<BankState>().reserve[nation]
     );
-    assert_eq!(0, local_coins(&sim));
+    assert_eq!(reserve_price - owed, local_coins(&sim));
 }
 
 fn deposit_abroad(sim: &mut Simulation, deposit: i64, reserve: Option<i64>) -> usize {
@@ -317,6 +342,7 @@ fn seizure_takes_deposits_first_and_the_player_can_buy_back_at_auction() {
         .to_string();
     place_at(&mut sim, &key, coins);
     sim.context_mut().world.get_mut::<AuctionTable>().player_bid[a] = reserve;
+    let outstanding = sim.world().get::<LoanTable>().balance[0];
     let mut closed = Vec::new();
     for _ in 0..=config.auction_weeks {
         closed = of::<AuctionClosed>(&run(&mut sim));
@@ -326,7 +352,7 @@ fn seizure_takes_deposits_first_and_the_player_can_buy_back_at_auction() {
     }
     assert!(closed[0].won_by_player);
     assert_eq!(OWNER_PLAYER, sim.world().get::<FacilityTable>().owner[f]);
-    assert!(local_coins(&sim) <= coins - closed[0].price);
+    assert_eq!(local_coins(&sim), coins - outstanding);
 }
 
 #[test]
@@ -387,6 +413,8 @@ fn winning_bid_is_not_paid_from_deposit_coins_the_bank_lacks() {
     let home = nation_of(&sim, CITY);
     let lender = nation_of(&sim, ABROAD);
     run(&mut sim);
+    // No second bidder can buy this facility.
+    sim.context_mut().world.get_mut::<GroupTable>().cash.fill(0);
     let bank = sim.context_mut().world.get_mut::<BankState>();
     bank.player_deposit[home] = 1_000;
     bank.reserve[home] = 300;
@@ -394,7 +422,8 @@ fn winning_bid_is_not_paid_from_deposit_coins_the_bank_lacks() {
     add_auction(&mut sim, f, lender, turn, 800, false); // the sale's coins go abroad
     sim.context_mut().world.get_mut::<AuctionTable>().player_bid[0] = 800;
     let events = run(&mut sim);
-    assert!(!of::<AuctionClosed>(&events)[0].won_by_player);
+    assert!(of::<AuctionClosed>(&events).is_empty());
+    assert_eq!(sim.world().get::<FacilityTable>().owner[f], OWNER_BANK);
     assert!(sim.world().get::<BankState>().reserve[home] >= 0);
 }
 
@@ -407,6 +436,55 @@ fn open_books(sim: &mut Simulation) {
     books.facility_start = facilities;
     books.facility_dividends = vec![0; books.facility_start.len()];
     books.merchant_start = merchants;
+}
+
+#[test]
+fn funded_npc_loan_uses_current_wage_shortfall_with_zero_cash() {
+    use fes_sim::stats::{Account, Accrual, TransferKind};
+
+    let mut sim = build_sample(&[]);
+    open_books(&mut sim);
+    run(&mut sim);
+    let r = refs(&sim);
+    let facilities = sim.world().get::<FacilityTable>();
+    let loans = sim.world().get::<NpcLoanTable>();
+    let f = (0..facilities.count())
+        .find(|&f| {
+            facilities.owner[f] == OWNER_NPC
+                && loans.find(f as i32).is_none()
+                && r.banks.nation_of(r.nodes, facilities.node[f]) >= 0
+        })
+        .unwrap();
+    let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
+    let node = facilities.node[f];
+    let turn = sim.turn();
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FacilityTable>().cash[f] = 0;
+    let wages = Accrual {
+        week: turn - 1,
+        payer: Account::Facility(f as i32),
+        payee: Account::Households(node),
+        amount: 100,
+        kind: TransferKind::Wage,
+    };
+    world.journal.accrue(wages);
+    run(&mut sim);
+    assert!(sim.world().get::<NpcLoanTable>().find(f as i32).is_none());
+    let turn = sim.turn();
+    sim.context_mut().world.journal.accrue(Accrual {
+        week: turn,
+        ..wages
+    });
+    run(&mut sim);
+    assert!(sim.world().get::<NpcLoanTable>().find(f as i32).is_some());
+    let cash = sim.world().get::<FacilityTable>().cash[f];
+    assert!(cash >= 100);
+    assert!(sim.world().journal.records().iter().any(|r| {
+        r.kind == TransferKind::Loan
+            && r.payer == Account::BankReserve(nation)
+            && r.payee == wages.payer
+            && r.amount == cash
+    }));
 }
 
 #[test]

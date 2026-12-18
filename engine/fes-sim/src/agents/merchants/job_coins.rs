@@ -1,7 +1,12 @@
 //! Coins, ranges and what traders can pay (C# `DetailedMerchantJob`: `Abroad`, `CoinsIn`, `Earn`,
-//! `Spend`, `PayThere`, `MayGo`, `Payable`, `SellForBill`, `TradersPay`, `OfferAt`).
-use super::job::{u, DetailedJob};
-use crate::stats::{Account, Accrual, GoodsRecord, Record, TransferKind};
+//! `Spend`, `PayThere`, `MayGo`, `TradersPay`, `OfferAt`).
+use super::job::{u, DetailedJob, JobState};
+use crate::agents::intermediation::{Debt, DebtKind};
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
+};
+use crate::economy::settlement::funded_units;
+use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, WorldLevel};
 
 /// Where a group may go from here, and whether it may sell licensed goods (C# `GroupReach`).
@@ -17,14 +22,48 @@ pub struct GroupReach {
     pub international: bool,
 }
 
-/// C# `BillHolders.Bank`.
-pub const BILL_HOLDER_BANK: i32 = -1;
-
 impl DetailedJob<'_> {
-    /// What traders pay a seller per unit: the price less their margin (DEC-098).
+    /// The next marginal unit's bid from the schedule prepared with the world intact.
     pub(super) fn offer_at(&self, cell: i32) -> i64 {
+        self.x.wholesale_bids.get(&u(cell)).map_or(0, |schedule| {
+            schedule
+                .quote(1, self.s.group_cash[u(schedule.dealer)])
+                .price
+        })
+    }
+
+    pub(super) fn wholesale_value(&self, cell: i32, ahead: i64, units: i64, cash: i64) -> i64 {
+        self.x
+            .wholesale_bids
+            .get(&u(cell))
+            .map_or(0, |schedule| schedule.proceeds(ahead, units, cash))
+    }
+
+    pub(super) fn household_units(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
         let price = i64::from(self.p.price[u(cell)]);
-        price - Fx::mul_int_raw(price, self.r.spread_raw)
+        if price <= 0 || self.abroad(a, node) {
+            return 0;
+        }
+        let Account::Households(owner) = self.household(node) else {
+            unreachable!()
+        };
+        units
+            .min(self.x.household_need.get(u(cell)).copied().unwrap_or(0))
+            .min(self.s.household_cash[u(owner)].max(0) / price)
+    }
+
+    pub(super) fn local_sale_value(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
+        let retail = self.household_units(a, node, cell, units);
+        retail * i64::from(self.p.price[u(cell)])
+            + self.wholesale_value(cell, retail, units - retail, self.trader_cash(node))
+    }
+
+    pub(super) fn sale_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.household_units(a, node, cell, 1) > 0 {
+            i64::from(self.p.price[u(cell)])
+        } else {
+            self.offer_at(cell)
+        }
     }
 
     pub(super) fn abroad(&self, a: usize, node: i32) -> bool {
@@ -138,7 +177,8 @@ impl DetailedJob<'_> {
         });
     }
 
-    /// Pay in the group's currency or settle through the two international banks.
+    /// Pay in the group's currency or convert through the shared budget. Returns the row's debit,
+    /// any exchange fee included.
     pub(super) fn pay_there(
         &mut self,
         a: usize,
@@ -147,19 +187,225 @@ impl DetailedJob<'_> {
         own: i64,
         kind: TransferKind,
     ) -> i64 {
-        let merchant = Self::merchant(a);
-        if !self.abroad(a, node) {
-            return self.pay(merchant, payee, own, kind);
-        }
         let home = self.p.continent[u(self.g.home[a])];
+        let limit = Limit {
+            own,
+            local: i64::MAX,
+        };
+        let fill = self.convert_pay(Self::merchant(a), home, node, payee, limit, kind);
+        fill.source + fill.fee
+    }
+
+    /// Pay from any account holding currency `from` to a payee at `node`, within `limit`.
+    pub(super) fn convert_pay(
+        &mut self,
+        payer: Account,
+        from: i32,
+        node: i32,
+        payee: Account,
+        limit: Limit,
+        kind: TransferKind,
+    ) -> ExchangeFill {
+        let Limit { own, local } = limit;
         let here = self.p.continent[u(node)];
+        let funds = job_balance(self.s, payer).unwrap_or(0);
+        let own = own.min(funds);
+        let none = ExchangeFill {
+            source: 0,
+            destination: 0,
+            fee: 0,
+        };
+        if own <= 0 || local <= 0 {
+            return none;
+        }
+        if from == here {
+            let paid = self.pay(payer, payee, own.min(local), kind);
+            return ExchangeFill {
+                source: paid,
+                destination: paid,
+                fee: 0,
+            };
+        }
+        let fee_rate = Fx::from_raw(self.r.exchange_fee_raw);
+        let payment = ExchangePayment {
+            pair: (from, here),
+            payer,
+            payee,
+            amount: principal_within(own, fee_rate),
+            destination_limit: local,
+            rate: self.rate(from, here),
+            fee_rate,
+            fee_payer: FeePayer::Payer,
+            kind,
+            turn: self.r.turn,
+        };
+        let mut budget = self
+            .s
+            .exchange
+            .take()
+            .expect("detailed jobs borrow the turn exchange budget");
+        let fill = budget.convert_and_pay(&mut *self.s, payment);
+        self.s.exchange = Some(budget);
+        fill.unwrap_or(none)
+    }
+
+    /// Destination coins per source coin on this turn, as the job's rate table holds them.
+    pub(super) fn rate(&self, from: i32, to: i32) -> Fx {
+        Fx::from_raw(self.p.coin_rate[u(from * self.r.continent_count + to)])
+    }
+
+    /// Top up the row only for the payable outlay and return any unused funding to the group.
+    fn pay_funded_outlay(
+        &mut self,
+        row: usize,
+        node: i32,
+        payee: Account,
+        due: i64,
+        kind: TransferKind,
+        (group, links): (i32, &[(i32, i32)]),
+    ) -> ExchangeFill {
+        let merchant = Self::merchant(row);
+        let from = self.p.continent[u(self.g.home[row])];
+        let to = self.p.continent[u(node)];
+        let initial = self.s.cash[row];
+        let own = if from == to {
+            due
+        } else {
+            let rate = self.rate(from, to);
+            let fx = self.s.exchange.as_ref().expect("turn exchange budget");
+            let principal =
+                source_to_cover(due.max(0), rate).min(fx.source_limit((from, to), rate));
+            principal.saturating_add(Fx::mul_int_raw(principal, self.r.exchange_fee_raw))
+        };
+        let shortfall = own.saturating_sub(initial.max(0));
+        let funded = self.fund_carriage_row(row, group, shortfall, links);
         let first = self.s.journal.records().len();
-        let paid = self.pay(merchant, Account::InternationalReserve(home), own, kind);
-        let local = self.coins_in(paid, home, here);
-        let local = local - Fx::mul_int_raw(local, self.r.exchange_fee_raw);
-        self.pay(Account::InternationalReserve(here), payee, local, kind);
-        self.s.journal.link_foreign(home, here, first);
-        paid
+        let fill = self.convert_pay(merchant, from, node, payee, Limit { own, local: due }, kind);
+        self.link_carriage_from(first, links);
+        let spare = self.s.cash[row].saturating_sub(initial).clamp(0, funded);
+        if spare > 0 {
+            self.carriage_payment(
+                (merchant, Account::Group(group)),
+                (spare, from),
+                TransferKind::InternalFunding,
+                links,
+            );
+        }
+        fill
+    }
+
+    /// Set the local obligation at the week of service, preserving the full trip budget in the
+    /// row's coins including the existing payer-side FX fee. Store the recipient's unpaid coins.
+    pub(super) fn pay_employer_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        amount: i64,
+        kind: TransferKind,
+        (employer, links): (i32, &[(i32, i32)]),
+    ) -> i64 {
+        if amount <= 0 {
+            return 0;
+        }
+        let due = self.cost_in_local_coins(row, node, amount);
+        let creditor = self.household(node);
+        let fill = self.pay_funded_outlay(row, node, creditor, due, kind, (employer, links));
+        self.accrue_employer_operating_cost(row, node, employer, due - fill.destination, kind);
+        fill.source + fill.fee
+    }
+
+    pub(super) fn cost_in_local_coins(&self, row: usize, node: i32, amount: i64) -> i64 {
+        let from = self.p.continent[u(self.g.home[row])];
+        let to = self.p.continent[u(node)];
+        if from == to {
+            return amount;
+        }
+        let principal = principal_within(amount, Fx::from_raw(self.r.exchange_fee_raw));
+        self.coins_in(principal, from, to)
+    }
+
+    pub(super) fn accrue_employer_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        employer: i32,
+        outstanding: i64,
+        kind: TransferKind,
+    ) {
+        if outstanding <= 0 {
+            return;
+        }
+        let debt_kind = match kind {
+            TransferKind::Upkeep => DebtKind::EmployerUpkeep,
+            TransferKind::RouteFee => DebtKind::EmployerRouteFee,
+            _ => unreachable!("the employer accrues upkeep and route fees"),
+        };
+        self.accrue_job_debt(
+            row,
+            Account::Group(employer),
+            self.household(node),
+            (self.p.continent[u(node)], outstanding),
+            (debt_kind, kind),
+        );
+    }
+
+    fn accrue_job_debt(
+        &mut self,
+        row: usize,
+        debtor: Account,
+        creditor: Account,
+        (currency, outstanding): (i32, i64),
+        (kind, transfer_kind): (DebtKind, TransferKind),
+    ) {
+        let from = self.carriage_currency(debtor);
+        let own = if from == currency {
+            outstanding
+        } else {
+            source_to_cover(outstanding, self.rate(from, currency))
+        };
+        self.unpaid(debtor, creditor, own, transfer_kind);
+        self.s.job_debts.push(Debt {
+            debtor,
+            creditor,
+            currency,
+            kind,
+            accrual_turn: self.r.turn,
+            row: Some(row as i32),
+            outstanding,
+        });
+    }
+
+    /// A route toll in the destination's coins: what conversion or cash leaves unpaid becomes
+    /// only the shipper's toll debt, and the trip still departs. Returns the row's debit.
+    pub(super) fn pay_toll(
+        &mut self,
+        a: usize,
+        destination: i32,
+        treasury: Account,
+        due: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        let shipper = Self::merchant(a);
+        let from = self.p.continent[u(self.g.home[a])];
+        let here = self.p.continent[u(destination)];
+        let (debtor, fill) = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
+            let links = self.carriage_links(a);
+            let fill =
+                self.pay_funded_outlay(a, destination, treasury, due, kind, (employer, &links));
+            (Account::Group(employer), fill)
+        } else {
+            let limit = Limit {
+                own: i64::MAX,
+                local: due,
+            };
+            let fill = self.convert_pay(shipper, from, destination, treasury, limit, kind);
+            (shipper, fill)
+        };
+        let unpaid = due - fill.destination;
+        if unpaid > 0 {
+            self.accrue_job_debt(a, debtor, treasury, (here, unpaid), (DebtKind::Toll, kind));
+        }
+        fill.source + fill.fee
     }
 
     /// The group's part of `may_go`, worked out once per search (C# evaluates it per route).
@@ -185,60 +431,132 @@ impl DetailedJob<'_> {
         !reach.in_range || self.abroad(a, at) || self.within(to, reach.anchor)
     }
 
-    /// As much of a sum as the traders of a node can pay in coins, then in bills at home (DEC-097).
-    pub(super) fn payable(&self, a: usize, node: i32, value: i64) -> i64 {
-        let purse = u(self.p.node_float[u(node)]);
-        let coins = value.min(self.s.float[purse].max(0));
-        if self.abroad(a, node) || self.no_bills(a) {
-            return coins;
+    pub(super) fn trader_cash(&self, node: i32) -> i64 {
+        let dealer = self.p.dealer[u(node)];
+        if dealer < 0 {
+            0
+        } else {
+            self.s.group_cash[u(dealer)].max(0)
         }
-        let billed = (value - coins).min(self.s.bill_room[purse]);
-        coins + billed - Fx::mul_int_raw(billed, self.r.bill_discount_raw)
     }
 
-    /// Traders who cannot pay give a bill; the bank pays the seller at a discount as far as it has
-    /// room, or the seller holds it to maturity (DEC-097). Returns the coins received now.
-    pub(super) fn sell_for_bill(&mut self, a: usize, purse: i32, face: i64) -> i64 {
-        let p = u(purse);
-        self.s.bill_room[p] -= face;
-        self.x.bill_stats[0] += face;
-        let discounted = face - Fx::mul_int_raw(face, self.r.bill_discount_raw);
-        let bank = self.s.bill_bank_room[p] >= discounted;
-        self.s
-            .bill_holder
-            .push(if bank { BILL_HOLDER_BANK } else { a as i32 });
-        self.s.bill_purse.push(purse);
-        self.s.bill_face.push(face);
-        self.s.bill_due.push(self.r.turn + self.r.bill_weeks);
-        if !bank {
-            return 0;
-        }
-        self.s.bill_bank_room[p] -= discounted;
-        let paid = self.pay(
-            Account::BankReserve(purse),
-            Self::merchant(a),
-            discounted,
-            TransferKind::Loan,
-        );
-        self.x.bill_stats[1] += paid;
-        paid
-    }
-
-    /// Whether the traders of a market can pay for a fair lot at this price, in coins or at home
-    /// in bills (DEC-096); households who wish for a necessity pay as well at home (DEC-124).
+    /// A fair lot needs a funded market buyer or domestic households with cash and unmet need.
     pub(super) fn traders_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
         let units = i64::from(self.r.judge_coin_units);
         if units <= 0 {
             return true;
         }
         let lot = units * price;
-        let purse = u(self.p.node_float[u(node)]);
-        let abroad = self.abroad(a, node);
-        if self.s.float[purse] >= lot
-            || (!abroad && !self.no_bills(a) && self.s.bill_room[purse] >= lot)
-        {
+        if self.trader_cash(node) >= lot {
             return true;
         }
-        !abroad && self.x.household_need[u(cell)] >= units && self.s.household_cash[u(node)] >= lot
+        let Account::Households(owner) = self.household(node) else {
+            unreachable!()
+        };
+        !self.abroad(a, node)
+            && self.x.household_need[u(cell)] >= units
+            && self.s.household_cash[u(owner)] >= lot
+    }
+}
+
+/// Caps on one payment: `own` on the payer's debit including a payer-paid fee, `local` on the
+/// payee's credit in its own currency.
+#[derive(Clone, Copy)]
+pub(super) struct Limit {
+    pub own: i64,
+    pub local: i64,
+}
+
+/// The largest principal whose payer-paid fee still fits within `own`.
+pub(super) fn principal_within(own: i64, fee_rate: Fx) -> i64 {
+    funded_units(own, |principal| {
+        principal
+            .checked_add(fee_rate.mul_int(principal))
+            .is_some_and(|debit| debit <= own)
+    })
+}
+
+/// The affected account slots for an atomic preflight using a cloned turn budget.
+#[derive(Default)]
+pub(super) struct CashPreview {
+    balances: std::collections::BTreeMap<Account, i64>,
+    journal: Journal,
+}
+
+impl CashPreview {
+    pub(super) fn new(
+        state: &JobState,
+        accounts: impl IntoIterator<Item = Account>,
+    ) -> Option<Self> {
+        let mut preview = Self::default();
+        for account in accounts {
+            preview
+                .balances
+                .insert(account, job_balance(state, account)?);
+        }
+        Some(preview)
+    }
+
+    pub(super) fn cash(&self, account: Account) -> i64 {
+        self.balances[&account]
+    }
+}
+
+impl ExchangeLedger for CashPreview {
+    fn balance(&mut self, account: Account) -> Option<i64> {
+        self.balances.get(&account).copied()
+    }
+
+    fn post(&mut self, entry: Record) -> i64 {
+        let mut payer = self.balances.remove(&entry.payer).unwrap();
+        let paid = self.journal.transfer_buffered(
+            entry,
+            &mut payer,
+            self.balances.get_mut(&entry.payee).unwrap(),
+        );
+        self.balances.insert(entry.payer, payer);
+        paid
+    }
+
+    fn journal(&mut self) -> &mut Journal {
+        &mut self.journal
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn payer_fee_limit_accepts_the_largest_coin_balances() {
+    assert_eq!(principal_within(i64::MAX, Fx::ZERO), i64::MAX);
+    assert_eq!(principal_within(i64::MAX, Fx::ONE), i64::MAX / 2);
+}
+
+/// A detached cash slot of the job, or `None` for an account the job does not hold.
+pub(super) fn job_balance(s: &JobState, account: Account) -> Option<i64> {
+    let at = |cash: &[i64], id: i32| usize::try_from(id).ok().and_then(|i| cash.get(i).copied());
+    match account {
+        Account::Merchant(id) => at(&s.cash, id),
+        Account::Households(id) => at(&s.household_cash, id),
+        Account::Facility(id) => at(&s.facility_cash, id),
+        Account::Group(id) => at(&s.group_cash, id),
+        Account::Player(id) => at(&s.player_cash, id),
+        Account::BankReserve(id) => at(&s.bank_reserve, id),
+        Account::InternationalReserve(id) => at(&s.international, id),
+        Account::ContractEscrow(id) => s.escrow_cash.get(&id).copied(),
+        _ => None,
+    }
+}
+
+/// The detached job settles conversions on its own cash slots and journal.
+impl ExchangeLedger for JobState {
+    fn balance(&mut self, account: Account) -> Option<i64> {
+        job_balance(self, account)
+    }
+
+    fn post(&mut self, entry: Record) -> i64 {
+        self.transfer(entry)
+    }
+
+    fn journal(&mut self) -> &mut Journal {
+        &mut self.journal
     }
 }

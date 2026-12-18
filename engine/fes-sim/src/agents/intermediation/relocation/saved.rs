@@ -1,0 +1,359 @@
+use super::super::state::{saved_record, Reader, Wire, Writer};
+use crate::agents::{AgentTable, GroupTable};
+use crate::stats::Account;
+use crate::{SimClock, WorldState};
+use fes_core::io::IoError;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const HOLDER_BASE: i32 = 5 << 28;
+pub(super) const HOLDER_LIMIT: i32 = 6 << 28;
+
+saved_record!(Stock {
+    owner: Account,
+    good: i32,
+    source_cell: Option<i32>,
+    source_holder: Option<i32>,
+    locked_holder: i32,
+});
+
+saved_record!(ManifestItem {
+    cash_owner: Option<Account>,
+    stock: Option<Stock>,
+    unit_value: i64,
+    total: i64,
+    waiting: i64,
+    arrived: i64,
+    returned: i64,
+});
+
+saved_record!(Portion {
+    item: i32,
+    units: i64
+});
+saved_record!(Trip {
+    row: i32,
+    arrival: i32,
+    upkeep: i64,
+    paid_through: i32,
+    upkeep_node: i32,
+    returning: bool,
+    portions: Vec<Portion>,
+});
+
+saved_record!(Move {
+    origin: i32,
+    destination: i32,
+    decided: i32,
+    ready_turn: i32,
+    cap: i64,
+    fixed_cost: i64,
+    outward_weeks: i32,
+    return_weeks: i32,
+    wallet: i32,
+    returning: bool,
+    moving_home: Vec<i32>,
+    parked: Vec<i32>,
+    trips: Vec<Trip>,
+    manifest: Vec<ManifestItem>,
+    last_dispatch: Option<i32>,
+});
+
+saved_record!(Wallet {
+    group: i32,
+    origin: i32,
+    cash: i64,
+});
+saved_record!(LocationChange {
+    turn: i32,
+    previous_node: i32
+});
+saved_record!(CourierReturn {
+    company: i32,
+    origin: i32,
+    trip: Trip
+});
+
+/// Keep empty wallet identities and previous locations while archived postings can reference them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Relocations {
+    pub(super) moves: BTreeMap<i32, Move>,
+    pub(super) returns: BTreeMap<i32, CourierReturn>,
+    wallets: Vec<Wallet>,
+    history: BTreeMap<Account, Vec<LocationChange>>,
+    next_stock: i32,
+}
+
+impl Relocations {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.wallets.is_empty()
+    }
+
+    pub(crate) fn account_node(&self, id: i32) -> Option<i32> {
+        self.wallets.get(id as usize).map(|wallet| wallet.origin)
+    }
+
+    pub(crate) fn account_group(&self, id: i32) -> Option<i32> {
+        self.wallets.get(id as usize).map(|wallet| wallet.group)
+    }
+
+    pub(crate) fn account_cash(&self, id: i32) -> Option<i64> {
+        self.wallets.get(id as usize).map(|wallet| wallet.cash)
+    }
+
+    pub(crate) fn locked_cash_for_group(&self, group: i32) -> i64 {
+        self.moves
+            .get(&group)
+            .and_then(|movement| self.account_cash(movement.wallet))
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn account_cash_mut(&mut self, id: i32) -> &mut i64 {
+        &mut self.wallets[id as usize].cash
+    }
+
+    pub(crate) fn balances(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
+        self.wallets
+            .iter()
+            .enumerate()
+            .filter(|(_, wallet)| wallet.cash != 0)
+            .map(|(id, wallet)| (id as i32, wallet.cash))
+    }
+
+    pub(super) fn wallet(&mut self, group: i32, origin: i32) -> i32 {
+        let id = i32::try_from(self.wallets.len()).expect("relocation wallet ID");
+        self.wallets.push(Wallet {
+            group,
+            origin,
+            cash: 0,
+        });
+        id
+    }
+
+    pub(super) fn stock_holder(&mut self) -> i32 {
+        let id = HOLDER_BASE + self.next_stock;
+        assert!(id < HOLDER_LIMIT);
+        self.next_stock += 1;
+        id
+    }
+
+    pub(super) fn note_location(&mut self, account: Account, turn: i32, previous_node: i32) {
+        self.history
+            .entry(account)
+            .or_default()
+            .push(LocationChange {
+                turn,
+                previous_node,
+            });
+    }
+
+    pub(crate) fn node_after_period(&self, account: Account, closing_turn: i32) -> Option<i32> {
+        let history = self.history.get(&account)?;
+        history
+            .get(history.partition_point(|event| event.turn <= closing_turn))
+            .map(|event| event.previous_node)
+    }
+
+    pub(crate) fn write(&self, writer: &mut Writer) {
+        self.wallets.write(writer);
+        self.moves.write(writer);
+        self.returns.write(writer);
+        self.history.write(writer);
+        self.next_stock.write(writer);
+    }
+
+    pub(crate) fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        let record = Self {
+            wallets: Vec::read(reader)?,
+            moves: BTreeMap::read(reader)?,
+            returns: BTreeMap::read(reader)?,
+            history: BTreeMap::read(reader)?,
+            next_stock: i32::read(reader)?,
+        };
+        if record.is_empty() || !record.valid_wire() {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(record)
+    }
+
+    fn valid_wire(&self) -> bool {
+        if !(0..HOLDER_LIMIT - HOLDER_BASE).contains(&self.next_stock)
+            || self
+                .wallets
+                .iter()
+                .any(|wallet| wallet.origin < 0 || wallet.group < 0 || wallet.cash < 0)
+            || self.history.iter().any(|(account, history)| {
+                !matches!(account, Account::Group(id) | Account::Merchant(id) if *id >= 0)
+                    || history.is_empty()
+                    || history
+                        .iter()
+                        .any(|event| event.turn < 0 || event.previous_node < 0)
+                    || !history.windows(2).all(|pair| pair[0].turn < pair[1].turn)
+            })
+        {
+            return false;
+        }
+        let mut occupied_wallets = BTreeSet::new();
+        let mut occupied_stock = BTreeSet::new();
+        self.moves.iter().all(|(&group, movement)| {
+            occupied_wallets.insert(movement.wallet)
+                && self.account_group(movement.wallet) == Some(group)
+                && self.account_node(movement.wallet) == Some(movement.origin)
+                && movement.valid(&mut occupied_stock)
+                && Some(movement.cash_remaining())
+                    == self.account_cash(movement.wallet).map(i128::from)
+        }) && self
+            .balances()
+            .all(|(id, _)| occupied_wallets.contains(&id))
+            && self.returns.iter().all(|(&row, trip)| {
+                row >= 0
+                    && trip.company >= 0
+                    && trip.origin >= 0
+                    && trip.trip.row == row
+                    && trip.trip.returning
+                    && trip.trip.portions.is_empty()
+                    && trip.trip.valid()
+            })
+    }
+
+    pub(crate) fn valid_world(&self, world: &WorldState, node_count: usize) -> bool {
+        let (Some(groups), Some(agents), Some(clock)) = (
+            world.try_get::<GroupTable>(),
+            world.try_get::<AgentTable>(),
+            world.try_get::<SimClock>(),
+        ) else {
+            return self.is_empty();
+        };
+        self.wallets.iter().all(|wallet| {
+            (wallet.group as usize) < groups.count() && (wallet.origin as usize) < node_count
+        }) && self.moves.iter().all(|(&group, movement)| {
+            groups.node[group as usize] == movement.origin
+                && (movement.destination as usize) < node_count
+                && movement.decided <= clock.turn
+                && movement
+                    .trips
+                    .iter()
+                    .all(|trip| (trip.upkeep_node as usize) < node_count)
+                && movement
+                    .rows()
+                    .all(|row| agents.group.get(row as usize) == Some(&group))
+        }) && self.returns.iter().all(|(&row, trip)| {
+            agents.group.get(row as usize) == Some(&trip.company)
+                && (trip.origin as usize) < node_count
+                && (trip.trip.upkeep_node as usize) < node_count
+        }) && super::assets::valid_world(world, self.moves.values())
+            && self.history.iter().all(|(&account, history)| {
+                let known = match account {
+                    Account::Group(id) => (id as usize) < groups.count(),
+                    Account::Merchant(id) => (id as usize) < agents.count(),
+                    _ => false,
+                };
+                known
+                    && history.iter().all(|event| {
+                        event.turn <= clock.turn && (event.previous_node as usize) < node_count
+                    })
+            })
+    }
+}
+
+impl Move {
+    pub(super) fn rows(&self) -> impl Iterator<Item = i32> + '_ {
+        self.moving_home
+            .iter()
+            .copied()
+            .chain(self.parked.iter().copied())
+            .chain(self.trips.iter().map(|trip| trip.row))
+    }
+
+    pub(super) fn cash_remaining(&self) -> i128 {
+        self.manifest
+            .iter()
+            .filter(|item| item.cash_owner.is_some())
+            .map(|item| i128::from(item.total - item.returned))
+            .sum()
+    }
+
+    fn valid(&self, stock_holders: &mut BTreeSet<i32>) -> bool {
+        if self.origin < 0
+            || self.destination < 0
+            || self.origin == self.destination
+            || self.decided < 0
+            || self.ready_turn < self.decided
+            || self.cap <= 0
+            || self.fixed_cost < 0
+            || self.outward_weeks < 1
+            || self.return_weeks < 1
+            || self.rows().any(|row| row < 0)
+            || self.last_dispatch.is_some_and(|day| day < self.decided)
+        {
+            return false;
+        }
+        let mut in_flight = vec![0i128; self.manifest.len()];
+        let mut travelling: BTreeSet<_> = self.parked.iter().copied().collect();
+        if travelling.len() != self.parked.len() {
+            return false;
+        }
+        for trip in &self.trips {
+            if !travelling.insert(trip.row)
+                || trip.arrival <= self.decided
+                || !trip.valid()
+                || !trip.count_portions(&self.manifest, &mut in_flight, self.cap)
+            {
+                return false;
+            }
+        }
+        self.manifest.iter().zip(in_flight).all(|(item, flying)| {
+            let valid_asset = match (item.cash_owner, &item.stock) {
+                (Some(Account::Group(_) | Account::Merchant(_)), None) => item.unit_value == 1,
+                (None, Some(stock)) => {
+                    stock.good >= 0
+                        && stock
+                            .source_cell
+                            .xor(stock.source_holder)
+                            .is_some_and(|source| source >= 0)
+                        && (HOLDER_BASE..HOLDER_LIMIT).contains(&stock.locked_holder)
+                        && stock_holders.insert(stock.locked_holder)
+                }
+                _ => false,
+            };
+            valid_asset
+                && item.unit_value >= 0
+                && item.total > 0
+                && item.waiting >= 0
+                && item.arrived >= 0
+                && item.returned >= 0
+                && i128::from(item.waiting)
+                    + i128::from(item.arrived)
+                    + i128::from(item.returned)
+                    + flying
+                    == i128::from(item.total)
+        })
+    }
+}
+
+impl Trip {
+    fn count_portions(&self, manifest: &[ManifestItem], in_flight: &mut [i128], cap: i64) -> bool {
+        let mut value = 0i128;
+        for part in &self.portions {
+            let Some(item) = manifest.get(part.item as usize) else {
+                return false;
+            };
+            if part.units <= 0 || item.unit_value < 0 {
+                return false;
+            }
+            value += i128::from(part.units) * i128::from(item.unit_value);
+            if value > i128::from(cap) {
+                return false;
+            }
+            in_flight[part.item as usize] += i128::from(part.units);
+        }
+        true
+    }
+
+    fn valid(&self) -> bool {
+        self.row >= 0
+            && self.upkeep_node >= 0
+            && self.upkeep >= 0
+            && self.paid_through >= 0
+            && self.paid_through < self.arrival
+    }
+}

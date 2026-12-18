@@ -13,7 +13,7 @@ use fes_sim::agents::{
 use fes_sim::economy::EconomyModule;
 use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::WorldModule;
-use fes_sim::{Component, Module, Services, SimBuilder, SimClock, WorldState};
+use fes_sim::{Component, Module, Services, SimBuilder, SimClock, SimulationBuilder, WorldState};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -86,8 +86,8 @@ fn fresh<C: Component + Clone>() -> C {
         .clone()
 }
 
-/// Calls `check(run dir, builder for that run, saved sections)` for every run with a `start.save`.
-fn for_each_run(mut check: impl FnMut(&Path, SimBuilder, &[RawSection])) {
+/// Supplies each recorded run's overrides, seed and `start.save` sections.
+fn for_each_run(mut check: impl FnMut(&Path, &dyn DataSource, u64, &[RawSection])) {
     let runs = fixtures_dir().join("runs");
     let mut checked = 0;
     for entry in std::fs::read_dir(&runs).expect("runs dir") {
@@ -96,8 +96,7 @@ fn for_each_run(mut check: impl FnMut(&Path, SimBuilder, &[RawSection])) {
             continue;
         };
         let (header, saved) = read_save(&data).expect("save");
-        let builder = registered(&overridden_source(&dir), header.seed);
-        check(&dir, builder, &saved);
+        check(&dir, &overridden_source(&dir), header.seed, &saved);
         checked += 1;
     }
     assert_eq!(checked, 4);
@@ -121,7 +120,8 @@ fn assert_section_eq(dir: &Path, built: &[RawSection], saved: &[RawSection], key
 
 /// Builds each run's world and compares section `key` with the one in its `start.save`.
 fn assert_build_matches(key: &str) {
-    for_each_run(|dir, builder, saved| {
+    for_each_run(|dir, source, seed, saved| {
+        let builder = registered(source, seed);
         assert_section_eq(dir, &builder.world.sections(), saved, key);
     });
 }
@@ -147,7 +147,6 @@ section_tests! {
     ship_round_trips_start_save, ship_build_matches_start_save, "agents.ship", PlayerShip;
     orders_round_trips_start_save, orders_build_matches_start_save, "agents.orders", OrderTable;
     demand_forecast_round_trips_start_save, demand_forecast_build_matches_start_save, "agents.demand_forecast", DemandForecast;
-    contracts_round_trips_start_save, contracts_build_matches_start_save, "agents.contracts", ContractTable;
     development_round_trips_start_save, development_build_matches_start_save, "agents.development", DevelopmentState;
     nobles_round_trips_start_save, nobles_build_matches_start_save, "agents.nobles", NobleState;
     migration_round_trips_start_save, migration_build_matches_start_save, "agents.migration", MigrationState;
@@ -156,8 +155,30 @@ section_tests! {
 }
 
 #[test]
+fn contracts_round_trips_start_save() {
+    assert_round_trip_with("agents.contracts", fresh::<ContractTable>);
+}
+
+#[test]
+fn contracts_build_matches_start_save() {
+    for_each_run(|dir, source, seed, saved| {
+        let opening = SimulationBuilder::from_data(source, seed)
+            .expect("builder")
+            .pause_before_prehistory()
+            .expect("opening assignment");
+        assert_section_eq(
+            dir,
+            &opening.context().world.sections(),
+            saved,
+            "agents.contracts",
+        );
+    });
+}
+
+#[test]
 fn unsaved_state_is_allocated_and_not_a_section() {
-    for_each_run(|_, builder, saved| {
+    for_each_run(|_, source, seed, saved| {
+        let builder = registered(source, seed);
         assert!(builder.services.try_get::<LodState>().is_some());
         assert!(builder.services.try_get::<MerchantTripStats>().is_some());
         assert!(saved

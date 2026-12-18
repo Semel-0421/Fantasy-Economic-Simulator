@@ -1,7 +1,7 @@
 //! What shares, venture shares, land and short sales are worth, and the bank's sales of the
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
-use super::bond_desk::take_from_households;
+use super::bond_desk::{buyer_sentiment, take_for_security, take_for_security_above};
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
@@ -221,7 +221,6 @@ pub fn weekly_earnings(world: &WorldState, r: Refs, f: usize) -> i64 {
         .sum();
     let outputs = worth(r, markets, node, &recipe.outputs);
     let week = outputs
-        - config.trader_spread.mul_int(outputs)
         - wages
         - worth(r, markets, node, &recipe.inputs)
         - worth(r, markets, node, &recipe.aids);
@@ -301,6 +300,18 @@ pub fn sell_shares_for_player(
     f: usize,
     count: i32,
 ) -> i64 {
+    sell_shares_above(world, offers, r, turn, f, count, 1)
+}
+
+pub(super) fn sell_shares_above(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    r: Refs,
+    turn: i32,
+    f: usize,
+    count: i32,
+    minimum: i64,
+) -> i64 {
     let fi = f as i32;
     let count = count.min(world.get::<ShareTable>().held(fi, PLAYER_HOLDER));
     let price = share_price(world, r, f);
@@ -315,32 +326,41 @@ pub fn sell_shares_for_player(
     } else {
         0
     };
+    let buyback = i64::from(back) * price;
+    let nation = r.banks.nation_of(r.nodes, node);
+    let taken = if count > back && nation >= 0 {
+        let want = i64::from(count - back) * price;
+        let sentiment = buyer_sentiment(world, &r.db.config, nation, (group >= 0).then_some(group));
+        take_for_security_above(
+            world,
+            offers,
+            &r.db.config,
+            turn,
+            nation,
+            (payee, want, price),
+            (TransferKind::Transfer, sentiment),
+            minimum - buyback,
+        )
+    } else {
+        0
+    };
+    if buyback + taken < minimum {
+        return 0;
+    }
     let raised = transfer(
         world,
         Account::Group(group),
         payee,
-        i64::from(back) * price,
+        buyback,
         TransferKind::Transfer,
     );
     world.get_mut::<ShareTable>().add(fi, PLAYER_HOLDER, -back);
-    let nation = r.banks.nation_of(r.nodes, node);
-    if count == back || nation < 0 {
-        return raised;
-    }
-    let want = i64::from(count - back) * price;
-    let taken = take_from_households(
-        world,
-        offers,
-        &r.db.config,
-        turn,
-        nation,
-        (payee, want, price),
-        TransferKind::Transfer,
-    );
     let sold = (taken / price) as i32;
     let shares = world.get_mut::<ShareTable>();
     shares.add(fi, PLAYER_HOLDER, -sold);
-    shares.add(fi, households_holder(nation), sold);
+    if sold > 0 {
+        shares.add(fi, households_holder(nation), sold);
+    }
     raised + i64::from(sold) * price
 }
 
@@ -353,6 +373,18 @@ pub fn sell_venture_shares_for_player(
     v: usize,
     count: i32,
 ) -> i64 {
+    sell_venture_shares_above(world, offers, r, turn, v, count, 1)
+}
+
+pub(super) fn sell_venture_shares_above(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    r: Refs,
+    turn: i32,
+    v: usize,
+    count: i32,
+    minimum: i64,
+) -> i64 {
     let ventures = world.get::<VentureTable>();
     let count = count.min(ventures.player_shares[v]);
     let payee = Account::Player(ventures.continent[v]);
@@ -364,14 +396,16 @@ pub fn sell_venture_shares_for_player(
     if nation < 0 {
         return 0;
     }
-    let taken = take_from_households(
+    let sentiment = buyer_sentiment(world, &r.db.config, nation, None);
+    let taken = take_for_security_above(
         world,
         offers,
         &r.db.config,
         turn,
         nation,
         (payee, want, price),
-        TransferKind::Transfer,
+        (TransferKind::Transfer, sentiment),
+        minimum,
     );
     let sold = (taken / price) as i32;
     world.get_mut::<VentureTable>().player_shares[v] -= sold;
@@ -399,14 +433,16 @@ pub fn list_shares(
         return 0;
     }
     let want = i64::from(wanted) * price;
-    let taken = take_from_households(
+    let group = world.get::<FacilityTable>().group[f];
+    let sentiment = buyer_sentiment(world, &r.db.config, nation, (group >= 0).then_some(group));
+    let taken = take_for_security(
         world,
         offers,
         &r.db.config,
         turn,
         nation,
         (payee, want, price),
-        TransferKind::ShareIssue,
+        (TransferKind::ShareIssue, sentiment),
     );
     let sold = (taken / price) as i32;
     if sold > 0 {

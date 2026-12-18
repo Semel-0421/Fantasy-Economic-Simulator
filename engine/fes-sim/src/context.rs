@@ -3,6 +3,7 @@ use crate::clock::SimClock;
 use crate::commands::CommandQueue;
 use crate::error::SimError;
 use crate::events::EventBus;
+use crate::parallel::ForkJoin;
 use crate::schedule::TierSchedule;
 use crate::type_map::TypeMap;
 use crate::world::{StartMark, WorldState};
@@ -17,7 +18,9 @@ use std::sync::Arc;
 pub struct Services {
     pub database: Arc<GameDatabase>,
     pub map: Arc<MapDef>,
-    extras: TypeMap<Box<dyn Any + Send>>,
+    /// How many threads a parallel section may use; results do not depend on it.
+    pub fork_join: ForkJoin,
+    extras: TypeMap<Box<dyn Any + Send + Sync>>,
 }
 
 impl Services {
@@ -25,12 +28,13 @@ impl Services {
         Self {
             database,
             map,
+            fork_join: ForkJoin::detect(),
             extras: TypeMap::default(),
         }
     }
 
     /// Registers a service; fails when one of this type already exists.
-    pub fn add<T: Any + Send>(&mut self, service: T) -> Result<(), SimError> {
+    pub fn add<T: Any + Send + Sync>(&mut self, service: T) -> Result<(), SimError> {
         if self.extras.contains_key(&TypeId::of::<T>()) {
             return Err(SimError::DuplicateKey(std::any::type_name::<T>().into()));
         }
@@ -44,6 +48,11 @@ impl Services {
 
     pub fn try_get_mut<T: Any>(&mut self) -> Option<&mut T> {
         self.extras.get_mut(&TypeId::of::<T>())?.downcast_mut()
+    }
+
+    pub(crate) fn remove<T: Any>(&mut self) -> Option<T> {
+        let service = self.extras.remove(&TypeId::of::<T>())?;
+        service.downcast().ok().map(|service| *service)
     }
 
     /// Panics when the service was never registered (a wiring bug).

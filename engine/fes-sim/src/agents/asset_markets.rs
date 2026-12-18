@@ -9,7 +9,7 @@ use super::bond_desk::{take_from_households, take_from_node};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
-use super::groups::GroupTable;
+use super::groups::{group_start_cash, GroupTable};
 use super::land::LandState;
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
@@ -202,6 +202,29 @@ impl System for AssetMarketSystem {
         run.week(quarter_end);
         *ctx.services.get_mut::<BondOffers>() = offers;
         Ok(())
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "AssetMarketSystem.value",
+                Written::EveryTurn,
+                self.value.clone(),
+            ),
+            LiveValue::new(
+                "AssetMarketSystem.lender",
+                Written::EveryTurn,
+                self.lender.iter().map(|&x| x as i64).collect(),
+            ),
+            LiveValue::new(
+                "AssetMarketSystem.idle",
+                Written::QuarterClose,
+                self.idle.clone(),
+            ),
+        ]
     }
 }
 
@@ -520,8 +543,11 @@ impl Run<'_> {
         let holder = households_holder(nation);
         let held = self.world.get::<ShareTable>().held(f as i32, holder);
         let groups = self.world.get::<GroupTable>();
-        let keep = i64::from(config.bond_group_keep_times)
-            * config.group_start_cash[groups.kind[group] as usize];
+        if groups.blocks_new_business(group as i32) {
+            return;
+        }
+        let keep =
+            i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[group]);
         let spare = groups.cash[group] - keep;
         if held <= 0 || spare <= 0 {
             return;

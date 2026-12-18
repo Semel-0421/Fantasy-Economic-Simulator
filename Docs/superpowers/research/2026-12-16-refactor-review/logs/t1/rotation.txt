@@ -1,0 +1,23 @@
+Finished `test` profile [optimized] target(s) in 0.23s
+────────────
+ Nextest run ID 9ab6971c-658b-464f-9f91-3e9ac2e8f279 with nextest profile: default
+    Starting 1 test across 1 binary (465 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        SLOW [>120.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        SLOW [>180.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        SLOW [>240.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        SLOW [>300.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        SLOW [>360.000s] (───) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+        PASS [ 386.769s] (1/1) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+────────────
+     Summary [ 386.780s] 1 test run: 1 passed (1 slow), 465 skipped
+        SLOW [ 386.769s] (1/1) fes-sim agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter
+  stdout ───
+
+    running 1 test
+    mode 1: 15543/107496 lot-weeks compared, 10411 lots seen, 1554 never compared, uncovered pairs [(76, 121), (80, 105), (128, 10), (161, 38), (163, 38), (167, 38)]
+    test agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter has been running for over 60 seconds
+    mode 2: 10769/134155 lot-weeks compared, 13498 lots seen, 3130 never compared, uncovered pairs [(7, 89), (13, 89), (67, 141), (75, 65), (123, 6), (163, 38), (165, 6), (166, 6), (186, 49), (229, 108), (230, 117), (242, 201)]
+    test agents::facilities::remote_sale::quotes::tests::cached_facility_quotes_match_in_rotation_through_a_quarter ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 465 filtered out; finished in 386.75s

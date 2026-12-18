@@ -1,5 +1,6 @@
 use fes_core::testing::fixture_json;
 use fes_core::testing::free_data_dir;
+use fes_core::testing::fullscale_data_dir;
 use fes_data::{CsvTable, DataError, SimulationConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -80,10 +81,138 @@ fn load_rows(rows: &str) -> Result<SimulationConfig, DataError> {
 }
 
 #[test]
+fn relocation_settings_read_fixture_values() {
+    let rows = concat!(
+        "groups.relocation.fixed_cost,7\n",
+        "groups.relocation.minimum_weeks,2\n",
+        "groups.relocation.band_1_max_rows,2\n",
+        "groups.relocation.band_2_max_rows,6\n",
+        "groups.relocation.band_1_weekly_cap,100\n",
+        "groups.relocation.band_2_weekly_cap,200\n",
+        "groups.relocation.band_3_weekly_cap,400\n",
+    );
+    let config = load_rows(rows).unwrap();
+    for row in rows.lines() {
+        let (key, value) = row.split_once(',').unwrap();
+        assert_eq!(config.effective_values()[key], value);
+    }
+    assert_eq!(config.relocation_fixed_cost, 7);
+    assert_eq!(config.relocation_minimum_weeks, 2);
+    assert_eq!(
+        [0, 1, 2, 3, 6, 7].map(|rows| config.relocation_weekly_cap(rows)),
+        [0, 100, 100, 200, 200, 400]
+    );
+    let disabled = load_rows("groups.relocation.band_1_weekly_cap,0\n").unwrap();
+    assert_eq!(disabled.relocation_weekly_cap(1), 0);
+    for row in [
+        "groups.relocation.fixed_cost,-1\n",
+        "groups.relocation.minimum_weeks,-1\n",
+        "groups.relocation.band_1_max_rows,0\n",
+        "groups.relocation.band_2_max_rows,1\n",
+        "groups.relocation.band_3_weekly_cap,-1\n",
+    ] {
+        assert!(load_rows(row).is_err(), "{row}");
+    }
+}
+
+#[test]
+fn relocation_settings_match_r82_in_code_and_shipped_data() {
+    let defaults = SimulationConfig::defaults();
+    assert_eq!(defaults.relocation_fixed_cost, 50);
+    assert_eq!(defaults.relocation_minimum_weeks, 4);
+    assert_eq!(defaults.relocation_band_max_rows, [1, 4]);
+    assert_eq!(
+        [0, 1, 2, 4, 5].map(|rows| defaults.relocation_weekly_cap(rows)),
+        [0, 1500, 3000, 3000, 6000]
+    );
+    assert_eq!(defaults.tax_state_allotment_permille, None);
+
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let text = std::fs::read_to_string(dir.join("config.csv")).unwrap();
+        let table = CsvTable::parse("config.csv", &text).unwrap();
+        let config = SimulationConfig::load(Some(&table)).unwrap();
+        let settings = defaults
+            .effective_values()
+            .iter()
+            .filter(|(key, _)| key.starts_with("groups.relocation."));
+        for (key, value) in settings {
+            let row = format!("{key},{value}");
+            assert!(text.lines().any(|line| line == row));
+            assert_eq!(&config.effective_values()[key], value);
+        }
+        assert_eq!(config.tax_state_allotment_permille, None);
+    }
+}
+
+#[test]
 fn restated_default_hashes_like_the_default() {
     let defaults = SimulationConfig::load(None).unwrap();
-    let restated = load_rows("demand.max_cheap_permille,2000\nprice.min,1\n").unwrap();
+    let restated = load_rows(concat!(
+        "demand.max_cheap_permille,2000\nprice.min,1\n",
+        "market.commission_permille,0\nmarket.storage_permille_per_week,0\n"
+    ))
+    .unwrap();
     assert_eq!(restated.compute_hash(), defaults.compute_hash());
+}
+
+#[test]
+fn company_tax_policy_step_uses_whole_permille_and_defaults_to_zero() {
+    let defaults = SimulationConfig::defaults();
+    let zero = load_rows("policy.company_tax_step_permille,0\n").unwrap();
+    let candidate = load_rows("policy.company_tax_step_permille,5\n").unwrap();
+    assert_eq!(defaults.policy_company_tax_step_permille, 0);
+    assert_eq!(shipped_config().policy_company_tax_step_permille, 0);
+    assert_eq!(candidate.policy_company_tax_step_permille, 5);
+    assert_eq!(zero.compute_hash(), defaults.compute_hash());
+    assert_eq!(
+        candidate.effective_values()["policy.company_tax_step_permille"],
+        "5"
+    );
+    assert_ne!(candidate.compute_hash(), defaults.compute_hash());
+    assert!(load_rows("policy.company_tax_step_permille,-1\n").is_err());
+}
+
+#[test]
+fn state_tax_allotment_loads_only_when_supplied() {
+    let key = "tax.state_allotment_permille";
+    let absent = load_rows("").unwrap();
+    assert_eq!(
+        SimulationConfig::defaults().tax_state_allotment_permille,
+        None
+    );
+    assert_eq!(absent.tax_state_allotment_permille, None);
+    assert!(!absent.effective_values().contains_key(key));
+    assert!(!shipped_config().effective_values().contains_key(key));
+    for amount in [0, 200, 1000] {
+        let config = load_rows(&format!("{key},{amount}\n")).unwrap();
+        assert_eq!(config.tax_state_allotment_permille, Some(amount));
+        assert_eq!(config.effective_values()[key], amount.to_string());
+        assert_ne!(config.compute_hash(), absent.compute_hash());
+    }
+    for invalid in ["-1", "1001", "1.5"] {
+        assert!(load_rows(&format!("{key},{invalid}\n")).is_err());
+    }
+}
+
+#[test]
+fn market_fees_load_whole_permille_in_range() {
+    assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
+    assert_eq!(
+        SimulationConfig::defaults().market_storage_permille_per_week,
+        0
+    );
+    let experimental =
+        load_rows("market.commission_permille,40\nmarket.storage_permille_per_week,1\n").unwrap();
+    assert_eq!(experimental.market_commission_permille, 40);
+    assert_eq!(experimental.market_storage_permille_per_week, 1);
+    assert_ne!(
+        experimental.compute_hash(),
+        SimulationConfig::defaults().compute_hash()
+    );
+    assert!(load_rows("market.commission_permille,-1\n").is_err());
+    assert!(load_rows("market.commission_permille,1001\n").is_err());
+    assert!(load_rows("market.storage_permille_per_week,-1\n").is_err());
+    assert!(load_rows("market.storage_permille_per_week,1001\n").is_err());
 }
 
 #[test]
@@ -146,7 +275,8 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.heated_permille,3000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
-    ("merchants.judge_hops,0", "merchants.judge_hops must be >= 1."),
+    ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
+    ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
     ("credit.state_bond_weeks,0", "credit weeks must be >= 1."),
     ("credit.company_bond_weeks,0", "credit weeks must be >= 1."),
@@ -236,4 +366,20 @@ fn statement_asset_life_requires_positive_years() {
         7
     );
     assert!(load_rows("statistics.facility_life_years,0\n").is_err());
+}
+
+#[test]
+fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
+    let config = load_rows("").unwrap();
+    assert!(!config.statistics_fraud_enabled);
+    let explicit = load_rows("statistics.fraud_enabled,0\nstatistics.audit_base_permille,10\nstatistics.audit_per_gap_permille,100\nstatistics.mismatch_permille,0\n").unwrap();
+    assert_eq!(config.effective_values(), explicit.effective_values());
+    assert!(
+        load_rows("statistics.fraud_enabled,1\n")
+            .unwrap()
+            .statistics_fraud_enabled
+    );
+    assert!(load_rows("statistics.mismatch_permille,1\n").is_err());
+    assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
+    assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
 }

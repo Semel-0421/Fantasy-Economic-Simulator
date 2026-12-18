@@ -11,8 +11,10 @@ pub mod events;
 #[cfg(feature = "testing")]
 pub mod full_run;
 pub mod module;
+pub mod parallel;
 pub mod pipeline;
 pub mod preview;
+pub(crate) mod probe;
 #[cfg(feature = "testing")]
 pub mod replay;
 #[cfg(feature = "testing")]
@@ -27,7 +29,7 @@ pub mod type_map;
 pub mod views;
 pub mod world;
 
-pub use builder::SimulationBuilder;
+pub use builder::{SimulationBuilder, WarmedSimulation};
 pub use clock::SimClock;
 pub use commands::player_command::PlayerCommand;
 pub use commands::{

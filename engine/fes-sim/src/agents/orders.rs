@@ -1,21 +1,170 @@
 //! Made-to-order tables (C# `MadeToOrder.cs`): `agents.orders`, `agents.demand_forecast`, and the
 //! unsaved `MerchantTripStats`.
-use super::columns::{native_table, read_col, read_items, write_col, write_items};
+use super::columns::{read_col, read_items, read_list, write_col, write_items, Elem};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
-native_table! {
-    /// Orders for goods made on request (C# `OrderTable`, version 1).
-    OrderTable, "agents.orders", 1,
-    {
-        buyer: i32,
-        node: i32,
-        cell: i32,
-        quantity: i32,
-        placed_turn: i32,
-        ready_turn: i32,
-        vehicle: u8,
+/// Orders for goods made on request and funded standing bids.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OrderTable {
+    pub buyer: Vec<i32>,
+    pub node: Vec<i32>,
+    pub cell: Vec<i32>,
+    pub quantity: Vec<i32>,
+    pub placed_turn: Vec<i32>,
+    pub ready_turn: Vec<i32>,
+    pub vehicle: Vec<u8>,
+    pub(super) funding: Vec<Funding>,
+    next_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Funding {
+    pub id: u64,
+    pub limit: i32,
+    pub expires: i32,
+    pub amount: i64,
+    pub standing: bool,
+}
+
+impl Elem for Funding {
+    const SIZE: usize = 25;
+
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        w.write_u64(self.id).unwrap();
+        w.write_i32(self.limit).unwrap();
+        w.write_i32(self.expires).unwrap();
+        w.write_i64(self.amount).unwrap();
+        w.write_u8(u8::from(self.standing)).unwrap();
+    }
+
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        Ok(Self {
+            id: r.read_u64()?,
+            limit: r.read_i32()?,
+            expires: r.read_i32()?,
+            amount: r.read_i64()?,
+            standing: match r.read_u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(IoError::InvalidLength),
+            },
+        })
+    }
+}
+
+impl OrderTable {
+    pub fn count(&self) -> usize {
+        self.buyer.len()
+    }
+
+    pub(super) fn can_fund(&self) -> bool {
+        self.next_id < u64::MAX
+    }
+
+    /// Insert an unfunded intent in the legacy order format.
+    pub fn add(&mut self, buyer: i32, node: i32, cell: i32, quantity: i32, turn: i32, vehicle: u8) {
+        self.buyer.push(buyer);
+        self.node.push(node);
+        self.cell.push(cell);
+        self.quantity.push(quantity);
+        self.placed_turn.push(turn);
+        self.ready_turn.push(-1);
+        self.vehicle.push(vehicle);
+        self.funding.push(Funding::default());
+    }
+
+    pub(super) fn fund(&mut self, row: usize, mut funding: Funding) -> u64 {
+        self.next_id += 1;
+        funding.id = self.next_id;
+        self.funding[row] = funding;
+        self.next_id
+    }
+
+    pub(super) fn remove_row_swap_back(&mut self, row: usize) {
+        self.buyer.swap_remove(row);
+        self.node.swap_remove(row);
+        self.cell.swap_remove(row);
+        self.quantity.swap_remove(row);
+        self.placed_turn.swap_remove(row);
+        self.ready_turn.swap_remove(row);
+        self.vehicle.swap_remove(row);
+        self.funding.swap_remove(row);
+    }
+}
+
+impl Component for OrderTable {
+    fn key(&self) -> &'static str {
+        "agents.orders"
+    }
+
+    fn version(&self) -> i32 {
+        if self.next_id == 0 {
+            1
+        } else {
+            2
+        }
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.buyer);
+        write_col(w, &self.node);
+        write_col(w, &self.cell);
+        write_col(w, &self.quantity);
+        write_col(w, &self.placed_turn);
+        write_col(w, &self.ready_turn);
+        write_col(w, &self.vehicle);
+        if self.version() == 2 {
+            w.write_u64(self.next_id).unwrap();
+            write_col(w, &self.funding);
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if !matches!(version, 1 | 2) {
+            return Err(IoError::InvalidLength);
+        }
+        read_list(r, &mut self.buyer)?;
+        let count = self.count();
+        self.node.resize(count, 0);
+        self.cell.resize(count, 0);
+        self.quantity.resize(count, 0);
+        self.placed_turn.resize(count, 0);
+        self.ready_turn.resize(count, 0);
+        self.vehicle.resize(count, 0);
+        self.funding = vec![Funding::default(); count];
+        read_col(r, &mut self.node)?;
+        read_col(r, &mut self.cell)?;
+        read_col(r, &mut self.quantity)?;
+        read_col(r, &mut self.placed_turn)?;
+        read_col(r, &mut self.ready_turn)?;
+        read_col(r, &mut self.vehicle)?;
+        self.next_id = if version == 2 {
+            let next = r.read_u64()?;
+            read_col(r, &mut self.funding)?;
+            next
+        } else {
+            0
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for (row, funding) in self.funding.iter().enumerate() {
+            if self.quantity[row] <= 0
+                || self.ready_turn[row] < -1
+                || (funding.id == 0 && *funding != Funding::default())
+                || (funding.id > 0
+                    && (funding.id > self.next_id
+                        || !seen.insert(funding.id)
+                        || funding.limit <= 0
+                        || funding.expires <= self.placed_turn[row]
+                        || funding.amount
+                            != i64::from(funding.limit) * i64::from(self.quantity[row])
+                        || funding.standing && self.ready_turn[row] != -1))
+            {
+                return Err(IoError::InvalidLength);
+            }
+        }
+        Ok(())
     }
 }
 

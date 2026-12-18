@@ -1,0 +1,211 @@
+{
+  "date": "2026-12-16",
+  "branch": "codex/ui-m1-p3",
+  "head": "7107e64",
+  "index_tree": "ed53a12f7a046d283fad20cafe96183cad7e487b",
+  "unstaged_files": [
+    "engine/fes-sim/src/agents/contract_system.rs",
+    "engine/fes-sim/src/agents/contract_system/carriage_plan.rs",
+    "engine/fes-sim/src/agents/contract_system/signing.rs",
+    "engine/fes-sim/src/agents/contract_system_tests.rs",
+    "engine/fes-sim/src/agents/facilities/remote_sale/quotes.rs",
+    "engine/fes-sim/src/agents/facilities/remote_sale/quotes_tests.rs"
+  ],
+  "scenario": "s1_first_venture",
+  "seed": 11,
+  "scale": "fullscale",
+  "runs_per_variant": 1,
+  "target": "Windows native Rust release, fes-sim",
+  "time_unit": "seconds",
+  "measurement": "SimulationBuilder resume / pipeline.advance only. Annual starts after initial calendar build.",
+  "measurement_ko": "주간 pipeline.advance만 합산. 초기 배정·사전 이력 적용·저장 대조·플레이어 배치·UI 제외. 연간 계약은 최초 예약표 생성 직후부터 측정.",
+  "limitations": [
+    "Concurrent load changed. Quarter comparison was stopped before the modified test ran.",
+    "Save data excludes live scenario.run and transient caches. No platform or multi-seed parity claim."
+  ],
+  "limitations_ko": [
+    "병행 부하가 다르고 변경 후 시험 전에 분기 대조를 중단해 단일 실행 차이 전부를 코드 효과로 볼 수 없음",
+    "저장 형식의 scenario.run은 빈 구역. 실시간 스크립트·임시 캐시·타 시드·플랫폼 동등성 미확인"
+  ],
+  "metrics": [
+    {
+      "metric": "pipeline",
+      "label_ko": "53주 연산 합계",
+      "group": "total",
+      "before_s": 501.2269885,
+      "after_s": 299.8433477,
+      "saved_s": 201.38364080000002,
+      "reduction_pct": 40.17813194829593,
+      "after_share_pct": 100.0
+    },
+    {
+      "metric": "hire",
+      "label_ko": "시설 고용 준비",
+      "group": "phase",
+      "before_s": 177.6345114,
+      "after_s": 57.5971154,
+      "saved_s": 120.037396,
+      "reduction_pct": 67.57549254024069,
+      "after_share_pct": 19.209068949439295
+    },
+    {
+      "metric": "annual",
+      "label_ko": "연간 계약 체결",
+      "group": "phase",
+      "before_s": 115.4289532,
+      "after_s": 22.7444305,
+      "saved_s": 92.6845227,
+      "reduction_pct": 80.29573181644342,
+      "after_share_pct": 7.585437754235693
+    },
+    {
+      "metric": "other",
+      "label_ko": "기타 주간 연산",
+      "group": "phase",
+      "before_s": 208.16352389999997,
+      "after_s": 219.5018018,
+      "saved_s": -11.338277900000037,
+      "reduction_pct": -5.446813009106655,
+      "after_share_pct": 73.20549329632502
+    },
+    {
+      "metric": "turn26",
+      "label_ko": "26→27주",
+      "group": "turn",
+      "before_s": 78.608474,
+      "after_s": 43.3931226,
+      "saved_s": 35.2153514,
+      "reduction_pct": 44.79841626234852,
+      "after_share_pct": 14.471931070959023
+    },
+    {
+      "metric": "turn39",
+      "label_ko": "39→40주",
+      "group": "turn",
+      "before_s": 75.8955573,
+      "after_s": 40.5379071,
+      "saved_s": 35.357650199999995,
+      "reduction_pct": 46.58724628668086,
+      "after_share_pct": 13.519695337899938
+    },
+    {
+      "metric": "turn52",
+      "label_ko": "52→53주",
+      "group": "turn",
+      "before_s": 212.6048645,
+      "after_s": 63.9730165,
+      "saved_s": 148.631848,
+      "reduction_pct": 69.90989992141031,
+      "after_share_pct": 21.33547967320804
+    },
+    {
+      "metric": "other50",
+      "label_ko": "나머지 50주",
+      "group": "turn",
+      "before_s": 134.1180927,
+      "after_s": 151.9393015,
+      "saved_s": -17.821208799999994,
+      "reduction_pct": -13.287699251631246,
+      "after_share_pct": 50.672893917933
+    }
+  ],
+  "checks": {
+    "s1_capped_purchase_before": "passed",
+    "s1_capped_purchase_after": "passed",
+    "weekly_save_bytes_equal": 53,
+    "post_placement_equal": true,
+    "focused_passed": 6,
+    "quarter_comparison": "cancelled_by_user",
+    "fmt": "passed",
+    "clippy_exit": 101,
+    "clippy_diagnostics": 70,
+    "clippy_in_changed_files": 0,
+    "wasm_240s": "not_rerun",
+    "tauri_worker": "not_rerun",
+    "gate": "held"
+  },
+  "refactoring": [
+    {
+      "status": "implemented_uncommitted",
+      "file": "engine/fes-sim/src/agents/contract_system/carriage_plan.rs",
+      "symbol": "SigningRows",
+      "metric": "annual",
+      "analysis_ko": "연간 계약 중 출발지별 후보를 행 순서로 색인",
+      "analysis": "Index positions during annual signing",
+      "invariant_ko": "예약·자격·고용·잔액·재계획·예약표를 최신 상태로 유지",
+      "invariant": "Preserve live booking, eligibility, payroll, cash, replanning and calendar updates"
+    },
+    {
+      "status": "implemented_uncommitted",
+      "file": "engine/fes-sim/src/agents/facilities/remote_sale/quotes.rs",
+      "symbol": "Comparison::destinations",
+      "metric": "hire",
+      "analysis_ko": "재고 묶음별 목적지 재사용. best_sale도 영향을 받음",
+      "analysis": "Reuse ordered destinations within a staged lot, including best_sale",
+      "invariant_ko": "동률·기존 직원 우선·배정된 행의 운행 통계 보존. 개장 시 잔여 기간 적용",
+      "invariant": "Keep ties, employee priority, assigned travel evidence and opening horizon"
+    },
+    {
+      "status": "candidate_unmeasured",
+      "file": "engine/fes-sim/src/agents/facilities/remote_sale/quotes.rs",
+      "symbol": "Comparison::direct_trip",
+      "metric": null,
+      "analysis_ko": "용량이 0 이하인 건수를 분리하고 화물 평가 전 제외 가능성 확인",
+      "analysis": "Count nonpositive loads before considering earlier rejection",
+      "invariant_ko": "수량·가격·환율·운행 선택 보존. 수익 계산 미도달 건수와 용량 부족 구분",
+      "invariant": "Preserve quantity, price, FX and trip choice. Failed trips need not mean zero capacity"
+    },
+    {
+      "status": "needs_remeasurement",
+      "file": "engine/fes-sim/src/agents/facilities/remote_sale.rs",
+      "symbol": "execute",
+      "metric": null,
+      "analysis_ko": "판매 계획·재고 수집·실제 판매 비용 분리",
+      "analysis": "Split plans, inventory and sale costs",
+      "invariant_ko": "소유권·판매 후 견적 갱신",
+      "invariant": "Preserve title and refresh quotes after sales"
+    },
+    {
+      "status": "needs_remeasurement",
+      "file": "engine/fes-sim/src/agents/merchants/job.rs",
+      "symbol": "execute",
+      "metric": null,
+      "analysis_ko": "상인별 탐색과 거래 정산 분리",
+      "analysis": "Separate search and settlement",
+      "invariant_ko": "상인 순서·난수 소비·잔액·영수증 보존",
+      "invariant": "Preserve row order, RNG, balances and receipts"
+    },
+    {
+      "status": "needs_remeasurement",
+      "file": "engine/fes-sim/src/agents/intermediation/hiring/lifecycle.rs",
+      "symbol": "open_quarter",
+      "metric": null,
+      "analysis_ko": "고용 실행과 고용 준비 구분",
+      "analysis": "Separate hiring execution from queue preparation",
+      "invariant_ko": "강제 해고·고용주·행 정렬 유지",
+      "invariant": "Maintain mandatory exits and employer/row ordering"
+    }
+  ],
+  "dependencies": {
+    "ui_m1": "Rebase §3.5 held",
+    "plan4": "A1 waits for accepted rebase. Recheck solvency, reservations and FX after wallet split.",
+    "ko": "UI-M1 §3.5 보류. Plan 4 A1은 이식 승인 후 진행. 지갑 분리 후 지불 능력·예약·환산 재확인.",
+    "plans": [
+      "2026-12-16-ui-m1-rebase.md §§3–5",
+      "2026-12-14-plan4-execution.md A1/B1"
+    ]
+  },
+  "evidence": {
+    "directory": "D:/FES-work/ui-m1-p3/logs/s1-opt24",
+    "files": [
+      "before.log",
+      "after.log",
+      "probes.diff",
+      "lint.log",
+      "lint-compare.txt",
+      "../s1-opt24-test.log"
+    ],
+    "command": "cargo test --offline --locked --release --all-features -p fes-sim --test scenario_s1 capped_purchase_returns_unused_opening_hold_and_conserves_coins -- --exact --nocapture",
+    "test_context": "STATES points to temporary snapshots. VERIFY_STATE set only after change. Checkpoint 54 is turn 53 after placement."
+  }
+}

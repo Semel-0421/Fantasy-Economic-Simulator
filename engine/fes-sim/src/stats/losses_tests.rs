@@ -10,13 +10,10 @@ fn only_spoilage_beyond_all_possible_resale_stock_is_confirmed() {
     // had already entered the household's inventory before this week's harvest.
     markets.consigned[0] = 3;
     evidence.consign(0, markets.consigned[0], 7, 2);
-    markets.consign(0, 7);
-    markets.stock[0] = 13;
-    markets.sell_out(0, 2, Fx::ZERO);
-    markets.stock[0] -= 2;
+    // Observations from the historical pooled-market format retain their original classification.
     let lost = 16;
-    let consigned = markets.spoil(0, lost);
-    assert_eq!(consigned, 7);
+    let consigned = 7;
+    markets.consigned[0] = 1;
     let observation = Spoilage {
         market: 0,
         cell: 0,
@@ -82,9 +79,39 @@ fn invalid_provenance_class_or_outlet_fails_validation() {
 }
 
 #[test]
+fn partial_carrying_loss_quarter_retains_rows_without_complete_coverage() {
+    let mut evidence = LossEvidence::default();
+    let closing_turn = WEEKS_PER_QUARTER - 1;
+    let key = CarryingLossKey {
+        node: 0,
+        good: 0,
+        owner: Account::Group(0),
+        group: Some(0),
+        currency: 0,
+        cause: CarryingLossCause::MarketSpoilage,
+    };
+    evidence.carrying.record(key, 2, None);
+    evidence.finish_week(&SimClock {
+        seed: 0,
+        turn: closing_turn,
+    });
+    let quarter = &evidence.carrying.quarters[&closing_turn];
+    assert!(!quarter.complete());
+    assert_eq!(quarter.for_group(0).next().unwrap().1.unknown_units, 2);
+    assert!(quarter.for_group(1).next().is_none());
+    assert!(evidence.carrying.current.is_empty());
+    for turn in closing_turn + 1..=closing_turn + WEEKS_PER_QUARTER {
+        evidence.finish_week(&SimClock { seed: 0, turn });
+    }
+    assert!(evidence.carrying.quarters[&(closing_turn + WEEKS_PER_QUARTER)].complete());
+}
+
+#[test]
 fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
-    use crate::agents::HomeSurplusSystem;
+    use crate::agents::{GroupTable, HomeSurplusSystem};
+    use crate::economy::markets::InventoryBasis;
     use crate::economy::{HouseholdCash, PricingSystem};
+    use crate::stats::Account;
     use crate::{Simulation, System};
     use std::sync::Arc;
 
@@ -111,11 +138,27 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     cash.before_harvest.resize(cash.home_grown.len(), 0);
     cash.before_harvest[cell] = 20;
     cash.home_grown[cell] = 1200;
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add_wholesaler(node as i32);
+    let trader = Account::Group(group);
     let m = ctx.world.get_mut::<MarketStore>();
+    for lot in m.quote_owned(cell, Account::Genesis, i32::MAX) {
+        m.withdraw_owned(cell, lot.owner, lot.units);
+    }
+    assert!(m.consign_owned(cell, trader, 4_000));
+    assert!(m.consign_owned_with_basis(
+        cell,
+        trader,
+        6_000,
+        InventoryBasis {
+            book: 87,
+            group: Some((group, 51)),
+            tax: None
+        },
+    ));
     m.weekly_demand[cell] = 1000;
-    m.consigned[cell] = 0;
-    m.stock[cell] = 10_000;
-    m.supply[cell] = 0;
     m.demand[cell] = 0;
     m.good_base_demand[good as usize] = 0;
     HomeSurplusSystem.execute(ctx).unwrap();
@@ -127,12 +170,37 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     assert_eq!(ctx.world.loss_evidence.unknown_consigned[&cell], 20);
     PricingSystem::default().execute(ctx).unwrap();
     let loss = &ctx.world.loss_evidence.current;
-    assert_eq!(ctx.world.get::<MarketStore>().stock[cell], 0);
+    assert_eq!(ctx.world.get::<MarketStore>().owned_units(cell), 0);
     assert_eq!(loss[&key(LossClass::ProducerSpoilage)].quantity, 980);
     assert_eq!(loss[&key(LossClass::UnverifiedConsignment)].quantity, 20);
     assert_eq!(loss[&key(LossClass::TraderSpoilage)].quantity, 10_000);
+    let currency = ctx.services.get::<NodeTable>().continent[node];
+    let carrying = &ctx.world.loss_evidence.carrying.current;
+    assert_eq!(
+        carrying[&CarryingLossKey {
+            node: node as i32,
+            good,
+            owner: trader,
+            group: Some(group),
+            currency,
+            cause: CarryingLossCause::MarketSpoilage,
+        }],
+        super::super::inventory::MarketInventory {
+            known_units: 6_000,
+            unknown_units: 4_000,
+            legal_cost: 87,
+            group_cost: 51,
+        }
+    );
+    assert_ne!(loss[&key(LossClass::TraderSpoilage)].value, 87);
+    assert!(ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .all(|record| { record.payer != trader && record.payee != trader }));
 
-    ctx.world.loss_evidence.finish_week(&SimClock::default());
+    crate::stats::aggregate::finish_turn(ctx);
     let map = (*ctx.services.map).clone();
     let restored = Simulation::load(db, map, &sim.save()).unwrap();
     assert_eq!(restored.world().loss_evidence, sim.world().loss_evidence);

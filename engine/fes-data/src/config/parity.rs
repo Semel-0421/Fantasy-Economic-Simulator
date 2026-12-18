@@ -185,8 +185,19 @@ fn part3(c: &SimulationConfig, m: &mut Fields) {
     put(m, "LaborLongRunResponse", fx_str(c.labor_long_run_response));
     put(m, "LaborMerchantWage", fx_str(c.labor_merchant_wage));
     put(m, "LaborMerchantBuffer", fx_str(c.labor_merchant_buffer));
+    put(m, "LaborWeeklyWage", long_str(c.labor_weekly_wage));
+    put(
+        m,
+        "LaborForcedDismissalWeeks",
+        c.labor_forced_dismissal_weeks.into(),
+    );
     put(m, "TaxHousehold", fx_str(c.tax_household));
     put(m, "TaxCompany", fx_str(c.tax_company));
+    put(
+        m,
+        "TaxStateAllotmentPermille",
+        json!(c.tax_state_allotment_permille),
+    );
     put(m, "DefenseShare", fx_str(c.defense_share));
     put(m, "DefenseMaintenance", fx_str(c.defense_maintenance));
     put(m, "DefenseIntervalWeeks", json!(c.defense_interval_weeks));
@@ -223,6 +234,11 @@ fn part4(c: &SimulationConfig, m: &mut Fields) {
     put(m, "StateHighwayBonus", fx_str(c.state_highway_bonus));
     put(m, "StateFacilityLevy", fx_str(c.state_facility_levy));
     put(m, "PolicyStep", fx_str(c.policy_step));
+    put(
+        m,
+        "PolicyCompanyTaxStepPermille",
+        json!(c.policy_company_tax_step_permille),
+    );
     put(m, "PolicyMaxSteps", json!(c.policy_max_steps));
     put(m, "PolicyMoveThreshold", fx_str(c.policy_move_threshold));
     put(m, "PolicyResistance", fx_str(c.policy_resistance));
@@ -287,6 +303,28 @@ fn part6(c: &SimulationConfig, m: &mut Fields) {
         fx_str(c.contract_discount_per_unit),
     );
     put(m, "ContractMaxDiscount", fx_str(c.contract_max_discount));
+    put(
+        m,
+        "CarriageAllowancePermille",
+        json!(c.carriage_allowance_permille),
+    );
+    put(
+        m,
+        "CarriageReplacementWeeks",
+        json!(c.carriage_replacement_weeks),
+    );
+    put(
+        m,
+        "CarriageWeeklyPenaltyPermille",
+        json!(c.carriage_weekly_penalty_permille),
+    );
+    put(
+        m,
+        "CarriageDeadlineMarginWeeks",
+        json!(c.carriage_deadline_margin_weeks),
+    );
+    put(m, "AgencyContractWeeks", json!(c.agency_contract_weeks));
+    put(m, "AgencyPenaltyPermille", json!(c.agency_penalty_permille));
     put(
         m,
         "StrategicSubsidyShare",
@@ -426,6 +464,22 @@ fn part9(c: &SimulationConfig, m: &mut Fields) {
     put(m, "RoadBuildWeeks", json!(c.road_build_weeks));
     put(m, "GroupStartCash", long_arr(&c.group_start_cash));
     put(m, "CompaniesPerNation", json!(c.companies_per_nation));
+    put(m, "RelocationFixedCost", long_str(c.relocation_fixed_cost));
+    put(
+        m,
+        "RelocationMinimumWeeks",
+        json!(c.relocation_minimum_weeks),
+    );
+    put(
+        m,
+        "RelocationBandMaxRows",
+        json!(c.relocation_band_max_rows),
+    );
+    put(
+        m,
+        "RelocationWeeklyCaps",
+        long_arr(&c.relocation_weekly_caps),
+    );
     put(m, "GuildFee", long_str(c.guild_fee));
     put(
         m,

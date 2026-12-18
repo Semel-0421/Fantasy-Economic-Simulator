@@ -2,17 +2,84 @@
 //! start, capped, and kept by the facility.
 mod common;
 
-use common::{assert_saved_and_loaded, build_sample};
-use fes_core::IndustryTier;
-use fes_sim::agents::facilities::OWNER_BANK;
-use fes_sim::agents::input_store::sell_unused_store;
+use common::{assert_saved_and_loaded, build_sample, set_market_offer};
+use fes_core::{Fx, IndustryTier};
+use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
+use fes_sim::agents::input_store::consign_unused_store;
+use fes_sim::agents::intermediation::tax::{TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey};
+use fes_sim::agents::intermediation::tax_books::{accrue_week, enter_company_tax, exit_inventory};
 use fes_sim::agents::production::lines::build_lines;
 use fes_sim::agents::production::FacilityBankrupt;
-use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore, NpcLoanTable};
-use fes_sim::economy::{MarketFlows, MarketStore};
-use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
-use fes_sim::Simulation;
+use fes_sim::agents::{
+    ContractTable, DevelopmentState, FacilityTable, GroupTable, InputStore, NpcLoanTable,
+    ProductionSystem,
+};
+use fes_sim::economy::markets::InventoryBasis;
+use fes_sim::economy::{clear_market_order, MarketFlows, MarketOrder, MarketStore};
+use fes_sim::stats::Account;
+use fes_sim::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
+use fes_sim::{Simulation, System};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+
+#[test]
+fn legacy_input_store_releases_only_the_cost_of_units_taken() {
+    use fes_core::io::{DotNetReader, DotNetWriter};
+    use fes_sim::world::Component;
+
+    let mut old = DotNetWriter::new(Vec::new());
+    old.write_i32(1).unwrap();
+    old.write_i32(1).unwrap();
+    old.write_i32(7).unwrap();
+    old.write_i64(2).unwrap();
+    old.write_i64(6).unwrap();
+    let mut store = InputStore::default();
+    store
+        .read(&mut DotNetReader::new(&old.into_inner()), 1)
+        .unwrap();
+
+    let cost = InventoryBasis {
+        book: 53,
+        group: Some((3, 33)),
+        tax: None,
+    };
+    assert_eq!(store.add_with_basis(0, 7, 5, Some(cost)), 1);
+    let used = store.take_with_basis(0, 7, 3);
+    assert_eq!((used[0].units, used[0].basis), (2, None));
+    assert_eq!(
+        (used[1].units, used[1].basis),
+        (
+            1,
+            Some(InventoryBasis {
+                book: 10,
+                group: Some((3, 6)),
+                tax: None
+            })
+        )
+    );
+
+    let mut bytes = DotNetWriter::new(Vec::new());
+    store.write(&mut bytes);
+    let mut loaded = InputStore::default();
+    loaded
+        .read(&mut DotNetReader::new(&bytes.into_inner()), store.version())
+        .unwrap();
+    assert_eq!(store, loaded);
+    let remaining = loaded.take_with_basis(0, 7, 8);
+    assert_eq!(
+        (remaining[0].units, remaining[0].basis),
+        (
+            3,
+            Some(InventoryBasis {
+                book: 32,
+                group: Some((3, 20)),
+                tax: None
+            })
+        )
+    );
+    assert_eq!(loaded.held(0, 7), 0);
+}
 
 /// One required input of a facility: its good, market cell and units a week at level 1.
 struct Input {
@@ -75,7 +142,143 @@ fn set_held(sim: &mut Simulation, f: usize, good: i32, qty: i64) {
 }
 
 fn set_stock(sim: &mut Simulation, cell: usize, stock: i32) {
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = stock;
+    set_market_offer(sim, cell, stock);
+}
+
+#[test]
+fn output_sale_deducts_only_the_tax_cost_of_stored_inputs() {
+    for (held_at_entry, legacy_qty) in [(true, 0), (false, 0), (false, 1)] {
+        let mut sim = build_sample(&[]);
+        let (f, input) = one_input_facility(&sim);
+        let qty = held(&sim, f, input.good);
+        assert!(qty > 0);
+        let ctx = sim.context_mut();
+        let node = ctx.world.get::<FacilityTable>().node[f];
+        let nodes = ctx.services.get::<NodeTable>();
+        let currency = node_currency(nodes, node);
+        let turn = ctx.turn();
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let group = groups.add(KIND_TRADING_COMPANY, node, -1, 0, false);
+        let buyer = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 1_000_000, false));
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        facilities.owner[f] = OWNER_NPC;
+        facilities.group[f] = group;
+        let seller = Account::Facility(f as i32);
+        let store = ctx.world.get_mut::<InputStore>();
+        assert_eq!(store.take(f, input.good, qty), qty);
+        assert_eq!(store.add(f, input.good, legacy_qty), 0);
+        if !held_at_entry {
+            enter_company_tax(&mut ctx.world, group);
+        }
+        if legacy_qty > 0 {
+            let legacy = ctx.world.get::<InputStore>().lots(f, input.good)[0];
+            assert_eq!(legacy.basis, Some(InventoryBasis::tax_only(group, 0)));
+        }
+        let priced_qty = qty - legacy_qty;
+        let basis = InventoryBasis {
+            book: 60 * priced_qty,
+            group: Some((group, 40 * priced_qty)),
+            tax: None,
+        };
+        let store = ctx.world.get_mut::<InputStore>();
+        assert_eq!(
+            store.add_with_basis(f, input.good, priced_qty, Some(basis)),
+            0
+        );
+        if held_at_entry {
+            enter_company_tax(&mut ctx.world, group);
+        }
+        assert!(ctx
+            .world
+            .get_mut::<ContractTable>()
+            .company_tax
+            .open_period(
+                TaxPeriodKey {
+                    taxpayer: Account::Group(group),
+                    start_turn: turn,
+                },
+                TaxJurisdictionPeriod {
+                    nation: 0,
+                    currency,
+                    rate_permille: 200,
+                    end_turn: None,
+                },
+            ));
+
+        ProductionSystem.execute(ctx).unwrap();
+        let consumed = qty - ctx.world.get::<InputStore>().held(f, input.good);
+        assert!(consumed > legacy_qty);
+        let markets = ctx.world.get_mut::<MarketStore>();
+        let mut output_units = BTreeMap::new();
+        for (cell, lot) in markets.titled_lots().filter(|(_, lot)| lot.owner == seller) {
+            *output_units.entry(cell).or_insert(0) += lot.units;
+        }
+        assert!(!output_units.is_empty());
+        for (&cell, &units) in &output_units {
+            for lot in markets.quote_owned(cell, seller, i32::MAX) {
+                markets.withdraw_owned(cell, lot.owner, lot.units);
+            }
+            assert_eq!(markets.owned_units(cell), units);
+        }
+        let mut revenue = 0;
+        for (cell, units) in output_units {
+            let sale = clear_market_order(
+                ctx,
+                MarketOrder {
+                    buyer,
+                    cell,
+                    units,
+                    limit: i32::MAX,
+                },
+            )
+            .expect("the external buyer clears the facility output");
+            assert_eq!(sale.unfilled, 0);
+            assert!(sale.fills.iter().all(|lot| lot.owner == seller));
+            if legacy_qty > 0 {
+                assert!(sale.fills.iter().all(|lot| {
+                    lot.basis
+                        .is_some_and(|basis| basis.book_cost().is_none() && basis.group.is_none())
+                }));
+            }
+            revenue += sale.gross;
+        }
+
+        accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
+        let entries = ctx.world.get::<ContractTable>().company_tax.accruals();
+        let booked = |kind| {
+            entries
+                .iter()
+                .filter(|entry| entry.actor == seller && entry.kind == kind)
+                .map(|entry| entry.amount.raw())
+                .sum::<i128>()
+        };
+        assert_eq!(
+            booked(TaxEntryKind::GoodsRevenue),
+            i128::from(revenue) * i128::from(Fx::ONE_RAW)
+        );
+        let input_cost = if held_at_entry {
+            0
+        } else {
+            40 * (consumed - legacy_qty)
+        };
+        assert_eq!(
+            booked(TaxEntryKind::CostOfGoodsSold),
+            i128::from(input_cost) * i128::from(Fx::ONE_RAW)
+        );
+
+        let nodes = ctx.services.get::<NodeTable>();
+        let exit = exit_inventory(&mut ctx.world, nodes, group);
+        let remaining_cost = if held_at_entry {
+            0
+        } else {
+            40 * (qty - consumed)
+        };
+        assert_eq!(
+            exit.iter().map(|(_, amount)| amount.raw()).sum::<i128>(),
+            i128::from(remaining_cost) * i128::from(Fx::ONE_RAW)
+        );
+        assert!(exit_inventory(&mut ctx.world, nodes, group).is_empty());
+    }
 }
 
 #[test]
@@ -230,7 +433,7 @@ fn store_follows_a_seized_facility() {
 }
 
 #[test]
-fn repurposing_sells_the_store_the_new_recipe_does_not_use() {
+fn repurposing_lists_unused_store_without_paying_the_facility() {
     let mut sim = build_sample(&[]);
     let (f, input) = one_input_facility(&sim);
     let db = Arc::clone(&sim.context().services.database);
@@ -241,12 +444,20 @@ fn repurposing_sells_the_store_the_new_recipe_does_not_use() {
         .find(|d| d.tier == IndustryTier::Primary && db.recipes[d.recipe].inputs.is_empty())
         .expect("a primary type")
         .index;
+    let qty = held(&sim, f, input.good);
+    let owner = fes_sim::stats::Account::Facility(f as i32);
+    let listed = sim.world().get::<MarketStore>().owned_by(input.cell, owner);
     let cash = sim.world().get::<FacilityTable>().cash[f];
     let ctx = sim.context_mut();
     ctx.world.get_mut::<FacilityTable>().change_use(f, target);
-    sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+    consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     assert_eq!(ctx.world.get::<InputStore>().held(f, input.good), 0);
-    assert!(ctx.world.get::<FacilityTable>().cash[f] > cash);
+    assert!(qty > 0);
+    assert_eq!(ctx.world.get::<FacilityTable>().cash[f], cash);
+    assert_eq!(
+        i64::from(ctx.world.get::<MarketStore>().owned_by(input.cell, owner) - listed),
+        qty
+    );
 }
 
 #[test]
@@ -270,8 +481,7 @@ fn save_load_keeps_the_store() {
 }
 
 #[test]
-fn repurposing_keeps_what_the_traders_cannot_buy() {
-    use fes_sim::agents::PurseState;
+fn repurposing_keeps_units_that_do_not_fit_at_market() {
     let mut sim = build_sample(&[]);
     let (f, input) = one_input_facility(&sim);
     let db = Arc::clone(&sim.context().services.database);
@@ -282,15 +492,17 @@ fn repurposing_keeps_what_the_traders_cannot_buy() {
         .expect("a primary type")
         .index;
     let ctx = sim.context_mut();
-    let node = ctx.world.get::<FacilityTable>().node[f] as usize;
     let held = ctx.world.get::<InputStore>().held(f, input.good);
-    // The traders can pay for part of it only.
-    let purse = ctx.world.get::<PurseState>().node_float[node] as usize;
-    let price = ctx.world.get::<MarketStore>().price[input.cell];
-    let offer = i64::from(price) - db.config.trader_spread.mul_int(i64::from(price));
-    ctx.world.get_mut::<PurseState>().float[purse] = offer * (held / 2);
+    assert!(held >= 2);
+    let market = ctx.world.get_mut::<MarketStore>();
+    let room = market.consign_room(input.cell);
+    assert!(market.consign_owned(
+        input.cell,
+        fes_sim::stats::Account::Facility(f as i32),
+        room - 1
+    ));
     ctx.world.get_mut::<FacilityTable>().change_use(f, target);
-    sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+    consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     let left = ctx.world.get::<InputStore>().held(f, input.good);
-    assert!(left > 0 && left < held, "left {left} of {held}");
+    assert_eq!(left, held - 1);
 }

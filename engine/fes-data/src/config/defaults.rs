@@ -135,6 +135,8 @@ fn part3(c: &mut SimulationConfig) {
     c.labor_long_run_response = Fx::from_permille(125);
     c.labor_merchant_wage = Fx::from_permille(100);
     c.labor_merchant_buffer = Fx::from_permille(1000);
+    c.labor_weekly_wage = 2; // U-6 provisional wage pending later rebalancing.
+    c.labor_forced_dismissal_weeks = 13;
     c.tax_household = Fx::from_permille(100);
     c.tax_company = Fx::from_permille(100);
     c.defense_share = Fx::from_permille(50);
@@ -165,6 +167,7 @@ fn part4(c: &mut SimulationConfig) {
     c.state_highway_bonus = Fx::from_permille(200);
     c.state_facility_levy = Fx::from_permille(500);
     c.policy_step = Fx::from_permille(100);
+    c.policy_company_tax_step_permille = 0;
     c.policy_max_steps = 5;
     c.policy_move_threshold = Fx::from_permille(100);
     c.policy_resistance = Fx::ONE;
@@ -206,6 +209,12 @@ fn part6(c: &mut SimulationConfig) {
     c.contract_base_discount = Fx::from_permille(50);
     c.contract_discount_per_unit = Fx::from_permille(1);
     c.contract_max_discount = Fx::from_permille(250);
+    c.carriage_allowance_permille = 50;
+    c.carriage_replacement_weeks = 4;
+    c.carriage_weekly_penalty_permille = 15;
+    c.carriage_deadline_margin_weeks = 1;
+    c.agency_contract_weeks = 12;
+    c.agency_penalty_permille = 200;
     c.strategic_subsidy_share = Fx::ZERO;
     c.merchant_join_share = Fx::ZERO;
     c.merchant_member_fee = Fx::from_permille(50);
@@ -294,6 +303,10 @@ fn part9(c: &mut SimulationConfig) {
     c.road_build_weeks = 8;
     c.group_start_cash = [20000, 2000, 50000, 1000];
     c.companies_per_nation = 2;
+    c.relocation_fixed_cost = 50;
+    c.relocation_minimum_weeks = 4;
+    c.relocation_band_max_rows = [1, 4];
+    c.relocation_weekly_caps = [1500, 3000, 6000];
     c.guild_fee = 200;
     c.guild_insurance_discount = Fx::from_permille(300);
 }

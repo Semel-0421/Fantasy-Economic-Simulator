@@ -8,6 +8,7 @@ pub mod markets;
 pub mod modifier_fold;
 pub mod modifiers;
 pub mod pricing;
+pub(crate) mod settlement;
 pub mod world_events;
 
 use crate::error::SimError;
@@ -26,6 +27,7 @@ pub use markets::{MarketFlows, MarketStore};
 pub use modifier_fold::ModifierFoldSystem;
 pub use modifiers::{MarketModifier, MarketModifierTable};
 pub use pricing::{market_view, GoodQuote, MarketView, PricingSystem};
+pub use settlement::{clear_market_order, quote_market_order, MarketOrder, MarketOrderQuote};
 pub use world_events::{WorldEventStarted, WorldEventSystem};
 
 /// Writes a column the way C# `NativeIO.WriteArray` does: its length, then the elements.

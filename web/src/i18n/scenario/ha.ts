@@ -48,14 +48,14 @@ export const scenarioHa: Record<string, string> = {
     'k0n0 tana biyan ribar musamman 8% a kan takardun lamunin da kake riƙe.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'Saura mako biyu. Ka riƙe jarinka ko ka sayar don kuɗi. Dukiyarka ta ƙarshe tana ƙidaya hannun jari a farashin kasuwa da takardun lamuni a farashin da aka rubuta.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Fara a k0n0r0c0 da tsabar kuɗi 30,000. Saya {solith_jewellery} a nan, sannan ka sayar da shi a k0n1r0c0, inda yake da wuya. Da farko saya lasisin kasuwanci tsakanin ƙasashe a nan a tsabar kuɗi 300. Bi ta k0n0r0, k0n0, k0, k0n1 da k0n1r0 zuwa k0n1r0c0, sannan ka saya lasisin ƙasar don {solith_jewellery} kafin ka sayar.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Fara a k0n0r0c0 da tsabar kuɗi 30,000. Saya {solith_jewellery} a nan, sannan ka sayar da shi a k0n1r0c1, inda yake da wuya. Da farko saya lasisin kasuwanci tsakanin ƙasashe a nan a tsabar kuɗi 300. Bi ta k0n0r0, k0n0, k0, k0n1 da k0n1r0 zuwa k0n1r0c1, sannan ka saya lasisin ƙasar don {solith_jewellery} kafin ka sayar.',
   'Earn your first coin of net profit.':
     'Samu tsabar kuɗin riba na farko.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Samu ribar tsabar kuɗi 3,000 bayan kuɗin lasisi.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 tana da ƙarancin waɗannan kayan ado kuma za ta biya da yawa fiye da haka a makonni masu zuwa. Ƴan kasuwa ba su da kuɗi da yawa: yi tsammanin sayar da kusan guda goma sha biyu ne kawai a mako.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 tana da ƙarancin waɗannan kayan ado kuma za ta biya da yawa fiye da haka a makonni masu zuwa.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'Ƴan fashi suna sa ido a hanyar daga k0 zuwa k0n1. Masu tsaro suna rage yiwuwar kai hari da kashi 70%. Inshora tana mayar da kashi 80% na darajar kayan da suka ɓace.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

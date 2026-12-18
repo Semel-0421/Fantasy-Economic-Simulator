@@ -1,0 +1,206 @@
+Finished `test` profile [optimized] target(s) in 0.15s
+────────────
+ Nextest run ID 64fe2ebb-cd48-4289-b2a7-abbb987dad98 with nextest profile: long
+    Starting 5 tests across 1 binary (8 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>120.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>180.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>240.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>300.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>360.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>420.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>480.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>540.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>540.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>540.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>600.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>600.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>600.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>660.000s] (───) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+        SLOW [>660.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>660.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        FAIL [ 691.052s] (1/5) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+  stdout ───
+
+    running 1 test
+    test dropping_the_buyers_hold_is_noticed has been running for over 60 seconds
+    test dropping_the_buyers_hold_is_noticed ... FAILED
+
+    failures:
+
+    failures:
+        dropping_the_buyers_hold_is_noticed
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 691.02s
+
+  stderr ───
+
+    thread 'dropping_the_buyers_hold_is_noticed' (44680) panicked at fes-sim\tests\scenario_play\drivers.rs:76:9:
+    assertion `left == right` failed: command refused
+      left: Some("The buyer and the local noble cannot fund the guaranteed first resale.")
+     right: None
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        SLOW [>720.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>720.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>780.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>780.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>840.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>840.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        PASS [ 872.776s] (2/5) fes-sim::scenario_restore restored_scenario_plays_the_same_s1
+        SLOW [>900.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>960.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1020.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1080.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1140.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1200.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>540.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        PASS [1257.640s] (3/5) fes-sim::scenario_restore restored_scenario_plays_the_same_s3
+        SLOW [>600.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>660.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>720.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>540.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>780.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>600.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>840.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>660.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>900.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>720.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>960.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>780.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1020.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>840.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1080.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>900.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1140.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>960.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1200.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1020.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1260.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1080.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1320.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1140.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1380.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1200.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1440.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1260.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1500.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1320.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1560.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1380.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1620.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1440.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1680.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1500.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1740.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1560.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1800.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1620.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1860.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1680.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1920.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1740.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>1980.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1800.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2040.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1860.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2100.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1920.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2160.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>1980.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2220.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2040.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2280.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2100.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2340.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2160.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2400.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2220.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2460.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2280.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2520.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2340.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2580.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2400.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2640.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2460.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2700.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2520.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2760.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2580.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2820.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2640.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2880.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2700.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>2940.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2760.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3000.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2820.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3060.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2880.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3120.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>2940.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3180.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3000.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3240.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3060.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3300.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3120.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3360.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3180.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3420.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3240.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3480.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3300.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3540.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3360.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3600.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3420.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3660.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3480.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3720.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3540.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3780.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3600.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3840.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3660.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        PASS [3856.675s] (4/5) fes-sim::scenario_restore restored_world_matches_for_a_year_s1
+        SLOW [>3720.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        SLOW [>3780.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+        PASS [3795.106s] (5/5) fes-sim::scenario_restore restored_world_matches_for_a_year_s3
+────────────
+     Summary [4667.882s] 5 tests run: 4 passed (4 slow), 1 failed, 8 skipped
+        FAIL [ 691.052s] (1/5) fes-sim::scenario_restore dropping_the_buyers_hold_is_noticed
+error: test run failed

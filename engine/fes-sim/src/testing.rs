@@ -58,3 +58,101 @@ fn round_trip_one<C: Component>(mut component: C, version: i32, bytes: &[u8], wh
         out.len()
     );
 }
+
+mod components;
+mod services;
+
+use crate::{agents::BondOffers, scenario::ScenarioRules, Simulation};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    EveryTurn,
+    QuarterOpening,
+    QuarterClose,
+    YearOpening,
+    LastUse(Option<i32>),
+    DefensePurchase,
+    OnDemand,
+}
+
+impl Written {
+    pub fn since(self, cut: i32, now: i32, interval: i32) -> bool {
+        match self {
+            Self::EveryTurn => now > cut,
+            Self::QuarterOpening => (cut..now).any(|t| t % 13 == 0),
+            Self::QuarterClose => cut / 13 != now / 13,
+            Self::YearOpening => (cut..now).any(|t| t % 52 == 0),
+            Self::DefensePurchase => (cut..now).any(|t| t % interval == 0),
+            Self::LastUse(last) => last.is_some_and(|t| t >= cut && t < now),
+            Self::OnDemand => true,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LiveValue {
+    pub name: &'static str,
+    pub written: Written,
+    pub values: Vec<i64>,
+}
+impl LiveValue {
+    pub(crate) fn new(name: &'static str, written: Written, values: Vec<i64>) -> Self {
+        Self {
+            name,
+            written,
+            values,
+        }
+    }
+}
+
+pub fn live_values(sim: &Simulation) -> Vec<LiveValue> {
+    let mut values = services::values(sim);
+    values.extend(components::values(sim));
+    values.extend(sim.pipeline.live_values());
+    values.push(LiveValue::new(
+        "commands.applied",
+        Written::EveryTurn,
+        vec![sim.ctx.commands.applied_this_turn().len() as i64],
+    ));
+    let mut budget = Vec::new();
+    if let Some((turn, limits)) = &sim.world().exchange_budget {
+        budget.push(i64::from(*turn));
+        budget.extend(limits.live_limits());
+    }
+    values.push(LiveValue::new(
+        "exchange_budget",
+        Written::EveryTurn,
+        budget,
+    ));
+    values
+}
+
+/// Reading the next week's offers early must not change the uninterrupted run.
+pub fn refreshed_values(sim: &mut Simulation) -> Vec<LiveValue> {
+    let old = sim.ctx.services.get::<BondOffers>().clone();
+    services::refresh(sim);
+    let result = live_values(sim);
+    *sim.ctx.services.get_mut::<BondOffers>() = old;
+    result
+}
+
+pub fn cut_is_empty(sim: &Simulation) -> bool {
+    let ctx = sim.context();
+    sim.scenario.is_none()
+        && ctx.events.pending_len() == 0
+        && ctx.commands.is_empty()
+        && ctx.world.contract_cash.is_empty()
+        && ctx.world.journal.player_consignments.is_empty()
+        && components::empty(sim)
+        && services::empty(sim)
+}
+
+pub fn carry_difference(a: &Simulation, b: &Simulation) -> Option<&'static str> {
+    if a.world().opening_reserve != b.world().opening_reserve {
+        return Some("opening_reserve");
+    }
+    if a.ctx.services.try_get::<ScenarioRules>() != b.ctx.services.try_get::<ScenarioRules>() {
+        return Some("ScenarioRules");
+    }
+    None
+}

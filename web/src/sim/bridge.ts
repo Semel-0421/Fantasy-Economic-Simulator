@@ -2,7 +2,7 @@
 import { defaultDataUrl, loadGameFiles, type GameFiles } from '../data/files';
 import { loadScenarioText, scenarioDataUrl } from '../data/scenarios';
 import type { FullscaleBenchResult, Request, RequestBody, Response } from './protocol';
-import type { CommandResult, PlayerCommand, TurnReport, ViewName, Views } from './types';
+import type { CommandPreview, CommandResult, PlayerCommand, TurnReport, ViewName, Views } from './types';
 
 /** What a Worker and a MessagePort have in common. */
 export interface Port {
@@ -141,6 +141,10 @@ export class SimBridge {
 
   preview(command: PlayerCommand): Promise<CommandResult> {
     return this.call<CommandResult>({ op: 'preview', command });
+  }
+
+  previewOrder(command: PlayerCommand): Promise<CommandPreview> {
+    return this.call<CommandPreview>({ op: 'previewOrder', command });
   }
 
   view<K extends ViewName>(name: K, arg?: number): Promise<Views[K]> {

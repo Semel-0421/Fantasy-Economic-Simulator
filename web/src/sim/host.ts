@@ -48,6 +48,8 @@ export function createHost(Sim: typeof WasmSim): Host {
         const { error } = world().preview_queued(request.command) as { error: string | null };
         return error === null ? { result: 'Ok' } : { result: 'Error', message: error };
       }
+      case 'previewOrder':
+        return world().preview_queued(request.command);
       case 'view':
         return world().view(request.name, request.arg);
       case 'save':

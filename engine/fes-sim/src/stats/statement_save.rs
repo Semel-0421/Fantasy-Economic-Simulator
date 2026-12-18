@@ -31,7 +31,7 @@ pub(super) fn valid_basis(basis: &FacilityBasis, world: &WorldState) -> bool {
 }
 
 use crate::stats::disclosure::{Balance, CashFlow, RedFlags, Statement};
-use crate::stats::statement_history::{Filing, GroupHistory};
+use crate::stats::statement_history::{Filing, GroupHistory, GroupStatements};
 
 impl Wire for bool {
     const MIN_BYTES: usize = 1;
@@ -84,6 +84,65 @@ wire_struct!(Filing {
     public: bool
 });
 wire_struct!(GroupHistory {opening:Option<Statement>, opening_public:bool, default_pending:bool, last_default:Option<Statement>, quarters:Vec<Filing>, years:Vec<Filing>});
+use crate::stats::fraud::{FraudGroup, FraudState};
+wire_struct!(FraudGroup {
+    reserve_order: i64,
+    financing_order: i64,
+    reserve_gap: i64,
+    annual_financing: i64,
+    financing_exposure: i64,
+    year: i32
+});
+wire_struct!(FraudState { rows:BTreeMap<usize,FraudGroup> });
+
+pub(super) fn read_fraud(
+    r: &mut Reader,
+    version: i32,
+    world: &WorldState,
+    statements: &mut GroupStatements,
+) -> Result<FraudState, SimError> {
+    if version < 4 {
+        return Ok(FraudState::default());
+    }
+    let fraud = FraudState::read(r)?;
+    statements.reported = BTreeMap::read(r)?;
+    if !valid_fraud(&fraud, statements, world) {
+        return Err(invalid("invalid disclosure fraud state"));
+    }
+    Ok(fraud)
+}
+
+fn valid_fraud(fraud: &FraudState, filings: &GroupStatements, world: &WorldState) -> bool {
+    let Some(groups) = world.try_get::<GroupTable>() else {
+        return false;
+    };
+    fraud.rows.iter().all(|(&g, row)| {
+        groups.is_player.get(g).is_some_and(|&p| p != 0)
+            && row.reserve_order >= 0
+            && row.financing_order >= 0
+            && row.reserve_gap >= 0
+            && row.annual_financing >= 0
+            && row.financing_exposure >= row.annual_financing
+            && row.year >= 0
+    }) && filings
+        .reported
+        .iter()
+        .all(|(&(g, year, quarter), reported)| {
+            groups.is_player.get(g).is_some_and(|&p| p != 0)
+                && (reported.year, reported.quarter) == (year, quarter)
+                && filings.rows.get(g).is_some_and(|row| {
+                    let retained = if quarter == 0 {
+                        &row.years
+                    } else {
+                        &row.quarters
+                    };
+                    retained.iter().any(|f| {
+                        f.public && (f.statement.year, f.statement.quarter) == (year, quarter)
+                    })
+                })
+        })
+}
+
 #[cfg(test)]
 #[test]
 fn rejects_facility_vintages_that_could_not_have_occurred() {

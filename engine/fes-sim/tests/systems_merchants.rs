@@ -3,26 +3,32 @@
 //! Rust counterpart: the job runs as one plain loop.
 mod common;
 
-use common::{build, build_sample, data_dir, sample_config, sample_with_config};
+use common::{
+    build, build_sample, continent_count, continent_money, data_dir, sample_config,
+    sample_with_config,
+};
 use fes_core::det::det_hash;
 use fes_core::testing::fixtures_dir;
 use fes_core::{DetRandom, Fx, QualityGrade, SimDetail, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef, SimulationConfig};
-use fes_sim::agents::groups::KIND_GUILD;
-use fes_sim::agents::merchants::flow_job::FlowJob;
+use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
+use fes_sim::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
+use fes_sim::agents::merchants::flow_job::{FlowJob, OwnedFlow};
 use fes_sim::agents::merchants::traits::{
     trait_of, AGGRESSIVE, CAUTIOUS, EXPEDITION, LOCAL, PEDDLER,
 };
 use fes_sim::agents::merchants::MerchantBankrupt;
 use fes_sim::agents::merchants::{capital_start, TRAIT_NEUTRAL};
+use fes_sim::agents::requests::RequestBoard;
 use fes_sim::agents::travel::PlayerArrived;
 use fes_sim::agents::{
-    AgentTable, BankState, CargoTable, GroupTable, LodState, MerchantSystem, MerchantTraitTable,
-    MerchantTripStats, NodeMemory, PlayerState, PurseState,
+    AgentTable, CargoTable, ContractTable, GroupTable, LodState, MerchantSystem,
+    MerchantTraitTable, MerchantTripStats, NodeMemory, PlayerState,
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
+use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
 use fes_sim::{SimEventRecord, Simulation, SimulationBuilder, System};
 
@@ -84,9 +90,43 @@ fn step(sim: &mut Simulation) -> Vec<SimEventRecord> {
 fn load_of(sim: &Simulation, a: usize) -> Vec<(i32, i32)> {
     let cargo = sim.world().get::<CargoTable>();
     (0..cargo.count())
-        .filter(|&r| cargo.holder[r] == MERCHANT_HOLDER_BASE + a as i32)
-        .map(|r| (cargo.good[r], cargo.quantity[r]))
+        .filter(|&r| cargo.holders()[r] == MERCHANT_HOLDER_BASE + a as i32)
+        .map(|r| (cargo.goods()[r], cargo.quantities()[r]))
         .collect()
+}
+
+fn is_unbooked_ordinary_merchant(sim: &Simulation, a: usize) -> bool {
+    let t = agents(sim);
+    let row = a as i32;
+    let world = sim.world();
+    let contracts = world.get::<ContractTable>();
+    let group_kind = world.get::<GroupTable>().kind.get(t.group[a] as usize);
+    t.owner[a] == OWNER_NPC
+        && t.mode[a] == MODE_AUTOMATED
+        && !matches!(group_kind, Some(&KIND_CARRIER | &KIND_TRADING_COMPANY))
+        && !contracts.intermediation.employment.contains_key(&row)
+        && !contracts.detailed_carriage.values().any(|c| c.row == row)
+        && !contracts
+            .intermediation
+            .shipments
+            .values()
+            .any(|s| s.carrying_row == row)
+        && world.get::<RequestBoard>().lot_of(row).is_none()
+}
+
+fn own_trade_departures(sim: &Simulation, turn: i32) -> impl Iterator<Item = usize> + '_ {
+    let t = agents(sim);
+    (0..t.count()).filter(move |&a| {
+        t.destination[a] >= 0
+            && t.destination[a] != t.node[a]
+            && is_unbooked_ordinary_merchant(sim, a)
+            && sim.world().journal.goods().iter().any(|entry| {
+                entry.turn == turn
+                    && entry.buyer == Account::Merchant(a as i32)
+                    && entry.qty > 0
+                    && entry.value > 0
+            })
+    })
 }
 
 #[test]
@@ -119,17 +159,14 @@ fn detailed_merchant_buys_travels_and_sells() {
     step(&mut sim);
     let mut trader = None;
     for _ in 0..10 {
-        step(&mut sim);
-        trader = (0..agents(&sim).count()).find(|&a| {
-            detailed(&sim, agents(&sim).node[a])
-                && agents(&sim).destination[a] >= 0
-                && !load_of(&sim, a).is_empty()
-        });
+        let turn = sim.step().expect("step").turn;
+        trader = own_trade_departures(&sim, turn)
+            .find(|&a| detailed(&sim, agents(&sim).node[a]) && !load_of(&sim, a).is_empty());
         if trader.is_some() {
             break;
         }
     }
-    let a = trader.expect("no detailed merchant set off");
+    let a = trader.expect("no detailed merchant set off with an own-account purchase");
     assert_eq!(load_of(&sim, a).len(), 1);
     let (destination, arrival, cash) = {
         let t = agents(&sim);
@@ -190,7 +227,19 @@ fn merchant_below_zero_cash_is_replaced_at_home() {
     let a = (0..agents(&sim).count())
         .find(|&m| detailed(&sim, agents(&sim).node[m]) && agents(&sim).destination[m] < 0)
         .expect("an idle detailed group");
+    let group = agents(&sim).group[a];
+    let node = agents(&sim).node[a];
+    sim.context_mut()
+        .world
+        .get_mut::<CargoTable>()
+        .clear(MERCHANT_HOLDER_BASE + a as i32);
+    agents_mut(&mut sim).vehicle[a] = fes_sim::agents::merchant_vehicles::PACK;
     agents_mut(&mut sim).cash[a] = -1;
+    if group >= 0 {
+        sim.context_mut().world.get_mut::<GroupTable>().cash[group as usize] = 10_000_000;
+    }
+    let core = fes_sim::stats::Account::Households(node).node(sim.world()) as usize;
+    sim.context_mut().world.get_mut::<HouseholdCash>().cash[core] = 10_000_000;
     let weeks = sim
         .context()
         .services
@@ -241,8 +290,13 @@ fn personality_limits_what_a_group_risks() {
 
 #[test]
 fn unsold_cargo_is_sold_once_the_traders_can_pay() {
-    let mut sim = build_sample(&["merchants.must_act,0"]);
+    let mut sim = build_sample(&[
+        "merchants.must_act,0",
+        "merchants.weigh_sales,0",
+        "markets.trader_spread_permille,200",
+    ]);
     step(&mut sim);
+    sim.context_mut().schedule = fes_sim::TierSchedule::every_turn();
     let db = std::sync::Arc::clone(&sim.context().services.database);
     let grain = db
         .try_get_good("grain", QualityGrade::Mid)
@@ -253,22 +307,40 @@ fn unsold_cargo_is_sold_once_the_traders_can_pay() {
             let n = agents(&sim).node[i];
             detailed(&sim, n)
                 && agents(&sim).destination[i] < 0
+                && is_unbooked_ordinary_merchant(&sim, i)
                 && sim.world().get::<MarketStore>().carries(n as usize, grain)
         })
-        .expect("a group at a grain market");
+        .expect("an unbooked ordinary merchant at a detailed grain market");
     let holder = MERCHANT_HOLDER_BASE + a as i32;
     let node = agents(&sim).node[a] as usize;
     let w = &mut sim.context_mut().world;
     w.get_mut::<CargoTable>().clear(holder);
     w.get_mut::<CargoTable>().change(holder, grain, 10);
-    // Plenty in the float: the load goes in the group's next idle week, without a trip.
-    let purse = w.get::<PurseState>().node_float[node] as usize;
-    w.get_mut::<PurseState>().float[purse] += 1_000_000;
-    w.get_mut::<HouseholdCash>().cash[node] -= 1_000_000;
-    let cash = agents(&sim).cash[a];
-    step(&mut sim);
-    let upkeep = db.config.merchant_upkeep[usize::from(agents(&sim).scale[a])];
-    assert!(agents(&sim).cash[a] > cash - upkeep);
+    let groups = w.get_mut::<GroupTable>();
+    let dealer = (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == fes_sim::agents::groups::KIND_WHOLESALER
+                && groups.node[g] == node as i32
+        })
+        .unwrap_or_else(|| groups.add_wholesaler(node as i32) as usize);
+    groups.cash[dealer] = 1_000_000;
+    let cell = w.get::<MarketStore>().try_find_cell(node, grain).unwrap();
+    let payer = Account::Households(node as i32).node(w) as usize;
+    w.get_mut::<HouseholdCash>().pending_units[cell] = 10_000;
+    w.get_mut::<HouseholdCash>().cash[payer] = 1_000_000;
+    let markets = w.get_mut::<MarketStore>();
+    markets.price[cell] = 100;
+    markets.weekly_demand[cell] = 10_000;
+    w.get_mut::<AgentTable>().mode.fill(MODE_AUTOMATED + 1);
+    w.get_mut::<AgentTable>().mode[a] = MODE_AUTOMATED;
+    w.journal.clear();
+    MerchantSystem::default().run_detailed(sim.context_mut());
+    assert!(sim.world().journal.goods().iter().any(|entry| entry.seller
+        == Account::Merchant(a as i32)
+        && entry.buyer == Account::Group(dealer as i32)
+        && entry.good == grain
+        && entry.qty == 10
+        && entry.value == 990));
 }
 
 #[test]
@@ -278,11 +350,11 @@ fn cautious_groups_stay_in_their_home_region() {
     agents_mut(&mut sim).trait_id.fill(cautious);
     let mut trips = 0;
     for _ in 0..30 {
-        step(&mut sim);
+        let turn = sim.step().expect("step").turn;
         let nodes = sim.context().services.get::<NodeTable>();
         let t = agents(&sim);
-        for a in 0..t.count() {
-            if t.trait_id[a] != cautious || t.destination[a] < 0 {
+        for a in own_trade_departures(&sim, turn) {
+            if t.trait_id[a] != cautious {
                 continue; // a failed group's successor has its own
             }
             let (home, to) = (t.home[a], t.destination[a]);
@@ -298,7 +370,7 @@ fn cautious_groups_stay_in_their_home_region() {
             );
         }
     }
-    assert!(trips > 0);
+    assert!(trips > 0, "no cautious merchant made an own-account trip");
 }
 
 #[test]
@@ -336,35 +408,16 @@ fn node_memory_keeps_the_last_four_nodes() {
     assert!(memory.knows(3));
 }
 
-/// Coins the merchant step moves between: groups, households, floats, banks, interest groups.
-fn money(sim: &Simulation) -> i64 {
-    let w = sim.world();
-    let bank = w.get::<BankState>();
-    agents(sim).cash.iter().sum::<i64>()
-        + w.get::<HouseholdCash>().cash.iter().sum::<i64>()
-        + w.get::<PurseState>().float.iter().sum::<i64>()
-        + bank.reserve.iter().sum::<i64>()
-        + bank.international_reserve.iter().sum::<i64>()
-        + w.get::<GroupTable>().cash.iter().sum::<i64>()
-        + w.get::<fes_sim::agents::FacilityTable>()
-            .cash
-            .iter()
-            .sum::<i64>()
-        + w.get::<fes_sim::agents::nobles::NobleState>()
-            .cash
-            .iter()
-            .sum::<i64>()
-        + w.get::<fes_sim::agents::requests::RequestBoard>()
-            .escrow_by_node()
-            .map(|(_, coins)| coins)
-            .sum::<i64>()
-}
-
 /// C# `Rumors_ConserveMoney_AndTeachGroupsNodes`, with the money of the merchant step alone.
 #[test]
 fn rumors_conserve_money_and_teach_groups_nodes() {
     let mut sim = build(&sample_with_config("key,value\nmerchants.rumors,1\n"), 42);
     let mut merchants = MerchantSystem::default();
+    let money = |sim: &Simulation| -> Vec<_> {
+        (0..continent_count(sim))
+            .map(|currency| continent_money(sim, currency))
+            .collect()
+    };
     for _ in 0..30 {
         step(&mut sim);
         let before = money(&sim);
@@ -411,33 +464,49 @@ fn premiums_reach_the_guilds() {
     assert_ne!(gained, 0, "premiums less refunds moved through the guilds");
 }
 
-#[test]
-fn aggregate_flow_moves_stock_toward_the_higher_price() {
+#[derive(Default)]
+struct FlowResult {
+    lots: fes_sim::economy::markets::LotBook,
+    cash: [i64; 2],
+    national: [i64; 2],
+    international: [i64; 2],
+    household_cash: [i64; 2],
+    journal: fes_sim::stats::Journal,
+    sold: [i32; 2],
+    deposited: [i32; 2],
+}
+
+fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> FlowResult {
     let one = Fx::ONE_RAW;
-    let (mut international, mut household_cash) = (vec![], vec![0i64; 2]);
-    let (mut budget, mut float, mut imports) = (vec![0i64], vec![0i64], vec![0i64]);
-    let (mut stock, mut supply, mut demand) = (vec![100, 0], vec![0, 0], vec![0, 0]);
+    let mut result = FlowResult {
+        international: [reserve, 0],
+        cash: [1000, 1000],
+        ..FlowResult::default()
+    };
+    let seller = fes_sim::stats::Account::Households(0);
+    assert!(result.lots.consign_at(0, seller, 100, 10));
     FlowJob {
         category_count: 1,
         flow_share_raw: Fx::from_permille(500).raw(),
         licensed_share_raw: Fx::from_permille(200).raw(),
         base_good_count: 1,
-        cross_flow_raw: 0,
-        continent_count: 1,
-        coin_rate: &[one],
-        exchange_fee_raw: 0,
-        international: &mut international,
+        cross_flow_raw: one,
+        continent_count: 2,
+        coin_rate: &[one; 4],
+        exchange_fee_raw,
+        international: &mut result.international,
+        national: &mut result.national,
         wage_raw: 0,
-        household_cash: &mut household_cash,
+        household_cash: &mut result.household_cash,
         detail: &[0, 0],
-        continent: &[0, 0],
+        continent: &[0, i32::from(foreign)],
         capacity: &[1000, 0],
         spend_raw: &[one, one],
         min_margin_raw: &[0, 0],
         vehicle_unit_raw: &[one, one],
         vehicle_danger_raw: &[one, one],
         category_specialty: &[0, 0],
-        tariff: &[0, 0],
+        tariff: &[0, Fx::from_permille(if foreign { 100 } else { 0 }).raw()],
         surcharge: &[0, 0],
         out_start: &[0, 1],
         out_count: &[1, 0],
@@ -445,7 +514,7 @@ fn aggregate_flow_moves_stock_toward_the_higher_price() {
         route_to: &[1],
         route_turns: &[1],
         route_cost_raw: &[one],
-        route_budget: &mut budget,
+        route_budget: &mut [0],
         route_expected_loss: &[Fx::from_permille(100).raw()],
         cell_start: &[0, 1],
         cell_count: &[1, 1],
@@ -455,19 +524,99 @@ fn aggregate_flow_moves_stock_toward_the_higher_price() {
         license_row: &[0, 0],
         licensed: &[0],
         price: &[10, 30],
-        node_float: &[0, 0],
-        float: &mut float,
-        imports: &mut imports,
-        stock: &mut stock,
-        supply: &mut supply,
-        demand: &mut demand,
+        node_float: &[0, 1],
+        imports: &mut [0; 2],
     }
-    .execute();
-    // margin 30 - 10 - 1 = 19; half the stock times 19/30 = 31 units, 10% (3) lost on the way.
-    assert_eq!(stock[0], 69);
-    assert_eq!(supply[0], 31);
-    assert_eq!(demand[0], 31);
-    assert_eq!(supply[1], 28);
+    .execute_recording(
+        &mut result.journal,
+        1,
+        None,
+        OwnedFlow {
+            cutoff: u64::MAX,
+            lots: &mut result.lots,
+            sold: &mut result.sold,
+            deposited: &mut result.deposited,
+            carriers: &mut [vec![(0, 1000)], vec![(1, 1000)]],
+            merchant_cash: &mut result.cash,
+            merchant_home: &[0, 1],
+            facility_cash: &mut [],
+            group_cash: &mut [],
+            player_cash: &mut [],
+            merchant_group: &[],
+            facility_group: &[],
+        },
+    );
+    result
+}
+
+#[test]
+fn aggregate_flow_moves_stock_toward_the_higher_price() {
+    let result = run_aggregate_flow(false, 0, 0);
+    let seller = fes_sim::stats::Account::Households(0);
+    let buyer = fes_sim::stats::Account::Merchant(0);
+    // Half the stock times the margin gives 31 units, of which 3 are lost in transit.
+    assert_eq!(result.lots.owned_by(0, seller), 69);
+    assert_eq!(result.lots.owned_by(1, buyer), 28);
+    assert_eq!((result.sold[0], result.deposited[1]), (31, 28));
+    assert_eq!((result.cash[0], result.household_cash[0]), (690, 310));
+}
+
+#[test]
+fn aggregate_foreign_flow_settles_within_available_reserves() {
+    let seller = fes_sim::stats::Account::Households(0);
+    let buyer = fes_sim::stats::Account::Merchant(1);
+    for reserve in [0, 66] {
+        let result = run_aggregate_flow(true, reserve, 0);
+        let shipped = (reserve / 11) as i32;
+        let arrived = shipped - i32::from(shipped > 0);
+        assert_eq!(result.lots.owned_by(0, seller), 100 - shipped);
+        assert_eq!(result.lots.owned_by(1, buyer), arrived);
+        assert_eq!(
+            result.cash,
+            [
+                1000 + i64::from(shipped),
+                1000 - reserve - i64::from(shipped) * 3
+            ]
+        );
+        assert_eq!(result.international, [0, reserve]);
+        assert_eq!(result.national, [0, i64::from(shipped) * 3]);
+        assert_eq!(result.household_cash[0], i64::from(shipped) * 10);
+        assert_eq!(
+            result.journal.foreign_flows().len(),
+            usize::from(shipped > 0)
+        );
+        if shipped > 0 {
+            let goods = &result.journal.goods()[0];
+            assert_eq!(
+                (goods.seller, goods.buyer, goods.qty),
+                (seller, buyer, i64::from(shipped))
+            );
+        }
+    }
+}
+
+#[test]
+fn aggregate_foreign_flow_records_freight_exchange_and_landed_cost() {
+    use fes_sim::stats::{Account, TransferKind};
+
+    let result = run_aggregate_flow(true, 66, Fx::from_permille(100).raw());
+    let buyer = Account::Merchant(1);
+    assert_eq!(result.cash, [1006, 909]);
+    assert_eq!(result.international, [0, 73]);
+    assert_eq!(result.national, [0, 18]);
+    let payment =
+        |kind| {
+            result.journal.records().iter().find_map(|entry| {
+                (entry.payer == buyer && entry.kind == kind).then_some(entry.amount)
+            })
+        };
+    assert_eq!(payment(TransferKind::Purchase), Some(60));
+    assert_eq!(payment(TransferKind::Fee), Some(6));
+    assert_eq!(payment(TransferKind::FxFee), Some(7));
+    assert_eq!(result.journal.foreign_flows()[0].paid.len(), 2);
+    let lot = result.lots.quote(1, Account::Player(0), 5)[0];
+    assert_eq!(lot.units, 5);
+    assert_eq!(lot.basis.unwrap().book, 75);
 }
 
 /// C# `IdleMerchantBehavior`: merchant groups exist but never trade or travel.
@@ -475,6 +624,7 @@ fn aggregate_flow_moves_stock_toward_the_higher_price() {
 fn idle_merchants_keep_their_cash_and_place() {
     let mut sim = SimulationBuilder::from_data(&sample_config(&[]), 42)
         .expect("builder")
+        .remove_system("agents.contracts")
         .replace_system(Box::new(MerchantSystem::idle()))
         .build()
         .expect("build");

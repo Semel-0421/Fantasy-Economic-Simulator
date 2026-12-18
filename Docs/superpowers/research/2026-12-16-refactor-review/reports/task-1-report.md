@@ -1,0 +1,6 @@
+# Task 1 · 409841e above ed3ed60
+
+Codex, engine/, D:/FES-target/test-restructure/t1. Test profile opt 2 debug 0. Cargo nextest run --all-features -p fes-sim with test(quotes::tests::) first failed E0425 as expected. Selection 2/2. Rotation alone 386.75 s. Final --lib selection and rotation 3/3 in 382.524 s. Long --run-ignored only with every_facility_quote_matches at -j 6 passed 13/13 in 966.609 s, then rotation_catches_the_faults 1/1 in 804.974 s. See final.txt, groups-final.txt and fault-final.txt.
+Mode 1 compared 15543/107496 lot-weeks, missed 1554/10411 distinct lots and 6 pairs. Mode 2 compared 10769/134155, missed 3130/13498 lots and 12 pairs. All persistent lots rotated. A single ordinary lot-week has 1/13 coverage under uniform placement. No claim of changed equal-gain winners.
+R-87 in plan3-impl review.md. No changed rate within 39–51, so the initial observation is 38. Group 102 stale 15/143 affected 5859, selected 528. Active 11784/1009, agencies 41303/3450, automated 56/14, reserved 11845/993. Pending and service zero. Both structural faults detected at 39.
+cargo fmt --check pass. Clippy -D warnings exit 101, same 70 as 14c, capped test Clippy no changed warnings after splitting helpers. typos only existing lod. Copilot PASS after supplying range sizes. Only MEMORY.md untracked. No push.

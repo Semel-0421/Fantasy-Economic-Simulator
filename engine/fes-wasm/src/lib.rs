@@ -174,7 +174,7 @@ impl WasmSim {
     }
 
     /// The player's position once the commands queued this week and then `cmd` apply, without
-    /// changing anything: `{error, purse, cargo, stock}` (spec 5.2a: preview equals applied).
+    /// changing anything, including the quoted trades and the resulting position.
     pub fn preview_queued(&mut self, cmd: JsValue) -> Result<JsValue, JsError> {
         let boxed = command(cmd)?.into_command();
         to_js(&self.sim.preview_queued(boxed.as_ref()))
@@ -191,11 +191,15 @@ impl WasmSim {
         match name {
             "purse" => to_js(&views::purse(ctx)),
             "cargo" => to_js(&views::cargo(ctx)),
+            "consignments" => to_js(&views::consignments(ctx)),
+            "playerBills" => to_js(&views::player_bills(ctx)),
             "contracts" => to_js(&views::contracts(ctx)),
             "shares" => to_js(&views::shares(ctx)),
             "licences" => to_js(&views::licences(ctx)),
             "exchange" => to_js(&views::exchange(ctx)),
             "caravans" => to_js(&views::caravans(ctx)),
+            "companyFilings" => to_js(&views::company_filings(ctx)),
+            "newspapers" => to_js(&views::newspapers(ctx)),
             "statement" => to_js(&views::statement(ctx)),
             "market" => self.market(arg),
             "map" => to_js(&views::map(ctx)),

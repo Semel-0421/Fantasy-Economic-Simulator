@@ -2,7 +2,7 @@ use crate::agents::money_ledger::{group_payment_capacity, pay_from_group};
 use crate::agents::{GroupTable, PlayerShip, PlayerState, PurseState};
 use crate::commands::{licenses::SellShip, Command, CommandResult};
 use crate::economy::HouseholdCash;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{Account, Record, TransferKind};
 use crate::world::{NodePorts, NodeTable};
 use crate::{Simulation, SimulationBuilder, WorldState};
 use fes_core::testing::free_data_dir;
@@ -40,7 +40,8 @@ fn seeded_opening_balances_reconcile_from_zero() {
             .build()
             .unwrap();
         let mut opening = BTreeMap::new();
-        reconcile(&mut opening, sim.world(), 0);
+        let world = sim.world();
+        reconcile(&mut opening, world, world.journal.records(), 0);
         assert!(opening.values().any(|&amount| amount > 0));
     }
 }
@@ -51,29 +52,28 @@ fn balances_match_journal_every_turn() {
     let mut opening = balances(sim.world());
     for _ in 0..104 {
         sim.context_mut().world.journal.clear();
+        let turn = sim.turn();
         let closing_week = sim.ctx.clock().is_quarter_end();
-        let mut reconciled = false;
-        sim.pipeline
-            .advance_observed(&mut sim.ctx, &mut |label, ctx| {
-                // Cleanup is the default pipeline's final phase. The journal still contains
-                // the week's transfers when its events have been dispatched.
-                if label == "dispatch:Cleanup" {
-                    reconcile(&mut opening, &ctx.world, ctx.turn());
-                    reconciled = true;
-                }
-                Ok(())
-            })
-            .unwrap();
-        assert!(reconciled, "week {} was not reconciled", sim.turn() - 1);
+        sim.pipeline.advance(&mut sim.ctx).unwrap();
+        let world = sim.world();
         if closing_week {
-            assert!(sim.world().journal.records().is_empty());
+            assert!(world.journal.records().is_empty());
+            let period = world.journal_archive.read_period(turn).unwrap().unwrap();
+            reconcile(&mut opening, world, period.journal.records(), turn);
+        } else {
+            reconcile(&mut opening, world, world.journal.records(), turn);
         }
     }
 }
 
-fn reconcile(opening: &mut BTreeMap<Account, i128>, world: &WorldState, turn: i32) {
+fn reconcile(
+    opening: &mut BTreeMap<Account, i128>,
+    world: &WorldState,
+    records: &[Record],
+    turn: i32,
+) {
     let closing = balances(world);
-    for record in world.journal.records() {
+    for record in records {
         assert!(record.amount > 0);
         if record.payer == Account::Genesis {
             assert!(matches!(

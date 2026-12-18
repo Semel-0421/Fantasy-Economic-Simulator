@@ -1,0 +1,66 @@
+From 0c7b18d30068fd474e1020ac4685c38a75b7bd5b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 08:57:53 +0000
+Subject: [PATCH] Data: refuse any lod.mode other than 1 at config load
+
+Only mode 1 (every node detailed) is supported; the shipped data already
+uses it.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../src/config/cores_hedges_and_forecast.rs   |  6 +++++
+ engine/fes-data/tests/config.rs               | 24 +++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/engine/fes-data/src/config/cores_hedges_and_forecast.rs b/engine/fes-data/src/config/cores_hedges_and_forecast.rs
+index 69c7854..a136ee7 100644
+--- a/engine/fes-data/src/config/cores_hedges_and_forecast.rs
++++ b/engine/fes-data/src/config/cores_hedges_and_forecast.rs
+@@ -6,6 +6,12 @@ use crate::DataError;
+ 
+ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+     c.lod_mode = r.int("lod.mode", c.lod_mode)?;
++    if c.lod_mode != 1 {
++        return Err(bad(&format!(
++            "config.csv: lod.mode must be 1 (every node detailed), got {}; only 1 is supported.",
++            c.lod_mode
++        )));
++    }
+     c.core_absorb = r.flag("core.absorb", c.core_absorb)?;
+     for k in 0..c.merchant_class_cash.len() {
+         c.merchant_class_cash[k] = r.long(
+diff --git a/engine/fes-data/tests/config.rs b/engine/fes-data/tests/config.rs
+index 46c2afa..08f7e07 100644
+--- a/engine/fes-data/tests/config.rs
++++ b/engine/fes-data/tests/config.rs
+@@ -382,3 +382,27 @@ fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
+     assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
+     assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
+ }
++
++#[test]
++fn only_lod_mode_one_loads() {
++    assert_eq!(1, load_rows("").unwrap().lod_mode);
++    assert_eq!(1, load_rows("lod.mode,1\n").unwrap().lod_mode);
++    for mode in ["0", "2", "3", "-1"] {
++        let err = load_rows(&format!("lod.mode,{mode}\n")).unwrap_err();
++        let text = err.to_string();
++        assert!(
++            text.contains("lod.mode") && text.contains("only 1"),
++            "mode {mode}: {text}"
++        );
++    }
++}
++
++#[test]
++fn shipped_and_fixture_configs_use_lod_mode_one() {
++    for dir in [free_data_dir(), fullscale_data_dir()] {
++        let text = std::fs::read_to_string(dir.join("config.csv")).unwrap();
++        let table = CsvTable::parse("config.csv", &text).unwrap();
++        assert_eq!(1, SimulationConfig::load(Some(&table)).unwrap().lod_mode);
++    }
++    assert_eq!(1, shipped_config().lod_mode);
++}
+-- 
+2.43.0
+

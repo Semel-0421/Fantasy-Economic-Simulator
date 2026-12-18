@@ -1,13 +1,21 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
+mod edit_log;
 pub mod extras;
 pub mod nodes;
 pub mod road_distance;
 pub mod roads;
+mod rollback;
 pub mod routes;
 pub mod start_mark;
+mod undo_list;
 
+use crate::agents::{
+    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
+};
+use crate::economy::{CurrencyState, HouseholdCash};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::stats::Account;
 use crate::stats::Journal;
 use crate::type_map::TypeMap;
 use fes_core::io::{DotNetReader, DotNetWriter, FnvSink, IoError};
@@ -17,21 +25,33 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub(crate) use edit_log::{EditLog, EditUndo, SettlementEdits};
 pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
+pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{build_routes, RouteTable};
 pub use start_mark::StartMark;
+pub(crate) use undo_list::UndoList;
+
+/// The coin denomination for a location, including higher-level nodes.
+pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
+    nodes.continent[node as usize]
+}
 
 /// State that is saved, loaded and included in the determinism hash.
-pub trait Component: Any + Send {
+pub trait Component: Any + Send + Sync {
     /// Stable save-section key, e.g. `"economy.markets"`. Never rename once shipped.
     fn key(&self) -> &'static str;
     /// Schema version of the section.
     fn version(&self) -> i32;
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>);
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError>;
+    /// Starts a typed undo of what `region` writes here. `None` has the section copied whole.
+    fn begin_undo(&mut self, _region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
+        None
+    }
 }
 
 /// Every piece of simulation state, registered once by its module.
@@ -40,12 +60,25 @@ pub struct WorldState {
     components: Vec<Box<dyn Component>>,
     by_type: TypeMap<usize>,
     by_key: HashMap<&'static str, usize>,
+    rollback: rollback::RollbackPoints,
     /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
+    pub journal_archive: crate::stats::JournalArchive,
+    pub(crate) exchange_budget: Option<(i32, crate::economy::settlement::exchange::ExchangeBudget)>,
+    pub(crate) inventory_notes: crate::stats::inventory::InventoryNotes,
+    /// Existing cash set aside by households for accepted scenario deliveries.
+    pub(crate) contract_cash: std::collections::BTreeMap<i32, i64>,
+    /// Scenario-only cash held against the player's protected opening.
+    pub(crate) opening_reserve: Option<crate::scenario::rules::OpeningReserve>,
     pub(crate) bond_evidence: crate::stats::bond_evidence::BondEvidence,
     pub(crate) facility_basis: crate::stats::facility_basis::FacilityBasis,
+    pub(crate) fraud: crate::stats::fraud::FraudState,
+    pub newspapers: crate::stats::news::Newspapers,
     pub group_statements: crate::stats::statement_history::GroupStatements,
     pub stats_history: crate::stats::aggregate::StatsHistory,
+    pub freight_evidence: crate::stats::freight::FreightEvidence,
+    pub merchant_freight: crate::stats::freight::FreightEvidence,
+    pub venture_freight: crate::stats::freight::FreightEvidence,
     pub(crate) price_evidence: crate::stats::prices::PriceEvidence,
     pub(crate) loss_evidence: crate::stats::losses::LossEvidence,
     pub(crate) regional_evidence: crate::stats::regional::RegionalEvidence,
@@ -54,11 +87,280 @@ pub struct WorldState {
     nation_start: i32,
     continent_start: i32,
     international_bank: Vec<i32>,
+    /// Feature `probe`: unsaved turn timers and counters (`crate::probe`).
+    #[cfg(feature = "probe")]
+    pub(crate) probe: crate::probe::Probe,
 }
 
 impl WorldState {
+    fn write_component(&self, component: &dyn Component, writer: &mut DotNetWriter<Vec<u8>>) {
+        let any: &dyn Any = component;
+        match (
+            any.downcast_ref::<ContractTable>(),
+            self.try_get::<CargoTable>(),
+        ) {
+            (Some(contracts), Some(cargo)) => contracts.write_with_titles(writer, &cargo.titles()),
+            _ => component.write(writer),
+        }
+    }
+
+    fn restore_cargo_titles(&mut self) -> Result<(), SimError> {
+        let Some(contracts) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        if self.try_get::<CargoTable>().is_none() {
+            if contracts.loaded_titles.is_empty() {
+                return Ok(());
+            }
+            return Err(SimError::MissingSection("agents.cargo".into()));
+        }
+        if contracts
+            .loaded_titles
+            .iter()
+            .any(|title| !self.is_title_owner(title.owner))
+        {
+            return Err(SimError::Invalid("invalid titled cargo owner".into()));
+        }
+        let (cargo, contracts) = self.get2_mut::<CargoTable, ContractTable>();
+        cargo.restore_titles(&contracts.loaded_titles)?;
+        contracts.loaded_titles.clear();
+        Ok(())
+    }
+
+    fn is_title_owner(&self, account: Account) -> bool {
+        let valid = |id: i32, count: usize| (id as usize) < count;
+        match account {
+            Account::Merchant(id) => self
+                .try_get::<AgentTable>()
+                .is_some_and(|a| valid(id, a.count())),
+            Account::Facility(id) => self
+                .try_get::<FacilityTable>()
+                .is_some_and(|f| valid(id, f.count())),
+            Account::Group(id) => self
+                .try_get::<GroupTable>()
+                .is_some_and(|g| valid(id, g.count())),
+            Account::Households(id) => self
+                .try_get::<HouseholdCash>()
+                .is_some_and(|h| valid(id, h.cash.len())),
+            Account::Player(id) => self
+                .try_get::<PlayerState>()
+                .is_some_and(|p| valid(id, p.coins.len())),
+            _ => false,
+        }
+    }
+
+    fn is_contract_debt_account(&self, account: Account, currencies: usize) -> bool {
+        self.is_title_owner(account)
+            || match account {
+                Account::BankReserve(id) => self
+                    .try_get::<crate::agents::BankState>()
+                    .is_some_and(|bank| (id as usize) < bank.reserve.len()),
+                Account::InternationalReserve(id) => (id as usize) < currencies,
+                _ => false,
+            }
+    }
+
+    fn validate_contract_accounts(&self) -> Result<(), SimError> {
+        let Some(table) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        let state = &table.intermediation;
+        let currencies = self
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        self.validate_succession_accounts(table, currencies)?;
+        if !table
+            .company_tax
+            .deferred_rates_match_currencies(currencies)
+        {
+            return Err(SimError::Invalid(
+                "invalid saved company-tax FX rates".into(),
+            ));
+        }
+        if !table
+            .company_tax
+            .valid_allotment_accounts(self, &state.debts)
+        {
+            return Err(SimError::Invalid(
+                "invalid saved company tax allotment".into(),
+            ));
+        }
+        let nodes = self
+            .try_get::<HouseholdCash>()
+            .map_or(0, |cash| cash.cash.len());
+        self.validate_liquidation_accounts(table, currencies)?;
+        let goods = self
+            .try_get::<crate::economy::MarketStore>()
+            .map_or(0, |market| market.good_weight.len());
+        if table.detailed_carriage.values().any(|assignment| {
+            !self.is_title_owner(Account::Merchant(assignment.row))
+                || assignment.destination as usize >= nodes
+                || assignment.good as usize >= goods
+                || assignment
+                    .deadline_value
+                    .as_ref()
+                    .is_some_and(|value| value.currency as usize >= currencies)
+        }) || table
+            .aggregate_carriage
+            .values()
+            .any(|load| load.origin as usize >= nodes)
+        {
+            return Err(SimError::Invalid(
+                "invalid detailed carriage assignment".into(),
+            ));
+        }
+        self.validate_carriage_intakes(table)?;
+        if state.escrows.values().any(|escrow| {
+            !self.is_title_owner(escrow.principal)
+                || escrow.node as usize >= nodes
+                || escrow.currency as usize >= currencies
+        }) || Self::contract_debts(table).any(|debt| {
+            !self.is_contract_debt_account(debt.debtor, currencies)
+                || !self.is_contract_debt_account(debt.creditor, currencies)
+                || debt.currency as usize >= currencies
+                || debt
+                    .row
+                    .is_some_and(|row| !self.is_title_owner(Account::Merchant(row)))
+        }) || state.employment.iter().any(|(&row, employment)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || !self.is_title_owner(Account::Group(employment.employer))
+        }) || table.dismissals.iter().any(|(&row, obligation)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || !self.is_title_owner(Account::Group(obligation.employer))
+                || (obligation.pending && !table.custody.pending_rows.contains_key(&row))
+        }) || table
+            .custody
+            .pending_rows
+            .iter()
+            .any(|(&row, &turn)| turn < 0 || !self.is_title_owner(Account::Merchant(row)))
+        {
+            return Err(SimError::Invalid("invalid saved contract account".into()));
+        }
+        Ok(())
+    }
+
+    fn validate_succession_accounts(
+        &self,
+        table: &ContractTable,
+        currencies: usize,
+    ) -> Result<(), SimError> {
+        let state = &table.intermediation;
+        if state.spin_off_claims.values().any(|claim| {
+            !self.is_title_owner(Account::Group(claim.creditor))
+                || !self.is_title_owner(Account::Group(claim.debtor))
+                || claim.currency as usize >= currencies
+        }) || state
+            .regime_boundaries
+            .keys()
+            .any(|&(group, _)| !self.is_title_owner(Account::Group(group)))
+        {
+            return Err(SimError::Invalid("invalid saved succession account".into()));
+        }
+        if state.pending_company_exits.is_empty() && state.company_estates.is_empty() {
+            return Ok(());
+        }
+        let invalid = || SimError::Invalid("invalid saved company departure".into());
+        let agents = self.try_get::<AgentTable>().ok_or_else(invalid)?;
+        let groups = self.try_get::<GroupTable>().ok_or_else(invalid)?;
+        let group_exists = |id: i32| (id as usize) < groups.count();
+        let active_company = |id: i32| {
+            group_exists(id)
+                && groups.is_player[id as usize] == 0
+                && groups.kind[id as usize] != crate::agents::groups::KIND_CLOSED_COMPANY
+        };
+        if state.pending_company_exits.iter().any(|(&row, exit)| {
+            agents.group.get(row as usize) != Some(&exit.company)
+                || !active_company(exit.company)
+                || exit.receiver.is_some_and(|group| !group_exists(group))
+        }) || state.company_estates.iter().any(|(&company, estate)| {
+            !active_company(company)
+                || (estate.row as usize) >= agents.count()
+                || !group_exists(estate.receiver)
+        }) || (!state.company_estates.is_empty()
+            && agents
+                .group
+                .iter()
+                .any(|group| state.company_estates.contains_key(group)))
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn validate_liquidation_accounts(
+        &self,
+        table: &ContractTable,
+        currencies: usize,
+    ) -> Result<(), SimError> {
+        let state = &table.intermediation;
+        if state.liquidation_write_offs.iter().any(|debt| {
+            !self.is_title_owner(debt.debtor)
+                || !self.is_contract_debt_account(debt.creditor, currencies)
+                || debt.currency as usize >= currencies
+        }) || state.annual_merchant_openings.iter().any(|(&row, &turn)| {
+            !self.is_title_owner(Account::Merchant(row))
+                || turn < 0
+                || turn % crate::clock::WEEKS_PER_QUARTER != 0
+        }) {
+            return Err(SimError::Invalid(
+                "invalid saved liquidation account or annual opening".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn contract_debts(
+        table: &ContractTable,
+    ) -> impl Iterator<Item = &crate::agents::intermediation::Debt> {
+        table
+            .intermediation
+            .debts
+            .iter()
+            .chain(
+                table
+                    .carriage_progress
+                    .values()
+                    .flat_map(|progress| progress.toll_arrears.iter().map(|arrear| &arrear.debt)),
+            )
+            .chain(table.custody.claims.iter().map(|claim| &claim.debt))
+    }
+
+    fn validate_carriage_intakes(&self, table: &ContractTable) -> Result<(), SimError> {
+        use crate::agents::intermediation::CarriageIntake;
+        let valid = table
+            .carriage_progress
+            .values()
+            .all(|progress| match progress.intake {
+                CarriageIntake::FacilityInput(facility)
+                | CarriageIntake::FacilityWarehouse(facility) => {
+                    self.is_title_owner(Account::Facility(facility))
+                }
+                CarriageIntake::MarketShelf => true,
+            });
+        if valid {
+            Ok(())
+        } else {
+            Err(SimError::Invalid("invalid saved carriage intake".into()))
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn inventory_write_offs(&self) -> &crate::stats::losses::CarryingLossEvidence {
+        &self.loss_evidence.carrying
+    }
+
+    /// The state enterprise still owns its share of the opening guarantee while it is reserved.
+    pub(crate) fn reserved_group_cash(&self, group: usize) -> i64 {
+        self.opening_reserve
+            .into_iter()
+            .flat_map(|reserve| reserve.balances())
+            .find_map(|(account, coins)| {
+                (account == crate::stats::Account::Group(group as i32)).then_some(coins)
+            })
+            .unwrap_or(0)
     }
 
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {
@@ -104,6 +406,7 @@ impl WorldState {
 
     pub fn get_mut<C: Component>(&mut self) -> &mut C {
         let index = self.index_of::<C>();
+        self.before_write(index);
         let any: &mut dyn Any = self.components[index].as_mut();
         any.downcast_mut::<C>()
             .expect("type index matches component")
@@ -113,6 +416,8 @@ impl WorldState {
     pub fn get2_mut<A: Component, B: Component>(&mut self) -> (&mut A, &mut B) {
         let (ia, ib) = (self.index_of::<A>(), self.index_of::<B>());
         assert_ne!(ia, ib, "get2_mut needs two distinct components");
+        self.before_write(ia);
+        self.before_write(ib);
         let (low, high) = self.components.split_at_mut(ia.max(ib));
         let (first, second) = (low[ia.min(ib)].as_mut(), high[0].as_mut());
         let (a, b): (&mut dyn Any, &mut dyn Any) = if ia < ib {
@@ -142,20 +447,24 @@ impl WorldState {
         }
     }
 
+    fn section(&self, index: usize) -> RawSection {
+        self.section_of(self.components[index].as_ref())
+    }
+
+    fn section_of(&self, component: &dyn Component) -> RawSection {
+        let mut w = DotNetWriter::new(Vec::new());
+        self.write_component(component, &mut w);
+        RawSection {
+            key: component.key().to_string(),
+            version: component.version(),
+            bytes: w.into_inner(),
+        }
+    }
+
     /// Serialized sections ordered by key (UTF-16 code units, like C# `StringComparer.Ordinal`).
     pub fn sections(&self) -> Vec<RawSection> {
-        let mut out: Vec<RawSection> = self
-            .components
-            .iter()
-            .map(|c| {
-                let mut w = DotNetWriter::new(Vec::new());
-                c.write(&mut w);
-                RawSection {
-                    key: c.key().to_string(),
-                    version: c.version(),
-                    bytes: w.into_inner(),
-                }
-            })
+        let mut out: Vec<_> = (0..self.components.len())
+            .map(|index| self.section(index))
             .collect();
         out.sort_by(|a, b| a.key.encode_utf16().cmp(b.key.encode_utf16()));
         out
@@ -163,18 +472,9 @@ impl WorldState {
 
     /// The sections of every component whose key is not in `skip`, in registration order.
     pub fn sections_except(&self, skip: &[&str]) -> Vec<RawSection> {
-        self.components
-            .iter()
-            .filter(|c| !skip.contains(&c.key()))
-            .map(|c| {
-                let mut w = DotNetWriter::new(Vec::new());
-                c.write(&mut w);
-                RawSection {
-                    key: c.key().to_string(),
-                    version: c.version(),
-                    bytes: w.into_inner(),
-                }
-            })
+        (0..self.components.len())
+            .filter(|&index| !skip.contains(&self.components[index].key()))
+            .map(|index| self.section(index))
             .collect()
     }
 
@@ -184,13 +484,29 @@ impl WorldState {
             .by_key
             .get(s.key.as_str())
             .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
+        self.before_write(index);
+        let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
         let mut r = DotNetReader::new(&s.bytes);
         self.components[index].read(&mut r, s.version)?;
+        if s.key == "agents.contracts" {
+            self.restore_cargo_titles()?;
+        } else if let Some(titles) = previous_titles {
+            // A snapshot with changed title coordinates also carries agents.contracts.
+            let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
+        }
         Ok(())
     }
 
     /// Reads every component from its section. An unknown or missing key is an error.
     pub fn load_sections<B: AsRef<[u8]>>(
+        &mut self,
+        sections: &[RawSection<B>],
+    ) -> Result<(), SimError> {
+        (0..self.components.len()).for_each(|index| self.before_write(index));
+        self.read_sections(sections)
+    }
+
+    fn read_sections<B: AsRef<[u8]>>(
         &mut self,
         sections: &[RawSection<B>],
     ) -> Result<(), SimError> {
@@ -208,8 +524,25 @@ impl WorldState {
             Some(i) => Err(SimError::MissingSection(
                 self.components[i].key().to_string(),
             )),
-            None => Ok(()),
+            None => {
+                self.validate_contract_accounts()?;
+                self.restore_cargo_titles()?;
+                self.validate_hq_relocations()
+            }
         }
+    }
+
+    fn validate_hq_relocations(&self) -> Result<(), SimError> {
+        let Some(table) = self.try_get::<ContractTable>() else {
+            return Ok(());
+        };
+        let nodes = self
+            .try_get::<HouseholdCash>()
+            .map_or(0, |cash| cash.cash.len());
+        if !table.relocations.valid_world(self, nodes) {
+            return Err(SimError::Invalid("invalid saved HQ relocation".into()));
+        }
+        Ok(())
     }
 
     /// FNV-1a over every section; equals C# `WorldState.ComputeHash`.
@@ -221,7 +554,7 @@ impl WorldState {
         for c in sorted {
             bytes.clear();
             let mut section = DotNetWriter::new(bytes);
-            c.write(&mut section);
+            self.write_component(c.as_ref(), &mut section);
             bytes = section.into_inner();
             // FnvSink cannot fail. Reuse one section buffer instead of retaining the whole world.
             let _ = hash.write_string(c.key());

@@ -1,0 +1,137 @@
+//! The statistics section as an in-memory rollback point. A rollback region inside the quarter
+//! opening posts to the journal and leaves the other evidence alone, and archived journal periods
+//! change only at a quarter close, so the point copies the journal and keeps the rest in place.
+use super::{read_section, write_section, JournalParts, Periods};
+use crate::{SimError, WorldState};
+use fes_save::RawSection;
+
+pub(crate) struct StatsRollback {
+    journal: JournalParts,
+    skipped: usize,
+    /// The section the earlier rollback point copied whole.
+    #[cfg(feature = "testing")]
+    live: RawSection,
+    #[cfg(feature = "testing")]
+    full: RawSection,
+}
+
+fn borrowed(section: &RawSection) -> RawSection<&[u8]> {
+    RawSection {
+        key: section.key.clone(),
+        version: section.version,
+        bytes: section.bytes.as_slice(),
+    }
+}
+
+impl StatsRollback {
+    pub(crate) fn capture(world: &WorldState) -> Self {
+        let rollback = Self {
+            journal: JournalParts::capture(world),
+            skipped: world.journal_archive.settled_len(),
+            #[cfg(feature = "testing")]
+            live: write_section(world, Periods::Live, None),
+            #[cfg(feature = "testing")]
+            full: super::save_section(world),
+        };
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            rollback.live.bytes.len() + world.journal_archive.stored_len(),
+            rollback.full.bytes.len(),
+            "the rollback section is the saved section without the archived periods"
+        );
+        rollback
+    }
+
+    /// Bytes the rollback point copied.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.journal.bytes() as u64
+    }
+
+    /// Bytes of archived periods the rollback point copied: only the comparison copy has them.
+    pub(crate) fn archive_bytes(&self) -> u64 {
+        if cfg!(feature = "testing") {
+            self.skipped as u64
+        } else {
+            0
+        }
+    }
+
+    /// Bytes of archived periods the rollback point left in the world, without a period that is
+    /// still compressing.
+    pub(crate) fn skipped_bytes(&self) -> u64 {
+        self.skipped as u64
+    }
+
+    /// The section at the rollback point: the copied journal beside the evidence left in place.
+    fn section(&self, world: &WorldState) -> RawSection {
+        let section = write_section(world, Periods::Live, Some(&self.journal));
+        #[cfg(feature = "testing")]
+        assert!(
+            section == self.live,
+            "a rollback region changed statistics outside the journal"
+        );
+        section
+    }
+
+    /// Checks that only the journal changed since the capture.
+    #[cfg(feature = "testing")]
+    pub(crate) fn assert_restorable(&self, world: &WorldState) {
+        self.section(world);
+    }
+
+    /// The section the earlier rollback point would copy now.
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_section(world: &WorldState) -> RawSection {
+        write_section(world, Periods::Live, None)
+    }
+
+    /// The earlier restore: reads the section copied whole at the capture.
+    #[cfg(feature = "testing")]
+    pub(crate) fn restore_whole(&self, world: &mut WorldState) -> Result<(), SimError> {
+        read_section(world, &borrowed(&self.live), Periods::Live)
+    }
+
+    pub(crate) fn restore(&self, world: &mut WorldState) -> Result<(), SimError> {
+        read_section(world, &borrowed(&self.section(world)), Periods::Live)?;
+        #[cfg(feature = "testing")]
+        self.check_against_full_restore(world)?;
+        Ok(())
+    }
+
+    /// Replays the restore from the whole saved section and compares the two saved results.
+    #[cfg(feature = "testing")]
+    fn check_against_full_restore(&self, world: &mut WorldState) -> Result<(), SimError> {
+        let kept = super::save_section(world);
+        super::load_section(world, &borrowed(&self.full))?;
+        let reread = super::save_section(world);
+        assert!(
+            kept.version == reread.version && kept.bytes == reread.bytes,
+            "restoring without the archived periods must match a full restore"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn rollback_keeps_archived_periods_and_matches_the_saved_section() {
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
+    for _ in 0..15 {
+        sim.step().unwrap();
+    }
+    let world = &mut sim.context_mut().world;
+    let periods = world.journal_archive.closing_turns().count();
+    assert!(periods > 0);
+    let saved = super::save_section(world);
+    let rollback = StatsRollback::capture(world);
+    assert!(rollback.skipped_bytes() > 0);
+
+    world.journal.clear();
+    assert_ne!(super::save_section(world).bytes, saved.bytes);
+
+    rollback.restore(world).unwrap();
+    let restored = super::save_section(world);
+    assert_eq!(restored.version, saved.version);
+    assert_eq!(restored.bytes, saved.bytes);
+    assert_eq!(world.journal_archive.closing_turns().count(), periods);
+}

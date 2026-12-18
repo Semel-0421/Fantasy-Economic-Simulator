@@ -10,6 +10,7 @@ use fes_sim::agents::production::lines::{find_nearest_market, Lines};
 use fes_sim::agents::production::lines_of;
 use fes_sim::agents::{DemandForecast, FacilityTable};
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder, System};
 use std::sync::Arc;
@@ -56,7 +57,7 @@ fn step_quarter(sim: &mut Simulation) {
 fn village_raw_makers_are_planned_at_the_town_they_sell_to() {
     let mut sim = build();
     let lines = lines_of(sim.context());
-    let (_, k) = village_maker(&sim, &lines);
+    let (facility, k) = village_maker(&sim, &lines);
     let cell = lines.cell[k] as usize;
     let minimum = sim
         .context()
@@ -65,7 +66,8 @@ fn village_raw_makers_are_planned_at_the_town_they_sell_to() {
         .config
         .forecast_min_plan
         .raw();
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000;
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(cell, Account::Facility(facility as i32), 1_000_000));
     step_quarter(&mut sim);
     assert_eq!(sim.world().get::<DemandForecast>().plan[cell], minimum);
 }
@@ -94,7 +96,7 @@ fn player_facilities_are_not_planned() {
         .collect();
     sim.context_mut().world.get_mut::<FacilityTable>().owner[f] = OWNER_PLAYER;
     for &cell in &cells {
-        sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 1_000_000;
+        common::set_market_offer(&mut sim, cell, 1_000_000);
         sim.context_mut().world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE_RAW;
     }
     step_quarter(&mut sim);
@@ -179,18 +181,16 @@ fn each_output_line_keeps_its_production_cell() {
         .1 as i32
     );
     // Only the second output is scarce: its local demand must raise the maker's plan.
-    sim.context_mut()
-        .world
-        .get_mut::<MarketStore>()
-        .stock
-        .fill(1_000_000);
+    for &cell in &outputs {
+        common::set_market_offer(&mut sim, cell as usize, 1_000_000);
+    }
     sim.context_mut().clock_mut().turn = 13;
     DemandForecastSystem::default()
         .execute(sim.context_mut())
         .unwrap();
     let cell = outputs[0] as usize;
     let low = sim.world().get::<DemandForecast>().plan[cell];
-    sim.context_mut().world.get_mut::<MarketStore>().stock[outputs[1] as usize] = 0;
+    common::set_market_offer(&mut sim, outputs[1] as usize, 0);
     DemandForecastSystem::default()
         .execute(sim.context_mut())
         .unwrap();

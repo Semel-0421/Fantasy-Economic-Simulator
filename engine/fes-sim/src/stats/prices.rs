@@ -3,9 +3,12 @@
 use super::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
+use crate::parallel::ForkJoin;
+use crate::probe::{Counter, Probe};
 use crate::world::NodeTable;
 use fes_core::{Fx, WorldLevel};
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PriceCellTotals {
@@ -47,14 +50,58 @@ impl PriceCellTotals {
 
 /// Outlet and exact grade cell for each retained observation, in storage order.
 pub fn price_cells(markets: &MarketStore) -> impl Iterator<Item = (usize, usize)> + '_ {
-    (0..markets.market_count()).flat_map(move |market| {
-        let first = markets.market_cell_start[market] as usize;
-        let stop = first + markets.market_cell_count[market] as usize;
-        (first..stop).filter_map(move |cell| {
-            let good = markets.cell_good[cell] as usize;
-            (markets.good_base_demand[good] > 0).then_some((market, cell))
-        })
-    })
+    (0..markets.market_count())
+        .flat_map(move |market| market_cells(markets, market).map(move |cell| (market, cell)))
+}
+
+/// The retained cells of one market, in storage order.
+fn market_cells(markets: &MarketStore, market: usize) -> impl Iterator<Item = usize> + '_ {
+    let first = markets.market_cell_start[market] as usize;
+    let stop = first + markets.market_cell_count[market] as usize;
+    (first..stop)
+        .filter(move |&cell| markets.good_base_demand[markets.cell_good[cell] as usize] > 0)
+}
+
+/// Markets per chunk of the weekly price reading.
+const MARKET_CHUNK: usize = 64;
+
+/// One cell's end-of-week reading; `quote` holds the quote, its reference value and whether
+/// the cell had units for its demand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WeekRead {
+    settled: i64,
+    closing_pending: i32,
+    quote: Option<(i64, i128, bool)>,
+}
+
+fn read_cell(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    rates: &[Fx],
+    due: &[bool; WorldLevel::COUNT],
+    market: usize,
+    cell: usize,
+) -> WeekRead {
+    let settled = if due[nodes.level[market] as usize] {
+        i64::from(markets.cleared_demand[cell])
+    } else {
+        0
+    };
+    let closing_pending = markets.demand[cell].saturating_add(markets.sold_owned[cell]);
+    let quote = i64::from(markets.price[cell]);
+    let quote = (quote > 0).then(|| {
+        let rate = rates[nodes.continent[market] as usize];
+        let available = i64::from(markets.stock[cell])
+            + i64::from(markets.supply[cell])
+            + i64::from(markets.owned_units(cell))
+            > i64::from(markets.demand[cell]);
+        (quote, i128::from(quote) * i128::from(rate.raw()), available)
+    });
+    WeekRead {
+        settled,
+        closing_pending,
+        quote,
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +162,7 @@ impl PriceEvidence {
         markets: &MarketStore,
         rates: &[Fx],
         due: [bool; WorldLevel::COUNT],
+        (fork, probe): (ForkJoin, &Probe),
     ) {
         let period = &mut self.current;
         let first_week = period.weeks == 0;
@@ -126,7 +174,24 @@ impl PriceEvidence {
                 .cells
                 .reserve_exact(self.quarters.back().map_or(0, |p| p.cells.len()));
         }
-        for (index, (market, cell)) in price_cells(markets).enumerate() {
+        let read = |range: Range<usize>| {
+            (range.start..range.end)
+                .flat_map(|market| market_cells(markets, market).map(move |cell| (market, cell)))
+                .map(|(market, cell)| read_cell(nodes, markets, rates, &due, market, cell))
+                .collect::<Vec<_>>()
+        };
+        // Markets are read on several threads and joined in market order: the serial cell order.
+        let week = fork.flat_map_ranges(probe, 0..markets.market_count(), MARKET_CHUNK, read);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            week,
+            price_cells(markets)
+                .map(|(market, cell)| read_cell(nodes, markets, rates, &due, market, cell))
+                .collect::<Vec<_>>(),
+            "the parallel price reading is the serial one"
+        );
+        probe.count(Counter::PriceCellsObserved, week.len() as u64);
+        for (index, read) in week.into_iter().enumerate() {
             if first_week {
                 let opening = opening_demand(self.quarters.back(), index, clock.turn);
                 period.cells.push(PriceCellTotals {
@@ -135,22 +200,15 @@ impl PriceEvidence {
                 });
             }
             let obs = &mut period.cells[index];
-            if due[nodes.level[market] as usize] {
-                obs.settled_demand += i64::from(markets.cleared_demand[cell]);
-            }
-            obs.closing_pending = markets.demand[cell];
-            let quote = i64::from(markets.price[cell]);
-            if quote <= 0 {
+            obs.settled_demand += read.settled;
+            obs.closing_pending = read.closing_pending;
+            let Some((quote, reference, available)) = read.quote else {
                 continue;
-            }
-            let rate = rates[nodes.continent[market] as usize];
-            let reference = i128::from(quote) * i128::from(rate.raw());
+            };
             obs.quoted_weeks += 1;
             obs.quote_sum += quote;
             obs.reference_quote_sum_q16 += reference;
-            if i64::from(markets.stock[cell]) + i64::from(markets.supply[cell])
-                > i64::from(markets.demand[cell])
-            {
+            if available {
                 obs.available_weeks += 1;
                 obs.available_quote_sum += quote;
                 obs.available_reference_quote_sum_q16 += reference;

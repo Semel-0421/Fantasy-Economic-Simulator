@@ -1,9 +1,10 @@
 //! Interest groups and the player's guild memberships, and the starting groups and owners (C#
 //! `Groups.cs`: `GroupTable`, `GuildMembershipTable`, `GroupDirectory`, `GroupSetup`).
 use super::columns::native_table;
-use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
+use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
-use crate::world::NodeTable;
+use crate::stats::{inventory::owner_group, Account};
+use crate::world::{NodeTable, WorldState};
 use fes_core::{IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
@@ -15,6 +16,43 @@ pub const KIND_COMPANY: u8 = 0;
 pub const KIND_GUILD: u8 = 1;
 pub const KIND_STATE_ENTERPRISE: u8 = 2;
 pub const KIND_PRIVATE_ENTERPRISE: u8 = 3;
+pub const KIND_WHOLESALER: u8 = 4;
+pub const KIND_TRADING_COMPANY: u8 = 5;
+pub const KIND_CARRIER: u8 = 6;
+/// A liquidated company keeps its account ID for history and surviving receivables.
+pub const KIND_CLOSED_COMPANY: u8 = 7;
+/// A memberless company that still has assets or claims to settle.
+pub const KIND_COMPANY_ESTATE: u8 = 8;
+
+pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
+    let non_company_actor = match actor {
+        Account::Facility(row) => world
+            .try_get::<FacilityTable>()
+            .is_some_and(|facilities| facilities.owner.get(row as usize) != Some(&OWNER_NPC)),
+        Account::Merchant(row) => world
+            .try_get::<AgentTable>()
+            .is_some_and(|agents| agents.owner.get(row as usize) != Some(&OWNER_NPC)),
+        _ => false,
+    };
+    if non_company_actor {
+        return false;
+    }
+    owner_group(world, actor).is_some_and(|group| {
+        world
+            .try_get::<GroupTable>()
+            .is_some_and(|groups| groups.blocks_new_business(group))
+    })
+}
+
+/// Configured opening cash for established groups; unfunded kinds start at zero.
+pub fn group_start_cash(config: &SimulationConfig, kind: u8) -> i64 {
+    match kind {
+        KIND_COMPANY | KIND_GUILD | KIND_STATE_ENTERPRISE | KIND_PRIVATE_ENTERPRISE => {
+            config.group_start_cash[kind as usize]
+        }
+        _ => 0,
+    }
+}
 
 native_table! {
     /// Economic interest groups (C# `GroupTable`, version 1). Rows are never removed.
@@ -38,6 +76,29 @@ native_table! {
 }
 
 impl GroupTable {
+    pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
+        matches!(
+            self.kind.get(group as usize).copied(),
+            Some(KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY)
+        )
+    }
+
+    /// The market node's inventory owner starts with stock and no issued coins.
+    pub fn add_wholesaler(&mut self, node: i32) -> i32 {
+        self.add(KIND_WHOLESALER, node, -1, 0, false)
+    }
+
+    /// Find a home private enterprise without seeding any cash.
+    pub(crate) fn unfunded_private_at(&self, node: i32) -> Option<i32> {
+        (0..self.count())
+            .rfind(|&id| {
+                self.kind[id] == KIND_PRIVATE_ENTERPRISE
+                    && self.node[id] == node
+                    && self.is_player[id] == 0
+            })
+            .map(|id| id as i32)
+    }
+
     /// C# `GroupTable.Add`; returns the new row.
     pub fn add(&mut self, kind: u8, node: i32, category: i32, cash: i64, player: bool) -> i32 {
         self.kind.push(kind);
@@ -292,5 +353,27 @@ impl crate::pipeline::System for GroupSystem {
             ctx.events.publish(GuildMembershipExpired { guild, turn });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_cash_preserves_configured_kinds_and_unfunded_groups() {
+        let mut config = SimulationConfig::defaults();
+        config.group_start_cash = [11, 22, 33, 44];
+        for (kind, expected) in [
+            (KIND_COMPANY, 11),
+            (KIND_GUILD, 22),
+            (KIND_STATE_ENTERPRISE, 33),
+            (KIND_PRIVATE_ENTERPRISE, 44),
+            (KIND_WHOLESALER, 0),
+            (KIND_TRADING_COMPANY, 0),
+            (KIND_CARRIER, 0),
+        ] {
+            assert_eq!(group_start_cash(&config, kind), expected);
+        }
     }
 }

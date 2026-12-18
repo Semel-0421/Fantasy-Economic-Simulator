@@ -20,7 +20,6 @@ filter = '''
 | (binary_id(=fes-sim::integration) & test(=history_events::report_history_starts))
 | (binary_id(=fes-sim::integration) & test(=prehistory::prehistory_build_timing))
 | (binary_id(=fes-sim::integration) & test(=requests_lookup_timing::sized_fullscale_turns_stay_below_one_second))
-| (binary_id(=fes-sim::integration) & test(=requests_merchants::fullscale_turn_time))
 | (binary_id(=fes-golden::timing) & test(=full_scale_turns_0_to_53))
 | (binary_id(=fes-sim) & (
     test(=agents::requests::lookup_tests::visible_from_matches_the_full_scan)

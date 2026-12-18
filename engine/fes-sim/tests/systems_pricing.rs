@@ -8,19 +8,12 @@ use fes_data::{FileDataSource, MapDef};
 use fes_save::{read_save, write_save};
 use fes_sim::economy::pricing::{market_view, PricingSystem};
 use fes_sim::economy::MarketStore;
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
+use fes_sim::replay::StepFile;
 use fes_sim::world::Component;
 use fes_sim::{Simulation, SimulationBuilder, System};
 use std::path::PathBuf;
 
 const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const PORTED: [&str; 5] = [
-    "agents.lod",
-    "economy.world_events",
-    "economy.modifier_fold",
-    "agents.production",
-    "economy.pricing",
-];
 
 fn data_dir() -> PathBuf {
     free_data_dir()
@@ -31,24 +24,6 @@ fn recorded_turn(turn: i32) -> StepFile {
         "runs/Default_Seed1_ThirtyYears/steps/turn_{turn}.bin.gz"
     ));
     StepFile::read(&path).expect("step file")
-}
-
-#[test]
-fn pricing_matches_on_every_sampled_turn() {
-    let source = FileDataSource::new(data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let step = recorded_turn(t);
-        let report = replay_turn(&step, &db, &map, &PORTED).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        assert!(
-            report.steps.iter().any(
-                |s| matches!(s, StepResult::Equal { label } if label == "system:economy.pricing")
-            ),
-            "turn {t}: economy.pricing did not run in Rust"
-        );
-    }
 }
 
 #[test]

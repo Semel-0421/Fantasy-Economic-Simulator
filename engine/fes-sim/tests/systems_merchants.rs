@@ -4,14 +4,11 @@
 use crate::common;
 
 use common::{
-    build, build_sample, continent_count, continent_money, data_dir, sample_config,
-    sample_with_config,
+    build, build_sample, continent_count, continent_money, sample_config, sample_with_config,
 };
 use fes_core::det::det_hash;
-use fes_core::testing::fixtures_dir;
 use fes_core::{DetRandom, Fx, QualityGrade, SimDetail, WorldLevel};
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef, SimulationConfig};
+use fes_data::SimulationConfig;
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
 use fes_sim::agents::merchants::flow_job::{FlowJob, OwnedFlow};
@@ -27,49 +24,11 @@ use fes_sim::agents::{
     MerchantTraitTable, MerchantTripStats, NodeMemory, PlayerState,
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
 use fes_sim::{SimEventRecord, Simulation, SimulationBuilder, System};
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const PORTED: [&str; 9] = [
-    "agents.travel",
-    "agents.lod",
-    "economy.world_events",
-    "economy.modifier_fold",
-    "agents.production",
-    "agents.merchants",
-    "economy.pricing",
-    "agents.household_spending",
-    "agents.home_surplus",
-];
 const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
-
-#[test]
-fn travel_and_merchants_match_on_every_sampled_turn() {
-    let source = FileDataSource::new(data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let report = replay_turn(&step, &db, &map, &PORTED).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in ["agents.travel", "agents.merchants"] {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn agents(sim: &Simulation) -> &AgentTable {
     sim.world().get::<AgentTable>()

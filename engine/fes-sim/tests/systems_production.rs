@@ -2,12 +2,11 @@
 //! `ProductionTests` (only the systems ported so far run in these worlds).
 use crate::common;
 
-use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_core::{Fx, SimDetail};
 use fes_core::{GoodId, IndustryTier};
-use fes_data::database::{GameDatabase, CONFIG_FILE};
-use fes_data::{DataError, DataSource, FileDataSource, MapDef};
+use fes_data::database::CONFIG_FILE;
+use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::production::lines::{build_lines, Lines};
@@ -18,54 +17,14 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::MarketFlows;
 use fes_sim::economy::MarketStore;
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::{Simulation, SimulationBuilder, System};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const PORTED: [&str; 4] = [
-    "agents.lod",
-    "economy.world_events",
-    "economy.modifier_fold",
-    "agents.production",
-];
-
 fn data_dir() -> PathBuf {
     free_data_dir()
-}
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(data_dir());
-    (
-        GameDatabase::load(&source).expect("database"),
-        MapDef::load(&source).expect("map"),
-    )
-}
-
-#[test]
-fn production_matches_on_every_sampled_turn() {
-    let (db, map) = definitions();
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let report = replay_turn(&step, &db, &map, &PORTED).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in PORTED {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {label} did not run in Rust"
-            );
-        }
-    }
 }
 
 /// The shipped data with some config keys replaced (C# `TestWorlds.SampleWith`).

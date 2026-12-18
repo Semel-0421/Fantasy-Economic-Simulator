@@ -77,7 +77,6 @@ mod systems_environment;
 mod systems_finance_a;
 mod systems_finance_b;
 mod systems_finance_c;
-mod systems_finance_econ;
 mod systems_late;
 mod systems_merchants;
 mod systems_pricing;

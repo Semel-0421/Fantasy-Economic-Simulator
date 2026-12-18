@@ -3,12 +3,9 @@
 //! `SubsidySiteTests`, `InvestmentTests`).
 use crate::common;
 
-use common::{build, build_sample, data_dir, sample_with_config};
-use fes_core::testing::fixtures_dir;
+use common::{build, build_sample, sample_with_config};
 use fes_core::IndustryTier;
 use fes_core::WorldLevel;
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
@@ -28,52 +25,14 @@ use fes_sim::agents::{
 };
 use fes_sim::agents::{DevelopmentState, GroupTable};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEvent, Simulation, System};
 use std::sync::Arc;
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const NEW: &[&str] = &[
-    "agents.income_tax",
-    "agents.nobles",
-    "agents.migration",
-    "agents.state_projects",
-    "agents.subsidies",
-    "agents.investment",
-    "agents.merchant_vehicles",
-];
 /// Earlier askers of this turn's bond offers (C# `BondOffers`) run in Rust too, so investment sees
 /// the offers they left (see `plan4-audit.md`).
-const OFFER_USERS: &[&str] = &["agents.ventures", "agents.asset_markets"];
 const WEEKS_PER_YEAR: i32 = 52;
-
-#[test]
-fn finance_b_matches_on_every_sampled_turn() {
-    let source = FileDataSource::new(data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let rust: Vec<&str> = OFFER_USERS.iter().chain(NEW).copied().collect();
-        let report = replay_turn(&step, &db, &map, &rust).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in NEW {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events

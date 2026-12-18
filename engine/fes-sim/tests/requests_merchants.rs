@@ -384,26 +384,3 @@ fn money(sim: &Simulation) -> Vec<i64> {
 fn assert_money(s: &Scene, what: &str) {
     assert_eq!(s.money0, money(&s.sim), "{what}");
 }
-
-/// Rough full-scale turn time: `cargo test --release -p fes-sim --test integration requests_merchants:: -- --ignored --nocapture`.
-#[test]
-#[ignore = "timing printout"]
-fn fullscale_turn_time() {
-    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
-    let mut sim = fes_sim::SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .build()
-        .expect("build");
-    let started = std::time::Instant::now();
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..30 {
-        let t = std::time::Instant::now();
-        sim.step().expect("step");
-        worst = worst.max(t.elapsed());
-    }
-    println!(
-        "full scale: 30 turns in {:?}, worst {:?}",
-        started.elapsed(),
-        worst
-    );
-}

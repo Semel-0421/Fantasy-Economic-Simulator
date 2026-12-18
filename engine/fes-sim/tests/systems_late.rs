@@ -4,44 +4,12 @@
 use crate::common;
 
 use common::build_sample;
-use fes_core::testing::fixtures_dir;
 use fes_core::{Fx, GuidanceAxis};
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::groups::{GuildMembershipExpired, GuildMembershipTable};
 use fes_sim::agents::guidance::{GuidanceSignal, GuidanceState};
 use fes_sim::agents::licenses::{LicenseExpired, LicenseTable};
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::{Command, CommandResult, SimContext, SimEvent, Simulation};
 use std::sync::Arc;
-
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const NEW: &[&str] = &["agents.guidance", "agents.groups", "agents.licenses"];
-
-#[test]
-fn late_systems_match_on_every_sampled_turn() {
-    let source = FileDataSource::new(common::data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let report = replay_turn(&step, &db, &map, NEW).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in NEW {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events

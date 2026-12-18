@@ -804,3 +804,31 @@ Measurement only, as handover section 14 limits it: one normal release build, fu
 
 - **Where the time goes.** In the 4-worker run, the trip search (`try_start_trip`) is about 2.8 s of the 3.3 s of `merchants/execute/rows` (estimate), and `weigh_cells` is about 1.65 s of that, split about 40% lot lookup, 27% routes and 16% preparation (the rest is in `weigh_cells` itself). The bids pass inside the trip search is about 0.66 s.
 - **Caveat.** The estimate sums to more than the measured row time (`step_sampled/total` x32 is 3.94 s against 3.31 s measured), so the sampling clock reads and the one-in-32 choice add error. Read the shares, not the seconds.
+
+## 25. Final verification and timing at `21bf937` (2026-12-18)
+
+The full verification procedure (handover section 4) was run on the branch tip, which includes all rounds since section 22 and the merchant stock lookup change (`21bf937`). Raw data: `../research/2026-12-16-engine-exact-speedups/raw/fullscale-seed1-summary.csv`, columns `stage13-w1-run1` and `stage13-w4-run1` (the raw profile CSV is not committed). One run each in a cloud Linux container (4 cores). Not mixed with the Windows figures of section 20.
+
+### 25.1 Checks [measured]
+
+All pass. Format, compile (all targets, plain, wasm32) and file length checks pass. Seed 1 (4 and 1 workers), seed 2 (8 workers), S1 (2 workers) and the shadow run (3 workers) are identical to the reference (73, 73, 73, 73 and 54 turns). 13 invariants hold, the save load check passes (turns 26 and 32), 21 fault injection tests pass, `fes-golden check` (184 ported, 4 not ported, 0 different) and `--steps` exit 0.
+
+### 25.2 Time [measured, one run each]
+
+| Part | Section 23, 1 worker (s) | Section 23, 4 workers (s) | 1 worker (s) | 4 workers (s) |
+|---|---:|---:|---:|---:|
+| Total (52 play weeks) | 35.51 | 25.45 | 37.56 | 29.63 |
+| Merchants | 9.94 | 6.37 | 10.20 | 6.98 |
+| Hiring queue | 3.76 | 2.25 | 3.94 | 2.73 |
+| Pricing | 3.99 | 2.72 | 4.19 | 3.16 |
+| Open quarter | 2.91 | 2.07 | 3.25 | 2.72 |
+| Remote sale | 2.69 | 1.99 | 2.90 | 2.26 |
+| Production | 2.81 | 2.74 | 3.08 | 3.33 |
+| Requests | 1.19 | 1.00 | 1.27 | 1.13 |
+| `finish:stats` | 2.58 | 1.48 | 2.87 | 1.80 |
+| `merchants/execute/rows` | 3.08 | 2.92 | 2.75 | 2.90 |
+
+- **No gain is shown by this run.** The 4-worker total is 29.63 s against 25.45 s in section 23, and every system is 5 to 30% higher, including those the later commits did not touch (pricing, remote sale, `finish:stats`, open quarter). The section 24 run (29.64 s with 4 workers, 35.53 s with 1 worker) is at the same level. This looks like a slower machine state, not a code regression, but one run each cannot show it; it is a hypothesis. Section 23 (25.45 s) is the best measured 4-worker total on this code line, and 29.63 s the latest.
+- **Merchant stock lookup change.** `merchants/execute/rows` at 1 worker is 2.75 s (section 24: 3.02 s, section 23: 3.08 s) and at 4 workers 2.90 s (3.31 s, 2.92 s). The 1-worker row is lower while all other systems are higher, which points to a small gain (about 0.3 s at 1 worker); the 4-worker row does not show it. One run each.
+- **Turn kinds (4 workers, s).** Ordinary 16.94, quarter open 6.85, quarter close 2.14, year open 2.98, year close 0.72.
+- **Remaining.** 11.7 s remain to the 17.9 s target on this run's 4-worker total (29.63 s); 7.5 s against the best total (25.45 s, section 23).

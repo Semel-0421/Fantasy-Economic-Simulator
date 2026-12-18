@@ -28,6 +28,7 @@ fn refused(r: CommandResult) -> String {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_sells_abroad_under_licence() {
     let mut sim = start_fresh(def("s3_licences_abroad"));
     assert_eq!(coins(&sim), 30_000);
@@ -53,6 +54,7 @@ fn golden_path_sells_abroad_under_licence() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     let mut sim = s3();
     let g = good(&sim, "solith_jewellery");
@@ -83,6 +85,7 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn without_the_foreign_licence_the_sale_is_refused() {
     let mut sim = s3();
     let mut ev = Vec::new();
@@ -98,6 +101,7 @@ fn without_the_foreign_licence_the_sale_is_refused() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn ignoring_everything_ends_with_an_honest_statement() {
     let mut sim = s3();
     let ev = finish(&mut sim);

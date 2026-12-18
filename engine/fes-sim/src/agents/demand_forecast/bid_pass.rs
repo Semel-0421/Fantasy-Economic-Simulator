@@ -150,6 +150,7 @@ impl RetailRegions {
                 .services
                 .fork_join
                 .map(probe, &nodes, 8, workers, |worker, _, &node| {
+                    let cols = OrderCols::of(&ctx.world, &ctx.services);
                     let start = markets.market_cell_start[node] as usize;
                     let end = start + markets.market_cell_count[node] as usize;
                     let buyer = Account::Households(ctx.world.household_account_node(node as i32));
@@ -169,9 +170,14 @@ impl RetailRegions {
                             }
                         });
                         orders.push(wanted.then(|| {
-                            worker
-                                .demand
-                                .work_out(&ctx.world, &ctx.services, node, cell, buyer)
+                            worker.demand.work_out(
+                                &ctx.world,
+                                &ctx.services,
+                                cols,
+                                node,
+                                cell,
+                                buyer,
+                            )
                         }));
                     }
                     let worked = worker.demand.worked - before;
@@ -272,7 +278,8 @@ impl RetailRegions {
         if !region.due {
             return false;
         }
-        let markets = world.get::<MarketStore>();
+        let cols = OrderCols::of(world, services);
+        let markets = cols.markets;
         let good = markets.cell_good[cell];
         for member in &self.members[region.members.clone()] {
             let own = if member.node == target {
@@ -286,7 +293,7 @@ impl RetailRegions {
             let (_, due, _) =
                 scratch
                     .demand
-                    .weekly_order(world, services, member, own, &self.shared);
+                    .weekly_order(world, services, cols, member, own, &self.shared);
             if due > 0 {
                 return true;
             }
@@ -309,7 +316,8 @@ impl RetailRegions {
         let probe = world.probe();
         let sampled = probe.sampled(Counter::WholesaleQueues, QUEUE_SAMPLE_EVERY);
         let whole = sampled.timer();
-        let markets = world.get::<MarketStore>();
+        let cols = OrderCols::of(world, services);
+        let markets = cols.markets;
         let nodes = services.get::<NodeTable>();
         let good = markets.cell_good[cell];
         let members = &self.members[region.members.clone()];
@@ -331,15 +339,17 @@ impl RetailRegions {
             let Some(own) = own else {
                 continue;
             };
-            let order = scratch
-                .demand
-                .weekly_order(world, services, member, own, &self.shared);
+            let order =
+                scratch
+                    .demand
+                    .weekly_order(world, services, cols, member, own, &self.shared);
             scratch.asks.push(Ask { at, own, order });
         }
         sampled.stop("wholesale_bids/retail_queue_sampled/orders", mark);
         let mark = sampled.timer();
         let mut service = PassService {
             world,
+            cash: cols.cash,
             nodes,
             markets,
             target,
@@ -455,6 +465,24 @@ impl RetailScratch<'_> {
     }
 }
 
+/// The world columns a weekly order reads, looked up once per queue instead of once per order.
+#[derive(Clone, Copy)]
+struct OrderCols<'w> {
+    markets: &'w MarketStore,
+    cash: &'w HouseholdCash,
+    flows: &'w MarketFlows,
+}
+
+impl<'w> OrderCols<'w> {
+    fn of(world: &'w WorldState, services: &'w Services) -> Self {
+        Self {
+            markets: world.get::<MarketStore>(),
+            cash: world.get::<HouseholdCash>(),
+            flows: services.get::<MarketFlows>(),
+        }
+    }
+}
+
 /// The part of a node's weekly order that is the same for every good.
 #[derive(Clone, Copy)]
 struct NodeDemand {
@@ -522,6 +550,7 @@ impl NodeDemands<'_> {
         &mut self,
         world: &WorldState,
         services: &Services,
+        cols: OrderCols<'_>,
         member: &Member,
         cell: usize,
         shared: &[SharedOrders],
@@ -542,7 +571,7 @@ impl NodeDemands<'_> {
                     order
                 }
                 None => {
-                    let order = self.work_out(world, services, node, cell, buyer);
+                    let order = self.work_out(world, services, cols, node, cell, buyer);
                     self.orders[cell] = Some(order);
                     order
                 }
@@ -562,17 +591,20 @@ impl NodeDemands<'_> {
         &mut self,
         world: &WorldState,
         services: &Services,
+        cols: OrderCols<'_>,
         node: usize,
         cell: usize,
         buyer: Account,
     ) -> (i64, i64, i64) {
         let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
         self.worked += u64::from(cfg!(feature = "probe"));
-        let markets = world.get::<MarketStore>();
-        let cash = world.get::<HouseholdCash>();
+        let OrderCols {
+            markets,
+            cash,
+            flows: modifiers,
+        } = cols;
         let config = &services.database.config;
         let good = markets.cell_good[cell] as usize;
-        let modifiers = services.get::<MarketFlows>();
         let category = markets.good_category[good] as usize;
         let demand_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 1)];
         let value_mul = modifiers.multipliers[modifiers.multiplier_index(node, category, 2)];
@@ -648,13 +680,10 @@ impl Ledger {
         )
     }
 
-    fn wallet(&mut self, world: &WorldState, payer: i32) -> &mut i64 {
+    fn wallet(&mut self, cash: &HouseholdCash, payer: i32) -> &mut i64 {
         let wallet = &mut self.wallets[payer as usize];
         if wallet.0 != self.round {
-            *wallet = (
-                self.round,
-                world.get::<HouseholdCash>().cash[payer as usize].max(0),
-            );
+            *wallet = (self.round, cash.cash[payer as usize].max(0));
         }
         &mut wallet.1
     }
@@ -750,6 +779,7 @@ impl Ledger {
 /// `RetailService` over the pass ledger.
 struct PassService<'a> {
     world: &'a WorldState,
+    cash: &'a HouseholdCash,
     nodes: &'a NodeTable,
     markets: &'a MarketStore,
     target: i32,
@@ -775,7 +805,7 @@ impl PassService<'_> {
         let lots = self
             .ledger
             .shelf(self.world, self.nodes, self.markets, at, currency);
-        let funded = want.min(*self.ledger.wallet(self.world, payer) / price);
+        let funded = want.min(*self.ledger.wallet(self.cash, payer) / price);
         let mut left = self.ledger.allocate(lots, buyer, funded, owned);
         if at == self.cell {
             self.units += funded;
@@ -786,7 +816,7 @@ impl PassService<'_> {
             left = 0;
         }
         let taken = funded - left;
-        *self.ledger.wallet(self.world, payer) -= price * taken;
+        *self.ledger.wallet(self.cash, payer) -= price * taken;
         want - taken
     }
 

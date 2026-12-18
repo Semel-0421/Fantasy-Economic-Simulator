@@ -603,6 +603,7 @@ impl MerchantSystem {
         x.bid_bound.resize(continents * continents * goods, 0);
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
+        x.cell_words = 0;
         x.bankrupt.clear();
         let bank = ctx.world.get::<BankState>();
         let purses = ctx.world.get::<PurseState>();

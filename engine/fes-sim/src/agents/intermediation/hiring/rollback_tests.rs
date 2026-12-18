@@ -476,6 +476,8 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
         } else {
             succession::retry_estate(ctx, company).unwrap();
         }
+        // The quarter opening's exits end with this pass; the closing only deferred it.
+        crate::agents::intermediation::tax::retire_closings(&mut ctx.world);
         let table = ctx.world.get::<ContractTable>();
         assert_eq!(
             ctx.world.get::<GroupTable>().kind[company as usize],

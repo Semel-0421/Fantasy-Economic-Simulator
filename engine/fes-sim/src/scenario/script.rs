@@ -289,7 +289,8 @@ impl Script {
                     turn,
                 },
             );
-            if paid > 0 {
+            // A zero-quantity contract posts no goods, so it has no sale costs to note.
+            if paid > 0 && c.quantity > 0 {
                 ctx.world
                     .journal
                     .note_player_sale_costs(sold.into_iter().map(|lot| {

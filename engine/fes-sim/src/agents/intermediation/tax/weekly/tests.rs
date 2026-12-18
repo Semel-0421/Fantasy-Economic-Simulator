@@ -307,7 +307,7 @@ fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_
         budget: &mut budget,
         fee_rate,
     };
-    assess_closing_company_tax(
+    let assessed = assess_closing_company_tax(
         world,
         nodes,
         &mut conversion,
@@ -316,10 +316,12 @@ fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_
         &services,
     );
     budget.put_back(world);
-    assert!(world
+    // A repeat assessment finds nothing pending and defers nothing.
+    let deferred = world
         .get::<ContractTable>()
         .company_tax
-        .has_deferred_retirement());
+        .has_deferred_retirement();
+    assert_eq!(deferred, !assessed.is_empty());
     retire_closings(world);
 }
 

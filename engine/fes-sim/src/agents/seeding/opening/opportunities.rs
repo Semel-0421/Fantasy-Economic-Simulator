@@ -33,6 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod relocation;
 mod survey;
 pub(crate) use relocation::{OperatingRow, RelocationOpportunities};
+use survey::live_loads;
 
 #[cfg(test)]
 mod tests;
@@ -85,8 +86,6 @@ pub(crate) fn quarterly_role_candidates(
         return Vec::new();
     };
     let groups = ctx.world.get::<GroupTable>();
-    #[cfg(feature = "testing")]
-    let mut reference = reservations.clone();
     let mut market = Opportunities::new(ctx, [], std::mem::take(reservations));
     ctx.world
         .probe()
@@ -138,12 +137,14 @@ pub(crate) fn quarterly_role_candidates(
         }
         items.push(survey::Candidate::Company(group, rows));
     }
-    let result = survey::candidates(&mut market, &items);
+    #[cfg(feature = "testing")]
+    let mut shadow = market.fork();
+    let result = survey::candidates(&mut market, &items, survey::MIN_WORKERS);
     #[cfg(feature = "testing")]
     {
-        let expected = survey::serial(ctx, entrants, supplied, &mut reference);
+        let expected = survey::serial(&mut shadow, &items);
         survey::check(&result, &expected);
-        assert_eq!(market.reservations, reference);
+        assert_eq!(market.reservations, shadow.reservations);
     }
     *reservations = market.reservations;
     result
@@ -890,84 +891,6 @@ fn group_working_cash_at(ctx: &SimContext, group: i32, headquarters: i32, balanc
         .map(|debt| fx.convert(debt.outstanding, debt.currency as usize, currency as usize))
         .sum();
     balance.saturating_sub(due).max(0)
-}
-
-fn live_loads(market: &mut Opportunities<'_>, origins: Option<&BTreeSet<i32>>) {
-    scan_loads(
-        market,
-        origins,
-        market.ctx.world.get::<MarketStore>().titled_lots(),
-    );
-}
-fn scan_loads(
-    market: &mut Opportunities<'_>,
-    origins: Option<&BTreeSet<i32>>,
-    lots: impl Iterator<Item = (usize, crate::economy::markets::LotFill)>,
-) {
-    let ctx = market.ctx;
-    let store = ctx.world.get::<MarketStore>();
-    let routes = ctx.services.get::<RouteTable>();
-    for (cell, lot) in lots {
-        if !matches!(lot.owner, Account::Facility(_)) || lot.agency.is_some() {
-            continue;
-        }
-        let origin = store.market_for_cell(cell);
-        if origins.is_some_and(|origins| !origins.contains(&origin)) {
-            continue;
-        }
-        let Some(fill) = store.quote_named_lot(cell, lot.owner, lot.sequence, lot.units) else {
-            continue;
-        };
-        let Some(cash) = lot.owner.spendable(&ctx.world).filter(|&cash| cash > 0) else {
-            continue;
-        };
-        let good = store.cell_good[cell];
-        let start = routes.out_start[origin as usize] as usize;
-        let mut best = None;
-        for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
-        {
-            let destination = routes.to[road as usize];
-            let Some(target) = store.try_find_cell(destination as usize, good) else {
-                continue;
-            };
-            let retail = market.projection(destination, target);
-            let surplus =
-                (retail.funded_sales - retail.queue.ahead).clamp(0, i64::from(i32::MAX)) as i32;
-            let units = fill.units.min(surplus).min(retail.queue.room);
-            let sell = match retail.price {
-                RetailPrice::Anchor(n) | RetailPrice::Observed(n) => n,
-            };
-            let nodes = ctx.services.get::<NodeTable>();
-            let fx = ctx.world.get::<CurrencyState>();
-            let from = node_currency(nodes, destination) as usize;
-            let to = node_currency(nodes, lot.owner.node(&ctx.world)) as usize;
-            if units <= 0 || sell <= 0 {
-                continue;
-            }
-            let load = CarriageLoad {
-                shipper: lot.owner,
-                source_holder: facility_market_holder(origin),
-                origin,
-                destination,
-                intake: CarriageIntake::MarketShelf,
-                good,
-                units,
-                unit_value: fx.convert(sell, from, to),
-                latest_deadline: ctx.turn() + WEEKS_PER_QUARTER,
-            };
-            let amount = i128::from(load.unit_value) * i128::from(load.units);
-            if best.as_ref().is_none_or(|(old, _)| amount > *old) {
-                best = Some((amount, load));
-            }
-        }
-        if let Some((_, load)) = best {
-            market
-                .loads
-                .entry(origin)
-                .or_default()
-                .push(((lot.owner, lot.sequence), (load, cash)));
-        }
-    }
 }
 
 #[cfg(feature = "testing")]

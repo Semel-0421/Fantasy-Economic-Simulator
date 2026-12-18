@@ -126,7 +126,7 @@ impl Candidate {
 }
 
 impl<'a> Opportunities<'a> {
-    fn fork(&self) -> Self {
+    pub(super) fn fork(&self) -> Self {
         Self {
             ctx: self.ctx,
             carriage: self.carriage.fork(),
@@ -139,15 +139,18 @@ impl<'a> Opportunities<'a> {
     }
 }
 
+pub(super) const MIN_WORKERS: usize = 2;
+
 pub(super) fn candidates(
     market: &mut Opportunities<'_>,
     items: &[Candidate],
+    min_workers: usize,
 ) -> Vec<QuarterlyRoleCandidate> {
     let ctx = market.ctx;
     let probe = ctx.world.probe();
     let pool = &ctx.services.fork_join;
     let workers = pool.workers_for(items.len());
-    if workers == 1 {
+    if workers < min_workers {
         probe.count(Counter::OpeningCandidatesFallback, items.len() as u64);
         return probe.time("open_quarter/candidates/serial_wall", || {
             items
@@ -228,77 +231,30 @@ pub(super) fn check(actual: &[QuarterlyRoleCandidate], expected: &[QuarterlyRole
 
 #[cfg(feature = "testing")]
 pub(super) fn serial(
-    ctx: &SimContext,
-    entrants: bool,
-    supplied: &BTreeSet<(i32, i32)>,
-    reservations: &mut RoleReservations,
+    market: &mut Opportunities<'_>,
+    items: &[Candidate],
 ) -> Vec<QuarterlyRoleCandidate> {
-    let Some(agents) = ctx.world.try_get::<AgentTable>() else {
-        return Vec::new();
-    };
-    let groups = ctx.world.get::<GroupTable>();
-    let mut market = Opportunities::new(ctx, [], std::mem::take(reservations));
-    live_loads(&mut market, None);
-    let mut by_group = BTreeMap::<i32, Vec<i32>>::new();
-    let travelling_groups: BTreeSet<_> = agents
-        .group
+    let ctx = market.ctx;
+    items
         .iter()
-        .enumerate()
-        .filter_map(|(row, &group)| {
-            (agents.destination[row] >= 0 || agents.node[row] != agents.home[row]).then_some(group)
+        .filter_map(|item| match item {
+            Candidate::Entrant(row) => {
+                let opportunity = market.for_row(*row, None, 0);
+                let forecasts = opportunity.forecast();
+                let role = forecasts.choose(ctx, &[*row], None)?;
+                let working_cash = opportunity.retain_and_allocate(market, role);
+                Some(QuarterlyRoleCandidate {
+                    turn: ctx.turn(),
+                    row: *row,
+                    forecasts,
+                    formation: Some(Formation::SelfBuyout { working_cash }),
+                })
+            }
+            Candidate::Company(group, rows) => market.for_group(*group, rows),
         })
-        .collect();
-    let mut result = Vec::new();
-    for row in 0..agents.count() as i32 {
-        if !eligible_row(ctx, row) {
-            continue;
-        }
-        let owner = agents.group[row as usize];
-        if groups.blocks_new_business(owner) || groups.is_player.get(owner as usize) != Some(&0) {
-            continue;
-        }
-        match (entrants, groups.kind.get(owner as usize)) {
-            (false, Some(&(KIND_CARRIER | KIND_TRADING_COMPANY))) => {
-                by_group.entry(owner).or_default().push(row);
-            }
-            (true, Some(&kind))
-                if !matches!(kind, KIND_CARRIER | KIND_TRADING_COMPANY)
-                    && payroll_employer(&ctx.world, row).is_none()
-                    && !supplied.contains(&(owner, row)) =>
-            {
-                let opportunity = market.for_row(row, None, 0);
-                let forecast = opportunity.forecast();
-                if let Some(role) = forecast.choose(ctx, &[row], None) {
-                    let working_cash = opportunity.retain_and_allocate(&mut market, role);
-                    result.push(QuarterlyRoleCandidate {
-                        turn: ctx.turn(),
-                        row,
-                        forecasts: forecast,
-                        formation: Some(Formation::SelfBuyout { working_cash }),
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    for (group, rows) in by_group {
-        if supplied
-            .range((group, i32::MIN)..=(group, i32::MAX))
-            .next()
-            .is_some()
-        {
-            continue;
-        }
-        if travelling_groups.contains(&group) {
-            continue;
-        }
-        if let Some(candidate) = market.for_group(group, &rows) {
-            result.push(candidate);
-        }
-    }
-    *reservations = market.reservations;
-    result
+        .collect()
 }
+
 pub(super) fn loads(market: &mut Opportunities<'_>) {
     let ctx = market.ctx;
     let store = ctx.world.get::<MarketStore>();
@@ -326,5 +282,83 @@ pub(super) fn loads(market: &mut Opportunities<'_>) {
         let mut reference = Opportunities::new(ctx, [], RoleReservations::default());
         live_loads(&mut reference, None);
         assert_eq!(market.loads, reference.loads);
+    }
+}
+
+pub(super) fn live_loads(market: &mut Opportunities<'_>, origins: Option<&BTreeSet<i32>>) {
+    scan_loads(
+        market,
+        origins,
+        market.ctx.world.get::<MarketStore>().titled_lots(),
+    );
+}
+fn scan_loads(
+    market: &mut Opportunities<'_>,
+    origins: Option<&BTreeSet<i32>>,
+    lots: impl Iterator<Item = (usize, crate::economy::markets::LotFill)>,
+) {
+    let ctx = market.ctx;
+    let store = ctx.world.get::<MarketStore>();
+    let routes = ctx.services.get::<RouteTable>();
+    for (cell, lot) in lots {
+        if !matches!(lot.owner, Account::Facility(_)) || lot.agency.is_some() {
+            continue;
+        }
+        let origin = store.market_for_cell(cell);
+        if origins.is_some_and(|origins| !origins.contains(&origin)) {
+            continue;
+        }
+        let Some(fill) = store.quote_named_lot(cell, lot.owner, lot.sequence, lot.units) else {
+            continue;
+        };
+        let Some(cash) = lot.owner.spendable(&ctx.world).filter(|&cash| cash > 0) else {
+            continue;
+        };
+        let good = store.cell_good[cell];
+        let start = routes.out_start[origin as usize] as usize;
+        let mut best = None;
+        for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
+        {
+            let destination = routes.to[road as usize];
+            let Some(target) = store.try_find_cell(destination as usize, good) else {
+                continue;
+            };
+            let retail = market.projection(destination, target);
+            let surplus =
+                (retail.funded_sales - retail.queue.ahead).clamp(0, i64::from(i32::MAX)) as i32;
+            let units = fill.units.min(surplus).min(retail.queue.room);
+            let sell = match retail.price {
+                RetailPrice::Anchor(n) | RetailPrice::Observed(n) => n,
+            };
+            let nodes = ctx.services.get::<NodeTable>();
+            let fx = ctx.world.get::<CurrencyState>();
+            let from = node_currency(nodes, destination) as usize;
+            let to = node_currency(nodes, lot.owner.node(&ctx.world)) as usize;
+            if units <= 0 || sell <= 0 {
+                continue;
+            }
+            let load = CarriageLoad {
+                shipper: lot.owner,
+                source_holder: facility_market_holder(origin),
+                origin,
+                destination,
+                intake: CarriageIntake::MarketShelf,
+                good,
+                units,
+                unit_value: fx.convert(sell, from, to),
+                latest_deadline: ctx.turn() + WEEKS_PER_QUARTER,
+            };
+            let amount = i128::from(load.unit_value) * i128::from(load.units);
+            if best.as_ref().is_none_or(|(old, _)| amount > *old) {
+                best = Some((amount, load));
+            }
+        }
+        if let Some((_, load)) = best {
+            market
+                .loads
+                .entry(origin)
+                .or_default()
+                .push(((lot.owner, lot.sequence), (load, cash)));
+        }
     }
 }

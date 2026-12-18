@@ -6,7 +6,7 @@ use super::{account, party_group};
 use crate::agents::cargo::{merchant_holder, CargoCapacity};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::carriage::{
-    licensed_for_load, prospective_cost, AggregateRoute, CarriageLoad, CarriageMode, Prospect,
+    licensed_for_load, prospective_cost, AggregateRoute, CarriageLoad, CarriageMode,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
@@ -44,7 +44,12 @@ pub(crate) struct CarrierOption {
 mod outside_costs;
 mod pass;
 
-pub(super) use outside_costs::{DispatchCosts, FreshCosts, OutsideCosts};
+#[cfg(feature = "testing")]
+use outside_costs::price_options;
+#[cfg(test)]
+use outside_costs::rows_at_source;
+pub(super) use outside_costs::{carrier_options, DispatchCosts, FreshCosts, OutsideCosts};
+use outside_costs::{cost_of, self_option};
 pub(super) use pass::{SigningPass, SigningRows};
 
 /// The row facts a quote reads: scanned live, or answered by a signing pass's record.
@@ -74,17 +79,6 @@ impl RowFacts for Live {
     fn capacity_factor(&self, ctx: &SimContext, trait_id: usize) -> i64 {
         MerchantTraitTable::new(&ctx.services.database.config).capacity_raw[trait_id]
     }
-}
-
-/// Weekly dispatch reads positions live, including movement since signing.
-fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec<(i32, i32)> {
-    let agents = ctx.world.get::<AgentTable>();
-    let rows = (0..agents.count() as i32).filter(|&row| {
-        let at = row as usize;
-        agents.node[at] == source && agents.destination[at] < 0
-            || agents.destination[at] == source && agents.arrival_turn[at] <= by_turn
-    });
-    available_rows(ctx, by_turn, rows)
 }
 
 fn available_rows(
@@ -193,136 +187,6 @@ fn licensed(ctx: &SimContext, row: i32, shipper: Account, lane: Lane) -> bool {
             latest_deadline: i32::MAX,
         },
     )
-}
-
-fn cost_of(ctx: &SimContext, row: i32, shipper: Account, lane: Lane, own: bool) -> Option<i64> {
-    prospective_cost(ctx, prospect(row, shipper, lane, own))
-}
-
-fn prospect(row: i32, shipper: Account, lane: Lane, own: bool) -> Prospect {
-    Prospect {
-        shipper,
-        row,
-        origin: lane.origin,
-        destination: lane.destination,
-        good: lane.good,
-        units: lane.units,
-        unit_value: lane.unit_value,
-        own,
-    }
-}
-
-fn self_option(
-    ctx: &SimContext,
-    facts: &dyn RowFacts,
-    row: i32,
-    booked: bool,
-    lane: Lane,
-    by_turn: i32,
-) -> Option<CarrierOption> {
-    let shipper = Account::Merchant(row);
-    let agents = ctx.world.get::<AgentTable>();
-    let at = row as usize;
-    let present = agents.node[at] == lane.origin && agents.destination[at] < 0
-        || agents.destination[at] == lane.origin && agents.arrival_turn[at] <= by_turn;
-    if !present
-        || agents.mode[at] != MODE_AUTOMATED
-        || (!booked && payroll_employer(&ctx.world, row).is_some())
-        || blocked_row(ctx, row)
-        || !facts.own_available(ctx, row, by_turn)
-        || !licensed(ctx, row, shipper, lane)
-    {
-        return None;
-    }
-    if !booked
-        && (facts.self_booked(ctx, row, by_turn)
-            || facts.open_carriage(ctx, row)
-            || has_cargo(ctx, row))
-    {
-        return None;
-    }
-    Some(CarrierOption {
-        row,
-        carrier: shipper,
-        cost: cost_of(ctx, row, shipper, lane, true)?,
-        own: true,
-    })
-}
-
-/// The carrying party's options for one lane: its own vehicle first, by lowest cost then row,
-/// then outside rows by lowest freight then row (R-44, l.340). `booked` is a merchant row already
-/// tied to the contract (R-46); `by_turn` is when the row must stand at the source.
-pub(super) fn carrier_options(
-    costs: &mut DispatchCosts,
-    ctx: &SimContext,
-    party: i32,
-    booked: Option<i32>,
-    lane: Lane,
-    by_turn: i32,
-) -> Vec<CarrierOption> {
-    let rows = rows_at_source(ctx, lane.origin, by_turn);
-    price_options(ctx, party, booked, lane, by_turn, rows, Some(costs))
-}
-
-fn price_options(
-    ctx: &SimContext,
-    party: i32,
-    booked: Option<i32>,
-    lane: Lane,
-    by_turn: i32,
-    rows: Vec<(i32, i32)>,
-    mut costs: Option<&mut DispatchCosts>,
-) -> Vec<CarrierOption> {
-    let shipper = account(party);
-    let mut own = Vec::new();
-    if party < 0 {
-        own.extend(self_option(
-            ctx,
-            &Live,
-            booked.unwrap_or(!party),
-            booked.is_some(),
-            lane,
-            by_turn,
-        ));
-    }
-    let mut outside = Vec::new();
-    let returns = company_returns(ctx);
-    let own_group = party_group(ctx, party);
-    for (row, group) in rows {
-        if !licensed(ctx, row, shipper, lane) {
-            continue;
-        }
-        let mine = Some(group) == own_group && party >= 0;
-        if returns
-            .get(&row)
-            .is_some_and(|booking| booking.until > by_turn)
-            || mine && (has_open_carriage(ctx, row) || has_cargo(ctx, row))
-        {
-            continue;
-        }
-        let cost = match &mut costs {
-            Some(cache) => cache.cost(ctx, prospect(row, shipper, lane, mine)),
-            None => cost_of(ctx, row, shipper, lane, mine),
-        };
-        let Some(cost) = cost else {
-            continue;
-        };
-        let option = CarrierOption {
-            row,
-            carrier: Account::Group(group),
-            cost,
-            own: mine,
-        };
-        if mine {
-            own.push(option);
-        } else if Some(group) != own_group {
-            outside.push(option);
-        }
-    }
-    own.sort_by_key(|option| (option.cost, option.row));
-    outside.sort_by_key(|option| (option.cost, option.row));
-    own.extend(outside);
-    own
 }
 
 /// The same vehicle capacity used by the executable load checks.

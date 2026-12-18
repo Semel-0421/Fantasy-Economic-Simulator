@@ -176,7 +176,6 @@ impl RetailRegions {
                     }
                     let worked = worker.demand.worked - before;
                     probe.count(Counter::WholesaleQueueOrdersWorked, worked);
-                    probe.count(Counter::WholesaleQueueSharedCells, worked);
                     SharedOrders { start, orders }
                 });
             self.shared

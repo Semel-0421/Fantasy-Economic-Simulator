@@ -53,6 +53,11 @@ impl ExchangeBudget {
                 return Err(bad());
             }
         }
+        // Releasing every hold must fit: free plus all holds into a currency stays an i64.
+        let mut gross = free.clone();
+        for (&(_, to), &amount) in &held {
+            gross[to as usize] = gross[to as usize].checked_add(amount).ok_or_else(bad)?;
+        }
         Ok(Self { free, held })
     }
 
@@ -451,6 +456,14 @@ mod tests {
         let sections = world.sections();
         world.exchange_budget = None;
         world.load_sections(&sections).unwrap();
+        assert_eq!(world.exchange_budget, Some((turn, budget.clone())));
+        // One section read back (as `preview_queued` does) restores it too.
+        let opening = sections
+            .iter()
+            .find(|s| s.key == "core.turn_opening")
+            .unwrap();
+        world.exchange_budget = None;
+        world.load_section(opening).unwrap();
         assert_eq!(world.exchange_budget, Some((turn, budget)));
         // Once the window closes the budget is the turn's own business and is not saved.
         world

@@ -96,8 +96,9 @@ impl WorldState {
     fn write_component(&self, component: &dyn Component, writer: &mut DotNetWriter<Vec<u8>>) {
         let any: &dyn Any = component;
         if let Some(opening) = any.downcast_ref::<crate::turn_opening::TurnOpening>() {
-            let turn = self.get::<crate::SimClock>().turn;
-            let budget = opening.open_budget(turn, &self.exchange_budget);
+            let budget = self
+                .try_get::<crate::SimClock>()
+                .and_then(|clock| opening.open_budget(clock.turn, &self.exchange_budget));
             return opening.write_with_budget(writer, budget);
         }
         match (
@@ -109,24 +110,29 @@ impl WorldState {
         }
     }
 
-    /// Moves the exchange budget of a week saved open back to the world.
+    /// For a week saved open, the saved exchange budget (or none) replaces the world's.
+    /// Otherwise the save holds no budget and the world's is left as it is.
     fn restore_open_budget(&mut self) -> Result<(), SimError> {
-        let turn = self.get::<crate::SimClock>().turn;
+        let Some(turn) = self.try_get::<crate::SimClock>().map(|c| c.turn) else {
+            return Ok(());
+        };
         let Some(opening) = self.try_get_mut::<crate::turn_opening::TurnOpening>() else {
             return Ok(());
         };
-        let Some(budget) = opening.loaded_budget.take() else {
-            return Ok(());
-        };
+        let budget = opening.loaded_budget.take();
+        let open = opening.opened_turn == turn && !opening.window_closed;
         let currencies = self
             .try_get::<crate::agents::BankState>()
             .map_or(0, |bank| bank.international_reserve.len());
-        if self.get::<crate::turn_opening::TurnOpening>().opened_turn != turn
-            || budget.currencies() != currencies
+        if budget
+            .as_ref()
+            .is_some_and(|b| !open || b.currencies() != currencies)
         {
             return Err(SimError::Invalid("invalid saved exchange budget".into()));
         }
-        self.exchange_budget = Some((turn, budget));
+        if open {
+            self.exchange_budget = budget.map(|b| (turn, b));
+        }
         Ok(())
     }
 
@@ -521,6 +527,9 @@ impl WorldState {
         let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
         let mut r = DotNetReader::new(&s.bytes);
         self.components[index].read(&mut r, s.version)?;
+        if s.key == "core.turn_opening" {
+            self.restore_open_budget()?;
+        }
         if s.key == "agents.contracts" {
             self.restore_cargo_titles()?;
         } else if let Some(titles) = previous_titles {

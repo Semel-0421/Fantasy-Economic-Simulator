@@ -1,0 +1,30 @@
+# 테스트
+
+엔진 테스트의 구성과 실행 방법입니다(2026-12-19, `claude/build-memory` 브랜치 기준).
+
+## 실행
+
+`engine/`에서 실행합니다. 전체 실행은 메모리와 CPU를 많이 쓰므로 시작하기 전에 사용자에게 알립니다.
+
+| 종류 | 명령 | 규모 |
+|---|---|---|
+| 기본 | `cargo nextest run --workspace --all-features` | 약 1,160개, 약 20분 |
+| long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74개, 몇 시간. 사용자가 요청할 때만 |
+| 빌드 확인 | `cargo check --tests --workspace --all-features` | 테스트는 실행하지 않음 |
+
+## 설정
+
+- 테스트 빌드는 `opt-level = 1`(의존성은 `3`), `debug = "line-tables-only"`입니다. 디버그 검사와 오버플로 검사는 켜져 있습니다(`engine/Cargo.toml`).
+- `engine/.cargo/config.toml`이 `FES_WORKERS=1`을 설정해서, 동시에 도는 테스트 프로세스가 각각 스레드 8개를 띄우지 않습니다. worker 수를 비교하는 테스트는 수를 직접 지정합니다. 셸에 `FES_WORKERS`가 있으면 그 값이 우선합니다.
+- nextest는 기본 프로필에서 5분, `long`에서 1시간이 지나면 테스트를 중단합니다(`engine/.config/nextest.toml`).
+
+## 테스트 추가
+
+- `fes-sim` 통합 테스트는 바이너리 하나입니다. `engine/fes-sim/tests/`에 새 파일을 만들면 `tests/main.rs`에 `mod <파일>;`을 추가하고 `use crate::common;`을 씁니다. 빠뜨리면 `every_test_file_is_listed` 테스트가 실패합니다. `autotests = false`라서 cargo가 파일마다 바이너리를 따로 만들지 않습니다.
+- 실제 크기 월드를 여러 턴 돌리는 테스트는 long 게이트로 보냅니다. `#[ignore = "long gate: <이유>"]`를 붙이고 `[profile.long]` default-filter에 `test(/<이름>$/)`를 추가합니다.
+- 만드는 데 오래 걸리는 월드는 한 번만 만들고, 저장 바이트에서 복사본을 불러와 씁니다(`Simulation::save` / `Simulation::load`).
+
+## 알려진 실패 (2026-12-19)
+
+- `scenario_contract_text`: 3개. 이 브랜치 이전부터 실패.
+- `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close`, `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: `0ca4d35`부터 실패한 것으로 보임. 그 커밋에서 직접 확인하지는 않음.

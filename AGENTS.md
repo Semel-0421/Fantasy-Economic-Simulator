@@ -28,3 +28,4 @@ Three AI agents work on this project, each in one role. Since 2026-12-17 (user r
 - Free mode must match the recorded fixtures (`fes-golden check`, as in `.github/workflows/engine.yml`); a plan that changes rules or data says when to re-record.
 - No in-game AI or network calls; no agent handles API keys or account secrets.
 - WebAssembly builds and GitHub Pages deployments have stopped. Preserve the last Pages deployment. See [delivery](Docs/superpowers/delivery.md). Run benchmarks only when explicitly requested by the user (rule 16).
+- How the engine tests are laid out, run and extended: [tests](Docs/superpowers/testing.md).

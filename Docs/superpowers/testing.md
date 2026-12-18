@@ -1,0 +1,30 @@
+# Tests
+
+How the engine test suite is laid out and run (2026-12-19, branch `claude/build-memory`).
+
+## Running
+
+Run from `engine/`. A full run is heavy on memory and CPU, so tell the user before you start one.
+
+| What | Command | Size |
+|---|---|---|
+| Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
+| Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74 tests, hours; only when the user asks |
+| Build check | `cargo check --tests --workspace --all-features` | no tests run |
+
+## Settings
+
+- Test builds use `opt-level = 1` (dependencies `3`) with `debug = "line-tables-only"`. Debug assertions and overflow checks stay on (`engine/Cargo.toml`).
+- `engine/.cargo/config.toml` sets `FES_WORKERS=1`, so concurrent test processes do not each start eight threads. Tests that compare worker counts set their own counts. An `FES_WORKERS` already set in the shell wins.
+- nextest stops a test after 5 minutes in the default profile and after 1 hour in `long` (`engine/.config/nextest.toml`).
+
+## Adding a test
+
+- `fes-sim` integration tests are one binary. A new file under `engine/fes-sim/tests/` needs a `mod <file>;` line in `tests/main.rs` and uses `use crate::common;`. The test `every_test_file_is_listed` fails otherwise. `autotests = false` keeps cargo from building one binary per file.
+- A test that steps a full-scale world for many turns goes to the long gate: mark it `#[ignore = "long gate: <reason>"]` and add `test(/<name>$/)` to the `[profile.long]` default-filter.
+- Build an expensive world once and load copies from its save bytes (`Simulation::save` / `Simulation::load`) instead of building it again per case.
+
+## Known failures (2026-12-19)
+
+- `scenario_contract_text`: 3 tests, failing before this branch.
+- `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close` and `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: probably failing since `0ca4d35`; not checked on that commit.

@@ -161,3 +161,11 @@ cd engine && cargo fmt --check && cargo check -p fes-sim --all-targets --all-fea
 검토(Antigravity CLI, 포니테일): 반드시 고칠 것 1건. 같은 범위에서 수탁 반환이 화물을 옮기면 폐업 화물 색인이 낡을 수 있었다. 수정: `325e649`(색인 범위를 `release_mandatory` 뒤 폐업 처리로 좁힘; 수탁 반환과 이전 자산 이동이 색인을 비움; 회귀 테스트 `cargo/tax_tests.rs`), `99ce667`(개장 대조 검사가 선택 루프를 복사하지 않음; `carriage_plan.rs` 996 → 860, `opportunities.rs` 981 → 904줄; 중복 카운터 제거; 작업자 1·2·4개 재조사 테스트).
 
 **클라우드 세션:** 11절처럼 브랜치 끝에서 11절과 12절을 함께 검증한다. 동일성이 깨지면 3차 병합부터 되돌려 범위를 좁힌다. 새 카운터: `opening_candidates.{parallel,serial_fallback,resurveyed}`, `contracts.dispatch_utilisation.{read,reused}`, 폐업 화물 색인 카운터, `MerchantStopReused`.
+
+## 13. 프로필 기반 최적화(PGO) 측정 (2026-12-18)
+
+`bash engine/scripts/pgo_build.sh [주수=26]`은 측정 하네스(`fes-refactor-baseline`)를 `-Cprofile-generate`로 빌드하고, fullscale·시드 1·지정 주수(`--pass normal`)로 실행한 뒤 `llvm-profdata`(rustup 구성요소 `llvm-tools-preview`; 없으면 스크립트가 `rustup component add` 명령을 출력)로 프로필을 병합하고, `-Cprofile-use`로 `target-pgo/use/`에 다시 빌드한다. 소스·의존성·target-cpu·할당자·panic 방식은 바꾸지 않는다. 환경변수: `TOOLCHAIN`(기본 `+1.99.1`), `PGO_DIR`.
+
+클라우드 측정: 같은 소스 커밋, 같은 시드(fullscale, 시드 1, 52주, `--pass profile`)로 일반 릴리스(4절 빌드)와 `target-pgo/use/release/fes-refactor-baseline`을 각각 `FES_WORKERS=1`과 기본 작업자 수로, 다른 작업 없이 단독 실행한다. 두 합계를 요약표에 열 두 개로 기록한다(PGO는 코드 변경이 아니라 빌드 옵션).
+
+결과는 동일해야 한다: PGO 바이너리로 4절 비교를 한 번 실행한다(최소 시드 1 작업자 4개와 1개 다이제스트 비교, "identical 73 turns" 기대). 차이가 하나라도 있으면 중단하고 보고하며 PGO를 채택하지 않는다.

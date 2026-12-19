@@ -103,6 +103,11 @@
       "kind": 1
     }
   },
+  {
+    "BuyMiningRight": {
+      "facility": 3
+    }
+  },
   "BuyShip",
   "SellShip",
   {

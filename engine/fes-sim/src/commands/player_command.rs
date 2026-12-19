@@ -8,6 +8,7 @@ use super::facility::{
     SetFacilityControl,
 };
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
+use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
 use super::private_bank::{
     BuyBankShare, BuyFundUnits, OpenTermDeposit, PrivateBankTransfer, RedeemFundUnits,
@@ -101,6 +102,9 @@ pub enum PlayerCommand {
     },
     BuyTradeLicense {
         kind: i32,
+    },
+    BuyMiningRight {
+        facility: i32,
     },
     BuyShip,
     SellShip,
@@ -291,6 +295,7 @@ impl PlayerCommand {
             P::SellPlot => Box::new(SellPlot),
             P::BuyLicense { good } => Box::new(BuyLicense { good }),
             P::BuyTradeLicense { kind } => Box::new(BuyTradeLicense { kind }),
+            P::BuyMiningRight { facility } => Box::new(BuyMiningRight { facility }),
             P::BuyShip => Box::new(BuyShip),
             P::SellShip => Box::new(SellShip),
             P::Lobby {
@@ -471,6 +476,7 @@ from_command! {
     second_half,
     BuyLicense { good },
     BuyTradeLicense { kind },
+    BuyMiningRight { facility },
     BuyShip {},
     SellShip {},
     Lobby {

@@ -97,6 +97,8 @@ pub enum TransferKind {
     StorageReimbursement,
     /// Final company tax released from the treasury's hold to the state or noble houses.
     CompanyTaxDistribution,
+    /// The fee of a mining right, from the mine's owner to the nation.
+    MiningRight,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

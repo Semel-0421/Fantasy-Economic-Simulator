@@ -85,7 +85,6 @@ fn run_recipe(
     };
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; good_count], vec![0], vec![0], vec![0]);
-    let mut left = vec![0];
     let mut markets = MarketStore::new(1, good_count, good_count);
     markets.price = vec![10, 20];
     markets.good_base_price = vec![4, 8];
@@ -126,7 +125,7 @@ fn run_recipe(
         player_cash: &mut [],
         group_node: &[],
         group_cash: &mut [],
-        subsidy_left: &mut left,
+        subsidy_left: &mut [0],
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity {
@@ -134,6 +133,10 @@ fn run_recipe(
             max_size: 0,
         },
         journal: &mut Journal::default(),
+        metal_allowance: &BTreeMap::new(),
+        metal_dug: &mut Vec::new(),
+        #[cfg(feature = "testing")]
+        staged: None,
     }
     .execute_observed(|_| true, |_, _| false, |_, event| observed.push(event));
     assert_eq!(markets.supply, vec![0; good_count]);
@@ -417,6 +420,10 @@ fn run_aid(case: AidCase) -> AidWeek {
             max_size: 0,
         },
         journal: &mut Journal::default(),
+        metal_allowance: &BTreeMap::new(),
+        metal_dug: &mut Vec::new(),
+        #[cfg(feature = "testing")]
+        staged: None,
     }
     .execute();
     let facility = Account::Facility(0);

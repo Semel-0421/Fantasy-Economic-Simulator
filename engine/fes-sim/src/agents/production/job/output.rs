@@ -138,6 +138,50 @@ impl ProductionJob<'_> {
         })
     }
 
+    /// G5: a mine of a coin metal puts out no more than its allowance of the week. What is above it
+    /// goes from the lowest grade first, the last such output on a tie, and is not dug.
+    pub(super) fn cap_metal(&mut self, f: usize, outputs: &mut Vec<Output>) {
+        let Some(&allowance) = self.metal_allowance.get(&f) else {
+            return;
+        };
+        let total: i64 = outputs.iter().map(|out| i64::from(out.units)).sum();
+        let mut over = (total - allowance).max(0);
+        let mut order: Vec<usize> = (0..outputs.len()).collect();
+        order.sort_by_key(|&i| (GoodId(outputs[i].good).grade(), std::cmp::Reverse(i)));
+        for i in order {
+            let cut = over.min(i64::from(outputs[i].units));
+            outputs[i].units -= cut as i32;
+            over -= cut;
+        }
+        outputs.retain(|out| out.units > 0);
+        self.metal_dug.push((f, total.min(allowance)));
+    }
+
+    /// The outputs a test staged, sold where the recipe's own output would be.
+    #[cfg(feature = "testing")]
+    pub(super) fn staged_outputs(&self, f: usize, staged: &[(i32, i64)]) -> Vec<Output> {
+        let k = self
+            .range(f)
+            .find(|&k| self.lines.is_input[k] == 0)
+            .expect("an output line");
+        staged
+            .iter()
+            .map(|&(good, units)| {
+                let (good, cell, _, haul) =
+                    self.lines.output_grades[k][GoodId(good).grade() as usize];
+                Output {
+                    good,
+                    cell,
+                    haul,
+                    units: units as i32,
+                    stored: 0,
+                    kept: 0,
+                    seed_line: -1,
+                }
+            })
+            .collect()
+    }
+
     /// Before storage or sale, output refills each input line of the same base good up to its
     /// slot's cap, lowest grade first (aid redesign 5.1).
     pub(super) fn plan_seed(&self, f: usize, outputs: &mut [Output]) {

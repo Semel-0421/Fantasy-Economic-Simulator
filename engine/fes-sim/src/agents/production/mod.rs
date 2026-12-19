@@ -4,6 +4,8 @@ pub mod bankruptcy;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
+#[cfg(feature = "testing")]
+mod staging;
 pub mod upkeep;
 
 use self::bankruptcy::expire_warehouse_claims;
@@ -23,6 +25,7 @@ use super::{
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::mining_rights::{record_dug, weekly_allowances};
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -31,6 +34,9 @@ use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldSt
 use fes_core::det::det_hash;
 use fes_core::WorldLevel;
 use std::sync::Arc;
+
+#[cfg(feature = "testing")]
+pub use staging::StagedOutputs;
 
 pub use bankruptcy::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
 
@@ -229,9 +235,15 @@ impl TakenColumns {
     }
 }
 
-fn has_company_tax(w: &WorldState) -> bool {
-    w.try_get::<ContractTable>()
-        .is_some_and(|contracts| !contracts.company_tax.periods().is_empty())
+/// Whether the group pays company tax for the actor this week.
+fn company_taxpayer(w: &WorldState, turn: i32) -> impl Fn(Account, i32) -> bool + '_ {
+    let any = w
+        .try_get::<ContractTable>()
+        .is_some_and(|contracts| !contracts.company_tax.periods().is_empty());
+    move |actor, group| {
+        any && company_period(w, actor, turn)
+            .is_some_and(|period| period.taxpayer == Account::Group(group))
+    }
 }
 
 /// Per facility, what its level costs to keep up; limited to those with a dividend slot.
@@ -249,11 +261,11 @@ fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) ->
 
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
-    let p = ctx
-        .world
-        .probe()
-        .time("production/job_params", || job_params(ctx));
+    let probe = ctx.world.probe();
+    let p = probe.time("production/job_params", || job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
+    let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
+    let mut metal_dug = Vec::new();
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let mut taken = TakenColumns::take(w);
@@ -261,7 +273,6 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let nodes = ctx.services.get::<NodeTable>();
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
-    let has_company_tax = has_company_tax(w);
     let base_wages = facility_base_wages(w, &ctx.services.database);
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
@@ -301,17 +312,20 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         group_node: &w.get::<GroupTable>().node,
         group_cash: &mut taken.group_cash,
         journal: &mut taken.journal,
+        metal_allowance: &metal_allowance,
+        metal_dug: &mut metal_dug,
+        #[cfg(feature = "testing")]
+        staged: ctx.services.try_get(),
     }
     .execute_forked(
         ctx.services.fork_join,
         sizes,
         w.probe(),
-        |f| !business_blocked(w, Account::Facility(f as i32)),
-        |actor, group| {
-            has_company_tax
-                && company_period(w, actor, p.turn)
-                    .is_some_and(|period| period.taxpayer == Account::Group(group))
+        // A mine with nothing to dig this week stands idle and buys no aid.
+        |f| {
+            metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
         },
+        company_taxpayer(w, p.turn),
         |f, event| {
             let node = facilities.node[f];
             taken.production.record_facility(
@@ -325,10 +339,18 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         },
     );
     w.probe().stop("production/job", mark);
+    close_production(w, taken, metal_dug);
+    week
+}
+
+/// Gives the world its columns back and books what the mines dug.
+fn close_production(w: &mut WorldState, taken: TakenColumns, metal_dug: Vec<(usize, i64)>) {
     let mark = w.probe().timer();
     taken.restore(w);
+    for (facility, units) in metal_dug {
+        record_dug(w, facility, units);
+    }
     w.probe().stop("production/restore_columns", mark);
-    week
 }
 
 /// Per node, raw Fx: the share of wages that leaves a village for its nation's towns.

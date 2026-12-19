@@ -5,7 +5,7 @@
 //! by grade (low/mid/high/best) and the raw metal and pieces households bought, then per nation and
 //! year the value of its bullion and its wallet at the year's end. Amounts are in the continent's
 //! own coin. The weeks before the player arrives count toward year 0.
-//! The columns later tasks of Plan 4m fill (quota, spent on metal, mint gain) print 0.
+//! The columns later tasks of Plan 4m fill (spent on metal, mint gain) print 0.
 //!
 //! ```text
 //! cargo run --release --example metals_report -- --data ../data/fullscale --seeds 1,2,3 --years 30
@@ -15,6 +15,7 @@ use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::{BankState, FacilityTable, FinanceState, PurseState};
 use fes_sim::economy::coinage::{Coinage, CoinageRules};
+use fes_sim::economy::mining_rights::MiningRights;
 use fes_sim::economy::{CurrencyState, MarketStore};
 use fes_sim::stats::production_accounts::ProductionClass;
 use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable};
@@ -169,12 +170,14 @@ impl Recorder {
         }
         let purses = world.get::<PurseState>();
         let par = CoinageRules::of(&sim.context().services.database.config).par;
+        let rights = world.get::<MiningRights>();
         for nation in 0..purses.nation_count {
             self.nations.push(NationRow {
                 year,
                 nation,
                 bullion_value: coinage.bullion_value(nation, par),
                 wallet: world.get::<BankState>().reserve[nation],
+                quota: [0, 1].map(|metal| rights.quota[MiningRights::key(nation, metal)]),
                 ..NationRow::default()
             });
         }

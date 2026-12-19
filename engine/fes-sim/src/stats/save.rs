@@ -1008,7 +1008,7 @@ wire_enum!(TransferKind {
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
-    44 => CompanyTaxDistribution,
+    44 => CompanyTaxDistribution, 45 => MiningRight,
 });
 
 #[cfg(feature = "testing")]

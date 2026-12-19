@@ -161,6 +161,9 @@ fn run_with_lots(
         group_node: &[0],
         group_cash: &mut wholesaler_cash,
         journal: &mut journal,
+        metal_allowance: &Default::default(),
+        metal_dug: &mut Vec::new(),
+        staged: None,
     }
     .execute();
     let output_basis = markets

@@ -10,6 +10,7 @@ pub mod households;
 pub mod layout;
 pub mod markets;
 pub mod metals_math;
+pub mod mining_rights;
 pub mod modifier_fold;
 pub mod modifiers;
 pub mod pricing;
@@ -31,6 +32,7 @@ pub use household_cash::HouseholdCash;
 pub use households::HouseholdState;
 pub use layout::MarketLayoutBuilder;
 pub use markets::{MarketFlows, MarketStore};
+pub use mining_rights::{MiningRights, MiningRightsSystem};
 pub use modifier_fold::ModifierFoldSystem;
 pub use modifiers::{MarketModifier, MarketModifierTable};
 pub use pricing::{market_view, GoodQuote, MarketView, PricingSystem};
@@ -111,12 +113,14 @@ impl Module for EconomyModule {
         b.world.add(MarketModifierTable::default())?;
         b.world.add(currency)?;
         b.world.add(Coinage::new(nations, continents))?;
+        b.world.add(MiningRights::new(nations))?;
         b.world.add(households)?;
         b.world.add(cash)?;
         b.add_system(Box::new(WorldEventSystem))?;
         b.add_system(Box::new(ModifierFoldSystem))?;
         b.add_system(Box::<PricingSystem>::default())?;
         b.add_system(Box::new(CurrencySystem))?;
-        b.add_system(Box::new(CoinageSystem))
+        b.add_system(Box::new(CoinageSystem))?;
+        b.add_system(Box::new(MiningRightsSystem))
     }
 }

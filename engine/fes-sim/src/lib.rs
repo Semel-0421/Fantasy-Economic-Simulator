@@ -103,6 +103,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "economy.household_cash",
     "economy.households",
     "economy.markets",
+    "economy.mining_rights",
     "economy.modifiers",
     "world.roads",
     "world.start_mark",

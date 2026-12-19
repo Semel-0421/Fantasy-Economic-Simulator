@@ -38,6 +38,7 @@ use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
 use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::currency_system::CurrencyMinted;
+use fes_sim::economy::mining_rights::{MiningRightGranted, MiningRightLapsed};
 use fes_sim::economy::pricing::market_view;
 use fes_sim::economy::world_events::WorldEventStarted;
 use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
@@ -136,6 +137,7 @@ fn commands_b() -> Vec<P> {
     vec![
         P::BuyLicense { good: 3 },
         P::BuyTradeLicense { kind: 1 },
+        P::BuyMiningRight { facility: 3 },
         P::BuyShip,
         P::SellShip,
         P::Lobby {
@@ -454,6 +456,18 @@ fn events_e() -> Vec<E> {
             agent: 4,
             vehicle: 1,
         }),
+        E::MiningRightGranted(MiningRightGranted {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+            expires_turn: 260,
+            fee: 20_800,
+        }),
+        E::MiningRightLapsed(MiningRightLapsed {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+        }),
         E::NationMinted(NationMinted {
             nation: 1,
             continent: 1,
@@ -669,11 +683,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 48, "one sample per PlayerCommand variant");
+    assert_eq!(commands.len(), 49, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
     // 56 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 56 + 4 + 3);
+    assert_eq!(events.len(), 56 + 4 + 3 + 2);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);

@@ -11,6 +11,7 @@ use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
 use crate::stats::{Account, Accrual, Journal, Record, TransferKind};
 use fes_core::{DetRandom, Fx, QualityGrade, SimDetail};
+use std::collections::BTreeMap;
 
 /// C# `BillHolders.Bank`.
 pub const BILL_HOLDER_BANK: i32 = -1;
@@ -109,6 +110,12 @@ pub struct ProductionJob<'a> {
     pub cargo: &'a mut CargoTable,
     pub warehouse: CargoCapacity,
     pub journal: &'a mut Journal,
+    /// Units each mine of a coin metal may dig this week, by facility (Plan 4m G5).
+    pub metal_allowance: &'a BTreeMap<usize, i64>,
+    /// What those mines dug: (facility, units of every grade).
+    pub metal_dug: &'a mut Vec<(usize, i64)>,
+    #[cfg(feature = "testing")]
+    pub staged: Option<&'a super::StagedOutputs>,
 }
 
 /// A facility's output before variance and the demand plan, from its efficiency (raw Fx), level and
@@ -624,6 +631,11 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
+        #[cfg(feature = "testing")]
+        if let Some(staged) = self.staged.and_then(|s| s.of(f, self.p.turn)) {
+            outputs = self.staged_outputs(f, staged);
+        }
+        self.cap_metal(f, &mut outputs);
         self.plan_seed(f, &mut outputs);
         let player_owned = self.facility_owner[f] == OWNER_PLAYER;
         if player_owned && !outputs.is_empty() {

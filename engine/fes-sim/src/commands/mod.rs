@@ -4,6 +4,7 @@ pub mod bonds;
 pub mod disclosure;
 pub mod facility;
 pub mod licenses;
+pub mod mining;
 pub mod places;
 pub mod player_command;
 pub mod private_bank;

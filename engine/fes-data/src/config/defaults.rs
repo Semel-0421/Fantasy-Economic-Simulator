@@ -473,6 +473,12 @@ fn part16(c: &mut SimulationConfig) {
 
 fn part17(c: &mut SimulationConfig) {
     c.mint_bullion_years_permille = 1500;
+    c.mint_preempt_permille = 800;
+    c.mining_right_fee_permille = 100;
+    c.mining_right_years = 5;
+    c.mining_quota_step_permille = 100;
+    c.mining_quota_low_permille = 800;
+    c.mining_quota_min_permille = 300;
     c.currency_standard_fineness_permille = 1000;
     c.guidance_decay_per_turn = Fx::from_permille(10);
     c.guidance_weight_buy_facility = Fx::ONE;

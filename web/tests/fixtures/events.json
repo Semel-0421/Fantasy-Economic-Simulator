@@ -248,6 +248,22 @@
     }
   },
   {
+    "MiningRightGranted": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0,
+      "expires_turn": 260,
+      "fee": 20800
+    }
+  },
+  {
+    "MiningRightLapsed": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0
+    }
+  },
+  {
     "NationMinted": {
       "nation": 1,
       "continent": 1,

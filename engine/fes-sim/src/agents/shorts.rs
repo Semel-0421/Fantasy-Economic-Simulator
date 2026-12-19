@@ -54,9 +54,14 @@ impl ShortTable {
         self.find(venture, asset).map_or(0, |r| self.shares[r])
     }
 
-    /// C# `Add`: a row reaching zero or less is removed by swap-back.
+    /// C# `Add`: a row reaching zero or less is removed by swap-back; shares bought back take
+    /// their part of the proceeds with them.
     pub fn add(&mut self, venture: bool, asset: i32, bank: i32, count: i32) {
         if let Some(r) = self.find(venture, asset) {
+            if count < 0 {
+                let before = i64::from(self.shares[r]).max(1);
+                self.proceeds[r] -= self.proceeds[r] * i64::from(-count).min(before) / before;
+            }
             self.shares[r] += count;
             if self.shares[r] <= 0 {
                 self.remove_row_swap_back(r);
@@ -70,6 +75,14 @@ impl ShortTable {
         self.venture.push(u8::from(venture));
         self.shares.push(count);
         self.bank.push(bank);
+        self.proceeds.push(0);
+    }
+
+    /// Adds what a short sale brought to its row.
+    pub fn add_proceeds(&mut self, venture: bool, asset: i32, amount: i64) {
+        if let Some(r) = self.find(venture, asset) {
+            self.proceeds[r] += amount;
+        }
     }
 }
 

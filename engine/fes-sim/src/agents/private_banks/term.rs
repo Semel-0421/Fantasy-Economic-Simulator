@@ -1,7 +1,7 @@
 //! Time deposits: money left at a bank until a date, which the bank may lend only to loans that end
 //! before that date (Plan 4a Task 7, rules T1 to T9, L2).
 use super::lender::{loan_rate, LenderId, Owed};
-use super::PrivateBanks;
+use super::{shares, PrivateBanks};
 use crate::agents::bond_desk::depositors;
 use crate::agents::columns::{read_list, write_col};
 use crate::clock::SimClock;
@@ -415,8 +415,8 @@ pub fn repay(
     (principal, interest): (i64, i64),
 ) {
     let b = bucket as usize;
-    let margin_permille = i64::from(config.bank_term_margin_permille);
     let bank = world.get::<TermBuckets>().bank[b];
+    let margin_permille = i64::from(shares::policy(world, config, bank).term_margin_permille);
     let margin = interest * margin_permille / 1000;
     let margin = transfer(
         world,
@@ -554,7 +554,7 @@ pub fn advertised_rate(
     bank: i32,
     term_weeks: i32,
 ) -> Fx {
-    let margin = i64::from(config.bank_term_margin_permille);
+    let margin = i64::from(shares::policy(world, config, bank).term_margin_permille);
     let rate = loan_rate(world, LenderId::bank(bank));
     let terms = config.bank_term_weeks.len();
     let Some(term) = config.bank_term_weeks.iter().position(|&t| t == term_weeks) else {

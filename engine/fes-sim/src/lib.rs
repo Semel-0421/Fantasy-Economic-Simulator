@@ -56,6 +56,7 @@ use fes_save::RawSection;
 pub const TURN0_KEYS: &[&str] = &[
     "agents.asset_markets",
     "agents.auctions",
+    "agents.bank_shares",
     "agents.banks",
     "agents.bill_room",
     "agents.bills",
@@ -94,6 +95,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.purses",
     "agents.receipts",
     "agents.requests",
+    "agents.share_capital",
     "agents.shares",
     "agents.ship",
     "agents.short_licences",

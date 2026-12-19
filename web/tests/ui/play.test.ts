@@ -200,9 +200,10 @@ describe('financial reports', () => {
         const quarterly_inventory = [{ continent: 0, known_units: 6, unknown_units: 1,
           group_cost: '36', internal_margin: '24', evidenced_sale_units: 4, evidenced_cost_of_sales: '24' }];
         const groups = [{ group: 1, owned: false, can_adjust: false, quarterly: null, annual: null,
-          quarterly_inventory: null, quarterly_inventory_losses: null, quarterly_intragroup_reconciliation: null },
+          quarterly_inventory: null, quarterly_inventory_losses: null, quarterly_intragroup_reconciliation: null,
+          quarterly_share_changes: null, outside_equity: null },
           { group: 2, owned: true, can_adjust: true, quarterly, annual: null, quarterly_inventory,
-            quarterly_intragroup_reconciliation: { unmatched: 1, missing_basis: 2 },
+            quarterly_intragroup_reconciliation: { unmatched: 1, missing_basis: 2 }, quarterly_share_changes: [], outside_equity: 0,
             quarterly_inventory_losses: [{ continent: 0, known_units: 2, unknown_units: 1, group_cost: '12' }] }];
         const issues = [
           { continent: 0, paper: 'Gazette' as const, turn: 3, articles: [] },

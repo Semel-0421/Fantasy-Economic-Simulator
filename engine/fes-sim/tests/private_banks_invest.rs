@@ -1,5 +1,6 @@
 //! The bank's own investing (Plan 4a Task 8, rules I1–I3, I2a, N6).
 use crate::common;
+use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
 
 use common::bank_kit::*;
 use common::banks::assert_full_reserve;
@@ -174,7 +175,8 @@ fn coupons_and_dividends_reach_the_banks_capital() {
             &[(f, was)],
         );
     }
-    let shares = i64::from(sim.context().services.database.config.facility_shares);
+    let config = &sim.context().services.database.config;
+    let shares = outstanding(sim.world(), config, ShareIssuer::Facility(f as i32));
     assert_eq!(
         cash(&sim, Account::Group(postal)) - before,
         1_000_000 * bank_shares / shares

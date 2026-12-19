@@ -55,6 +55,7 @@ export const playerCommandSchema = tag({
   BuyBankShare: obj({ bank: num, count: num }),
   SellBankShare: obj({ bank: num, count: num }),
   SetBankPolicy: obj({ bank: num, policy: bankPolicy }),
+  TakeUpRight: obj({ issuer_kind: num, issuer: num, count: num }),
 });
 export type PlayerCommand = Infer<typeof playerCommandSchema>;
 
@@ -158,7 +159,15 @@ export type SimEventRecord = Infer<typeof simEventSchema>;
 export const turnReportSchema = obj({ turn: num, events: arr(simEventSchema) });
 export type TurnReport = Infer<typeof turnReportSchema>;
 
-const holding = obj({ venture: bool, asset: num, count: num, price: num });
+/** right_price is raw Fx; change is the ShareChange of the last year, else 0. */
+const holding = obj({
+  venture: bool, asset: num, count: num, price: num, outstanding: num, change: num, right: num, right_price: num,
+});
+const shareChange = obj({
+  issuer_kind: num, issuer: num, group: num, change: num, turn: num, shares: num, coins: num, proceeds: num,
+  loan_repaid: num, residual: num, price_before: num, holders_loss: num, short_shares: num, short_gain: num,
+  short_realised: num,
+});
 const postings = arr(tup(str, num));
 const filing = obj({
   year: num, quarter: num,
@@ -184,6 +193,8 @@ export const viewSchemas = {
       continent: num, known_units: num, unknown_units: num, group_cost: str,
     }))),
     quarterly_intragroup_reconciliation: opt(obj({ unmatched: num, missing_basis: num })),
+    quarterly_share_changes: opt(arr(shareChange)),
+    outside_equity: opt(num),
   })),
   newspapers: arr(obj({
     continent: num, paper: lit('Gazette', 'Optimist', 'Pessimist'), turn: num,

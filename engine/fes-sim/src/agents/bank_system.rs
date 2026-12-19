@@ -16,6 +16,7 @@ use super::private_banks::lender::{reduce_loan, take_repayment, LenderId, Owed};
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
+use super::share_capital::Desk;
 use super::IncomeTaxState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -544,27 +545,32 @@ impl Bank<'_> {
             super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
         }
-        let residual = if claim != 0 {
-            Some((Account::Player(continent), value - paid))
+        let repaid = if claim != 0 {
+            paid
         } else if let Some(row) = crate::agents::loans::find_npc_loan(self.world, f as i32) {
             let recovered = value.min(self.world.get::<super::NpcLoanTable>().balance[row]);
             super::bank_npc::close_npc_loan(self.world, &self.r.db.config, row, recovered);
-            (previous_group >= 0).then_some((Account::Group(previous_group), value - recovered))
+            recovered
         } else {
-            None
+            0
         };
-        if let Some((owner, surplus)) = residual {
-            if surplus > 0 {
-                let moved = transfer(
-                    self.world,
-                    reserve_account,
-                    owner,
-                    surplus,
-                    TransferKind::Transfer,
-                );
-                assert_eq!(moved, surplus);
-            }
-        }
+        let players = previous_group >= 0
+            && self.world.get::<GroupTable>().is_player[previous_group as usize] != 0;
+        let own = if claim != 0 || players {
+            Account::Player(continent)
+        } else if previous_group >= 0 {
+            Account::Group(previous_group)
+        } else {
+            reserve_account
+        };
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: self.r,
+            offers: self.offers,
+            turn: self.turn,
+        };
+        desk.write_off_facility(f, reserve_account, (value, repaid), own);
     }
 
     fn hand_over(&mut self, f: usize, node: i32, won: bool, for_player_loan: bool) {

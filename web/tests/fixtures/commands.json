@@ -151,6 +151,13 @@
     }
   },
   {
+    "TakeUpRight": {
+      "issuer_kind": 1,
+      "issuer": 3,
+      "count": 2
+    }
+  },
+  {
     "BuyGoods": {
       "good": 2,
       "quantity": 7,

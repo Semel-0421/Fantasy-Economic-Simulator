@@ -5,7 +5,7 @@
     "node": 8,
     "price": 251,
     "held": 0,
-    "room": 49
+    "room": 47
   },
   {
     "facility": 1,
@@ -13,7 +13,7 @@
     "node": 8,
     "price": 250,
     "held": 0,
-    "room": 49
+    "room": 47
   },
   {
     "facility": 2,
@@ -21,7 +21,7 @@
     "node": 8,
     "price": 177,
     "held": 0,
-    "room": 49
+    "room": 48
   },
   {
     "facility": 3,
@@ -29,7 +29,7 @@
     "node": 8,
     "price": 250,
     "held": 0,
-    "room": 49
+    "room": 47
   },
   {
     "facility": 4,
@@ -37,21 +37,21 @@
     "node": 8,
     "price": 228,
     "held": 0,
-    "room": 49
+    "room": 45
   },
   {
     "facility": 5,
     "name": "weavery",
     "node": 8,
-    "price": 436,
+    "price": 437,
     "held": 0,
-    "room": 49
+    "room": 47
   },
   {
     "facility": 6,
     "name": "bakery",
     "node": 8,
-    "price": 201,
+    "price": 202,
     "held": 0,
     "room": 49
   },
@@ -771,7 +771,7 @@
     "facility": 196,
     "name": "mirel_terrace",
     "node": 19,
-    "price": 939,
+    "price": 938,
     "held": 0,
     "room": 49
   },

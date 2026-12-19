@@ -10,6 +10,49 @@ use fes_sim::economy::CurrencyState;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation};
 
+/// O-identity (Task 10): every bank's holdings sum to its shares outstanding.
+pub fn assert_shares_identity(sim: &Simulation, what: &str) {
+    let banks = sim.world().get::<PrivateBanks>();
+    let table = sim
+        .world()
+        .get::<fes_sim::agents::private_banks::shares::BankShareTable>();
+    for bank in banks.postal.iter().chain(&banks.trade) {
+        assert_eq!(
+            table.total(*bank),
+            banks.shares_outstanding[*bank as usize],
+            "{what}: holdings of bank {bank} against its shares outstanding"
+        );
+    }
+    assert_company_shares(sim, what);
+}
+
+/// Task 10A: for each facility 0 ≤ outside shares − shares sold short ≤ shares outstanding, for
+/// each venture 0 ≤ the player's shares ≤ shares outstanding.
+fn assert_company_shares(sim: &Simulation, what: &str) {
+    use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
+    use fes_sim::agents::{FacilityTable, ShareTable, ShortTable, VentureTable};
+    let world = sim.world();
+    let config = &sim.context().services.database.config;
+    let (shares, shorts) = (world.get::<ShareTable>(), world.get::<ShortTable>());
+    for f in 0..world.get::<FacilityTable>().count() as i32 {
+        let held = i64::from(shares.outside(f)) - i64::from(shorts.held(false, f));
+        let out = outstanding(world, config, ShareIssuer::Facility(f));
+        assert!(
+            (0..=out).contains(&held),
+            "{what}: facility {f} holds {held} of {out}"
+        );
+    }
+    let ventures = world.get::<VentureTable>();
+    for v in 0..ventures.count() {
+        let held = i64::from(ventures.player_shares[v]);
+        let out = outstanding(world, config, ShareIssuer::Venture(v as i32));
+        assert!(
+            (0..=out).contains(&held),
+            "{what}: venture {v} holds {held} of {out}"
+        );
+    }
+}
+
 /// F2: the coins in every custody account equal what its holders may claim.
 pub fn assert_full_reserve(sim: &Simulation, what: &str) {
     let bank = sim.world().get::<BankState>();

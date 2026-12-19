@@ -8,7 +8,7 @@ use fes_core::{GoodId, IndustryTier};
 use fes_data::database::CONFIG_FILE;
 use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::agents::cargo::warehouse_holder;
-use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
+use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::production::lines::{build_lines, Lines};
 use fes_sim::agents::production::FacilityBankrupt;
 use fes_sim::agents::ProductionSystem;
@@ -273,7 +273,7 @@ fn a_new_operators_bankruptcy_keeps_the_players_claim_on_the_warehouse() {
 }
 
 #[test]
-fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_the_claim() {
+fn a_lost_player_facility_goes_to_auction_and_its_warehouse_is_cleared_after_the_claim() {
     let mut sim = sim_with(&[]);
     let bakery = facilities_of(&sim, IndustryTier::Tertiary)[0];
     let weeks = sim
@@ -282,7 +282,7 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
         .database
         .config
         .facility_bankrupt_weeks;
-    let replacement = fund_replacement(&mut sim, bakery, true);
+    fund_replacement(&mut sim, bakery, true);
     let lost_weeks = sim.context().services.database.config.lost_warehouse_weeks;
     let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     facilities.owner[bakery] = OWNER_PLAYER;
@@ -311,10 +311,12 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
         .expect("bankrupt");
     assert!(b.was_player_owned);
     assert_eq!(b.warehouse_claim_until, b.turn + lost_weeks);
+    // Spec K9: it goes to its nation's auction instead of straight to a family.
     let facilities = sim.world().get::<FacilityTable>();
-    assert_eq!(facilities.owner[bakery], OWNER_NPC);
-    assert_eq!(facilities.group[bakery], replacement);
+    assert_eq!(facilities.owner[bakery], OWNER_BANK);
     assert_eq!(facilities.repurposable[bakery], 1);
+    let auctions = sim.world().get::<fes_sim::agents::AuctionTable>();
+    assert!(auctions.facility.contains(&(bakery as i32)));
     assert_eq!(sim.world().get::<CargoTable>().quantity_of(holder, 0), 3);
     while sim.turn() <= b.warehouse_claim_until {
         sim.step().unwrap();

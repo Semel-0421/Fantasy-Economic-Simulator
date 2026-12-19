@@ -16,6 +16,7 @@ use super::private_bank::{
 use super::requests::{SetFacilityRequests, TakeRequest};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
+    TakeUpRight,
 };
 use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
@@ -225,6 +226,11 @@ pub enum PlayerCommand {
         bank: i32,
         policy: BankPolicy,
     },
+    TakeUpRight {
+        issuer_kind: u8,
+        issuer: i32,
+        count: i64,
+    },
 }
 
 impl PlayerCommand {
@@ -412,6 +418,15 @@ impl PlayerCommand {
             P::BuyBankShare { bank, count } => Box::new(BuyBankShare { bank, count }),
             P::SellBankShare { bank, count } => Box::new(SellBankShare { bank, count }),
             P::SetBankPolicy { bank, policy } => Box::new(SetBankPolicy { bank, policy }),
+            P::TakeUpRight {
+                issuer_kind,
+                issuer,
+                count,
+            } => Box::new(TakeUpRight {
+                issuer_kind,
+                issuer,
+                count,
+            }),
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -533,6 +548,11 @@ from_command! {
     BuyBankShare { bank, count },
     SellBankShare { bank, count },
     SetBankPolicy { bank, policy },
+    TakeUpRight {
+                issuer_kind,
+                issuer,
+                count
+            },
 }
 
 impl PlayerCommand {

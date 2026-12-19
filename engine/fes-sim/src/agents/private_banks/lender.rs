@@ -1,6 +1,6 @@
 //! Who lends (Plan 4a, rules L1 to L7): every nation has three lenders, its two private banks and
 //! its national bank, each with money and a loan rate of its own.
-use super::{term, PrivateBanks};
+use super::{invest, resolution, shares, term, PrivateBanks};
 use crate::agents::asset_prices::Refs;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
@@ -203,7 +203,10 @@ pub fn lendable(
 ) -> i64 {
     match lender.group() {
         Some(group) => {
-            lendable_bill_coins(world, lender)
+            if resolution::resting(world, group) {
+                return 0;
+            }
+            lendable_bill_coins(world, &r.db.config, lender)
                 + term::eligible(world, &r.db.config, group, last_instalment_week)
         }
         None => policy_room(world, r, lender.0),
@@ -212,11 +215,14 @@ pub fn lendable(
 
 /// What `lender` can pay for bills now: a private bank's own free coins. The national bank
 /// discounts none (rule L4).
-pub fn lendable_bill_coins(world: &WorldState, lender: LenderId) -> i64 {
+pub fn lendable_bill_coins(world: &WorldState, config: &SimulationConfig, lender: LenderId) -> i64 {
     let cash = &world.get::<GroupTable>().cash;
-    lender
-        .group()
-        .map_or(0, |group| cash[group as usize].max(0))
+    lender.group().map_or(0, |group| {
+        if resolution::resting(world, group) {
+            return 0;
+        }
+        (cash[group as usize] - invest::liquidity_floor(world, config, group)).max(0)
+    })
 }
 
 /// The private bank that sells a merchant of its nation price cover: the lower-numbered one with
@@ -252,8 +258,13 @@ pub(crate) fn lent_by_lender(world: &WorldState, nodes: &NodeTable, seats: &Node
 }
 
 /// The lender's yearly loan rate, set every quarter.
+/// The lender's rate this quarter; a controlling player's offset moves a trade bank's (rule O4).
 pub fn loan_rate(world: &WorldState, lender: LenderId) -> Fx {
-    Fx::from_raw(world.get::<FinanceState>().lender_rate[column(world, lender)])
+    let rate = world.get::<FinanceState>().lender_rate[column(world, lender)];
+    let offset = lender
+        .group()
+        .map_or(0, |bank| shares::rate_offset(world, bank));
+    Fx::from_raw((rate * i64::from(1000 + offset) / 1000).max(0))
 }
 
 /// The nation's lenders that make loans now, with what each can lend. A credit crunch stops all.

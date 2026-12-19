@@ -1,6 +1,22 @@
 //! The number of shares an issuer has, and the one event that tells of a change in it (Plan 4a
-//! Tasks 10 and 10A).
+//! Tasks 10 and 10A, spec O6–O9, K1–K11).
+mod companies;
+mod write_off;
+
+use super::asset_prices::Refs;
+use super::columns::{read_list, write_col, Elem};
+use super::credit::BondOffers;
 use crate::context::SimContext;
+use crate::events::EventBus;
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
+pub use companies::{
+    facility_debt, lent_share_limit, outside_cap, outside_equity, outstanding, own_shares,
+    quarterly_share_changes, wrote_off_lately,
+};
+pub(crate) use companies::{pay_for_short, pay_share_holder};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::Fx;
+pub(crate) use write_off::note_bankruptcy_price;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShareIssuer {
@@ -17,6 +33,15 @@ impl ShareIssuer {
             Self::Bank(group) => (0, group),
             Self::Facility(row) => (1, row),
             Self::Venture(row) => (2, row),
+        }
+    }
+
+    pub fn from_code(kind: u8, issuer: i32) -> Option<Self> {
+        match kind {
+            0 => Some(Self::Bank(issuer)),
+            1 => Some(Self::Facility(issuer)),
+            2 => Some(Self::Venture(issuer)),
+            _ => None,
         }
     }
 }
@@ -47,5 +72,345 @@ pub struct ShareCountChanged {
     pub turn: i32,
 }
 
-/// Changes the share counts of facilities and ventures. Task 10A writes it.
-pub(super) fn step(_ctx: &mut SimContext) {}
+/// The player's part of a paid issue, set aside at the issue price until it lapses (spec K4a).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IssueRight {
+    pub issuer_kind: u8,
+    pub issuer: i32,
+    pub count: i64,
+    pub price: Fx,
+    pub lapses_turn: i32,
+}
+
+/// One change of a facility's or venture's share count, as its group's filing lists it (K11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ShareChangeRecord {
+    pub issuer_kind: u8,
+    pub issuer: i32,
+    pub group: i32,
+    pub change: u8,
+    pub turn: i32,
+    /// Added; negative when removed.
+    pub shares: i64,
+    /// Raised by the company; negative when it paid.
+    pub coins: i64,
+    pub proceeds: i64,
+    pub loan_repaid: i64,
+    pub residual: i64,
+    /// The price at the start of the week of the seizure or takeover.
+    pub price_before: i64,
+    /// (price_before − residual per share) × (shares outstanding + short_shares).
+    pub holders_loss: i64,
+    pub short_shares: i64,
+    pub short_gain: i64,
+    /// The coins the short sale brought in, less what was paid to close it.
+    pub short_realised: i64,
+}
+
+/// Share counts of facilities and ventures, their changes and the player's open rights
+/// (`agents.share_capital`, version 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShareCapital {
+    /// Per facility: shares outstanding.
+    pub facility_shares: Vec<i32>,
+    /// Per facility: the price without the premium when its shares were first counted (K3); 0
+    /// until the first week sets it.
+    pub facility_reference: Vec<i64>,
+    /// Per facility: the latest `ShareChange` (0 none) and its turn.
+    pub facility_change: Vec<(u8, i32)>,
+    pub venture_shares: Vec<i32>,
+    pub venture_change: Vec<(u8, i32)>,
+    pub records: Vec<ShareChangeRecord>,
+    /// Per facility: the price at the start of the turn of its seizure or takeover, kept until the
+    /// write-off; 0 when there is none.
+    pub bankruptcy_price: Vec<i64>,
+    pub rights: Vec<IssueRight>,
+}
+
+fn put<T: Elem>(w: &mut DotNetWriter<Vec<u8>>, v: T) {
+    v.put(w);
+}
+
+fn write_pairs(w: &mut DotNetWriter<Vec<u8>>, pairs: &[(u8, i32)]) {
+    write_col(w, &pairs.iter().map(|p| p.0).collect::<Vec<_>>());
+    write_col(w, &pairs.iter().map(|p| p.1).collect::<Vec<_>>());
+}
+
+fn read_pairs(r: &mut DotNetReader) -> Result<Vec<(u8, i32)>, IoError> {
+    let (mut kinds, mut turns) = (Vec::<u8>::new(), Vec::<i32>::new());
+    read_list(r, &mut kinds)?;
+    read_list(r, &mut turns)?;
+    if kinds.len() != turns.len() {
+        return Err(IoError::InvalidLength);
+    }
+    Ok(kinds.into_iter().zip(turns).collect())
+}
+
+fn read_count(r: &mut DotNetReader, size: usize) -> Result<usize, IoError> {
+    let count = usize::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
+    if count.saturating_mul(size) > r.remaining() {
+        return Err(IoError::UnexpectedEof);
+    }
+    Ok(count)
+}
+
+impl ShareChangeRecord {
+    const BYTES: usize = 1 + 4 + 4 + 1 + 4 + 8 * 10;
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        put(w, self.issuer_kind);
+        put(w, self.issuer);
+        put(w, self.group);
+        put(w, self.change);
+        put(w, self.turn);
+        for v in self.longs() {
+            put(w, v);
+        }
+    }
+
+    fn longs(&self) -> [i64; 10] {
+        [
+            self.shares,
+            self.coins,
+            self.proceeds,
+            self.loan_repaid,
+            self.residual,
+            self.price_before,
+            self.holders_loss,
+            self.short_shares,
+            self.short_gain,
+            self.short_realised,
+        ]
+    }
+
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let (issuer_kind, issuer, group) = (r.read_u8()?, r.read_i32()?, r.read_i32()?);
+        let (change, turn) = (r.read_u8()?, r.read_i32()?);
+        let mut v = [0i64; 10];
+        for x in &mut v {
+            *x = r.read_i64()?;
+        }
+        let [shares, coins, proceeds, loan_repaid, residual, price_before, holders_loss, short_shares, short_gain, short_realised] =
+            v;
+        Ok(Self {
+            issuer_kind,
+            issuer,
+            group,
+            change,
+            turn,
+            shares,
+            coins,
+            proceeds,
+            loan_repaid,
+            residual,
+            price_before,
+            holders_loss,
+            short_shares,
+            short_gain,
+            short_realised,
+        })
+    }
+}
+
+impl IssueRight {
+    const BYTES: usize = 1 + 4 + 8 + 8 + 4;
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        put(w, self.issuer_kind);
+        put(w, self.issuer);
+        put(w, self.count);
+        put(w, self.price.raw());
+        put(w, self.lapses_turn);
+    }
+
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        Ok(Self {
+            issuer_kind: r.read_u8()?,
+            issuer: r.read_i32()?,
+            count: r.read_i64()?,
+            price: Fx::from_raw(r.read_i64()?),
+            lapses_turn: r.read_i32()?,
+        })
+    }
+}
+
+impl Component for ShareCapital {
+    fn key(&self) -> &'static str {
+        "agents.share_capital"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.facility_shares);
+        write_col(w, &self.facility_reference);
+        write_pairs(w, &self.facility_change);
+        write_col(w, &self.venture_shares);
+        write_pairs(w, &self.venture_change);
+        write_col(w, &self.bankruptcy_price);
+        put(w, self.records.len() as i32);
+        for record in &self.records {
+            record.write(w);
+        }
+        put(w, self.rights.len() as i32);
+        for right in &self.rights {
+            right.write(w);
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.facility_shares)?;
+        read_list(r, &mut self.facility_reference)?;
+        self.facility_change = read_pairs(r)?;
+        read_list(r, &mut self.venture_shares)?;
+        self.venture_change = read_pairs(r)?;
+        read_list(r, &mut self.bankruptcy_price)?;
+        let facilities = self.facility_shares.len();
+        if self.facility_reference.len() != facilities
+            || self.facility_change.len() != facilities
+            || self.bankruptcy_price.len() != facilities
+            || self.venture_change.len() != self.venture_shares.len()
+        {
+            return Err(IoError::InvalidLength);
+        }
+        let records = read_count(r, ShareChangeRecord::BYTES)?;
+        self.records = (0..records)
+            .map(|_| ShareChangeRecord::read(r))
+            .collect::<Result<_, _>>()?;
+        let rights = read_count(r, IssueRight::BYTES)?;
+        self.rights = (0..rights)
+            .map(|_| IssueRight::read(r))
+            .collect::<Result<_, _>>()?;
+        Ok(())
+    }
+}
+
+impl ShareCapital {
+    /// The player's open right in `issuer`, if any.
+    pub fn right(&self, issuer: ShareIssuer) -> Option<&IssueRight> {
+        let (kind, id) = issuer.code();
+        self.rights
+            .iter()
+            .find(|r| r.issuer_kind == kind && r.issuer == id)
+    }
+}
+
+/// What every change of a share count works with: the world, the events, the static tables and
+/// this week's security offers.
+pub struct Desk<'a> {
+    pub world: &'a mut WorldState,
+    pub events: &'a mut EventBus,
+    pub r: Refs<'a>,
+    pub offers: &'a mut BondOffers,
+    pub turn: i32,
+}
+
+/// Runs `f` on a desk over `ctx`, with this week's offers taken out of the services and put back.
+pub fn with_desk<R>(ctx: &mut SimContext, f: impl FnOnce(&mut Desk) -> R) -> R {
+    let turn = ctx.turn();
+    let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+    let services = &ctx.services;
+    let mut desk = Desk {
+        world: &mut ctx.world,
+        events: &mut ctx.events,
+        r: Refs {
+            db: &services.database,
+            nodes: services.get::<NodeTable>(),
+            banks: services.get::<NodeBanks>(),
+        },
+        offers: &mut offers,
+        turn,
+    };
+    let out = f(&mut desk);
+    *ctx.services.get_mut::<BondOffers>() = offers;
+    out
+}
+
+impl Desk<'_> {
+    /// Tells of a change of `issuer`'s count by `count` that paid the player `player_coins`.
+    pub(crate) fn announce(
+        &mut self,
+        issuer: ShareIssuer,
+        change: ShareChange,
+        count: i64,
+        player_coins: i64,
+    ) {
+        if count == 0 {
+            return;
+        }
+        let (issuer_kind, issuer) = issuer.code();
+        self.events.publish(ShareCountChanged {
+            issuer_kind,
+            issuer,
+            change: change as u8,
+            count,
+            player_coins,
+            turn: self.turn,
+        });
+    }
+
+    /// Sets aside the player's part of a paid issue of `count` new shares when they hold `held` of
+    /// `outstanding` (K4a); returns the shares set aside.
+    pub(crate) fn set_aside_right(
+        &mut self,
+        issuer: ShareIssuer,
+        (held, outstanding): (i64, i64),
+        count: i64,
+        price: Fx,
+    ) -> i64 {
+        if held <= 0 || outstanding <= 0 || count <= 0 {
+            return 0;
+        }
+        let part = (i128::from(count) * i128::from(held) / i128::from(outstanding)) as i64;
+        if part <= 0 {
+            return 0;
+        }
+        let (issuer_kind, id) = issuer.code();
+        let rights = &mut self.world.get_mut::<ShareCapital>().rights;
+        rights.retain(|r| !(r.issuer_kind == issuer_kind && r.issuer == id));
+        rights.push(IssueRight {
+            issuer_kind,
+            issuer: id,
+            count: part,
+            price,
+            lapses_turn: self.turn + 1,
+        });
+        part
+    }
+
+    /// Rights past their turn become a paid issue to the funds at this week's price (K4a).
+    pub fn lapse_rights(&mut self) {
+        let turn = self.turn;
+        let capital = self.world.get_mut::<ShareCapital>();
+        let (due, kept): (Vec<_>, Vec<_>) =
+            capital.rights.iter().partition(|r| r.lapses_turn <= turn);
+        capital.rights = kept;
+        for right in due {
+            match ShareIssuer::from_code(right.issuer_kind, right.issuer) {
+                Some(ShareIssuer::Bank(bank)) => self.sell_lapsed_bank_right(bank, right.count),
+                Some(issuer) => self.sell_lapsed_company_right(issuer, right.count),
+                None => {}
+            }
+        }
+    }
+}
+
+/// The weekly changes of the share counts that are not a bank's own: lapsed rights, regroupings
+/// and, at a quarter's end, the facilities' buy-backs.
+pub(super) fn step(ctx: &mut SimContext) {
+    if ctx.world.try_get::<ShareCapital>().is_none() {
+        return;
+    }
+    let quarter_end = ctx.turn() % crate::clock::WEEKS_PER_QUARTER == 0;
+    with_desk(ctx, |desk| {
+        desk.fit();
+        desk.lapse_rights();
+        desk.regroup_due();
+        if quarter_end {
+            desk.buy_back_facilities();
+        }
+    });
+}

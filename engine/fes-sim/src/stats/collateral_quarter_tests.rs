@@ -48,6 +48,7 @@ fn prepare_market(ctx: &mut SimContext) -> SaleMarket {
     config.bill_cap_weeks = 8;
     config.bill_discount = Fx::from_permille(20);
     config.statistics_publish_lag_weeks = 0;
+    config.bank_liquidity_floor_permille = 0;
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
     let facilities = ctx.world.get::<FacilityTable>();

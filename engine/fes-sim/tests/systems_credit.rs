@@ -231,12 +231,7 @@ fn a_group_short_of_cash_lists_shares_to_households() {
     for _ in 0..30 {
         sim.step().unwrap();
     }
-    let max = sim
-        .context()
-        .services
-        .database
-        .config
-        .facility_max_outside();
+    let config = &sim.context().services.database.config;
     let w = &sim.context().world;
     let shares = w.get::<fes_sim::agents::ShareTable>();
     let count = w.get::<FacilityTable>().count();
@@ -244,7 +239,9 @@ fn a_group_short_of_cash_lists_shares_to_households() {
         .map(|f| i64::from(shares.outside(f as i32)))
         .sum();
     assert!(listed > 0, "groups raised working cash by listing shares");
-    assert!((0..count).all(|f| shares.outside(f as i32) <= max));
+    // Spec K4: outside holders keep under the permille cap of the shares outstanding.
+    let cap = |f: usize| fes_sim::agents::share_capital::outside_cap(w, config, f);
+    assert!((0..count).all(|f| i64::from(shares.outside(f as i32)) <= cap(f)));
 }
 
 #[test]

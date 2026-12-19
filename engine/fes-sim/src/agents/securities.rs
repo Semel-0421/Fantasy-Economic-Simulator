@@ -18,8 +18,8 @@ native_table! {
 }
 
 native_table! {
-    /// Short positions (C# `ShortTable`, `agents.shorts`, version 1).
-    ShortTable, "agents.shorts", 1,
+    /// Short positions (C# `ShortTable`, `agents.shorts`); version 2 keeps what the sales brought.
+    ShortTable, "agents.shorts", 2,
     {
         asset: i32,
         /// 1 for a venture share, 0 for a facility.
@@ -27,6 +27,7 @@ native_table! {
         shares: i32,
         bank: i32,
     }
+    since 2 { proceeds: i64 }
 }
 
 native_table! {

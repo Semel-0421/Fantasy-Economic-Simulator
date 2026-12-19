@@ -4,6 +4,7 @@ use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::bill_holder_facility;
+use crate::agents::share_capital::wrote_off_lately;
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
     LoanTable, NpcLoanTable, PlayerState, PurseState, ShareTable,
@@ -100,6 +101,11 @@ pub(super) fn disclosure_eligibility(world: &WorldState) -> Vec<bool> {
     for (&g, &face) in bonds.issuer.iter().zip(&bonds.face) {
         if let Some(slot) = eligible.get_mut(g as usize) {
             *slot |= face > 0;
+        }
+    }
+    if let Some(clock) = world.try_get::<crate::SimClock>() {
+        for (g, slot) in eligible.iter_mut().enumerate() {
+            *slot |= wrote_off_lately(world, g as i32, clock.turn);
         }
     }
     eligible

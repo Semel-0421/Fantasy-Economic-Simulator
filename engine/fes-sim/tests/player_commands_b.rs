@@ -1,6 +1,7 @@
 //! Player commands on securities, bonds and roads (C# `ShortTests`, `ShareTests`, `VentureTests`,
 //! `ClassesCoverAndBondsTests` command cases and `InfrastructureTests.Player_BuildsARoad_AndKeepsItUp`).
 use crate::common;
+use fes_sim::agents::share_capital::{lent_share_limit, ShareIssuer};
 
 use common::{build, build_sample, sample_config};
 use fes_sim::agents::asset_prices::{
@@ -414,7 +415,12 @@ fn selling_short_needs_the_licence_and_the_margin() {
         Some("The deposit at the exchange's bank does not cover the margin."),
         error(&short(5), &sim).as_deref()
     );
-    let max = sim.context().services.database.config.short_max_lent_shares;
+    // Spec K7: the limit is a part of the starting count, read against the shares outstanding.
+    let max = lent_share_limit(
+        sim.world(),
+        &sim.context().services.database.config,
+        ShareIssuer::Facility(f as i32),
+    ) as i32;
     assert_eq!(
         Some("No one lends so many shares."),
         error(&short(max + 1), &sim).as_deref()
@@ -520,6 +526,12 @@ fn the_lender_is_paid_a_fee_each_week() {
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
     deposit(&mut sim, nation, 100_000);
+    // Plan 4a K6 can consolidate the shares into few dear ones: the households need the coins.
+    let nodes = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
+    let world = &mut sim.context_mut().world;
+    for node in nodes {
+        world.get_mut::<HouseholdCash>().cash[node as usize] += 1_000_000;
+    }
     run(
         &mut sim,
         &SellShort {

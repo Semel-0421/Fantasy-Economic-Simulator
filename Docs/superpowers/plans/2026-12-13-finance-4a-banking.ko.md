@@ -549,6 +549,8 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 
 > **[사용자 12-14]** 패키지 A5는 작업 10과 10A를 한 커밋으로 만든다. 패키지 A4 뒤에 한다. 새 주식은 펀드가 인수한다(명세 P3b).
 
+> **[빌더, 플래너 12-20 승인]** 은행의 휴면은 주간 집계부터 따른다: 집계로 하한 밑이 된 주의 다음 주부터 쉰다(`weeks_under` > 0). 휴면의 금리 가산은 곱한다: 금리 × (1000 + 가산) / 1000. `SetBankPolicy`와 `TakeUpRight`는 지점을 묻지 않는다: 플레이어는 어디서나 낼 수 있다.
+
 **목표:** 은행을 플레이어가 소유하고, 그로부터 이익을 얻고, 조종할 수 있는 것으로 만들며, 자본 하한 아래로 떨어진 은행의 처리를 정한다. 주식이 그 국가의 가계와 거래되고, 배당이 주식 수대로 지급되며, 발행 주식 수의 절반을 넘게 가진 보유자가 한도 안에서 정책을 정하고(우편은행에서는 제외), 주식 수는 유상증자, 무상증자, 주식 병합, 소각으로만 바뀌며 각각 자기 사건을 내고, 하한 아래의 은행이 명세 6.9의 규칙대로 처리되면 끝난다.
 
 명세: O1–O9, 5.2(보유자, 장부 자본), B1, B2, N7, N8, G7.
@@ -628,6 +630,8 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 
 > **[사용자 12-14]** 명세 P3b: 모든 유상증자(`paid_issue_facility`, `paid_issue_venture`, 작업 10의 `issue_shares`. 집단에 가는 `refill_as_paid_issue`는 제외)와 소멸한 인수권은 펀드에 판다. 코인이 많은 펀드가 먼저이고 각 펀드는 `BankFund`만큼 산다. 주식은 그 펀드의 행(작업 9)으로 간다. 증자로 `households_holder(nation)`에 더해지는 것은 없다. 이 작업에서 새 주식이 "가계에" 간다고 적은 곳은 펀드로 읽는다.
 
+> **[빌더, 플래너 12-20 승인]** 주주의 가치가 0 이하인 동안에는 무상증자도 주식 병합도 하지 않는다: 시설은 `asking_price`에서 `facility_debt`를 뺀 값, 벤처는 현금, 지분, `venture_value_years`년의 이익이다. `TakeUpRight`는 지점을 묻지 않는다.
+
 **목표:** 일반 회사에 은행과 같은 주식 자본 규칙을 주어, 자금 조달, 주식 분할, 주식 축소가 보유자에게 서로 다른 효과를 내는 별개의 사건이 되게 한다. 시설의 운전 자금 공모와 무역 회사의 자본 조달이 그 가격에 새 주식을 만들고, 무상증자와 주식 병합이 모든 보유자의 지분율을 지키며, 시설이 자사주를 사서 소각하고, 파산으로 잃은 시설은 잔여금을 지급하고 모든 주식을 소각하며 공매도자의 이익이 보유자의 손실 옆에 기록되고, 공시 재무제표가 모든 변경을 싣고, 매 턴 보유 주식의 합이 발행 주식 수와 같으면 끝난다.
 
 명세: 6.14(K1–K11), O7a, O8, L7.
@@ -672,7 +676,7 @@ pub struct ShareChangeRecord {                 // 변경마다 하나, 공시 �
 pub fn write_off_facility(world: &mut WorldState, events: &mut EventBus, r: Refs, turn: i32, f: usize, proceeds: i64, loan_repaid: i64, new_group: i32) -> ShareChangeRecord;
 //   K9, K9a: 잔여금을 지급하고, 공매도를 닫고, 모든 주식을 소각하고, new_group을 위해 주식 수를 다시 시작한다
 pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize, group: i32, coins: i64);   // K9, 세 번째 경우
-pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: NPC 대출과 그 시설을 담보로 한 플레이어의 대출
+pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: NPC 대출만: 주식은 NPC 시설에만 있고, 플레이어의 대출은 한 시설을 담보로 하지 않는다
 pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: 유상증자에서 플레이어의 몫
 // ShareCapital gains: pub rights: Vec<IssueRight>
 pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // 매주: 턴이 지난 인수권은 펀드에 내놓는 유상증자가 된다

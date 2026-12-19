@@ -1,6 +1,7 @@
 //! Plan 4a baseline report (spec 4a section 8): one table per seed and continent (each continent
-//! has its own currency, so money columns are never summed across continents), one row per year,
-//! read from the existing state only. Columns that Plan 4a has not built yet (private banks, time
+//! has its own currency, so money columns are never summed across continents), one row per calendar
+//! year of the world, read from the existing state only. The unreported weeks before the player
+//! arrives (`world.prehistory_weeks`) count toward year 0. Columns that Plan 4a has not built yet (private banks, time
 //! deposits, funds, recapitalisations) print 0 until their tasks fill them in.
 //! NPC loan write-off amounts are not readable from public API (the ledger is crate-private and
 //! `NpcLoanDefaulted` carries no amount), so that column prints 0; the event count is separate.
@@ -15,7 +16,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::HouseholdState;
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{SimEventRecord, Simulation, SimulationBuilder};
+use fes_sim::{SimError, SimEventRecord, Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
 const WEEKS_PER_YEAR: i32 = 52;
@@ -150,34 +151,54 @@ fn count_event(sim: &Simulation, event: &SimEventRecord, rows: &mut [YearRow]) {
 /// Per continent: the rows of each year.
 type Tables = Vec<Vec<YearRow>>;
 
-fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Tables, String> {
-    let db = GameDatabase::load(source).map_err(|e| format!("{e:?}"))?;
-    let map = MapDef::load(source).map_err(|e| format!("{e:?}"))?;
-    let mut sim = SimulationBuilder::new(db, map, seed)
-        .with_default_modules()
-        .map_err(|e| format!("{e:?}"))?
-        .build()
-        .map_err(|e| format!("{e:?}"))?;
-    let continents = sim.world().get::<PurseState>().continent_count;
-    let mut tables: Tables = vec![Vec::new(); continents];
-    let mut rows = vec![YearRow::default(); continents];
-    let mut prev_margin_written_off = Vec::new();
-    while sim.turn() < years * WEEKS_PER_YEAR {
-        let report = sim.step().map_err(|e| format!("{e:?}"))?;
+/// The finished years and the running one.
+#[derive(Default)]
+struct Recorder {
+    tables: Tables,
+    rows: Vec<YearRow>,
+    prev_margin_written_off: Vec<i64>,
+}
+
+impl Recorder {
+    /// Runs one week and adds it to the running year; closes the year after its last week.
+    fn week(&mut self, sim: &mut Simulation) -> Result<(), SimError> {
+        let report = sim.step()?;
+        if self.rows.is_empty() {
+            let continents = sim.world().get::<PurseState>().continent_count;
+            self.tables.resize(continents, Vec::new());
+            self.rows.resize(continents, YearRow::default());
+        }
         for event in &report.events {
-            count_event(&sim, event, &mut rows);
+            count_event(sim, event, &mut self.rows);
         }
         // The yearly necessity tallies reset at the turn that opens a year, so read them after the
         // year's last week.
         if report.turn % WEEKS_PER_YEAR == WEEKS_PER_YEAR - 1 {
-            snapshot(&sim, &mut rows, &mut prev_margin_written_off);
-            for (c, row) in rows.iter_mut().enumerate() {
+            snapshot(sim, &mut self.rows, &mut self.prev_margin_written_off);
+            for (c, row) in self.rows.iter_mut().enumerate() {
                 row.year = report.turn / WEEKS_PER_YEAR;
-                tables[c].push(std::mem::take(row));
+                self.tables[c].push(std::mem::take(row));
             }
         }
+        Ok(())
     }
-    Ok(tables)
+}
+
+fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Tables, String> {
+    let db = GameDatabase::load(source).map_err(|e| format!("{e:?}"))?;
+    let map = MapDef::load(source).map_err(|e| format!("{e:?}"))?;
+    let mut recorder = Recorder::default();
+    // Same as `build`, but the weeks before the player arrives are recorded too.
+    let mut sim = SimulationBuilder::new(db, map, seed)
+        .with_default_modules()
+        .and_then(SimulationBuilder::pause_before_prehistory)
+        .and_then(|paused| paused.warm_up_with(&mut |sim| recorder.week(sim)))
+        .and_then(|warmed| warmed.arrive())
+        .map_err(|e| format!("{e:?}"))?;
+    while sim.turn() < years * WEEKS_PER_YEAR {
+        recorder.week(&mut sim).map_err(|e| format!("{e:?}"))?;
+    }
+    Ok(recorder.tables)
 }
 
 fn print_tables(seed: u64, tables: &Tables) {

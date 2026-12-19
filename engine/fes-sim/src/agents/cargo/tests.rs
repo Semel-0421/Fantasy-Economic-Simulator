@@ -257,3 +257,26 @@ fn dispatched_origin_survives_save_and_partial_unload() {
     assert_eq!(remaining[0].units, 2);
     assert_eq!(remaining[1].freight_source(), None);
 }
+
+#[test]
+fn untagged_quantity_leaves_out_goods_of_another_owner() {
+    let mut cargo = CargoTable::default();
+    cargo.change(PLAYER_CART, 4, 5);
+    let lot = cargo.take_with_basis(PLAYER_CART, 4, 2)[0];
+    cargo.add_titled_lot(PLAYER_CART, 4, Account::Group(1), None, lot);
+    assert_eq!(cargo.quantity_of(PLAYER_CART, 4), 5);
+    assert_eq!(cargo.untagged_quantity(PLAYER_CART, 4), 3);
+    let taken = cargo.take_untagged(PLAYER_CART, 4, 3);
+    assert_eq!(taken.iter().map(|lot| lot.units).sum::<i32>(), 3);
+}
+
+#[test]
+fn untagged_quantity_counts_tagged_goods_of_another_owner_once() {
+    let mut cargo = CargoTable::default();
+    cargo.change(PLAYER_CART, 4, 4);
+    let mut lot = cargo.take_with_basis(PLAYER_CART, 4, 3)[0];
+    lot.receipt = Some((ReceiptId(0), 0));
+    cargo.add_titled_lot(PLAYER_CART, 4, Account::Group(1), None, lot);
+    assert_eq!(cargo.untagged_quantity(PLAYER_CART, 4), 1);
+    assert_eq!(cargo.take_untagged(PLAYER_CART, 4, 1)[0].units, 1);
+}

@@ -1,9 +1,10 @@
 use super::{
     load_capacity, local_continent, player, player_may_sell, refuse, trade_check, Refusal,
 };
-use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
+use crate::economy::markets::player_consign_room;
 use crate::economy::MarketStore;
 use crate::stats::Account;
 
@@ -52,7 +53,7 @@ impl ConsignGoods {
             .world
             .get::<CargoTable>()
             .quantity_of(PLAYER_CART, self.good);
-        let room = ctx.world.get::<MarketStore>().consign_room(cell);
+        let room = player_consign_room(&ctx.world, cell);
         let units = self.quantity.min(held).min(room);
         if units <= 0 {
             let code = if held <= 0 {
@@ -88,13 +89,7 @@ impl Command for ConsignGoods {
                 .take_with_basis(PLAYER_CART, self.good, units);
         let markets = ctx.world.get_mut::<MarketStore>();
         for lot in cargo {
-            assert!(markets.consign_owned_at(
-                cell,
-                seller,
-                lot.units,
-                lot.basis,
-                lot.basis_currency
-            ));
+            assert!(markets.consign_cargo(cell, seller, lot));
         }
         let pending = markets.title_units(cell, seller);
         ctx.events.publish(ConsignmentChanged {
@@ -154,16 +149,12 @@ impl Command for WithdrawConsignment {
         };
         let seller = owner(ctx);
         let markets = ctx.world.get_mut::<MarketStore>();
-        let lots = markets.withdraw_owned_with_basis(cell, seller, units);
+        let lots = markets.withdraw_cargo(cell, seller, units);
         assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), units);
         let pending = markets.title_units(cell, seller);
         let cargo = ctx.world.get_mut::<CargoTable>();
         for lot in lots {
-            cargo.add_lot(
-                PLAYER_CART,
-                self.good,
-                CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency),
-            );
+            cargo.add_lot(PLAYER_CART, self.good, lot);
         }
         ctx.events.publish(ConsignmentChanged {
             market: player(ctx).node,

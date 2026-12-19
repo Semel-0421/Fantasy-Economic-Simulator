@@ -99,6 +99,7 @@ event_records! {
     CollateralSeized => crate::agents::bank_system::CollateralSeized,
     ConsignmentChanged => crate::commands::trade::ConsignmentChanged,
     PlayerConsignmentSettled => crate::stats::PlayerConsignmentSettled,
+    PurchaseCancelled => crate::commands::trade::PurchaseCancelled,
     CurrencyMinted => crate::economy::currency_system::CurrencyMinted,
     EmancipationEnacted => crate::agents::migration_system::EmancipationEnacted,
     FacilityBankrupt => crate::agents::production::FacilityBankrupt,

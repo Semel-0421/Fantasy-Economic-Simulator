@@ -1,0 +1,191 @@
+//! Load checks of the input window (V44 Plan A): `step`, `CancelPurchase` and `views::trade_board`
+//! trust open purchases and receipt tags, so a save that breaks them is refused here.
+use super::{Escrow, ReceiptBook, ReceiptStatus, ReceiptTag, Side, TradeReceipt};
+use crate::agents::banks::BankState;
+use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
+use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use crate::agents::player::PlayerState;
+use crate::context::SimContext;
+use crate::economy::markets::{lot_owner_currency, LotFill};
+use crate::economy::settlement::market_operator;
+use crate::economy::MarketStore;
+use crate::error::SimError;
+use crate::stats::Account;
+use crate::turn_opening::{window_closed, window_open};
+use crate::world::{node_currency, NodeBanks, NodeTable};
+use std::collections::BTreeMap;
+
+/// Refuses a save whose open purchases could not settle or be cancelled, or whose receipt tags
+/// name no purchase of this input window.
+pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    let book = ctx.world.try_get::<ReceiptBook>();
+    let refuse = |text: &str| Err(SimError::Invalid(text.into()));
+    if let Some(book) = book {
+        let paired = |r: &TradeReceipt| r.escrow.is_some() == (r.status == ReceiptStatus::Open);
+        if !book.all().all(paired) || !book.open().all(|r| can_settle(ctx, r)) {
+            return refuse("Invalid purchase escrow.");
+        }
+        if funds_cover(ctx, book).is_none() {
+            return refuse("Invalid purchase escrow: the funds do not cover it.");
+        }
+        let bought: Vec<(usize, LotFill)> = book
+            .open()
+            .flat_map(|r| &r.fills)
+            .filter_map(|fill| Some((fill.cell, fill.source?)))
+            .collect();
+        if !ctx.world.get::<MarketStore>().can_restore(&bought) {
+            return refuse("Invalid lots of an open purchase.");
+        }
+        // `bought_in` reads the book from its end.
+        let turns = book.all().map(|r| r.turn).chain([ctx.turn()]);
+        if !turns.is_sorted() {
+            return refuse("Invalid trade receipt turn.");
+        }
+    }
+    if tags_match(ctx, book).is_none() {
+        return refuse("Invalid receipt tag.");
+    }
+    Ok(())
+}
+
+/// The receipt, its order and its quote describe one local purchase of this input window.
+fn can_settle(ctx: &SimContext, receipt: &TradeReceipt) -> bool {
+    let Some(escrow) = &receipt.escrow else {
+        return false;
+    };
+    let Escrow {
+        order,
+        quote,
+        coins,
+        deposit,
+    } = escrow;
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let currency = quote.market_currency;
+    let local = |owner| lot_owner_currency(&ctx.world, nodes, owner) == Some(currency);
+    let sold = |lot: &LotFill| {
+        let cost_currency = lot
+            .basis_currency
+            .is_none_or(|of| lot.basis.is_some() && (0..nodes.continent_count()).contains(&of));
+        lot.owner != order.buyer && local(lot.owner) && lot.intake_price >= 0 && cost_currency
+    };
+    let units: i64 = quote.fills.iter().map(|f| i64::from(f.units)).sum();
+    let branch = |nation| {
+        let banks = ctx.services.get::<NodeBanks>();
+        nation >= 0 && banks.branch_nation(nodes, receipt.market) == nation
+    };
+    window_open(ctx)
+        && receipt.side == Side::Buy
+        && receipt.turn == ctx.turn()
+        && receipt.market == ctx.world.get::<PlayerState>().node
+        && order.cell < markets.cell_count()
+        && markets.market_for_cell(order.cell) == receipt.market
+        && markets.cell_good[order.cell] == receipt.good
+        && same_fills(receipt, escrow)
+        && currency == node_currency(nodes, receipt.market)
+        && order.buyer == Account::Player(currency)
+        && quote.buyer_currency == currency
+        && local(order.buyer)
+        && coins.iter().all(|&(of, _)| of == currency)
+        && deposit.is_none_or(|(nation, _)| branch(nation))
+        && quote.fills.iter().all(sold)
+        && quote.unit_price > 0
+        && units.checked_mul(i64::from(quote.unit_price)) == Some(quote.gross)
+        && quote.gross == quote.buyer_debit
+        && escrow.parked() == Some(quote.buyer_debit)
+}
+
+/// `CancelPurchase` puts back the receipt's fills, `settle` pays for the quote's.
+fn same_fills(receipt: &TradeReceipt, Escrow { order, quote, .. }: &Escrow) -> bool {
+    let same = |(fill, lot): (&super::ReceiptFill, &LotFill)| {
+        fill.source == Some(*lot)
+            && fill.units == lot.units
+            && (fill.cell, fill.unit_price) == (order.cell, quote.unit_price)
+            && fill.currency == quote.market_currency
+    };
+    receipt.fills.len() == quote.fills.len() && receipt.fills.iter().zip(&quote.fills).all(same)
+}
+
+/// `None` unless each bank can pay out what the open purchases reserved there, the purse owes
+/// nothing, and the purse and every payee have room for all of them together.
+fn funds_cover(ctx: &SimContext, book: &ReceiptBook) -> Option<()> {
+    let world = &ctx.world;
+    let mut total = 0i64;
+    let mut reserved = BTreeMap::<i32, i64>::new();
+    for escrow in book.open().filter_map(|r| r.escrow.as_ref()) {
+        total = total.checked_add(escrow.quote.gross)?;
+        if let Some((nation, amount)) = escrow.deposit {
+            let sum = reserved.entry(nation).or_default();
+            *sum = sum.checked_add(amount)?;
+        }
+    }
+    let bank = world.get::<BankState>();
+    // `can_settle` found each nation's branch.
+    let covered = |(&n, &amount): (&i32, &i64)| amount <= bank.payable_deposit(n as usize);
+    reserved.iter().all(covered).then_some(())?;
+    let markets = world.get::<MarketStore>();
+    for receipt in book.open() {
+        let buyer = receipt.escrow.as_ref()?.order.buyer;
+        (buyer.spendable(world)? >= 0).then_some(())?;
+        let sellers = receipt.fills.iter().filter_map(|fill| fill.source);
+        let payees = sellers.flat_map(|lot| [Some(lot.owner), lot.agency.map(|a| a.custodian)]);
+        let others = [Some(buyer), market_operator(world, markets, receipt.market)];
+        for account in payees.chain(others).flatten() {
+            let held = account.canonical(world).spendable(world)?;
+            held.checked_add(total)?;
+        }
+    }
+    Some(())
+}
+
+/// `None` unless every tag names a purchase of this turn on the player's own units of its good.
+/// While the window is open, all units of every open purchase are still in the player's hands;
+/// a turn that stopped behind its closed window may have used some. Before the opening there are
+/// no tags.
+fn tags_match(ctx: &SimContext, book: Option<&ReceiptBook>) -> Option<()> {
+    let world = &ctx.world;
+    let open = window_open(ctx);
+    let expected = if open {
+        Some(ReceiptStatus::Open)
+    } else {
+        window_closed(ctx).then_some(ReceiptStatus::Closed)
+    };
+    let named = |tag: ReceiptTag, good: i32| {
+        book?.get(tag.0).filter(|r| {
+            Some(r.status) == expected
+                && r.side == Side::Buy
+                && r.turn == ctx.turn()
+                && r.good == good
+        })
+    };
+    let mut held = BTreeMap::<u64, i64>::new();
+    let mut count = |tag: ReceiptTag, units| *held.entry(tag.0 .0).or_default() += i64::from(units);
+    if let Some(cargo) = world.try_get::<CargoTable>() {
+        for (holder, good, lot, tag) in cargo.tagged_lots() {
+            let receipt = named(tag, good)?;
+            let own = lot.title.is_none() && players_store(ctx, holder, receipt.market);
+            (own || !open).then_some(())?;
+            count(tag, lot.units);
+        }
+    }
+    let markets = world.get::<MarketStore>();
+    for (cell, lot, tag) in markets.tagged_lots() {
+        let receipt = named(tag, markets.cell_good[cell])?;
+        let own = receipt.escrow.as_ref().is_some_and(|escrow| {
+            lot.agency.is_none() && (cell, lot.owner) == (escrow.order.cell, escrow.order.buyer)
+        });
+        (own || !open).then_some(())?;
+        count(tag, lot.units);
+    }
+    let whole = |r: &TradeReceipt| held.get(&r.id.0).copied() == Some(i64::from(r.filled));
+    book.is_none_or(|book| book.open().all(whole)).then_some(())
+}
+
+/// The cart, or the warehouse of a player facility at `market`.
+fn players_store(ctx: &SimContext, holder: i32, market: i32) -> bool {
+    let facilities = ctx.world.get::<FacilityTable>();
+    let facility = holder.wrapping_sub(warehouse_holder(0)) as usize;
+    holder == PLAYER_CART
+        || facilities.owner.get(facility) == Some(&OWNER_PLAYER)
+            && facilities.node[facility] == market
+}

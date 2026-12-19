@@ -3,11 +3,13 @@
 //! A week runs opening (`begin_turn`, once) → the input window of immediate trades → the rest of
 //! the pipeline. `Simulation::open_week` runs the opening early; `step` then skips it and closes
 //! the window (`ReceiptBook::close_window`) before any system runs.
+use crate::agents::cargo::CargoTable;
 use crate::agents::receipts::{ReceiptBook, ReceiptId, RequestRecord};
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::{CommandApplied, RejectCode, RejectReason};
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::event_record::SimEventRecord;
 use crate::simulation::Simulation;
@@ -23,6 +25,8 @@ pub struct TurnOpening {
     pub window_closed: bool,
     /// Read from a save; `WorldState` moves it to `exchange_budget` once every section is read.
     pub(crate) loaded_budget: Option<ExchangeBudget>,
+    /// True while `apply_now` runs a command; never saved.
+    trading_now: bool,
     /// `begin_turn` calls since this world was built or loaded (tests); not saved.
     runs: u64,
 }
@@ -33,6 +37,7 @@ impl Default for TurnOpening {
             opened_turn: -1,
             window_closed: false,
             loaded_budget: None,
+            trading_now: false,
             runs: 0,
         }
     }
@@ -125,6 +130,7 @@ pub(crate) fn open(ctx: &mut SimContext) -> Result<(), SimError> {
 /// Opens the turn if needed, then closes the input window before any system runs.
 pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
     open(ctx)?;
+    crate::agents::receipts::settle_open(ctx);
     let turn = ctx.turn();
     if let Some(book) = ctx.world.try_get_mut::<ReceiptBook>() {
         book.close_window(turn);
@@ -135,8 +141,51 @@ pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
     Ok(())
 }
 
+/// Whether this turn's input window is open.
+pub(crate) fn window_open(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed)
+}
+
+/// Whether this turn's input window was opened and then closed: a step ran, or stopped halfway.
+pub(crate) fn window_closed(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.opened_turn == ctx.turn() && o.window_closed)
+}
+
+/// Whether the running command is an immediate trade, not one of the weekly queue.
+pub(crate) fn trading_now(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.trading_now)
+}
+
+fn set_trading_now(ctx: &mut SimContext, on: bool) {
+    if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
+        o.trading_now = on;
+    }
+}
+
+/// From the next turn this turn's purchases are ordinary cargo.
+fn clear_receipt_tags(ctx: &mut SimContext) {
+    let turn = ctx.turn();
+    let bought = ctx.world.try_get::<ReceiptBook>();
+    if !bought.is_some_and(|book| book.bought_in(turn)) {
+        return;
+    }
+    if let Some(cargo) = ctx.world.try_get_mut::<CargoTable>() {
+        cargo.clear_receipts();
+    }
+    if let Some(markets) = ctx.world.try_get_mut::<MarketStore>() {
+        markets.clear_receipts();
+    }
+}
+
 /// Called by `finish_turn`: the next turn starts unopened.
 pub(crate) fn reset(ctx: &mut SimContext) {
+    clear_receipt_tags(ctx);
     if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
         o.opened_turn = -1;
         o.window_closed = false;
@@ -172,6 +221,7 @@ fn immediate(cmd: &PlayerCommand) -> bool {
             | PlayerCommand::MoveCargo { .. }
             | PlayerCommand::ConsignGoods { .. }
             | PlayerCommand::WithdrawConsignment { .. }
+            | PlayerCommand::CancelPurchase { .. }
     )
 }
 
@@ -247,16 +297,12 @@ impl Simulation {
 
     fn window_refusal(&self, cmd: &PlayerCommand) -> Option<ApplyOutcome> {
         let ctx = &self.ctx;
-        let open_window = ctx
-            .world
-            .try_get::<TurnOpening>()
-            .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed);
         let (code, text) = if self.is_scenario() {
             (
                 RejectCode::ScenarioUnsupported,
                 "Scenarios trade through the weekly queue.",
             )
-        } else if !open_window {
+        } else if !window_open(ctx) {
             (RejectCode::WeekNotOpen, "The week is not open for trading.")
         } else if !ctx.commands.is_empty() {
             (
@@ -296,7 +342,9 @@ impl Simulation {
         }
         let start = ctx.events.pending_len();
         let first_id = ctx.world.get::<ReceiptBook>().next_id();
+        set_trading_now(ctx, true);
         command.apply(ctx);
+        set_trading_now(ctx, false);
         let turn = ctx.turn();
         ctx.events.publish(CommandApplied { command, turn });
         let events = take_events(ctx, start);

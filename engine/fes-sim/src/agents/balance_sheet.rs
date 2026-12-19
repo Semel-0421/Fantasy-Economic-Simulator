@@ -67,7 +67,8 @@ pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
     for (n, deposit) in deposits.iter().enumerate() {
         let required = short_required(world, r, n as i32, r.db.config.short_open_share);
         let from = nation_continent(r, n as i32);
-        value += convert(world, (deposit - required).max(0), from, continent);
+        let free = deposit - required - super::receipts::reserved_deposit(world, n as i32);
+        value += convert(world, free.max(0), from, continent);
     }
     let facilities = world.get::<FacilityTable>();
     for f in 0..facilities.count() {

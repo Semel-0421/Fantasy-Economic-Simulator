@@ -8,6 +8,7 @@ use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::markets::LotBook;
+use crate::economy::settlement::shelf_stock;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::scenario::ScenarioRules;
 use crate::simulation::Simulation;
@@ -37,7 +38,7 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
         .filter_map(|g| {
             markets
                 .try_find_cell(node, g)
-                .map(|c| (g, markets.stock[c].saturating_add(markets.owned_units(c))))
+                .map(|c| (g, shelf_stock(ctx, c)))
         })
         .collect();
     CommandPreview {

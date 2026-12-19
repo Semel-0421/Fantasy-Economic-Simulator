@@ -7,7 +7,7 @@ use crate::agents::{FacilityTable, GroupTable, PurseState};
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
 use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use std::collections::BTreeMap;
 
 mod charges;
@@ -307,6 +307,21 @@ fn quote_settling_shelf(
     }
 }
 
+/// The goods shown as in stock: the market's own, every free consigned lot, and the agency lots a
+/// local buyer can take at the current price.
+pub(crate) fn shelf_stock(ctx: &SimContext, cell: usize) -> i32 {
+    let markets = ctx.world.get::<MarketStore>();
+    let own = markets.stock[cell].saturating_add(markets.owned_units(cell));
+    if !markets.has_agency_stock(cell) {
+        return own;
+    }
+    let currency = node_currency(ctx.services.get(), markets.market_for_cell(cell));
+    let buyer = Account::Player(currency);
+    let lots = quote_settling_shelf(ctx, cell, buyer, i32::MAX, (currency, true), true);
+    let agency = lots.iter().filter(|lot| lot.agency.is_some());
+    own.saturating_add(agency.map(|lot| lot.units).sum())
+}
+
 pub(crate) fn check_market_receipts(
     world: &WorldState,
     cell: usize,
@@ -430,13 +445,24 @@ fn settle_market_order(
     quote: &MarketOrderQuote,
     supply_spot: bool,
 ) -> Option<()> {
-    let turn = ctx.turn();
-    let world = &mut ctx.world;
-    let markets = world.get_mut::<MarketStore>();
-    let good = markets.cell_good[order.cell];
+    let markets = ctx.world.get_mut::<MarketStore>();
     if !markets.consume_owned(order.cell, &quote.fills) {
         return None;
     }
+    settle_market_money(ctx, order, quote, supply_spot);
+    Some(())
+}
+
+/// Every payment, charge and record of a purchase whose goods have left the shelf.
+pub(crate) fn settle_market_money(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+    supply_spot: bool,
+) {
+    let turn = ctx.turn();
+    let world = &mut ctx.world;
+    let good = world.get::<MarketStore>().cell_good[order.cell];
     let foreign = quote.buyer_currency != quote.market_currency;
     let supply_budget = (foreign && supply_spot).then(|| exchange::ExchangeBudget::take(world));
     let origin = Account::InternationalReserve(quote.buyer_currency);
@@ -486,7 +512,6 @@ fn settle_market_order(
         }
         budget.put_back(world);
     }
-    Some(())
 }
 
 fn settle_quote_fills(

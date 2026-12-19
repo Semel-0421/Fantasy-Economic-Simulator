@@ -9,6 +9,7 @@ use crate::agents::banks::change_deposit;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
+use crate::agents::receipts::reserved_deposit;
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -77,16 +78,19 @@ impl Command for BankTransfer {
                 fail_code(Code::NoFunds, &[], "Not enough cash.")
             };
         }
-        if bank.player_deposit[nation] < -self.amount {
+        // Open purchases have first call on the deposit and the reserve (`deposit_budget`).
+        let reserved = reserved_deposit(&ctx.world, nation as i32);
+        let deposit = bank.player_deposit[nation] - reserved;
+        if deposit < -self.amount {
             return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
         }
         let share = ctx.services.database.config.short_open_share;
-        if bank.player_deposit[nation] + self.amount < short_margin(ctx, nation, share) {
+        if deposit + self.amount < short_margin(ctx, nation, share) {
             return fail("The deposit holds the margin on short sales.");
         }
         let finance = ctx.world.get::<FinanceState>();
         if finance.event_of(nation) == crate::agents::finance::event_kind::BANK_RUN {
-            if finance.last_withdraw_turn[nation] == ctx.turn() {
+            if finance.last_withdraw_turn[nation] == ctx.turn() || reserved > 0 {
                 return fail("During a bank run, one withdrawal a week.");
             }
             let cap = run_cap(ctx, nation);
@@ -98,7 +102,7 @@ impl Command for BankTransfer {
                 );
             }
         }
-        if bank.reserve[nation] >= -self.amount {
+        if bank.reserve[nation] - reserved >= -self.amount {
             CommandResult::Ok
         } else {
             fail("The bank cannot pay that out now.")

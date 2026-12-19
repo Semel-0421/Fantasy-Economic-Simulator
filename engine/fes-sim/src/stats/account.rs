@@ -1,4 +1,5 @@
 use crate::agents::groups::{KIND_GUILD, KIND_STATE_ENTERPRISE};
+use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
     AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
@@ -215,7 +216,11 @@ impl Account {
                     .into_iter()
                     .flat_map(|reserve| reserve.balances()),
             )
-            .chain(column(&world.get::<PlayerState>().coins, Self::Player))
+            .chain(
+                column(&world.get::<PlayerState>().coins, Self::Player)
+                    .zip(0..)
+                    .map(|((player, coins), c)| (player, coins + escrowed_coins(world, c))),
+            )
             .chain(
                 world
                     .contract_cash

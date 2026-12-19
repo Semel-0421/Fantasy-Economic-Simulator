@@ -2,6 +2,7 @@
 //! and the journal postings made while it settled; the public view shows the player's own amounts.
 use crate::common;
 
+use common::trade_market::bank_market;
 use common::{build_sample, clear_market_cell, market_seller};
 use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
@@ -9,13 +10,9 @@ use fes_save::{read_save, write_save};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::receipts::{
-    Escrow, ReceiptBook, ReceiptId, ReceiptStatus, Side, TradeReceipt,
-};
+use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side, TradeReceipt};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
-use fes_sim::economy::{
-    quote_market_order, HouseholdCash, MarketOrder, MarketOrderQuote, MarketStore,
-};
+use fes_sim::economy::{quote_market_order, HouseholdCash, MarketOrder, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{Command, CommandResult, RejectCode, SimEventRecord, Simulation};
@@ -383,37 +380,18 @@ fn receipt_view_hides_counterparty() {
 
 #[test]
 fn escrow_round_trips() {
-    let mut sim = traded_sim();
-    let mut with_escrow = receipts(&sim)[0].clone();
-    let fill = with_escrow.fills[0].source.unwrap();
-    with_escrow.escrow = Some(Escrow {
-        order: MarketOrder {
-            buyer: Account::Player(0),
-            cell: with_escrow.fills[0].cell,
-            units: 3,
-            limit: 1,
-        },
-        quote: MarketOrderQuote {
-            fills: vec![fill],
-            unfilled: 0,
-            unit_price: 1,
-            gross: 3,
-            commission: 0,
-            storage: 0,
-            buyer_currency: 0,
-            market_currency: 0,
-            buyer_debit: 3,
-            exchange_fee: 0,
-        },
-        coins: vec![(0, 2)],
-        deposit: Some((0, 1)),
-    });
-    with_escrow.status = ReceiptStatus::Open;
-    sim.context_mut()
+    let mut m = bank_market(100, 1_000);
+    m.sim
+        .context_mut()
         .world
-        .get_mut::<ReceiptBook>()
-        .replace_for_tests(with_escrow.clone());
-    let loaded = reloaded(&sim, &sim.save()).expect("load");
-    assert_eq!(receipts(&loaded), vec![with_escrow]);
+        .get_mut::<PlayerState>()
+        .coins
+        .fill(10);
+    m.buy_from_deposit(3).unwrap();
+    let open = receipts(&m.sim);
+    let escrow = open[0].escrow.as_ref().unwrap();
+    assert_eq!(escrow.coins.len(), 1);
+    assert_eq!(escrow.deposit, Some((m.nation() as i32, 20)));
+    assert_eq!(receipts(&m.copy().sim), open);
     assert_eq!(receipts(&traded_sim())[0].escrow, None);
 }

@@ -174,6 +174,30 @@ impl InventoryBasis {
         }
     }
 
+    /// The inverse of `subtract`: a tax-only basis stays tax-only. `None` when `part` was not
+    /// split off this record, or the costs no longer fit.
+    pub(crate) fn restored(self, part: Self) -> Option<Self> {
+        let book = match (self.book_cost(), part.book_cost()) {
+            (Some(left), Some(part)) => left.checked_add(part)?,
+            (None, None) => UNKNOWN_BOOK_COST,
+            _ => return None,
+        };
+        let group = match (self.group, part.group) {
+            (Some((id, left)), Some((of, part))) if id == of => Some((id, left.checked_add(part)?)),
+            (None, None) => None,
+            _ => return None,
+        };
+        let tax = match (self.tax, part.tax) {
+            (Some(left), Some(part)) if left.group == part.group => Some(LotTax {
+                raw: left.raw.checked_add(part.raw)?,
+                ..left
+            }),
+            (None, None) => None,
+            _ => return None,
+        };
+        Some(Self { book, group, tax })
+    }
+
     /// Tags 0–2 keep the legacy layout. Tags 3 and 4 add an explicit tax cost, which only a
     /// company taxpayer's lot can carry. Tag 5 stores tax cost without book cost.
     pub(crate) fn write(basis: Option<Self>, w: &mut DotNetWriter<Vec<u8>>) {

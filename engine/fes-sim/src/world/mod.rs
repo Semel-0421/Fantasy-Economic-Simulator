@@ -384,6 +384,16 @@ impl WorldState {
         &self.loss_evidence.carrying
     }
 
+    /// Goods made and used, by place, industry and grade (measurement reports read it).
+    pub fn production_evidence(&self) -> &crate::stats::production_accounts::ProductionEvidence {
+        &self.production_evidence
+    }
+
+    /// Quotes and household deliveries, by outlet and grade (measurement reports read it).
+    pub fn price_evidence(&self) -> &crate::stats::prices::PriceEvidence {
+        &self.price_evidence
+    }
+
     /// The state enterprise still owns its share of the opening guarantee while it is reserved.
     pub(crate) fn reserved_group_cash(&self, group: usize) -> i64 {
         self.opening_reserve

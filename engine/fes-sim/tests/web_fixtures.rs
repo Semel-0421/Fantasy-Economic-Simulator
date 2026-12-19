@@ -173,6 +173,11 @@ fn commands_b() -> Vec<P> {
             good: 2,
             quantity: 7,
         },
+    ]
+}
+
+fn commands_c() -> Vec<P> {
+    vec![
         P::MoveCargo {
             facility: 3,
             good: 2,
@@ -698,7 +703,7 @@ fn write_scenario_views() {
 }
 
 fn commands() -> Vec<P> {
-    [commands_a(), commands_b()].concat()
+    [commands_a(), commands_b(), commands_c()].concat()
 }
 
 fn events() -> Vec<E> {

@@ -414,6 +414,46 @@ fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
     (facility, good)
 }
 
+fn assert_only_typed_undos(counters: &BTreeMap<&'static str, u64>, stocked: bool) {
+    assert!(restores(counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
+    assert!(restores(counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
+    // Every byte copied of these sections is a typed undo's: none was copied whole.
+    let typed = restores(counters, Counter::CheckpointUndoBytes);
+    assert!(typed.is_none_or(|bytes| bytes > 0));
+    let copied = TYPED.map(|section| restores(counters, section));
+    assert_eq!(copied.into_iter().sum::<Option<u64>>(), typed);
+    assert!(copied[0].is_none_or(|bytes| bytes > 0));
+    // The stock sections hold only the bases the closing replaced.
+    for bytes in copied[2..].iter().flatten() {
+        assert_eq!(*bytes > 0, stocked);
+        assert!(*bytes < 1024);
+    }
+}
+
+fn assert_closed_with_bases(
+    ctx: &mut SimContext,
+    company: i32,
+    accruals: usize,
+    held: Option<(usize, i32)>,
+) {
+    let table = ctx.world.get::<ContractTable>();
+    assert_eq!(
+        ctx.world.get::<GroupTable>().kind[company as usize],
+        KIND_CLOSED_COMPANY
+    );
+    assert!(table.company_tax.accruals().len() < accruals);
+    assert!(table.intermediation.debts.is_empty());
+    assert!(table.intermediation.spin_off_claims[&company].closed);
+    if let Some((facility, good)) = held {
+        // The closed point keeps the bases its settlement zeroed.
+        let zeroed = Some(InventoryBasis::tax_only(company, TAX_COST).with_tax(company, 0));
+        let inputs = ctx.world.get::<InputStore>();
+        assert_eq!(inputs.lots(facility, good)[0].basis, zeroed);
+        let flights = ctx.world.get::<RequestBoard>().flights();
+        assert_eq!(flights.last().unwrap().basis, zeroed);
+    }
+}
+
 #[test]
 fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
     let cases = [(1, true), (1, false), (2, true), (2, false)];
@@ -448,19 +488,7 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
             }
         });
         assert!(!closed.unwrap());
-        assert!(restores(&counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
-        assert!(restores(&counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
-        // Every byte copied of these sections is a typed undo's: none was copied whole.
-        let typed = restores(&counters, Counter::CheckpointUndoBytes);
-        assert!(typed.is_none_or(|bytes| bytes > 0));
-        let copied = TYPED.map(|section| restores(&counters, section));
-        assert_eq!(copied.into_iter().sum::<Option<u64>>(), typed);
-        assert!(copied[0].is_none_or(|bytes| bytes > 0));
-        // The stock sections hold only the bases the closing replaced.
-        for bytes in copied[2..].iter().flatten() {
-            assert_eq!(*bytes > 0, stocked);
-            assert!(*bytes < 1024);
-        }
+        assert_only_typed_undos(&counters, stocked);
         assert!(
             sim.save() == saved,
             "the typed undo restores the saved bytes"
@@ -478,22 +506,7 @@ fn a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo() {
         }
         // The quarter opening's exits end with this pass; the closing only deferred it.
         crate::agents::intermediation::tax::retire_closings(&mut ctx.world);
-        let table = ctx.world.get::<ContractTable>();
-        assert_eq!(
-            ctx.world.get::<GroupTable>().kind[company as usize],
-            KIND_CLOSED_COMPANY
-        );
-        assert!(table.company_tax.accruals().len() < accruals);
-        assert!(table.intermediation.debts.is_empty());
-        assert!(table.intermediation.spin_off_claims[&company].closed);
-        if let Some((facility, good)) = held {
-            // The closed point keeps the bases its settlement zeroed.
-            let zeroed = Some(InventoryBasis::tax_only(company, TAX_COST).with_tax(company, 0));
-            let inputs = ctx.world.get::<InputStore>();
-            assert_eq!(inputs.lots(facility, good)[0].basis, zeroed);
-            let flights = ctx.world.get::<RequestBoard>().flights();
-            assert_eq!(flights.last().unwrap().basis, zeroed);
-        }
+        assert_closed_with_bases(ctx, company, accruals, held);
         assert!(reload(&sim).save() == sim.save());
     }
 }

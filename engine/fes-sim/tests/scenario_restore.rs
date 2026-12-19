@@ -1,8 +1,7 @@
 #![cfg(feature = "scenario")]
 #[path = "scenario_restore/files.rs"]
 mod files;
-#[path = "common/future.rs"]
-mod future;
+use crate::common;
 use crate::scenario_play;
 use fes_sim::{
     stats::Account,
@@ -30,7 +29,7 @@ fn copies(name: &str) -> (WarmedSimulation, WarmedSimulation) {
 }
 fn year(name: &str) {
     let (mut a, mut b) = copies(name);
-    future::same_future(a.simulation(), b.simulation(), 52)
+    common::future::same_future(a.simulation(), b.simulation(), 52)
         .unwrap_or_else(|d| panic!("{name} turn {} difference {}", d.turn, d.what));
 }
 fn play(name: &str, world: WarmedSimulation) -> Vec<PlayedWeek> {

@@ -1,5 +1,5 @@
 import { t as i18nText, applyLanguage } from './i18n';
-// Entry point: main menu, then a free-mode or scenario game on the simulation Worker.
+// Entry point: main menu, then a free-mode or scenario game on the simulation engine.
 import './ui/fonts.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
@@ -115,7 +115,9 @@ async function showMenu(notice = ''): Promise<void> {
 async function resume(slot: Slot): Promise<void> {
   try {
     const bytes = await (saves as SaveStore).read(slot);
-    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world', false);
+    // Read before loading: nothing handles a failed load until `begin` awaits it.
+    const mapSeed = (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world';
+    await begin(SimBridge.load(bytes), undefined, mapSeed, false);
   } catch {
     await showMenu(BROKEN_MESSAGE);
   }

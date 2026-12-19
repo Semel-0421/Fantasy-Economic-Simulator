@@ -69,7 +69,7 @@ describe('web flow', () => {
       const w = window as unknown as { __long: number[] };
       w.__long = [];
       new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ entryTypes: ['longtask'] });
-      // Capture the handler's state before a fast Worker turn can finish during Playwright's click wait.
+      // Capture the handler's state before a fast turn can finish during Playwright's click wait.
       document.getElementById('next')!.addEventListener('click', () => {
         const next = document.querySelector<HTMLButtonElement>('#next')!;
         Object.assign(window, { __busy: { busy: next.getAttribute('aria-busy'), disabled: next.disabled, label: next.textContent } });

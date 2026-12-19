@@ -1,4 +1,4 @@
-// Types of everything that crosses the Worker boundary. Each is inferred from a schema that
+// Types of everything that crosses the engine boundary. Each is inferred from a schema that
 // tests/types.test.ts checks against JSON the engine writes (engine/fes-sim/tests/web_fixtures.rs),
 // so a change to a Rust serde shape fails a test here. Rust i32/i64/u8 and raw Fx values are all
 // plain numbers; tuples are arrays; an enum is its name or `{Name: body}` (the serde default).

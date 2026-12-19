@@ -4,7 +4,7 @@ import { loadScenarioText, scenarioDataUrl } from '../data/scenarios';
 import type { Request, RequestBody, Response } from './protocol';
 import type { CommandPreview, CommandResult, PlayerCommand, TurnReport, ViewName, Views } from './types';
 
-/** What a Worker and a MessagePort have in common. */
+/** The message channel to the engine. */
 export interface Port {
   postMessage(message: Request, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<Response>) => void) | null;
@@ -21,7 +21,7 @@ interface Pending {
 
 function errorText(e: unknown): string {
   const message = (e as { message?: unknown } | null)?.message;
-  return typeof message === 'string' && message ? message : 'the Worker raised an error';
+  return typeof message === 'string' && message ? message : 'the engine raised an error';
 }
 
 export class SimBridge {
@@ -43,12 +43,12 @@ export class SimBridge {
     port.onmessageerror = () => this.fail('The simulation stopped: a message could not be read.');
   }
 
-  /** The error that stopped the Worker, or null while it runs. */
+  /** The error that stopped the engine, or null while it runs. */
   get failed(): Error | null {
     return this.failure;
   }
 
-  /** Calls `listener` once if the Worker dies (immediately if it already has). */
+  /** Calls `listener` once if the engine dies (immediately if it already has). */
   onFailure(listener: (error: Error) => void): void {
     if (this.failure) listener(this.failure);
     else this.failListeners.push(listener);
@@ -63,19 +63,19 @@ export class SimBridge {
     for (const l of this.failListeners.splice(0)) l(error);
   }
 
-  /** Starts a Worker and a new world from the game data next to the page. */
+  /** Starts an engine and a new world from the game data next to the page. */
   static async start(seed: number | bigint, files?: GameFiles): Promise<SimBridge> {
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.startWorld(files ?? (await loadGameFiles(defaultDataUrl())), seed);
   }
 
-  /** Starts a Worker and restores a saved world. */
+  /** Starts an engine and restores a saved world. */
   static async load(bytes: Uint8Array, files?: GameFiles): Promise<SimBridge> {
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.loadWorld(files ?? (await loadGameFiles(defaultDataUrl())), bytes);
   }
 
-  /** Starts a Worker and scenario `n` on the full-scale world (scenarios never save). */
+  /** Starts an engine and scenario `n` on the full-scale world (scenarios never save). */
   static async scenario(n: number): Promise<SimBridge> {
     const [files, text] = await Promise.all([loadGameFiles(scenarioDataUrl()), loadScenarioText(n)]);
     const bridge = new SimBridge(SimBridge.spawn());
@@ -146,7 +146,7 @@ export class SimBridge {
     return this.call<string>({ op: 'hash' });
   }
 
-  /** Stops the Worker; calls still waiting reject. */
+  /** Stops the engine; calls still waiting reject. */
   dispose(): void {
     this.port.terminate?.();
     this.port.close?.();

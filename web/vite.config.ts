@@ -61,7 +61,7 @@ function serviceWorker(): Plugin {
   };
 }
 
-// Relative base: the build runs from any folder, including an itch.io HTML5 embed.
+// Relative base: the build runs from any folder.
 export default defineConfig({
   base: './',
   define: { __APP_VERSION__: JSON.stringify(version) },

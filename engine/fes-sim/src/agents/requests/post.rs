@@ -19,6 +19,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
@@ -342,7 +343,7 @@ const SHORT_CHUNK: usize = 1024;
 /// not move while requests post, so each line left out would return at once in `post_for_line`.
 fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize, usize)> {
     let facilities = ctx.world.get::<FacilityTable>();
-    let markets = ctx.world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
     let bonus = db.config.facility_expansion_bonus.raw();
     let survey = |range: std::ops::Range<usize>| {
         let mut out = Vec::new();
@@ -353,7 +354,7 @@ fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize
             let output = capacity_output(facilities.efficiency[f], facilities.level[f], bonus);
             out.extend(
                 (lines.start[f]..lines.start[f + 1])
-                    .filter(|&k| is_short(markets, lines, k, output))
+                    .filter(|&k| is_short(&ctx.world, nodes, lines, (f, k), output))
                     .map(|k| (f, k)),
             );
         }
@@ -373,13 +374,42 @@ fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize
     short
 }
 
-/// An input line whose need the market of its cell cannot cover.
-fn is_short(markets: &MarketStore, lines: &Lines, k: usize, output: Fx) -> bool {
+/// The units of `cell` a request posted at `node` may be filled from (`flow_requests`): the
+/// closed count with the sovereign lots of an owner on the continent of `node`.
+pub(crate) fn fillable_units(
+    world: &WorldState,
+    nodes: &NodeTable,
+    cell: usize,
+    node: i32,
+    buyer: Account,
+) -> i64 {
+    let markets = world.get::<MarketStore>();
+    let home = nodes.continent[node as usize];
+    let sovereign = markets.open_sovereign_units(cell, buyer, |owner| {
+        nodes.continent[owner.node(world) as usize] == home
+    });
+    i64::from(markets.owned_units(cell)) + i64::from(sovereign)
+}
+
+/// An input line of facility `f` whose need the market of its cell cannot cover.
+fn is_short(
+    world: &WorldState,
+    nodes: &NodeTable,
+    lines: &Lines,
+    (f, k): (usize, usize),
+    output: Fx,
+) -> bool {
     if lines.is_input[k] == 0 || lines.cell[k] < 0 {
         return false;
     }
     let need = units(lines, k, output);
-    need != 0 && i64::from(markets.owned_units(lines.cell[k] as usize)) < need
+    need != 0 && facility_units(world, nodes, f, lines.cell[k] as usize) < need
+}
+
+/// `fillable_units` of facility `f`'s requests.
+fn facility_units(world: &WorldState, nodes: &NodeTable, f: usize, cell: usize) -> i64 {
+    let node = world.get::<FacilityTable>().node[f];
+    fillable_units(world, nodes, cell, node, Account::Facility(f as i32))
 }
 
 /// One input line of facility `f` (`at` is the facility and the turn): posts, raises or does nothing.
@@ -392,8 +422,9 @@ fn post_for_line(
 ) {
     let need = units(lines, k, output);
     let (good, cell) = (lines.good[k], lines.cell[k] as usize);
+    let nodes = ctx.services.get::<NodeTable>();
+    let available = facility_units(&ctx.world, nodes, f, cell);
     let markets = ctx.world.get::<MarketStore>();
-    let available = i64::from(markets.owned_units(cell));
     if need == 0 || available >= need {
         return; // nothing needed, or the market covers it
     }

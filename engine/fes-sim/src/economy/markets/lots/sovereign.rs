@@ -133,6 +133,20 @@ impl MarketStore {
         })
     }
 
+    /// The sovereign units `open_units_where` counts beside `owned_units`: zero at once for a
+    /// cell without a sovereign lot.
+    pub(crate) fn open_sovereign_units(
+        &self,
+        cell: usize,
+        buyer: Account,
+        eligible: impl Fn(Account) -> bool,
+    ) -> i32 {
+        if !self.lots.has_sovereign(cell) {
+            return 0;
+        }
+        self.open_units_where(cell, buyer, |owner| is_sovereign(owner) && eligible(owner))
+    }
+
     /// `quote_shelf` with sovereign lots included when `eligible` admits them.
     pub(crate) fn quote_open_shelf(
         &self,

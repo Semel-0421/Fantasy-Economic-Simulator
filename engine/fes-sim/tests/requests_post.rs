@@ -276,6 +276,44 @@ fn titled_supply_covers_a_facilitys_input_before_it_posts() {
     assert!(request_of(&sim, f, good).is_some());
 }
 
+/// Consigns `units` to `cell` for the first noble the cell admits (Plan 4m Task 3A).
+fn consign_noble(sim: &mut Simulation, cell: usize, units: i32) -> fes_sim::stats::Account {
+    use fes_sim::agents::NobleState;
+    use fes_sim::economy::markets::consign_sovereign;
+    use fes_sim::stats::Account;
+    let nobles = sim.world().get::<NobleState>().cash.len() as i32;
+    let price = sim.world().get::<MarketStore>().price[cell];
+    (0..nobles)
+        .map(Account::Noble)
+        .find(|&noble| consign_sovereign(sim.context_mut(), cell, noble, units, price))
+        .expect("a noble the cell admits")
+}
+
+/// The request fill buys a noble's lot, so the count that decides a posting sees it too.
+#[test]
+fn a_nobles_lot_covers_a_facilitys_input_before_it_posts() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::System;
+    let mut sim = posting_sample(&[NO_DIVIDENDS]);
+    let (f, k, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    let need = i32::try_from(need_of(&sim, f, k)).unwrap();
+    assert!(need > 0);
+    let noble = consign_noble(&mut sim, cell, need);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    assert!(request_of(&sim, f, good).is_none());
+    assert_eq!(
+        sim.context_mut()
+            .world
+            .get_mut::<MarketStore>()
+            .withdraw_owned(cell, noble, 1),
+        1
+    );
+    posting.execute(sim.context_mut()).unwrap();
+    assert!(request_of(&sim, f, good).is_some());
+}
+
 #[test]
 fn reward_rises_until_the_cap() {
     let mut sim = posting_sample(&[

@@ -8,6 +8,7 @@ use super::order_system::QUARTER_WEEKS;
 use super::orders::{DemandForecast, OrderTable};
 use super::production::lines::{find_nearest_market, output_cells, Lines};
 use super::purses::PurseState;
+use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
@@ -277,7 +278,8 @@ impl DemandForecastSystem {
         // `need` is scratch here (measure_needs rewrites every cell): the stock, so the forecast
         // state can be written without holding the market store.
         for (c, need) in self.need.iter_mut().enumerate() {
-            *need = i64::from(markets.owned_units(c));
+            let node = markets.market_for_cell(c);
+            *need = fillable_units(world, nodes, c, node, Account::Genesis);
         }
         let state = world.get_mut::<DemandForecast>();
         for (c, &stock) in self.need.iter().enumerate() {

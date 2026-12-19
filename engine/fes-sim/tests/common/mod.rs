@@ -14,6 +14,7 @@ pub mod future;
 pub mod opening_ledger;
 pub mod price_gap;
 pub mod shared_world;
+pub mod study_config;
 pub mod trade_market;
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.

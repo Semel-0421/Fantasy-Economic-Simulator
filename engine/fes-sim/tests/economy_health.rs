@@ -10,6 +10,7 @@ use fes_core::testing::free_data_dir;
 use fes_core::QualityGrade;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::FacilityBankrupt;
+use fes_sim::agents::requests::tally::{PosterKind, RequestTally};
 use fes_sim::agents::requests::{RequestBoard, RequestFilled};
 use fes_sim::agents::FacilityTable;
 use fes_sim::context::SimContext;
@@ -119,7 +120,46 @@ impl Module for Probes {
     }
 }
 
-fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
+/// What one seed's run measured.
+struct Run {
+    stats: Stats,
+    facilities: usize,
+    gap: (usize, usize, Vec<String>),
+    /// Request-board units from the player's arrival to the end.
+    requests: RequestTally,
+}
+
+fn share(part: i64, whole: i64) -> f64 {
+    100.0 * part as f64 / whole.max(1) as f64
+}
+
+/// Units asked for (posted and topped up) and delivered, both poster kinds together.
+fn delivered_share(t: &RequestTally) -> f64 {
+    let asked: i64 = t.posted.iter().chain(&t.topped_up).sum();
+    share(t.delivered.iter().sum(), asked)
+}
+
+/// `seed N: request units posted+topped A, delivered B (P%), expired C (Q%) [town | facility]`.
+fn request_line(seed: u64, t: &RequestTally) -> String {
+    let kinds = [PosterKind::Town as usize, PosterKind::Facility as usize];
+    let asked = kinds.map(|k| t.posted[k] + t.topped_up[k]);
+    let part = |units: &[i64; 2]| {
+        let [town, facility] = [0, 1].map(|i| (units[kinds[i]], share(units[kinds[i]], asked[i])));
+        format!(
+            "{} ({:.1}%) | {} ({:.1}%)",
+            town.0, town.1, facility.0, facility.1
+        )
+    };
+    format!(
+        "seed {seed}: request units posted+topped {} | {}, delivered {}, expired {} [town | facility]",
+        asked[0],
+        asked[1],
+        part(&t.delivered),
+        part(&t.expired)
+    )
+}
+
+fn run(seed: u64) -> Run {
     let source = FileDataSource::new(free_data_dir());
     let stats: Shared = Arc::default();
     let sim = SimulationBuilder::from_data(&source, seed)
@@ -136,6 +176,7 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
     // Facilities alive at arrival (ids are stable, new ones are appended) and the arrival turn.
     let facilities = sim.world().get::<FacilityTable>().count();
     let start = sim.world().get::<fes_sim::world::StartMark>().turn;
+    let arrival = sim.request_tally();
     let into = Arc::clone(&stats);
     sim.context_mut()
         .events
@@ -177,13 +218,56 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
     let weeks = YEARS as i32 * WEEKS;
     println!("seed {seed}: mean weekly merchant arrival weight {:.1}; mean weekly unreserved request weight {:.1}; backlog at {weeks_with_open_requests}/{weeks} weekly closes",
         arrived_weight as f64 / f64::from(weeks), open_weight_weeks as f64 / f64::from(weeks));
+    let requests = since(&sim.request_tally(), &arrival);
     drop(sim);
     let stats = Arc::try_unwrap(stats)
         .ok()
         .expect("one owner")
         .into_inner()
         .unwrap();
-    (stats, facilities, gap)
+    Run {
+        stats,
+        facilities,
+        gap,
+        requests,
+    }
+}
+
+/// The unit counts between two snapshots.
+fn since(now: &RequestTally, then: &RequestTally) -> RequestTally {
+    let less = |a: [i64; 2], b: [i64; 2]| [a[0] - b[0], a[1] - b[1]];
+    RequestTally {
+        posted: less(now.posted, then.posted),
+        topped_up: less(now.topped_up, then.topped_up),
+        reserved: less(now.reserved, then.reserved),
+        delivered: less(now.delivered, then.delivered),
+        expired: less(now.expired, then.expired),
+        lost: less(now.lost, then.lost),
+        ..*now
+    }
+}
+
+/// Every tracked good sells or fills a request each year.
+fn check_goods(seed: u64, s: &Stats, failures: &mut Vec<String>) {
+    for (slot, good) in GOODS.iter().enumerate() {
+        let units: i64 = s.traded.iter().map(|year| year[slot]).sum();
+        let minimum = s.traded.iter().map(|year| year[slot]).min().unwrap();
+        let requests: i64 = s.fulfilled_requests.iter().map(|year| year[slot]).sum();
+        println!("seed {seed}, {good}: {units} units sold over {YEARS} years; annual minimum {minimum}; {requests} completed requests");
+        let idle: Vec<usize> = (0..YEARS)
+            .filter(|&y| s.traded[y][slot] == 0 && s.fulfilled_requests[y][slot] == 0)
+            .map(|y| y + 1)
+            .collect();
+        for &year in &idle {
+            let weeks = s.open_request_weeks[year - 1][slot];
+            println!("seed {seed}, {good}, year {year}: unreserved requests at {weeks}/{WEEKS} weekly closes");
+        }
+        if !idle.is_empty() {
+            failures.push(format!(
+                "seed {seed}: {good} had no sales or completed requests in years {idle:?}"
+            ));
+        }
+    }
 }
 
 /// Balance acceptance criteria from the economy-flow plan, Task 8.
@@ -192,9 +276,20 @@ fn run(seed: u64) -> (Stats, usize, (usize, usize, Vec<String>)) {
 fn economy_health() {
     let mut failures = Vec::new();
     let mut open = Vec::new();
+    let mut open_requests = Vec::new();
     for seed in 1..=3u64 {
         let started = std::time::Instant::now();
-        let (s, facilities, gap) = run(seed);
+        let Run {
+            stats: s,
+            facilities,
+            gap,
+            requests,
+        } = run(seed);
+        println!("{}", request_line(seed, &requests));
+        open_requests.push(format!(
+            "seed {seed}: delivered {:.1}% of requested units",
+            delivered_share(&requests)
+        ));
         println!(
             "seed {seed}: {facilities} facilities at start, {:?}",
             started.elapsed()
@@ -212,25 +307,7 @@ fn economy_health() {
                 "seed {seed}: later-year bankruptcies up to {worst:.1}% > 20%"
             ));
         }
-        for (slot, good) in GOODS.iter().enumerate() {
-            let units: i64 = s.traded.iter().map(|year| year[slot]).sum();
-            let minimum = s.traded.iter().map(|year| year[slot]).min().unwrap();
-            let requests: i64 = s.fulfilled_requests.iter().map(|year| year[slot]).sum();
-            println!("seed {seed}, {good}: {units} units sold over {YEARS} years; annual minimum {minimum}; {requests} completed requests");
-            let idle: Vec<usize> = (0..YEARS)
-                .filter(|&y| s.traded[y][slot] == 0 && s.fulfilled_requests[y][slot] == 0)
-                .map(|y| y + 1)
-                .collect();
-            for &year in &idle {
-                let weeks = s.open_request_weeks[year - 1][slot];
-                println!("seed {seed}, {good}, year {year}: unreserved requests at {weeks}/{WEEKS} weekly closes");
-            }
-            if !idle.is_empty() {
-                failures.push(format!(
-                    "seed {seed}: {good} had no sales or completed requests in years {idle:?}"
-                ));
-            }
-        }
+        check_goods(seed, &s, &mut failures);
         println!(
             "seed {seed}: year-3 price gaps: {}/{} entries pass ({:.1}%), failing goods: {}",
             gap.0,
@@ -249,6 +326,9 @@ fn economy_health() {
     }
     for line in &open {
         println!("OPEN (price gaps): {line}");
+    }
+    for line in &open_requests {
+        println!("OPEN (requests): {line}");
     }
     assert!(
         failures.is_empty(),

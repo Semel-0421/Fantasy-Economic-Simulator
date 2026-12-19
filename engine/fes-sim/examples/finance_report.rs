@@ -126,6 +126,27 @@ fn snapshot(sim: &Simulation, rows: &mut [YearRow], prev_margin_written_off: &mu
     }
 }
 
+/// Adds one event of the turn to its continent's row.
+fn count_event(sim: &Simulation, event: &SimEventRecord, rows: &mut [YearRow]) {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let world = sim.world();
+    let continent = |node: i32| nodes.continent[node as usize] as usize;
+    match event {
+        SimEventRecord::FacilityBankrupt(e) => {
+            let node = world.get::<FacilityTable>().node[e.facility as usize];
+            rows[continent(node)].facility_bankruptcies += 1;
+        }
+        SimEventRecord::MerchantBankrupt(e) => {
+            let node = world.get::<AgentTable>().node[e.merchant as usize];
+            rows[continent(node)].merchant_bankruptcies += 1;
+        }
+        SimEventRecord::NpcLoanDefaulted(e) => {
+            rows[continent(e.nation_node)].npc_defaults_events += 1;
+        }
+        _ => {}
+    }
+}
+
 /// Per continent: the rows of each year.
 type Tables = Vec<Vec<YearRow>>;
 
@@ -143,27 +164,8 @@ fn run_seed(source: &FileDataSource, seed: u64, years: i32) -> Result<Tables, St
     let mut prev_margin_written_off = Vec::new();
     while sim.turn() < years * WEEKS_PER_YEAR {
         let report = sim.step().map_err(|e| format!("{e:?}"))?;
-        {
-            let services = &sim.context().services;
-            let nodes = services.get::<NodeTable>();
-            let world = sim.world();
-            let node_continent = |node: i32| nodes.continent[node as usize] as usize;
-            for event in &report.events {
-                match event {
-                    SimEventRecord::FacilityBankrupt(e) => {
-                        let node = world.get::<FacilityTable>().node[e.facility as usize];
-                        rows[node_continent(node)].facility_bankruptcies += 1;
-                    }
-                    SimEventRecord::MerchantBankrupt(e) => {
-                        let node = world.get::<AgentTable>().node[e.merchant as usize];
-                        rows[node_continent(node)].merchant_bankruptcies += 1;
-                    }
-                    SimEventRecord::NpcLoanDefaulted(e) => {
-                        rows[node_continent(e.nation_node)].npc_defaults_events += 1;
-                    }
-                    _ => {}
-                }
-            }
+        for event in &report.events {
+            count_event(&sim, event, &mut rows);
         }
         // The yearly necessity tallies reset at the turn that opens a year, so read them after the
         // year's last week.

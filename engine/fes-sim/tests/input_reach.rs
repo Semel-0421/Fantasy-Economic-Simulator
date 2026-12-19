@@ -10,7 +10,7 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::job::{JobParams, ProductionJob};
-use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, INPUT_LINE};
+use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUANTITY, INPUT_LINE};
 use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
@@ -28,7 +28,7 @@ fn lines() -> Lines {
     Lines {
         start: vec![0, 3, 3],
         cell: vec![0, 1, 3],
-        good: vec![0, 1, 2],
+        good: vec![0, 1, 4],
         modifier: vec![-1, -1, 0],
         quantity: vec![10, 5, 100],
         is_input: vec![INPUT_LINE, AID_LINE, 0],
@@ -38,6 +38,8 @@ fn lines() -> Lines {
         up_modifier: vec![-1; 3],
         haul: vec![0; 3],
         up_haul: vec![0; 3],
+        specialty: vec![0; 3],
+        aid_kind: vec![AID_QUANTITY; 3],
         input_cells: vec![
             vec![(0, 0, 0), (0, 4, 2)],
             vec![(1, 1, 0), (1, 2, 4)],
@@ -72,10 +74,11 @@ fn job_params() -> JobParams {
         stream: 7,
         grade_stream: 8,
         variance_permille: 0,
-        good_count: 3,
+        good_count: 5,
         grade_up_chance_raw: 0,
         expansion_bonus_raw: 0,
         unaided_output_raw: Fx::ONE_RAW / 2,
+        aided_grade_up_raw: 0,
         output_wage_raw: 0,
         store_cap_weeks: 8,
     }
@@ -85,8 +88,8 @@ fn stocked_market(
     cell_units: [i32; 5],
     lots: &[(usize, Account, i32, Option<InventoryBasis>)],
 ) -> MarketStore {
-    let mut markets = MarketStore::new(1, 5, 3);
-    markets.good_base_price = vec![4, 8, 8];
+    let mut markets = MarketStore::new(1, 5, 5);
+    markets.good_base_price = vec![4, 8, 0, 0, 8];
     markets.price = vec![10, 20, 30, 7, 15];
     for (cell, units) in cell_units.into_iter().enumerate() {
         if units > 0 {
@@ -131,7 +134,7 @@ fn run_with_lots(
         facility_efficiency: &[one, one],
         node_float: &[0],
         household_account_node: &[0],
-        subsidy_rate: &[0, 0, 0],
+        subsidy_rate: &[0; 5],
         node_detail: &[0],
         modifier_mul: &[one],
         cell_produced: &mut produced,

@@ -339,3 +339,56 @@ Village,*,*
     assert!(db.market_profiles[0].tag.is_none());
     assert!(db.market_profiles[0].matches(db.good(id)));
 }
+
+#[test]
+fn a_recipe_with_two_aids_is_rejected() {
+    let goods = "key,category,base_price,base_demand,stage,era,tags\nwheat,grain,10,4,raw,1,consumer\nhoe,tools,5,0,product,1,\nsaw,tools,5,0,product,1,\n";
+    let recipes = "recipe,role,good,grade,qty\nfarm,aid,hoe,Mid,1\nfarm,aid,saw,Mid,1\nfarm,out,wheat,Mid,5\n";
+    let message = format_error(load_with(goods, &[("recipes.csv", recipes)]));
+    assert!(message.contains("has more than one aid"), "{message}");
+    assert!(message.contains("'farm'"), "{message}");
+}
+
+#[test]
+fn shipped_recipes_have_one_aid_at_most() {
+    for dir in [data_dir(), fes_core::testing::fullscale_data_dir()] {
+        let db = GameDatabase::load_at_era(&FileDataSource::new(dir), 4).unwrap();
+        let aid_of = |base: &str| {
+            db.recipes
+                .iter()
+                .filter(|r| r.aids.iter().any(|a| db.good(a.good).base_key == base))
+                .count()
+        };
+        assert!(db.recipes.iter().all(|r| r.aids.len() <= 1));
+        assert_eq!(
+            db.recipes.iter().filter(|r| !r.aids.is_empty()).count(),
+            232
+        );
+        assert_eq!(aid_of("mill_gear"), 60);
+        assert_eq!(aid_of("hand_tools"), 21);
+        for base in ["grain", "produce", "barrels"] {
+            assert_eq!(aid_of(base), 0, "{base}");
+        }
+        let recipe = |key: &str| db.recipes.iter().find(|r| r.key == key).unwrap();
+        let input = |key: &str, base: &str| {
+            recipe(key)
+                .inputs
+                .iter()
+                .find(|l| db.good(l.good).base_key == base)
+                .map(|l| l.quantity)
+        };
+        assert_eq!(input("grain_farm_e1", "grain"), Some(15));
+        assert!(input("pickler_e2", "barrels").is_some());
+    }
+}
+
+#[test]
+fn aid_kind_follows_the_first_output() {
+    use fes_data::defs::AidKind;
+    let db = GameDatabase::load_at_era(&shipped(), 4).unwrap();
+    let kind = |key: &str| db.recipes.iter().find(|r| r.key == key).unwrap().aid_kind;
+    assert_eq!(kind("bakery_e2"), AidKind::Quality);
+    assert_eq!(kind("goldsmith_e2"), AidKind::Quantity);
+    assert_eq!(kind("grain_farm_e1"), AidKind::Quantity);
+    assert_eq!(kind("bakery_e1"), AidKind::None);
+}

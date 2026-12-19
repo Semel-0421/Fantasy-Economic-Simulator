@@ -1,34 +1,31 @@
-# Weekly inputs/outputs per facility at level 1, one recipe per facility and era (<facility>_e<era>), standard ladder of the catalogue spec 3.1. role: in|aid|out; aid is bought when it can be, and without it output falls (DEC-081)
+# Weekly inputs/outputs per facility at level 1, one recipe per facility and era (<facility>_e<era>), standard ladder of the catalogue spec 3.1. role: in|aid|out; a recipe has at most one aid; a quantity aid is bought for more output, a quality aid for a higher grade (DEC-081, aid redesign)
 recipe,role,good,grade,qty
-grain_farm_e1,aid,grain,Mid,15
+grain_farm_e1,in,grain,Mid,15
 grain_farm_e1,aid,hand_tools,Mid,1
 grain_farm_e1,out,grain,Mid,120
-grain_farm_e2,aid,grain,Mid,15
-grain_farm_e2,aid,hand_tools,Mid,1
+grain_farm_e2,in,grain,Mid,15
 grain_farm_e2,aid,mill_gear,Mid,1
 grain_farm_e2,out,grain,Mid,180
-grain_farm_e3,aid,grain,Mid,15
+grain_farm_e3,in,grain,Mid,15
 grain_farm_e3,aid,rune_gears,Mid,1
 grain_farm_e3,out,grain,Mid,300
-grain_farm_e4,aid,grain,Mid,15
+grain_farm_e4,in,grain,Mid,15
 grain_farm_e4,aid,precision_runetools,Mid,1
 grain_farm_e4,out,grain,Mid,480
-produce_farm_e1,aid,produce,Mid,8
+produce_farm_e1,in,produce,Mid,8
 produce_farm_e1,aid,hand_tools,Mid,1
 produce_farm_e1,out,produce,Mid,70
-produce_farm_e2,aid,produce,Mid,8
-produce_farm_e2,aid,hand_tools,Mid,1
+produce_farm_e2,in,produce,Mid,8
 produce_farm_e2,aid,mill_gear,Mid,1
 produce_farm_e2,out,produce,Mid,105
-produce_farm_e3,aid,produce,Mid,8
+produce_farm_e3,in,produce,Mid,8
 produce_farm_e3,aid,rune_gears,Mid,1
 produce_farm_e3,out,produce,Mid,175
-produce_farm_e4,aid,produce,Mid,8
+produce_farm_e4,in,produce,Mid,8
 produce_farm_e4,aid,precision_runetools,Mid,1
 produce_farm_e4,out,produce,Mid,280
 ranch_e1,aid,hand_tools,Mid,1
 ranch_e1,out,livestock,Mid,40
-ranch_e2,aid,hand_tools,Mid,1
 ranch_e2,aid,mill_gear,Mid,1
 ranch_e2,out,livestock,Mid,60
 ranch_e3,aid,rune_gears,Mid,1
@@ -40,7 +37,6 @@ hunting_lodge_e1,out,meat,Low,6
 hunting_lodge_e1,out,meat,Mid,7
 hunting_lodge_e1,out,meat,High,1
 hunting_lodge_e1,out,hides,Mid,10
-hunting_lodge_e2,aid,hand_tools,Mid,1
 hunting_lodge_e2,aid,mill_gear,Mid,1
 hunting_lodge_e2,out,meat,Low,8
 hunting_lodge_e2,out,meat,Mid,12
@@ -58,7 +54,6 @@ hunting_lodge_e4,out,meat,High,3
 hunting_lodge_e4,out,hides,Mid,40
 fishery_e1,aid,hand_tools,Mid,1
 fishery_e1,out,fish,Mid,80
-fishery_e2,aid,hand_tools,Mid,1
 fishery_e2,aid,mill_gear,Mid,1
 fishery_e2,out,fish,Mid,120
 fishery_e3,aid,rune_gears,Mid,1
@@ -67,7 +62,6 @@ fishery_e4,aid,precision_runetools,Mid,1
 fishery_e4,out,fish,Mid,320
 fibre_farm_e1,aid,hand_tools,Mid,1
 fibre_farm_e1,out,fibre,Mid,70
-fibre_farm_e2,aid,hand_tools,Mid,1
 fibre_farm_e2,aid,mill_gear,Mid,1
 fibre_farm_e2,out,fibre,Mid,105
 fibre_farm_e3,aid,rune_gears,Mid,1
@@ -76,7 +70,6 @@ fibre_farm_e4,aid,precision_runetools,Mid,1
 fibre_farm_e4,out,fibre,Mid,280
 logging_camp_e1,aid,hand_tools,Mid,1
 logging_camp_e1,out,timber,Mid,90
-logging_camp_e2,aid,hand_tools,Mid,1
 logging_camp_e2,aid,mill_gear,Mid,1
 logging_camp_e2,out,timber,Mid,135
 logging_camp_e3,aid,rune_gears,Mid,1
@@ -85,7 +78,6 @@ logging_camp_e4,aid,precision_runetools,Mid,1
 logging_camp_e4,out,timber,Mid,360
 quarry_e1,aid,hand_tools,Mid,1
 quarry_e1,out,stone,Mid,70
-quarry_e2,aid,hand_tools,Mid,1
 quarry_e2,aid,mill_gear,Mid,1
 quarry_e2,out,stone,Mid,105
 quarry_e3,aid,rune_gears,Mid,1
@@ -94,7 +86,6 @@ quarry_e4,aid,precision_runetools,Mid,1
 quarry_e4,out,stone,Mid,280
 clay_pit_e1,aid,hand_tools,Mid,1
 clay_pit_e1,out,clay,Mid,70
-clay_pit_e2,aid,hand_tools,Mid,1
 clay_pit_e2,aid,mill_gear,Mid,1
 clay_pit_e2,out,clay,Mid,105
 clay_pit_e3,aid,rune_gears,Mid,1
@@ -103,7 +94,6 @@ clay_pit_e4,aid,precision_runetools,Mid,1
 clay_pit_e4,out,clay,Mid,280
 mine_e1,aid,hand_tools,Mid,1
 mine_e1,out,ore,Mid,50
-mine_e2,aid,hand_tools,Mid,1
 mine_e2,aid,mill_gear,Mid,1
 mine_e2,out,ore,Mid,75
 mine_e3,aid,rune_gears,Mid,1
@@ -112,7 +102,6 @@ mine_e4,aid,precision_runetools,Mid,1
 mine_e4,out,ore,Mid,200
 salt_works_e1,aid,hand_tools,Mid,1
 salt_works_e1,out,salt,Mid,60
-salt_works_e2,aid,hand_tools,Mid,1
 salt_works_e2,aid,mill_gear,Mid,1
 salt_works_e2,out,salt,Mid,90
 salt_works_e3,aid,rune_gears,Mid,1
@@ -129,7 +118,6 @@ mill_e1,out,flour,Mid,28
 mill_e1,out,flour,High,3
 mill_e1,out,flour,Best,1
 mill_e2,in,grain,Mid,45
-mill_e2,aid,hand_tools,Mid,1
 mill_e2,aid,mill_gear,Mid,1
 mill_e2,out,flour,Low,32
 mill_e2,out,flour,Mid,42
@@ -155,7 +143,6 @@ malthouse_e1,out,malt,Mid,30
 malthouse_e1,out,malt,High,3
 malthouse_e1,out,malt,Best,1
 malthouse_e2,in,grain,Mid,45
-malthouse_e2,aid,hand_tools,Mid,1
 malthouse_e2,aid,mill_gear,Mid,1
 malthouse_e2,out,malt,Low,35
 malthouse_e2,out,malt,Mid,46
@@ -179,7 +166,6 @@ butchery_e1,in,livestock,Mid,30
 butchery_e1,out,meat,Mid,24
 butchery_e1,out,hides,Mid,18
 butchery_e2,in,livestock,Mid,30
-butchery_e2,aid,hand_tools,Mid,1
 butchery_e2,aid,mill_gear,Mid,1
 butchery_e2,out,meat,Mid,36
 butchery_e2,out,hides,Mid,27
@@ -198,7 +184,6 @@ tannery_e1,in,salt,Mid,6
 tannery_e1,out,leather,Mid,36
 tannery_e2,in,hides,Mid,30
 tannery_e2,in,salt,Mid,6
-tannery_e2,aid,hand_tools,Mid,1
 tannery_e2,aid,mill_gear,Mid,1
 tannery_e2,out,leather,Mid,55
 tannery_e3,in,hides,Mid,30
@@ -214,7 +199,6 @@ tannery_e4,out,leather,Mid,144
 spinnery_e1,in,fibre,Mid,45
 spinnery_e1,out,yarn,Mid,54
 spinnery_e2,in,fibre,Mid,45
-spinnery_e2,aid,hand_tools,Mid,1
 spinnery_e2,aid,mill_gear,Mid,1
 spinnery_e2,out,yarn,Mid,82
 spinnery_e3,in,fibre,Mid,45
@@ -228,7 +212,6 @@ spinnery_e4,out,yarn,Mid,216
 weavery_e1,in,yarn,Mid,40
 weavery_e1,out,cloth,Mid,48
 weavery_e2,in,yarn,Mid,40
-weavery_e2,aid,hand_tools,Mid,1
 weavery_e2,aid,mill_gear,Mid,1
 weavery_e2,out,cloth,Mid,72
 weavery_e3,in,yarn,Mid,40
@@ -242,7 +225,6 @@ weavery_e4,out,cloth,Mid,192
 sawmill_e1,in,timber,Mid,45
 sawmill_e1,out,lumber,Mid,54
 sawmill_e2,in,timber,Mid,45
-sawmill_e2,aid,hand_tools,Mid,1
 sawmill_e2,aid,mill_gear,Mid,1
 sawmill_e2,out,lumber,Mid,81
 sawmill_e3,in,timber,Mid,45
@@ -256,7 +238,6 @@ sawmill_e4,out,lumber,Mid,216
 charcoal_kiln_e1,in,timber,Mid,45
 charcoal_kiln_e1,out,charcoal,Mid,54
 charcoal_kiln_e2,in,timber,Mid,45
-charcoal_kiln_e2,aid,hand_tools,Mid,1
 charcoal_kiln_e2,aid,mill_gear,Mid,1
 charcoal_kiln_e2,out,charcoal,Mid,81
 charcoal_kiln_e3,in,timber,Mid,45
@@ -271,7 +252,6 @@ stoneyard_e1,in,stone,Mid,45
 stoneyard_e1,out,cut_stone,Mid,54
 stoneyard_e2,in,stone,Mid,45
 stoneyard_e2,in,iron,Mid,4
-stoneyard_e2,aid,hand_tools,Mid,1
 stoneyard_e2,aid,mill_gear,Mid,1
 stoneyard_e2,out,cut_stone,Mid,82
 stoneyard_e2,out,millstone,Mid,7
@@ -292,7 +272,6 @@ brickworks_e1,in,charcoal,Mid,15
 brickworks_e1,out,brick,Mid,40
 brickworks_e2,in,clay,Mid,45
 brickworks_e2,in,charcoal,Mid,15
-brickworks_e2,aid,hand_tools,Mid,1
 brickworks_e2,aid,mill_gear,Mid,1
 brickworks_e2,out,brick,Mid,60
 brickworks_e3,in,clay,Mid,45
@@ -310,7 +289,6 @@ iron_smelter_e1,in,charcoal,Mid,14
 iron_smelter_e1,out,iron,Mid,20
 iron_smelter_e2,in,ore,Mid,40
 iron_smelter_e2,in,charcoal,Mid,14
-iron_smelter_e2,aid,hand_tools,Mid,1
 iron_smelter_e2,aid,mill_gear,Mid,1
 iron_smelter_e2,out,iron,Mid,30
 iron_smelter_e3,in,ore,Mid,40
@@ -325,7 +303,6 @@ iron_smelter_e4,aid,precision_runetools,Mid,1
 iron_smelter_e4,out,iron,Mid,80
 copper_smelter_e2,in,ore,Mid,40
 copper_smelter_e2,in,charcoal,Mid,14
-copper_smelter_e2,aid,hand_tools,Mid,1
 copper_smelter_e2,aid,mill_gear,Mid,1
 copper_smelter_e2,out,copper,Mid,30
 copper_smelter_e3,in,ore,Mid,40
@@ -340,7 +317,6 @@ copper_smelter_e4,aid,precision_runetools,Mid,1
 copper_smelter_e4,out,copper,Mid,80
 paper_mill_e2,in,fibre,Mid,30
 paper_mill_e2,in,timber,Mid,15
-paper_mill_e2,aid,hand_tools,Mid,1
 paper_mill_e2,aid,mill_gear,Mid,1
 paper_mill_e2,out,paper,Mid,60
 paper_mill_e3,in,fibre,Mid,30
@@ -355,7 +331,6 @@ paper_mill_e4,aid,precision_runetools,Mid,1
 paper_mill_e4,out,paper,Mid,160
 glassworks_e2,in,stone,Mid,30
 glassworks_e2,in,charcoal,Mid,12
-glassworks_e2,aid,hand_tools,Mid,1
 glassworks_e2,aid,mill_gear,Mid,1
 glassworks_e2,out,glass,Mid,45
 glassworks_e3,in,stone,Mid,30
@@ -426,7 +401,6 @@ bakery_e1,out,bread,High,2
 bakery_e1,out,bread,Best,1
 bakery_e2,in,flour,Mid,30
 bakery_e2,in,produce,Mid,6
-bakery_e2,aid,hand_tools,Mid,1
 bakery_e2,aid,mill_gear,Mid,1
 bakery_e2,out,bread,Low,27
 bakery_e2,out,bread,Mid,37
@@ -464,7 +438,6 @@ porridge_kitchen_e1,out,porridge,Mid,28
 porridge_kitchen_e1,out,porridge,High,3
 porridge_kitchen_e1,out,porridge,Best,1
 porridge_kitchen_e2,in,grain,Mid,30
-porridge_kitchen_e2,aid,hand_tools,Mid,1
 porridge_kitchen_e2,aid,mill_gear,Mid,1
 porridge_kitchen_e2,out,porridge,Low,32
 porridge_kitchen_e2,out,porridge,Mid,43
@@ -485,15 +458,14 @@ porridge_kitchen_e4,out,porridge,Mid,115
 porridge_kitchen_e4,out,porridge,High,11
 porridge_kitchen_e4,out,porridge,Best,4
 brewery_e1,in,malt,Mid,30
-brewery_e1,aid,barrels,Mid,1
+brewery_e1,in,barrels,Mid,1
 brewery_e1,out,ale,Low,22
 brewery_e1,out,ale,Mid,28
 brewery_e1,out,ale,High,3
 brewery_e1,out,ale,Best,1
 brewery_e2,in,malt,Mid,30
 brewery_e2,in,charcoal,Mid,8
-brewery_e2,aid,barrels,Mid,1
-brewery_e2,aid,hand_tools,Mid,1
+brewery_e2,in,barrels,Mid,1
 brewery_e2,aid,mill_gear,Mid,1
 brewery_e2,out,ale,Low,32
 brewery_e2,out,ale,Mid,43
@@ -505,7 +477,7 @@ brewery_e2,out,spirits,High,1
 brewery_e3,in,malt,Mid,30
 brewery_e3,in,charcoal,Mid,8
 brewery_e3,in,aether_fuel,Mid,2
-brewery_e3,aid,barrels,Mid,1
+brewery_e3,in,barrels,Mid,1
 brewery_e3,aid,rune_gears,Mid,1
 brewery_e3,out,ale,Low,54
 brewery_e3,out,ale,Mid,71
@@ -518,7 +490,7 @@ brewery_e3,out,spirits,Best,1
 brewery_e4,in,malt,Mid,30
 brewery_e4,in,charcoal,Mid,8
 brewery_e4,in,aether_cell,Mid,2
-brewery_e4,aid,barrels,Mid,1
+brewery_e4,in,barrels,Mid,1
 brewery_e4,aid,precision_runetools,Mid,1
 brewery_e4,out,ale,Low,86
 brewery_e4,out,ale,Mid,115
@@ -536,7 +508,6 @@ dairy_e1,out,cheese,High,2
 dairy_e1,out,cheese,Best,1
 dairy_e2,in,livestock,Mid,20
 dairy_e2,in,salt,Mid,4
-dairy_e2,aid,hand_tools,Mid,1
 dairy_e2,aid,mill_gear,Mid,1
 dairy_e2,out,cheese,Low,22
 dairy_e2,out,cheese,Mid,28
@@ -560,15 +531,14 @@ dairy_e4,out,cheese,High,7
 dairy_e4,out,cheese,Best,3
 fish_salter_e1,in,fish,Mid,40
 fish_salter_e1,in,salt,Mid,8
-fish_salter_e1,aid,barrels,Mid,1
+fish_salter_e1,in,barrels,Mid,1
 fish_salter_e1,out,salt_fish,Low,19
 fish_salter_e1,out,salt_fish,Mid,26
 fish_salter_e1,out,salt_fish,High,2
 fish_salter_e1,out,salt_fish,Best,1
 fish_salter_e2,in,fish,Mid,40
 fish_salter_e2,in,salt,Mid,8
-fish_salter_e2,aid,barrels,Mid,1
-fish_salter_e2,aid,hand_tools,Mid,1
+fish_salter_e2,in,barrels,Mid,1
 fish_salter_e2,aid,mill_gear,Mid,1
 fish_salter_e2,out,salt_fish,Low,29
 fish_salter_e2,out,salt_fish,Mid,38
@@ -577,7 +547,7 @@ fish_salter_e2,out,salt_fish,Best,1
 fish_salter_e3,in,fish,Mid,40
 fish_salter_e3,in,salt,Mid,8
 fish_salter_e3,in,aether_fuel,Mid,2
-fish_salter_e3,aid,barrels,Mid,1
+fish_salter_e3,in,barrels,Mid,1
 fish_salter_e3,aid,rune_gears,Mid,1
 fish_salter_e3,out,salt_fish,Low,48
 fish_salter_e3,out,salt_fish,Mid,64
@@ -586,7 +556,7 @@ fish_salter_e3,out,salt_fish,Best,2
 fish_salter_e4,in,fish,Mid,40
 fish_salter_e4,in,salt,Mid,8
 fish_salter_e4,in,aether_cell,Mid,2
-fish_salter_e4,aid,barrels,Mid,1
+fish_salter_e4,in,barrels,Mid,1
 fish_salter_e4,aid,precision_runetools,Mid,1
 fish_salter_e4,out,salt_fish,Low,77
 fish_salter_e4,out,salt_fish,Mid,101
@@ -594,15 +564,14 @@ fish_salter_e4,out,salt_fish,High,10
 fish_salter_e4,out,salt_fish,Best,4
 pickler_e1,in,produce,Mid,40
 pickler_e1,in,salt,Mid,6
-pickler_e1,aid,barrels,Mid,1
+pickler_e1,in,barrels,Mid,1
 pickler_e1,out,pickles,Low,24
 pickler_e1,out,pickles,Mid,32
 pickler_e1,out,pickles,High,3
 pickler_e1,out,pickles,Best,1
 pickler_e2,in,produce,Mid,40
 pickler_e2,in,salt,Mid,6
-pickler_e2,aid,barrels,Mid,1
-pickler_e2,aid,hand_tools,Mid,1
+pickler_e2,in,barrels,Mid,1
 pickler_e2,aid,mill_gear,Mid,1
 pickler_e2,out,pickles,Low,36
 pickler_e2,out,pickles,Mid,47
@@ -611,7 +580,7 @@ pickler_e2,out,pickles,Best,2
 pickler_e3,in,produce,Mid,40
 pickler_e3,in,salt,Mid,6
 pickler_e3,in,aether_fuel,Mid,2
-pickler_e3,aid,barrels,Mid,1
+pickler_e3,in,barrels,Mid,1
 pickler_e3,aid,rune_gears,Mid,1
 pickler_e3,out,pickles,Low,60
 pickler_e3,out,pickles,Mid,79
@@ -620,7 +589,7 @@ pickler_e3,out,pickles,Best,3
 pickler_e4,in,produce,Mid,40
 pickler_e4,in,salt,Mid,6
 pickler_e4,in,aether_cell,Mid,2
-pickler_e4,aid,barrels,Mid,1
+pickler_e4,in,barrels,Mid,1
 pickler_e4,aid,precision_runetools,Mid,1
 pickler_e4,out,pickles,Low,96
 pickler_e4,out,pickles,Mid,127
@@ -634,7 +603,6 @@ sausage_maker_e1,out,sausage,High,2
 sausage_maker_e1,out,sausage,Best,1
 sausage_maker_e2,in,meat,Mid,20
 sausage_maker_e2,in,salt,Mid,4
-sausage_maker_e2,aid,hand_tools,Mid,1
 sausage_maker_e2,aid,mill_gear,Mid,1
 sausage_maker_e2,out,sausage,Low,18
 sausage_maker_e2,out,sausage,Mid,24
@@ -661,7 +629,6 @@ tailor_e1,in,leather,Mid,5
 tailor_e1,out,clothes,Mid,28
 tailor_e2,in,cloth,Mid,24
 tailor_e2,in,leather,Mid,5
-tailor_e2,aid,hand_tools,Mid,1
 tailor_e2,aid,mill_gear,Mid,1
 tailor_e2,out,clothes,Mid,42
 tailor_e2,out,fine_clothes,Mid,6
@@ -680,7 +647,6 @@ tailor_e4,out,fine_clothes,Mid,16
 cobbler_e1,in,leather,Mid,12
 cobbler_e1,out,shoes,Mid,18
 cobbler_e2,in,leather,Mid,12
-cobbler_e2,aid,hand_tools,Mid,1
 cobbler_e2,aid,mill_gear,Mid,1
 cobbler_e2,out,shoes,Mid,27
 cobbler_e3,in,leather,Mid,12
@@ -696,7 +662,6 @@ potter_e1,in,charcoal,Mid,12
 potter_e1,out,pottery,Mid,40
 potter_e2,in,clay,Mid,40
 potter_e2,in,charcoal,Mid,12
-potter_e2,aid,hand_tools,Mid,1
 potter_e2,aid,mill_gear,Mid,1
 potter_e2,out,pottery,Mid,60
 potter_e3,in,clay,Mid,40
@@ -712,7 +677,6 @@ potter_e4,out,pottery,Mid,160
 ironmonger_e1,in,iron,Mid,8
 ironmonger_e1,out,cookware,Mid,12
 ironmonger_e2,in,iron,Mid,8
-ironmonger_e2,aid,hand_tools,Mid,1
 ironmonger_e2,aid,mill_gear,Mid,1
 ironmonger_e2,out,cookware,Mid,18
 ironmonger_e3,in,iron,Mid,8
@@ -734,7 +698,6 @@ joinery_e1,out,furniture,Mid,6
 joinery_e2,in,lumber,Mid,20
 joinery_e2,in,leather,Mid,4
 joinery_e2,in,cloth,Mid,6
-joinery_e2,aid,hand_tools,Mid,1
 joinery_e2,aid,mill_gear,Mid,1
 joinery_e2,out,furniture,Mid,9
 joinery_e3,in,lumber,Mid,20
@@ -755,7 +718,6 @@ chandlery_e1,out,candles,Mid,40
 chandlery_e2,in,livestock,Mid,15
 chandlery_e2,in,fibre,Mid,15
 chandlery_e2,in,salt,Mid,4
-chandlery_e2,aid,hand_tools,Mid,1
 chandlery_e2,aid,mill_gear,Mid,1
 chandlery_e2,out,candles,Mid,60
 chandlery_e2,out,soap,Mid,30
@@ -775,7 +737,6 @@ chandlery_e4,out,candles,Mid,160
 chandlery_e4,out,soap,Mid,80
 printing_house_e2,in,paper,Mid,30
 printing_house_e2,in,leather,Mid,4
-printing_house_e2,aid,hand_tools,Mid,1
 printing_house_e2,aid,mill_gear,Mid,1
 printing_house_e2,out,books,Mid,30
 printing_house_e3,in,paper,Mid,30
@@ -795,7 +756,6 @@ printing_house_e4,out,herald_sheet,Mid,120
 glassblower_e2,in,glass,Mid,20
 glassblower_e2,in,copper,Mid,4
 glassblower_e2,in,charcoal,Mid,8
-glassblower_e2,aid,hand_tools,Mid,1
 glassblower_e2,aid,mill_gear,Mid,1
 glassblower_e2,out,glassware,Mid,24
 glassblower_e2,out,mirrors,Mid,9
@@ -876,7 +836,6 @@ toolsmith_e1,out,hand_tools,Mid,8
 toolsmith_e2,in,iron,Mid,6
 toolsmith_e2,in,lumber,Mid,4
 toolsmith_e2,in,charcoal,Mid,4
-toolsmith_e2,aid,hand_tools,Mid,1
 toolsmith_e2,aid,mill_gear,Mid,1
 toolsmith_e2,out,hand_tools,Mid,12
 toolsmith_e2,out,mill_gear,Mid,6
@@ -899,7 +858,6 @@ cooperage_e1,in,iron,Mid,3
 cooperage_e1,out,barrels,Mid,12
 cooperage_e2,in,lumber,Mid,15
 cooperage_e2,in,iron,Mid,3
-cooperage_e2,aid,hand_tools,Mid,1
 cooperage_e2,aid,mill_gear,Mid,1
 cooperage_e2,out,barrels,Mid,18
 cooperage_e3,in,lumber,Mid,15
@@ -918,7 +876,6 @@ cartwright_e1,out,cart,Mid,3
 cartwright_e2,in,lumber,Mid,6
 cartwright_e2,in,iron,Mid,2
 cartwright_e2,in,leather,Mid,2
-cartwright_e2,aid,hand_tools,Mid,1
 cartwright_e2,aid,mill_gear,Mid,1
 cartwright_e2,out,cart,Mid,5
 cartwright_e2,out,wagon,Mid,3
@@ -966,7 +923,6 @@ heavy_works_e4,out,aether_dynamo,Mid,8
 heavy_works_e4,out,rune_frame,Mid,12
 saffra_garden_e1,aid,hand_tools,Mid,1
 saffra_garden_e1,out,saffra,Mid,40
-saffra_garden_e2,aid,hand_tools,Mid,1
 saffra_garden_e2,aid,mill_gear,Mid,1
 saffra_garden_e2,out,saffra,Mid,60
 saffra_garden_e3,aid,rune_gears,Mid,1
@@ -975,7 +931,6 @@ saffra_garden_e4,aid,precision_runetools,Mid,1
 saffra_garden_e4,out,saffra,Mid,160
 mirel_terrace_e1,aid,hand_tools,Mid,1
 mirel_terrace_e1,out,mirel,Mid,40
-mirel_terrace_e2,aid,hand_tools,Mid,1
 mirel_terrace_e2,aid,mill_gear,Mid,1
 mirel_terrace_e2,out,mirel,Mid,60
 mirel_terrace_e3,aid,rune_gears,Mid,1
@@ -984,7 +939,6 @@ mirel_terrace_e4,aid,precision_runetools,Mid,1
 mirel_terrace_e4,out,mirel,Mid,160
 luneth_grove_e1,aid,hand_tools,Mid,1
 luneth_grove_e1,out,luneth,Mid,40
-luneth_grove_e2,aid,hand_tools,Mid,1
 luneth_grove_e2,aid,mill_gear,Mid,1
 luneth_grove_e2,out,luneth,Mid,60
 luneth_grove_e3,aid,rune_gears,Mid,1
@@ -993,7 +947,6 @@ luneth_grove_e4,aid,precision_runetools,Mid,1
 luneth_grove_e4,out,luneth,Mid,160
 varn_field_e1,aid,hand_tools,Mid,1
 varn_field_e1,out,varn,Mid,40
-varn_field_e2,aid,hand_tools,Mid,1
 varn_field_e2,aid,mill_gear,Mid,1
 varn_field_e2,out,varn,Mid,60
 varn_field_e3,aid,rune_gears,Mid,1
@@ -1002,7 +955,6 @@ varn_field_e4,aid,precision_runetools,Mid,1
 varn_field_e4,out,varn,Mid,160
 elowen_bog_e1,aid,hand_tools,Mid,1
 elowen_bog_e1,out,elowen,Mid,40
-elowen_bog_e2,aid,hand_tools,Mid,1
 elowen_bog_e2,aid,mill_gear,Mid,1
 elowen_bog_e2,out,elowen,Mid,60
 elowen_bog_e3,aid,rune_gears,Mid,1
@@ -1011,7 +963,6 @@ elowen_bog_e4,aid,precision_runetools,Mid,1
 elowen_bog_e4,out,elowen,Mid,160
 solith_mine_e1,aid,hand_tools,Mid,1
 solith_mine_e1,out,solith,Mid,40
-solith_mine_e2,aid,hand_tools,Mid,1
 solith_mine_e2,aid,mill_gear,Mid,1
 solith_mine_e2,out,solith,Mid,60
 solith_mine_e3,aid,rune_gears,Mid,1
@@ -1020,7 +971,6 @@ solith_mine_e4,aid,precision_runetools,Mid,1
 solith_mine_e4,out,solith,Mid,160
 argen_mine_e1,aid,hand_tools,Mid,1
 argen_mine_e1,out,argen,Mid,40
-argen_mine_e2,aid,hand_tools,Mid,1
 argen_mine_e2,aid,mill_gear,Mid,1
 argen_mine_e2,out,argen,Mid,60
 argen_mine_e3,aid,rune_gears,Mid,1
@@ -1029,7 +979,6 @@ argen_mine_e4,aid,precision_runetools,Mid,1
 argen_mine_e4,out,argen,Mid,160
 keshite_dig_e1,aid,hand_tools,Mid,1
 keshite_dig_e1,out,keshite,Mid,40
-keshite_dig_e2,aid,hand_tools,Mid,1
 keshite_dig_e2,aid,mill_gear,Mid,1
 keshite_dig_e2,out,keshite,Mid,60
 keshite_dig_e3,aid,rune_gears,Mid,1
@@ -1038,7 +987,6 @@ keshite_dig_e4,aid,precision_runetools,Mid,1
 keshite_dig_e4,out,keshite,Mid,160
 dravine_pit_e1,aid,hand_tools,Mid,1
 dravine_pit_e1,out,dravine,Mid,40
-dravine_pit_e2,aid,hand_tools,Mid,1
 dravine_pit_e2,aid,mill_gear,Mid,1
 dravine_pit_e2,out,dravine,Mid,60
 dravine_pit_e3,aid,rune_gears,Mid,1
@@ -1047,7 +995,6 @@ dravine_pit_e4,aid,precision_runetools,Mid,1
 dravine_pit_e4,out,dravine,Mid,160
 mythar_mine_e1,aid,hand_tools,Mid,1
 mythar_mine_e1,out,mythar,Mid,40
-mythar_mine_e2,aid,hand_tools,Mid,1
 mythar_mine_e2,aid,mill_gear,Mid,1
 mythar_mine_e2,out,mythar,Mid,60
 mythar_mine_e3,aid,rune_gears,Mid,1
@@ -1061,7 +1008,6 @@ spice_house_e1,out,saffra_spice,Mid,3
 spice_house_e1,out,saffra_spice,High,1
 spice_house_e2,in,saffra,Mid,12
 spice_house_e2,in,salt,Mid,4
-spice_house_e2,aid,hand_tools,Mid,1
 spice_house_e2,aid,mill_gear,Mid,1
 spice_house_e2,out,saffra_spice,Low,4
 spice_house_e2,out,saffra_spice,Mid,4
@@ -1087,7 +1033,6 @@ silk_mill_e1,out,luneth_silk,Mid,3
 silk_mill_e1,out,luneth_silk,High,1
 silk_mill_e2,in,luneth,Mid,12
 silk_mill_e2,in,charcoal,Mid,6
-silk_mill_e2,aid,hand_tools,Mid,1
 silk_mill_e2,aid,mill_gear,Mid,1
 silk_mill_e2,out,luneth_silk,Low,4
 silk_mill_e2,out,luneth_silk,Mid,4
@@ -1115,7 +1060,6 @@ dye_works_e1,out,varn_cloth,High,1
 dye_works_e2,in,varn,Mid,12
 dye_works_e2,in,cloth,Mid,6
 dye_works_e2,in,salt,Mid,4
-dye_works_e2,aid,hand_tools,Mid,1
 dye_works_e2,aid,mill_gear,Mid,1
 dye_works_e2,out,varn_cloth,Low,4
 dye_works_e2,out,varn_cloth,Mid,4
@@ -1145,7 +1089,6 @@ goldsmith_e1,out,solith_jewellery,High,1
 goldsmith_e2,in,solith,Mid,6
 goldsmith_e2,in,keshite,Mid,4
 goldsmith_e2,in,charcoal,Mid,4
-goldsmith_e2,aid,hand_tools,Mid,1
 goldsmith_e2,aid,mill_gear,Mid,1
 goldsmith_e2,out,solith_jewellery,Low,2
 goldsmith_e2,out,solith_jewellery,Mid,2
@@ -1174,7 +1117,6 @@ silversmith_e1,out,argen_plate,High,1
 silversmith_e2,in,argen,Mid,8
 silversmith_e2,in,charcoal,Mid,4
 silversmith_e2,in,copper,Mid,2
-silversmith_e2,aid,hand_tools,Mid,1
 silversmith_e2,aid,mill_gear,Mid,1
 silversmith_e2,out,argen_plate,Low,2
 silversmith_e2,out,argen_plate,Mid,3
@@ -1207,7 +1149,6 @@ silversmith_e4,out,argen_fittings,High,1
 tea_house_e2,in,mirel,Mid,12
 tea_house_e2,in,charcoal,Mid,4
 tea_house_e2,in,paper,Mid,4
-tea_house_e2,aid,hand_tools,Mid,1
 tea_house_e2,aid,mill_gear,Mid,1
 tea_house_e2,out,mirel_tea,Low,4
 tea_house_e2,out,mirel_tea,Mid,4
@@ -1231,7 +1172,6 @@ tea_house_e4,out,mirel_tea,High,1
 perfumery_e2,in,saffra,Mid,10
 perfumery_e2,in,spirits,Mid,6
 perfumery_e2,in,glass,Mid,4
-perfumery_e2,aid,hand_tools,Mid,1
 perfumery_e2,aid,mill_gear,Mid,1
 perfumery_e2,out,saffra_perfume,Low,3
 perfumery_e2,out,saffra_perfume,Mid,4

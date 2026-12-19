@@ -107,10 +107,9 @@ fn village_good_used_locally_stays_local() {
         db.facilities
             .iter()
             .find(|d| {
-                db.recipes[d.recipe]
-                    .inputs
-                    .iter()
-                    .any(|l| l.good.base_index() == grain)
+                let r = &db.recipes[d.recipe];
+                let grain_line = |l: &fes_data::defs::RecipeLine| l.good.base_index() == grain;
+                r.inputs.iter().any(grain_line) && !r.outputs.iter().any(grain_line)
             })
             .expect("a grain user")
             .index
@@ -168,6 +167,7 @@ fn producer_pays_the_hop_charge() {
         "facility.secondary.upkeep,0",
         "facility.tertiary.upkeep,0",
         "facility.dividend_permille,0",
+        "facility.aided_grade_up_permille,0",
     ]);
     let lines = lines_of(sim.context());
     // A village facility whose output cells no other line feeds, so what it made is what the
@@ -175,7 +175,9 @@ fn producer_pays_the_hop_charge() {
     let feeders = |cell: i32| {
         (0..lines.cell.len())
             .filter(|&k| {
-                lines.is_input[k] == 0 && (lines.cell[k] == cell || lines.up_cell[k] == cell)
+                lines.is_input[k] == 0
+                    && (lines.cell[k] == cell
+                        || (lines.specialty[k] != 0 && lines.up_cell[k] == cell))
             })
             .count()
     };
@@ -191,7 +193,7 @@ fn producer_pays_the_hop_charge() {
             let ks = outputs(f);
             ks.iter().any(|&k| lines.haul[k] > 0)
                 && ks.iter().all(|&k| {
-                    lines.cell[k] >= 0 && lines.up_good[k] < 0 && feeders(lines.cell[k]) == 1
+                    lines.cell[k] >= 0 && lines.specialty[k] == 0 && feeders(lines.cell[k]) == 1
                 })
         })
         .expect("a village facility nobody shares cells with");

@@ -5,16 +5,26 @@
 use crate::common;
 
 use common::sovereign_lots::{capital, other_capital, Capital};
+use fes_sim::agents::defense::DefenseSystem;
+use fes_sim::agents::order_system::{place_buy_order, OrderSystem};
+use fes_sim::agents::production::lines::find_nearest_market;
 use fes_sim::agents::receipts::ReceiptBook;
-use fes_sim::agents::HouseholdSpendingSystem;
+use fes_sim::agents::ventures::VentureSystem;
+use fes_sim::agents::{
+    AgentTable, BankState, FacilityTable, HouseholdSpendingSystem, NobleState, ProductionSystem,
+    VentureTable,
+};
 use fes_sim::economy::coinage::SOLITH;
 use fes_sim::economy::markets::{is_sovereign, SovereignFill};
 use fes_sim::economy::sovereign_sales::{
     held_by_open_receipts, settle_sovereign_sales, testing_log,
 };
-use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore, PricingSystem};
+use fes_sim::economy::{
+    clear_market_order, HouseholdCash, MarketOrder, MarketStore, PricingSystem,
+};
 use fes_sim::replay::{replay_turn, StepFile};
 use fes_sim::stats::{Account, TransferKind};
+use fes_sim::world::NodeTable;
 use fes_sim::{Command, CommandResult, PlayerCommand, SimContext, Simulation, System};
 
 const NO_CHARGES: [&str; 2] = [
@@ -134,8 +144,7 @@ fn beside_ordinary_stock(c: &mut Capital, order: MarketOrder) {
         (m.owned_units(cell), m.shelf_units(cell))
     };
     assert_eq!(mixed(c), (1, 2));
-    reload(c);
-    assert_eq!(mixed(c), (1, 2), "after a reload");
+    mix_survives_removal_reload_and_previews(c, cell);
     let cash = |c: &Capital| {
         c.sim
             .world()
@@ -159,6 +168,185 @@ fn beside_ordinary_stock(c: &mut Capital, order: MarketOrder) {
         (1, 1),
         "fast path once the last sovereign unit left"
     );
+}
+
+/// A partial removal of the nation's stock, a reload and both preview restores keep the mixed
+/// cell's (closed, physical) counts at (1, 2).
+fn mix_survives_removal_reload_and_previews(c: &mut Capital, cell: usize) {
+    let crown = c.crown();
+    let mixed = |c: &Capital| {
+        let m = c.markets();
+        (m.owned_units(cell), m.shelf_units(cell))
+    };
+    assert!(c.consign(cell, crown, 2));
+    assert_eq!(mixed(c), (1, 4));
+    assert_eq!(c.markets_mut().withdraw_owned(cell, crown, 2), 2);
+    assert_eq!(mixed(c), (1, 2), "after a partial removal");
+    reload(c);
+    assert_eq!(mixed(c), (1, 2), "after a reload");
+    previews_keep_the_mix(c, cell);
+}
+
+/// Both preview restores (the player's command alone, then behind a command that reloads every
+/// section) put a mixed cell back as it was, though the previewed purchase emptied it.
+fn previews_keep_the_mix(c: &mut Capital, cell: usize) {
+    c.player_here(10_000);
+    let good = c.markets().cell_good[cell];
+    let buy = PlayerCommand::BuyGoods {
+        good,
+        quantity: 2,
+        pay_from_deposit: false,
+    }
+    .into_command();
+    for reload in [false, true] {
+        if reload {
+            c.sim.queue(Box::new(Noop));
+        }
+        let preview = c.sim.preview_queued(buy.as_ref());
+        assert_eq!(preview.error, None, "reload {reload}");
+        let shelf = preview.stock.iter().find(|s| s.0 == good).map(|s| s.1);
+        assert_eq!(
+            shelf,
+            Some(0),
+            "the preview bought both units, reload {reload}"
+        );
+        let m = c.markets();
+        assert_eq!(
+            (m.owned_units(cell), m.shelf_units(cell)),
+            (1, 2),
+            "after a preview, reload {reload}"
+        );
+    }
+}
+
+/// What `seller` sold, as (buyer, units, value) per sale.
+fn sold_by(c: &Capital, seller: Account) -> Vec<(Account, i64, i64)> {
+    c.sim
+        .world()
+        .journal
+        .goods()
+        .iter()
+        .filter(|g| g.seller == seller)
+        .map(|g| (g.buyer, g.qty, g.value))
+        .collect()
+}
+
+/// A capital whose produce cell (price 25) holds a noble's and a nation's unit, or, `mixed`, a
+/// dealer's ordinary unit beside the nation's. Returns the dealer.
+fn route_scene(mixed: bool) -> (Capital, Account) {
+    let mut c = capital(&NO_CHARGES);
+    let (cell, noble, crown) = (c.produce, c.noble(), c.crown());
+    let dealer = c.dealer(0);
+    assert!(c.consign(cell, crown, 1));
+    if mixed {
+        assert!(c.markets_mut().consign_owned(cell, dealer, 1));
+    } else {
+        assert!(c.consign(cell, noble, 1));
+    }
+    let m = c.markets();
+    assert_eq!(
+        (m.owned_units(cell), m.shelf_units(cell)),
+        (i32::from(mixed), 2)
+    );
+    (c, dealer)
+}
+
+/// The route took nothing from the sovereign stock; beside it, it bought the one ordinary unit
+/// for 25.
+fn assert_route_bought(c: &Capital, dealer: Account, buyer: Account, mixed: bool) {
+    let (cell, noble, crown) = (c.produce, c.noble(), c.crown());
+    assert_eq!(sold_by(c, noble), [], "mixed {mixed}");
+    assert_eq!(sold_by(c, crown), [], "mixed {mixed}");
+    assert!(c.queue().is_empty());
+    let m = c.markets();
+    assert_eq!(m.owned_by(cell, crown), 1, "mixed {mixed}");
+    if mixed {
+        assert_eq!(sold_by(c, dealer), [(buyer, 1, 25)]);
+        assert_eq!((m.owned_units(cell), m.shelf_units(cell)), (0, 1));
+    } else {
+        assert_eq!(m.owned_by(cell, noble), 1);
+        assert_eq!((m.owned_units(cell), m.shelf_units(cell)), (0, 2));
+    }
+}
+
+#[test]
+fn defence_never_buys_a_sovereign_lot() {
+    for mixed in [false, true] {
+        let (mut c, dealer) = route_scene(mixed);
+        let crown = c.crown();
+        let ctx = c.sim.context_mut();
+        ctx.world
+            .get_mut::<BankState>()
+            .reserve
+            .fill(1_000_000_000_000);
+        let mut defense = DefenseSystem::default();
+        defense.initialize(ctx).expect("init");
+        defense.execute(ctx).expect("defense");
+        assert_route_bought(&c, dealer, crown, mixed);
+    }
+}
+
+#[test]
+fn standing_order_never_buys_a_sovereign_lot() {
+    for mixed in [false, true] {
+        let (mut c, dealer) = route_scene(mixed);
+        let (market, cell, buyer) = (c.market, c.produce, c.household());
+        let ctx = c.sim.context_mut();
+        ctx.world.get_mut::<HouseholdCash>().cash[market] = 10_000;
+        let turn = ctx.turn();
+        place_buy_order(ctx, market as i32, cell as i32, 5, 25, turn + 4).expect("an order");
+        OrderSystem.execute(ctx).expect("orders");
+        assert_route_bought(&c, dealer, buyer, mixed);
+    }
+}
+
+#[test]
+fn venture_never_loads_a_sovereign_lot() {
+    for mixed in [false, true] {
+        let (mut c, dealer) = route_scene(mixed);
+        venture_fits_out(&mut c);
+        let ventures = c.sim.world().get::<VentureTable>();
+        let loaded = (ventures.units[0], ventures.stake[0]);
+        assert_eq!(loaded, if mixed { (1, 25) } else { (0, 0) });
+        assert_eq!(ventures.sail_until[0] >= 0, mixed);
+        assert_route_bought(&c, dealer, Account::Venture(0), mixed);
+    }
+}
+
+/// Venture 0 fits out at the capital, the only cell of which on sale is the produce cell, with a
+/// port on the same continent where produce sells dear; every other venture is at sea.
+fn venture_fits_out(c: &mut Capital) {
+    let (market, cell) = (c.market, c.produce);
+    let ctx = c.sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = nodes.continent[market];
+    let markets = ctx.world.get::<MarketStore>();
+    let good = markets.cell_good[cell];
+    let (port, dear) = (0..nodes.count() as i32)
+        .filter(|&n| n as usize != market && nodes.continent[n as usize] == home)
+        .find_map(|n| {
+            find_nearest_market(nodes, markets, n, good)
+                .filter(|&(_, c)| c != cell)
+                .map(|(_, c)| (n, c))
+        })
+        .expect("a port selling produce elsewhere on the continent");
+    let capital = ctx.services.database.config.venture_capital;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.price[dear] = 1_000;
+    let start = markets.market_cell_start[market] as usize;
+    for other in start..start + markets.market_cell_count[market] as usize {
+        if other != cell {
+            markets.price[other] = 0;
+        }
+    }
+    let ventures = ctx.world.get_mut::<VentureTable>();
+    ventures.sail_until.fill(i32::MAX);
+    ventures.sail_until[0] = -1;
+    ventures.continent[0] = home;
+    ventures.port[0] = port;
+    ventures.far[0] = market as i32;
+    ventures.cash[0] = capital;
+    VentureSystem.execute(ctx).expect("ventures");
 }
 
 #[test]
@@ -195,6 +383,65 @@ fn unpayable_fill_is_dropped_before_anything_moves() {
     assert!(c.markets_mut().consume_owned(cell, &fills));
     assert_eq!(c.markets().owned_by(cell, crown), 2);
     assert_eq!(c.wallet(), wallet);
+    production_skips_an_unheld_owner();
+}
+
+/// A noble of the capital's continent that is not the capital's house, holds no market of its own
+/// and hosts no facility.
+fn spare_noble(c: &Capital) -> usize {
+    let nodes = c.sim.context().services.get::<NodeTable>();
+    let world = c.sim.world();
+    let facilities = &world.get::<FacilityTable>().node;
+    let home = nodes.continent[c.market];
+    (0..world.get::<NobleState>().cash.len())
+        .find(|&n| {
+            let core = nodes.core[n];
+            n != c.house
+                && core >= 0
+                && core as usize != n
+                && nodes.continent[core as usize] == home
+                && !facilities.contains(&(n as i32))
+        })
+        .expect("a spare noble on the capital's continent")
+}
+
+/// The production job holds the purse of no owner whose seat lies off the buyer's continent: a
+/// noble's lot is admitted, then the noble's seat is moved abroad. The facility buys from the
+/// nation's lot beside it; the noble's lot, its purse and the journal never see it.
+fn production_skips_an_unheld_owner() {
+    let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
+    let (f, cell) = c.input_buyer();
+    let crown = c.crown();
+    c.clear(cell, 25);
+    let house = spare_noble(&c);
+    let noble = Account::Noble(house as i32);
+    assert!(
+        c.consign(cell, noble, 1_000),
+        "admitted while its seat is home"
+    );
+    assert!(c.consign(cell, crown, 100_000));
+    let (_, abroad) = other_capital(&c, false).expect("a capital on another continent");
+    let ctx = c.sim.context_mut();
+    ctx.services.get_mut::<NodeTable>().core[house] = abroad as i32;
+    let purse = |c: &Capital| c.sim.world().get::<NobleState>().cash[house];
+    let (before, from) = (purse(&c), c.sim.world().journal.records().len());
+    ProductionSystem
+        .execute(c.sim.context_mut())
+        .expect("production");
+    let facility = Account::Facility(f as i32);
+    let bought: i64 = paid_to(&c, crown, from)
+        .iter()
+        .filter(|p| p.0 == facility)
+        .map(|p| p.1)
+        .sum();
+    assert!(bought > 0, "the facility bought the nation's lot");
+    assert!(c.markets().owned_by(cell, crown) < 100_000);
+    assert_eq!(c.markets().owned_by(cell, noble), 1_000);
+    assert_eq!(purse(&c), before);
+    let records = &c.sim.world().journal.records()[from..];
+    assert!(!records.iter().any(|r| r.payer == noble || r.payee == noble));
+    assert_eq!(sold_by(&c, noble), []);
+    assert!(c.queue().iter().all(|row| row.owner == crown));
 }
 
 #[test]
@@ -202,6 +449,7 @@ fn owner_is_paid_on_every_route_that_asks() {
     households_pay_at_the_sale();
     player_pays_at_the_close();
     facility_pays_for_its_input();
+    facility_pays_a_noble_for_its_input();
 }
 
 fn households_pay_at_the_sale() {
@@ -300,6 +548,44 @@ fn facility_pays_for_its_input() {
     assert!(c.queue().is_empty());
 }
 
+/// A noble's input lot: each of the facility's purchases moves its coins in exactly one transfer,
+/// into the noble's purse.
+fn facility_pays_a_noble_for_its_input() {
+    let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
+    let (f, cell) = c.input_buyer();
+    let noble = c.noble();
+    c.clear(cell, 25);
+    assert!(c.consign(cell, noble, 100_000));
+    let (purse, from) = (c.purse(), c.sim.world().journal.records().len());
+    ProductionSystem
+        .execute(c.sim.context_mut())
+        .expect("production");
+    let facility = Account::Facility(f as i32);
+    let transfers: Vec<(Account, i64)> = c.sim.world().journal.records()[from..]
+        .iter()
+        .filter(|r| r.payee == noble)
+        .map(|r| {
+            assert_eq!(r.kind, TransferKind::Purchase);
+            (r.payer, r.amount)
+        })
+        .collect();
+    let sales: Vec<(Account, i64)> = sold_by(&c, noble)
+        .into_iter()
+        .map(|(buyer, _, value)| (buyer, value))
+        .collect();
+    assert!(
+        transfers.iter().any(|t| t.0 == facility),
+        "the facility bought"
+    );
+    let sold = 100_000 - i64::from(c.markets().owned_by(cell, noble));
+    assert_eq!(transfers.iter().map(|t| t.1).sum::<i64>(), 25 * sold);
+    assert_eq!(transfers, sales, "one transfer per sale");
+    assert_eq!(
+        c.purse() - purse,
+        transfers.iter().map(|t| t.1).sum::<i64>()
+    );
+}
+
 #[test]
 fn title_is_booked_after_the_sale_is_paid() {
     let mut c = capital(&NO_CHARGES);
@@ -365,18 +651,31 @@ fn sovereign_lots_cannot_be_pledged_held_or_stored() {
     assert!(c.consign(produce, crown, 2));
     assert!(!c.markets_mut().pledge(produce, crown, 1, 7));
     assert!(c.markets().pledges().next().is_none());
-    if let Some((_, market)) = other_capital(&c, false) {
+    {
+        let (_, market) = other_capital(&c, false).expect("a capital on another continent");
         let good = c.markets().cell_good[produce];
         let cell = c.markets().try_find_cell(market, good).unwrap();
         assert!(!c.consign(cell, crown, 1), "another continent's market");
         assert!(!c.consign(cell, noble, 1));
     }
-    if let Some((_, market)) = other_capital(&c, true) {
-        let good = c.markets().cell_good[mid];
-        let cell = c.markets().try_find_cell(market, good).unwrap();
-        assert!(!c.consign(cell, crown, 1), "another nation's capital");
-    }
+    // The map has no second capital on this continent: any other market of it with mid solith
+    // is off the nation's capital all the same.
+    assert_eq!(other_capital(&c, true), None);
+    let cell = mid_solith_off_the_capital(&c);
+    assert!(!c.consign(cell, crown, 1), "off the nation's capital");
+    assert!(c.consign(cell, noble, 1), "a noble's need not be");
     assert_eq!(c.markets().shelf_units(mid), 0);
+}
+
+/// Mid solith on a market of the capital's continent other than the capital.
+fn mid_solith_off_the_capital(c: &Capital) -> usize {
+    let nodes = c.sim.context().services.get::<NodeTable>();
+    let m = c.markets();
+    let good = m.cell_good[c.mid];
+    (0..nodes.count())
+        .filter(|&n| n != c.market && nodes.continent[n] == nodes.continent[c.market])
+        .find_map(|n| m.try_find_cell(n, good))
+        .expect("mid solith on another market of the continent")
 }
 
 #[test]
@@ -407,6 +706,100 @@ fn sovereign_lots_are_saved_and_loaded() {
     let services = &c.sim.context().services;
     let (db, map) = ((*services.database).clone(), (*services.map).clone());
     assert!(Simulation::load(db, map, &c.sim.save()).is_err());
+
+    partly_filled_lot_is_saved_and_loaded(&mut c);
+}
+
+/// Once settled, a partly filled lot is saved and loaded as it stands.
+fn partly_filled_lot_is_saved_and_loaded(c: &mut Capital) {
+    let (cell, crown) = (c.mid, c.crown());
+    settle_sovereign_sales(c.sim.context_mut());
+    let before = c.markets().owned_by(cell, crown);
+    assert!(c.consign(cell, crown, 10));
+    let fills = c
+        .markets()
+        .quote_open_where(cell, Account::Player(0), before + 4, |_| true);
+    assert!(c.markets_mut().consume_owned(cell, &fills));
+    settle_sovereign_sales(c.sim.context_mut());
+    let (left, hash) = (c.markets().owned_by(cell, crown), c.sim.world_hash());
+    assert_eq!(left, 6, "4 of the new lot's 10 sold");
+    reload(c);
+    assert_eq!(c.sim.world_hash(), hash);
+    assert_eq!(c.markets().owned_by(cell, crown), left);
+    let m = c.markets();
+    assert_eq!(m.owned_units(cell), 0, "still closed to ordinary buyers");
+    let open = m.quote_open_where(cell, Account::Player(0), left, |_| true);
+    assert_eq!(open.iter().map(|l| l.units).sum::<i32>(), left);
+}
+
+/// A domestic sovereign unit beside a foreign merchant's: the closed local count is 0 though two
+/// units stand on the shelf, before and after a reload.
+#[test]
+fn closed_local_count_skips_sovereign_and_foreign_stock() {
+    let mut c = capital(&[]);
+    let (cell, crown) = (c.produce, c.crown());
+    let nodes = c.sim.context().services.get::<NodeTable>();
+    let home = nodes.continent[c.market];
+    let agents = c.sim.world().get::<AgentTable>();
+    let foreigner = (0..agents.count())
+        .find(|&a| nodes.continent[agents.home[a] as usize] != home)
+        .expect("a merchant from another continent");
+    let merchant = Account::Merchant(foreigner as i32);
+    assert!(c.consign(cell, crown, 1));
+    assert!(c.markets_mut().consign_owned(cell, merchant, 1));
+    // The owners paid in another currency are listed when the week opens (and on a load).
+    c.sim.open_week().unwrap().unwrap();
+    for reloaded in [false, true] {
+        if reloaded {
+            reload(&mut c);
+        }
+        let m = c.markets();
+        assert_eq!(
+            (m.owned_units(cell), m.shelf_units(cell)),
+            (0, 2),
+            "reloaded {reloaded}"
+        );
+        assert_eq!(
+            (m.owned_by(cell, crown), m.owned_by(cell, merchant)),
+            (1, 1)
+        );
+        assert!(m.quote_owned(cell, Account::Player(0), 2).is_empty());
+    }
+}
+
+/// The record after the households' pricing pass holds the sold units as queue rows of the
+/// nation's lot beside what is left of it; the Markets phase's settling empties the queue.
+fn recorded_queue(c: &Capital, step: &StepFile, sold: i32) {
+    let (cell, crown) = (c.produce, c.crown());
+    let after = recorded_after(c, step, "system:economy.pricing");
+    let m = after.world().get::<MarketStore>();
+    let rows = m.sovereign_fills();
+    assert!(rows
+        .iter()
+        .all(|row| row.owner == crown && row.cell as usize == cell));
+    let queued: i32 = rows.iter().map(|row| row.units).sum();
+    assert_eq!((m.owned_by(cell, crown), queued), (10 - sold, sold));
+    let settled = recorded_after(c, step, "system:economy.sovereign_sales");
+    let m = settled.world().get::<MarketStore>();
+    assert!(m.sovereign_fills().is_empty());
+    assert_eq!(m.owned_by(cell, crown), 10 - sold);
+}
+
+/// The world of the record's save with every recorded section loaded up to the step `label`.
+fn recorded_after(c: &Capital, step: &StepFile, label: &str) -> Simulation {
+    let services = &c.sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    let mut sim = Simulation::load(db, map, &step.save).expect("the record's save");
+    let world = &mut sim.context_mut().world;
+    for record in &step.records {
+        for section in record.sections.iter().filter(|s| s.key != "stats.history") {
+            world.load_section(section).expect("a recorded section");
+        }
+        if record.label == label {
+            return sim;
+        }
+    }
+    panic!("no step {label}");
 }
 
 /// A command outside the player's, so the queued preview reloads every section.
@@ -430,9 +823,14 @@ fn step_records_and_previews_carry_the_queue() {
     let sold = 10 - c.markets().owned_by(cell, crown);
     assert!(sold > 0, "the households bought the nation's produce");
     assert!(c.queue().is_empty(), "the turn ends with an empty queue");
+    recorded_queue(&c, &step, sold);
     let services = &c.sim.context().services;
     let ids: Vec<&str> = c.sim.system_infos().iter().map(|s| s.0).collect();
-    for ported in [&[][..], &ids[..]] {
+    let pricing = "economy.pricing";
+    let others: Vec<&str> = ids.iter().copied().filter(|&id| id != pricing).collect();
+    // Nothing run, the pricing system alone run, every system but it run (its sections loaded),
+    // and every system run.
+    for ported in [&[][..], &[pricing][..], &others[..], &ids[..]] {
         let report = replay_turn(&step, &services.database, &services.map, ported)
             .expect("the turn replays");
         assert_eq!(report.first_difference(), None, "ported {}", ported.len());

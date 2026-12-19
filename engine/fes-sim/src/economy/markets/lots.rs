@@ -59,6 +59,8 @@ mod reservations;
 mod shelf_view;
 mod sovereign;
 #[cfg(test)]
+mod sovereign_load_tests;
+#[cfg(test)]
 mod sovereign_tests;
 mod succession;
 #[cfg(test)]

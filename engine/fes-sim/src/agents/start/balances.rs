@@ -1,23 +1,25 @@
 //! Opening goods and cash for a sized start, before the ledger splits the remaining coins.
 use super::demand::{regions, solve};
 use crate::agents::investment::output_scale;
+use crate::agents::private_banks::start_capital;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::seeding::seed_column;
 use crate::agents::{FacilityTable, GroupTable, NobleState};
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::stats::Account;
-use crate::world::{NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 
 pub(crate) fn seed(
     world: &mut WorldState,
     nodes: &NodeTable,
+    banks: &NodeBanks,
     db: &GameDatabase,
 ) -> Result<(), SimError> {
     if !db.config.world_sized_start {
-        return check_supply(world, nodes, db);
+        return check_supply(world, nodes, banks, db);
     }
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
@@ -72,7 +74,7 @@ pub(crate) fn seed(
             distribute_opening_stock(markets, groups, &mut wholesalers, &cells, total)?;
         }
     }
-    check_supply(world, nodes, db)
+    check_supply(world, nodes, banks, db)
 }
 
 fn distribute_opening_stock(
@@ -103,7 +105,12 @@ fn distribute_opening_stock(
     Ok(())
 }
 
-fn check_supply(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Result<(), SimError> {
+fn check_supply(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    db: &GameDatabase,
+) -> Result<(), SimError> {
     let markets = world.get::<MarketStore>();
     let currency = world.get::<CurrencyState>();
     for (continent, &supply) in currency.coin_supply.iter().enumerate() {
@@ -125,6 +132,18 @@ fn check_supply(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Res
         if coins + stock > i128::from(supply) {
             return Err(SimError::Invalid(format!(
                 "start balances exceed coin supply on continent {continent}: coins {coins} + stock value {stock} > supply {supply}"
+            )));
+        }
+        // The private banks' capital comes out of the coins the holders above leave. The wallets
+        // have paid their part of it by now.
+        let (each, remainder) = start_capital(nodes, banks, &db.config, continent as i32);
+        let wallets: i64 = (0..banks.nation_count(nodes))
+            .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent as i32)
+            .map(|_| 2 * each)
+            .sum();
+        if coins + i128::from(wallets + remainder) > i128::from(supply) {
+            return Err(SimError::Invalid(format!(
+                "start capital of the private banks exceeds coin supply on continent {continent}"
             )));
         }
     }

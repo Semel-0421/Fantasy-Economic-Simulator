@@ -31,6 +31,8 @@ pub enum RejectCode {
     WeekSpent,
     /// The national bank serves companies alone.
     NeedsCompany,
+    /// The banks do not offer this service.
+    NotOffered,
     #[default]
     Other,
 }
@@ -63,6 +65,7 @@ impl RejectCode {
             Self::CarryingGoods => "carrying_goods",
             Self::WeekSpent => "week_spent",
             Self::NeedsCompany => "needs_company",
+            Self::NotOffered => "not_offered",
             Self::Other => "other",
         }
     }

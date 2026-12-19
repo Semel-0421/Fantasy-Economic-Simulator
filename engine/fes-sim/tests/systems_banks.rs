@@ -15,6 +15,7 @@ use fes_sim::agents::bank_system::{
 };
 use fes_sim::agents::cargo::merchant_holder;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{
     AgentTable, AuctionTable, BankState, CargoTable, FacilityTable, GroupTable, IncomeTaxState,
     LandState, LoanTable, NpcLoanTable, PlayerState, ShareTable,
@@ -98,7 +99,9 @@ fn own_city_facility(sim: &mut Simulation) -> usize {
 /// C# `Borrow`: a `TakeLoan` at the player's branch, for the player's company.
 fn borrow(sim: &mut Simulation, amount: i64) {
     found_player_company(sim);
-    let cmd = TakeLoan { amount };
+    common::banks::fund_national_bank(sim, 1_000_000);
+    let lender = common::banks::national_lender(sim);
+    let cmd = TakeLoan { lender, amount };
     assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
     cmd.apply(sim.context_mut());
 }
@@ -124,7 +127,7 @@ fn add_auction(
 ) {
     let auctions = sim.context_mut().world.get_mut::<AuctionTable>();
     auctions.facility.push(f as i32);
-    auctions.nation.push(nation as i32);
+    auctions.lender.push(nation as i32);
     auctions.closes_turn.push(closes);
     auctions.reserve_price.push(reserve);
     auctions.player_bid.push(0);
@@ -166,15 +169,15 @@ fn reserves_keep_their_genesis_budget_share_and_receive_later_minting() {
     let mut sim = build_sample(QUIET);
     let nation = nation_of(&sim, CITY);
     let c = continent_of(&sim, node(&sim, CITY)) as usize;
-    let share = sim
-        .context()
-        .services
-        .database
-        .config
-        .bank_initial_reserve_share;
+    let config = &sim.context().services.database.config;
     let supply = sim.world().get::<CurrencyState>().coin_supply[c];
+    let share = config.bank_initial_reserve_share;
+    let banks = sim.world().get::<PrivateBanks>();
+    let postal = banks.postal[nation] as usize;
+    // The nation gave its postal bank half of that bank's capital.
+    let given = banks.start_capital[postal] / 2;
     assert_eq!(
-        share.mul_int(sim.context().services.database.config.initial_coin_supply),
+        share.mul_int(config.initial_coin_supply) - given,
         sim.world().get::<BankState>().reserve[nation]
     );
     run(&mut sim);
@@ -424,6 +427,7 @@ fn open_books(sim: &mut Simulation) {
 
 #[test]
 fn funded_npc_loan_uses_current_wage_shortfall_with_zero_cash() {
+    use fes_sim::agents::private_banks::lender::{lenders_of, LenderId};
     use fes_sim::stats::{Account, Accrual, TransferKind};
 
     let mut sim = build_sample(&[]);
@@ -463,9 +467,11 @@ fn funded_npc_loan_uses_current_wage_shortfall_with_zero_cash() {
     assert!(sim.world().get::<NpcLoanTable>().find(f as i32).is_some());
     let cash = sim.world().get::<FacilityTable>().cash[f];
     assert!(cash >= 100);
+    let banks = sim.world().get::<PrivateBanks>();
+    let lenders = lenders_of(banks, nation).map(LenderId::capital_account);
     assert!(sim.world().journal.records().iter().any(|r| {
         r.kind == TransferKind::Loan
-            && r.payer == Account::BankReserve(nation)
+            && lenders.contains(&r.payer)
             && r.payee == wages.payer
             && r.amount == cash
     }));
@@ -743,6 +749,7 @@ fn paying_down_lifts_the_call() {
     let continent = continent_of(&sim, n as i32) as usize;
     sim.context_mut().world.get_mut::<PlayerState>().coins[continent] += balance;
     let repay = RepayLoan {
+        lender: common::banks::national_lender(&sim),
         amount: balance / 2,
     };
     assert_eq!(CommandResult::Ok, repay.validate(sim.context()));

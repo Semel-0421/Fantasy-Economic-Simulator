@@ -23,6 +23,13 @@ pub const KIND_CARRIER: u8 = 6;
 pub const KIND_CLOSED_COMPANY: u8 = 7;
 /// A memberless company that still has assets or claims to settle.
 pub const KIND_COMPANY_ESTATE: u8 = 8;
+/// The two private banks of a nation (Plan 4a): its cash is a bank's own capital.
+pub const KIND_POSTAL_BANK: u8 = 9;
+pub const KIND_TRADE_BANK: u8 = 10;
+
+pub fn is_bank(kind: u8) -> bool {
+    matches!(kind, KIND_POSTAL_BANK | KIND_TRADE_BANK)
+}
 
 pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
     let non_company_actor = match actor {
@@ -76,11 +83,12 @@ native_table! {
 }
 
 impl GroupTable {
+    /// An estate and a closed company only settle what is left; a bank takes no part in the
+    /// ordinary groups' business.
     pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
-        matches!(
-            self.kind.get(group as usize).copied(),
-            Some(KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY)
-        )
+        self.kind.get(group as usize).is_some_and(|&kind| {
+            matches!(kind, KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY) || is_bank(kind)
+        })
     }
 
     /// The market node's inventory owner starts with stock and no issued coins.
@@ -372,6 +380,8 @@ mod tests {
             (KIND_WHOLESALER, 0),
             (KIND_TRADING_COMPANY, 0),
             (KIND_CARRIER, 0),
+            (KIND_POSTAL_BANK, 0),
+            (KIND_TRADE_BANK, 0),
         ] {
             assert_eq!(group_start_cash(&config, kind), expected);
         }

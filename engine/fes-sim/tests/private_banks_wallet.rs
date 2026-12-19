@@ -98,12 +98,12 @@ fn national_bank_refuses_player_without_company() {
     let mut sim = build_sample(&[]);
     player_at_branch(&mut sim, NATION);
     set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 500);
-    let amount = 100;
+    let (lender, amount) = (NATION as i32, 100);
     let refused: [&dyn Command; 4] = [
         &BankTransfer { amount },
         &BankTransfer { amount: -amount },
-        &TakeLoan { amount },
-        &RepayLoan { amount },
+        &TakeLoan { lender, amount },
+        &RepayLoan { lender, amount },
     ];
     for command in refused {
         assert_eq!(code(&sim, command), Some(RejectCode::NeedsCompany));
@@ -114,7 +114,8 @@ fn national_bank_refuses_player_without_company() {
 fn national_bank_accepts_player_company() {
     let sim = depositor(&[]);
     assert_full_reserve(&sim, "after the deposit");
-    let repay = code(&sim, &RepayLoan { amount: 1 });
+    let lender = NATION as i32;
+    let repay = code(&sim, &RepayLoan { lender, amount: 1 });
     assert_eq!(repay, Some(RejectCode::Other), "only the loan is missing");
 }
 

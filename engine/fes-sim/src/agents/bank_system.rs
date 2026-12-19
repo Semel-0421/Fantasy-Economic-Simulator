@@ -11,11 +11,12 @@ use super::groups::GroupTable;
 use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
+use super::private_banks::deposits::{pay_from, player_accounts, player_deposit_in, take_claim};
+use super::private_banks::lender::{take_repayment, LenderId, Owed};
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::IncomeTaxState;
-use crate::agents::banks::pay_from_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -286,10 +287,18 @@ impl Bank<'_> {
         self.loans().balance[l]
     }
 
+    pub(crate) fn lender(&self, l: usize) -> LenderId {
+        LenderId(self.loans().lender[l])
+    }
+
+    pub(crate) fn lender_nation(&self, l: usize) -> i32 {
+        self.lender(l).nation(self.world)
+    }
+
     pub(crate) fn lender_node(&self, l: usize) -> i32 {
         self.r
             .banks
-            .nation_node(self.r.nodes, self.loans().nation[l])
+            .nation_node(self.r.nodes, self.lender_nation(l))
     }
 
     pub(crate) fn convert(&self, amount: i64, from: i32, to: i32) -> i64 {
@@ -298,21 +307,15 @@ impl Bank<'_> {
 
     /// Instalments come out of the deposit with the lending bank first, then the coins carried.
     fn service(&mut self, l: usize) {
-        let nation = self.loans().nation[l];
+        let nation = self.lender_nation(l);
         let continent = nation_continent(self.r, nation);
         let loans = self.world.get_mut::<LoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
-        let due = loans.due[l];
-        let wallet = Account::BankReserve(nation);
-        let from_deposit = pay_from_deposit(self.world, nation, wallet, due, TransferKind::Repay);
-        let from_coins = transfer(
-            self.world,
-            Account::Player(continent),
-            wallet,
-            due - from_deposit,
-            TransferKind::Repay,
-        );
-        self.reduce_loan_balance(l, from_deposit + from_coins);
+        let custody = self.lender(l).custody_account();
+        let deposit = player_deposit_in(self.world, custody);
+        let paid = self.take_instalment(l, custody, deposit);
+        take_claim(self.world, custody, paid);
+        self.take_instalment(l, Account::Player(continent), i64::MAX);
 
         if self.owed(l) == 0 {
             super::banks::retire_player_loan(self.world, l);
@@ -330,11 +333,21 @@ impl Bank<'_> {
         }
     }
 
+    /// Takes what is due on loan `l` out of `payer`, at most `limit`; returns what was paid.
+    fn take_instalment(&mut self, l: usize, payer: Account, limit: i64) -> i64 {
+        let (due, owed) = (self.loans().due[l], self.loans().owed(l));
+        let paid = take_repayment(self.world, owed, payer, due.min(limit));
+        self.reduce_loan(l, paid);
+        paid.balance
+    }
+
     pub(super) fn reduce_loan_balance(&mut self, l: usize, amount: i64) {
-        let loans = self.world.get_mut::<LoanTable>();
-        loans.balance[l] -= amount;
-        loans.due[l] = (loans.due[l] - amount).max(0);
-        let nation = loans.nation[l];
+        self.reduce_loan(l, self.loans().owed(l).part(amount));
+    }
+
+    fn reduce_loan(&mut self, l: usize, paid: Owed) {
+        self.world.get_mut::<LoanTable>().reduce(l, paid);
+        let (nation, amount) = (self.lender_nation(l), paid.balance);
         crate::stats::bond_evidence::record_player_loan(self.world, nation, 0, 0, amount, 0);
     }
 
@@ -352,7 +365,7 @@ impl Bank<'_> {
         let config = &self.r.db.config;
         let count = self.loans().count();
         let continent = if count > 0 {
-            nation_continent(self.r, self.loans().nation[0])
+            nation_continent(self.r, self.lender_nation(0))
         } else {
             0
         };
@@ -388,7 +401,7 @@ impl Bank<'_> {
             if self.owed(l) > 0 {
                 continue;
             }
-            let nation = self.loans().nation[l];
+            let nation = self.lender_nation(l);
             super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
         }
@@ -398,7 +411,7 @@ impl Bank<'_> {
     /// over; a refusal leaves the world as it was.
     fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
         let auctions = self.world.get::<AuctionTable>();
-        let (f, nation) = (auctions.facility[a] as usize, auctions.nation[a]);
+        let (f, lender) = (auctions.facility[a] as usize, LenderId(auctions.lender[a]));
         if self.has_pending_title(titles, f) {
             self.world.probe().count(Counter::AuctionFailTitle, 1);
             return false;
@@ -408,8 +421,8 @@ impl Bank<'_> {
         let (bid, reserve) = (auctions.player_bid[a], auctions.reserve_price[a]);
         let node = self.world.get::<FacilityTable>().node[f];
         let facility_continent = self.r.nodes.continent[node as usize];
-        let continent = nation_continent(self.r, nation);
-        let reserve_account = Account::BankReserve(nation);
+        let continent = nation_continent(self.r, lender.nation(self.world));
+        let reserve_account = lender.capital_account();
         let cross_continent = facility_continent != continent;
         let payee = if cross_continent {
             Account::InternationalReserve(facility_continent)
@@ -455,7 +468,7 @@ impl Bank<'_> {
                 .journal
                 .link_foreign(facility_continent, continent, first);
         }
-        self.distribute_auction_proceeds(f, nation, claim, value);
+        self.distribute_auction_proceeds(f, lender, claim, value);
         self.hand_over(f, node, won, for_player_loan);
         self.events.publish(AuctionClosed {
             facility: f as i32,
@@ -513,12 +526,13 @@ impl Bank<'_> {
         found.is_some()
     }
 
-    fn distribute_auction_proceeds(&mut self, f: usize, nation: i32, claim: u8, value: i64) {
+    fn distribute_auction_proceeds(&mut self, f: usize, lender: LenderId, claim: u8, value: i64) {
+        let nation = lender.nation(self.world);
         let continent = nation_continent(self.r, nation);
         let previous_group = self.world.get::<FacilityTable>().group[f];
-        let reserve_account = Account::BankReserve(nation);
+        let reserve_account = lender.capital_account();
         let l = if claim == 1 {
-            self.loans().nation.iter().position(|&n| n == nation)
+            self.loans().lender.iter().position(|&id| id == lender.0)
         } else {
             None
         };
@@ -598,33 +612,21 @@ impl Bank<'_> {
 
     /// A winning bid is paid from the coins of the facility's continent, then deposits there.
     fn pay(&mut self, continent: i32, payee: Account, amount: i64) -> bool {
-        let nations = self.world.get::<BankState>().player_deposit.len();
-        let mut deposits = 0;
-        for n in 0..nations {
-            if nation_continent(self.r, n as i32) == continent {
-                deposits += self.world.get::<BankState>().player_deposit[n];
-            }
-        }
+        let accounts: Vec<Account> = (0..self.r.banks.nation_count(self.r.nodes))
+            .filter(|&nation| nation_continent(self.r, nation) == continent)
+            .flat_map(|nation| player_accounts(self.world, nation))
+            .collect();
+        let held = accounts.iter().map(|&a| player_deposit_in(self.world, a));
+        let deposits: i64 = held.sum();
         let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
         if coins.saturating_add(deposits) < amount {
             return false;
         }
-        let paid = transfer(
-            self.world,
-            Account::Player(continent),
-            payee,
-            amount,
-            TransferKind::Seizure,
-        );
-        let mut rest = amount - paid;
-        for n in 0..nations {
-            if rest <= 0 {
-                break;
-            }
-            if nation_continent(self.r, n as i32) != continent {
-                continue;
-            }
-            rest -= pay_from_deposit(self.world, n as i32, payee, rest, TransferKind::Seizure);
+        let kind = TransferKind::Seizure;
+        let purse = Account::Player(continent);
+        let mut rest = amount - transfer(self.world, purse, payee, amount, kind);
+        for account in accounts {
+            rest -= pay_from(self.world, account, payee, rest, kind);
         }
         true
     }

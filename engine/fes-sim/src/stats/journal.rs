@@ -1,8 +1,8 @@
 use super::freight::FreightDelivery;
 use super::Account;
 use crate::agents::{
-    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
-    RequestBoard, VentureTable,
+    AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
+    PlayerState, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
@@ -815,6 +815,11 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::NationalCustody(id) => {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
+        Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
+        Account::BankTerm(_)
+        | Account::BankFund(_)
+        | Account::BankGuarantee(_)
+        | Account::PostalTransit(_) => unreachable!("no bank holds coins there yet"),
         Account::CompanyTaxHold(id) => world
             .get_mut::<ContractTable>()
             .company_tax

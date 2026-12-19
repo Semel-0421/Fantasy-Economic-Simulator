@@ -1,10 +1,10 @@
 //! Load checks of the input window (V44 Plan A): `step`, `CancelPurchase` and `views::trade_board`
 //! trust open purchases and receipt tags, so a save that breaks them is refused here.
 use super::{Escrow, ReceiptBook, ReceiptStatus, ReceiptTag, Side, TradeReceipt};
-use crate::agents::banks::BankState;
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::player::PlayerState;
+use crate::agents::private_banks::deposits::{custody_accounts, player_deposit_in};
 use crate::context::SimContext;
 use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::market_operator;
@@ -70,9 +70,9 @@ fn can_settle(ctx: &SimContext, receipt: &TradeReceipt) -> bool {
         lot.owner != order.buyer && local(lot.owner) && lot.intake_price >= 0 && cost_currency
     };
     let units: i64 = quote.fills.iter().map(|f| i64::from(f.units)).sum();
-    let branch = |nation| {
-        let banks = ctx.services.get::<NodeBanks>();
-        nation >= 0 && banks.branch_nation(nodes, receipt.market) == nation
+    let branch = |account| {
+        let seats = ctx.services.get::<NodeBanks>();
+        custody_accounts(&ctx.world, nodes, seats, receipt.market).contains(&account)
     };
     window_open(ctx)
         && receipt.side == Side::Buy
@@ -87,7 +87,7 @@ fn can_settle(ctx: &SimContext, receipt: &TradeReceipt) -> bool {
         && quote.buyer_currency == currency
         && local(order.buyer)
         && coins.iter().all(|&(of, _)| of == currency)
-        && deposit.is_none_or(|(nation, _)| branch(nation))
+        && deposit.is_none_or(|(account, _)| branch(account))
         && quote.fills.iter().all(sold)
         && quote.unit_price > 0
         && units.checked_mul(i64::from(quote.unit_price)) == Some(quote.gross)
@@ -111,17 +111,17 @@ fn same_fills(receipt: &TradeReceipt, Escrow { order, quote, .. }: &Escrow) -> b
 fn funds_cover(ctx: &SimContext, book: &ReceiptBook) -> Option<()> {
     let world = &ctx.world;
     let mut total = 0i64;
-    let mut reserved = BTreeMap::<i32, i64>::new();
+    let mut reserved = BTreeMap::<Account, i64>::new();
     for escrow in book.open().filter_map(|r| r.escrow.as_ref()) {
         total = total.checked_add(escrow.quote.gross)?;
-        if let Some((nation, amount)) = escrow.deposit {
-            let sum = reserved.entry(nation).or_default();
+        if let Some((account, amount)) = escrow.deposit {
+            let sum = reserved.entry(account).or_default();
             *sum = sum.checked_add(amount)?;
         }
     }
-    let bank = world.get::<BankState>();
-    // `can_settle` found each nation's branch.
-    let covered = |(&n, &amount): (&i32, &i64)| amount <= bank.player_deposit[n as usize];
+    // `can_settle` found each account's branch.
+    let covered =
+        |(&account, &amount): (&Account, &i64)| amount <= player_deposit_in(world, account);
     reserved.iter().all(covered).then_some(())?;
     let markets = world.get::<MarketStore>();
     for receipt in book.open() {

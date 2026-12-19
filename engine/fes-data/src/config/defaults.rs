@@ -329,7 +329,7 @@ fn part10(c: &mut SimulationConfig) {
     c.facility_repurpose_share = Fx::from_permille(500);
     c.land_plots = [10, 10, 10, 40, 12];
     c.facility_shares = 100;
-    c.facility_max_listed_shares = 49;
+    c.facility_max_outside_permille = 490;
     c.land_value = [2000, 2000, 2000, 1500, 500];
 }
 
@@ -535,6 +535,33 @@ impl SimulationConfig {
         c.start_balance_spread_permille = 250;
         c.start_history_events_min = 2;
         c.start_history_events_max = 4;
+        private_banks(&mut c);
         c
     }
+}
+
+fn private_banks(c: &mut SimulationConfig) {
+    c.bank_private_start_capital_permille = 100;
+    c.bank_term_weeks = vec![26, 52, 104];
+    c.bank_term_safety_weeks = -1;
+    c.bank_min_capital_permille = 100;
+    c.bank_term_margin_permille = 200;
+    c.bank_policy_loan_share_permille = 500;
+    c.bank_invest_share_permille = 20;
+    c.bank_liquidity_floor_permille = 500;
+    c.bank_fund_fee_permille = 10;
+    c.bank_dividend_permille = 500;
+    c.bank_shares = 10_000;
+    c.bank_buyback_above_permille = 1500;
+    c.bank_buyback_permille = 200;
+    c.bank_resolution_weeks = 13;
+    c.bills_guarantee_fee_min_permille = 10;
+    c.bills_guarantee_fee_max_permille = 50;
+    c.bills_guarantee_required_face = 1000;
+    c.share_regroup_ratio = 10;
+    c.share_buyback_cash_permille = 2000;
+    c.share_buyback_permille = 500;
+    c.post_postage_per_1000_people = 2;
+    c.post_postage_per_unit = 1;
+    c.post_order_fee_permille = 10;
 }

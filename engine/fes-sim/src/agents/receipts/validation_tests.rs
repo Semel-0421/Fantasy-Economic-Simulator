@@ -71,7 +71,7 @@ fn case() -> Case {
     // The same purchase with a part of its price reserved at the bank.
     case.escrow(|escrow| {
         escrow.coins[0].1 -= RESERVED;
-        escrow.deposit = Some((nation as i32, RESERVED));
+        escrow.deposit = Some((Account::NationalCustody(nation as i32), RESERVED));
     });
     case.sim.context_mut().world.get_mut::<PlayerState>().coins[0] += RESERVED;
     case
@@ -241,10 +241,11 @@ fn an_open_receipt_must_describe_a_purchase_of_this_window() {
                 c.escrow(|e| e.coins[0].1 -= 1);
             }),
             ("a bank elsewhere", |c| {
-                c.escrow(|e| e.deposit.as_mut().unwrap().0 += 1);
+                let elsewhere = Account::NationalCustody(c.nation as i32 + 1);
+                c.escrow(|e| e.deposit.as_mut().unwrap().0 = elsewhere);
             }),
             ("no such bank", |c| {
-                c.escrow(|e| e.deposit.as_mut().unwrap().0 = -1);
+                c.escrow(|e| e.deposit.as_mut().unwrap().0 = Account::NationalCustody(-1));
             }),
         ],
     );
@@ -318,7 +319,7 @@ fn an_open_purchase_must_be_funded() {
                 c.bought = c.buy(2);
                 c.escrow(|e| {
                     e.coins[0].1 -= RESERVED;
-                    e.deposit = Some((nation as i32, RESERVED));
+                    e.deposit = Some((Account::NationalCustody(nation as i32), RESERVED));
                 });
                 c.load().expect("both are covered");
                 c.bought = first;

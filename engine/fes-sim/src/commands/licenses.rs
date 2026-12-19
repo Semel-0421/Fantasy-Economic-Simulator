@@ -14,6 +14,7 @@ use crate::agents::money_ledger::state_account;
 use crate::agents::policy::{LobbyEntry, PolicyState};
 use crate::agents::policy_system::scale;
 use crate::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_MINTING};
+use crate::agents::private_banks::lender::LenderId;
 use crate::agents::ship::PlayerShip;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -260,8 +261,9 @@ impl BuyShip {
             .get_mut::<crate::agents::BankState>()
             .seized_ships
             .remove(index);
-        let lender = nodes(ctx).continent[ctx.world.account_nation_node(ship.nation) as usize];
-        let reserve = Account::BankReserve(ship.nation);
+        let nation = LenderId(ship.lender).nation(&ctx.world);
+        let lender = nodes(ctx).continent[ctx.world.account_nation_node(nation) as usize];
+        let reserve = LenderId(ship.lender).capital_account();
         let value = if lender == continent {
             transfer(
                 &mut ctx.world,
@@ -297,7 +299,7 @@ impl BuyShip {
             .then(|| {
                 super::bank::find_loan(
                     ctx.world.get::<crate::agents::LoanTable>(),
-                    ship.nation as usize,
+                    LenderId(ship.lender),
                 )
             })
             .flatten();
@@ -305,18 +307,17 @@ impl BuyShip {
         if let Some(row) = row {
             let loans = ctx.world.get_mut::<crate::agents::LoanTable>();
             applied = loans.balance[row].min(value);
-            loans.balance[row] -= applied;
-            loans.due[row] = loans.due[row].saturating_sub(applied).max(0);
+            loans.reduce(row, loans.owed(row).part(applied));
             if loans.balance[row] == 0 {
                 crate::agents::banks::retire_player_loan(&mut ctx.world, row);
                 ctx.events.publish(crate::agents::bank_system::LoanRepaid {
-                    nation_node: ctx.world.account_nation_node(ship.nation),
+                    nation_node: ctx.world.account_nation_node(nation),
                     turn: ctx.turn(),
                 });
             }
             crate::stats::bond_evidence::record_player_loan(
                 &mut ctx.world,
-                ship.nation,
+                nation,
                 0,
                 0,
                 applied,
@@ -346,7 +347,7 @@ impl Command for BuyShip {
         if let Some((i, _)) = Self::repossessed(ctx) {
             let bank = ctx.world.get::<crate::agents::BankState>();
             let local = local_continent(ctx) as i32;
-            let nation = bank.seized_ships[i].nation;
+            let nation = LenderId(bank.seized_ships[i].lender).nation(&ctx.world);
             let lender = nodes(ctx).continent[ctx.world.account_nation_node(nation) as usize];
             let received = crate::agents::balance_sheet::convert(&ctx.world, price, local, lender);
             if local != lender

@@ -168,7 +168,7 @@ fn the_group_keeps_control() {
         .services
         .database
         .config
-        .facility_max_listed_shares;
+        .facility_max_outside();
     assert_eq!(
         None,
         error(
@@ -290,7 +290,8 @@ fn open_purchase(sim: &mut Simulation, nation: i32) -> ReceiptId {
         sim.apply_now(buy, None).unwrap().result.ok()
     });
     *coins_at(sim, node) = coins;
-    assert!(sim.world().get::<ReceiptBook>().reserved_deposit(nation) > 0);
+    let custody = fes_sim::stats::Account::NationalCustody(nation);
+    assert!(sim.world().get::<ReceiptBook>().reserved_deposit(custody) > 0);
     bought.expect("a good for sale").unwrap()
 }
 
@@ -746,7 +747,7 @@ fn the_player_buys_a_state_bond_and_earns_in_the_account() {
     let issuer = !nation;
     let node = sim.world().get::<PlayerState>().node;
     let coins = *coins_at(&mut sim, node);
-    let deposit = sim.world().get::<BankState>().player_deposit[nation as usize];
+    let deposit = common::banks::player_deposits(&sim, nation);
     let money = total_money(&sim);
     run(
         &mut sim,
@@ -759,7 +760,7 @@ fn the_player_buys_a_state_bond_and_earns_in_the_account() {
     assert_eq!(1_000, player_bonds(&sim, issuer));
     assert_eq!(money, total_money(&sim));
     sim.step().expect("step");
-    assert!(sim.world().get::<BankState>().player_deposit[nation as usize] > deposit);
+    assert!(common::banks::player_deposits(&sim, nation) > deposit);
     assert!(player_bonds(&sim, issuer) < 1_000);
 }
 

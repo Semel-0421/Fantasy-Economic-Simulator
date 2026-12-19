@@ -1,12 +1,14 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
 mod known_quotes;
+mod private_banks;
 mod publications;
 mod receipt;
 mod settlement;
 mod trade_board;
 mod trip_quote;
 pub use known_quotes::{known_quotes, KnownMarket};
+pub use private_banks::{BankHere, BankView, PlayerAtBank, PrivateBanksView};
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
@@ -127,6 +129,8 @@ pub fn chronicle(ctx: &SimContext) -> Vec<ChronicleView> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LoanView {
+    /// A `LenderId`: the nation of a national bank, or `!group` of a private one.
+    pub lender: i32,
     pub nation: i32,
     pub balance: i64,
     pub weekly_payment: i64,
@@ -241,7 +245,8 @@ pub fn purse(ctx: &SimContext) -> PurseView {
             .collect(),
         loans: (0..loans.count())
             .map(|r| LoanView {
-                nation: loans.nation[r],
+                lender: loans.lender[r],
+                nation: loans.owed(r).lender.nation(&ctx.world),
                 balance: loans.balance[r],
                 weekly_payment: loans.weekly_payment[r],
                 due: loans.due[r],
@@ -507,7 +512,7 @@ pub fn exchange(ctx: &SimContext) -> Vec<ListingView> {
     };
     let t = ctx.world.get::<FacilityTable>();
     let shares = ctx.world.get::<ShareTable>();
-    let max = r.db.config.facility_max_listed_shares;
+    let max = r.db.config.facility_max_outside();
     (0..t.count())
         .filter(|&f| {
             t.owner[f] == OWNER_NPC

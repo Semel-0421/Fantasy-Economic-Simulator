@@ -6,7 +6,7 @@ use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::bill_holder_facility;
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
-    NpcLoanTable, PlayerState, PurseState, ShareTable,
+    LoanTable, NpcLoanTable, PlayerState, PurseState, ShareTable,
 };
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
@@ -428,12 +428,20 @@ fn add_credit_balances(
         } else {
             facilities.group[id as usize]
         };
+        let owed = loans.owed(r);
+        let currency = purses.continent_of(owed.lender.nation(w) as usize) as usize;
         if g >= 0 {
-            out[g as usize].loans += convert(
-                loans.balance[r],
-                purses.continent_of(loans.nation[r] as usize) as usize,
-                g as usize,
-            );
+            out[g as usize].loans += convert(owed.balance, currency, g as usize);
+        }
+        if let Some(bank) = owed.lender.group() {
+            out[bank as usize].receivables += convert(owed.balance, currency, bank as usize);
+        }
+    }
+    let loans = w.get::<LoanTable>();
+    for owed in (0..loans.count()).map(|r| loans.owed(r)) {
+        if let Some(bank) = owed.lender.group() {
+            let currency = purses.continent_of(owed.lender.nation(w) as usize) as usize;
+            out[bank as usize].receivables += convert(owed.balance, currency, bank as usize);
         }
     }
 }

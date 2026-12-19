@@ -517,7 +517,7 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
     put(
         m,
         "FacilityMaxListedShares",
-        json!(c.facility_max_listed_shares),
+        json!(c.facility_max_outside()),
     );
     put(m, "LandValue", long_arr(&c.land_value));
 }

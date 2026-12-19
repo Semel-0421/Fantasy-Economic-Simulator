@@ -8,12 +8,12 @@
 //! profit. Buying a share moves money into holdings and so changes nothing; its price moving does,
 //! and lands in `other` (negative when the holdings gained).
 use crate::agents::asset_prices::{share_price, Refs, PLAYER_HOLDER};
-use crate::agents::banks::BankState;
 use crate::agents::credit::BondTable;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
 use crate::agents::groups::GroupTable;
 use crate::agents::player::PlayerState;
+use crate::agents::private_banks::deposits::{player_accounts, player_deposit_in};
 use crate::agents::securities::ShareTable;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -180,15 +180,11 @@ pub fn money(ctx: &SimContext, home: usize) -> i64 {
         .enumerate()
         .map(|(c, &v)| currency.convert(v, c, home))
         .sum();
-    let deposits: i64 = ctx
-        .world
-        .get::<BankState>()
-        .player_deposit
-        .iter()
-        .enumerate()
-        .map(|(n, &v)| {
-            let node = banks.nation_node(nodes, n as i32);
-            currency.convert(v, nodes.continent[node as usize] as usize, home)
+    let deposits: i64 = (0..banks.nation_count(nodes))
+        .map(|n| {
+            let held = player_accounts(&ctx.world, n).map(|a| player_deposit_in(&ctx.world, a));
+            let continent = nodes.continent[banks.nation_node(nodes, n) as usize];
+            currency.convert(held.iter().sum(), continent as usize, home)
         })
         .sum();
     coins + deposits

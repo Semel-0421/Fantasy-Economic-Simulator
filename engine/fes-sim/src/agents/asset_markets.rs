@@ -16,7 +16,7 @@ use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
 use super::ventures::{household_shares, venture_fundamental};
 use super::{BankState, FinanceState};
-use crate::agents::banks::pay_into_deposit;
+use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, HouseholdState};
@@ -290,7 +290,7 @@ impl Run<'_> {
                 let player = Account::Player(nodes.continent[n]);
                 transfer(self.world, payer, player, rent, TransferKind::Rent);
             } else {
-                pay_into_deposit(self.world, nation, payer, rent, TransferKind::Rent);
+                pay_player(self.world, nation, payer, rent, TransferKind::Rent);
             }
         }
     }
@@ -513,8 +513,8 @@ impl Run<'_> {
     }
 
     fn list(&mut self, f: usize, group: usize, nation: i32) {
-        let room = self.config.facility_max_listed_shares
-            - self.world.get::<ShareTable>().outside(f as i32);
+        let room =
+            self.config.facility_max_outside() - self.world.get::<ShareTable>().outside(f as i32);
         if room <= 0 {
             return;
         }

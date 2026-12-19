@@ -210,11 +210,15 @@ fn facility_and_policy(sim: &mut Simulation, city: i32, facility: usize) {
         let nodes = sim.context().services.get::<NodeTable>();
         nodes.ancestor_at(city, fes_core::WorldLevel::Nation)
     };
+    let lender = common::banks::national_lender(sim);
     step(
         sim,
         "loan and lobbying",
         vec![
-            Box::new(TakeLoan { amount: 500 }),
+            Box::new(TakeLoan {
+                lender,
+                amount: 500,
+            }),
             Box::new(Lobby {
                 nation,
                 policy: POLICY_TOLLS,

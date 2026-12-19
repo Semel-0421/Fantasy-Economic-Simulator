@@ -275,6 +275,16 @@
     }
   },
   {
+    "ShareCountChanged": {
+      "issuer_kind": 1,
+      "issuer": 3,
+      "change": 3,
+      "count": -900,
+      "player_coins": 12,
+      "turn": 22
+    }
+  },
+  {
     "PlayerArrived": {
       "node": 4,
       "turn": 9

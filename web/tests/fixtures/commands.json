@@ -13,11 +13,13 @@
   },
   {
     "TakeLoan": {
+      "lender": 0,
       "amount": 1000
     }
   },
   {
     "RepayLoan": {
+      "lender": -13,
       "amount": 400
     }
   },
@@ -217,6 +219,66 @@
     "SetFacilityRequests": {
       "facility": 3,
       "on": true
+    }
+  },
+  {
+    "PrivateBankTransfer": {
+      "bank": 12,
+      "amount": -50
+    }
+  },
+  {
+    "SetMainBank": {
+      "nation": 0,
+      "bank": 12
+    }
+  },
+  {
+    "SendMoneyOrder": {
+      "to_node": 4,
+      "amount": 70
+    }
+  },
+  {
+    "OpenTermDeposit": {
+      "bank": 12,
+      "term_weeks": 13,
+      "amount": 200
+    }
+  },
+  {
+    "BuyFundUnits": {
+      "bank": 12,
+      "coins": 100
+    }
+  },
+  {
+    "RedeemFundUnits": {
+      "bank": 12,
+      "units": 5
+    }
+  },
+  {
+    "BuyBankShare": {
+      "bank": 12,
+      "count": 3
+    }
+  },
+  {
+    "SellBankShare": {
+      "bank": 12,
+      "count": 2
+    }
+  },
+  {
+    "SetBankPolicy": {
+      "bank": 12,
+      "policy": {
+        "term_margin_permille": 20,
+        "loan_rate_offset_permille": -10,
+        "dividend_permille": 300,
+        "invest_share_permille": 100
+      }
     }
   }
 ]

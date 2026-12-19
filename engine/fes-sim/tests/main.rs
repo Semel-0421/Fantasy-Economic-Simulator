@@ -50,6 +50,8 @@ mod policy_commands;
 mod prehistory;
 mod preview_equals_applied;
 mod price_gap_band;
+mod private_banks_founding;
+mod private_banks_lending;
 mod private_banks_wallet;
 mod probe;
 mod purchase_cancel;

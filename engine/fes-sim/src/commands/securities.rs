@@ -111,7 +111,7 @@ impl Command for BuyShare {
         }
         let config = &ctx.services.database.config;
         if ctx.world.get::<ShareTable>().outside(self.facility) + self.count
-            > config.facility_max_listed_shares
+            > config.facility_max_outside()
         {
             return fail("The group keeps control of it.");
         }

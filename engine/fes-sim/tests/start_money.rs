@@ -1,6 +1,7 @@
 //! Opening issuance and real holders' balances, by currency.
 use crate::common;
 use fes_core::{Fx, GoodId, QualityGrade};
+use fes_sim::agents::groups::is_bank;
 use fes_sim::agents::investment::output_scale;
 use fes_sim::agents::nobles::collect_tax;
 use fes_sim::agents::production::lines::find_nearest_market;
@@ -12,6 +13,7 @@ use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
+use std::collections::BTreeMap;
 
 fn sized(extra: &[&str]) -> Simulation {
     let mut rows = vec!["world.sized_start,1"];
@@ -115,6 +117,19 @@ fn assert_currency_totals(w: &fes_sim::WorldState, c: usize, total: i64) {
     assert_eq!(w.get::<BankState>().distributed_supply[c], total);
 }
 
+/// What the opening issued to merchants and groups. Private banks are left out: their group numbers
+/// come after those of the opening companies.
+fn actor_wallets(sim: &Simulation, issued: &BTreeMap<Account, i64>) -> Vec<(Account, i64)> {
+    let kinds = &sim.world().get::<GroupTable>().kind;
+    let is_actor = |account: &Account| match account {
+        Account::Merchant(_) => true,
+        Account::Group(g) => !is_bank(kinds[*g as usize]),
+        _ => false,
+    };
+    let wallets = issued.iter().filter(|(account, _)| is_actor(account));
+    wallets.map(|(&account, &coins)| (account, coins)).collect()
+}
+
 #[test]
 fn opening_issues_only_the_existing_actors_balances() {
     let sim = sized(&[]);
@@ -139,14 +154,10 @@ fn opening_issues_only_the_existing_actors_balances() {
         .iter()
         .any(|record| record.kind == TransferKind::InternalFunding));
     // Opening assignments can move cash or append unfunded companies, while seeding stays exact.
-    let actor_wallets = |issued: &std::collections::BTreeMap<_, _>| {
-        issued
-            .iter()
-            .filter(|(account, _)| matches!(account, Account::Merchant(_) | Account::Group(_)))
-            .map(|(&account, &amount)| (account, amount))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(actor_wallets(&genesis), actor_wallets(&zero_genesis));
+    assert_eq!(
+        actor_wallets(&sim, &genesis),
+        actor_wallets(&zero, &zero_genesis)
+    );
     assert_eq!(
         w.get::<AgentTable>().count(),
         zero.world().get::<AgentTable>().count()

@@ -11,10 +11,13 @@ use super::groups::GroupTable;
 use super::land::LandState;
 use super::loans::NpcLoanTable;
 use super::player::PlayerState;
+use super::private_banks::deposits::free_in;
+use super::private_banks::PrivateBanks;
 use super::production::lines::find_nearest_market;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 
 /// C# `NationContinent`.
@@ -55,11 +58,11 @@ pub(crate) fn merchant_loan(
     let loans = world.try_get::<NpcLoanTable>()?;
     world.probe().count(crate::probe::Counter::NpcLoanFind, 1);
     let loan = loans.find(merchant_borrower(row))?;
-    let bank_node = banks.nation_node(nodes, loans.nation[loan]);
+    let bank_node = banks.nation_node(nodes, loans.owed(loan).lender.nation(world));
     Some((node_currency(nodes, bank_node), loans.balance[loan]))
 }
 
-/// C# `CollateralValue`: deposits beyond the short margin, player facilities and their warehouses,
+/// C# `CollateralValue`: national deposits beyond the short margin, private ones, player facilities and their warehouses,
 /// the cart, the ship, guild-hall goods, shares, land and venture shares.
 pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
     let mut value = 0;
@@ -67,8 +70,16 @@ pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
     for (n, deposit) in deposits.iter().enumerate() {
         let required = short_required(world, r, n as i32, r.db.config.short_open_share);
         let from = nation_continent(r, n as i32);
-        let free = deposit - required - super::receipts::reserved_deposit(world, n as i32);
+        let free = deposit
+            - required
+            - super::receipts::reserved_deposit(world, Account::NationalCustody(n as i32));
         value += convert(world, free.max(0), from, continent);
+        let private = world.get::<PrivateBanks>().of_nation(n as i32);
+        let free: i64 = private
+            .map(|b| free_in(world, Account::BankVault(b)))
+            .iter()
+            .sum();
+        value += convert(world, free, from, continent);
     }
     let facilities = world.get::<FacilityTable>();
     for f in 0..facilities.count() {
@@ -143,7 +154,7 @@ pub fn debt(world: &WorldState, r: Refs, continent: i32) -> i64 {
     let loans = world.get::<LoanTable>();
     (0..loans.count())
         .map(|l| {
-            let from = nation_continent(r, loans.nation[l]);
+            let from = nation_continent(r, loans.owed(l).lender.nation(world));
             convert(world, loans.balance[l], from, continent)
         })
         .sum()

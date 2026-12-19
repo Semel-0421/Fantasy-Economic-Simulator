@@ -316,8 +316,14 @@ fn bank_orders() {
         "loan and repay",
         &[
             found,
-            P::TakeLoan { amount: 2_000 },
-            P::RepayLoan { amount: 500 },
+            P::TakeLoan {
+                lender: 0,
+                amount: 2_000,
+            },
+            P::RepayLoan {
+                lender: 0,
+                amount: 500,
+            },
         ],
     );
     check(

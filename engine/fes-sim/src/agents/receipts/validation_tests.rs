@@ -9,12 +9,14 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::turn_opening::TurnOpening;
 use crate::world::NodeBanks;
+use crate::SimClock;
 use crate::{PlayerCommand, Simulation};
 
 const ESCROW: &str = "Invalid purchase escrow.";
 const FUNDS: &str = "Invalid purchase escrow: the funds do not cover it.";
 const LOTS: &str = "Invalid lots of an open purchase.";
 const TAG: &str = "Invalid receipt tag.";
+const TURN: &str = "Invalid trade receipt turn.";
 /// Of the first purchase's price, what the deposit pays.
 const RESERVED: i64 = 5;
 
@@ -108,6 +110,25 @@ impl Case {
         let receipt = self.receipt();
         edit(receipt.fills[2].source.as_mut().unwrap());
         edit(&mut receipt.escrow.as_mut().unwrap().quote.fills[2]);
+    }
+
+    /// The world after a step that failed behind its closed window, in `turn`.
+    fn stopped_step(&mut self, turn: i32) {
+        self.receipt().escrow = None;
+        self.receipt().status = ReceiptStatus::Closed;
+        let world = &mut self.sim.context_mut().world;
+        world.get_mut::<SimClock>().turn = turn;
+        let opening = world.get_mut::<TurnOpening>();
+        (opening.opened_turn, opening.window_closed) = (turn, true);
+    }
+
+    /// Adds a closed copy of the purchase, made in `turn`.
+    fn later_receipt(&mut self, turn: i32) {
+        let mut receipt = self.receipt().clone();
+        let book = self.sim.context_mut().world.get_mut::<ReceiptBook>();
+        receipt.id = book.issue();
+        receipt.turn = turn;
+        book.receipts.insert(receipt.id.0, receipt);
     }
 
     fn markets(&mut self) -> &mut MarketStore {
@@ -226,6 +247,60 @@ fn an_open_receipt_must_describe_a_purchase_of_this_window() {
 }
 
 #[test]
+fn an_open_purchase_must_take_shelf_lots_for_local_coin() {
+    assert_refused(
+        ESCROW,
+        &[
+            ("the coin of another continent", |c| {
+                // Both purchases together empty every lot, so each can change its seller.
+                let first = c.bought;
+                let cell = c.cell;
+                let rest = c.markets().owned_units(cell);
+                let second = c.buy(rest);
+                let ctx = c.sim.context_mut();
+                let nodes = ctx.services.get::<NodeTable>();
+                let here = nodes.continent[c.node as usize];
+                let abroad = (0..nodes.count() as i32)
+                    .find(|&n| nodes.continent[n as usize] != here)
+                    .unwrap();
+                let currency = nodes.continent[abroad as usize];
+                let groups = ctx.world.get_mut::<GroupTable>();
+                let owner = Account::Group(groups.add_wholesaler(abroad));
+                for id in [first, second] {
+                    c.bought = id;
+                    for fill in &mut c.receipt().fills {
+                        fill.currency = currency;
+                        fill.source.as_mut().unwrap().owner = owner;
+                    }
+                    c.escrow(|e| {
+                        e.order.buyer = Account::Player(currency);
+                        (e.quote.buyer_currency, e.quote.market_currency) = (currency, currency);
+                        e.quote.fills.iter_mut().for_each(|lot| lot.owner = owner);
+                        e.coins.iter_mut().for_each(|coins| coins.0 = currency);
+                    });
+                }
+            }),
+            ("a lot of negative intake price", |c| {
+                c.lot(|l| l.intake_price = -1);
+            }),
+            ("a cost currency without a cost", |c| {
+                // The first lot is used up, so no rest on the shelf contradicts it.
+                let source = c.receipt().fills[0].source.as_mut().unwrap();
+                assert_eq!(source.basis, None);
+                source.basis_currency = Some(0);
+                c.escrow(|e| e.quote.fills[0].basis_currency = Some(0));
+            }),
+            ("a cost currency of no continent", |c| {
+                c.lot(|l| l.basis_currency = Some(999));
+            }),
+            ("a negative cost currency", |c| {
+                c.lot(|l| l.basis_currency = Some(-1));
+            }),
+        ],
+    );
+}
+
+#[test]
 fn an_open_purchase_must_be_funded() {
     assert_refused(
         FUNDS,
@@ -249,6 +324,10 @@ fn an_open_purchase_must_be_funded() {
                 c.load().expect("both are covered");
                 c.bought = first;
                 c.bank().player_deposit[nation] = 2 * RESERVED - 1;
+            }),
+            ("a purse in debt", |c| {
+                let player = c.sim.context_mut().world.get_mut::<PlayerState>();
+                player.coins.fill(-1);
             }),
             ("a full purse", |c| {
                 let player = c.sim.context_mut().world.get_mut::<PlayerState>();
@@ -326,12 +405,35 @@ fn a_tag_must_name_a_purchase_of_this_window() {
                 c.receipt().status = ReceiptStatus::Cancelled;
             }),
             ("a purchase of an earlier turn", |c| {
-                let opening = c.sim.context_mut().world.get_mut::<TurnOpening>();
-                opening.window_closed = true;
-                c.receipt().escrow = None;
-                c.receipt().status = ReceiptStatus::Closed;
+                c.stopped_step(0);
                 c.load().expect("a week that stopped after its window");
-                c.receipt().turn += 1;
+                c.stopped_step(1);
+            }),
+            ("a turn not opened yet", |c| {
+                c.stopped_step(0);
+                let opening = c.sim.context_mut().world.get_mut::<TurnOpening>();
+                (opening.opened_turn, opening.window_closed) = (-1, false);
+            }),
+        ],
+    );
+}
+
+/// `ReceiptBook::bought_in` reads the book from its end, so a receipt out of place would keep the
+/// tags past their turn.
+#[test]
+fn receipts_must_follow_the_turns_up_to_now() {
+    assert_refused(
+        TURN,
+        &[
+            ("a turn to come", |c| {
+                c.stopped_step(0);
+                c.later_receipt(1);
+            }),
+            ("an earlier turn behind a later one", |c| {
+                c.stopped_step(1);
+                c.receipt().turn = 1;
+                c.load().expect("a week that stopped after its window");
+                c.later_receipt(0);
             }),
         ],
     );

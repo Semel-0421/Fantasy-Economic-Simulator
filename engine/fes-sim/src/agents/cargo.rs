@@ -128,6 +128,11 @@ fn legal_title(owner: Account) -> bool {
     }
 }
 
+/// The holder's own free units that no purchase of the open input window brought in.
+fn ordinary(holder: i32, lot: &CargoLot) -> bool {
+    lot.receipt.is_none() && uncommitted_owned(holder, *lot)
+}
+
 fn uncommitted_owned(holder: i32, lot: CargoLot) -> bool {
     lot.title
         .is_none_or(|(owner, contract)| contract.is_none() && holder_owns(holder, owner))
@@ -800,18 +805,19 @@ impl CargoTable {
             .sum()
     }
 
-    /// The holder's units that no purchase of the open input window brought in.
+    /// The units that `take_untagged` can take.
     pub(crate) fn untagged_quantity(&self, holder: i32, good: i32) -> i32 {
-        self.owned_quantity(holder, good) - self.receipt_units(holder, good, |_| true)
+        let lots = self.basis.0.get(&(holder, good)).into_iter().flatten();
+        let others = lots.filter(|lot| !ordinary(holder, lot));
+        self.quantity_of(holder, good) - others.map(|lot| lot.units).sum::<i32>()
     }
 
     /// `take_with_basis`, passing over the units bought in the open input window.
     pub(crate) fn take_untagged(&mut self, holder: i32, good: i32, units: i32) -> Vec<CargoLot> {
         assert!((0..=self.untagged_quantity(holder, good)).contains(&units));
         self.change_quantity(holder, good, -units);
-        self.basis.take_where((holder, good), units, |lot| {
-            lot.receipt.is_none() && uncommitted_owned(holder, *lot)
-        })
+        self.basis
+            .take_where((holder, good), units, |lot| ordinary(holder, lot))
     }
 
     /// Removes the holder's units of the purchase `id`.

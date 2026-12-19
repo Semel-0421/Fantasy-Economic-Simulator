@@ -148,6 +148,13 @@ pub(crate) fn window_open(ctx: &SimContext) -> bool {
         .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed)
 }
 
+/// Whether this turn's input window was opened and then closed: a step ran, or stopped halfway.
+pub(crate) fn window_closed(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.opened_turn == ctx.turn() && o.window_closed)
+}
+
 /// Whether the running command is an immediate trade, not one of the weekly queue.
 pub(crate) fn trading_now(ctx: &SimContext) -> bool {
     ctx.world

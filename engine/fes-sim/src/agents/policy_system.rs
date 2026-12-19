@@ -1,10 +1,9 @@
 //! `agents.policy` (C# `PolicySystem`, DEC-058 to DEC-060): the yearly review. Every group's
-//! influence in each nation (assets, jobs, lobbying) weighs its stance on tolls, license prices,
-//! licensed goods and minting; a policy whose balance passes a growing share of the nation's
+//! influence in each nation (assets, jobs, lobbying) weighs its stance on tolls, license prices
+//! and licensed goods; a policy whose balance passes a growing share of the nation's
 //! influence moves one step. A toll step change rescales the nation's `NodeTolls`.
 use super::asset_prices::facility_value;
 use super::facilities::{FacilityTable, OWNER_BANK};
-use super::finance::FinanceState;
 use super::groups::{
     city_of, GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_GUILD, KIND_STATE_ENTERPRISE,
     KIND_TRADING_COMPANY, KIND_WHOLESALER,
@@ -16,7 +15,6 @@ use super::requests::RequestBoard;
 use super::ContractTable;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
-use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -32,11 +30,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// C# `FinanceOrder.Policy`.
 pub const ORDER: i32 = sim_order::LATE + 30;
 
-/// C# `PolicyKind` bytes.
+/// C# `PolicyKind` bytes. 3 was minting (Plan 4b R4) and stays unused.
 pub const POLICY_TOLLS: u8 = 0;
 pub const POLICY_LICENSE_PRICE: u8 = 1;
 pub const POLICY_LICENSED_GOODS: u8 = 2;
-pub const POLICY_MINTING: u8 = 3;
 
 /// One nation's yearly review (C# `PolicyReviewed`); `nation` is the nation's node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,14 +46,6 @@ pub struct PolicyReviewed {
     pub license_added: i32,
     pub license_removed: i32,
     pub influence: i64,
-}
-
-/// A continent's minting step moved (C# `MintingPolicyChanged`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct MintingPolicyChanged {
-    pub continent: i32,
-    pub step: i32,
 }
 
 /// C# `PolicyRules.Scale`.
@@ -164,8 +153,6 @@ struct Votes {
     prices: Vec<i64>,
     all_goods: Vec<i64>,
     per_good: Vec<i64>,
-    mint_total: Vec<i64>,
-    mint: Vec<i64>,
 }
 
 struct Review<'a> {
@@ -339,11 +326,7 @@ impl Review<'_> {
 
     fn weigh(&mut self, year: i32) {
         let policy = self.world.get::<PolicyState>();
-        let (nations, goods, continents) = (
-            policy.nation_count,
-            policy.base_good_count,
-            policy.continent_count,
-        );
+        let (nations, goods) = (policy.nation_count, policy.base_good_count);
         let mut votes = Votes {
             goods,
             total: vec![0; nations],
@@ -352,8 +335,6 @@ impl Review<'_> {
             prices: vec![0; nations],
             all_goods: vec![0; nations],
             per_good: vec![0; nations * goods],
-            mint_total: vec![0; continents],
-            mint: vec![0; continents],
         };
         for h in &self.holdings {
             self.count_holding(h, &mut votes);
@@ -365,13 +346,6 @@ impl Review<'_> {
         for n in 0..nations {
             self.decide_nation(n, year, &votes);
         }
-        for c in 0..continents {
-            self.decide_minting(c, &votes);
-        }
-    }
-
-    fn continent_of_nation(&self, n: i32) -> usize {
-        self.nodes.continent[self.banks.nation_node(self.nodes, n) as usize] as usize
     }
 
     fn count_holding(&self, h: &Holding, votes: &mut Votes) {
@@ -384,25 +358,19 @@ impl Review<'_> {
             influence += config.influence_lobby_weight.mul_int(self.lobbied[g]);
         }
         let n = h.nation as usize;
-        let continent = self.continent_of_nation(h.nation);
         votes.total[n] += influence;
         votes.company_tax[n] += match groups.kind[g] {
             KIND_STATE_ENTERPRISE => influence,
             KIND_TRADING_COMPANY | KIND_CARRIER => -influence,
             _ => 0,
         };
-        votes.mint_total[continent] += influence;
         if groups.kind[g] == KIND_STATE_ENTERPRISE {
-            // Up on tolls, wider and dearer licenses, more minting (DEC-059).
+            // Up on tolls, wider and dearer licenses (DEC-059).
             votes.tolls[n] += influence;
             votes.prices[n] += influence;
             votes.all_goods[n] += influence;
-            votes.mint[continent] += influence;
             return;
         }
-        // Everyone else opposes minting once prices rose over the published year (DEC-060).
-        votes.mint[continent] -=
-            Fx::from_raw(self.minting_opposition(continent)).mul_int(influence);
         let tilt = self.tilt[g];
         let trade = h.output_value + h.input_value;
         let toll = if trade == 0 {
@@ -444,16 +412,11 @@ impl Review<'_> {
         let weight = self.config.influence_lobby_weight.mul_int(e.amount);
         let push = i64::from(e.direction) * weight;
         let n = e.nation as usize;
-        let continent = self.continent_of_nation(e.nation);
         votes.total[n] += weight;
         match e.policy {
             POLICY_TOLLS => votes.tolls[n] += push,
             POLICY_LICENSE_PRICE => votes.prices[n] += push,
             POLICY_LICENSED_GOODS => votes.per_good[n * votes.goods + e.base_good as usize] += push,
-            POLICY_MINTING => {
-                votes.mint[continent] += push;
-                votes.mint_total[continent] += weight;
-            }
             _ => {}
         }
     }
@@ -502,33 +465,6 @@ impl Review<'_> {
             license_removed: removed,
             influence: votes.total[n],
         });
-    }
-
-    fn decide_minting(&mut self, c: usize, votes: &Votes) {
-        let config = self.config;
-        let policy = self.world.get_mut::<PolicyState>();
-        let before = policy.mint_step[c];
-        let threshold = config.policy_move_threshold.mul_int(votes.mint_total[c]);
-        policy.mint_step[c] = step(config, before, votes.mint[c], threshold);
-        let now = policy.mint_step[c];
-        if now == before {
-            return;
-        }
-        self.world.get_mut::<CurrencyState>().mint_rate_multiplier[c] = scale(config, now);
-        self.events.publish(MintingPolicyChanged {
-            continent: c as i32,
-            step: now,
-        });
-    }
-
-    /// The published inflation over the config level that turns a group fully against minting.
-    fn minting_opposition(&self, continent: usize) -> i64 {
-        let inflation = self.world.get::<FinanceState>().published_inflation[continent];
-        let full = self.config.inflation_opposition.raw();
-        if inflation <= 0 || full <= 0 {
-            return 0;
-        }
-        Fx::ONE_RAW.min(Fx::from_ratio(inflation, full).raw())
     }
 }
 

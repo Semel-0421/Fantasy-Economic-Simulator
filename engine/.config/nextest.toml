@@ -119,6 +119,7 @@ test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/records_are_taken_each_quarter_and_statistics_published_each_year$/)
 | test(/record_then_check_round_trips$/)
 | test(/input_grades_replay_is_deterministic_for_twenty_turns$/)
+| test(/money_long_seed_[123]$/)
 | (binary_id(=fes-sim::integration) & test(/^scenario_s[123]::/))
 '''
 

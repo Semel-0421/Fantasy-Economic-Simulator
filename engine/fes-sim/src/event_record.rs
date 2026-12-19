@@ -126,7 +126,7 @@ event_records! {
     MarketHeated => crate::agents::asset_markets::MarketHeated,
     MerchantBankrupt => crate::agents::merchants::MerchantBankrupt,
     MerchantVehicleBought => crate::agents::order_system::MerchantVehicleBought,
-    MintingPolicyChanged => crate::agents::policy_system::MintingPolicyChanged,
+    NationMinted => crate::economy::coinage_system::NationMinted,
     NobleContractBroken => crate::agents::nobles::NobleContractBroken,
     NpcLoanDefaulted => crate::agents::production::NpcLoanDefaulted,
     PeopleMigrated => crate::agents::migration_system::PeopleMigrated,

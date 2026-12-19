@@ -96,6 +96,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.ventures",
     "core.clock",
     "core.turn_opening",
+    "economy.coinage",
     "economy.currency",
     "economy.household_cash",
     "economy.households",

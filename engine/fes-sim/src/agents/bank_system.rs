@@ -1,5 +1,5 @@
-//! `agents.banks` (C# `BankSystem`, `Agents/BankSystem.cs`): hands newly minted coins to the
-//! nations' banks (DEC-042), balances the international banks (DEC-096), services the
+//! `agents.banks` (C# `BankSystem`, `Agents/BankSystem.cs`): balances the international banks
+//! (DEC-096; a refill is pro rata to what each wallet can spend, Plan 4b C5), services the
 //! player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash and closes
 //! auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
 use super::asset_prices::{asking_price, Refs};
@@ -151,7 +151,6 @@ pub struct Bank<'a> {
 
 impl Bank<'_> {
     fn run(&mut self) {
-        self.stage("bank/distribute_minted", Self::distribute_minted);
         if self.r.db.config.international_balance {
             self.stage("bank/balance_international", Self::balance_international);
         }
@@ -206,19 +205,6 @@ impl Bank<'_> {
         self.world.probe().stop(label, mark);
     }
 
-    fn distribute_minted(&mut self) {
-        let continents = self.world.get::<CurrencyState>().continent_count();
-        for c in 0..continents {
-            let supply = self.world.get::<CurrencyState>().coin_supply[c];
-            let minted = supply - self.world.get::<BankState>().distributed_supply[c];
-            if minted <= 0 {
-                continue;
-            }
-            self.distribute(c as i32, Account::Genesis, minted, TransferKind::Mint);
-            self.world.get_mut::<BankState>().distributed_supply[c] = supply;
-        }
-    }
-
     fn distribute(&mut self, continent: i32, payer: Account, amount: i64, kind: TransferKind) {
         let members: Vec<i32> = (0..self.r.banks.nation_count(self.r.nodes))
             .filter(|&nation| nation_continent(self.r, nation) == continent)
@@ -258,17 +244,18 @@ impl Bank<'_> {
         }
     }
 
-    fn refill_international(&mut self, continent: i32, mut need: i64) {
+    fn refill_international(&mut self, continent: i32, need: i64) {
         let international = Account::InternationalReserve(continent);
-        for nation in 0..self.r.banks.nation_count(self.r.nodes) {
-            if need <= 0 {
-                break;
-            }
-            if nation_continent(self.r, nation) != continent {
-                continue;
-            }
-            let take = need.min(self.world.get::<BankState>().spendable(nation as usize));
-            need -= transfer(
+        let members: Vec<i32> = (0..self.r.banks.nation_count(self.r.nodes))
+            .filter(|&nation| nation_continent(self.r, nation) == continent)
+            .collect();
+        let bank = self.world.get::<BankState>();
+        let spendable: Vec<i64> = members
+            .iter()
+            .map(|&n| bank.spendable(n as usize))
+            .collect();
+        for (nation, take) in members.into_iter().zip(refill_shares(need, &spendable)) {
+            transfer(
                 self.world,
                 Account::BankReserve(nation),
                 international,
@@ -628,6 +615,25 @@ impl Bank<'_> {
         }
         true
     }
+}
+
+/// C5: what each wallet gives to a refill of `need`, in proportion to what it can spend and never
+/// more; the remainder of the division comes from the largest spendable, lowest index on a tie.
+pub fn refill_shares(need: i64, spendable: &[i64]) -> Vec<i64> {
+    let total: i64 = spendable.iter().sum();
+    let need = need.min(total).max(0);
+    if need == 0 {
+        return vec![0; spendable.len()];
+    }
+    let mut shares: Vec<i64> = spendable
+        .iter()
+        .map(|&s| (need as i128 * s as i128 / total as i128) as i64)
+        .collect();
+    let rest = need - shares.iter().sum::<i64>();
+    if let Some(largest) = (0..spendable.len()).max_by_key(|&i| (spendable[i], -(i as i64))) {
+        shares[largest] += rest.min(spendable[largest] - shares[largest]);
+    }
+    shares
 }
 
 /// C# `FinanceRules.Interest`: a yearly rate over a term of weeks.

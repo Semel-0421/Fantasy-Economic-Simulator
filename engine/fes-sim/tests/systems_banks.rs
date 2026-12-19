@@ -162,7 +162,7 @@ fn run_until<E: Clone + 'static>(sim: &mut Simulation, turns: i32) -> Vec<Arc<dy
 }
 
 #[test]
-fn reserves_keep_their_genesis_budget_share_and_receive_later_minting() {
+fn reserves_keep_their_genesis_budget_share_and_take_no_coins_from_the_supply_counter() {
     let mut sim = build_sample(QUIET);
     let nation = nation_of(&sim, CITY);
     let c = continent_of(&sim, node(&sim, CITY)) as usize;
@@ -172,7 +172,6 @@ fn reserves_keep_their_genesis_budget_share_and_receive_later_minting() {
         .database
         .config
         .bank_initial_reserve_share;
-    let supply = sim.world().get::<CurrencyState>().coin_supply[c];
     assert_eq!(
         share.mul_int(sim.context().services.database.config.initial_coin_supply),
         sim.world().get::<BankState>().reserve[nation]
@@ -188,9 +187,8 @@ fn reserves_keep_their_genesis_budget_share_and_receive_later_minting() {
         .get_mut::<CurrencyState>()
         .coin_supply[c] += 52_000;
     run(&mut sim);
-    assert_eq!(before + 52_000, held(&sim));
-    let bank = sim.world().get::<BankState>();
-    assert_eq!(supply + 52_000, bank.distributed_supply[c]);
+    // Only the yearly mint creates coins (Plan 4b C5); the banks hand out none.
+    assert_eq!(before, held(&sim));
 }
 
 #[test]

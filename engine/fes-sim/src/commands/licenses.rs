@@ -13,7 +13,7 @@ use crate::agents::licenses::{
 use crate::agents::money_ledger::state_account;
 use crate::agents::policy::{LobbyEntry, PolicyState};
 use crate::agents::policy_system::scale;
-use crate::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_MINTING};
+use crate::agents::policy_system::POLICY_LICENSED_GOODS;
 use crate::agents::ship::PlayerShip;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -458,7 +458,7 @@ impl Command for Lobby {
         if self.direction != 1 && self.direction != -1 {
             return fail("Direction must be +1 or -1.");
         }
-        if self.policy > POLICY_MINTING {
+        if self.policy > POLICY_LICENSED_GOODS {
             return fail("Unknown policy.");
         }
         let n = nodes(ctx);

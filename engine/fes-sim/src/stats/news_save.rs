@@ -62,15 +62,14 @@ pub(super) fn read_press(
 #[cfg(test)]
 #[test]
 fn news_reload_keeps_last_issue_and_unprinted_events() {
-    use crate::agents::policy_system::MintingPolicyChanged;
+    use crate::agents::migration_system::EmancipationEnacted;
     let mut sim = crate::stats::journal_tests::fixture();
     let ctx = sim.context_mut();
     ctx.clock_mut().turn = 3;
     crate::pipeline::finish_turn(ctx).unwrap();
-    ctx.events.publish(MintingPolicyChanged {
-        continent: 0,
-        step: 1,
-    });
+    let nodes = ctx.services.get::<crate::world::NodeTable>();
+    let nation = nodes.level_start(fes_core::WorldLevel::Nation);
+    ctx.events.publish(EmancipationEnacted { nation, year: 0 });
     crate::pipeline::finish_turn(ctx).unwrap();
     let before = ctx.world.newspapers.clone();
     assert_eq!(before.issues[&(0, Paper::Gazette)].turn, 3);

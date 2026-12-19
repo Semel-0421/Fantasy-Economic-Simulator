@@ -465,16 +465,15 @@ fn part16(c: &mut SimulationConfig) {
     c.price_anchor_rate = Fx::from_permille(20);
     c.stock_pressure = Fx::from_permille(250);
     c.min_price = 1;
-    c.mint_rate_per_year = Fx::from_permille(30);
-    c.initial_gold_reserve = 1_000_000;
-    c.initial_silver_reserve = 10_000_000;
     c.initial_coin_supply = 5_000_000;
-    c.coins_per_gold_unit = 10;
+    c.currency_k_permille = 30;
+    c.coins_per_solith = 100;
+    c.coins_per_argen = 80;
 }
 
 fn part17(c: &mut SimulationConfig) {
-    c.coins_per_silver_unit = 1;
-    c.currency_endowment_spread_permille = 300;
+    c.mint_bullion_years_permille = 1500;
+    c.currency_standard_fineness_permille = 1000;
     c.guidance_decay_per_turn = Fx::from_permille(10);
     c.guidance_weight_buy_facility = Fx::ONE;
     c.guidance_weight_found_company = Fx::from_int(5);

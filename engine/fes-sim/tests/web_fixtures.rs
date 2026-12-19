@@ -34,6 +34,7 @@ use fes_sim::commands::licenses::*;
 use fes_sim::commands::places::GuildJoined;
 use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
+use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::currency_system::CurrencyMinted;
 use fes_sim::economy::pricing::market_view;
 use fes_sim::economy::world_events::WorldEventStarted;
@@ -267,6 +268,7 @@ fn events_a() -> Vec<E> {
         E::CurrencyMinted(CurrencyMinted {
             continent: 1,
             year: 2,
+            coins: 4_500,
         }),
         E::EmancipationEnacted(EmancipationEnacted { nation: 1, year: 3 }),
         E::FacilityBankrupt(FacilityBankrupt {
@@ -406,9 +408,13 @@ fn events_e() -> Vec<E> {
             agent: 4,
             vehicle: 1,
         }),
-        E::MintingPolicyChanged(MintingPolicyChanged {
+        E::NationMinted(NationMinted {
+            nation: 1,
             continent: 1,
-            step: -1,
+            year: 2,
+            coins: 4_500,
+            solith: 25,
+            argen: 25,
         }),
         E::NobleContractBroken(NobleContractBroken {
             vassal: 1,

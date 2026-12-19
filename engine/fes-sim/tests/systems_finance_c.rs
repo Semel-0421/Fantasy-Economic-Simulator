@@ -664,22 +664,6 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
 }
 
 #[test]
-fn minting_policy_sets_the_continents_rate() {
-    let mut sim = build_sample(POLICY_CONFIG);
-    to_first_review(&mut sim);
-    let config = &sim.context().services.database.config;
-    let policy = sim.context().world.get::<PolicyState>();
-    let currency = sim.context().world.get::<fes_sim::economy::CurrencyState>();
-    for c in 0..policy.continent_count {
-        assert_eq!(
-            currency.mint_rate_multiplier[c],
-            policy_scale(config, policy.mint_step[c])
-        );
-    }
-    assert!(policy.mint_step[0] >= 0);
-}
-
-#[test]
 #[ignore = "long gate: runs six years"]
 fn status_quo_bias_stops_policies_short_of_the_limit() {
     let mut sim = build_sample(POLICY_CONFIG);

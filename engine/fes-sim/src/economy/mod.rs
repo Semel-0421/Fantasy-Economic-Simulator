@@ -1,5 +1,7 @@
 //! The economy module: markets, event modifiers, currency, households and their cash (C# `FES.Economy`).
+pub mod coinage;
 pub mod coinage_split;
+pub mod coinage_system;
 pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
@@ -21,6 +23,8 @@ use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::sync::Arc;
 
+pub use coinage::Coinage;
+pub use coinage_system::{CoinageSystem, NationMinted};
 pub use currency::{CurrencyState, GoldStandardCurrencyModel};
 pub use currency_system::{CurrencyMinted, CurrencyModel, CurrencyModelService, CurrencySystem};
 pub use household_cash::HouseholdCash;
@@ -94,8 +98,10 @@ impl Module for EconomyModule {
         let specialties = b.services.get::<NodeSpecialties>();
         let markets = MarketLayoutBuilder::build(nodes, &db, specialties)?;
         let flows = MarketFlows::new(nodes, db.categories.len());
-        let mut currency = CurrencyState::new(nodes.continent_count() as usize);
+        let continents = nodes.continent_count() as usize;
+        let mut currency = CurrencyState::new(continents);
         GoldStandardCurrencyModel::initialize(&mut currency, &db.config, seed);
+        let nations = nodes.level_count(fes_core::WorldLevel::Nation) as usize;
         let households = HouseholdState::new(nodes, &map, &db.config);
         let cash = HouseholdCash::new(nodes.count(), markets.cell_count());
         b.services.add(flows)?;
@@ -104,11 +110,13 @@ impl Module for EconomyModule {
         b.world.add(markets)?;
         b.world.add(MarketModifierTable::default())?;
         b.world.add(currency)?;
+        b.world.add(Coinage::new(nations, continents))?;
         b.world.add(households)?;
         b.world.add(cash)?;
         b.add_system(Box::new(WorldEventSystem))?;
         b.add_system(Box::new(ModifierFoldSystem))?;
         b.add_system(Box::<PricingSystem>::default())?;
-        b.add_system(Box::new(CurrencySystem))
+        b.add_system(Box::new(CurrencySystem))?;
+        b.add_system(Box::new(CoinageSystem))
     }
 }

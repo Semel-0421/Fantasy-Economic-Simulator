@@ -80,6 +80,7 @@ impl Module for AgentsModule {
         let nodes = b.services.get::<NodeTable>();
         super::start::balances::seed(&mut b.world, nodes, &db)?;
         seed_money(&mut b.world, nodes, &db.config);
+        crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
         register_systems(b)
     }
 }

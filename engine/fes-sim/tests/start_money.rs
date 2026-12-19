@@ -112,7 +112,6 @@ fn assert_currency_totals(w: &fes_sim::WorldState, c: usize, total: i64) {
     assert_eq!(currency.baseline_coin_supply[c], total);
     assert_eq!(currency.money_total[c], total);
     assert_eq!(currency.baseline_money_total[c], total);
-    assert_eq!(w.get::<BankState>().distributed_supply[c], total);
 }
 
 #[test]

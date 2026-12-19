@@ -734,24 +734,10 @@ fn part16(c: &SimulationConfig, m: &mut Fields) {
     put(m, "PriceAnchorRate", fx_str(c.price_anchor_rate));
     put(m, "StockPressure", fx_str(c.stock_pressure));
     put(m, "MinPrice", json!(c.min_price));
-    put(m, "MintRatePerYear", fx_str(c.mint_rate_per_year));
-    put(m, "InitialGoldReserve", long_str(c.initial_gold_reserve));
-    put(
-        m,
-        "InitialSilverReserve",
-        long_str(c.initial_silver_reserve),
-    );
     put(m, "InitialCoinSupply", long_str(c.initial_coin_supply));
-    put(m, "CoinsPerGoldUnit", long_str(c.coins_per_gold_unit));
 }
 
 fn part17(c: &SimulationConfig, m: &mut Fields) {
-    put(m, "CoinsPerSilverUnit", long_str(c.coins_per_silver_unit));
-    put(
-        m,
-        "CurrencyEndowmentSpreadPermille",
-        json!(c.currency_endowment_spread_permille),
-    );
     put(m, "GuidanceDecayPerTurn", fx_str(c.guidance_decay_per_turn));
     put(
         m,

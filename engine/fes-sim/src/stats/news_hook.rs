@@ -2,7 +2,6 @@ use super::{publish_month, ArticleKind, NewsSignal};
 use crate::agents::contract_system::{SupplyContractBroken, SupplyContractSigned};
 use crate::agents::merchants::MerchantBankrupt;
 use crate::agents::migration_system::EmancipationEnacted;
-use crate::agents::policy_system::MintingPolicyChanged;
 use crate::agents::production::FacilityBankrupt;
 use crate::agents::subsidies::SubsidyEnacted;
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
@@ -63,12 +62,6 @@ pub(crate) fn finish_week(ctx: &mut SimContext) {
             merchant(e.merchant as usize, ArticleKind::Bankruptcy)
         } else if let Some(e) = e.downcast_ref::<FraudDetected>() {
             group(e.group, ArticleKind::FraudDetected)
-        } else if let Some(e) = e.downcast_ref::<MintingPolicyChanged>() {
-            Some(NewsSignal {
-                continent: e.continent,
-                subject: None,
-                kind: ArticleKind::StateDecision,
-            })
         } else if let Some(e) = e.downcast_ref::<SubsidyEnacted>() {
             at(e.nation, None, ArticleKind::StateDecision)
         } else if let Some(e) = e.downcast_ref::<EmancipationEnacted>() {

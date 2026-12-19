@@ -361,6 +361,34 @@ fn foreign_units(world: &WorldState, r: Refs, f: usize, v: usize, asset: Asset) 
     }
 }
 
+fn assert_cargo_sale_costs(world: &WorldState, asset: Asset, funded: i32, origin: i32, dest: i32) {
+    if matches!(asset, Asset::Cargo) && funded > 0 {
+        let sale = &world.journal.goods()[0];
+        assert_eq!(
+            (sale.seller, sale.qty),
+            (Account::Player(origin), i64::from(funded))
+        );
+        let costs = &world.journal.player_sale_costs()[&0];
+        let known = i64::from(funded.min(2));
+        assert_eq!(
+            costs[0],
+            PlayerSaleCost {
+                units: known,
+                valuation: Some((dest, 7 * known / 2)),
+            }
+        );
+        assert_eq!(
+            costs.get(1).copied(),
+            (funded == 3).then_some(PlayerSaleCost {
+                units: 1,
+                valuation: None,
+            })
+        );
+    } else {
+        assert!(world.journal.player_sale_costs().is_empty(), "{asset:?}");
+    }
+}
+
 #[test]
 fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
     // Build once; each of the 15 cases loads its own copy instead of rebuilding from the data files.
@@ -436,40 +464,74 @@ fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
             if funded == 0 {
                 assert!(world.journal.records().is_empty(), "{asset:?}");
             }
-            if matches!(asset, Asset::Cargo) && funded > 0 {
-                let sale = &world.journal.goods()[0];
-                assert_eq!(
-                    (sale.seller, sale.qty),
-                    (Account::Player(origin), i64::from(funded))
-                );
-                let costs = &world.journal.player_sale_costs()[&0];
-                let known = i64::from(funded.min(2));
-                assert_eq!(
-                    costs[0],
-                    PlayerSaleCost {
-                        units: known,
-                        valuation: Some((dest, 7 * known / 2)),
-                    }
-                );
-                assert_eq!(
-                    costs.get(1).copied(),
-                    (funded == 3).then_some(PlayerSaleCost {
-                        units: 1,
-                        valuation: None,
-                    })
-                );
-            } else {
-                assert!(world.journal.player_sale_costs().is_empty(), "{asset:?}");
-            }
+            assert_cargo_sale_costs(world, asset, funded, origin, dest);
         }
     }
+}
+
+fn seed_merchant_cargo(
+    world: &mut WorldState,
+    a: usize,
+    node: i32,
+    seller_group: i32,
+    good: i32,
+    source: i32,
+) {
+    use crate::agents::cargo::merchant_holder;
+    use crate::agents::AgentTable;
+    let holder = merchant_holder(a as i32);
+    let agents = world.get_mut::<AgentTable>();
+    agents.node[a] = node;
+    agents.home[a] = node;
+    agents.destination[a] = -1;
+    agents.cash[a] = 0;
+    agents.group[a] = seller_group;
+    let cargo = world.get_mut::<CargoTable>();
+    cargo.change(holder, good, 3);
+    cargo.basis.add(
+        (holder, good),
+        0,
+        CargoLot::loaded(
+            3,
+            Some(InventoryBasis {
+                book: 30,
+                group: None,
+                tax: None,
+            }),
+            source,
+        ),
+    );
+    cargo.basis.mark_dispatched((holder, good), 3);
+}
+
+fn assert_dealer_holds_released_lot(
+    world: &WorldState,
+    cell: usize,
+    dealer: i32,
+    price: i64,
+    seller_group: i32,
+) {
+    let dealer = Account::Group(dealer);
+    let market = world.get::<MarketStore>();
+    let (_, lot) = market
+        .titled_lots()
+        .find(|&(at, lot)| at == cell && lot.owner == dealer)
+        .unwrap();
+    assert_eq!(lot.units, 2);
+    assert_eq!(lot.basis.unwrap().book, 2 * price);
+    let [released] = world.journal.external_inventory_costs() else {
+        panic!("one evidenced inventory release");
+    };
+    assert_eq!(released.group, seller_group);
+    assert_eq!(released.basis.unwrap().book, 20);
+    assert_eq!(world.journal.goods()[released.goods_index].qty, 2);
 }
 
 #[test]
 fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
     use crate::agents::bank_npc::merchant_borrower;
     use crate::agents::cargo::merchant_holder;
-    use crate::agents::{AgentTable, NpcLoanTable};
+    use crate::agents::NpcLoanTable;
     let mut sim = fixture();
     let ctx = sim.context_mut();
     let r = Refs {
@@ -510,28 +572,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
     households.pending_units[cell] = 100_000;
     households.cash[payer as usize] = 1_000_000;
     world.get_mut::<MarketStore>().price[cell] = 20;
-    let agents = world.get_mut::<AgentTable>();
-    agents.node[a] = node;
-    agents.home[a] = node;
-    agents.destination[a] = -1;
-    agents.cash[a] = 0;
-    agents.group[a] = seller_group;
-    let cargo = world.get_mut::<CargoTable>();
-    cargo.change(holder, good, 3);
-    cargo.basis.add(
-        (holder, good),
-        0,
-        CargoLot::loaded(
-            3,
-            Some(InventoryBasis {
-                book: 30,
-                group: None,
-                tax: None,
-            }),
-            source,
-        ),
-    );
-    cargo.basis.mark_dispatched((holder, good), 3);
+    seed_merchant_cargo(world, a, node, seller_group, good, source);
     let loans = world.get_mut::<NpcLoanTable>();
     let l = loans.borrower.len();
     loans.add(merchant_borrower(a as i32), nation, 3 * price, 3 * price);
@@ -560,20 +601,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
     assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 1);
     let freight = world.merchant_freight.quarter(1, 1).unwrap();
     assert_eq!(freight.delivered[&(source, node, good)], 2);
-    let dealer = Account::Group(dealer);
-    let market = world.get::<MarketStore>();
-    let (_, lot) = market
-        .titled_lots()
-        .find(|&(at, lot)| at == cell && lot.owner == dealer)
-        .unwrap();
-    assert_eq!(lot.units, 2);
-    assert_eq!(lot.basis.unwrap().book, 2 * price);
-    let [released] = world.journal.external_inventory_costs() else {
-        panic!("one evidenced inventory release");
-    };
-    assert_eq!(released.group, seller_group);
-    assert_eq!(released.basis.unwrap().book, 20);
-    assert_eq!(world.journal.goods()[released.goods_index].qty, 2);
+    assert_dealer_holds_released_lot(world, cell, dealer, price, seller_group);
 }
 
 #[test]

@@ -242,38 +242,6 @@ impl InventoryBasis {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::stats::inventory::MarketInventory;
-
-    #[test]
-    fn tax_only_basis_survives_split_and_reload_without_valuing_the_book() {
-        let mut remaining = InventoryBasis::tax_only(2, 101);
-        let sold = remaining.allocate(1, 3);
-        remaining.subtract(sold);
-        assert_eq!((sold.tax_cost_raw(2), remaining.tax_cost_raw(2)), (33, 68));
-        assert_eq!(sold.tax_cost_raw(9), 0);
-
-        let mut writer = DotNetWriter::new(Vec::new());
-        InventoryBasis::write(Some(remaining), &mut writer);
-        let bytes = writer.into_inner();
-        assert_eq!(bytes[0], 5);
-        let restored = InventoryBasis::read(&mut DotNetReader::new(&bytes)).unwrap();
-        assert_eq!(restored, Some(remaining));
-        assert_eq!(restored.and_then(InventoryBasis::book_cost), None);
-        let mut inventory = MarketInventory::default();
-        inventory.add(2, 2, restored);
-        assert_eq!(
-            inventory,
-            MarketInventory {
-                unknown_units: 2,
-                ..MarketInventory::default()
-            }
-        );
-    }
-}
-
 impl super::LotBook {
     /// Whether a lot of an owner `owns` accepts has a recorded basis.
     pub(crate) fn holds_basis(&self, owns: impl Fn(crate::stats::Account) -> bool) -> bool {
@@ -348,5 +316,37 @@ impl super::LotBook {
             .expect("a shelf with lots")
             .entries[position];
         lot.basis.as_mut().expect("a lot with a basis")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::inventory::MarketInventory;
+
+    #[test]
+    fn tax_only_basis_survives_split_and_reload_without_valuing_the_book() {
+        let mut remaining = InventoryBasis::tax_only(2, 101);
+        let sold = remaining.allocate(1, 3);
+        remaining.subtract(sold);
+        assert_eq!((sold.tax_cost_raw(2), remaining.tax_cost_raw(2)), (33, 68));
+        assert_eq!(sold.tax_cost_raw(9), 0);
+
+        let mut writer = DotNetWriter::new(Vec::new());
+        InventoryBasis::write(Some(remaining), &mut writer);
+        let bytes = writer.into_inner();
+        assert_eq!(bytes[0], 5);
+        let restored = InventoryBasis::read(&mut DotNetReader::new(&bytes)).unwrap();
+        assert_eq!(restored, Some(remaining));
+        assert_eq!(restored.and_then(InventoryBasis::book_cost), None);
+        let mut inventory = MarketInventory::default();
+        inventory.add(2, 2, restored);
+        assert_eq!(
+            inventory,
+            MarketInventory {
+                unknown_units: 2,
+                ..MarketInventory::default()
+            }
+        );
     }
 }

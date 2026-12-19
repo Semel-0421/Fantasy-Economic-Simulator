@@ -193,56 +193,60 @@ fn movement(fixture: &Fixture, company: i32) -> Option<&super::Move> {
         .get(&company)
 }
 
+fn assert_start_decision(mode: i32, effective_rate: i32, future_cut: bool) {
+    let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
+    let (company, _) = add_company(&mut fixture, mode, COST + CASH, 0);
+    let destination = fixture.destination;
+    destination_trade(&mut fixture, company);
+    set_rates(&mut fixture, effective_rate);
+    if future_cut {
+        announce(
+            &mut fixture,
+            destination,
+            DECISION + 1,
+            2 * DECISION,
+            LOW_RATE,
+        );
+    }
+    let households = Account::Households(fixture.origin);
+    let before = balance(fixture.sim.world(), households);
+    let totals = fixture.currencies();
+    week(&mut fixture, DECISION);
+    let world = &mut fixture.sim.context_mut().world;
+    let ledger = &world.get::<ContractTable>().relocations;
+    let movement = ledger.moves.get(&company);
+    assert_eq!(
+        movement.is_some(),
+        effective_rate == LOW_RATE,
+        "mode {mode}, current rate {effective_rate}, future cut {future_cut}"
+    );
+    if let Some(movement) = movement {
+        assert_eq!(movement.destination, destination);
+        assert_eq!(movement.decided, DECISION);
+        assert_eq!(movement.cash_remaining(), i128::from(CASH));
+        let wallet = Account::RelocationCash(movement.wallet);
+        assert_eq!(ledger.account_cash(movement.wallet), Some(CASH));
+        assert_eq!(wallet.spendable(world), None);
+        assert_eq!(balance(world, households) - before, COST);
+        assert_eq!(balance(world, Account::Group(company)), 0);
+        assert_eq!(
+            transfer(world, wallet, households, 1, TransferKind::Transfer),
+            0
+        );
+    } else {
+        assert_eq!(balance(world, households), before);
+        assert_eq!(balance(world, Account::Group(company)), COST + CASH);
+    }
+    assert_eq!(fixture.currencies(), totals);
+}
+
 #[test]
 fn starts_only_with_a_lower_rate_announced_by_the_decision() {
     for mode in [1, 2] {
         for (effective_rate, future_cut) in
             [(LOW_RATE, false), (HIGH_RATE, false), (HIGH_RATE, true)]
         {
-            let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
-            let (company, _) = add_company(&mut fixture, mode, COST + CASH, 0);
-            let destination = fixture.destination;
-            destination_trade(&mut fixture, company);
-            set_rates(&mut fixture, effective_rate);
-            if future_cut {
-                announce(
-                    &mut fixture,
-                    destination,
-                    DECISION + 1,
-                    2 * DECISION,
-                    LOW_RATE,
-                );
-            }
-            let households = Account::Households(fixture.origin);
-            let before = balance(fixture.sim.world(), households);
-            let totals = fixture.currencies();
-            week(&mut fixture, DECISION);
-            let world = &mut fixture.sim.context_mut().world;
-            let ledger = &world.get::<ContractTable>().relocations;
-            let movement = ledger.moves.get(&company);
-            assert_eq!(
-                movement.is_some(),
-                effective_rate == LOW_RATE,
-                "mode {mode}, current rate {effective_rate}, future cut {future_cut}"
-            );
-            if let Some(movement) = movement {
-                assert_eq!(movement.destination, destination);
-                assert_eq!(movement.decided, DECISION);
-                assert_eq!(movement.cash_remaining(), i128::from(CASH));
-                let wallet = Account::RelocationCash(movement.wallet);
-                assert_eq!(ledger.account_cash(movement.wallet), Some(CASH));
-                assert_eq!(wallet.spendable(world), None);
-                assert_eq!(balance(world, households) - before, COST);
-                assert_eq!(balance(world, Account::Group(company)), 0);
-                assert_eq!(
-                    transfer(world, wallet, households, 1, TransferKind::Transfer),
-                    0
-                );
-            } else {
-                assert_eq!(balance(world, households), before);
-                assert_eq!(balance(world, Account::Group(company)), COST + CASH);
-            }
-            assert_eq!(fixture.currencies(), totals);
+            assert_start_decision(mode, effective_rate, future_cut);
         }
     }
 }
@@ -530,59 +534,69 @@ fn quarter_review_cancels_when_staying_wins_and_ignores_the_paid_cost() {
     }
 }
 
+fn assert_completes_after_en_route(
+    fixture: &mut Fixture,
+    company: i32,
+    row: i32,
+    (reserves, totals): ([i64; 2], [i64; 2]),
+) {
+    for turn in DECISION + 2..=DECISION + TRAVEL {
+        week(fixture, turn);
+    }
+    assert_eq!(
+        movement(fixture, company).unwrap().manifest[0].arrived,
+        CASH
+    );
+    assert_eq!(
+        Account::Group(company).node(fixture.sim.world()),
+        fixture.origin
+    );
+    week(fixture, DECISION + TRAVEL + 1);
+    let world = fixture.sim.world();
+    assert!(movement(fixture, company).is_none());
+    assert_eq!(Account::Group(company).node(world), fixture.destination);
+    assert_eq!(Account::Merchant(row).node(world), fixture.destination);
+    assert_eq!(balance(world, Account::Group(company)), CASH);
+    assert_eq!(balance(world, Account::Merchant(row)), 20);
+    assert_eq!(
+        fixture.reserves(),
+        [reserves[0] + CASH + 20, reserves[1] - CASH - 20]
+    );
+    assert_eq!(fixture.currencies(), totals);
+}
+
+fn run_to_completion(mode: i32, reload: bool) -> Vec<u8> {
+    let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
+    let (company, row) = add_company(&mut fixture, mode, COST + CASH, 20);
+    destination_trade(&mut fixture, company);
+    set_rates(&mut fixture, LOW_RATE);
+    let reserves = fixture.reserves();
+    let totals = fixture.currencies();
+    week(&mut fixture, DECISION);
+    assert_eq!(
+        movement(&fixture, company).map(|movement| movement.moving_home.as_slice()),
+        Some([row].as_slice()),
+        "mode {mode}, reload {reload}"
+    );
+    week(&mut fixture, DECISION + 1);
+    let en_route = movement(&fixture, company).unwrap();
+    assert_eq!(en_route.trips.len(), 1);
+    assert_eq!(en_route.trips[0].arrival, DECISION + TRAVEL);
+    if reload {
+        fixture.reload();
+        assert_eq!(
+            movement(&fixture, company).unwrap().trips[0].arrival,
+            DECISION + TRAVEL
+        );
+    }
+    assert_completes_after_en_route(&mut fixture, company, row, (reserves, totals));
+    fixture.sim.save()
+}
+
 #[test]
 fn decision_to_completion_matches_after_an_en_route_reload() {
     for mode in [1, 2] {
-        let mut saves = Vec::new();
-        for reload in [false, true] {
-            let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
-            let (company, row) = add_company(&mut fixture, mode, COST + CASH, 20);
-            destination_trade(&mut fixture, company);
-            set_rates(&mut fixture, LOW_RATE);
-            let reserves = fixture.reserves();
-            let totals = fixture.currencies();
-            week(&mut fixture, DECISION);
-            assert_eq!(
-                movement(&fixture, company).map(|movement| movement.moving_home.as_slice()),
-                Some([row].as_slice()),
-                "mode {mode}, reload {reload}"
-            );
-            week(&mut fixture, DECISION + 1);
-            let en_route = movement(&fixture, company).unwrap();
-            assert_eq!(en_route.trips.len(), 1);
-            assert_eq!(en_route.trips[0].arrival, DECISION + TRAVEL);
-            if reload {
-                fixture.reload();
-                assert_eq!(
-                    movement(&fixture, company).unwrap().trips[0].arrival,
-                    DECISION + TRAVEL
-                );
-            }
-            for turn in DECISION + 2..=DECISION + TRAVEL {
-                week(&mut fixture, turn);
-            }
-            assert_eq!(
-                movement(&fixture, company).unwrap().manifest[0].arrived,
-                CASH
-            );
-            assert_eq!(
-                Account::Group(company).node(fixture.sim.world()),
-                fixture.origin
-            );
-            week(&mut fixture, DECISION + TRAVEL + 1);
-            let world = fixture.sim.world();
-            assert!(movement(&fixture, company).is_none());
-            assert_eq!(Account::Group(company).node(world), fixture.destination);
-            assert_eq!(Account::Merchant(row).node(world), fixture.destination);
-            assert_eq!(balance(world, Account::Group(company)), CASH);
-            assert_eq!(balance(world, Account::Merchant(row)), 20);
-            assert_eq!(
-                fixture.reserves(),
-                [reserves[0] + CASH + 20, reserves[1] - CASH - 20]
-            );
-            assert_eq!(fixture.currencies(), totals);
-            saves.push(fixture.sim.save());
-        }
+        let saves = [false, true].map(|reload| run_to_completion(mode, reload));
         assert!(
             saves[0] == saves[1],
             "mode {mode}: reload changed the completed save"

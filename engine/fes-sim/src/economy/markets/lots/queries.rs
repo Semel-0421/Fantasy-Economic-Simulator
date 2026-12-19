@@ -1,6 +1,6 @@
 //! Per-cell unit queries. Each reads the cell's custody, foreign sales and holds once per call
 //! instead of once per lot; the answers equal the per-lot walks kept as testing references.
-use super::{CellCustody, LotBook, LotFill};
+use super::{is_sovereign, CellCustody, LotBook, LotFill};
 use crate::stats::Account;
 
 /// Units held (reserved or pledged) on one lot sequence, from the cell's holds read once.
@@ -91,6 +91,7 @@ impl LotBook {
                 .iter()
                 .filter(|lot| {
                     custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                        && !is_sovereign(lot.owner)
                         && (all_local || self.local_sale(cell, lot.owner))
                 })
                 .map(|lot| lot.units - held_of(&holds, lot.sequence))
@@ -103,7 +104,7 @@ impl LotBook {
         let custody = self.custody.get(&cell);
         // Holds only name lots of their own cell, so with every lot free and local the cell's
         // total minus its holds is the per-lot sum.
-        let units = if all_local && custody.is_none() {
+        let units = if all_local && custody.is_none() && !self.has_sovereign(cell) {
             self.physical_units(cell) - self.reserved_total(cell)
         } else {
             self.units_of_free_lots(cell, all_local, custody)
@@ -117,7 +118,7 @@ impl LotBook {
     /// cell's total less its holds' total, less the buyer's own lots less their holds. The same
     /// sums in the same order; other cells take `available_to` itself.
     pub fn available_to_lean(&self, cell: usize, buyer: Account) -> i32 {
-        if !self.all_local(cell) || self.custody.contains_key(&cell) {
+        if !self.all_local(cell) || self.custody.contains_key(&cell) || self.has_sovereign(cell) {
             return self.available_to(cell, buyer);
         }
         let lots = self.cells.get(&cell);
@@ -148,6 +149,7 @@ impl LotBook {
                 .take_while(|lot| lot.sequence < cutoff)
                 .filter(|lot| {
                     custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                        && !is_sovereign(lot.owner)
                         && (all_local || self.local_sale(cell, lot.owner))
                 })
                 .map(|lot| lot.units - held_of(&holds, lot.sequence))
@@ -184,7 +186,7 @@ impl LotBook {
 
     fn units_reference(&self, cell: usize) -> i32 {
         self.units_where_reference(cell, |lot| {
-            lot.agency.is_none() && self.local_sale(cell, lot.owner)
+            lot.agency.is_none() && !is_sovereign(lot.owner) && self.local_sale(cell, lot.owner)
         })
     }
 
@@ -196,6 +198,7 @@ impl LotBook {
                 .take_while(|lot| lot.sequence < cutoff)
                 .filter(|lot| {
                     custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                        && !is_sovereign(lot.owner)
                         && self.local_sale(cell, lot.owner)
                 })
                 .map(|lot| lot.units - self.held_units(cell, lot.sequence))

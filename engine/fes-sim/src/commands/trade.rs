@@ -13,8 +13,8 @@ use crate::agents::receipts::{
 use crate::commands::{Command, CommandResult, RejectCode, RejectReason};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
-use crate::economy::settlement::quote_with_funds;
-use crate::economy::{clear_market_order, MarketOrder, MarketOrderQuote, MarketStore};
+use crate::economy::settlement::{clear_direct_order, quote_direct};
+use crate::economy::{MarketOrder, MarketOrderQuote, MarketStore};
 use crate::stats::{Account, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::WorldLevel;
@@ -128,7 +128,7 @@ impl BuyGoods {
     }
 
     fn filled(ctx: &SimContext, cell: usize, units: i32, funds: i64) -> i32 {
-        quote_with_funds(ctx, Self::order(ctx, cell, units), funds)
+        quote_direct(ctx, Self::order(ctx, cell, units), funds)
             .map_or(0, |quote| units - quote.unfilled)
     }
 
@@ -154,7 +154,7 @@ impl BuyGoods {
         if let Some((nation, amount)) = deposit {
             draw_deposit(ctx, nation, amount);
         }
-        clear_market_order(ctx, order).expect("validated and funded player purchase")
+        clear_direct_order(ctx, order).expect("validated and funded player purchase")
     }
 
     /// Takes the goods and parks the funds; the counterparties are paid at the window's close.
@@ -164,8 +164,7 @@ impl BuyGoods {
         cost: i64,
         deposit: Option<(i32, i64)>,
     ) -> Escrow {
-        let quote =
-            quote_with_funds(ctx, order, cost).expect("validated and funded player purchase");
+        let quote = quote_direct(ctx, order, cost).expect("validated and funded player purchase");
         let markets = ctx.world.get_mut::<MarketStore>();
         assert!(markets.hold_owned(order.cell, &quote.fills));
         park(ctx, order, quote, deposit)

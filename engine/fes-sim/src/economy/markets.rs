@@ -1,4 +1,4 @@
-//! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–10)
+//! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–14)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
@@ -21,10 +21,13 @@ mod lots;
 mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
+pub use lots::{
+    consign_sovereign, is_sovereign, sovereign_seat, InventoryBasis, LotBook, LotFill, LotTax,
+    ShelfCustody, SovereignFill,
+};
 pub(crate) use lots::{
     lot_owner_currency, player_consign_room, KeptOwnerCurrencies, OwnerCells, ShelfView,
 };
-pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
 /// sorted by good id. Supply and demand are accumulators since the market's last price update.
@@ -562,15 +565,10 @@ impl Component for MarketStore {
         "economy.markets"
     }
 
-    /// 12 adds agency custody, 13 the receipt tags of an open input window.
+    /// 12 adds agency custody, 13 the receipt tags of an open input window, 14 the queue of
+    /// sovereign fills.
     fn version(&self) -> i32 {
-        if self.lots.has_receipts() {
-            13
-        } else if self.lots.has_agency_custody() || self.storage.has_agency_balances() {
-            12
-        } else {
-            11
-        }
+        14
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -591,10 +589,11 @@ impl Component for MarketStore {
         self.lots.write(w, version);
         self.lots.write_reservations(w);
         self.lots.write_pledges(w);
+        self.lots.write_sovereign_fills(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=13).contains(&version) {
+        if !(1..=14).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         read_i32s(r, &mut self.price)?;

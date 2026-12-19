@@ -23,6 +23,7 @@ use super::{
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -168,6 +169,7 @@ struct TakenColumns {
     player_cash: Vec<i64>,
     household_cash: Vec<i64>,
     bank_reserve: Vec<i64>,
+    sovereign: SovereignPurses,
     household_account_node: Vec<i32>,
     journal: crate::stats::Journal,
     left: Vec<i64>,
@@ -176,7 +178,7 @@ struct TakenColumns {
 }
 
 impl TakenColumns {
-    fn take(w: &mut WorldState) -> Self {
+    fn take(w: &mut WorldState, nodes: &NodeTable) -> Self {
         let markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
         let produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
         let cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
@@ -186,6 +188,7 @@ impl TakenColumns {
         let player_cash =
             std::mem::take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins);
         let household_cash = std::mem::take(&mut w.get_mut::<HouseholdCash>().cash);
+        let sovereign = SovereignPurses::take(w, nodes);
         let bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
         let household_account_node = (0..household_cash.len() as i32)
             .map(|node| w.household_account_node(node))
@@ -204,6 +207,7 @@ impl TakenColumns {
             player_cash,
             household_cash,
             bank_reserve,
+            sovereign,
             household_account_node,
             journal,
             left,
@@ -223,10 +227,15 @@ impl TakenColumns {
         w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
         w.get_mut::<HouseholdCash>().cash = self.household_cash;
         w.get_mut::<BankState>().reserve = self.bank_reserve;
+        self.sovereign.restore(w);
         w.get_mut::<DevelopmentState>().subsidy_left = self.left;
         *w.get_mut::<InputStore>() = self.store;
         w.journal = self.journal;
     }
+}
+
+fn group_taxpayer(w: &WorldState, actor: Account, group: i32, turn: i32) -> bool {
+    company_period(w, actor, turn).is_some_and(|period| period.taxpayer == Account::Group(group))
 }
 
 fn has_company_tax(w: &WorldState) -> bool {
@@ -256,9 +265,9 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let w = &mut ctx.world;
     let take = w.probe().timer();
-    let mut taken = TakenColumns::take(w);
-    let mut week = Week::new(taken.cash.len());
     let nodes = ctx.services.get::<NodeTable>();
+    let mut taken = TakenColumns::take(w, nodes);
+    let mut week = Week::new(taken.cash.len());
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
     let has_company_tax = has_company_tax(w);
@@ -294,6 +303,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_cash: &mut taken.cash,
         household_cash: &mut taken.household_cash,
         bank_reserve: &mut taken.bank_reserve,
+        sovereign: &mut taken.sovereign,
         subsidy_left: &mut taken.left,
         store: &mut taken.store,
         cargo: &mut taken.cargo,
@@ -307,11 +317,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         sizes,
         w.probe(),
         |f| !business_blocked(w, Account::Facility(f as i32)),
-        |actor, group| {
-            has_company_tax
-                && company_period(w, actor, p.turn)
-                    .is_some_and(|period| period.taxpayer == Account::Group(group))
-        },
+        |actor, group| has_company_tax && group_taxpayer(w, actor, group, p.turn),
         |f, event| {
             let node = facilities.node[f];
             taken.production.record_facility(

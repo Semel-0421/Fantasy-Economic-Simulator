@@ -72,7 +72,7 @@ impl Cursor {
             };
             self.index = index + 1;
             self.last = Some(lot.sequence);
-            if matches!(lot.owner, Account::Households(_)) == self.ordinary {
+            if super::sovereign::first_rank(lot.owner) == self.ordinary {
                 continue;
             }
             let lot = lot.fill(custody);
@@ -205,7 +205,7 @@ impl MarketStore {
         assert_eq!(
             (others, own),
             (
-                self.eligible_owned_units(cell, buyer, &eligible),
+                self.open_units_where(cell, buyer, &eligible),
                 self.owned_by(cell, buyer)
             ),
             "one reading of the cell must match the two it replaces"
@@ -301,7 +301,7 @@ impl MarketStore {
         assert!(
             self.lots
                 .fills(cell, units, |lot| lot.owner != buyer && eligible(lot))
-                .eq(self.quote_shelf(cell, buyer, units, &eligible)),
+                .eq(self.quote_open_shelf(cell, buyer, units, &eligible)),
             "lazy shelf quote differs from the copied quote"
         );
         self.lots
@@ -321,7 +321,9 @@ impl MarketStore {
             buyer,
             local: false,
             #[cfg(feature = "testing")]
-            copied: self.quote_shelf(cell, buyer, units, _eligible).into_iter(),
+            copied: self
+                .quote_open_shelf(cell, buyer, units, _eligible)
+                .into_iter(),
         }
     }
 
@@ -339,7 +341,7 @@ impl MarketStore {
             local: true,
             #[cfg(feature = "testing")]
             copied: self
-                .quote_owned_where(cell, buyer, units, _eligible)
+                .quote_open_where(cell, buyer, units, _eligible)
                 .into_iter(),
         }
     }

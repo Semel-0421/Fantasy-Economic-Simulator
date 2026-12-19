@@ -75,6 +75,21 @@ pub(crate) fn cash_market_sale(
     custody: Option<ShelfCustody>,
 ) -> (i64, i64) {
     let seller = sale.seller.canonical(world);
+    let (paid, storage) = pay_market_sale(world, cell, sale, buyer_funds, custody);
+    if let Account::BankReserve(nation) = seller {
+        crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
+    }
+    (paid, storage)
+}
+
+fn pay_market_sale(
+    world: &mut WorldState,
+    cell: usize,
+    sale: GoodsRecord,
+    buyer_funds: Option<&mut i64>,
+    custody: Option<ShelfCustody>,
+) -> (i64, i64) {
+    let seller = sale.seller.canonical(world);
     if let Some(charges) = take_operator_charges(world, cell, seller, custody, sale.value) {
         let SaleCharges {
             operator,

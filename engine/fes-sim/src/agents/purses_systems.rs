@@ -227,6 +227,9 @@ fn settle_sale(
             reserve,
         );
         assert_eq!(paid, untaxed, "household purchase was fully reserved");
+        if let Account::BankReserve(nation) = seller {
+            crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
+        }
         (paid, 0)
     };
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += sale.value;

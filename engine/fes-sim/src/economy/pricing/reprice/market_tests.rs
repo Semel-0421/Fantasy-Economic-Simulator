@@ -628,3 +628,41 @@ fn domestic_only_households_keep_weekly_luxury_tax() {
     assert_eq!((paid(first), paid(second)), (19, 19));
     assert!(ctx.world.journal.foreign_flows().is_empty());
 }
+
+/// Plan 4m Task 3A: where exchange is open the households quote the shelf, which admits a
+/// sovereign unit of the market's own currency before a foreign merchant's unit.
+#[test]
+fn household_buys_a_sovereign_lot_where_exchange_is_open() {
+    let mut rig = MarketFixture::new(200, 1_000, 0);
+    let noble = Account::Noble(rig.market as i32);
+    let ctx = rig.sim.context_mut();
+    assert!(crate::economy::markets::consign_sovereign(
+        ctx, rig.cell, noble, 1, 20
+    ));
+    let foreign = rig.seller(true, 1, 20);
+    let market = rig.market;
+    let purse = |ctx: &SimContext| ctx.world.get::<crate::agents::NobleState>().cash[market];
+    let before = purse(rig.sim.context());
+    assert_eq!(rig.buy(1), 1);
+    let ctx = rig.sim.context();
+    let markets = ctx.world.get::<MarketStore>();
+    assert_eq!(
+        markets.owned_by(rig.cell, noble),
+        0,
+        "the sovereign unit first"
+    );
+    assert_eq!(markets.owned_by(rig.cell, foreign), 1);
+    let paid: i64 = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == noble && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .sum();
+    assert!(paid > 0);
+    assert_eq!(purse(ctx) - before, paid);
+    assert_eq!(rig.buy(1), 1, "then the merchant's, through exchange");
+    let markets = rig.sim.context().world.get::<MarketStore>();
+    assert_eq!(markets.owned_by(rig.cell, foreign), 0);
+}

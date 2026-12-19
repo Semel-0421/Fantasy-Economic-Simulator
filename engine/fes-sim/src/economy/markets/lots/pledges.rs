@@ -30,6 +30,7 @@ impl MarketStore {
             let holds = self.lots.cell_holds(cell);
             let eligible_lots = lots.entries.iter().filter(|lot| {
                 custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
+                    && !super::is_sovereign(lot.owner)
                     && eligible(lot.owner)
                     && lot.intake_price > 0
             });
@@ -55,7 +56,7 @@ impl MarketStore {
     }
     /// Value of the available collateral at the lower of intake and today's price.
     pub fn collateral_value(&self, cell: usize, owner: Account, units: i32) -> i64 {
-        if cell >= self.cell_count() {
+        if cell >= self.cell_count() || super::is_sovereign(owner) {
             return 0;
         }
         self.lots
@@ -69,6 +70,7 @@ impl MarketStore {
 
     pub fn pledge(&mut self, cell: usize, owner: Account, units: i32, bill_id: u64) -> bool {
         if units <= 0
+            || super::is_sovereign(owner)
             || self.lots.pledges.contains_key(&bill_id)
             || self.collateral_value(cell, owner, units) == 0
         {

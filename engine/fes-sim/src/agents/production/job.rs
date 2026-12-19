@@ -6,6 +6,7 @@ use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
+use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
@@ -104,6 +105,7 @@ pub struct ProductionJob<'a> {
     pub facility_cash: &'a mut [i64],
     pub household_cash: &'a mut [i64],
     pub bank_reserve: &'a mut [i64],
+    pub sovereign: &'a mut SovereignPurses,
     pub subsidy_left: &'a mut [i64],
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
@@ -443,8 +445,12 @@ impl ProductionJob<'_> {
     }
 
     fn eligible_owner(&self, f: usize, owner: Account) -> bool {
+        let home = self.continent[self.facility_node[f] as usize];
         if let Account::Player(coin) = owner {
-            return coin == self.continent[self.facility_node[f] as usize];
+            return coin == home;
+        }
+        if let Some(seat) = self.sovereign.continent(owner) {
+            return seat == home;
         }
         let node = match owner {
             Account::Facility(id) => self.facility_node.get(id as usize).copied(),
@@ -453,13 +459,12 @@ impl ProductionJob<'_> {
             Account::Households(node) if (node as usize) < self.household_cash.len() => Some(node),
             _ => None,
         };
-        node.and_then(|n| self.continent.get(n as usize))
-            == Some(&self.continent[self.facility_node[f] as usize])
+        node.and_then(|n| self.continent.get(n as usize)) == Some(&home)
     }
 
     fn owned_inputs(&self, f: usize, cell: usize, units: i32) -> Vec<LotFill> {
         self.markets
-            .quote_owned_where(cell, Account::Facility(f as i32), units, |owner| {
+            .quote_open_where(cell, Account::Facility(f as i32), units, |owner| {
                 self.eligible_owner(f, owner)
             })
     }

@@ -689,3 +689,37 @@ fn different_storage_keys_same_seller() {
     let (idle, _) = settled_window(&[], &[]);
     assert_same_but_receipts(&untouched, &idle);
 }
+
+#[test]
+fn a_sovereign_owner_cannot_sign_an_agency_as_consignor_or_custodian() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    let cell = 0;
+    let market = ctx.world.get::<MarketStore>();
+    let destination = market.market_for_cell(cell);
+    let good = market.cell_good[cell];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let ordinary = Account::Group(groups.add(KIND_TRADING_COMPANY, destination, -1, 100, false));
+    let agent_row = agent_row(ctx, ordinary, destination);
+    set_market(ctx, cell, 0, 12);
+    let agreement = |consignor, custodian| ShelfAgreement {
+        consignor,
+        custodian,
+        agent_row,
+        destination,
+        good,
+        units: 10,
+        eta: 2,
+        weeks: 12,
+        unit_floor: 10,
+        minimum_units: 0,
+        minimum_revenue: 0,
+        commission_permille: 100,
+        penalty_permille: 200,
+        waive_penalty: false,
+    };
+    for sovereign in [Account::Noble(0), Account::BankReserve(0)] {
+        assert!(sign(ctx, agreement(sovereign, ordinary), gain(), gain()).is_err());
+        assert!(sign(ctx, agreement(ordinary, sovereign), gain(), gain()).is_err());
+    }
+}

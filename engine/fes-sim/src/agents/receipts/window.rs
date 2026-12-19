@@ -125,7 +125,7 @@ fn settle(ctx: &mut SimContext, id: ReceiptId) {
     } = escrow;
     return_coins(ctx, &coins);
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.note_sold(order.cell, &quote.fills);
+    markets.settle_held(order.cell, &quote.fills);
     let recorder = ReceiptRecorder::start(ctx);
     if let Some((nation, amount)) = deposit {
         let drawn = crate::commands::trade::draw_deposit(ctx, nation, amount);

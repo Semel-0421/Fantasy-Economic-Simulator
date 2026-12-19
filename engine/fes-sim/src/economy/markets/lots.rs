@@ -139,6 +139,20 @@ struct StoredLot {
 }
 
 impl StoredLot {
+    fn write(self, custody: Option<&CellCustody>, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
+        let (tag, id) = owner_key(self.owner).expect("a real goods owner");
+        w.write_u64(self.sequence).unwrap();
+        w.write_u8(tag).unwrap();
+        w.write_i32(id).unwrap();
+        w.write_i32(self.units).unwrap();
+        w.write_i32(self.intake_price).unwrap();
+        InventoryBasis::write(self.basis, w);
+        if self.basis.is_some() {
+            w.write_i32(self.basis_currency.unwrap_or(-1)).unwrap();
+        }
+        ShelfCustody::write_lot(self.fill(custody).agency, w, version);
+    }
+
     fn fill(self, custody: Option<&CellCustody>) -> LotFill {
         LotFill {
             sequence: self.sequence,
@@ -881,17 +895,7 @@ impl LotBook {
             w.write_u32(lots.entries.len() as u32).unwrap();
             let custody = self.custody.get(&cell);
             for lot in &lots.entries {
-                let (tag, id) = owner_key(lot.owner).expect("a real goods owner");
-                w.write_u64(lot.sequence).unwrap();
-                w.write_u8(tag).unwrap();
-                w.write_i32(id).unwrap();
-                w.write_i32(lot.units).unwrap();
-                w.write_i32(lot.intake_price).unwrap();
-                InventoryBasis::write(lot.basis, w);
-                if lot.basis.is_some() {
-                    w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
-                }
-                ShelfCustody::write_lot(lot.fill(custody).agency, w, version);
+                lot.write(custody, w, version);
             }
         }
     }

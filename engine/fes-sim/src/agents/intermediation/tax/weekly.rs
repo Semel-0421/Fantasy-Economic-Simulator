@@ -225,13 +225,13 @@ impl PeriodSums {
         let mut weekly = Totals::new();
         let mut quarterly = closing.then(Totals::new);
         for (key, total, current) in self.sums {
-            if let Some(quarter) = &mut quarterly {
-                quarter.insert(key, total);
-                if let Some(value) = current {
-                    weekly.insert(key, value);
-                }
-            } else {
+            let Some(quarter) = &mut quarterly else {
                 weekly.insert(key, total);
+                continue;
+            };
+            quarter.insert(key, total);
+            if let Some(value) = current {
+                weekly.insert(key, value);
             }
         }
         (weekly, quarterly)

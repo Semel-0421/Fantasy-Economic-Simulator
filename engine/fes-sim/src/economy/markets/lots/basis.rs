@@ -3,6 +3,28 @@ use fes_core::Fx;
 
 const UNKNOWN_BOOK_COST: i64 = -1;
 
+/// The lots that carry a basis, with their position, owner and basis currency.
+fn with_basis(
+    entries: &mut [super::StoredLot],
+) -> impl Iterator<
+    Item = (
+        usize,
+        crate::stats::Account,
+        Option<i32>,
+        &mut InventoryBasis,
+    ),
+> {
+    entries
+        .iter_mut()
+        .enumerate()
+        .filter_map(|(position, lot)| {
+            let (owner, currency) = (lot.owner, lot.basis_currency);
+            lot.basis
+                .as_mut()
+                .map(|basis| (position, owner, currency, basis))
+        })
+}
+
 /// Total acquisition cost and any evidenced carrying cost of the controlling group, in local coins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InventoryBasis {
@@ -297,10 +319,8 @@ impl super::LotBook {
             let Some(lots) = self.cells.get_mut(&cell) else {
                 continue;
             };
-            for (position, lot) in lots.entries.iter_mut().enumerate() {
-                if let Some(basis) = &mut lot.basis {
-                    visit((cell, position), lot.owner, lot.basis_currency, basis);
-                }
+            for (position, owner, currency, basis) in with_basis(&mut lots.entries) {
+                visit((cell, position), owner, currency, basis);
             }
         }
     }
@@ -311,10 +331,8 @@ impl super::LotBook {
         mut visit: impl FnMut((usize, usize), crate::stats::Account, Option<i32>, &mut InventoryBasis),
     ) {
         for (&cell, lots) in &mut self.cells {
-            for (position, lot) in lots.entries.iter_mut().enumerate() {
-                if let Some(basis) = &mut lot.basis {
-                    visit((cell, position), lot.owner, lot.basis_currency, basis);
-                }
+            for (position, owner, currency, basis) in with_basis(&mut lots.entries) {
+                visit((cell, position), owner, currency, basis);
             }
         }
     }

@@ -1,6 +1,6 @@
 //! Executable bids for the player's cargo. The tutorial's firm bid survives changes in demand.
 use super::{local_continent, nodes, player, GoodsTraded, SellGoods};
-use crate::agents::cargo::{CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, KIND_WHOLESALER};
 use crate::agents::receipts::{
     record_receipt, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side, TradeReceipt,
@@ -23,6 +23,13 @@ pub(super) struct Bid {
     units: i32,
     price: i32,
     premium: Option<(Account, i32)>,
+}
+
+fn sale_cost(lot: CargoLot) -> (i64, Option<(i32, i64)>) {
+    let basis = lot
+        .basis_currency
+        .zip(lot.basis.and_then(|basis| basis.book_cost()));
+    (i64::from(lot.units), basis)
 }
 
 impl Bid {
@@ -275,12 +282,7 @@ impl SellGoods {
             );
             ctx.world
                 .journal
-                .note_player_sale_costs(sold.into_iter().map(|lot| {
-                    let basis = lot
-                        .basis_currency
-                        .zip(lot.basis.and_then(|basis| basis.book_cost()));
-                    (i64::from(lot.units), basis)
-                }));
+                .note_player_sale_costs(sold.into_iter().map(sale_cost));
             let mut price = bid.price;
             if let Some((sponsor, premium)) = bid.premium {
                 let value = qty * i64::from(premium);

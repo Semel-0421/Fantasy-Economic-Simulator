@@ -234,6 +234,64 @@ impl InputStore {
     }
 }
 
+fn write_slot(w: &mut DotNetWriter<Vec<u8>>, s: &Slot) {
+    let _ = w.write_i32(s.good);
+    let _ = w.write_i64(s.qty);
+    let _ = w.write_i64(s.cap);
+    let _ = w.write_i32(s.lots.len() as i32);
+    for lot in &s.lots {
+        let _ = w.write_i64(lot.units);
+        InventoryBasis::write(lot.basis, w);
+    }
+}
+
+fn read_slot(r: &mut DotNetReader, version: i32) -> Result<Slot, IoError> {
+    let good = r.read_i32()?;
+    let qty = r.read_i64()?;
+    let cap = r.read_i64()?;
+    if qty < 0 || cap < 0 {
+        return Err(IoError::InvalidLength);
+    }
+    let mut lots = Vec::new();
+    if version >= 2 {
+        read_lots(r, qty, &mut lots)?;
+    } else if qty > 0 {
+        lots.push(InputLot {
+            units: qty,
+            basis: None,
+        });
+    }
+    Ok(Slot {
+        good,
+        qty,
+        cap,
+        lots,
+    })
+}
+
+fn read_lots(r: &mut DotNetReader, qty: i64, lots: &mut Vec<InputLot>) -> Result<(), IoError> {
+    let count = r.read_i32()?;
+    let mut left = qty;
+    if count < 0 {
+        return Err(IoError::InvalidLength);
+    }
+    for _ in 0..count {
+        let units = r.read_i64()?;
+        if units <= 0 || units > left {
+            return Err(IoError::InvalidLength);
+        }
+        left -= units;
+        lots.push(InputLot {
+            units,
+            basis: InventoryBasis::read(r)?,
+        });
+    }
+    if left != 0 {
+        return Err(IoError::InvalidLength);
+    }
+    Ok(())
+}
+
 impl Component for InputStore {
     fn key(&self) -> &'static str {
         "agents.input_store"
@@ -248,14 +306,7 @@ impl Component for InputStore {
         for row in &self.rows {
             let _ = w.write_i32(row.len() as i32);
             for s in row {
-                let _ = w.write_i32(s.good);
-                let _ = w.write_i64(s.qty);
-                let _ = w.write_i64(s.cap);
-                let _ = w.write_i32(s.lots.len() as i32);
-                for lot in &s.lots {
-                    let _ = w.write_i64(lot.units);
-                    InventoryBasis::write(lot.basis, w);
-                }
+                write_slot(w, s);
             }
         }
     }
@@ -273,45 +324,7 @@ impl Component for InputStore {
             }
             let mut row = Vec::new();
             for _ in 0..slots {
-                let good = r.read_i32()?;
-                let qty = r.read_i64()?;
-                let cap = r.read_i64()?;
-                if qty < 0 || cap < 0 {
-                    return Err(IoError::InvalidLength);
-                }
-                let mut lots = Vec::new();
-                if version >= 2 {
-                    let count = r.read_i32()?;
-                    let mut left = qty;
-                    if count < 0 {
-                        return Err(IoError::InvalidLength);
-                    }
-                    for _ in 0..count {
-                        let units = r.read_i64()?;
-                        if units <= 0 || units > left {
-                            return Err(IoError::InvalidLength);
-                        }
-                        left -= units;
-                        lots.push(InputLot {
-                            units,
-                            basis: InventoryBasis::read(r)?,
-                        });
-                    }
-                    if left != 0 {
-                        return Err(IoError::InvalidLength);
-                    }
-                } else if qty > 0 {
-                    lots.push(InputLot {
-                        units: qty,
-                        basis: None,
-                    });
-                }
-                row.push(Slot {
-                    good,
-                    qty,
-                    cap,
-                    lots,
-                });
+                row.push(read_slot(r, version)?);
             }
             self.rows.push(row);
         }

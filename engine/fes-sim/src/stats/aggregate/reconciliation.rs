@@ -25,48 +25,19 @@ impl Fold<'_> {
         let mut summary = BTreeMap::<_, IntragroupReconciliation>::new();
         for flow in self.journal.foreign_flows() {
             let mut issues = BTreeMap::<_, ReconciliationIssue>::new();
-            for (incoming, legs, opposing) in [
+            let sides = [
                 (false, &flow.paid, &flow.received),
                 (true, &flow.received, &flow.paid),
-            ] {
-                for &index in legs {
-                    let record = records[index];
-                    let posting = postings[index].expect("foreign clearing leg");
-                    if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
-                        || posting.eliminated > 0
-                        || posting.rounded_zero_debit
-                    {
-                        continue;
-                    }
-                    let actor = if incoming { record.payee } else { record.payer };
-                    let Some(group) = self.group_row(actor, index, false) else {
-                        continue;
-                    };
-                    let mut counterparts = opposing
-                        .iter()
-                        .copied()
-                        .filter(|&other| {
-                            records[other].kind == record.kind
-                                && records[other].turn == record.turn
-                                && postings[other].is_some_and(|posting| posting.linked_once)
-                        })
-                        .peekable();
-                    let issue = if !posting.linked_once || counterparts.peek().is_none() {
-                        ReconciliationIssue::Unmatched
-                    } else if incoming
-                        && counterparts.any(|other| {
-                            self.group_row(records[other].payer, other, false) == Some(group)
-                        })
-                    {
-                        ReconciliationIssue::MissingBasis
-                    } else {
-                        continue;
-                    };
-                    issues
-                        .entry((group, record.kind))
-                        .and_modify(|found| *found = (*found).max(issue))
-                        .or_insert(issue);
-                }
+            ];
+            let found = sides.into_iter().flat_map(|(incoming, legs, opposing)| {
+                legs.iter()
+                    .filter_map(move |&index| self.leg_issue(postings, (incoming, index), opposing))
+            });
+            for (key, issue) in found {
+                issues
+                    .entry(key)
+                    .and_modify(|found| *found = (*found).max(issue))
+                    .or_insert(issue);
             }
             for ((group, _), issue) in issues {
                 let row = summary.entry(group).or_default();
@@ -92,5 +63,44 @@ impl Fold<'_> {
             }
         }
         summary
+    }
+    /// The group, transfer kind and issue of one foreign clearing leg, when it is unresolved.
+    fn leg_issue(
+        &self,
+        postings: &[Option<ForeignPosting>],
+        (incoming, index): (bool, usize),
+        opposing: &[usize],
+    ) -> Option<((usize, TransferKind), ReconciliationIssue)> {
+        let records = self.journal.records();
+        let record = records[index];
+        let posting = postings[index].expect("foreign clearing leg");
+        if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
+            || posting.eliminated > 0
+            || posting.rounded_zero_debit
+        {
+            return None;
+        }
+        let actor = if incoming { record.payee } else { record.payer };
+        let group = self.group_row(actor, index, false)?;
+        let mut counterparts = opposing
+            .iter()
+            .copied()
+            .filter(|&other| {
+                records[other].kind == record.kind
+                    && records[other].turn == record.turn
+                    && postings[other].is_some_and(|posting| posting.linked_once)
+            })
+            .peekable();
+        let issue = if !posting.linked_once || counterparts.peek().is_none() {
+            ReconciliationIssue::Unmatched
+        } else if incoming
+            && counterparts
+                .any(|other| self.group_row(records[other].payer, other, false) == Some(group))
+        {
+            ReconciliationIssue::MissingBasis
+        } else {
+            return None;
+        };
+        Some(((group, record.kind), issue))
     }
 }

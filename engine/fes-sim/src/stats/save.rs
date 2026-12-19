@@ -221,6 +221,32 @@ pub(crate) fn load_section(
     read_section(world, section, Periods::Stored)
 }
 
+/// Everything a statistics section holds, read and checked before the world takes any of it.
+struct SectionParts {
+    history: StatsHistory,
+    journal: Journal,
+    prices: super::prices::PriceEvidence,
+    losses: super::losses::LossEvidence,
+    regional: super::regional::RegionalEvidence,
+    production: super::production_accounts::ProductionEvidence,
+    statements: super::statement_history::GroupStatements,
+    basis: super::facility_basis::FacilityBasis,
+    fraud: super::fraud::FraudState,
+    newspapers: super::news::Newspapers,
+    bonds: super::bond_evidence::BondEvidence,
+    journal_archive: Option<JournalArchive>,
+    tail: SectionTail,
+}
+
+/// The parts of a section that only later versions carry.
+struct SectionTail {
+    inventory_notes: super::inventory::InventoryNotes,
+    freight: super::freight::FreightEvidence,
+    merchant_freight: super::freight::FreightEvidence,
+    venture_freight: super::freight::FreightEvidence,
+    reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
+}
+
 fn read_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
@@ -233,30 +259,41 @@ fn read_section(
         )));
     }
     let mut r = Reader::new(section.bytes);
-    let history = StatsHistory::read(&mut r)?;
-    let mut journal = Journal::read(&mut r)?;
-    let prices: super::prices::PriceEvidence = read_since(&mut r, section.version, 2)?;
-    let mut losses: super::losses::LossEvidence = read_since(&mut r, section.version, 2)?;
-    let regional: super::regional::RegionalEvidence = read_since(&mut r, section.version, 2)?;
-    let production: super::production_accounts::ProductionEvidence =
-        read_since(&mut r, section.version, 2)?;
-    let mut statements = if section.version >= 3 {
+    let parts = read_parts(&mut r, section.version, world, periods)?;
+    parts.validate(world, r.remaining())?;
+    parts.install(world);
+    Ok(())
+}
+
+fn read_parts(
+    r: &mut Reader<'_>,
+    version: i32,
+    world: &WorldState,
+    periods: Periods,
+) -> Result<SectionParts, SimError> {
+    let history = StatsHistory::read(r)?;
+    let mut journal = Journal::read(r)?;
+    let prices = read_since(r, version, 2)?;
+    let mut losses: super::losses::LossEvidence = read_since(r, version, 2)?;
+    let regional = read_since(r, version, 2)?;
+    let production = read_since(r, version, 2)?;
+    let mut statements = if version >= 3 {
         super::statement_history::GroupStatements {
-            rows: Vec::read(&mut r)?,
+            rows: Vec::read(r)?,
             ..Default::default()
         }
     } else {
         Default::default()
     };
-    let basis = if section.version >= 3 {
-        super::facility_basis::FacilityBasis::read(&mut r)?
+    let basis = if version >= 3 {
+        super::facility_basis::FacilityBasis::read(r)?
     } else {
         Default::default()
     };
-    let fraud = statement_save::read_fraud(&mut r, section.version, world, &mut statements)?;
-    let newspapers = news_save::read_press(&mut r, section.version, world)?;
-    let bonds = if section.version >= 6 {
-        let evidence = super::bond_evidence::BondEvidence::read(&mut r)?;
+    let fraud = statement_save::read_fraud(r, version, world, &mut statements)?;
+    let newspapers = news_save::read_press(r, version, world)?;
+    let bonds = if version >= 6 {
+        let evidence = super::bond_evidence::BondEvidence::read(r)?;
         if !evidence.valid_for(world) {
             return Err(invalid("invalid bond principal observations"));
         }
@@ -265,89 +302,131 @@ fn read_section(
         Default::default()
     };
     let journal_archive = match periods {
-        Periods::Stored => Some(JournalArchive::read_versioned(&mut r, section.version)?),
+        Periods::Stored => Some(JournalArchive::read_versioned(r, version)?),
         Periods::Live => None,
     };
-    journal.external_inventory_costs = read_since(&mut r, section.version, 9)?;
-    let inventory_notes =
-        read_since::<super::inventory::InventoryNotes>(&mut r, section.version, 10)?;
-    journal.quoted_purchases = read_since(&mut r, section.version, 11)?;
-    journal.withheld_resale_fees = read_since(&mut r, section.version, 12)?;
-    let freight = read_since::<super::freight::FreightEvidence>(&mut r, section.version, 13)?;
-    let merchant_freight =
-        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
-    let venture_freight =
-        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
-    losses.carrying = read_since(&mut r, section.version, 14)?;
-    journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
-    let reconciliation = read_since(&mut r, section.version, 16)?;
-    if section.version >= CARRIAGE_LINKS_VERSION || (section.version >= 18 && r.remaining() != 0) {
-        journal.foreign_household_sales = BTreeMap::read(&mut r)?;
+    let tail = read_tail(r, version, world, (&mut journal, &mut losses))?;
+    Ok(SectionParts {
+        history,
+        journal,
+        prices,
+        losses,
+        regional,
+        production,
+        statements,
+        basis,
+        fraud,
+        newspapers,
+        bonds,
+        journal_archive,
+        tail,
+    })
+}
+
+fn read_tail(
+    r: &mut Reader<'_>,
+    version: i32,
+    world: &WorldState,
+    (journal, losses): (&mut Journal, &mut super::losses::LossEvidence),
+) -> Result<SectionTail, SimError> {
+    journal.external_inventory_costs = read_since(r, version, 9)?;
+    let inventory_notes = read_since(r, version, 10)?;
+    journal.quoted_purchases = read_since(r, version, 11)?;
+    journal.withheld_resale_fees = read_since(r, version, 12)?;
+    let freight = read_since(r, version, 13)?;
+    let merchant_freight = read_since(r, version, 14)?;
+    let venture_freight = read_since(r, version, 14)?;
+    losses.carrying = read_since(r, version, 14)?;
+    journal.player_sale_costs = read_since(r, version, 15)?;
+    let reconciliation = read_since(r, version, 16)?;
+    if version >= CARRIAGE_LINKS_VERSION || (version >= 18 && r.remaining() != 0) {
+        journal.foreign_household_sales = BTreeMap::read(r)?;
     }
-    if section.version >= CARRIAGE_LINKS_VERSION {
-        read_active_journal_links(&mut r, &mut journal, world, section.version)?;
+    if version >= CARRIAGE_LINKS_VERSION {
+        read_active_journal_links(r, journal, world, version)?;
     }
-    if !journal_archive
-        .as_ref()
-        .unwrap_or(&world.journal_archive)
-        .valid_reconciliation(
-            &reconciliation,
-            world.try_get::<GroupTable>().map_or(0, GroupTable::count),
-        )
-    {
-        return Err(invalid("invalid archived intragroup reconciliation"));
+    Ok(SectionTail {
+        inventory_notes,
+        freight,
+        merchant_freight,
+        venture_freight,
+        reconciliation,
+    })
+}
+
+impl SectionParts {
+    fn validate(&self, world: &WorldState, remaining: usize) -> Result<(), SimError> {
+        let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
+        let tail = &self.tail;
+        if !self
+            .journal_archive
+            .as_ref()
+            .unwrap_or(&world.journal_archive)
+            .valid_reconciliation(&tail.reconciliation, groups)
+        {
+            return Err(invalid("invalid archived intragroup reconciliation"));
+        }
+        if !tail.freight.valid_for(world, false)
+            || !tail.merchant_freight.valid_for(world, true)
+            || !tail.venture_freight.valid_for(world, true)
+        {
+            return Err(invalid("invalid freight observations"));
+        }
+        validate_quoted_purchases(&self.journal)?;
+        validate_inventory_notes(world, &tail.inventory_notes)?;
+        validate_external_inventory_costs(&self.journal)?;
+        if !statement_save::valid_basis(&self.basis, world) {
+            return Err(invalid("invalid facility basis vintages"));
+        }
+        if !self.statements.valid_for(groups) {
+            return Err(invalid("invalid group statement history"));
+        }
+        if remaining != 0 {
+            return Err(invalid("trailing bytes"));
+        }
+        validate(world, &self.history, &self.journal)?;
+        self.validate_evidence(world)
     }
-    if !freight.valid_for(world, false)
-        || !merchant_freight.valid_for(world, true)
-        || !venture_freight.valid_for(world, true)
-    {
-        return Err(invalid("invalid freight observations"));
+
+    fn validate_evidence(&self, world: &WorldState) -> Result<(), SimError> {
+        if !self.prices.valid_for(world.try_get::<MarketStore>()) {
+            return Err(invalid("invalid price observations"));
+        }
+        let losses = &self.losses;
+        if !losses.valid_for(world.try_get::<MarketStore>()) || !losses.carrying.valid_for(world) {
+            return Err(invalid("invalid inventory loss observations"));
+        }
+        if !self.regional.valid_for(world) {
+            return Err(invalid("invalid historic money or employment observations"));
+        }
+        if !self.production.valid_for(world) {
+            return Err(invalid("invalid production observations"));
+        }
+        Ok(())
     }
-    validate_quoted_purchases(&journal)?;
-    validate_inventory_notes(world, &inventory_notes)?;
-    validate_external_inventory_costs(&journal)?;
-    if !statement_save::valid_basis(&basis, world) {
-        return Err(invalid("invalid facility basis vintages"));
+
+    fn install(self, world: &mut WorldState) {
+        let tail = self.tail;
+        world.bond_evidence = self.bonds;
+        world.freight_evidence = tail.freight;
+        world.merchant_freight = tail.merchant_freight;
+        world.venture_freight = tail.venture_freight;
+        world.newspapers = self.newspapers;
+        world.fraud = self.fraud;
+        world.facility_basis = self.basis;
+        world.group_statements = self.statements;
+        world.production_evidence = self.production;
+        world.stats_history = self.history;
+        world.journal = self.journal;
+        if let Some(archive) = self.journal_archive {
+            world.journal_archive = archive;
+        }
+        world.journal_archive.reconciliation = tail.reconciliation;
+        world.inventory_notes = tail.inventory_notes;
+        world.price_evidence = self.prices;
+        world.loss_evidence = self.losses;
+        world.regional_evidence = self.regional;
     }
-    if !statements.valid_for(world.try_get::<GroupTable>().map_or(0, GroupTable::count)) {
-        return Err(invalid("invalid group statement history"));
-    }
-    if r.remaining() != 0 {
-        return Err(invalid("trailing bytes"));
-    }
-    validate(world, &history, &journal)?;
-    if !prices.valid_for(world.try_get::<MarketStore>()) {
-        return Err(invalid("invalid price observations"));
-    }
-    if !losses.valid_for(world.try_get::<MarketStore>()) || !losses.carrying.valid_for(world) {
-        return Err(invalid("invalid inventory loss observations"));
-    }
-    if !regional.valid_for(world) {
-        return Err(invalid("invalid historic money or employment observations"));
-    }
-    if !production.valid_for(world) {
-        return Err(invalid("invalid production observations"));
-    }
-    world.bond_evidence = bonds;
-    world.freight_evidence = freight;
-    world.merchant_freight = merchant_freight;
-    world.venture_freight = venture_freight;
-    world.newspapers = newspapers;
-    world.fraud = fraud;
-    world.facility_basis = basis;
-    world.group_statements = statements;
-    world.production_evidence = production;
-    world.stats_history = history;
-    world.journal = journal;
-    if let Some(archive) = journal_archive {
-        world.journal_archive = archive;
-    }
-    world.journal_archive.reconciliation = reconciliation;
-    world.inventory_notes = inventory_notes;
-    world.price_evidence = prices;
-    world.loss_evidence = losses;
-    world.regional_evidence = regional;
-    Ok(())
 }
 
 fn read_active_journal_links(

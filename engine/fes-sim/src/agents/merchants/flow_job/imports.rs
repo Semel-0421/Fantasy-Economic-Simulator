@@ -1,4 +1,4 @@
-use super::{u, Account, FlowJob, Fx, Record, Settlement, TransferKind};
+use super::{u, Account, FlowJob, Fx, OwnedFlow, Record, Settlement, TransferKind};
 use crate::economy::markets::LotFill;
 
 struct ImportRoute {
@@ -172,17 +172,9 @@ impl FlowJob<'_> {
         trade: ImportSettlement,
         ledger: &mut Settlement,
     ) {
-        let owners = &mut ledger.owners;
         let good = self.cell_good[u(route.from_cell)];
         let buyer = Account::Merchant(trade.importer as i32);
-        let fills =
-            owners
-                .lots
-                .quote_before(u(route.from_cell), buyer, trade.units as i32, owners.cutoff);
-        assert_eq!(
-            fills.iter().map(|f| i64::from(f.units)).sum::<i64>(),
-            trade.units
-        );
+        let fills = import_fills(&ledger.owners, route, buyer, trade.units);
         let turn = ledger.turn;
         let first = ledger.journal.records().len();
         let reserve = Account::InternationalReserve(route.here);
@@ -190,19 +182,8 @@ impl FlowJob<'_> {
         let goods_cost = route.goods_cost(trade.units, trade.principal);
         // Preserve the rounded combined quote, assigning its remainder to freight.
         let freight_cost = trade.principal - goods_cost;
-        for (amount, kind) in [
-            (goods_cost, TransferKind::Purchase),
-            (freight_cost, TransferKind::Fee),
-        ] {
-            assert_eq!(
-                ledger.journal.transfer_buffered(
-                    import_payment(turn, buyer, destination_reserve, amount, kind),
-                    &mut owners.merchant_cash[trade.importer],
-                    &mut self.international[u(route.there)]
-                ),
-                amount
-            );
-        }
+        self.pay_import_quote(route, &trade, (goods_cost, freight_cost), ledger);
+        let owners = &mut ledger.owners;
         owners.pay_sellers(
             route.from,
             u(route.from_cell),
@@ -219,36 +200,32 @@ impl FlowJob<'_> {
             ledger.in_company_tax,
         );
         let carrier_account = Account::Merchant(trade.carrier as i32);
-        assert_eq!(
-            ledger.journal.transfer_buffered(
-                import_payment(
-                    turn,
-                    reserve,
-                    carrier_account,
-                    trade.freight,
-                    TransferKind::Fee
-                ),
-                &mut self.international[u(route.here)],
-                &mut owners.merchant_cash[trade.carrier]
+        transfer_whole(
+            ledger.journal,
+            import_payment(
+                turn,
+                reserve,
+                carrier_account,
+                trade.freight,
+                TransferKind::Fee,
             ),
-            trade.freight
+            &mut self.international[u(route.here)],
+            &mut owners.merchant_cash[trade.carrier],
         );
         ledger
             .journal
             .link_quoted_purchase(route.there, route.here, first);
-        assert_eq!(
-            ledger.journal.transfer_buffered(
-                import_payment(
-                    turn,
-                    buyer,
-                    destination_reserve,
-                    trade.exchange_fee,
-                    TransferKind::FxFee
-                ),
-                &mut owners.merchant_cash[trade.importer],
-                &mut self.international[u(route.there)]
+        transfer_whole(
+            ledger.journal,
+            import_payment(
+                turn,
+                buyer,
+                destination_reserve,
+                trade.exchange_fee,
+                TransferKind::FxFee,
             ),
-            trade.exchange_fee
+            &mut owners.merchant_cash[trade.importer],
+            &mut self.international[u(route.there)],
         );
         let tariff = trade.units * route.tariff;
         self.pay_toll(
@@ -268,7 +245,41 @@ impl FlowJob<'_> {
             ledger.journal,
         );
         let extra = freight_cost + trade.exchange_fee + tariff;
-        self.land_import(route, &trade, fills, extra, ledger);
+        self.finish_import(route, &trade, (fills, extra), ledger);
+    }
+
+    /// The importer pays the destination reserve for the goods and the freight of the quote.
+    fn pay_import_quote(
+        &mut self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        (goods_cost, freight_cost): (i64, i64),
+        ledger: &mut Settlement,
+    ) {
+        let buyer = Account::Merchant(trade.importer as i32);
+        let destination_reserve = Account::InternationalReserve(route.there);
+        for (amount, kind) in [
+            (goods_cost, TransferKind::Purchase),
+            (freight_cost, TransferKind::Fee),
+        ] {
+            transfer_whole(
+                ledger.journal,
+                import_payment(ledger.turn, buyer, destination_reserve, amount, kind),
+                &mut ledger.owners.merchant_cash[trade.importer],
+                &mut self.international[u(route.there)],
+            );
+        }
+    }
+
+    /// Lands the goods and counts what left the source shelf, arrived and was paid as imports.
+    fn finish_import(
+        &mut self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        (fills, extra): (Vec<LotFill>, i64),
+        ledger: &mut Settlement,
+    ) {
+        self.land_import(route, trade, fills, extra, ledger);
         let owners = &mut ledger.owners;
         let source = u(route.from_cell);
         owners.sold[source] = owners.sold[source].saturating_add(trade.units as i32);
@@ -311,6 +322,33 @@ impl FlowJob<'_> {
             shipped = next;
         }
     }
+}
+
+/// Moves the whole amount of `entry` between two cash slots.
+fn transfer_whole(
+    journal: &mut crate::stats::Journal,
+    entry: Record,
+    payer_balance: &mut i64,
+    payee_balance: &mut i64,
+) {
+    let amount = entry.amount;
+    assert_eq!(
+        journal.transfer_buffered(entry, payer_balance, payee_balance),
+        amount
+    );
+}
+
+fn import_fills(
+    owners: &OwnedFlow,
+    route: &ImportRoute,
+    buyer: Account,
+    units: i64,
+) -> Vec<LotFill> {
+    let fills = owners
+        .lots
+        .quote_before(u(route.from_cell), buyer, units as i32, owners.cutoff);
+    assert_eq!(fills.iter().map(|f| i64::from(f.units)).sum::<i64>(), units);
+    fills
 }
 
 fn import_payment(

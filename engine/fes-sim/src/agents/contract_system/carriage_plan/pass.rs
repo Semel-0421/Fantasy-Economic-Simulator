@@ -33,7 +33,7 @@ impl SigningPass {
         let self_booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
         let mut employer = vec![None; agents.count()];
         let mut members = BTreeMap::<i32, Vec<i32>>::new();
-        for at in 0..agents.count() {
+        for (at, slot) in employer.iter_mut().enumerate() {
             let row = at as i32;
             if agents.mode[at] != MODE_AUTOMATED
                 || self_booked.contains(&row)
@@ -41,8 +41,8 @@ impl SigningPass {
             {
                 continue;
             }
-            employer[at] = payroll_employer(&ctx.world, row);
-            if let Some(group) = employer[at] {
+            *slot = payroll_employer(&ctx.world, row);
+            if let Some(group) = *slot {
                 members.entry(group).or_default().push(row);
             }
         }

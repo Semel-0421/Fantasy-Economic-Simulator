@@ -385,6 +385,9 @@ impl MarketStore {
 pub(crate) struct CellTitles {
     /// `MarketStore::owned_units`.
     pub owned: i32,
+    /// `owned` with the sovereign lots of a local sale: what a home-currency household walk
+    /// (`MarketStore::walk_owned_where`) may buy.
+    pub open: i32,
     /// `MarketStore::shelf_units`.
     pub physical: i32,
     /// `MarketStore::has_agency_stock`.
@@ -421,10 +424,21 @@ impl MarketStore {
     }
 
     /// `CellTitles` of `cell`, with `owner` the account whose own lots `own` counts.
+    /// `owned_units` with the sovereign lots of a local sale.
+    fn open_units(&self, cell: usize, owned: i32) -> i32 {
+        if self.lots.has_sovereign(cell) {
+            self.open_units_where(cell, Account::Genesis, |_| true)
+        } else {
+            owned
+        }
+    }
+
     pub(crate) fn cell_titles(&self, cell: usize, owner: Account) -> CellTitles {
         let book = &self.lots;
+        let owned = self.owned_units(cell);
         let mut titles = CellTitles {
-            owned: self.owned_units(cell),
+            owned,
+            open: self.open_units(cell, owned),
             physical: book.physical_units(cell),
             agency: self.has_agency_stock(cell),
             own: 0,
@@ -466,8 +480,10 @@ impl MarketStore {
         mut each: impl FnMut(&LotFill, Option<i32>),
     ) -> (CellTitles, Option<ShelfOffer>) {
         let book = &self.lots;
+        let owned = self.owned_units(cell);
         let mut titles = CellTitles {
-            owned: self.owned_units(cell),
+            owned,
+            open: self.open_units(cell, owned),
             physical: book.physical_units(cell),
             agency: self.has_agency_stock(cell),
             own: 0,

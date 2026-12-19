@@ -754,3 +754,51 @@ fn household_buys_a_sovereign_lot_beside_an_agency_lot() {
         );
     }
 }
+
+/// The cell's (price, previous price) after one pricing pass, its only stock 12 units of
+/// `stock`: none, an ordinary seller's or a noble's.
+fn stepped_with(stock: Option<bool>, step_markets: usize) -> (i32, i32) {
+    use crate::pipeline::System;
+
+    let mut rig = MarketFixture::new(0, 0, 0);
+    match stock {
+        Some(false) => {
+            rig.seller(false, 12, 20);
+        }
+        Some(true) => {
+            let noble = Account::Noble(rig.market as i32);
+            let ctx = rig.sim.context_mut();
+            assert!(crate::economy::markets::consign_sovereign(
+                ctx, rig.cell, noble, 12, 20
+            ));
+        }
+        None => {}
+    }
+    let mut system = crate::economy::pricing::PricingSystem {
+        step_markets,
+        ..Default::default()
+    };
+    let ctx = rig.sim.context_mut();
+    system.execute(ctx).unwrap();
+    let markets = ctx.world.get::<MarketStore>();
+    (markets.price[rig.cell], markets.prev_price[rig.cell])
+}
+
+/// Plan 4m Task 3A: the price step counts what the households' route may buy, so a cell whose
+/// only stock is a noble's lot steps as one holding an ordinary lot of the same units.
+#[test]
+fn sovereign_stock_steps_the_price_as_ordinary_stock() {
+    for step_markets in [0, super::step_survey::STEP_MARKETS] {
+        let ordinary = stepped_with(Some(false), step_markets);
+        assert_ne!(
+            ordinary,
+            stepped_with(None, step_markets),
+            "the stock counts"
+        );
+        assert_eq!(
+            stepped_with(Some(true), step_markets),
+            ordinary,
+            "{step_markets} markets a piece"
+        );
+    }
+}

@@ -7,12 +7,16 @@ use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
-use fes_data::defs::RecipeLine;
+use fes_data::defs::{AidKind, RecipeLine};
 
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
 /// `Lines::is_input` of a tool or seed line (C# `ProductionJob.AidLine`).
 pub const AID_LINE: u8 = 2;
+/// `Lines::aid_kind` of a recipe without an aid, with a quantity aid and with a quality aid.
+pub const AID_NONE: u8 = 0;
+pub const AID_QUANTITY: u8 = 1;
+pub const AID_QUALITY: u8 = 2;
 /// `ModifierTarget.Supply`.
 const SUPPLY: usize = 0;
 
@@ -42,7 +46,8 @@ pub struct Lines {
     pub is_input: Vec<u8>,
     /// Raw Fx: specialty and land multiplier (outputs only; one otherwise).
     pub output_mul: Vec<i64>,
-    /// The one-grade-higher good, its cell and modifier, or -1.
+    /// The one-grade-higher good, its cell and modifier, or -1: on a specialty node, and for
+    /// every output of a recipe with a quality aid.
     pub up_good: Vec<i32>,
     pub up_cell: Vec<i32>,
     pub up_modifier: Vec<i32>,
@@ -55,6 +60,10 @@ pub struct Lines {
     pub input_cells: Vec<Vec<(i32, usize, i32)>>,
     /// Output destinations indexed by line, then grade (including downgraded outputs).
     pub output_grades: Vec<[OutputMarket; QualityGrade::COUNT]>,
+    /// 1 when the specialty grade-up share applies to the line.
+    pub specialty: Vec<u8>,
+    /// The recipe's `AID_*`, on every line.
+    pub aid_kind: Vec<u8>,
 }
 
 impl Lines {
@@ -186,7 +195,7 @@ impl Builder<'_> {
         self.flows.multiplier_index(market, category, SUPPLY) as i32
     }
 
-    fn add_lines(&mut self, node: i32, lines: &[RecipeLine], is_input: bool) {
+    fn add_lines(&mut self, node: i32, lines: &[RecipeLine], is_input: bool, kind: u8) {
         for line in lines {
             let good = line.good.0;
             let (found, haul) = if is_input {
@@ -215,7 +224,10 @@ impl Builder<'_> {
             } else {
                 Fx::ONE_RAW
             });
-            self.add_upgrade(node, line.good, specialty);
+            self.out.specialty.push(u8::from(specialty));
+            self.out.aid_kind.push(kind);
+            let quality = !is_input && kind == AID_QUALITY;
+            self.add_upgrade(node, line.good, specialty || quality);
         }
     }
 
@@ -269,15 +281,17 @@ impl Builder<'_> {
         o.haul.extend_from_within(from..to);
         o.up_haul.extend_from_within(from..to);
         o.output_grades.extend_from_within(from..to);
+        o.specialty.extend_from_within(from..to);
+        o.aid_kind.extend_from_within(from..to);
         for k in from..to {
             let sources = o.input_cells[k].clone();
             o.input_cells.push(sources);
         }
     }
 
-    fn add_upgrade(&mut self, node: i32, good: GoodId, specialty: bool) {
+    fn add_upgrade(&mut self, node: i32, good: GoodId, upgrades: bool) {
         let (mut up_good, mut up_cell, mut up_modifier, mut up_haul) = (-1, -1, -1, 0);
-        if specialty && good.grade() < QualityGrade::Best {
+        if upgrades && good.grade() < QualityGrade::Best {
             let grade = QualityGrade::from_u8(good.grade() as u8 + 1).expect("a higher grade");
             let higher = GoodId::from(good.base_index(), grade);
             if let Some((market, cell, cost)) = output_market(self, node, higher) {
@@ -328,14 +342,19 @@ pub fn build_lines(
         let first_line = b.out.cell.len();
         let def = &db.facilities[facilities.def_index[f] as usize];
         let recipe = &db.recipes[def.recipe];
-        b.add_lines(node, &recipe.inputs, true);
+        let kind = match recipe.aid_kind {
+            AidKind::None => AID_NONE,
+            AidKind::Quantity => AID_QUANTITY,
+            AidKind::Quality => AID_QUALITY,
+        };
+        b.add_lines(node, &recipe.inputs, true, kind);
         let first_aid = b.out.is_input.len();
-        b.add_lines(node, &recipe.aids, true);
+        b.add_lines(node, &recipe.aids, true, kind);
         for k in first_aid..b.out.is_input.len() {
             b.out.is_input[k] = AID_LINE;
         }
         let first_output = b.out.output_mul.len();
-        b.add_lines(node, &recipe.outputs, false);
+        b.add_lines(node, &recipe.outputs, false, kind);
         // The state's land development raises primary output on that land (DEC-072).
         let land = if def.tier == IndustryTier::Primary {
             development.land_level[node as usize]

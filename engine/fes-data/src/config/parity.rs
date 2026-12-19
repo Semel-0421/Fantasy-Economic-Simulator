@@ -113,6 +113,7 @@ fn part2(c: &SimulationConfig, m: &mut Fields) {
         "FacilityUnaidedOutput",
         fx_str(c.facility_unaided_output),
     );
+    put(m, "FacilityAidedGradeUp", fx_str(c.facility_aided_grade_up));
     put(
         m,
         "InvestmentPaybackYears",

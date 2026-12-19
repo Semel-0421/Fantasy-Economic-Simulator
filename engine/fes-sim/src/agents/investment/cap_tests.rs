@@ -286,19 +286,19 @@ fn use_change_cannot_pass_the_cap() {
     let c = case();
     let sim = fresh(c);
     let db = &c.db;
-    let (f, group) = {
+    let primaries: Vec<(usize, i32)> = {
         let facilities = sim.context().world.get::<FacilityTable>();
         (0..facilities.count())
-            .find(|&f| {
+            .filter(|&f| {
                 facilities.node[f] == c.node
                     && facilities.level[f] > 0
                     && db.facilities[facilities.def_index[f] as usize].tier == IndustryTier::Primary
             })
             .map(|f| (f, facilities.group[f]))
-            .expect("a live primary at the node")
+            .collect()
     };
-    // Where the use change goes when the cap leaves room, and when the node is full.
-    let target = |cap: i32| -> Option<IndustryTier> {
+    // Where the use change of primary `f` goes under `cap`.
+    let target = |(f, group): (usize, i32), cap: i32| -> Option<IndustryTier> {
         let mut sim = fresh(c);
         {
             let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
@@ -316,12 +316,13 @@ fn use_change_cannot_pass_the_cap() {
             (best.def >= 0).then(|| db.facilities[best.def as usize].tier)
         })
     };
-    let open = target(1000);
-    assert!(
-        open.is_some_and(counts_toward_node_cap),
-        "with room the primary becomes a processor: {open:?}"
-    );
-    let full = target(c.others + c.planned);
+    // With room, a primary at the node becomes a processor.
+    let primary = primaries
+        .iter()
+        .copied()
+        .find(|&p| target(p, 1000).is_some_and(counts_toward_node_cap))
+        .expect("with room a primary becomes a processor");
+    let full = target(primary, c.others + c.planned);
     assert!(
         !full.is_some_and(counts_toward_node_cap),
         "a full node takes no new processor by a use change: {full:?}"

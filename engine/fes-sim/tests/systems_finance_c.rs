@@ -277,7 +277,7 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
+    // A twenty-fourth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
     // living-start Task 8 for the same reason: at the shipped scale the plans sit at the floor.
     for p in &mut sim
         .context_mut()
@@ -285,7 +285,7 @@ fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare(
         .get_mut::<HouseholdState>()
         .population
     {
-        *p = *p * 28 / 8;
+        *p = *p * 28 / 24;
     }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");

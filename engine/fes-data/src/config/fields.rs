@@ -74,6 +74,7 @@ config_fields! {
     state_public_wage_share: Fx,
     facility_max_level: i32,
     facility_unaided_output: Fx,
+    facility_aided_grade_up: Fx,
     investment_payback_years: i32,
     investment_max_per_node: i32,
     investment_projects_per_node: i32,

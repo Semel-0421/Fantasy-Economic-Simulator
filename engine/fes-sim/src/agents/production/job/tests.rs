@@ -22,12 +22,14 @@ fn recipe_lines(with_input: bool, with_second_output: bool) -> Lines {
         up_modifier: vec![1],
         haul: vec![0],
         up_haul: vec![0],
+        specialty: vec![1],
+        aid_kind: vec![0],
         ..Lines::default()
     };
     if with_input {
         lines.start[1] += 1;
         lines.cell.insert(0, -1);
-        lines.good.insert(0, 3);
+        lines.good.insert(0, 4);
         lines.quantity.insert(0, 5);
         lines.is_input.insert(0, INPUT_LINE);
         lines.input_cells.push(Vec::new());
@@ -38,6 +40,8 @@ fn recipe_lines(with_input: bool, with_second_output: bool) -> Lines {
         lines.up_modifier.insert(0, 0);
         lines.haul.insert(0, 0);
         lines.up_haul.insert(0, 0);
+        lines.specialty.insert(0, 0);
+        lines.aid_kind.insert(0, 0);
     }
     if with_second_output {
         lines.start[1] += 1;
@@ -52,6 +56,8 @@ fn recipe_lines(with_input: bool, with_second_output: bool) -> Lines {
         lines.up_modifier.push(0);
         lines.haul.push(0);
         lines.up_haul.push(0);
+        lines.specialty.push(0);
+        lines.aid_kind.push(0);
     }
     lines
 }
@@ -61,7 +67,7 @@ fn run_recipe(
     mut store: InputStore,
     second_output_price: Option<i32>,
 ) -> RunResult {
-    let lines = recipe_lines(store.held(0, 3) > 0, second_output_price.is_some());
+    let lines = recipe_lines(store.held(0, 4) > 0, second_output_price.is_some());
     let good_count = if second_output_price.is_some() { 3 } else { 2 };
     let p = JobParams {
         seed: 1,
@@ -73,6 +79,7 @@ fn run_recipe(
         grade_up_chance_raw: Fx::ONE_RAW / 4,
         expansion_bonus_raw: 0,
         unaided_output_raw: Fx::ONE_RAW,
+        aided_grade_up_raw: 0,
         output_wage_raw: Fx::ONE_RAW / 2,
         store_cap_weeks: 8,
     };
@@ -195,8 +202,8 @@ fn production_carries_paid_stored_input_cost_and_marks_legacy_input_unknown() {
         None,
     ] {
         let mut store = InputStore::default();
-        store.set_cap(0, 3, 10);
-        assert_eq!(store.add_with_basis(0, 3, 10, basis), 0);
+        store.set_cap(0, 4, 10);
+        assert_eq!(store.add_with_basis(0, 4, 10, basis), 0);
         let (_, _, _, _, outputs) = run(false, store);
         assert_eq!(outputs.len(), 2);
         if basis.is_some() {
@@ -263,4 +270,312 @@ fn a_detailed_facility_rolls_variance_and_grades_all_or_nothing() {
     let total = supply[0] + supply[1];
     assert!((90..=110).contains(&total), "{total}");
     assert!(supply[0] == 0 || supply[1] == 0, "{supply:?}");
+}
+
+/// A facility with one 100-unit output line (cell 0; its one-grade-higher target cell 1) and,
+/// unless `kind` is 0, one aid line (one unit, cell 2) sold by the households.
+#[derive(Clone, Copy)]
+struct AidCase {
+    kind: u8,
+    aid_stock: i32,
+    specialty: bool,
+    up: bool,
+    best: bool,
+    detailed: bool,
+    turn: i32,
+    /// Output, higher grade, aid.
+    prices: [i32; 3],
+    cash: i64,
+    owner: i32,
+}
+
+const AID_CASE: AidCase = AidCase {
+    kind: 2,
+    aid_stock: 5,
+    specialty: false,
+    up: true,
+    best: false,
+    detailed: false,
+    turn: 0,
+    prices: [10, 20, 1],
+    cash: 1_000,
+    owner: -1,
+};
+
+/// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
+#[derive(Debug, PartialEq, Eq)]
+struct AidWeek {
+    made: [i32; 2],
+    aid_left: i32,
+    aid_bid: i32,
+}
+
+fn aid_lines(case: AidCase) -> Lines {
+    let one = Fx::ONE_RAW;
+    let good = if case.best { 3 } else { 1 };
+    let mut lines = Lines {
+        start: vec![0, 1],
+        cell: vec![0],
+        good: vec![good],
+        modifier: vec![0],
+        quantity: vec![100],
+        is_input: vec![0],
+        output_mul: vec![one],
+        up_good: vec![if case.up { good + 1 } else { -1 }],
+        up_cell: vec![if case.up { 1 } else { -1 }],
+        up_modifier: vec![if case.up { 1 } else { -1 }],
+        haul: vec![0],
+        up_haul: vec![0],
+        input_cells: vec![Vec::new()],
+        specialty: vec![u8::from(case.specialty)],
+        aid_kind: vec![case.kind],
+        ..Lines::default()
+    };
+    if case.kind != 0 {
+        lines.start[1] = 2;
+        lines.cell.insert(0, 2);
+        lines.good.insert(0, 5);
+        lines.modifier.insert(0, -1);
+        lines.quantity.insert(0, 1);
+        lines.is_input.insert(0, AID_LINE);
+        lines.output_mul.insert(0, one);
+        lines.up_good.insert(0, -1);
+        lines.up_cell.insert(0, -1);
+        lines.up_modifier.insert(0, -1);
+        lines.haul.insert(0, 0);
+        lines.up_haul.insert(0, 0);
+        lines.input_cells.insert(0, vec![(5, 2, 0)]);
+        lines.specialty.insert(0, 0);
+        lines.aid_kind.insert(0, case.kind);
+    }
+    lines
+}
+
+fn run_aid(case: AidCase) -> AidWeek {
+    let lines = aid_lines(case);
+    let p = JobParams {
+        seed: 1,
+        turn: case.turn,
+        stream: 7,
+        grade_stream: 8,
+        variance_permille: 0,
+        good_count: 6,
+        grade_up_chance_raw: Fx::from_permille(200).raw(),
+        expansion_bonus_raw: 0,
+        unaided_output_raw: Fx::from_permille(700).raw(),
+        aided_grade_up_raw: Fx::from_permille(200).raw(),
+        output_wage_raw: 0,
+        store_cap_weeks: 8,
+    };
+    let mut markets = MarketStore::new(1, 3, 6);
+    markets.price = case.prices.to_vec();
+    // Weighed goods: the player's empty warehouse holds none of the output.
+    markets.good_weight = vec![1; 6];
+    if case.aid_stock > 0 {
+        assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
+    }
+    let mut cash = vec![case.cash];
+    ProductionJob {
+        p,
+        lines: &lines,
+        cell_plan: &[Fx::ONE_RAW; 3],
+        facility_node: &[0],
+        facility_owner: &[case.owner],
+        facility_group: &[-1],
+        facility_base_wage: &[0],
+        facility_level: &[1],
+        facility_efficiency: &[Fx::ONE_RAW],
+        node_float: &[0],
+        household_account_node: &[0],
+        subsidy_rate: &[0; 6],
+        node_detail: &[u8::from(case.detailed)],
+        modifier_mul: &[Fx::ONE_RAW; 2],
+        cell_produced: &mut [0; 3],
+        facility_output_wage: &mut [0],
+        facility_output_capacity: &mut [0],
+        facility_handed: &mut [0],
+        facility_input_cost: &mut [0],
+        facility_cash: &mut cash,
+        household_cash: &mut [0],
+        bank_reserve: &mut [0],
+        markets: &mut markets,
+        continent: &[0],
+        merchant_home: &[],
+        merchant_group: &[],
+        merchant_cash: &mut [],
+        player_cash: &mut [0],
+        group_node: &[],
+        group_cash: &mut [],
+        subsidy_left: &mut [0],
+        store: &mut InputStore::default(),
+        cargo: &mut CargoTable::default(),
+        warehouse: CargoCapacity {
+            max_weight: 0,
+            max_size: 0,
+        },
+        journal: &mut Journal::default(),
+    }
+    .execute();
+    let facility = Account::Facility(0);
+    AidWeek {
+        made: [0, 1].map(|c| markets.owned_by(c, facility)),
+        aid_left: markets.owned_by(2, Account::Households(0)),
+        aid_bid: markets.input_bid[2],
+    }
+}
+
+fn made(case: AidCase) -> [i32; 2] {
+    run_aid(case).made
+}
+
+#[test]
+fn an_aided_quality_line_moves_a_fifth_up() {
+    assert_eq!(made(AID_CASE), [80, 20]);
+}
+
+#[test]
+fn an_unaided_quality_line_is_made_in_full() {
+    let case = AidCase {
+        aid_stock: 0,
+        ..AID_CASE
+    };
+    assert_eq!(made(case), [100, 0]);
+}
+
+#[test]
+fn a_specialty_and_the_aid_both_move_their_share() {
+    let case = AidCase {
+        specialty: true,
+        ..AID_CASE
+    };
+    assert_eq!(made(case), [60, 40]);
+}
+
+#[test]
+fn a_best_line_does_not_move() {
+    let case = AidCase {
+        best: true,
+        up: false,
+        ..AID_CASE
+    };
+    assert_eq!(made(case), [100, 0]);
+}
+
+#[test]
+fn an_unaided_quantity_line_is_seventy_percent() {
+    let case = AidCase {
+        kind: 1,
+        aid_stock: 0,
+        ..AID_CASE
+    };
+    assert_eq!(made(case), [70, 0]);
+}
+
+#[test]
+fn a_detailed_node_moves_the_share_without_a_draw() {
+    for turn in 0..20 {
+        let case = AidCase {
+            detailed: true,
+            turn,
+            ..AID_CASE
+        };
+        assert_eq!(made(case), [80, 20], "week {turn}");
+    }
+}
+
+/// A quantity recipe whose output is worth 400: the aid adds 120.
+const QUANTITY_CASE: AidCase = AidCase {
+    kind: 1,
+    up: false,
+    prices: [4, 0, 168],
+    ..AID_CASE
+};
+
+/// The week with the aid on offer, and the bid with none on offer.
+fn bought_and_bid(case: AidCase) -> (AidWeek, i32) {
+    let short = AidCase {
+        aid_stock: 0,
+        ..case
+    };
+    (run_aid(case), run_aid(short).aid_bid)
+}
+
+#[test]
+fn an_aid_that_costs_more_than_it_adds_is_not_bought() {
+    let (week, bid) = bought_and_bid(QUANTITY_CASE);
+    let unaided = AidWeek {
+        made: [70, 0],
+        aid_left: 5,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (unaided, 0));
+}
+
+#[test]
+fn an_aid_that_pays_is_bought() {
+    let case = AidCase {
+        prices: [4, 0, 100],
+        ..QUANTITY_CASE
+    };
+    let (week, bid) = bought_and_bid(case);
+    let aided = AidWeek {
+        made: [100, 0],
+        aid_left: 4,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (aided, 1));
+}
+
+#[test]
+fn a_quality_aid_is_judged_by_the_grade_gap() {
+    // 100 Mid at 10, High at 18: a fifth moved up adds 160.
+    let at = |aid: i32| {
+        made(AidCase {
+            prices: [10, 18, aid],
+            ..AID_CASE
+        })
+    };
+    assert_eq!(at(150), [80, 20]);
+    assert_eq!(at(170), [100, 0]);
+}
+
+#[test]
+fn no_up_market_means_no_purchase() {
+    let case = AidCase {
+        up: false,
+        ..AID_CASE
+    };
+    let (week, bid) = bought_and_bid(case);
+    let unaided = AidWeek {
+        made: [100, 0],
+        aid_left: 5,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (unaided, 0));
+}
+
+#[test]
+fn cash_for_inputs_only_runs_unaided_and_does_not_bid() {
+    let case = AidCase {
+        prices: [4, 0, 100],
+        cash: 50,
+        ..QUANTITY_CASE
+    };
+    let (week, bid) = bought_and_bid(case);
+    let unaided = AidWeek {
+        made: [70, 0],
+        aid_left: 5,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (unaided, 0));
+}
+
+#[test]
+fn the_player_still_buys_when_it_can() {
+    let case = AidCase {
+        owner: OWNER_PLAYER,
+        ..QUANTITY_CASE
+    };
+    let week = run_aid(case);
+    assert_eq!((week.made, week.aid_left), ([100, 0], 4));
 }

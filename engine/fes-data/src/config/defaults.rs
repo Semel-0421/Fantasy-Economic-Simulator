@@ -111,6 +111,7 @@ fn part2(c: &mut SimulationConfig) {
     c.state_public_wage_share = Fx::ZERO;
     c.facility_max_level = 5;
     c.facility_unaided_output = Fx::from_permille(700);
+    c.facility_aided_grade_up = Fx::from_permille(200);
     c.investment_payback_years = 0;
     c.investment_max_per_node = 24;
     c.investment_projects_per_node = 2;

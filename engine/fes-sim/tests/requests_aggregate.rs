@@ -95,6 +95,16 @@ fn stock_source_market(sim: &mut Simulation, source: i32, cell: usize, stock: i3
     }
 }
 
+/// Only the poster works, so no producer adds stock to the source during the step.
+fn idle_other_facilities(sim: &mut Simulation, f: usize) {
+    let level = &mut sim.context_mut().world.get_mut::<FacilityTable>().level;
+    for (g, l) in level.iter_mut().enumerate() {
+        if g != f {
+            *l = 0;
+        }
+    }
+}
+
 fn empty_input_store(sim: &mut Simulation, f: usize) {
     let store = sim.context_mut().world.get_mut::<InputStore>();
     let held: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
@@ -128,6 +138,7 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
         .try_find_cell(source as usize, good)
         .unwrap();
     stock_source_market(&mut sim, source, cell, stock);
+    idle_other_facilities(&mut sim, f);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     empty_input_store(&mut sim, f);
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;

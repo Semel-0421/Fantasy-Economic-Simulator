@@ -112,10 +112,18 @@ fn player_actions_conserve_money() {
     // Hand tools are a common good now (Task 8c); a precious specialty still needs a licence.
     let licensed = good(&sim, "solith_jewellery");
     let bread = good(&sim, "bread");
+    // The cheapest facility in the city, so the purchase fits the player's coins.
     let facility = {
+        let ctx = sim.context();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
         let t = sim.world().get::<FacilityTable>();
         (0..t.count())
-            .find(|&f| t.node[f] == city)
+            .filter(|&f| t.node[f] == city)
+            .min_by_key(|&f| (asking_price(&ctx.world, r, f), f))
             .expect("facility")
     };
     // Goods, not money: stock put on the shelf changes no continent's money.

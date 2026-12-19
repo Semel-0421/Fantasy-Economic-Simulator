@@ -13,7 +13,9 @@ use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax::TaxAmount;
 use crate::agents::intermediation::{CarriageIntake, DatedHireLoad, HireRequest};
 use crate::agents::production::job::capacity_output;
-use crate::agents::production::lines::{input_grades, Lines, AID_LINE, INPUT_LINE};
+use crate::agents::production::lines::{
+    input_grades, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
+};
 use crate::agents::production::lines_of;
 use crate::agents::{AgentTable, FacilityTable, GroupTable, InputStore};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -583,11 +585,16 @@ fn forecast_output(
 ) -> [Option<(usize, i64)>; 2] {
     let base = scale.mul_int(i64::from(lines.quantity[line]));
     let mut units = Fx::mul_int_raw(base, lines.output_mul[line]);
-    if unaided {
+    let kind = lines.aid_kind[line];
+    if unaided && kind == AID_QUANTITY {
         units = config.facility_unaided_output.mul_int(units);
     }
     let upgraded = if lines.up_good[line] >= 0 {
-        config.specialty_grade_up_chance.mul_int(units)
+        let specialty = lines.specialty[line] != 0;
+        let aided = !unaided && kind == AID_QUALITY;
+        let share = |on: bool, share: Fx| if on { share.mul_int(units) } else { 0 };
+        let specialty = share(specialty, config.specialty_grade_up_chance);
+        (specialty + share(aided, config.facility_aided_grade_up)).min(units)
     } else {
         0
     };

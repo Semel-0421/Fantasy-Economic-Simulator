@@ -1,6 +1,6 @@
 //! Weekly facility production in facility order (C# `ProductionJob`, ported from the Burst job).
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
-use super::lines::{input_grades, Lines, AID_LINE, INPUT_LINE};
+use super::lines::{input_grades, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE};
 use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
@@ -34,6 +34,8 @@ pub struct JobParams {
     pub grade_up_chance_raw: i64,
     pub expansion_bonus_raw: i64,
     pub unaided_output_raw: i64,
+    /// Share of a quality-aided line made one grade higher.
+    pub aided_grade_up_raw: i64,
     pub output_wage_raw: i64,
     /// Weeks of a recipe's need an input store may hold.
     pub store_cap_weeks: i64,
@@ -302,21 +304,12 @@ impl ProductionJob<'_> {
         if spend.total() > self.facility_cash[f] {
             return;
         }
-        let (aided, has_aids, aid) = self.try_aids(f, output, spend.total());
-        let aided = aided && spend.total() + aid.total() <= self.facility_cash[f];
+        let aided = self.try_aids(f, output, spend.total());
         let room = self.has_output_room(f, output);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
         if room {
             let mark = sampled.timer();
-            self.make_goods(
-                f,
-                output,
-                aided,
-                has_aids && !aided,
-                in_company_tax,
-                observe,
-                marks,
-            );
+            self.make_goods(f, output, aided, in_company_tax, observe, marks);
             sampled.stop("production/job/facility_sampled/make_goods", mark);
         }
     }
@@ -534,57 +527,66 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// Tools and seed, all or none (DEC-081): `(aided, has_aids, aid_cost)`.
-    fn try_aids(&mut self, f: usize, output: Fx, cost: i64) -> (bool, bool, Spend) {
-        let (mut aided, mut has_aids, mut aid_cost) = (true, false, Spend::default());
-        let may_bid = self.aids_are_worth_it(f, output, cost);
-        for k in self.input_range(f) {
-            if self.lines.is_input[k] != AID_LINE {
-                continue;
-            }
-            has_aids = true;
-            let cell = self.lines.cell[k];
-            let need = self.market_need(f, k, output);
-            let spend = if need > 0 {
-                self.spend_in_reach(f, k, need)
-            } else {
-                Some(Spend::default())
-            };
-            if let Some(spend) = spend {
-                aid_cost += spend;
-                continue;
-            }
-            aided = false;
-            if cell >= 0 && may_bid {
-                self.bid(f, cell as usize, need);
-            }
+    /// Whether the facility buys its aid this week; a short aid is bid for when buying it would
+    /// pay (aid redesign 5.2).
+    fn try_aids(&mut self, f: usize, output: Fx, spend: i64) -> bool {
+        let Some(k) = self
+            .input_range(f)
+            .find(|&k| self.lines.is_input[k] == AID_LINE)
+        else {
+            return false;
+        };
+        let need = self.market_need(f, k, output);
+        let cost = if need > 0 {
+            self.spend_in_reach(f, k, need)
+        } else {
+            Some(Spend::default())
+        };
+        if let Some(cost) = cost {
+            return self.aid_pays(f, output, spend, cost.total());
         }
-        (aided, has_aids, aid_cost)
+        let cell = self.lines.cell[k];
+        if cell >= 0 && self.aid_pays(f, output, spend, self.short_aid_cost(k, need)) {
+            self.bid(f, cell as usize, need);
+        }
+        false
     }
 
-    fn aids_are_worth_it(&self, f: usize, output: Fx, cost: i64) -> bool {
-        let (mut aid_value, mut output_worth) = (0i64, 0i64);
-        for k in self.range(f) {
-            if self.lines.cell[k] < 0 {
-                continue;
-            }
-            let worth = self.worth(k, output);
-            if self.lines.is_input[k] == AID_LINE {
-                aid_value += worth;
-            } else if self.lines.is_input[k] == 0 {
-                output_worth += worth;
-            }
-        }
-        aid_value < output_worth && cost + aid_value <= self.facility_cash[f]
+    /// What a short aid would cost at its own cell's price.
+    fn short_aid_cost(&self, k: usize, need: i64) -> i64 {
+        need * i64::from(self.markets.price[self.lines.cell[k] as usize])
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// The aid is bought when what it adds is worth more than its `cost` this week and the cash
+    /// covers the inputs' `spend` and the aid. The player's facilities buy whenever they can.
+    fn aid_pays(&self, f: usize, output: Fx, spend: i64, cost: i64) -> bool {
+        let affordable = spend + cost <= self.facility_cash[f];
+        affordable && (self.facility_owner[f] == OWNER_PLAYER || self.aid_gain(f, output) > cost)
+    }
+
+    /// What the aid adds at this week's prices of the cells the outputs sell into: the volume a
+    /// quantity aid restores, or the grade gap of the share a quality aid moves up.
+    fn aid_gain(&self, f: usize, output: Fx) -> i64 {
+        let unaided = Fx::ONE_RAW - self.p.unaided_output_raw;
+        let price = |cell: i32| i64::from(self.markets.price[cell as usize]);
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
+            .map(|k| match self.lines.aid_kind[k] {
+                AID_QUANTITY => Fx::mul_int_raw(self.worth(k, output), unaided),
+                AID_QUALITY if self.lines.up_cell[k] >= 0 => {
+                    let moved = Fx::mul_int_raw(self.units(k, output), self.p.aided_grade_up_raw);
+                    moved * (price(self.lines.up_cell[k]) - price(self.lines.cell[k]))
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+
     fn make_goods(
         &mut self,
         f: usize,
         output: Fx,
         aided: bool,
-        unaided: bool,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
         marks: &mut CellMarks,
@@ -601,7 +603,7 @@ impl ProductionJob<'_> {
             }
             if kind == 0 {
                 let previous_outputs = outputs.len();
-                self.plan_output(f, k, quantity, unaided, lowest, &mut outputs);
+                self.plan_output(f, k, quantity, aided, lowest, &mut outputs);
                 output_lines += usize::from(outputs.len() > previous_outputs);
                 continue;
             }
@@ -610,6 +612,7 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
+        self.plan_seed(f, &mut outputs);
         let player_owned = self.facility_owner[f] == OWNER_PLAYER;
         if player_owned && !outputs.is_empty() {
             self.plan_storage(f, &mut outputs);

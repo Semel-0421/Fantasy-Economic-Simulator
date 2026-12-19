@@ -37,6 +37,11 @@ priority = 100
 filter = "(binary_id(=fes-sim::integration) & test(/^scenario_s[123]::/)) | binary(=preview_fullscale)"
 priority = -50
 
+# Ten years of the sample world in one test (Plan 4b Task 3).
+[[profile.default.overrides]]
+filter = "binary_id(=fes-sim::integration) & test(=coinage_policy::ten_years_bring_no_minting_policy_and_no_dug_metal)"
+slow-timeout = { period = "120s", terminate-after = 10 }
+
 [profile.quick]
 default-filter = '''
 not (

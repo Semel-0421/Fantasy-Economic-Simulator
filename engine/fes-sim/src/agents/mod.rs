@@ -212,7 +212,7 @@ pub fn add_society_tables(b: &mut SimBuilder) -> Result<(), SimError> {
     let db = Arc::clone(&b.services.database);
     let nodes = b.services.get::<NodeTable>();
     let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
-    let policy = PolicyState::new(nations, nodes.continent_count() as usize, &db);
+    let policy = PolicyState::new(nations, &db);
     let lod = LodState::new(nodes.count());
     b.world.add(policy)?;
     b.world.add(GuidanceState::default())?;

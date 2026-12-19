@@ -10,7 +10,6 @@ use fes_sim::commands::licenses::Lobby;
 use fes_sim::economy::coinage::{Coinage, ARGEN, SOLITH};
 use fes_sim::world::NodeTable;
 use fes_sim::{Command, SimEventRecord, Simulation, SimulationBuilder};
-use std::sync::OnceLock;
 
 const CITY: &str = "aur_n1_r1_c1";
 const CONFIG: &str = "key,value\nfinance.event_chance_permille,0\nmarket.credit_share_permille,0\nmarket.momentum_permille,0\n";
@@ -96,49 +95,29 @@ fn other_policies_keep_their_numbers() {
     assert!(refusals(&mut sim, cmds).is_empty());
 }
 
-/// Ten years of the sample world: the names of every event seen, and whether any bullion figure
-/// rose or any metal was received.
-struct TenYears {
-    events: Vec<String>,
-    metal_rose: bool,
-}
-
-fn ten_years() -> &'static TenYears {
-    static RUN: OnceLock<TenYears> = OnceLock::new();
-    RUN.get_or_init(|| {
-        let mut sim = build();
-        let mut seen = std::collections::BTreeSet::new();
-        let mut metal_rose = false;
-        let mut last = sim.world().get::<Coinage>().bullion.clone();
-        for _ in 0..10 * 52 {
-            for e in sim.step().expect("step").events {
-                seen.insert(e.name().to_string());
-            }
-            let c = sim.world().get::<Coinage>();
-            for metal in [SOLITH, ARGEN] {
-                let rose = c.bullion[metal]
-                    .iter()
-                    .zip(&last[metal])
-                    .any(|(a, b)| a > b);
-                metal_rose |= rose || c.received[metal].iter().any(|&r| r != 0);
-            }
-            last = c.bullion.clone();
-        }
-        TenYears {
-            events: seen.into_iter().collect(),
-            metal_rose,
-        }
-    })
-}
-
+/// Ten years of the sample world, run once: policy reviews publish no minting event (R4) and no
+/// bullion figure rises nor any metal is received (M2).
 #[test]
-fn policy_review_publishes_no_minting_event() {
-    let run = ten_years();
-    assert!(run.events.iter().any(|e| e == "PolicyReviewed"));
-    assert!(!run.events.iter().any(|e| e.contains("MintingPolicy")));
-}
-
-#[test]
-fn no_metal_is_dug_as_a_number() {
-    assert!(!ten_years().metal_rose);
+fn ten_years_bring_no_minting_policy_and_no_dug_metal() {
+    let mut sim = build();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut metal_rose = false;
+    let mut last = sim.world().get::<Coinage>().bullion.clone();
+    for _ in 0..10 * 52 {
+        for e in sim.step().expect("step").events {
+            seen.insert(e.name().to_string());
+        }
+        let c = sim.world().get::<Coinage>();
+        for metal in [SOLITH, ARGEN] {
+            let rose = c.bullion[metal]
+                .iter()
+                .zip(&last[metal])
+                .any(|(a, b)| a > b);
+            metal_rose |= rose || c.received[metal].iter().any(|&r| r != 0);
+        }
+        last = c.bullion.clone();
+    }
+    assert!(seen.contains("PolicyReviewed"));
+    assert!(!seen.iter().any(|e| e.contains("MintingPolicy")));
+    assert!(!metal_rose);
 }

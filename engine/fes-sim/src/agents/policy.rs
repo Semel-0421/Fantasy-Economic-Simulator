@@ -22,7 +22,6 @@ pub struct LobbyEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyState {
     pub nation_count: usize,
-    pub continent_count: usize,
     pub base_good_count: usize,
     pub toll_step: Vec<i32>,
     pub license_price_step: Vec<i32>,
@@ -37,7 +36,7 @@ pub struct PolicyState {
 }
 
 impl PolicyState {
-    pub fn new(nation_count: usize, continent_count: usize, db: &GameDatabase) -> Self {
+    pub fn new(nation_count: usize, db: &GameDatabase) -> Self {
         let bases = db.base_good_count();
         let mut licensed = Vec::with_capacity((nation_count + 1) * bases);
         for _row in 0..=nation_count {
@@ -48,7 +47,6 @@ impl PolicyState {
         }
         Self {
             nation_count,
-            continent_count,
             base_good_count: bases,
             toll_step: vec![0; nation_count],
             license_price_step: vec![0; nation_count],

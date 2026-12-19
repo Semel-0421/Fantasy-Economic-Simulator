@@ -13,6 +13,9 @@ use fes_data::SimulationConfig;
 pub const NO_ISSUER: i32 = -1;
 pub const SOLITH: usize = 0;
 pub const ARGEN: usize = 1;
+/// Most fine units of one metal a nation's figure may hold in a save: bullion × par stays inside
+/// i64 for any par below 2^22.
+pub const METAL_LIMIT: i64 = 1 << 40;
 
 /// The data values of the coinage rules (spec M1, M2, K1, L4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +99,8 @@ impl Coinage {
     }
 
     pub fn bullion_value(&self, nation: usize, par: [i64; 2]) -> i64 {
-        self.bullion[SOLITH][nation] * par[SOLITH] + self.bullion[ARGEN][nation] * par[ARGEN]
+        let value = |metal: usize| self.bullion[metal][nation].saturating_mul(par[metal]);
+        value(SOLITH).saturating_add(value(ARGEN))
     }
 
     /// Adds to the row, creating it; rows stay sorted by (continent, issuer, fineness).
@@ -231,6 +235,35 @@ impl Coinage {
         self.minted_last_year.fill(0);
     }
 
+    /// No negative figure, no metal figure above `METAL_LIMIT`, and start + received − struck ==
+    /// bullion (M4) without overflow.
+    fn valid_amounts(&self) -> bool {
+        let metal_ok = [SOLITH, ARGEN].iter().all(|&m| {
+            let columns = [
+                &self.start[m],
+                &self.bullion[m],
+                &self.received[m],
+                &self.struck[m],
+                &self.struck_last_year[m],
+            ];
+            columns
+                .iter()
+                .all(|col| col.iter().all(|v| (0..=METAL_LIMIT).contains(v)))
+                && (0..self.nation_count()).all(|n| {
+                    self.start[m][n]
+                        .checked_add(self.received[m][n])
+                        .and_then(|v| v.checked_sub(self.struck[m][n]))
+                        == Some(self.bullion[m][n])
+                })
+        });
+        let coins = [
+            &self.minted_last_year,
+            &self.path_target,
+            &self.ledger_coins,
+        ];
+        metal_ok && coins.iter().all(|col| col.iter().all(|&v| v >= 0))
+    }
+
     fn valid_ledger(&self) -> bool {
         let continents = self.path_target.len() as i32;
         let nations = self.nation_count() as i32;
@@ -326,7 +359,7 @@ impl Component for Coinage {
             self.ledger_fineness.push(r.read_i32()?);
             self.ledger_coins.push(r.read_i64()?);
         }
-        if !self.valid_ledger() {
+        if !self.valid_ledger() || !self.valid_amounts() {
             return Err(IoError::InvalidLength);
         }
         Ok(())

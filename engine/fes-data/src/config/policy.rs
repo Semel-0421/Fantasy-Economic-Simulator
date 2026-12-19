@@ -36,9 +36,5 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         r.int("policy.jobs_per_merchant_group", c.jobs_per_merchant_group)?;
     c.npc_lobby_share = r.permille("policy.npc_lobby_share_permille", c.npc_lobby_share)?;
     c.policy_loss_tilt = r.permille("policy.loss_tilt_permille", c.policy_loss_tilt)?;
-    c.inflation_opposition = r.permille(
-        "policy.inflation_opposition_permille",
-        c.inflation_opposition,
-    )?;
     Ok(())
 }

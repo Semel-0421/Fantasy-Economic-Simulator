@@ -252,7 +252,6 @@ fn part5(c: &SimulationConfig, m: &mut Fields) {
     put(m, "JobsPerMerchantGroup", json!(c.jobs_per_merchant_group));
     put(m, "NpcLobbyShare", fx_str(c.npc_lobby_share));
     put(m, "PolicyLossTilt", fx_str(c.policy_loss_tilt));
-    put(m, "InflationOpposition", fx_str(c.inflation_opposition));
     put(m, "MerchantsPerNode", json!(c.merchants_per_node));
     put(m, "MerchantClassCash", long_arr(&c.merchant_class_cash));
     put(

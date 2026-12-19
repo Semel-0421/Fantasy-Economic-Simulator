@@ -136,7 +136,6 @@ config_fields! {
     jobs_per_merchant_group: i32,
     npc_lobby_share: Fx,
     policy_loss_tilt: Fx,
-    inflation_opposition: Fx,
     merchants_per_node: [i32; 5],
     merchant_class_cash: [i64; 3],
     merchant_class_share_permille: [i32; 3],

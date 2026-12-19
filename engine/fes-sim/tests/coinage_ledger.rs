@@ -128,3 +128,44 @@ fn ledger_is_saved_and_loaded() {
     );
     common::assert_saved_and_loaded(&sim);
 }
+
+#[test]
+fn spoiled_amounts_are_refused_at_load() {
+    use fes_core::io::{DotNetReader, DotNetWriter};
+    use fes_sim::economy::coinage::{METAL_LIMIT, SOLITH};
+    use fes_sim::world::Component;
+
+    let mut good = Coinage::new(2, 1);
+    good.set_up(&[4_000_000], &[0, 0], &rules());
+    let load = |c: &Coinage| {
+        let mut w = DotNetWriter::new(Vec::new());
+        c.write(&mut w);
+        Coinage::new(2, 1).read(&mut DotNetReader::new(&w.into_inner()), c.version())
+    };
+    assert!(load(&good).is_ok());
+
+    let negative_coins = Coinage {
+        ledger_coins: vec![-1; good.ledger_coins.len()],
+        ..good.clone()
+    };
+    let mut negative_metal = good.clone();
+    negative_metal.received[SOLITH][1] = -5;
+    negative_metal.bullion[SOLITH][1] -= 5;
+    let mut huge = good.clone();
+    huge.start[SOLITH][0] = i64::MAX;
+    huge.bullion[SOLITH][0] = i64::MAX;
+    let mut over = good.clone();
+    over.start[SOLITH][0] = METAL_LIMIT + 1;
+    over.bullion[SOLITH][0] = METAL_LIMIT + 1;
+    let mut broken_identity = good.clone();
+    broken_identity.bullion[SOLITH][0] += 1;
+    for (what, spoiled) in [
+        ("negative ledger coins", negative_coins),
+        ("negative metal", negative_metal),
+        ("i64::MAX bullion", huge),
+        ("bullion over the limit", over),
+        ("metal identity", broken_identity),
+    ] {
+        assert!(load(&spoiled).is_err(), "{what} loaded");
+    }
+}

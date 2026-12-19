@@ -181,7 +181,6 @@ fn part5(c: &mut SimulationConfig) {
     c.jobs_per_merchant_group = 10;
     c.npc_lobby_share = Fx::from_permille(50);
     c.policy_loss_tilt = Fx::from_int(2);
-    c.inflation_opposition = Fx::from_permille(100);
     c.merchants_per_node = [50, 50, 30, 10, 3];
     c.merchant_class_cash = [9500, 1800, 100];
     c.merchant_class_share_permille = [100, 300, 400];

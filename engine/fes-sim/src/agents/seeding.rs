@@ -22,13 +22,22 @@ pub(crate) use opening::{
     RoleReservations,
 };
 
+/// Per continent: the player's coins, also those parked in open purchases.
+fn player_money(world: &WorldState, continents: usize) -> Vec<i64> {
+    let mut money = world.get::<PlayerState>().coins.clone();
+    money.resize(continents, 0);
+    for (c, held) in money.iter_mut().enumerate() {
+        *held += super::receipts::escrowed_coins(world, c as i32);
+    }
+    money
+}
+
 /// Per continent: the player's coins, the cash of facilities, merchant groups (by home), interest
 /// groups and ventures on it, and its noble houses' cash.
 pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     let continents = nodes.continent_count() as usize;
     let continent_of = |node: i32| nodes.continent[node as usize] as usize;
-    let mut money = world.get::<PlayerState>().coins.clone();
-    money.resize(continents, 0);
+    let mut money = player_money(world, continents);
     let facilities = world.get::<FacilityTable>();
     for f in 0..facilities.count() {
         money[continent_of(facilities.node[f])] += facilities.cash[f];

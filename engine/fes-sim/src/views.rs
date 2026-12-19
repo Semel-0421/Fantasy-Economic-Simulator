@@ -1,14 +1,18 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
+mod known_quotes;
 mod publications;
 mod receipt;
 mod settlement;
+mod trade_board;
 mod trip_quote;
+pub use known_quotes::{known_quotes, KnownMarket};
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
+pub use trade_board::{trade_board, TradeBoard};
 pub use trip_quote::{trip_quote, TripQuoteView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
@@ -24,6 +28,7 @@ use crate::agents::securities::{ShareTable, ShortTable, VentureTable};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
 use crate::commands::bonds::BOND_PLAYER_HOLDER;
+use crate::commands::support::free_deposit;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -230,7 +235,10 @@ pub fn purse(ctx: &SimContext) -> PurseView {
         coins: p.coins.clone(),
         travel_destination: p.travel_destination,
         arrival_turn: p.arrival_turn,
-        deposits: ctx.world.get::<BankState>().player_deposit.clone(),
+        // Like the parked coins, the part that open purchases will draw is already spent.
+        deposits: (0..ctx.world.get::<BankState>().player_deposit.len())
+            .map(|nation| free_deposit(ctx, nation))
+            .collect(),
         loans: (0..loans.count())
             .map(|r| LoanView {
                 nation: loans.nation[r],

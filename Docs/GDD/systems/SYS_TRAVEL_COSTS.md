@@ -2,8 +2,8 @@
 doc: SYS-TRAVEL-COSTS
 title: Travel costs and tolls
 status: draft
-updated: 2026-10-27
-related: [SYS-INVENTORY, SYS-MERCHANTS, SYS-ROUTE-HAZARDS, SYS-BANKING, DEC-007, DEC-014, DEC-017, DEC-027, DEC-031]
+updated: 2026-12-19
+related: [SYS-INVENTORY, SYS-MERCHANTS, SYS-ROUTE-HAZARDS, SYS-BANKING, DEC-007, DEC-014, DEC-017, DEC-027, DEC-031, DEC-151]
 ---
 
 # Travel costs and tolls
@@ -17,6 +17,8 @@ fees and tolls.
   (DEC-025, SYS-ROUTE-HAZARDS).
 - [Confirmed] A trip costs a base fee, paid once per trip, plus a charge per cargo unit (DEC-007, DEC-017).
 - [Confirmed] Every time cargo enters a node along the route, that node charges a toll (DEC-014).
+- [Confirmed] The player pays the toll at departure, as a travel pass bought in advance; there is no refund
+  and no turning back. A trip with goods never waits; a plain move may wait a week on the road (DEC-151).
 - [Confirmed] The toll is a share of the cargo's value: the node's base rate, plus a surcharge on goods in
   the node's own specialty categories, protecting local producers (DEC-014).
 - [Confirmed] Cargo is valued at the entered node's market price, or the nearest ancestor market that

@@ -371,12 +371,9 @@ fn step_closes_window_before_systems() {
         .result
         .unwrap()
         .unwrap();
-    let mut receipt = sim.world().get::<ReceiptBook>().get(id).unwrap().clone();
-    receipt.status = ReceiptStatus::Open;
+    let book = sim.world().get::<ReceiptBook>();
+    assert_eq!(book.get(id).unwrap().status, ReceiptStatus::Open);
     let ctx = sim.context_mut();
-    ctx.world
-        .get_mut::<ReceiptBook>()
-        .replace_for_tests(receipt);
     let seen = Arc::new(Mutex::new(None));
     TurnPipeline::new(vec![Box::new(Probe(Arc::clone(&seen)))])
         .advance(ctx)

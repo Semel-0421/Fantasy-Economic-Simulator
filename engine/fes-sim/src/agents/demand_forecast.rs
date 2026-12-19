@@ -9,6 +9,7 @@ use super::orders::{DemandForecast, OrderTable};
 use super::production::lines::{find_nearest_market, output_cells, Lines};
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
+use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
@@ -530,6 +531,10 @@ pub(crate) struct RetailProjection {
 
 impl RetailProjection {
     pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize) -> Self {
+        Self::on(ctx, &ShelfView::live(ctx.world.get()), node, cell)
+    }
+
+    pub(crate) fn on(ctx: &SimContext, shelf: &ShelfView, node: i32, cell: usize) -> Self {
         let markets = ctx.world.get::<MarketStore>();
         let nodes = ctx.services.get::<NodeTable>();
         let cadence = ctx.schedule.cadence(nodes.level_of(node));
@@ -538,6 +543,7 @@ impl RetailProjection {
             .rem_euclid(i64::from(cadence.period)) as i32;
         let queue = retail_queue_at(
             &ctx.world,
+            shelf,
             &ctx.services,
             &ctx.schedule,
             node,
@@ -585,6 +591,7 @@ pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> Re
 /// This week's consumption of household-owned title and remaining market order, in units.
 fn weekly_order(
     world: &WorldState,
+    shelf: &ShelfView,
     services: &Services,
     node: usize,
     cell: usize,
@@ -635,7 +642,7 @@ fn weekly_order(
         (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
     );
     let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
-    let owned = i64::from(markets.owned_by(cell, buyer))
+    let owned = i64::from(shelf.owned_by(cell, buyer))
         .min(wish.units - home)
         .max(0);
     let necessity = (wish.met - home - owned).max(0);
@@ -684,6 +691,7 @@ fn allocate_shelf(
 /// Allocate only this good's shelves and household wallets; each unit and coin can be used once.
 pub(crate) fn retail_queue_at(
     world: &WorldState,
+    shelf: &ShelfView,
     services: &Services,
     schedule: &TierSchedule,
     target: i32,
@@ -706,6 +714,7 @@ pub(crate) fn retail_queue_at(
         world,
         nodes,
         markets,
+        shelf,
         target,
         cell,
         shelves: BTreeMap::new(),
@@ -726,6 +735,7 @@ pub(crate) fn retail_queue_at(
         let payer = world.household_account_node(node);
         let (owned, order, luxury) = weekly_order(
             world,
+            shelf,
             services,
             node as usize,
             own,
@@ -761,6 +771,7 @@ struct RetailService<'a> {
     world: &'a WorldState,
     nodes: &'a NodeTable,
     markets: &'a MarketStore,
+    shelf: &'a ShelfView<'a>,
     target: i32,
     cell: usize,
     shelves: BTreeMap<usize, Vec<crate::economy::markets::LotFill>>,
@@ -779,7 +790,7 @@ impl RetailService<'_> {
         let buyer = Account::Households(payer);
         let currency = self.nodes.continent[self.target as usize];
         let shelf = self.shelves.entry(at).or_insert_with(|| {
-            self.markets
+            self.shelf
                 .quote_owned_where(at, Account::Genesis, i32::MAX, |owner| {
                     self.nodes.continent[owner.node(self.world) as usize] == currency
                 })

@@ -185,7 +185,8 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
     assert_eq!(sim.turn(), 1);
     let after = sim.world().sections();
     for (a, b) in before.iter().zip(&after) {
-        if a.key != "core.clock" {
+        // The opening, not a system, notes the prices the player sees.
+        if a.key != "core.clock" && a.key != "agents.known_quotes" {
             assert_eq!(a, b, "{} changed", a.key);
         }
     }

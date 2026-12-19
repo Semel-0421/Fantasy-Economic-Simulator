@@ -67,6 +67,7 @@ impl Module for AgentsModule {
         b.world.add(super::InputStore::at_start(&facilities, &db))?;
         b.world.add(super::RequestBoard::default())?;
         b.world.add(super::receipts::ReceiptBook::default())?;
+        b.world.add(super::known_quotes::KnownQuotes::default())?;
         b.world.add(facilities)?;
         b.world.add(merchants)?;
         b.world.add(groups)?;

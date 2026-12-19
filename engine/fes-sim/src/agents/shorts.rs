@@ -5,6 +5,7 @@
 use super::asset_prices::{households_holder, share_price, venture_price, Refs};
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
+use super::receipts::reserved_deposit;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
 use super::{BankState, FacilityTable, LoanTable, PlayerState};
 use crate::agents::banks::change_deposit;
@@ -138,7 +139,8 @@ pub(crate) fn buy_back(
     let nation = r.banks.nation_node(r.nodes, bank);
     let continent = r.nodes.continent[nation as usize];
     let state = world.get::<BankState>();
-    let deposit = state.payable_deposit(bank as usize).max(0);
+    // A preview in the input window comes before open purchases draw their part.
+    let deposit = (state.payable_deposit(bank as usize) - reserved_deposit(world, bank)).max(0);
     let coins = world.get::<PlayerState>().coins[continent as usize].max(0);
     let available = if allow_financing {
         state.reserve[bank as usize].max(0).saturating_add(coins)

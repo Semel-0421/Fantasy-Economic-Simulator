@@ -12,6 +12,7 @@ use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::purses::PurseState;
+use fes_sim::agents::receipts::{ReceiptBook, ReceiptId};
 use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
@@ -27,7 +28,7 @@ use fes_sim::commands::travel::find_route;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::world::roads::{MAX_CONDITION, PLAYER_OWNER};
 use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
-use fes_sim::{views, Command, CommandResult, Simulation};
+use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
 
 const PLENTY: i64 = 1_000_000_000;
 
@@ -274,6 +275,39 @@ fn deposit(sim: &mut Simulation, nation: i32, amount: i64) {
     bank.reserve[nation as usize] += amount;
 }
 
+/// Buys one unit of some good here from the deposit alone, in an open week.
+fn open_purchase(sim: &mut Simulation, nation: i32) -> ReceiptId {
+    sim.open_week().unwrap().unwrap();
+    let node = sim.world().get::<PlayerState>().node;
+    let coins = std::mem::take(coins_at(sim, node));
+    let goods = sim.context().services.database.goods.len() as i32;
+    let bought = (0..goods).find_map(|good| {
+        let buy = PlayerCommand::BuyGoods {
+            good,
+            quantity: 1,
+            pay_from_deposit: true,
+        };
+        sim.apply_now(buy, None).unwrap().result.ok()
+    });
+    *coins_at(sim, node) = coins;
+    assert!(sim.world().get::<ReceiptBook>().reserved_deposit(nation) > 0);
+    bought.expect("a good for sale").unwrap()
+}
+
+/// `cmd` passes, but not while an open purchase holds part of the deposit.
+fn assert_needs_the_whole_deposit(
+    sim: &mut Simulation,
+    nation: i32,
+    cmd: &dyn Command,
+    refusal: &str,
+) {
+    assert_eq!(error(cmd, sim), None);
+    let receipt = open_purchase(sim, nation);
+    assert_eq!(error(cmd, sim).as_deref(), Some(refusal));
+    let cancel = PlayerCommand::CancelPurchase { receipt };
+    sim.apply_now(cancel, None).unwrap().result.unwrap();
+}
+
 fn licence(sim: &mut Simulation, nation: i32) {
     sim.context_mut().world.get_mut::<ShortLicences>().licensed[nation as usize] = 1;
 }
@@ -305,6 +339,8 @@ fn the_licence_needs_a_year_of_trading_and_a_deposit() {
         error(&buy, &sim).as_deref()
     );
     deposit(&mut sim, nation, config.short_licence_deposit);
+    let refusal = "The licence needs a deposit at this exchange's bank.";
+    assert_needs_the_whole_deposit(&mut sim, nation, &buy, refusal);
     let reserve = sim.world().get::<BankState>().reserve[nation as usize];
     let coins = *coins_at(&mut sim, branch);
     run(&mut sim, &buy);
@@ -351,6 +387,44 @@ fn selling_short_needs_the_licence_and_the_margin() {
         Some("No one lends so many shares."),
         error(&short(max + 1), &sim).as_deref()
     );
+}
+
+#[test]
+fn an_open_purchase_holds_back_its_part_of_the_margin() {
+    let mut sim = listed();
+    let f = listed_facility(&sim);
+    let nation = nation(&sim, f);
+    at_the_exchange(&mut sim, f);
+    licence(&mut sim, nation);
+    let set_deposit = |sim: &mut Simulation, amount| {
+        let bank = sim.context_mut().world.get_mut::<BankState>();
+        bank.player_deposit[nation as usize] = amount;
+        bank.reserve[nation as usize] = amount + 100_000;
+    };
+    let (venture, asset) = (false, f as i32);
+    let count = 5;
+    let short = SellShort {
+        venture,
+        asset,
+        count,
+    };
+    let proceeds = i64::from(count) * share_price_of(&sim, f);
+    let open_share = sim.context().services.database.config.short_open_share;
+    set_deposit(&mut sim, open_share.mul_int(proceeds) - proceeds);
+    let refusal = "The deposit at the exchange's bank does not cover the margin.";
+    assert_needs_the_whole_deposit(&mut sim, nation, &short, refusal);
+
+    run(&mut sim, &short);
+    let count = sim.world().get::<ShortTable>().held(venture, asset);
+    let cover = CoverShort {
+        venture,
+        asset,
+        count,
+    };
+    let cost = i64::from(count) * share_price_of(&sim, f);
+    set_deposit(&mut sim, cost);
+    let refusal = "The deposit at the exchange's bank cannot pay for them.";
+    assert_needs_the_whole_deposit(&mut sim, nation, &cover, refusal);
 }
 
 #[test]

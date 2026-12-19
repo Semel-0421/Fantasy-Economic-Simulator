@@ -27,6 +27,7 @@ pub mod household_growth;
 pub mod income_tax;
 pub mod input_store;
 pub mod investment;
+pub mod known_quotes;
 pub mod labor;
 pub mod labor_market;
 pub mod land;

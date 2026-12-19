@@ -17,6 +17,9 @@ pub struct PlayerState {
     pub travel_destination: i32,
     /// Turn on which the player reaches the destination.
     pub arrival_turn: i32,
+    /// This week's travel is decided: the player set off or waits. Never saved; only a running
+    /// week sets it, and `TravelSystem` clears it.
+    pub(crate) week_spent: bool,
 }
 
 impl PlayerState {
@@ -27,6 +30,7 @@ impl PlayerState {
             coins: vec![0; nodes.continent_count() as usize],
             travel_destination: -1,
             arrival_turn: -1,
+            week_spent: false,
         }
     }
 
@@ -100,6 +104,7 @@ impl Component for PlayerState {
         self.node = node;
         self.travel_destination = destination;
         self.arrival_turn = r.read_i32()?;
+        self.week_spent = false;
         let count = r.read_i32()?;
         if count < 0 || count as usize != self.coins.len() {
             return Err(IoError::InvalidLength);

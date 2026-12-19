@@ -26,6 +26,9 @@ pub enum RejectCode {
     ReceiptExpired,
     ReceiptNotInCart,
     RemoteNode,
+    NotTravelling,
+    CarryingGoods,
+    WeekSpent,
     #[default]
     Other,
 }
@@ -54,6 +57,9 @@ impl RejectCode {
             Self::ReceiptExpired => "receipt_expired",
             Self::ReceiptNotInCart => "receipt_not_in_cart",
             Self::RemoteNode => "remote_node",
+            Self::NotTravelling => "not_travelling",
+            Self::CarryingGoods => "carrying_goods",
+            Self::WeekSpent => "week_spent",
             Self::Other => "other",
         }
     }

@@ -13,9 +13,12 @@ use super::requests::{SetFacilityRequests, TakeRequest};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
 };
-use super::trade::{BuyGoods, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment};
-use super::travel::Travel;
+use super::trade::{
+    BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
+};
+use super::travel::{Travel, WaitOnRoad};
 use super::Command;
+use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
@@ -142,6 +145,9 @@ pub enum PlayerCommand {
         good: i32,
         quantity: i32,
     },
+    CancelPurchase {
+        receipt: ReceiptId,
+    },
     MoveCargo {
         facility: i32,
         good: i32,
@@ -153,6 +159,7 @@ pub enum PlayerCommand {
         guards: bool,
         insurance: bool,
     },
+    WaitOnRoad,
     BuyVentureShare {
         venture: i32,
         count: i32,
@@ -298,6 +305,7 @@ impl PlayerCommand {
             P::WithdrawConsignment { good, quantity } => {
                 Box::new(WithdrawConsignment { good, quantity })
             }
+            P::CancelPurchase { receipt } => Box::new(CancelPurchase { receipt }),
             P::MoveCargo {
                 facility,
                 good,
@@ -318,6 +326,7 @@ impl PlayerCommand {
                 guards,
                 insurance,
             }),
+            P::WaitOnRoad => Box::new(WaitOnRoad),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
@@ -423,6 +432,7 @@ from_command! {
     SellGoods { good, quantity },
     ConsignGoods { good, quantity },
     WithdrawConsignment { good, quantity },
+    CancelPurchase { receipt },
     MoveCargo {
                 facility,
                 good,
@@ -434,6 +444,7 @@ from_command! {
                 guards,
                 insurance
             },
+    WaitOnRoad {},
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },

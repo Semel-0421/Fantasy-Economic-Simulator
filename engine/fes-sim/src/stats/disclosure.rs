@@ -4,7 +4,7 @@ use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::bill_holder_facility;
-use crate::agents::share_capital::wrote_off_lately;
+use crate::agents::share_capital::{outside_equity, wrote_off_lately};
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
     LoanTable, NpcLoanTable, PlayerState, PurseState, ShareTable,
@@ -33,6 +33,9 @@ pub struct Balance {
     pub claims_due: i64,
     pub advances_received: i64,
     pub equity: Option<i64>,
+    /// What holders outside the group own of its facilities, at the price without the premium,
+    /// when the balance is made (K11); missing in filings stored before.
+    pub outside_equity: Option<i64>,
 }
 
 impl Balance {
@@ -240,6 +243,10 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     add_credit_balances(w, nodes, &mut out, convert);
     add_contract_balances(w, nodes, &mut out, convert);
     add_bond_balances(w, &rates, &mut out);
+    let r = crate::commands::support::refs(ctx);
+    for (group, balance) in out.iter_mut().enumerate() {
+        balance.outside_equity = Some(outside_equity(w, r, group as i32));
+    }
     out
 }
 

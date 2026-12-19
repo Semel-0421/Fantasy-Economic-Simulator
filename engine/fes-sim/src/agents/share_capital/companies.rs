@@ -145,11 +145,11 @@ pub(crate) fn pay_share_holder(
 }
 
 /// Takes `amount` from the player's deposit at bank `bank` for the nation's households, the bank
-/// lending what the deposit lacks (K7, K9a). Returns what was paid.
+/// lending what the deposit lacks to the player (K7, K9a). Returns what was paid.
 pub(crate) fn pay_for_short(
     world: &mut WorldState,
-    bank: i32,
-    households: i32,
+    config: &SimulationConfig,
+    (bank, households): (i32, i32),
     amount: i64,
 ) -> i64 {
     use crate::agents::banks::change_deposit;
@@ -169,6 +169,7 @@ pub(crate) fn pay_for_short(
         amount - paid,
         TransferKind::Loan,
     );
+    crate::agents::shorts::lend_to_player(world, config, bank, lent);
     paid + lent
 }
 
@@ -240,12 +241,12 @@ impl<'a> Desk<'a> {
         let group = self.company_group(issuer);
         let capital = self.world.get_mut::<ShareCapital>();
         if let Some(count) = capital.count_mut(issuer) {
-            *count = (i64::from(*count) + delta) as i32;
+            *count = i32::try_from(i64::from(*count) + delta).unwrap_or(i32::MAX);
         }
         capital.mark(issuer, change, turn);
         if delta != 0 {
             let (issuer_kind, id) = issuer.code();
-            capital.records.push(ShareChangeRecord {
+            capital.push_record(ShareChangeRecord {
                 issuer_kind,
                 issuer: id,
                 group,
@@ -329,7 +330,7 @@ impl<'a> Desk<'a> {
     pub fn paid_issue_venture(&mut self, v: usize, want: i64) -> i64 {
         self.fit();
         self.regroup(ShareIssuer::Venture(v as i32));
-        let price = venture_price(self.world, self.config(), v).max(self.venture_issue_floor());
+        let price = venture_price(self.world, self.config(), v).max(1);
         let issuer = ShareIssuer::Venture(v as i32);
         let wanted = want / price;
         let held = i64::from(self.world.get::<VentureTable>().player_shares[v]);
@@ -463,13 +464,11 @@ impl Desk<'_> {
     pub fn bonus_issue(&mut self, issuer: ShareIssuer, ratio: i64) {
         self.fit();
         let before = self.count(issuer);
-        self.scale_holdings(issuer, |n| n * ratio);
-        for right in &mut self.world.get_mut::<ShareCapital>().rights {
-            if (right.issuer_kind, right.issuer) == issuer.code() {
-                right.count *= ratio;
-                right.price = Fx::from_raw(right.price.raw() / ratio);
-            }
+        if i32::try_from(before.saturating_mul(ratio)).is_err() {
+            return;
         }
+        self.scale_holdings(issuer, |n| n * ratio);
+        self.scale_rights(issuer, true, ratio);
         self.change_count(
             issuer,
             ShareChange::BonusIssue,
@@ -517,8 +516,9 @@ impl Desk<'_> {
             return false;
         };
         let before = self.count(issuer);
-        let player_coins = plan.pay(self.world);
+        let player_coins = plan.pay(self.world, self.config());
         self.set_holdings(issuer, &plan);
+        self.scale_rights(issuer, false, ratio);
         let coins = (-plan.total(), player_coins);
         self.change_count(
             issuer,
@@ -660,16 +660,6 @@ impl Desk<'_> {
 
     /// K6 for one company: a bonus issue at ten times its reference price, a consolidation at a
     /// tenth of it or less.
-    /// The least a venture's new share sells for: a tenth of its reference price, where a
-    /// consolidation would be due. A venture with nothing in hand has no price of its own.
-    fn venture_issue_floor(&self) -> i64 {
-        let config = self.config();
-        (config.venture_capital
-            / i64::from(config.venture_shares).max(1)
-            / i64::from(config.share_regroup_ratio).max(1))
-        .max(1)
-    }
-
     /// What belongs to the holders of `issuer` before it is divided by the shares.
     fn holders_value(&self, issuer: ShareIssuer) -> i64 {
         match issuer {
@@ -837,7 +827,7 @@ impl Consolidation {
     }
 
     /// Pays every remainder; returns what the player was paid.
-    fn pay(&self, world: &mut WorldState) -> i64 {
+    fn pay(&self, world: &mut WorldState, config: &SimulationConfig) -> i64 {
         let mut player = 0;
         for &(holder, amount) in &self.payments {
             let payment = (self.payer, holder);
@@ -847,7 +837,7 @@ impl Consolidation {
                 player += paid;
             }
         }
-        pay_for_short(world, self.short.0, self.nation, self.short.1);
+        pay_for_short(world, config, (self.short.0, self.nation), self.short.1);
         player
     }
 }

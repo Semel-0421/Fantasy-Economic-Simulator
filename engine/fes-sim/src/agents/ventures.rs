@@ -89,7 +89,7 @@ pub fn pay_out_venture(
             .map(|r| (shorts.bank[r], shorts.shares[r]))
     };
     if let Some((bank, sold)) = short {
-        pay_for_short(world, bank, nation, part(sold));
+        pay_for_short(world, config, (bank, nation), part(sold));
     }
 }
 

@@ -5,6 +5,7 @@ use common::bank_kit::*;
 use common::banks::{assert_shares_identity, player_at_branch, set_deposit};
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
+use fes_data::FileDataSource;
 use fes_sim::agents::asset_prices::{
     asking_price, households_holder, list_shares, share_fundamental, share_price, PLAYER_HOLDER,
 };
@@ -19,12 +20,12 @@ use fes_sim::agents::production::bankruptcy::go_bankrupt;
 use fes_sim::agents::production::upkeep::pay_holders;
 use fes_sim::agents::share_capital::{
     facility_debt, lent_share_limit, outside_equity, outstanding, quarterly_share_changes,
-    ShareCapital, ShareChange, ShareChangeRecord, ShareCountChanged, ShareIssuer,
+    IssueRight, ShareCapital, ShareChange, ShareChangeRecord, ShareCountChanged, ShareIssuer,
 };
 use fes_sim::agents::ventures::pay_out_venture;
 use fes_sim::agents::{
-    AssetMarkets, BankState, FacilityTable, GroupTable, IncomeTaxState, ShareTable, ShortTable,
-    VentureTable,
+    AssetMarkets, BankState, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable,
+    ShortTable, VentureTable,
 };
 use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::pipeline::System;
@@ -445,6 +446,95 @@ fn residual_remainder_goes_to_the_largest_holder() {
 }
 
 #[test]
+fn residual_remainder_goes_to_the_lowest_holder_id_on_a_tie() {
+    let mut sim = world();
+    let f = company(&sim);
+    hand(&mut sim, f, households(), 35);
+    hand(&mut sim, f, PLAYER_HOLDER, 35);
+    let player = player_income(&sim);
+    write_off(&mut sim, f, 1_003);
+    assert_eq!(
+        player_income(&sim) - player,
+        353,
+        "PLAYER_HOLDER is the lowest id"
+    );
+}
+
+/// Gives the player an open right in `issuer` of `count` shares at `price`.
+fn open_right(sim: &mut Simulation, issuer: ShareIssuer, count: i64, price: i64) {
+    let (issuer_kind, id) = issuer.code();
+    let turn = sim.context().clock().turn;
+    sim.context_mut()
+        .world
+        .get_mut::<ShareCapital>()
+        .rights
+        .push(IssueRight {
+            issuer_kind,
+            issuer: id,
+            count,
+            price: Fx::from_int(price),
+            lapses_turn: turn + 1,
+        });
+}
+
+#[test]
+fn consolidation_scales_an_open_right() {
+    let mut sim = world();
+    let f = company(&sim);
+    hand(&mut sim, f, PLAYER_HOLDER, 20);
+    open_right(&mut sim, fac(f), 100, 7);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    let right = *capital(&sim).right(fac(f)).expect("the right");
+    assert_eq!((right.count, right.price), (10, Fx::from_int(70)));
+}
+
+#[test]
+fn bonus_issue_that_would_pass_the_count_type_waits() {
+    let mut sim = world();
+    let f = company(&sim);
+    let big = i32::MAX / 5;
+    sim.context_mut()
+        .world
+        .get_mut::<ShareCapital>()
+        .facility_shares[f] = big;
+    desk(&mut sim, |d| d.bonus_issue(fac(f), 10));
+    assert_eq!(count(&sim, fac(f)), i64::from(big));
+}
+
+#[test]
+fn records_older_than_the_filings_kept_are_dropped() {
+    let mut sim = world();
+    let f = company(&sim);
+    let old = ShareChangeRecord {
+        turn: -5 * fes_sim::clock::WEEKS_PER_QUARTER,
+        ..ShareChangeRecord::default()
+    };
+    let kept = ShareChangeRecord {
+        turn: 1 - 5 * fes_sim::clock::WEEKS_PER_QUARTER,
+        ..ShareChangeRecord::default()
+    };
+    sim.context_mut()
+        .world
+        .get_mut::<ShareCapital>()
+        .records
+        .extend([old, kept]);
+    hand(&mut sim, f, PLAYER_HOLDER, 10);
+    sim.context_mut()
+        .world
+        .get_mut::<ShareCapital>()
+        .facility_reference[f] = fundamental(&sim, f) / 10;
+    desk(&mut sim, |d| d.regroup_due());
+    let records = &capital(&sim).records;
+    assert!(
+        !records.contains(&old),
+        "four quarters and the open one are kept"
+    );
+    assert!(records.contains(&kept));
+}
+
+#[test]
 fn every_share_is_cancelled_and_the_buyer_holds_the_new_ones() {
     let mut sim = world();
     let f = company(&sim);
@@ -558,14 +648,13 @@ fn write_off_conserves_coins() {
     settled(&sim, "after the write-off");
 }
 
-#[test]
-fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
-    let mut sim = world();
-    let f = company(&sim);
-    short(&mut sim, f, 10, 800);
-    give_deposit(&mut sim, 10_000);
-    let g = group_of(&sim, f);
-    group_cash(&mut sim, g, 1_000_000);
+/// A dividend of 1,000 a week on `f`, 10 of its shares sold short, the deposit `deposit`.
+fn short_dividend(sim: &mut Simulation, deposit: i64) -> (i32, i64) {
+    let f = company(sim);
+    short(sim, f, 10, 800);
+    give_deposit(sim, deposit);
+    let g = group_of(sim, f);
+    group_cash(sim, g, 1_000_000);
     let week = 1_000;
     let books = sim.context_mut().world.get_mut::<IncomeTaxState>();
     if books.facility_dividends.len() <= f {
@@ -576,12 +665,27 @@ fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
         .world
         .get_mut::<IncomeTaxState>()
         .facility_dividends[f] += week;
-    let group = cash(&sim, Account::Group(g));
+    let group = cash(sim, Account::Group(g));
     let ctx = sim.context_mut();
     let db = Arc::clone(&ctx.services.database);
     let nodes = ctx.services.get::<NodeTable>().clone();
     let banks = ctx.services.get::<NodeBanks>().clone();
     pay_holders(&mut ctx.world, &nodes, &banks, &db, &before);
+    (g, group)
+}
+
+fn player_loan(sim: &Simulation, bank: i32) -> i64 {
+    let loans = sim.world().get::<LoanTable>();
+    (0..loans.count())
+        .filter(|&l| loans.lender[l] == bank)
+        .map(|l| loans.balance[l])
+        .sum()
+}
+
+#[test]
+fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
+    let mut sim = world();
+    let (g, group) = short_dividend(&mut sim, 10_000);
     assert_eq!(
         cash(&sim, Account::Group(g)),
         group,
@@ -590,6 +694,27 @@ fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
     assert_eq!(
         sim.world().get::<BankState>().player_deposit[NATION],
         10_000 - 100
+    );
+    assert_conserved(&sim, "after the dividend");
+}
+
+#[test]
+fn dividend_the_deposit_lacks_is_lent_to_the_player() {
+    let mut sim = world();
+    let bank = NATION as i32;
+    let reserve = cash(&sim, Account::BankReserve(bank));
+    let loan = player_loan(&sim, bank);
+    let homes = nation_households(&sim);
+    short_dividend(&mut sim, 0);
+    let lent = player_loan(&sim, bank) - loan;
+    assert_eq!(
+        lent, 100,
+        "the player owes the dividend on 10 of 100 shares"
+    );
+    assert_eq!(reserve - cash(&sim, Account::BankReserve(bank)), lent);
+    assert!(
+        nation_households(&sim) - homes >= lent,
+        "the households are paid"
     );
     assert_conserved(&sim, "after the dividend");
 }
@@ -720,23 +845,66 @@ fn short_record_gives_the_realised_gain() {
     assert_eq!(record.short_realised, 830);
 }
 
-#[test]
-fn uncollected_margin_debt_is_written_off_against_the_lender() {
+/// The nation's margin market holds only 40 shares of a company, its households have no coins,
+/// and its debt is what that collateral allowed; returns the written-off debt after a week, the
+/// company's shares cancelled first when `cancel`.
+fn margin_week(cancel: bool) -> (i64, bool) {
     let mut sim = world();
     let f = company(&sim);
+    let table = sim.world().get::<ShareTable>();
+    let held: Vec<(i32, i32)> = (0..table.count())
+        .filter(|&r| table.holder[r] == households())
+        .map(|r| (table.facility[r], table.count[r]))
+        .collect();
+    for (facility, n) in held {
+        hand(&mut sim, facility as usize, households(), -n);
+    }
     hand(&mut sim, f, households(), 40);
-    let [postal, trade] = banks(&sim);
+    let nodes = sim
+        .world()
+        .get::<fes_sim::agents::PurseState>()
+        .nation_nodes[NATION]
+        .clone();
+    let homes = nation_households(&sim);
+    for n in nodes {
+        sim.context_mut()
+            .world
+            .get_mut::<fes_sim::economy::HouseholdCash>()
+            .cash[n as usize] = 0;
+    }
+    issue(&mut sim, -homes);
+    let config = &sim.context().services.database.config;
+    let debt = config.loan_to_value.mul_int(40 * fundamental(&sim, f));
     let markets = sim.context_mut().world.get_mut::<AssetMarkets>();
-    markets.debt_by_bank[NATION] = [0, 1_000_000_000];
-    markets.debt[NATION] = 1_000_000_000;
-    write_off(&mut sim, f, 1_000);
+    markets.debt_by_bank[NATION] = [0, debt];
+    markets.debt[NATION] = debt;
+    if cancel {
+        write_off(&mut sim, f, 1_000);
+    }
     let written = sim.world().get::<AssetMarkets>().written_off[NATION];
     sim.step().expect("step");
-    assert!(sim.world().get::<AssetMarkets>().written_off[NATION] > written);
+    let [postal, trade] = banks(&sim);
     let named = sim.world().journal.accruals().iter().any(|a| {
         a.kind == fes_sim::stats::TransferKind::WriteOff
             && (a.payer == Account::Group(trade) || a.payer == Account::Group(postal))
     });
+    (
+        sim.world().get::<AssetMarkets>().written_off[NATION] - written,
+        named,
+    )
+}
+
+/// K9b is today's margin call: the cancelled shares leave the collateral, and what the households
+/// cannot pay is written off against the lender, named.
+#[test]
+fn uncollected_margin_debt_is_written_off_against_the_lender() {
+    assert_eq!(
+        margin_week(false),
+        (0, false),
+        "the collateral covers the debt"
+    );
+    let (written, named) = margin_week(true);
+    assert!(written > 0, "the debt lost its collateral");
     assert!(named, "the lender is named");
 }
 
@@ -795,10 +963,10 @@ fn balance_shows_the_outside_holders_part() {
     assert_eq!(outside_equity(sim.world(), refs(&sim), g), expected);
 }
 
+/// Seed 1 on the shipped data, as the plan names it.
 #[test]
-#[ignore = "long gate: two years of share identity"]
 fn shares_identity_holds_for_two_years() {
-    let mut sim = world();
+    let mut sim = common::build(&FileDataSource::new(common::data_dir()), 1);
     for _ in 0..104 {
         sim.step().expect("step");
         settled(&sim, "every turn");

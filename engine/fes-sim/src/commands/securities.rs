@@ -13,6 +13,7 @@ use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::private_banks::shares::take_up_room;
 use crate::agents::private_banks::PrivateBanks;
 use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
@@ -589,6 +590,11 @@ impl Command for TakeUpRight {
         let Some((issuer, right)) = self.right(ctx) else {
             return fail("There is no right to take up.");
         };
+        if let ShareIssuer::Bank(bank) = issuer {
+            if take_up_room(&ctx.world, bank) <= 0 {
+                return fail("No one may hold more than half of the postal bank.");
+            }
+        }
         let one = (right.price.raw() + Fx::ONE_RAW - 1) >> Fx::FRACTION_BITS;
         if Self::payer(ctx, issuer).spendable(&ctx.world).unwrap_or(0) >= one {
             CommandResult::Ok

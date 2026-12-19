@@ -192,7 +192,8 @@ describe('financial reports', () => {
         const quarterly = {
           year: 1, quarter: 1,
           balance: { cash: 60, inputs: null, receivables: 0, ventures: null, facilities: null, bond_holdings: 0,
-            contract_advances: 0, bonds: 0, loans: 0, claims_due: 0, advances_received: 0, equity: null },
+            contract_advances: 0, bonds: 0, loans: 0, claims_due: 0, advances_received: 0, equity: null,
+            outside_equity: null },
           income: { cash_received: [], cash_paid: [['FxFee', 7]] as [string, number][], accrued_income: [], accrued_expense: [] },
           cash_flow: { operating: 60, investing: 0, financing: 0, unclassified: 0 },
           flags: { receivables_outrun_revenue: null, input_turnover_falling: null, quarter_end_spike: null },
@@ -201,9 +202,9 @@ describe('financial reports', () => {
           group_cost: '36', internal_margin: '24', evidenced_sale_units: 4, evidenced_cost_of_sales: '24' }];
         const groups = [{ group: 1, owned: false, can_adjust: false, quarterly: null, annual: null,
           quarterly_inventory: null, quarterly_inventory_losses: null, quarterly_intragroup_reconciliation: null,
-          quarterly_share_changes: null, outside_equity: null },
+          quarterly_share_changes: null },
           { group: 2, owned: true, can_adjust: true, quarterly, annual: null, quarterly_inventory,
-            quarterly_intragroup_reconciliation: { unmatched: 1, missing_basis: 2 }, quarterly_share_changes: [], outside_equity: 0,
+            quarterly_intragroup_reconciliation: { unmatched: 1, missing_basis: 2 }, quarterly_share_changes: [],
             quarterly_inventory_losses: [{ continent: 0, known_units: 2, unknown_units: 1, group_cost: '12' }] }];
         const issues = [
           { continent: 0, paper: 'Gazette' as const, turn: 3, articles: [] },

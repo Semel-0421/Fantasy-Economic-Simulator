@@ -62,7 +62,10 @@ impl Desk<'_> {
         let short = self.take_short(f);
         let mut holders = self.cancel_rows(f, nation, short.shares);
         holders.push((None, own_count));
-        let largest = (0..holders.len()).max_by_key(|&i| (holders[i].1, std::cmp::Reverse(i)));
+        let group = self.world.get::<FacilityTable>().group[f];
+        let id = |holder: Option<i32>| holder.unwrap_or(group);
+        let largest =
+            (0..holders.len()).max_by_key(|&i| (holders[i].1, std::cmp::Reverse(id(holders[i].0))));
         let mut player_coins = 0;
         for (i, &(holder, count)) in holders.iter().enumerate() {
             let rest = if Some(i) == largest {
@@ -75,7 +78,8 @@ impl Desk<'_> {
                 player_coins += paid;
             }
         }
-        let cost = pay_for_short(self.world, short.bank, nation, short.shares * per);
+        let config = self.config();
+        let cost = pay_for_short(self.world, config, (short.bank, nation), short.shares * per);
         let capital = self.world.get_mut::<ShareCapital>();
         capital
             .rights

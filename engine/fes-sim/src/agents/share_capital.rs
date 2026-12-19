@@ -290,6 +290,13 @@ impl Component for ShareCapital {
 
 impl ShareCapital {
     /// The player's open right in `issuer`, if any.
+    /// Keeps the records of the filings kept: four quarters and the open one (K11).
+    pub(crate) fn push_record(&mut self, record: ShareChangeRecord) {
+        let oldest = record.turn - 5 * crate::clock::WEEKS_PER_QUARTER;
+        self.records.retain(|r| r.turn > oldest);
+        self.records.push(record);
+    }
+
     pub fn right(&self, issuer: ShareIssuer) -> Option<&IssueRight> {
         let (kind, id) = issuer.code();
         self.rights
@@ -370,14 +377,21 @@ impl Desk<'_> {
         }
         let (issuer_kind, id) = issuer.code();
         let rights = &mut self.world.get_mut::<ShareCapital>().rights;
-        rights.retain(|r| !(r.issuer_kind == issuer_kind && r.issuer == id));
-        rights.push(IssueRight {
-            issuer_kind,
-            issuer: id,
-            count: part,
-            price,
-            lapses_turn: self.turn + 1,
-        });
+        let (open, kept): (Vec<_>, Vec<_>) = rights
+            .iter()
+            .partition(|r| (r.issuer_kind, r.issuer) == (issuer_kind, id));
+        *rights = kept;
+        open.into_iter().for_each(|r| self.sell_lapsed_right(r));
+        self.world
+            .get_mut::<ShareCapital>()
+            .rights
+            .push(IssueRight {
+                issuer_kind,
+                issuer: id,
+                count: part,
+                price,
+                lapses_turn: self.turn + 1,
+            });
         part
     }
 
@@ -388,13 +402,30 @@ impl Desk<'_> {
         let (due, kept): (Vec<_>, Vec<_>) =
             capital.rights.iter().partition(|r| r.lapses_turn <= turn);
         capital.rights = kept;
-        for right in due {
-            match ShareIssuer::from_code(right.issuer_kind, right.issuer) {
-                Some(ShareIssuer::Bank(bank)) => self.sell_lapsed_bank_right(bank, right.count),
-                Some(issuer) => self.sell_lapsed_company_right(issuer, right.count),
-                None => {}
-            }
+        due.into_iter().for_each(|r| self.sell_lapsed_right(r));
+    }
+
+    fn sell_lapsed_right(&mut self, right: IssueRight) {
+        match ShareIssuer::from_code(right.issuer_kind, right.issuer) {
+            Some(ShareIssuer::Bank(bank)) => self.sell_lapsed_bank_right(bank, right.count),
+            Some(issuer) => self.sell_lapsed_company_right(issuer, right.count),
+            None => {}
         }
+    }
+
+    /// Scales the player's open right in `issuer` with a bonus issue (`up`) or a consolidation
+    /// of `ratio`, its value kept (K6, O7a, O8).
+    pub(crate) fn scale_rights(&mut self, issuer: ShareIssuer, up: bool, ratio: i64) {
+        let (times, over) = if up { (ratio, 1) } else { (1, ratio) };
+        let rights = &mut self.world.get_mut::<ShareCapital>().rights;
+        for right in rights
+            .iter_mut()
+            .filter(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        {
+            right.count = right.count * times / over;
+            right.price = Fx::from_raw(right.price.raw() * over / times);
+        }
+        rights.retain(|r| r.count > 0);
     }
 }
 

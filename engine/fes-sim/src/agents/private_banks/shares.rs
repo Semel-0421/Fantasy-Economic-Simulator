@@ -172,6 +172,17 @@ pub fn cost_of(price: Fx, count: i64) -> i64 {
     ((raw + i128::from(Fx::ONE_RAW) - 1) >> Fx::FRACTION_BITS) as i64
 }
 
+/// The most shares a right of `bank` lets the player take up: at a postal bank no one may hold
+/// more than half of the shares outstanding after the take-up (N7).
+pub fn take_up_room(world: &WorldState, bank: i32) -> i64 {
+    let banks = world.get::<PrivateBanks>();
+    if !banks.postal.contains(&bank) {
+        return i64::MAX;
+    }
+    let held = world.get::<BankShareTable>().held(bank, PLAYER_HOLDER);
+    (banks.shares_outstanding[bank as usize] - 2 * held).max(0)
+}
+
 /// Whole shares `coins` pay for at `price`.
 pub fn shares_for(price: Fx, coins: i64) -> i64 {
     if price.raw() <= 0 {
@@ -320,7 +331,8 @@ impl Desk<'_> {
         let config = &self.r.db.config;
         let price = share_price(self.world, self.r, bank);
         let offered = households_offer(self.world, config, self.offers, self.turn, nation);
-        let want = proceeds_of(price, count.min(shares_for(price, offered)));
+        let count = count.min(shares_for(price, offered));
+        let want = proceeds_of(price, count);
         let kind = TransferKind::Transfer;
         let payment = (purse, want, 1);
         let taken = take_from_households(
@@ -332,7 +344,11 @@ impl Desk<'_> {
             payment,
             kind,
         );
-        let sold = shares_for(price, taken).min(count);
+        let sold = if taken >= want {
+            count
+        } else {
+            shares_for(price, taken).min(count)
+        };
         let back = taken - proceeds_of(price, sold);
         transfer_to_nation_households(self.world, nation, purse, back, kind);
         let table = self.world.get_mut::<BankShareTable>();
@@ -389,7 +405,8 @@ impl Desk<'_> {
         };
         let funds = self.sell_to_funds(bank, rest - treasury, price);
         let placed = treasury + funds;
-        self.set_outstanding(bank, before + placed);
+        let base = outstanding(self.world, bank);
+        self.set_outstanding(bank, base + placed);
         self.announce(ShareIssuer::Bank(bank), ShareChange::PaidIssue, placed, 0);
         placed
     }
@@ -409,6 +426,7 @@ impl Desk<'_> {
             TransferKind::ShareIssue,
         );
         assert_eq!(paid, coins, "the wallet has its excess");
+        self.paid_in(bank, paid);
         self.world
             .get_mut::<BankShareTable>()
             .add(bank, HOLDER_TREASURY, count);
@@ -443,6 +461,7 @@ impl Desk<'_> {
                 TransferKind::ShareIssue,
             );
             assert_eq!(paid, cost, "the fund has the coins");
+            self.paid_in(bank, paid);
             self.world
                 .get_mut::<BankShareTable>()
                 .add(bank, fund_holder(fund), n);
@@ -452,7 +471,7 @@ impl Desk<'_> {
     }
 
     /// A right of the player's that lapsed goes to the funds at this week's price.
-    pub(crate) fn sell_lapsed_bank_right(&mut self, bank: i32, count: i64) {
+    pub fn sell_lapsed_bank_right(&mut self, bank: i32, count: i64) {
         let price = fundamental_price(self.world, self.r, bank);
         let placed = self.sell_to_funds(bank, count, price);
         let total = outstanding(self.world, bank) + placed;
@@ -461,7 +480,7 @@ impl Desk<'_> {
     }
 
     /// Takes up `count` of the player's right in `bank`, paid from `payer`; returns the shares.
-    pub(crate) fn take_up_bank_right(&mut self, bank: i32, count: i64, payer: Account) -> i64 {
+    pub fn take_up_bank_right(&mut self, bank: i32, count: i64, payer: Account) -> i64 {
         let Some(right) = self
             .world
             .get::<ShareCapital>()
@@ -471,7 +490,7 @@ impl Desk<'_> {
             return 0;
         };
         let coins = payer.spendable(self.world).unwrap_or(0);
-        let count = count.min(right.count);
+        let count = count.min(right.count).min(take_up_room(self.world, bank));
         let count = (0..=count)
             .rev()
             .find(|&n| cost_of(right.price, n) <= coins)
@@ -480,13 +499,14 @@ impl Desk<'_> {
             return 0;
         }
         let cost = cost_of(right.price, count);
-        transfer(
+        let paid = transfer(
             self.world,
             payer,
             Account::Group(bank),
             cost,
             TransferKind::ShareIssue,
         );
+        self.paid_in(bank, paid);
         self.world
             .get_mut::<BankShareTable>()
             .add(bank, PLAYER_HOLDER, count);
@@ -522,12 +542,7 @@ impl Desk<'_> {
                 table.count[r] *= ratio;
             }
         }
-        for right in &mut self.world.get_mut::<ShareCapital>().rights {
-            if right.issuer_kind == 0 && right.issuer == bank {
-                right.count *= ratio;
-                right.price = Fx::from_raw(right.price.raw() / ratio);
-            }
-        }
+        self.scale_rights(ShareIssuer::Bank(bank), true, ratio);
         let before = outstanding(self.world, bank);
         self.set_outstanding(bank, before * ratio);
         self.announce(
@@ -562,6 +577,7 @@ impl Desk<'_> {
             after += kept;
         }
         self.set_outstanding(bank, after);
+        self.scale_rights(ShareIssuer::Bank(bank), false, ratio);
         let change = ShareChange::Consolidation;
         self.announce(
             ShareIssuer::Bank(bank),
@@ -578,6 +594,11 @@ impl Desk<'_> {
             .add(bank, holder, -count);
         let total = outstanding(self.world, bank) - count;
         self.set_outstanding(bank, total);
+    }
+
+    /// Paid-in capital is not profit: the quarter's book rises with it.
+    fn paid_in(&mut self, bank: i32, coins: i64) {
+        self.world.get_mut::<PrivateBanks>().quarter_book[bank as usize] += coins;
     }
 
     /// The quarter's profit: book capital over what it was at the last quarter end.

@@ -17,11 +17,12 @@ use fes_sim::agents::private_banks::shares::{
 };
 use fes_sim::agents::private_banks::term::{mature, open_deposit, TermBuckets, TermDeposits};
 use fes_sim::agents::private_banks::{BankPolicy, PrivateBanks};
-use fes_sim::agents::share_capital::{ShareCapital, ShareChange, ShareCountChanged};
+use fes_sim::agents::share_capital::{IssueRight, ShareCapital, ShareChange, ShareCountChanged};
 use fes_sim::agents::{AssetMarkets, BankState, PlayerState};
 use fes_sim::commands::private_bank::{
     BuyBankShare, RedeemFundUnits, SellBankShare, SetBankPolicy,
 };
+use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
 use fes_sim::{Command, CommandResult, Simulation};
@@ -154,6 +155,47 @@ fn player_cannot_hold_more_than_half_of_the_postal_shares() {
     assert_shares_identity(&sim, "after the purchase");
 }
 
+/// Gives the player an open right of `count` shares of `bank` at its price.
+fn open_right(sim: &mut Simulation, bank: i32, count: i64) {
+    let price = fundamental_price(sim.world(), refs(sim), bank);
+    let turn = sim.context().clock().turn;
+    sim.context_mut()
+        .world
+        .get_mut::<ShareCapital>()
+        .rights
+        .push(IssueRight {
+            issuer_kind: 0,
+            issuer: bank,
+            count,
+            price,
+            lapses_turn: turn + 1,
+        });
+}
+
+#[test]
+fn right_never_lifts_the_player_over_half_of_the_postal_bank() {
+    let mut sim = world();
+    let [postal, _] = banks(&sim);
+    give_player(&mut sim, postal, 4_900);
+    open_right(&mut sim, postal, 1_000);
+    give_coins(&mut sim, 1_000_000);
+    let take = TakeUpRight {
+        issuer_kind: 0,
+        issuer: postal,
+        count: 1_000,
+    };
+    assert_eq!(take.validate(sim.context()), CommandResult::Ok);
+    take.apply(sim.context_mut());
+    assert_eq!(held(&sim, postal, PLAYER_HOLDER), 5_100);
+    assert_eq!(outstanding(&sim, postal), 10_200);
+    assert!(
+        take.validate(sim.context()).reject().is_some(),
+        "half is reached"
+    );
+    assert_conserved(&sim, "after the take-up");
+    assert_shares_identity(&sim, "after the take-up");
+}
+
 #[test]
 fn policy_outside_bounds_is_refused() {
     let mut sim = world();
@@ -229,7 +271,7 @@ fn sale_is_filled_only_by_households_idle_money() {
     let coins = sim.world().get::<PlayerState>().coins[continent(&sim)];
     sale.apply(sim.context_mut());
     let sold = 1_000 - held(&sim, trade, PLAYER_HOLDER);
-    assert!((1..=10).contains(&sold), "{sold}");
+    assert_eq!(sold, 10);
     let paid = sim.world().get::<PlayerState>().coins[continent(&sim)] - coins;
     assert_eq!(paid, proceeds_of(price, sold));
     // A paid issue of the bank is taken by the funds, not the households.
@@ -245,6 +287,28 @@ fn sale_is_filled_only_by_households_idle_money() {
     assert_eq!(funds, 100 - right_of(&sim, trade));
     assert_conserved(&sim, "after the sale");
     assert_shares_identity(&sim, "after the sale");
+}
+
+#[test]
+fn one_share_sells_at_a_fractional_price() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    give_player(&mut sim, trade, 10);
+    player_at_branch(&mut sim, NATION);
+    sim.context_mut().world.get_mut::<AssetMarkets>().premium[NATION] = Fx::ONE_RAW + 19_661;
+    let price = share_price(sim.world(), refs(&sim), trade);
+    assert_ne!(price.raw() & (Fx::ONE_RAW - 1), 0, "a fractional price");
+    let share = sim.context().services.database.config.bond_buy_share;
+    let extra = (Fx::from_int(cost_of(price, 10)) / share).mul_int(1) + 2;
+    idle_households(&mut sim, extra);
+    let sale = SellBankShare {
+        bank: trade,
+        count: 1,
+    };
+    assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
+    sale.apply(sim.context_mut());
+    assert_eq!(held(&sim, trade, PLAYER_HOLDER), 9);
+    assert_conserved(&sim, "after the sale");
 }
 
 fn right_of(sim: &Simulation, bank: i32) -> i64 {
@@ -432,6 +496,60 @@ fn issue_dilutes_but_keeps_the_players_shares() {
     assert_eq!(outstanding(&sim, trade), 12_000);
     assert_eq!(held(&sim, trade, PLAYER_HOLDER), 1_200);
     assert_saved_and_loaded(&sim);
+}
+
+/// The quarter's profit so far: book capital over the last quarter end's.
+fn quarter_profit(sim: &Simulation, bank: i32) -> i64 {
+    book(sim, bank) - sim.world().get::<PrivateBanks>().quarter_book[bank as usize]
+}
+
+#[test]
+fn paid_in_capital_is_not_the_quarters_profit() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    give_player(&mut sim, trade, 1_200);
+    let coins = 10 * start(&sim, trade);
+    fill_funds(&mut sim, coins);
+    let price = fundamental_price(sim.world(), refs(&sim), trade);
+    let profit = quarter_profit(&sim, trade);
+    desk(&mut sim, |d| d.issue_shares(trade, 2_000, price));
+    assert_eq!(quarter_profit(&sim, trade), profit, "the funds' coins");
+    let coins = 10 * start(&sim, trade);
+    give_coins(&mut sim, coins);
+    let purse = Account::Player(continent(&sim) as i32);
+    let taken = desk(&mut sim, |d| d.take_up_bank_right(trade, 100, purse));
+    assert_eq!(taken, 100);
+    assert_eq!(quarter_profit(&sim, trade), profit, "the player's coins");
+    desk(&mut sim, |d| d.sell_lapsed_bank_right(trade, 140));
+    assert_eq!(quarter_profit(&sim, trade), profit, "the lapsed right");
+}
+
+#[test]
+fn new_issue_sells_an_open_right_to_the_funds() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    give_player(&mut sim, trade, 1_200);
+    let coins = 10 * start(&sim, trade);
+    fill_funds(&mut sim, coins);
+    let price = fundamental_price(sim.world(), refs(&sim), trade);
+    desk(&mut sim, |d| d.issue_shares(trade, 2_000, price));
+    assert_eq!(right_of(&sim, trade), 240);
+    desk(&mut sim, |d| d.issue_shares(trade, 1_000, price));
+    let right = right_of(&sim, trade);
+    assert_eq!(right, 1_000 * 1_200 / 11_760);
+    assert_eq!(outstanding(&sim, trade), 11_760 + 240 + 1_000 - right);
+    assert_shares_identity(&sim, "after the issues");
+}
+
+#[test]
+fn bank_consolidation_scales_an_open_right() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    open_right(&mut sim, trade, 100);
+    let price = sim.world().get::<ShareCapital>().rights[0].price;
+    desk(&mut sim, |d| d.consolidate_shares(trade, 10));
+    let right = sim.world().get::<ShareCapital>().rights[0];
+    assert_eq!((right.count, right.price), (10, price * Fx::from_int(10)));
 }
 
 #[test]

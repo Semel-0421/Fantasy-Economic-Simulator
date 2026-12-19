@@ -288,7 +288,7 @@ fn pay_facility_holders(
         let mut count = i64::from(count);
         if let Some((bank, sold)) = short.filter(|_| holder == -1 - nation) {
             let sold = sold.min(count);
-            pay_for_short(world, bank, nation, part(sold));
+            pay_for_short(world, &db.config, (bank, nation), part(sold));
             count -= sold;
         }
         pay_share_holder(

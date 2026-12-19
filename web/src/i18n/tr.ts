@@ -314,6 +314,7 @@ export const tr = {
   "reports.claims_due": "Ödenecek tazminatlar",
   "reports.advances_received": "Alınan avanslar",
   "reports.equity": "Özkaynak",
+  "reports.outside_equity": "Dış ortakların payı",
   "reports.income": "Dönem işlemleri",
   "reports.cash_received": "Nakit girişleri",
   "reports.cash_paid": "Nakit çıkışları",

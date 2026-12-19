@@ -174,7 +174,7 @@ const filing = obj({
   balance: obj({
     cash: num, inputs: opt(num), receivables: num, ventures: opt(num), facilities: opt(num),
     bond_holdings: num, contract_advances: num, bonds: num, loans: num, claims_due: num,
-    advances_received: num, equity: opt(num),
+    advances_received: num, equity: opt(num), outside_equity: opt(num),
   }),
   income: obj({ cash_received: postings, cash_paid: postings, accrued_income: postings, accrued_expense: postings }),
   cash_flow: obj({ operating: num, investing: num, financing: num, unclassified: num }),
@@ -194,7 +194,6 @@ export const viewSchemas = {
     }))),
     quarterly_intragroup_reconciliation: opt(obj({ unmatched: num, missing_basis: num })),
     quarterly_share_changes: opt(arr(shareChange)),
-    outside_equity: opt(num),
   })),
   newspapers: arr(obj({
     continent: num, paper: lit('Gazette', 'Optimist', 'Pessimist'), turn: num,

@@ -72,7 +72,7 @@ pub fn cash(sim: &Simulation, account: Account) -> i64 {
         Account::Facility(f) => sim.world().get::<FacilityTable>().cash[f as usize],
         Account::Player(c) => sim.world().get::<PlayerState>().coins[c as usize],
         Account::Households(n) => sim.world().get::<HouseholdCash>().cash[n as usize],
-        _ => unreachable!(),
+        other => other.spendable(sim.world()).expect("an account"),
     }
 }
 

@@ -41,6 +41,7 @@ export const en = {
   "reports.claims_due": "Claims payable",
   "reports.advances_received": "Advances received",
   "reports.equity": "Equity",
+  "reports.outside_equity": "Outside holders' equity",
   "reports.income": "Period transactions",
   "reports.cash_received": "Cash received",
   "reports.cash_paid": "Cash paid",

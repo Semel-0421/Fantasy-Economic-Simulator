@@ -29,6 +29,7 @@ pub fn assert_shares_identity(sim: &Simulation, what: &str) {
 /// Task 10A: for each facility 0 ≤ outside shares − shares sold short ≤ shares outstanding, for
 /// each venture 0 ≤ the player's shares ≤ shares outstanding.
 fn assert_company_shares(sim: &Simulation, what: &str) {
+    use fes_sim::agents::private_banks::fund::FundVentureShares;
     use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
     use fes_sim::agents::{FacilityTable, ShareTable, ShortTable, VentureTable};
     let world = sim.world();
@@ -43,8 +44,15 @@ fn assert_company_shares(sim: &Simulation, what: &str) {
         );
     }
     let ventures = world.get::<VentureTable>();
+    let funds = world.try_get::<FundVentureShares>();
     for v in 0..ventures.count() {
-        let held = i64::from(ventures.player_shares[v]);
+        let in_funds: i64 = funds.map_or(0, |funds| {
+            (0..funds.fund.len())
+                .filter(|&r| funds.venture[r] == v as i32)
+                .map(|r| i64::from(funds.shares[r]))
+                .sum()
+        });
+        let held = i64::from(ventures.player_shares[v]) + in_funds;
         let out = outstanding(world, config, ShareIssuer::Venture(v as i32));
         assert!(
             (0..=out).contains(&held),

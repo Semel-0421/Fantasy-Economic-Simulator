@@ -42,6 +42,7 @@ export const it = {
   "reports.claims_due": "Debiti da pagare",
   "reports.advances_received": "Anticipi ricevuti",
   "reports.equity": "Patrimonio netto",
+  "reports.outside_equity": "Quota degli azionisti esterni",
   "reports.income": "Operazioni del periodo",
   "reports.cash_received": "Denaro incassato",
   "reports.cash_paid": "Denaro pagato",

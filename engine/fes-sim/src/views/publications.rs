@@ -1,8 +1,7 @@
 //! The web reader sees contacted issuers and only the claims printed in accessible editions.
 use crate::agents::facilities::OWNER_PLAYER;
-use crate::agents::share_capital::{outside_equity, quarterly_share_changes, ShareChangeRecord};
+use crate::agents::share_capital::{quarterly_share_changes, ShareChangeRecord};
 use crate::agents::{FacilityTable, GroupTable, PlayerState};
-use crate::commands::support::refs;
 use crate::stats::aggregate::IntragroupReconciliation;
 use crate::stats::disclosure::Statement;
 use crate::stats::news::{ArticleKind, Paper};
@@ -24,8 +23,6 @@ pub struct CompanyFilingView<'a> {
     pub quarterly_intragroup_reconciliation: Option<IntragroupReconciliation>,
     /// The changes of the group's share counts in the quarter filed (K11).
     pub quarterly_share_changes: Option<Vec<ShareChangeRecord>>,
-    /// What holders outside the group own of its facilities now, at the price without the premium.
-    pub outside_equity: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
@@ -138,8 +135,6 @@ pub fn company_filings(ctx: &SimContext) -> Vec<CompanyFilingView<'_>> {
                     .and_then(|turn| ctx.world.journal_archive.reconciliation(turn, group)),
                 quarterly_share_changes: quarter_turn
                     .map(|turn| quarterly_share_changes(&ctx.world, group as i32, turn)),
-                outside_equity: quarterly
-                    .map(|_| outside_equity(&ctx.world, refs(ctx), group as i32)),
             })
         })
         .collect()

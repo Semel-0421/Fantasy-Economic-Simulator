@@ -42,6 +42,7 @@ export const pt_PT = {
   "reports.claims_due": "Indemnizações a pagar",
   "reports.advances_received": "Adiantamentos recebidos",
   "reports.equity": "Capital próprio",
+  "reports.outside_equity": "Participação de acionistas externos",
   "reports.income": "Transações do período",
   "reports.cash_received": "Recebimentos",
   "reports.cash_paid": "Pagamentos",

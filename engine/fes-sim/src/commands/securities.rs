@@ -1,7 +1,7 @@
 //! Shares, venture shares and short sales (C# `Shares.cs`, `Ventures.cs` and `Shorts.cs`
 //! commands; DEC-129, DEC-130, DEC-132, DEC-133).
 use super::facility::coins_at;
-use super::support::{fail, local_continent, nodes, player, refs};
+use super::support::{fail, free_deposit, local_continent, nodes, player, refs};
 use crate::agents::asset_prices::{
     households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
     PLAYER_HOLDER,
@@ -13,6 +13,7 @@ use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::receipts::reserved_deposit;
 use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
@@ -346,7 +347,7 @@ impl Command for BuyShortLicence {
         if first < 0 || ctx.turn() - first < config.short_licence_weeks {
             return fail("The licence needs a year of trading on this exchange.");
         }
-        if ctx.world.get::<BankState>().player_deposit[bank] < config.short_licence_deposit {
+        if free_deposit(ctx, bank) < config.short_licence_deposit {
             return fail("The licence needs a deposit at this exchange's bank.");
         }
         if coins_at(ctx, player(ctx).node) >= config.short_licence_fee {
@@ -428,7 +429,7 @@ impl Command for SellShort {
         let required = config
             .short_open_share
             .mul_int(short_value(&ctx.world, r, bank) + proceeds);
-        if ctx.world.get::<BankState>().player_deposit[bank as usize] + proceeds >= required {
+        if free_deposit(ctx, bank as usize) + proceeds >= required {
             CommandResult::Ok
         } else {
             fail("The deposit at the exchange's bank does not cover the margin.")
@@ -514,7 +515,8 @@ impl Command for CoverShort {
         }
         let cost = i64::from(self.count) * short_price(&ctx.world, r, self.venture, self.asset);
         let bank = short_bank(&ctx.world, r, self.venture, self.asset);
-        if ctx.world.get::<BankState>().payable_deposit(bank as usize) >= cost {
+        let reserved = reserved_deposit(&ctx.world, bank);
+        if ctx.world.get::<BankState>().payable_deposit(bank as usize) - reserved >= cost {
             CommandResult::Ok
         } else {
             fail("The deposit at the exchange's bank cannot pay for them.")

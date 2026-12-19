@@ -7,7 +7,7 @@ use crate::agents::{FacilityTable, GroupTable, PurseState};
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
 use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use std::collections::BTreeMap;
 
 mod charges;
@@ -305,6 +305,21 @@ fn quote_settling_shelf(
     } else {
         markets.quote_owned_where(cell, buyer, units, eligible)
     }
+}
+
+/// The goods shown as in stock: the market's own, every free consigned lot, and the agency lots a
+/// local buyer can take at the current price.
+pub(crate) fn shelf_stock(ctx: &SimContext, cell: usize) -> i32 {
+    let markets = ctx.world.get::<MarketStore>();
+    let own = markets.stock[cell].saturating_add(markets.owned_units(cell));
+    if !markets.has_agency_stock(cell) {
+        return own;
+    }
+    let currency = node_currency(ctx.services.get(), markets.market_for_cell(cell));
+    let buyer = Account::Player(currency);
+    let lots = quote_settling_shelf(ctx, cell, buyer, i32::MAX, (currency, true), true);
+    let agency = lots.iter().filter(|lot| lot.agency.is_some());
+    own.saturating_add(agency.map(|lot| lot.units).sum())
 }
 
 pub(crate) fn check_market_receipts(

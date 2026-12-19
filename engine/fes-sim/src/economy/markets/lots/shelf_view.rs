@@ -5,6 +5,7 @@ use crate::agents::receipts::ReceiptBook;
 use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::WorldState;
+use std::collections::BTreeMap;
 
 pub(crate) struct ShelfView<'a> {
     markets: &'a MarketStore,
@@ -32,7 +33,10 @@ impl<'a> ShelfView<'a> {
             .collect();
         Self {
             markets,
-            changed: (!bought.is_empty()).then(|| markets.lots.with_returned(&bought)),
+            changed: (!bought.is_empty()).then(|| {
+                let returned = markets.lots.with_returned(&bought);
+                returned.expect("held lots fit back on their shelf")
+            }),
         }
     }
 
@@ -75,7 +79,7 @@ pub(crate) fn player_consign_room(world: &WorldState, cell: usize) -> i32 {
 impl LotBook {
     /// The cells of `bought` with those units back in their lots, without the units the player
     /// consigned from the same purchases (a purchase can only be consigned in its own cell).
-    fn with_returned(&self, bought: &[(usize, LotFill)]) -> Self {
+    fn with_returned(&self, bought: &[(usize, LotFill)]) -> Option<Self> {
         let mut book = Self {
             pending_intake: self.pending_intake.clone(),
             foreign_sales: self.foreign_sales.clone(),
@@ -89,9 +93,24 @@ impl LotBook {
             if !book.cells.contains_key(&cell) {
                 self.copy_untagged(cell, &mut book);
             }
-            book.restore(cell, lot);
+            book.restore(cell, lot)?;
         }
-        book
+        Some(book)
+    }
+
+    /// Whether the open purchases of a loaded save fit back: each lot at its own place, in one
+    /// cell only and clear of the player's own consignments.
+    pub(super) fn can_restore(&self, bought: &[(usize, LotFill)]) -> bool {
+        let mut cells: BTreeMap<u64, usize> = self
+            .cells
+            .iter()
+            .flat_map(|(&cell, lots)| lots.entries.iter().map(move |lot| (lot.sequence, cell)))
+            .collect();
+        let single = |&(cell, lot): &(usize, LotFill)| {
+            !self.receipts.contains_key(&lot.sequence)
+                && *cells.entry(lot.sequence).or_insert(cell) == cell
+        };
+        bought.is_empty() || bought.iter().all(single) && self.with_returned(bought).is_some()
     }
 
     fn copy_untagged(&self, cell: usize, into: &mut Self) {

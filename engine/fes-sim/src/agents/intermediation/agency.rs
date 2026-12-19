@@ -655,8 +655,8 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
     let reject = || SimError::Invalid("Invalid agency shelf custody in the save.".into());
     let contracts = ctx.world.try_get::<ContractTable>();
     let mut held = BTreeMap::new();
-    validate_held_lots(markets, contracts, &mut held)?;
-    hold_open_purchases(ctx, contracts, &mut held)?;
+    count_held_lots(markets, contracts, markets.titled_lots(), &mut held).ok_or_else(reject)?;
+    hold_open_purchases(ctx, markets, contracts, &mut held)?;
     let Some(contracts) = contracts else {
         return Ok(());
     };
@@ -710,21 +710,17 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
 /// the input window closes.
 fn hold_open_purchases(
     ctx: &SimContext,
+    markets: &MarketStore,
     contracts: Option<&ContractTable>,
     held: &mut BTreeMap<i32, i64>,
 ) -> Result<(), SimError> {
     let book = ctx.world.try_get::<ReceiptBook>();
     let open = book.into_iter().flat_map(ReceiptBook::open);
-    for lot in open.flat_map(|r| &r.fills).filter_map(|f| f.source) {
-        let Some(custody) = lot.agency else { continue };
-        if !contracts.is_some_and(|c| c.agency_shelf.contains_key(&custody.contract)) {
-            return Err(SimError::Invalid(
-                "Invalid agency purchase in the save.".into(),
-            ));
-        }
-        *held.entry(custody.contract).or_default() += i64::from(lot.units);
-    }
-    Ok(())
+    let lots = open
+        .flat_map(|r| &r.fills)
+        .filter_map(|fill| Some((fill.cell, fill.source?)));
+    count_held_lots(markets, contracts, lots, held)
+        .ok_or_else(|| SimError::Invalid("Invalid agency purchase in the save.".into()))
 }
 
 fn matches_transport(contracts: &ContractTable, terms: &AgencyTerms, good: i32, id: i32) -> bool {
@@ -819,38 +815,32 @@ fn invalid_shelf_activity(
             .is_some_and(|week| week >= now || week < terms.signed_turn)
 }
 
-fn validate_held_lots(
+/// Adds the agency lots among `lots` to the units held by their contracts; `None` if one of them
+/// does not match its contract.
+fn count_held_lots(
     markets: &MarketStore,
     contracts: Option<&ContractTable>,
+    lots: impl Iterator<Item = (usize, LotFill)>,
     held: &mut BTreeMap<i32, i64>,
-) -> Result<(), SimError> {
-    let reject = || SimError::Invalid("Invalid agency shelf custody in the save.".into());
-    for (cell, lot) in markets.titled_lots() {
+) -> Option<()> {
+    for (cell, lot) in lots {
         let Some(custody) = lot.agency else { continue };
-        let contract = contracts.ok_or_else(reject)?;
-        let shelf = contract
-            .agency_shelf
-            .get(&custody.contract)
-            .ok_or_else(reject)?;
-        let terms = contract
-            .intermediation
-            .agencies
-            .get(&custody.contract)
-            .ok_or_else(reject)?;
+        let shelf = contracts?.agency_shelf.get(&custody.contract)?;
+        let terms = contracts?.intermediation.agencies.get(&custody.contract)?;
         if terms.closed_turn.is_some()
             || shelf.arrived.is_none()
             || lot.sequence < terms.lot as u64
             || (terms.transport_contract.is_none() && lot.sequence != terms.lot as u64)
             || lot.owner != terms.consignor
             || custody.custodian != terms.custodian
+            || markets.cell_good.get(cell) != Some(&shelf.good)
             || terms.destination != markets.market_for_cell(cell)
-            || shelf.good != markets.cell_good[cell]
         {
-            return Err(reject());
+            return None;
         }
         *held.entry(custody.contract).or_default() += i64::from(lot.units);
     }
-    Ok(())
+    Some(())
 }
 
 #[cfg(test)]

@@ -215,6 +215,24 @@ impl CargoBasis {
         row.push_back(lot);
     }
 
+    /// Brings a row to the form it has when the units just taken out never arrived: goods without
+    /// any record are one lot at the front, and no row when nothing else is left.
+    // shortcut: a row that already held only such goods before the purchase is dropped too, which
+    // changes the saved bytes but no lot; keeping it would need the row's earlier form.
+    fn forget_purchases(&mut self, key: (i32, i32)) {
+        let Some(row) = self.0.get_mut(&key) else {
+            return;
+        };
+        let plain = |lot: &&CargoLot| **lot == CargoLot::new(lot.units, None);
+        let count = row.iter().take_while(plain).count();
+        if count == row.len() {
+            self.0.remove(&key);
+        } else if count > 1 {
+            let units = row.drain(..count).map(|lot| lot.units).sum();
+            row.push_front(CargoLot::new(units, None));
+        }
+    }
+
     pub(crate) fn mark_dispatched(&mut self, key: (i32, i32), units: i32) {
         let row = self
             .0
@@ -243,11 +261,6 @@ impl CargoBasis {
                 .filter(|lot| !uncommitted_owned(key.0, **lot))
                 .map(|lot| lot.units)
                 .sum::<i32>()
-    }
-
-    fn tagged(&self) -> impl Iterator<Item = &CargoLot> + '_ {
-        let lots = self.0.values().flatten();
-        lots.filter(|lot| lot.receipt.is_some())
     }
 
     pub(crate) fn take_where(
@@ -300,7 +313,7 @@ impl Component for CargoTable {
 
     /// 5 adds the receipt tag; only a save made in an open input window has one.
     fn version(&self) -> i32 {
-        if self.basis.tagged().next().is_some() {
+        if self.tagged_lots().next().is_some() {
             5
         } else {
             4
@@ -749,8 +762,28 @@ impl CargoTable {
             (0..=self.owned_quantity(holder, good)).contains(&units),
             "holder-owned cargo quantity"
         );
-        self.change_quantity(holder, good, -units);
-        self.basis.take((holder, good), units)
+        let lots = self.basis.take((holder, good), units);
+        self.drop_taken(holder, good, &lots);
+        lots
+    }
+
+    /// Books lots out of the row columns. Units of the open input window leave the table as if
+    /// they had never been in it: the other rows keep their order.
+    fn drop_taken(&mut self, holder: i32, good: i32, lots: &[CargoLot]) {
+        let units = lots.iter().map(|lot| lot.units).sum::<i32>();
+        let bought = lots.iter().filter(|lot| lot.receipt.is_some()).count();
+        if bought > 0 {
+            self.basis.forget_purchases((holder, good));
+        }
+        match self.find(holder, good) {
+            Some(row) if bought > 0 && bought == lots.len() && self.quantity[row] == units => {
+                self.holder.remove(row);
+                self.good.remove(row);
+                self.quantity.remove(row);
+                self.index.rebuild(&self.holder, &self.good);
+            }
+            _ => self.change_quantity(holder, good, -units),
+        }
     }
 
     fn receipt_units(&self, holder: i32, good: i32, keep: impl Fn(ReceiptTag) -> bool) -> i32 {
@@ -769,7 +802,7 @@ impl CargoTable {
 
     /// The holder's units that no purchase of the open input window brought in.
     pub(crate) fn untagged_quantity(&self, holder: i32, good: i32) -> i32 {
-        self.quantity_of(holder, good) - self.receipt_units(holder, good, |_| true)
+        self.owned_quantity(holder, good) - self.receipt_units(holder, good, |_| true)
     }
 
     /// `take_with_basis`, passing over the units bought in the open input window.
@@ -785,17 +818,20 @@ impl CargoTable {
     pub(crate) fn remove_receipt(&mut self, holder: i32, good: i32, id: ReceiptId) {
         let bought = |tag: ReceiptTag| tag.0 == id;
         let units = self.receipt_units(holder, good, bought);
-        self.change_quantity(holder, good, -units);
-        let key = (holder, good);
-        self.basis
-            .take_where(key, units, |lot| lot.receipt.is_some_and(bought));
-        // Goods without any record have no row, as before the purchase.
-        let plain = |lots: &VecDeque<CargoLot>| {
-            lots.len() == 1 && lots[0] == CargoLot::new(lots[0].units, None)
-        };
-        if self.basis.0.get(&key).is_some_and(plain) {
-            self.basis.0.remove(&key);
-        }
+        let lots = self
+            .basis
+            .take_where((holder, good), units, |lot| lot.receipt.is_some_and(bought));
+        self.drop_taken(holder, good, &lots);
+    }
+
+    /// Every lot bought in the open input window, with its holder and good.
+    pub(crate) fn tagged_lots(
+        &self,
+    ) -> impl Iterator<Item = (i32, i32, CargoLot, ReceiptTag)> + '_ {
+        self.basis.0.iter().flat_map(|(&(holder, good), lots)| {
+            lots.iter()
+                .filter_map(move |lot| Some((holder, good, *lot, lot.receipt?)))
+        })
     }
 
     pub(crate) fn clear_receipts(&mut self) {

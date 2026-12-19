@@ -4,8 +4,7 @@ use crate::common;
 
 use common::trade_market::{market, Market};
 
-use fes_sim::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
-use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, Side};
@@ -14,17 +13,7 @@ use fes_sim::commands::travel::Travel;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
-use fes_sim::{Command, PlayerCommand, RejectCode, SimEventRecord};
-
-/// A player facility at the market, and its warehouse.
-fn warehouse(m: &mut Market) -> (i32, i32) {
-    let facilities = m.sim.context_mut().world.get_mut::<FacilityTable>();
-    let f = (0..facilities.count())
-        .find(|&f| facilities.node[f] == m.node)
-        .expect("a facility at the market");
-    facilities.owner[f] = OWNER_PLAYER;
-    (f as i32, warehouse_holder(f as i32))
-}
+use fes_sim::{Command, RejectCode, SimEventRecord};
 
 #[test]
 fn buy_tags_cart_lot() {
@@ -61,16 +50,9 @@ fn queued_purchase_is_not_tagged() {
 fn warehouse_round_trip_keeps_tag() {
     let mut m = market(10, 0);
     let id = m.buy(5);
-    let (facility, warehouse) = warehouse(&mut m);
-    let good = m.good;
+    let (facility, warehouse) = m.warehouse();
     let mut shift = |quantity, to_warehouse| {
-        m.now(PlayerCommand::MoveCargo {
-            facility,
-            good,
-            quantity,
-            to_warehouse,
-        })
-        .unwrap();
+        m.carry(facility, quantity, to_warehouse);
         (m.tagged(PLAYER_CART, id), m.tagged(warehouse, id))
     };
     assert_eq!(shift(3, true), (2, 3));
@@ -149,30 +131,33 @@ fn sell_with_only_open_units_is_cancel_instead() {
 
 #[test]
 fn turn_end_clears_tags_everywhere() {
-    let mut m = market(12, 0);
-    let id = m.buy(9);
-    let (facility, warehouse) = warehouse(&mut m);
-    let good = m.good;
-    m.now(PlayerCommand::MoveCargo {
-        facility,
-        good,
-        quantity: 3,
-        to_warehouse: true,
-    })
-    .unwrap();
-    m.consign(3);
-    assert_eq!(
+    const LOAD: i32 = 60;
+    let mut m = market(LOAD + 6, 0);
+    let id = m.buy(LOAD + 6);
+    let (facility, warehouse) = m.warehouse();
+    m.carry(facility, 3, true);
+    m.consign(LOAD);
+    let tagged = |m: &Market| {
         (
             m.tagged(PLAYER_CART, id),
             m.tagged(warehouse, id),
-            m.consigned(id)
-        ),
-        (3, 3, 3)
-    );
+            m.consigned(id),
+        )
+    };
+    assert_eq!(tagged(&m), (3, 3, LOAD));
+    // Only the households' basic needs are left, so most of the consignment outlives the week.
+    let markets = m.sim.context_mut().world.get_mut::<MarketStore>();
+    markets.good_base_demand[m.good as usize] = 0;
     m.step();
+    assert!(consigned_by_player(&m) > 0 && m.in_cart() >= 3);
+    assert_eq!(tagged(&m), (0, 0, 0));
     assert!(m.cargo().basis_lots().all(|l| l.2.receipt.is_none()));
-    assert_eq!(m.consigned(id), 0);
-    assert!(m.in_cart() >= 3);
+}
+
+fn consigned_by_player(m: &Market) -> i32 {
+    let continents = &m.sim.context().services.get::<NodeTable>().continent;
+    let player = Account::Player(continents[m.node as usize]);
+    m.sim.world().get::<MarketStore>().owned_by(m.cell, player)
 }
 
 fn queued_sale(m: &mut Market, quantity: i32) -> Vec<SimEventRecord> {
@@ -241,9 +226,7 @@ fn consigned_rest_sells_next_week() {
     let markets = m.sim.context_mut().world.get_mut::<MarketStore>();
     markets.good_base_demand[m.good as usize] = 0;
     m.step();
-    let seller =
-        Account::Player(m.sim.context().services.get::<NodeTable>().continent[m.node as usize]);
-    let rest = m.sim.world().get::<MarketStore>().owned_by(m.cell, seller);
+    let rest = consigned_by_player(&m);
     assert!(rest > 0 && rest < LOAD, "rest {rest}");
     m.sim.open_week().unwrap().unwrap();
     m.withdraw(rest);

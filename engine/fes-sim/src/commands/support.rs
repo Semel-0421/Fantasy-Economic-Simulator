@@ -100,6 +100,12 @@ pub fn withdrawable(ctx: &SimContext, nation: usize) -> i64 {
     }
 }
 
+/// The player's deposit at `nation` less what open purchases have reserved.
+pub fn free_deposit(ctx: &SimContext, nation: usize) -> i64 {
+    ctx.world.get::<BankState>().player_deposit[nation]
+        - reserved_deposit(&ctx.world, nation as i32)
+}
+
 /// What the player can still draw from the deposit at `nation` this turn, as a withdrawal or to
 /// pay for goods: the account, the bank's reserve and the bank-run rules, less what open
 /// purchases have reserved.

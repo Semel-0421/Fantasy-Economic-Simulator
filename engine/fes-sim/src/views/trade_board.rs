@@ -4,6 +4,7 @@ use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::receipts::{ReceiptBook, ReceiptId};
 use crate::commands::trade::{market_cell, BuyGoods, CancelPurchase, SellGoods};
 use crate::commands::{Command, CommandResult, RejectCode, RejectReason};
+use crate::economy::settlement::shelf_stock;
 use crate::economy::MarketStore;
 use crate::simulation::Simulation;
 use crate::world::node_currency;
@@ -14,6 +15,7 @@ pub struct TradeBoard {
     pub good: i32,
     pub price: i32,
     pub currency: i32,
+    /// Units for sale at this price, the player's own consignment included.
     pub stock: i32,
     /// The most one purchase can fill now, and why none can when it is 0.
     pub buy_max: i32,
@@ -53,7 +55,10 @@ pub fn trade_board(
         quantity: i32::MAX,
     };
     let sell_limit = sell.validate(ctx).reject();
-    let bids = sell.tiers(ctx, cell);
+    let bids = match sell_limit {
+        Some(_) => Vec::new(),
+        None => sell.tiers(ctx, cell),
+    };
     let can_cancel = |receipt| CancelPurchase { receipt }.validate(ctx) == CommandResult::Ok;
     let cancellable = ctx
         .world
@@ -66,7 +71,7 @@ pub fn trade_board(
         good,
         price: markets.price[cell],
         currency: node_currency(ctx.services.get(), markets.market_for_cell(cell)),
-        stock: markets.stock[cell].saturating_add(markets.owned_units(cell)),
+        stock: shelf_stock(ctx, cell),
         buy_max: buy_limit.map_or_else(|| buy.fill(ctx, cell), |_| 0),
         buy_limit,
         cart_ordinary: ctx
@@ -74,10 +79,7 @@ pub fn trade_board(
             .get::<CargoTable>()
             .untagged_quantity(PLAYER_CART, good),
         cancellable,
-        saleable: match sell_limit {
-            Some(_) => 0,
-            None => bids.iter().map(|&(_, units)| units).sum(),
-        },
+        saleable: bids.iter().map(|&(_, units)| units).sum(),
         bids,
         sell_limit,
         week_open: crate::turn_opening::window_open(ctx),

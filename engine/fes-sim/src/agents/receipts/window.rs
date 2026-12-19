@@ -1,19 +1,15 @@
 //! The input window's money (V44 Plan A, Task 5): an immediate purchase parks the player's funds
 //! in its receipt, and `step` pays the counterparties from them before any system runs.
 use super::{Escrow, ReceiptBook, ReceiptId, ReceiptRecorder, ReceiptStatus, TradeReceipt};
-use crate::agents::banks::BankState;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
 use crate::context::SimContext;
-use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::settle_market_money;
 use crate::economy::{MarketOrder, MarketOrderQuote, MarketStore};
-use crate::error::SimError;
-use crate::stats::Account;
-use crate::world::{NodeTable, WorldState};
+use crate::world::WorldState;
 
 impl Escrow {
-    fn parked(&self) -> Option<i64> {
+    pub(super) fn parked(&self) -> Option<i64> {
         let deposit = self.deposit.map_or(0, |(_, amount)| amount);
         self.coins
             .iter()
@@ -70,12 +66,12 @@ pub(crate) fn park(
         "the player buys in local coin"
     );
     let coins = quote.buyer_debit - deposit.map_or(0, |(_, amount)| amount);
-    let purse = &mut ctx.world.get_mut::<PlayerState>().coins[currency as usize];
+    let purse = ctx.world.get_mut::<PlayerState>();
     assert!(
-        (0..=*purse).contains(&coins),
+        (0..=purse.coins[currency as usize]).contains(&coins),
         "the purse covers its part of the purchase"
     );
-    *purse -= coins;
+    purse.coins[currency as usize] -= coins;
     Escrow {
         order,
         quote,
@@ -89,10 +85,10 @@ pub(crate) fn park(
 
 /// Returns parked coins to the purse: the player's own money moves, so it is no transfer.
 pub(crate) fn return_coins(ctx: &mut SimContext, coins: &[(i32, i64)]) {
-    let purse = &mut ctx.world.get_mut::<PlayerState>().coins;
+    let purse = ctx.world.get_mut::<PlayerState>();
     for &(currency, amount) in coins {
-        let held = &mut purse[currency as usize];
-        *held = held.checked_add(amount).expect("cash balance overflow");
+        let held = purse.coins[currency as usize].checked_add(amount);
+        purse.coins[currency as usize] = held.expect("cash balance overflow");
     }
 }
 
@@ -161,41 +157,4 @@ pub(crate) fn cancel_receipt(ctx: &mut SimContext, id: ReceiptId) -> (TradeRecei
     }
     return_coins(ctx, &escrow.coins);
     (receipt, escrow)
-}
-
-/// Refuses a save whose open purchases could not settle.
-pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
-    let Some(book) = ctx.world.try_get::<ReceiptBook>() else {
-        return Ok(());
-    };
-    if book.escrows().all(|escrow| can_settle(ctx, escrow)) {
-        Ok(())
-    } else {
-        Err(SimError::Invalid("Invalid purchase escrow.".into()))
-    }
-}
-
-fn can_settle(ctx: &SimContext, escrow: &Escrow) -> bool {
-    let Escrow {
-        order,
-        quote,
-        coins,
-        deposit,
-    } = escrow;
-    let nodes = ctx.services.get::<NodeTable>();
-    let currency = quote.market_currency;
-    let local = |owner| lot_owner_currency(&ctx.world, nodes, owner) == Some(currency);
-    let sold = |lot: &LotFill| lot.owner != order.buyer && local(lot.owner);
-    let units: i64 = quote.fills.iter().map(|f| i64::from(f.units)).sum();
-    let nations = ctx.world.get::<BankState>().reserve.len();
-    order.cell < ctx.world.get::<MarketStore>().cell_count()
-        && order.buyer == Account::Player(currency)
-        && quote.buyer_currency == currency
-        && local(order.buyer)
-        && coins.iter().all(|&(of, _)| of == currency)
-        && deposit.is_none_or(|(nation, _)| (nation as usize) < nations)
-        && quote.fills.iter().all(sold)
-        && units.checked_mul(i64::from(quote.unit_price)) == Some(quote.gross)
-        && quote.gross == quote.buyer_debit
-        && escrow.parked() == Some(quote.buyer_debit)
 }

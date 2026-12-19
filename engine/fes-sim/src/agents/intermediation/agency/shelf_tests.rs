@@ -513,6 +513,18 @@ fn agency_lot_buy_saves_and_loads() {
     player.node = node;
     player.coins.fill(1_000);
     sim.open_week().unwrap().unwrap();
+    let stock = |sim: &Simulation| {
+        let board = crate::views::trade_board(sim, good, false).unwrap();
+        let position = crate::preview::position(sim.context(), None).stock;
+        assert!(position.contains(&(good, board.stock)));
+        assert!(board.buy_max <= board.stock);
+        board.stock
+    };
+    assert_eq!(stock(&sim), 80);
+    // Below the agreed floor the lot is not for sale.
+    set_market(sim.context_mut(), case.cell, 2, 9);
+    assert_eq!(stock(&sim), 0);
+    set_market(sim.context_mut(), case.cell, 2, 12);
     let buy = crate::PlayerCommand::BuyGoods {
         good,
         quantity: 2,
@@ -526,11 +538,36 @@ fn agency_lot_buy_saves_and_loads() {
     assert_eq!(source(&sim), case.id);
     let mut loaded = reload(&sim);
     assert_eq!(source(&loaded), case.id);
+    assert_wrong_custody_is_refused(&sim, bought);
     sim.step().unwrap();
     loaded.step().unwrap();
     assert_eq!(sim.world_hash(), loaded.world_hash());
     let terms = &sim.world().get::<ContractTable>().intermediation.agencies[&case.id];
     assert_eq!(terms.sales[0].units, 2);
+}
+
+/// The lots of an open purchase pass the same contract checks as the lots still on the shelf.
+fn assert_wrong_custody_is_refused(sim: &Simulation, bought: crate::agents::receipts::ReceiptId) {
+    let breaks: [fn(&mut LotFill); 3] = [
+        |lot| lot.agency.as_mut().unwrap().contract += 1,
+        |lot| lot.agency.as_mut().unwrap().custodian = lot.owner,
+        |lot| lot.sequence -= 1,
+    ];
+    for apply in breaks {
+        let mut broken = reload(sim);
+        let book = broken.context_mut().world.get_mut::<ReceiptBook>();
+        let mut receipt = book.get(bought).unwrap().clone();
+        apply(receipt.fills[0].source.as_mut().unwrap());
+        apply(&mut receipt.escrow.as_mut().unwrap().quote.fills[0]);
+        book.replace_for_tests(receipt);
+        let services = &broken.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        let refused = Simulation::load(db, map, &broken.save()).err();
+        let Some(SimError::Invalid(text)) = refused else {
+            panic!("loaded, or failed otherwise: {refused:?}");
+        };
+        assert_eq!(text, "Invalid agency purchase in the save.");
+    }
 }
 
 /// An open week at a shelf with a consigned lot and 20 units of the consignor's own behind it,

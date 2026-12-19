@@ -26,6 +26,7 @@ use crate::agents::securities::{ShareTable, ShortTable, VentureTable};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
 use crate::commands::bonds::BOND_PLAYER_HOLDER;
+use crate::commands::support::free_deposit;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -232,7 +233,10 @@ pub fn purse(ctx: &SimContext) -> PurseView {
         coins: p.coins.clone(),
         travel_destination: p.travel_destination,
         arrival_turn: p.arrival_turn,
-        deposits: ctx.world.get::<BankState>().player_deposit.clone(),
+        // Like the parked coins, the part that open purchases will draw is already spent.
+        deposits: (0..ctx.world.get::<BankState>().player_deposit.len())
+            .map(|nation| free_deposit(ctx, nation))
+            .collect(),
         loans: (0..loans.count())
             .map(|r| LoanView {
                 nation: loans.nation[r],

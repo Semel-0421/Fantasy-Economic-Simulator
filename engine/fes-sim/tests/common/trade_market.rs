@@ -2,7 +2,8 @@
 use super::{build_sample, clear_market_cell, market_seller};
 use fes_core::QualityGrade;
 use fes_sim::agents::banks::BankState;
-use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
+use fes_sim::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
+use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::groups::{GroupTable, KIND_WHOLESALER};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId};
@@ -146,6 +147,27 @@ impl Market {
         let good = self.good;
         self.now(PlayerCommand::WithdrawConsignment { good, quantity })
             .unwrap();
+    }
+
+    /// Gives the player a facility at the market; returns it and its warehouse.
+    pub fn warehouse(&mut self) -> (i32, i32) {
+        let facilities = self.sim.context_mut().world.get_mut::<FacilityTable>();
+        let f = (0..facilities.count())
+            .find(|&f| facilities.node[f] == self.node)
+            .expect("a facility at the market");
+        facilities.owner[f] = OWNER_PLAYER;
+        (f as i32, warehouse_holder(f as i32))
+    }
+
+    pub fn carry(&mut self, facility: i32, quantity: i32, to_warehouse: bool) {
+        let good = self.good;
+        self.now(PlayerCommand::MoveCargo {
+            facility,
+            good,
+            quantity,
+            to_warehouse,
+        })
+        .unwrap();
     }
 
     pub fn cargo(&self) -> &CargoTable {

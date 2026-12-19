@@ -5,6 +5,7 @@ use common::trade_market::{bank_market, market, Market};
 use fes_sim::agents::groups::{GroupTable, KIND_WHOLESALER};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::ReceiptBook;
+use fes_sim::agents::PolicyState;
 use fes_sim::views::{trade_board, TradeBoard};
 use fes_sim::{PlayerCommand, RejectCode};
 use std::collections::BTreeMap;
@@ -81,6 +82,12 @@ fn board_matches_sell_fill() {
     assert_eq!(assert_sells_as_shown(market(0, 3)).saleable, 3);
     let partial = assert_sells_as_shown(market(0, 2_000));
     assert!((1..2_000).contains(&partial.saleable));
+    // A buyer is there, but the sale itself is refused.
+    let mut unlicensed = market(0, 3);
+    let policy = unlicensed.sim.context_mut().world.get_mut::<PolicyState>();
+    policy.licensed.fill(1);
+    let refused = assert_sells_as_shown(unlicensed);
+    assert_eq!(refused.sell_limit.unwrap().code, RejectCode::NoLicence);
 }
 
 #[test]

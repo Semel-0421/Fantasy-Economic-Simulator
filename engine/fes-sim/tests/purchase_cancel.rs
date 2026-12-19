@@ -5,8 +5,7 @@ use crate::common;
 use common::trade_market::{bank_market, market, market_with, Market};
 use fes_core::DetRandom;
 use fes_sim::agents::banks::BankState;
-use fes_sim::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
-use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
@@ -124,7 +123,20 @@ fn cancel_then_step_equals_step() {
             idle.sim.world().journal.records()
         );
         assert_same(&cancelled, &world(&idle));
+        assert!(
+            statistics(&cancelled) == statistics(&idle),
+            "the statistics differ"
+        );
     }
+}
+
+/// The saved journal, bond evidence and other statistics, which are no world section.
+fn statistics(m: &Market) -> Vec<u8> {
+    let (_, sections) = fes_save::read_save(&m.sim.save()).unwrap();
+    let mut found = sections
+        .into_iter()
+        .filter(|s| s.key == fes_save::STATISTICS_SECTION_KEY);
+    found.next().expect("a statistics section").bytes
 }
 
 #[test]
@@ -172,30 +184,114 @@ fn cancel_resend_replays_the_first_answer() {
 #[test]
 fn cancel_while_part_in_warehouse_is_not_in_cart() {
     let mut m = market(10, 0);
-    let facilities = m.sim.context_mut().world.get_mut::<FacilityTable>();
-    let f = (0..facilities.count())
-        .find(|&f| facilities.node[f] == m.node)
-        .expect("a facility at the market");
-    facilities.owner[f] = OWNER_PLAYER;
+    let (facility, warehouse) = m.warehouse();
     let before = world(&m);
     let id = m.buy(3);
-    let good = m.good;
-    let carry = |m: &mut Market, quantity, to_warehouse| {
-        let facility = f as i32;
-        m.now(PlayerCommand::MoveCargo {
-            facility,
-            good,
-            quantity,
-            to_warehouse,
-        })
-        .unwrap();
-    };
-    carry(&mut m, 1, true);
-    assert_eq!(m.tagged(warehouse_holder(f as i32), id), 1);
+    m.carry(facility, 1, true);
+    assert_eq!(m.tagged(warehouse, id), 1);
     assert_eq!(cancel(&mut m, id), Err(RejectCode::ReceiptNotInCart));
-    carry(&mut m, 1, false);
+    m.carry(facility, 1, false);
     cancel(&mut m, id).unwrap();
     assert_same(&m, &before);
+}
+
+/// `old` older units in the cart and one in a warehouse of the player's.
+fn one_stored(old: i32) -> (Market, i32) {
+    let mut m = market(10, old);
+    let (facility, warehouse) = m.warehouse();
+    let cargo = m.sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.change(warehouse, m.good, 1);
+    (m, facility)
+}
+
+#[test]
+fn cancel_forgets_units_that_arrived_behind_it() {
+    let (mut bought, facility) = one_stored(2);
+    let (mut idle, _) = one_stored(2);
+    let id = bought.buy(3);
+    bought.carry(facility, 1, false);
+    let mut both = bought.copy();
+    idle.carry(facility, 1, false);
+    cancel(&mut bought, id).unwrap();
+    assert_same(&bought, &world(&idle));
+    // The same with another purchase still open behind them.
+    both.buy(2);
+    idle.buy(2);
+    cancel(&mut both, id).unwrap();
+    assert_same_goods(&both, &idle);
+}
+
+#[test]
+fn cancel_leaves_no_trace_in_a_warehouse() {
+    let (mut m, facility) = one_stored(0);
+    let before = world(&m);
+    let id = m.buy(3);
+    m.carry(facility, 1, false);
+    m.carry(facility, 3, true);
+    m.carry(facility, 1, true);
+    m.carry(facility, 3, false);
+    cancel(&mut m, id).unwrap();
+    assert_same(&m, &before);
+}
+
+/// The cargo alone: a purchase that stays open took other lots of the shelf.
+fn assert_same_goods(a: &Market, b: &Market) {
+    let lots = |m: &Market| -> Vec<_> {
+        let lots = m.cargo().basis_lots();
+        lots.map(|(holder, good, lot)| (holder, good, lot.units, lot.receipt.is_some()))
+            .collect()
+    };
+    assert_eq!(lots(a), lots(b));
+}
+
+#[test]
+fn cancel_keeps_the_order_of_the_other_goods() {
+    for through_warehouse in [false, true] {
+        let mut m = market(10, 0);
+        let (facility, _) = m.warehouse();
+        let goods = other_goods(&mut m, 2);
+        let mut idle = m.copy();
+        let id = m.buy(3);
+        for &good in &goods {
+            for market in [&mut m, &mut idle] {
+                let buy = PlayerCommand::BuyGoods {
+                    good,
+                    quantity: 2,
+                    pay_from_deposit: false,
+                };
+                market.now(buy).unwrap();
+            }
+        }
+        if through_warehouse {
+            m.carry(facility, 3, true);
+            m.carry(facility, 3, false);
+        }
+        cancel(&mut m, id).unwrap();
+        assert_same_goods(&m, &idle);
+    }
+}
+
+/// Puts ten units of `count` further goods on the market's shelf.
+fn other_goods(m: &mut Market, count: usize) -> Vec<i32> {
+    let (node, first) = (m.node as usize, m.good);
+    let world = &mut m.sim.context_mut().world;
+    let seller = world.get_mut::<GroupTable>().add_wholesaler(m.node);
+    let markets = world.get_mut::<MarketStore>();
+    let mut goods = Vec::new();
+    for good in (0..markets.good_weight.len() as i32).filter(|&g| g != first) {
+        let Some(cell) = markets.try_find_cell(node, good) else {
+            continue;
+        };
+        if goods.len() == count {
+            break;
+        }
+        common::clear_market_cell(markets, cell);
+        markets.price[cell] = 10;
+        assert!(markets.consign_owned(cell, Account::Group(seller), 10));
+        goods.push(good);
+    }
+    assert_eq!(goods.len(), count);
+    goods
 }
 
 #[test]
@@ -483,8 +579,12 @@ fn window_property_mixed_trades_settle_as_recorded() {
             .filter(|r| r.turn == turn && r.side == Side::Sell)
             .count();
         let expected = expected_books(&m, &start);
+        let nation = m.nation();
+        let deposit = |m: &Market| m.sim.world().get::<BankState>().player_deposit[nation];
+        let left = deposit(&m) - book.reserved_deposit(nation as i32);
         closing_window(&mut m);
         assert_eq!(books(&m), expected, "window {window}");
+        assert_eq!(deposit(&m), left, "window {window}");
         assert_eq!(money(&m), coins, "window {window}");
         m.sim.open_week().unwrap().unwrap();
     }

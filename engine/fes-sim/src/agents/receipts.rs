@@ -14,12 +14,14 @@ use std::collections::BTreeMap;
 
 mod codec;
 mod requests;
+mod validation;
+#[cfg(test)]
+mod validation_tests;
 mod window;
 #[cfg(test)]
 mod window_tests;
-pub(crate) use window::{
-    cancel_receipt, escrowed_coins, park, reserved_deposit, settle_open, validate,
-};
+pub(crate) use validation::validate;
+pub(crate) use window::{cancel_receipt, escrowed_coins, park, reserved_deposit, settle_open};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -161,7 +163,7 @@ impl ReceiptBook {
     }
 
     /// Replaces a stored receipt, for save-format tests.
-    #[cfg(feature = "testing")]
+    #[cfg(any(test, feature = "testing"))]
     pub fn replace_for_tests(&mut self, receipt: TradeReceipt) {
         assert!(receipt.id.0 < self.next);
         self.receipts.insert(receipt.id.0, receipt);
@@ -191,6 +193,7 @@ impl ReceiptBook {
     pub(crate) fn close_window(&mut self, turn: i32) {
         for receipt in self.receipts.values_mut() {
             if receipt.status == ReceiptStatus::Open {
+                debug_assert!(receipt.escrow.is_none(), "parked funds are paid first");
                 receipt.status = ReceiptStatus::Closed;
             }
         }

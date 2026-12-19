@@ -275,6 +275,16 @@ impl MarketStore {
         self.lots.receipt_units(cell, |tag| tag.0 == id)
     }
 
+    /// Every shelf lot that the player consigned from a purchase of the open input window.
+    pub(crate) fn tagged_lots(&self) -> impl Iterator<Item = (usize, LotFill, ReceiptTag)> + '_ {
+        let tagged = self.lots.has_receipts();
+        let lots = tagged.then(|| self.titled_lots()).into_iter().flatten();
+        lots.filter_map(|(cell, lot)| {
+            let tag = *self.lots.receipts.get(&lot.sequence)?;
+            Some((cell, lot, tag))
+        })
+    }
+
     pub(crate) fn clear_receipts(&mut self) {
         self.lots.receipts.clear();
     }
@@ -542,7 +552,13 @@ impl MarketStore {
 
     /// Undoes `hold_owned` for one fill.
     pub(crate) fn restore_held(&mut self, cell: usize, fill: LotFill) {
-        self.lots.restore(cell, fill);
+        let restored = self.lots.restore(cell, fill);
+        restored.expect("a held lot fits back on its shelf");
+    }
+
+    /// Whether `restore_held` takes every one of these fills of open purchases (a loaded save).
+    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)]) -> bool {
+        self.lots.can_restore(bought)
     }
 
     pub(crate) fn note_sold(&mut self, cell: usize, fills: &[LotFill]) {
@@ -979,24 +995,31 @@ impl LotBook {
     }
 
     /// The exact inverse of `remove` for one fill: units return to their own lot, or the lot
-    /// returns at its own arrival sequence. No new sequence is taken.
-    pub(crate) fn restore(&mut self, cell: usize, fill: LotFill) {
+    /// returns at its own arrival sequence. No new sequence is taken. `None`, with the cell left
+    /// half done, when the fill never came from this shelf or no longer fits.
+    pub(crate) fn restore(&mut self, cell: usize, fill: LotFill) -> Option<()> {
+        if fill.sequence >= self.next_sequence {
+            return None;
+        }
+        let custody = self.custody.get(&cell);
         let lots = self.cells.entry(cell).or_default();
-        lots.units = lots
-            .units
-            .checked_add(fill.units)
-            .expect("restored units fit the shelf");
+        lots.units = lots.units.checked_add(fill.units)?;
         let place = lots
             .entries
             .binary_search_by_key(&fill.sequence, |lot| lot.sequence);
         match place {
             Ok(index) => {
                 let lot = &mut lots.entries[index];
-                assert_eq!(lot.owner, fill.owner, "a lot keeps its owner");
-                lot.units += fill.units;
-                if let (Some(basis), Some(sold)) = (&mut lot.basis, fill.basis) {
-                    basis.restore(sold);
+                let LotFill { owner, agency, .. } = lot.fill(custody);
+                if (owner, agency) != (fill.owner, fill.agency) {
+                    return None;
                 }
+                lot.units += fill.units;
+                lot.basis = match (lot.basis, fill.basis) {
+                    (Some(left), Some(sold)) => Some(left.restored(sold)?),
+                    (None, None) => None,
+                    _ => return None,
+                };
             }
             Err(index) => lots.entries.insert(
                 index,
@@ -1016,6 +1039,7 @@ impl LotBook {
                 .or_default()
                 .insert(fill.sequence, agency);
         }
+        Some(())
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {

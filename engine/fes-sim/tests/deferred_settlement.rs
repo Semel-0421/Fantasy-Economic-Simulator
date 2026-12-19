@@ -5,6 +5,7 @@ use crate::common;
 
 use common::trade_market::{bank_market, market, market_with, Market};
 use fes_sim::agents::banks::BankState;
+use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::{GroupTable, KIND_WHOLESALER};
 use fes_sim::agents::player::PlayerState;
@@ -308,6 +309,20 @@ fn bids_unchanged_by_open_buy() {
 }
 
 #[test]
+fn purse_view_leaves_out_the_reserved_deposit() {
+    let mut m = bank_market(100, 1_000);
+    let nation = m.nation();
+    let shown = |m: &Market| fes_sim::views::purse(m.sim.context()).deposits[nation];
+    assert_eq!(shown(&m), 100);
+    m.buy_from_deposit(3).unwrap();
+    assert_eq!(shown(&m), 70, "as the coins of a purchase leave the purse");
+    let receipt = ReceiptId(0);
+    m.now(fes_sim::PlayerCommand::CancelPurchase { receipt })
+        .unwrap();
+    assert_eq!(shown(&m), 100);
+}
+
+#[test]
 fn consigned_purchase_not_counted_twice() {
     let mut m = market(10, 0);
     let before = m.bids();
@@ -315,6 +330,16 @@ fn consigned_purchase_not_counted_twice() {
     m.consign(5);
     assert_eq!(m.consigned(id), 5);
     assert_eq!(m.bids(), before);
+
+    // Nor do they take shelf room from the player's older goods.
+    let mut spare = market(10, 0);
+    fill_shelf(&mut spare, 8);
+    spare.buy(5);
+    spare.consign(5);
+    let cargo = spare.sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.change(PLAYER_CART, spare.good, 10);
+    spare.try_consign(10).unwrap();
+    assert_eq!(spare.in_cart(), 10 - 8);
 }
 
 /// Fills the shelf with one seller's units until `room` is left.
@@ -361,6 +386,10 @@ fn reserved_deposit_limits_withdraw_and_collateral() {
     }
     .apply(settled.sim.context_mut());
     assert!(!can_withdraw(&now, 1));
+    assert_eq!(collateral(&now), collateral(&settled));
+    now.step();
+    settled.step();
+    assert!(!can_withdraw(&now, 1), "the deposit is spent");
     assert_eq!(collateral(&now), collateral(&settled));
 
     let mut reserve = bank_market(100, 30);

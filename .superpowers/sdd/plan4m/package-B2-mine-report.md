@@ -1,7 +1,8 @@
 # Package B2, mine-and-mint half (Plan 4m Tasks 0, 1 and 3)
 
 - Branch `claude/gifted-meninsky-5a9f3c`, base `0165c322` (lane B with M1 merged).
-- Commits: `40389ada` Task 0, `f6a8dd77` Task 1, then the commit that holds this file (Task 3).
+- Commits: `40389ada` Task 0, `f6a8dd77` Task 1, `405c091f` Task 3, then the fixes of the lead's review
+  (last section).
 - The worktree first stood on `3278c87d`; before any work it was moved to the base with
   `git reset --keep 0165c322`. Nothing was pushed or merged and no PR was opened.
 - Task 3A (lots of nobles and nations) is built on `claude/plan4b-b2-lots` and is not in this tree.
@@ -49,7 +50,7 @@ Task 3
 - A nation whose last year opened without capacity takes its capacity as its first quota.
 - The player must stand at the mine to buy its right. The fee is not deducted from any tax; the spec is
   silent on it.
-- `preempt_budget(world, services)` in place of `(world, config)`: `state_excess` needs the node tables.
+- `PreemptBudget` holds `floor`, not the plan's `spendable` (review, 1). `preempt_budget(world, services)` in place of `(world, config)`: `state_excess` needs the node tables.
   `book_preempted` also takes the map of metal goods.
 - `spent_on_metal` and `mint_gain` are zeroed as production opens in the first week of a year. Pre-emption
   runs before the mint, so zeroing in the mint would lose that week's purchases.
@@ -99,14 +100,14 @@ Task 3
   failed. The other 7 check that nothing is bought, the cost arithmetic, or the defence purchase. With the
   rules of Task 1 switched off, 11 of its 20 failed.
 - Plan tests held by another test:
-  - `released_metal_reaches_the_market`: the 10 units left in `crown_takes_metal_at_the_pre_emption_price`.
-  - `payments_match_the_journal` and `metal_purchases_conserve_coins_and_are_saved`: the ten-year
-    `coinage_policy` test, with purchases each year, the journal's sum per nation and year, coins each turn,
-    and a save and load at the end.
+  - `released_metal_reaches_the_market`: the 10 units left in
+    `metals_purchases::crown_takes_metal_at_the_pre_emption_price`.
+  - `payments_match_the_journal` and `metal_purchases_conserve_coins_and_are_saved`:
+    `coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit`, with purchases each
+    year, the journal's sum per nation and year, coins each turn, and a save and load at the end.
   - `metal_identity_holds_with_purchases` and `supply_stays_on_or_under_the_path_with_mines`: assertions of
-    the long file, which was not run.
-- `defence_purchase_never_buys_metal_or_pieces` makes one purchase on markets stocked with all four goods,
-  not a year of them.
+    `thirty_years` in the long file (`money_long::money_long_seed_1` to `_3`), which was not run.
+  - `mint_does_not_buy_its_own_lots`: nowhere yet, it waits for Task 3A.
 - 4b tests rewritten: `every_nation_starts_with_its_bullion_target`, `added_bullion_is_minted_at_the_next_mint`,
   the component tests of `coinage_mint.rs` that set bullion, `spoiled_amounts_are_refused_at_load`,
   `assert_metal_identity`. `ten_years_bring_no_minting_policy_and_no_dug_metal` is now
@@ -236,3 +237,50 @@ the 30-year run of the join, since that run will show the same shortfall.
 
 The full suite, the long tests, the bench, the web client's own tests, the full-scale report after Tasks 1
 and 3, and the three-seed, 30-year baseline.
+
+## Review fixes
+
+Each fix had a failing test first, except the two tests that were only made stricter.
+
+1. Wallet under its floor: fixed. The budget keeps each nation's floor, and a taking may spend the wallet of
+   that moment above it. The mint's bid reads the wallet when it bids, so it needed no change.
+   `metals_purchases::subsidies_paid_first_do_not_push_the_crown_below_its_floor`.
+2. Cap on finished output only: fixed. `planned_output` stops at the output that makes the week's allowance with
+   the aid, so inputs, aid, their cost and the bids follow it. `cap_metal` stays the exact cut.
+   `job::tests::a_capped_mine_uses_the_inputs_of_what_it_digs`. Choices: the cap holds for the player's mines
+   too; a capped mine that gets no aid digs the unaided share of its allowance (700 permille), as any planned
+   output does.
+3. Two sales figures: fixed. `closing_sales` counts `MetalPurchase`. The statement history uses the figure only
+   as the last week's revenue in the flag `quarter_end_spike`, which compares it with the quarter's `sales`; a
+   sale to the crown in the last week could not raise the flag before.
+   `disclosure::tests::sale_to_the_crown_counts_in_the_closing_weeks_sales`. The other `Purchase`-only paths
+   of `aggregate.rs` and `reconciliation.rs` are about payments between currencies; metal is paid in one.
+
+Small ones:
+
+- Short payment: fixed. The units stay with the mine and nothing is paid.
+  `job::tests::metal_the_crown_cannot_pay_for_stays_with_the_mine`.
+- `pre_emption_is_paid_before_ordinary_state_spending`: now replays the wallet. It stands exactly at its floor
+  after the purchase, and everything else the state spends that week comes after it.
+  `defence_purchase_never_buys_metal_or_pieces`: now 52 weeks.
+- `capital_cell`: fixed. A cell outside the markets is refused at load.
+  `metals_rights::saved_capital_cell_outside_the_markets_is_refused`.
+- The eight config values: fixed. The six shares are 0 to 1000 permille, the wallet floor is at least 0,
+  the years of a right are 1 to 1000.
+  `config::mint_and_mining_values_outside_their_range_are_refused` (fes-data).
+- A right bought again in the same year: fixed. The old share leaves the quota first.
+  `metals_rights::right_bought_mid_year_digs_its_part_of_the_year`.
+- Plan tests that live elsewhere: named under "Tests".
+
+Shared files: `stats/aggregate.rs` (one condition), `world/mod.rs` (`validate_mining_cells` and its call).
+Not changed: how much a mine plans to dig below its cap.
+
+Five-year run again (`data/free`, seed 1): one figure of the tables above changed. The solith mines dig 2063
+mid units in year 0, not 2075: in a week whose draw is above the cap, a mine without tools now plans the cap and
+makes 700 permille of it.
+
+Gate: fmt and Clippy clean; 1074 run, 1058 passed, 16 failed: the 15 known ones and
+`cash_fields_have_no_direct_runtime_writes`, which found a direct write to a wallet in the new job test. That
+test now gets the wallet with its case. After that change fmt and Clippy were clean again and all 543 library
+tests passed, the guard included; the rest of the gate was not repeated. The full suite, the long tests, the
+bench and the 30-year run were not run.

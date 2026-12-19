@@ -12,7 +12,8 @@ mod undo_list;
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
 };
-use crate::economy::{CurrencyState, HouseholdCash};
+use crate::economy::mining_rights::MiningRights;
+use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
 use crate::stats::Account;
@@ -222,7 +223,7 @@ impl WorldState {
             .map_or(0, |cash| cash.cash.len());
         self.validate_liquidation_accounts(table, currencies)?;
         let goods = self
-            .try_get::<crate::economy::MarketStore>()
+            .try_get::<MarketStore>()
             .map_or(0, |market| market.good_weight.len());
         if table.detailed_carriage.values().any(|assignment| {
             !self.is_title_owner(Account::Merchant(assignment.row))
@@ -580,8 +581,22 @@ impl WorldState {
                 self.validate_contract_accounts()?;
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
+                self.validate_mining_cells()?;
                 self.validate_hq_relocations()
             }
+        }
+    }
+
+    fn validate_mining_cells(&self) -> Result<(), SimError> {
+        let (rights, markets) = (
+            self.try_get::<MiningRights>(),
+            self.try_get::<MarketStore>(),
+        );
+        match rights.zip(markets) {
+            Some((rights, markets)) if !rights.valid_cells(markets.price.len()) => Err(
+                SimError::Invalid("invalid saved market cell of a coin metal".into()),
+            ),
+            _ => Ok(()),
         }
     }
 

@@ -13,10 +13,11 @@ use fes_core::QualityGrade::{High, Low, Mid};
 use fes_core::{GoodId, QualityGrade};
 use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::defense::DefenseSystem;
+use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::production::ProductionSystem;
-use fes_sim::agents::{BankState, CargoTable, DevelopmentState, InputStore};
+use fes_sim::agents::{BankState, CargoTable, DevelopmentState, InputStore, PurseState};
 use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
 use fes_sim::economy::coinage_split::bullion_target;
 use fes_sim::economy::coinage_system::CoinageSystem;
@@ -26,6 +27,7 @@ use fes_sim::pipeline::System;
 use fes_sim::stats::{Account, GoodsRecord, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
+use std::collections::BTreeSet;
 
 /// A path target that makes the bullion target a round 45,000 coins.
 const PATH: i64 = 1_000_000;
@@ -231,6 +233,21 @@ impl Crown {
         world
             .get_mut::<CargoTable>()
             .change(holder, grain, size - free);
+    }
+
+    /// What the nation's own facilities that produce before the mine make.
+    fn goods_made_before_the_mine(&self) -> BTreeSet<i32> {
+        let db = &self.sim.context().services.database;
+        let facilities = self.sim.world().get::<FacilityTable>();
+        let floats = &self.sim.world().get::<PurseState>().node_float;
+        (0..self.mine)
+            .filter(|&f| floats[facilities.node[f] as usize] as usize == self.nation)
+            .flat_map(|f| {
+                let def = facilities.def_index[f] as usize;
+                &db.recipes[db.facilities[def].recipe].outputs
+            })
+            .map(|line| line.good.0)
+            .collect()
     }
 
     /// Leaves `room` units of room in the cell the mine sends this grade to.
@@ -492,9 +509,46 @@ fn nation_at_the_wallet_floor_takes_nothing() {
 }
 
 #[test]
+fn subsidies_paid_first_do_not_push_the_crown_below_its_floor() {
+    let mut crown = crown(&[
+        "mint.wallet_floor_permille,1000",
+        "state.subsidy_share_permille,1000",
+    ]);
+    crown.set_gap(5000);
+    crown.stage(&[(Mid, 50)]);
+    let goods = crown.goods_made_before_the_mine();
+    let nation = crown.nation as i32;
+    let development = crown.sim.context_mut().world.get_mut::<DevelopmentState>();
+    development.subsidies = goods
+        .into_iter()
+        .map(|good| SubsidyPolicy {
+            nation,
+            good,
+            end_year: 9_999,
+        })
+        .collect();
+    // The whole batch costs 4000.
+    crown.set_excess(4000);
+    let floor = crown.wallet() - 4000;
+    let start = crown.sim.world().journal.records().len();
+    crown.produce();
+    let wallet = Account::BankReserve(nation);
+    let records = &crown.sim.world().journal.records()[start..];
+    let before: i64 = records
+        .iter()
+        .take_while(|r| r.kind != TransferKind::MetalPurchase)
+        .filter(|r| r.payer == wallet && r.kind == TransferKind::Subsidy)
+        .map(|r| r.amount)
+        .sum();
+    assert!(before > 0, "a subsidy is paid before the mine digs");
+    assert_eq!(crown.paid(), (4000 - before) / 80 * 80);
+    assert!(crown.wallet() >= floor, "{} under {floor}", crown.wallet());
+}
+
+#[test]
 fn pre_emption_is_paid_before_ordinary_state_spending() {
     let mut crown = staged(3000, 10 * 80, &[(Mid, 40)]);
-    let floor = crown.wallet() - 10 * 80;
+    let (start_wallet, floor) = (crown.wallet(), crown.wallet() - 10 * 80);
     let start = crown.sim.world().journal.records().len();
     crown.sim.step().expect("step");
     assert_eq!(crown.units_bought(crown.solith(Mid)), 10);
@@ -505,7 +559,24 @@ fn pre_emption_is_paid_before_ordinary_state_spending() {
         out.next().map(|r| (r.kind, r.amount)),
         Some((TransferKind::MetalPurchase, 10 * 80))
     );
-    assert!(crown.wallet() >= 0 && floor > 0);
+    // What the state spends on the rest of the week comes out of the floor the purchase left.
+    let mut balance = start_wallet;
+    let mut after_metal = None;
+    let mut spent = 0;
+    for r in records {
+        if r.payer == wallet && r.kind != TransferKind::MetalPurchase {
+            assert_eq!(after_metal, Some(floor), "{:?} before the metal", r.kind);
+            spent += r.amount;
+        }
+        balance += if r.payee == wallet { r.amount } else { 0 };
+        balance -= if r.payer == wallet { r.amount } else { 0 };
+        assert!(balance >= 0);
+        if r.payer == wallet && r.kind == TransferKind::MetalPurchase {
+            after_metal = Some(balance);
+        }
+    }
+    assert!(spent > 0, "the state spends in the same week");
+    assert_eq!(balance, crown.wallet());
 }
 
 #[test]
@@ -584,12 +655,16 @@ fn defence_purchase_never_buys_metal_or_pieces() {
         }
     }
     let before = crown.sim.world().journal.goods().len();
-    set_turn(&mut crown.sim, 0);
     let mut defence = DefenseSystem::default();
-    defence.execute(crown.sim.context_mut()).expect("defence");
+    for week in 0..52 {
+        set_turn(&mut crown.sim, week);
+        defence.execute(crown.sim.context_mut()).expect("defence");
+    }
     let goods = &crown.sim.world().journal.goods()[before..];
     let spent = &crown.sim.world().get::<DevelopmentState>().defense_spent;
-    assert!(nations > 0 && !goods.is_empty() && spent.iter().any(|&s| s > 0));
+    assert!(nations > 0 && spent.iter().any(|&s| s > 0));
+    let weeks: BTreeSet<i32> = goods.iter().map(|g| g.turn).collect();
+    assert!(weeks.len() > 1, "the army buys through the year: {weeks:?}");
     let metal = goods
         .iter()
         .any(|g| bases.contains(&GoodId(g.good).base_index()));

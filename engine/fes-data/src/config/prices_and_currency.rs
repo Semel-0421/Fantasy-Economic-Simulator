@@ -1,6 +1,6 @@
 //! C# `ApplyPricesAndCurrency`.
 
-use super::reader::Reader;
+use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -38,5 +38,24 @@ fn apply_mining(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataErro
         r.long("mining.quota_low_permille", c.mining_quota_low_permille)?;
     c.mining_quota_min_permille =
         r.long("mining.quota_min_permille", c.mining_quota_min_permille)?;
+    let shares = [
+        c.mint_preempt_permille,
+        c.mint_market_bid_permille,
+        c.mining_right_fee_permille,
+        c.mining_quota_step_permille,
+        c.mining_quota_low_permille,
+        c.mining_quota_min_permille,
+    ];
+    if shares.iter().any(|share| !(0..=1000).contains(share)) {
+        return Err(bad(
+            "config.csv: mint and mining shares must be 0..=1000 permille.",
+        ));
+    }
+    // No upper limit: a floor above the wallet's target stops the mint's purchases.
+    if c.mint_wallet_floor_permille < 0 || !(1..=1000).contains(&c.mining_right_years) {
+        return Err(bad(
+            "config.csv: mint.wallet_floor_permille must be >= 0, and mining.right_years 1..=1000.",
+        ));
+    }
     Ok(())
 }

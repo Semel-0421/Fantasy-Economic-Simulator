@@ -344,11 +344,15 @@ impl ProductionJob<'_> {
 
     /// Units the facility's outputs make at capacity, after their multipliers.
     fn output_capacity(&self, f: usize) -> i64 {
-        let capacity = self.capacity_output(f);
+        self.output_units(f, self.capacity_output(f))
+    }
+
+    /// Units the facility's outputs make at `output` with its aid, after their multipliers.
+    fn output_units(&self, f: usize, output: Fx) -> i64 {
         self.range(f)
             .filter(|&k| self.lines.is_input[k] == 0)
             .map(|k| {
-                let mut units = Fx::mul_int_raw(self.units(k, capacity), self.lines.output_mul[k]);
+                let mut units = Fx::mul_int_raw(self.units(k, output), self.lines.output_mul[k]);
                 let modifier = self.lines.modifier[k];
                 if modifier >= 0 {
                     units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
@@ -432,8 +436,31 @@ impl ProductionJob<'_> {
             .min(i32::MAX - self.cargo.quantity_of(holder, good))
     }
 
-    /// Aggregate facilities use the expected output: no variance draw.
+    /// The week's output, for which the facility buys its inputs and aid.
     fn planned_output(&self, f: usize, detailed: bool) -> Fx {
+        let output = self.wanted_output(f, detailed);
+        self.metal_allowance
+            .get(&f)
+            .map_or(output, |&allowance| self.output_under(f, output, allowance))
+    }
+
+    /// G5: the least output that still makes a mine's allowance, at most `output`; `cap_metal` cuts
+    /// what the rounding leaves over it.
+    fn output_under(&self, f: usize, output: Fx, allowance: i64) -> Fx {
+        let units = self.output_units(f, output);
+        if units <= allowance {
+            return output;
+        }
+        let part = |n: i64| i128::from(output.raw()) * i128::from(n) / i128::from(units);
+        // At most `output.raw()`, as `n` is at most `units`.
+        (allowance..units)
+            .map(|n| Fx::from_raw(part(n) as i64 + 1))
+            .find(|&less| self.output_units(f, less) >= allowance)
+            .unwrap_or(output)
+    }
+
+    /// Aggregate facilities use the expected output: no variance draw.
+    fn wanted_output(&self, f: usize, detailed: bool) -> Fx {
         let mut output = self.capacity_output(f);
         if detailed {
             output = output
@@ -653,7 +680,7 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
-        let (outputs, joint) = week
+        let (mut outputs, joint) = week
             .metal
             .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest));
         if self.metal_allowance.contains_key(&f) {
@@ -661,7 +688,7 @@ impl ProductionJob<'_> {
             self.metal.dug.push((f, units));
         }
         // The crown pays before anything else of the batch moves.
-        self.sell_to_crown(f, &outputs, observe);
+        self.sell_to_crown(f, &mut outputs, observe);
         let handed = outputs
             .iter()
             .map(|out| i64::from(out.taken) + i64::from(out.sent()))

@@ -1,4 +1,5 @@
 use super::*;
+use crate::economy::metal_purchases::{MetalGood, PreemptBudget};
 use fes_core::Fx;
 
 type RunResult = (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>);
@@ -281,6 +282,11 @@ fn a_detailed_facility_rolls_variance_and_grades_all_or_nothing() {
 struct AidCase {
     kind: u8,
     aid_stock: i32,
+    aid_quantity: i32,
+    /// What a coin-metal mine may dig this week.
+    allowance: Option<i64>,
+    /// The coins of the nation.
+    wallet: i64,
     specialty: bool,
     up: bool,
     best: bool,
@@ -297,6 +303,9 @@ struct AidCase {
 const AID_CASE: AidCase = AidCase {
     kind: 2,
     aid_stock: 5,
+    aid_quantity: 1,
+    allowance: None,
+    wallet: 0,
     specialty: false,
     up: true,
     best: false,
@@ -342,7 +351,7 @@ fn aid_lines(case: AidCase) -> Lines {
         lines.cell.insert(0, 2);
         lines.good.insert(0, 5);
         lines.modifier.insert(0, -1);
-        lines.quantity.insert(0, 1);
+        lines.quantity.insert(0, case.aid_quantity);
         lines.is_input.insert(0, AID_LINE);
         lines.output_mul.insert(0, one);
         lines.up_good.insert(0, -1);
@@ -358,6 +367,10 @@ fn aid_lines(case: AidCase) -> Lines {
 }
 
 fn run_aid(case: AidCase) -> AidWeek {
+    run_aid_job(case, |job| job.execute())
+}
+
+fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
     let lines = aid_lines(case);
     let p = JobParams {
         seed: 1,
@@ -381,7 +394,7 @@ fn run_aid(case: AidCase) -> AidWeek {
         assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
     }
     let mut cash = vec![case.cash];
-    ProductionJob {
+    let mut job = ProductionJob {
         p,
         lines: &lines,
         cell_plan: &[Fx::ONE_RAW; 3],
@@ -403,7 +416,7 @@ fn run_aid(case: AidCase) -> AidWeek {
         facility_input_cost: &mut [0],
         facility_cash: &mut cash,
         household_cash: &mut [0],
-        bank_reserve: &mut [0],
+        bank_reserve: &mut [case.wallet],
         markets: &mut markets,
         continent: &[0],
         merchant_home: &[],
@@ -420,12 +433,12 @@ fn run_aid(case: AidCase) -> AidWeek {
             max_size: 0,
         },
         journal: &mut Journal::default(),
-        metal_allowance: &BTreeMap::new(),
+        metal_allowance: &case.allowance.map(|units| (0, units)).into_iter().collect(),
         metal: &mut Default::default(),
         #[cfg(feature = "testing")]
         staged: None,
-    }
-    .execute();
+    };
+    act(&mut job);
     let facility = Account::Facility(0);
     AidWeek {
         made: [0, 1].map(|c| markets.owned_by(c, facility)),
@@ -624,4 +637,56 @@ fn the_players_bid_waits_until_the_aid_is_worth_less_than_the_output() {
         .aid_bid
     };
     assert_eq!((short(168), short(400)), (1, 0));
+}
+
+#[test]
+fn a_capped_mine_uses_the_inputs_of_what_it_digs() {
+    for (allowance, dug, aids) in [(None, 100, 4), (Some(100), 100, 4), (Some(25), 25, 1)] {
+        let case = AidCase {
+            kind: 1,
+            aid_quantity: 4,
+            aid_stock: 10,
+            allowance,
+            cash: 1_000,
+            ..AID_CASE
+        };
+        let week = run_aid(case);
+        assert_eq!(week.made, [dug, 0], "{allowance:?}");
+        assert_eq!(week.aid_left, 10 - aids, "{allowance:?}");
+    }
+}
+
+#[test]
+fn metal_the_crown_cannot_pay_for_stays_with_the_mine() {
+    for (wallet, taken) in [(160, 2), (159, 0)] {
+        let case = AidCase { wallet, ..AID_CASE };
+        run_aid_job(case, |job| {
+            let good = MetalGood {
+                metal: 0,
+                grade: 1000,
+                par: 100,
+                preempt: 80,
+            };
+            job.metal.goods.insert(0, good);
+            job.metal.budget = PreemptBudget {
+                gap_value: vec![200],
+                floor: vec![0],
+            };
+            let cash = job.facility_cash[0];
+            let mut outputs = vec![output::Output {
+                good: 0,
+                cell: 0,
+                haul: 0,
+                units: 5,
+                stored: 0,
+                kept: 0,
+                seed_line: -1,
+                taken: 2,
+            }];
+            job.sell_to_crown(0, &mut outputs, &mut |_| {});
+            assert_eq!((outputs[0].taken, outputs[0].sent()), (taken, 5 - taken));
+            assert_eq!(job.facility_cash[0], cash + i64::from(taken) * 80);
+            assert_eq!(job.metal.taken.len(), usize::from(taken > 0));
+        });
+    }
 }

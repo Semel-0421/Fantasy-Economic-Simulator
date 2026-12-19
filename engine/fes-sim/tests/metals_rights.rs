@@ -16,6 +16,7 @@ use fes_sim::economy::metals_math::mine_share;
 use fes_sim::economy::mining_rights::{
     allowed_this_week, grant, set_up_rights, MiningRights, MiningRightsSystem, RightRefused,
 };
+use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::System;
 use fes_sim::stats::production_accounts::ProductionClass;
 use fes_sim::stats::{Account, TransferKind};
@@ -393,7 +394,8 @@ fn right_bought_mid_year_digs_its_part_of_the_year() {
     set_facility_cash(&mut sim, mine, SOLITH_FEE + 1000);
     step(&mut sim);
     assert_eq!(read(&sim).share[row(&sim, mine)], CAPACITY / 2);
-    assert_eq!(read(&sim).quota[key], quota + CAPACITY / 2);
+    // The lapsed right's share of the year goes as the new one comes.
+    assert_eq!(read(&sim).quota[key], quota - CAPACITY + CAPACITY / 2);
     assert_eq!(dug(&sim, mine), 50);
     while sim.turn() < YEAR {
         assert_eq!(allowed(&sim, mine), Some(50));
@@ -561,6 +563,20 @@ fn other_mines_are_not_capped() {
     let ore = item(&free, "ore", QualityGrade::Mid);
     assert!(listed(&free, mine, ore) > 0);
     assert_eq!(listed(&capped, mine, ore), listed(&free, mine, ore));
+}
+
+#[test]
+fn saved_capital_cell_outside_the_markets_is_refused() {
+    for cell in [i32::MAX, 0] {
+        let mut sim = world();
+        let cells = sim.world().get::<MarketStore>().cell_count() as i32;
+        let refused = cell >= cells;
+        rights(&mut sim).capital_cell[0] = cell;
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        let loaded = Simulation::load(db, map, &sim.save());
+        assert_eq!(loaded.is_err(), refused, "cell {cell} of {cells}");
+    }
 }
 
 #[test]

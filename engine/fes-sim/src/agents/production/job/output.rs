@@ -117,7 +117,7 @@ impl ProductionJob<'_> {
             return;
         }
         let mut gap = budget.gap_value[nation];
-        let mut spendable = budget.spendable[nation].min(self.bank_reserve[nation]);
+        let mut spendable = (self.bank_reserve[nation] - budget.floor[nation]).max(0);
         let mut order: Vec<usize> = (0..outputs.len()).collect();
         order.sort_by_key(|&i| GoodId(outputs[i].good).grade() as u8);
         for i in order {
@@ -133,13 +133,23 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// P1: the nation pays the mine for what its crown takes; its budget falls.
-    pub(super) fn sell_to_crown(&mut self, f: usize, outputs: &[Output], observe: &mut Observe) {
+    /// P1: the nation pays the mine for what its crown takes; its budget falls. What it cannot pay
+    /// for stays with the mine.
+    pub(super) fn sell_to_crown(
+        &mut self,
+        f: usize,
+        outputs: &mut [Output],
+        observe: &mut Observe,
+    ) {
         let nation = self.node_float[self.facility_node[f] as usize] as usize;
-        for out in outputs.iter().filter(|out| out.taken > 0) {
+        for out in outputs.iter_mut().filter(|out| out.taken > 0) {
             let good = self.metal.goods[&out.good];
             let units = i64::from(out.taken);
             let coins = units * good.preempt;
+            if self.bank_reserve[nation] < coins {
+                out.taken = 0;
+                continue;
+            }
             let paid = self.journal.transfer_buffered(
                 Record {
                     payer: Account::BankReserve(nation as i32),
@@ -153,7 +163,6 @@ impl ProductionJob<'_> {
             );
             assert_eq!(paid, coins, "the crown pays for all it takes");
             self.metal.budget.gap_value[nation] -= units * good.par;
-            self.metal.budget.spendable[nation] -= coins;
             self.facility_handed[f] += units;
             self.metal.taken.push(Preempted {
                 nation: nation as i32,

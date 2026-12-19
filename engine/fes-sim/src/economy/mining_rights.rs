@@ -153,6 +153,13 @@ impl MiningRights {
         self.dug.remove(row);
     }
 
+    /// Whether every capital's price is read from one of the markets' cells.
+    pub(crate) fn valid_cells(&self, cells: usize) -> bool {
+        self.capital_cell
+            .iter()
+            .all(|&cell| usize::try_from(cell).map_or(true, |cell| cell < cells))
+    }
+
     fn valid_rows(&self) -> bool {
         let keys = self.quota.len() as i32;
         self.facility.first().is_none_or(|&f| f >= 0)
@@ -457,10 +464,12 @@ pub fn grant(
 }
 
 impl MiningRights {
-    /// G5: the share of a right granted in `week`, spread over the weeks left; the quota rises by it.
+    /// G5: the share of a right granted in `week`, spread over the weeks left. It takes the place of
+    /// the share that a right lapsed this year had in the quota.
     fn start_part_year(&mut self, row: usize, capacity: i64, week: i32) {
         let key = self.row_key(row);
         let weeks = WEEKS_PER_YEAR - week;
+        self.quota[key] -= self.share[row];
         self.share[row] = part_year_share(
             capacity,
             self.open_quota[key],

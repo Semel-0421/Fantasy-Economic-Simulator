@@ -57,11 +57,12 @@ pub fn purchases_suspended(_world: &WorldState, _nation: usize) -> bool {
     false
 }
 
-/// What each nation may still take by pre-emption this week; both columns fall as metal is taken.
+/// What limits each nation's pre-emption this week. The gap falls as metal is taken; the wallet may
+/// not fall under `floor` by it, whatever else the week paid out of the wallet before (P2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreemptBudget {
     pub gap_value: Vec<i64>,
-    pub spendable: Vec<i64>,
+    pub floor: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +89,9 @@ pub struct MetalWeek {
 /// What a nation lacks to its bullion target and what it may pay for metal.
 struct Need {
     gap_value: i64,
-    /// The wallet above its floor (P2).
+    /// What metal purchases must leave in the wallet (P2).
+    floor: i64,
+    /// The wallet above its floor.
     spendable: i64,
     /// The wallet above its target (P3a).
     excess: i64,
@@ -114,9 +117,11 @@ fn need(world: &WorldState, services: &Services, nation: usize) -> Need {
     let excess = state_excess(world, nodes, banks, config, nation as i32);
     let floor =
         i128::from((wallet - excess).max(0)) * i128::from(config.mint_wallet_floor_permille) / 1000;
+    let floor = floor.min(i128::from(i64::MAX)) as i64;
     Need {
         gap_value: (target - coinage.bullion_value(nation, rules.par)).max(0),
-        spendable: (i128::from(wallet) - floor).max(0) as i64,
+        floor,
+        spendable: (wallet - floor).max(0),
         excess: excess.max(0),
     }
 }
@@ -126,9 +131,9 @@ pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget 
     let mut budget = PreemptBudget::default();
     for (nation, &suspended) in world.get::<Coinage>().suspended.iter().enumerate() {
         let need = (!suspended).then(|| need(world, services, nation));
-        let (gap, spendable) = need.map_or((0, 0), |n| (n.gap_value, n.spendable));
+        let (gap, floor) = need.map_or((0, 0), |n| (n.gap_value, n.floor));
         budget.gap_value.push(gap);
-        budget.spendable.push(spendable);
+        budget.floor.push(floor);
     }
     budget
 }

@@ -32,7 +32,7 @@ function illustration(): Element {
   return svg;
 }
 
-/** The synchronous wasm constructor cannot report weeks; native progress stays indeterminate. */
+/** The engine does not report weeks while it builds the world, so the progress stays indeterminate. */
 export function loadingScreen(root: HTMLElement): () => void {
   const tips = ['loading.tip-1', 'loading.tip-2', 'loading.tip-3', 'loading.tip-4', 'loading.tip-5', 'loading.tip-6'] as const;
   const tip = el('p', { id: 'loading-tip', text: t('loading.tip-1') });

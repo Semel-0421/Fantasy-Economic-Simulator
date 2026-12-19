@@ -1,5 +1,5 @@
 import { t as i18nText } from '../i18n';
-// Turn flow (spec 5.2a): the player acts, presses Next week, the Worker moves the NPCs, and the
+// Turn flow (spec 5.2a): the player acts, presses Next week, the engine moves the NPCs, and the
 // report's events come back. Pure logic here; the DOM lives in hud.ts and main.ts.
 import type { SaveMode, SaveStore } from '../save/store';
 import type { SimEventRecord, TurnReport } from '../sim/types';
@@ -48,7 +48,7 @@ export function describeEvent(event: SimEventRecord, nameOf: (field: string, val
   return { title: humanise(name), detail };
 }
 
-/** What a turn needs from the Worker handle and the save store. */
+/** What a turn needs from the engine handle and the save store. */
 export interface TurnDeps {
   bridge: { next(): Promise<TurnReport>; save(): Promise<Uint8Array>; mapSeed?: string };
   saves: Pick<SaveStore, 'write'> | null;

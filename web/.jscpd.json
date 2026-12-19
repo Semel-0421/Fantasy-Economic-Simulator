@@ -4,7 +4,7 @@
   "minTokens": 100,
   "minLines": 10,
   "threshold": 0,
-  "ignore": ["**/src/i18n/**", "**/src/data/name-data/**", "**/src/sim/pkg/**", "**/src/assets/**"],
+  "ignore": ["**/src/i18n/**", "**/src/data/name-data/**", "**/src/assets/**"],
   "reporters": ["console"],
   "gitignore": true
 }

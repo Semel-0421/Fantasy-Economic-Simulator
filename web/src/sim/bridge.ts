@@ -1,10 +1,10 @@
-// The page's handle on the simulation Worker: every method is one typed message and a promise.
+// The page's handle on the simulation engine: every method is one typed message and a promise.
 import { defaultDataUrl, loadGameFiles, type GameFiles } from '../data/files';
 import { loadScenarioText, scenarioDataUrl } from '../data/scenarios';
-import type { FullscaleBenchResult, Request, RequestBody, Response } from './protocol';
+import type { Request, RequestBody, Response } from './protocol';
 import type { CommandPreview, CommandResult, PlayerCommand, TurnReport, ViewName, Views } from './types';
 
-/** What a Worker and a MessagePort have in common. */
+/** The message channel to the engine. */
 export interface Port {
   postMessage(message: Request, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<Response>) => void) | null;
@@ -21,7 +21,7 @@ interface Pending {
 
 function errorText(e: unknown): string {
   const message = (e as { message?: unknown } | null)?.message;
-  return typeof message === 'string' && message ? message : 'the Worker raised an error';
+  return typeof message === 'string' && message ? message : 'the engine raised an error';
 }
 
 export class SimBridge {
@@ -43,12 +43,12 @@ export class SimBridge {
     port.onmessageerror = () => this.fail('The simulation stopped: a message could not be read.');
   }
 
-  /** The error that stopped the Worker, or null while it runs. */
+  /** The error that stopped the engine, or null while it runs. */
   get failed(): Error | null {
     return this.failure;
   }
 
-  /** Calls `listener` once if the Worker dies (immediately if it already has). */
+  /** Calls `listener` once if the engine dies (immediately if it already has). */
   onFailure(listener: (error: Error) => void): void {
     if (this.failure) listener(this.failure);
     else this.failListeners.push(listener);
@@ -63,46 +63,28 @@ export class SimBridge {
     for (const l of this.failListeners.splice(0)) l(error);
   }
 
-  /** Starts a Worker and a new world from the game data next to the page. */
+  /** Starts an engine and a new world from the game data next to the page. */
   static async start(seed: number | bigint, files?: GameFiles): Promise<SimBridge> {
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.startWorld(files ?? (await loadGameFiles(defaultDataUrl())), seed);
   }
 
-  /** Starts a Worker and restores a saved world. */
+  /** Starts an engine and restores a saved world. */
   static async load(bytes: Uint8Array, files?: GameFiles): Promise<SimBridge> {
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.loadWorld(files ?? (await loadGameFiles(defaultDataUrl())), bytes);
   }
 
-  /** Starts a Worker and scenario `n` on the full-scale world (scenarios never save). */
+  /** Starts an engine and scenario `n` on the full-scale world (scenarios never save). */
   static async scenario(n: number): Promise<SimBridge> {
     const [files, text] = await Promise.all([loadGameFiles(scenarioDataUrl()), loadScenarioText(n)]);
     const bridge = new SimBridge(SimBridge.spawn());
     return bridge.startScenario(files, text);
   }
 
-  /** Runs the full-scale free-mode benchmark in a dedicated simulation Worker. */
-  static async fullscaleBench(): Promise<FullscaleBenchResult> {
-    const base = scenarioDataUrl();
-    const [files, turnsResponse] = await Promise.all([
-      loadGameFiles(base),
-      fetch(new URL('turns.json', base)),
-    ]);
-    if (!turnsResponse.ok) throw new Error(`Could not load turns.json: HTTP ${turnsResponse.status}`);
-    const turns = (await turnsResponse.json()) as { turns: { world_hash: string }[] };
-    const expectedHash11 = turns.turns[11]?.world_hash;
-    if (!expectedHash11) throw new Error('turns.json has no turn 11 hash.');
-    const bridge = new SimBridge(SimBridge.spawn());
-    try {
-      return await bridge.call<FullscaleBenchResult>({ op: 'bench', files, expectedHash11 });
-    } finally {
-      bridge.dispose();
-    }
-  }
-
+  /** No engine is connected yet: the desktop client supplies the port. */
   private static spawn(): Port {
-    return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }) as unknown as Port;
+    throw new Error('No simulation engine is connected.');
   }
 
   async startWorld(files: GameFiles, seed: number | bigint): Promise<this> {
@@ -164,7 +146,7 @@ export class SimBridge {
     return this.call<string>({ op: 'hash' });
   }
 
-  /** Stops the Worker; calls still waiting reject. */
+  /** Stops the engine; calls still waiting reject. */
   dispose(): void {
     this.port.terminate?.();
     this.port.close?.();

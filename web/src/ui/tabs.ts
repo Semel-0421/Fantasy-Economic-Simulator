@@ -1,4 +1,4 @@
-import { t as i18nText, language } from '../i18n';
+import { t as i18nText } from '../i18n';
 import { button, el } from './dom';
 
 export type Tab = 'goal' | 'market' | 'cargo' | 'finance' | 'log' | 'more';
@@ -42,10 +42,8 @@ export function gameTabs(scenario: boolean): GameTabs {
     panels[id].tabIndex = 0;
     tab.addEventListener('keydown', (event) => {
       const visible = visibleIds(), index = visible.indexOf(id);
-      const forward = language.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
-      const backward = language.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1
-        : event.key === forward ? (index + 1) % visible.length : event.key === backward ? (index + visible.length - 1) % visible.length : -1;
+        : event.key === 'ArrowRight' ? (index + 1) % visible.length : event.key === 'ArrowLeft' ? (index + visible.length - 1) % visible.length : -1;
       if (next < 0) return;
       event.preventDefault();
       activate(visible[next]!);

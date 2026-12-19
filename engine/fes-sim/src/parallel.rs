@@ -3,11 +3,9 @@
 //! result never shows how many workers ran or which one finished first. A caller that keeps
 //! each item's work independent of its worker's scratch gets the serial result for any count.
 //!
-//! One worker runs the same code on the calling thread. `wasm32` has no threads and always
-//! does.
+//! One worker runs the same code on the calling thread.
 use crate::context::SimContext;
 use crate::probe::Probe;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::probe::WorkerSink;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -30,7 +28,6 @@ impl ForkJoin {
     /// The most workers taken from the machine when nothing sets the count.
     const DETECTED_CAP: usize = 8;
     const MAX: usize = 64;
-    #[cfg(not(target_arch = "wasm32"))]
     const THREAD: &'static str = "fes-fork-join";
 
     /// At least one worker: the calling thread.
@@ -55,11 +52,7 @@ impl ForkJoin {
     }
 
     pub fn workers(&self) -> usize {
-        if cfg!(target_arch = "wasm32") {
-            1
-        } else {
-            self.workers
-        }
+        self.workers
     }
 
     /// The workers worth starting for `units` pieces of work; make one scratch for each.
@@ -206,7 +199,6 @@ impl<T: Sync, F> Section<'_, T, F> {
 
     /// Runs the calling thread and one thread per element of `others`; what each finished, in
     /// worker order.
-    #[cfg(not(target_arch = "wasm32"))]
     fn spawn_worker<'scope, 'env: 'scope, S: Send, R: Send + 'scope>(
         &'scope self,
         scope: &'scope std::thread::Scope<'scope, 'env>,
@@ -220,7 +212,6 @@ impl<T: Sync, F> Section<'_, T, F> {
             .spawn_scoped(scope, move || WorkerSink::record(|| self.work(scratch)))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn fork<S: Send, R: Send>(&self, probe: &Probe, own: &mut S, others: &mut [S]) -> Vec<Done<R>>
     where
         F: Fn(&mut S, usize, &T) -> R + Sync,
@@ -240,18 +231,9 @@ impl<T: Sync, F> Section<'_, T, F> {
             })
         })
     }
-
-    #[cfg(target_arch = "wasm32")]
-    fn fork<S: Send, R: Send>(&self, _: &Probe, own: &mut S, _: &mut [S]) -> Vec<Done<R>>
-    where
-        F: Fn(&mut S, usize, &T) -> R + Sync,
-    {
-        vec![self.work(own)]
-    }
 }
 
 /// Joins every worker, handing the first panic on to the caller once all have finished.
-#[cfg(not(target_arch = "wasm32"))]
 fn join_workers<R>(
     handles: Vec<std::thread::ScopedJoinHandle<'_, (Done<R>, WorkerSink)>>,
     done: &mut Vec<Done<R>>,

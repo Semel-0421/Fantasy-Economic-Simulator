@@ -1,0 +1,24 @@
+import type { NameData } from '../name-types';
+import { nameTable } from '../name-table';
+import { englishNames } from './en';
+// pt-PT name tables. Latin script: the English fantasy place names are kept.
+const landforms = ['Vale', 'Pântano', 'Colinas', 'Margem', 'Charneca', 'Barroca', 'Marca'];
+
+const patterns: NameData["patterns"] = { place: (name,landform) => `${name} ${landform}` };
+const goods = nameTable(`
+grain=Cereais|produce=Hortícolas|livestock=Gado|fish=Peixe|fibre=Fibra|timber=Madeira bruta|stone=Pedra|clay=Argila|ore=Minério|salt=Sal|aether_stone=Pedra de éter
+flour=Farinha|malt=Malte|meat=Carne|hides=Peles|leather=Couro|yarn=Fio|cloth=Tecido|lumber=Madeira serrada|charcoal=Carvão vegetal|cut_stone=Pedra talhada|brick=Tijolo|iron=Ferro|copper=Cobre|paper=Papel|glass=Vidro|aether_fuel=Combustível de éter|rune_gears=Engrenagens rúnicas|sunseed_oil=Óleo de semente solar|rune_steel=Aço rúnico|alchemic_reagent=Reagente alquímico|mana_wire=Fio de mana|alchemic_cement=Cimento alquímico|aether_cell=Célula de éter
+bread=Pão|porridge=Papas|cheese=Queijo|salt_fish=Peixe salgado|sausage=Chouriço|pickles=Conservas de vinagre|ale=Cerveja|clothes=Roupa|shoes=Sapatos|pottery=Cerâmica|cookware=Utensílios de cozinha|candles=Velas|furniture=Mobiliário|pastries=Pastelaria|spirits=Aguardentes|fine_clothes=Roupa fina|soap=Sabão|books=Livros|glassware=Cristalaria|mirrors=Espelhos|canned_food=Conservas|aether_stove=Fogão de éter|aether_lamp=Candeeiro de éter|herald_sheet=Folha do arauto|rune_clock=Relógio rúnico|rune_cutlery=Talheres de aço rúnico|resonance_horn=Trompa de ressonância|stitching_engine=Máquina de costura|gear_cycle=Bicicleta de engrenagens|vigor_tonic=Tónico de vigor
+hand_tools=Ferramentas manuais|barrels=Barris|cart=Carroça|mill_gear=Engrenagem de moinho|millstone=Mó|wagon=Carroção|aether_engine=Motor de éter|aether_conduit=Conduta de éter|rune_lathe=Torno rúnico|precision_runetools=Ferramentas rúnicas de precisão|aether_dynamo=Dínamo de éter|rune_frame=Estrutura de aço rúnico
+saffra=Saffra|mirel=Mirel|luneth=Luneth|varn=Varn|elowen=Elowen|solith=Solith|argen=Argen|keshite=Keshite|dravine=Dravine|mythar=Mythar
+saffra_spice=Especiaria de saffra|luneth_silk=Seda de luneth|varn_cloth=Tecido tingido com varn|solith_jewellery=Joias de solith|argen_plate=Baixela de argen|mirel_tea=Chá de mirel|saffra_perfume=Perfume de saffra|argen_fittings=Ferragens de argen|elowen_elixir=Elixir de elowen|keshite_bearings=Rolamentos de keshite|mythar_alloy=Liga de mythar|dravine_filament=Filamento de dravine
+`);
+const facilities = nameTable(`
+grain_farm=Quinta de cereais|produce_farm=Horta|ranch=Quinta pecuária|hunting_lodge=Cabana de caça|fishery=Pesqueiro|fibre_farm=Quinta de fibras|logging_camp=Acampamento madeireiro|quarry=Pedreira|clay_pit=Poço de argila|mine=Mina|salt_works=Salina|aether_mine=Mina de éter
+mill=Moinho|malthouse=Maltaria|butchery=Talho|tannery=Curtumes|spinnery=Fiação|weavery=Tecelagem|sawmill=Serração|charcoal_kiln=Forno de carvão|stoneyard=Estaleiro de pedra|brickworks=Fábrica de tijolos|iron_smelter=Fundição de ferro|copper_smelter=Fundição de cobre|paper_mill=Fábrica de papel|glassworks=Vidraria|aether_refinery=Refinaria de éter|gear_foundry=Fundição de engrenagens|oil_press=Prensa de óleo|reagent_works=Oficina de reagentes|steelworks=Siderurgia|wire_works=Fábrica de fios|cement_kiln=Forno de cimento|cell_works=Fábrica de células
+bakery=Padaria|porridge_kitchen=Cozinha de papas|brewery=Cervejaria|dairy=Lacticínios|fish_salter=Salga de peixe|pickler=Fábrica de conservas em vinagre|sausage_maker=Fábrica de chouriços|tailor=Alfaiataria|cobbler=Sapataria|potter=Oleiro|ironmonger=Loja de ferragens|joinery=Carpintaria|chandlery=Velaria|printing_house=Tipografia|glassblower=Vidreiro|cannery=Fábrica de conservas|lampworks=Oficina de candeeiros|clockmaker=Relojoaria|artifice_works=Oficina de engenhos|apothecary=Botica
+toolsmith=Ferraria de ferramentas|cooperage=Tanoaria|cartwright=Carpintaria de carroças|engine_works=Oficina de motores|lathe_works=Oficina de tornos|heavy_works=Indústria pesada
+saffra_garden=Jardim de saffra|mirel_terrace=Terraço de mirel|luneth_grove=Bosque de luneth|varn_field=Campo de varn|elowen_bog=Pântano de elowen|solith_mine=Mina de solith|argen_mine=Mina de argen|keshite_dig=Escavação de keshite|dravine_pit=Poço de dravine|mythar_mine=Mina de mythar
+spice_house=Casa de especiarias|silk_mill=Fábrica de seda|dye_works=Tinturaria|goldsmith=Ourivesaria|silversmith=Prataria|tea_house=Casa de chá|perfumery=Perfumaria|lapidary=Lapidário|elixir_house=Casa de elixires|mythar_forge=Forja de mythar|filament_works=Fábrica de filamentos
+`);
+export const names: NameData = { ...englishNames, goods, facilities, landforms, curatedPlaces: { ...englishNames.curatedPlaces, k0n0r0: patterns.place("Ashford", landforms[0]!) }, code: "pt-PT", patterns, banned: new RegExp("\\b(?:merda|caralho|cabrão|foda)\\b", "iu") };

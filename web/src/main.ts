@@ -1,5 +1,5 @@
 import { t as i18nText, applyLanguage } from './i18n';
-// Entry point: main menu, then a free-mode or scenario game on the simulation Worker.
+// Entry point: main menu, then a free-mode or scenario game on the simulation engine.
 import './ui/fonts.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
@@ -51,25 +51,6 @@ let bridge: SimBridge | null = null;
 let mapScreen: MapScreen | null = null;
 let hudScreen: Hud | null = null;
 let guideCleanup: (() => void) | null = null;
-
-function showFullscaleBench(): void {
-  const out = Object.assign(document.createElement('pre'), { id: 'bench-result', textContent: 'Running full-scale benchmark...' });
-  app.replaceChildren(out);
-  void SimBridge.fullscaleBench().then(
-    (result) => {
-      out.textContent = [
-        `average ms: ${result.averageMs.toFixed(3)}`,
-        `worst ms: ${result.worstMs.toFixed(3)} (turn ${result.worstTurn})`,
-        `hash after turn 11: ${result.hashAfter11}`,
-        `C# hash match: ${result.hashMatches ? 'yes' : 'no'} (expected ${result.expectedHash11})`,
-        `browser user agent: ${navigator.userAgent}`,
-      ].join('\n');
-    },
-    (error: unknown) => {
-      out.textContent = `Benchmark failed: ${message(error)}`;
-    },
-  );
-}
 
 /** The screens of one running game that refresh from views. */
 interface Screens {
@@ -134,7 +115,9 @@ async function showMenu(notice = ''): Promise<void> {
 async function resume(slot: Slot): Promise<void> {
   try {
     const bytes = await (saves as SaveStore).read(slot);
-    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world', false);
+    // Read before loading: nothing handles a failed load until `begin` awaits it.
+    const mapSeed = (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world';
+    await begin(SimBridge.load(bytes), undefined, mapSeed, false);
   } catch {
     await showMenu(BROKEN_MESSAGE);
   }
@@ -419,8 +402,6 @@ if (launch.get('pilot') === 'harbor') {
   void import('./pilot/harbor').then(({ renderHarbor }) => renderHarbor(app)).catch((e: unknown) => {
     app.textContent = message(e);
   });
-} else if (launch.get('bench') === 'fullscale') {
-  showFullscaleBench();
 } else {
   setVolume(readVolume());
   setMusic(readMusic());

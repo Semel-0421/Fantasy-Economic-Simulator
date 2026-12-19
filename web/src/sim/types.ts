@@ -1,4 +1,4 @@
-// Types of everything that crosses the Worker boundary. Each is inferred from a schema that
+// Types of everything that crosses the engine boundary. Each is inferred from a schema that
 // tests/types.test.ts checks against JSON the engine writes (engine/fes-sim/tests/web_fixtures.rs),
 // so a change to a Rust serde shape fails a test here. Rust i32/i64/u8 and raw Fx values are all
 // plain numbers; tuples are arrays; an enum is its name or `{Name: body}` (the serde default).
@@ -281,7 +281,7 @@ export const viewSchemas = {
   ),
 } as const;
 
-/** `WasmSim.preview_queued`: the position once this week's queued commands and this one apply. */
+/** The position once this week's queued commands and this one apply. */
 export const commandPreviewSchema = obj({
   error: opt(str),
   purse: viewSchemas.purse,
@@ -298,5 +298,5 @@ export type ConsignmentChange = Infer<typeof consignmentChanged>;
 export type ViewName = keyof typeof viewSchemas;
 export type Views = { [K in ViewName]: Infer<(typeof viewSchemas)[K]> };
 
-/** `{result: "Ok"}` or `{result: "Error", message}` as the wasm `preview` returns it. */
+/** `{result: "Ok"}` or `{result: "Error", message}` as the engine's `preview` returns it. */
 export type CommandResult = { result: 'Ok' } | { result: 'Error'; message: string };

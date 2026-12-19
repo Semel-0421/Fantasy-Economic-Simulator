@@ -50,20 +50,19 @@ The C# code in `Assets/` is the frozen reference (its limits are tested as above
 | Lines in a function 80 | `CodeStandardsTests` | clippy `too_many_lines` = deny, threshold 80 | `max-lines-per-function` 80 (blank lines and comments skipped; test files 160 because `describe` blocks are long) |
 | Nesting | 3 | clippy `excessive_nesting` = deny, threshold 4 (clippy counts nesting differently from Sonar, and 4 is its default) | `max-depth` 3 |
 | Parameters 7 | `CodeStandardsTests` | clippy `too_many_arguments`, threshold 7, denied by `-D warnings` | `max-params` 7 |
-| Duplicated block (100 tokens, 10 lines) | `CodeStandardsTests` | `npm run dup` in `web/` (jscpd; also reads the six engine crates) | `npm run dup` in `web/` (jscpd over `src` and `scripts`; language tables, generated bindings and assets excluded by path) |
+| Duplicated block (100 tokens, 10 lines) | `CodeStandardsTests` | `npm run dup` in `web/` (jscpd; also reads the five engine crates) | `npm run dup` in `web/` (jscpd over `src` and `scripts`; language tables and assets excluded by path) |
 | Unused code | unused private methods: `CodeStandardsTests` | rustc `dead_code` and `unused` warnings, denied by `-D warnings`; unused `pub` items across crates by hand-review (no tool in CI) | `npm run deadcode` (knip: unused files, exports, types and dependencies) |
 
 Commands (all must exit 0):
 - Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`.
-- Web, in `web/`: `npm run lint`; `npm run typecheck`; `npm run deadcode`; `npm run dup`; `npm test`; `npm run build`.
+- Web, in `web/`: `npm run lint`; `npm run typecheck`; `npm run deadcode`; `npm run dup`; `npm test`.
 - Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), and the scenario goldens. Turn time is measured only when the user asks (agent rules, rule 16).
 
 Exemptions follow the same rule in every code base: an entry or comment next to the code with a one-line reason, and rarely.
 Rust: a `#[allow(clippy::...)]` or `#[allow(dead_code)]` with its reason on the line above or beside it (now: `too_many_arguments` on the hot-path `weekly_memo`, `weekly_on` and `step_cell`, where a parameter struct measured 4-6% slower, `derivable_impls` on
 `WorldLevel`, the fixed-point `suspicious_arithmetic_impl` on `Fx` multiplication and division, `dead_code` on the macro-made
 `remove_row_swap_back` and on shared test-helper modules). Web: none; no `eslint-disable` comment may be added to pass a limit,
-and `knip.json` lists only entry points that tools reach dynamically (worker, service-worker template, samples page) and
-binaries called by path (`binaryen`, `wasm-bindgen`).
+and `knip.json` lists only entry points that tools reach dynamically (service-worker template, samples page).
 
 Cognitive complexity counts as sonar-dotnet's
 [C# metric](https://raw.githubusercontent.com/SonarSource/sonar-dotnet/master/analyzers/src/SonarAnalyzer.CSharp/Metrics/CSharpCognitiveComplexityMetric.cs)

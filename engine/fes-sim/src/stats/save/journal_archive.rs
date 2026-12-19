@@ -29,12 +29,7 @@ const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
 const DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG: u8 = 4;
 const DEFLATE_WITH_RELOCATION_TAG: u8 = 5;
-/// The compression runs inside the hand-over where there are no threads.
-const HAND_OVER_TIMER: &str = if cfg!(target_arch = "wasm32") {
-    "quarter_close/archive_compress"
-} else {
-    "quarter_close/archive_hand_over"
-};
+const HAND_OVER_TIMER: &str = "quarter_close/archive_hand_over";
 
 fn links_version(tag: u8) -> i32 {
     match tag {

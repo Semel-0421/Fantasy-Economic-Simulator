@@ -17,7 +17,7 @@ describe('language state and formatting', () => {
     expect(goodLabel('bread@unknown')).toBe('빵 (unknown)');
   });
   it('defaults to English without storage and never detects the browser language', async () => {
-    vi.stubGlobal('navigator', { language: 'ar' });
+    vi.stubGlobal('navigator', { language: 'ko' });
     vi.stubGlobal('localStorage', { getItem: () => null });
     const { language, t, formatNumber } = await import('../src/i18n');
     expect(language.code).toBe('en');
@@ -29,22 +29,21 @@ describe('language state and formatting', () => {
     expect((await import('../src/i18n')).language.code).toBe('en');
   });
   it('reads fes-lang only once, sets language/direction and falls back per id', async () => {
-    const getItem = vi.fn(() => 'ar');
+    const getItem = vi.fn(() => 'ru');
     vi.stubGlobal('localStorage', { getItem });
     const { language, applyLanguage, t, formatNumber } = await import('../src/i18n');
     const root = { lang: '', dir: '' };
     applyLanguage(root);
-    expect(root).toEqual({ lang: 'ar', dir: 'rtl' });
-    expect(language.code).toBe('ar');
-    expect(t('menu.language')).toBe(catalogues.ar['menu.language']);
-    expect(t('main.couldn-t-start-the-game', { arg1: '{arg2} <error>' })).toBe(catalogues.ar['main.couldn-t-start-the-game']!.replace('{arg1}', '{arg2} <error>'));
+    expect(root).toEqual({ lang: 'ru', dir: 'ltr' });
+    expect(language.code).toBe('ru');
+    expect(t('menu.language')).toBe(catalogues.ru['menu.language']);
+    expect(t('main.couldn-t-start-the-game', { arg1: '{arg2} <error>' })).toBe(catalogues.ru['main.couldn-t-start-the-game']!.replace('{arg1}', '{arg2} <error>'));
     const { catalogues: activeCatalogues } = await import('../src/i18n/catalogues');
-    const translated = activeCatalogues.ar['menu.language'];
-    delete activeCatalogues.ar['menu.language'];
+    const translated = activeCatalogues.ru['menu.language'];
+    delete activeCatalogues.ru['menu.language'];
     expect(t('menu.language')).toBe('Language');
-    activeCatalogues.ar['menu.language'] = translated;
+    activeCatalogues.ru['menu.language'] = translated;
     expect(formatNumber(1234)).toMatch(/1.*234/);
-    expect(formatNumber(1234)).not.toMatch(/[٠-٩]/);
     expect(getItem).toHaveBeenCalledExactlyOnceWith('fes-lang');
   });
   it('handles blocked storage and saves a chosen language before reloading', async () => {
@@ -58,7 +57,7 @@ describe('language state and formatting', () => {
     expect(setItem).toHaveBeenCalledWith('fes-lang', 'ko');
     expect(reload).toHaveBeenCalledOnce();
     setItem.mockImplementation(() => { throw new Error('blocked'); });
-    expect(() => chooseLanguage('ar')).not.toThrow();
+    expect(() => chooseLanguage('ru')).not.toThrow();
   });
   it('uses structured scenario weeks for Korean licence expiry rather than a Week prefix', async () => {
     vi.stubGlobal('localStorage', { getItem: () => 'ko' });
@@ -72,17 +71,16 @@ describe('language state and formatting', () => {
 });
 
 describe('catalogue coverage', () => {
-  it('registers exactly the planned 21 languages and only Arabic/Urdu as RTL', () => {
-    expect(LANGUAGES.map(l => l.code)).toEqual(['en', 'zh-Hans', 'hi', 'es', 'ar', 'fr', 'bn', 'pt', 'ru', 'id', 'ur', 'de', 'ja', 'pcm', 'mr', 'te', 'tr', 'ha', 'ta', 'vi', 'ko']);
-    expect(LANGUAGES.filter(l => l.dir === 'rtl').map(l => l.code)).toEqual(['ar', 'ur']);
+  it('registers exactly the 20 Steam survey languages, all left to right', () => {
+    expect(LANGUAGES.map(l => l.code)).toEqual(['en', 'zh-Hans', 'ru', 'es', 'pt', 'de', 'fr', 'ja', 'pl', 'ko', 'tr', 'zh-Hant', 'es-419', 'th', 'uk', 'it', 'cs', 'hu', 'pt-PT', 'sv']);
     for (const language of LANGUAGES) {
       expect(language.nativeName).not.toBe('');
       expect(language.fontStack).not.toBe('');
       expect(() => new Intl.NumberFormat(language.locale)).not.toThrow();
     }
   });
-  it('names the actual image tool in all 21 catalogues', () => {
-    expect(Object.values(catalogues)).toHaveLength(21);
+  it('names the actual image tool in all 20 catalogues', () => {
+    expect(Object.values(catalogues)).toHaveLength(20);
     for (const [code, catalogue] of Object.entries(catalogues)) {
       const text = catalogue['credits.art-made-with-flux'];
       expect(text, code).toEqual(expect.any(String));

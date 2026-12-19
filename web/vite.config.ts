@@ -32,7 +32,7 @@ function serviceWorker(): Plugin {
         return seen;
       };
       const eager = new Set(Object.values(bundle).filter(chunk => chunk.type === 'chunk' && chunk.isEntry).flatMap(chunk => [...collect(chunk.fileName)]));
-      const fontFiles = Object.keys(bundle).filter(file => /(?:Galmuri11.*\.woff2|pixelify-sans-latin-400-normal.*\.woff)$/.test(file));
+      const fontFiles = Object.keys(bundle).filter(file => /(?:Galmuri11.*\.woff2|pixelify-sans-latin(?:-ext)?-400-normal.*\.woff)$/.test(file));
       for (const file of fontFiles) optional.add(file);
       for (const file of Object.keys(bundle)) if (/\/language-[^/]+\.js$/.test(file)) optional.add(file);
       for (const chunk of Object.values(bundle)) {
@@ -61,7 +61,7 @@ function serviceWorker(): Plugin {
   };
 }
 
-// Relative base: the build runs from any folder, including an itch.io HTML5 embed.
+// Relative base: the build runs from any folder.
 export default defineConfig({
   base: './',
   define: { __APP_VERSION__: JSON.stringify(version) },

@@ -34,10 +34,7 @@ targets, so no scenario numbers were retuned.
 
 ## Budget
 
-- Edge bench (web/bench, full scale, 52 turns): avg 390 ms, worst 793 ms (turn 52), hash after 11 matches.
-  Gate (< 1 s) met.
-- `preview_queued` on the full-scale world, Edge, through the worker, 4 orders queued: median 130 ms
-  before -> 10 ms after (first call 65 ms while the buffers are allocated). Native release: 108 -> 7.7 ms.
+- `preview_queued` on the full-scale world, native release, 4 orders queued: median 108 ms before -> 7.7 ms after.
   The preview no longer serializes the world's three largest sections (83 MB in all): demand forecasts
   (never written by a command) are left alone, markets and household cash are copied into reused buffers
   and swapped back. Results unchanged (preview tests, parity, hashes).

@@ -4,8 +4,9 @@
 #![cfg(feature = "scenario")]
 use crate::scenario_play;
 
+use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::SellGoods;
-use fes_sim::commands::travel::Travel;
+use fes_sim::commands::travel::{Travel, WaitOnRoad};
 use fes_sim::commands::CommandResult;
 use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation};
 use scenario_play::*;
@@ -126,5 +127,11 @@ fn scenario_mode_refuses_immediate_trades() {
     };
     let outcome = sim.apply_now(cmd, None).unwrap();
     let reason = outcome.result.expect_err("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
+    // Nor does a scenario trip wait on the road (V44 Plan B Task 1).
+    let player = sim.context_mut().world.get_mut::<PlayerState>();
+    player.travel_destination = 0;
+    player.arrival_turn = i32::MAX;
+    let reason = sim.preview(&WaitOnRoad).reject().expect("refused");
     assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

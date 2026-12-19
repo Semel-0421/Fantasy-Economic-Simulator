@@ -95,6 +95,7 @@ mod trip_quote;
 mod utilisation_wages;
 mod venture_resale;
 mod views_web;
+mod wait_on_road;
 mod web_fixtures;
 mod wholesaler_settlement;
 mod world_module;

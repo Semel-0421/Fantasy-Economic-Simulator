@@ -16,7 +16,7 @@ use super::securities::{
 use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
 };
-use super::travel::Travel;
+use super::travel::{Travel, WaitOnRoad};
 use super::Command;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
@@ -159,6 +159,7 @@ pub enum PlayerCommand {
         guards: bool,
         insurance: bool,
     },
+    WaitOnRoad,
     BuyVentureShare {
         venture: i32,
         count: i32,
@@ -325,6 +326,7 @@ impl PlayerCommand {
                 guards,
                 insurance,
             }),
+            P::WaitOnRoad => Box::new(WaitOnRoad),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
@@ -442,6 +444,7 @@ from_command! {
                 guards,
                 insurance
             },
+    WaitOnRoad {},
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },

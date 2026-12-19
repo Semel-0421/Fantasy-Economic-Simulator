@@ -16,6 +16,7 @@ use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
@@ -39,7 +40,8 @@ pub struct TripQuote {
     /// Route fee in the departure coin.
     pub fee: i64,
     pub fee_continent: i32,
-    /// Toll of the entered node, in its coin.
+    /// Toll of the entered node, in its coin: a travel pass bought at departure, never refunded
+    /// (DEC-151).
     pub toll: i64,
     pub toll_continent: i32,
     pub cargo_units: i32,
@@ -424,6 +426,7 @@ impl Command for Travel {
             let p = ctx.world.get_mut::<PlayerState>();
             p.travel_destination = self.destination;
             p.arrival_turn = arrival_turn;
+            p.week_spent = true;
         }
         ctx.events.publish(TripStarted {
             destination: self.destination,
@@ -432,6 +435,40 @@ impl Command for Travel {
             turn,
         });
         self.encounter(ctx, q);
+    }
+}
+
+/// Waits this week on the road: the player arrives one week later. A trip with goods in the cart
+/// goes straight to the end (D12, DEC-151).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitOnRoad;
+
+impl Command for WaitOnRoad {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if ctx.services.try_get::<ScenarioRules>().is_some() {
+            let text = "Scenarios do not wait on the road.";
+            return fail_code(Code::ScenarioUnsupported, &[], text);
+        }
+        let p = player(ctx);
+        if !p.is_travelling() {
+            return fail_code(Code::NotTravelling, &[], "The player is not on the road.");
+        }
+        let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
+        if !cart.is_empty() {
+            let text = "A trip with goods to sell does not wait.";
+            return fail_code(Code::CarryingGoods, &[], text);
+        }
+        if p.week_spent {
+            let text = "This week's travel is already decided.";
+            return fail_code(Code::WeekSpent, &[], text);
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let p = ctx.world.get_mut::<PlayerState>();
+        p.arrival_turn = p.arrival_turn.saturating_add(1);
+        p.week_spent = true;
     }
 }
 

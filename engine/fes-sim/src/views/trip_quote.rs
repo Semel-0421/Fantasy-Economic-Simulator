@@ -20,6 +20,7 @@ pub struct TripQuoteView {
     pub guards: i64,
     pub insurance: i64,
     pub fee_currency: i32,
+    /// The travel pass: the destination's toll, paid at departure and never refunded (DEC-151).
     pub toll: i64,
     pub toll_currency: i32,
     pub affordable: bool,

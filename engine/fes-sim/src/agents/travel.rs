@@ -32,6 +32,7 @@ impl System for TravelSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let turn = ctx.turn();
         let player = ctx.world.get_mut::<PlayerState>();
+        player.week_spent = false;
         if !player.is_travelling() || turn < player.arrival_turn {
             return Ok(());
         }

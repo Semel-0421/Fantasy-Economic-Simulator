@@ -102,15 +102,26 @@ impl Scratch<'_> {
                 let good = markets.cell_good[c] as usize;
                 let wish = self.wish(market, good, markets.price[c], value_mul, markets, curve);
                 let before = out.reach.len();
-                for (&a, at) in ancestors.iter().zip(at.iter_mut()) {
-                    if let Some(cell) = next_cell(markets, a as usize, at, good as i32) {
-                        out.reach.push((a as u32, cell as u32));
-                    }
-                }
+                push_reach(&mut out.reach, markets, ancestors, &mut at, good as i32);
                 out.cells.push((c, wish, (out.reach.len() - before) as u32));
             }
         }
         out
+    }
+}
+
+/// Appends the cell of `good` in each ancestor market that has one.
+fn push_reach(
+    reach: &mut Vec<(u32, u32)>,
+    markets: &MarketStore,
+    ancestors: &[i32],
+    at: &mut [usize],
+    good: i32,
+) {
+    for (&a, at) in ancestors.iter().zip(at.iter_mut()) {
+        if let Some(cell) = next_cell(markets, a as usize, at, good) {
+            reach.push((a as u32, cell as u32));
+        }
     }
 }
 

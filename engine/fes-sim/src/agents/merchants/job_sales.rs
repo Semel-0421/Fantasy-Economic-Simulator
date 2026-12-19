@@ -2,9 +2,24 @@
 //! `SellToHouseholds`, `SellForCoins`, `ClaimCover`, `BuyCover`, `BookSale`,
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
+use crate::agents::cargo::CargoLot;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use fes_core::Fx;
+
+/// What each lot of a load sold to a dealer shares with the others.
+struct ResoldLot {
+    node: i32,
+    cell: usize,
+    merchant: Account,
+    buyer: Account,
+    dealer: i32,
+    price: i64,
+    /// The group's home continent and the one the dealer trades on.
+    continents: (i32, i32),
+    good: i32,
+    internal: bool,
+}
 
 impl DetailedJob<'_> {
     /// Sells here when that beats carrying on, or when the group would not last the trip.
@@ -309,87 +324,125 @@ impl DetailedJob<'_> {
             *room -= units as i32;
         }
         let merchant = Self::merchant(a);
+        let here = self.p.continent[u(node)];
         if abroad {
-            let here = self.p.continent[u(node)];
-            let first = self.s.journal.records().len();
-            let paid = self.pay(
-                buyer,
-                Account::InternationalReserve(here),
-                units * price,
-                TransferKind::Purchase,
-            );
-            assert_eq!(paid, units * price);
-            let net = self.pay(
-                Account::InternationalReserve(home),
-                merchant,
-                proceeds,
-                TransferKind::Purchase,
-            );
-            assert_eq!(net, proceeds);
-            let gross = self.coins_in(units * price, here, home);
-            self.s
-                .journal
-                .link_resale(here, home, first, gross - proceeds);
+            self.pay_resale_abroad(buyer, merchant, (here, home), (units * price, proceeds));
         } else {
             proceeds = self.pay(buyer, merchant, units * price, TransferKind::Purchase);
         }
-        let here = self.p.continent[u(node)];
-        let good = self.s.cargo_good[u(row)];
-        let seller_group = self.group_of(merchant);
-        let internal = seller_group == Some(dealer);
+        let ctx = ResoldLot {
+            node,
+            cell: c,
+            merchant,
+            buyer,
+            dealer,
+            price,
+            continents: (home, here),
+            good: self.s.cargo_good[u(row)],
+            internal: self.group_of(merchant) == Some(dealer),
+        };
         for lot in self.take_cargo_at(u(row), units as i32) {
-            let units = i64::from(lot.units);
-            let book = units * price;
-            let basis = if internal {
-                lot.basis.map(|prior| {
-                    let Some(prior_book) = prior.book_cost() else {
-                        return prior.carry_tax_only(dealer, self.rate(home, here), 0);
-                    };
-                    let cost = prior
-                        .group
-                        .filter(|&(group, _)| group == dealer)
-                        .map_or(prior_book, |(_, cost)| cost);
-                    let converted = self.coins_in(cost, home, here);
-                    InventoryBasis {
-                        book,
-                        group: Some((dealer, converted)),
-                        tax: prior.carried_tax(dealer, cost, converted, 0),
-                    }
-                })
-            } else {
-                Some(InventoryBasis {
-                    book,
-                    group: None,
-                    tax: None,
-                })
-            };
-            let basis = self.acquisition_tax_basis(merchant, buyer, book, basis);
-            assert!(match basis {
-                Some(basis) =>
-                    self.s
-                        .lots
-                        .consign_with_basis(c, buyer, lot.units, self.p.price[c], basis),
-                None => self.s.lots.consign_at(c, buyer, lot.units, self.p.price[c]),
-            });
-            self.observe_unload(node, good, lot);
-            self.note_inventory_sale_cost(merchant, buyer, home, lot.basis);
-            self.s.journal.record_goods_in_currency(
-                GoodsRecord {
-                    seller: merchant,
-                    buyer,
-                    good,
-                    qty: units,
-                    value: book,
-                    turn: self.r.turn,
-                },
-                here,
-            );
+            self.settle_resold_lot(lot, &ctx);
         }
         self.count_import(a, node, units * price);
         self.x.trip_stats[SOLD] += proceeds;
         self.claim_cover(a, purse, units, *carried, proceeds, abroad);
         self.book_sale(a, units, proceeds, carried);
         units
+    }
+
+    /// Pays a resale across continents through the international reserves of both.
+    fn pay_resale_abroad(
+        &mut self,
+        buyer: Account,
+        merchant: Account,
+        (here, home): (i32, i32),
+        (gross_paid, proceeds): (i64, i64),
+    ) {
+        let first = self.s.journal.records().len();
+        let paid = self.pay(
+            buyer,
+            Account::InternationalReserve(here),
+            gross_paid,
+            TransferKind::Purchase,
+        );
+        assert_eq!(paid, gross_paid);
+        let net = self.pay(
+            Account::InternationalReserve(home),
+            merchant,
+            proceeds,
+            TransferKind::Purchase,
+        );
+        assert_eq!(net, proceeds);
+        let gross = self.coins_in(gross_paid, here, home);
+        self.s
+            .journal
+            .link_resale(here, home, first, gross - proceeds);
+    }
+
+    fn settle_resold_lot(&mut self, lot: CargoLot, ctx: &ResoldLot) {
+        let (home, here) = ctx.continents;
+        let units = i64::from(lot.units);
+        let book = units * ctx.price;
+        let basis = if ctx.internal {
+            lot.basis
+                .map(|prior| self.resold_group_basis(prior, ctx, book))
+        } else {
+            Some(InventoryBasis {
+                book,
+                group: None,
+                tax: None,
+            })
+        };
+        let basis = self.acquisition_tax_basis(ctx.merchant, ctx.buyer, book, basis);
+        let price = self.p.price[ctx.cell];
+        assert!(match basis {
+            Some(basis) => self
+                .s
+                .lots
+                .consign_with_basis(ctx.cell, ctx.buyer, lot.units, price, basis),
+            None => self
+                .s
+                .lots
+                .consign_at(ctx.cell, ctx.buyer, lot.units, price),
+        });
+        self.observe_unload(ctx.node, ctx.good, lot);
+        self.note_inventory_sale_cost(ctx.merchant, ctx.buyer, home, lot.basis);
+        self.s.journal.record_goods_in_currency(
+            GoodsRecord {
+                seller: ctx.merchant,
+                buyer: ctx.buyer,
+                good: ctx.good,
+                qty: units,
+                value: book,
+                turn: self.r.turn,
+            },
+            here,
+        );
+    }
+
+    /// The basis of a lot the group sells to its own dealer: its cost, converted to the dealer's coins.
+    fn resold_group_basis(
+        &self,
+        prior: InventoryBasis,
+        ctx: &ResoldLot,
+        book: i64,
+    ) -> InventoryBasis {
+        let (home, here) = ctx.continents;
+        let dealer = ctx.dealer;
+        let Some(prior_book) = prior.book_cost() else {
+            return prior.carry_tax_only(dealer, self.rate(home, here), 0);
+        };
+        let cost = prior
+            .group
+            .filter(|&(group, _)| group == dealer)
+            .map_or(prior_book, |(_, cost)| cost);
+        let converted = self.coins_in(cost, home, here);
+        InventoryBasis {
+            book,
+            group: Some((dealer, converted)),
+            tax: prior.carried_tax(dealer, cost, converted, 0),
+        }
     }
 
     /// A sale to traders outside the group's home nation is their import.

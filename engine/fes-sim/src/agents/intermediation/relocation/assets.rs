@@ -341,6 +341,21 @@ struct Delivery<'a> {
     units: i32,
 }
 
+/// The units to release per manifest item that carries stock; `None` for an unknown item or
+/// an amount that is not a positive `i32`.
+fn stocked_units(movement: &Move, portions: &[Portion]) -> Option<BTreeMap<i32, i32>> {
+    let mut units_by_item = BTreeMap::<_, i32>::new();
+    for part in portions {
+        let item = movement.manifest.get(part.item as usize)?;
+        if item.stock.is_some() {
+            let add = i32::try_from(part.units).ok().filter(|&units| units > 0)?;
+            let units = units_by_item.entry(part.item).or_default();
+            *units = units.checked_add(add)?;
+        }
+    }
+    Some(units_by_item)
+}
+
 fn release_plan<'a>(
     ctx: &SimContext,
     group: i32,
@@ -358,15 +373,7 @@ fn release_plan<'a>(
     if node as usize >= markets.market_count() {
         return None;
     }
-    let mut units_by_item = BTreeMap::<_, i32>::new();
-    for part in portions {
-        let item = movement.manifest.get(part.item as usize)?;
-        if item.stock.is_some() {
-            let add = i32::try_from(part.units).ok().filter(|&units| units > 0)?;
-            let units = units_by_item.entry(part.item).or_default();
-            *units = units.checked_add(add)?;
-        }
-    }
+    let units_by_item = stocked_units(movement, portions)?;
     if units_by_item.is_empty() {
         return Some(Vec::new());
     }

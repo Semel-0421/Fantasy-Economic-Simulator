@@ -207,6 +207,20 @@ impl<T: Sync, F> Section<'_, T, F> {
     /// Runs the calling thread and one thread per element of `others`; what each finished, in
     /// worker order.
     #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_worker<'scope, 'env: 'scope, S: Send, R: Send + 'scope>(
+        &'scope self,
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        scratch: &'scope mut S,
+    ) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, (Done<R>, WorkerSink)>>
+    where
+        F: Fn(&mut S, usize, &T) -> R + Sync,
+    {
+        std::thread::Builder::new()
+            .name(ForkJoin::THREAD.to_owned())
+            .spawn_scoped(scope, move || WorkerSink::record(|| self.work(scratch)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn fork<S: Send, R: Send>(&self, probe: &Probe, own: &mut S, others: &mut [S]) -> Vec<Done<R>>
     where
         F: Fn(&mut S, usize, &T) -> R + Sync,
@@ -218,28 +232,10 @@ impl<T: Sync, F> Section<'_, T, F> {
             std::thread::scope(|scope| {
                 let spawned: Vec<_> = others
                     .iter_mut()
-                    .filter_map(|scratch| {
-                        std::thread::Builder::new()
-                            .name(ForkJoin::THREAD.to_owned())
-                            .spawn_scoped(scope, move || WorkerSink::record(|| self.work(scratch)))
-                            .ok()
-                    })
+                    .filter_map(|scratch| self.spawn_worker(scope, scratch).ok())
                     .collect();
                 let mut done = vec![self.work(own)];
-                let mut sinks = Vec::with_capacity(spawned.len());
-                let mut panic = None;
-                for handle in spawned {
-                    match handle.join() {
-                        Ok((finished, sink)) => {
-                            done.push(finished);
-                            sinks.push(sink);
-                        }
-                        Err(payload) => panic = panic.or(Some(payload)),
-                    }
-                }
-                if let Some(payload) = panic {
-                    std::panic::resume_unwind(payload);
-                }
+                let sinks = join_workers(spawned, &mut done);
                 (done, sinks)
             })
         })
@@ -252,6 +248,29 @@ impl<T: Sync, F> Section<'_, T, F> {
     {
         vec![self.work(own)]
     }
+}
+
+/// Joins every worker, handing the first panic on to the caller once all have finished.
+#[cfg(not(target_arch = "wasm32"))]
+fn join_workers<R>(
+    handles: Vec<std::thread::ScopedJoinHandle<'_, (Done<R>, WorkerSink)>>,
+    done: &mut Vec<Done<R>>,
+) -> Vec<WorkerSink> {
+    let mut sinks = Vec::with_capacity(handles.len());
+    let mut panic = None;
+    for handle in handles {
+        match handle.join() {
+            Ok((finished, sink)) => {
+                done.push(finished);
+                sinks.push(sink);
+            }
+            Err(payload) => panic = panic.or(Some(payload)),
+        }
+    }
+    if let Some(payload) = panic {
+        std::panic::resume_unwind(payload);
+    }
+    sinks
 }
 
 #[cfg(test)]

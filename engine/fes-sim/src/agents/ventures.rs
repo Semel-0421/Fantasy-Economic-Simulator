@@ -349,35 +349,7 @@ impl Voyages<'_> {
             .get_mut::<MarketStore>()
             .consume_owned(cell, &fills));
         for fill in fills {
-            let value = i64::from(fill.units) * price;
-            assert_eq!(
-                transfer(self.world, payer, fill.owner, value, TransferKind::Purchase),
-                value
-            );
-            let sale = GoodsRecord {
-                seller: fill.owner,
-                buyer,
-                good,
-                qty: i64::from(fill.units),
-                value,
-                turn: self.turn,
-            };
-            self.world
-                .journal
-                .record_consignment_sale(market, sale, value, 0);
-            if let Some(group) = owner_group(self.world, fill.owner) {
-                self.world
-                    .journal
-                    .note_external_inventory(group, far_continent, fill.basis);
-            }
-            self.world
-                .journal
-                .record_goods_in_currency(sale, far_continent);
-            if matches!(fill.owner, Account::Player(_)) && value > 0 {
-                self.world
-                    .journal
-                    .note_player_sale_costs([(sale.qty, fill.sale_cost())]);
-            }
+            self.book_fill(fill, (payer, buyer), (price, good), (market, far_continent));
         }
         if home != far_continent {
             self.world.journal.link_foreign(home, far_continent, first);
@@ -392,6 +364,45 @@ impl Voyages<'_> {
         ventures.units[v] = units;
         ventures.sail_until[v] = self.turn + self.config.venture_voyage_weeks;
         ventures.lost[v] = u8::from(lost);
+    }
+
+    /// Pays one seller of a venture's purchase and books the sale.
+    fn book_fill(
+        &mut self,
+        fill: crate::economy::markets::LotFill,
+        (payer, buyer): (Account, Account),
+        (price, good): (i64, i32),
+        (market, far_continent): (i32, i32),
+    ) {
+        let value = i64::from(fill.units) * price;
+        assert_eq!(
+            transfer(self.world, payer, fill.owner, value, TransferKind::Purchase),
+            value
+        );
+        let sale = GoodsRecord {
+            seller: fill.owner,
+            buyer,
+            good,
+            qty: i64::from(fill.units),
+            value,
+            turn: self.turn,
+        };
+        self.world
+            .journal
+            .record_consignment_sale(market, sale, value, 0);
+        if let Some(group) = owner_group(self.world, fill.owner) {
+            self.world
+                .journal
+                .note_external_inventory(group, far_continent, fill.basis);
+        }
+        self.world
+            .journal
+            .record_goods_in_currency(sale, far_continent);
+        if matches!(fill.owner, Account::Player(_)) && value > 0 {
+            self.world
+                .journal
+                .note_player_sale_costs([(sale.qty, fill.sale_cost())]);
+        }
     }
 
     fn outfit_cost(&self, foreign_price: i64, foreign: i32, home: i32) -> i64 {

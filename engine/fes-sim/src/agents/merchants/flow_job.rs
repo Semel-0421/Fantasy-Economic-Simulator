@@ -91,6 +91,29 @@ struct Settlement<'a> {
     losses: Vec<FlowLoss>,
 }
 
+/// What one carrier's trip pays for out of its cash.
+struct TripPay {
+    from: i32,
+    source: usize,
+    good: i32,
+    price: i64,
+    provider: i32,
+    to: i32,
+    wage: i64,
+    toll: i64,
+}
+
+/// What one carrier's trip puts down at the destination market.
+struct Landing {
+    source: usize,
+    destination: usize,
+    destination_price: i32,
+    price: i64,
+    units: i32,
+    arrived: i32,
+    charges: i64,
+}
+
 type FlowLoss = (CarryingLossKey, i64, Option<InventoryBasis>);
 
 impl OwnedFlow<'_> {
@@ -203,6 +226,52 @@ impl OwnedFlow<'_> {
             cost
         });
         Some((key, i64::from(lost), lost_basis))
+    }
+
+    /// Lands the carried fills at the destination, the road's charges split over them in order.
+    fn land_fills(
+        &mut self,
+        fills: Vec<LotFill>,
+        buyer: Account,
+        key: CarryingLossKey,
+        landing: &Landing,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+        losses: &mut Vec<FlowLoss>,
+    ) {
+        let Landing {
+            units,
+            arrived,
+            charges,
+            ..
+        } = *landing;
+        let share = |prefix: i32| -> i64 {
+            (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
+        };
+        let mut prefix = 0;
+        for fill in fills {
+            let surviving = fill.units.min((arrived - prefix).max(0));
+            let extra = share(prefix + fill.units) - share(prefix);
+            prefix += fill.units;
+            let basis = self.acquired_basis(
+                buyer,
+                fill,
+                landing.price * i64::from(fill.units),
+                extra,
+                Fx::ONE,
+                in_company_tax,
+            );
+            losses.extend(self.land_fill(
+                landing.destination,
+                landing.destination_price,
+                key,
+                fill.units,
+                surviving,
+                basis,
+            ));
+        }
+        self.sold[landing.source] = self.sold[landing.source].saturating_add(units);
+        self.deposited[landing.destination] =
+            self.deposited[landing.destination].saturating_add(arrived);
     }
 
     fn domestic_quote(
@@ -472,7 +541,6 @@ impl FlowJob<'_> {
         budget: &mut i64,
         ledger: &mut Settlement,
     ) {
-        let owners = &mut ledger.owners;
         let n = u(from);
         let source = u(from_cell);
         let destination = u(to_cell);
@@ -487,95 +555,113 @@ impl FlowJob<'_> {
         let loss_raw = road_loss_raw(road_loss, danger);
         let wage_per_unit = Fx::from_raw(margin_raw) * Fx::from_raw(self.wage_raw);
         let wage_for = |units| wage_per_unit.mul_int(units).max(0);
-        for i in 0..owners.carriers[n].len() {
-            let (carrier, room) = owners.carriers[n][i];
+        for i in 0..ledger.owners.carriers[n].len() {
+            let (carrier, room) = ledger.owners.carriers[n][i];
             if !(ledger.may_buy)(carrier)
-                || self.continent[u(owners.merchant_home[carrier])] != self.continent[n]
+                || self.continent[u(ledger.owners.merchant_home[carrier])] != self.continent[n]
             {
                 continue;
             }
             let buyer = Account::Merchant(carrier as i32);
             let max = want
-                .min(i64::from(owners.lots.consign_room(destination)))
+                .min(i64::from(ledger.owners.lots.consign_room(destination)))
                 .min(if weight > 0 { room / weight } else { want });
-            let fills =
-                owners.domestic_quote(carrier, source, max, price + toll_per_unit, wage_per_unit);
+            let fills = ledger.owners.domestic_quote(
+                carrier,
+                source,
+                max,
+                price + toll_per_unit,
+                wage_per_unit,
+            );
             let units: i32 = fills.iter().map(|f| f.units).sum();
             if units == 0 {
                 continue;
             }
             let arrived = units
                 - Fx::mul_int_raw(i64::from(units), loss_raw).clamp(0, i64::from(units)) as i32;
-            let mut balance = std::mem::take(&mut owners.merchant_cash[carrier]);
-            owners.pay_sellers(
+            let trip = TripPay {
                 from,
                 source,
-                &fills,
-                buyer,
-                buyer,
-                &mut balance,
-                self.household_cash,
-                price,
                 good,
-                self.continent[n],
-                ledger.turn,
-                ledger.journal,
-                ledger.in_company_tax,
-            );
-            self.pay_freight_wage(
-                buyer,
-                &mut balance,
+                price,
                 provider,
-                wage_for(i64::from(units)),
-                ledger.turn,
-                ledger.journal,
-            );
-            self.pay_toll(
                 to,
-                buyer,
-                &mut balance,
-                i64::from(units) * toll_per_unit,
-                ledger.turn,
-                ledger.journal,
-            );
-            owners.merchant_cash[carrier] = balance;
-            let charges = wage_for(i64::from(units)) + i64::from(units) * toll_per_unit;
-            let share = |prefix: i32| -> i64 {
-                (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
+                wage: wage_for(i64::from(units)),
+                toll: i64::from(units) * toll_per_unit,
             };
-            let key = owners.road_loss_key(buyer, from, good, self.continent[n]);
-            let mut prefix = 0;
-            for fill in fills {
-                let surviving = fill.units.min((arrived - prefix).max(0));
-                let extra = share(prefix + fill.units) - share(prefix);
-                prefix += fill.units;
-                let basis = owners.acquired_basis(
-                    buyer,
-                    fill,
-                    price * i64::from(fill.units),
-                    extra,
-                    Fx::ONE,
-                    ledger.in_company_tax,
-                );
-                ledger.losses.extend(owners.land_fill(
-                    destination,
-                    self.price[destination],
-                    key,
-                    fill.units,
-                    surviving,
-                    basis,
-                ));
-            }
-            owners.sold[source] = owners.sold[source].saturating_add(units);
-            owners.deposited[destination] = owners.deposited[destination].saturating_add(arrived);
+            self.pay_trip(ledger, carrier, &fills, &trip);
+            let landing = Landing {
+                source,
+                destination,
+                destination_price: self.price[destination],
+                price,
+                units,
+                arrived,
+                charges: wage_for(i64::from(units)) + i64::from(units) * toll_per_unit,
+            };
+            let key = ledger
+                .owners
+                .road_loss_key(buyer, from, good, self.continent[n]);
+            ledger.owners.land_fills(
+                fills,
+                buyer,
+                key,
+                &landing,
+                ledger.in_company_tax,
+                &mut ledger.losses,
+            );
             let used = i64::from(units) * weight;
             *budget -= used;
-            owners.carriers[n][i].1 -= used;
+            ledger.owners.carriers[n][i].1 -= used;
             want -= i64::from(units);
             if want == 0 {
                 break;
             }
         }
+    }
+
+    /// Pays the sellers of the carrier's fills, the freight wage and the road toll from its cash.
+    fn pay_trip(
+        &mut self,
+        ledger: &mut Settlement,
+        carrier: usize,
+        fills: &[LotFill],
+        trip: &TripPay,
+    ) {
+        let buyer = Account::Merchant(carrier as i32);
+        let mut balance = std::mem::take(&mut ledger.owners.merchant_cash[carrier]);
+        ledger.owners.pay_sellers(
+            trip.from,
+            trip.source,
+            fills,
+            buyer,
+            buyer,
+            &mut balance,
+            self.household_cash,
+            trip.price,
+            trip.good,
+            self.continent[u(trip.from)],
+            ledger.turn,
+            ledger.journal,
+            ledger.in_company_tax,
+        );
+        self.pay_freight_wage(
+            buyer,
+            &mut balance,
+            trip.provider,
+            trip.wage,
+            ledger.turn,
+            ledger.journal,
+        );
+        self.pay_toll(
+            trip.to,
+            buyer,
+            &mut balance,
+            trip.toll,
+            ledger.turn,
+            ledger.journal,
+        );
+        ledger.owners.merchant_cash[carrier] = balance;
     }
 
     fn pay_freight_wage(

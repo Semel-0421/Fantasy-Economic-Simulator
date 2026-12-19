@@ -156,6 +156,96 @@ fn warehouse_capacity(config: &fes_data::SimulationConfig) -> CargoCapacity {
     }
 }
 
+/// The world columns the production job writes, moved out for the job and back afterwards.
+struct TakenColumns {
+    markets: MarketStore,
+    produced: Vec<i64>,
+    cash: Vec<i64>,
+    cargo: CargoTable,
+    group_cash: Vec<i64>,
+    merchant_cash: Vec<i64>,
+    player_cash: Vec<i64>,
+    household_cash: Vec<i64>,
+    bank_reserve: Vec<i64>,
+    household_account_node: Vec<i32>,
+    journal: crate::stats::Journal,
+    left: Vec<i64>,
+    store: InputStore,
+    production: crate::stats::production_accounts::ProductionPeriod,
+}
+
+impl TakenColumns {
+    fn take(w: &mut WorldState) -> Self {
+        let markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
+        let produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
+        let cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
+        let cargo = std::mem::take(w.get_mut::<CargoTable>());
+        let group_cash = std::mem::take(&mut w.get_mut::<GroupTable>().cash);
+        let merchant_cash = std::mem::take(&mut w.get_mut::<AgentTable>().cash);
+        let player_cash =
+            std::mem::take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins);
+        let household_cash = std::mem::take(&mut w.get_mut::<HouseholdCash>().cash);
+        let bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
+        let household_account_node = (0..household_cash.len() as i32)
+            .map(|node| w.household_account_node(node))
+            .collect();
+        let journal = std::mem::take(&mut w.journal);
+        let left = std::mem::take(&mut w.get_mut::<DevelopmentState>().subsidy_left);
+        let store = std::mem::take(w.get_mut::<InputStore>());
+        let production = std::mem::take(&mut w.production_evidence.current);
+        Self {
+            markets,
+            produced,
+            cash,
+            cargo,
+            group_cash,
+            merchant_cash,
+            player_cash,
+            household_cash,
+            bank_reserve,
+            household_account_node,
+            journal,
+            left,
+            store,
+            production,
+        }
+    }
+
+    fn restore(self, w: &mut WorldState) {
+        w.production_evidence.current = self.production;
+        *w.get_mut::<MarketStore>() = self.markets;
+        w.get_mut::<DemandForecast>().produced = self.produced;
+        w.get_mut::<FacilityTable>().cash = self.cash;
+        *w.get_mut::<CargoTable>() = self.cargo;
+        w.get_mut::<GroupTable>().cash = self.group_cash;
+        w.get_mut::<AgentTable>().cash = self.merchant_cash;
+        w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
+        w.get_mut::<HouseholdCash>().cash = self.household_cash;
+        w.get_mut::<BankState>().reserve = self.bank_reserve;
+        w.get_mut::<DevelopmentState>().subsidy_left = self.left;
+        *w.get_mut::<InputStore>() = self.store;
+        w.journal = self.journal;
+    }
+}
+
+fn has_company_tax(w: &WorldState) -> bool {
+    w.try_get::<ContractTable>()
+        .is_some_and(|contracts| !contracts.company_tax.periods().is_empty())
+}
+
+/// Per facility, what its level costs to keep up; limited to those with a dividend slot.
+fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) -> Vec<i64> {
+    let facilities = w.get::<FacilityTable>();
+    (0..facilities
+        .count()
+        .min(w.get::<IncomeTaxState>().facility_dividends.len()))
+        .map(|f| {
+            let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
+            db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
+        })
+        .collect()
+}
+
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let p = ctx
@@ -163,42 +253,15 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         .probe()
         .time("production/job_params", || job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
-    let fork = ctx.services.fork_join;
     let w = &mut ctx.world;
     let take = w.probe().timer();
-    let mut markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
-    let mut produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
-    let mut cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
-    let mut cargo = std::mem::take(w.get_mut::<CargoTable>());
-    let mut group_cash = std::mem::take(&mut w.get_mut::<GroupTable>().cash);
-    let mut merchant_cash = std::mem::take(&mut w.get_mut::<AgentTable>().cash);
-    let mut player_cash =
-        std::mem::take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins);
-    let mut household_cash = std::mem::take(&mut w.get_mut::<HouseholdCash>().cash);
-    let mut bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
-    let household_account_node: Vec<_> = (0..household_cash.len() as i32)
-        .map(|node| w.household_account_node(node))
-        .collect();
-    let mut journal = std::mem::take(&mut w.journal);
-    let mut left = std::mem::take(&mut w.get_mut::<DevelopmentState>().subsidy_left);
-    let mut store = std::mem::take(w.get_mut::<InputStore>());
-    let mut week = Week::new(cash.len());
-    let mut production = std::mem::take(&mut w.production_evidence.current);
+    let mut taken = TakenColumns::take(w);
+    let mut week = Week::new(taken.cash.len());
     let nodes = ctx.services.get::<NodeTable>();
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
-    let db = &ctx.services.database;
-    let has_company_tax = w
-        .try_get::<ContractTable>()
-        .is_some_and(|contracts| !contracts.company_tax.periods().is_empty());
-    let base_wages: Vec<_> = (0..facilities
-        .count()
-        .min(w.get::<IncomeTaxState>().facility_dividends.len()))
-        .map(|f| {
-            let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
-            db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
-        })
-        .collect();
+    let has_company_tax = has_company_tax(w);
+    let base_wages = facility_base_wages(w, &ctx.services.database);
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
     ProductionJob {
@@ -212,34 +275,34 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_level: &facilities.level,
         facility_efficiency: &facilities.efficiency,
         node_float: &w.get::<PurseState>().node_float,
-        household_account_node: &household_account_node,
+        household_account_node: &taken.household_account_node,
         subsidy_rate: &w.get::<DevelopmentState>().subsidy_rate,
         node_detail: &ctx.services.get::<LodState>().detail,
         modifier_mul: &ctx.services.get::<MarketFlows>().multipliers,
-        markets: &mut markets,
+        markets: &mut taken.markets,
         continent: &nodes.continent,
         merchant_home: &w.get::<AgentTable>().home,
         merchant_group: &w.get::<AgentTable>().group,
-        merchant_cash: &mut merchant_cash,
-        player_cash: &mut player_cash,
-        cell_produced: &mut produced,
+        merchant_cash: &mut taken.merchant_cash,
+        player_cash: &mut taken.player_cash,
+        cell_produced: &mut taken.produced,
         facility_output_wage: &mut week.output_wage,
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
         facility_input_cost: &mut week.input_cost,
-        facility_cash: &mut cash,
-        household_cash: &mut household_cash,
-        bank_reserve: &mut bank_reserve,
-        subsidy_left: &mut left,
-        store: &mut store,
-        cargo: &mut cargo,
+        facility_cash: &mut taken.cash,
+        household_cash: &mut taken.household_cash,
+        bank_reserve: &mut taken.bank_reserve,
+        subsidy_left: &mut taken.left,
+        store: &mut taken.store,
+        cargo: &mut taken.cargo,
         warehouse: warehouse_capacity(&ctx.services.database.config),
         group_node: &w.get::<GroupTable>().node,
-        group_cash: &mut group_cash,
-        journal: &mut journal,
+        group_cash: &mut taken.group_cash,
+        journal: &mut taken.journal,
     }
     .execute_forked(
-        fork,
+        ctx.services.fork_join,
         sizes,
         w.probe(),
         |f| !business_blocked(w, Account::Facility(f as i32)),
@@ -250,11 +313,11 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         },
         |f, event| {
             let node = facilities.node[f];
-            production.record_facility(
+            taken.production.record_facility(
                 nodes,
                 rates,
                 node,
-                household_account_node[node as usize],
+                taken.household_account_node[node as usize],
                 facilities.def_index[f],
                 event,
             );
@@ -262,19 +325,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     );
     w.probe().stop("production/job", mark);
     let mark = w.probe().timer();
-    w.production_evidence.current = production;
-    *w.get_mut::<MarketStore>() = markets;
-    w.get_mut::<DemandForecast>().produced = produced;
-    w.get_mut::<FacilityTable>().cash = cash;
-    *w.get_mut::<CargoTable>() = cargo;
-    w.get_mut::<GroupTable>().cash = group_cash;
-    w.get_mut::<AgentTable>().cash = merchant_cash;
-    w.get_mut::<crate::agents::player::PlayerState>().coins = player_cash;
-    w.get_mut::<HouseholdCash>().cash = household_cash;
-    w.get_mut::<BankState>().reserve = bank_reserve;
-    w.get_mut::<DevelopmentState>().subsidy_left = left;
-    *w.get_mut::<InputStore>() = store;
-    w.journal = journal;
+    taken.restore(w);
     w.probe().stop("production/restore_columns", mark);
     week
 }

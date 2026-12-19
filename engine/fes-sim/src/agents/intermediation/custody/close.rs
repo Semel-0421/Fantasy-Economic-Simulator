@@ -187,10 +187,7 @@ impl DueRanks {
             if company_debtor != Some(debt.debtor)
                 && !payer.is_some_and(|payer| payer.may_owe(debt))
             {
-                #[cfg(feature = "testing")]
-                for rank in [Rank::Wage, Rank::Tax, Rank::Operating] {
-                    assert!(!selects(ctx, payer, company, rank, debt));
-                }
+                Self::assert_unselectable(ctx, payer, company, debt);
                 continue;
             }
             due.wage |= selects(ctx, payer, company, Rank::Wage, debt);
@@ -199,6 +196,23 @@ impl DueRanks {
         }
         due
     }
+
+    /// A debt outside the row, its group and the company must be selected by no rank.
+    #[cfg(feature = "testing")]
+    fn assert_unselectable(
+        ctx: &SimContext,
+        payer: Option<RowPayer>,
+        company: Option<i32>,
+        debt: &Debt,
+    ) {
+        for rank in [Rank::Wage, Rank::Tax, Rank::Operating] {
+            assert!(!selects(ctx, payer, company, rank, debt));
+        }
+    }
+
+    #[cfg(not(feature = "testing"))]
+    #[inline(always)]
+    fn assert_unselectable(_: &SimContext, _: Option<RowPayer>, _: Option<i32>, _: &Debt) {}
 
     fn selects_any(&self) -> bool {
         self.wage || self.tax || self.operating

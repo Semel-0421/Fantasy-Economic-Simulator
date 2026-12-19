@@ -384,13 +384,8 @@ impl MerchantSystem {
         traits
     }
 
-    fn run_job(&mut self, ctx: &mut SimContext, traits: &MerchantTraitTable) {
-        ctx.timed("merchants/prepare_routes", |ctx| {
-            self.caches.prepare_routes(ctx)
-        });
-        let mark = ctx.world.probe().timer();
-        self.caches.prepare_coins(ctx);
-        self.prepare_scratch(ctx);
+    /// The rows a relocation holds and the rows of estates whose custody is pending.
+    fn prepare_job_rows(&mut self, ctx: &SimContext) {
         self.scratch.relocating_rows.clear();
         self.scratch.relocating_rows.extend(
             (0..ctx.world.get::<AgentTable>().count())
@@ -405,6 +400,16 @@ impl MerchantSystem {
                 .keys()
                 .copied(),
         );
+    }
+
+    fn run_job(&mut self, ctx: &mut SimContext, traits: &MerchantTraitTable) {
+        ctx.timed("merchants/prepare_routes", |ctx| {
+            self.caches.prepare_routes(ctx)
+        });
+        let mark = ctx.world.probe().timer();
+        self.caches.prepare_coins(ctx);
+        self.prepare_scratch(ctx);
+        self.prepare_job_rows(ctx);
         ctx.world.probe().stop("merchants/prepare_scratch", mark);
         let workers = ctx.services.fork_join.workers();
         if self.bid_curves.len() < workers - 1 {

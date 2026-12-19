@@ -11,7 +11,7 @@ use crate::agents::receipts::{
     park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
     TradeReceipt,
 };
-use crate::commands::{Command, CommandResult, RejectCode};
+use crate::commands::{Command, CommandResult, RejectCode, RejectReason};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::quote_with_funds;
@@ -75,6 +75,11 @@ fn trade_check(ctx: &SimContext, good: i32, quantity: i32) -> Result<usize, Refu
         ))
 }
 
+/// The player's market cell for `good`, or why they cannot trade it now.
+pub(crate) fn market_cell(ctx: &SimContext, good: i32) -> Result<usize, RejectReason> {
+    trade_check(ctx, good, 1).map_err(|(code, text)| RejectReason::new(code, &[], text))
+}
+
 /// Buys goods at the player's market into the cart (C# `BuyGoodsCommand`, DEC-020, DEC-036).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuyGoods {
@@ -133,6 +138,12 @@ impl BuyGoods {
             return 0;
         }
         Self::filled(ctx, cell, self.room(ctx), self.funds(ctx))
+    }
+
+    /// The units this order buys now.
+    pub(crate) fn fill(&self, ctx: &SimContext, cell: usize) -> i32 {
+        let price = ctx.world.get::<MarketStore>().price[cell];
+        crate::scenario::rules::opening_purchase_limit(ctx, price, self.available(ctx, cell))
     }
 
     /// Draws the deposit part and settles the purchase now, as the weekly queue does.
@@ -250,8 +261,7 @@ impl Command for BuyGoods {
         };
         let node = player(ctx).node;
         let price = ctx.world.get::<MarketStore>().price[cell];
-        let filled =
-            crate::scenario::rules::opening_purchase_limit(ctx, price, self.available(ctx, cell));
+        let filled = self.fill(ctx, cell);
         if filled <= 0 {
             return;
         }

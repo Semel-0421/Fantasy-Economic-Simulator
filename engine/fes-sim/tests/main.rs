@@ -88,6 +88,7 @@ mod systems_purses;
 mod systems_securities;
 mod tax_books_sites;
 mod terrain;
+mod trade_board;
 mod trade_receipts;
 mod trader_margin;
 mod trip_quote;

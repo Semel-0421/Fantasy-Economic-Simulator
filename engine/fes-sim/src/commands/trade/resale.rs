@@ -16,6 +16,7 @@ use crate::schedule::TierSchedule;
 use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
 use fes_core::WorldLevel;
+use std::collections::BTreeMap;
 
 pub(super) struct Bid {
     buyer: Account,
@@ -234,6 +235,17 @@ impl SellGoods {
             }
         }
         bids
+    }
+
+    /// What the whole order would sell for: (price, units), best price first. Bids of one price
+    /// are summed, so the tiers do not show how many buyers there are or what each can pay.
+    pub(crate) fn tiers(&self, ctx: &SimContext, cell: usize) -> Vec<(i32, i32)> {
+        let mut tiers = BTreeMap::new();
+        for bid in self.bids(ctx, cell) {
+            let premium = bid.premium.map_or(0, |(_, premium)| premium);
+            *tiers.entry(bid.price + premium).or_insert(0) += bid.units;
+        }
+        tiers.into_iter().rev().collect()
     }
 
     /// The refusal when `bids` is empty: no funded retail demand left after competing stock

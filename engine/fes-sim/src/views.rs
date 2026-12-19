@@ -3,12 +3,14 @@
 mod publications;
 mod receipt;
 mod settlement;
+mod trade_board;
 mod trip_quote;
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
+pub use trade_board::{trade_board, TradeBoard};
 pub use trip_quote::{trip_quote, TripQuoteView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};

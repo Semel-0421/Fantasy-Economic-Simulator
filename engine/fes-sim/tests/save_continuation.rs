@@ -1,9 +1,7 @@
-#[path = "common/future.rs"]
-mod future;
+use crate::common::future::same_future;
 use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 use fes_sim::{economy::HouseholdCash, Simulation, SimulationBuilder};
-use future::same_future;
 
 fn definitions(mode: i32) -> (GameDatabase, MapDef) {
     let src = FileDataSource::new(free_data_dir());

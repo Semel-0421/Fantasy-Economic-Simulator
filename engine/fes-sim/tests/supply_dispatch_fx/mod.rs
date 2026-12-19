@@ -200,56 +200,58 @@ fn buyer_dispatch_retries_a_reserve_shortfall_without_a_cash_breach() {
     }
 }
 
+fn check_foreign_supply(detailed: bool, term: DeliveryTerm) {
+    let mut s = scene(detailed, 1, 4, 1_000);
+    let (_, foreign) = foreign_seller(&mut s, 1_000);
+    let opening = coins(&s);
+    let id = s.contract(term, 4, 1, 0);
+    s.turn();
+    if term == DeliveryTerm::SupplierCarries {
+        assert_eq!(s.contract_goods(), (0, 0));
+    } else {
+        assert_eq!(s.contract_goods(), (4, 40));
+    }
+    s.run_out(30);
+    assert_eq!(coins(&s), opening);
+    assert_eq!(s.contract_goods(), (4, 40));
+    assert_eq!(s.shelf(Account::Group(BUYER)), 4);
+    let fee_rate = s.sim.context().services.database.config.exchange_fee;
+    let fee = fee_rate.mul_int(80);
+    let receipts = s
+        .sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|leg| leg.kind == TransferKind::FxFee && leg.payer == Account::Group(SELLER))
+        .collect::<Vec<_>>();
+    if fee > 0 {
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(
+            receipts[0].payee,
+            Account::InternationalReserve(foreign as i32)
+        );
+        assert_eq!(receipts[0].amount, fee);
+    }
+    assert!(s.sim.world().journal.records().iter().any(|leg| {
+        leg.kind == TransferKind::Purchase
+            && leg.payer == Account::InternationalReserve(foreign as i32)
+            && leg.payee == Account::Group(SELLER)
+            && leg.amount == 80
+    }));
+    let terms = &s.world_contracts().intermediation.supply[&id];
+    assert_eq!(terms.settled_units, 4);
+    assert_eq!(
+        terms.settlements.iter().map(|leg| leg.payment).sum::<i64>(),
+        40
+    );
+}
+
 #[test]
 fn foreign_supply_exchanges_at_the_title_event_and_conserves_each_currency() {
     for detailed in [true, false] {
         for term in [DeliveryTerm::SupplierCarries, DeliveryTerm::BuyerCarries] {
-            let mut s = scene(detailed, 1, 4, 1_000);
-            let (_, foreign) = foreign_seller(&mut s, 1_000);
-            let opening = coins(&s);
-            let id = s.contract(term, 4, 1, 0);
-            s.turn();
-            if term == DeliveryTerm::SupplierCarries {
-                assert_eq!(s.contract_goods(), (0, 0));
-            } else {
-                assert_eq!(s.contract_goods(), (4, 40));
-            }
-            s.run_out(30);
-            assert_eq!(coins(&s), opening);
-            assert_eq!(s.contract_goods(), (4, 40));
-            assert_eq!(s.shelf(Account::Group(BUYER)), 4);
-            let fee_rate = s.sim.context().services.database.config.exchange_fee;
-            let fee = fee_rate.mul_int(80);
-            let receipts = s
-                .sim
-                .world()
-                .journal
-                .records()
-                .iter()
-                .filter(|leg| {
-                    leg.kind == TransferKind::FxFee && leg.payer == Account::Group(SELLER)
-                })
-                .collect::<Vec<_>>();
-            if fee > 0 {
-                assert_eq!(receipts.len(), 1);
-                assert_eq!(
-                    receipts[0].payee,
-                    Account::InternationalReserve(foreign as i32)
-                );
-                assert_eq!(receipts[0].amount, fee);
-            }
-            assert!(s.sim.world().journal.records().iter().any(|leg| {
-                leg.kind == TransferKind::Purchase
-                    && leg.payer == Account::InternationalReserve(foreign as i32)
-                    && leg.payee == Account::Group(SELLER)
-                    && leg.amount == 80
-            }));
-            let terms = &s.world_contracts().intermediation.supply[&id];
-            assert_eq!(terms.settled_units, 4);
-            assert_eq!(
-                terms.settlements.iter().map(|leg| leg.payment).sum::<i64>(),
-                40
-            );
+            check_foreign_supply(detailed, term);
         }
     }
 }

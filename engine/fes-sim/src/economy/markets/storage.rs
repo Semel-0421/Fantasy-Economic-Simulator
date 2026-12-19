@@ -346,6 +346,45 @@ mod tests {
     use crate::world::Component;
     use fes_core::io::{DotNetReader, DotNetWriter};
 
+    fn reloaded(market: &MarketStore) -> MarketStore {
+        let mut writer = DotNetWriter::new(Vec::new());
+        market.write(&mut writer);
+        let mut loaded = MarketStore::new(1, 1, 1);
+        loaded.market_cell_count[0] = 1;
+        loaded.storage_permille_per_week = 1;
+        loaded
+            .read(
+                &mut DotNetReader::new(&writer.into_inner()),
+                market.version(),
+            )
+            .unwrap();
+        loaded
+    }
+
+    fn assert_unpaid_storage_survives_reload(
+        loaded: &mut MarketStore,
+        seller: Account,
+        operator: Account,
+    ) {
+        let appointed = |_, _| Some(operator);
+        assert!(loaded.has_storage_debt(seller));
+        loaded.storage_permille_per_week = 0;
+        assert_eq!(loaded.storage_owed(0, seller), 1);
+        assert_eq!(
+            loaded.storage_claims().collect::<Vec<_>>(),
+            [(0, seller, operator, 1)]
+        );
+        loaded.record_storage_payment(0, seller, 1);
+        assert_eq!(loaded.storage_owed(0, seller), 0);
+        loaded.storage_permille_per_week = 1;
+        assert!(loaded.consign_owned(0, seller, 1));
+        assert_eq!(
+            loaded.assess_storage_week(1, appointed).unwrap(),
+            [(0, seller, 1)]
+        );
+        assert_eq!(loaded.storage_owed(0, seller), 1);
+    }
+
     #[test]
     fn storage_accrues_at_week_boundary_and_preserves_unpaid_balance() {
         let seller = Account::Facility(1);
@@ -367,32 +406,7 @@ mod tests {
         assert!(market.assess_storage_week(0, appointed).unwrap().is_empty());
         assert_eq!(market.withdraw_owned(0, seller, 3), 3);
 
-        let mut writer = DotNetWriter::new(Vec::new());
-        market.write(&mut writer);
-        let mut loaded = MarketStore::new(1, 1, 1);
-        loaded.market_cell_count[0] = 1;
-        loaded.storage_permille_per_week = 1;
-        loaded
-            .read(
-                &mut DotNetReader::new(&writer.into_inner()),
-                market.version(),
-            )
-            .unwrap();
-        assert!(loaded.has_storage_debt(seller));
-        loaded.storage_permille_per_week = 0;
-        assert_eq!(loaded.storage_owed(0, seller), 1);
-        assert_eq!(
-            loaded.storage_claims().collect::<Vec<_>>(),
-            [(0, seller, operator, 1)]
-        );
-        loaded.record_storage_payment(0, seller, 1);
-        assert_eq!(loaded.storage_owed(0, seller), 0);
-        loaded.storage_permille_per_week = 1;
-        assert!(loaded.consign_owned(0, seller, 1));
-        assert_eq!(
-            loaded.assess_storage_week(1, appointed).unwrap(),
-            [(0, seller, 1)]
-        );
-        assert_eq!(loaded.storage_owed(0, seller), 1);
+        let mut loaded = reloaded(&market);
+        assert_unpaid_storage_survives_reload(&mut loaded, seller, operator);
     }
 }

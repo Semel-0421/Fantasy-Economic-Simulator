@@ -135,9 +135,35 @@ fn live_opportunity_changes_role_at_quarter_opening_after_reload() {
     }
 }
 
+fn competing_candidates(ctx: &mut SimContext, origin: i32) -> Vec<super::survey::Candidate> {
+    use super::survey::Candidate;
+
+    let mut items = Vec::new();
+    for kind in [
+        KIND_CARRIER,
+        KIND_CARRIER,
+        KIND_CARRIER,
+        KIND_PRIVATE_ENTERPRISE,
+    ] {
+        let group = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(kind, origin, -1, 10_000, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 10_000);
+        agents.group[row] = group;
+        items.push(if kind == KIND_CARRIER {
+            Candidate::Company(group, vec![row as i32])
+        } else {
+            Candidate::Entrant(row as i32)
+        });
+    }
+    items
+}
+
 #[test]
 fn competing_surveys_reserve_one_load_in_serial_order() {
-    use super::survey::{self, Candidate};
+    use super::survey;
     use super::{
         facility_market_holder, CarriageIntake, CarriageLoad, Opportunities, RoleReservations,
     };
@@ -161,26 +187,7 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
     let destination = nodes.try_find("aur_n1_r1_c1").unwrap().0;
     // No purchases or sales can invalidate a survey. Only the freight is contested.
     ctx.world.get_mut::<MarketStore>().price.fill(0);
-    let mut items = Vec::new();
-    for kind in [
-        KIND_CARRIER,
-        KIND_CARRIER,
-        KIND_CARRIER,
-        KIND_PRIVATE_ENTERPRISE,
-    ] {
-        let group = ctx
-            .world
-            .get_mut::<GroupTable>()
-            .add(kind, origin, -1, 10_000, false);
-        let agents = ctx.world.get_mut::<AgentTable>();
-        let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 10_000);
-        agents.group[row] = group;
-        items.push(if kind == KIND_CARRIER {
-            Candidate::Company(group, vec![row as i32])
-        } else {
-            Candidate::Entrant(row as i32)
-        });
-    }
+    let items = competing_candidates(ctx, origin);
     let shipper = Account::Group(ctx.world.get_mut::<GroupTable>().add(
         KIND_PRIVATE_ENTERPRISE,
         origin,

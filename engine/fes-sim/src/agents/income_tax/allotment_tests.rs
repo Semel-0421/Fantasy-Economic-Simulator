@@ -7,6 +7,37 @@ use fes_core::WorldLevel;
 
 type Posting = (Account, i64);
 
+fn place_taxpayer(ctx: &mut SimContext, node: i32, merchant: bool, npc: bool) -> Account {
+    if merchant {
+        let agents = ctx.world.get_mut::<AgentTable>();
+        let row = agents
+            .owner
+            .iter()
+            .position(|&owner| owner == OWNER_NPC)
+            .unwrap();
+        agents.node[row] = node;
+        agents.home[row] = node;
+        agents.group[row] = -1;
+        let intermediation = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+        intermediation.employment.remove(&(row as i32));
+        intermediation
+            .annual_merchant_openings
+            .remove(&(row as i32));
+        Account::Merchant(row as i32)
+    } else {
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        let row = facilities
+            .owner
+            .iter()
+            .position(|&owner| owner == OWNER_NPC)
+            .unwrap();
+        facilities.node[row] = node;
+        facilities.owner[row] = if npc { OWNER_NPC } else { OWNER_PLAYER };
+        facilities.group[row] = -1;
+        Account::Facility(row as i32)
+    }
+}
+
 fn annual_postings(
     state_permille: Option<i32>,
     merchant: bool,
@@ -34,34 +65,7 @@ fn annual_postings(
     let noble = ctx.world.get_mut::<NobleState>();
     noble.city_holder[city as usize] = nation;
     let state = state_account(nodes, ctx.services.get::<NodeBanks>(), node);
-    let actor = if merchant {
-        let agents = ctx.world.get_mut::<AgentTable>();
-        let row = agents
-            .owner
-            .iter()
-            .position(|&owner| owner == OWNER_NPC)
-            .unwrap();
-        agents.node[row] = node;
-        agents.home[row] = node;
-        agents.group[row] = -1;
-        let intermediation = &mut ctx.world.get_mut::<ContractTable>().intermediation;
-        intermediation.employment.remove(&(row as i32));
-        intermediation
-            .annual_merchant_openings
-            .remove(&(row as i32));
-        Account::Merchant(row as i32)
-    } else {
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        let row = facilities
-            .owner
-            .iter()
-            .position(|&owner| owner == OWNER_NPC)
-            .unwrap();
-        facilities.node[row] = node;
-        facilities.owner[row] = if npc { OWNER_NPC } else { OWNER_PLAYER };
-        facilities.group[row] = -1;
-        Account::Facility(row as i32)
-    };
+    let actor = place_taxpayer(ctx, node, merchant, npc);
     with_books(&mut ctx.world, |books, facilities, agents, board| {
         books.ensure_rows(facilities, agents);
         books.open_books(facilities, agents, board);

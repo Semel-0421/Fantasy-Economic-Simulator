@@ -336,12 +336,13 @@ fn low_grade_aid_does_not_lower_output_grade() {
         let db = &sim.context().services.database;
         db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize].recipe
     };
-    std::sync::Arc::make_mut(&mut sim.context_mut().services.database).recipes[ri]
-        .aids
-        .push(fes_data::defs::RecipeLine {
-            good: GoodId(mid),
-            quantity: 1,
-        });
+    let recipe =
+        &mut std::sync::Arc::make_mut(&mut sim.context_mut().services.database).recipes[ri];
+    recipe.aids.push(fes_data::defs::RecipeLine {
+        good: GoodId(mid),
+        quantity: 1,
+    });
+    recipe.aid_kind = fes_data::defs::AidKind::Quantity;
     let store = sim.context_mut().world.get_mut::<InputStore>();
     store.set_cap(f, low, 1);
     assert_eq!(0, store.add(f, low, 1));

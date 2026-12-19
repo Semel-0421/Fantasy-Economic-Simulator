@@ -7,7 +7,7 @@ use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::QualityGrade;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
-use fes_sim::agents::production::lines::{build_lines, Lines, INPUT_LINE};
+use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUALITY, INPUT_LINE};
 use fes_sim::agents::requests::post::{economics, reward_cap, start_reward, units};
 use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
 use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
@@ -758,4 +758,90 @@ fn closing_after_losses_withdraws_requests() {
     assert_eq!(sim.world().get::<FacilityTable>().level[f], 0, "closed");
     assert!(request_of(&sim, f, good).is_none());
     assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
+}
+
+/// An NPC facility whose quality aid has a market and whose outputs have a higher grade's market:
+/// its row, the aid's line, good and cell.
+fn quality_aided_facility(sim: &Simulation) -> (usize, usize, i32, usize) {
+    let db = &sim.context().services.database;
+    let facilities = sim.world().get::<FacilityTable>();
+    let lines = lines(sim);
+    (0..facilities.count())
+        .filter(|&f| {
+            facilities.owner[f] != OWNER_PLAYER
+                && !db.facilities[facilities.def_index[f] as usize].state_owned
+        })
+        .find_map(|f| {
+            let range = lines.start[f]..lines.start[f + 1];
+            let aid = range
+                .clone()
+                .find(|&k| lines.is_input[k] == AID_LINE && lines.cell[k] >= 0)?;
+            range
+                .clone()
+                .any(|k| {
+                    lines.is_input[k] == 0
+                        && lines.aid_kind[k] == AID_QUALITY
+                        && lines.up_cell[k] >= 0
+                })
+                .then(|| (f, aid, lines.good[aid], lines.cell[aid] as usize))
+        })
+        .expect("a facility with a quality aid")
+}
+
+/// Its outputs at 1,000,000 and their higher grades at `up`: the aid's gain is the gap.
+fn price_grades(sim: &mut Simulation, f: usize, up: i32) {
+    let lines = lines(sim);
+    let m = sim.context_mut().world.get_mut::<MarketStore>();
+    for k in lines.start[f]..lines.start[f + 1] {
+        if lines.is_input[k] == 0 && lines.cell[k] >= 0 {
+            m.price[lines.cell[k] as usize] = 1_000_000;
+            if lines.up_cell[k] >= 0 {
+                m.price[lines.up_cell[k] as usize] = up;
+            }
+        }
+    }
+}
+
+/// The aid short on its market and in the store, with plenty of cash.
+fn aid_short(rows: &[&str]) -> (Simulation, usize, i32) {
+    let mut sim = posting_sample(rows);
+    let (f, k, good, cell) = quality_aided_facility(&sim);
+    empty_store(&mut sim, f);
+    let aid = lines(&sim);
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    for (_, source, _) in aid.inputs(k) {
+        common::clear_market_cell(markets, source);
+    }
+    markets.price[cell] = 100;
+    set_cash(&mut sim, f, 1_000_000_000);
+    (sim, f, good)
+}
+
+fn post(sim: &mut Simulation) {
+    use fes_sim::System;
+    fes_sim::agents::requests::post::RequestSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+}
+
+#[test]
+fn an_aid_that_does_not_pay_is_not_requested() {
+    let (mut sim, f, good) = aid_short(&[NO_DIVIDENDS]);
+    price_grades(&mut sim, f, 1_000_000);
+    post(&mut sim);
+    assert!(request_of(&sim, f, good).is_none(), "no grade gap, no gain");
+    price_grades(&mut sim, f, 2_000_000);
+    post(&mut sim);
+    assert!(request_of(&sim, f, good).is_some(), "the gap pays for it");
+}
+
+#[test]
+fn an_aid_reward_rises_only_while_the_aid_pays() {
+    let (mut sim, f, good) = aid_short(&[NO_DIVIDENDS, "request.weekly_rise_permille,1000"]);
+    price_grades(&mut sim, f, 2_000_000);
+    post(&mut sim);
+    let reward = request_of(&sim, f, good).expect("posted").reward;
+    price_grades(&mut sim, f, 1_000_000);
+    post(&mut sim);
+    assert_eq!(request_of(&sim, f, good).expect("open").reward, reward);
 }

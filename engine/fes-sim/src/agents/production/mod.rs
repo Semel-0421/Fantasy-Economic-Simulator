@@ -103,6 +103,7 @@ fn job_params(ctx: &SimContext) -> JobParams {
         grade_up_chance_raw: c.specialty_grade_up_chance.raw(),
         expansion_bonus_raw: c.facility_expansion_bonus.raw(),
         unaided_output_raw: c.facility_unaided_output.raw(),
+        aided_grade_up_raw: c.facility_aided_grade_up.raw(),
         output_wage_raw: c.facility_output_wage.raw(),
         store_cap_weeks: i64::from(c.request_store_cap_weeks),
     }

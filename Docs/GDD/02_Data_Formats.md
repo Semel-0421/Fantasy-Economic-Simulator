@@ -35,7 +35,9 @@ Good id = `baseIndex * 4 + grade`.
 
 ## recipes.csv
 
-`recipe,role,good,grade,qty` — one row per input (`in`) or output (`out`), weekly at level 1.
+`recipe,role,good,grade,qty` — one row per input (`in`), aid (`aid`) or output (`out`), weekly at level 1. A recipe has
+at most one `aid` row, or it does not load. The aid raises quality when the first output's good has `necessity` written
+in its `class`, and volume otherwise (DEC-149).
 
 ## facilities.csv
 
@@ -112,6 +114,7 @@ changing a default in code does.
 | migration.max_share_permille, migration.start_free_permille, migration.flee_permille, migration.broken_contract_factor, migration.jobs_per_facility_level | 0, 200, 10, 3, 100000 | migration limits and jobs (DEC-079) |
 | migration.vacancy_permille, migration.emancipation_lead_years, migration.freed_per_year_permille, migration.redemption_years, migration.redemption_permille, households.urban_penalty_permille | 200, 3, 100, 49, 50, 0 | emancipation, redemption and the urban penalty (DEC-079) |
 | facility.expansion_bonus_permille, facility.max_level, facility.unaided_output_permille | 0, 5, 700 | expansion and output without tools (DEC-080, DEC-081) |
+| facility.aided_grade_up_permille | 200 | share of a necessity's output its aid moves one grade up, 0..1000 ([Draft], DEC-149) |
 | facility.output_wage_permille, state.public_wage_permille | 0, 0 | wages by output and public town wages (DEC-082) |
 | merchants.vehicle{0,1,2}.capacity_permille, merchants.vehicle_cash_times, merchants.vehicle_wear_permille | 1000, 3, 100 | merchant vehicles (DEC-084) |
 | merchants.sell_to_households | 1 | an arriving group sells necessities to the households first, at the price (DEC-124) |

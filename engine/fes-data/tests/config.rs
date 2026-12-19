@@ -275,6 +275,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.heated_permille,3000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
+    ("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
@@ -377,4 +378,17 @@ fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
     assert!(load_rows("statistics.mismatch_permille,1\n").is_err());
     assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
     assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
+}
+
+#[test]
+fn aided_grade_up_defaults_to_a_fifth() {
+    let defaults = SimulationConfig::defaults();
+    assert_eq!(
+        defaults.facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
+    assert_eq!(
+        shipped_config().facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
 }

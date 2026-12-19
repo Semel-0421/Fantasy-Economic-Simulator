@@ -1,0 +1,162 @@
+//! Aid redesign 5.2 in the investor: a recipe is valued at the better of aided and unaided, and a
+//! farm needs only a week of its seed on the market.
+use super::cap_tests::with_investor;
+use super::*;
+use crate::Simulation;
+use fes_core::GoodId;
+use fes_data::defs::AidKind;
+
+fn world() -> Simulation {
+    crate::stats::journal_tests::fixture()
+}
+
+/// The node of the first facility: where the tests price goods.
+fn node(sim: &Simulation) -> i32 {
+    sim.world().get::<FacilityTable>().node[0]
+}
+
+fn cell_of(sim: &Simulation, good: i32) -> Option<usize> {
+    let markets = sim.world().get::<MarketStore>();
+    find_nearest_market(
+        sim.context().services.get::<NodeTable>(),
+        markets,
+        node(sim),
+        good,
+    )
+    .map(|(_, cell)| cell)
+}
+
+fn set_price(sim: &mut Simulation, good: i32, price: i32) {
+    if let Some(cell) = cell_of(sim, good) {
+        sim.context_mut().world.get_mut::<MarketStore>().price[cell] = price;
+    }
+}
+
+/// The first facility type whose recipe has an aid of `kind` and whose outputs all sell nearby.
+fn def_with(sim: &Simulation, kind: AidKind) -> FacilityDef {
+    let db = &sim.context().services.database;
+    db.facilities
+        .iter()
+        .find(|d| {
+            let r = &db.recipes[d.recipe];
+            r.aid_kind == kind && r.outputs.iter().all(|l| cell_of(sim, l.good.0).is_some())
+        })
+        .cloned()
+        .expect("a recipe with that aid")
+}
+
+fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
+    let db = (*sim.context().services.database).clone();
+    let at = node(sim);
+    with_investor(sim, &db, |i| i.unit_margin(at, def))
+}
+
+fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
+    let aids = sim.context().services.database.recipes[def.recipe]
+        .aids
+        .clone();
+    for line in aids {
+        set_price(sim, line.good.0, price);
+    }
+}
+
+/// Every output at 1,000 and its next grade `gap` above.
+fn price_grades(sim: &mut Simulation, def: &FacilityDef, gap: i32) {
+    let outputs = sim.context().services.database.recipes[def.recipe]
+        .outputs
+        .clone();
+    for line in outputs {
+        set_price(sim, line.good.0, 1_000);
+        if line.good.grade() < fes_core::QualityGrade::Best {
+            set_price(sim, GoodId(line.good.0 + 1).0, 1_000 + gap);
+        }
+    }
+}
+
+#[test]
+fn a_quantity_recipe_runs_unaided_when_the_aid_costs_more() {
+    let mut sim = world();
+    let def = def_with(&sim, AidKind::Quantity);
+    price_grades(&mut sim, &def, 0);
+    price_aid(&mut sim, &def, 1_000_000);
+    let dear = margin(&mut sim, &def);
+    price_aid(&mut sim, &def, 10_000_000);
+    assert_eq!(
+        margin(&mut sim, &def),
+        dear,
+        "the unaided run ignores the aid's price"
+    );
+    price_aid(&mut sim, &def, 0);
+    assert!(margin(&mut sim, &def) > dear, "a free aid restores the cut");
+}
+
+#[test]
+fn a_quality_recipe_counts_the_grade_gap_when_it_pays() {
+    let mut sim = world();
+    let def = def_with(&sim, AidKind::Quality);
+    price_grades(&mut sim, &def, 0);
+    price_aid(&mut sim, &def, 1_000_000);
+    let flat = margin(&mut sim, &def);
+    price_aid(&mut sim, &def, 1);
+    assert_eq!(
+        margin(&mut sim, &def),
+        flat,
+        "no gap: the aid is not bought"
+    );
+    price_grades(&mut sim, &def, 1_000_000);
+    assert!(margin(&mut sim, &def) > flat, "the gap pays for the aid");
+}
+
+#[test]
+fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
+    let mut sim = world();
+    let db = (*sim.context().services.database).clone();
+    let def = db
+        .facilities
+        .iter()
+        .find(|d| {
+            let r = &db.recipes[d.recipe];
+            r.inputs.iter().any(|i| {
+                r.outputs
+                    .iter()
+                    .any(|o| o.good.base_index() == i.good.base_index())
+            }) && r
+                .inputs
+                .iter()
+                .chain(&r.outputs)
+                .all(|l| cell_of(&sim, l.good.0).is_some())
+        })
+        .cloned()
+        .expect("a farm");
+    let recipe = &db.recipes[def.recipe];
+    let cells = |lines: &[fes_data::defs::RecipeLine]| -> Vec<(i32, usize, i32)> {
+        lines
+            .iter()
+            .map(|l| (l.good.0, cell_of(&sim, l.good.0).unwrap(), l.quantity))
+            .collect()
+    };
+    let (inputs, outputs) = (cells(&recipe.inputs), cells(&recipe.outputs));
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    for &(good, cell, _) in inputs.iter().chain(&outputs) {
+        for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+        markets.price[cell] = markets.good_base_price[good as usize].max(1);
+        markets.stock[cell] = 0;
+    }
+    // Two weeks of each input in stock, short of the four asked of other inputs.
+    for &(_, cell, quantity) in &inputs {
+        markets.stock[cell] += 2 * quantity;
+    }
+    let markets_of: Vec<(i32, usize, i32)> = inputs.into_iter().chain(outputs).collect();
+    let plan = &mut sim.context_mut().world.get_mut::<DemandForecast>().plan;
+    for &(_, cell, _) in &markets_of {
+        plan[cell] = Fx::ONE_RAW;
+    }
+    let at = node(&sim);
+    assert!(with_investor(&mut sim, &db, |i| i.wanted(
+        at,
+        &def,
+        Fx::ONE
+    )));
+}

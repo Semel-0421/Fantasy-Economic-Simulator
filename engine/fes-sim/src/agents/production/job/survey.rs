@@ -97,9 +97,8 @@ pub(super) struct Plan {
     capacity: i64,
     output: Fx,
     input_cost: i64,
-    /// Worth of the outputs and of the aids that have a market, at the planned output.
+    /// Worth of the outputs that have a market, at the planned output.
     output_worth: i64,
-    aid_value: i64,
     /// The input and aid lines in line order.
     lines: Vec<LineRead>,
     /// Per line, its part of `seen`.
@@ -117,7 +116,6 @@ impl Plan {
                 p.output,
                 p.input_cost,
                 p.output_worth,
-                p.aid_value,
                 p.lines.clone(),
             )
         };
@@ -219,23 +217,16 @@ impl ProductionJob<'_> {
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
-        let (mut output_worth, mut aid_value) = (0, 0);
-        for k in self.range(f) {
-            if self.lines.cell[k] < 0 {
-                continue;
-            }
-            match self.lines.is_input[k] {
-                0 => output_worth += self.worth(k, output),
-                AID_LINE => aid_value += self.worth(k, output),
-                _ => {}
-            }
-        }
+        let output_worth = self
+            .range(f)
+            .filter(|&k| self.lines.cell[k] >= 0 && self.lines.is_input[k] == 0)
+            .map(|k| self.worth(k, output))
+            .sum();
         let mut plan = Plan {
             capacity: self.output_capacity(f),
             output,
             input_cost: self.input_cost(f, output),
             output_worth,
-            aid_value,
             lines: Vec::new(),
             cells: Vec::new(),
             seen: Vec::new(),
@@ -331,26 +322,17 @@ impl ProductionJob<'_> {
             return;
         }
         // `try_aids`.
-        let cash = self.facility_cash[f];
-        let may_bid = plan.aid_value < plan.output_worth && spend.total() + plan.aid_value <= cash;
-        let (mut aided, mut has_aids, mut aid_cost) = (true, false, Spend::default());
-        for line in plan.lines.iter().filter(is_aid) {
-            has_aids = true;
-            if let Some(cost) = line.spend {
-                aid_cost += cost;
-                continue;
-            }
-            aided = false;
+        let mut aided = false;
+        if let Some(line) = plan.lines.iter().find(is_aid) {
             let cell = lines.cell[line.k];
-            if cell >= 0 && may_bid {
+            if let Some(cost) = line.spend {
+                aided = self.aid_pays(f, plan.output, spend.total(), cost.total());
+            } else if self.may_bid_for_aid(f, line.k, plan.output, spend.total(), line.need) {
                 self.bid_read(cell as usize, line.need, line.bid_available);
             }
         }
-        let aided = aided && spend.total() + aid_cost.total() <= self.facility_cash[f];
         if self.has_output_room(f, plan.output) {
-            let unaided = has_aids && !aided;
-            let output = plan.output;
-            self.make_goods(f, output, aided, unaided, in_company_tax, observe, marks);
+            self.make_goods(f, plan.output, aided, in_company_tax, observe, marks);
         }
     }
 

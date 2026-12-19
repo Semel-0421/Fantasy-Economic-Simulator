@@ -372,6 +372,13 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-149 One aid per recipe, aid kinds and the profit test
+- Date: 2026-12-14 (built 2026-12-19)
+- Decision: a recipe has at most one aid. A necessity's aid raises quality, every other aid raises volume. Seed and barrels are required inputs, and a farm keeps its own seed from the harvest before anything reaches the market. An NPC facility buys, bids for or requests an aid only when what it adds is worth more than it costs this week and the cash covers it; a player's facility buys whenever it can.
+- Reason: spec `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md`
+- [Draft] `facility.aided_grade_up_permille` 200 (share of a necessity's output an aid moves one grade up) is a placeholder. Without its aid a volume recipe still makes 70% (DEC-081), a quality recipe makes all of its output at the plain grade.
+- Impact: SYS-PRODUCTION, 02_Data_Formats
+
 ### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
 - Date: 2026-12-19
 - Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
@@ -923,6 +930,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: farms, mines and pastures buy tools, and farms seed. Labor stays the weekly upkeep, which is paid as wages.
 - Reason: the user's decision
 - [Draft] Details by Claude, numbers placeholders. Recipe role `aid`: all bought or none, and without them output is 70%, so the tools-bars-ore-mines cycle cannot deadlock. Wheat farm 15 wheat and 1 tool, barley farm 12 barley and 1 tool, mine and pasture 1 tool. A missing aid bids its price up, within the output's worth and the cash.
+- Amended 2026-12-14 (DEC-149): a recipe has one aid at most, so "all bought or none" no longer applies; seed is a required input; an NPC buys the aid only when it pays.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-080 Paid expansion and NPC investment on every node

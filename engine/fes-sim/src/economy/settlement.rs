@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 mod charges;
 pub(crate) mod exchange;
+use charges::cash_sale_as;
 pub(crate) use charges::market_operator;
 pub(crate) use charges::{accrue_storage, cash_market_sale, charges_seller, take_operator_charges};
 
@@ -533,7 +534,8 @@ fn settle_quote_fills(
             value: gross,
             turn,
         };
-        let storage = settle_market_fill(world, order.cell, payer, sale, lot);
+        let payment = (payer, TransferKind::Purchase);
+        let storage = settle_market_fill(world, order.cell, payment, sale, lot);
         if let Some(custody) = lot.agency {
             shelf_sales.push(ShelfSale {
                 custody,
@@ -582,13 +584,25 @@ pub(crate) fn settle_market_purchase(
         lot.agency.is_none(),
         "agency fills require the shelf settlement"
     );
-    settle_market_fill(world, cell, goods.buyer, goods, lot);
+    let payment = (goods.buyer, TransferKind::Purchase);
+    settle_market_fill(world, cell, payment, goods, lot);
+}
+
+/// A lot of coin metal the mint bought, booked as `MetalPurchase` (Plan 4m P3, P3a).
+pub(crate) fn settle_metal_purchase(
+    world: &mut WorldState,
+    cell: usize,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
+    let payment = (goods.buyer, TransferKind::MetalPurchase);
+    settle_market_fill(world, cell, payment, goods, lot);
 }
 
 fn settle_market_fill(
     world: &mut WorldState,
     cell: usize,
-    payer: Account,
+    (payer, kind): (Account, TransferKind),
     goods: GoodsRecord,
     lot: LotFill,
 ) -> i64 {
@@ -597,7 +611,7 @@ fn settle_market_fill(
         buyer: payer,
         ..goods
     };
-    let (net, storage) = cash_market_sale(world, cell, payment, None, lot.agency);
+    let (net, storage) = cash_sale_as(kind, world, cell, payment, None, lot.agency);
     record_goods(world, goods);
     note_player_market_cost(world, goods, lot);
     if matches!(goods.seller, Account::Player(_)) {

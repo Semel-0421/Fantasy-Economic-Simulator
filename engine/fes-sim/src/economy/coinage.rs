@@ -1,5 +1,5 @@
 //! Metal by nation, the k% path and the coin ledger (Plan 4b; section `economy.coinage`,
-//! version 1). Bullion enters a nation only through `add_bullion` after world start (M2) and
+//! version 2). Bullion enters a nation only through `add_fine` after world start (M2) and
 //! leaves only by striking (M4). The world-free rules of the year are `plan_mint` and `strike`;
 //! `coinage_system::mint` applies a strike to the world.
 use super::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
@@ -39,18 +39,36 @@ impl CoinageRules {
     }
 }
 
+/// How metal entered a nation's bullion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MetalSource {
+    Bought,
+    Melted,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Coinage {
     // per nation index; metal 0 = solith, 1 = argen
     /// Bullion at world start (M2).
     pub start: [Vec<i64>; 2],
+    /// Whole fine units.
     pub bullion: [Vec<i64>; 2],
-    /// Metal that entered through `add_bullion`.
-    pub received: [Vec<i64>; 2],
+    /// Thousandths of a fine unit that do not yet make one, 0..=999: no coin value, never struck.
+    pub carry: [Vec<i64>; 2],
+    /// Fine thousandths that entered through `add_fine`, by source, since world start.
+    pub bought: [Vec<i64>; 2],
+    pub melted: [Vec<i64>; 2],
     /// Metal struck into coins.
     pub struck: [Vec<i64>; 2],
     pub struck_last_year: [Vec<i64>; 2],
+    /// Coins the bullion held cost, carry included, at its average.
+    pub cost: [Vec<i64>; 2],
     pub minted_last_year: Vec<i64>,
+    /// Coins, this year.
+    pub spent_on_metal: Vec<i64>,
+    pub mint_gain: Vec<i64>,
+    /// Nations that buy no metal this week (P3b), set before production; not saved.
+    pub suspended: Vec<bool>,
     // per continent
     pub path_target: Vec<i64>,
     // coin ledger rows, sorted by (continent, issuer, fineness)
@@ -74,10 +92,16 @@ impl Coinage {
         Self {
             start: per_metal(nation_count),
             bullion: per_metal(nation_count),
-            received: per_metal(nation_count),
+            carry: per_metal(nation_count),
+            bought: per_metal(nation_count),
+            melted: per_metal(nation_count),
             struck: per_metal(nation_count),
             struck_last_year: per_metal(nation_count),
+            cost: per_metal(nation_count),
             minted_last_year: vec![0; nation_count],
+            spent_on_metal: vec![0; nation_count],
+            mint_gain: vec![0; nation_count],
+            suspended: vec![false; nation_count],
             path_target: vec![0; continent_count],
             ledger_continent: Vec::new(),
             ledger_issuer: Vec::new(),
@@ -90,12 +114,41 @@ impl Coinage {
         self.minted_last_year.len()
     }
 
-    /// M2: the one place a nation gets metal after world start. Raises bullion and received.
-    /// Plan 4m replaces it with `add_fine` and splits `received` into `bought` and `melted`; 4b's
-    /// tests that use either are rewritten there.
-    pub fn add_bullion(&mut self, nation: usize, metal: usize, units: i64) {
-        self.bullion[metal][nation] += units;
-        self.received[metal][nation] += units;
+    /// M2: the one place a nation gets metal after world start: `mils` fine thousandths for
+    /// `coins`.
+    pub fn add_fine(
+        &mut self,
+        nation: usize,
+        metal: usize,
+        mils: i64,
+        coins: i64,
+        source: MetalSource,
+    ) {
+        let fine = self.carry[metal][nation] + mils;
+        self.bullion[metal][nation] += fine / 1000;
+        self.carry[metal][nation] = fine % 1000;
+        let counter = match source {
+            MetalSource::Bought => &mut self.bought,
+            MetalSource::Melted => &mut self.melted,
+        };
+        counter[metal][nation] += mils;
+        self.cost[metal][nation] += coins;
+    }
+
+    /// Y2: the cost that leaves with `units` of the metal, at the average and rounded down; all of
+    /// it when no metal is left, carry included. Call it before the units leave.
+    pub fn take_cost(&mut self, nation: usize, metal: usize, units: i64) -> i64 {
+        let held =
+            i128::from(self.bullion[metal][nation]) * 1000 + i128::from(self.carry[metal][nation]);
+        let leaving = i128::from(units) * 1000;
+        let cost = &mut self.cost[metal][nation];
+        let part = if leaving >= held {
+            *cost
+        } else {
+            (i128::from(*cost) * leaving / held) as i64
+        };
+        *cost -= part;
+        part
     }
 
     pub fn bullion_value(&self, nation: usize, par: [i64; 2]) -> i64 {
@@ -169,6 +222,8 @@ impl Coinage {
             self.start[ARGEN][n] = argen;
             self.bullion[SOLITH][n] = solith;
             self.bullion[ARGEN][n] = argen;
+            self.cost[SOLITH][n] = solith * rules.par[SOLITH];
+            self.cost[ARGEN][n] = argen * rules.par[ARGEN];
             self.book(c as i32, n as i32, rules.fineness, coins / count);
         }
         self.book(c as i32, nations[0] as i32, rules.fineness, coins % count);
@@ -207,7 +262,8 @@ impl Coinage {
             .collect()
     }
 
-    /// Takes the metal from bullion, counts it struck and books the coins; returns the coins.
+    /// Takes the metal and its cost from bullion, counts it struck and books the coins and the
+    /// gain (Y2); returns the coins.
     pub fn strike(
         &mut self,
         nation: usize,
@@ -216,13 +272,16 @@ impl Coinage {
         argen: i64,
         rules: &CoinageRules,
     ) -> i64 {
+        let mut cost = 0;
         for (metal, units) in [(SOLITH, solith), (ARGEN, argen)] {
+            cost += self.take_cost(nation, metal, units);
             self.bullion[metal][nation] -= units;
             self.struck[metal][nation] += units;
             self.struck_last_year[metal][nation] += units;
         }
         let coins = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
         self.minted_last_year[nation] += coins;
+        self.mint_gain[nation] += coins - cost;
         self.book(continent as i32, nation as i32, rules.fineness, coins);
         coins
     }
@@ -235,29 +294,33 @@ impl Coinage {
         self.minted_last_year.fill(0);
     }
 
-    /// No negative figure, no metal figure above `METAL_LIMIT`, and start + received − struck ==
-    /// bullion (M4) without overflow.
+    /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, and
+    /// start + bought + melted − struck == bullion + carry (Y4).
     fn valid_amounts(&self) -> bool {
         let metal_ok = [SOLITH, ARGEN].iter().all(|&m| {
-            let columns = [
+            let within = |columns: &[&Vec<i64>], limit: i64| {
+                let mut values = columns.iter().flat_map(|col| col.iter());
+                values.all(|v| (0..=limit).contains(v))
+            };
+            let units = [
                 &self.start[m],
                 &self.bullion[m],
-                &self.received[m],
                 &self.struck[m],
                 &self.struck_last_year[m],
             ];
-            columns
-                .iter()
-                .all(|col| col.iter().all(|v| (0..=METAL_LIMIT).contains(v)))
+            within(&units, METAL_LIMIT)
+                && within(&[&self.bought[m], &self.melted[m]], METAL_LIMIT * 1000)
+                && within(&[&self.carry[m]], 999)
+                && within(&[&self.cost[m]], i64::MAX)
                 && (0..self.nation_count()).all(|n| {
-                    self.start[m][n]
-                        .checked_add(self.received[m][n])
-                        .and_then(|v| v.checked_sub(self.struck[m][n]))
-                        == Some(self.bullion[m][n])
+                    let left = (self.start[m][n] - self.struck[m][n]) * 1000;
+                    let entered = self.bought[m][n] + self.melted[m][n];
+                    left + entered == self.bullion[m][n] * 1000 + self.carry[m][n]
                 })
         });
         let coins = [
             &self.minted_last_year,
+            &self.spent_on_metal,
             &self.path_target,
             &self.ledger_coins,
         ];
@@ -310,18 +373,23 @@ impl Component for Coinage {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         for metal in [SOLITH, ARGEN] {
             write_i64s(w, &self.start[metal]);
             write_i64s(w, &self.bullion[metal]);
-            write_i64s(w, &self.received[metal]);
+            write_i64s(w, &self.carry[metal]);
+            write_i64s(w, &self.bought[metal]);
+            write_i64s(w, &self.melted[metal]);
             write_i64s(w, &self.struck[metal]);
             write_i64s(w, &self.struck_last_year[metal]);
+            write_i64s(w, &self.cost[metal]);
         }
         write_i64s(w, &self.minted_last_year);
+        write_i64s(w, &self.spent_on_metal);
+        write_i64s(w, &self.mint_gain);
         write_i64s(w, &self.path_target);
         let _ = w.write_i32(self.ledger_coins.len() as i32);
         for i in 0..self.ledger_coins.len() {
@@ -333,17 +401,22 @@ impl Component for Coinage {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
+        if version != 2 {
             return Err(IoError::InvalidLength);
         }
         for metal in [SOLITH, ARGEN] {
             read_i64s(r, &mut self.start[metal])?;
             read_i64s(r, &mut self.bullion[metal])?;
-            read_i64s(r, &mut self.received[metal])?;
+            read_i64s(r, &mut self.carry[metal])?;
+            read_i64s(r, &mut self.bought[metal])?;
+            read_i64s(r, &mut self.melted[metal])?;
             read_i64s(r, &mut self.struck[metal])?;
             read_i64s(r, &mut self.struck_last_year[metal])?;
+            read_i64s(r, &mut self.cost[metal])?;
         }
         read_i64s(r, &mut self.minted_last_year)?;
+        read_i64s(r, &mut self.spent_on_metal)?;
+        read_i64s(r, &mut self.mint_gain)?;
         read_i64s(r, &mut self.path_target)?;
         let count = r.read_i32()?;
         if count < 0 || count as usize > r.remaining() / 20 {

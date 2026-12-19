@@ -1,13 +1,15 @@
 //! Plan 4b Task 3: the mint is out of politics (spec R1, R2, R4, R5).
 use crate::common;
 
-use common::sample_with_config;
+use common::coinage::assert_metal_identity;
+use common::{assert_conserved, assert_saved_and_loaded, sample_with_config};
 use fes_core::{GuidanceAxis, WorldLevel};
 use fes_sim::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_LICENSE_PRICE, POLICY_TOLLS};
 use fes_sim::agents::PlayerState;
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::commands::licenses::Lobby;
-use fes_sim::economy::coinage::{Coinage, ARGEN, SOLITH};
+use fes_sim::economy::coinage::Coinage;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{Command, SimEventRecord, Simulation, SimulationBuilder};
 
@@ -95,29 +97,46 @@ fn other_policies_keep_their_numbers() {
     assert!(refusals(&mut sim, cmds).is_empty());
 }
 
-/// Ten years of the sample world, run once: policy reviews publish no minting event (R4) and no
-/// bullion figure rises nor any metal is received (M2).
+/// Adds what each nation paid for metal in the quarter that closed with `turn`.
+fn pay_for_metal(sim: &Simulation, turn: i32, paid: &mut [i64]) {
+    let period = sim.world().journal_archive.read_period(turn);
+    let journal = period.expect("readable").expect("a closed quarter").journal;
+    for r in journal.records() {
+        if r.kind == TransferKind::MetalPurchase {
+            let Account::BankReserve(nation) = r.payer else {
+                panic!("a nation buys the metal");
+            };
+            paid[nation as usize] += r.amount;
+        }
+    }
+}
+
+/// Ten years of the sample world, run once: policy reviews publish no minting event (R4), bullion
+/// rises only by what was bought or melted (4m Y4), a year's `spent_on_metal` is what left the
+/// wallet for metal, and no coin is lost.
 #[test]
-fn ten_years_bring_no_minting_policy_and_no_dug_metal() {
+fn ten_years_bring_no_minting_policy_and_account_for_every_metal_unit() {
     let mut sim = build();
     let mut seen = std::collections::BTreeSet::new();
-    let mut metal_rose = false;
-    let mut last = sim.world().get::<Coinage>().bullion.clone();
-    for _ in 0..10 * 52 {
+    let mut paid = vec![0; sim.world().get::<Coinage>().nation_count()];
+    let mut ever_paid = 0;
+    for turn in 0..10 * 52 {
         for e in sim.step().expect("step").events {
             seen.insert(e.name().to_string());
         }
-        let c = sim.world().get::<Coinage>();
-        for metal in [SOLITH, ARGEN] {
-            let rose = c.bullion[metal]
-                .iter()
-                .zip(&last[metal])
-                .any(|(a, b)| a > b);
-            metal_rose |= rose || c.received[metal].iter().any(|&r| r != 0);
+        assert_conserved(&sim, "each turn");
+        if turn % 13 == 12 {
+            pay_for_metal(&sim, turn, &mut paid);
         }
-        last = c.bullion.clone();
+        if turn % 52 == 51 {
+            assert_metal_identity(&sim, "each year");
+            assert_eq!(sim.world().get::<Coinage>().spent_on_metal, paid);
+            ever_paid += paid.iter().sum::<i64>();
+            paid.fill(0);
+        }
     }
     assert!(seen.contains("PolicyReviewed"));
     assert!(!seen.iter().any(|e| e.contains("MintingPolicy")));
-    assert!(!metal_rose);
+    assert!(ever_paid > 0);
+    assert_saved_and_loaded(&sim);
 }

@@ -1,0 +1,666 @@
+//! Plan 4m Task 3: the crown's pre-emption at the mines and the mint's bids on the market of its
+//! capital (spec U2a, P1 to P3a, Y2, Y4). One system runs alone in most tests, so every figure is
+//! its own work. The 30-year checks are in `money_long`, the yearly ones in `coinage_policy`.
+use crate::common;
+
+use common::build_sample;
+use common::coinage::{assert_metal_identity, nations_of};
+use common::metals::{
+    idle_week, mines, move_coins, rights, set_facility_cash, set_metal_price, set_turn,
+    stage_output, stage_possible,
+};
+use fes_core::QualityGrade::{High, Low, Mid};
+use fes_core::{GoodId, QualityGrade};
+use fes_sim::agents::cargo::warehouse_holder;
+use fes_sim::agents::defense::DefenseSystem;
+use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use fes_sim::agents::money_ledger::state_excess;
+use fes_sim::agents::production::ProductionSystem;
+use fes_sim::agents::{BankState, CargoTable, DevelopmentState, InputStore};
+use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
+use fes_sim::economy::coinage_split::bullion_target;
+use fes_sim::economy::coinage_system::CoinageSystem;
+use fes_sim::economy::mining_rights::MiningRights;
+use fes_sim::economy::{CurrencyState, MarketStore, MintBidSystem};
+use fes_sim::pipeline::System;
+use fes_sim::stats::{Account, GoodsRecord, Record, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::Simulation;
+
+/// A path target that makes the bullion target a round 45,000 coins.
+const PATH: i64 = 1_000_000;
+
+/// A solith mine of the first nation, rich in cash; no other coin-metal mine digs in week 0.
+struct Crown {
+    sim: Simulation,
+    mine: usize,
+    nation: usize,
+}
+
+fn crown(lines: &[&str]) -> Crown {
+    let mut sim = build_sample(lines);
+    let mine = mines(&sim, SOLITH)[0];
+    for other in [mines(&sim, SOLITH), mines(&sim, ARGEN)].concat() {
+        if other != mine {
+            idle_week(&mut sim, other, 0);
+        }
+    }
+    let r = rights(&mut sim);
+    let nation = r.nation[r.row(mine).expect("a right")] as usize;
+    set_facility_cash(&mut sim, mine, 20_000);
+    let mut crown = Crown { sim, mine, nation };
+    crown.set_gap(0);
+    crown
+}
+
+/// A crown that lacks `gap` coins of bullion and may spend `coins`, and a staged week.
+fn staged(gap: i64, coins: i64, week: &[(QualityGrade, i64)]) -> Crown {
+    let mut crown = crown(&[]);
+    crown.set_gap(gap);
+    crown.set_spendable(coins);
+    crown.stage(week);
+    crown
+}
+
+impl Crown {
+    fn item(&self, key: &str, grade: QualityGrade) -> i32 {
+        let db = &self.sim.context().services.database;
+        db.try_get_good(key, grade).expect("a good").0
+    }
+
+    fn solith(&self, grade: QualityGrade) -> i32 {
+        self.item("solith", grade)
+    }
+
+    fn set_bullion(&mut self, solith: i64, argen: i64) {
+        let par = CoinageRules::of(&self.sim.context().services.database.config).par;
+        let n = self.nation;
+        let c = self.sim.context_mut().world.get_mut::<Coinage>();
+        for (metal, units) in [(SOLITH, solith), (ARGEN, argen)] {
+            c.start[metal][n] = units;
+            c.bullion[metal][n] = units;
+            c.cost[metal][n] = units * par[metal];
+        }
+    }
+
+    /// Bullion worth exactly `gap` coins less than the target.
+    fn set_gap(&mut self, gap: i64) {
+        let rules = CoinageRules::of(&self.sim.context().services.database.config);
+        let nodes = self.sim.context().services.get::<NodeTable>();
+        let node = self.sim.world().get::<FacilityTable>().node[self.mine] as usize;
+        let continent = nodes.continent[node] as usize;
+        let nations = nations_of(&self.sim, continent).len() as i64;
+        self.sim
+            .context_mut()
+            .world
+            .get_mut::<Coinage>()
+            .path_target[continent] = PATH;
+        let years = rules.bullion_years_permille;
+        let value = bullion_target(PATH, rules.k_permille, nations, years) - gap;
+        let argen = (0..5).find(|a| (value - a * 80) % 100 == 0);
+        let argen = argen.expect("a gap of whole twenties");
+        self.set_bullion((value - argen * 80) / 100, argen);
+    }
+
+    fn wallet(&self) -> i64 {
+        self.sim.world().get::<BankState>().reserve[self.nation]
+    }
+
+    fn excess(&self) -> i64 {
+        let ctx = self.sim.context();
+        let (nodes, banks) = (ctx.services.get(), ctx.services.get::<NodeBanks>());
+        let config = &ctx.services.database.config;
+        state_excess(&ctx.world, nodes, banks, config, self.nation as i32)
+    }
+
+    /// The wallet at its target plus `coins`.
+    fn set_excess(&mut self, coins: i64) {
+        let change = coins - self.excess();
+        let wallet = Account::BankReserve(self.nation as i32);
+        move_coins(&mut self.sim, wallet, self.mine, change);
+        assert_eq!(self.excess(), coins);
+    }
+
+    /// The wallet at its floor, half its target, plus `coins`.
+    fn set_spendable(&mut self, coins: i64) {
+        let target = self.wallet() - self.excess();
+        self.set_excess(target / 2 - target + coins);
+    }
+
+    fn stage(&mut self, week: &[(QualityGrade, i64)]) {
+        let week = self.batch(week);
+        stage_output(&mut self.sim, self.mine, 0, &week);
+    }
+
+    fn batch(&self, week: &[(QualityGrade, i64)]) -> Vec<(i32, i64)> {
+        week.iter()
+            .map(|&(g, units)| (self.solith(g), units))
+            .collect()
+    }
+
+    fn produce(&mut self) {
+        let produced = ProductionSystem.execute(self.sim.context_mut());
+        produced.expect("production");
+    }
+
+    fn bid(&mut self) {
+        MintBidSystem.execute(self.sim.context_mut()).expect("bids");
+    }
+
+    /// The nation's bullion and what it bought, in fine thousandths: (solith units, solith mils).
+    fn bullion(&self) -> (i64, i64) {
+        let c = self.sim.world().get::<Coinage>();
+        (
+            c.bullion[SOLITH][self.nation],
+            c.bought[SOLITH][self.nation],
+        )
+    }
+
+    fn payments(&self) -> Vec<Record> {
+        let payer = Account::BankReserve(self.nation as i32);
+        let records = self.sim.world().journal.records().iter();
+        records
+            .filter(|r| r.payer == payer && r.kind == TransferKind::MetalPurchase)
+            .copied()
+            .collect()
+    }
+
+    fn paid(&self) -> i64 {
+        self.payments().iter().map(|r| r.amount).sum()
+    }
+
+    /// What the nation bought, by its goods rows.
+    fn bought(&self) -> Vec<GoodsRecord> {
+        let buyer = Account::BankReserve(self.nation as i32);
+        let goods = self.sim.world().journal.goods().iter();
+        goods.filter(|g| g.buyer == buyer).copied().collect()
+    }
+
+    fn units_bought(&self, item: i32) -> i64 {
+        let rows = self.bought().into_iter();
+        rows.filter(|g| g.good == item).map(|g| g.qty).sum()
+    }
+
+    /// Coins the mine paid out of one kind.
+    fn mine_paid(&self, kinds: &[TransferKind]) -> i64 {
+        let records = self.sim.world().journal.records().iter();
+        records
+            .filter(|r| r.payer == Account::Facility(self.mine as i32))
+            .filter(|r| kinds.contains(&r.kind))
+            .map(|r| r.amount)
+            .sum()
+    }
+
+    fn wages(&self) -> i64 {
+        self.mine_paid(&[TransferKind::Wage, TransferKind::WeeklyWage])
+    }
+
+    fn consigned(&self, item: i32) -> i64 {
+        let markets = self.sim.world().get::<MarketStore>();
+        let owner = Account::Facility(self.mine as i32);
+        let cells = 0..markets.cell_count();
+        cells
+            .filter(|&c| markets.cell_good[c] == item)
+            .map(|c| i64::from(markets.owned_by(c, owner)))
+            .sum()
+    }
+
+    fn stored(&self, item: i32) -> i64 {
+        let cargo = self.sim.world().get::<CargoTable>();
+        i64::from(cargo.quantity_of(warehouse_holder(self.mine as i32), item))
+    }
+
+    fn dug(&self) -> i64 {
+        let r = self.sim.world().get::<MiningRights>();
+        r.dug[r.row(self.mine).expect("a right")]
+    }
+
+    /// The player's mine, with `free` units of room in its store.
+    fn give_to_player(&mut self, free: i32) {
+        let size = self
+            .sim
+            .context()
+            .services
+            .database
+            .config
+            .warehouse_max_size as i32;
+        let grain = self.item("argen", Mid);
+        let holder = warehouse_holder(self.mine as i32);
+        let world = &mut self.sim.context_mut().world;
+        world.get_mut::<FacilityTable>().owner[self.mine] = OWNER_PLAYER;
+        world
+            .get_mut::<CargoTable>()
+            .change(holder, grain, size - free);
+    }
+
+    /// Leaves `room` units of room in the cell the mine sends this grade to.
+    fn leave_room(&mut self, grade: QualityGrade, room: i32) {
+        let cell = cell_of(grade);
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        let fill = markets.consign_room(cell) - room;
+        assert!(markets.consign_owned(cell, Account::Group(0), fill));
+    }
+
+    fn capital(&self) -> usize {
+        let services = &self.sim.context().services;
+        let nodes = services.get::<NodeTable>();
+        services
+            .get::<NodeBanks>()
+            .nation_node(nodes, self.nation as i32) as usize
+    }
+
+    /// The market of the capital holds these units of the mine at this price and no other metal.
+    fn offer(&mut self, item: i32, price: i64, units: i32) -> usize {
+        let capital = self.capital();
+        let market = self.sim.context().services.get::<NodeTable>().core[capital] as usize;
+        let mut metals = Vec::new();
+        for key in ["solith", "argen"] {
+            for grade in [Low, Mid, High, QualityGrade::Best] {
+                metals.push(self.item(key, grade));
+            }
+        }
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        for metal in metals {
+            let Some(cell) = markets.try_find_cell(market, metal) else {
+                continue;
+            };
+            let all = markets.quote_owned(cell, Account::Genesis, i32::MAX);
+            assert!(markets.consume_owned(cell, &all));
+        }
+        let cell = markets.try_find_cell(market, item).expect("a cell");
+        let seller = Account::Facility(self.mine as i32);
+        assert!(markets.consign_owned(cell, seller, units));
+        set_metal_price(&mut self.sim, capital, item, price);
+        cell
+    }
+}
+
+/// The cell the mine sends solith of this grade to.
+fn cell_of(grade: QualityGrade) -> usize {
+    let mut crown = staged(0, 0, &[(grade, 5)]);
+    crown.produce();
+    let item = crown.solith(grade);
+    let markets = crown.sim.world().get::<MarketStore>();
+    let owner = Account::Facility(crown.mine as i32);
+    let cell = (0..markets.cell_count())
+        .find(|&c| markets.cell_good[c] == item && markets.owned_by(c, owner) > 0);
+    cell.expect("the mine sends its output to a market")
+}
+
+#[test]
+fn crown_takes_metal_at_the_pre_emption_price() {
+    let mut crown = staged(3000, 100_000, &[(Mid, 40)]);
+    let (bullion, _) = crown.bullion();
+    let wallet = crown.wallet();
+    crown.produce();
+    assert_eq!(crown.bullion(), (bullion + 30, 30_000));
+    let mid = crown.solith(Mid);
+    assert_eq!(crown.units_bought(mid), 30);
+    let [payment] = crown.payments()[..] else {
+        panic!("one payment");
+    };
+    assert_eq!(payment.payee, Account::Facility(crown.mine as i32));
+    assert_eq!(payment.amount, 30 * 80);
+    assert_eq!(crown.wallet(), wallet - 30 * 80);
+    assert_eq!(crown.consigned(mid), 10);
+    assert_metal_identity(&crown.sim, "after the week");
+}
+
+#[test]
+fn high_grade_ore_is_paid_and_booked_by_its_fine_content() {
+    let mut crown = staged(3000, 100_000, &[(High, 10)]);
+    let (bullion, _) = crown.bullion();
+    crown.produce();
+    assert_eq!(crown.paid(), 10 * 144);
+    assert_eq!(crown.bullion(), (bullion + 18, 18_000));
+}
+
+#[test]
+fn low_grade_is_taken_before_high() {
+    let mut crown = staged(2000, 100_000, &[(High, 10), (Mid, 30)]);
+    crown.produce();
+    assert_eq!(crown.units_bought(crown.solith(Mid)), 20);
+    assert_eq!(crown.units_bought(crown.solith(High)), 0);
+    assert_eq!(crown.consigned(crown.solith(High)), 10);
+}
+
+#[test]
+fn pre_empted_units_are_paid_counted_and_not_delivered() {
+    let week = |gap: i64| {
+        let mut crown = staged(gap, 100_000, &[(Mid, 40)]);
+        crown.produce();
+        crown
+    };
+    let off = week(0);
+    let mid = off.solith(Mid);
+    assert_eq!((off.paid(), off.consigned(mid)), (0, 40));
+    let hauls = [TransferKind::Fee];
+    for taken in [30, 40] {
+        let on = week(taken * 100);
+        assert_eq!(on.units_bought(mid), taken);
+        assert_eq!(on.consigned(mid), 40 - taken);
+        assert_eq!((on.dug(), off.dug()), (40, 40));
+        assert_eq!(on.paid(), taken * 80);
+        let sales: i64 = on.bought().iter().map(|g| g.value).sum();
+        assert_eq!(sales, on.paid());
+        assert_eq!(on.wages(), off.wages());
+        assert_eq!(
+            on.mine_paid(&hauls) * 40,
+            off.mine_paid(&hauls) * (40 - taken)
+        );
+    }
+}
+
+#[test]
+fn sale_to_the_crown_carries_its_share_of_the_cost() {
+    // A company owns the mine, so the cost of what it sells is booked. The mine has no
+    // tools and no coins for them: the first stocks of the world have no known cost.
+    let cost = |taken: i64| {
+        let mut crown = staged(taken * 100, 100_000, &[(Mid, 40)]);
+        set_facility_cash(&mut crown.sim, crown.mine, 0);
+        let world = &mut crown.sim.context_mut().world;
+        world.get_mut::<FacilityTable>().group[crown.mine] = 0;
+        let store = world.get_mut::<InputStore>();
+        let held: Vec<i32> = store.slots(crown.mine).iter().map(|s| s.good).collect();
+        for good in held {
+            store.clear(crown.mine, good);
+        }
+        crown.produce();
+        let journal = &crown.sim.world().journal;
+        let of_crown = |index: usize| crown.bought().contains(&journal.goods()[index]);
+        let costs = journal.external_inventory_costs().iter();
+        let costs: Vec<i64> = costs
+            .filter(|cost| of_crown(cost.goods_index))
+            .filter_map(|cost| cost.basis?.book_cost())
+            .collect();
+        assert_eq!(costs.len(), 1, "one sale to the crown, with its cost");
+        costs[0]
+    };
+    let (part, whole) = (cost(30), cost(40));
+    assert!(part > 0);
+    assert_eq!(part, whole * 30 / 40, "the cost spreads over the batch");
+}
+
+#[test]
+fn crown_takes_a_whole_week_when_the_market_is_full() {
+    for (budget, room, dug, taken) in [(40, 0, 40, 40), (10, 0, 0, 0), (10, 30, 40, 10)] {
+        let mut crown = staged(budget * 100, 100_000, &[(Mid, 40)]);
+        let mid = crown.solith(Mid);
+        crown.leave_room(Mid, room);
+        crown.produce();
+        assert_eq!(crown.dug(), dug, "budget {budget}, room {room}");
+        assert_eq!(crown.units_bought(mid), taken);
+        assert_eq!(crown.consigned(mid), dug - taken);
+        assert_eq!(crown.stored(mid), 0);
+    }
+}
+
+#[test]
+fn room_check_spends_one_budget_across_grades() {
+    for (room, dug, paid) in [(0, 0, 0), (1, 2, 80)] {
+        let mut crown = staged(180, 144, &[(Mid, 1), (High, 1)]);
+        crown.leave_room(High, room);
+        crown.produce();
+        assert_eq!((crown.dug(), crown.paid()), (dug, paid), "room {room}");
+        assert_eq!(crown.units_bought(crown.solith(High)), 0);
+    }
+}
+
+#[test]
+fn room_is_asked_only_where_the_batch_lands() {
+    let mut crown = staged(5000, 4000, &[(Mid, 50)]);
+    crown.leave_room(Mid, 0);
+    crown.leave_room(High, 0);
+    crown.produce();
+    assert_eq!((crown.dug(), crown.paid()), (50, 4000));
+}
+
+#[test]
+fn room_check_plans_storage_once() {
+    let full = |week: &[(QualityGrade, i64)]| {
+        let mut crown = staged(0, 0, week);
+        crown.leave_room(Mid, 0);
+        crown.leave_room(High, 0);
+        crown
+    };
+    for (free, dug) in [(1, 0), (2, 2)] {
+        let mut crown = full(&[(Mid, 1), (High, 1)]);
+        crown.give_to_player(free);
+        crown.produce();
+        assert_eq!(crown.dug(), dug, "{free} free");
+        let stored = [Mid, High].map(|g| crown.stored(crown.solith(g)));
+        assert_eq!(stored.iter().sum::<i64>(), dug);
+    }
+    // Only the player's facilities store what they make.
+    let mut npc = full(&[(Mid, 1)]);
+    npc.produce();
+    assert_eq!(npc.dug(), 0);
+}
+
+#[test]
+fn possible_batches_are_each_planned_whole() {
+    for (room, dug, paid) in [(0, 0, 0), (1, 1, 80)] {
+        let mut crown = staged(100, 80, &[(Mid, 1)]);
+        let batches = vec![crown.batch(&[(Mid, 1)]), crown.batch(&[(High, 1)])];
+        stage_possible(&mut crown.sim, crown.mine, batches);
+        crown.leave_room(High, room);
+        crown.produce();
+        assert_eq!((crown.dug(), crown.paid()), (dug, paid), "room {room}");
+    }
+}
+
+#[test]
+fn fixed_wage_counts_taken_and_sent_units() {
+    for gap in [1000, 0] {
+        let mut crown = crown(&[
+            "facility.primary.upkeep,100",
+            "facility.output_wage_permille,0",
+        ]);
+        crown.set_gap(gap);
+        crown.set_spendable(100_000);
+        crown.stage(&[(Mid, 50)]);
+        crown.give_to_player(30);
+        crown.produce();
+        let mid = crown.solith(Mid);
+        let taken = gap / 100;
+        assert_eq!(crown.units_bought(mid), taken);
+        assert_eq!(crown.stored(mid), 30);
+        assert_eq!(crown.consigned(mid), 20 - taken);
+        assert_eq!(crown.wages(), 100 * 20 / 50, "what the upkeep paid");
+    }
+}
+
+#[test]
+fn nation_at_its_target_takes_nothing_by_pre_emption() {
+    let mut crown = staged(0, 100_000, &[(Mid, 40)]);
+    crown.produce();
+    assert_eq!(crown.paid(), 0);
+    assert_eq!(crown.consigned(crown.solith(Mid)), 40);
+}
+
+#[test]
+fn nation_at_the_wallet_floor_takes_nothing() {
+    let mut crown = staged(3000, 0, &[(Mid, 40)]);
+    let mid = crown.solith(Mid);
+    crown.produce();
+    assert_eq!(crown.paid(), 0);
+    assert_eq!(crown.consigned(mid), 40);
+    crown.set_spendable(0);
+    crown.offer(mid, 50, 10);
+    crown.bid();
+    assert_eq!(crown.paid(), 0);
+}
+
+#[test]
+fn pre_emption_is_paid_before_ordinary_state_spending() {
+    let mut crown = staged(3000, 10 * 80, &[(Mid, 40)]);
+    let floor = crown.wallet() - 10 * 80;
+    let start = crown.sim.world().journal.records().len();
+    crown.sim.step().expect("step");
+    assert_eq!(crown.units_bought(crown.solith(Mid)), 10);
+    let wallet = Account::BankReserve(crown.nation as i32);
+    let records = &crown.sim.world().journal.records()[start..];
+    let mut out = records.iter().filter(|r| r.payer == wallet);
+    assert_eq!(
+        out.next().map(|r| (r.kind, r.amount)),
+        Some((TransferKind::MetalPurchase, 10 * 80))
+    );
+    assert!(crown.wallet() >= 0 && floor > 0);
+}
+
+#[test]
+fn players_stored_output_is_pre_empted_first() {
+    let mut crown = staged(1000, 100_000, &[(Mid, 40)]);
+    crown.give_to_player(1000);
+    crown.produce();
+    let mid = crown.solith(Mid);
+    assert_eq!(crown.paid(), 10 * 80);
+    assert_eq!(crown.stored(mid), 30);
+    assert_eq!(crown.consigned(mid), 0);
+}
+
+#[test]
+fn nation_without_mines_buys_on_its_capitals_market() {
+    let mut crown = crown(&[]);
+    assert!(mines(&crown.sim, ARGEN).iter().all(|&f| {
+        let r = crown.sim.world().get::<MiningRights>();
+        r.nation[r.row(f).expect("a right")] as usize != crown.nation
+    }));
+    crown.set_gap(1600);
+    crown.set_spendable(100_000);
+    let held = crown.sim.world().get::<Coinage>().bullion[ARGEN][crown.nation];
+    let argen = crown.item("argen", Mid);
+    crown.offer(argen, 70, 15);
+    crown.bid();
+    let c = crown.sim.world().get::<Coinage>();
+    assert_eq!(c.bullion[ARGEN][crown.nation], held + 15);
+    assert_eq!(c.spent_on_metal[crown.nation], 15 * 70);
+    assert!(crown
+        .payments()
+        .iter()
+        .all(|r| r.payee == Account::Facility(crown.mine as i32)));
+    assert_eq!(crown.paid(), 15 * 70);
+    assert_metal_identity(&crown.sim, "after the bids");
+}
+
+#[test]
+fn mint_pays_no_more_than_its_bid() {
+    for (grade, price, units) in [(Mid, 96, 0), (Mid, 95, 5), (High, 171, 5), (High, 172, 0)] {
+        let mut crown = crown(&[]);
+        crown.set_gap(3000);
+        crown.set_spendable(100_000);
+        let item = crown.solith(grade);
+        crown.offer(item, price, 5);
+        crown.bid();
+        assert_eq!(crown.units_bought(item), units, "{grade:?} at {price}");
+        assert_eq!(crown.paid(), units * price);
+    }
+}
+
+#[test]
+fn standing_bid_pays_the_posted_price_from_excess_only() {
+    for (excess, price, units) in [(1000, 75, 12), (1000, 85, 0), (0, 75, 0)] {
+        let mut crown = crown(&[]);
+        crown.set_excess(excess);
+        let mid = crown.solith(Mid);
+        crown.offer(mid, price, 50);
+        crown.bid();
+        assert_eq!(crown.units_bought(mid), units, "excess {excess} at {price}");
+        assert_eq!(crown.paid(), units * 80);
+    }
+}
+
+#[test]
+fn defence_purchase_never_buys_metal_or_pieces() {
+    let mut crown = crown(&[]);
+    let nations = crown.sim.world().get::<Coinage>().nation_count();
+    let precious = ["solith", "argen", "solith_jewellery", "argen_plate"];
+    let bases = precious.map(|key| GoodId(crown.item(key, Mid)).base_index());
+    crown.sim.step().expect("step");
+    let markets = crown.sim.context_mut().world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        if bases.contains(&GoodId(markets.cell_good[cell]).base_index()) {
+            assert!(markets.consign_owned(cell, Account::Group(0), 5));
+        }
+    }
+    let before = crown.sim.world().journal.goods().len();
+    set_turn(&mut crown.sim, 0);
+    let mut defence = DefenseSystem::default();
+    defence.execute(crown.sim.context_mut()).expect("defence");
+    let goods = &crown.sim.world().journal.goods()[before..];
+    let spent = &crown.sim.world().get::<DevelopmentState>().defense_spent;
+    assert!(nations > 0 && !goods.is_empty() && spent.iter().any(|&s| s > 0));
+    let metal = goods
+        .iter()
+        .any(|g| bases.contains(&GoodId(g.good).base_index()));
+    assert!(!metal);
+}
+
+#[test]
+fn gain_is_booked_when_the_metal_is_struck() {
+    let mut crown = staged(3000, 100_000, &[(Mid, 10)]);
+    crown.set_bullion(0, 0);
+    crown.produce();
+    let n = crown.nation;
+    let figures = |crown: &Crown| {
+        let c = crown.sim.world().get::<Coinage>();
+        (c.spent_on_metal[n], c.mint_gain[n])
+    };
+    assert_eq!(figures(&crown), (800, 0));
+    set_turn(&mut crown.sim, 52);
+    for mine in mines(&crown.sim, SOLITH) {
+        idle_week(&mut crown.sim, mine, 52);
+    }
+    crown.produce();
+    assert_eq!(figures(&crown), (0, 0));
+    // Room for far more coins than the metal gives.
+    let world = &mut crown.sim.context_mut().world;
+    let supply = world.get::<CurrencyState>().coin_supply.clone();
+    world.get_mut::<Coinage>().path_target = supply;
+    let minted = CoinageSystem.execute(crown.sim.context_mut());
+    minted.expect("the mint");
+    let c = crown.sim.world().get::<Coinage>();
+    assert_eq!(c.minted_last_year[n], 1000);
+    assert_eq!(figures(&crown), (0, 200));
+}
+
+fn component() -> (Coinage, CoinageRules) {
+    let rules = CoinageRules {
+        k_permille: 30,
+        par: [100, 80],
+        bullion_years_permille: 1500,
+        fineness: 1000,
+    };
+    (Coinage::new(1, 1), rules)
+}
+
+#[test]
+fn cost_follows_metal_at_its_average() {
+    let (mut c, rules) = component();
+    c.add_fine(0, SOLITH, 10_000, 800, MetalSource::Bought);
+    c.add_fine(0, SOLITH, 10_000, 900, MetalSource::Bought);
+    c.strike(0, 0, 5, 0, &rules);
+    assert_eq!(c.cost[SOLITH][0], 1700 - 425);
+    assert_eq!(c.mint_gain[0], 75);
+}
+
+#[test]
+fn cost_stays_with_a_fraction() {
+    let (mut c, rules) = component();
+    c.add_fine(0, SOLITH, 3 * 600, 3 * 48, MetalSource::Bought);
+    assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (1, 800));
+    assert_eq!(c.cost[SOLITH][0], 144);
+    c.strike(0, 0, 1, 0, &rules);
+    assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (0, 800));
+    assert_eq!((c.cost[SOLITH][0], c.mint_gain[0]), (64, 20));
+}
+
+#[test]
+fn start_bullion_shows_no_gain() {
+    let mut sim = build_sample(&[]);
+    set_turn(&mut sim, 52);
+    CoinageSystem.execute(sim.context_mut()).expect("the mint");
+    let c = sim.world().get::<Coinage>();
+    assert!(c.minted_last_year.iter().any(|&coins| coins > 0));
+    assert!(c.mint_gain.iter().all(|&gain| gain == 0));
+}

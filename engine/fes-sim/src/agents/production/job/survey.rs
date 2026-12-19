@@ -331,8 +331,8 @@ impl ProductionJob<'_> {
                 self.bid_read(cell as usize, line.need, line.bid_available);
             }
         }
-        if self.has_output_room(f, plan.output) {
-            self.make_goods(f, plan.output, aided, in_company_tax, observe, marks);
+        if let Some(week) = self.week_with_room(f, plan.output, aided) {
+            self.make_goods(f, week, in_company_tax, observe, marks);
         }
     }
 

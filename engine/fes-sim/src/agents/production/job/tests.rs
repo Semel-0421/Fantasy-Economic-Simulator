@@ -134,7 +134,7 @@ fn run_recipe(
         },
         journal: &mut Journal::default(),
         metal_allowance: &BTreeMap::new(),
-        metal_dug: &mut Vec::new(),
+        metal: &mut Default::default(),
         #[cfg(feature = "testing")]
         staged: None,
     }
@@ -421,7 +421,7 @@ fn run_aid(case: AidCase) -> AidWeek {
         },
         journal: &mut Journal::default(),
         metal_allowance: &BTreeMap::new(),
-        metal_dug: &mut Vec::new(),
+        metal: &mut Default::default(),
         #[cfg(feature = "testing")]
         staged: None,
     }

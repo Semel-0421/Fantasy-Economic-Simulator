@@ -6,6 +6,7 @@ use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
+use crate::economy::metal_purchases::MetalWeek;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
@@ -112,8 +113,8 @@ pub struct ProductionJob<'a> {
     pub journal: &'a mut Journal,
     /// Units each mine of a coin metal may dig this week, by facility (Plan 4m G5).
     pub metal_allowance: &'a BTreeMap<usize, i64>,
-    /// What those mines dug: (facility, units of every grade).
-    pub metal_dug: &'a mut Vec<(usize, i64)>,
+    /// What the nations may still take of coin metal, and what the mines dug and sold to them.
+    pub metal: &'a mut MetalWeek,
     #[cfg(feature = "testing")]
     pub staged: Option<&'a super::StagedOutputs>,
 }
@@ -137,6 +138,17 @@ mod reach;
 pub(crate) mod survey;
 
 use survey::CellMarks;
+
+/// Finished outputs, and whether several output lines share the batch's cost.
+type Batch = (Vec<output::Output>, bool);
+
+/// What a facility is about to make.
+struct WeekPlan {
+    output: Fx,
+    aided: bool,
+    /// A coin-metal mine's finished outputs, planned before the room check.
+    metal: Option<Batch>,
+}
 
 type Observe<'a> = dyn FnMut(Observation) + 'a;
 
@@ -321,11 +333,11 @@ impl ProductionJob<'_> {
             return;
         }
         let aided = self.try_aids(f, output, spend.total());
-        let room = self.has_output_room(f, output);
+        let week = self.week_with_room(f, output, aided);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
-        if room {
+        if let Some(week) = week {
             let mark = sampled.timer();
-            self.make_goods(f, output, aided, in_company_tax, observe, marks);
+            self.make_goods(f, week, in_company_tax, observe, marks);
             sampled.stop("production/job/facility_sampled/make_goods", mark);
         }
     }
@@ -344,6 +356,25 @@ impl ProductionJob<'_> {
                 units.max(0)
             })
             .sum()
+    }
+
+    /// The week's work, or `None` when a full destination must delay it before the recipe uses its
+    /// inputs. A mine's batch is known by then: it is planned whole, and only what the crown and
+    /// the store leave of it needs room (Plan 4m P1).
+    fn week_with_room(&self, f: usize, output: Fx, aided: bool) -> Option<WeekPlan> {
+        let metal = self
+            .metal_allowance
+            .contains_key(&f)
+            .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best));
+        let room = match &metal {
+            Some((outputs, _)) => self.outputs_fit(f, outputs),
+            None => self.has_output_room(f, output),
+        };
+        room.then_some(WeekPlan {
+            output,
+            aided,
+            metal,
+        })
     }
 
     /// A full destination must delay production before recipes consume their inputs.
@@ -604,26 +635,17 @@ impl ProductionJob<'_> {
     fn make_goods(
         &mut self,
         f: usize,
-        output: Fx,
-        aided: bool,
+        week: WeekPlan,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
         marks: &mut CellMarks,
     ) {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
-        let mut outputs = Vec::new();
-        let mut output_lines = 0;
         for k in self.range(f) {
-            let quantity = self.units(k, output);
+            let quantity = self.units(k, week.output);
             let kind = self.lines.is_input[k];
-            if kind == AID_LINE && !aided {
-                continue;
-            }
-            if kind == 0 {
-                let previous_outputs = outputs.len();
-                self.plan_output(f, k, quantity, aided, lowest, &mut outputs);
-                output_lines += usize::from(outputs.len() > previous_outputs);
+            if kind == 0 || kind == AID_LINE && !week.aided {
                 continue;
             }
             let grade = self.use_input(f, k, quantity, observe, &mut cost, in_company_tax, marks);
@@ -631,17 +653,19 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
-        #[cfg(feature = "testing")]
-        if let Some(staged) = self.staged.and_then(|s| s.of(f, self.p.turn)) {
-            outputs = self.staged_outputs(f, staged);
+        let (outputs, joint) = week
+            .metal
+            .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest));
+        if self.metal_allowance.contains_key(&f) {
+            let units = outputs.iter().map(|out| i64::from(out.units)).sum();
+            self.metal.dug.push((f, units));
         }
-        self.cap_metal(f, &mut outputs);
-        self.plan_seed(f, &mut outputs);
-        let player_owned = self.facility_owner[f] == OWNER_PLAYER;
-        if player_owned && !outputs.is_empty() {
-            self.plan_storage(f, &mut outputs);
-        }
-        let handed = outputs.iter().map(|out| i64::from(out.handed())).sum();
+        // The crown pays before anything else of the batch moves.
+        self.sell_to_crown(f, &outputs, observe);
+        let handed = outputs
+            .iter()
+            .map(|out| i64::from(out.taken) + i64::from(out.sent()))
+            .sum();
         self.facility_output_wage[f] = outputs
             .iter()
             .map(|out| {
@@ -666,7 +690,6 @@ impl ProductionJob<'_> {
         let tax_group = self
             .group_of(owner)
             .filter(|&group| in_company_tax(owner, group));
-        let joint = output_lines > 1;
         self.emit_costed(f, outputs, joint, cost, tax_group, observe, marks);
     }
 

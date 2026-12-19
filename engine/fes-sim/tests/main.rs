@@ -39,6 +39,7 @@ mod map_view_tags;
 mod merchant_sales;
 mod merchant_wage_levy;
 mod metals_math;
+mod metals_purchases;
 mod metals_rights;
 mod money_commands;
 mod money_long;

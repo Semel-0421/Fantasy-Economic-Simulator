@@ -18,6 +18,7 @@ pub const PORTED_SYSTEMS: &[&str] = &[
     "economy.currency",
     "economy.coinage",
     "economy.mining_rights",
+    "economy.mint_bids",
     "agents.households",
     "agents.travel",
     "agents.merchants",

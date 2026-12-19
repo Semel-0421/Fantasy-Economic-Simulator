@@ -1,14 +1,18 @@
 use super::survey::CellMarks;
 use super::{
-    clamp, InventoryBasis, Observation, Observe, ProductionClass, ProductionCost, ProductionJob,
+    clamp, Batch, InventoryBasis, Observation, Observe, ProductionClass, ProductionCost,
+    ProductionJob,
 };
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::lines::{
     input_grades, OutputMarket, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
 };
-use crate::stats::{Account, Record, TransferKind};
+use crate::economy::metal_purchases::Preempted;
+use crate::economy::metals_math::preempt_units;
+use crate::stats::{Account, GoodsRecord, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
+use std::collections::BTreeMap;
 
 pub(super) struct Output {
     pub(super) good: i32,
@@ -19,12 +23,15 @@ pub(super) struct Output {
     /// Units kept as the facility's own seed, and the input line's good whose slot takes them.
     pub(super) kept: i32,
     pub(super) seed_line: i32,
+    /// Units the crown takes at the mine (Plan 4m P1).
+    pub(super) taken: i32,
 }
 
 impl Output {
-    pub(super) fn handed(&self) -> i32 {
+    /// Units consigned to the market.
+    pub(super) fn sent(&self) -> i32 {
         if self.cell >= 0 {
-            self.units - self.stored - self.kept
+            self.units - self.stored - self.kept - self.taken
         } else {
             0
         }
@@ -39,6 +46,134 @@ type Bases = (
 );
 
 impl ProductionJob<'_> {
+    /// The batch the recipe finishes this week, and what of each output is kept, taken by the crown
+    /// and stored.
+    pub(super) fn plan_outputs(
+        &self,
+        f: usize,
+        output: Fx,
+        aided: bool,
+        lowest: QualityGrade,
+    ) -> Batch {
+        let mut outputs = Vec::new();
+        let mut output_lines = 0;
+        for k in self.range(f).filter(|&k| self.lines.is_input[k] == 0) {
+            let previous_outputs = outputs.len();
+            self.plan_output(f, k, self.units(k, output), aided, lowest, &mut outputs);
+            output_lines += usize::from(outputs.len() > previous_outputs);
+        }
+        #[cfg(feature = "testing")]
+        if let Some(staged) = self.staged.and_then(|s| s.of(f, self.p.turn)) {
+            outputs = self.staged_outputs(f, staged);
+        }
+        self.split_outputs(f, &mut outputs);
+        (outputs, output_lines > 1)
+    }
+
+    fn split_outputs(&self, f: usize, outputs: &mut Vec<Output>) {
+        self.cap_metal(f, outputs);
+        self.plan_seed(f, outputs);
+        self.plan_pre_emption(f, outputs);
+        if self.facility_owner[f] == OWNER_PLAYER && !outputs.is_empty() {
+            self.plan_storage(f, outputs);
+        }
+    }
+
+    /// Whether the cells have room for all the batch sends them, and for all that any other batch
+    /// the week could still bring would send.
+    pub(super) fn outputs_fit(&self, f: usize, outputs: &[Output]) -> bool {
+        // No shipped recipe leaves its batch of coin metal open; a test can stage such batches.
+        #[cfg(feature = "testing")]
+        if let Some(others) = self.staged.and_then(|s| s.possible.get(&f)) {
+            let fits = others.iter().all(|staged| {
+                let mut outputs = self.staged_outputs(f, staged);
+                self.split_outputs(f, &mut outputs);
+                self.sent_fits(&outputs)
+            });
+            if !fits {
+                return false;
+            }
+        }
+        #[cfg(not(feature = "testing"))]
+        let _ = f;
+        self.sent_fits(outputs)
+    }
+
+    fn sent_fits(&self, outputs: &[Output]) -> bool {
+        let mut sent = BTreeMap::new();
+        for out in outputs.iter().filter(|out| out.sent() > 0) {
+            *sent.entry(out.cell as usize).or_insert(0) += i64::from(out.sent());
+        }
+        sent.into_iter()
+            .all(|(cell, units)| units <= i64::from(self.markets.consign_room(cell)))
+    }
+
+    /// P1, P2: what the crown takes of the batch's coin metal, lowest grade first, on one copy of
+    /// its nation's budget.
+    fn plan_pre_emption(&self, f: usize, outputs: &mut [Output]) {
+        let nation = self.node_float[self.facility_node[f] as usize] as usize;
+        let budget = &self.metal.budget;
+        if nation >= budget.gap_value.len() {
+            return;
+        }
+        let mut gap = budget.gap_value[nation];
+        let mut spendable = budget.spendable[nation].min(self.bank_reserve[nation]);
+        let mut order: Vec<usize> = (0..outputs.len()).collect();
+        order.sort_by_key(|&i| GoodId(outputs[i].good).grade() as u8);
+        for i in order {
+            let out = &mut outputs[i];
+            let Some(good) = self.metal.goods.get(&out.good) else {
+                continue;
+            };
+            let offered = i64::from(out.units - out.kept);
+            let units = preempt_units(offered, good.preempt, gap, good.par, spendable);
+            out.taken = units as i32;
+            gap -= units * good.par;
+            spendable -= units * good.preempt;
+        }
+    }
+
+    /// P1: the nation pays the mine for what its crown takes; its budget falls.
+    pub(super) fn sell_to_crown(&mut self, f: usize, outputs: &[Output], observe: &mut Observe) {
+        let nation = self.node_float[self.facility_node[f] as usize] as usize;
+        for out in outputs.iter().filter(|out| out.taken > 0) {
+            let good = self.metal.goods[&out.good];
+            let units = i64::from(out.taken);
+            let coins = units * good.preempt;
+            let paid = self.journal.transfer_buffered(
+                Record {
+                    payer: Account::BankReserve(nation as i32),
+                    payee: Account::Facility(f as i32),
+                    amount: coins,
+                    kind: TransferKind::MetalPurchase,
+                    turn: self.p.turn,
+                },
+                &mut self.bank_reserve[nation],
+                &mut self.facility_cash[f],
+            );
+            assert_eq!(paid, coins, "the crown pays for all it takes");
+            self.metal.budget.gap_value[nation] -= units * good.par;
+            self.metal.budget.spendable[nation] -= coins;
+            self.facility_handed[f] += units;
+            self.metal.taken.push(Preempted {
+                nation: nation as i32,
+                facility: f as i32,
+                item: out.good,
+                units,
+                coins,
+            });
+            // `emit` observes the whole output of a player's facility or of one without a market.
+            if self.facility_owner[f] != OWNER_PLAYER && out.cell >= 0 {
+                observe(Observation::goods(
+                    ProductionClass::FacilityOutput,
+                    out.good,
+                    units,
+                    Some(coins),
+                ));
+            }
+        }
+    }
+
     pub(super) fn plan_output(
         &self,
         f: usize,
@@ -135,12 +270,13 @@ impl ProductionJob<'_> {
             stored: 0,
             kept: 0,
             seed_line: -1,
+            taken: 0,
         })
     }
 
     /// G5: a mine of a coin metal puts out no more than its allowance of the week. What is above it
     /// goes from the lowest grade first, the last such output on a tie, and is not dug.
-    pub(super) fn cap_metal(&mut self, f: usize, outputs: &mut Vec<Output>) {
+    fn cap_metal(&self, f: usize, outputs: &mut Vec<Output>) {
         let Some(&allowance) = self.metal_allowance.get(&f) else {
             return;
         };
@@ -154,7 +290,6 @@ impl ProductionJob<'_> {
             over -= cut;
         }
         outputs.retain(|out| out.units > 0);
-        self.metal_dug.push((f, total.min(allowance)));
     }
 
     /// The outputs a test staged, sold where the recipe's own output would be.
@@ -177,6 +312,7 @@ impl ProductionJob<'_> {
                     stored: 0,
                     kept: 0,
                     seed_line: -1,
+                    taken: 0,
                 }
             })
             .collect()
@@ -225,7 +361,8 @@ impl ProductionJob<'_> {
                 .warehouse
                 .max_additional(load, weight, size)
                 .min(i32::MAX - self.cargo.quantity_of(holder, good) - previously_stored);
-            let stored = (outputs[i].units - outputs[i].kept).min(room);
+            let left = outputs[i].units - outputs[i].kept - outputs[i].taken;
+            let stored = left.min(room);
             outputs[i].stored = stored;
             load.0 += i64::from(weight) * i64::from(stored);
             load.1 += i64::from(size) * i64::from(stored);
@@ -264,13 +401,20 @@ impl ProductionJob<'_> {
             let kept = i64::from(out.kept) * weight;
             let kept_basis = total
                 .and_then(|total| cost.allocate(start + stored, kept, total, group, tax_group, 0));
-            let handed = i64::from(out.handed());
+            let taken = i64::from(out.taken) * weight;
+            if out.taken > 0 {
+                let from = start + stored + kept;
+                let basis =
+                    total.and_then(|total| cost.allocate(from, taken, total, group, tax_group, 0));
+                self.note_crown_sale(f, &out, basis);
+            }
+            let handed = i64::from(out.sent());
             let haul = handed * i64::from(out.haul.max(0));
             let market_basis = total
                 .filter(|_| handed > 0 && self.local_market(f, out.cell as usize))
                 .and_then(|total| {
                     cost.allocate(
-                        start + stored + kept,
+                        start + stored + kept + taken,
                         handed * weight,
                         total,
                         group,
@@ -282,6 +426,21 @@ impl ProductionJob<'_> {
             let bases = (stored_basis, kept_basis, market_basis);
             self.emit(f, out, player_owned, bases, observe, marks);
         }
+    }
+
+    /// The mine's sale of what the crown took, recorded with its cost after the job.
+    fn note_crown_sale(&mut self, f: usize, out: &Output, basis: Option<InventoryBasis>) {
+        let nation = self.node_float[self.facility_node[f] as usize];
+        let units = i64::from(out.taken);
+        let sale = GoodsRecord {
+            seller: Account::Facility(f as i32),
+            buyer: Account::BankReserve(nation),
+            good: out.good,
+            qty: units,
+            value: units * self.metal.goods[&out.good].preempt,
+            turn: self.p.turn,
+        };
+        self.metal.sales.push((sale, basis));
     }
 
     fn output_cost_weight(&self, f: usize, cell: i32, joint: bool) -> Option<i64> {
@@ -311,6 +470,7 @@ impl ProductionJob<'_> {
             stored,
             kept,
             seed_line,
+            taken,
         } = out;
         let qty = i64::from(units);
         if kept > 0 {
@@ -320,7 +480,7 @@ impl ProductionJob<'_> {
             assert_eq!(left, 0, "planned seed fits its slot");
         }
         if cell >= 0 {
-            self.cell_produced[cell as usize] += qty - i64::from(kept);
+            self.cell_produced[cell as usize] += qty - i64::from(kept) - i64::from(taken);
         }
         let price = (cell >= 0).then(|| self.markets.price[cell as usize]);
         observe(Observation::goods(
@@ -351,7 +511,7 @@ impl ProductionJob<'_> {
                 CargoLot::in_currency(stored, stored_basis, Some(currency)),
             );
         }
-        let handed = out.handed();
+        let handed = out.sent();
         if handed > 0 {
             marks.mark(cell as usize);
             self.consign_to_market(f, good, cell as usize, handed, market_basis, observe);

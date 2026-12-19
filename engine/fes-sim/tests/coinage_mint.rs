@@ -7,7 +7,7 @@ use common::build_sample;
 use common::coinage::{assert_metal_identity, assert_on_or_under_path, nations_of};
 use fes_sim::agents::bank_system::refill_shares;
 use fes_sim::agents::BankState;
-use fes_sim::economy::coinage::{Coinage, CoinageRules, ARGEN, SOLITH};
+use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
 use fes_sim::economy::coinage_split::{bullion_target, start_bullion};
 use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::CurrencyState;
@@ -18,6 +18,11 @@ const FIRST_MINT: i32 = 52;
 
 fn world() -> Simulation {
     build_sample(&[])
+}
+
+/// A world whose wallets never reach the floor of the mint's purchases, so no nation buys metal.
+fn world_without_purchases() -> Simulation {
+    build_sample(&["mint.wallet_floor_permille,1000000000"])
 }
 
 fn rules(sim: &Simulation) -> CoinageRules {
@@ -79,7 +84,7 @@ fn every_nation_starts_with_its_bullion_target() {
             assert_eq!((c.bullion[SOLITH][n], c.bullion[ARGEN][n]), (solith, argen));
             assert_eq!((c.start[SOLITH][n], c.start[ARGEN][n]), (solith, argen));
             for metal in [SOLITH, ARGEN] {
-                assert_eq!(c.received[metal][n], 0);
+                assert_eq!((c.bought[metal][n], c.melted[metal][n]), (0, 0));
                 assert_eq!(c.struck[metal][n], 0);
             }
         }
@@ -176,24 +181,24 @@ fn supply_reaches_the_target_while_bullion_lasts() {
 
 #[test]
 fn added_bullion_is_minted_at_the_next_mint() {
-    let mut sim = world();
+    let mut sim = world_without_purchases();
     let par = rules(&sim).par[SOLITH];
     set_bullion(&mut sim, 0, 0);
-    coinage(&mut sim).add_bullion(0, SOLITH, 10);
+    coinage(&mut sim).add_fine(0, SOLITH, 10_000, 0, MetalSource::Bought);
     let events = run_through(&mut sim, FIRST_MINT);
     let mints = minted(&events);
     assert_eq!(mints.len(), 1);
     assert_eq!((mints[0].nation, mints[0].coins), (0, 10 * par));
     assert_eq!((mints[0].solith, mints[0].argen), (10, 0));
     let c = sim.world().get::<Coinage>();
-    assert_eq!(c.received[SOLITH][0], 10);
+    assert_eq!(c.bought[SOLITH][0], 10_000);
     assert_eq!(c.bullion[SOLITH][0], 0);
     assert_metal_identity(&sim, "after the mint");
 }
 
 #[test]
 fn exhausted_metal_mints_nothing_and_does_not_panic() {
-    let mut sim = world();
+    let mut sim = world_without_purchases();
     let k = rules(&sim).k_permille;
     set_bullion(&mut sim, 0, 0);
     let start = sim.world().get::<Coinage>().path_target.clone();
@@ -232,7 +237,7 @@ fn test_rules() -> CoinageRules {
 #[test]
 fn solith_only_nation_leaves_the_odd_coins_unminted() {
     let (mut c, supply) = one_continent(1, 960);
-    c.add_bullion(0, SOLITH, 5);
+    c.add_fine(0, SOLITH, 5_000, 0, MetalSource::Bought);
     let plan = c.plan_mint(0, supply, &[0], &test_rules());
     assert_eq!(c.path_target[0], 1030);
     assert!(plan.iter().all(|&(_, s, a)| s == 0 && a == 0));
@@ -243,22 +248,22 @@ fn solith_only_nation_leaves_the_odd_coins_unminted() {
 fn single_nation_takes_what_its_metal_allows() {
     let r = test_rules();
     let (mut c, supply) = one_continent(1, 0);
-    c.add_bullion(0, SOLITH, 3);
-    c.add_bullion(0, ARGEN, 2);
+    c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
+    c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
     let plan = c.plan_mint(0, supply, &[0], &r);
     assert_eq!(plan, vec![(0, 3, 2)]);
     assert_eq!(c.strike(0, 0, 3, 2, &r), 460);
     assert_eq!(c.minted_last_year[0], 460);
 
     let (mut c, supply) = one_continent(1, 1000);
-    c.add_bullion(0, SOLITH, 3);
-    c.add_bullion(0, ARGEN, 2);
+    c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
+    c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
     // Room 30: one argen would be 80, so nothing fits.
     assert!(c.plan_mint(0, supply, &[0], &r).is_empty());
 
     let (mut c, supply) = one_continent(1, 800);
-    c.add_bullion(0, SOLITH, 3);
-    c.add_bullion(0, ARGEN, 2);
+    c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
+    c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
     // Room 230, worth less than the bullion's 460.
     let plan = c.plan_mint(0, supply, &[0], &r);
     let coins: i64 = plan.iter().map(|&(_, s, a)| s * 100 + a * 80).sum();

@@ -474,6 +474,8 @@ fn part16(c: &mut SimulationConfig) {
 fn part17(c: &mut SimulationConfig) {
     c.mint_bullion_years_permille = 1500;
     c.mint_preempt_permille = 800;
+    c.mint_wallet_floor_permille = 500;
+    c.mint_market_bid_permille = 950;
     c.mining_right_fee_permille = 100;
     c.mining_right_years = 5;
     c.mining_quota_step_permille = 100;

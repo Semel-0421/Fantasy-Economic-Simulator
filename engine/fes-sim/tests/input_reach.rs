@@ -162,7 +162,7 @@ fn run_with_lots(
         group_cash: &mut wholesaler_cash,
         journal: &mut journal,
         metal_allowance: &Default::default(),
-        metal_dug: &mut Vec::new(),
+        metal: &mut Default::default(),
         staged: None,
     }
     .execute();

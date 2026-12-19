@@ -149,7 +149,7 @@ fn spoiled_amounts_are_refused_at_load() {
         ..good.clone()
     };
     let mut negative_metal = good.clone();
-    negative_metal.received[SOLITH][1] = -5;
+    negative_metal.bought[SOLITH][1] = -5_000;
     negative_metal.bullion[SOLITH][1] -= 5;
     let mut huge = good.clone();
     huge.start[SOLITH][0] = i64::MAX;

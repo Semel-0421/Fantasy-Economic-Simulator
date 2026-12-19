@@ -82,6 +82,11 @@ pub fn stage_output(sim: &mut Simulation, facility: usize, week: i32, outputs: &
     staged(sim).weeks.insert((facility, week), outputs.to_vec());
 }
 
+/// Other batches, besides the staged one, that the week could still bring the facility.
+pub fn stage_possible(sim: &mut Simulation, facility: usize, batches: Vec<Vec<(i32, i64)>>) {
+    staged(sim).possible.insert(facility, batches);
+}
+
 /// The facility puts out nothing in that week.
 pub fn idle_week(sim: &mut Simulation, facility: usize, week: i32) {
     stage_output(sim, facility, week, &[]);

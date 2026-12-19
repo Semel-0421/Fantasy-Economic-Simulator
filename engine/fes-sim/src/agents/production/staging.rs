@@ -8,6 +8,8 @@ pub struct StagedOutputs {
     pub weeks: BTreeMap<(usize, i32), Vec<(i32, i64)>>,
     /// By facility, for every turn without a list of its own.
     pub every_week: BTreeMap<usize, Vec<(i32, i64)>>,
+    /// By facility, other batches that could still fall when the room check runs.
+    pub possible: BTreeMap<usize, Vec<Vec<(i32, i64)>>>,
 }
 
 impl StagedOutputs {

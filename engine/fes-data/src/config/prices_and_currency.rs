@@ -23,9 +23,12 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     apply_mining(c, r)
 }
 
-/// Plan 4m: pre-emption, mining rights and quotas.
+/// Plan 4m: the mint's purchases, mining rights and quotas.
 fn apply_mining(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.mint_preempt_permille = r.long("mint.preempt_permille", c.mint_preempt_permille)?;
+    c.mint_wallet_floor_permille =
+        r.long("mint.wallet_floor_permille", c.mint_wallet_floor_permille)?;
+    c.mint_market_bid_permille = r.long("mint.market_bid_permille", c.mint_market_bid_permille)?;
     c.mining_right_fee_permille =
         r.long("mining.right_fee_permille", c.mining_right_fee_permille)?;
     c.mining_right_years = r.int("mining.right_years", c.mining_right_years)?;

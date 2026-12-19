@@ -381,6 +381,8 @@ config_fields! {
     coins_per_argen: i64,
     mint_bullion_years_permille: i64,
     mint_preempt_permille: i64,
+    mint_wallet_floor_permille: i64,
+    mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,
     mining_right_years: i32,
     mining_quota_step_permille: i64,

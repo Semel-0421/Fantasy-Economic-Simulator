@@ -25,7 +25,8 @@ use super::{
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
-use crate::economy::mining_rights::{record_dug, weekly_allowances};
+use crate::economy::metal_purchases::{close_metal_week, open_metal_week, MetalWeek};
+use crate::economy::mining_rights::weekly_allowances;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -265,7 +266,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let p = probe.time("production/job_params", || job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
-    let mut metal_dug = Vec::new();
+    let mut metal = open_metal_week(&mut ctx.world, &ctx.services);
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let mut taken = TakenColumns::take(w);
@@ -313,7 +314,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         group_cash: &mut taken.group_cash,
         journal: &mut taken.journal,
         metal_allowance: &metal_allowance,
-        metal_dug: &mut metal_dug,
+        metal: &mut metal,
         #[cfg(feature = "testing")]
         staged: ctx.services.try_get(),
     }
@@ -339,17 +340,15 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         },
     );
     w.probe().stop("production/job", mark);
-    close_production(w, taken, metal_dug);
+    close_production(w, taken, metal);
     week
 }
 
-/// Gives the world its columns back and books what the mines dug.
-fn close_production(w: &mut WorldState, taken: TakenColumns, metal_dug: Vec<(usize, i64)>) {
+/// Gives the world its columns back and books what the mines dug and sold to the crown.
+fn close_production(w: &mut WorldState, taken: TakenColumns, metal: MetalWeek) {
     let mark = w.probe().timer();
     taken.restore(w);
-    for (facility, units) in metal_dug {
-        record_dug(w, facility, units);
-    }
+    close_metal_week(w, metal);
     w.probe().stop("production/restore_columns", mark);
 }
 

@@ -33,13 +33,13 @@ export const scenarioPtPT: Record<string, string> = {
   'The tool workshop in k0n0r1c3 offers shares for about 130 coins each. A large order may be coming. Buy shares now, or keep your cash.':
     'A oficina de ferramentas de k0n0r1c3 oferece ações por cerca de 130 moedas cada. Pode estar a caminho uma grande encomenda. Compra ações agora ou guarda o teu dinheiro.',
   'The k0n0r1c3 workshop has won 6,000 coins of orders. Its cash and share price rise.':
-    'A oficina de k0n0r1c3 ganhou encomendas de 6000 moedas. O seu caixa e o preço das ações sobem.',
+    'A oficina de k0n0r1c3 ganhou encomendas de 6000 moedas. O seu dinheiro em caixa e o preço das ações sobem.',
   'The workshop pays 10 coins for each share you hold.':
     'A oficina paga 10 moedas por cada ação que tens.',
   'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell your shares this week at the current price, or risk holding them.':
-    'A oficina pode ter perdido um navio que levava as suas ferramentas. Se for verdade, pode perder quase todo o seu caixa. Vende as tuas ações esta semana ao preço atual ou arrisca-te a mantê-las.',
+    'A oficina pode ter perdido um navio que levava as suas ferramentas. Se for verdade, pode perder quase todo o seu dinheiro em caixa. Vende as tuas ações esta semana ao preço atual ou arrisca-te a mantê-las.',
   'The workshop has lost 95% of its cash. Its shares now mainly reflect the value of its buildings.':
-    'A oficina perdeu 95% do seu caixa. Agora as suas ações refletem sobretudo o valor dos edifícios.',
+    'A oficina perdeu 95% do seu dinheiro em caixa. Agora as suas ações refletem sobretudo o valor dos edifícios.',
   'Buy k0n0 bonds at the bank: 4% annual interest paid weekly into your deposit, plus a special 8% coupon in week 17. Your final wealth counts bonds at face value.':
     'Compra no banco obrigações de k0n0: 4% de juros ao ano, pagos semanalmente no teu depósito, mais um cupão especial de 8% na semana 17. A tua riqueza final conta as obrigações pelo valor nominal.',
   'Review your bonds before the week 17 coupon. Keep them for the payment, or sell some if you need cash. Only bonds you still hold earn the coupon.':

@@ -179,7 +179,7 @@ export const zh_Hans = {
   "scenario.weeks-left": "还剩 {arg1} 周",
   "scenario.last-week": "最后一周",
   "scenario.week-of": "第 {arg1} 周，共 {arg2} 周 - {arg3}",
-  "scenario.to-by-week-coins": "{arg1} {arg2} 件 → {arg3}，第 {arg4} 周前 - {arg5} 金币",
+  "scenario.to-by-week-coins": "{arg2} {arg1} 件 → {arg3}，第 {arg4} 周前 - {arg5} 金币",
   "scenario.delivered": "已交付",
   "scenario.expired": "已过期",
   "scenario.accepted": "已接受",

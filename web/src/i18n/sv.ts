@@ -234,7 +234,7 @@ export const sv = {
   "purse.coins-here": "{arg1} mynt (här)",
   "purse.coins": "{arg1} mynt",
   "purse.bank-deposits": "Banktillgodohavanden",
-  "purse.loans-owed": "Skuldsatta lån",
+  "purse.loans-owed": "Utestående lån",
   "purse.purse": "Börs",
   "results.starting-coins": "Startmynt",
   "results.revenue": "Intäkter",

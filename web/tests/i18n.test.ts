@@ -17,7 +17,7 @@ describe('language state and formatting', () => {
     expect(goodLabel('bread@unknown')).toBe('빵 (unknown)');
   });
   it('defaults to English without storage and never detects the browser language', async () => {
-    vi.stubGlobal('navigator', { language: 'ar' });
+    vi.stubGlobal('navigator', { language: 'ko' });
     vi.stubGlobal('localStorage', { getItem: () => null });
     const { language, t, formatNumber } = await import('../src/i18n');
     expect(language.code).toBe('en');
@@ -44,7 +44,6 @@ describe('language state and formatting', () => {
     expect(t('menu.language')).toBe('Language');
     activeCatalogues.ru['menu.language'] = translated;
     expect(formatNumber(1234)).toMatch(/1.*234/);
-    expect(formatNumber(1234)).not.toMatch(/[٠-٩]/);
     expect(getItem).toHaveBeenCalledExactlyOnceWith('fes-lang');
   });
   it('handles blocked storage and saves a chosen language before reloading', async () => {

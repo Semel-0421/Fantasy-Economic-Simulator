@@ -32,7 +32,7 @@ function serviceWorker(): Plugin {
         return seen;
       };
       const eager = new Set(Object.values(bundle).filter(chunk => chunk.type === 'chunk' && chunk.isEntry).flatMap(chunk => [...collect(chunk.fileName)]));
-      const fontFiles = Object.keys(bundle).filter(file => /(?:Galmuri11.*\.woff2|pixelify-sans-latin-400-normal.*\.woff)$/.test(file));
+      const fontFiles = Object.keys(bundle).filter(file => /(?:Galmuri11.*\.woff2|pixelify-sans-latin(?:-ext)?-400-normal.*\.woff)$/.test(file));
       for (const file of fontFiles) optional.add(file);
       for (const file of Object.keys(bundle)) if (/\/language-[^/]+\.js$/.test(file)) optional.add(file);
       for (const chunk of Object.values(bundle)) {

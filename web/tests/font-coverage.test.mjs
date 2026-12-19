@@ -8,7 +8,7 @@ import { englishNames } from '../src/data/name-data/en';
 import { createNames } from '../src/data/name-generator';
 import { FONT_PROFILES } from '../src/i18n/font-profiles';
 
-const subsets = ['latin', 'latin-ext', 'cyrillic'];
+const subsets = ['latin', 'latin-ext']; // Exactly what fonts.ts loads, checked below.
 const pixel = Object.fromEntries(subsets.map(subset => [subset, fontCodepoints(readFileSync(`node_modules/@fontsource/pixelify-sans/files/pixelify-sans-${subset}-400-normal.woff`))]));
 const galmuri = fontCodepoints(readFileSync('src/assets/fonts/Galmuri11.woff2'));
 
@@ -17,6 +17,8 @@ it('reads actual WOFF/WOFF2 Unicode cmaps and reports whole-language coverage', 
   expect(pixel.latin.has('한'.codePointAt(0))).toBe(false);
   expect(galmuri.has('한'.codePointAt(0))).toBe(true);
   expect(() => fontCodepoints(Buffer.from('not a font'))).toThrow();
+  const loaded = [...readFileSync('src/i18n/fonts.ts', 'utf8').matchAll(/pixelify-sans-([a-z-]+)-400-normal/g)].map(match => match[1]);
+  expect(loaded).toEqual(subsets);
   const report = {};
   for (const language of LANGUAGES) {
     const bundle = language.code === 'en' ? { catalogue: en, scenario: {}, names: englishNames } : await loadLanguage(language.code);

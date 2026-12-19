@@ -65,7 +65,7 @@ export const th = {
   "main.the-map-couldn-t-be-drawn-use-the-routes-list-to-tra": "วาดแผนที่ไม่ได้ ({arg1}) ใช้รายการเส้นทางเพื่อเดินทางแทน",
   "main.contract-accepted": "รับสัญญาแล้ว",
   "main.couldn-t-accept-the-contract": "รับสัญญาไม่ได้: {arg1}",
-  "main.travelling-to-arrives": "กำลังเดินทางไป {arg1} · ถึงใน {arg2}",
+  "main.travelling-to-arrives": "กำลังเดินทางไป {arg1} · ถึง {arg2}",
   "main.at": "ที่ {arg1}",
   "main.order-refused": "คำสั่งถูกปฏิเสธ: {arg1}",
   "main.autosave-failed": "บันทึกอัตโนมัติล้มเหลว: {arg1}",

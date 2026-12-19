@@ -216,7 +216,7 @@ export const es_419 = {
   "menu.show-the-guide-again": "Mostrar la guía de nuevo",
   "menu.week": "Semana {arg1}",
   "menu.load": "Cargar",
-  "menu.empty": "Vacía",
+  "menu.empty": "Vacío",
   "menu.scenario": "Escenario {arg1}: {arg2}",
   "menu.30-min-recommended-first": "~30 min · Recomendado para empezar",
   "menu.30-min": "~30 min",

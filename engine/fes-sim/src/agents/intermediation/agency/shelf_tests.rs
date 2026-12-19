@@ -723,3 +723,38 @@ fn a_sovereign_owner_cannot_sign_an_agency_as_consignor_or_custodian() {
         assert!(sign(ctx, agreement(ordinary, sovereign), gain(), gain()).is_err());
     }
 }
+
+#[test]
+fn a_contract_with_a_sovereign_party_is_refused_on_load_while_its_lots_travel() {
+    let mut base = fixture(1);
+    let case = open_shelf(&mut base);
+    assert_eq!(base.world().get::<MarketStore>().owned_units(case.cell), 0);
+    let currency = base.world().get::<ContractTable>().intermediation.agencies[&case.id].currency;
+    let nodes = base.context().services.get::<NodeTable>();
+    let noble = (0..)
+        .map(Account::Noble)
+        .find(|&owner| lot_owner_currency(base.world(), nodes, owner) == Some(currency))
+        .expect("a noble paid in the contract's currency");
+    let nation = Account::BankReserve(currency);
+    let breaks: [fn(&mut AgencyTerms, Account); 2] = [
+        |terms, party| terms.consignor = party,
+        |terms, party| terms.custodian = party,
+    ];
+    for party in [noble, nation] {
+        for apply in breaks {
+            let mut broken = reload(&base);
+            let contracts = broken.context_mut().world.get_mut::<ContractTable>();
+            apply(
+                contracts.intermediation.agencies.get_mut(&case.id).unwrap(),
+                party,
+            );
+            let services = &broken.context().services;
+            let (db, map) = ((*services.database).clone(), (*services.map).clone());
+            let refused = Simulation::load(db, map, &broken.save()).err();
+            let Some(SimError::Invalid(text)) = refused else {
+                panic!("loaded, or failed otherwise: {refused:?}");
+            };
+            assert_eq!(text, "Invalid agency shelf custody in the save.");
+        }
+    }
+}

@@ -697,6 +697,8 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
                 !transports.insert(id) || !matches_transport(contracts, terms, shelf.good, id)
             })
             || terms.consignor == terms.custodian
+            || is_sovereign(terms.consignor)
+            || is_sovereign(terms.custodian)
             || lot_owner_currency(&ctx.world, nodes, terms.consignor) != Some(terms.currency)
             || lot_owner_currency(&ctx.world, nodes, terms.custodian).is_none()
             || !(0..markets.market_count() as i32).contains(&terms.destination)

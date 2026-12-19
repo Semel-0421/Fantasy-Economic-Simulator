@@ -372,9 +372,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
-### DEC-151 A trip is a commitment: the toll is a travel pass, a week on the road is move or wait
+### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
 - Date: 2026-12-19
-- Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; each week on the road is a move or a wait. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
+- Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
 - Alternatives: hold the toll at departure and pay it on entry (the V44 consultation's plan, replaced)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); details DEC-014
 

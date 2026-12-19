@@ -11,6 +11,8 @@ use fes_sim::agents::credit::BondTable;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::private_banks::fund::{chosen_fund, fund_holder, subscribe};
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId};
 use fes_sim::agents::securities::{
@@ -26,11 +28,25 @@ use fes_sim::commands::securities::{
 };
 use fes_sim::commands::travel::find_route;
 use fes_sim::economy::HouseholdCash;
+use fes_sim::stats::Account;
 use fes_sim::world::roads::{MAX_CONDITION, PLAYER_OWNER};
 use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
 use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
 
 const PLENTY: i64 = 1_000_000_000;
+
+/// Gives the nation's towns idle money and puts part of it into a fund, through which households
+/// buy bonds after Plan 4a (rule P3).
+fn idle_money_in_funds(sim: &mut Simulation, nation: i32) {
+    let towns = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
+    let config = sim.context().services.database.config.clone();
+    let fund = chosen_fund(sim.world(), &config, nation).expect("a fund");
+    for n in towns {
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<HouseholdCash>().cash[n as usize] += 1_000_000;
+        subscribe(world, fund, Account::Households(n), 100_000);
+    }
+}
 
 fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
@@ -236,17 +252,34 @@ fn listed_facility(sim: &Simulation) -> usize {
     *listed_facilities(sim).first().expect("a listed facility")
 }
 
-/// The listed facility whose households hold the most shares to lend, up to the 20 the lender test
-/// sells (a thin one makes a week's fee round to 0).
-fn deepest_listed_facility(sim: &Simulation) -> usize {
-    let shares = sim.world().get::<ShareTable>();
-    let lendable = |f: usize| {
-        let held = shares.held(f as i32, households_holder(nation(sim, f)));
-        i64::from(held.min(20)) * share_price_of(sim, f)
+/// The listed facility whose funds hold the most shares, those shares passed to the households
+/// as by a sale of rule I2a (after Plan 4a only the funds take new shares): the households lend
+/// them, up to the 20 the lender test sells (a thin one makes a week's fee round to 0).
+fn deepest_listed_facility(sim: &mut Simulation) -> usize {
+    let banks: Vec<i32> = {
+        let b = sim.world().get::<PrivateBanks>();
+        b.postal.iter().chain(&b.trade).copied().collect()
+    };
+    let in_funds = |sim: &Simulation, f: usize| -> i32 {
+        let shares = sim.world().get::<ShareTable>();
+        banks
+            .iter()
+            .map(|&b| shares.held(f as i32, fund_holder(b)))
+            .sum()
     };
     let mut all = listed_facilities(sim);
-    all.sort_by_key(|&f| std::cmp::Reverse(lendable(f)));
-    all[0]
+    all.sort_by_key(|&f| {
+        std::cmp::Reverse(i64::from(in_funds(sim, f).min(20)) * share_price_of(sim, f))
+    });
+    let f = all[0];
+    let households = households_holder(nation(sim, f));
+    let shares = sim.context_mut().world.get_mut::<ShareTable>();
+    for &b in &banks {
+        let held = shares.held(f as i32, fund_holder(b));
+        shares.add(f as i32, fund_holder(b), -held);
+        shares.add(f as i32, households, held);
+    }
+    f
 }
 
 fn listed_facilities(sim: &Simulation) -> Vec<usize> {
@@ -480,8 +513,9 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
 #[test]
 fn the_lender_is_paid_a_fee_each_week() {
     // Households offer twenty times the usual share of their spare cash, so the shorted shares are not thin.
-    let mut sim = listed_with(&["credit.bond_buy_permille,100"]);
-    let f = deepest_listed_facility(&sim);
+    // No 52-week term is offered, so households keep their idle money for shares (Plan 4a T8).
+    let mut sim = listed_with(&["credit.bond_buy_permille,100", "bank.term_weeks,\"26,104\""]);
+    let f = deepest_listed_facility(&mut sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
@@ -772,10 +806,7 @@ fn the_player_sells_a_bond_to_those_with_idle_money() {
         .world
         .get_mut::<BondTable>()
         .add(issuer, BOND_PLAYER_HOLDER, 500);
-    let towns = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
-    for n in towns {
-        sim.context_mut().world.get_mut::<HouseholdCash>().cash[n as usize] += 1_000_000;
-    }
+    idle_money_in_funds(&mut sim, nation);
     let node = sim.world().get::<PlayerState>().node;
     let coins = *coins_at(&mut sim, node);
     let money = total_money(&sim);
@@ -849,10 +880,7 @@ fn bond_world(preview: bool) -> (Vec<u8>, Vec<String>) {
         .world
         .get_mut::<BondTable>()
         .add(issuer, BOND_PLAYER_HOLDER, 500);
-    let towns = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
-    for n in towns {
-        sim.context_mut().world.get_mut::<HouseholdCash>().cash[n as usize] += 1_000_000;
-    }
+    idle_money_in_funds(&mut sim, nation);
     if preview {
         let cmd = SellBond {
             issuer,

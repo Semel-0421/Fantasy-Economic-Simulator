@@ -1,11 +1,14 @@
 //! What shares, venture shares, land and short sales are worth, and the bank's sales of the
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
-use super::bond_desk::{buyer_sentiment, take_for_security, take_for_security_above};
+use super::bond_desk::{
+    buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing, Buyer,
+};
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
 use super::land::LandState;
+use super::private_banks::PrivateBanks;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use crate::agents::production::lines::find_nearest_market;
@@ -312,14 +315,42 @@ pub(super) fn sell_shares_above(
     count: i32,
     minimum: i64,
 ) -> i64 {
+    let node = world.get::<FacilityTable>().node[f];
+    let payee = Account::Player(r.nodes.continent[node as usize]);
+    sell_shares_of(
+        world,
+        offers,
+        r,
+        turn,
+        f,
+        (PLAYER_HOLDER, payee),
+        count,
+        minimum,
+    )
+}
+
+/// Sells `holder`'s shares of facility `f` by the forced-sale path, `payee` taking the coins.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sell_shares_of(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    r: Refs,
+    turn: i32,
+    f: usize,
+    (holder, payee): (i32, Account),
+    count: i32,
+    minimum: i64,
+) -> i64 {
     let fi = f as i32;
-    let count = count.min(world.get::<ShareTable>().held(fi, PLAYER_HOLDER));
+    let count = count.min(world.get::<ShareTable>().held(fi, holder));
+    if count <= 0 {
+        return 0;
+    }
     let price = share_price(world, r, f);
     let (group, node) = {
         let facilities = world.get::<FacilityTable>();
         (facilities.group[f], facilities.node[f])
     };
-    let payee = Account::Player(r.nodes.continent[node as usize]);
     let back = if group >= 0 {
         let cash = world.get::<GroupTable>().cash[group as usize];
         i64::from(count).min(cash.max(0) / price) as i32
@@ -354,10 +385,10 @@ pub(super) fn sell_shares_above(
         buyback,
         TransferKind::Transfer,
     );
-    world.get_mut::<ShareTable>().add(fi, PLAYER_HOLDER, -back);
+    world.get_mut::<ShareTable>().add(fi, holder, -back);
     let sold = (taken / price) as i32;
     let shares = world.get_mut::<ShareTable>();
-    shares.add(fi, PLAYER_HOLDER, -sold);
+    shares.add(fi, holder, -sold);
     if sold > 0 {
         shares.add(fi, households_holder(nation), sold);
     }
@@ -435,20 +466,47 @@ pub fn list_shares(
     let want = i64::from(wanted) * price;
     let group = world.get::<FacilityTable>().group[f];
     let sentiment = buyer_sentiment(world, &r.db.config, nation, (group >= 0).then_some(group));
-    let taken = take_for_security(
+    take_issue(
         world,
         offers,
-        &r.db.config,
-        turn,
-        nation,
+        (&r.db.config, turn),
+        (fi, nation),
         (payee, want, price),
-        (TransferKind::ShareIssue, sentiment),
-    );
-    let sold = (taken / price) as i32;
-    if sold > 0 {
+        sentiment,
+    )
+}
+
+/// New shares of facility `f` go to `nation`'s funds, the one with more coins first, then to its
+/// banks, each as far as its offer goes in whole shares (rules P3b, I2).
+fn take_issue(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    (config, turn): (&SimulationConfig, i32),
+    (f, nation): (i32, i32),
+    (payee, want, price): (Account, i64, i64),
+    sentiment: i32,
+) -> i64 {
+    offers_of(offers, world, config, turn);
+    let mut buyers = fund_buyers(world, offers, nation);
+    if let Some(banks) = world.try_get::<PrivateBanks>() {
+        buyers.extend(banks.of_nation(nation).map(Buyer::Group));
+    }
+    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let mut left = want.min(willing(offered, sentiment));
+    let mut taken = 0;
+    for buyer in buyers {
+        let count = (left.min(buyer.available(world, offers)) / price) as i32;
+        if count <= 0 {
+            continue;
+        }
+        let cost = i64::from(count) * price;
+        let paid = buyer.pay(world, offers, (payee, cost), TransferKind::ShareIssue);
+        assert_eq!(paid, cost, "a buyer has the coins it offers");
         world
             .get_mut::<ShareTable>()
-            .add(fi, households_holder(nation), sold);
+            .add(f, buyer.share_holder(), count);
+        left -= cost;
+        taken += cost;
     }
     taken
 }

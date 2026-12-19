@@ -11,6 +11,7 @@ use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
 use crate::agents::private_banks::deposits::pay_player;
+use crate::agents::private_banks::fund::fund_bank;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -303,7 +304,9 @@ impl Credit<'_> {
                 pay_player(self.world, nation, payer, face, TransferKind::BondRedeem),
             );
         }
-        let payee = if holder < 0 {
+        let payee = if let Some(bank) = fund_bank(holder) {
+            Account::BankFund(bank)
+        } else if holder < 0 {
             Account::Group(!holder)
         } else {
             Account::Households(holder)

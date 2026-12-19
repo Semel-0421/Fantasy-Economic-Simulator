@@ -218,12 +218,7 @@ impl Command for BuyVentureShare {
             return fail(e);
         }
         let config = &ctx.services.database.config;
-        if household_shares(
-            ctx.world.get::<VentureTable>(),
-            config,
-            self.venture as usize,
-        ) < self.count
-        {
+        if household_shares(&ctx.world, config, self.venture as usize) < self.count {
             return fail("Not so many shares are for sale.");
         }
         if coins_at(ctx, player(ctx).node) >= self.cost(ctx) {
@@ -413,7 +408,7 @@ impl Command for SellShort {
         let shorts = ctx.world.get::<ShortTable>();
         let lent = shorts.held(self.venture, self.asset) + self.count;
         let room = if self.venture {
-            household_shares(ctx.world.get::<VentureTable>(), config, self.asset as usize)
+            household_shares(&ctx.world, config, self.asset as usize)
         } else {
             config.facility_shares - 1 - ctx.world.get::<ShareTable>().outside(self.asset)
                 + shorts.held(false, self.asset)

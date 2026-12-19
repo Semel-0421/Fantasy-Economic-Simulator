@@ -14,6 +14,7 @@ use crate::agents::money_ledger::state_account;
 use crate::agents::policy::{LobbyEntry, PolicyState};
 use crate::agents::policy_system::scale;
 use crate::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_MINTING};
+use crate::agents::private_banks::lender::reduce_loan;
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::ship::PlayerShip;
 use crate::commands::{Command, CommandResult};
@@ -305,9 +306,12 @@ impl BuyShip {
             .flatten();
         let mut applied = 0;
         if let Some(row) = row {
-            let loans = ctx.world.get_mut::<crate::agents::LoanTable>();
+            let loans = ctx.world.get::<crate::agents::LoanTable>();
             applied = loans.balance[row].min(value);
-            loans.reduce(row, loans.owed(row).part(applied));
+            let paid = loans.owed(row).part(applied);
+            let db = std::sync::Arc::clone(&ctx.services.database);
+            reduce_loan::<crate::agents::LoanTable>(&mut ctx.world, &db.config, row, paid);
+            let loans = ctx.world.get::<crate::agents::LoanTable>();
             if loans.balance[row] == 0 {
                 crate::agents::banks::retire_player_loan(&mut ctx.world, row);
                 ctx.events.publish(crate::agents::bank_system::LoanRepaid {

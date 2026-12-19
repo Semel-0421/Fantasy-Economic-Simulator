@@ -162,7 +162,6 @@ fn subscription_charges_only_whole_units_to_a_cash_short_seller() {
     let mut offers = BondOffers {
         turn: 0,
         houses: vec![0; world.get::<HouseholdCash>().cash.len()],
-        nations: vec![13; world.get::<PurseState>().nation_count],
         ..BondOffers::default()
     };
     offers.houses[node] = 13;

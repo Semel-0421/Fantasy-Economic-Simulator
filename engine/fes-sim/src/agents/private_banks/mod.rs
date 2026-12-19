@@ -22,8 +22,10 @@ use crate::world::{Component, NodeBanks, NodeTable};
 use deposits::CustodyTable;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+use fund::{FundTable, FundUnits, FundVentureShares};
 use postal::MoneyOrders;
 pub use shares::BankPolicy;
+use term::{TermBuckets, TermDeposits, TermFunding};
 
 /// Which groups are banks and what each started with (`agents.private_banks`, version 1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -135,8 +137,19 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
         .map(|c| start_capital(nodes, seats, &db.config, c).1)
         .collect();
     banks.start_capital.clone_from(&capital);
+    let terms = db.config.bank_term_weeks.len();
+    let nations = banks.postal.len();
+    let mut each_bank: Vec<i32> = banks.postal.iter().chain(&banks.trade).copied().collect();
+    each_bank.sort_unstable();
     b.world.add(CustodyTable::new(capital.len()))?;
     b.world.add(MoneyOrders::new(banks.postal.len()))?;
+    b.world
+        .add(TermBuckets::new(capital.len(), nations, terms))?;
+    b.world.add(TermDeposits::default())?;
+    b.world.add(TermFunding::default())?;
+    b.world.add(FundTable::new(capital.len(), &each_bank))?;
+    b.world.add(FundUnits::default())?;
+    b.world.add(FundVentureShares::default())?;
     b.world.add(banks)?;
     seed_column(&mut b.world, Account::Group, capital);
     seed_column(&mut b.world, Account::InternationalReserve, remainders);
@@ -144,8 +157,8 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
 }
 
 /// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, whose
-/// money orders are not held in full, or that names a lender there is not. Every other check may look
-/// banks up, so this one comes first.
+/// money orders are not held in full, that names a lender there is not, or whose time deposits, funds
+/// or margin debt do not add up. Every other check may look banks up, so this one comes first.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
         return Ok(());
@@ -174,10 +187,18 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         let node = seats.nation_node(nodes, banks.nation_of(bank));
         Account::Player(nodes.continent[node as usize])
     };
+    let config = &ctx.services.database.config;
+    let markets_hold = ctx
+        .world
+        .try_get::<super::AssetMarkets>()
+        .is_none_or(super::AssetMarkets::margin_debt_is_sound);
     if !banks_hold
         || !custody.is_full(banks, purse)
         || !lender::lenders_are_sound(&ctx.world, nations)
         || !ctx.world.get::<MoneyOrders>().are_full(&ctx.world)
+        || !term::terms_are_sound(&ctx.world, config, banks)
+        || !fund::funds_are_sound(&ctx.world, banks)
+        || !markets_hold
     {
         return Err(SimError::Invalid("Invalid private banks.".into()));
     }

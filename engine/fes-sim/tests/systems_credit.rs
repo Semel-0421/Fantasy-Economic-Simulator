@@ -107,7 +107,10 @@ fn state_bonds_move_idle_money_to_short_towns() {
     assert_eq!(debt_of(&sim, !0), 1_000);
     let cash = sim.context().world.get::<HouseholdCash>();
     assert_eq!(cash.cash[t], 1_000);
-    assert_eq!(cash.cash[rich], 1_000_000 - 1_000);
+    // The idle money reaches the bonds through the funds and the postal bank (Plan 4a P3, N6):
+    // no household holds the state's bonds directly.
+    let bonds = sim.world().get::<BondTable>();
+    assert!((0..bonds.count()).all(|r| bonds.issuer[r] != !0 || bonds.holder[r] < 0));
 }
 
 #[test]

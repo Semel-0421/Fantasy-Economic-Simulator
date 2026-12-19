@@ -8,7 +8,9 @@ use super::finance::reserve_ratio;
 use super::groups::is_bank;
 use super::merchants::AgentTable;
 use super::private_banks::deposits::CustodyTable;
+use super::private_banks::fund::FundTable;
 use super::private_banks::lender::{column, lendable, lenders_of, lent_by_lender, PER_NATION};
+use super::private_banks::term::TermBuckets;
 use super::private_banks::PrivateBanks;
 use super::securities::AssetMarkets;
 use super::{
@@ -94,6 +96,8 @@ impl MoneyTotals {
                 | Account::BankVault(_)
                 | Account::BankGuarantee(_)
                 | Account::PostalTransit(_)
+                | Account::BankTerm(_)
+                | Account::BankFund(_)
                 | Account::InternationalReserve(_) => {}
                 Account::Player(currency) => {
                     self.add_cash(nodes, banks, player.node, currency, coins)
@@ -113,10 +117,12 @@ impl MoneyTotals {
         self.nation_reserve.copy_from_slice(&bank.reserve);
         self.nation_deposits.copy_from_slice(&bank.national_custody);
         let vault = &world.get::<CustodyTable>().vault;
+        let term = &world.get::<TermBuckets>().coins;
+        let fund = &world.get::<FundTable>().coins;
         let private = world.get::<PrivateBanks>();
         for n in 0..self.nation_deposits.len() {
             for b in private.of_nation(n as i32).map(|b| b as usize) {
-                self.nation_deposits[n] += vault[b];
+                self.nation_deposits[n] += vault[b] + term[b] + fund[b];
                 self.nation_reserve[n] += groups.cash[b];
             }
             self.nation_reserve[n] += world.get::<BillRoom>().reserve[n];
@@ -230,7 +236,7 @@ fn record(world: &WorldState, totals: &MoneyTotals, r: Refs, turn: i32) -> Finan
     for n in 0..finance.nation_count {
         for lender in lenders_of(world.get::<PrivateBanks>(), n as i32) {
             let at = column(world, lender);
-            record.lender_lendable[at] = lendable(world, r, lender);
+            record.lender_lendable[at] = lendable(world, r, lender, None);
             record.nation_lent[n] += record.lender_lent[at];
         }
     }

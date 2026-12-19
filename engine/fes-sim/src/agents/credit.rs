@@ -156,7 +156,8 @@ pub struct BondOffers {
     pub turn: i32,
     pub houses: Vec<i64>,
     pub groups: Vec<i64>,
-    pub nations: Vec<i64>,
+    /// Per fund row: its coins, all offered for new issues (Plan 4a P3b).
+    pub funds: Vec<i64>,
 }
 
 impl Default for BondOffers {
@@ -165,7 +166,7 @@ impl Default for BondOffers {
             turn: -1,
             houses: Vec::new(),
             groups: Vec::new(),
-            nations: Vec::new(),
+            funds: Vec::new(),
         }
     }
 }

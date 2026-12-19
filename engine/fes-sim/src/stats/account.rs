@@ -1,4 +1,6 @@
 use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
@@ -197,6 +199,8 @@ impl Account {
                 let nation = postal.iter().position(|&bank| bank == n)?;
                 world.try_get::<MoneyOrders>()?.transit.get(nation)
             }
+            Self::BankTerm(n) => world.try_get::<TermBuckets>()?.coins.get(id(n)?),
+            Self::BankFund(n) => world.try_get::<FundTable>()?.coins.get(id(n)?),
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -223,18 +227,17 @@ impl Account {
         .copied()
     }
 
+    /// The private banks' time deposit and fund coins that are not 0.
+    fn time_and_fund_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let term = world.try_get::<TermBuckets>().map_or(&[][..], |t| &t.coins);
+        let funds = world.try_get::<FundTable>().map_or(&[][..], |f| &f.coins);
+        indexed(term, Self::BankTerm)
+            .chain(indexed(funds, Self::BankFund))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
     /// Enumerate real currency holders, including household cash awaiting settlement.
     pub fn balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
-        fn column(
-            values: &[i64],
-            account: fn(i32) -> Account,
-        ) -> impl Iterator<Item = (Account, i64)> + '_ {
-            values
-                .iter()
-                .enumerate()
-                .map(move |(id, &value)| (account(id as i32), value))
-        }
-
         let households = world.get::<HouseholdCash>();
         let bank = world.get::<BankState>();
         let board = world.get::<RequestBoard>();
@@ -244,11 +247,11 @@ impl Account {
             .zip(&households.spent)
             .enumerate()
             .map(|(node, (&cash, &spent))| (Self::Households(node as i32), cash + spent))
-            .chain(column(&world.get::<AgentTable>().cash, Self::Merchant))
-            .chain(column(&world.get::<FacilityTable>().cash, Self::Facility))
-            .chain(column(&world.get::<GroupTable>().cash, Self::Group))
-            .chain(column(&world.get::<VentureTable>().cash, Self::Venture))
-            .chain(column(&world.get::<NobleState>().cash, Self::Noble))
+            .chain(indexed(&world.get::<AgentTable>().cash, Self::Merchant))
+            .chain(indexed(&world.get::<FacilityTable>().cash, Self::Facility))
+            .chain(indexed(&world.get::<GroupTable>().cash, Self::Group))
+            .chain(indexed(&world.get::<VentureTable>().cash, Self::Venture))
+            .chain(indexed(&world.get::<NobleState>().cash, Self::Noble))
             .chain(
                 world
                     .opening_reserve
@@ -256,7 +259,7 @@ impl Account {
                     .flat_map(|reserve| reserve.balances()),
             )
             .chain(
-                column(&world.get::<PlayerState>().coins, Self::Player)
+                indexed(&world.get::<PlayerState>().coins, Self::Player)
                     .zip(0..)
                     .map(|((player, coins), c)| (player, coins + escrowed_coins(world, c))),
             )
@@ -267,17 +270,18 @@ impl Account {
                     .map(|(&node, &coins)| (Self::Households(node), coins)),
             )
             .chain(crate::agents::order_system::reserved_balances(world))
-            .chain(column(&bank.reserve, Self::BankReserve))
-            .chain(column(&bank.national_custody, Self::NationalCustody))
+            .chain(indexed(&bank.reserve, Self::BankReserve))
+            .chain(indexed(&bank.national_custody, Self::NationalCustody))
             .chain(
-                column(
+                indexed(
                     world.try_get::<CustodyTable>().map_or(&[], |t| &t.vault),
                     Self::BankVault,
                 )
                 .filter(|&(_, coins)| coins != 0),
             )
             .chain(Self::kept_apart(world))
-            .chain(column(
+            .chain(Self::time_and_fund_balances(world))
+            .chain(indexed(
                 &bank.international_reserve,
                 Self::InternationalReserve,
             ))
@@ -351,6 +355,16 @@ impl Account {
             .flat_map(|contracts| contracts.relocations.balances())
             .map(|(id, amount)| (Self::RelocationCash(id), amount))
     }
+}
+
+fn indexed(
+    values: &[i64],
+    account: fn(i32) -> Account,
+) -> impl Iterator<Item = (Account, i64)> + '_ {
+    values
+        .iter()
+        .enumerate()
+        .map(move |(i, &v)| (account(i as i32), v))
 }
 
 #[cfg(test)]

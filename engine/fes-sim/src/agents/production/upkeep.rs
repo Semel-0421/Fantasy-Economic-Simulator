@@ -7,6 +7,7 @@ use crate::agents::money_ledger::{
     nation_wage_weights, state_account, transfer_to_nation_households,
 };
 use crate::agents::private_banks::deposits::pay_player;
+use crate::agents::private_banks::fund::fund_bank;
 use crate::agents::requests::{request_id, Poster, Refund, RequestBoard};
 use crate::agents::{FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable};
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
@@ -280,6 +281,14 @@ fn pay_holder(world: &mut WorldState, nation: i32, payer: Account, holder: i32, 
     }
     if holder == PLAYER_HOLDER {
         pay_player(world, nation, payer, amount, TransferKind::Dividend);
+    } else if let Some(bank) = fund_bank(holder) {
+        transfer(
+            world,
+            payer,
+            Account::BankFund(bank),
+            amount,
+            TransferKind::Dividend,
+        );
     } else if holder < 0 {
         transfer_to_nation_households(world, -1 - holder, payer, amount, TransferKind::Dividend);
     } else {

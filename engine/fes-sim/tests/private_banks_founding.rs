@@ -170,8 +170,7 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
         let none = |groups: &[i32]| groups.iter().all(|g| !all.contains(g));
         assert!(none(&w.get::<FacilityTable>().group), "turn {turn}");
         assert!(none(&w.get::<BondTable>().issuer), "turn {turn}");
-        let held = |h: &i32| all.contains(&!h);
-        assert!(!w.get::<BondTable>().holder.iter().any(held), "turn {turn}");
+        // A bank holds bonds it bought with its own capital (rule I2, Task 8).
         for entry in w.journal.records() {
             let bank = |account| matches!(account, Account::Group(g) if all.contains(&g));
             let ordinary = matches!(
@@ -181,8 +180,10 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
                     | TransferKind::BondIssue
                     | TransferKind::InternalFunding
             );
+            // A bank buys new bonds with its own capital (rule I2) but issues none.
+            let buys_bonds = entry.kind == TransferKind::BondIssue && !bank(entry.payee);
             assert!(
-                !(ordinary && (bank(entry.payer) || bank(entry.payee))),
+                buys_bonds || !(ordinary && (bank(entry.payer) || bank(entry.payee))),
                 "turn {turn}: {entry:?}"
             );
         }

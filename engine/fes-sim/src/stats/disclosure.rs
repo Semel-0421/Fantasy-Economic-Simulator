@@ -337,7 +337,8 @@ fn add_bond_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
         if issuer >= 0 {
             out[issuer as usize].bonds += bonds.face[r] + bonds.interest[r];
         }
-        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER {
+        let fund = crate::agents::private_banks::fund::fund_bank(bonds.holder[r]).is_some();
+        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER && !fund {
             let g = (!bonds.holder[r]) as usize;
             let from = if issuer < 0 {
                 purses.continent_of((!issuer) as usize) as usize

@@ -113,6 +113,10 @@ impl SimulationConfig {
         if config.market_storage_permille_per_week == 0 {
             config.effective.remove(MARKET_STORAGE_KEY);
         }
+        // Off (today's rule) hashes like a config without the key, so saves and fixtures hold.
+        if !config.request_loaded_takes {
+            config.effective.remove(request::LOADED_TAKES_KEY);
+        }
         if config.policy_company_tax_step_permille == 0 {
             config.effective.remove(policy::COMPANY_TAX_STEP_KEY);
         }

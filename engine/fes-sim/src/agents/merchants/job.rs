@@ -73,6 +73,8 @@ pub struct JobRules {
     /// `request.bond_permille` and `request.reach_turns`.
     pub bond_permille: i32,
     pub request_reach: i32,
+    /// `request.loaded_takes`: a loaded group may fill a request from its own cargo.
+    pub loaded_takes: bool,
 }
 
 /// One in this many stepped rows is timed in parts (the others only counted).
@@ -620,7 +622,7 @@ impl DetailedJob<'_> {
         false
     }
 
-    fn has_client_cargo(&self, a: usize) -> bool {
+    pub(super) fn has_client_cargo(&self, a: usize) -> bool {
         let mut row = self.x.first_row[a];
         while row >= 0 {
             let r = u(row);

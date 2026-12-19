@@ -58,6 +58,7 @@ mod replay;
 mod request_flow;
 mod request_tally;
 mod requests_aggregate;
+mod requests_loaded;
 mod requests_merchants;
 mod requests_player;
 mod requests_post;

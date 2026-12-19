@@ -4,6 +4,9 @@ use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
 
+/// Request-board plan Task 3: a loaded merchant group may deliver its own cargo to a request.
+pub(super) const LOADED_TAKES_KEY: &str = "request.loaded_takes";
+
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.request_store_weeks = r.int("request.store_weeks", c.request_store_weeks)?;
     c.request_store_cap_weeks = r.int("request.store_cap_weeks", c.request_store_cap_weeks)?;
@@ -51,6 +54,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             "config.csv: request.bond_permille needs 0 to 1000 permille of a lot's reward.",
         ));
     }
+    let loaded = r.int(LOADED_TAKES_KEY, i32::from(c.request_loaded_takes))?;
+    if !(0..=1).contains(&loaded) {
+        return Err(bad("config.csv: request.loaded_takes needs 0 or 1."));
+    }
+    c.request_loaded_takes = loaded == 1;
     if c.request_reach_turns < 0
         || c.request_deadline_weeks < 1
         || c.request_start_premium_permille < 0

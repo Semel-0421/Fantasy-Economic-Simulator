@@ -216,6 +216,24 @@ fn market_fees_load_whole_permille_in_range() {
 }
 
 #[test]
+fn loaded_takes_reads_0_and_1_and_rejects_2() {
+    let defaults = SimulationConfig::load(None).unwrap();
+    assert!(!defaults.request_loaded_takes);
+    let off = load_rows("request.loaded_takes,0\n").unwrap();
+    assert!(!off.request_loaded_takes);
+    assert_eq!(
+        off.compute_hash(),
+        defaults.compute_hash(),
+        "off hashes like no key"
+    );
+    let on = load_rows("request.loaded_takes,1\n").unwrap();
+    assert!(on.request_loaded_takes);
+    assert_ne!(on.compute_hash(), defaults.compute_hash());
+    assert!(load_rows("request.loaded_takes,2\n").is_err());
+    assert!(load_rows("request.loaded_takes,-1\n").is_err());
+}
+
+#[test]
 fn statistics_lag_keeps_default_saves_compatible() {
     let default = SimulationConfig::defaults();
     assert_eq!(default.statistics_publish_lag_weeks, 2);

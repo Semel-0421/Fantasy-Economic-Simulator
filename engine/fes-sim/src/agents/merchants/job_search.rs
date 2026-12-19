@@ -201,6 +201,10 @@ impl DetailedJob<'_> {
     /// A group with no cargo takes its best request when that beats its best free load.
     fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
         if self.has_cargo(a) {
+            if self.r.loaded_takes && self.took_a_loaded_request(a, search) {
+                count_tally!(self.s.board.tally(), decide(RequestOutcome::Taken));
+                return true;
+            }
             count_tally!(self.s.board.tally(), decide(RequestOutcome::HasCargo));
             return false;
         }

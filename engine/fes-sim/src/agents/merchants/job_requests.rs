@@ -9,7 +9,7 @@ use crate::agents::bank_npc::internal_sale_basis;
 use crate::agents::cargo::CargoLot;
 #[cfg(feature = "testing")]
 use crate::agents::requests::tally::RequestOutcome;
-use crate::agents::requests::{count_tally, Poster, RequestBoard};
+use crate::agents::requests::{count_tally, Poster, Request, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
@@ -73,14 +73,14 @@ pub(super) struct RequestPick {
 
 /// A stretch of road: its turns and what it charges the group, in the group's coins.
 #[derive(Default)]
-struct Leg {
-    turns: i32,
+pub(super) struct Leg {
+    pub turns: i32,
     /// Base fees of the hops.
-    fixed: i64,
+    pub fixed: i64,
     /// Per-unit charges of the hops (raw Fx a unit) and the sum of the toll rates at their ends.
-    unit_raw: i64,
-    toll_raw: i64,
-    routes: Vec<i32>,
+    pub unit_raw: i64,
+    pub toll_raw: i64,
+    pub routes: Vec<i32>,
 }
 
 /// A market a request's goods could be bought at, ranked before the exact weighing.
@@ -155,10 +155,7 @@ impl DetailedJob<'_> {
         search: &TripSearch,
     ) -> Result<RequestPick, Refusal> {
         let q = self.s.board.requests()[r];
-        if self.r.turn >= q.deadline
-            || self.abroad(a, q.node)
-            || (!search.reach.licensed && self.needs_license(q.node, q.good))
-        {
+        if self.barred(a, &q, search) {
             return Err(Refusal::Barred);
         }
         let taken = self.poster_room(&q).ok_or(Refusal::PosterFull)?;
@@ -217,8 +214,15 @@ impl DetailedJob<'_> {
         pick.ok_or(refusal)
     }
 
+    /// Past the deadline, abroad or unlicensed.
+    pub(super) fn barred(&self, a: usize, q: &Request, search: &TripSearch) -> bool {
+        self.r.turn >= q.deadline
+            || self.abroad(a, q.node)
+            || (!search.reach.licensed && self.needs_license(q.node, q.good))
+    }
+
     /// How many units the poster takes; `None` when it takes none.
-    fn poster_room(&self, q: &crate::agents::requests::Request) -> Option<i64> {
+    pub(super) fn poster_room(&self, q: &Request) -> Option<i64> {
         match q.poster {
             Poster::Facility(f) => {
                 let store = &self.s.input_store;
@@ -290,7 +294,14 @@ impl DetailedJob<'_> {
 
     /// The shortest road path from `from` to `to`, hop by hop, with what each hop charges; `None`
     /// when the group may not go all the way.
-    fn walk(&self, a: usize, from: i32, to: i32, good: i32, reach: &GroupReach) -> Option<Leg> {
+    pub(super) fn walk(
+        &self,
+        a: usize,
+        from: i32,
+        to: i32,
+        good: i32,
+        reach: &GroupReach,
+    ) -> Option<Leg> {
         let vehicle = self.vehicle_cost(a);
         let unit = self.vehicle_unit_cost(a);
         let mut leg = Leg::default();
@@ -514,7 +525,7 @@ impl DetailedJob<'_> {
         self.s.transfer_from_detached(entry, &mut amount);
     }
 
-    fn cargo_of(&self, a: usize, good: i32) -> i64 {
+    pub(super) fn cargo_of(&self, a: usize, good: i32) -> i64 {
         let mut total = 0;
         let mut r = self.x.first_row[a];
         while r >= 0 {

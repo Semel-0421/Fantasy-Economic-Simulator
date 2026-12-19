@@ -531,6 +531,7 @@ impl SimulationConfig {
         c.request_town_short_weeks = 2;
         c.request_town_cap_permille = 2000;
         c.request_bond_permille = 100;
+        c.request_loaded_takes = false;
         c.world_sized_start = false;
         c.world_prehistory_weeks = 0;
         c.start_facility_cash_weeks = 8;

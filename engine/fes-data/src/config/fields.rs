@@ -409,6 +409,7 @@ config_fields! {
     request_town_short_weeks: i32,
     request_town_cap_permille: i32,
     request_bond_permille: i32,
+    request_loaded_takes: bool,
     market_decay_permille: i32,
     market_commission_permille: i32,
     market_storage_permille_per_week: i32,

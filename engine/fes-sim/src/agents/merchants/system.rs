@@ -778,6 +778,7 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         insurance_refund_raw: c.insurance_refund.raw(),
         bond_permille: c.request_bond_permille,
         request_reach: c.request_reach_turns,
+        loaded_takes: c.request_loaded_takes,
     }
 }
 

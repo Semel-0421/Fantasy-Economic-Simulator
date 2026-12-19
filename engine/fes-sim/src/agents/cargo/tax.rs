@@ -192,12 +192,16 @@ impl CargoTable {
         found: &mut Vec<(usize, usize, i32, super::CargoLot)>,
     ) {
         for (&(holder, good), lots) in &self.basis.0 {
-            let row = self.index.row(holder, good);
+            // The row is looked up only once a lot is kept: most entries keep none.
+            let mut row = None;
             found.extend(
                 lots.iter()
                     .enumerate()
                     .filter(|(_, lot)| keep(holder, lot))
-                    .filter_map(|(position, lot)| row.map(|row| (row, position, good, *lot))),
+                    .filter_map(|(position, lot)| {
+                        let row = *row.get_or_insert_with(|| self.index.row(holder, good));
+                        row.map(|row| (row, position, good, *lot))
+                    }),
             );
         }
     }

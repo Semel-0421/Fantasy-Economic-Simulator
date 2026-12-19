@@ -32,7 +32,7 @@ fn fresh(case: &Case) -> Simulation {
 }
 
 /// Runs `f` on an investor over this world's facilities, with `db` as the rules.
-fn with_investor<T>(
+pub(super) fn with_investor<T>(
     sim: &mut Simulation,
     db: &GameDatabase,
     f: impl FnOnce(&mut Investor) -> T,

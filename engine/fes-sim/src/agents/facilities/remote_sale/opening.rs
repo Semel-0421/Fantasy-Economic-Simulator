@@ -14,7 +14,7 @@ use crate::agents::intermediation::tax::TaxAmount;
 use crate::agents::intermediation::{CarriageIntake, DatedHireLoad, HireRequest};
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{
-    input_grades, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
+    input_grades, AidTerms, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
 };
 use crate::agents::production::lines_of;
 use crate::agents::{AgentTable, FacilityTable, GroupTable, InputStore};
@@ -560,12 +560,14 @@ fn opening_production(
             else {
                 continue;
             };
-            let saleable = range
+            let mut saleable: Vec<(usize, i64)> = range
                 .filter(|&line| lines.is_input[line] == 0)
                 .flat_map(|line| {
                     forecast_output(&lines, line, scale, lowest, unaided, config, flows)
                 })
-                .flatten();
+                .flatten()
+                .collect();
+            inputs.keep_seed(markets, &lines, facility, &mut saleable);
             for (cell, units) in saleable {
                 output.entry((facility, cell)).or_insert([0; QUARTER])[week] += units;
             }
@@ -684,15 +686,56 @@ impl OpeningInputs {
         let mut aids = range.filter(|&line| lines.is_input[line] == AID_LINE);
         let has_aids = aids.clone().next().is_some();
         let mut aided_draws = draws.clone();
+        let terms = AidTerms::of(&markets.ctx.services.database.config);
         let aided = aids
             .all(|line| self.draw(markets, &mut aided_draws, facility, lines, line, scale))
-            && aided_draws.cost <= *cash;
+            && aided_draws.cost <= *cash
+            && lines.aid_gain(facility, scale, &markets.store.price, terms)
+                > aided_draws.cost - draws.cost;
         if aided {
             draws = aided_draws;
         }
         *cash -= draws.cost;
         self.commit(draws);
         Some((lowest, has_aids && !aided))
+    }
+
+    /// The job's `plan_seed`: a required input of an output's base takes back from the harvest
+    /// what refills its store to the cap, lowest grade first; the rest is saleable.
+    fn keep_seed(
+        &mut self,
+        markets: &OpeningMarkets<'_>,
+        lines: &Lines,
+        facility: usize,
+        saleable: &mut [(usize, i64)],
+    ) {
+        let store = markets.ctx.world.get::<InputStore>();
+        let good_of = |cell: usize| markets.store.cell_good[cell];
+        for k in lines.start[facility]..lines.start[facility + 1] {
+            if lines.is_input[k] != INPUT_LINE {
+                continue;
+            }
+            let line = lines.good[k];
+            let base = GoodId(line).base_index();
+            let held: i64 = input_grades(line)
+                .iter()
+                .map(|&g| store.held(facility, g) - self.stored.get(&(facility, g)).unwrap_or(&0))
+                .sum();
+            let mut room = (store.cap(facility, line) - held).max(0);
+            let mut seeds: Vec<usize> = (0..saleable.len())
+                .filter(|&i| GoodId(good_of(saleable[i].0)).base_index() == base)
+                .collect();
+            seeds.sort_by_key(|&i| good_of(saleable[i].0));
+            for i in seeds {
+                let kept = room.min(saleable[i].1);
+                saleable[i].1 -= kept;
+                room -= kept;
+                *self
+                    .stored
+                    .entry((facility, good_of(saleable[i].0)))
+                    .or_default() -= kept;
+            }
+        }
     }
 
     fn commit(&mut self, draws: InputDraws) {
@@ -768,6 +811,116 @@ impl OpeningInputs {
 mod tests {
     use super::*;
     use crate::agents::demand_forecast::RetailQueue;
+
+    fn forecast(sim: &crate::Simulation) -> Production {
+        let ctx = sim.context();
+        opening_production(ctx, &mut OpeningMarkets::new(ctx)).0
+    }
+
+    /// The forecast facilities whose lines satisfy `pick`, in table order.
+    fn forecast_rows(sim: &crate::Simulation, pick: impl Fn(&Lines, usize) -> bool) -> Vec<usize> {
+        let ctx = sim.context();
+        let facilities = ctx.world.get::<FacilityTable>();
+        let lines = lines_of(ctx);
+        (0..facilities.count())
+            .filter(|&f| {
+                facilities.owner[f] == OWNER_NPC
+                    && facilities.mode[f] == MODE_AUTOMATED
+                    && facilities.level[f] > 0
+                    && facilities.group[f] >= 0
+                    && pick(&lines, f)
+            })
+            .collect()
+    }
+
+    fn lines_in(lines: &Lines, f: usize) -> std::ops::Range<usize> {
+        lines.start[f]..lines.start[f + 1]
+    }
+
+    /// Whether facility `f` makes a good of `good`'s base.
+    fn makes_base(lines: &Lines, f: usize, good: GoodId) -> bool {
+        lines_in(lines, f).any(|o| {
+            lines.is_input[o] == 0 && GoodId(lines.good[o]).base_index() == good.base_index()
+        })
+    }
+
+    /// Prices each output's higher grade `gap` above it; returns `(f, higher grade's cell)`.
+    fn price_up(
+        markets: &mut MarketStore,
+        lines: &Lines,
+        f: usize,
+        gap: i32,
+    ) -> Vec<(usize, usize)> {
+        lines_in(lines, f)
+            .filter(|&k| lines.is_input[k] == 0 && lines.up_cell[k] >= 0)
+            .map(|k| {
+                let up = lines.up_cell[k] as usize;
+                markets.price[up] = markets.price[lines.cell[k] as usize] + gap;
+                (f, up)
+            })
+            .collect()
+    }
+
+    fn clear_cell(sim: &mut crate::Simulation, cell: usize) {
+        let markets = sim.context_mut().world.get_mut::<MarketStore>();
+        for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+    }
+
+    #[test]
+    fn a_farm_forecast_refills_its_seed_from_the_harvest() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let seed_line = |lines: &Lines, f: usize| {
+            lines_in(lines, f).find(|&k| {
+                lines.is_input[k] == INPUT_LINE && makes_base(lines, f, GoodId(lines.good[k]))
+            })
+        };
+        let f = forecast_rows(&sim, |lines, f| seed_line(lines, f).is_some())[0];
+        let lines = lines_of(sim.context());
+        let k = seed_line(&lines, f).unwrap();
+        // Only the store holds seed.
+        for (_, cell, _) in lines.inputs(k) {
+            clear_cell(&mut sim, cell);
+        }
+        let mut weeks = [0i64; QUARTER];
+        for ((facility, _), made) in forecast(&sim) {
+            if facility == f {
+                weeks.iter_mut().zip(made).for_each(|(w, m)| *w += m);
+            }
+        }
+        assert!(weeks.iter().all(|&units| units > 0), "{weeks:?}");
+    }
+
+    #[test]
+    fn a_forecast_takes_the_aid_only_when_it_pays() {
+        let quality = |lines: &Lines, f: usize| {
+            lines_in(lines, f).any(|k| lines.is_input[k] == AID_LINE && lines.cell[k] >= 0)
+                && lines_in(lines, f).any(|k| {
+                    lines.is_input[k] == 0
+                        && lines.aid_kind[k] == AID_QUALITY
+                        && lines.up_cell[k] >= 0
+                })
+        };
+        // Units every quality-aided forecast row moves up when its grades are `gap` apart.
+        let moved_up = |gap: i32| {
+            let mut sim = crate::stats::journal_tests::fixture();
+            let rows = forecast_rows(&sim, quality);
+            let lines = lines_of(sim.context());
+            let markets = sim.context_mut().world.get_mut::<MarketStore>();
+            let ups: BTreeSet<(usize, usize)> = rows
+                .iter()
+                .flat_map(|&f| price_up(markets, &lines, f, gap))
+                .collect();
+            let made = forecast(&sim);
+            ups.iter()
+                .filter_map(|key| made.get(key))
+                .map(|weeks| weeks.iter().sum::<i64>())
+                .sum::<i64>()
+        };
+        let (paid, unpaid) = (moved_up(1_000_000), moved_up(0));
+        assert!(paid > unpaid, "{paid} vs {unpaid}");
+    }
 
     #[test]
     fn opening_demand_waits_for_clearing_and_competing_title() {

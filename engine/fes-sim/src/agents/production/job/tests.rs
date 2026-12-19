@@ -287,6 +287,8 @@ struct AidCase {
     prices: [i32; 3],
     cash: i64,
     owner: i32,
+    /// Raw Fx land and specialty multiplier of the output.
+    output_mul: i64,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -300,6 +302,7 @@ const AID_CASE: AidCase = AidCase {
     prices: [10, 20, 1],
     cash: 1_000,
     owner: -1,
+    output_mul: Fx::ONE_RAW,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -320,7 +323,7 @@ fn aid_lines(case: AidCase) -> Lines {
         modifier: vec![0],
         quantity: vec![100],
         is_input: vec![0],
-        output_mul: vec![one],
+        output_mul: vec![case.output_mul],
         up_good: vec![if case.up { good + 1 } else { -1 }],
         up_cell: vec![if case.up { 1 } else { -1 }],
         up_modifier: vec![if case.up { 1 } else { -1 }],
@@ -578,4 +581,40 @@ fn the_player_still_buys_when_it_can() {
     };
     let week = run_aid(case);
     assert_eq!((week.made, week.aid_left), ([100, 0], 4));
+}
+
+#[test]
+fn the_gain_counts_the_land_multiplier() {
+    // Twice the land: the aid restores 60 units worth 240, more than its 168.
+    let case = AidCase {
+        output_mul: Fx::from_int(2).raw(),
+        ..QUANTITY_CASE
+    };
+    let week = run_aid(case);
+    assert_eq!((week.made, week.aid_left), ([200, 0], 4));
+}
+
+#[test]
+fn a_gain_past_two_to_the_31_is_not_saturated() {
+    // 30 units restored at 30M add 900M, short of the 1G aid.
+    let case = AidCase {
+        prices: [30_000_000, 0, 1_000_000_000],
+        cash: 2_000_000_000,
+        ..QUANTITY_CASE
+    };
+    assert_eq!(run_aid(case).aid_left, 5);
+}
+
+#[test]
+fn the_players_bid_waits_until_the_aid_is_worth_less_than_the_output() {
+    let short = |aid: i32| {
+        run_aid(AidCase {
+            owner: OWNER_PLAYER,
+            aid_stock: 0,
+            prices: [4, 0, aid],
+            ..QUANTITY_CASE
+        })
+        .aid_bid
+    };
+    assert_eq!((short(168), short(400)), (1, 0));
 }

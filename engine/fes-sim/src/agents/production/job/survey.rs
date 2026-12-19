@@ -327,14 +327,7 @@ impl ProductionJob<'_> {
             let cell = lines.cell[line.k];
             if let Some(cost) = line.spend {
                 aided = self.aid_pays(f, plan.output, spend.total(), cost.total());
-            } else if cell >= 0
-                && self.aid_pays(
-                    f,
-                    plan.output,
-                    spend.total(),
-                    self.short_aid_cost(line.k, line.need),
-                )
-            {
+            } else if self.may_bid_for_aid(f, line.k, plan.output, spend.total(), line.need) {
                 self.bid_read(cell as usize, line.need, line.bid_available);
             }
         }

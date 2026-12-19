@@ -1,6 +1,6 @@
 //! Weekly facility production in facility order (C# `ProductionJob`, ported from the Burst job).
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
-use super::lines::{input_grades, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE};
+use super::lines::{input_grades, AidTerms, Lines, AID_LINE, INPUT_LINE};
 use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
@@ -39,6 +39,15 @@ pub struct JobParams {
     pub output_wage_raw: i64,
     /// Weeks of a recipe's need an input store may hold.
     pub store_cap_weeks: i64,
+}
+
+impl JobParams {
+    fn aid_terms(&self) -> AidTerms {
+        AidTerms {
+            unaided_output: Fx::from_raw(self.unaided_output_raw),
+            aided_grade_up: Fx::from_raw(self.aided_grade_up_raw),
+        }
+    }
 }
 
 /// What a facility's purchases cost: coins to the market's traders, and the road's per-unit charge
@@ -545,41 +554,44 @@ impl ProductionJob<'_> {
         if let Some(cost) = cost {
             return self.aid_pays(f, output, spend, cost.total());
         }
-        let cell = self.lines.cell[k];
-        if cell >= 0 && self.aid_pays(f, output, spend, self.short_aid_cost(k, need)) {
-            self.bid(f, cell as usize, need);
+        if self.may_bid_for_aid(f, k, output, spend, need) {
+            self.bid(f, self.lines.cell[k] as usize, need);
         }
         false
     }
 
-    /// What a short aid would cost at its own cell's price.
-    fn short_aid_cost(&self, k: usize, need: i64) -> i64 {
-        need * i64::from(self.markets.price[self.lines.cell[k] as usize])
+    /// A short aid is bid for when it would pay at its own cell's price; the player's facilities
+    /// keep the earlier limit of an aid worth less than their output.
+    fn may_bid_for_aid(&self, f: usize, k: usize, output: Fx, spend: i64, need: i64) -> bool {
+        let cell = self.lines.cell[k];
+        if cell < 0 {
+            return false;
+        }
+        let cost = need.saturating_mul(i64::from(self.markets.price[cell as usize]));
+        self.aid_pays(f, output, spend, cost)
+            && (self.facility_owner[f] != OWNER_PLAYER
+                || self.worth(k, output) < self.output_worth(f, output))
+    }
+
+    fn output_worth(&self, f: usize, output: Fx) -> i64 {
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
+            .map(|k| self.worth(k, output))
+            .sum()
     }
 
     /// The aid is bought when what it adds is worth more than its `cost` this week and the cash
     /// covers the inputs' `spend` and the aid. The player's facilities buy whenever they can.
     fn aid_pays(&self, f: usize, output: Fx, spend: i64, cost: i64) -> bool {
-        let affordable = spend + cost <= self.facility_cash[f];
-        affordable && (self.facility_owner[f] == OWNER_PLAYER || self.aid_gain(f, output) > cost)
-    }
-
-    /// What the aid adds at this week's prices of the cells the outputs sell into: the volume a
-    /// quantity aid restores, or the grade gap of the share a quality aid moves up.
-    fn aid_gain(&self, f: usize, output: Fx) -> i64 {
-        let unaided = Fx::ONE_RAW - self.p.unaided_output_raw;
-        let price = |cell: i32| i64::from(self.markets.price[cell as usize]);
-        self.range(f)
-            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
-            .map(|k| match self.lines.aid_kind[k] {
-                AID_QUANTITY => Fx::mul_int_raw(self.worth(k, output), unaided),
-                AID_QUALITY if self.lines.up_cell[k] >= 0 => {
-                    let moved = Fx::mul_int_raw(self.units(k, output), self.p.aided_grade_up_raw);
-                    moved * (price(self.lines.up_cell[k]) - price(self.lines.cell[k]))
-                }
-                _ => 0,
-            })
-            .sum()
+        let affordable = spend
+            .checked_add(cost)
+            .is_some_and(|total| total <= self.facility_cash[f]);
+        affordable
+            && (self.facility_owner[f] == OWNER_PLAYER
+                || self
+                    .lines
+                    .aid_gain(f, output, &self.markets.price, self.p.aid_terms())
+                    > cost)
     }
 
     fn make_goods(

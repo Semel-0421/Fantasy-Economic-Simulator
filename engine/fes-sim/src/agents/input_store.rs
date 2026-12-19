@@ -13,7 +13,7 @@ use crate::world::{
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
-use fes_data::defs::RecipeDef;
+use fes_data::defs::{RecipeDef, RecipeLine};
 
 /// One good held by one facility, with the most it may hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,8 +244,8 @@ impl InputStore {
     }
 
     /// What a new world holds: `start_store_weeks` of every input and aid of every facility's
-    /// recipe at level 1, under a cap of `store_cap_weeks`; an input the facility makes itself
-    /// (its seed) starts full.
+    /// recipe at level 1, under a cap of `store_cap_weeks`; a required input the facility makes
+    /// itself (its seed) starts full.
     pub fn at_start(facilities: &FacilityTable, db: &GameDatabase) -> Self {
         let weeks = i64::from(db.config.request_start_store_weeks);
         let cap_weeks = i64::from(db.config.request_store_cap_weeks);
@@ -258,10 +258,13 @@ impl InputStore {
     }
 
     fn stock_recipe(&mut self, f: usize, recipe: &RecipeDef, weeks: i64, cap_weeks: i64) {
-        for line in recipe.inputs.iter().chain(recipe.aids.iter()) {
-            let need = i64::from(line.quantity);
+        let seed = |line: &RecipeLine| {
             let base = line.good.base_index();
-            let seed = recipe.outputs.iter().any(|o| o.good.base_index() == base);
+            recipe.outputs.iter().any(|o| o.good.base_index() == base)
+        };
+        let lines = recipe.inputs.iter().map(|l| (l, seed(l)));
+        for (line, seed) in lines.chain(recipe.aids.iter().map(|l| (l, false))) {
+            let need = i64::from(line.quantity);
             self.set_cap(f, line.good.0, need * cap_weeks);
             self.add(f, line.good.0, need * if seed { cap_weeks } else { weeks });
         }
@@ -419,5 +422,32 @@ pub fn consign_unused_store(
                 None => assert!(markets.consign_owned(cell, owner, units as i32)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_data::FileDataSource;
+
+    #[test]
+    fn an_aid_of_the_output_good_starts_like_any_aid() {
+        let source = FileDataSource::new(fes_core::testing::free_data_dir());
+        let db = GameDatabase::load_at_era(&source, 4).unwrap();
+        let recipe = db
+            .recipes
+            .iter()
+            .find(|r| {
+                r.aids.iter().any(|a| {
+                    r.outputs
+                        .iter()
+                        .any(|o| o.good.base_index() == a.good.base_index())
+                })
+            })
+            .expect("an aid of an output good (toolsmith_e2)");
+        let mut store = InputStore::default();
+        store.stock_recipe(0, recipe, 4, 8);
+        let aid = &recipe.aids[0];
+        assert_eq!(store.held(0, aid.good.0), 4 * i64::from(aid.quantity));
     }
 }

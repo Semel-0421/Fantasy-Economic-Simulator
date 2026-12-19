@@ -66,9 +66,49 @@ pub struct Lines {
     pub aid_kind: Vec<u8>,
 }
 
+/// What an aid is judged by: the unaided share of a quantity recipe's output and the share of a
+/// quality recipe's output an aid moves one grade up (aid redesign 5.2).
+#[derive(Clone, Copy, Debug)]
+pub struct AidTerms {
+    pub unaided_output: Fx,
+    pub aided_grade_up: Fx,
+}
+
+impl AidTerms {
+    pub fn of(c: &fes_data::SimulationConfig) -> Self {
+        Self {
+            unaided_output: c.facility_unaided_output,
+            aided_grade_up: c.facility_aided_grade_up,
+        }
+    }
+}
+
 impl Lines {
     pub fn inputs(&self, k: usize) -> impl Iterator<Item = (i32, usize, i32)> + '_ {
         self.input_cells[k].iter().copied()
+    }
+
+    /// What facility `f`'s aid adds at `output` and the cells' list `price`s: its aided worth less
+    /// its unaided worth. A quantity aid restores the unaided cut; a quality aid moves its share
+    /// one grade up. The one rule production, requests and the opening forecast decide by.
+    pub fn aid_gain(&self, f: usize, output: Fx, price: &[i32], terms: AidTerms) -> i64 {
+        let price = |cell: i32| i64::from(price[cell as usize]);
+        (self.start[f]..self.start[f + 1])
+            .filter(|&k| self.is_input[k] == 0 && self.cell[k] >= 0)
+            .map(|k| {
+                let units = Fx::mul_int_raw(i64::from(self.quantity[k]), output.raw());
+                let units = Fx::from_raw(self.output_mul[k]).mul_int(units);
+                match self.aid_kind[k] {
+                    AID_QUANTITY => (units - terms.unaided_output.mul_int(units))
+                        .saturating_mul(price(self.cell[k])),
+                    AID_QUALITY if self.up_cell[k] >= 0 => {
+                        let moved = terms.aided_grade_up.mul_int(units).min(units);
+                        moved.saturating_mul(price(self.up_cell[k]) - price(self.cell[k]))
+                    }
+                    _ => 0,
+                }
+            })
+            .fold(0i64, i64::saturating_add)
     }
 }
 

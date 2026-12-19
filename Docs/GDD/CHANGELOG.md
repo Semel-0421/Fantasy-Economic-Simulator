@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-19
+- DEC-151: a trip is a commitment. The toll is a travel pass paid at departure; a week on the road is move or wait.
+
 ## 2026-12-08
 - DEC-141: intermediaries for group-to-group trade.
   - A: companies run the trade in-house or outsource it, by cost; when the costs are equal they hire directly.

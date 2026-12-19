@@ -1,10 +1,13 @@
 //! The economy module: markets, event modifiers, currency, households and their cash (C# `FES.Economy`).
+pub mod coinage_split;
+pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
 pub mod household_cash;
 pub mod households;
 pub mod layout;
 pub mod markets;
+pub mod metals_math;
 pub mod modifier_fold;
 pub mod modifiers;
 pub mod pricing;

@@ -13,16 +13,16 @@
 ## Global Constraints
 
 - **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
-- Base: the commit at which Plan 3 step 14 is accepted on `codex/plan3-impl` (user decision U4-1). Task 0 fixes that commit. Nothing in this plan starts before it.
+- Base: the commit the user names after V44 group 2 is done (user, 2026-12-19; replaces U4-1). It must hold Plan 3 and V44 group 2. Nothing in this plan starts before it. How Task 1 meets V44's deferred settlement: section 9 of the execution file.
 - Plan 3's rules do not change. Use its node-currency lookup and currency-pair exchange budget; do not read the continent directly in new code.
 - Permille arithmetic: `p_permille × x` in this plan means x × p / 1000, multiplied first, rounded down, in i64. A weekly amount from a yearly permille divides last: x × p / (1000 × 52).
 - Only minting creates coins (DEC-061). Every payment goes through `stats::transfer` or the buffered variants; a write-off is a journal accrual that names the creditor, never a coin movement.
-- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
-- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Tests that compare built sections with the old `start.save` bytes (`tests/agents_finance.rs`, `tests/build.rs`) are updated in the task that changes those bytes, and the report says which.
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests at its milestones. Test failures are judged against the list in `Docs/superpowers/testing.md`; Clippy has no baseline list any more.
+- Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Tests that compare built sections with the old `start.save` bytes (`tests/build.rs`) are updated in the task that changes those bytes, and the report says which.
 - Behaviour changes start from a failing focused test (agent rule 15).
-- The bench (agent rule 16) is run for the packages the execution file marks and at its milestones. The 1 s budget is abolished; the figures are reported, not gated.
+- The bench is run only when the user asks (agent rule 16), also where a step below says "bench". The 1 s budget is abolished.
 - Config values marked [Draft] are the Planner's placeholders. They may be tuned only in Task 12, with the user's approval.
-- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4a/task-N-report.md`.
 - Builders and models: as the user set for Plan 3 (Codex integrates; Claude takes a parallel piece where a task says "may split"). A question for the user goes to the Planner first.
 
@@ -64,7 +64,7 @@ Existing files changed: `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`,
 Shared names used across tasks:
 
 ```rust
-// stats/account.rs — new variants, wire tags 13..=18 in this order
+// stats/account.rs — new variants, wire tags 15..=20 in this order
 Account::NationalCustody(i32 /*nation*/)
 Account::BankVault(i32 /*group*/)       // demand deposits
 Account::BankTerm(i32 /*group*/)        // time-deposit coins not out on loan
@@ -74,8 +74,8 @@ Account::PostalTransit(i32 /*group*/)   // money orders on their way
 // all six: Sector::S12. KIND_POSTAL_BANK and KIND_TRADE_BANK groups: Sector::S12.
 
 // agents/groups.rs
-pub const KIND_POSTAL_BANK: u8 = 7;
-pub const KIND_TRADE_BANK: u8 = 8;
+pub const KIND_POSTAL_BANK: u8 = 9; // Plan 3 took 7 and 8
+pub const KIND_TRADE_BANK: u8 = 10;
 pub fn is_bank(kind: u8) -> bool;
 
 // agents/private_banks/lender.rs
@@ -122,7 +122,7 @@ Config keys (in `fes-data` defaults and both `config.csv` files):
 
 ### Task 0: Fix the base and record the baseline
 
-> **[User 12-14]** Package A1, with Task 1. Steps 3 and 5 are done on `claude/plan4a-prep`. Step 4 runs the report and the package gate only: Plan 3's final gate on the same commit is the baseline failure list.
+> **[User 12-14]** Package A1, with Task 1. Steps 3 and 5 are done on `claude/plan4-prep`. Step 4 runs the report and the package gate only: Plan 3's final gate on the same commit is the baseline failure list.
 
 **Goal:** Know the exact commit this plan starts from and what the economy and the test suite look like there, so that every later change is measured against it and no old failure is counted as new. Done when the base commit, the baseline failure list and the baseline report are written down.
 
@@ -133,11 +133,11 @@ Config keys (in `fes-data` defaults and both `config.csv` files):
 **Interfaces:**
 - Produces: `finance_report` example: `cargo run --release --example finance_report -- --data ../data/free --seeds 1,2,3 --years 30` prints one table per seed with the columns of spec section 8 (loans by lender, time-deposit and fund balances, bank capital, recapitalisations, facility bankruptcies, household consumption met, write-offs by bearer). Columns that do not exist yet print 0.
 
-- [ ] **Step 1:** Confirm with the Planner the commit where Plan 3 is finished. Create branch `codex/plan4a-impl` from it. Write the commit id at the top of `baseline.md`.
+- [ ] **Step 1:** Confirm with the Planner the commit where Plan 3 is finished. Create branch `claude/plan4a-impl` from it (`codex/` if Codex builds) and bring in `claude/plan4-prep`. Write the commit id at the top of `baseline.md`.
 - [ ] **Step 2:** Re-check every `file:line` of spec section 9 against that commit; write the corrected list into `baseline.md`. If a seam named in this plan's File map no longer exists, stop and report to the Planner.
-- [ ] **Step 3:** Write `finance_report.rs` from existing state only (`NpcLoanTable`, `LoanTable`, `AssetMarkets.debt`, `FinanceState`, bankruptcy events, household consumption met).
+- [ ] **Step 3** (done on `claude/plan4-prep`)**:** Write `finance_report.rs` from existing state only (`NpcLoanTable`, `LoanTable`, `AssetMarkets.debt`, `FinanceState`, bankruptcy events, household consumption met).
 - [ ] **Step 4:** Run it and the full gates; paste the three tables and the gate result lines into `baseline.md`.
-- [ ] **Step 5:** Commit `examples/finance_report.rs` and `tests/common/banks.rs` (empty module with a doc comment).
+- [ ] **Step 5** (done on `claude/plan4-prep`)**:** Commit `examples/finance_report.rs` and `tests/common/banks.rs` (empty module with a doc comment).
 
 ### Task 1: The wallet split
 
@@ -146,14 +146,14 @@ Config keys (in `fes-data` defaults and both `config.csv` files):
 Spec: 5.1, F2, D1, D2, D5, O5, E1, E4.
 
 **Files:**
-- Modify: `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/asset_markets.rs`, `agents/money_ledger.rs`, `agents/seeding.rs`, `commands/bank.rs`, `commands/support.rs`, `commands/trade.rs`, `agents/shorts.rs`, `agents/roads.rs`, config files
+- Modify: `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/asset_markets.rs`, `agents/money_ledger.rs`, `agents/seeding.rs`, `commands/bank.rs`, `commands/support.rs`, `commands/trade.rs`, `agents/shorts.rs`, `agents/roads.rs`, config files. Found on 2026-12-19, they move or read a deposit too: `agents/bank_seizure.rs`, `agents/credit_system.rs`, `agents/production/upkeep.rs`, `agents/ventures.rs`, `agents/state_projects.rs`, `agents/balance_sheet.rs`, `agents/receipts/validation.rs`, `views/receipt.rs`, `commands/securities.rs`, `commands/reject.rs`, `stats/bond_evidence.rs`
 - Test: `tests/private_banks_wallet.rs`, `tests/common/banks.rs`
 
 **Interfaces:**
 - Produces:
   - `Account::NationalCustody(nation)`; `BankState.player_deposit[nation]` stays as the claim and now always equals the custody account's balance.
   - `BankState::spendable(n) -> i64` returns `reserve[n]` (no subtraction).
-  - `commands::support::player_has_company(world) -> bool`.
+  - `commands::support::player_has_company(world) -> bool`, on top of the existing `commands::facility::player_company(groups)`.
   - Test helpers in `tests/common/banks.rs`: `assert_full_reserve(sim: &Simulation, what: &str)` (asserts F2 for every custody account that exists so far; later tasks extend it), `found_player_company(sim: &mut Simulation)`, `player_at_branch(sim: &mut Simulation, nation: usize)`.
 - Removed: deposit interest (`bank_system.rs` step and the `bank.deposit_interest*` use), `BANK_RUN` (kind 1 is never started; `bank_run_drain`, the withdrawal cap in `support.rs`, `finance.run_cover_permille` in `judge()`), `payable_deposit`.
 
@@ -164,16 +164,16 @@ Spec: 5.1, F2, D1, D2, D5, O5, E1, E4.
 #[test] fn state_spending_cannot_touch_custody()             // wallet 0, custody 500: state wages paid == 0, custody still 500
 #[test] fn withdrawal_never_refused_for_lack_of_bank_coins() // wallet drained to 0, deposit 500: BankTransfer{-500} succeeds
 #[test] fn deposit_earns_nothing()                           // 52 turns: player_deposit unchanged
-#[test] fn national_bank_refuses_player_without_company()    // BankTransfer / TakeLoan → Err(CommandError::NeedsCompany)
+#[test] fn national_bank_refuses_player_without_company()    // BankTransfer / TakeLoan → Err(RejectCode::NeedsCompany)
 #[test] fn national_bank_accepts_player_company()            // after found_player_company: BankTransfer{+500} ok
 #[test] fn bank_run_never_starts()                           // finance.event_chance_permille 1000, 40 quarters: no event of kind 1
 ```
 
-- [ ] **Step 2:** Run `cargo test --test private_banks_wallet`; all seven fail.
-- [ ] **Step 3:** Add the account variant (tag 13) to `Account`, `sector`, `node`, `balances`, `balance_mut`, save tags and validation.
+- [ ] **Step 2:** Add `mod private_banks_wallet;` to `tests/main.rs` and run `cargo test -p fes-sim --all-features --test integration private_banks_wallet::`; all seven fail.
+- [ ] **Step 3:** Add the account variant (tag 15) to `Account`, `sector`, `node`, `balances`, `balance_mut`, save tags and validation.
 - [ ] **Step 4:** Route every deposit movement through coins: deposit `Player → NationalCustody`, withdrawal and purchase-from-deposit `NationalCustody → Player/seller`, instalment-from-deposit `NationalCustody → BankReserve`. Credits that today go "reserve plus deposit" (dividends, coupons, rent) go `payer → NationalCustody` (routing to private banks comes in Task 2).
 - [ ] **Step 5:** Make `spendable` the wallet balance; fix its callers; add `NationalCustody` to `continent_money` and `MoneyTotals`.
-- [ ] **Step 6:** Remove deposit interest and the bank run; add `CommandError::NeedsCompany` and the company check to `BankTransfer`, `TakeLoan`, `RepayLoan` at a national branch.
+- [ ] **Step 6:** Remove deposit interest and the bank run; add `RejectCode::NeedsCompany` (`"needs_company"`, `commands/reject.rs`) and the company check to `BankTransfer`, `TakeLoan`, `RepayLoan` at a national branch.
 - [ ] **Step 7:** Update the byte-pinned tests that this changes; list them in the report.
 - [ ] **Step 8:** Run the gates and the bench. Expected: the seven tests pass, `coin_conservation` and `identity_tests` pass.
 - [ ] **Step 9:** Commit.
@@ -238,7 +238,7 @@ PlayerCommand::SetMainBank { nation: i32, bank: i32 }
 
 - [ ] **Step 2:** Run; all fail.
 - [ ] **Step 3:** Add the kinds, `is_bank`, the sector mapping, the exclusions.
-- [ ] **Step 4:** Add `Account::BankVault` (tag 14) and the other four variants (tags 15–18) now, so that the save layout changes once.
+- [ ] **Step 4:** Add `Account::BankVault` (tag 16) and the other four variants (tags 17–20) now, so that the save layout changes once.
 - [ ] **Step 5:** Implement founding and seeding, `PrivateBanks`, `CustodyTable`, the two commands and `player_account_in`; switch Task 1's credits to `player_account_in`.
 - [ ] **Step 6:** Extend `assert_full_reserve` to `BankVault`; add all new accounts to `continent_money`.
 - [ ] **Step 7:** Gates, bench, byte-pinned tests updated and listed. Commit.
@@ -741,7 +741,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 ### Task 11: Views and statistics
 
-> **[User 12-14]** Package A6, with Task 12 Steps 1 to 3 and 5. It also carries the view to the web (UI plan Task 1); the struct and a hand-written sample exist from the skeleton of package A2.
+> **[User 12-14]** Package A6, with Task 12 Steps 1 to 3 and 5. It also carries the view to the web (UI plan Task 1); the struct exists from the skeleton of package A2.
 
 **Goal:** Make everything the banks do visible to the player's screens, to the statistics office and to the measurement report. Done when one view carries every figure the bank screens show, its totals match the accounts, and each nation's series is the sum of its lenders.
 
@@ -749,7 +749,7 @@ Spec: 7, E3.
 
 **Files:**
 - Create: `views/private_banks.rs`
-- Modify: `views.rs`, `stats/bond_evidence.rs`, `stats/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
+- Modify: `views.rs`, `stats/bond_evidence.rs`, `views/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
 - Test: `tests/private_banks_views.rs`, extend `tests/serde_roundtrip.rs`
 
 **Interfaces:**
@@ -823,7 +823,7 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // the context typ
 - [ ] **Step 1:** Failing tests: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`, `here_lists_the_counters_of_the_players_node` (a city gives `national_branch`, `postal_branch`, `trade_branch` and `post_office`; a village gives `post_office` only; a node of no nation gives none), `national_custody_opens_with_a_company` (`national_open` is false at the start and true after `FoundCompany`), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
-The web screens for the new commands are a separate plan (`2026-12-13-finance-ui.md`), because the layout is the user's to decide (spec section 10). This task still keeps the web type test passing: update `web/src/sim/types.ts` and `engine/fes-sim/tests/web_fixtures.rs` for every command and event 4a adds or changes, and run `npm test` in `web/`. The web schema of `PrivateBanksView` and its wasm view name belong to Task 1 of the UI plan.
+The web screens for the new commands are a separate plan (`2026-12-13-finance-ui.md`), because the layout is the user's to decide (spec section 10). This task still keeps the web type test passing: update `web/src/sim/types.ts` and `engine/fes-sim/tests/web_fixtures.rs` for every command and event 4a adds or changes, and run `npm test` in `web/`. The web schema of `PrivateBanksView` is built here too, in package A6 (Task 1 of the UI plan).
 
 ### Task 12: Measurement, tuning, fixtures, documents
 
@@ -834,7 +834,7 @@ The web screens for the new commands are a separate plan (`2026-12-13-finance-ui
 Spec: 8.
 
 **Files:**
-- Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, fixtures under `engine/fixtures`, `web/bench/ceiling.json` if the bench ceiling moves
+- Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, fixtures under `engine/fixtures`
 - Create: `.superpowers/sdd/plan4a/measurement.md` (+ `.ko.md` for the user)
 
 - [ ] **Step 1:** Add `tests/private_banks_long.rs`: 30 years, seeds 1, 2, 3, every turn `assert_full_reserve` and `assert_conserved`. It must pass before anything else in this task.
@@ -843,5 +843,5 @@ Spec: 8.
 - [ ] **Step 3: User gate.** The Planner takes the measurement and any proposed change of a [Draft] value to the user. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`), list every file and the reason in the report.
 - [ ] **Step 5:** Amend DEC-129 (shares no longer stay through bankruptcy and auction, spec K9; the share price takes the facility's loans off, K3a; the player's first refusal in a paid issue, K4a; a player's bankrupt facility is auctioned) and DEC-133 (a short closes at the residual; spec K9a). Write DEC-145 (the user's decisions of 2026-12-13 in spec sections 4–6, with [Draft] on the Planner's values), amend DEC-131's lender and the replaced rules in `SYS_BANKING.md`, add the new sections and keys to `02_Data_Formats.md`, add a CHANGELOG line.
-- [ ] **Step 6:** Full gates of agent rules section 4, bench, Copilot's pre-push gate. The Planner writes `.superpowers/sdd/plan4a/review.md` against the spec.
+- [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4a/review.md` against the spec.
 - [ ] **Step 7:** Commit. Push only with the user's yes. Then the Planner raises the Plan 2 baseline list with the user only after 4b and 4c are done.

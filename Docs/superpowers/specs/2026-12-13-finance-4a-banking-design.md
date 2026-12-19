@@ -38,9 +38,9 @@ Anti-goals
 
 ## 3. Constraints
 
-- Built on the finished Plan 3 code (branch `codex/plan3-impl` and what follows it), not on `rust-port` at `33c60bb`. Line references in section 9 are from `codex/plan3-impl` on 2026-12-13 and must be re-checked.
+- Built on the finished Plan 3 code (branch `codex/plan3-impl` and what follows it), not on `rust-port` at `33c60bb`. Line references in section 9 were re-checked at cc94211 (`claude/clippy-limits`) on 2026-12-19; Task 0 checks them once more at the base.
 - Golden-hash equality is not a gate (user decision 2026-12-08). Fixtures are re-recorded where a step says so. Gates are the balance identity test, coin conservation, each step's tests, and "no new failures beyond the known baseline list, no new Clippy diagnostics" (Planner rulings R-4, R-6 of Plan 3).
-- The web turn budget is abolished; the full computation is still required. Each engine step reports the bench figures.
+- The web turn budget is abolished; the full computation is still required. The bench is run only when the user asks (agent rule 16).
 - Plan 3 rules are not changed. Plan 3's shared seams (node currency lookup, currency-pair exchange budget) are used, not bypassed.
 - Agent rules: `AGENTS.md`, `Docs/superpowers/agent-rules.md`.
 
@@ -247,20 +247,20 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 - Fixtures re-recorded once at the end, with the reason.
 - `Docs/GDD/03_Decisions.md` gets a new decision that records the user's choices here and amends DEC-131 (lender of margin credit) and the banking rules it replaces; `SYS_BANKING.md` and `02_Data_Formats.md` follow.
 
-## 9. Where the code stands today (branch `codex/plan3-impl`, 2026-12-13)
+## 9. Where the code stands today (cc94211, 2026-12-19)
 
 - `agents/banks.rs:11-21`: `BankState` holds `reserve` and `player_deposit` per nation. `spendable = reserve − player_deposit` (`:125`). Only the player has a deposit.
 - `money_ledger.rs:64-71`: the state's account is `Account::BankReserve(nation)`. There is no separate treasury.
-- Loans out of the reserve: player loan `commands/bank.rs:255-272`; NPC loans `bank_npc.rs:70-107`; margin credit `asset_markets.rs:364-390`; bill advances `credit/secured.rs:240-246`; short buy-back `shorts.rs:154-165`.
-- Deposit interest: `bank_system.rs:162-175`. Bank run drain: `finance_system.rs:265-275`.
-- Price cover: `merchants/job_sales.rs:97-158`.
-- Group kinds are `u8` constants at `agents/groups.rs:13-20`; `group_start_cash` has four entries; kinds are matched at `stats/account.rs:38-44`, `bond_desk.rs:43-48`.
-- Shares: `ShareTable` (`securities.rs:10-18`); a group holder is paid but nothing writes such a row yet (`production/upkeep.rs:294-299`).
+- Loans out of the reserve: player loan `commands/bank.rs:258`; NPC loans `bank_npc.rs:70-107`; margin credit `asset_markets.rs:357-400`; bill advances `credit/secured.rs:200-246`; short buy-back `shorts.rs:120-165`.
+- Deposit interest: `bank_system.rs:160-175`. Bank run drain: `finance_system.rs:265-275`.
+- Price cover: `merchants/job_sales.rs:105`.
+- Group kinds are `u8` constants at `agents/groups.rs:14`; `group_start_cash` has four entries; kinds are matched at `stats/account.rs:65`, `bond_desk.rs:43-48`.
+- Shares: `ShareTable` (`securities.rs:10-18`); a group holder is paid but nothing writes such a row yet (`production/upkeep.rs:277`).
 - Bonds: `BondTable` (`credit.rs:34-43`); offers in `bond_desk.rs`.
 - One bank per nation is assumed everywhere: the nation index is the lender id in `LoanTable`, `NpcLoanTable`, secured bills and `AssetMarkets.debt`.
-- The merchant, production and market-subsidy jobs take the whole `reserve` column into buffers (`merchants/state.rs:50`, `production/mod.rs:162`, `production/job/output.rs:226`).
-- `Account` variants and their wire tags: `stats/account.rs:10-25`, `stats/save.rs:688-693`.
-- Tests that pin today's bytes: `tests/agents_finance.rs:144-147`, `tests/build.rs:125`.
+- The merchant, production and market-subsidy jobs take the whole `reserve` column into buffers (`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
+- `Account` variants and their wire tags: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
+- Tests that pin today's bytes: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. Order of work (for the plan)
 

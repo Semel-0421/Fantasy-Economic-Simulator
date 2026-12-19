@@ -21,12 +21,12 @@
 - 가격, 장부, 통계는 대륙 단위를 그대로 쓴다. `node_currency`는 바꾸지 않는다.
 - 어떤 규칙, 이벤트, 명령, 반올림도 대륙의 주화 공급량을 경로 목표 위로 올려서는 안 된다.
 - 산술: k, 비축 연수와 그 밖의 모든 비율은 정수 퍼밀(`i64`)이다. 공식은 `i128`로 곱하고 한 번만 나누며 내림한다. `coinage_split.rs`에는 `Fx`를 쓰지 않는다. `Fx::from_permille`은 1/65536 단위로 반올림하고 `Fx::mul_int`는 가장 가까운 값으로 반올림하므로, 그 뒤에 내림을 하면 1이 어긋난다(45,000이 44,997이 된다).
-- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트, 장기 테스트, 벤치는 그 파일의 마일스톤에서 돌린다. Clippy와 테스트 실패는 알려진 기준선 목록(`.superpowers/sdd/plan3/known-baseline-failures.md`)에 비추어 판정한다.
+- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트와 장기 테스트는 그 파일의 마일스톤에서 돌린다. 테스트 실패는 `Docs/superpowers/testing.md`의 목록에 비추어 판정한다. Clippy에는 이제 기준선 목록이 없다.
 - 골든 해시 일치는 관문이 아니다. 기준 기록(fixture)은 실행 파일의 마일스톤에서만 다시 기록한다. 바이트를 고정한 테스트는 그 바이트를 바꾸는 작업에서 고치며, 보고서에 목록을 적는다.
-- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 벤치는 실행 파일이 정한 곳에서 돌리고, 수치는 보고만 하며 관문으로 쓰지 않는다.
+- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 벤치는 사용자가 요청할 때만 돌린다(에이전트 규칙 16). 아래 단계에 "벤치"라고 적혀 있어도 같다.
 - [초안]으로 표시한 값은 사용자의 승인을 받아 작업 5에서만 바꾼다.
 - `Assets/`, `Packages/`, `ProjectSettings/`는 건드리지 않는다. C# 패리티는 2026-11-15에 끝났다.
-- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공저자 트레일러와 함께 커밋한다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공저자 트레일러와 함께 커밋한다. Antigravity의 검토와 사용자의 승인 없이는 푸시하지 않는다.
 - 보고서: `.superpowers/sdd/plan4b/task-N-report.md`. 사용자에게 할 질문은 먼저 기획자에게 보낸다.
 
 ## 검토 초점
@@ -51,7 +51,7 @@
 | `engine/fes-sim/src/agents/policy.rs`, `policy_system.rs`, `commands/licenses.rs`, `event_record.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts` | 주조 정책을 잃는다 |
 | `engine/fes-sim/src/agents/seeding.rs`, `agents/mod.rs` | `seed_money` 뒤에 주화 체계를 설정한다 |
 | `engine/fes-data/src/config/{fields,defaults,prices_and_currency,parity}.rs` | 새 키 다섯 개; `mint_rate_per_year`, `initial_gold_reserve`, `initial_silver_reserve`, `coins_per_gold_unit`, `coins_per_silver_unit`은 제거하고, 다른 곳에서 읽지 않으면 `currency_endowment_spread_permille`도 제거 |
-| `engine/fes-sim/src/views.rs`, `stats/publications.rs`, `stats/office.rs` | 명세 6절의 수치 |
+| `engine/fes-sim/src/views.rs`, `views/publications.rs`, `stats/office.rs` | 명세 6절의 수치 |
 | `engine/fes-sim/tests/coinage_*.rs`, `tests/common/coinage.rs` (신규) | 작업별로 이름 붙인 테스트 |
 
 설정 키:
@@ -99,7 +99,7 @@ pub const ARGEN: usize = 1;
 **인터페이스:**
 - 제공: `cargo run --release --example coinage_report -- --data ../data/free --seeds 1,2,3 --years 30`은 시드, 대륙, 연도별로 주화 공급량, 그해의 증가량, 발표된 인플레이션, 연말 각 국가의 지갑(`BankReserve`)을 출력한다. 작업 4에서 더하는 열(경로 목표, 격차, 비축 금속, 발행국별 주화)은 지금은 0으로 출력한다.
 
-- [ ] **1단계:** 플랜 4a가 끝난 커밋을 기획자와 확인한다. 그 커밋에서 `codex/plan4b-impl` 브랜치를 만들고, 커밋 id를 `baseline.md` 맨 위에 적는다.
+- [ ] **1단계:** 플랜 4a가 끝난 커밋을 기획자와 확인한다. 그 커밋에서 `claude/plan4b-impl` 브랜치(Codex가 만들면 `codex/`)를 만들고, 커밋 id를 `baseline.md` 맨 위에 적는다.
 - [ ] **2단계:** 명세 8절의 모든 심볼을 그 커밋에서 다시 확인하고, 바로잡은 목록을 `baseline.md`에 쓴다. 파일 맵에 적힌 이음새가 사라졌다면 멈추고 기획자에게 보고한다.
 - [ ] **3단계:** 기존 상태로 `coinage_report.rs`를 쓴다. 이것과 관문을 실행하고, 표와 관문 결과 줄을 `baseline.md`에 붙인다.
 - [ ] **4단계:** 예제와 빈 헬퍼 모듈을 커밋한다.
@@ -176,7 +176,7 @@ pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, 모든 대�
 #[test] fn start_bullion_is_half_in_each_metal()       { assert_eq!(start_bullion(45_000, 100, 80), (225, 281)); }
 ```
 
-- [ ] **2단계:** `cargo test --test coinage_split`를 실행한다. 모두 컴파일에 실패한다. `coinage_split.rs`를 구현하면 모두 통과한다.
+- [x] **2단계**(`claude/plan4-prep`에서 끝남)**:** `coinage_split.rs`가 있는 상태에서 `cargo test -p fes-sim --all-features --test integration coinage_split::`가 통과한다.
 - [ ] **3단계: 실패하는 월드 테스트 작성** (`tests/coinage_mint.rs`)
 
 ```rust
@@ -277,7 +277,7 @@ pub fn assert_ledger_matches_supply(sim: &Simulation, what: &str);  // tests/com
 명세: 6.
 
 **파일:**
-- 수정: `views.rs`, `stats/publications.rs`, `stats/office.rs`, `examples/coinage_report.rs`
+- 수정: `views.rs`, `views/publications.rs`, `stats/office.rs`, `examples/coinage_report.rs`
 - 테스트: `tests/coinage_views.rs`, `tests/serde_roundtrip.rs` 확장
 
 **인터페이스:**
@@ -315,5 +315,5 @@ pub struct CoinageView {
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를 사용자에게 가져간다. 4b만으로는 시작 보유 금속을 다 쓴 뒤(약 1년 반) 공급이 경로를 벗어나며, 보고서는 첫 줄들에서 이를 밝힌다. k, 주조 평가, 보유 목표는 여기서가 아니라 플랜 4m의 측정 뒤에 조정한다. 사용자가 승인한 것만 적용하며, 바뀐 뒤에는 1단계와 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 목록으로 적는다.
 - [ ] **5단계:** 4b의 새 결정(4a 다음 DEC 번호)을 쓰고, k, 주조 평가, 보유 목표에 [초안]을 붙인다. DEC-042의 주조 분배와 DEC-058, DEC-060의 주조 관련 부분은 대체됨으로 표시한다. 시스템 문서 둘, 데이터 형식(새 섹션, 새 키와 삭제된 키, 삭제된 정책 종류), CHANGELOG를 갱신한다.
-- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, 벤치, Copilot의 푸시 전 관문. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4b/review.md`를 쓴다.
+- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4b/review.md`를 쓴다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다.

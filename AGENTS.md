@@ -1,6 +1,6 @@
 # Agent roles
 
-Three AI agents work on this project, each in one role. Since 2026-12-17 (user rule) Orca and GitHub Copilot are not used until the user says otherwise; agents are started directly.
+Three AI agents work on this project, each in one role. Since 2026-12-17 (user rule) Orca is not used until the user says otherwise; agents are started directly.
 **The full shared rules are in `Docs/superpowers/agent-rules.md` (Korean: `agent-rules.ko.md`). Every agent reads and follows them.**
 
 | Role | Agent | Does | Does not |

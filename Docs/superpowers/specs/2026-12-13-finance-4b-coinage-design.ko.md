@@ -112,7 +112,7 @@
 
 ## 8. 코드 현황
 
-`codex/plan3-impl`에서(4a 결과로 다시 확인해야 한다):
+`codex/plan3-impl`에서 읽었고, 2026-12-19에 cc94211에도 모두 있음을 확인했다(4a 결과로 다시 확인해야 한다):
 - `economy/currency.rs`: `CurrencyState`(대륙별: 금과 은 준비금, 주화 공급량, 기준값, 물가지수, 환율, 주조율 배수), `GoldStandardCurrencyModel::initialize`, `update_rates`.
 - `economy/currency_system.rs`: `CurrencyModel::mint_year`(채굴과 주조를 모두 처리), `CurrencyMinted`, 연간 호출.
 - `agents/bank_system.rs`: `distribute_minted`, `distribute`, `balance_international`.

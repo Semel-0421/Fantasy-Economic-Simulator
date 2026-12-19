@@ -38,9 +38,9 @@
 
 ## 3. 제약
 
-- 완성된 플랜 3 코드(브랜치 `codex/plan3-impl`과 그 이후)를 기반으로 하며, `33c60bb`의 `rust-port`는 기반이 아니다. 9절의 줄 참조는 2026-12-13의 `codex/plan3-impl` 기준이므로 다시 확인해야 한다.
+- 완성된 플랜 3 코드(브랜치 `codex/plan3-impl`과 그 이후)를 기반으로 하며, `33c60bb`의 `rust-port`는 기반이 아니다. 9절의 줄 참조는 2026-12-19에 cc94211(`claude/clippy-limits`)에서 다시 확인했다. 작업 0이 기준 커밋에서 한 번 더 확인한다.
 - 골든 해시 일치는 관문이 아니다(사용자 결정 2026-12-08). 단계가 지시하는 곳에서는 기준 기록을 다시 만든다. 관문은 잔액 항등 검사, 주화 보존, 각 단계의 테스트, 그리고 "알려진 기준선 목록 밖의 새 실패 없음, 새 Clippy 진단 없음"이다(플랜 3 기획자 판정 R-4, R-6).
-- 웹 턴 예산은 폐지되었으나 전체 계산은 여전히 필요하다. 각 엔진 단계는 벤치 수치를 보고한다.
+- 웹 턴 예산은 폐지되었으나 전체 계산은 여전히 필요하다. 벤치는 사용자가 요청할 때만 돌린다(에이전트 규칙 16).
 - 플랜 3 규칙은 바꾸지 않는다. 플랜 3의 공유 접점(노드 통화 조회, 통화쌍 환전 예산)은 우회하지 않고 그대로 쓴다.
 - 에이전트 규칙: `AGENTS.md`, `Docs/superpowers/agent-rules.md`.
 
@@ -247,20 +247,20 @@
 - 기준 기록은 끝에서 한 번 이유와 함께 다시 만든다.
 - `Docs/GDD/03_Decisions.md`에 여기서 사용자가 내린 선택을 기록하고 DEC-131(증거금 대출의 대출 기관)과 그것이 대체하는 은행 규칙을 수정하는 새 결정을 추가한다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 뒤따른다.
 
-## 9. 코드의 현재 상태(브랜치 `codex/plan3-impl`, 2026-12-13)
+## 9. 코드의 현재 상태(cc94211, 2026-12-19)
 
 - `agents/banks.rs:11-21`: `BankState`는 국가별로 `reserve`와 `player_deposit`을 가진다. `spendable = reserve − player_deposit`(`:125`). 예금을 가진 것은 플레이어뿐이다.
 - `money_ledger.rs:64-71`: 국가의 계정은 `Account::BankReserve(nation)`이다. 별도의 국고는 없다.
-- 준비금에서 나가는 대출: 플레이어 대출 `commands/bank.rs:255-272`, NPC 대출 `bank_npc.rs:70-107`, 증거금 대출 `asset_markets.rs:364-390`, 어음 선급금 `credit/secured.rs:240-246`, 공매도 환매 `shorts.rs:154-165`.
-- 예금 이자: `bank_system.rs:162-175`. 뱅크런 유출: `finance_system.rs:265-275`.
-- 가격 보험: `merchants/job_sales.rs:97-158`.
-- 집단 종류는 `agents/groups.rs:13-20`의 `u8` 상수이다. `group_start_cash`는 항목이 넷이고, 종류는 `stats/account.rs:38-44`, `bond_desk.rs:43-48`에서 대조한다.
-- 주식: `ShareTable`(`securities.rs:10-18`). 집단 보유자는 지급을 받지만 아직 그런 행을 쓰는 곳은 없다(`production/upkeep.rs:294-299`).
+- 준비금에서 나가는 대출: 플레이어 대출 `commands/bank.rs:258`, NPC 대출 `bank_npc.rs:70-107`, 증거금 대출 `asset_markets.rs:357-400`, 어음 선급금 `credit/secured.rs:200-246`, 공매도 환매 `shorts.rs:120-165`.
+- 예금 이자: `bank_system.rs:160-175`. 뱅크런 유출: `finance_system.rs:265-275`.
+- 가격 보험: `merchants/job_sales.rs:105`.
+- 집단 종류는 `agents/groups.rs:14`의 `u8` 상수이다. `group_start_cash`는 항목이 넷이고, 종류는 `stats/account.rs:65`, `bond_desk.rs:43-48`에서 대조한다.
+- 주식: `ShareTable`(`securities.rs:10-18`). 집단 보유자는 지급을 받지만 아직 그런 행을 쓰는 곳은 없다(`production/upkeep.rs:277`).
 - 채권: `BondTable`(`credit.rs:34-43`). 제안은 `bond_desk.rs`에 있다.
 - 어디서나 국가당 은행 하나를 가정한다. 국가 인덱스가 `LoanTable`, `NpcLoanTable`, 담보 어음, `AssetMarkets.debt`에서 대출 기관 id이다.
-- 상인, 생산, 시장 보조금 작업은 `reserve` 열 전체를 버퍼로 가져간다(`merchants/state.rs:50`, `production/mod.rs:162`, `production/job/output.rs:226`).
-- `Account` 변형과 그 와이어 태그: `stats/account.rs:10-25`, `stats/save.rs:688-693`.
-- 지금의 바이트를 고정하는 테스트: `tests/agents_finance.rs:144-147`, `tests/build.rs:125`.
+- 상인, 생산, 시장 보조금 작업은 `reserve` 열 전체를 버퍼로 가져간다(`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
+- `Account` 변형과 그 와이어 태그: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
+- 지금의 바이트를 고정하는 테스트: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. 작업 순서(플랜용)
 

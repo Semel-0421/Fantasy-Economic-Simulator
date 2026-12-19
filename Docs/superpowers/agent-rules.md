@@ -2,8 +2,8 @@
 
 Status: approved by the user 2026-11-09; gate updated 2026-12-17 (user). `AGENTS.md` points here.
 
-**2026-12-17 (user rule).** Orca and GitHub Copilot are not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4). Copilot text below is kept for when it returns.
-Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local).
+**2026-12-17 (user rule).** Orca is not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4).
+Reviews: `.superpowers/agent-rules/codex-review.md` (local).
 
 ## 1. Model profiles (web research 2026-11-09; mostly vendor or blog claims, not verified here)
 
@@ -11,16 +11,15 @@ Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local)
 |---|---|---|---|
 | Claude Code | Opus 5.5 | Planning, long multi-step work in large codebases, coordinating agents, review | Depends on effort level; long loops burn the user's shared quota; may stop at "good enough" when done-criteria are loose |
 | Codex | GPT-6.1 Sol, default effort (seen in its status bar) | Top coding scores at high effort; tracing callers, focused fixes, regression tests | Clearly worse at low effort; plausible assumptions can be wrong; long contexts can hide constraints |
-| Copilot CLI (paused) | GPT-5.6 Terra | Cheap, balanced; good at checklists, repo-state checks, routine work | Weak at subtle simulation design, long-horizon determinism, performance method |
 | Antigravity CLI | unknown (record when seen) | Independent read-only review of a commit range | Plan mode cannot run commands; relies on recorded check output |
 
 Rule: record the configured model and effort when they can be seen; mark unknown values as unknown.
 
-**Model and effort choice (user permission, 2026-11-09).** Codex and Copilot use the latest model available to them. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own (`/model` in Copilot) when the task needs it. Codex model (user rule, 2026-11-09): use **gpt-6.1-sol** whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch **gpt-6-astra** only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Copilot: a cheaper model or lower effort for checklist runs. Each report states the model and effort used.
+**Model and effort choice (user permission, 2026-11-09).** Codex uses the latest model available to it. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own when the task needs it. Codex model (user rule, 2026-11-09): use **gpt-6.1-sol** whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch **gpt-6-astra** only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Each report states the model and effort used.
 
 **Token efficiency (user rule, 2026-11-09), for every agent including Claude Code.** Pick the cheapest model and lowest reasoning effort that can do the task well: minimum cost for maximum result. Start low for mechanical, routine or well-specified work (file moves, checklists, status checks, short summaries); raise model or effort only when the task needs it or a cheaper attempt failed. Avoid re-running unchanged checks, re-reading large files, and long agent loops; reuse recorded results for the same tree. Claude keeps its own turns short and delegates implementation instead of doing it itself.
 
-**Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit, Copilot credits), the work moves to an agent that still has room, so it does not stop.
+**Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit), the work moves to an agent that still has room, so it does not stop.
 - Before the limit: the agent writes a handover note in `.superpowers/sdd/<plan>/handover.md`: task, plan step, files changed and uncommitted, gates run with results, next steps. Uncommitted work stays in the working tree; nothing is reverted.
 - The Planner (or, if Claude is the one out of room, the user or the next agent) picks the successor by remaining quota, from the agent's own status: Codex <-> Claude subagents for building (only with the user's yes for Claude), Antigravity for review; Codex for planning or review when Claude is out of room (they follow the plans and rules, write `.ko.md` copies, and leave design decisions marked for Claude or the user).
 - The successor reads the handover note, works under the same rules and role limits of the task it takes over (for example a successor taking build work commits but never pushes), and states in its report that it took over and from whom.
@@ -32,7 +31,6 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 - **Claude — Planner and final reviewer.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that the reviewer escalates. Does not implement plan tasks unless the user asks.
 - **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Launched at **high** effort for engine, fixture and scenario work (`--model <id>` and high reasoning effort when starting Codex); default effort is enough for docs and mechanical edits.
 - **Antigravity — Pre-push reviewer.** Reviews the outgoing commits read-only (`agy -p "<brief>" --mode plan --effort high`, output to a file) against the plan and the section 4 results the builder recorded; reports pass or numbered blockers; escalates anything ambiguous to Claude.
-- **Copilot — Gatekeeper (paused since 2026-12-17).** When it returns, it runs the section 4 checks itself.
 
 ## 3. Shared rules
 

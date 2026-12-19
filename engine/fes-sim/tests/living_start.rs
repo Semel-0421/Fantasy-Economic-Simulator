@@ -13,8 +13,7 @@
 //! numbers and cause are in `economy_health.rs`). Sized: hand tools made per week at least 80% of
 //! the primary facilities' tool need on every continent. Chronicle: every applied event is listed.
 use crate::common;
-#[path = "common/shared_world.rs"]
-mod shared_world;
+use crate::scenario_play::shared_world;
 
 use common::price_gap::price_gap;
 use fes_core::testing::free_data_dir;

@@ -6,9 +6,9 @@
 
 **Goal:** Give the web game a bank tab with a counter for every player command of Plans 4a and 4c, and a read-only money card for the facts of 4b and 4c.
 
-**Architecture:** The plan has three stages, each built after the engine plan it shows. A stage first carries the engine's new view across the worker boundary (wasm view name, TypeScript schema, a sample written by the engine's fixture test). It then builds panels in the style the web already has: a function that returns `{ node, update(...) }`, DOM made with `el` and `button`, text from the catalogue, orders through `OrderActions`. The screens hold no rule: figures come from views and costs from `previewOrder`.
+**Architecture:** The plan has three stages, each built after the engine plan it shows. A stage first carries the engine's new view across the worker boundary (TypeScript schema, a sample written by the engine's fixture test). It then builds panels in the style the web already has: a function that returns `{ node, update(...) }`, DOM made with `el` and `button`, text from the catalogue, orders through `OrderActions`. The screens hold no rule: figures come from views and costs from `previewOrder`.
 
-**Tech Stack:** TypeScript without a framework, Vite, Vitest (node), Playwright through Vitest for browser tests and captures, Rust `fes-wasm` for view names, `fes-sim` views.
+**Tech Stack:** TypeScript without a framework, Vite, Vitest (node), Playwright through Vitest for browser tests and captures, `fes-sim` views.
 
 **Spec:** `Docs/superpowers/specs/2026-12-13-finance-ui-design.md` (rule ids B, C, M, E, R). Draft layout: `Docs/superpowers/specs/2026-12-13-finance-ui-mockup.html`. Engine plans: `2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4c-credibility.md` in this folder.
 
@@ -26,7 +26,7 @@
 - The views are the structs of Plan 4a Task 11 (`PrivateBanksView`), Plan 4b Task 4 (`CoinageView`) and Plan 4c Task 6 (`CredibilityView`); this plan names their fields as written there. On the web a tuple is an array and an `Fx` is a raw number with 65,536 for 1.0. One helper, `percent(raw: number): string` in `bank_words.ts`, turns a raw rate into a percentage with one decimal (`0.036` gives `"3.6"`); `ratio(raw: number): string` gives two decimals (`"1.08"`).
 - The layout is a draft (spec section 3): spacing, order inside a section and wording may change; no element the spec lists is dropped. A question for the user goes to the Planner.
 - No new dependency. No in-game AI or network call.
-- Commit by path (`git commit -- <paths>`); never `git add -A`; never stage `Packages/`, `ProjectSettings/`, `.serena/` or build output. A push needs Copilot's gate and the user's yes.
+- Commit by path (`git commit -- <paths>`); never `git add -A`; never stage `Packages/`, `ProjectSettings/`, `.serena/` or build output. A push needs Antigravity's review and the user's yes.
 
 ## Review Focus
 
@@ -40,7 +40,6 @@
 
 | File | Responsibility |
 |---|---|
-| `engine/fes-wasm/src/lib.rs` | View names `privateBanks`, `coinage`, `credibility` |
 | `engine/fes-sim/src/views/private_banks.rs` and the 4b, 4c view files | Gain the fields of each bridge task's checklist that they lack |
 | `engine/fes-sim/tests/web_fixtures.rs` | Writes one sample of each new view to `web/tests/fixtures/` |
 | `web/src/sim/types.ts` | Schemas of the three views |
@@ -63,7 +62,7 @@ The builder may split a file further to stay under the limits.
 ## Shared names
 
 ```ts
-// web/src/sim/types.ts: view names, also the names the wasm `view` call takes
+// web/src/sim/types.ts: view names
 'privateBanks'   // 4a PrivateBanksView
 'coinage'        // 4b CoinageView
 'credibility'    // 4c CredibilityView
@@ -96,22 +95,22 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 
 > **[User 12-14]** Done in engine package A6; no UI package of its own.
 
-**Goal:** Let the web read the banks view without guessing its shape: the same shape on both sides, checked by a sample the engine writes. Done when `view('privateBanks')` returns the struct of Plan 4a Task 11 and the type test passes on a sample with no empty list.
+**Goal:** Let the web read the banks view without guessing its shape: the same shape on both sides, checked by a sample the engine writes. Done when the type test passes on a sample with no empty list.
 
 Spec: R6.
 
 **Files:**
-- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`
+- Modify: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`
 - Create: `web/tests/fixtures/privateBanks.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
 - Consumes: 4a's `PrivateBanksView` and its view function.
-- Produces: the wasm view `privateBanks`; `viewSchemas.privateBanks`; `Views['privateBanks']`.
+- Produces: `viewSchemas.privateBanks`; `Views['privateBanks']`.
 - The view's shape is fixed in Plan 4a Task 11. If a field named there is missing from what 4a shipped, add it here on the engine side with its test.
 
 - [ ] **Step 1: Failing tests.** In `web/`: add `privateBanks` to `viewSchemas` as an empty object schema, so that the existing loop in `tests/types.test.ts` fails on the missing fixture.
 - [ ] **Step 2:** Run `npx vitest run tests/types.test.ts` in `web/`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add `"privateBanks"` to the `match` in `WasmSim::view`. In `web_fixtures.rs` write the view from a world where the player holds a demand deposit, a time deposit, fund units, a bank share and a waiting money order, so that no list in the sample is empty. Write the schema in `types.ts` from that JSON.
+- [ ] **Step 3: Implement.** In `web_fixtures.rs` write the view from a world where the player holds a demand deposit, a time deposit, fund units, a bank share and a waiting money order, so that no list in the sample is empty. Write the schema in `types.ts` from that JSON.
 - [ ] **Step 4:** Run the engine gates, the bench and the web gates. Expected: PASS. Commit.
 
 ### Task 2: The bank tab and the counter list
@@ -223,7 +222,7 @@ Spec: E1, E2, E4, E5, section 7. Review Focus 4.
 - [ ] **Step 4: Captures.** In `tests/e2e/bank.test.ts`, `captures the 4a screens`: the counter list at a city and at a village, the postal, trade and national counters, and the purse; at 1280×800 and 375×812; in `en` and `ko` (`localStorage['fes-lang']`); saved to `test-results/bank/4a-<screen>-<lang>-<width>.png`. In `de` and `ar` at 375×812 assert no horizontal overflow, as `screen()` in `ui.test.ts` does.
 - [ ] **Step 5:** Run the web gates and `npm run test:ui`. Expected: PASS.
 - [ ] **Step 6: User gate.** Hand the captures to the Planner, who shows them to the user. Apply what the user asks and repeat Steps 4 and 5.
-- [ ] **Step 7:** Copilot's pre-push gate. Commit. Push only with the user's yes.
+- [ ] **Step 7:** Antigravity's pre-push review. Commit. Push only with the user's yes.
 
 ---
 
@@ -238,12 +237,12 @@ Spec: E1, E2, E4, E5, section 7. Review Focus 4.
 Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Review Focus 4, 5.
 
 **Files:**
-- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/reports.ts` or `web/src/main.ts` (the card sits in the finance tab beside the reports), `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- Modify: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/reports.ts` or `web/src/main.ts` (the card sits in the finance tab beside the reports), `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 - Create: `web/src/ui/money_card.ts`, `web/tests/ui/money_card.test.ts`, `web/tests/fixtures/coinage.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
 - Consumes: 4b's `CoinageView`: per continent `path_target`, `coin_supply`, `gap` (target − supply), `issued`; per nation `nation`, `continent`, `bullion_solith`, `bullion_argen`, `bullion_target`, `struck_solith`, `struck_argen`, `minted_coins`.
-- Produces: the wasm view `coinage`; `viewSchemas.coinage`; `moneyCard` as in Shared names; pure functions `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
+- Produces: `viewSchemas.coinage`; `moneyCard` as in Shared names; pure functions `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
 
 - [ ] **Step 1: Failing tests** in `money_card.test.ts`:
   - `words supply and path`: `"Supply 5,720,000 · path target 5,300,000"`
@@ -257,7 +256,7 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
 - [ ] **Step 4: Captures.** `captures the 4b money card` in `tests/e2e/bank.test.ts`, with the widths, languages and overflow checks of Task 5 Step 4, saved as `test-results/bank/4b-money-<lang>-<width>.png`.
 - [ ] **Step 5:** Run the engine gates, the bench, the web gates and `npm run test:ui`. Expected: PASS.
 - [ ] **Step 6: User gate**, as Task 5 Step 6.
-- [ ] **Step 7:** Copilot's pre-push gate. Commit. Push only with the user's yes.
+- [ ] **Step 7:** Antigravity's pre-push review. Commit. Push only with the user's yes.
 
 ---
 
@@ -272,12 +271,12 @@ Spec: M2, M3 (fineness left for 4c; bullion and coins minted here), M5, R6. Revi
 Spec: C7, the premium in B2, R4, R6. Review Focus 3.
 
 **Files:**
-- Modify: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- Modify: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 - Create: `web/src/ui/bank_hoard.ts`, `web/tests/fixtures/credibility.json` (written by `web_fixtures.rs`)
 
 **Interfaces:**
 - Consumes: 4c's `CredibilityView { nations, continents, player_hoards }`; the commands `BuyHoard { bank, coins }` and `SellHoard { bank, issuer, fineness, coins }`.
-- Produces: the wasm view `credibility`; `viewSchemas.credibility`; `hoardSection`; `counterRows` adds the premium to the trade bank's row when `money` is given.
+- Produces: `viewSchemas.credibility`; `hoardSection`; `counterRows` adds the premium to the trade bank's row when `money` is given.
 - The view's shape is fixed in Plan 4c Task 6. If a field named there is missing from what 4c shipped, add it here on the engine side with its test.
 - Fixed words, English: `"A hoard earns nothing."` and `"Risk mark-up +{arg1}%: a debasement is near."`
 
@@ -324,4 +323,4 @@ export function moneyNews(articles: Issue['articles']): Issue['articles'];      
 - [ ] **Step 4: Captures.** `captures the 4c screens`: the trade counter with the hoard section open, the money card, the newspaper with the filter on; widths, languages and overflow checks as Task 5 Step 4; saved as `test-results/bank/4c-<screen>-<lang>-<width>.png`.
 - [ ] **Step 5:** Run the web gates and `npm run test:ui`. Expected: PASS.
 - [ ] **Step 6: User gate**, as Task 5 Step 6.
-- [ ] **Step 7:** Copilot's pre-push gate. Commit. Push only with the user's yes.
+- [ ] **Step 7:** Antigravity's pre-push review. Commit. Push only with the user's yes.

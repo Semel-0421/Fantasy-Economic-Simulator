@@ -30,11 +30,11 @@
 - 소유자의 규칙이 요구한 저널 이체 없이 지갑에서 주화를 빼가는 규칙은 없다. 재주조는 어떤 지갑도 바꾸지 않는다.
 - 국채 규칙은 명세 T1(경로 목표를 기준으로 하는 목표와 한도)과 X3(비상 지출을 위한 매각)로만 바뀐다. 이미 출시된 `credit.state_debt_permille`(300)은 바꾸지 않는다.
 - 순도 인하나 재주조에 대한 로비나 명령은 없다.
-- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트, 장기 테스트, 벤치는 그 파일의 마일스톤에서 돌린다. Clippy와 테스트 실패는 알려진 기준선 목록(`.superpowers/sdd/plan3/known-baseline-failures.md`)에 비추어 판정한다.
+- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트와 장기 테스트는 그 파일의 마일스톤에서 돌린다. 테스트 실패는 `Docs/superpowers/testing.md`의 목록에 비추어 판정한다. Clippy에는 이제 기준선 목록이 없다.
 - 골든 해시 일치는 관문이 아니다. 기준 기록(fixture)은 실행 파일의 마일스톤에서만 다시 기록한다. 바이트 고정 테스트는 바이트를 바꾸는 작업에서 갱신하고 그 보고서에 나열한다.
-- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 벤치는 실행 파일이 정한 곳에서 돌리고, 수치는 보고만 하며 관문으로 쓰지 않는다.
+- 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15). 벤치는 사용자가 요청할 때만 돌린다(에이전트 규칙 16). 아래 단계에 "벤치"라고 적혀 있어도 같다.
 - 아래의 모든 설정값은 [초안]이다. 작업 7에서 사용자의 승인을 받아야만 바꾼다.
-- 패키지당 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 트레일러와 함께 커밋한다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 패키지당 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 트레일러와 함께 커밋한다. Antigravity의 검토와 사용자의 승인 없이는 푸시하지 않는다.
 - 보고서: `.superpowers/sdd/plan4c/task-N-report.md`. 사용자에게 할 질문은 먼저 기획자에게 간다.
 
 ## 검토 초점
@@ -66,7 +66,7 @@
 | `agents/finance_system.rs` | 공표하는 통화 총량에서 비축을 뺀다 (H1) |
 | `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs` | 계정 종류 두 개 |
 | `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | 기사 종류 여섯 개 (N1, N2) |
-| `views.rs`, `stats/publications.rs` | 명세 6절의 수치 |
+| `views.rs`, `views/publications.rs` | 명세 6절의 수치 |
 | `engine/fes-sim/tests/credibility_*.rs`, `tests/common/credibility.rs` (신규) | 작업별로 이름 붙인 테스트 |
 
 설정 키 (모두 [초안]):
@@ -128,7 +128,7 @@ pub struct Credibility {
 }
 impl Credibility { pub fn coin(&self, nation: usize) -> i64; /* base + bonus */ }
 
-// stats/account.rs — 비어 있는 다음 와이어 태그 두 개, 이 순서로
+// stats/account.rs — 와이어 태그 21, 22, 이 순서로
 Account::HouseholdHoard(i32 /*node*/)
 Account::PlayerHoard(i32 /*continent*/)
 // 둘 다 Sector::S14
@@ -152,7 +152,7 @@ pub ledger_hoarded: Vec<i64>   // 원장 행별; 유통 = ledger_coins − ledge
 **인터페이스:**
 - 제공: `coinage_report`가 국가·연도별로 다음을 추가로 출력한다. 연말 지갑 초과분, 국채 ÷ 한도, 연속 적자 연도 수(예제 안에서 기존 상태로 계산). 작업 6에서 추가하는 열은 지금은 0을 출력한다.
 
-- [ ] **1단계:** 플랜 4m이 끝나는 커밋을 기획자와 확인한다. 브랜치 `codex/plan4c-impl`을 만들고 커밋 id를 `baseline.md` 맨 위에 적는다.
+- [ ] **1단계:** 플랜 4m이 끝나는 커밋을 기획자와 확인한다. 브랜치 `claude/plan4c-impl`(Codex가 만들면 `codex/`)을 만들고 커밋 id를 `baseline.md` 맨 위에 적는다.
 - [ ] **2단계:** 그 커밋에서 다음을 확인해 `baseline.md`에 적는다. `agents/credit_system.rs`의 `state_room`과 `service_bond`; `agents/money_ledger.rs`의 `state_excess`; `economy/currency.rs`의 `update_rates`; `agents/finance_system.rs`의 `MoneyTotals::recompute`; 가계의 보유 주 수 규칙(`bond_keep_weeks`); `stats/news.rs`의 `Article`과 `ArticleKind`; 4b의 `Coinage`, `CoinageSystem`, `coin_value`; 4m의 `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back`, `purchases_suspended`. 하나라도 없으면 멈추고 기획자에게 보고한다. 4m의 `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output`, `Coinage::offered`의 비춤 규칙도 확인한다. 4m의 매물 내놓기와 거두기는 컨텍스트(`&mut SimContext`)를 받으며, 4m의 주권 체결 대기열은 턴과 턴 사이에 비어 있고 저장하지 않는다.
 - [ ] **3단계:** 예제를 확장한다. 시드 1, 2, 3으로 30년을 돌리고 관문을 실행한다. 표를 `baseline.md`에 붙인다. 4c 규칙이 하나도 없는 상태에서 적자 연도인 국가-연도가 몇 개이고 그중 D1의 조건을 충족하는 것이 몇 개인지 적는다.
 - [ ] **4단계:** 커밋한다.
@@ -546,7 +546,7 @@ pub struct RecoinageCompleted { pub nation: i32, pub year: i32 }
 
 **파일:**
 - 생성: `views/credibility.rs`
-- 수정: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
+- 수정: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `views/publications.rs`, `examples/coinage_report.rs`
 - 테스트: `tests/credibility_news.rs`, `tests/credibility_views.rs`, `tests/serde_roundtrip.rs` 확장
 
 **인터페이스:**
@@ -619,5 +619,5 @@ pub fn credibility(ctx: ViewContext) -> CredibilityView;   // 다른 뷰가 받�
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를, [초안] 값이나 `credit.state_debt_permille`을 바꾸자는 제안과 함께 사용자에게 가져간다. 사용자가 승인한 것만 적용한다. 변경이 있으면 1단계와 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 나열한다.
 - [ ] **5단계:** 4c의 새 결정을 쓴다(DEC 번호는 4m 다음). 모든 값에 [초안]을 붙인다. 4b의 "경로를 넘지 않는다"가 이제 표준 주조에만 성립한다고 적는다. 시스템 문서, 데이터 형식(섹션 둘, 계정 종류 둘, 기사 종류 여섯, 키 스물여덟 개), CHANGELOG를 갱신한다.
-- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, 벤치, Copilot의 푸시 전 관문. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4c/review.md`를 쓴다. 이로써 플랜 4가 끝난다. 기획자가 플랜 2 기준선 목록(테스트 6개, Clippy 오류 81개)을 사용자와 논의한다.
+- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4c/review.md`를 쓴다. 이로써 플랜 4가 끝난다. 기획자가 플랜 2 기준선 목록(테스트 6개, Clippy 오류 81개)을 사용자와 논의한다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다.

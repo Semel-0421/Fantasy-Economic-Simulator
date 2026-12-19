@@ -8,9 +8,9 @@
 
 **목표:** 웹 게임에 은행 탭을 넣는다. 탭에는 플랜 4a와 4c의 모든 플레이어 명령에 대한 창구가 있다. 4b와 4c의 사실을 보여 주는 읽기 전용 화폐 카드도 넣는다.
 
-**구조:** 계획은 세 단계로 나뉜다. 각 단계는 그것이 보여 주는 엔진 계획 뒤에 만든다. 단계는 먼저 엔진의 새 조회를 워커 경계 너머로 옮긴다(wasm 조회 이름, TypeScript 스키마, 엔진 픽스처 테스트가 쓰는 샘플). 그다음 웹이 이미 쓰는 방식으로 패널을 만든다. `{ node, update(...) }`를 반환하는 함수, `el`과 `button`으로 만든 DOM, 문구 목록의 텍스트, `OrderActions`를 통한 주문이다. 화면에는 규칙이 없다. 수치는 조회에서, 비용은 `previewOrder`에서 온다.
+**구조:** 계획은 세 단계로 나뉜다. 각 단계는 그것이 보여 주는 엔진 계획 뒤에 만든다. 단계는 먼저 엔진의 새 조회를 워커 경계 너머로 옮긴다(TypeScript 스키마, 엔진 픽스처 테스트가 쓰는 샘플). 그다음 웹이 이미 쓰는 방식으로 패널을 만든다. `{ node, update(...) }`를 반환하는 함수, `el`과 `button`으로 만든 DOM, 문구 목록의 텍스트, `OrderActions`를 통한 주문이다. 화면에는 규칙이 없다. 수치는 조회에서, 비용은 `previewOrder`에서 온다.
 
-**기술 스택:** 프레임워크 없는 TypeScript, Vite, Vitest(node), 브라우저 테스트와 화면 캡처용 Playwright(Vitest 경유), 조회 이름용 Rust `fes-wasm`, `fes-sim` 조회.
+**기술 스택:** 프레임워크 없는 TypeScript, Vite, Vitest(node), 브라우저 테스트와 화면 캡처용 Playwright(Vitest 경유), `fes-sim` 조회.
 
 **명세:** `Docs/superpowers/specs/2026-12-13-finance-ui-design.md` (규칙 id B, C, M, E, R). 초안 배치: `Docs/superpowers/specs/2026-12-13-finance-ui-mockup.html`. 엔진 계획: 이 폴더의 `2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4c-credibility.md`.
 
@@ -28,7 +28,7 @@
 - 조회는 플랜 4a 작업 11(`PrivateBanksView`), 플랜 4b 작업 4(`CoinageView`), 플랜 4c 작업 6(`CredibilityView`)의 구조체이다. 이 계획은 필드 이름을 거기 쓰인 대로 부른다. 웹에서 튜플은 배열이고 `Fx`는 1.0이 65,536인 원시 숫자이다. `bank_words.ts`의 도우미 `percent(raw: number): string` 하나가 원시 비율을 소수점 한 자리 백분율로 바꾸고(`0.036`은 `"3.6"`), `ratio(raw: number): string`은 소수점 두 자리를 준다(`"1.08"`).
 - 배치는 초안이다(명세 3절). 간격, 구역 안의 순서, 문구는 바뀔 수 있다. 명세가 나열한 요소는 빠지지 않는다. 사용자에게 할 질문은 플래너에게 간다.
 - 새 의존성 없음. 게임 안 AI나 네트워크 호출 없음.
-- 경로를 지정해 커밋한다(`git commit -- <paths>`). `git add -A`는 쓰지 않는다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 스테이징하지 않는다. 푸시에는 Copilot의 관문과 사용자의 승인이 필요하다.
+- 경로를 지정해 커밋한다(`git commit -- <paths>`). `git add -A`는 쓰지 않는다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 스테이징하지 않는다. 푸시에는 Antigravity의 검토와 사용자의 승인이 필요하다.
 
 ## 검토 초점
 
@@ -42,7 +42,6 @@
 
 | 파일 | 책임 |
 |---|---|
-| `engine/fes-wasm/src/lib.rs` | 조회 이름 `privateBanks`, `coinage`, `credibility` |
 | `engine/fes-sim/src/views/private_banks.rs`와 4b, 4c 조회 파일 | 각 연결 작업의 점검 목록에서 빠진 필드를 추가한다 |
 | `engine/fes-sim/tests/web_fixtures.rs` | 새 조회마다 샘플 하나를 `web/tests/fixtures/`에 쓴다 |
 | `web/src/sim/types.ts` | 세 조회의 스키마 |
@@ -65,7 +64,7 @@
 ## 공유 이름
 
 ```ts
-// web/src/sim/types.ts: view names, also the names the wasm `view` call takes
+// web/src/sim/types.ts: view names
 'privateBanks'   // 4a PrivateBanksView
 'coinage'        // 4b CoinageView
 'credibility'    // 4c CredibilityView
@@ -98,22 +97,22 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 
 > **[사용자 12-14]** 엔진 패키지 A6에서 한다. UI 패키지는 따로 없다.
 
-**목표:** 웹이 모양을 짐작하지 않고 은행 조회를 읽게 한다. 양쪽의 모양이 같고, 엔진이 쓰는 샘플로 확인한다. `view('privateBanks')`가 플랜 4a 작업 11의 구조체를 돌려주고 타입 테스트가 빈 목록 없는 샘플에서 통과하면 끝난다.
+**목표:** 웹이 모양을 짐작하지 않고 은행 조회를 읽게 한다. 양쪽의 모양이 같고, 엔진이 쓰는 샘플로 확인한다. 타입 테스트가 빈 목록 없는 샘플에서 통과하면 끝난다.
 
 명세: R6.
 
 **파일:**
-- 수정: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`
+- 수정: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`
 - 생성: `web/tests/fixtures/privateBanks.json` (`web_fixtures.rs`가 쓴다)
 
 **인터페이스:**
 - 사용: 4a의 `PrivateBanksView`와 그 조회 함수.
-- 산출: wasm 조회 `privateBanks`; `viewSchemas.privateBanks`; `Views['privateBanks']`.
+- 산출: `viewSchemas.privateBanks`; `Views['privateBanks']`.
 - 조회의 모양은 플랜 4a 작업 11에서 정해진다. 거기에 이름이 있는 필드가 4a가 내놓은 것에 없으면 여기서 엔진 쪽에 테스트와 함께 추가한다.
 
 - [ ] **1단계: 실패하는 테스트.** `web/`에: `privateBanks`를 빈 객체 스키마로 `viewSchemas`에 추가해, `tests/types.test.ts`의 기존 반복문이 빠진 픽스처 때문에 실패하게 한다.
 - [ ] **2단계:** `web/`에서 `npx vitest run tests/types.test.ts`를 실행한다. 기대: FAIL.
-- [ ] **3단계: 구현.** `WasmSim::view`의 `match`에 `"privateBanks"`를 추가한다. `web_fixtures.rs`에서, 플레이어가 요구불예금, 정기예금, 펀드 좌, 은행 주식 하나, 기다리는 우편환 하나를 가진 월드에서 조회를 써서 샘플의 어떤 목록도 비지 않게 한다. 그 JSON을 보고 `types.ts`에 스키마를 쓴다.
+- [ ] **3단계: 구현.** `web_fixtures.rs`에서, 플레이어가 요구불예금, 정기예금, 펀드 좌, 은행 주식 하나, 기다리는 우편환 하나를 가진 월드에서 조회를 써서 샘플의 어떤 목록도 비지 않게 한다. 그 JSON을 보고 `types.ts`에 스키마를 쓴다.
 - [ ] **4단계:** 엔진 검사, 벤치, 웹 검사를 실행한다. 기대: PASS. 커밋한다.
 
 ### 작업 2: 은행 탭과 창구 목록
@@ -225,7 +224,7 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 - [ ] **4단계: 화면 캡처.** `tests/e2e/bank.test.ts`의 `captures the 4a screens`: 도시와 마을의 창구 목록, 우편, 무역, 국립 창구, 그리고 지갑. 1280×800과 375×812에서, `en`과 `ko`로(`localStorage['fes-lang']`), `test-results/bank/4a-<screen>-<lang>-<width>.png`에 저장한다. `de`와 `ar`의 375×812에서는 `ui.test.ts`의 `screen()`처럼 가로 넘침이 없다고 단언한다.
 - [ ] **5단계:** 웹 검사와 `npm run test:ui`를 실행한다. 기대: PASS.
 - [ ] **6단계: 사용자 관문.** 화면 캡처를 플래너에게 넘기고, 플래너가 사용자에게 보여 준다. 사용자가 요청한 것을 반영하고 4단계와 5단계를 반복한다.
-- [ ] **7단계:** Copilot의 푸시 전 관문. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.
+- [ ] **7단계:** Antigravity의 푸시 전 검토. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.
 
 ---
 
@@ -240,12 +239,12 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 명세: M2, M3(순도는 4c로 미룸; 지금은 지금과 주조한 주화), M5, R6. 검토 초점 4, 5.
 
 **파일:**
-- 수정: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/reports.ts` 또는 `web/src/main.ts`(카드는 금융 탭에서 보고서 옆에 둔다), `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- 수정: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/reports.ts` 또는 `web/src/main.ts`(카드는 금융 탭에서 보고서 옆에 둔다), `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 - 생성: `web/src/ui/money_card.ts`, `web/tests/ui/money_card.test.ts`, `web/tests/fixtures/coinage.json`(`web_fixtures.rs`가 쓴다)
 
 **인터페이스:**
 - 사용: 4b의 `CoinageView`: 대륙마다 `path_target`, `coin_supply`, `gap`(목표 − 공급), `issued`; 국가마다 `nation`, `continent`, `bullion_solith`, `bullion_argen`, `bullion_target`, `struck_solith`, `struck_argen`, `minted_coins`.
-- 산출: wasm 조회 `coinage`; `viewSchemas.coinage`; 공유 이름에 있는 `moneyCard`; 순수 함수 `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
+- 산출: `viewSchemas.coinage`; 공유 이름에 있는 `moneyCard`; 순수 함수 `supplyLine(continent)`, `overPathLine(continent): string | null`, `nationRows(coinage, money, continent)`.
 
 - [ ] **1단계: 실패하는 테스트.** `money_card.test.ts`에:
   - `words supply and path`: `"Supply 5,720,000 · path target 5,300,000"`
@@ -259,7 +258,7 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 - [ ] **4단계: 화면 캡처.** `tests/e2e/bank.test.ts`의 `captures the 4b money card`. 너비, 언어, 넘침 검사는 작업 5의 4단계와 같다. `test-results/bank/4b-money-<lang>-<width>.png`로 저장한다.
 - [ ] **5단계:** 엔진 검사, 벤치, 웹 검사, `npm run test:ui`를 실행한다. 기대: PASS.
 - [ ] **6단계: 사용자 관문.** 작업 5의 6단계와 같다.
-- [ ] **7단계:** Copilot의 푸시 전 관문. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.
+- [ ] **7단계:** Antigravity의 푸시 전 검토. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.
 
 ---
 
@@ -274,12 +273,12 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 명세: C7, B2의 웃돈, R4, R6. 검토 초점 3.
 
 **파일:**
-- 수정: `engine/fes-wasm/src/lib.rs`, `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
+- 수정: `engine/fes-sim/tests/web_fixtures.rs`, `web/src/sim/types.ts`, `web/src/ui/bank.ts`, `web/src/ui/bank_words.ts`, `web/src/main.ts`, `web/tests/ui/bank.test.ts`, `web/tests/e2e/bank.test.ts`, `web/src/i18n/*.ts`
 - 생성: `web/src/ui/bank_hoard.ts`, `web/tests/fixtures/credibility.json`(`web_fixtures.rs`가 쓴다)
 
 **인터페이스:**
 - 사용: 4c의 `CredibilityView { nations, continents, player_hoards }`; 명령 `BuyHoard { bank, coins }`와 `SellHoard { bank, issuer, fineness, coins }`.
-- 산출: wasm 조회 `credibility`; `viewSchemas.credibility`; `hoardSection`; `money`가 주어지면 `counterRows`가 무역은행 행에 웃돈을 더한다.
+- 산출: `viewSchemas.credibility`; `hoardSection`; `money`가 주어지면 `counterRows`가 무역은행 행에 웃돈을 더한다.
 - 조회의 모양은 플랜 4c 작업 6에서 정해진다. 거기에 이름이 있는 필드가 4c가 내놓은 것에 없으면 여기서 엔진 쪽에 테스트와 함께 추가한다.
 - 고정 문구, 영어: `"A hoard earns nothing."`과 `"Risk mark-up +{arg1}%: a debasement is near."`
 
@@ -326,4 +325,4 @@ export function moneyNews(articles: Issue['articles']): Issue['articles'];      
 - [ ] **4단계: 화면 캡처.** `captures the 4c screens`: 비축 구역이 열린 무역 창구, 화폐 카드, 필터를 켠 신문. 너비, 언어, 넘침 검사는 작업 5의 4단계와 같다. `test-results/bank/4c-<screen>-<lang>-<width>.png`로 저장한다.
 - [ ] **5단계:** 웹 검사와 `npm run test:ui`를 실행한다. 기대: PASS.
 - [ ] **6단계: 사용자 관문.** 작업 5의 6단계와 같다.
-- [ ] **7단계:** Copilot의 푸시 전 관문. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.
+- [ ] **7단계:** Antigravity의 푸시 전 검토. 커밋한다. 푸시는 사용자의 승인이 있을 때만 한다.

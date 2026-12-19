@@ -19,12 +19,12 @@
 - Prices, ledgers and statistics stay in the continental unit. `node_currency` is not changed.
 - No rule, event, command or rounding may put a continent's coin supply over its path target.
 - Arithmetic: k, the bullion years and every other rate are whole permille (`i64`). A formula multiplies in `i128` and divides once, rounding down. No `Fx` in `coinage_split.rs`: `Fx::from_permille` is rounded to 1/65536 and `Fx::mul_int` rounds to the nearest, so a floor taken after them is off by one (45,000 becomes 44,997).
-- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests at its milestones. Test failures are judged against the list in `Docs/superpowers/testing.md`; Clippy has no baseline list any more.
 - Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes, and the report lists them.
-- Behaviour changes start from a failing focused test (agent rule 15). The bench is run where the execution file says, reported, not gated.
+- Behaviour changes start from a failing focused test (agent rule 15). The bench is run only when the user asks (agent rule 16), also where a step below says "bench".
 - Values marked [Draft] change only in Task 5, with the user's approval.
 - Do not touch `Assets/`, `Packages/`, `ProjectSettings/`. C# parity ended on 2026-11-15.
-- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4b/task-N-report.md`. A question for the user goes to the Planner first.
 
 ## Review Focus
@@ -49,7 +49,7 @@
 | `engine/fes-sim/src/agents/policy.rs`, `policy_system.rs`, `commands/licenses.rs`, `event_record.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts` | Lose the minting policy |
 | `engine/fes-sim/src/agents/seeding.rs`, `agents/mod.rs` | Set up coinage after `seed_money` |
 | `engine/fes-data/src/config/{fields,defaults,prices_and_currency,parity}.rs` | Five new keys; `mint_rate_per_year`, `initial_gold_reserve`, `initial_silver_reserve`, `coins_per_gold_unit`, `coins_per_silver_unit` removed, and `currency_endowment_spread_permille` if nothing else reads it |
-| `engine/fes-sim/src/views.rs`, `stats/publications.rs`, `stats/office.rs` | Figures of spec section 6 |
+| `engine/fes-sim/src/views.rs`, `views/publications.rs`, `stats/office.rs` | Figures of spec section 6 |
 | `engine/fes-sim/tests/coinage_*.rs`, `tests/common/coinage.rs` (new) | Tests named per task |
 
 Config keys:
@@ -97,7 +97,7 @@ pub const ARGEN: usize = 1;
 **Interfaces:**
 - Produces: `cargo run --release --example coinage_report -- --data ../data/free --seeds 1,2,3 --years 30` prints per seed, continent and year: coin supply, growth over the year, published inflation, and each nation's wallet (`BankReserve`) at the year's end. Columns added in Task 4 (path target, gap, bullion, coins by issuer) print 0 for now.
 
-- [ ] **Step 1:** Confirm with the Planner the commit where Plan 4a is finished. Create branch `codex/plan4b-impl` from it; write the commit id at the top of `baseline.md`.
+- [ ] **Step 1:** Confirm with the Planner the commit where Plan 4a is finished. Create branch `claude/plan4b-impl` from it (`codex/` if Codex builds); write the commit id at the top of `baseline.md`.
 - [ ] **Step 2:** Re-check every symbol of spec section 8 against that commit; write the corrected list into `baseline.md`. If a seam named in the File map is gone, stop and report to the Planner.
 - [ ] **Step 3:** Write `coinage_report.rs` from existing state; run it and the gates; paste the tables and gate result lines into `baseline.md`.
 - [ ] **Step 4:** Commit the example and the empty helper module.
@@ -174,7 +174,7 @@ pub fn assert_on_or_under_path(sim: &Simulation, what: &str); // K4, every conti
 #[test] fn start_bullion_is_half_in_each_metal()       { assert_eq!(start_bullion(45_000, 100, 80), (225, 281)); }
 ```
 
-- [ ] **Step 2:** Run `cargo test --test coinage_split`; all fail to compile. Implement `coinage_split.rs`; all pass.
+- [x] **Step 2** (done on `claude/plan4-prep`)**:** `cargo test -p fes-sim --all-features --test integration coinage_split::` passes with `coinage_split.rs` in place.
 - [ ] **Step 3: Write the failing world tests** (`tests/coinage_mint.rs`)
 
 ```rust
@@ -275,7 +275,7 @@ Spec: R1, R2, R4, R5.
 Spec: 6.
 
 **Files:**
-- Modify: `views.rs`, `stats/publications.rs`, `stats/office.rs`, `examples/coinage_report.rs`
+- Modify: `views.rs`, `views/publications.rs`, `stats/office.rs`, `examples/coinage_report.rs`
 - Test: `tests/coinage_views.rs`, extend `tests/serde_roundtrip.rs`
 
 **Interfaces:**
@@ -313,5 +313,5 @@ Spec: 7.
 - [ ] **Step 3: User gate.** The Planner takes the measurement to the user. With 4b alone the supply leaves the path once the start bullion is used (about a year and a half); the report says so in its first lines. k, the pars and the bullion target are tuned after Plan 4m's measurement, not here. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`); list every file and the reason.
 - [ ] **Step 5:** Write the new decision (DEC number after 4a's) for 4b with [Draft] on k, the pars and the bullion target; mark DEC-042's mint distribution and the minting parts of DEC-058 and DEC-060 as replaced; update the two system documents, the data formats (new section, the new and removed keys, removed policy kind) and the CHANGELOG.
-- [ ] **Step 6:** Full gates of agent rules section 4, bench, Copilot's pre-push gate. The Planner writes `.superpowers/sdd/plan4b/review.md` against the spec.
+- [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4b/review.md` against the spec.
 - [ ] **Step 7:** Commit. Push only with the user's yes.

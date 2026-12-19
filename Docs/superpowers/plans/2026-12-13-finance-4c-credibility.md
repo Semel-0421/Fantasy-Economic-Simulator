@@ -28,11 +28,11 @@
 - No rule takes coins out of a wallet without a journal transfer its owner's rule asked for; a recoinage changes no wallet.
 - State bond rules change only by spec T1 (targets and limits on the path target) and X3 (a sale for the emergency bill). The shipped `credit.state_debt_permille` (300) is not changed.
 - No lobby or command on debasement or recoinage.
-- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests and the bench at its milestones. Clippy and test failures are judged against the known baseline lists (`.superpowers/sdd/plan3/known-baseline-failures.md`).
+- Gates: the package gate of `2026-12-14-plan4-execution.md` section 1 before each package's commit; the full suite, the long tests at its milestones. Test failures are judged against the list in `Docs/superpowers/testing.md`; Clippy has no baseline list any more.
 - Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
-- Behaviour changes start from a failing focused test (agent rule 15). The bench is run where the execution file says, reported, not gated.
+- Behaviour changes start from a failing focused test (agent rule 15). The bench is run only when the user asks (agent rule 16), also where a step below says "bench".
 - Every config value below is [Draft]: it changes only in Task 7, with the user's approval.
-- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Copilot's gate and the user's yes.
+- One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4c/task-N-report.md`. A question for the user goes to the Planner first.
 
 ## Review Focus
@@ -64,7 +64,7 @@
 | `agents/finance_system.rs` | Hoards left out of the published money total (H1) |
 | `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs` | Two account kinds |
 | `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | Six article kinds (N1, N2) |
-| `views.rs`, `stats/publications.rs` | Figures of spec section 6 |
+| `views.rs`, `views/publications.rs` | Figures of spec section 6 |
 | `engine/fes-sim/tests/credibility_*.rs`, `tests/common/credibility.rs` (new) | Tests named per task |
 
 Config keys (all [Draft]):
@@ -126,7 +126,7 @@ pub struct Credibility {
 }
 impl Credibility { pub fn coin(&self, nation: usize) -> i64; /* base + bonus */ }
 
-// stats/account.rs — next two free wire tags, in this order
+// stats/account.rs — wire tags 21 and 22, in this order
 Account::HouseholdHoard(i32 /*node*/)
 Account::PlayerHoard(i32 /*continent*/)
 // both Sector::S14
@@ -150,7 +150,7 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 **Interfaces:**
 - Produces: `coinage_report` gains, per nation and year: wallet excess at the year's end, state bonds ÷ limit, deficit years in a row (computed in the example from existing state). Columns added in Task 6 print 0 for now.
 
-- [ ] **Step 1:** Confirm with the Planner the commit where Plan 4m is finished. Create branch `codex/plan4c-impl`; write the commit id at the top of `baseline.md`.
+- [ ] **Step 1:** Confirm with the Planner the commit where Plan 4m is finished. Create branch `claude/plan4c-impl` (`codex/` if Codex builds); write the commit id at the top of `baseline.md`.
 - [ ] **Step 2:** Check against that commit and write into `baseline.md`: `state_room` and `service_bond` in `agents/credit_system.rs`; `state_excess` in `agents/money_ledger.rs`; `update_rates` in `economy/currency.rs`; `MoneyTotals::recompute` in `agents/finance_system.rs`; the households' keep-weeks rule (`bond_keep_weeks`); `Article` and `ArticleKind` in `stats/news.rs`; 4b's `Coinage`, `CoinageSystem`, `coin_value`; 4m's `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back` and `purchases_suspended`. If one is gone, stop and report to the Planner. Also 4m's `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output` and the mirror rule of `Coinage::offered`. 4m's offer and withdrawal take the context (`&mut SimContext`), and its queue of sovereign fills is empty between turns and not saved.
 - [ ] **Step 3:** Extend the example; run it on seeds 1, 2, 3 for 30 years and the gates; paste the tables into `baseline.md`. State how many nation-years are deficit years and how many meet D1's condition before any 4c rule exists.
 - [ ] **Step 4:** Commit.
@@ -544,7 +544,7 @@ Spec: N1, N2, 6.
 
 **Files:**
 - Create: `views/credibility.rs`
-- Modify: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `stats/publications.rs`, `examples/coinage_report.rs`
+- Modify: `stats/news.rs`, `stats/news_hook.rs`, `stats/news_save.rs`, `web/src/sim/types.ts`, `views.rs`, `economy/credibility.rs`, `views/publications.rs`, `examples/coinage_report.rs`
 - Test: `tests/credibility_news.rs`, `tests/credibility_views.rs`, extend `tests/serde_roundtrip.rs`
 
 **Interfaces:**
@@ -617,5 +617,5 @@ Spec: 7.
 - [ ] **Step 3: User gate.** The Planner takes the measurement to the user with any proposed change of a [Draft] value or of `credit.state_debt_permille`. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`); list every file and the reason.
 - [ ] **Step 5:** Write the new decision for 4c (DEC number after 4m's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (new sections, two account kinds, six article kinds, twenty-eight keys) and the CHANGELOG.
-- [ ] **Step 6:** Full gates of agent rules section 4, bench, Copilot's pre-push gate. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Plan 2 baseline list (6 tests, 81 Clippy errors) with the user.
+- [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Plan 2 baseline list (6 tests, 81 Clippy errors) with the user.
 - [ ] **Step 7:** Commit. Push only with the user's yes.

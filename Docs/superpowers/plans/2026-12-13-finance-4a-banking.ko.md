@@ -16,15 +16,15 @@
 
 - 퍼밀 계산: 이 플랜의 `p_permille × x`는 x × p / 1000을 뜻한다. 먼저 곱하고 내림하며 i64로 계산한다. 연 퍼밀에서 주 단위 금액을 낼 때는 마지막에 나눈다: x × p / (1000 × 52).
 - **[사용자 12-14]** 작업 순서, 작업을 묶은 패키지, 관문, 장기 테스트, 빼거나 옮긴 것은 `2026-12-14-plan4-execution.md`(한국어: `.ko.md`)가 정한다. 이 계획의 문장이 그와 다르면 그 파일을 따른다.
-- 기준: `codex/plan3-impl`에서 플랜 3의 14단계가 승인된 커밋(사용자 결정 U4-1). 작업 0이 그 커밋을 확정한다. 그 전에는 이 계획의 어떤 것도 시작하지 않는다.
+- 기준: V44 2차 묶음이 끝난 뒤 사용자가 정하는 커밋(사용자, 2026-12-19. U4-1을 대신한다). 플랜 3과 V44 2차 묶음이 모두 들어 있어야 한다. 그 전에는 이 계획의 어떤 것도 시작하지 않는다. 작업 1이 V44의 미룬 정산과 만나는 방식은 실행 파일 9절에 있다.
 - 플랜 3의 규칙은 바뀌지 않는다. 플랜 3의 노드 통화 조회와 통화쌍 환전 예산을 쓰고, 새 코드에서 대륙을 직접 읽지 않는다.
 - 주화는 발행으로만 생긴다(DEC-061). 모든 지급은 `stats::transfer` 또는 버퍼 변형을 거친다. 대손 처리는 채권자를 명시하는 저널 발생분이며, 주화 이동이 아니다.
-- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트, 장기 테스트, 벤치는 그 파일의 마일스톤에서 돌린다. Clippy와 테스트 실패는 알려진 기준선 목록(`.superpowers/sdd/plan3/known-baseline-failures.md`)에 비추어 판정한다.
-- 골든 해시 일치는 관문이 아니다. 기준 기록은 실행 파일의 마일스톤에서만 다시 기록한다. 만든 구간을 옛 `start.save` 바이트와 비교하는 테스트(`tests/agents_finance.rs`, `tests/build.rs`)는 그 바이트를 바꾸는 작업에서 고치고, 보고서에 어느 것인지 적는다.
+- 관문: 패키지를 커밋하기 전에 `2026-12-14-plan4-execution.md` 1절의 패키지 관문을 돌린다. 전체 테스트와 장기 테스트는 그 파일의 마일스톤에서 돌린다. 테스트 실패는 `Docs/superpowers/testing.md`의 목록에 비추어 판정한다. Clippy에는 이제 기준선 목록이 없다.
+- 골든 해시 일치는 관문이 아니다. 기준 기록은 실행 파일의 마일스톤에서만 다시 기록한다. 만든 구간을 옛 `start.save` 바이트와 비교하는 테스트(`tests/build.rs`)는 그 바이트를 바꾸는 작업에서 고치고, 보고서에 어느 것인지 적는다.
 - 동작 변경은 실패하는 집중 테스트에서 시작한다(에이전트 규칙 15).
-- 벤치(에이전트 규칙 16)는 실행 파일이 표시한 패키지와 마일스톤에서 돌린다. 1초 예산은 폐지되었다. 수치는 보고만 하고 관문으로 쓰지 않는다.
+- 벤치는 사용자가 요청할 때만 돌린다(에이전트 규칙 16). 아래 단계에 "벤치"라고 적혀 있어도 같다. 1초 예산은 폐지되었다.
 - [초안]으로 표시된 설정값은 기획자의 임시값이다. 사용자의 승인을 받아 작업 12에서만 조정할 수 있다.
-- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 꼬리말과 함께 커밋한다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 절대 스테이지하지 않는다. Copilot의 관문과 사용자의 승인 없이는 푸시하지 않는다.
+- 패키지마다 커밋 하나. 경로를 지정해(`git commit -- <paths>`) 공동 저자 꼬리말과 함께 커밋한다. `Packages/`, `ProjectSettings/`, `.serena/`, 빌드 산출물은 절대 스테이지하지 않는다. Antigravity의 검토와 사용자의 승인 없이는 푸시하지 않는다.
 - 보고서: `.superpowers/sdd/plan4a/task-N-report.md`.
 - 구현자와 모델: 사용자가 플랜 3에 정한 대로 한다(Codex가 통합하고, 작업에 "분할 가능"이라 적힌 곳은 Claude가 병렬 부분을 맡는다). 사용자에게 할 질문은 먼저 기획자에게 보낸다.
 
@@ -66,7 +66,7 @@
 작업 전반에서 쓰는 이름:
 
 ```rust
-// stats/account.rs — new variants, wire tags 13..=18 in this order
+// stats/account.rs — new variants, wire tags 15..=20 in this order
 Account::NationalCustody(i32 /*nation*/)
 Account::BankVault(i32 /*group*/)       // demand deposits
 Account::BankTerm(i32 /*group*/)        // time-deposit coins not out on loan
@@ -135,11 +135,11 @@ impl LenderId {
 **인터페이스:**
 - 제공: `finance_report` 예제: `cargo run --release --example finance_report -- --data ../data/free --seeds 1,2,3 --years 30`은 시드마다 명세 8절의 열로 표 하나를 출력한다(대주별 대출, 정기예금과 펀드 잔액, 은행 자본, 재자본화, 시설 파산, 충족된 가계 소비, 부담 주체별 대손 처리). 아직 없는 열은 0을 출력한다.
 
-- [ ] **1단계:** 플랜 3이 끝난 커밋을 기획자와 확인한다. 그 커밋에서 브랜치 `codex/plan4a-impl`을 만든다. `baseline.md` 맨 위에 커밋 id를 적는다.
+- [ ] **1단계:** 플랜 3이 끝난 커밋을 기획자와 확인한다. 그 커밋에서 브랜치 `claude/plan4a-impl`(Codex가 만들면 `codex/`)을 만들고 `claude/plan4-prep`을 들여온다. `baseline.md` 맨 위에 커밋 id를 적는다.
 - [ ] **2단계:** 명세 9절의 모든 `file:line`을 그 커밋에서 다시 확인하고, 고친 목록을 `baseline.md`에 적는다. 이 계획의 파일 지도에 적힌 이음새가 더는 없으면 멈추고 기획자에게 보고한다.
-- [ ] **3단계:** 기존 상태만으로 `finance_report.rs`를 쓴다(`NpcLoanTable`, `LoanTable`, `AssetMarkets.debt`, `FinanceState`, 파산 사건, 충족된 가계 소비).
+- [ ] **3단계**(`claude/plan4-prep`에서 끝남)**:** 기존 상태만으로 `finance_report.rs`를 쓴다(`NpcLoanTable`, `LoanTable`, `AssetMarkets.debt`, `FinanceState`, 파산 사건, 충족된 가계 소비).
 - [ ] **4단계:** 이를 실행하고 전체 관문도 돌린다. 표 세 개와 관문 결과 줄을 `baseline.md`에 붙인다.
-- [ ] **5단계:** `examples/finance_report.rs`와 `tests/common/banks.rs`(문서 주석만 있는 빈 모듈)를 커밋한다.
+- [ ] **5단계**(`claude/plan4-prep`에서 끝남)**:** `examples/finance_report.rs`와 `tests/common/banks.rs`(문서 주석만 있는 빈 모듈)를 커밋한다.
 
 ### 작업 1: 지갑 분리
 
@@ -148,14 +148,14 @@ impl LenderId {
 명세: 5.1, F2, D1, D2, D5, O5, E1, E4.
 
 **파일:**
-- 수정: `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/asset_markets.rs`, `agents/money_ledger.rs`, `agents/seeding.rs`, `commands/bank.rs`, `commands/support.rs`, `commands/trade.rs`, `agents/shorts.rs`, `agents/roads.rs`, 설정 파일
+- 수정: `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/asset_markets.rs`, `agents/money_ledger.rs`, `agents/seeding.rs`, `commands/bank.rs`, `commands/support.rs`, `commands/trade.rs`, `agents/shorts.rs`, `agents/roads.rs`, 설정 파일. 2026-12-19에 찾은 것으로, 다음도 예금을 옮기거나 읽는다: `agents/bank_seizure.rs`, `agents/credit_system.rs`, `agents/production/upkeep.rs`, `agents/ventures.rs`, `agents/state_projects.rs`, `agents/balance_sheet.rs`, `agents/receipts/validation.rs`, `views/receipt.rs`, `commands/securities.rs`, `commands/reject.rs`, `stats/bond_evidence.rs`
 - 테스트: `tests/private_banks_wallet.rs`, `tests/common/banks.rs`
 
 **인터페이스:**
 - 제공:
   - `Account::NationalCustody(nation)`; `BankState.player_deposit[nation]`은 청구권으로 남고, 이제 항상 보관 계정의 잔액과 같다.
   - `BankState::spendable(n) -> i64`는 `reserve[n]`을 반환한다(차감 없음).
-  - `commands::support::player_has_company(world) -> bool`.
+  - `commands::support::player_has_company(world) -> bool`. 이미 있는 `commands::facility::player_company(groups)` 위에 만든다.
   - `tests/common/banks.rs`의 테스트 도우미: `assert_full_reserve(sim: &Simulation, what: &str)`(지금까지 존재하는 모든 보관 계정에 F2를 단언하며, 이후 작업이 확장한다), `found_player_company(sim: &mut Simulation)`, `player_at_branch(sim: &mut Simulation, nation: usize)`.
 - 삭제: 예금 이자(`bank_system.rs`의 단계와 `bank.deposit_interest*` 사용), `BANK_RUN`(종류 1은 시작되지 않으며, `bank_run_drain`, `support.rs`의 인출 상한, `judge()`의 `finance.run_cover_permille`), `payable_deposit`.
 
@@ -166,16 +166,16 @@ impl LenderId {
 #[test] fn state_spending_cannot_touch_custody()             // wallet 0, custody 500: state wages paid == 0, custody still 500
 #[test] fn withdrawal_never_refused_for_lack_of_bank_coins() // wallet drained to 0, deposit 500: BankTransfer{-500} succeeds
 #[test] fn deposit_earns_nothing()                           // 52 turns: player_deposit unchanged
-#[test] fn national_bank_refuses_player_without_company()    // BankTransfer / TakeLoan → Err(CommandError::NeedsCompany)
+#[test] fn national_bank_refuses_player_without_company()    // BankTransfer / TakeLoan → Err(RejectCode::NeedsCompany)
 #[test] fn national_bank_accepts_player_company()            // after found_player_company: BankTransfer{+500} ok
 #[test] fn bank_run_never_starts()                           // finance.event_chance_permille 1000, 40 quarters: no event of kind 1
 ```
 
-- [ ] **2단계:** `cargo test --test private_banks_wallet`을 실행한다. 일곱 개가 모두 실패한다.
-- [ ] **3단계:** `Account`, `sector`, `node`, `balances`, `balance_mut`, 저장 태그, 검증에 계정 변형(태그 13)을 추가한다.
+- [ ] **2단계:** `tests/main.rs`에 `mod private_banks_wallet;`을 넣고 `cargo test -p fes-sim --all-features --test integration private_banks_wallet::`을 실행한다. 일곱 개가 모두 실패한다.
+- [ ] **3단계:** `Account`, `sector`, `node`, `balances`, `balance_mut`, 저장 태그, 검증에 계정 변형(태그 15)을 추가한다.
 - [ ] **4단계:** 모든 예금 이동을 주화로 라우팅한다. 예금은 `Player → NationalCustody`, 인출과 예금으로 하는 구매는 `NationalCustody → Player/seller`, 예금으로 하는 분할 상환은 `NationalCustody → BankReserve`. 지금은 "지급준비금과 예금" 양쪽에 들어가는 입금(배당, 쿠폰, 임대료)은 `payer → NationalCustody`로 보낸다(민간은행으로의 라우팅은 작업 2에서 한다).
 - [ ] **5단계:** `spendable`을 지갑 잔액으로 만들고 호출자를 고친다. `continent_money`와 `MoneyTotals`에 `NationalCustody`를 추가한다.
-- [ ] **6단계:** 예금 이자와 뱅크런을 제거한다. `CommandError::NeedsCompany`를 추가하고, 국립 지점에서의 `BankTransfer`, `TakeLoan`, `RepayLoan`에 회사 검사를 넣는다.
+- [ ] **6단계:** 예금 이자와 뱅크런을 제거한다. `RejectCode::NeedsCompany`(`"needs_company"`, `commands/reject.rs`)를 추가하고, 국립 지점에서의 `BankTransfer`, `TakeLoan`, `RepayLoan`에 회사 검사를 넣는다.
 - [ ] **7단계:** 이 변경으로 영향받는 바이트 고정 테스트를 고치고, 보고서에 목록을 적는다.
 - [ ] **8단계:** 관문과 벤치를 돌린다. 기대: 일곱 개 테스트가 통과하고 `coin_conservation`과 `identity_tests`가 통과한다.
 - [ ] **9단계:** 커밋한다.
@@ -240,7 +240,7 @@ PlayerCommand::SetMainBank { nation: i32, bank: i32 }
 
 - [ ] **2단계:** 실행한다. 모두 실패한다.
 - [ ] **3단계:** 종류, `is_bank`, 부문 매핑, 제외 규칙을 추가한다.
-- [ ] **4단계:** `Account::BankVault`(태그 14)와 나머지 변형 네 개(태그 15–18)를 지금 추가해, 저장 배치가 한 번만 바뀌게 한다.
+- [ ] **4단계:** `Account::BankVault`(태그 16)와 나머지 변형 네 개(태그 17–20)를 지금 추가해, 저장 배치가 한 번만 바뀌게 한다.
 - [ ] **5단계:** 설립과 시드 배정, `PrivateBanks`, `CustodyTable`, 명령 둘, `player_account_in`을 구현한다. 작업 1의 입금을 `player_account_in`으로 바꾼다.
 - [ ] **6단계:** `assert_full_reserve`를 `BankVault`까지 확장한다. 새 계정을 모두 `continent_money`에 추가한다.
 - [ ] **7단계:** 관문, 벤치, 바이트 고정 테스트 수정과 목록 작성. 커밋한다.
@@ -751,7 +751,7 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 **파일:**
 - 생성: `views/private_banks.rs`
-- 수정: `views.rs`, `stats/bond_evidence.rs`, `stats/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
+- 수정: `views.rs`, `stats/bond_evidence.rs`, `views/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
 - 테스트: `tests/private_banks_views.rs`, `tests/serde_roundtrip.rs` 확장
 
 **인터페이스:**
@@ -825,7 +825,7 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 - [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`, `here_lists_the_counters_of_the_players_node`(도시에서는 `national_branch`, `postal_branch`, `trade_branch`, `post_office`가 나오고, 마을에서는 `post_office`만 나오며, 어느 국가에도 속하지 않은 노드에서는 아무것도 나오지 않는다), `national_custody_opens_with_a_company`(`national_open`은 시작할 때 false이고 `FoundCompany` 뒤에 true이다), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
-새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마와 wasm 뷰 이름은 UI 계획의 작업 1이 맡는다.
+새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마도 여기 패키지 A6에서 만든다(UI 계획의 작업 1).
 
 ### 작업 12: 측정, 조정, 기준 기록, 문서
 
@@ -836,7 +836,7 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 명세: 8.
 
 **파일:**
-- 수정: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, `engine/fixtures` 아래 기준 기록, 벤치 상한이 움직이면 `web/bench/ceiling.json`
+- 수정: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, `engine/fixtures` 아래 기준 기록
 - 생성: `.superpowers/sdd/plan4a/measurement.md`(+ 사용자용 `.ko.md`)
 
 - [ ] **1단계:** `tests/private_banks_long.rs`를 추가한다. 30년, 시드 1, 2, 3, 매 턴 `assert_full_reserve`와 `assert_conserved`. 이 작업의 다른 어떤 것보다 먼저 통과해야 한다.
@@ -845,5 +845,5 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과와 [초안] 값 변경 제안을 사용자에게 가져간다. 사용자가 승인한 것만 적용하고, 변경 뒤에는 1, 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 보고서에 모든 파일과 이유를 적는다.
 - [ ] **5단계:** DEC-129(주식은 더 이상 파산과 경매를 거쳐도 남지 않는다. 명세 K9. 주가는 시설의 대출을 뺀다. K3a. 유상증자에서 플레이어의 우선 인수권. K4a. 플레이어의 파산한 시설은 경매에 부친다)와 DEC-133(공매도는 잔여금에서 닫힌다. 명세 K9a)을 수정한다. DEC-145를 쓴다(명세 4~6절에 있는 2026-12-13 사용자 결정, 기획자의 값에는 [초안] 표시). `SYS_BANKING.md`에서 DEC-131의 대주와 대체된 규칙을 고치고, `02_Data_Formats.md`에 새 절과 키를 추가하고, CHANGELOG에 한 줄을 추가한다.
-- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, 벤치, Copilot의 푸시 전 관문. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4a/review.md`를 쓴다.
+- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4a/review.md`를 쓴다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다. 그다음 기획자는 4b와 4c가 끝난 뒤에야 플랜 2 기준선 목록을 사용자와 다시 논의한다.

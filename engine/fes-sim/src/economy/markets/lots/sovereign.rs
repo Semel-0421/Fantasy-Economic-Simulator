@@ -98,6 +98,17 @@ pub fn consign_sovereign(
     true
 }
 
+/// Whether a lot like `fill` may stand in `cell`: no sovereign custodian, and a sovereign owner
+/// holds no agency stock and is admitted to the cell.
+pub(crate) fn admits_fill(ctx: &SimContext, cell: usize, fill: &LotFill) -> bool {
+    let nodes = ctx.services.get::<NodeTable>();
+    let db = &ctx.services.database;
+    let custodian = fill.agency.map(|agency| agency.custodian);
+    !custodian.is_some_and(is_sovereign)
+        && (!is_sovereign(fill.owner)
+            || (fill.agency.is_none() && admits(&ctx.world, nodes, db, cell, fill.owner)))
+}
+
 impl MarketStore {
     /// `quote_owned_where` with sovereign lots included. `eligible` admits a sovereign owner only
     /// when the caller holds that owner's cash slot.
@@ -183,17 +194,10 @@ impl MarketStore {
                 "A save holds unsettled sales of sovereign lots.".into(),
             ));
         }
-        let nodes = ctx.services.get::<NodeTable>();
-        let db = &ctx.services.database;
         let refused = self.lots.cells.iter().find_map(|(&cell, lots)| {
             let custody = self.lots.custody.get(&cell);
             lots.entries.iter().find_map(|lot| {
-                let fill = lot.fill(custody);
-                let custodian = fill.agency.map(|agency| agency.custodian);
-                let wrong = custodian.is_some_and(is_sovereign)
-                    || (is_sovereign(lot.owner)
-                        && (fill.agency.is_some()
-                            || !admits(&ctx.world, nodes, db, cell, lot.owner)));
+                let wrong = !admits_fill(ctx, cell, &lot.fill(custody));
                 wrong.then_some((cell, lot.owner))
             })
         });

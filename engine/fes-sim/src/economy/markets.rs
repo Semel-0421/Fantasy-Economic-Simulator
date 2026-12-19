@@ -21,12 +21,13 @@ mod lots;
 mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
+pub(crate) use lots::{
+    admits_fill, lot_owner_currency, player_consign_room, KeptOwnerCurrencies, OwnerCells,
+    ShelfView,
+};
 pub use lots::{
     consign_sovereign, is_sovereign, sovereign_seat, InventoryBasis, LotBook, LotFill, LotTax,
     ShelfCustody, SovereignFill,
-};
-pub(crate) use lots::{
-    lot_owner_currency, player_consign_room, KeptOwnerCurrencies, OwnerCells, ShelfView,
 };
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,

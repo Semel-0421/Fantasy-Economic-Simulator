@@ -69,6 +69,7 @@ pub use basis::{InventoryBasis, LotTax};
 use pledges::Pledge;
 use reservations::Reservation;
 pub(crate) use shelf_view::{player_consign_room, ShelfView};
+pub(crate) use sovereign::admits_fill;
 pub use sovereign::{consign_sovereign, is_sovereign, sovereign_seat, SovereignFill};
 pub(crate) use succession::{KeptOwnerCurrencies, OwnerCells};
 

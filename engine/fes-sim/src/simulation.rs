@@ -28,6 +28,9 @@ pub struct Simulation {
     pub(crate) scenario: Option<ScenarioRun>,
     /// Reused buffers for `preview_queued`; not simulation state.
     pub(crate) preview_scratch: crate::preview::Scratch,
+    /// Request-board study counts, never saved; the board holds a handle.
+    #[cfg(feature = "testing")]
+    request_tally: crate::agents::requests::tally::TallySink,
 }
 
 /// Why a loaded world holds pooled money without identifiable counterparties, if it does.
@@ -96,14 +99,32 @@ fn validate_cargo(ctx: &SimContext) -> Result<(), SimError> {
 }
 
 impl Simulation {
-    pub(crate) fn new(ctx: SimContext, pipeline: TurnPipeline, data_hash: u64) -> Self {
+    #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+    pub(crate) fn new(mut ctx: SimContext, pipeline: TurnPipeline, data_hash: u64) -> Self {
+        #[cfg(feature = "testing")]
+        let request_tally = crate::agents::requests::tally::TallySink::new();
+        #[cfg(feature = "testing")]
+        if let Some(board) = ctx
+            .world
+            .try_get_mut::<crate::agents::requests::RequestBoard>()
+        {
+            board.attach_tally(request_tally.clone());
+        }
         Self {
             ctx,
             pipeline,
             data_hash,
             scenario: None,
             preview_scratch: Default::default(),
+            #[cfg(feature = "testing")]
+            request_tally,
         }
+    }
+
+    /// The request-board counts since this simulation was made (feature `testing`).
+    #[cfg(feature = "testing")]
+    pub fn request_tally(&self) -> crate::agents::requests::tally::RequestTally {
+        self.request_tally.snapshot()
     }
 
     /// Runs one turn.

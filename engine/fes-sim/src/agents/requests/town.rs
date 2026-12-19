@@ -244,9 +244,7 @@ fn post_for_cell(
     let escrow = Account::RequestEscrow(super::request_id(poster, good));
     let board = ctx.world.get_mut::<RequestBoard>();
     if let Some(r) = existing {
-        board.update_request(r, |entry| {
-            entry.open += quantity;
-        });
+        board.top_up(r, quantity);
         transfer(
             &mut ctx.world,
             Account::Noble(payer),

@@ -109,6 +109,10 @@ impl RequestBoard {
         q.open -= qty;
         q.reserved += qty;
         q.escrow -= coins;
+        super::count_tally!(
+            self.tally,
+            units(super::tally::Units::Reserved, q.poster, qty)
+        );
         let flight = Flight {
             request: r as i32,
             poster: q.poster,
@@ -144,7 +148,12 @@ impl RequestBoard {
                 });
             if let Some(q) = alive {
                 let before = *q;
-                q.reserved -= f.qty.min(q.reserved);
+                let landed = f.qty.min(q.reserved);
+                q.reserved -= landed;
+                super::count_tally!(
+                    self.tally,
+                    units(super::tally::Units::Delivered, q.poster, landed)
+                );
                 self.index
                     .update(f.request as usize, Some(before), Some(*q));
             }

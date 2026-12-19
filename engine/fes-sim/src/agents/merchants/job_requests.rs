@@ -7,7 +7,9 @@ use super::job_coins::GroupReach;
 use super::job_search::{trip_score, TripSearch};
 use crate::agents::bank_npc::internal_sale_basis;
 use crate::agents::cargo::CargoLot;
-use crate::agents::requests::{Poster, RequestBoard};
+#[cfg(feature = "testing")]
+use crate::agents::requests::tally::RequestOutcome;
+use crate::agents::requests::{count_tally, Poster, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
@@ -27,6 +29,34 @@ fn delivery_basis(
             group: None,
             tax: None,
         })
+    }
+}
+
+/// Why a weighed request was not picked, in the order the checks run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+    /// Past the deadline, abroad or unlicensed.
+    Barred,
+    PosterFull,
+    NoSource,
+    NoRoad,
+    UnderFixedCost,
+    NoLot,
+    NoProfit,
+}
+
+#[cfg(feature = "testing")]
+impl From<Refusal> for RequestOutcome {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Barred => Self::Barred,
+            Refusal::PosterFull => Self::PosterFull,
+            Refusal::NoSource => Self::NoSource,
+            Refusal::NoRoad => Self::NoRoad,
+            Refusal::UnderFixedCost => Self::UnderFixedCost,
+            Refusal::NoLot => Self::NoLot,
+            Refusal::NoProfit => Self::NoProfit,
+        }
     }
 }
 
@@ -94,6 +124,7 @@ impl DetailedJob<'_> {
     pub(super) fn weigh_requests_with(&self, a: usize, search: &TripSearch) -> Option<RequestPick> {
         let node = search.node;
         if search.budget <= 0 || self.abroad(a, node) || self.s.board.is_empty() {
+            count_tally!(self.s.board.tally(), decide(RequestOutcome::NoBudget));
             return None;
         }
         let mut best: Option<RequestPick> = None;
@@ -102,7 +133,12 @@ impl DetailedJob<'_> {
             .board
             .visible_from(node, self.p.roads, self.r.request_reach);
         for r in visible {
-            let Some(pick) = self.weigh_request(a, r, search) else {
+            let weighed = self.weigh_request(a, r, search);
+            count_tally!(
+                self.s.board.tally(),
+                weighed(weighed.err().map(RequestOutcome::from))
+            );
+            let Ok(pick) = weighed else {
                 continue;
             };
             if best.is_none_or(|b| pick.score > b.score) {
@@ -112,15 +148,20 @@ impl DetailedJob<'_> {
         best
     }
 
-    fn weigh_request(&self, a: usize, r: usize, search: &TripSearch) -> Option<RequestPick> {
+    fn weigh_request(
+        &self,
+        a: usize,
+        r: usize,
+        search: &TripSearch,
+    ) -> Result<RequestPick, Refusal> {
         let q = self.s.board.requests()[r];
         if self.r.turn >= q.deadline
             || self.abroad(a, q.node)
             || (!search.reach.licensed && self.needs_license(q.node, q.good))
         {
-            return None;
+            return Err(Refusal::Barred);
         }
-        let taken = self.poster_room(&q)?;
+        let taken = self.poster_room(&q).ok_or(Refusal::PosterFull)?;
         let fit = self
             .fit(q.good, search.room_weight, search.room_size)
             .max(0)
@@ -163,10 +204,17 @@ impl DetailedJob<'_> {
             let sorted: Vec<_> = sources.iter().take(2).map(Source::key).collect();
             assert_eq!(kept, sorted, "best sources of request {r}");
         }
-        best.iter()
-            .flatten()
-            .filter_map(|s| self.weigh_source(a, r, s, search, fit))
-            .reduce(|best, p| if p.score > best.score { p } else { best })
+        let mut pick: Option<RequestPick> = None;
+        let mut refusal = Refusal::NoSource;
+        for (i, source) in best.iter().flatten().enumerate() {
+            match self.weigh_source(a, r, source, search, fit) {
+                Ok(p) if pick.is_none_or(|b| p.score > b.score) => pick = Some(p),
+                Ok(_) => {}
+                Err(why) if i == 0 => refusal = why,
+                Err(_) => {}
+            }
+        }
+        pick.ok_or(refusal)
     }
 
     /// How many units the poster takes; `None` when it takes none.
@@ -189,10 +237,14 @@ impl DetailedJob<'_> {
         source: &Source,
         search: &TripSearch,
         fit: i64,
-    ) -> Option<RequestPick> {
+    ) -> Result<RequestPick, Refusal> {
         let q = self.s.board.requests()[r];
-        let to_source = self.walk(a, search.node, source.node, q.good, &search.reach)?;
-        let to_poster = self.walk(a, source.node, q.node, q.good, &search.reach)?;
+        let to_source = self
+            .walk(a, search.node, source.node, q.good, &search.reach)
+            .ok_or(Refusal::NoRoad)?;
+        let to_poster = self
+            .walk(a, source.node, q.node, q.good, &search.reach)
+            .ok_or(Refusal::NoRoad)?;
         let buy = i64::from(self.p.price[u(source.cell)]);
         let bond = RequestBoard::bond_for(self.r.bond_permille, q.reward, 1);
         let unit_cost = (buy
@@ -202,12 +254,12 @@ impl DetailedJob<'_> {
         .max(1);
         let fixed = to_source.fixed + to_poster.fixed;
         if search.budget <= fixed {
-            return None;
+            return Err(Refusal::UnderFixedCost);
         }
         let stock = self.available_to(a, source.cell);
         let lot = fit.min(stock).min((search.budget - fixed) / unit_cost);
         if lot <= 0 {
-            return None;
+            return Err(Refusal::NoLot);
         }
         let turns = to_source.turns + to_poster.turns;
         let mut profit = q.reward * lot
@@ -225,9 +277,9 @@ impl DetailedJob<'_> {
             }
         }
         if profit <= 0 {
-            return None;
+            return Err(Refusal::NoProfit);
         }
-        Some(RequestPick {
+        Ok(RequestPick {
             request: r,
             lot,
             source_cell: source.cell,

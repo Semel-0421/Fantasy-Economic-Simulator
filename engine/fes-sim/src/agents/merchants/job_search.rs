@@ -4,6 +4,9 @@ use super::job::{may_buy_for_own_trade, u, DetailedJob};
 use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
+use crate::agents::requests::count_tally;
+#[cfg(feature = "testing")]
+use crate::agents::requests::tally::RequestOutcome;
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::probe::{Counter, Sampled};
 use crate::stats::{Account, TransferKind};
@@ -198,11 +201,28 @@ impl DetailedJob<'_> {
     /// A group with no cargo takes its best request when that beats its best free load.
     fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
         if self.has_cargo(a) {
+            count_tally!(self.s.board.tally(), decide(RequestOutcome::HasCargo));
             return false;
         }
         match self.weigh_requests_with(a, search) {
-            Some(pick) if pick.score > search.score => self.take_request(a, &pick),
-            _ => false,
+            Some(pick) if pick.score > search.score => {
+                let taken = self.take_request(a, &pick);
+                // A lot whose bond the group cannot pledge counts as no budget.
+                count_tally!(
+                    self.s.board.tally(),
+                    decide(if taken {
+                        RequestOutcome::Taken
+                    } else {
+                        RequestOutcome::NoBudget
+                    })
+                );
+                taken
+            }
+            Some(_) => {
+                count_tally!(self.s.board.tally(), decide(RequestOutcome::LostToTrade));
+                false
+            }
+            None => false,
         }
     }
 

@@ -404,9 +404,7 @@ fn post_for_line(
     let node = ctx.world.get::<FacilityTable>().node[f];
     let board = ctx.world.get_mut::<RequestBoard>();
     if let Some(r) = existing {
-        board.update_request(r, |entry| {
-            entry.open += quantity;
-        });
+        board.top_up(r, quantity);
         transfer(
             &mut ctx.world,
             Account::Facility(f as i32),

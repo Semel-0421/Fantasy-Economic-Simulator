@@ -16,6 +16,8 @@ pub mod lots;
 pub mod player;
 pub mod post;
 pub mod settle;
+#[cfg(feature = "testing")]
+pub mod tally;
 pub mod town;
 
 #[cfg(test)]
@@ -28,6 +30,15 @@ use fes_core::QualityGrade;
 pub use flights::Flight;
 pub use lots::{Lot, LotEnd, Owed, Payee};
 pub use post::RequestSystem;
+
+/// Counts into the study tally (feature `testing`, `tally`); compiles to nothing otherwise.
+macro_rules! count_tally {
+    ($sink:expr, $method:ident($($arg:expr),*)) => {
+        #[cfg(feature = "testing")]
+        $sink.$method($($arg),*);
+    };
+}
+pub(crate) use count_tally;
 
 /// Who posted a request and pays its reward.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +155,9 @@ pub struct RequestBoard {
     flights: Vec<Flight>,
     /// The flight bases a closing settlement replaced.
     basis_log: flights::BasisLog,
+    /// The study tally's handle, never saved.
+    #[cfg(feature = "testing")]
+    tally: tally::TallySink,
 }
 
 impl RequestBoard {
@@ -189,6 +203,14 @@ impl RequestBoard {
 
     /// Adds a request; returns its index.
     pub fn push(&mut self, request: Request) -> usize {
+        count_tally!(
+            self.tally,
+            units(tally::Units::Posted, request.poster, request.outstanding())
+        );
+        self.insert(request)
+    }
+
+    fn insert(&mut self, request: Request) -> usize {
         let r = self.requests.len();
         self.requests.push(request);
         self.index.update(r, None, Some(request));
@@ -219,6 +241,7 @@ impl RequestBoard {
         let take = qty.max(0).min(q.open);
         q.open -= take;
         q.reserved += take;
+        count_tally!(self.tally, units(tally::Units::Reserved, q.poster, take));
         self.index.update(r, Some(before), Some(*q));
         take
     }
@@ -251,6 +274,7 @@ impl RequestBoard {
         q.open -= units - from_reserved;
         let coins = (units * q.reward).min(q.escrow);
         q.escrow -= coins;
+        count_tally!(self.tally, units(tally::Units::Delivered, q.poster, units));
         self.index.update(r, Some(before), Some(*q));
         coins
     }
@@ -317,6 +341,7 @@ impl RequestBoard {
             q.open = 0;
             q.reserved = 0;
             q.closed = true;
+            count_tally!(self.tally, units(tally::Units::Expired, q.poster, units));
             out.push(Refund {
                 poster: q.poster,
                 payer: q.payer,
@@ -347,6 +372,7 @@ impl RequestBoard {
             q.reserved = 0;
             q.escrow = 0;
             q.closed = true;
+            count_tally!(self.tally, units(tally::Units::Expired, q.poster, units));
             out.push(Refund {
                 poster: q.poster,
                 payer: q.payer,
@@ -380,6 +406,16 @@ impl RequestBoard {
         filled
     }
 
+    /// A new shortfall raises the open quantity of a poster's live request; the caller moves the
+    /// reward of the added units into escrow.
+    pub fn top_up(&mut self, r: usize, quantity: i64) {
+        self.update_request(r, |entry| entry.open += quantity);
+        count_tally!(
+            self.tally,
+            units(tally::Units::ToppedUp, self.requests[r].poster, quantity)
+        );
+    }
+
     /// Moves a request's deadline (scenarios and tests).
     pub fn set_deadline(&mut self, r: usize, deadline: i32) {
         self.requests[r].deadline = deadline;
@@ -407,6 +443,17 @@ impl RequestBoard {
             .iter()
             .map(|q| (q.node, q.escrow))
             .chain(self.pending_coins_by_node())
+    }
+
+    /// Hands the board the simulation's study tally.
+    #[cfg(feature = "testing")]
+    pub(crate) fn attach_tally(&mut self, sink: tally::TallySink) {
+        self.tally = sink;
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn tally(&self) -> &tally::TallySink {
+        &self.tally
     }
 
     pub(crate) fn pending_coins_by_node(&self) -> impl Iterator<Item = (i32, i64)> + '_ {
@@ -507,7 +554,7 @@ impl Component for RequestBoard {
             let node = r.read_i32()?;
             let good = r.read_i32()?;
             let grade = QualityGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
-            self.push(Request {
+            self.insert(Request {
                 poster,
                 node,
                 good,

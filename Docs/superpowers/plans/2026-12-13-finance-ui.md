@@ -16,7 +16,7 @@
 
 - **[User 12-14]** `2026-12-14-plan4-execution.md` governs the order of work, the grouping of tasks into packages, the gates, the long tests and what is cut or moved. Where a line of this plan differs, that file holds.
 - Stage order **[User 12-16]**: the table of lane U in `2026-12-14-plan4-execution.md`. A screen starts after the engine package that carries its view (A6, B4, C4).
-- Web gates, run in `web/`: per package `npm run lint`; `npm run typecheck`; `npm test`. At the end of a stage also `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`.
+- Web gates, run in `web/`: per package `npm run lint`; `npm run typecheck`; `npm test`. At the end of a stage also `npm run deadcode`; `npm run dup`. The web build and the browser tests have stopped (`Docs/superpowers/delivery.md`): skip `npm run test:ui` where a step below names it.
 - The engine parts of Tasks 1, 6 and 7 (view name, sample, missing fields) are built in the engine packages A6, B4 and C4, under the engine package gate.
 - Limits (GDD 05): a file at most 1,000 lines, a function at most 80 lines, no duplicated block of 100 tokens over 10 lines, no `eslint-disable` comment.
 - Text (R1): every new string is a catalogue id, added to `web/src/i18n/en.ts` and to the 20 other catalogues in the same task. New ids start with `bank.` or `money.`. Parameters are `{arg1}`, `{arg2}`, as in the existing ids. No string is built by joining fragments. `tests/i18n.test.ts` passes with no fallback for a new id.

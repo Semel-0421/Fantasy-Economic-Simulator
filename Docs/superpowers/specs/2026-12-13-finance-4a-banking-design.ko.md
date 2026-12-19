@@ -259,7 +259,7 @@
 - 채권: `BondTable`(`credit.rs:34-43`). 제안은 `bond_desk.rs`에 있다.
 - 어디서나 국가당 은행 하나를 가정한다. 국가 인덱스가 `LoanTable`, `NpcLoanTable`, 담보 어음, `AssetMarkets.debt`에서 대출 기관 id이다.
 - 상인, 생산, 시장 보조금 작업은 `reserve` 열 전체를 버퍼로 가져간다(`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
-- `Account` 변형과 그 와이어 태그: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`.
+- `Account` 변형과 그 와이어 태그: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
 - 지금의 바이트를 고정하는 테스트: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. 작업 순서(플랜용)

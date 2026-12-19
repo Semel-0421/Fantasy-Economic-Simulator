@@ -74,8 +74,8 @@ Account::PostalTransit(i32 /*group*/)   // money orders on their way
 // all six: Sector::S12. KIND_POSTAL_BANK and KIND_TRADE_BANK groups: Sector::S12.
 
 // agents/groups.rs
-pub const KIND_POSTAL_BANK: u8 = 7;
-pub const KIND_TRADE_BANK: u8 = 8;
+pub const KIND_POSTAL_BANK: u8 = 9; // Plan 3 took 7 and 8
+pub const KIND_TRADE_BANK: u8 = 10;
 pub fn is_bank(kind: u8) -> bool;
 
 // agents/private_banks/lender.rs
@@ -122,7 +122,7 @@ Config keys (in `fes-data` defaults and both `config.csv` files):
 
 ### Task 0: Fix the base and record the baseline
 
-> **[User 12-14]** Package A1, with Task 1. Steps 3 and 5 are done on `claude/plan4a-prep`. Step 4 runs the report and the package gate only: Plan 3's final gate on the same commit is the baseline failure list.
+> **[User 12-14]** Package A1, with Task 1. Steps 3 and 5 are done on `claude/plan4-prep`. Step 4 runs the report and the package gate only: Plan 3's final gate on the same commit is the baseline failure list.
 
 **Goal:** Know the exact commit this plan starts from and what the economy and the test suite look like there, so that every later change is measured against it and no old failure is counted as new. Done when the base commit, the baseline failure list and the baseline report are written down.
 

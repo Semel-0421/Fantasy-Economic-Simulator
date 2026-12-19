@@ -259,7 +259,7 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 - Bonds: `BondTable` (`credit.rs:34-43`); offers in `bond_desk.rs`.
 - One bank per nation is assumed everywhere: the nation index is the lender id in `LoanTable`, `NpcLoanTable`, secured bills and `AssetMarkets.debt`.
 - The merchant, production and market-subsidy jobs take the whole `reserve` column into buffers (`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
-- `Account` variants and their wire tags: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`.
+- `Account` variants and their wire tags: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
 - Tests that pin today's bytes: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. Order of work (for the plan)

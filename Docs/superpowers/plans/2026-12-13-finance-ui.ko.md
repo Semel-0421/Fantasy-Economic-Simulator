@@ -18,7 +18,7 @@
 
 - **[사용자 12-14]** 작업 순서, 작업을 묶은 패키지, 검사, 장기 테스트, 빼거나 옮긴 것은 `2026-12-14-plan4-execution.md`(한국어: `.ko.md`)가 정한다. 이 계획의 문장이 그와 다르면 그 파일을 따른다.
 - 단계 순서 **[사용자 12-16]**: `2026-12-14-plan4-execution.md`의 U 갈래 표를 따른다. 화면은 그 뷰를 내는 엔진 패키지(A6, B4, C4) 뒤에 시작한다.
-- 웹 검사는 `web/`에서 실행한다. 패키지마다 `npm run lint`; `npm run typecheck`; `npm test`. 단계의 끝에는 `npm run build`; `npm run deadcode`; `npm run dup`; `npm run test:ui`도 실행한다.
+- 웹 검사는 `web/`에서 실행한다. 패키지마다 `npm run lint`; `npm run typecheck`; `npm test`. 단계의 끝에는 `npm run deadcode`; `npm run dup`도 실행한다. 웹 빌드와 브라우저 테스트는 중단했다(`Docs/superpowers/delivery.md`). 아래 단계에 `npm run test:ui`가 적혀 있어도 건너뛴다.
 - 작업 1, 6, 7의 엔진 부분(뷰 이름, 견본, 빠진 필드)은 엔진 패키지 A6, B4, C4에서 엔진 패키지 관문 아래 만든다.
 - 한도(GDD 05): 파일은 1,000줄 이하, 함수는 80줄 이하, 10줄이 넘는 100토큰 중복 블록 없음, `eslint-disable` 주석 없음.
 - 문구(R1): 새 문자열은 모두 문구 목록 id이며, 같은 작업에서 `web/src/i18n/en.ts`와 나머지 20개 문구 목록에 추가한다. 새 id는 `bank.` 또는 `money.`로 시작한다. 매개변수는 기존 id처럼 `{arg1}`, `{arg2}`이다. 조각을 이어 붙여 문자열을 만들지 않는다. `tests/i18n.test.ts`가 새 id에 대해 대체 문구 없이 통과해야 한다.

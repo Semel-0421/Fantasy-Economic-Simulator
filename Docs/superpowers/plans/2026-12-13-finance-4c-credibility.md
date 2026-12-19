@@ -213,7 +213,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 #[test] fn weekly_spread_rounds_down_once()  { assert_eq!(weekly_spread(5200, 50), 5); assert_eq!(weekly_spread(1040, 50), 1); assert_eq!(weekly_spread(1039, 50), 0); }
 ```
 
-- [ ] **Step 2:** Run; fail. Implement `credibility_math.rs`; pass.
+- [x] **Step 2** (done on `claude/plan4-prep`)**:** `cargo test -p fes-sim --all-features --test integration credibility_math::` passes with `credibility_math.rs` in place.
 - [ ] **Step 3: Write the failing world tests** (`tests/credibility_state.rs`)
 
 ```rust
@@ -617,5 +617,5 @@ Spec: 7.
 - [ ] **Step 3: User gate.** The Planner takes the measurement to the user with any proposed change of a [Draft] value or of `credit.state_debt_permille`. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`); list every file and the reason.
 - [ ] **Step 5:** Write the new decision for 4c (DEC number after 4m's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (new sections, two account kinds, six article kinds, twenty-eight keys) and the CHANGELOG.
-- [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Plan 2 baseline list (6 tests, 81 Clippy errors) with the user.
+- [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Known failures list of `Docs/superpowers/testing.md` with the user.
 - [ ] **Step 7:** Commit. Push only with the user's yes.

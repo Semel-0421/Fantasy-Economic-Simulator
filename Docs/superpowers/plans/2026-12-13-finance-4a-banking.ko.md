@@ -76,8 +76,8 @@ Account::PostalTransit(i32 /*group*/)   // money orders on their way
 // all six: Sector::S12. KIND_POSTAL_BANK and KIND_TRADE_BANK groups: Sector::S12.
 
 // agents/groups.rs
-pub const KIND_POSTAL_BANK: u8 = 7;
-pub const KIND_TRADE_BANK: u8 = 8;
+pub const KIND_POSTAL_BANK: u8 = 9; // 7과 8은 플랜 3이 썼다
+pub const KIND_TRADE_BANK: u8 = 10;
 pub fn is_bank(kind: u8) -> bool;
 
 // agents/private_banks/lender.rs
@@ -124,7 +124,7 @@ impl LenderId {
 
 ### 작업 0: 기준을 확정하고 기준선을 기록한다
 
-> **[사용자 12-14]** 패키지 A1. 작업 1과 함께 한다. 3·5단계는 `claude/plan4a-prep`에 있다. 4단계는 보고서와 패키지 관문만 돌린다. 같은 커밋에서 돈 플랜 3의 최종 관문이 기준선 실패 목록이다.
+> **[사용자 12-14]** 패키지 A1. 작업 1과 함께 한다. 3·5단계는 `claude/plan4-prep`에 있다. 4단계는 보고서와 패키지 관문만 돌린다. 같은 커밋에서 돈 플랜 3의 최종 관문이 기준선 실패 목록이다.
 
 **목표:** 이 계획이 출발하는 정확한 커밋과 그 시점의 경제와 테스트 묶음의 상태를 알아 두어, 이후의 모든 변경을 그 기준과 견주고 옛 실패를 새 실패로 세지 않게 한다. 기준 커밋, 기준선 실패 목록, 기준선 보고서가 기록되면 끝난다.
 

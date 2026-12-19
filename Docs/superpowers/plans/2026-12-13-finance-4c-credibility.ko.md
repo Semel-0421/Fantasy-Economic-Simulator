@@ -215,7 +215,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 #[test] fn weekly_spread_rounds_down_once()  { assert_eq!(weekly_spread(5200, 50), 5); assert_eq!(weekly_spread(1040, 50), 1); assert_eq!(weekly_spread(1039, 50), 0); }
 ```
 
-- [ ] **2단계:** 실행해 실패를 확인한다. `credibility_math.rs`를 구현하고 통과시킨다.
+- [x] **2단계**(`claude/plan4-prep`에서 끝남)**:** `credibility_math.rs`가 있는 상태에서 `cargo test -p fes-sim --all-features --test integration credibility_math::`가 통과한다.
 - [ ] **3단계: 실패하는 월드 테스트 작성** (`tests/credibility_state.rs`)
 
 ```rust
@@ -619,5 +619,5 @@ pub fn credibility(ctx: ViewContext) -> CredibilityView;   // 다른 뷰가 받�
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를, [초안] 값이나 `credit.state_debt_permille`을 바꾸자는 제안과 함께 사용자에게 가져간다. 사용자가 승인한 것만 적용한다. 변경이 있으면 1단계와 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 나열한다.
 - [ ] **5단계:** 4c의 새 결정을 쓴다(DEC 번호는 4m 다음). 모든 값에 [초안]을 붙인다. 4b의 "경로를 넘지 않는다"가 이제 표준 주조에만 성립한다고 적는다. 시스템 문서, 데이터 형식(섹션 둘, 계정 종류 둘, 기사 종류 여섯, 키 스물여덟 개), CHANGELOG를 갱신한다.
-- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4c/review.md`를 쓴다. 이로써 플랜 4가 끝난다. 기획자가 플랜 2 기준선 목록(테스트 6개, Clippy 오류 81개)을 사용자와 논의한다.
+- [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4c/review.md`를 쓴다. 이로써 플랜 4가 끝난다. 기획자가 `Docs/superpowers/testing.md`의 알려진 실패 목록을 사용자와 논의한다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다.

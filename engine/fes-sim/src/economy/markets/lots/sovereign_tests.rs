@@ -96,3 +96,21 @@ fn weekly_storage_skips_sovereign_lots() {
     assert!(!market.has_storage_debt(NOBLE));
     assert_eq!(market.storage_claims().count(), 0);
 }
+
+/// The detached count and quote test `eligible` alike: on every owner, not only a sovereign one.
+#[test]
+fn open_count_before_the_cutoff_tests_every_owner_as_the_quote() {
+    let mut market = market_with_sovereign_lot();
+    let refused = Account::Merchant(3);
+    assert!(market.consign_owned(0, refused, 2));
+    let book = &market.lots;
+    let cutoff = book.arrival_cutoff();
+    let eligible = |owner: Account| owner != refused;
+    let quoted: i32 = book
+        .quote_open_before(0, Account::Genesis, 20, cutoff, eligible)
+        .iter()
+        .map(|fill| fill.units)
+        .sum();
+    assert_eq!(quoted, 5);
+    assert_eq!(book.open_units_before(0, cutoff, eligible), quoted);
+}

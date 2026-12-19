@@ -224,7 +224,9 @@ impl LotBook {
         })
     }
 
-    /// `units_before` with sovereign lots included when `eligible` admits them.
+    /// `units_before` with sovereign lots included, every owner tested by `eligible` as in
+    /// `quote_open_before`. With no buyer it also counts the buyer's own lots: an upper bound,
+    /// taken again by the quote once the carrier is known (`flow_job.rs` `move_owned`).
     pub(crate) fn open_units_before(
         &self,
         cell: usize,
@@ -242,7 +244,7 @@ impl LotBook {
             .filter(|lot| {
                 custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
                     && self.local_sale(cell, lot.owner)
-                    && (!is_sovereign(lot.owner) || eligible(lot.owner))
+                    && eligible(lot.owner)
             })
             .map(|lot| lot.units - super::queries::held_of(&holds, lot.sequence))
             .sum()

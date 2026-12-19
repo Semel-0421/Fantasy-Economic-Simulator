@@ -295,12 +295,12 @@ impl RequestBoard {
                 *flag = true;
             }
         }
-        for r in 0..self.requests.len() {
+        for (r, &has) in has_lot.iter().enumerate() {
             let q = self.requests[r];
             if turn < q.deadline || q.is_done() {
                 continue;
             }
-            if has_lot[r] {
+            if has {
                 self.drop_lots_of(r, true);
             } else {
                 #[cfg(feature = "testing")]

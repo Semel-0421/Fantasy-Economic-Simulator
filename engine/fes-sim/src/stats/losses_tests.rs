@@ -106,10 +106,37 @@ fn partial_carrying_loss_quarter_retains_rows_without_complete_coverage() {
     assert!(evidence.carrying.quarters[&(closing_turn + WEEKS_PER_QUARTER)].complete());
 }
 
+fn seed_trader_stock(
+    ctx: &mut crate::SimContext,
+    cell: usize,
+    good: i32,
+    trader: Account,
+    group: i32,
+) {
+    use crate::economy::markets::InventoryBasis;
+    let m = ctx.world.get_mut::<MarketStore>();
+    for lot in m.quote_owned(cell, Account::Genesis, i32::MAX) {
+        m.withdraw_owned(cell, lot.owner, lot.units);
+    }
+    assert!(m.consign_owned(cell, trader, 4_000));
+    assert!(m.consign_owned_with_basis(
+        cell,
+        trader,
+        6_000,
+        InventoryBasis {
+            book: 87,
+            group: Some((group, 51)),
+            tax: None
+        },
+    ));
+    m.weekly_demand[cell] = 1000;
+    m.demand[cell] = 0;
+    m.good_base_demand[good as usize] = 0;
+}
+
 #[test]
 fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     use crate::agents::{GroupTable, HomeSurplusSystem};
-    use crate::economy::markets::InventoryBasis;
     use crate::economy::{HouseholdCash, PricingSystem};
     use crate::stats::Account;
     use crate::{Simulation, System};
@@ -143,24 +170,7 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
         .get_mut::<GroupTable>()
         .add_wholesaler(node as i32);
     let trader = Account::Group(group);
-    let m = ctx.world.get_mut::<MarketStore>();
-    for lot in m.quote_owned(cell, Account::Genesis, i32::MAX) {
-        m.withdraw_owned(cell, lot.owner, lot.units);
-    }
-    assert!(m.consign_owned(cell, trader, 4_000));
-    assert!(m.consign_owned_with_basis(
-        cell,
-        trader,
-        6_000,
-        InventoryBasis {
-            book: 87,
-            group: Some((group, 51)),
-            tax: None
-        },
-    ));
-    m.weekly_demand[cell] = 1000;
-    m.demand[cell] = 0;
-    m.good_base_demand[good as usize] = 0;
+    seed_trader_stock(ctx, cell, good, trader, group);
     HomeSurplusSystem.execute(ctx).unwrap();
     let key = |class| (node as i32, good, class as u8);
     assert_eq!(

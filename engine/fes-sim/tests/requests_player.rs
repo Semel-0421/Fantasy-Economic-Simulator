@@ -305,6 +305,7 @@ fn take_rejections() {
         match cmd.validate(s.sim.context()) {
             CommandResult::Ok => None,
             CommandResult::Error(e) => Some(e),
+            CommandResult::Rejected(r) => Some(r.text),
         }
     };
     assert_eq!(check(&s, UNITS, id(&s)), None);

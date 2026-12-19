@@ -3,7 +3,7 @@
 //! order).
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::{MarketExchange, SupplyDraft};
-use crate::economy::markets::MODIFIER_TARGETS;
+use crate::economy::markets::{CellTitles, MODIFIER_TARGETS};
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::probe::Counter;
 use fes_core::Fx;
@@ -110,6 +110,39 @@ pub struct Tally {
     pub desired_necessity: i64,
 }
 
+/// Takes the buyer's own free lots off the cell's shelf, up to `units`; returns the units taken.
+/// Without own free lots the withdrawal takes nothing and changes nothing.
+fn withdraw_own_lots(
+    fx: &MarketExchange<'_>,
+    m: &mut MarketStore,
+    c: usize,
+    buyer: crate::stats::Account,
+    units: i64,
+    titles: CellTitles,
+) -> i64 {
+    if titles.owned > 0 && titles.own > 0 {
+        let probe = fx.world.probe();
+        probe.count_with(Counter::PricingWithdrawLots, || {
+            m.titled_lot_count(c) as u64
+        });
+        return i64::from(m.withdraw_owned(
+            c,
+            buyer,
+            MarketStore::clamp_to_non_negative_int(units),
+        ));
+    }
+    if titles.owned > 0 {
+        let probe = fx.world.probe();
+        probe.count(Counter::PricingWithdrawSkipped, 1);
+    }
+    #[cfg(feature = "testing")]
+    assert!(
+        titles.owned <= 0 || m.owned_by(c, buyer) <= 0,
+        "a skipped withdrawal would have taken units"
+    );
+    0
+}
+
 impl Scratch<'_> {
     fn domestic_offer(
         fx: &MarketExchange<'_>,
@@ -202,8 +235,7 @@ impl Scratch<'_> {
         &self,
         fx: &MarketExchange<'_>,
         m: &MarketStore,
-        market: usize,
-        own: usize,
+        (market, own): (usize, usize),
         want: i64,
         supply: Option<SupplyDraft>,
         kept: &mut ReachOffers,
@@ -304,29 +336,7 @@ impl Scratch<'_> {
         let household = b.fx.world.household_account_node(market as i32);
         let buyer = crate::stats::Account::Households(household);
         let titles = b.fx.titles(m, c);
-        // Without own free lots the withdrawal takes nothing and changes nothing.
-        let withdrawn = if titles.owned > 0 && titles.own > 0 {
-            let probe = b.fx.world.probe();
-            probe.count_with(Counter::PricingWithdrawLots, || {
-                m.titled_lot_count(c) as u64
-            });
-            i64::from(m.withdraw_owned(
-                c,
-                buyer,
-                MarketStore::clamp_to_non_negative_int(wish.units - home),
-            ))
-        } else {
-            if titles.owned > 0 {
-                let probe = b.fx.world.probe();
-                probe.count(Counter::PricingWithdrawSkipped, 1);
-            }
-            #[cfg(feature = "testing")]
-            assert!(
-                titles.owned <= 0 || m.owned_by(c, buyer) <= 0,
-                "a skipped withdrawal would have taken units"
-            );
-            0
-        };
+        let withdrawn = withdraw_own_lots(&b.fx, m, c, buyer, wish.units - home, titles);
         if withdrawn > 0 {
             // Only the buyer's own lots left the shelf.
             b.fx.own_withdrawn(m, c, household);
@@ -350,21 +360,25 @@ impl Scratch<'_> {
         if own_all < to_buy + luxuries {
             let want = to_buy + luxuries - own_all;
             tally.desired += self
-                .reach_offer(&b.fx, m, market, c, want, None, &mut reach)
+                .reach_offer(&b.fx, m, (market, c), want, None, &mut reach)
                 .1;
         }
         if own_necessity < to_buy {
             // The allowance quotes one basket of this good over own and ancestor shelves.
             let want = to_buy - own_necessity;
             tally.desired_necessity += self
-                .reach_offer(&b.fx, m, market, c, want, own_supply, &mut reach)
+                .reach_offer(&b.fx, m, (market, c), want, own_supply, &mut reach)
                 .1;
         }
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
         if available + home + withdrawn > 0
-            || (wish.units > 0 && self.reach_offer(&b.fx, m, market, c, 1, None, &mut reach).0 > 0)
+            || (wish.units > 0
+                && self
+                    .reach_offer(&b.fx, m, (market, c), 1, None, &mut reach)
+                    .0
+                    > 0)
         {
             cash.last_offered[c] = self.turn;
         }

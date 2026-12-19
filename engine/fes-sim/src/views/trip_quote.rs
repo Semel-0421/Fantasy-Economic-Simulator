@@ -1,0 +1,64 @@
+//! What a trip from the player's node costs now (V44 Plan A Task 8): the figures `Travel` would
+//! pay, with no cargo value, encounter chance or destination price.
+use crate::agents::player::PlayerState;
+use crate::commands::travel::try_quote;
+use crate::commands::{RejectCode, RejectReason};
+use crate::simulation::Simulation;
+use crate::world::{NodeTable, RouteTable};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TripQuoteView {
+    pub to: i32,
+    /// The map's travel weeks, before terrain.
+    pub base_weeks: i32,
+    /// The weeks `Travel` uses: terrain and prehistoric roads included.
+    pub weeks: i32,
+    /// Route fee, passage, guards and insurance, each in `fee_currency`.
+    pub fee: i64,
+    pub passage: i64,
+    pub guards: i64,
+    pub insurance: i64,
+    pub fee_currency: i32,
+    pub toll: i64,
+    pub toll_currency: i32,
+    pub affordable: bool,
+}
+
+fn refuse(code: RejectCode, text: &str) -> RejectReason {
+    RejectReason::new(code, &[], text)
+}
+
+/// Quotes the trip to `to` along the direct route; own ship and guild membership are read from
+/// the world, as `Travel` does.
+pub fn trip_quote(
+    sim: &Simulation,
+    to: i32,
+    guards: bool,
+    insurance: bool,
+) -> Result<TripQuoteView, RejectReason> {
+    let ctx = sim.context();
+    if to < 0 || to as usize >= ctx.services.get::<NodeTable>().count() {
+        return Err(refuse(RejectCode::Other, "Unknown destination."));
+    }
+    let player = ctx.world.get::<PlayerState>();
+    if player.is_travelling() {
+        return Err(refuse(RejectCode::Travelling, "Already travelling."));
+    }
+    let q = try_quote(ctx, to, guards, insurance)
+        .ok_or_else(|| refuse(RejectCode::Other, "No route to destination."))?;
+    let r = q.route as usize;
+    Ok(TripQuoteView {
+        to,
+        base_weeks: ctx.services.map.routes[r].travel_turns,
+        weeks: ctx.services.get::<RouteTable>().travel_turns[r],
+        fee: q.fee,
+        passage: q.passage,
+        guards: q.guards,
+        insurance: q.insurance,
+        fee_currency: q.fee_continent,
+        toll: q.toll,
+        toll_currency: q.toll_continent,
+        affordable: q.affordable_with(&player.coins),
+    })
+}

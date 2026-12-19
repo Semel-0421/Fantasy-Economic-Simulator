@@ -98,6 +98,31 @@ pub(super) fn survey(
     Survey { pairs, cells }
 }
 
+/// A lot listed for sale in a foreign currency adds what its seller could take out of the exchange.
+fn note_foreign_lot(
+    r: Readers<'_>,
+    budget: &ExchangeBudget,
+    (lot, to): (&crate::economy::markets::LotFill, Option<i32>),
+    (home, price): (i32, i64),
+    adds: &mut Vec<PairAdd>,
+) {
+    let Some(to) = to.filter(|&to| to != home) else {
+        return;
+    };
+    let pair = (home, to);
+    if !agency::listed_at(r.world, lot, pair.0, price) {
+        return;
+    }
+    let rate = exchange_rate(r.world, pair);
+    let max_source = budget.source_limit(pair, rate);
+    let gross = price.max(0) * i64::from(lot.units);
+    adds.push((
+        pair,
+        rate.mul_int(gross.min(max_source)),
+        i64::from(lot.units),
+    ));
+}
+
 fn survey_markets(
     r: Readers<'_>,
     budget: &ExchangeBudget,
@@ -131,21 +156,7 @@ fn survey_markets(
                 r.markets
                     .survey_cell(cell, owner, (offers, home), currency, |lot, to| {
                         *lots += 1;
-                        let Some(to) = to.filter(|&to| to != home) else {
-                            return;
-                        };
-                        let pair = (home, to);
-                        if !agency::listed_at(r.world, lot, pair.0, price) {
-                            return;
-                        }
-                        let rate = exchange_rate(r.world, pair);
-                        let max_source = budget.source_limit(pair, rate);
-                        let gross = price.max(0) * i64::from(lot.units);
-                        adds.push((
-                            pair,
-                            rate.mul_int(gross.min(max_source)),
-                            i64::from(lot.units),
-                        ));
+                        note_foreign_lot(r, budget, (lot, to), (home, price), adds);
                     });
             part.cells.push((cell, titles, offer));
         }

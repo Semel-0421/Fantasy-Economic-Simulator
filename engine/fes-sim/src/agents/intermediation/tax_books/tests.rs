@@ -217,7 +217,7 @@ fn purchase_capitalizes_and_replacement_derecognizes_the_old_book_once() {
         [(Account::Merchant(0), TaxEntryKind::Disposal, coins(51))]
     );
     // Purchase price = depreciation deducted + disposal deduction + residual book value.
-    assert_eq!(coins(1) + coins(51) + 0, cart.basis.raw());
+    assert_eq!(coins(1) + coins(51), cart.basis.raw());
     let wagon = book(&world, 0).unwrap();
     assert_eq!(
         (
@@ -297,7 +297,7 @@ fn bankrupt_listing_deducts_the_remaining_book_once_and_proceeds_are_fully_taxab
         .map(|(_, _, raw)| raw)
         .sum();
     assert_eq!(disposal, coins(25));
-    assert_eq!(depreciation + disposal + 0, coins(26));
+    assert_eq!(depreciation + disposal, coins(26));
     // The listed vehicle has no lot cost, so its later sale is revenue with zero tax cost.
     set_turn(&mut world, 21);
     let count = entries(&world).len();
@@ -692,27 +692,19 @@ fn operating_costs_are_deducted_once_and_the_lobby_fee_is_not() {
         post(&mut world, payer, payee, amount, kind);
     }
     // An unpaid toll is deducted when it accrues; a wage shortfall when it is paid.
-    world.journal.accrue(Accrual {
-        week: 3,
-        payer: row,
-        payee: state,
-        amount: 2,
-        kind: TransferKind::ShipperToll,
-    });
-    world.journal.accrue(Accrual {
-        week: 3,
-        payer: group,
-        payee: households,
-        amount: 6,
-        kind: TransferKind::WeeklyWage,
-    });
-    world.journal.accrue(Accrual {
-        week: 3,
-        payer: row,
-        payee: Account::Group(OUTSIDER),
-        amount: 7,
-        kind: TransferKind::StorageFee,
-    });
+    for (payer, payee, amount, kind) in [
+        (row, state, 2, TransferKind::ShipperToll),
+        (group, households, 6, TransferKind::WeeklyWage),
+        (row, Account::Group(OUTSIDER), 7, TransferKind::StorageFee),
+    ] {
+        world.journal.accrue(Accrual {
+            week: 3,
+            payer,
+            payee,
+            amount,
+            kind,
+        });
+    }
     // Earlier weeks' postings were booked in their own week.
     set_turn(&mut world, 2);
     post(&mut world, row, households, 1, TransferKind::RouteFee);

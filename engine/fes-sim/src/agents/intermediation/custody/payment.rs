@@ -524,11 +524,11 @@ mod tests {
     fn debts(groups: &[i32]) -> Vec<Debt> {
         let mut debtors = vec![Account::Merchant(0), Account::Merchant(1)];
         debtors.extend(groups.iter().map(|&group| Account::Group(group)));
-        let mut debts = Vec::new();
-        for kind in KINDS {
-            for &debtor in &debtors {
-                for row in [Some(0), Some(1), None] {
-                    debts.push(Debt {
+        KINDS
+            .into_iter()
+            .flat_map(|kind| {
+                debtors.iter().flat_map(move |&debtor| {
+                    [Some(0), Some(1), None].map(|row| Debt {
                         debtor,
                         creditor: Account::Households(0),
                         currency: 0,
@@ -536,11 +536,10 @@ mod tests {
                         accrual_turn: 0,
                         row,
                         outstanding: 1,
-                    });
-                }
-            }
-        }
-        debts
+                    })
+                })
+            })
+            .collect()
     }
 
     #[test]

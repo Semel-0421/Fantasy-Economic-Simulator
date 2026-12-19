@@ -51,29 +51,7 @@ impl Command for PreviewOpeningPurchase {
     }
 }
 
-#[test]
-fn authored_buyer_hold_funds_purchase_and_returns_unused_coins() {
-    let baseline = start(None);
-    let mut sim = start(Some(HOLD));
-    let ctx = sim.context_mut();
-    let node = ctx.world.get::<PlayerState>().node;
-    let nation = ctx
-        .services
-        .get::<NodeTable>()
-        .ancestor_at(node, WorldLevel::Nation);
-    let buyer = state_enterprise_of(ctx.world.get::<GroupTable>(), nation);
-    let account = Account::Group(buyer);
-    assert_eq!(
-        account.spendable(&ctx.world),
-        account.spendable(baseline.world()).map(|cash| cash - HOLD)
-    );
-    assert_eq!(
-        Account::Noble(node).spendable(&ctx.world),
-        Account::Noble(node).spendable(baseline.world())
-    );
-    assert_eq!(money(&sim), money(&baseline));
-
-    let ctx = sim.context_mut();
+fn drain_buyer_hold_and_square_the_sponsor(ctx: &mut SimContext, node: i32, account: Account) {
     let households = Account::Households(node);
     let free_cash = account.spendable(&ctx.world).unwrap();
     assert_eq!(
@@ -103,18 +81,9 @@ fn authored_buyer_hold_funds_purchase_and_returns_unused_coins() {
         ),
         difference.abs()
     );
-    assert_eq!(opening_purchase_limit(ctx, 4, 41), 40);
-    assert_eq!(account.spendable(&ctx.world), Some(0));
-    assert_eq!(money(&sim), money(&baseline));
-    let before = sim.world_hash();
-    let hold = sim.world().opening_reserve;
-    let records = sim.world().journal.records().to_vec();
-    assert_eq!(sim.preview_queued(&PreviewOpeningPurchase).error, None);
-    assert_eq!(sim.world_hash(), before);
-    assert_eq!(sim.world().opening_reserve, hold);
-    assert_eq!(sim.world().journal.records(), records);
+}
 
-    let ctx = sim.context_mut();
+fn assert_authorize_refund_and_release(ctx: &mut SimContext, node: i32, account: Account) {
     assert_eq!(opening_purchase_limit(ctx, 3, 40), 40);
     let (buyer, unused) = authorize_opening(ctx, 7, 3, 40).unwrap();
     assert_eq!((buyer, unused), (account, 40));
@@ -138,6 +107,44 @@ fn authored_buyer_hold_funds_purchase_and_returns_unused_coins() {
     release_opening(ctx);
     assert_eq!(account.spendable(&ctx.world), Some(HOLD));
     assert_eq!(ctx.world.get::<NobleState>().cash[node as usize], 100);
+}
+
+#[test]
+fn authored_buyer_hold_funds_purchase_and_returns_unused_coins() {
+    let baseline = start(None);
+    let mut sim = start(Some(HOLD));
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<PlayerState>().node;
+    let nation = ctx
+        .services
+        .get::<NodeTable>()
+        .ancestor_at(node, WorldLevel::Nation);
+    let buyer = state_enterprise_of(ctx.world.get::<GroupTable>(), nation);
+    let account = Account::Group(buyer);
+    assert_eq!(
+        account.spendable(&ctx.world),
+        account.spendable(baseline.world()).map(|cash| cash - HOLD)
+    );
+    assert_eq!(
+        Account::Noble(node).spendable(&ctx.world),
+        Account::Noble(node).spendable(baseline.world())
+    );
+    assert_eq!(money(&sim), money(&baseline));
+
+    let ctx = sim.context_mut();
+    drain_buyer_hold_and_square_the_sponsor(ctx, node, account);
+    assert_eq!(opening_purchase_limit(ctx, 4, 41), 40);
+    assert_eq!(account.spendable(&ctx.world), Some(0));
+    assert_eq!(money(&sim), money(&baseline));
+    let before = sim.world_hash();
+    let hold = sim.world().opening_reserve;
+    let records = sim.world().journal.records().to_vec();
+    assert_eq!(sim.preview_queued(&PreviewOpeningPurchase).error, None);
+    assert_eq!(sim.world_hash(), before);
+    assert_eq!(sim.world().opening_reserve, hold);
+    assert_eq!(sim.world().journal.records(), records);
+
+    assert_authorize_refund_and_release(sim.context_mut(), node, account);
 }
 
 #[test]

@@ -83,6 +83,32 @@ mod tests {
     use crate::stats::{transfer, Accrual, GoodsRecord, JournalArchive};
     use crate::{SimClock, Simulation};
 
+    fn reload(sim: &Simulation) -> Simulation {
+        let services = &sim.context().services;
+        Simulation::load(
+            (*services.database).clone(),
+            (*services.map).clone(),
+            &sim.save(),
+        )
+        .unwrap()
+    }
+
+    fn assert_relocated_postings(
+        fold: &Fold<'_>,
+        (old, new, merchant): (i32, i32, Account),
+        receipt: TransferKind,
+    ) {
+        let stats = fold.quarter(&fold.foreign_postings());
+        let nodes = &stats.by_group[0].by_node;
+        assert_eq!(nodes[&old].cash_received[&receipt], 15);
+        assert_eq!(nodes[&old].cash_paid[&TransferKind::Transfer], 15);
+        assert_eq!(nodes[&new].cash_received[&TransferKind::Transfer], 15);
+        assert_eq!(nodes[&old].accrued_income[&TransferKind::Interest], 5);
+        assert_eq!(nodes[&new].accrued_income[&TransferKind::Interest], 7);
+        assert_eq!(fold.node_at(merchant, Lane::Goods, 0), old);
+        assert_eq!(fold.node_at(merchant, Lane::Goods, 1), new);
+    }
+
     #[test]
     fn relocation_cuts_preserve_old_postings_in_active_and_archived_quarters() {
         let mut sim = crate::stats::journal_tests::fixture();
@@ -142,26 +168,8 @@ mod tests {
         });
         world.journal.record_goods(goods);
 
-        let check = |fold: &Fold<'_>| {
-            let stats = fold.quarter(&fold.foreign_postings());
-            let nodes = &stats.by_group[0].by_node;
-            assert_eq!(nodes[&old].cash_received[&receipt], 15);
-            assert_eq!(nodes[&old].cash_paid[&TransferKind::Transfer], 15);
-            assert_eq!(nodes[&new].cash_received[&TransferKind::Transfer], 15);
-            assert_eq!(nodes[&old].accrued_income[&TransferKind::Interest], 5);
-            assert_eq!(nodes[&new].accrued_income[&TransferKind::Interest], 7);
-            assert_eq!(fold.node_at(merchant, Lane::Goods, 0), old);
-            assert_eq!(fold.node_at(merchant, Lane::Goods, 1), new);
-        };
-        let reload = |sim: &Simulation| {
-            let services = &sim.context().services;
-            Simulation::load(
-                (*services.database).clone(),
-                (*services.map).clone(),
-                &sim.save(),
-            )
-            .unwrap()
-        };
+        let check =
+            |fold: &Fold<'_>| assert_relocated_postings(fold, (old, new, merchant), receipt);
         let mut sim = reload(&sim);
         let ctx = sim.context_mut();
         check(&Fold::new(

@@ -74,149 +74,168 @@ pub(super) fn dated_load(ctx: &SimContext, employer: i32, row: i32) -> DatedHire
     }
 }
 
+fn hire_debt_bearing_row(ctx: &mut SimContext) -> (i32, i32, i32, CarriageLoad, i32) {
+    at(ctx, 13);
+    let row = 0;
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let initial_group = ctx.world.get::<AgentTable>().group[0];
+    let employer = group(ctx, home, 500_000);
+    ctx.world.get_mut::<AgentTable>().cash[0] = 100;
+    let count = ctx.world.get::<AgentTable>().count();
+    let income = ctx.world.get_mut::<IncomeTaxState>();
+    income.merchant_start.resize(count, 0);
+    income.opened = true;
+    ctx.world.get_mut::<NpcLoanTable>().add(
+        crate::agents::bank_npc::merchant_borrower(row),
+        0,
+        20,
+        5,
+    );
+    let load = dated_load(ctx, employer, row);
+    let trip = load.load;
+    let duration = load.available_again - load.departure;
+    queue_quarter_hire(
+        ctx,
+        HireRequest {
+            row,
+            employer,
+            loads: vec![load],
+        },
+    )
+    .unwrap();
+    assert_eq!(payroll_employer(&ctx.world, row), None);
+    crate::pipeline::begin_turn(ctx).unwrap();
+
+    let agents = ctx.world.get::<AgentTable>();
+    assert_eq!(agents.group[0], employer);
+    assert_eq!(payroll_employer(&ctx.world, row), Some(employer));
+    assert_eq!(agents.association[0], -1);
+    let table = ctx.world.get::<ContractTable>();
+    assert_eq!(
+        table.intermediation.employment[&0].pre_hire_group,
+        Some(initial_group)
+    );
+    assert_eq!(ctx.world.get::<NpcLoanTable>().balance[0], 20);
+    assert!(ctx.world.journal.records().iter().any(|r| {
+        r.payer == Account::Merchant(0) && r.kind == TransferKind::Tax && r.amount > 0
+    }));
+    let payment = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .find(|r| {
+            r.payer == Account::Group(employer)
+                && r.payee == Account::Group(initial_group)
+                && r.kind == TransferKind::Transfer
+        })
+        .unwrap();
+    assert!(payment.amount > 0);
+    (employer, initial_group, home, trip, duration)
+}
+
+fn assert_hired_row_delivers_foreign_stock(
+    ctx: &mut SimContext,
+    employer: i32,
+    home: i32,
+    trip: CarriageLoad,
+    duration: i32,
+) {
+    let row = 0;
+    // The caller assigns already owned stock to the hired row. Reuse the
+    // dated road and make its receiving market a separate currency area.
+    let good = ctx.world.get::<MarketStore>().cell_good
+        [ctx.world.get::<MarketStore>().market_cell_start[trip.destination as usize] as usize];
+    let owner = Account::Group(employer);
+    let home_currency = node_currency(ctx.services.get::<NodeTable>(), home);
+    let currencies = ctx.services.get::<NodeTable>().continent_count();
+    assert!(currencies > 1);
+    let foreign = (home_currency + 1) % currencies;
+    ctx.services.get_mut::<NodeTable>().continent[trip.destination as usize] = foreign;
+    let holder = crate::agents::cargo::merchant_holder(row);
+    ctx.world
+        .get_mut::<crate::agents::CargoTable>()
+        .add_titled_lot(
+            holder,
+            good,
+            owner,
+            None,
+            crate::agents::cargo::CargoLot::loaded(3, None, home),
+        );
+    let departure = 14;
+    let arrival = departure + duration;
+    {
+        let agents = ctx.world.get_mut::<AgentTable>();
+        agents.destination[0] = trip.destination;
+        agents.arrival_turn[0] = arrival;
+        agents.cash[0] = 0;
+    }
+    ctx.world.get_mut::<GroupTable>().cash[employer as usize] = 0;
+    at(ctx, departure);
+    super::super::run_payroll(
+        &mut ctx.world,
+        ctx.services.get::<NodeTable>(),
+        2,
+        None,
+        Some(13),
+    );
+    assert!(ctx
+        .world
+        .get::<ContractTable>()
+        .intermediation
+        .debts
+        .iter()
+        .any(|claim| {
+            claim.kind == DebtKind::Wage
+                && claim.row == Some(row)
+                && claim.debtor == owner
+                && claim.outstanding == 2
+        }));
+    at(ctx, arrival);
+    use crate::pipeline::System;
+    crate::agents::merchants::MerchantSystem::default()
+        .execute(ctx)
+        .unwrap();
+    let shelf = ctx.world.get::<MarketStore>();
+    let cell = shelf
+        .try_find_cell(trip.destination as usize, good)
+        .unwrap();
+    assert_eq!(shelf.owned_by(cell, owner), 3);
+    assert_eq!(ctx.world.get::<AgentTable>().destination[0], -1);
+}
+
+fn assert_release_pays_market_value(ctx: &mut SimContext, employer: i32, initial_group: i32) {
+    let row = 0;
+    at(ctx, 26);
+    // Fund a positive exit value after the zero-cash payroll fixture.
+    ctx.world.get_mut::<AgentTable>().cash[0] = 100;
+    ctx.world.get_mut::<GroupTable>().cash[initial_group as usize] = 500_000;
+    let market_nav = row_transfer_values(ctx, row, employer, currency(ctx, employer))
+        .unwrap()
+        .market;
+    assert!(market_nav > 0);
+    assert!(row_available(ctx, row));
+    queue_quarter_release(ctx, row).unwrap();
+    crate::pipeline::begin_turn(ctx).unwrap();
+    assert_eq!(ctx.world.get::<AgentTable>().group[0], initial_group);
+    assert_eq!(payroll_employer(&ctx.world, row), None);
+    assert_eq!(ctx.world.get::<NpcLoanTable>().balance[0], 20);
+    assert!(ctx.world.journal.records().iter().any(|r| {
+        r.payer == Account::Group(initial_group)
+            && r.payee == Account::Group(employer)
+            && r.kind == TransferKind::Transfer
+            && r.amount == market_nav
+    }));
+}
+
 #[test]
 fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
     for mode in [1, 2] {
         let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
-        at(ctx, 13);
-        let row = 0;
-        let home = ctx.world.get::<AgentTable>().home[0];
-        let initial_group = ctx.world.get::<AgentTable>().group[0];
-        let employer = group(ctx, home, 500_000);
-        ctx.world.get_mut::<AgentTable>().cash[0] = 100;
-        let count = ctx.world.get::<AgentTable>().count();
-        let income = ctx.world.get_mut::<IncomeTaxState>();
-        income.merchant_start.resize(count, 0);
-        income.opened = true;
-        ctx.world.get_mut::<NpcLoanTable>().add(
-            crate::agents::bank_npc::merchant_borrower(row),
-            0,
-            20,
-            5,
-        );
-        let load = dated_load(ctx, employer, row);
-        let trip = load.load;
-        let duration = load.available_again - load.departure;
-        queue_quarter_hire(
-            ctx,
-            HireRequest {
-                row,
-                employer,
-                loads: vec![load],
-            },
-        )
-        .unwrap();
-        assert_eq!(payroll_employer(&ctx.world, row), None);
-        crate::pipeline::begin_turn(ctx).unwrap();
-
-        let agents = ctx.world.get::<AgentTable>();
-        assert_eq!(agents.group[0], employer);
-        assert_eq!(payroll_employer(&ctx.world, row), Some(employer));
-        assert_eq!(agents.association[0], -1);
-        let table = ctx.world.get::<ContractTable>();
-        assert_eq!(
-            table.intermediation.employment[&0].pre_hire_group,
-            Some(initial_group)
-        );
-        assert_eq!(ctx.world.get::<NpcLoanTable>().balance[0], 20);
-        assert!(ctx.world.journal.records().iter().any(|r| {
-            r.payer == Account::Merchant(0) && r.kind == TransferKind::Tax && r.amount > 0
-        }));
-        let payment = ctx
-            .world
-            .journal
-            .records()
-            .iter()
-            .find(|r| {
-                r.payer == Account::Group(employer)
-                    && r.payee == Account::Group(initial_group)
-                    && r.kind == TransferKind::Transfer
-            })
-            .unwrap();
-        assert!(payment.amount > 0);
-
-        // The caller assigns already owned stock to the hired row. Reuse the
-        // dated road and make its receiving market a separate currency area.
-        let good = ctx.world.get::<MarketStore>().cell_good
-            [ctx.world.get::<MarketStore>().market_cell_start[trip.destination as usize] as usize];
-        let owner = Account::Group(employer);
-        let home_currency = node_currency(ctx.services.get::<NodeTable>(), home);
-        let currencies = ctx.services.get::<NodeTable>().continent_count();
-        assert!(currencies > 1);
-        let foreign = (home_currency + 1) % currencies;
-        ctx.services.get_mut::<NodeTable>().continent[trip.destination as usize] = foreign;
-        let holder = crate::agents::cargo::merchant_holder(row);
-        ctx.world
-            .get_mut::<crate::agents::CargoTable>()
-            .add_titled_lot(
-                holder,
-                good,
-                owner,
-                None,
-                crate::agents::cargo::CargoLot::loaded(3, None, home),
-            );
-        let departure = 14;
-        let arrival = departure + duration;
-        {
-            let agents = ctx.world.get_mut::<AgentTable>();
-            agents.destination[0] = trip.destination;
-            agents.arrival_turn[0] = arrival;
-            agents.cash[0] = 0;
-        }
-        ctx.world.get_mut::<GroupTable>().cash[employer as usize] = 0;
-        at(ctx, departure);
-        super::super::run_payroll(
-            &mut ctx.world,
-            ctx.services.get::<NodeTable>(),
-            2,
-            None,
-            Some(13),
-        );
-        assert!(ctx
-            .world
-            .get::<ContractTable>()
-            .intermediation
-            .debts
-            .iter()
-            .any(|claim| {
-                claim.kind == DebtKind::Wage
-                    && claim.row == Some(row)
-                    && claim.debtor == owner
-                    && claim.outstanding == 2
-            }));
-        at(ctx, arrival);
-        use crate::pipeline::System;
-        crate::agents::merchants::MerchantSystem::default()
-            .execute(ctx)
-            .unwrap();
-        let shelf = ctx.world.get::<MarketStore>();
-        let cell = shelf
-            .try_find_cell(trip.destination as usize, good)
-            .unwrap();
-        assert_eq!(shelf.owned_by(cell, owner), 3);
-        assert_eq!(ctx.world.get::<AgentTable>().destination[0], -1);
-
-        at(ctx, 26);
-        // Fund a positive exit value after the zero-cash payroll fixture.
-        ctx.world.get_mut::<AgentTable>().cash[0] = 100;
-        ctx.world.get_mut::<GroupTable>().cash[initial_group as usize] = 500_000;
-        let market_nav = row_transfer_values(ctx, row, employer, currency(ctx, employer))
-            .unwrap()
-            .market;
-        assert!(market_nav > 0);
-        assert!(row_available(ctx, row));
-        queue_quarter_release(ctx, row).unwrap();
-        crate::pipeline::begin_turn(ctx).unwrap();
-        assert_eq!(ctx.world.get::<AgentTable>().group[0], initial_group);
-        assert_eq!(payroll_employer(&ctx.world, row), None);
-        assert_eq!(ctx.world.get::<NpcLoanTable>().balance[0], 20);
-        assert!(ctx.world.journal.records().iter().any(|r| {
-            r.payer == Account::Group(initial_group)
-                && r.payee == Account::Group(employer)
-                && r.kind == TransferKind::Transfer
-                && r.amount == market_nav
-        }));
+        let (employer, initial_group, home, trip, duration) = hire_debt_bearing_row(ctx);
+        assert_hired_row_delivers_foreign_stock(ctx, employer, home, trip, duration);
+        assert_release_pays_market_value(ctx, employer, initial_group);
     }
 }
 
@@ -345,9 +364,51 @@ fn deferred_competing_hire_keeps_its_annual_cash_reference() {
     }
 }
 
+fn seed_forced_release(
+    ctx: &mut SimContext,
+    employer: i32,
+    receiver: i32,
+    local: i32,
+    (merchant, household, treasury): (Account, Account, Account),
+) {
+    use crate::agents::intermediation::{Debt, Dismissal};
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.intermediation.employment.insert(
+        0,
+        Employment {
+            employer,
+            pre_hire_group: Some(receiver),
+        },
+    );
+    table.dismissals.insert(
+        0,
+        Dismissal {
+            employer,
+            weeks: 2,
+            last_week: 12,
+            reserve_only_weeks: 0,
+            trigger: Some(12),
+            pending: false,
+        },
+    );
+    for (debtor, creditor, kind, outstanding) in [
+        (Account::Group(employer), household, DebtKind::Wage, 10),
+        (merchant, treasury, DebtKind::Tax, 5),
+    ] {
+        table.intermediation.debts.push(Debt {
+            debtor,
+            creditor,
+            kind,
+            currency: local,
+            accrual_turn: 12,
+            row: Some(0),
+            outstanding,
+        });
+    }
+}
+
 #[test]
 fn funded_forced_opening_pays_v44_under_original_owner_then_changes_group() {
-    use crate::agents::intermediation::{Debt, Dismissal};
     use crate::stats::transfer;
 
     for mode in [1, 2] {
@@ -367,39 +428,13 @@ fn funded_forced_opening_pays_v44_under_original_owner_then_changes_group() {
         );
         ctx.world.get_mut::<AgentTable>().group[0] = employer;
         ctx.world.get_mut::<AgentTable>().cash[0] = 50;
-        let table = ctx.world.get_mut::<ContractTable>();
-        table.intermediation.employment.insert(
-            0,
-            Employment {
-                employer,
-                pre_hire_group: Some(receiver),
-            },
+        seed_forced_release(
+            ctx,
+            employer,
+            receiver,
+            local,
+            (merchant, household, treasury),
         );
-        table.dismissals.insert(
-            0,
-            Dismissal {
-                employer,
-                weeks: 2,
-                last_week: 12,
-                reserve_only_weeks: 0,
-                trigger: Some(12),
-                pending: false,
-            },
-        );
-        for (debtor, creditor, kind, outstanding) in [
-            (Account::Group(employer), household, DebtKind::Wage, 10),
-            (merchant, treasury, DebtKind::Tax, 5),
-        ] {
-            table.intermediation.debts.push(Debt {
-                debtor,
-                creditor,
-                kind,
-                currency: local,
-                accrual_turn: 12,
-                row: Some(0),
-                outstanding,
-            });
-        }
 
         crate::pipeline::begin_turn(ctx).unwrap();
         assert_eq!(opening_employment(ctx).forced_releases, 1);
@@ -504,6 +539,22 @@ fn unfunded_positive_release_transfers_book_value_and_taxes_once() {
     }
 }
 
+fn payroll_with_conversion(ctx: &mut SimContext) -> i64 {
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let paid = super::super::run_payroll(
+        &mut ctx.world,
+        ctx.services.get::<NodeTable>(),
+        2,
+        Some(&mut super::super::Conversion {
+            budget: &mut budget,
+            fee_rate: fes_core::Fx::ZERO,
+        }),
+        Some(13),
+    );
+    budget.put_back(&mut ctx.world);
+    paid
+}
+
 #[test]
 fn reserve_shortfall_crosses_v53_at_fourteen_and_survives_catch_up() {
     for mode in [1, 2] {
@@ -534,18 +585,7 @@ fn reserve_shortfall_crosses_v53_at_fourteen_and_survives_catch_up() {
         ctx.world.get_mut::<BankState>().international_reserve[destination_currency as usize] = 0;
         for turn in 1..=14 {
             at(ctx, turn);
-            let mut budget = ExchangeBudget::take(&mut ctx.world);
-            super::super::run_payroll(
-                &mut ctx.world,
-                ctx.services.get::<NodeTable>(),
-                2,
-                Some(&mut super::super::Conversion {
-                    budget: &mut budget,
-                    fee_rate: fes_core::Fx::ZERO,
-                }),
-                Some(13),
-            );
-            budget.put_back(&mut ctx.world);
+            payroll_with_conversion(ctx);
             let dismissal = &ctx.world.get::<ContractTable>().dismissals[&0];
             assert_eq!(
                 (dismissal.weeks, dismissal.reserve_only_weeks),
@@ -562,19 +602,7 @@ fn reserve_shortfall_crosses_v53_at_fourteen_and_survives_catch_up() {
         at(ctx, 15);
         ctx.world.get_mut::<BankState>().international_reserve[destination_currency as usize] =
             500_000;
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let paid = super::super::run_payroll(
-            &mut ctx.world,
-            ctx.services.get::<NodeTable>(),
-            2,
-            Some(&mut super::super::Conversion {
-                budget: &mut budget,
-                fee_rate: fes_core::Fx::ZERO,
-            }),
-            Some(13),
-        );
-        budget.put_back(&mut ctx.world);
-        assert_eq!(paid, 30);
+        assert_eq!(payroll_with_conversion(ctx), 30);
         assert_eq!(
             ctx.world.get::<ContractTable>().dismissals[&0].trigger,
             Some(14)

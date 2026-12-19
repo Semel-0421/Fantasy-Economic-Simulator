@@ -7,6 +7,20 @@ fn stored_lot_fits_the_pre_agency_layout() {
     assert!(size_of::<StoredLot>() <= 112);
 }
 
+fn reload_with_same_titles(market: &MarketStore) -> MarketStore {
+    let mut writer = DotNetWriter::new(Vec::new());
+    market.write(&mut writer);
+    let mut loaded = MarketStore::new(1, 1, 1);
+    loaded
+        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
+        .unwrap();
+    assert_eq!(
+        loaded.titled_lots().collect::<Vec<_>>(),
+        market.titled_lots().collect::<Vec<_>>()
+    );
+    loaded
+}
+
 #[test]
 fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
     let mut market = MarketStore::new(1, 1, 1);
@@ -28,16 +42,7 @@ fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
     assert_eq!(losses[1].agency, Some(custody));
     assert_eq!(losses[1].units, 2);
 
-    let mut writer = DotNetWriter::new(Vec::new());
-    market.write(&mut writer);
-    let mut loaded = MarketStore::new(1, 1, 1);
-    loaded
-        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
-        .unwrap();
-    assert_eq!(
-        loaded.titled_lots().collect::<Vec<_>>(),
-        market.titled_lots().collect::<Vec<_>>()
-    );
+    let mut loaded = reload_with_same_titles(&market);
     assert_eq!(
         loaded.recall_agency(0, custody.contract, 2)[0].agency,
         Some(custody)

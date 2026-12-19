@@ -51,10 +51,9 @@ impl WholesaleBidPass {
             if groups.kind[group] != KIND_WHOLESALER {
                 continue;
             }
-            if let Some(first) = first_wholesaler.get_mut(groups.node[group] as usize) {
-                if *first < 0 {
-                    *first = group as i32;
-                }
+            let first = first_wholesaler.get_mut(groups.node[group] as usize);
+            if let Some(first) = first.filter(|first| **first < 0) {
+                *first = group as i32;
             }
         }
         Self {

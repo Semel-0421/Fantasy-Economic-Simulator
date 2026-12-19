@@ -24,6 +24,26 @@ fn implicit_owner(holder: i32) -> Option<Account> {
     }
 }
 
+fn index_lot(
+    index: &mut IntMap<i32, CompanyStock>,
+    key: (i32, i32),
+    position: usize,
+    lot: &super::CargoLot,
+    destinations: &[i32],
+) {
+    let Some(Account::Group(group)) = lot.title() else {
+        return;
+    };
+    let stock = index.entry(group).or_default();
+    stock.places.push((key, position));
+    stock.encumbered |= lot.contract_id().is_some()
+        || matches!(
+            implicit_owner(key.0),
+            Some(Account::Merchant(row))
+                if destinations.get(row as usize).is_some_and(|&at| at >= 0)
+        );
+}
+
 #[derive(Default)]
 struct CompanyStock {
     places: Vec<LotPlace>,
@@ -57,17 +77,7 @@ impl CargoTable {
         let mut index = IntMap::<i32, CompanyStock>::default();
         for (&key, lots) in &self.basis.0 {
             for (position, lot) in lots.iter().enumerate() {
-                let Some(Account::Group(group)) = lot.title() else {
-                    continue;
-                };
-                let stock = index.entry(group).or_default();
-                stock.places.push((key, position));
-                stock.encumbered |= lot.contract_id().is_some()
-                    || matches!(
-                        implicit_owner(key.0),
-                        Some(Account::Merchant(row))
-                            if destinations.get(row as usize).is_some_and(|&at| at >= 0)
-                    );
+                index_lot(&mut index, key, position, lot, destinations);
             }
         }
         index
@@ -90,6 +100,15 @@ impl CargoTable {
         #[cfg(feature = "testing")]
         assert_eq!(found, cargo.scan_encumbered(company, destinations));
         found
+    }
+
+    #[cfg(feature = "testing")]
+    fn titled_places(&self, seller: Account) -> impl Iterator<Item = LotPlace> + '_ {
+        self.basis.0.iter().flat_map(move |(&key, lots)| {
+            lots.iter()
+                .enumerate()
+                .filter_map(move |(i, lot)| (lot.title() == Some(seller)).then_some((key, i)))
+        })
     }
 
     fn scan_encumbered(&self, company: i32, destinations: &[i32]) -> bool {
@@ -131,16 +150,7 @@ impl CargoTable {
             // A transfer removes every place of this group and adds no group title.
             let stock = index.remove(&company).unwrap_or_default();
             #[cfg(feature = "testing")]
-            assert!(cargo
-                .basis
-                .0
-                .iter()
-                .flat_map(|(&key, lots)| {
-                    lots.iter().enumerate().filter_map(move |(i, lot)| {
-                        (lot.title() == Some(seller)).then_some((key, i))
-                    })
-                })
-                .eq(stock.places.iter().copied()));
+            assert!(cargo.titled_places(seller).eq(stock.places.iter().copied()));
             for (key, position) in stock.places {
                 transfer(&mut cargo.basis.0.get_mut(&key).expect("indexed cargo")[position]);
             }
@@ -167,30 +177,52 @@ impl CargoTable {
     ) -> Vec<(i32, super::CargoLot)> {
         // (row, position in the row's lots, good, lot); a list without a row is not stock.
         let mut found = Vec::new();
-        for (&(holder, good), lots) in &self.basis.0 {
-            for (position, lot) in lots.iter().enumerate() {
-                if keep(holder, lot) {
-                    if let Some(row) = self.index.row(holder, good) {
-                        found.push((row, position, good, *lot));
-                    }
-                }
-            }
-        }
-        for &row in own_holder.map_or(&[][..], |holder| self.index.rows_of(holder)) {
-            let row = row as usize;
-            let (holder, good, units) = (self.holder[row], self.good[row], self.quantity[row]);
-            if units > 0 && !self.basis.0.contains_key(&(holder, good)) {
-                let lot = super::CargoLot::new(units, None);
-                if keep(holder, &lot) {
-                    found.push((row, 0, good, lot));
-                }
-            }
-        }
+        self.collect_listed_lots(&keep, &mut found);
+        self.collect_implicit_lots(own_holder, &keep, &mut found);
         found.sort_unstable_by_key(|&(row, position, ..)| (row, position));
         found
             .into_iter()
             .map(|(_, _, good, lot)| (good, lot))
             .collect()
+    }
+
+    fn collect_listed_lots(
+        &self,
+        keep: &impl Fn(i32, &super::CargoLot) -> bool,
+        found: &mut Vec<(usize, usize, i32, super::CargoLot)>,
+    ) {
+        for (&(holder, good), lots) in &self.basis.0 {
+            // The row is looked up only once a lot is kept: most entries keep none.
+            let mut row = None;
+            found.extend(
+                lots.iter()
+                    .enumerate()
+                    .filter(|(_, lot)| keep(holder, lot))
+                    .filter_map(|(position, lot)| {
+                        let row = *row.get_or_insert_with(|| self.index.row(holder, good));
+                        row.map(|row| (row, position, good, *lot))
+                    }),
+            );
+        }
+    }
+
+    fn collect_implicit_lots(
+        &self,
+        own_holder: Option<i32>,
+        keep: &impl Fn(i32, &super::CargoLot) -> bool,
+        found: &mut Vec<(usize, usize, i32, super::CargoLot)>,
+    ) {
+        for &row in own_holder.map_or(&[][..], |holder| self.index.rows_of(holder)) {
+            let row = row as usize;
+            let (holder, good, units) = (self.holder[row], self.good[row], self.quantity[row]);
+            if units <= 0 || self.basis.0.contains_key(&(holder, good)) {
+                continue;
+            }
+            let lot = super::CargoLot::new(units, None);
+            if keep(holder, &lot) {
+                found.push((row, 0, good, lot));
+            }
+        }
     }
 
     /// Whether a lot of a legal owner `owns` accepts has a recorded basis.
@@ -209,15 +241,25 @@ impl CargoTable {
         let log = &mut self.basis_log;
         for (&key, lots) in &mut self.basis.0 {
             for (position, lot) in lots.iter_mut().enumerate() {
-                let owner = legal_owner(key.0, lot);
-                if let (Some(owner), Some(basis)) = (owner, &mut lot.basis) {
-                    let currency = lot.basis_currency;
-                    log.edit((key, position), basis, |basis| {
-                        visit(owner, currency, basis)
-                    });
-                }
+                visit_lot_basis(log, key, position, lot, &mut visit);
             }
         }
+    }
+}
+
+fn visit_lot_basis(
+    log: &mut BasisLog,
+    key: (i32, i32),
+    position: usize,
+    lot: &mut super::CargoLot,
+    visit: &mut impl FnMut(Account, Option<i32>, &mut InventoryBasis),
+) {
+    let owner = legal_owner(key.0, lot);
+    if let (Some(owner), Some(basis)) = (owner, &mut lot.basis) {
+        let currency = lot.basis_currency;
+        log.edit((key, position), basis, |basis| {
+            visit(owner, currency, basis)
+        });
     }
 }
 

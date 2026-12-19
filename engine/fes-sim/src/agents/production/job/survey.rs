@@ -166,22 +166,14 @@ impl ProductionJob<'_> {
             probe.stop("production/job/survey_wall", mark);
             probe.count(Counter::ProductionBatches, 1);
             let mark = probe.timer();
-            let mut lines = Refreshed::default();
-            for (f, plan) in batch.zip(plans) {
-                let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
-                let total = sampled.timer();
-                if let Some(mut plan) = plan {
-                    self.refresh(f, &mut plan, &marks, &mut lines);
-                    #[cfg(feature = "testing")]
-                    assert!(
-                        plan.same(&self.plan(f)),
-                        "a refreshed production reading must match a fresh one"
-                    );
-                    let on_event = &mut |event| observe(f, event);
-                    self.apply(f, &plan, &in_company_tax, on_event, &mut marks);
-                }
-                sampled.stop("production/job/facility_sampled/total", total);
-            }
+            let lines = self.apply_plans(
+                probe,
+                batch,
+                plans,
+                &in_company_tax,
+                &mut observe,
+                &mut marks,
+            );
             probe.count(Counter::ProductionLinesReused, lines.reused);
             probe.count(Counter::ProductionLinesReread, lines.reread);
             probe.count(
@@ -190,6 +182,36 @@ impl ProductionJob<'_> {
             );
             probe.stop("production/job/apply", mark);
         }
+    }
+
+    /// Applies each planned facility of a batch in order, refreshing its plan from the cells
+    /// changed since the batch was read.
+    fn apply_plans(
+        &mut self,
+        probe: &Probe,
+        batch: Range<usize>,
+        plans: Vec<Option<Plan>>,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+        observe: &mut impl FnMut(usize, Observation),
+        marks: &mut CellMarks,
+    ) -> Refreshed {
+        let mut lines = Refreshed::default();
+        for (f, plan) in batch.zip(plans) {
+            let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
+            let total = sampled.timer();
+            if let Some(mut plan) = plan {
+                self.refresh(f, &mut plan, marks, &mut lines);
+                #[cfg(feature = "testing")]
+                assert!(
+                    plan.same(&self.plan(f)),
+                    "a refreshed production reading must match a fresh one"
+                );
+                let on_event = &mut |event| observe(f, event);
+                self.apply(f, &plan, in_company_tax, on_event, marks);
+            }
+            sampled.stop("production/job/facility_sampled/total", total);
+        }
+        lines
     }
 
     /// What `run_facility` reads before it changes anything but the store caps.

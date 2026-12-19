@@ -22,7 +22,7 @@ use crate::stats::inventory::owner_group;
 use crate::stats::{
     record_goods, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
 };
-use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable};
+use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
 
@@ -315,46 +315,17 @@ impl Fill<'_> {
         let carrier_group = owner_group(w, carrier);
         let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
         let mut balance = 0;
-        let tolls: i64 = source
-            .tolls
-            .iter()
-            .map(|&(_, per_unit)| per_unit * qty)
-            .sum();
-        let margin = (q.reward - source.price) * qty - tolls;
-        let wage =
-            Fx::mul_int_raw(Fx::mul_int_raw(qty, source.margin_raw), wage_raw).clamp(0, margin);
+        let (margin, wage) = freight_margin(q, source, qty, wage_raw);
+        let internal_freight =
+            buyer_group.is_some() && buyer_group == carrier_group && margin > wage;
         for fill in fills {
             let seller = fill.owner;
             let units = i64::from(fill.units);
             let value = units * source.price;
             let book = units * q.reward;
             let seller_group = owner_group(w, seller);
-            let basis = if buyer_group.is_some() && buyer_group == carrier_group && margin > wage {
-                // shortcut: the carrier's own cost is unknown on internal aggregate freight.
-                fill.basis
-                    .filter(|basis| basis.book_cost().is_none() && buyer_group == seller_group)
-            } else if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
-                fill.basis.and_then(|basis| {
-                    let Some(prior_book) = basis.book_cost() else {
-                        return Some(basis.carry_tax_only(group, Fx::ONE, book - value));
-                    };
-                    let carried = basis
-                        .group
-                        .filter(|&(id, _)| id == group)
-                        .map_or(prior_book, |(_, cost)| cost);
-                    Some(InventoryBasis {
-                        book,
-                        group: Some((group, carried.checked_add(book - value)?)),
-                        tax: basis.carried_tax(group, carried, carried, book - value),
-                    })
-                })
-            } else {
-                Some(InventoryBasis {
-                    book,
-                    group: None,
-                    tax: None,
-                })
-            };
+            let groups = (buyer_group, seller_group);
+            let basis = fill_basis(fill.basis, internal_freight, groups, (book, value));
             let basis = if buyer_group.is_some() && buyer_group == seller_group {
                 adjust_acquisition_tax_basis(
                     basis,
@@ -400,37 +371,110 @@ impl Fill<'_> {
                     .note_player_sale_costs([(units, fill.sale_cost())]);
             }
         }
-        for &(payee, per_unit) in &source.tolls {
-            let amount = per_unit * qty;
-            let paid = transfer_from_buffer(
-                w,
-                Record {
-                    payer: escrow,
-                    payee,
-                    amount,
-                    kind: TransferKind::Tax,
-                    turn,
-                },
-                &mut balance,
-            );
-            assert_eq!(paid, amount);
-        }
-        let households = Account::Households(w.household_account_node(source.node));
-        for (payee, amount, kind) in [
-            (households, wage, TransferKind::Wage),
-            (carrier, balance - wage, TransferKind::Fee),
-        ] {
-            transfer_from_buffer(
-                w,
-                Record {
-                    payer: escrow,
-                    payee,
-                    amount,
-                    kind,
-                    turn,
-                },
-                &mut balance,
-            );
-        }
+        pay_tolls(w, source, qty, escrow, &mut balance, turn);
+        pay_wage_and_fee(w, source.node, escrow, carrier, wage, &mut balance, turn);
+    }
+}
+
+/// What the reward leaves after the source price and tolls, and the wage taken from it.
+fn freight_margin(q: &Request, source: &Source, qty: i64, wage_raw: i64) -> (i64, i64) {
+    let tolls: i64 = source
+        .tolls
+        .iter()
+        .map(|&(_, per_unit)| per_unit * qty)
+        .sum();
+    let margin = (q.reward - source.price) * qty - tolls;
+    let wage = Fx::mul_int_raw(Fx::mul_int_raw(qty, source.margin_raw), wage_raw).clamp(0, margin);
+    (margin, wage)
+}
+
+/// The basis a filled lot carries on its flight; `groups` are the buyer's and the seller's
+/// and `amounts` the book and paid values.
+fn fill_basis(
+    basis: Option<InventoryBasis>,
+    internal_freight: bool,
+    (buyer_group, seller_group): (Option<i32>, Option<i32>),
+    (book, value): (i64, i64),
+) -> Option<InventoryBasis> {
+    if internal_freight {
+        // shortcut: the carrier's own cost is unknown on internal aggregate freight.
+        basis.filter(|basis| basis.book_cost().is_none() && buyer_group == seller_group)
+    } else if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
+        carry_group_basis(basis, group, book, value)
+    } else {
+        Some(InventoryBasis {
+            book,
+            group: None,
+            tax: None,
+        })
+    }
+}
+
+/// The basis a lot keeps when the goods change hands inside one group.
+fn carry_group_basis(
+    basis: Option<InventoryBasis>,
+    group: i32,
+    book: i64,
+    value: i64,
+) -> Option<InventoryBasis> {
+    basis.and_then(|basis| {
+        let Some(prior_book) = basis.book_cost() else {
+            return Some(basis.carry_tax_only(group, Fx::ONE, book - value));
+        };
+        let carried = basis
+            .group
+            .filter(|&(id, _)| id == group)
+            .map_or(prior_book, |(_, cost)| cost);
+        Some(InventoryBasis {
+            book,
+            group: Some((group, carried.checked_add(book - value)?)),
+            tax: basis.carried_tax(group, carried, carried, book - value),
+        })
+    })
+}
+
+fn pay_tolls(
+    w: &mut WorldState,
+    source: &Source,
+    qty: i64,
+    escrow: Account,
+    balance: &mut i64,
+    turn: i32,
+) {
+    for &(payee, per_unit) in &source.tolls {
+        let amount = per_unit * qty;
+        let record = Record {
+            payer: escrow,
+            payee,
+            amount,
+            kind: TransferKind::Tax,
+            turn,
+        };
+        assert_eq!(transfer_from_buffer(w, record, balance), amount);
+    }
+}
+
+fn pay_wage_and_fee(
+    w: &mut WorldState,
+    node: i32,
+    escrow: Account,
+    carrier: Account,
+    wage: i64,
+    balance: &mut i64,
+    turn: i32,
+) {
+    let households = Account::Households(w.household_account_node(node));
+    for (payee, amount, kind) in [
+        (households, wage, TransferKind::Wage),
+        (carrier, *balance - wage, TransferKind::Fee),
+    ] {
+        let record = Record {
+            payer: escrow,
+            payee,
+            amount,
+            kind,
+            turn,
+        };
+        transfer_from_buffer(w, record, balance);
     }
 }

@@ -100,9 +100,9 @@ fn allowed(path: &str, line: &str) -> bool {
         // Disclosure cash is a derived balance, built from immutable world components.
         "stats/disclosure.rs" => matches!(
             line,
-            "b.cash += convert(facility_funds, continent(facilities.node[f]), g);"
-                | "b.cash += convert(merchants.cash[a], continent(merchants.home[a]), g);"
-                | "balance.cash += convert(amount, continent(merchants.home[a]), group);"
+            "b.cash += rates.convert(facility_funds, node_continent, g);"
+                | "b.cash += convert(merchants.cash[a], rates.continent(merchants.home[a]), g);"
+                | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
         ),
         _ => false,
     }

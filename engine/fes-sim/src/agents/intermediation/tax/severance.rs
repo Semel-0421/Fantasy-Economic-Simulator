@@ -89,6 +89,24 @@ mod tests {
         (row as i32, home, payer, receiver)
     }
 
+    fn add_vehicle_book(ctx: &mut SimContext, row: i32, (payer_account, currency): (Account, i32)) {
+        ctx.world
+            .get_mut::<ContractTable>()
+            .company_tax
+            .vehicle_books
+            .insert(
+                row,
+                TaxVehicleBook {
+                    taxpayer: payer_account,
+                    currency,
+                    purchase_turn: 1,
+                    life_weeks: Some(100),
+                    basis: TaxAmount::from_coins(30),
+                    depreciated: TaxAmount::from_coins(2),
+                },
+            );
+    }
+
     #[test]
     fn company_recipient_accrues_severance_and_inherits_tax_books() {
         let mut sim = crate::stats::journal_tests::fixture();
@@ -109,21 +127,7 @@ mod tests {
             1,
             Some(payer_stock),
         );
-        ctx.world
-            .get_mut::<ContractTable>()
-            .company_tax
-            .vehicle_books
-            .insert(
-                row,
-                TaxVehicleBook {
-                    taxpayer: payer_account,
-                    currency,
-                    purchase_turn: 1,
-                    life_weeks: Some(100),
-                    basis: TaxAmount::from_coins(30),
-                    depreciated: TaxAmount::from_coins(2),
-                },
-            );
+        add_vehicle_book(ctx, row, (payer_account, currency));
         ctx.world.get_mut::<AgentTable>().group[row as usize] = recipient;
         transfer_row_tax_bases(&mut ctx.world, row, payer, recipient);
         settle_severance(ctx, row, payer, recipient, TaxAmount::from_coins(80));
@@ -178,6 +182,30 @@ mod tests {
         );
     }
 
+    fn sell_the_cargo(world: &mut crate::WorldState, row: i32, home: i32, merchant: Account) {
+        let buyer = Account::Households(home);
+        transfer(world, Account::Genesis, buyer, 30, TransferKind::Seeding);
+        let sold = world
+            .get_mut::<CargoTable>()
+            .take_with_basis(merchant_holder(row), 0, 1);
+        assert_eq!(sold[0].units, 1);
+        assert_eq!(
+            transfer(world, buyer, merchant, 30, TransferKind::Purchase),
+            30
+        );
+        record_goods(
+            world,
+            GoodsRecord {
+                seller: merchant,
+                buyer,
+                good: 0,
+                qty: 1,
+                value: 30,
+                turn: 14,
+            },
+        );
+    }
+
     #[test]
     fn annual_tax_arrears_preserve_the_later_sale_in_annual_profit() {
         let mut sim = crate::stats::journal_tests::fixture();
@@ -216,34 +244,7 @@ mod tests {
             budget: &mut budget,
             fee_rate: Fx::ZERO,
         };
-        let buyer = Account::Households(home);
-        transfer(
-            &mut ctx.world,
-            Account::Genesis,
-            buyer,
-            30,
-            TransferKind::Seeding,
-        );
-        let sold = ctx
-            .world
-            .get_mut::<CargoTable>()
-            .take_with_basis(merchant_holder(row), 0, 1);
-        assert_eq!(sold[0].units, 1);
-        assert_eq!(
-            transfer(&mut ctx.world, buyer, merchant, 30, TransferKind::Purchase),
-            30
-        );
-        record_goods(
-            &mut ctx.world,
-            GoodsRecord {
-                seller: merchant,
-                buyer,
-                good: 0,
-                qty: 1,
-                value: 30,
-                turn: 14,
-            },
-        );
+        sell_the_cargo(&mut ctx.world, row, home, merchant);
         assert_eq!(collect_arrears(&mut ctx.world, nodes, &mut conversion), 6);
         let cash = ctx.world.get::<AgentTable>().cash[index];
         let opening = ctx.world.get::<IncomeTaxState>().merchant_start[index];

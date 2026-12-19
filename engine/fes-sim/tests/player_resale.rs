@@ -30,6 +30,46 @@ fn assert_declined(sim: &mut Simulation, sale: &SellGoods) {
     assert_eq!(sim.world().journal.records().len(), payments);
 }
 
+fn apply_and_assert_one_unit_resale(
+    sim: &mut Simulation,
+    sale: &SellGoods,
+    good: i32,
+    currency: i32,
+    cell: usize,
+    dealer: Account,
+    rival: Account,
+) {
+    let cash = sim.world().get::<PlayerState>().coins[currency as usize];
+    let sale_index = sim.world().journal.goods().len();
+    sale.apply(sim.context_mut());
+    assert_eq!(
+        sim.world().journal.player_sale_costs()[&sale_index],
+        [PlayerSaleCost {
+            units: 1,
+            valuation: None,
+        }]
+    );
+    assert_eq!(
+        sim.world().get::<PlayerState>().coins[currency as usize] - cash,
+        99
+    );
+    assert_eq!(
+        sim.world()
+            .get::<CargoTable>()
+            .quantity_of(PLAYER_CART, good),
+        1
+    );
+    let markets = sim.world().get::<MarketStore>();
+    assert_eq!(
+        (
+            markets.owned_by(cell, dealer),
+            markets.owned_by(cell, rival)
+        ),
+        (1, 4)
+    );
+    assert_conserved(sim, "one unit of profitable, funded resale");
+}
+
 #[test]
 fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     let mut sim = build_sample(&["markets.trader_spread_permille,250"]);
@@ -91,35 +131,7 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     let quote = sim.preview_queued(&sale);
     assert_eq!(quote.trades.len(), 1);
     assert_eq!((quote.trades[0].filled, quote.trades[0].price), (1, 99));
-    let cash = sim.world().get::<PlayerState>().coins[currency as usize];
-    let sale_index = sim.world().journal.goods().len();
-    sale.apply(sim.context_mut());
-    assert_eq!(
-        sim.world().journal.player_sale_costs()[&sale_index],
-        [PlayerSaleCost {
-            units: 1,
-            valuation: None,
-        }]
-    );
-    assert_eq!(
-        sim.world().get::<PlayerState>().coins[currency as usize] - cash,
-        99
-    );
-    assert_eq!(
-        sim.world()
-            .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, good),
-        1
-    );
-    let markets = sim.world().get::<MarketStore>();
-    assert_eq!(
-        (
-            markets.owned_by(cell, dealer),
-            markets.owned_by(cell, rival)
-        ),
-        (1, 4)
-    );
-    assert_conserved(&sim, "one unit of profitable, funded resale");
+    apply_and_assert_one_unit_resale(&mut sim, &sale, good, currency, cell, dealer, rival);
 }
 
 #[test]
@@ -203,21 +215,27 @@ fn village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city() {
 }
 
 #[cfg(feature = "scenario")]
-#[test]
-fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
-    use fes_core::{Fx, WorldLevel};
-    use fes_sim::commands::trade::BuyGoods;
-    use fes_sim::economy::CurrencyState;
+fn waiting_scenario_sim() -> Simulation {
     use fes_sim::scenario::{Opening, ScenarioRules};
     use fes_sim::SimulationBuilder;
 
     let mut rules = ScenarioRules::scenario();
     rules.opening = Opening::Waiting;
-    let mut sim = SimulationBuilder::from_data(&common::sample_config(&[]), 42)
+    SimulationBuilder::from_data(&common::sample_config(&[]), 42)
         .unwrap()
         .scenario_rules(rules)
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+#[cfg(feature = "scenario")]
+#[test]
+fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
+    use fes_core::{Fx, WorldLevel};
+    use fes_sim::commands::trade::BuyGoods;
+    use fes_sim::economy::CurrencyState;
+
+    let mut sim = waiting_scenario_sim();
     let ctx = sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
     let origin = nodes.try_find("aur_n1_r1_c1_v1").unwrap().0;
@@ -274,7 +292,7 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     let consignment = fes_sim::commands::trade::ConsignGoods { good, quantity: 5 };
     assert!(matches!(
         consignment.validate(ctx),
-        CommandResult::Error(reason) if reason.contains("guaranteed first-sale price")
+        CommandResult::Rejected(reason) if reason.text.contains("guaranteed first-sale price")
     ));
     let sale = SellGoods { good, quantity: 5 };
     assert_eq!(sale.validate(ctx), CommandResult::Ok);

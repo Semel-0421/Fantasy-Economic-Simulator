@@ -3,6 +3,7 @@
 #![cfg(feature = "scenario")]
 #[path = "preview_fullscale/allocations.rs"]
 mod allocations;
+mod common;
 mod scenario_play;
 #[global_allocator]
 static ALLOCATOR: allocations::Counting = allocations::Counting;

@@ -21,10 +21,8 @@ impl Reprice {
         let mut supply = SupplyDraft::default();
         if b.fx.has_foreign() || self.step_markets == 0 {
             b.fx.world.probe().count(Counter::PricingStepSerial, 1);
-            for market in 0..count {
-                if self.due(s, market) {
-                    self.step_market(s, market, b, &mut supply);
-                }
+            for market in (0..count).filter(|&market| self.due(s, market)) {
+                self.step_market(s, market, b, &mut supply);
             }
             return;
         }
@@ -42,43 +40,62 @@ impl Reprice {
             parts
         };
         let mut next = surveyed.into_iter().flatten();
-        for market in 0..count {
-            if !self.due(s, market) {
-                continue;
-            }
+        for market in (0..count).filter(|&market| self.due(s, market)) {
             let level = usize::from(s.level[market]);
             let start = b.markets.market_cell_start[market] as usize;
             let end = start + b.markets.market_cell_count[market] as usize;
             for c in start..end {
-                match next.next().expect("every due cell was surveyed") {
-                    Some(stepped) => {
-                        #[cfg(feature = "testing")]
-                        {
-                            let titles = b.fx.titles(b.markets, c);
-                            let live = self.stepped(
-                                s,
-                                market,
-                                c,
-                                level,
-                                b.markets,
-                                i64::from(titles.owned),
-                                titles.physical,
-                            );
-                            assert_eq!(
-                                stepped, live,
-                                "surveyed price step differs from the cell's"
-                            );
-                        }
-                        self.apply_step(market, c, b, stepped);
-                    }
-                    None => self.step_cell(s, market, c, level, b, &mut supply),
-                }
+                let stepped = next.next().expect("every due cell was surveyed");
+                self.finish_cell(s, (market, c, level), b, &mut supply, stepped);
             }
         }
         assert!(
             next.next().is_none(),
             "a surveyed step lies outside the due markets"
         );
+    }
+
+    /// Applies a surveyed step, or steps the cell here when it was left for the calling thread.
+    fn finish_cell(
+        &self,
+        s: &Scratch<'_>,
+        (market, c, level): (usize, usize, usize),
+        b: &mut Books,
+        supply: &mut SupplyDraft,
+        stepped: Option<Stepped>,
+    ) {
+        let Some(stepped) = stepped else {
+            return self.step_cell(s, market, c, level, b, supply);
+        };
+        #[cfg(feature = "testing")]
+        {
+            let titles = b.fx.titles(b.markets, c);
+            let live = self.stepped(
+                s,
+                market,
+                c,
+                level,
+                b.markets,
+                i64::from(titles.owned),
+                titles.physical,
+            );
+            assert_eq!(stepped, live, "surveyed price step differs from the cell's");
+        }
+        self.apply_step(market, c, b, stepped);
+    }
+
+    fn survey_cell(
+        &self,
+        s: &Scratch<'_>,
+        markets: &MarketStore,
+        (market, c, level): (usize, usize, usize),
+        kept: &CellTitles,
+    ) -> Option<Stepped> {
+        if kept.agency {
+            return None;
+        }
+        let available = i64::from(kept.owned);
+        Some(self.stepped(s, market, c, level, markets, available, kept.physical))
     }
 
     /// The steps of the due markets in `range`, in cell order; `None` for a cell with agency
@@ -93,22 +110,13 @@ impl Reprice {
     ) -> Vec<Option<Stepped>> {
         let mut out = Vec::new();
         let mut surveyed = 0u64;
-        for market in range {
-            if !self.due(s, market) {
-                continue;
-            }
+        for market in range.filter(|&market| self.due(s, market)) {
             let level = usize::from(s.level[market]);
             let start = markets.market_cell_start[market] as usize;
             let end = start + markets.market_cell_count[market] as usize;
             for (c, kept) in titles.iter().enumerate().take(end).skip(start) {
-                if kept.agency {
-                    out.push(None);
-                    continue;
-                }
-                surveyed += 1;
-                let available = i64::from(kept.owned);
-                let stepped = self.stepped(s, market, c, level, markets, available, kept.physical);
-                out.push(Some(stepped));
+                surveyed += u64::from(!kept.agency);
+                out.push(self.survey_cell(s, markets, (market, c, level), kept));
             }
         }
         probe.count(Counter::PricingStepCells, surveyed);

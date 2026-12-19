@@ -18,6 +18,15 @@ pub fn fail(message: impl Into<String>) -> CommandResult {
     CommandResult::Error(message.into())
 }
 
+/// A coded refusal (V44 build 4): `text` is the message the command gave before codes.
+pub fn fail_code(
+    code: crate::commands::RejectCode,
+    args: &[(&'static str, i64)],
+    text: &str,
+) -> CommandResult {
+    CommandResult::Rejected(crate::commands::RejectReason::new(code, args, text))
+}
+
 /// Turns a check's error into a result.
 pub fn check(error: Option<&'static str>) -> CommandResult {
     error.map_or(CommandResult::Ok, fail)

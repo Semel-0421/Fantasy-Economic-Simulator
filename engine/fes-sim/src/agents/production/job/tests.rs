@@ -1,19 +1,14 @@
 use super::*;
 use fes_core::Fx;
 
+type RunResult = (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>);
+
 /// One NPC facility with one 100-unit output line whose specialty can come out a grade higher.
-fn run(
-    detailed: bool,
-    store: InputStore,
-) -> (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>) {
+fn run(detailed: bool, store: InputStore) -> RunResult {
     run_recipe(detailed, store, None)
 }
 
-fn run_recipe(
-    detailed: bool,
-    mut store: InputStore,
-    second_output_price: Option<i32>,
-) -> (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>) {
+fn recipe_lines(with_input: bool, with_second_output: bool) -> Lines {
     let mut lines = Lines {
         start: vec![0, 1],
         cell: vec![0],
@@ -29,7 +24,7 @@ fn run_recipe(
         up_haul: vec![0],
         ..Lines::default()
     };
-    if store.held(0, 3) > 0 {
+    if with_input {
         lines.start[1] += 1;
         lines.cell.insert(0, -1);
         lines.good.insert(0, 3);
@@ -44,7 +39,7 @@ fn run_recipe(
         lines.haul.insert(0, 0);
         lines.up_haul.insert(0, 0);
     }
-    let good_count = if second_output_price.is_some() {
+    if with_second_output {
         lines.start[1] += 1;
         lines.cell.push(2);
         lines.good.push(2);
@@ -57,10 +52,17 @@ fn run_recipe(
         lines.up_modifier.push(0);
         lines.haul.push(0);
         lines.up_haul.push(0);
-        3
-    } else {
-        2
-    };
+    }
+    lines
+}
+
+fn run_recipe(
+    detailed: bool,
+    mut store: InputStore,
+    second_output_price: Option<i32>,
+) -> RunResult {
+    let lines = recipe_lines(store.held(0, 3) > 0, second_output_price.is_some());
+    let good_count = if second_output_price.is_some() { 3 } else { 2 };
     let p = JobParams {
         seed: 1,
         turn: 0,

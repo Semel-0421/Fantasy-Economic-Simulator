@@ -97,11 +97,13 @@ fn cargo_lots(
         let mut found = Vec::new();
         for row in rows {
             let (holder, good) = (holders[row], goods[row]);
-            for lot in cargo.basis.lots((holder, good), units[row]) {
-                if keep(holder, &lot) {
-                    found.push((good, lot));
-                }
-            }
+            found.extend(
+                cargo
+                    .basis
+                    .lots((holder, good), units[row])
+                    .filter(|lot| keep(holder, lot))
+                    .map(|lot| (good, lot)),
+            );
         }
         found
     });

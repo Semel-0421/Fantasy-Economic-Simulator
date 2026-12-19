@@ -1,7 +1,7 @@
 use super::*;
 use crate::agents::intermediation::{
-    set_member_group, CarriageTerms, DebtKind, Escrow, RiskTerms, Settlement, SettlementStatus,
-    Shipment,
+    set_member_group, CarriageTerms, DebtKind, Escrow, IntermediationState, RiskTerms, Settlement,
+    SettlementStatus, Shipment,
 };
 use crate::agents::{AgentTable, CargoTable, GroupTable};
 use crate::stats::{transfer, Account, TransferKind};
@@ -40,8 +40,8 @@ fn legacy_supply_row_keeps_its_advance_when_saved_in_the_current_format() {
     assert_eq!(restored, migrated);
 }
 
-#[test]
-fn succession_reload_preserves_the_principal_and_previous_regime() {
+/// A reloaded-ready simulation holding one serviced spin-off claim and two regime boundaries.
+fn succession_fixture() -> (Simulation, i32, i32, i32) {
     use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
     use crate::agents::intermediation::TaxRegime::{Annual, Quarterly};
 
@@ -62,7 +62,32 @@ fn succession_reload_preserves_the_principal_and_previous_regime() {
     assert!(claim.service_quarter(2, 35));
     assert!(state.record_regime_boundary(debtor, 26, Annual, Quarterly));
     assert!(state.record_regime_boundary(debtor, 52, Quarterly, Annual));
+    (sim, creditor, debtor, claim_id)
+}
 
+fn assert_claim_closes(claim: &mut crate::agents::intermediation::SpinOffClaim) {
+    assert_eq!(claim.quarterly_due(2, 100, 100), 0);
+    assert!(!claim.service_quarter(2, 35));
+    assert_eq!(claim.quarterly_due(3, -1, 100), 0);
+    let set_off = claim.set_off(20);
+    let closing_payment = claim.closing_due(26);
+    assert!(claim.record_closing_payment(closing_payment));
+    let write_off = claim.write_off();
+    assert_eq!((set_off, closing_payment, write_off), (20, 26, 24));
+    assert_eq!(
+        claim.original_principal - 35 - set_off - closing_payment - write_off,
+        0
+    );
+    assert_eq!(claim.outstanding_principal, 0);
+    assert!(claim.closed);
+    assert_eq!(claim.write_off(), 0);
+}
+
+#[test]
+fn succession_reload_preserves_the_principal_and_previous_regime() {
+    use crate::agents::intermediation::TaxRegime::{Annual, Quarterly};
+
+    let (sim, creditor, debtor, claim_id) = succession_fixture();
     let original_save = sim.save();
     let mut restored = reload(&sim, &original_save);
     assert_eq!(restored.save(), original_save);
@@ -82,21 +107,7 @@ fn succession_reload_preserves_the_principal_and_previous_regime() {
         (creditor, debtor, 0)
     );
     assert_eq!(claim.last_serviced_quarter, Some(2));
-    assert_eq!(claim.quarterly_due(2, 100, 100), 0);
-    assert!(!claim.service_quarter(2, 35));
-    assert_eq!(claim.quarterly_due(3, -1, 100), 0);
-    let set_off = claim.set_off(20);
-    let closing_payment = claim.closing_due(26);
-    assert!(claim.record_closing_payment(closing_payment));
-    let write_off = claim.write_off();
-    assert_eq!((set_off, closing_payment, write_off), (20, 26, 24));
-    assert_eq!(
-        claim.original_principal - 35 - set_off - closing_payment - write_off,
-        0
-    );
-    assert_eq!(claim.outstanding_principal, 0);
-    assert!(claim.closed);
-    assert_eq!(claim.write_off(), 0);
+    assert_claim_closes(claim);
 
     let final_save = restored.save();
     let closed = reload(&restored, &final_save);
@@ -273,26 +284,13 @@ fn legacy_advance_migration_uses_current_header_and_refunds_once() {
     );
 }
 
-#[test]
-fn mixed_title_and_open_quarter_contracts_round_trip_with_funded_escrow() {
-    use crate::agents::cargo::{merchant_holder, CargoLot};
-    let mut sim = crate::stats::journal_tests::fixture();
-    let ctx = sim.context_mut();
-    let nodes = ctx.services.get::<NodeTable>();
-    let world = &mut ctx.world;
-    world.journal.clear();
-    let principal = Account::Group(0);
-    let node = principal.node(world);
-    let currency = node_currency(nodes, node);
-    let holder = merchant_holder(0);
-    world.get_mut::<GroupTable>().cash[0] = 40;
-    world.get_mut::<SimClock>().turn = 5;
-    let agents = world.get_mut::<AgentTable>();
-    agents.destination[0] = agents.home[0];
-    agents.arrival_turn[0] = 4;
-    let contracts = &mut world.get_mut::<ContractTable>().intermediation;
-    let partial = contracts.allocate_contract_id();
-    let closed = contracts.allocate_contract_id();
+fn insert_partial_and_closed_carriage(
+    contracts: &mut IntermediationState,
+    (partial, closed): (i32, i32),
+    principal: Account,
+    currency: i32,
+    node: i32,
+) {
     let settlement = Settlement {
         turn: 4,
         currency,
@@ -360,6 +358,29 @@ fn mixed_title_and_open_quarter_contracts_round_trip_with_funded_escrow() {
             balance: 0,
         },
     );
+}
+
+#[test]
+fn mixed_title_and_open_quarter_contracts_round_trip_with_funded_escrow() {
+    use crate::agents::cargo::{merchant_holder, CargoLot};
+    let mut sim = crate::stats::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let world = &mut ctx.world;
+    world.journal.clear();
+    let principal = Account::Group(0);
+    let node = principal.node(world);
+    let currency = node_currency(nodes, node);
+    let holder = merchant_holder(0);
+    world.get_mut::<GroupTable>().cash[0] = 40;
+    world.get_mut::<SimClock>().turn = 5;
+    let agents = world.get_mut::<AgentTable>();
+    agents.destination[0] = agents.home[0];
+    agents.arrival_turn[0] = 4;
+    let contracts = &mut world.get_mut::<ContractTable>().intermediation;
+    let partial = contracts.allocate_contract_id();
+    let closed = contracts.allocate_contract_id();
+    insert_partial_and_closed_carriage(contracts, (partial, closed), principal, currency, node);
     let escrow = Account::ContractEscrow(partial);
     let deposit = transfer(world, principal, escrow, 10, TransferKind::InternalFunding);
     assert_eq!(deposit, 10);

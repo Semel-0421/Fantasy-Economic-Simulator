@@ -80,38 +80,9 @@ impl Candidate {
                 )
             }
             (Self::Company(group, rows), Survey::Company(forecasts, trades, trips)) => {
-                // Mirror even the zero entries left by the original group trials.
-                for trade in &trades {
-                    market
-                        .reservations
-                        .purchases
-                        .entry(trade.source)
-                        .or_default();
-                    market
-                        .reservations
-                        .sales
-                        .entry(trade.destination)
-                        .or_default();
-                }
-                for trip in &trips {
-                    market
-                        .reservations
-                        .shipper_cash
-                        .entry(trip.load.0)
-                        .or_default();
-                }
-                match forecasts.choose(ctx, rows, Some(*group))? {
-                    SpecialistRole::TradingCompany => {
-                        for trade in &trades {
-                            market.reserve_trade(trade, 1);
-                        }
-                    }
-                    SpecialistRole::Carrier => {
-                        for trip in &trips {
-                            market.reserve_freight(trip);
-                        }
-                    }
-                }
+                mirror_group_trials(market, &trades, &trips);
+                let role = forecasts.choose(ctx, rows, Some(*group))?;
+                reserve_role(market, role, &trades, &trips);
                 (rows[0], forecasts, None)
             }
             _ => unreachable!("survey order matches candidate order"),
@@ -359,6 +330,49 @@ fn scan_loads(
                 .entry(origin)
                 .or_default()
                 .push(((lot.owner, lot.sequence), (load, cash)));
+        }
+    }
+}
+
+/// Mirror even the zero entries left by the original group trials.
+fn mirror_group_trials(market: &mut Opportunities<'_>, trades: &[Trade], trips: &[Freight]) {
+    for trade in trades {
+        market
+            .reservations
+            .purchases
+            .entry(trade.source)
+            .or_default();
+        market
+            .reservations
+            .sales
+            .entry(trade.destination)
+            .or_default();
+    }
+    for trip in trips {
+        market
+            .reservations
+            .shipper_cash
+            .entry(trip.load.0)
+            .or_default();
+    }
+}
+
+fn reserve_role(
+    market: &mut Opportunities<'_>,
+    role: SpecialistRole,
+    trades: &[Trade],
+    trips: &[Freight],
+) {
+    match role {
+        SpecialistRole::TradingCompany => {
+            for trade in trades {
+                market.reserve_trade(trade, 1);
+            }
+        }
+        SpecialistRole::Carrier => {
+            for trip in trips {
+                market.reserve_freight(trip);
+            }
         }
     }
 }

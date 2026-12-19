@@ -347,11 +347,10 @@ impl Journal {
             }
         }
         if !shortfalls.is_empty() {
-            for receipt in &self.records {
-                if receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
-                {
-                    shortfalls.remove(&receipt.payee);
-                }
+            for receipt in self.records.iter().filter(|receipt| {
+                receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
+            }) {
+                shortfalls.remove(&receipt.payee);
             }
         }
         shortfalls

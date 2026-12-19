@@ -107,9 +107,7 @@ impl SalePass {
             let free = self.unstocked(ctx, next, window);
             if free == 0 {
                 since += 1;
-                if self.staged(ctx, next)? {
-                    window = std::mem::take(&mut since).clamp(least, most);
-                }
+                window = self.window_after_stage(ctx, next, &mut since, window, (least, most))?;
                 next += 1;
                 continue;
             }
@@ -119,19 +117,7 @@ impl SalePass {
                 workers
             };
             let surveys = self.survey(ctx, next, free, width);
-            let mut used = free;
-            let mut changed = false;
-            for (offset, survey) in surveys.into_iter().enumerate() {
-                let lot = self.lots[next + offset];
-                let choice = survey.expect("only lots after a chosen sale are skipped");
-                #[cfg(feature = "testing")]
-                self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
-                if self.apply(ctx, lot, choice)? {
-                    used = offset + 1;
-                    changed = true;
-                    break;
-                }
-            }
+            let (used, changed) = self.apply_surveys(ctx, next, free, surveys)?;
             let probe = ctx.world.probe();
             probe.count(Counter::SaleLotsDiscarded, (free - used) as u64);
             if used < free {
@@ -166,6 +152,44 @@ impl SalePass {
 
     /// How many lots from `next`, at most `window`, may be surveyed unstaged: their market
     /// holders carry none of their goods.
+    /// The window after staging lot `next`: the lots applied since the last chosen sale when
+    /// staging chose one, else unchanged.
+    fn window_after_stage(
+        &mut self,
+        ctx: &mut SimContext,
+        next: usize,
+        since: &mut usize,
+        window: usize,
+        (least, most): (usize, usize),
+    ) -> Result<usize, SimError> {
+        if self.staged(ctx, next)? {
+            Ok(std::mem::take(since).clamp(least, most))
+        } else {
+            Ok(window)
+        }
+    }
+
+    /// Applies the surveyed lots in order up to the first chosen sale; returns how many lots were
+    /// used (`free` when none was chosen) and whether a sale was chosen.
+    fn apply_surveys(
+        &mut self,
+        ctx: &mut SimContext,
+        next: usize,
+        free: usize,
+        surveys: Vec<Option<Option<Choice>>>,
+    ) -> Result<(usize, bool), SimError> {
+        for (offset, survey) in surveys.into_iter().enumerate() {
+            let lot = self.lots[next + offset];
+            let choice = survey.expect("only lots after a chosen sale are skipped");
+            #[cfg(feature = "testing")]
+            self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
+            if self.apply(ctx, lot, choice)? {
+                return Ok((offset + 1, true));
+            }
+        }
+        Ok((free, false))
+    }
+
     fn unstocked(&self, ctx: &SimContext, next: usize, window: usize) -> usize {
         let cargo = ctx.world.get::<CargoTable>();
         self.lots[next..]

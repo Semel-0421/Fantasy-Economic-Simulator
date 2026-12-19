@@ -110,6 +110,58 @@ fn production_consigns_its_goods_without_a_float_purchase() {
     }
 }
 
+fn village_city_bread_cells(sim: &Simulation, bread: i32) -> (usize, usize, usize) {
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let routes = ctx.services.get::<RouteTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let r = (0..routes.count())
+        .find(|&r| {
+            nodes.level_of(routes.from[r]) == WorldLevel::Village
+                && nodes.level_of(routes.to[r]) == WorldLevel::City
+                && markets
+                    .try_find_cell(routes.from[r] as usize, bread)
+                    .is_some()
+                && markets
+                    .try_find_cell(routes.to[r] as usize, bread)
+                    .is_some()
+        })
+        .expect("a village to city route");
+    let (from, to) = (routes.from[r] as usize, routes.to[r] as usize);
+    (
+        from,
+        markets.try_find_cell(from, bread).unwrap(),
+        markets.try_find_cell(to, bread).unwrap(),
+    )
+}
+
+fn idle_npc_trader(world: &fes_sim::WorldState) -> usize {
+    let agents = world.get::<AgentTable>();
+    let kinds = &world.get::<GroupTable>().kind;
+    let contracts = world.get::<ContractTable>();
+    let terms = &contracts.intermediation;
+    (0..agents.count())
+        .find(|&a| {
+            let row = a as i32;
+            agents.mode[a] == MODE_AUTOMATED
+                && agents.owner[a] == OWNER_NPC
+                && agents.destination[a] < 0
+                && matches!(
+                    kinds.get(agents.group[a] as usize),
+                    Some(&(KIND_COMPANY | KIND_PRIVATE_ENTERPRISE))
+                )
+                && !terms.employment.contains_key(&row)
+                && !terms.loads.contains_key(&row)
+                && !terms
+                    .supply
+                    .values()
+                    .any(|s| s.linked_shipment == Some(row))
+                && !terms.shipments.values().any(|s| s.carrying_row == row)
+                && !contracts.detailed_carriage.values().any(|s| s.row == row)
+        })
+        .expect("an idle ordinary NPC trader without bookings or commitments")
+}
+
 #[test]
 fn a_far_flow_pays_its_margin_as_wages_at_the_origin() {
     let wages = |share: &str| -> (i64, i64) {
@@ -117,55 +169,9 @@ fn a_far_flow_pays_its_margin_as_wages_at_the_origin() {
         let mut sim = build(&sample_config(&["lod.mode,2", &share]), 42);
         sim.step().expect("step");
         let bread = good(&sim, "bread");
-        let (from, cell, dear) = {
-            let ctx = sim.context();
-            let nodes = ctx.services.get::<NodeTable>();
-            let routes = ctx.services.get::<RouteTable>();
-            let markets = ctx.world.get::<MarketStore>();
-            let r = (0..routes.count())
-                .find(|&r| {
-                    nodes.level_of(routes.from[r]) == WorldLevel::Village
-                        && nodes.level_of(routes.to[r]) == WorldLevel::City
-                        && markets
-                            .try_find_cell(routes.from[r] as usize, bread)
-                            .is_some()
-                        && markets
-                            .try_find_cell(routes.to[r] as usize, bread)
-                            .is_some()
-                })
-                .expect("a village to city route");
-            let (from, to) = (routes.from[r] as usize, routes.to[r] as usize);
-            (
-                from,
-                markets.try_find_cell(from, bread).unwrap(),
-                markets.try_find_cell(to, bread).unwrap(),
-            )
-        };
+        let (from, cell, dear) = village_city_bread_cells(&sim, bread);
         let world = &mut sim.context_mut().world;
-        let agents = world.get::<AgentTable>();
-        let kinds = &world.get::<GroupTable>().kind;
-        let contracts = world.get::<ContractTable>();
-        let terms = &contracts.intermediation;
-        let trader = (0..agents.count())
-            .find(|&a| {
-                let row = a as i32;
-                agents.mode[a] == MODE_AUTOMATED
-                    && agents.owner[a] == OWNER_NPC
-                    && agents.destination[a] < 0
-                    && matches!(
-                        kinds.get(agents.group[a] as usize),
-                        Some(&(KIND_COMPANY | KIND_PRIVATE_ENTERPRISE))
-                    )
-                    && !terms.employment.contains_key(&row)
-                    && !terms.loads.contains_key(&row)
-                    && !terms
-                        .supply
-                        .values()
-                        .any(|s| s.linked_shipment == Some(row))
-                    && !terms.shipments.values().any(|s| s.carrying_row == row)
-                    && !contracts.detailed_carriage.values().any(|s| s.row == row)
-            })
-            .expect("an idle ordinary NPC trader without bookings or commitments");
+        let trader = idle_npc_trader(world);
         let merchant = world.get_mut::<AgentTable>();
         merchant.mode.fill(0);
         merchant.mode[trader] = MODE_AUTOMATED;

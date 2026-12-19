@@ -213,34 +213,9 @@ impl CarryingLossEvidence {
         let currencies = world
             .try_get::<CurrencyState>()
             .map_or(0, CurrencyState::continent_count);
-        let in_range = |id: i32, count| usize::try_from(id).is_ok_and(|id| id < count);
         let valid_rows = |rows: &CarryingLosses| {
             rows.iter().all(|(key, row)| {
-                let owner_valid = match key.owner {
-                    Account::Households(id) => in_range(id, markets.market_count()),
-                    Account::Merchant(id) => in_range(
-                        id,
-                        world.try_get::<AgentTable>().map_or(0, AgentTable::count),
-                    ),
-                    Account::Facility(id) => in_range(
-                        id,
-                        world
-                            .try_get::<FacilityTable>()
-                            .map_or(0, FacilityTable::count),
-                    ),
-                    Account::Group(id) => in_range(id, groups) && key.group == Some(id),
-                    Account::Venture(id) => {
-                        key.group.is_none()
-                            && in_range(
-                                id,
-                                world
-                                    .try_get::<VentureTable>()
-                                    .map_or(0, VentureTable::count),
-                            )
-                    }
-                    Account::Player(id) => in_range(id, currencies),
-                    _ => false,
-                };
+                let owner_valid = owner_in_range(world, markets, key, (groups, currencies));
                 owner_valid
                     && key.group.is_none_or(|id| in_range(id, groups))
                     && in_range(key.currency, currencies)
@@ -266,6 +241,44 @@ impl CarryingLossEvidence {
                     && (1..=WEEKS_PER_QUARTER as u32).contains(&quarter.weeks)
                     && valid_rows(&quarter.losses)
             })
+    }
+}
+
+fn in_range(id: i32, count: usize) -> bool {
+    usize::try_from(id).is_ok_and(|id| id < count)
+}
+
+/// Whether the account that carried the loss exists; `counts` are the groups and currencies.
+fn owner_in_range(
+    world: &WorldState,
+    markets: &MarketStore,
+    key: &CarryingLossKey,
+    (groups, currencies): (usize, usize),
+) -> bool {
+    match key.owner {
+        Account::Households(id) => in_range(id, markets.market_count()),
+        Account::Merchant(id) => in_range(
+            id,
+            world.try_get::<AgentTable>().map_or(0, AgentTable::count),
+        ),
+        Account::Facility(id) => in_range(
+            id,
+            world
+                .try_get::<FacilityTable>()
+                .map_or(0, FacilityTable::count),
+        ),
+        Account::Group(id) => in_range(id, groups) && key.group == Some(id),
+        Account::Venture(id) => {
+            key.group.is_none()
+                && in_range(
+                    id,
+                    world
+                        .try_get::<VentureTable>()
+                        .map_or(0, VentureTable::count),
+                )
+        }
+        Account::Player(id) => in_range(id, currencies),
+        _ => false,
     }
 }
 

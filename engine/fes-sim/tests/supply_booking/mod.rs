@@ -44,8 +44,37 @@ fn booked_aggregate_row_reserves_the_empty_return_interval() {
     booked_round_trip(false);
 }
 
+fn restore_between_legs(s: &super::Scene) -> super::Scene {
+    use super::{LodState, Scene, Simulation};
+
+    let services = &s.sim.context().services;
+    let mut restored = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &s.sim.save(),
+    )
+    .expect("restore between the outbound leg and return");
+    // The normal pipeline recomputes LOD each week. This fixture runs only the merchant and
+    // supply passes and fixes that unsaved service to exercise one mode throughout.
+    restored
+        .context_mut()
+        .services
+        .get_mut::<LodState>()
+        .detail
+        .clone_from(&s.sim.context().services.get::<LodState>().detail);
+    Scene {
+        sim: restored,
+        from: s.from,
+        to: s.to,
+        cell: s.cell,
+        to_cell: s.to_cell,
+        carrier: s.carrier,
+        breaches: s.breaches.clone(),
+    }
+}
+
 fn company_competition(detailed: bool, members: usize) {
-    use super::{GroupTable, LodState, Scene, Simulation, KIND_TRADING_COMPANY, SELLER};
+    use super::{GroupTable, KIND_TRADING_COMPANY, SELLER};
 
     let mut s = scene(detailed, 0, 0, 10_000);
     s.sim.context_mut().world.get_mut::<GroupTable>().kind[SELLER as usize] = KIND_TRADING_COMPANY;
@@ -66,30 +95,7 @@ fn company_competition(detailed: bool, members: usize) {
     let new = (members == 1).then(|| s.contract(DeliveryTerm::SupplierCarries, 1, weeks, 0));
     s.turn();
 
-    let services = &s.sim.context().services;
-    let mut restored = Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &s.sim.save(),
-    )
-    .expect("restore between the outbound leg and return");
-    // The normal pipeline recomputes LOD each week. This fixture runs only the merchant and
-    // supply passes and fixes that unsaved service to exercise one mode throughout.
-    restored
-        .context_mut()
-        .services
-        .get_mut::<LodState>()
-        .detail
-        .clone_from(&s.sim.context().services.get::<LodState>().detail);
-    let mut restored = Scene {
-        sim: restored,
-        from: s.from,
-        to: s.to,
-        cell: s.cell,
-        to_cell: s.to_cell,
-        carrier: s.carrier,
-        breaches: s.breaches.clone(),
-    };
+    let mut restored = restore_between_legs(&s);
     for _ in 0..(2 * repeat + 3) {
         s.turn();
         restored.turn();

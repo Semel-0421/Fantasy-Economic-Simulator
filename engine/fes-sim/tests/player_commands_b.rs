@@ -35,6 +35,7 @@ fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
         CommandResult::Error(e) => Some(e),
+        CommandResult::Rejected(r) => Some(r.text),
     }
 }
 

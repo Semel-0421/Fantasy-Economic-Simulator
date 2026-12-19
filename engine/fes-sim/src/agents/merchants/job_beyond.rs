@@ -112,6 +112,16 @@ pub(super) struct StopValue {
 }
 
 impl DetailedJob<'_> {
+    #[cfg(feature = "testing")]
+    fn assert_memo_fresh(&self, value: StopValue, a: usize, node: i32, cell: i32) {
+        assert_eq!(value.bid, self.offer_at(cell));
+        assert_eq!(value.sale, self.sale_unit_price(a, node, cell));
+        assert_eq!(
+            value.pays,
+            self.traders_pay(a, node, cell, i64::from(self.p.price[u(cell)]))
+        );
+    }
+
     pub(super) fn stop_value(
         &self,
         memo: &mut NodeValues,
@@ -139,14 +149,7 @@ impl DetailedJob<'_> {
             if value.abroad == abroad && value.household == household && value.dealer == cash {
                 memo.hits += 1;
                 #[cfg(feature = "testing")]
-                {
-                    assert_eq!(value.bid, self.offer_at(cell));
-                    assert_eq!(value.sale, self.sale_unit_price(a, node, cell));
-                    assert_eq!(
-                        value.pays,
-                        self.traders_pay(a, node, cell, i64::from(self.p.price[c]))
-                    );
-                }
+                self.assert_memo_fresh(value, a, node, cell);
                 return value;
             }
             memo.changed += 1;

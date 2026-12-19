@@ -335,6 +335,43 @@ fn two_roads(ctx: &SimContext) -> (usize, usize) {
     panic!("the free map has two domestic roads from at least one origin");
 }
 
+fn assert_raid_settles_once(rig: &mut DispatchRig, id: i32) {
+    rig.run(1);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .shipments[&id]
+            .units,
+        80
+    );
+    rig.run(2);
+    let table = rig.sim.world().get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(terms.status, SettlementStatus::Closed);
+    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
+    assert_eq!(
+        (progress.original_paid, progress.original_refunded),
+        (40, 10)
+    );
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    assert_eq!(table.intermediation.shipments[&id].reserved_capacity, 0);
+    let records = rig.sim.world().journal.records().len();
+    let settled = table.intermediation.carriage[&id].clone();
+    rig.run(2);
+    assert_eq!(rig.sim.world().journal.records().len(), records);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .carriage[&id],
+        settled
+    );
+}
+
 #[test]
 fn aggregate_raid_and_freight_survive_reload_and_settle_once() {
     let mut rig = DispatchRig::new();
@@ -376,40 +413,60 @@ fn aggregate_raid_and_freight_survive_reload_and_settle_once() {
     rig.restore();
     assert_eq!(rig.sim.save(), before_restore);
 
-    rig.run(1);
-    assert_eq!(
-        rig.sim
-            .world()
-            .get::<ContractTable>()
-            .intermediation
-            .shipments[&id]
-            .units,
-        80
-    );
-    rig.run(2);
-    let table = rig.sim.world().get::<ContractTable>();
-    let terms = &table.intermediation.carriage[&id];
-    let progress = &table.carriage_progress[&id];
-    assert_eq!(terms.status, SettlementStatus::Closed);
-    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
-    assert_eq!(
-        (progress.original_paid, progress.original_refunded),
-        (40, 10)
-    );
-    assert_eq!(table.intermediation.escrows[&id].balance, 0);
-    assert_eq!(table.intermediation.shipments[&id].reserved_capacity, 0);
-    let records = rig.sim.world().journal.records().len();
-    let settled = table.intermediation.carriage[&id].clone();
-    rig.run(2);
-    assert_eq!(rig.sim.world().journal.records().len(), records);
-    assert_eq!(
-        rig.sim
-            .world()
-            .get::<ContractTable>()
-            .intermediation
-            .carriage[&id],
-        settled
-    );
+    assert_raid_settles_once(&mut rig, id);
+}
+
+type UpkeepPosting = (i64, Account, Vec<(i32, i32)>);
+
+fn upkeep_postings(world: &crate::world::WorldState, row: i32, carrier: i32) -> Vec<UpkeepPosting> {
+    world
+        .journal
+        .records()
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| {
+            record.kind == TransferKind::Upkeep && record.payer == Account::Merchant(row)
+        })
+        .map(|(index, record)| {
+            let earmark = &world.journal.records()[index - 1];
+            assert_eq!(
+                (earmark.kind, earmark.payer, earmark.payee, earmark.amount),
+                (
+                    TransferKind::InternalFunding,
+                    Account::Group(carrier),
+                    record.payer,
+                    record.amount,
+                )
+            );
+            assert_eq!(
+                world.journal.carriage_links()[&(index - 1)],
+                world.journal.carriage_links()[&index]
+            );
+            (
+                record.amount,
+                record.payee,
+                world.journal.carriage_links()[&index].clone(),
+            )
+        })
+        .collect()
+}
+
+fn weekly_wage_postings(world: &crate::world::WorldState, row: i32) -> Vec<(i64, Vec<(i32, i32)>)> {
+    world
+        .journal
+        .records()
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| {
+            record.kind == TransferKind::WeeklyWage && record.payer == Account::Merchant(row)
+        })
+        .map(|(index, record)| {
+            (
+                record.amount,
+                world.journal.carriage_links()[&index].clone(),
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -423,36 +480,7 @@ fn aggregate_dispatches_charge_upkeep_by_route_with_one_payment_for_shared_loads
     let table = world.get::<ContractTable>();
     assert_eq!(table.intermediation.shipments[&first].arrival_turn, 2);
     assert_eq!(table.intermediation.shipments[&longer].arrival_turn, 4);
-    let mut upkeep: Vec<_> = world
-        .journal
-        .records()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, record)| {
-            (record.kind == TransferKind::Upkeep && record.payer == Account::Merchant(rig.row))
-                .then(|| {
-                    let earmark = &world.journal.records()[index - 1];
-                    assert_eq!(
-                        (earmark.kind, earmark.payer, earmark.payee, earmark.amount),
-                        (
-                            TransferKind::InternalFunding,
-                            Account::Group(rig.carrier),
-                            record.payer,
-                            record.amount,
-                        )
-                    );
-                    assert_eq!(
-                        world.journal.carriage_links()[&(index - 1)],
-                        world.journal.carriage_links()[&index]
-                    );
-                    (
-                        record.amount,
-                        record.payee,
-                        world.journal.carriage_links()[&index].clone(),
-                    )
-                })
-        })
-        .collect();
+    let mut upkeep = upkeep_postings(world, rig.row, rig.carrier);
     upkeep.sort_unstable_by_key(|(amount, _, _)| *amount);
     let nodes = rig.sim.context().services.get::<NodeTable>();
     let origin = Account::Households(if nodes.absorbed() {
@@ -473,22 +501,7 @@ fn aggregate_dispatches_charge_upkeep_by_route_with_one_payment_for_shared_loads
         ctx.services.get::<NodeTable>(),
         10,
     );
-    let wages: Vec<_> = ctx
-        .world
-        .journal
-        .records()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, record)| {
-            (record.kind == TransferKind::WeeklyWage && record.payer == Account::Merchant(rig.row))
-                .then(|| {
-                    (
-                        record.amount,
-                        ctx.world.journal.carriage_links()[&index].clone(),
-                    )
-                })
-        })
-        .collect();
+    let wages = weekly_wage_postings(&ctx.world, rig.row);
     assert_eq!(
         wages,
         [(10, vec![(first, first), (same, same), (longer, longer)])]

@@ -1,4 +1,64 @@
 use super::*;
+use crate::economy::markets::InventoryBasis;
+use crate::world::NodeTolls;
+
+struct RouteInputs {
+    routes: RouteTable,
+    roads: RoadDistances,
+    toll_map: MapDef,
+    detail: SimDetail,
+}
+
+impl RouteInputs {
+    fn new(ctx: &SimContext, map: &MapDef, tolled: i32, detail: SimDetail) -> Self {
+        let mut toll_map = map.clone();
+        for node in &mut toll_map.nodes {
+            node.tariff_permille = if node.key == ctx.services.get::<NodeTable>().key_of(tolled) {
+                100
+            } else {
+                0
+            };
+            node.specialty_surcharge_permille = 0;
+        }
+        Self {
+            routes: ctx.services.get::<RouteTable>().clone(),
+            roads: ctx.services.get::<RoadDistances>().clone(),
+            toll_map,
+            detail,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        *ctx.services.get_mut::<RouteTable>() = self.routes.clone();
+        *ctx.services.get_mut::<RoadDistances>() = self.roads.clone();
+        ctx.services.get_mut::<RouteHazards>().base_danger.fill(0);
+        ctx.services
+            .get_mut::<LodState>()
+            .detail
+            .fill(self.detail as u8);
+        let tolls = NodeTolls::new(
+            &self.toll_map,
+            ctx.services.get::<NodeTable>(),
+            &ctx.services.database.config,
+        )
+        .unwrap();
+        *ctx.services.get_mut::<NodeTolls>() = tolls;
+        ctx.world
+            .get_mut::<crate::agents::PolicyState>()
+            .toll_step
+            .fill(0);
+    }
+}
+
+fn toll_payments(world: &crate::WorldState) -> Vec<(Account, i64)> {
+    world
+        .journal
+        .records()
+        .iter()
+        .filter(|record| record.kind == TransferKind::ShipperToll)
+        .map(|record| (record.payer, record.amount))
+        .collect()
+}
 
 #[test]
 fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
@@ -6,7 +66,6 @@ fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
     use crate::agents::intermediation::carriage::{direct_facility_room, dispatch_facility_direct};
     use crate::agents::intermediation::Employment;
     use crate::agents::FacilityTable;
-    use crate::world::NodeTolls;
 
     for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
         let mut rig = DispatchRig::new();
@@ -14,41 +73,13 @@ fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
         let owner = Account::Facility(0);
         let holder = warehouse_holder(0);
         let ctx = rig.sim.context_mut();
-        let routes = ctx.services.get::<RouteTable>().clone();
-        let roads = ctx.services.get::<RoadDistances>().clone();
-        let mut toll_map = rig.map.clone();
-        for node in &mut toll_map.nodes {
-            node.tariff_permille =
-                if node.key == ctx.services.get::<NodeTable>().key_of(destination) {
-                    100
-                } else {
-                    0
-                };
-            node.specialty_surcharge_permille = 0;
-        }
+        let inputs = RouteInputs::new(ctx, &rig.map, destination, detail);
         let cell = ctx
             .world
             .get::<MarketStore>()
             .try_find_cell(destination as usize, good)
             .unwrap();
-        let set_route_inputs = |ctx: &mut SimContext| {
-            *ctx.services.get_mut::<RouteTable>() = routes.clone();
-            *ctx.services.get_mut::<RoadDistances>() = roads.clone();
-            ctx.services.get_mut::<RouteHazards>().base_danger.fill(0);
-            ctx.services.get_mut::<LodState>().detail.fill(detail as u8);
-            let tolls = NodeTolls::new(
-                &toll_map,
-                ctx.services.get::<NodeTable>(),
-                &ctx.services.database.config,
-            )
-            .unwrap();
-            *ctx.services.get_mut::<NodeTolls>() = tolls;
-            ctx.world
-                .get_mut::<crate::agents::PolicyState>()
-                .toll_step
-                .fill(0);
-        };
-        set_route_inputs(ctx);
+        inputs.apply(ctx);
         let agents = ctx.world.get_mut::<AgentTable>();
         agents.mode.fill(0);
         agents.mode[rig.row as usize] = MODE_AUTOMATED;
@@ -84,23 +115,16 @@ fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
         );
 
         rig.restore();
-        set_route_inputs(rig.sim.context_mut());
+        inputs.apply(rig.sim.context_mut());
         rig.run(1);
         let world = rig.sim.world();
-        let toll_paid = world
-            .journal
-            .records()
-            .iter()
-            .filter(|record| record.kind == TransferKind::ShipperToll)
-            .map(|record| (record.payer, record.amount))
-            .collect::<Vec<_>>();
-        assert_eq!(toll_paid, [(owner, 20)]);
+        assert_eq!(toll_payments(world), [(owner, 20)]);
         assert_eq!(world.get::<FacilityTable>().cash[0], 980);
         assert_eq!(world.get::<MarketStore>().owned_by(cell, owner), 0);
         assert_eq!(world.get::<AgentTable>().arrival_turn[rig.row as usize], 3);
 
         rig.restore();
-        set_route_inputs(rig.sim.context_mut());
+        inputs.apply(rig.sim.context_mut());
         rig.run(2);
         assert_eq!(
             rig.sim.world().get::<MarketStore>().owned_by(cell, owner),
@@ -183,10 +207,66 @@ fn aggregate_dispatch_accrues_hired_route_fee_and_travel_upkeep_once() {
     );
 }
 
+fn assert_waits_for_intake(rig: &mut DispatchRig, detail: SimDetail, good: i32, destination: i32) {
+    let row = rig.row as usize;
+    let holder = merchant_holder(rig.row);
+    rig.run(0);
+    assert_eq!(rig.sim.world().get::<AgentTable>().node[row], rig.origin);
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<CargoTable>()
+            .quantity_of(holder, good),
+        6
+    );
+    rig.run(1);
+    assert_eq!(rig.sim.world().get::<AgentTable>().node[row], destination);
+    assert_eq!(
+        rig.sim.world().get::<AgentTable>().destination[row],
+        destination
+    );
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<CargoTable>()
+            .quantity_of(holder, good),
+        6
+    );
+    if detail == SimDetail::Aggregate {
+        assert_eq!(
+            rig.sim
+                .world()
+                .journal
+                .records()
+                .iter()
+                .filter(|entry| entry.payer == Account::Merchant(rig.row)
+                    && entry.kind == TransferKind::Upkeep)
+                .map(|entry| (entry.turn, entry.amount))
+                .collect::<Vec<_>>(),
+            [(0, 2)]
+        );
+    }
+}
+
+type OwnedLot = (Account, i32, Option<InventoryBasis>, Option<i32>);
+
+fn owned_lots(world: &crate::WorldState, cell: usize, owners: [Account; 2]) -> Vec<OwnedLot> {
+    world
+        .get::<MarketStore>()
+        .titled_lots()
+        .filter_map(|(index, lot)| {
+            (cell == index && owners.contains(&lot.owner)).then_some((
+                lot.owner,
+                lot.units,
+                lot.basis,
+                lot.basis_currency,
+            ))
+        })
+        .collect()
+}
+
 #[test]
 fn titled_direct_load_waits_for_intake_and_keeps_owners_and_basis_after_exit() {
-    use crate::economy::markets::InventoryBasis;
-
     for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
         let mut rig = DispatchRig::new();
         let (destination, good) = rig.destinations[0];
@@ -226,42 +306,7 @@ fn titled_direct_load_waits_for_intake_and_keeps_owners_and_basis_after_exit() {
                 .with_delivery_title(Account::Households(rig.origin)),
         );
 
-        rig.run(0);
-        assert_eq!(rig.sim.world().get::<AgentTable>().node[row], rig.origin);
-        assert_eq!(
-            rig.sim
-                .world()
-                .get::<CargoTable>()
-                .quantity_of(holder, good),
-            6
-        );
-        rig.run(1);
-        assert_eq!(rig.sim.world().get::<AgentTable>().node[row], destination);
-        assert_eq!(
-            rig.sim.world().get::<AgentTable>().destination[row],
-            destination
-        );
-        assert_eq!(
-            rig.sim
-                .world()
-                .get::<CargoTable>()
-                .quantity_of(holder, good),
-            6
-        );
-        if detail == SimDetail::Aggregate {
-            assert_eq!(
-                rig.sim
-                    .world()
-                    .journal
-                    .records()
-                    .iter()
-                    .filter(|entry| entry.payer == Account::Merchant(rig.row)
-                        && entry.kind == TransferKind::Upkeep)
-                    .map(|entry| (entry.turn, entry.amount))
-                    .collect::<Vec<_>>(),
-                [(0, 2)]
-            );
-        }
+        assert_waits_for_intake(&mut rig, detail, good, destination);
 
         rig.restore();
         let ctx = rig.sim.context_mut();
@@ -284,18 +329,7 @@ fn titled_direct_load_waits_for_intake_and_keeps_owners_and_basis_after_exit() {
         let world = rig.sim.world();
         assert_eq!(world.get::<AgentTable>().destination[row], -1);
         assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 1);
-        let lots: Vec<_> = world
-            .get::<MarketStore>()
-            .titled_lots()
-            .filter_map(|(index, lot)| {
-                (cell == index && [employer, facility].contains(&lot.owner)).then_some((
-                    lot.owner,
-                    lot.units,
-                    lot.basis,
-                    lot.basis_currency,
-                ))
-            })
-            .collect();
+        let lots = owned_lots(world, cell, [employer, facility]);
         assert_eq!(
             lots,
             [

@@ -1,7 +1,6 @@
 //! Economy-flow 13.2/13.3: real bakery lines, any input grade, and bounded start balances.
 use crate::common;
-#[path = "common/shared_world.rs"]
-mod shared_world;
+use crate::common::shared_world;
 
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::{DemandForecast, FacilityTable, InputStore, LodState, ProductionSystem};

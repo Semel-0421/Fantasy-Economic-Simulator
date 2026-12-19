@@ -4,7 +4,7 @@ use super::asset_prices::{facility_upkeep, facility_value};
 use super::balance_sheet::cargo_value;
 use super::bank_system::{interest, Bank};
 use super::banks::BankState;
-use super::cargo::{merchant_holder, CargoTable};
+use super::cargo::{merchant_holder, CargoLot, CargoTable};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::{FinanceState, IncomeTaxState};
 use super::loans::NpcLoanTable;
@@ -115,6 +115,35 @@ pub(crate) fn close_npc_loan(world: &mut WorldState, row: usize, proceeds: i64) 
     record_npc_loan(world, nation, 0, 0, recovered, balance - recovered);
 }
 
+pub(crate) fn internal_sale_basis(prior: InventoryBasis, group: i32, book: i64) -> InventoryBasis {
+    let Some(prior_book) = prior.book_cost() else {
+        return prior;
+    };
+    let cost = prior
+        .group
+        .filter(|&(id, _)| id == group)
+        .map_or(prior_book, |(_, cost)| cost);
+    InventoryBasis {
+        book,
+        group: Some((group, cost)),
+        tax: prior.carried_tax(group, cost, cost, 0),
+    }
+}
+
+/// What a seized cargo lot needs to know about the sale it belongs to.
+struct SeizedLot {
+    cell: usize,
+    buyer: Account,
+    price: i64,
+    good: i32,
+    sale: GoodsRecord,
+    seller_group: Option<i32>,
+    internal_group: Option<i32>,
+    continent: i32,
+    market_count: usize,
+    destination: i32,
+}
+
 impl Bank<'_> {
     /// Instalments come out of the borrower's cash; after the grace period the bank takes the
     /// facility, or a merchant group's cargo, and writes off what that does not cover.
@@ -199,11 +228,7 @@ impl Bank<'_> {
         if agents.destination[a] >= 0 {
             return;
         }
-        let board = self.world.get::<super::RequestBoard>();
-        let committed = board
-            .lot_of(a as i32)
-            .filter(|lot| lot.source < 0)
-            .map(|lot| (board.requests()[lot.request].good, lot.units));
+        let committed = self.committed_cargo(a);
         let cargo = self.world.get::<CargoTable>().probed(self.world.probe());
         let cargo = cargo.collect_owned(holder);
         let mut carried: i64 = cargo.iter().map(|&(_, qty)| i64::from(qty)).sum();
@@ -251,58 +276,20 @@ impl Bank<'_> {
             let destination = market.market_for_cell(cell);
             let market_count = market.market_count();
             let internal_group = seller_group.filter(|&group| bid.buyer == Account::Group(group));
+            let ctx = SeizedLot {
+                cell,
+                buyer: bid.buyer,
+                price: bid.price,
+                good,
+                sale,
+                seller_group,
+                internal_group,
+                continent,
+                market_count,
+                destination,
+            };
             for lot in lots {
-                let qty = i64::from(lot.units);
-                let book = qty * bid.price;
-                let basis = if let Some(group) = internal_group {
-                    lot.basis.map(|prior| {
-                        let Some(prior_book) = prior.book_cost() else {
-                            return prior;
-                        };
-                        let cost = prior
-                            .group
-                            .filter(|&(id, _)| id == group)
-                            .map_or(prior_book, |(_, cost)| cost);
-                        InventoryBasis {
-                            book,
-                            group: Some((group, cost)),
-                            tax: prior.carried_tax(group, cost, cost, 0),
-                        }
-                    })
-                } else {
-                    Some(InventoryBasis {
-                        book,
-                        group: None,
-                        tax: None,
-                    })
-                };
-                let market = self.world.get_mut::<MarketStore>();
-                assert!(match basis {
-                    Some(basis) =>
-                        market.consign_owned_with_basis(cell, bid.buyer, lot.units, basis),
-                    None => market.consign_owned(cell, bid.buyer, lot.units),
-                });
-                if let Some(source) = lot.freight_source().filter(|&source| {
-                    source == crate::stats::freight::UNKNOWN_SOURCE
-                        || (source as usize) < market_count
-                }) {
-                    self.world
-                        .merchant_freight
-                        .record(self.turn, source, destination, good, qty);
-                }
-                if let Some(group) = seller_group.filter(|_| internal_group.is_none()) {
-                    self.world
-                        .journal
-                        .note_external_inventory(group, continent, lot.basis);
-                }
-                record_goods(
-                    self.world,
-                    GoodsRecord {
-                        qty,
-                        value: book,
-                        ..sale
-                    },
-                );
+                self.settle_seized_lot(lot, &ctx);
             }
             let agents = self.world.get_mut::<AgentTable>();
             agents.load_cost[a] -=
@@ -310,6 +297,55 @@ impl Bank<'_> {
             carried -= units;
         }
         self.record_merchant_foreclosure(l, a, nation, opening, balance);
+    }
+
+    /// The good and units the merchant has already pledged to a request.
+    fn committed_cargo(&self, a: usize) -> Option<(i32, i64)> {
+        let board = self.world.get::<super::RequestBoard>();
+        board
+            .lot_of(a as i32)
+            .filter(|lot| lot.source < 0)
+            .map(|lot| (board.requests()[lot.request].good, lot.units))
+    }
+
+    fn settle_seized_lot(&mut self, lot: CargoLot, ctx: &SeizedLot) {
+        let qty = i64::from(lot.units);
+        let book = qty * ctx.price;
+        let basis = if let Some(group) = ctx.internal_group {
+            lot.basis
+                .map(|prior| internal_sale_basis(prior, group, book))
+        } else {
+            Some(InventoryBasis {
+                book,
+                group: None,
+                tax: None,
+            })
+        };
+        let market = self.world.get_mut::<MarketStore>();
+        assert!(match basis {
+            Some(basis) => market.consign_owned_with_basis(ctx.cell, ctx.buyer, lot.units, basis),
+            None => market.consign_owned(ctx.cell, ctx.buyer, lot.units),
+        });
+        if let Some(source) = lot.freight_source().filter(|&source| {
+            source == crate::stats::freight::UNKNOWN_SOURCE || (source as usize) < ctx.market_count
+        }) {
+            self.world
+                .merchant_freight
+                .record(self.turn, source, ctx.destination, ctx.good, qty);
+        }
+        if let Some(group) = ctx.seller_group.filter(|_| ctx.internal_group.is_none()) {
+            self.world
+                .journal
+                .note_external_inventory(group, ctx.continent, lot.basis);
+        }
+        record_goods(
+            self.world,
+            GoodsRecord {
+                qty,
+                value: book,
+                ..ctx.sale
+            },
+        );
     }
 
     fn record_merchant_foreclosure(
@@ -437,6 +473,64 @@ mod tests {
     use fes_core::testing::flat_free_data_dir;
     use fes_data::{FileDataSource, MapDef};
 
+    fn seat_shipper_dealer_and_row(world: &mut crate::WorldState, node: i32, cell: usize) -> i32 {
+        let shipper = world.get_mut::<GroupTable>().add(
+            super::super::groups::KIND_PRIVATE_ENTERPRISE,
+            node,
+            -1,
+            0,
+            false,
+        );
+        let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
+        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
+        let payer = world.household_account_node(node);
+        let households = world.get_mut::<HouseholdCash>();
+        households.pending_units[cell] = 100_000;
+        households.cash[payer as usize] = 1_000_000;
+        world.get_mut::<MarketStore>().price[cell] = 20;
+        let agents = world.get_mut::<AgentTable>();
+        agents.node[0] = node;
+        agents.home[0] = node;
+        agents.destination[0] = -1;
+        agents.cash[0] = 0;
+        agents.load_cost[0] = 20;
+        shipper
+    }
+
+    fn stock_shipper_and_own_lots(
+        world: &mut crate::WorldState,
+        holder: i32,
+        good: i32,
+        (shipper, continent): (i32, i32),
+    ) {
+        let cargo = world.get_mut::<CargoTable>();
+        cargo.add_titled_lot(
+            holder,
+            good,
+            Account::Group(shipper),
+            Some(7),
+            CargoLot::in_currency(
+                5,
+                Some(InventoryBasis {
+                    book: 55,
+                    group: None,
+                    tax: None,
+                }),
+                Some(continent),
+            ),
+        );
+        cargo.add_with_basis(
+            holder,
+            good,
+            2,
+            Some(InventoryBasis {
+                book: 20,
+                group: None,
+                tax: None,
+            }),
+        );
+    }
+
     #[test]
     fn overdue_vehicle_excludes_shipper_title_from_collateral_inventory_and_seizure() {
         let source = FileDataSource::new(flat_free_data_dir());
@@ -462,54 +556,11 @@ mod tests {
         let cell = market.market_cell_start[node as usize] as usize;
         let good = market.cell_good[cell];
         let nation = r.banks.nation_of(r.nodes, node);
-        let shipper = world.get_mut::<GroupTable>().add(
-            super::super::groups::KIND_PRIVATE_ENTERPRISE,
-            node,
-            -1,
-            0,
-            false,
-        );
-        let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
-        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
-        let payer = world.household_account_node(node);
-        let households = world.get_mut::<HouseholdCash>();
-        households.pending_units[cell] = 100_000;
-        households.cash[payer as usize] = 1_000_000;
-        world.get_mut::<MarketStore>().price[cell] = 20;
-        let agents = world.get_mut::<AgentTable>();
-        agents.node[0] = node;
-        agents.home[0] = node;
-        agents.destination[0] = -1;
-        agents.cash[0] = 0;
-        agents.load_cost[0] = 20;
+        let shipper = seat_shipper_dealer_and_row(world, node, cell);
         let holder = merchant_holder(0);
         world.get_mut::<CargoTable>().clear(holder);
-        let cargo = world.get_mut::<CargoTable>();
-        cargo.add_titled_lot(
-            holder,
-            good,
-            Account::Group(shipper),
-            Some(7),
-            CargoLot::in_currency(
-                5,
-                Some(InventoryBasis {
-                    book: 55,
-                    group: None,
-                    tax: None,
-                }),
-                Some(r.nodes.continent[node as usize]),
-            ),
-        );
-        cargo.add_with_basis(
-            holder,
-            good,
-            2,
-            Some(InventoryBasis {
-                book: 20,
-                group: None,
-                tax: None,
-            }),
-        );
+        let continent = r.nodes.continent[node as usize];
+        stock_shipper_and_own_lots(world, holder, good, (shipper, continent));
         assert_eq!(cargo_value(world, r, holder, node), 40);
         let inventory = crate::stats::inventory::group_inventory(world, r.nodes);
         assert_eq!(

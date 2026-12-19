@@ -61,14 +61,10 @@ impl OwnerCells {
     fn build(book: &LotBook, keep: impl Fn(Account) -> bool) -> Self {
         let mut cells = BTreeMap::<_, BTreeSet<_>>::new();
         for (&cell, lots) in &book.cells {
-            let mut last = None;
-            for lot in &lots.entries {
-                if last != Some(lot.owner) {
-                    last = Some(lot.owner);
-                    if keep(lot.owner) {
-                        cells.entry(lot.owner).or_default().insert(cell);
-                    }
-                }
+            let runs = lots.entries.chunk_by(|a, b| a.owner == b.owner);
+            let kept = runs.map(|run| run[0].owner).filter(|&owner| keep(owner));
+            for owner in kept {
+                cells.entry(owner).or_default().insert(cell);
             }
         }
         Self {
@@ -117,11 +113,12 @@ impl OwnerCells {
         }
         let mut read = 0;
         for cell in self.cells.get(&owner).into_iter().flatten() {
-            if let Some(lots) = book.cells.get(cell) {
-                read += lots.entries.len() as u64;
-                if lots.entries.iter().any(|lot| lot.owner == owner) {
-                    return Some((true, read));
-                }
+            let Some(lots) = book.cells.get(cell) else {
+                continue;
+            };
+            read += lots.entries.len() as u64;
+            if lots.entries.iter().any(|lot| lot.owner == owner) {
+                return Some((true, read));
             }
         }
         for (_, lot) in self.added(book) {
@@ -171,9 +168,7 @@ impl Refreshed {
         loop {
             match (before.peek().copied(), after.peek().copied()) {
                 (Some(old), Some(new)) if old.0 == new.0 => {
-                    if old.1 != new.1 {
-                        changed.insert(old.0);
-                    }
+                    changed.extend((old.1 != new.1).then_some(old.0));
                     before.next();
                     after.next();
                 }
@@ -209,6 +204,9 @@ impl Currencies {
         })
     }
 }
+
+/// The cells to read again, their foreign sales and the shelf they leave.
+type RetitledSales = (BTreeSet<usize>, Vec<(usize, Account)>, Refreshed);
 
 impl MarketStore {
     /// One walk of the shelf indexing the owners `keep` selects, for `OwnerCells::has_title`.
@@ -343,10 +341,7 @@ impl MarketStore {
     }
 
     /// The cells to read again, their foreign sales and the shelf they leave.
-    fn retitled_sales(
-        ctx: &SimContext,
-        moved: &BTreeSet<usize>,
-    ) -> Option<(BTreeSet<usize>, Vec<(usize, Account)>, Refreshed)> {
+    fn retitled_sales(ctx: &SimContext, moved: &BTreeSet<usize>) -> Option<RetitledSales> {
         let shelf = ctx.services.try_get::<ShelfOwners>()?;
         let (index, before) = (shelf.index.as_ref()?, shelf.refreshed.as_ref()?);
         let markets = ctx.world.try_get::<Self>()?;
@@ -361,10 +356,11 @@ impl MarketStore {
         let mut foreign = Vec::new();
         let mut visited = 0;
         for &cell in &cells {
-            if let Some(lots) = markets.lots.cells.get(&cell) {
-                visited += lots.entries.len() as u64;
-                markets.foreign_in_cell(nodes, &owners, cell, lots, |pair| foreign.push(pair));
-            }
+            let Some(lots) = markets.lots.cells.get(&cell) else {
+                continue;
+            };
+            visited += lots.entries.len() as u64;
+            markets.foreign_in_cell(nodes, &owners, cell, lots, |pair| foreign.push(pair));
         }
         ctx.world
             .probe()

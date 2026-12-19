@@ -198,6 +198,36 @@ struct AgencyCounter {
     facility_return: ExpectedProfit,
 }
 
+/// Other automated carriers at the load's origin, with the mode each would carry in.
+fn outside_carriers(
+    ctx: &SimContext,
+    load: &AgencyLoad,
+    group: i32,
+) -> Vec<(i32, i32, CarriageMode)> {
+    let agents = ctx.world.get::<AgentTable>();
+    let groups = ctx.world.get::<GroupTable>();
+    agents
+        .node
+        .iter()
+        .enumerate()
+        .filter(|&(row, &node)| node == load.origin && agents.mode[row] == MODE_AUTOMATED)
+        .filter_map(|(row, _)| {
+            let row = row as i32;
+            let carrier = payroll_employer(&ctx.world, row)?;
+            if carrier == group
+                || Account::Group(carrier) == load.consignor.canonical(&ctx.world)
+                || !matches!(
+                    groups.kind.get(carrier as usize),
+                    Some(&(KIND_CARRIER | KIND_TRADING_COMPANY))
+                )
+            {
+                return None;
+            }
+            CarriageMode::for_row(ctx, row).map(|mode| (row, carrier, mode))
+        })
+        .collect()
+}
+
 impl<'a> Negotiation<'a> {
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
         let markets = self.ctx.world.get::<MarketStore>();
@@ -262,26 +292,7 @@ impl<'a> Negotiation<'a> {
             Some(Account::Group(owner)) => Some(owner),
             _ => None,
         };
-        let outside = agents
-            .node
-            .iter()
-            .enumerate()
-            .filter(|&(row, &node)| node == load.origin && agents.mode[row] == MODE_AUTOMATED)
-            .filter_map(|(row, _)| {
-                let row = row as i32;
-                let carrier = payroll_employer(&ctx.world, row)?;
-                if carrier == group
-                    || Account::Group(carrier) == load.consignor.canonical(&ctx.world)
-                    || !matches!(
-                        groups.kind.get(carrier as usize),
-                        Some(&(KIND_CARRIER | KIND_TRADING_COMPANY))
-                    )
-                {
-                    return None;
-                }
-                CarriageMode::for_row(ctx, row).map(|mode| (row, carrier, mode))
-            })
-            .collect();
+        let outside = outside_carriers(ctx, &load, group);
         Some(Self {
             ctx,
             inputs,

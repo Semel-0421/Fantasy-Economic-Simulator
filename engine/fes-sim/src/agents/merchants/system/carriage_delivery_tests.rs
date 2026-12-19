@@ -13,23 +13,12 @@ use crate::SimClock;
 #[path = "carriage_delivery_tax_tests.rs"]
 mod tax_tests;
 
-#[test]
-fn intake_wait_preserves_title_freight_and_units_across_reload() {
-    let mut rig = Rig::new();
-    let row = rig.group;
-    let ctx = rig.sim.context_mut();
-    let destination = ctx.world.get::<FacilityTable>().node[0];
-    let owner = Account::Facility(0);
-    let good = rig.good;
-    let currency = node_currency(ctx.services.get::<NodeTable>(), destination);
-    let groups = ctx.world.get_mut::<GroupTable>();
-    let carrier = groups.add_wholesaler(destination);
-    let row_state = ctx.world.get_mut::<AgentTable>();
-    row_state.mode.fill(0);
-    row_state.node[row] = destination;
-    row_state.destination[row] = -1;
-    row_state.mode[row] = MODE_AUTOMATED;
-    row_state.group[row] = carrier;
+fn insert_waiting_carriage(
+    ctx: &mut SimContext,
+    (row, carrier): (usize, i32),
+    (owner, destination, currency): (Account, i32, i32),
+    (good, node): (i32, i32),
+) -> i32 {
     let table = ctx.world.get_mut::<ContractTable>();
     let id = table.intermediation.allocate_contract_id();
     let replacement_dispatch = table.intermediation.allocate_contract_id();
@@ -88,9 +77,35 @@ fn intake_wait_preserves_title_freight_and_units_across_reload() {
     ctx.world.get_mut::<crate::agents::CargoTable>().add_lot(
         holder,
         good,
-        CargoLot::loaded(5, None, rig.node).with_carriage_title(owner, id, false),
+        CargoLot::loaded(5, None, node).with_carriage_title(owner, id, false),
     );
     ctx.world.get_mut::<InputStore>().set_cap(0, good, 2);
+    id
+}
+
+#[test]
+fn intake_wait_preserves_title_freight_and_units_across_reload() {
+    let mut rig = Rig::new();
+    let row = rig.group;
+    let ctx = rig.sim.context_mut();
+    let destination = ctx.world.get::<FacilityTable>().node[0];
+    let owner = Account::Facility(0);
+    let good = rig.good;
+    let currency = node_currency(ctx.services.get::<NodeTable>(), destination);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let carrier = groups.add_wholesaler(destination);
+    let row_state = ctx.world.get_mut::<AgentTable>();
+    row_state.mode.fill(0);
+    row_state.node[row] = destination;
+    row_state.destination[row] = -1;
+    row_state.mode[row] = MODE_AUTOMATED;
+    row_state.group[row] = carrier;
+    let id = insert_waiting_carriage(
+        ctx,
+        (row, carrier),
+        (owner, destination, currency),
+        (good, rig.node),
+    );
     assert_intake(&mut rig, id, (2, 3, 4, 6));
 
     let ctx = rig.sim.context();
@@ -156,12 +171,10 @@ fn assert_intake(rig: &mut Rig, id: i32, expected: (i32, i32, i64, i64)) {
         .all(|(_, _, lot)| lot.title() == Some(terms.owner)));
 }
 
-#[test]
-fn replacement_at_the_cheapest_feasible_market_waives_the_second_raid() {
-    let (mut rig, id, source, destination) = raid_replacement_rig(12, 18);
+fn raid_the_replacement_once(rig: &mut Rig, id: i32, source: i32) -> bool {
     let mut repeat = false;
     for turn in 0..=20 {
-        run_carriage(&mut rig, turn);
+        run_carriage(rig, turn);
         let world = &mut rig.sim.context_mut().world;
         let table = world.get::<ContractTable>();
         let terms = &table.intermediation.carriage[&id];
@@ -199,7 +212,10 @@ fn replacement_at_the_cheapest_feasible_market_waives_the_second_raid() {
             break;
         }
     }
-    assert!(repeat);
+    repeat
+}
+
+fn assert_replacement_settled(rig: &Rig, id: i32, destination: i32) {
     let world = rig.sim.world();
     let table = world.get::<ContractTable>();
     let terms = &table.intermediation.carriage[&id];
@@ -258,6 +274,14 @@ fn replacement_at_the_cheapest_feasible_market_waives_the_second_raid() {
         .map(|(_, record)| record.amount)
         .sum();
     assert_eq!(own_market_purchase, 162);
+}
+
+#[test]
+fn replacement_at_the_cheapest_feasible_market_waives_the_second_raid() {
+    let (mut rig, id, source, destination) = raid_replacement_rig(12, 18);
+    let repeat = raid_the_replacement_once(&mut rig, id, source);
+    assert!(repeat);
+    assert_replacement_settled(&rig, id, destination);
 }
 
 #[test]
@@ -466,25 +490,12 @@ fn carrier_fault_rig(stock: i32, window: i32) -> (Rig, i32, i32, i32) {
     (rig, id, source, destination)
 }
 
-#[test]
-fn two_dispatches_share_one_route_fee_and_one_paid_wage() {
-    use crate::agents::facilities::OWNER_NPC;
-    use crate::agents::groups::KIND_TRADING_COMPANY;
-    let (mut rig, id, source, destination) = raid_replacement_rig(12, 18);
-    let row = rig.group;
-    let good = rig.good;
-    let ctx = rig.sim.context_mut();
-    std::sync::Arc::make_mut(&mut ctx.services.database)
-        .config
-        .licensed_merchant_permille = 1_000;
-    let agents = ctx.world.get_mut::<AgentTable>();
-    let carrier = agents.group[row];
-    agents.node[row] = source;
-    agents.owner[row] = OWNER_NPC;
-    ctx.world.get_mut::<GroupTable>().kind[u(carrier)] = KIND_TRADING_COMPANY;
-    let tolls = ctx.services.get_mut::<NodeTolls>();
-    tolls.tariff.fill(Fx::from_ratio(1, 10).raw());
-    tolls.specialty_surcharge.fill(0);
+fn add_second_dispatch(
+    ctx: &mut SimContext,
+    id: i32,
+    (row, good): (usize, i32),
+    (source, destination): (i32, i32),
+) -> (i32, Account) {
     let table = ctx.world.get_mut::<ContractTable>();
     let second = table.intermediation.allocate_contract_id();
     let replacement = table.intermediation.allocate_contract_id();
@@ -527,6 +538,29 @@ fn two_dispatches_share_one_route_fee_and_one_paid_wage() {
         good,
         CargoLot::loaded(4, None, source).with_carriage_title(owner, second, false),
     );
+    (second, owner)
+}
+
+#[test]
+fn two_dispatches_share_one_route_fee_and_one_paid_wage() {
+    use crate::agents::facilities::OWNER_NPC;
+    use crate::agents::groups::KIND_TRADING_COMPANY;
+    let (mut rig, id, source, destination) = raid_replacement_rig(12, 18);
+    let row = rig.group;
+    let good = rig.good;
+    let ctx = rig.sim.context_mut();
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .licensed_merchant_permille = 1_000;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let carrier = agents.group[row];
+    agents.node[row] = source;
+    agents.owner[row] = OWNER_NPC;
+    ctx.world.get_mut::<GroupTable>().kind[u(carrier)] = KIND_TRADING_COMPANY;
+    let tolls = ctx.services.get_mut::<NodeTolls>();
+    tolls.tariff.fill(Fx::from_ratio(1, 10).raw());
+    tolls.specialty_surcharge.fill(0);
+    let (second, owner) = add_second_dispatch(ctx, id, (row, good), (source, destination));
     let Account::Group(shipper) = owner else {
         unreachable!()
     };
@@ -603,16 +637,13 @@ fn run_carriage(rig: &mut Rig, turn: i32) {
     rig.with_job(WAGON, None, false, |job, _| job.execute());
 }
 
-fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i32) {
-    use crate::agents::intermediation::{Loss, LossCause};
-    let mut rig = Rig::new();
-    let ctx = rig.sim.context_mut();
+fn find_raid_round_trip(ctx: &SimContext) -> (i32, i32, i32, usize, usize) {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let roads = ctx.services.get::<crate::world::RoadDistances>();
     let facilities = ctx.world.get::<FacilityTable>();
     let markets = ctx.world.get::<MarketStore>();
-    let (source, destination, good, source_cell, destination_cell) = routes
+    routes
         .from
         .iter()
         .copied()
@@ -639,31 +670,16 @@ fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i
                 ))
             })
         })
-        .expect("a domestic round trip with a shared good");
-    rig.good = good;
-    let currency = node_currency(nodes, destination);
-    let groups = ctx.world.get_mut::<GroupTable>();
-    let seller = groups.add_wholesaler(source);
-    let carrier = groups.add_wholesaler(destination);
-    let shipper = groups.add_wholesaler(destination);
-    groups.cash[u(shipper)] = 1_000;
-    groups.cash[u(carrier)] = 1_000;
-    let owner = Account::Group(shipper);
-    let row = rig.group;
-    let agents = ctx.world.get_mut::<AgentTable>();
-    agents.mode.fill(0);
-    agents.mode[row] = MODE_AUTOMATED;
-    agents.node[row] = destination;
-    agents.home[row] = destination;
-    agents.destination[row] = -1;
-    agents.group[row] = carrier;
-    let markets = ctx.world.get_mut::<MarketStore>();
-    markets.lots = Default::default();
-    markets.price[source_cell] = 9;
-    markets.price[destination_cell] = destination_price;
-    if stock > 0 {
-        assert!(markets.consign_owned(source_cell, Account::Group(seller), stock));
-    }
+        .expect("a domestic round trip with a shared good")
+}
+
+fn insert_raided_carriage(
+    ctx: &mut SimContext,
+    (row, carrier, owner): (usize, i32, Account),
+    (source, destination, good): (i32, i32, i32),
+    currency: i32,
+) -> i32 {
+    use crate::agents::intermediation::{Loss, LossCause};
     let table = ctx.world.get_mut::<ContractTable>();
     let id = table.intermediation.allocate_contract_id();
     let replacement_dispatch = table.intermediation.allocate_contract_id();
@@ -725,6 +741,43 @@ fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i
         merchant_holder(row as i32),
         good,
         CargoLot::loaded(80, None, source).with_carriage_title(owner, id, false),
+    );
+    id
+}
+
+fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i32) {
+    let mut rig = Rig::new();
+    let ctx = rig.sim.context_mut();
+    let (source, destination, good, source_cell, destination_cell) = find_raid_round_trip(ctx);
+    rig.good = good;
+    let currency = node_currency(ctx.services.get::<NodeTable>(), destination);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let seller = groups.add_wholesaler(source);
+    let carrier = groups.add_wholesaler(destination);
+    let shipper = groups.add_wholesaler(destination);
+    groups.cash[u(shipper)] = 1_000;
+    groups.cash[u(carrier)] = 1_000;
+    let owner = Account::Group(shipper);
+    let row = rig.group;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.mode.fill(0);
+    agents.mode[row] = MODE_AUTOMATED;
+    agents.node[row] = destination;
+    agents.home[row] = destination;
+    agents.destination[row] = -1;
+    agents.group[row] = carrier;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.lots = Default::default();
+    markets.price[source_cell] = 9;
+    markets.price[destination_cell] = destination_price;
+    if stock > 0 {
+        assert!(markets.consign_owned(source_cell, Account::Group(seller), stock));
+    }
+    let id = insert_raided_carriage(
+        ctx,
+        (row, carrier, owner),
+        (source, destination, good),
+        currency,
     );
     rig.system.caches.refresh_insurers(ctx);
     rig.system.caches.route_danger.fill(0);

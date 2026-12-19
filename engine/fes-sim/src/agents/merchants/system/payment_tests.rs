@@ -153,10 +153,41 @@ fn coins_by_currency(world: &crate::WorldState, nodes: &NodeTable) -> Vec<i64> {
     totals
 }
 
+fn assert_toll_receipt_survives_reload(
+    rig: &Rig,
+    trip: &TollTrip,
+    records: &[crate::stats::Record],
+    (opening, principal, fee_coins): (&[i64], i64, i64),
+) {
+    use crate::stats::aggregate::{current_quarter, Scope};
+    use crate::stats::Sector;
+
+    let ctx = rig.sim.context();
+    let db = (*ctx.services.database).clone();
+    let map = (*ctx.services.map).clone();
+    let loaded = Simulation::load(db, map, &rig.sim.save()).unwrap();
+    assert_eq!(loaded.world().journal.records(), records);
+    assert!(toll_debts(loaded.context()).is_empty());
+    let nodes = loaded.context().services.get::<NodeTable>();
+    assert_eq!(coins_by_currency(loaded.world(), nodes), opening);
+    let stats = current_quarter(loaded.world(), nodes);
+    let tax_lane = (Sector::S11, Sector::S12, TransferKind::Tax);
+    let fee_lane = (Sector::S11, Sector::S12, TransferKind::FxFee);
+    let cash = &stats.by_scope[&Scope::Continent(trip.from)].cash;
+    assert_eq!(cash.get(&tax_lane), Some(&principal));
+    assert_eq!(cash.get(&fee_lane).copied().unwrap_or(0), fee_coins);
+    assert!(stats
+        .by_scope
+        .get(&Scope::Continent(trip.to))
+        .is_none_or(|scope| scope
+            .cash
+            .keys()
+            .all(|(_, _, kind)| *kind != TransferKind::Tax)));
+}
+
 #[test]
 fn reserve_system_toll_reports_only_the_actual_source_receipt() {
-    use crate::stats::aggregate::{current_quarter, Scope};
-    use crate::stats::{Record, Sector};
+    use crate::stats::Record;
 
     for (rate, fee, principal, fee_coins) in [
         (Fx::ONE, Fx::ZERO, 6, 0),
@@ -216,26 +247,12 @@ fn reserve_system_toll_reports_only_the_actual_source_receipt() {
             records.push(receipt(TransferKind::FxFee, fee_coins));
         }
         assert_eq!(world.journal.records(), records);
-        let db = (*ctx.services.database).clone();
-        let map = (*ctx.services.map).clone();
-        let loaded = Simulation::load(db, map, &rig.sim.save()).unwrap();
-        assert_eq!(loaded.world().journal.records(), records);
-        assert!(toll_debts(loaded.context()).is_empty());
-        let nodes = loaded.context().services.get::<NodeTable>();
-        assert_eq!(coins_by_currency(loaded.world(), nodes), opening);
-        let stats = current_quarter(loaded.world(), nodes);
-        let tax_lane = (Sector::S11, Sector::S12, TransferKind::Tax);
-        let fee_lane = (Sector::S11, Sector::S12, TransferKind::FxFee);
-        let cash = &stats.by_scope[&Scope::Continent(trip.from)].cash;
-        assert_eq!(cash.get(&tax_lane), Some(&principal));
-        assert_eq!(cash.get(&fee_lane).copied().unwrap_or(0), fee_coins);
-        assert!(stats
-            .by_scope
-            .get(&Scope::Continent(trip.to))
-            .is_none_or(|scope| scope
-                .cash
-                .keys()
-                .all(|(_, _, kind)| *kind != TransferKind::Tax)));
+        assert_toll_receipt_survives_reload(
+            &rig,
+            &trip,
+            &records,
+            (opening.as_slice(), principal, fee_coins),
+        );
     }
 }
 
@@ -256,10 +273,7 @@ fn depart(rig: &mut Rig, trip: &TollTrip) -> Account {
     })
 }
 
-#[test]
-fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_fee() {
-    let mut rig = Rig::new();
-    let trip = prepare_toll_trip(&mut rig);
+fn employ_the_row(rig: &mut Rig, trip: &TollTrip) -> (i32, i32) {
     let row = rig.group;
     let ctx = rig.sim.context_mut();
     let config = &mut Arc::make_mut(&mut ctx.services.database).config;
@@ -285,6 +299,15 @@ fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_f
             },
         );
     ctx.world.get_mut::<BankState>().international_reserve[trip.to as usize] = 4;
+    (home, group)
+}
+
+#[test]
+fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_fee() {
+    let mut rig = Rig::new();
+    let trip = prepare_toll_trip(&mut rig);
+    let row = rig.group;
+    let (home, group) = employ_the_row(&mut rig, &trip);
 
     let (local, origin) = rig.with_job(CART, None, false, |job, a| {
         let origin = job.household(home);

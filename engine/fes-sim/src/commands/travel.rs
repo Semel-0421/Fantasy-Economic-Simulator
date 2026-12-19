@@ -1,5 +1,5 @@
 //! Player trips (C# `TravelCommands.cs`, the quote half of `TravelCosts` and `Encounters`).
-use super::support::{fail, nodes, player};
+use super::support::{fail_code, nodes, player};
 use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
 use crate::agents::groups::{city_of, insurance_guild, GroupTable, GuildMembershipTable};
@@ -12,6 +12,7 @@ use crate::agents::production::lines::find_nearest_market;
 use crate::agents::purses::PurseState;
 use crate::agents::ship::PlayerShip;
 use crate::agents::travel_costs::TravelCosts;
+use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
@@ -346,25 +347,33 @@ pub struct Travel {
 impl Command for Travel {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         if self.destination < 0 || self.destination as usize >= nodes(ctx).count() {
-            return fail("Unknown destination.");
+            return fail_code(Code::Other, &[], "Unknown destination.");
         }
         let p = player(ctx);
         if p.is_travelling() {
-            return fail("Already travelling.");
+            return fail_code(Code::Travelling, &[], "Already travelling.");
         }
         let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
-            return fail("No route to destination.");
+            return fail_code(Code::Other, &[], "No route to destination.");
         };
         if !cargo_fits(ctx, q.route as usize) {
-            return fail("The cargo does not fit what carries it on this route.");
+            return fail_code(
+                Code::Other,
+                &[],
+                "The cargo does not fit what carries it on this route.",
+            );
         }
         if !cargo_may_leave(ctx, p.node, self.destination) {
-            return fail("Carrying cargo out of this nation needs its trade license.");
+            return fail_code(
+                Code::NoLicence,
+                &[],
+                "Carrying cargo out of this nation needs its trade license.",
+            );
         }
         if q.affordable_with(&p.coins) {
             CommandResult::Ok
         } else {
-            fail("Not enough coins for the trip.")
+            fail_code(Code::NoFunds, &[], "Not enough coins for the trip.")
         }
     }
 
@@ -469,44 +478,10 @@ impl Travel {
                 TransferKind::Seizure,
             )
         } else {
-            let mut write_offs = Vec::new();
-            let lost = take_cargo_with(
-                ctx.world.get_mut::<CargoTable>(),
-                PLAYER_CART,
-                cargo_share,
-                |good, lot| {
-                    write_offs.push((good, lot));
-                },
-            );
-            for (good, lot) in write_offs {
-                ctx.world.loss_evidence.carrying.record(
-                    CarryingLossKey {
-                        group: None,
-                        node,
-                        good,
-                        owner: Account::Player(q.fee_continent),
-                        currency: lot.basis_currency.unwrap_or(q.fee_continent),
-                        cause: CarryingLossCause::RoadTheft,
-                    },
-                    i64::from(lot.units),
-                    lot.basis,
-                );
-            }
-            let lost_quote = quote(
-                &ctx.world,
-                &ctx.services,
-                q.route as usize,
-                &lost,
-                TripOptions::default(),
-            );
-            ctx.world.get::<CurrencyState>().convert(
-                lost_quote.cargo_value,
-                q.toll_continent as usize,
-                fc,
-            )
+            lose_cargo(ctx, q, node, cargo_share)
         };
         let refund = if self.insurance && loss == LOSS_CARGO {
-            let promised = config.insurance_refund.mul_int(value);
+            let promised = ctx.services.database.config.insurance_refund.mul_int(value);
             settle_trip_claim(ctx, node, q.fee_continent, promised)
         } else {
             0
@@ -519,6 +494,44 @@ impl Travel {
             turn,
         });
     }
+}
+
+/// Takes `cargo_share` of the player's cart on the road; returns its value in fee-continent coins.
+fn lose_cargo(ctx: &mut SimContext, q: TripQuote, node: i32, cargo_share: Fx) -> i64 {
+    let fc = q.fee_continent as usize;
+    let mut write_offs = Vec::new();
+    let lost = take_cargo_with(
+        ctx.world.get_mut::<CargoTable>(),
+        PLAYER_CART,
+        cargo_share,
+        |good, lot| {
+            write_offs.push((good, lot));
+        },
+    );
+    for (good, lot) in write_offs {
+        ctx.world.loss_evidence.carrying.record(
+            CarryingLossKey {
+                group: None,
+                node,
+                good,
+                owner: Account::Player(q.fee_continent),
+                currency: lot.basis_currency.unwrap_or(q.fee_continent),
+                cause: CarryingLossCause::RoadTheft,
+            },
+            i64::from(lot.units),
+            lot.basis,
+        );
+    }
+    let lost_quote = quote(
+        &ctx.world,
+        &ctx.services,
+        q.route as usize,
+        &lost,
+        TripOptions::default(),
+    );
+    ctx.world
+        .get::<CurrencyState>()
+        .convert(lost_quote.cargo_value, q.toll_continent as usize, fc)
 }
 
 fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: i64) -> i64 {

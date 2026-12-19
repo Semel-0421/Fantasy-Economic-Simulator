@@ -9,6 +9,61 @@ use crate::SimClock;
 use fes_core::GoodId;
 use std::collections::BTreeMap;
 
+fn assert_escrow_quarter(
+    stats: &crate::stats::aggregate::QuarterStats,
+    world: &crate::world::WorldState,
+    node: i32,
+    continent: i32,
+) {
+    let old = &stats.by_group[0].by_node[&node];
+    assert_eq!(
+        old.cash_paid,
+        BTreeMap::from([(Purchase, 17), (Fee, 6), (Wage, 3), (Tax, 2), (Deposit, 2)])
+    );
+    assert_eq!(
+        old.cash_received,
+        BTreeMap::from([(Purchase, 9), (Withdraw, 2)])
+    );
+    let new = &stats.by_group[1].by_node[&node];
+    assert!(new.cash_paid.is_empty());
+    assert_eq!(new.cash_received, BTreeMap::from([(Purchase, 17)]));
+    assert_eq!(stats.by_group[2].by_node[&node].cash_received[&Fee], 6);
+    assert_eq!(world.get::<FacilityTable>().cash[0], 90);
+    assert_eq!(world.get::<AgentTable>().cash[0], 2);
+    let sector_cash = &stats.by_scope[&Scope::Continent(continent)].cash;
+    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Deposit)], 152);
+    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Withdraw)], 42);
+}
+
+fn fund_request(
+    world: &mut crate::world::WorldState,
+    (node, good, closing_turn): (i32, i32, i32),
+    (poster, payer): (Poster, Account),
+    (quantity, reward): (i64, i64),
+) -> (usize, Account) {
+    let request = Request::new(NewRequest {
+        poster,
+        node,
+        good,
+        min_grade: GoodId(good).grade(),
+        quantity,
+        reward,
+        posted: closing_turn,
+        deadline: closing_turn + 2,
+    });
+    let escrow = Account::RequestEscrow(request_id(poster, good));
+    let board = world.get_mut::<RequestBoard>();
+    let row = board.push(Request {
+        escrow: 0,
+        ..request
+    });
+    assert_eq!(
+        transfer(world, payer, escrow, request.escrow, Deposit),
+        request.escrow
+    );
+    (row, escrow)
+}
+
 #[test]
 fn facility_request_escrow_folds_at_transaction_ownership() {
     let mut sim = crate::stats::journal_tests::fixture();
@@ -38,27 +93,12 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
     world.journal.clear();
 
     let fund = |world: &mut crate::world::WorldState, poster, payer, quantity, reward| {
-        let request = Request::new(NewRequest {
-            poster,
-            node,
-            good,
-            min_grade: GoodId(good).grade(),
-            quantity,
-            reward,
-            posted: closing_turn,
-            deadline: closing_turn + 2,
-        });
-        let escrow = Account::RequestEscrow(request_id(poster, good));
-        let board = world.get_mut::<RequestBoard>();
-        let row = board.push(Request {
-            escrow: 0,
-            ..request
-        });
-        assert_eq!(
-            transfer(world, payer, escrow, request.escrow, Deposit),
-            request.escrow
-        );
-        (row, escrow)
+        fund_request(
+            world,
+            (node, good, closing_turn),
+            (poster, payer),
+            (quantity, reward),
+        )
     };
     let (row, escrow) = fund(world, Poster::Facility(0), facility, 5, 20);
     assert_eq!(world.get_mut::<RequestBoard>().deliver(row, 3), 60);
@@ -97,24 +137,7 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
 
     let raw = world.journal.records().to_vec();
     let stats = current_quarter(world, ctx.services.get::<NodeTable>());
-    let old = &stats.by_group[0].by_node[&node];
-    assert_eq!(
-        old.cash_paid,
-        BTreeMap::from([(Purchase, 17), (Fee, 6), (Wage, 3), (Tax, 2), (Deposit, 2)])
-    );
-    assert_eq!(
-        old.cash_received,
-        BTreeMap::from([(Purchase, 9), (Withdraw, 2)])
-    );
-    let new = &stats.by_group[1].by_node[&node];
-    assert!(new.cash_paid.is_empty());
-    assert_eq!(new.cash_received, BTreeMap::from([(Purchase, 17)]));
-    assert_eq!(stats.by_group[2].by_node[&node].cash_received[&Fee], 6);
-    assert_eq!(world.get::<FacilityTable>().cash[0], 90);
-    assert_eq!(world.get::<AgentTable>().cash[0], 2);
-    let sector_cash = &stats.by_scope[&Scope::Continent(continent)].cash;
-    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Deposit)], 152);
-    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Withdraw)], 42);
+    assert_escrow_quarter(&stats, world, node, continent);
 
     crate::pipeline::finish_turn(ctx).unwrap();
     let world = sim.world();

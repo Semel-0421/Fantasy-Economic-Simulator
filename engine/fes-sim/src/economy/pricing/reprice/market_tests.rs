@@ -139,6 +139,7 @@ fn sign_storage_agency(
     ctx: &mut SimContext,
     (market, cell): (i32, usize),
     (consignor, custodian, agent_row): (Account, Account, i32),
+    unit_floor: i64,
 ) -> i32 {
     use crate::agents::intermediation::agency::{self, ShelfAgreement};
     use crate::agents::intermediation::expected_profit::{
@@ -166,7 +167,7 @@ fn sign_storage_agency(
             units: 4,
             eta: 0,
             weeks: 10,
-            unit_floor: 30,
+            unit_floor,
             minimum_units: 0,
             minimum_revenue: 0,
             commission_permille: 100,
@@ -242,6 +243,7 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
         ctx,
         (rig.market as i32, rig.cell),
         (consignor, custodian, row as i32),
+        30,
     );
     assert!(crate::agents::intermediation::agency::place_shelf(
         ctx, id, 4, None, None
@@ -665,4 +667,90 @@ fn household_buys_a_sovereign_lot_where_exchange_is_open() {
     assert_eq!(rig.buy(1), 1, "then the merchant's, through exchange");
     let markets = rig.sim.context().world.get::<MarketStore>();
     assert_eq!(markets.owned_by(rig.cell, foreign), 0);
+}
+
+/// A domestic merchant's four agency units at `floor`, its own ordinary unit withdrawn.
+fn domestic_agency(rig: &mut MarketFixture, floor: i64) -> Account {
+    use crate::agents::AgentTable;
+
+    let consignor = rig.seller(false, 1, 20);
+    let ctx = rig.sim.context_mut();
+    let kind = crate::agents::groups::KIND_TRADING_COMPANY;
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(kind, rig.market as i32, -1, 6, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(
+        rig.market as i32,
+        crate::agents::facilities::OWNER_NPC,
+        0,
+        0,
+        0,
+    );
+    agents.group[row] = group;
+    // Signed while the market price covers the floor.
+    ctx.world.get_mut::<MarketStore>().price[rig.cell] = floor as i32;
+    let at = (rig.market as i32, rig.cell);
+    let id = sign_storage_agency(
+        ctx,
+        at,
+        (consignor, Account::Group(group), row as i32),
+        floor,
+    );
+    assert!(crate::agents::intermediation::agency::place_shelf(
+        ctx, id, 4, None, None
+    ));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert_eq!(markets.withdraw_owned(rig.cell, consignor, 1), 1);
+    consignor
+}
+
+fn paid_to(ctx: &SimContext, payee: Account) -> i64 {
+    ctx.world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == payee && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .sum()
+}
+
+/// An agency lot at its floor is bought beside a sovereign lot, the sovereign one first; under
+/// its floor it is neither counted nor bought.
+#[test]
+fn household_buys_a_sovereign_lot_beside_an_agency_lot() {
+    for (price, agency_sold) in [(100, 4), (99, 0)] {
+        let mut rig = MarketFixture::new(0, 100_000, 0);
+        let noble = Account::Noble(rig.market as i32);
+        let consignor = domestic_agency(&mut rig, 100);
+        let ctx = rig.sim.context_mut();
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.price[rig.cell] = price;
+        assert!(crate::economy::markets::consign_sovereign(
+            ctx, rig.cell, noble, 1, 100
+        ));
+        let agency_units = |rig: &MarketFixture| {
+            let markets = rig.sim.context().world.get::<MarketStore>();
+            markets.shelf_units(rig.cell) - markets.owned_by(rig.cell, noble)
+        };
+        assert_eq!(agency_units(&rig), 4);
+        assert_eq!(rig.buy(1), 1, "price {price}");
+        let markets = rig.sim.context().world.get::<MarketStore>();
+        assert_eq!(
+            markets.owned_by(rig.cell, noble),
+            0,
+            "the sovereign unit first"
+        );
+        assert_eq!(agency_units(&rig), 4);
+        assert_eq!(rig.buy(4), agency_sold as i64, "price {price}");
+        assert_eq!(agency_units(&rig), 4 - agency_sold);
+        let ctx = rig.sim.context();
+        assert!(paid_to(ctx, noble) > 0);
+        assert_eq!(
+            paid_to(ctx, consignor) > 0,
+            agency_sold > 0,
+            "price {price}"
+        );
+    }
 }

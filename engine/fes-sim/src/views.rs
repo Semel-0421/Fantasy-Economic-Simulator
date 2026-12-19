@@ -1,10 +1,12 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
+mod known_quotes;
 mod publications;
 mod receipt;
 mod settlement;
 mod trade_board;
 mod trip_quote;
+pub use known_quotes::{known_quotes, KnownMarket};
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };

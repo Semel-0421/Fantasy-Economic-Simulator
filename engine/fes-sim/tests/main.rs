@@ -28,6 +28,7 @@ mod input_reach;
 mod input_store;
 mod investment_cap;
 mod js_safe_integers;
+mod known_quotes;
 mod living_start;
 mod map_view_tags;
 mod merchant_sales;

@@ -279,6 +279,7 @@ impl Simulation {
         if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
             markets.validate_lot_owners(&sim.ctx)?;
             crate::agents::receipts::validate(&sim.ctx)?;
+            crate::agents::known_quotes::validate(&sim.ctx)?;
             crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
         }
         validate_cargo(&sim.ctx)?;

@@ -119,6 +119,7 @@ pub(crate) fn open(ctx: &mut SimContext) -> Result<(), SimError> {
     }
     ctx.events.begin_turn();
     crate::pipeline::begin_turn(ctx)?;
+    crate::agents::known_quotes::record(ctx);
     let turn = ctx.turn();
     if let Some(o) = ctx.world.try_get_mut::<TurnOpening>() {
         o.opened_turn = turn;

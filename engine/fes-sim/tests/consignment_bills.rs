@@ -138,8 +138,8 @@ fn scene_with_config(extra: &[&str]) -> Scene {
     room.room[nation as usize] = 1_000;
     room.bank_room[nation as usize] = 1_000;
     let bank = ctx.world.get_mut::<BankState>();
-    bank.player_deposit[nation as usize] = 100;
-    bank.reserve[nation as usize] = 198;
+    common::banks::set_deposit(bank, nation as usize, 100);
+    bank.reserve[nation as usize] = 98;
     Scene {
         sim,
         borrower,
@@ -259,7 +259,7 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
         "market.storage_permille_per_week,15",
     ]);
     let lender = s.bank;
-    let id = advance_against_ten_units(&mut s, lender, 100);
+    let id = advance_against_ten_units(&mut s, lender, 0);
     let ctx = s.sim.context_mut();
     let operator = Account::Group(s.operator);
     let payer = Account::Households(s.borrower.node(&ctx.world)).node(&ctx.world) as usize;
@@ -325,7 +325,7 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
 
 #[test]
 fn funded_loan_and_sale_waterfall_conserve_coins_and_title_for_each_lender() {
-    for (bank, reserve_after_advance, opening) in [(true, 100, 0), (false, 198, -200)] {
+    for (bank, reserve_after_advance, opening) in [(true, 0, 0), (false, 98, -200)] {
         let mut s = scene();
         let lender = if bank {
             s.bank
@@ -362,7 +362,7 @@ fn funded_loan_and_sale_waterfall_conserve_coins_and_title_for_each_lender() {
             opening + 15
         );
         if bank {
-            assert_eq!(ctx.world.get::<BankState>().reserve[n as usize], 200);
+            assert_eq!(ctx.world.get::<BankState>().reserve[n as usize], 100);
         } else {
             assert_eq!(groups.cash[s.guild as usize], 100);
         }

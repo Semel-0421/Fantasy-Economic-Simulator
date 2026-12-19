@@ -62,7 +62,7 @@ struct YearRow {
     private_bank_loans: i64,
     time_deposits: i64,
     fund_balances: i64,
-    /// The national bank's own coins: reserve less the player's deposit.
+    /// The national bank's own coins.
     national_capital: i64,
     private_bank_capital: i64,
     recapitalisations: i64,
@@ -104,7 +104,7 @@ fn snapshot(sim: &Simulation, rows: &mut [YearRow], prev_margin_written_off: &mu
     for nation in 0..bank.reserve.len() {
         let row = &mut rows[continent(nation as i32)];
         row.national_margin_debt += markets.nation_debt(nation as i32, nodes, banks);
-        row.national_capital += bank.reserve[nation] - bank.player_deposit[nation];
+        row.national_capital += bank.reserve[nation];
         // Cumulative in the engine: report the year's change.
         let total = markets.written_off[nation];
         row.writeoffs_national_margin += total - prev_margin_written_off[nation];

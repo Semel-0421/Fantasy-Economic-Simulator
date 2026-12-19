@@ -2,6 +2,7 @@
 //! the auction guard and the bank state surviving save and load. Merchants are idle, as in C#.
 use crate::common;
 
+use common::banks::{assert_full_reserve, found_player_company};
 use common::sample_with_config;
 use fes_sim::agents::asset_prices::{facility_value, Refs};
 use fes_sim::agents::balance_sheet::{collateral_value, credit_limit};
@@ -135,9 +136,10 @@ fn own_city_facility(sim: &mut Simulation) -> usize {
 }
 
 #[test]
-fn deposits_are_made_at_branches_and_earn_interest() {
+fn deposits_are_made_at_branches_into_custody() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 200_000);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
     let (report, reserve_delta) = turn_with_reserve_delta(
         &mut sim,
@@ -149,17 +151,9 @@ fn deposits_are_made_at_branches_and_earn_interest() {
     );
     assert_eq!(1, rejected(&report));
     assert_eq!(100_000, local_coins(&sim));
-    let rate = sim
-        .context()
-        .services
-        .database
-        .config
-        .deposit_interest_per_year;
-    assert_eq!(
-        100_000 + rate.mul_int(100_000) / 52,
-        deposit_of(&sim, nation)
-    );
-    assert_eq!(reserve_delta, 100_000);
+    assert_eq!(100_000, deposit_of(&sim, nation));
+    assert_full_reserve(&sim, "after the deposit");
+    assert_eq!(reserve_delta, 0, "the state's own coins stay");
 
     turn(&mut sim, vec![Box::new(BankTransfer { amount: -40_000 })]);
     assert_eq!(140_000, local_coins(&sim));
@@ -176,6 +170,7 @@ fn purchases_at_a_branch_can_be_paid_from_the_deposit() {
         sim.step().expect("step");
     }
     place_at(&mut sim, CITY, 5_000);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
     turn(&mut sim, vec![Box::new(BankTransfer { amount: 5_000 })]);
     let city = node(&sim, CITY) as usize;
@@ -215,13 +210,7 @@ fn purchases_at_a_branch_can_be_paid_from_the_deposit() {
     assert_eq!(2, trades[0].filled);
     assert_eq!(0, local_coins(&sim));
     let left = deposit - 2 * i64::from(trades[0].price);
-    let rate = sim
-        .context()
-        .services
-        .database
-        .config
-        .deposit_interest_per_year;
-    assert_eq!(left + rate.mul_int(left) / 52, deposit_of(&sim, nation));
+    assert_eq!(left, deposit_of(&sim, nation));
 }
 
 #[test]
@@ -287,6 +276,7 @@ fn limits(sim: &Simulation) -> (i64, i64) {
 fn loans_are_limited_by_collateral_and_the_reserve() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 0);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
     assert_eq!(0, limits(&sim).1);
     let report = turn(&mut sim, vec![Box::new(TakeLoan { amount: 100 })]);
@@ -398,6 +388,7 @@ fn a_facility_held_for_auction_cannot_go_bankrupt() {
 fn bank_state_survives_save_and_load() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 5_000);
+    found_player_company(&mut sim);
     own_city_facility(&mut sim);
     turn(
         &mut sim,
@@ -422,6 +413,7 @@ fn bank_state_survives_save_and_load() {
 fn preview_answers_like_the_commands_phase_without_applying() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 1_000);
+    found_player_company(&mut sim);
     let hash = sim.world_hash();
     assert_eq!(
         CommandResult::Ok,

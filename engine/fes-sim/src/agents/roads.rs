@@ -2,7 +2,7 @@
 //! and charges each paved route's upkeep to its maintainer; unpaid roads decay and are lost at zero.
 use super::banks::BankState;
 use super::player::PlayerState;
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::pay_from_deposit;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -140,15 +140,9 @@ impl Keeper<'_> {
         let nation_node = self.nodes.ancestor_at(from, WorldLevel::Nation);
         if nation_node >= 0 {
             let nation = self.banks.nation_index(self.nodes, nation_node) as usize;
-            if bank.player_deposit[nation] >= upkeep && bank.reserve[nation] >= upkeep {
-                let withdrawn = transfer(
-                    self.world,
-                    Account::BankReserve(nation as i32),
-                    payer,
-                    upkeep,
-                    TransferKind::Withdraw,
-                );
-                change_deposit(self.world, nation as i32, -withdrawn, false);
+            if bank.player_deposit[nation] >= upkeep {
+                let kind = TransferKind::Withdraw;
+                let withdrawn = pay_from_deposit(self.world, nation as i32, payer, upkeep, kind);
                 return transfer(self.world, payer, payee, withdrawn, TransferKind::Wage) == upkeep;
             }
         }

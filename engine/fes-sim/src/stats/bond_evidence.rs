@@ -87,14 +87,12 @@ const DEPOSITS: i32 = 1;
 const NPC_LOANS: i32 = 2;
 const PLAYER_LOANS: i32 = 3;
 
-pub(crate) fn record_deposit(world: &mut WorldState, nation: i32, delta: i64, interest: bool) {
+pub(crate) fn record_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     if delta == 0 || world.bond_evidence.current.year == 0 {
         return;
     }
     let node = Account::BankReserve(nation).node(world);
-    let flows = if interest {
-        [0, delta, 0, 0]
-    } else if delta > 0 {
+    let flows = if delta > 0 {
         [delta, 0, 0, 0]
     } else {
         [0, 0, -delta, 0]
@@ -485,7 +483,8 @@ mod tests {
     use crate::agents::bank_npc::{close_npc_loan, lend};
     use crate::agents::bank_system::interest;
     use crate::agents::credit_system::BOND_PLAYER_HOLDER;
-    use crate::agents::{FinanceState, PlayerState};
+    use crate::agents::groups::KIND_COMPANY;
+    use crate::agents::{FinanceState, GroupTable, PlayerState};
     use crate::commands::bank::{BankTransfer, RepayLoan, TakeLoan};
     use crate::stats::journal_tests::fixture;
     use crate::stats::office::{office_table, Period, Table};
@@ -528,6 +527,8 @@ mod tests {
         let player = ctx.world.get_mut::<PlayerState>();
         player.node = branch;
         player.coins[continent] = 20_000;
+        let groups = ctx.world.get_mut::<GroupTable>();
+        groups.add(KIND_COMPANY, branch, -1, 0, true);
         ctx.world.get_mut::<BankState>().reserve[0] = 50_000;
         let rate = Fx::from_permille(500);
         ctx.world.get_mut::<FinanceState>().loan_rate[0] = rate.raw();

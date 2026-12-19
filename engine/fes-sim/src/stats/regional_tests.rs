@@ -23,7 +23,9 @@ fn cash_uses_home_seats_reserves_and_each_weeks_fx() {
         .position(|&id| id != c as i32)
         .unwrap();
     let bank = world.get_mut::<BankState>();
+    bank.reserve[0] -= 777; // deposited coins stay in the continent's total
     bank.player_deposit[0] += 777;
+    bank.national_custody[0] += 777;
     world.get_mut::<AgentTable>().node[0] = foreign as i32;
     world.get_mut::<AgentTable>().cash[0] += 31;
     world.get_mut::<CurrencyState>().exchange_rate[c] = Fx::from_int(2);

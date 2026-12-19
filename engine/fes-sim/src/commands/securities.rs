@@ -7,13 +7,11 @@ use crate::agents::asset_prices::{
     PLAYER_HOLDER,
 };
 use crate::agents::banks::change_deposit;
-use crate::agents::banks::BankState;
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
-use crate::agents::receipts::reserved_deposit;
 use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
@@ -454,18 +452,18 @@ impl Command for SellShort {
             turn,
             households,
             (
-                Account::BankReserve(bank),
+                Account::NationalCustody(bank),
                 i64::from(self.count) * price,
                 price,
             ),
             TransferKind::Transfer,
         );
         *ctx.services.get_mut::<BondOffers>() = offers;
+        change_deposit(&mut ctx.world, bank, taken);
         let sold = (taken / price) as i32;
         if sold <= 0 {
             return;
         }
-        change_deposit(&mut ctx.world, bank, taken, false);
         if !self.venture {
             ctx.world
                 .get_mut::<ShareTable>()
@@ -515,8 +513,7 @@ impl Command for CoverShort {
         }
         let cost = i64::from(self.count) * short_price(&ctx.world, r, self.venture, self.asset);
         let bank = short_bank(&ctx.world, r, self.venture, self.asset);
-        let reserved = reserved_deposit(&ctx.world, bank);
-        if ctx.world.get::<BankState>().payable_deposit(bank as usize) - reserved >= cost {
+        if free_deposit(ctx, bank as usize) >= cost {
             CommandResult::Ok
         } else {
             fail("The deposit at the exchange's bank cannot pay for them.")

@@ -8,7 +8,7 @@ use super::purses::PurseState;
 use super::receipts::reserved_deposit;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
 use super::{BankState, FacilityTable, LoanTable, PlayerState};
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::{change_deposit, pay_from_deposit};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::HouseholdState;
@@ -140,10 +140,11 @@ pub(crate) fn buy_back(
     let continent = r.nodes.continent[nation as usize];
     let state = world.get::<BankState>();
     // A preview in the input window comes before open purchases draw their part.
-    let deposit = (state.payable_deposit(bank as usize) - reserved_deposit(world, bank)).max(0);
+    let deposit = (state.player_deposit[bank as usize] - reserved_deposit(world, bank)).max(0);
     let coins = world.get::<PlayerState>().coins[continent as usize].max(0);
     let available = if allow_financing {
-        state.reserve[bank as usize].max(0).saturating_add(coins)
+        let wallet = state.spendable(bank as usize);
+        deposit.saturating_add(wallet).saturating_add(coins)
     } else {
         deposit
     };
@@ -153,18 +154,12 @@ pub(crate) fn buy_back(
         return (0, 0);
     }
     let cost = i64::from(count) * price;
-    let payer = Account::BankReserve(bank);
     let player = Account::Player(continent);
-    let withdrawn = transfer(
-        world,
-        payer,
-        player,
-        cost.min(deposit),
-        TransferKind::Withdraw,
-    );
-    change_deposit(world, bank, -withdrawn, false);
+    let drawn = cost.min(deposit);
+    let withdrawn = pay_from_deposit(world, bank, player, drawn, TransferKind::Withdraw);
     let borrowed = (cost - withdrawn - coins).max(0);
-    let lent = transfer(world, payer, player, borrowed, TransferKind::Loan);
+    let wallet = Account::BankReserve(bank);
+    let lent = transfer(world, wallet, player, borrowed, TransferKind::Loan);
     let paid =
         transfer_to_nation_households(world, households, player, cost, TransferKind::Transfer);
     debug_assert_eq!(paid, cost);
@@ -241,11 +236,11 @@ impl Desk<'_> {
         let worth = i64::from(shorts.shares[row]) * short_price(self.world, self.r, venture, asset);
         let fee = self.r.db.config.short_fee.mul_int(worth) / i64::from(WEEKS_PER_YEAR);
         let state = self.world.get::<BankState>();
-        let fee = fee.min(state.payable_deposit(bank as usize));
+        let fee = fee.min(state.player_deposit[bank as usize]);
         if fee <= 0 {
             return;
         }
-        let payer = Account::BankReserve(bank);
+        let payer = Account::NationalCustody(bank);
         let paid = if venture {
             let households = short_households(self.world, self.r, true, asset);
             transfer_to_nation_households(self.world, households, payer, fee, TransferKind::Fee)
@@ -263,7 +258,7 @@ impl Desk<'_> {
                 transfer_to_nation_households(self.world, bank, payer, fee, TransferKind::Fee)
             }
         };
-        change_deposit(self.world, bank, -paid, false);
+        change_deposit(self.world, bank, -paid);
     }
 
     fn margin(&mut self, bank: usize) {

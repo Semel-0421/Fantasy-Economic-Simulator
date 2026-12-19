@@ -27,6 +27,8 @@ pub enum Account {
     CompanyTaxHold(i32),
     /// Old-currency cash locked by a headquarters relocation.
     RelocationCash(i32),
+    /// Coins a nation's bank keeps for its depositors and may neither spend nor lend.
+    NationalCustody(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -76,7 +78,7 @@ impl Account {
             | Self::RequestEscrow(_)
             | Self::ContractEscrow(_)
             | Self::RelocationCash(_) => Sector::S11,
-            Self::InternationalReserve(_) => Sector::S12,
+            Self::InternationalReserve(_) | Self::NationalCustody(_) => Sector::S12,
             Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
@@ -95,7 +97,9 @@ impl Account {
             Self::Venture(id) => world.get::<VentureTable>().port[id as usize],
             Self::Player(continent) => world.account_continent_node(continent),
             Self::InternationalReserve(continent) => world.account_international_bank(continent),
-            Self::BankReserve(nation) => world.account_nation_node(nation),
+            Self::BankReserve(nation) | Self::NationalCustody(nation) => {
+                world.account_nation_node(nation)
+            }
             Self::CompanyTaxHold(_) => {
                 let (_, nation) = self
                     .company_tax_hold_owner(world)
@@ -158,6 +162,7 @@ impl Account {
             Self::Noble(n) => world.get::<NobleState>().cash.get(id(n)?),
             Self::Player(n) => world.get::<PlayerState>().coins.get(id(n)?),
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
+            Self::NationalCustody(n) => world.get::<BankState>().national_custody.get(id(n)?),
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -229,6 +234,7 @@ impl Account {
             )
             .chain(crate::agents::order_system::reserved_balances(world))
             .chain(column(&bank.reserve, Self::BankReserve))
+            .chain(column(&bank.national_custody, Self::NationalCustody))
             .chain(column(
                 &bank.international_reserve,
                 Self::InternationalReserve,

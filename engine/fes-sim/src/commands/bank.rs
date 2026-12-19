@@ -1,15 +1,15 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
-    branch, fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, run_cap,
-    short_margin,
+    branch, fail, fail_code, free_deposit, is_at, local_coins, local_continent, nodes, player,
+    player_has_company, refs, short_margin,
 };
 use crate::agents::balance_sheet::credit_limit;
 use crate::agents::bank_system::{interest, LoanRepaid};
-use crate::agents::banks::change_deposit;
-use crate::agents::banks::{AuctionTable, BankState, LoanTable};
+use crate::agents::banks::{
+    pay_from_deposit, pay_into_deposit, AuctionTable, BankState, LoanTable,
+};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
-use crate::agents::receipts::reserved_deposit;
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -54,6 +54,20 @@ fn nation_node(ctx: &SimContext, nation: usize) -> i32 {
         .nation_node(nodes(ctx), nation as i32)
 }
 
+/// The nation of the national-bank branch the player is at, which serves companies alone.
+fn company_branch(ctx: &SimContext) -> Result<usize, CommandResult> {
+    let nation = branch(ctx).map_err(fail)?;
+    if player_has_company(&ctx.world) {
+        Ok(nation)
+    } else {
+        Err(fail_code(
+            Code::NeedsCompany,
+            &[],
+            "The national bank serves only a company.",
+        ))
+    }
+}
+
 /// Pays local coins into (positive) or takes them out of (negative) the account at the branch
 /// the player is at (C# `BankTransferCommand`, DEC-044).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,11 +80,10 @@ impl Command for BankTransfer {
         if self.amount == 0 || self.amount == i64::MIN {
             return fail("Amount must not be zero.");
         }
-        let nation = match branch(ctx) {
+        let nation = match company_branch(ctx) {
             Ok(n) => n,
-            Err(e) => return fail(e),
+            Err(refusal) => return refusal,
         };
-        let bank = ctx.world.get::<BankState>();
         if self.amount > 0 {
             return if local_coins(ctx) >= self.amount {
                 CommandResult::Ok
@@ -78,9 +91,8 @@ impl Command for BankTransfer {
                 fail_code(Code::NoFunds, &[], "Not enough cash.")
             };
         }
-        // Open purchases have first call on the deposit and the reserve (`deposit_budget`).
-        let reserved = reserved_deposit(&ctx.world, nation as i32);
-        let deposit = bank.player_deposit[nation] - reserved;
+        // Open purchases have first call on the deposit.
+        let deposit = free_deposit(ctx, nation);
         if deposit < -self.amount {
             return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
         }
@@ -88,52 +100,17 @@ impl Command for BankTransfer {
         if deposit + self.amount < short_margin(ctx, nation, share) {
             return fail("The deposit holds the margin on short sales.");
         }
-        let finance = ctx.world.get::<FinanceState>();
-        if finance.event_of(nation) == crate::agents::finance::event_kind::BANK_RUN {
-            if finance.last_withdraw_turn[nation] == ctx.turn() || reserved > 0 {
-                return fail("During a bank run, one withdrawal a week.");
-            }
-            let cap = run_cap(ctx, nation);
-            if -self.amount > cap {
-                return fail_code(
-                    Code::Other,
-                    &[("cap", cap)],
-                    &format!("During a bank run, at most {cap} can be withdrawn."),
-                );
-            }
-        }
-        if bank.reserve[nation] - reserved >= -self.amount {
-            CommandResult::Ok
-        } else {
-            fail("The bank cannot pay that out now.")
-        }
+        CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
         let Ok(nation) = branch(ctx) else { return };
-        let player = Account::Player(local_continent(ctx) as i32);
-        let reserve = Account::BankReserve(nation as i32);
-        let change = if self.amount > 0 {
-            transfer(
-                &mut ctx.world,
-                player,
-                reserve,
-                self.amount,
-                TransferKind::Deposit,
-            )
+        let (nation, player) = (nation as i32, Account::Player(local_continent(ctx) as i32));
+        let (world, amount) = (&mut ctx.world, self.amount);
+        if amount > 0 {
+            pay_into_deposit(world, nation, player, amount, TransferKind::Deposit);
         } else {
-            -transfer(
-                &mut ctx.world,
-                reserve,
-                player,
-                -self.amount,
-                TransferKind::Withdraw,
-            )
-        };
-        change_deposit(&mut ctx.world, nation as i32, change, false);
-        if self.amount < 0 {
-            let turn = ctx.turn();
-            ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
+            pay_from_deposit(world, nation, player, -amount, TransferKind::Withdraw);
         }
     }
 }
@@ -237,9 +214,9 @@ impl Command for TakeLoan {
         if self.amount <= 0 {
             return fail("Amount must be positive.");
         }
-        let nation = match branch(ctx) {
+        let nation = match company_branch(ctx) {
             Ok(n) => n,
-            Err(e) => return fail(e),
+            Err(refusal) => return refusal,
         };
         if find_loan(ctx.world.get::<LoanTable>(), nation).is_some() {
             return fail("This bank's loan is not repaid yet.");
@@ -312,9 +289,9 @@ impl Command for RepayLoan {
         if self.amount <= 0 {
             return fail("Amount must be positive.");
         }
-        let nation = match branch(ctx) {
+        let nation = match company_branch(ctx) {
             Ok(n) => n,
-            Err(e) => return fail(e),
+            Err(refusal) => return refusal,
         };
         if find_loan(ctx.world.get::<LoanTable>(), nation).is_none() {
             return fail("No loan with this bank.");

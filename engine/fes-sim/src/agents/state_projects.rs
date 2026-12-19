@@ -137,7 +137,7 @@ impl Planner<'_> {
             let project = self.development().projects[next];
             let cost = self.cost_of(&project);
             let bank = self.world.get::<BankState>();
-            if bank.reserve[n] - bank.player_deposit[n] < cost {
+            if bank.reserve[n] < cost {
                 continue;
             }
             let site = if project.route >= 0 {

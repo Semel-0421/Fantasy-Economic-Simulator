@@ -12,7 +12,7 @@
 
 - `cargo fmt --check`
 - `cargo clippy --all-targets --all-features -- -D warnings`. 진단이 없어야 한다(cc94211에는 하나도 없다. 크기와 중첩 한도는 이제 Clippy 린트다).
-- `cargo nextest run --workspace --all-features -E '(binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|systems_finance_c|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|replay|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts)::/)) | test(/identity_tests/) | test(/receipts::/)'`. 여기에 그 패키지가 바꾼 테스트 모듈과 보고서에 바이트 고정으로 적은 테스트 모듈을 더한다.
+- `cargo nextest run --workspace --all-features -E '(binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|systems_finance_c|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|replay|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts|trade_board)::/)) | test(/identity_tests/) | test(/receipts::/)'`. 여기에 그 패키지가 바꾼 테스트 모듈과 보고서에 바이트 고정으로 적은 테스트 모듈을 더한다.
 
 거래나 운송 경로에서 화폐 보존을 단언하는 그 밖의 테스트(`consignment`, `supply_dispatch`, `requests_*`, `scenario_*`, `prehistory`, `living_start` 등)는 마일스톤 관문에 맡긴다.
 

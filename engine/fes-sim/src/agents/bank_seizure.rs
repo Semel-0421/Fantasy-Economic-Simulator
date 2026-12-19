@@ -16,7 +16,7 @@ use super::production::lines::find_nearest_market;
 use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::{change_deposit, pay_into_deposit};
 use crate::economy::settlement::exchange::source_to_cover;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{
@@ -222,12 +222,13 @@ impl Bank<'_> {
         let amount = amount.min(self.exchange_capacity(from, continent));
         let value = self.repay_across(l, Account::Player(from), from, amount);
         let surplus = (value - owed).max(0);
+        let wallet = Account::BankReserve(nation);
         if margin {
-            change_deposit(self.world, nation, surplus, false);
+            pay_into_deposit(self.world, nation, wallet, surplus, TransferKind::Transfer);
         } else {
             transfer(
                 self.world,
-                Account::BankReserve(nation),
+                wallet,
                 Account::Player(nation_continent(self.r, nation)),
                 surplus,
                 TransferKind::Transfer,
@@ -266,9 +267,6 @@ impl Bank<'_> {
             );
             self.world.journal.link_foreign(from, continent, first);
             received
-        } else if payer == reserve {
-            // Applying the lender's own deposit only extinguishes claims.
-            amount
         } else {
             transfer(self.world, payer, reserve, amount, TransferKind::Seizure)
         };
@@ -285,21 +283,20 @@ impl Bank<'_> {
             }
             let from = nation_continent(self.r, n as i32);
             let cover = self.to_cover(self.owed(l), from, continent);
-            let take = self
-                .world
-                .get::<BankState>()
-                .payable_deposit(n)
+            let take = self.world.get::<BankState>().player_deposit[n]
                 .min(cover)
                 .min(self.exchange_capacity(from, continent));
             if take <= 0 || self.convert(take, from, continent) <= 0 {
                 continue;
             }
-            // The deposit's coins sit in its bank's reserve, as far as it has not lent them.
-            change_deposit(self.world, n as i32, -take, false);
+            change_deposit(self.world, n as i32, -take);
             let owed = self.owed(l);
-            let value = self.repay_across(l, Account::BankReserve(n as i32), from, take);
+            let value = self.repay_across(l, Account::NationalCustody(n as i32), from, take);
             if value > owed {
-                change_deposit(self.world, self.loans().nation[l], value - owed, false);
+                let nation = self.loans().nation[l];
+                let wallet = Account::BankReserve(nation);
+                let surplus = value - owed;
+                pay_into_deposit(self.world, nation, wallet, surplus, TransferKind::Transfer);
             }
             self.publish_seized(l, CollateralKind::Deposit, -1, value);
         }

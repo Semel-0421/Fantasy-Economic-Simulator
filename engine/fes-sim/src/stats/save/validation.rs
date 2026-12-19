@@ -41,7 +41,7 @@ pub(super) fn validate(
         Account::Venture(id) => in_range(id, ventures),
         Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
         Account::Float(id) => in_range(id, purses),
-        Account::BankReserve(id) => in_range(id, banks),
+        Account::BankReserve(id) | Account::NationalCustody(id) => in_range(id, banks),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),

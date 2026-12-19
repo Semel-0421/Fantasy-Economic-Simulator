@@ -271,8 +271,8 @@ fn deposit(sim: &mut Simulation, nation: i32, amount: i64) {
     let node = sim.world().get::<PlayerState>().node;
     *coins_at(sim, node) -= amount;
     let bank = sim.context_mut().world.get_mut::<BankState>();
-    bank.player_deposit[nation as usize] += amount;
-    bank.reserve[nation as usize] += amount;
+    let coins = bank.player_deposit[nation as usize] + amount;
+    common::banks::set_deposit(bank, nation as usize, coins);
 }
 
 /// Buys one unit of some good here from the deposit alone, in an open week.
@@ -374,10 +374,8 @@ fn selling_short_needs_the_licence_and_the_margin() {
         error(&short(5), &sim).as_deref()
     );
     licence(&mut sim, nation);
-    sim.context_mut()
-        .world
-        .get_mut::<BankState>()
-        .player_deposit[nation as usize] = 0;
+    let bank = sim.context_mut().world.get_mut::<BankState>();
+    common::banks::set_deposit(bank, nation as usize, 0);
     assert_eq!(
         Some("The deposit at the exchange's bank does not cover the margin."),
         error(&short(5), &sim).as_deref()
@@ -398,8 +396,7 @@ fn an_open_purchase_holds_back_its_part_of_the_margin() {
     licence(&mut sim, nation);
     let set_deposit = |sim: &mut Simulation, amount| {
         let bank = sim.context_mut().world.get_mut::<BankState>();
-        bank.player_deposit[nation as usize] = amount;
-        bank.reserve[nation as usize] = amount + 100_000;
+        common::banks::set_deposit(bank, nation as usize, amount);
     };
     let (venture, asset) = (false, f as i32);
     let count = 5;
@@ -433,6 +430,7 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
     let f = listed_facility(&sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
+    common::banks::found_player_company(&mut sim);
     licence(&mut sim, nation);
     deposit(&mut sim, nation, 100_000);
     let holder = households_holder(nation);
@@ -500,10 +498,9 @@ fn the_lender_is_paid_a_fee_each_week() {
     // The lender may lend fewer than 20 shares: the fee follows the shares actually shorted.
     let shorted = i64::from(sim.world().get::<ShortTable>().held(false, f as i32));
     let fee = config.short_fee.mul_int(shorted * share_price_of(&sim, f)) / 52;
-    let interest = config.deposit_interest_per_year.mul_int(deposit) / 52;
     assert!(fee > 0, "price {} fee {fee}", share_price_of(&sim, f));
     sim.step().expect("step");
-    let paid = deposit + interest - sim.world().get::<BankState>().player_deposit[nation as usize];
+    let paid = deposit - sim.world().get::<BankState>().player_deposit[nation as usize];
     assert!(
         paid >= fee / 2,
         "a week's fee left the deposit: paid {paid}, fee {fee}"

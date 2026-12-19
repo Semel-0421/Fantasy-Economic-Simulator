@@ -10,7 +10,7 @@ use super::groups::{group_start_cash, GroupTable};
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::pay_into_deposit;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -290,15 +290,19 @@ impl Credit<'_> {
         } else {
             Account::Group(issuer)
         };
-        let payee = if holder == BOND_PLAYER_HOLDER {
+        if holder == BOND_PLAYER_HOLDER {
             let nation = if issuer < 0 {
                 !issuer
             } else {
                 let node = self.world.get::<GroupTable>().node[issuer as usize];
                 self.world.get::<PurseState>().node_float[node as usize]
             };
-            Account::BankReserve(nation)
-        } else if holder < 0 {
+            return (
+                pay_into_deposit(self.world, nation, payer, interest, TransferKind::Interest),
+                pay_into_deposit(self.world, nation, payer, face, TransferKind::BondRedeem),
+            );
+        }
+        let payee = if holder < 0 {
             Account::Group(!holder)
         } else {
             Account::Households(holder)
@@ -311,12 +315,7 @@ impl Credit<'_> {
                 transfer(self.world, payer, payee, face, TransferKind::BondRedeem),
             )
         };
-        if holder == BOND_PLAYER_HOLDER {
-            let Account::BankReserve(nation) = payee else {
-                unreachable!()
-            };
-            change_deposit(self.world, nation, paid.0 + paid.1, false);
-        } else if holder >= 0 {
+        if holder >= 0 {
             self.world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
         }
         paid

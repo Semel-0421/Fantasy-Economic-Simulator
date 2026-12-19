@@ -20,7 +20,6 @@ fn definitions() -> (GameDatabase, MapDef) {
     db.config.world_prehistory_weeks = 0;
     db.config.international_balance = false;
     db.config.npc_loan_max_reserve_share = Fx::from_permille(0);
-    db.config.deposit_interest_per_year = Fx::from_permille(500);
     (db, MapDef::load(&source).unwrap())
 }
 
@@ -103,43 +102,6 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
     );
     assert_eq!(ctx.world.get::<BankState>().reserve[0], reserve + 7);
     assert_eq!(ctx.world.get::<LoanTable>().count(), 0);
-}
-
-#[test]
-fn deposit_interest_accrues_without_moving_cash() {
-    let mut sim = fixture();
-    let ctx = sim.context_mut();
-    let continent = nation_continent(
-        Refs {
-            db: &ctx.services.database,
-            nodes: ctx.services.get::<NodeTable>(),
-            banks: ctx.services.get::<NodeBanks>(),
-        },
-        0,
-    );
-    let week = ctx.turn();
-    let reserve = ctx.world.get::<BankState>().reserve.clone();
-    let coins = ctx.world.get::<PlayerState>().coins.clone();
-    ctx.world.get_mut::<BankState>().player_deposit[0] = 5200;
-    ctx.world.journal.clear();
-
-    BankSystem.execute(ctx).unwrap();
-
-    let bank = ctx.world.get::<BankState>();
-    assert_eq!(bank.player_deposit[0], 5250);
-    assert_eq!(bank.reserve, reserve);
-    assert_eq!(ctx.world.get::<PlayerState>().coins, coins);
-    assert!(ctx.world.journal.records().is_empty());
-    assert_eq!(
-        ctx.world.journal.accruals(),
-        &[Accrual {
-            week,
-            payer: Account::BankReserve(0),
-            payee: Account::Player(continent),
-            amount: 50,
-            kind: TransferKind::Interest,
-        }]
-    );
 }
 
 #[test]
@@ -283,7 +245,7 @@ fn seed_foreign_collateral(
         Asset::Deposit => {
             let bank = world.get_mut::<BankState>();
             bank.player_deposit[nation] = 3;
-            bank.reserve[nation] = 3;
+            bank.national_custody[nation] = 3;
             1
         }
         Asset::Shares => {

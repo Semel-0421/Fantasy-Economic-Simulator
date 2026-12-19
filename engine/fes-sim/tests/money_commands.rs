@@ -132,6 +132,11 @@ fn player_actions_conserve_money() {
         &mut sim,
         "deposit and buy",
         vec![
+            Box::new(FoundCompany {
+                headquarters: city,
+                focus: GuidanceAxis::Trade as u8,
+                cost: 1_000,
+            }),
             Box::new(BankTransfer { amount: 5_000 }),
             Box::new(BuyGoods {
                 good: bread,
@@ -167,11 +172,6 @@ fn player_actions_conserve_money() {
                 quantity: 1,
             }),
             Box::new(BuyLicense { good: licensed }),
-            Box::new(FoundCompany {
-                headquarters: city,
-                focus: GuidanceAxis::Trade as u8,
-                cost: 1_000,
-            }),
         ],
     );
     facility_and_policy(&mut sim, city, facility);

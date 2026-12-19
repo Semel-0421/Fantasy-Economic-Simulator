@@ -316,7 +316,6 @@ fn part10(c: &mut SimulationConfig) {
     c.guild_hall_max_weight = 1000;
     c.guild_hall_max_size = 800;
     c.bank_initial_reserve_share = Fx::from_permille(100);
-    c.deposit_interest_per_year = Fx::from_permille(20);
     c.exchange_fee = Fx::from_permille(30);
     c.loan_interest_per_year = Fx::from_permille(100);
     c.loan_term_weeks = 52;
@@ -346,8 +345,6 @@ fn part11(c: &mut SimulationConfig) {
     c.finance_history_quarters = 20;
     c.financial_event_chance_permille = 20;
     c.financial_event_end_reserve_ratio = Fx::from_permille(500);
-    c.bank_run_drain = Fx::from_permille(200);
-    c.bank_run_withdraw_share = Fx::from_permille(100);
     c.market_credit_share = Fx::from_permille(5);
     c.market_credit_weight = Fx::from_permille(250);
     c.market_momentum = Fx::from_permille(900);
@@ -390,7 +387,6 @@ fn part13(c: &mut SimulationConfig) {
     c.crunch_lifts_rates = true;
     c.group_list_premium = Fx::from_permille(1300);
     c.group_buyback_premium = Fx::from_permille(800);
-    c.bank_run_cover = Fx::ZERO;
     c.rate_spike_multiplier = Fx::from_int(2);
     c.license_price_multiplier = Fx::from_int(20);
     c.licensed_merchant_permille = 200;

@@ -812,6 +812,9 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::Player(id) => &mut world.get_mut::<PlayerState>().coins[id as usize],
         Account::Float(_) => unreachable!("historical pooled accounts cannot settle trades"),
         Account::BankReserve(id) => &mut world.get_mut::<BankState>().reserve[id as usize],
+        Account::NationalCustody(id) => {
+            &mut world.get_mut::<BankState>().national_custody[id as usize]
+        }
         Account::CompanyTaxHold(id) => world
             .get_mut::<ContractTable>()
             .company_tax

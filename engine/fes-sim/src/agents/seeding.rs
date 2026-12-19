@@ -164,7 +164,7 @@ pub fn continent_money(world: &WorldState, nodes: &NodeTable, continent: usize) 
     let mut money = other[continent] + bank.international_reserve[continent];
     for n in 0..purses.nation_count {
         if purses.continent_of(n) == tag {
-            money += bank.reserve[n];
+            money += bank.reserve[n] + bank.national_custody[n];
         }
     }
     for node in 0..nodes.count() {

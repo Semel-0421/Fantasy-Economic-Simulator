@@ -299,13 +299,26 @@ fn travel_after_buying() {
 
 #[test]
 fn bank_orders() {
+    let found = P::FoundCompany {
+        headquarters: node(&build(CITY), CITY),
+        focus: 0,
+        cost: 0,
+    };
     let deposit = P::BankTransfer { amount: 1_000 };
     let withdraw = P::BankTransfer { amount: -400 };
-    assert!(check(CITY, "deposit then withdraw", &[deposit, withdraw]));
+    assert!(check(
+        CITY,
+        "deposit then withdraw",
+        &[found.clone(), deposit, withdraw]
+    ));
     check(
         CITY,
         "loan and repay",
-        &[P::TakeLoan { amount: 2_000 }, P::RepayLoan { amount: 500 }],
+        &[
+            found,
+            P::TakeLoan { amount: 2_000 },
+            P::RepayLoan { amount: 500 },
+        ],
     );
     check(
         CITY,

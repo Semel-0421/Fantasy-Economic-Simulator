@@ -133,7 +133,7 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
     assert_eq!(w.get::<BankState>().reserve[0], reserve - got);
     let w = &mut sim.context_mut().world;
     let bank = w.get_mut::<BankState>();
-    bank.reserve[0] = bank.player_deposit[0];
+    bank.reserve[0] = 0;
     let rich = *w.get::<PurseState>().nation_nodes[0]
         .iter()
         .find(|&&n| n != t)

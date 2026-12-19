@@ -56,6 +56,7 @@ fn case() -> Case {
     let nation = usize::try_from(nation).expect("a market with a bank branch");
     let bank = ctx.world.get_mut::<BankState>();
     bank.player_deposit[nation] = 2 * RESERVED;
+    bank.national_custody[nation] = 2 * RESERVED;
     bank.reserve[nation] = 1_000;
     let mut case = Case {
         sim,
@@ -139,8 +140,11 @@ impl Case {
         self.sim.context_mut().world.get_mut()
     }
 
-    fn bank(&mut self) -> &mut BankState {
-        self.sim.context_mut().world.get_mut()
+    fn set_deposit(&mut self, coins: i64) {
+        let nation = self.nation;
+        let bank = self.sim.context_mut().world.get_mut::<BankState>();
+        bank.player_deposit[nation] = coins;
+        bank.national_custody[nation] = coins;
     }
 
     /// Takes the whole purchase out of the cart.
@@ -306,12 +310,7 @@ fn an_open_purchase_must_be_funded() {
         FUNDS,
         &[
             ("the deposit", |c| {
-                let nation = c.nation;
-                c.bank().player_deposit[nation] = RESERVED - 1;
-            }),
-            ("the bank's reserve", |c| {
-                let nation = c.nation;
-                c.bank().reserve[nation] = RESERVED - 1;
+                c.set_deposit(RESERVED - 1);
             }),
             ("two purchases on one deposit", |c| {
                 let nation = c.nation;
@@ -323,7 +322,7 @@ fn an_open_purchase_must_be_funded() {
                 });
                 c.load().expect("both are covered");
                 c.bought = first;
-                c.bank().player_deposit[nation] = 2 * RESERVED - 1;
+                c.set_deposit(2 * RESERVED - 1);
             }),
             ("a purse in debt", |c| {
                 let player = c.sim.context_mut().world.get_mut::<PlayerState>();

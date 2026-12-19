@@ -23,7 +23,9 @@ faster than its cash at the risk of losing what it owns.
   DEC-036).
 - [Confirmed] At the international bank's node, coins are exchanged at the exchange rate, minus a fee whose
   rate is a config value (DEC-032, DEC-036).
-- [Confirmed] Deposits earn interest at a config rate (DEC-036).
+- [Confirmed] The national bank keeps deposits apart from the state's own coins, never spends or lends them,
+  and pays no interest on them; it serves the player only through the player's company (Plan 4a, replaces the
+  interest of DEC-036).
 - [Confirmed] At nodes with a branch, purchases can be paid from deposits (DEC-036).
 - [Confirmed] Cash is carried in continents' coins; foreign coins are obtained only by exchanging at an
   international bank (DEC-031).
@@ -35,7 +37,7 @@ faster than its cash at the risk of losing what it owns.
   land at their price (DEC-130).
 - [Confirmed] A credit crunch lifts loan rates as a rate spike does (DEC-134).
 - [Confirmed] Financial events follow the asset markets (DEC-131): a burst brings a credit crunch on the nations its
-  market reaches, and a bank under its cover floor has a run. The shipped data draws none at random.
+  market reaches. The shipped data draws none at random.
 - [Confirmed] A margin call: when the debt rises above a share of the collateral, the player has some weeks
   to bring it back, then the bank sells shares and land until it is within the loan-to-value (DEC-130).
 - [Confirmed] Villages have no bank, so a new player cannot borrow at first (DEC-040).
@@ -58,7 +60,7 @@ faster than its cash at the risk of losing what it owns.
   the starting coin supply, so a year's minting reaches prices with the next year's statistics).
 - [Confirmed] Money is created only by minting (DEC-061). Tolls and license prices go to the nation's
   reserve; the state spends reserves above a target as public wages; auction buyers and new operators
-  pay from their group's cash; withdrawals in a bank run go to the nation's households (DEC-061).
+  pay from their group's cash (DEC-061).
 - [Draft] Claude's proposals, built in P13a (money conservation) and P13b (households and floats):
   - Traders hold one float per nation; a continent's own float covers nodes above nation level. Markets
     pay sellers out of the float where the seller stands, never more than it holds, and buyers pay into
@@ -100,7 +102,7 @@ faster than its cash at the risk of losing what it owns.
     where the trip began. Insurance premiums go to the lowest-numbered guild of the origin city (else its
     households); refunds come from that guild's cash, then the households. Facility sale proceeds go to
     the seller's group; the company's founding money becomes its cash. A ship is bought from and sold back
-    to the port's households. Bank-run withdrawals go to the nation's households by population.
+    to the port's households.
   - Seized cargo and a defaulted merchant's cargo are sold only as far as the traders there can pay; the
     rest stays where it was.
   - Measured in the sample world over eight years (continent 0): each continent's money equals its coin
@@ -111,7 +113,7 @@ faster than its cash at the risk of losing what it owns.
 - [Draft] Claude's proposals, built in P13c (state spending):
   - A nation's reserve target is twice its share of the initial reserve share of the current coin supply
     (`bank.state_reserve_target_permille`, 2000; 10% of the supply split evenly over the continent's
-    nations). Each week the state spends 2% of its reserve above the target and the player's deposits
+    nations). Each week the state spends 2% of its reserve above the target
     (`bank.state_spending_permille`) as public wages to the nation's households, by population.
   - Measured in the sample world over ten years (continent 0) with dividends and state spending: money
     circulates. Households fall from 3.1M to 2.2M in year 2 and recover to 4.0M by year 9; floats hold
@@ -147,18 +149,20 @@ faster than its cash at the risk of losing what it owns.
   same published statistics at the same time (DEC-043).
 - [Confirmed] Banks lend only from their reserves; a nation can run out of credit (DEC-046).
 - [Confirmed] Financial events trigger with a low random probability (DEC-044).
-- [Confirmed] Effects: bank run limits withdrawals, credit crunch stops new loans, loan rates spike (DEC-044).
+- [Confirmed] Effects: credit crunch stops new loans, loan rates spike (DEC-044). There is no bank run: every
+  deposit is kept in full (Plan 4a).
 - [Confirmed] An event lasts until conditions recover, at least one quarter (DEC-044).
 - [Confirmed] Published statistics include the price index and inflation (DEC-044).
 - [Confirmed] An event ends when the reserve ratio returns above a config threshold, after at least one
   quarter (DEC-047).
 
 - [Draft] Placeholders: starting reserves 10% of each continent's coin supply split over its nations;
-  deposit interest 2% a year; exchange fee 3%; loan interest 10% a year, 52-week term, loan-to-value 50%;
+  exchange fee 3%; loan interest 10% a year, 52-week term, loan-to-value 50%;
   grace 4 weeks; auction 2 weeks with a reserve price of 80% of the facility's value; facility values
   3,000 / 8,000 / 5,000 per tier and level (`bank.*`, `facility.<tier>.value`).
 - [Draft] Claude's proposals, built in P9:
-  - Deposits sit in the bank's reserve, so a withdrawal needs both the balance and the bank's coins.
+  - Deposits sit in the bank's custody, beside the state's reserve, so a withdrawal needs the balance alone
+    (Plan 4a).
   - Minted coins are split evenly over the continent's nations; the remainder stays with the
     international bank, which also keeps exchange fees.
   - An international bank changes its own continent's coin into another's and back.
@@ -169,14 +173,12 @@ faster than its cash at the risk of losing what it owns.
   - Seizure takes deposits (any bank), then warehouse cargo, then the cart (at one of the lender's
     branches), then the ship, then shares and land (DEC-130), then facilities, until the debt is covered. Cargo is sold at the nearest market; what
     exceeds the debt goes to the bank. Debt left after all assets stays owed. Only auctions for the
-    player's own loan count as covering it. A deposit is taken only as far as its bank still holds the
-    coins (DEC-107).
+    player's own loan count as covering it.
   - A winning bid is paid when the auction closes, from the coins and then the deposits of the
-    facility's continent, as far as their banks hold the coins (DEC-107); without a winning bid an NPC
-    buys at the reserve price.
+    facility's continent; without a winning bid an NPC buys at the reserve price.
 - [Draft] Claude's proposals, built in P9b:
   - A nation's money total is the positive cash held at its nodes (player, merchant groups, facilities,
-    interest groups) plus its bank's reserve; deposits sit in the reserve and are not added again. Coins
+    interest groups) plus its bank's reserve and the deposits it keeps. Coins
     held outside any nation (carried abroad, or at continent-level nodes) count only toward their
     continent's total, as does the international bank's reserve. A merchant group's coins are its home
     continent's, wherever it is (DEC-107).
@@ -200,13 +202,11 @@ faster than its cash at the risk of losing what it owns.
     year), and the last 20 records are kept (`finance.history_quarters`). Each new year publishes, from the
     last record, every nation's total, reserve ratio and loan rate and every continent's total, price
     index and inflation (change of the price index since the previous publication).
-  - Financial events: 2% chance per nation and quarter (`finance.event_chance_permille`), one of bank run,
-    credit crunch and rate spike with equal chance. A bank run takes 20% of the reserve out at once (the
-    public's withdrawals) and lets the player withdraw at most 10% of the deposit, once a week; a credit
-    crunch stops new loans to the player and NPCs; a rate spike doubles the loan rate. An event ends at a
+  - Financial events: 2% chance per nation and quarter (`finance.event_chance_permille`), credit
+    crunch or rate spike with equal chance. A credit crunch stops new loans to the player and NPCs; a rate
+    spike doubles the loan rate. An event ends at a
     quarter's end at least 13 weeks after it began once the reserve ratio is 50% or more
-    (`finance.bank_run_drain_permille`, `finance.bank_run_withdraw_permille`, `finance.rate_spike_permille`,
-    `finance.event_end_reserve_permille`).
+    (`finance.rate_spike_permille`, `finance.event_end_reserve_permille`).
   - The price index follows the published continent total (DEC-062).
 
 ## Flow (loan)
@@ -231,9 +231,9 @@ P9 built the player's banking; P9b added NPC loans, money totals, records, stati
 - `NodeBanks` (world component): branches are the core towns (DEC-104); the international
   bank is the `international_bank` flag in `map_nodes.csv` (Claude-chosen name, [Draft]), at most one per
   continent, on a branch.
-- Persistent `BankState` (reserves and player deposits per nation, international reserves, coin supply
+- Persistent `BankState` (reserves, player deposits and the coins kept for them per nation, international reserves, coin supply
   already distributed), `LoanTable` and `AuctionTable`. `BankSystem` runs Late in the Finance phase:
-  minted-coin distribution, deposit interest, instalments, seizure, auction close.
+  minted-coin distribution, instalments, seizure, auction close.
 - Commands: `BankTransferCommand` (deposit / withdraw), `ExchangeCommand`, `TakeLoanCommand`,
   `RepayLoanCommand`, `BidCommand`; `BuyGoodsCommand` can pay from the deposit at a branch.
   `PlayerBalanceSheet` values collateral and debt for limits, seizure and margin calls; persistent

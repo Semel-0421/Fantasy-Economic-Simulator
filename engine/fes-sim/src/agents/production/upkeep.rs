@@ -1,7 +1,7 @@
 //! Weekly upkeep and dividends of every facility (C# `FacilityUpkeepJob`), the holders' part of the
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::pay_into_deposit;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{
@@ -279,14 +279,7 @@ fn pay_holder(world: &mut WorldState, nation: i32, payer: Account, holder: i32, 
         return;
     }
     if holder == PLAYER_HOLDER {
-        let paid = transfer(
-            world,
-            payer,
-            Account::BankReserve(nation),
-            amount,
-            TransferKind::Dividend,
-        );
-        change_deposit(world, nation, paid, false);
+        pay_into_deposit(world, nation, payer, amount, TransferKind::Dividend);
     } else if holder < 0 {
         transfer_to_nation_households(world, -1 - holder, payer, amount, TransferKind::Dividend);
     } else {

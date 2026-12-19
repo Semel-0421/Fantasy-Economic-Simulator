@@ -121,7 +121,7 @@ fn funds_cover(ctx: &SimContext, book: &ReceiptBook) -> Option<()> {
     }
     let bank = world.get::<BankState>();
     // `can_settle` found each nation's branch.
-    let covered = |(&n, &amount): (&i32, &i64)| amount <= bank.payable_deposit(n as usize);
+    let covered = |(&n, &amount): (&i32, &i64)| amount <= bank.player_deposit[n as usize];
     reserved.iter().all(covered).then_some(())?;
     let markets = world.get::<MarketStore>();
     for receipt in book.open() {

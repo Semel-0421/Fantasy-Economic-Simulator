@@ -83,7 +83,7 @@ fn prepare_market(ctx: &mut SimContext) -> SaleMarket {
         Account::BankReserve(nation),
     ];
     let bank = ctx.world.get_mut::<BankState>();
-    bank.reserve[nation as usize] = bank.player_deposit[nation as usize] + 98;
+    bank.reserve[nation as usize] = 98;
     let room = ctx.world.get_mut::<BillRoom>();
     room.room[nation as usize] = 100;
     room.bank_room[nation as usize] = 98;

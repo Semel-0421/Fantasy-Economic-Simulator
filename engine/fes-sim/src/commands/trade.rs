@@ -3,9 +3,8 @@ use super::support::{
     deposit_budget, fail_code, known_good, load_capacity, local_coins, local_continent,
     needs_license, nodes, player, site_check,
 };
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::pay_from_deposit;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
-use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::receipts::{
     park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
@@ -16,7 +15,7 @@ use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::quote_with_funds;
 use crate::economy::{clear_market_order, MarketOrder, MarketOrderQuote, MarketStore};
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{Account, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::WorldLevel;
 
@@ -314,17 +313,13 @@ impl Command for BuyGoods {
 /// Pays `amount` of the player's deposit at `nation` out in coins; returns what was paid.
 pub(crate) fn draw_deposit(ctx: &mut SimContext, nation: i32, amount: i64) -> i64 {
     let player = Account::Player(local_continent(ctx) as i32);
-    let paid = transfer(
+    pay_from_deposit(
         &mut ctx.world,
-        Account::BankReserve(nation),
+        nation,
         player,
         amount,
         TransferKind::Withdraw,
-    );
-    change_deposit(&mut ctx.world, nation, -paid, false);
-    let turn = ctx.turn();
-    ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation as usize] = turn;
-    paid
+    )
 }
 
 /// C# `LicenseRules.PlayerMaySell`.

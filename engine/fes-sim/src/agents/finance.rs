@@ -12,6 +12,7 @@ pub struct FinanceRecord {
     pub nation_total: Vec<i64>,
     pub nation_cash: Vec<i64>,
     pub nation_reserve: Vec<i64>,
+    /// Coins the nation's bank keeps for depositors, apart from `nation_reserve`.
     pub nation_deposits: Vec<i64>,
     /// Loan balances owed to the nation's bank.
     pub nation_lent: Vec<i64>,
@@ -80,7 +81,8 @@ pub struct FinanceState {
     pub loan_rate: Vec<i64>,
     pub event: Vec<u8>,
     pub event_start: Vec<i32>,
-    /// Per nation: the turn of the player's last withdrawal.
+    /// Always -1: it limited withdrawals in a bank run.
+    // shortcut: kept so the section still matches the recorded start.save; drop at re-record M2.
     pub last_withdraw_turn: Vec<i32>,
     /// Oldest first.
     pub records: Vec<FinanceRecord>,
@@ -98,7 +100,7 @@ pub struct FinanceState {
 /// C# `FinancialEventKind`.
 pub mod event_kind {
     pub const NONE: u8 = 0;
-    pub const BANK_RUN: u8 = 1;
+    // 1 was the bank run; custody coins are never lent, so there is none.
     pub const CREDIT_CRUNCH: u8 = 2;
     pub const RATE_SPIKE: u8 = 3;
 }
@@ -310,6 +312,6 @@ impl MoneyTotals {
     }
 
     pub fn nation_total(&self, nation: usize) -> i64 {
-        self.nation_cash[nation] + self.nation_reserve[nation]
+        self.nation_cash[nation] + self.nation_reserve[nation] + self.nation_deposits[nation]
     }
 }

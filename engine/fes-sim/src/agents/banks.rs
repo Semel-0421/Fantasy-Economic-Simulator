@@ -2,18 +2,22 @@
 //! `agents.margin`, `agents.loans`, `agents.auctions`). Turn-0 state; `BankSystem` comes later.
 use super::columns::{native_table, read_col, write_col};
 use crate::economy::CurrencyState;
-use crate::world::{Component, NodeBanks, NodeTable};
+use crate::stats::{transfer, Account, TransferKind};
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
-/// Money held by the state banks (C# `BankState`, section `agents.banks`, version 1).
+/// Money held by the state banks (C# `BankState`, section `agents.banks`): version 2 adds
+/// seized ships, version 3 the coins in custody.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BankState {
     pub seized_ships: Vec<SeizedShip>,
-    /// Per nation index: the bank's own coins, deposits included.
+    /// Per nation index: the state's own coins, which alone it may spend and lend.
     pub reserve: Vec<i64>,
     /// Per nation index: the player's deposit.
     pub player_deposit: Vec<i64>,
+    /// Per nation index: the coins the bank keeps for its depositors; always what they may claim.
+    pub national_custody: Vec<i64>,
     /// Per continent: coins the international bank holds.
     pub international_reserve: Vec<i64>,
     /// Per continent: coin supply already handed to the banks.
@@ -29,7 +33,7 @@ pub struct SeizedShip {
     pub attached: bool,
 }
 
-pub(crate) fn retire_player_loan(world: &mut crate::world::WorldState, row: usize) {
+pub(crate) fn retire_player_loan(world: &mut WorldState, row: usize) {
     let loans = world.get_mut::<LoanTable>();
     let nation = loans.nation[row];
     loans.remove_row_swap_back(row);
@@ -46,14 +50,37 @@ pub(crate) fn retire_player_loan(world: &mut crate::world::WorldState, row: usiz
     }
 }
 
-pub(crate) fn change_deposit(
-    world: &mut crate::world::WorldState,
-    nation: i32,
-    delta: i64,
-    interest: bool,
-) {
+/// Changes the player's claim alone; the caller moves the same coins in or out of custody.
+pub(crate) fn change_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     world.get_mut::<BankState>().player_deposit[nation as usize] += delta;
-    crate::stats::bond_evidence::record_deposit(world, nation, delta, interest);
+    crate::stats::bond_evidence::record_deposit(world, nation, delta);
+}
+
+/// Pays `payer`'s coins into the player's deposit at `nation`; returns what was paid.
+pub(crate) fn pay_into_deposit(
+    world: &mut WorldState,
+    nation: i32,
+    payer: Account,
+    amount: i64,
+    kind: TransferKind,
+) -> i64 {
+    let paid = transfer(world, payer, Account::NationalCustody(nation), amount, kind);
+    change_deposit(world, nation, paid);
+    paid
+}
+
+/// Pays `payee` out of the player's deposit at `nation`; returns what was paid.
+pub(crate) fn pay_from_deposit(
+    world: &mut WorldState,
+    nation: i32,
+    payee: Account,
+    amount: i64,
+    kind: TransferKind,
+) -> i64 {
+    let amount = amount.min(world.get::<BankState>().player_deposit[nation as usize]);
+    let paid = transfer(world, Account::NationalCustody(nation), payee, amount, kind);
+    change_deposit(world, nation, -paid);
+    paid
 }
 
 impl BankState {
@@ -62,6 +89,7 @@ impl BankState {
             seized_ships: Vec::new(),
             reserve: vec![0; nation_count],
             player_deposit: vec![0; nation_count],
+            national_custody: vec![0; nation_count],
             international_reserve: vec![0; continent_count],
             distributed_supply: vec![0; continent_count],
         }
@@ -108,6 +136,12 @@ impl BankState {
 
     pub(crate) fn validate_custody(&self, ctx: &crate::SimContext) -> Result<(), crate::SimError> {
         let ports = ctx.services.get::<crate::world::NodePorts>();
+        let negative = self.national_custody.iter().any(|&coins| coins < 0);
+        if negative || self.national_custody != self.player_deposit {
+            return Err(crate::SimError::Invalid(
+                "The coins in national custody are not the deposits.".into(),
+            ));
+        }
         let loans = ctx.world.get::<LoanTable>();
         for ship in &self.seized_ships {
             if (ship.dock >= 0 && ports.is_port.get(ship.dock as usize) != Some(&true))
@@ -121,9 +155,9 @@ impl BankState {
         Ok(())
     }
 
-    /// C# `Spendable`: the reserve above the player's deposits.
+    /// What the state may spend or lend: its own coins.
     pub fn spendable(&self, nation: usize) -> i64 {
-        (self.reserve[nation] - self.player_deposit[nation]).max(0)
+        self.reserve[nation].max(0)
     }
 }
 
@@ -133,7 +167,9 @@ impl Component for BankState {
     }
 
     fn version(&self) -> i32 {
-        if self.seized_ships.is_empty() {
+        if self.national_custody.iter().any(|&coins| coins != 0) {
+            3
+        } else if self.seized_ships.is_empty() {
             1
         } else {
             2
@@ -145,7 +181,11 @@ impl Component for BankState {
         write_col(w, &self.player_deposit);
         write_col(w, &self.international_reserve);
         write_col(w, &self.distributed_supply);
-        if !self.seized_ships.is_empty() {
+        let version = self.version();
+        if version == 3 {
+            write_col(w, &self.national_custody);
+        }
+        if version > 1 {
             let _ = w.write_i32(self.seized_ships.len() as i32);
             for ship in &self.seized_ships {
                 let _ = w.write_i32(ship.nation);
@@ -162,9 +202,11 @@ impl Component for BankState {
         read_col(r, &mut self.international_reserve)?;
         read_col(r, &mut self.distributed_supply)?;
         self.seized_ships.clear();
+        self.national_custody.fill(0);
         match version {
             1 => return Ok(()),
             2 => (),
+            3 => read_col(r, &mut self.national_custody)?,
             _ => return Err(IoError::InvalidLength),
         }
         let count = r.read_i32()?;

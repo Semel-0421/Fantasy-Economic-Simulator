@@ -497,11 +497,6 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
         "BankInitialReserveShare",
         fx_str(c.bank_initial_reserve_share),
     );
-    put(
-        m,
-        "DepositInterestPerYear",
-        fx_str(c.deposit_interest_per_year),
-    );
     put(m, "ExchangeFee", fx_str(c.exchange_fee));
     put(m, "LoanInterestPerYear", fx_str(c.loan_interest_per_year));
     put(m, "LoanTermWeeks", json!(c.loan_term_weeks));
@@ -563,8 +558,6 @@ fn part11(c: &SimulationConfig, m: &mut Fields) {
         "FinancialEventEndReserveRatio",
         fx_str(c.financial_event_end_reserve_ratio),
     );
-    put(m, "BankRunDrain", fx_str(c.bank_run_drain));
-    put(m, "BankRunWithdrawShare", fx_str(c.bank_run_withdraw_share));
     put(m, "MarketCreditShare", fx_str(c.market_credit_share));
     put(m, "MarketCreditWeight", fx_str(c.market_credit_weight));
     put(m, "MarketMomentum", fx_str(c.market_momentum));
@@ -615,7 +608,6 @@ fn part13(c: &SimulationConfig, m: &mut Fields) {
     put(m, "CrunchLiftsRates", json!(c.crunch_lifts_rates));
     put(m, "GroupListPremium", fx_str(c.group_list_premium));
     put(m, "GroupBuybackPremium", fx_str(c.group_buyback_premium));
-    put(m, "BankRunCover", fx_str(c.bank_run_cover));
     put(m, "RateSpikeMultiplier", fx_str(c.rate_spike_multiplier));
     put(
         m,

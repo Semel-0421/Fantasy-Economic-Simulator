@@ -1,7 +1,7 @@
 //! `agents.banks` (C# `BankSystem`, `Agents/BankSystem.cs`): hands newly minted coins to the
-//! nations' banks (DEC-042), balances the international banks (DEC-096), credits deposit interest,
-//! services the player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash
-//! and closes auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
+//! nations' banks (DEC-042), balances the international banks (DEC-096), services the
+//! player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash and closes
+//! auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
 use super::asset_prices::{asking_price, Refs};
 use super::balance_sheet::{collateral_value, convert, debt, margin_shortfall, nation_continent};
 use super::banks::{AuctionTable, BankState, LoanTable, MarginState};
@@ -15,7 +15,7 @@ use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::IncomeTaxState;
-use crate::agents::banks::change_deposit;
+use crate::agents::banks::pay_from_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -23,7 +23,7 @@ use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
-use crate::stats::{transfer, Account, Accrual, TransferKind};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
@@ -88,13 +88,6 @@ pub struct AuctionClosed {
     pub won_by_player: bool,
     pub price: i64,
     pub turn: i32,
-}
-
-impl BankState {
-    /// C# `PayableDeposit`: the deposit as far as the bank holds its coins.
-    pub fn payable_deposit(&self, nation: usize) -> i64 {
-        self.player_deposit[nation].min(self.reserve[nation].max(0))
-    }
 }
 
 /// `agents.banks`.
@@ -162,25 +155,6 @@ impl Bank<'_> {
         if self.r.db.config.international_balance {
             self.stage("bank/balance_international", Self::balance_international);
         }
-        let interest_mark = self.world.probe().timer();
-        // Weekly share of the yearly rate; small deposits round down to no interest.
-        let rate = self.r.db.config.deposit_interest_per_year;
-        let nations = self.world.get::<BankState>().player_deposit.len();
-        for nation in 0..nations {
-            let deposit = self.world.get::<BankState>().player_deposit[nation];
-            let amount = interest(rate, deposit, 1);
-            change_deposit(self.world, nation as i32, amount, true);
-            self.world.journal.accrue(Accrual {
-                week: self.turn,
-                payer: Account::BankReserve(nation as i32),
-                payee: Account::Player(nation_continent(self.r, nation as i32)),
-                amount,
-                kind: TransferKind::Interest,
-            });
-        }
-        self.world
-            .probe()
-            .stop("bank/deposit_interest", interest_mark);
         self.stage("bank/service_loans", |bank| {
             for l in (0..bank.loans().count()).rev() {
                 bank.service(l);
@@ -325,18 +299,17 @@ impl Bank<'_> {
     /// Instalments come out of the deposit with the lending bank first, then the coins carried.
     fn service(&mut self, l: usize) {
         let nation = self.loans().nation[l];
-        let n = nation as usize;
         let continent = nation_continent(self.r, nation);
-        let (loans, bank) = self.world.get2_mut::<LoanTable, BankState>();
+        let loans = self.world.get_mut::<LoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
-        let from_deposit = loans.due[l].min(bank.player_deposit[n]);
-        let still = loans.due[l] - from_deposit;
-        change_deposit(self.world, nation, -from_deposit, false);
+        let due = loans.due[l];
+        let wallet = Account::BankReserve(nation);
+        let from_deposit = pay_from_deposit(self.world, nation, wallet, due, TransferKind::Repay);
         let from_coins = transfer(
             self.world,
             Account::Player(continent),
-            Account::BankReserve(nation),
-            still,
+            wallet,
+            due - from_deposit,
             TransferKind::Repay,
         );
         self.reduce_loan_balance(l, from_deposit + from_coins);
@@ -629,7 +602,7 @@ impl Bank<'_> {
         let mut deposits = 0;
         for n in 0..nations {
             if nation_continent(self.r, n as i32) == continent {
-                deposits += self.world.get::<BankState>().payable_deposit(n);
+                deposits += self.world.get::<BankState>().player_deposit[n];
             }
         }
         let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
@@ -651,16 +624,7 @@ impl Bank<'_> {
             if nation_continent(self.r, n as i32) != continent {
                 continue;
             }
-            let take = rest.min(self.world.get::<BankState>().payable_deposit(n));
-            // A deposit with the lender can fund a bid without reserve coins changing hands.
-            let payer = Account::BankReserve(n as i32);
-            let paid = if payer == payee {
-                take
-            } else {
-                transfer(self.world, payer, payee, take, TransferKind::Seizure)
-            };
-            change_deposit(self.world, n as i32, -paid, false);
-            rest -= paid;
+            rest -= pay_from_deposit(self.world, n as i32, payee, rest, TransferKind::Seizure);
         }
         true
     }

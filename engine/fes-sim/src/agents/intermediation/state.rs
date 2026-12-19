@@ -74,6 +74,7 @@ impl Wire for Account {
             Self::ContractEscrow(id) => (12, id),
             Self::CompanyTaxHold(id) => (13, id),
             Self::RelocationCash(id) => (14, id),
+            Self::NationalCustody(id) => (15, id),
         };
         tag.write(writer);
         id.write(writer);
@@ -98,6 +99,7 @@ impl Wire for Account {
             12 => Self::ContractEscrow(id),
             13 => Self::CompanyTaxHold(id),
             14 => Self::RelocationCash(id),
+            15 => Self::NationalCustody(id),
             _ => return Err(IoError::InvalidLength),
         })
     }

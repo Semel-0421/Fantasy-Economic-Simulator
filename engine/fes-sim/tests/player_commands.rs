@@ -9,7 +9,6 @@ use fes_sim::agents::balance_sheet::credit_limit;
 use fes_sim::agents::banks::{AuctionTable, BankState, LoanTable};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
-use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::guidance::GuidanceState;
 use fes_sim::agents::investment::{may_stand, repurpose_cost};
@@ -220,8 +219,7 @@ fn at_a_branch_with_deposit(sim: &mut Simulation, deposit: i64) -> (i32, usize) 
     let nation = banks.branch_nation(&n, node) as usize;
     let world = &mut sim.context_mut().world;
     let bank = world.get_mut::<BankState>();
-    bank.player_deposit[nation] = deposit;
-    bank.reserve[nation] += deposit;
+    common::banks::set_deposit(bank, nation, deposit);
     let m = world.get_mut::<MarketStore>();
     let cell = m.market_cell_start[node as usize] as usize;
     m.price[cell] = 1;
@@ -279,34 +277,6 @@ fn buying_consigned_output_pays_the_facility_from_the_players_wallet_and_deposit
         .float
         .iter()
         .all(|&cash| cash == 0));
-}
-
-#[test]
-fn buying_from_a_deposit_keeps_the_bank_run_limit() {
-    let mut sim = build_sample(&[]);
-    let (good, nation) = at_a_branch_with_deposit(&mut sim, 100);
-    sim.context_mut().world.get_mut::<FinanceState>().event[nation] = event_kind::BANK_RUN;
-    let config = &mut Arc::make_mut(&mut sim.context_mut().services.database).config;
-    config.cart_max_weight = i64::MAX / 4;
-    config.cart_max_size = i64::MAX / 4;
-    let cap = config.bank_run_withdraw_share.mul_int(100);
-    let buy = BuyGoods {
-        good,
-        quantity: 100,
-        pay_from_deposit: true,
-    };
-    assert!(ok(&buy, &sim));
-    buy.apply(sim.context_mut());
-    assert_eq!(
-        100 - cap,
-        sim.world().get::<BankState>().player_deposit[nation]
-    );
-    let again = BuyGoods {
-        good,
-        quantity: 1,
-        pay_from_deposit: true,
-    };
-    assert!(!ok(&again, &sim), "once a week");
 }
 
 #[test]
@@ -643,6 +613,7 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
         credit_limit(&ctx.world, r, n.continent[branch as usize])
     };
     assert!(limit > 0);
+    common::banks::found_player_company(&mut sim);
     assert_eq!(
         Some("Not enough collateral."),
         error(&TakeLoan { amount: limit + 1 }, &sim).as_deref()

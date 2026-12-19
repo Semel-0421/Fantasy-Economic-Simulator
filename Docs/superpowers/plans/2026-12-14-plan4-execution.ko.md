@@ -1,6 +1,6 @@
 # 플랜 4 실행: 관문, 패키지, 갈래
 
-상태: 2026-12-14 사용자 결정("게이트를 줄이고, 쓸데없는 테스트를 잘라내고, 코딩할 때 연결되는 곳은 통합한다"). 2026-12-16 수정(사용자): U 갈래의 화면은 스팀 UI 계획의 UI-M4 단계로 옮긴다. 엔진 뷰와 연결은 여기에 남는다. 2026-12-19 수정: 코드 위치, 관문, 기준 커밋을 cc94211에서 다시 확인하고 wasm 작업을 뺐다(9절). 영문 원본: `2026-12-14-plan4-execution.md`.
+상태: 2026-12-14 사용자 결정("게이트를 줄이고, 쓸데없는 테스트를 잘라내고, 코딩할 때 연결되는 곳은 통합한다"). 2026-12-16 수정(사용자): U 갈래의 화면은 스팀 UI 계획의 UI-M4 단계로 옮긴다. 엔진 뷰와 연결은 여기에 남는다. 2026-12-19 수정: 코드 위치, 관문, 기준 커밋을 cc94211에서, V44 2차 묶음은 최종 커밋 f64c56f에서 다시 확인했다(9절). 영문 원본: `2026-12-14-plan4-execution.md`.
 
 이 파일은 플랜 4의 계획 다섯 개를 어떻게 만드는지 정한다. 작업 순서, 작업을 묶은 패키지, 관문, 장기 테스트가 여기에 있다. 이 폴더의 계획(`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`)이 다르게 말하면 이 파일을 따른다. 각 작업의 규칙, 인터페이스, 테스트 사례, 완료 기준은 3절이 이름을 든 것 말고는 그대로다. 플랜 4에 한해 1절이 에이전트 규칙 13과 16의 "엔진 변경마다"를 대신한다. 다른 에이전트 규칙은 모두 그대로다.
 
@@ -135,7 +135,7 @@ V44 2차 묶음 뒤에 사용자가 정하는 기준 커밋(9절)
 - 이 파일은 Codex가 빌드나 테스트 없이, 13단계가 커밋되지 않은 `codex/plan3-impl`(aa11298)을 상대로 검토했다. 각 작업 0의 접합부 확인이 실제 기준 커밋에서 이를 다시 한다.
 - 패키지 관문과 장기 테스트 파일이 얼마나 걸리는지.
 - 구현자 수. A 갈래와 B 갈래를 동시에 돌리려면 사용량이 남은 구현자가 둘 필요하다.
-- UI-M1(브랜치 `codex/ui-m1`)도 엔진을 바꾼다. 사용자가 2026-12-16에 A1 전에 플랜 3의 14단계 위로 옮기기로 정했다. 기준 커밋에 들어 있는지는 2026-12-19에 확인하지 않았다. 사용자가 기준을 정할 때 본다.
+- UI-M1(브랜치 `codex/ui-m1`)도 엔진을 바꾼다. 원래는 A1 전에 플랜 3의 14단계 위로 옮기기로 했다(2026-12-16). 2026-12-19에 확인하니, 그 엔진 클라이언트(`engine/fes-sim/src/client/`)는 기준이 될 어느 브랜치에도 없고 `backup/2026-12-16-ui-m1-p3`에만 있다. V44 네이티브 계획(2026-12-17, 3단계)은 기준 커밋이 정해진 뒤 필요한 부분만 옮긴다. 그래서 A1은 이를 기다리지 않는다. 옮길 때는 V44와 A1이 남긴 구매 코드에 맞춘다.
 - 패키지 하나의 변경 크기. A2, B2, A4가 가장 크다. 하나를 통째로 검토할 수 없으면 기획자가 작업 단위로 다시 나눈다. 작업 자체는 바뀌지 않았다.
 
 ## 8. 플랜 4 옆의 보조재 재설계
@@ -152,13 +152,13 @@ V44 2차 묶음 뒤에 사용자가 정하는 기준 커밋(9절)
 
 ## 9. 2026-12-19 재확인
 
-cc94211(`claude/clippy-limits`, 플랜 3의 1~14c단계와 테스트 개편)과, V44 2차 묶음은 90b4fb5(`claude/v44-trade-core-group2-49bd6f`, 로컬이며 아직 작업 중)에서 읽었다. 승인된 규칙과 값은 바꾸지 않았다. 각 계획의 작업 0이 자기 기준 커밋에서 다시 확인한다.
+cc94211(`claude/clippy-limits`, 플랜 3의 1~14c단계와 테스트 개편)과, V44 2차 묶음은 최종 커밋 f64c56f(`claude/v44-trade-core-group2-49bd6f`, 푸시됨)에서 읽었다. 승인된 규칙과 값은 바꾸지 않았다. 각 계획의 작업 0이 자기 기준 커밋에서 다시 확인한다.
 
-**기준 커밋.** A1의 기준 커밋은 V44 2차 묶음이 끝난 뒤 사용자가 정한다. 플랜 3, V44 2차 묶음, `claude/plan4-prep`이 모두 들어 있어야 한다. 기획자의 권고: A1 전에 그 커밋에서 플랜 3의 52주 인수 검사와 장기 관문을 클라우드에서 한 번 돌린다. 둘 다 아직 최종 결과가 없다.
+**기준 커밋.** A1의 기준 커밋은 사용자가 정한다. V44 2차 묶음은 끝났다. 플랜 3, V44 2차 묶음, `claude/plan4-prep`이 모두 들어 있어야 한다. 기획자의 권고: `claude/v44-plan-b`도 완성되면 함께 넣는다. 은행·예금·에스크로 코드는 건드리지 않지만, 저장 구간을 하나 더하고 픽스처를 다시 기록한다. 나중에 넣으면 이 일을 A1 아래에서 또 하게 된다. 2026-12-19에 `claude/v44-plan-b`(b545873), `rust-port`, `claude/plan4-prep`, `claude/drop-wasm`(`claude/steam-languages` 포함)을 시험 삼아 합쳐 보니 충돌은 한 곳, `engine/fes-sim/tests/main.rs`의 `mod` 줄뿐이었다. 양쪽을 다 남기면 된다. 합친 트리를 빌드해 보지는 않았다. 기획자의 권고: A1 전에 그 커밋에서 플랜 3의 52주 인수 검사와 장기 관문을 클라우드에서 한 번 돌린다. 둘 다 아직 최종 결과가 없다.
 
 **미리 만든 것(`claude/plan4-prep`, 게임 로직에 연결하지 않음):** `examples/finance_report.rs`와 `tests/common/banks.rs`(4a 작업 0. 빈 모듈이며 `tests/common/mod.rs`에는 아직 넣지 않았다), `economy/coinage_split.rs`(4b), `economy/metals_math.rs`(4m), `economy/credibility_math.rs`(4c). 각각의 테스트는 `integration` 바이너리에 있다.
 
-**계획과 이름이 다른 것.** 명령 거절은 `RejectCode`(`commands/reject.rs`)로 한다. `CommandError`는 없다. 새 코드 `NeedsCompany` = `"needs_company"`는 `Other` 앞에 넣는다. 새 테스트 파일은 `tests/main.rs`에 `mod` 줄이 있어야 하며, 없으면 `every_test_file_is_listed`가 실패한다. `tests/unpriced_inventory_finance.rs`, `tests/agents_finance.rs`, `tests/economy_module.rs`는 없어졌다. wasm 크레이트도 없어졌다. 뷰는 엔진 구조체, `web_fixtures.rs`가 쓰는 견본, `web/src/sim/types.ts`의 스키마로 클라이언트에 전한다. `web/src/sim/host.ts`에는 옛 크레이트 이름이 남아 있는데, 플랜 4가 고칠 일은 아니다.
+**계획과 이름이 다른 것.** 명령 거절은 `RejectCode`(`commands/reject.rs`)로 한다. `CommandError`는 없다. 새 코드 `NeedsCompany` = `"needs_company"`는 `Other` 앞에 넣는다. 새 테스트 파일은 `tests/main.rs`에 `mod` 줄이 있어야 하며, 없으면 `every_test_file_is_listed`가 실패한다. `tests/unpriced_inventory_finance.rs`, `tests/agents_finance.rs`, `tests/economy_module.rs`는 없어졌다. 뷰는 엔진 구조체, `web_fixtures.rs`가 쓰는 견본, `web/src/sim/types.ts`의 스키마로 클라이언트에 전한다.
 
 ### A1과 V44의 미룬 정산
 
@@ -172,7 +172,7 @@ V44에서 즉시 구매는 물건을 바로 받고, 주화는 에스크로에 �
 | A1이 없애는 `payable_deposit` | `receipts/validation.rs`의 `funds_cover`, `shorts.rs`, `commands/securities.rs`, `bank_system.rs`, `bank_seizure.rs`가 대신 `player_deposit`을 읽는다 |
 | `agents/roads.rs`, `agents/state_projects.rs`, `agents/money_ledger.rs` | 지금은 준비금과 예금을 함께 검사하거나 뺀다. 나눈 뒤에는 국가 쪽은 지갑만, 플레이어 쪽은 보관 계정만 본다. 뺄셈을 남겨 두면 예금을 두 번 빼게 된다 |
 | 뱅크런과, 준비금보다 큰 예금을 다루는 V44 테스트 | 그런 상태가 더는 생기지 않는다. `bank_run_second_deposit_buy_refused`, `deposit_budget_counts_reserve`(`deferred_settlement.rs`), `bank_run_allowance_after_cancel`(`purchase_cancel.rs`)은 지운다. `cancel_releases_deposit_budget`, `deposit_reserved_not_drawn`, `reserved_deposit_limits_withdraw_and_collateral`과 `receipts/validation_tests.rs`의 예금 사례는 예금만 한도로 삼아 다시 쓴다 |
-| `player_deposit`을 직접 써넣는 테스트 준비 코드 | 같은 금액의 주화를 보관 계정에도 넣는다. `tests/common/banks.rs`의 도우미 하나로 한다. 그러지 않으면 첫 턴부터 F2가 깨진다. `bank_commands`, `player_commands(_b)`, `systems_banks`, `systems_securities`, `systems_credit`, `systems_finance_a`, `consignment_bills`와 V44의 `bank_market`에 있다 |
+| `player_deposit`을 직접 써넣는 테스트 준비 코드 | 같은 금액의 주화를 보관 계정에도 넣는다. `tests/common/banks.rs`의 도우미 하나로 한다. 그러지 않으면 첫 턴부터 F2가 깨진다. `bank_commands`, `player_commands(_b)`, `systems_banks`, `systems_securities`, `systems_credit`, `systems_finance_a`, `consignment_bills`, V44의 `bank_market`(`tests/common/trade_market.rs`)과 `purchase_cancel`에 있다. 크레이트 안의 단위 테스트는 그 도우미를 쓸 수 없으므로 두 열을 직접 써넣는다: `agents/bank_statistics_tests.rs`, `agents/receipts/validation_tests.rs`, `stats/regional_tests.rs`. `stats/collateral_quarter_tests.rs`는 준비금을 예금 + 98로 두는데, 98로 바꾼다 |
 | 회사가 없는 플레이어의 `BuyGoods { pay_from_deposit }` | 계속 허용한다. O5는 국립은행 명령을 거절하며, 6단계가 그 명령을 `BankTransfer`, `TakeLoan`, `RepayLoan`으로 적었다. A2부터 그런 플레이어의 예금은 민간은행에 있고(D4), 거기서는 D5에 따라 예금으로 물건값을 낼 수 있다 |
 
 **저장 파일.** 이전(마이그레이션) 코드는 쓰지 않는다(사용자, 2026-12-16: 공개 전에는 저장을 이어 갈 필요가 없다). A1은 예금 이자와 뱅크런의 설정 키를 쓰지 않는 데서 그치지 않고 지운다. 그러면 데이터 해시가 바뀌어 옛 저장 파일은 불러올 때 거절된다. 그래서 E1의 "뱅크런이 진행 중인 저장 파일은 불러올 때 그것을 끝낸다"에는 코드가 필요 없다.

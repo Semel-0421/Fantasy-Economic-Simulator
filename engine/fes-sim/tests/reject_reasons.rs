@@ -76,7 +76,9 @@ fn buy(good: i32) -> BuyGoods {
     }
 }
 
-fn rejections(sim: &mut Simulation) -> Vec<(RejectCode, Vec<(String, i64)>, String)> {
+type Rejection = (RejectCode, Vec<(String, i64)>, String);
+
+fn rejections(sim: &mut Simulation) -> Vec<Rejection> {
     let report = sim.step().expect("step");
     report
         .events

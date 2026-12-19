@@ -19,7 +19,7 @@ use fes_sim::economy::markets::InventoryBasis;
 use fes_sim::economy::{clear_market_order, MarketFlows, MarketOrder, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
-use fes_sim::{Simulation, System};
+use fes_sim::{SimContext, Simulation, System};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -145,139 +145,188 @@ fn set_stock(sim: &mut Simulation, cell: usize, stock: i32) {
     set_market_offer(sim, cell, stock);
 }
 
+struct SaleCase {
+    f: usize,
+    good: i32,
+    qty: i64,
+    group: i32,
+    buyer: Account,
+    seller: Account,
+}
+
+fn set_up_sale_case(ctx: &mut SimContext, f: usize, good: i32, legacy_qty: i64) -> SaleCase {
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let group = groups.add(KIND_TRADING_COMPANY, node, -1, 0, false);
+    let buyer = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 1_000_000, false));
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    facilities.owner[f] = OWNER_NPC;
+    facilities.group[f] = group;
+    let qty = ctx.world.get::<InputStore>().held(f, good);
+    let store = ctx.world.get_mut::<InputStore>();
+    assert_eq!(store.take(f, good, qty), qty);
+    assert_eq!(store.add(f, good, legacy_qty), 0);
+    SaleCase {
+        f,
+        good,
+        qty,
+        group,
+        buyer,
+        seller: Account::Facility(f as i32),
+    }
+}
+
+fn store_priced_inputs(ctx: &mut SimContext, case: &SaleCase, legacy_qty: i64) {
+    let (f, group) = (case.f, case.group);
+    if legacy_qty > 0 {
+        let legacy = ctx.world.get::<InputStore>().lots(f, case.good)[0];
+        assert_eq!(legacy.basis, Some(InventoryBasis::tax_only(group, 0)));
+    }
+    let priced_qty = case.qty - legacy_qty;
+    let basis = InventoryBasis {
+        book: 60 * priced_qty,
+        group: Some((group, 40 * priced_qty)),
+        tax: None,
+    };
+    let store = ctx.world.get_mut::<InputStore>();
+    assert_eq!(
+        store.add_with_basis(f, case.good, priced_qty, Some(basis)),
+        0
+    );
+}
+
+fn open_company_tax_period(ctx: &mut SimContext, f: usize, group: i32) {
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let currency = node_currency(ctx.services.get::<NodeTable>(), node);
+    let turn = ctx.turn();
+    assert!(ctx
+        .world
+        .get_mut::<ContractTable>()
+        .company_tax
+        .open_period(
+            TaxPeriodKey {
+                taxpayer: Account::Group(group),
+                start_turn: turn,
+            },
+            TaxJurisdictionPeriod {
+                nation: 0,
+                currency,
+                rate_permille: 200,
+                end_turn: None,
+            },
+        ));
+}
+
+/// Pulls the facility's output off the market and sells it to the external buyer.
+fn sell_facility_output(ctx: &mut SimContext, case: &SaleCase, legacy_qty: i64) -> i64 {
+    let (buyer, seller) = (case.buyer, case.seller);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let mut output_units = BTreeMap::new();
+    for (cell, lot) in markets.titled_lots().filter(|(_, lot)| lot.owner == seller) {
+        *output_units.entry(cell).or_insert(0) += lot.units;
+    }
+    assert!(!output_units.is_empty());
+    for (&cell, &units) in &output_units {
+        for lot in markets.quote_owned(cell, seller, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+        assert_eq!(markets.owned_units(cell), units);
+    }
+    let mut revenue = 0;
+    for (cell, units) in output_units {
+        let sale = clear_market_order(
+            ctx,
+            MarketOrder {
+                buyer,
+                cell,
+                units,
+                limit: i32::MAX,
+            },
+        )
+        .expect("the external buyer clears the facility output");
+        assert_eq!(sale.unfilled, 0);
+        assert!(sale.fills.iter().all(|lot| lot.owner == seller));
+        if legacy_qty > 0 {
+            assert!(sale.fills.iter().all(|lot| {
+                lot.basis
+                    .is_some_and(|basis| basis.book_cost().is_none() && basis.group.is_none())
+            }));
+        }
+        revenue += sale.gross;
+    }
+    revenue
+}
+
+fn assert_booked_tax(
+    ctx: &mut SimContext,
+    case: &SaleCase,
+    (held_at_entry, legacy_qty): (bool, i64),
+    (revenue, consumed): (i64, i64),
+) {
+    let (seller, group, qty) = (case.seller, case.group, case.qty);
+    accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
+    let entries = ctx.world.get::<ContractTable>().company_tax.accruals();
+    let booked = |kind| {
+        entries
+            .iter()
+            .filter(|entry| entry.actor == seller && entry.kind == kind)
+            .map(|entry| entry.amount.raw())
+            .sum::<i128>()
+    };
+    assert_eq!(
+        booked(TaxEntryKind::GoodsRevenue),
+        i128::from(revenue) * i128::from(Fx::ONE_RAW)
+    );
+    let input_cost = if held_at_entry {
+        0
+    } else {
+        40 * (consumed - legacy_qty)
+    };
+    assert_eq!(
+        booked(TaxEntryKind::CostOfGoodsSold),
+        i128::from(input_cost) * i128::from(Fx::ONE_RAW)
+    );
+
+    let nodes = ctx.services.get::<NodeTable>();
+    let exit = exit_inventory(&mut ctx.world, nodes, group);
+    let remaining_cost = if held_at_entry {
+        0
+    } else {
+        40 * (qty - consumed)
+    };
+    assert_eq!(
+        exit.iter().map(|(_, amount)| amount.raw()).sum::<i128>(),
+        i128::from(remaining_cost) * i128::from(Fx::ONE_RAW)
+    );
+    assert!(exit_inventory(&mut ctx.world, nodes, group).is_empty());
+}
+
+fn check_output_sale(held_at_entry: bool, legacy_qty: i64) {
+    let mut sim = build_sample(&[]);
+    let (f, input) = one_input_facility(&sim);
+    assert!(held(&sim, f, input.good) > 0);
+    let ctx = sim.context_mut();
+    let case = set_up_sale_case(ctx, f, input.good, legacy_qty);
+    if !held_at_entry {
+        enter_company_tax(&mut ctx.world, case.group);
+    }
+    store_priced_inputs(ctx, &case, legacy_qty);
+    if held_at_entry {
+        enter_company_tax(&mut ctx.world, case.group);
+    }
+    open_company_tax_period(ctx, f, case.group);
+
+    ProductionSystem.execute(ctx).unwrap();
+    let consumed = case.qty - ctx.world.get::<InputStore>().held(f, case.good);
+    assert!(consumed > legacy_qty);
+    let revenue = sell_facility_output(ctx, &case, legacy_qty);
+    assert_booked_tax(ctx, &case, (held_at_entry, legacy_qty), (revenue, consumed));
+}
+
 #[test]
 fn output_sale_deducts_only_the_tax_cost_of_stored_inputs() {
     for (held_at_entry, legacy_qty) in [(true, 0), (false, 0), (false, 1)] {
-        let mut sim = build_sample(&[]);
-        let (f, input) = one_input_facility(&sim);
-        let qty = held(&sim, f, input.good);
-        assert!(qty > 0);
-        let ctx = sim.context_mut();
-        let node = ctx.world.get::<FacilityTable>().node[f];
-        let nodes = ctx.services.get::<NodeTable>();
-        let currency = node_currency(nodes, node);
-        let turn = ctx.turn();
-        let groups = ctx.world.get_mut::<GroupTable>();
-        let group = groups.add(KIND_TRADING_COMPANY, node, -1, 0, false);
-        let buyer = Account::Group(groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 1_000_000, false));
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.owner[f] = OWNER_NPC;
-        facilities.group[f] = group;
-        let seller = Account::Facility(f as i32);
-        let store = ctx.world.get_mut::<InputStore>();
-        assert_eq!(store.take(f, input.good, qty), qty);
-        assert_eq!(store.add(f, input.good, legacy_qty), 0);
-        if !held_at_entry {
-            enter_company_tax(&mut ctx.world, group);
-        }
-        if legacy_qty > 0 {
-            let legacy = ctx.world.get::<InputStore>().lots(f, input.good)[0];
-            assert_eq!(legacy.basis, Some(InventoryBasis::tax_only(group, 0)));
-        }
-        let priced_qty = qty - legacy_qty;
-        let basis = InventoryBasis {
-            book: 60 * priced_qty,
-            group: Some((group, 40 * priced_qty)),
-            tax: None,
-        };
-        let store = ctx.world.get_mut::<InputStore>();
-        assert_eq!(
-            store.add_with_basis(f, input.good, priced_qty, Some(basis)),
-            0
-        );
-        if held_at_entry {
-            enter_company_tax(&mut ctx.world, group);
-        }
-        assert!(ctx
-            .world
-            .get_mut::<ContractTable>()
-            .company_tax
-            .open_period(
-                TaxPeriodKey {
-                    taxpayer: Account::Group(group),
-                    start_turn: turn,
-                },
-                TaxJurisdictionPeriod {
-                    nation: 0,
-                    currency,
-                    rate_permille: 200,
-                    end_turn: None,
-                },
-            ));
-
-        ProductionSystem.execute(ctx).unwrap();
-        let consumed = qty - ctx.world.get::<InputStore>().held(f, input.good);
-        assert!(consumed > legacy_qty);
-        let markets = ctx.world.get_mut::<MarketStore>();
-        let mut output_units = BTreeMap::new();
-        for (cell, lot) in markets.titled_lots().filter(|(_, lot)| lot.owner == seller) {
-            *output_units.entry(cell).or_insert(0) += lot.units;
-        }
-        assert!(!output_units.is_empty());
-        for (&cell, &units) in &output_units {
-            for lot in markets.quote_owned(cell, seller, i32::MAX) {
-                markets.withdraw_owned(cell, lot.owner, lot.units);
-            }
-            assert_eq!(markets.owned_units(cell), units);
-        }
-        let mut revenue = 0;
-        for (cell, units) in output_units {
-            let sale = clear_market_order(
-                ctx,
-                MarketOrder {
-                    buyer,
-                    cell,
-                    units,
-                    limit: i32::MAX,
-                },
-            )
-            .expect("the external buyer clears the facility output");
-            assert_eq!(sale.unfilled, 0);
-            assert!(sale.fills.iter().all(|lot| lot.owner == seller));
-            if legacy_qty > 0 {
-                assert!(sale.fills.iter().all(|lot| {
-                    lot.basis
-                        .is_some_and(|basis| basis.book_cost().is_none() && basis.group.is_none())
-                }));
-            }
-            revenue += sale.gross;
-        }
-
-        accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
-        let entries = ctx.world.get::<ContractTable>().company_tax.accruals();
-        let booked = |kind| {
-            entries
-                .iter()
-                .filter(|entry| entry.actor == seller && entry.kind == kind)
-                .map(|entry| entry.amount.raw())
-                .sum::<i128>()
-        };
-        assert_eq!(
-            booked(TaxEntryKind::GoodsRevenue),
-            i128::from(revenue) * i128::from(Fx::ONE_RAW)
-        );
-        let input_cost = if held_at_entry {
-            0
-        } else {
-            40 * (consumed - legacy_qty)
-        };
-        assert_eq!(
-            booked(TaxEntryKind::CostOfGoodsSold),
-            i128::from(input_cost) * i128::from(Fx::ONE_RAW)
-        );
-
-        let nodes = ctx.services.get::<NodeTable>();
-        let exit = exit_inventory(&mut ctx.world, nodes, group);
-        let remaining_cost = if held_at_entry {
-            0
-        } else {
-            40 * (qty - consumed)
-        };
-        assert_eq!(
-            exit.iter().map(|(_, amount)| amount.raw()).sum::<i128>(),
-            i128::from(remaining_cost) * i128::from(Fx::ONE_RAW)
-        );
-        assert!(exit_inventory(&mut ctx.world, nodes, group).is_empty());
+        check_output_sale(held_at_entry, legacy_qty);
     }
 }
 

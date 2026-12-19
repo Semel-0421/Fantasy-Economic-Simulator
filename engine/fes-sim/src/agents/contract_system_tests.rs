@@ -246,20 +246,33 @@ fn signs_per_nation(s: &Signer<'_>) -> i32 {
     s.db().config.contracts_per_nation.max(8) * 2
 }
 
+fn compare_nation_scans(s: &mut Signer<'_>, n: i32, compared: &mut i32) {
+    for _ in 0..signs_per_nation(s) {
+        let expected = reference_gap(s, n);
+        let got = s.widest_gap(n);
+        assert_eq!(expected, got, "nation {n} after {compared} scans");
+        *compared += 1;
+        if !s.sign(n) {
+            break;
+        }
+    }
+}
+
+fn sign_nation_routes(s: &mut Signer<'_>, n: i32, routes: &mut Vec<Option<ContractRoute>>) {
+    for _ in 0..signs_per_nation(s) {
+        routes.push(s.widest_gap(n));
+        if !s.sign(n) {
+            break;
+        }
+    }
+}
+
 #[test]
 fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     let compared = with_signer(1, |s| {
         let mut compared = 0;
         for n in 0..s.banks().nation_count(s.nodes()) {
-            for _ in 0..signs_per_nation(s) {
-                let expected = reference_gap(s, n);
-                let got = s.widest_gap(n);
-                assert_eq!(expected, got, "nation {n} after {compared} scans");
-                compared += 1;
-                if !s.sign(n) {
-                    break;
-                }
-            }
+            compare_nation_scans(s, n, &mut compared);
         }
         compared
     });
@@ -282,12 +295,7 @@ fn signing_run(workers: usize) -> (Signed, u64) {
         let before = s.ctx.world.get::<ContractTable>().count();
         let mut routes = Vec::new();
         for n in 0..s.banks().nation_count(s.nodes()) {
-            for _ in 0..signs_per_nation(s) {
-                routes.push(s.widest_gap(n));
-                if !s.sign(n) {
-                    break;
-                }
-            }
+            sign_nation_routes(s, n, &mut routes);
         }
         let table = s.ctx.world.get::<ContractTable>();
         let contracts: Vec<[i64; 8]> = (before..table.count())

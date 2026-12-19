@@ -473,6 +473,64 @@ mod tests {
     use fes_core::testing::flat_free_data_dir;
     use fes_data::{FileDataSource, MapDef};
 
+    fn seat_shipper_dealer_and_row(world: &mut crate::WorldState, node: i32, cell: usize) -> i32 {
+        let shipper = world.get_mut::<GroupTable>().add(
+            super::super::groups::KIND_PRIVATE_ENTERPRISE,
+            node,
+            -1,
+            0,
+            false,
+        );
+        let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
+        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
+        let payer = world.household_account_node(node);
+        let households = world.get_mut::<HouseholdCash>();
+        households.pending_units[cell] = 100_000;
+        households.cash[payer as usize] = 1_000_000;
+        world.get_mut::<MarketStore>().price[cell] = 20;
+        let agents = world.get_mut::<AgentTable>();
+        agents.node[0] = node;
+        agents.home[0] = node;
+        agents.destination[0] = -1;
+        agents.cash[0] = 0;
+        agents.load_cost[0] = 20;
+        shipper
+    }
+
+    fn stock_shipper_and_own_lots(
+        world: &mut crate::WorldState,
+        holder: i32,
+        good: i32,
+        (shipper, continent): (i32, i32),
+    ) {
+        let cargo = world.get_mut::<CargoTable>();
+        cargo.add_titled_lot(
+            holder,
+            good,
+            Account::Group(shipper),
+            Some(7),
+            CargoLot::in_currency(
+                5,
+                Some(InventoryBasis {
+                    book: 55,
+                    group: None,
+                    tax: None,
+                }),
+                Some(continent),
+            ),
+        );
+        cargo.add_with_basis(
+            holder,
+            good,
+            2,
+            Some(InventoryBasis {
+                book: 20,
+                group: None,
+                tax: None,
+            }),
+        );
+    }
+
     #[test]
     fn overdue_vehicle_excludes_shipper_title_from_collateral_inventory_and_seizure() {
         let source = FileDataSource::new(flat_free_data_dir());
@@ -498,54 +556,11 @@ mod tests {
         let cell = market.market_cell_start[node as usize] as usize;
         let good = market.cell_good[cell];
         let nation = r.banks.nation_of(r.nodes, node);
-        let shipper = world.get_mut::<GroupTable>().add(
-            super::super::groups::KIND_PRIVATE_ENTERPRISE,
-            node,
-            -1,
-            0,
-            false,
-        );
-        let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
-        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
-        let payer = world.household_account_node(node);
-        let households = world.get_mut::<HouseholdCash>();
-        households.pending_units[cell] = 100_000;
-        households.cash[payer as usize] = 1_000_000;
-        world.get_mut::<MarketStore>().price[cell] = 20;
-        let agents = world.get_mut::<AgentTable>();
-        agents.node[0] = node;
-        agents.home[0] = node;
-        agents.destination[0] = -1;
-        agents.cash[0] = 0;
-        agents.load_cost[0] = 20;
+        let shipper = seat_shipper_dealer_and_row(world, node, cell);
         let holder = merchant_holder(0);
         world.get_mut::<CargoTable>().clear(holder);
-        let cargo = world.get_mut::<CargoTable>();
-        cargo.add_titled_lot(
-            holder,
-            good,
-            Account::Group(shipper),
-            Some(7),
-            CargoLot::in_currency(
-                5,
-                Some(InventoryBasis {
-                    book: 55,
-                    group: None,
-                    tax: None,
-                }),
-                Some(r.nodes.continent[node as usize]),
-            ),
-        );
-        cargo.add_with_basis(
-            holder,
-            good,
-            2,
-            Some(InventoryBasis {
-                book: 20,
-                group: None,
-                tax: None,
-            }),
-        );
+        let continent = r.nodes.continent[node as usize];
+        stock_shipper_and_own_lots(world, holder, good, (shipper, continent));
         assert_eq!(cargo_value(world, r, holder, node), 40);
         let inventory = crate::stats::inventory::group_inventory(world, r.nodes);
         assert_eq!(

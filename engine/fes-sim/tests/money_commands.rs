@@ -312,8 +312,23 @@ fn player_resale_is_capped_by_the_local_wholesalers_cash() {
     assert!(preview.cargo.cart.contains(&(bread, remaining)));
     assert_eq!(world.get::<MarketStore>().owned_by(cell, buyer), 4);
 
-    let payments = &world.journal.records()[cash_records.len()..];
-    let titles = &world.journal.goods()[goods.len()..];
+    assert_sale_legs(
+        world,
+        (cash_records.len(), goods.len()),
+        (buyer, player),
+        bread,
+    );
+    assert_conserved(&sim, "partial player sale");
+}
+
+fn assert_sale_legs(
+    world: &fes_sim::WorldState,
+    (records_before, goods_before): (usize, usize),
+    (buyer, player): (Account, Account),
+    bread: i32,
+) {
+    let payments = &world.journal.records()[records_before..];
+    let titles = &world.journal.goods()[goods_before..];
     let expected_legs = [(3, 297), (1, 98)];
     assert_eq!(payments.len(), expected_legs.len());
     assert_eq!(titles.len(), expected_legs.len());
@@ -330,7 +345,6 @@ fn player_resale_is_capped_by_the_local_wholesalers_cash() {
         dealer_cash -= payment.amount;
         assert!(dealer_cash >= 0);
     }
-    assert_conserved(&sim, "partial player sale");
 }
 
 fn buy_then_empty_dealer(sim: &mut Simulation, city: i32, bread: i32) -> (i32, usize) {

@@ -270,15 +270,10 @@ mod tests {
     use fes_core::testing::free_data_dir;
     use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
-    #[test]
-    fn valuations_follow_title_at_home_prices_and_carry_the_row_loan() {
-        let mut sim = crate::stats::journal_tests::fixture();
-        let ctx = sim.context_mut();
-        ctx.world.get_mut::<SimClock>().turn = 13;
+    fn home_and_market_cells(ctx: &SimContext, cart: i32) -> (i32, usize, i32, usize) {
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         let markets = ctx.world.get::<MarketStore>();
-        let cart = vehicle_good(&ctx.services.database, CART).unwrap();
         let (home, cart_cell) = (0..nodes.count() as i32)
             .filter(|&node| banks.nation_of(nodes, node) >= 0)
             .find_map(|node| {
@@ -294,6 +289,18 @@ mod tests {
                 find_nearest_market(nodes, markets, home, good).map(|(_, cell)| (good, cell))
             })
             .unwrap();
+        (home, cart_cell, stock, stock_cell)
+    }
+
+    #[test]
+    fn valuations_follow_title_at_home_prices_and_carry_the_row_loan() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = 13;
+        let nodes = ctx.services.get::<NodeTable>();
+        let banks = ctx.services.get::<NodeBanks>();
+        let cart = vehicle_good(&ctx.services.database, CART).unwrap();
+        let (home, cart_cell, stock, stock_cell) = home_and_market_cells(ctx, cart);
         let currency = node_currency(nodes, home);
         let lender = banks.nation_of(nodes, home);
         let groups = ctx.world.get_mut::<GroupTable>();
@@ -368,104 +375,123 @@ mod tests {
     #[test]
     fn last_row_takes_company_stock_after_v48_and_preserves_client_rights_on_reload() {
         for mode in [1, 2] {
-            let (mut sim, estate) = estate_stock(mode);
-            let EstateStock {
-                company,
-                row,
-                home,
-                currency,
-                source_currency,
-                cell,
-                good,
-            } = estate;
-            let ctx = sim.context_mut();
-            let owner = Account::Group(company);
-            let basis = InventoryBasis {
-                book: 14,
-                group: None,
-                tax: None,
-            };
-            let basis = basis.with_tax(company, 14 * SCALE);
-            let markets = ctx.world.get_mut::<MarketStore>();
-            assert!(markets.consign_owned_at(cell, owner, 2, Some(basis), Some(source_currency)));
-            assert!(markets.pledge(cell, owner, 1, 1));
-            assert!(!can_transfer_company_title(ctx, company));
-            assert!(closing_transfer_values(ctx, row, company, currency).is_none());
-            ctx.world.get_mut::<MarketStore>().release_pledge(1);
-
-            let holder = merchant_holder(row);
-            ctx.world.get_mut::<CargoTable>().add_titled_lot(
-                holder,
-                good,
-                owner,
-                None,
-                CargoLot::in_currency(3, Some(basis), None),
-            );
-            ctx.world.get_mut::<AgentTable>().destination[row as usize] = home;
-            assert!(!can_transfer_company_title(ctx, company));
-            ctx.world.get_mut::<AgentTable>().destination[row as usize] = -1;
-
-            let contract = add_client_agency(ctx, home, good);
-            let terms = ctx.world.get::<ContractTable>().intermediation.agencies[&contract].clone();
-            let nodes = ctx.services.get::<NodeTable>();
-            assert_eq!(
-                take_exit_inventory_in(&mut ctx.world, nodes, company, None),
-                vec![(source_currency, TaxAmount::from_coins(28))]
-            );
-            let base = row_transfer_values(ctx, row, company, currency).unwrap();
-            let closing = closing_transfer_values(ctx, row, company, currency).unwrap();
-            assert_eq!(closing.market - base.market, 100);
-            assert_eq!(closing.book, base.book);
-            assert_eq!(
-                company_stock_transfer_value(ctx, company, home, currency),
-                Some(100)
-            );
-
-            let stock: Vec<_> = ctx
-                .world
-                .get::<MarketStore>()
-                .titled_lots()
-                .filter(|(_, lot)| lot.owner == owner || lot.agency.is_some())
-                .collect();
-            transfer_company_title(ctx, company, row);
-            let loaded = Simulation::load(
-                (*sim.context().services.database).clone(),
-                (*sim.context().services.map).clone(),
-                &sim.save(),
-            )
-            .unwrap();
-            let world = loaded.world();
-            let markets = world.get::<MarketStore>();
-            assert!(!markets.has_title(owner));
-            let retitled: Vec<_> = markets
-                .titled_lots()
-                .filter(|(_, lot)| stock.iter().any(|(_, old)| old.sequence == lot.sequence))
-                .collect();
-            let expected: Vec<_> = stock
-                .into_iter()
-                .map(|(cell, mut lot)| {
-                    if lot.owner == owner {
-                        lot.owner = Account::Merchant(row);
-                    }
-                    (cell, lot)
-                })
-                .collect();
-            assert_eq!(retitled, expected);
-            let cargo = world.get::<CargoTable>();
-            let owned = cargo
-                .available_title_lots(holder, good, Account::Merchant(row))
-                .next()
-                .unwrap();
-            assert_eq!(
-                (owned.units, owned.basis_currency),
-                (3, Some(source_currency))
-            );
-            assert_eq!(owned.basis.and_then(InventoryBasis::book_cost), Some(14));
-            assert_eq!(
-                world.get::<ContractTable>().intermediation.agencies[&contract],
-                terms
-            );
+            check_last_row_takes_company_stock(mode);
         }
+    }
+
+    /// Titles company stock on the market and in the row's cargo.
+    fn stage_company_lots(ctx: &mut SimContext, estate: &EstateStock) {
+        let EstateStock {
+            company,
+            row,
+            home,
+            source_currency,
+            cell,
+            good,
+            currency,
+        } = *estate;
+        let owner = Account::Group(company);
+        let basis = InventoryBasis {
+            book: 14,
+            group: None,
+            tax: None,
+        };
+        let basis = basis.with_tax(company, 14 * SCALE);
+        let markets = ctx.world.get_mut::<MarketStore>();
+        assert!(markets.consign_owned_at(cell, owner, 2, Some(basis), Some(source_currency)));
+        assert!(markets.pledge(cell, owner, 1, 1));
+        assert!(!can_transfer_company_title(ctx, company));
+        assert!(closing_transfer_values(ctx, row, company, currency).is_none());
+        ctx.world.get_mut::<MarketStore>().release_pledge(1);
+
+        let holder = merchant_holder(row);
+        ctx.world.get_mut::<CargoTable>().add_titled_lot(
+            holder,
+            good,
+            owner,
+            None,
+            CargoLot::in_currency(3, Some(basis), None),
+        );
+        ctx.world.get_mut::<AgentTable>().destination[row as usize] = home;
+        assert!(!can_transfer_company_title(ctx, company));
+        ctx.world.get_mut::<AgentTable>().destination[row as usize] = -1;
+    }
+
+    fn check_last_row_takes_company_stock(mode: i32) {
+        let (mut sim, estate) = estate_stock(mode);
+        let EstateStock {
+            company,
+            row,
+            home,
+            currency,
+            source_currency,
+            good,
+            ..
+        } = estate;
+        let ctx = sim.context_mut();
+        let owner = Account::Group(company);
+        stage_company_lots(ctx, &estate);
+        let holder = merchant_holder(row);
+        let contract = add_client_agency(ctx, home, good);
+        let terms = ctx.world.get::<ContractTable>().intermediation.agencies[&contract].clone();
+        let nodes = ctx.services.get::<NodeTable>();
+        assert_eq!(
+            take_exit_inventory_in(&mut ctx.world, nodes, company, None),
+            vec![(source_currency, TaxAmount::from_coins(28))]
+        );
+        let base = row_transfer_values(ctx, row, company, currency).unwrap();
+        let closing = closing_transfer_values(ctx, row, company, currency).unwrap();
+        assert_eq!(closing.market - base.market, 100);
+        assert_eq!(closing.book, base.book);
+        assert_eq!(
+            company_stock_transfer_value(ctx, company, home, currency),
+            Some(100)
+        );
+
+        let stock: Vec<_> = ctx
+            .world
+            .get::<MarketStore>()
+            .titled_lots()
+            .filter(|(_, lot)| lot.owner == owner || lot.agency.is_some())
+            .collect();
+        transfer_company_title(ctx, company, row);
+        let loaded = Simulation::load(
+            (*sim.context().services.database).clone(),
+            (*sim.context().services.map).clone(),
+            &sim.save(),
+        )
+        .unwrap();
+        let world = loaded.world();
+        let markets = world.get::<MarketStore>();
+        assert!(!markets.has_title(owner));
+        let retitled: Vec<_> = markets
+            .titled_lots()
+            .filter(|(_, lot)| stock.iter().any(|(_, old)| old.sequence == lot.sequence))
+            .collect();
+        let expected: Vec<_> = stock
+            .into_iter()
+            .map(|(cell, mut lot)| {
+                if lot.owner == owner {
+                    lot.owner = Account::Merchant(row);
+                }
+                (cell, lot)
+            })
+            .collect();
+        assert_eq!(retitled, expected);
+        let cargo = world.get::<CargoTable>();
+        let owned = cargo
+            .available_title_lots(holder, good, Account::Merchant(row))
+            .next()
+            .unwrap();
+        assert_eq!(
+            (owned.units, owned.basis_currency),
+            (3, Some(source_currency))
+        );
+        assert_eq!(owned.basis.and_then(InventoryBasis::book_cost), Some(14));
+        assert_eq!(
+            world.get::<ContractTable>().intermediation.agencies[&contract],
+            terms
+        );
     }
 
     struct EstateStock {

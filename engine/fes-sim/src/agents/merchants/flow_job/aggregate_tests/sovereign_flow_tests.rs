@@ -31,7 +31,9 @@ fn aggregated_flow_buys_once_and_respects_its_cutoff() {
     stock_markets(ctx, from, to, source, dest);
     ctx.world.get_mut::<MarketStore>().lots = Default::default();
     let crown = crown_of(ctx, from);
-    assert!(consign_sovereign(ctx, source, crown, 10, 10));
+    // Two lots, so the purchase of 4 is two fills of one nation.
+    assert!(consign_sovereign(ctx, source, crown, 2, 10));
+    assert!(consign_sovereign(ctx, source, crown, 8, 10));
     let Account::BankReserve(nation) = crown else {
         unreachable!()
     };
@@ -52,7 +54,7 @@ fn aggregated_flow_buys_once_and_respects_its_cutoff() {
         .filter(|r| r.payee == crown && r.kind == TransferKind::Purchase)
         .map(|r| r.amount)
         .collect();
-    assert_eq!(paid, [40]);
+    assert_eq!(paid, [20, 20]);
     let received: i64 = ctx
         .world
         .journal

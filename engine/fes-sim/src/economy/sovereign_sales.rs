@@ -108,12 +108,16 @@ impl SovereignPurses {
         }
     }
 
-    /// Puts the purses back and reports each nation's takings in the order they were paid.
+    /// Puts the purses back and reports each nation's takings once, in nation order.
     pub fn restore(self, world: &mut WorldState) {
         if let Some(nobles) = world.try_get_mut::<NobleState>() {
             nobles.cash = self.noble_cash;
         }
+        let mut by_nation = std::collections::BTreeMap::new();
         for (nation, coins) in self.takings {
+            *by_nation.entry(nation).or_insert(0) += coins;
+        }
+        for (nation, coins) in by_nation {
             nation_sale_paid(world, nation, coins);
         }
     }

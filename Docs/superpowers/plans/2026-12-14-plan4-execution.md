@@ -1,6 +1,6 @@
 # Plan 4 Execution: Gates, Packages and Lanes
 
-Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Korean: `.ko.md`.
+Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Amended 2026-12-20 (user): seasons stage 1 is built from M2, beside lane C (section 10). Korean: `.ko.md`.
 
 This file governs how the five Plan 4 plans are built: the order of work, the grouping of tasks into packages, the gates and the long tests. Where a plan in this folder (`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`) says otherwise, this file holds. The rules, interfaces, test cases and done-criteria of each task are unchanged unless section 3 names them. For Plan 4 only, section 1 replaces the "after every engine change" of agent rules 13 and 16; every other agent rule stands.
 
@@ -114,6 +114,7 @@ base commit named by the user, after V44 group 2 (section 9)
 - **M1** = A2 is committed: milestone gate on lane A. Lane B then merges it in (no history is rewritten) and lane B's integrator runs the package gate on the merged tree.
 - **M2** = A6 and B4 are done: lane B is merged into lane A, milestone gate, the three report examples once (4c's baseline), fixtures, Planner's reviews of 4a, 4b and 4m, push with the user's yes. Plan 4c's base is this commit. Decision numbers are reserved now, so that neither lane waits for the other: DEC-145 for 4a, DEC-146 for 4b, DEC-147 for 4m, DEC-148 for 4c. DEC-149 and DEC-150 belong to the aid redesign (section 8).
 - **M3** = C4 is done and aid Task 2 is merged in (section 8): milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
+- **Seasons stage 1** starts from the commit of M2, beside lane C and aid Task 2 (section 10).
 
 The longest chain is 9 packages (A1, A2, A3 or A4, A5, A6, C1 to C4).
 
@@ -182,3 +183,25 @@ With V44 an immediate purchase takes the goods at once, holds the coins in escro
 - **A2.** `Escrow.deposit` names a nation. With private banks it must name the account that holds the deposit; `can_settle` then checks a branch of that bank, and `deposit_budget` is per bank. This is version 2 of the `agents.receipts` section. `BuyGoods.pay_from_deposit` does not say which bank pays; the view's `pay_bank` (4a Task 11) is the rule that answers it.
 - **B2 (4m Task 3A).** 4m pays for a sovereign lot in the call that consumes it and queues a `SovereignFill` there; a V44 purchase consumes at the order, pays at the close and can be cancelled in between, and a save may hold one. Planner's resolution: for a player's order the sale happens at the close, so the fill is queued in `settle_open`, not in `hold_owned`; until then the units held by an open receipt still count as the nation's lots in the `offered` mirror and in the check at load; `restore_held` marks the sovereign cells again; the settle path quotes with the open form of a direct order. Write this into Task 3A when B2 starts.
 - **C3.** 4c's two accounts take the tags 21 and 22.
+
+## 10. Seasons stage 1, and what has no place yet
+
+**Seasons stage 1** **[User 12-20]**. `2026-12-15-seasons-manor-patronage.md`, stage 1 only (its documents are on local `rust-port`, commit 3278c87d, not on this line), is built from the commit of M2, beside lane C and aid Task 2. It is a lane of its own, not one of the 14 packages; its own plan says how it is built and verified. Why not sooner: its Tasks 1 and 4 re-record the data fixtures, which M2 re-records as a whole; its spike question K13 needs the aids as the redesign leaves them; and it changes the production job, which B2, B3 and both aid tasks change. Order inside it, as its plan says: Tasks 0, 1 and 2, the spike (K1 to K13), then Tasks 4, 7 and 8, the rewritten 3, 5 and 6, then 9. Its Task 0 re-reads the anchors at M2 and names the files it shares with lane C and aid Task 2. Not decided: whether M3 waits for it.
+
+**No place yet.** Listed on 2026-12-20. The states are read from status lines, commit titles and notes, not from code.
+
+| Item | State | Next |
+|---|---|---|
+| Plan 2's baseline failures (6 tests and their thresholds) | user, 12-12: re-check after Plan 4 | raised at M3 |
+| Request board repair | Tasks 1 to 4 in work; Task 5 after the user's choice | its own plan |
+| V44 Plan C (securities, wire) | not written | after Plan 4 |
+| Manor (stage 2), patronage (stage 3) | drafts, not to be built | each needs its own plan and go-ahead |
+| Formula checks | the design awaits approval; F12 and F15 are on a branch | the user |
+| Statistics office and the economy statistics standard | design and plan of 12-08; build state not checked | check, then place |
+| Intragroup accounting; ledger pipeline refactor | documents; build state not checked | check, then place |
+| Follow-ups of the industry structure (eras in play, household against industry demand, upgrades, research) | ideas, no document | a spec first |
+| Route cost quote, price history | the two engine items of the pixel UI plan that V44 did not cover | a spec first |
+| Higher risk on a trade journey | the user's wish of 12-18, no document | a spec first |
+| Stock decay plan (11-22) | overlaps Task 4 of seasons stage 1 | fold into seasons |
+| LOD mode 1 | held as a patch (`plans/held/`) | the user |
+| Web shell and web release plans, hex joins fixes, tag tiles, hi-res asset loader, pixel UI plan | replaced by the Steam UI plan | close after a check |

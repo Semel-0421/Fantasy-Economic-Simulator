@@ -46,3 +46,5 @@ Branch `claude/plan4b-b2-lots`, dd2aafb..bed730f, pushed. No PR, no merge.
   - 8 `replay::` and `fes-golden::recorded_step_files_equal_the_committed_ones`: the Git LFS step files are pointer files ("invalid gzip header").
   - 7 `fes-data` checks against C# values: data and fes-data are untouched since a448abb.
 - Not run: the full suite, the long tests, the bench.
+- Follow-up, agency on load: done, e0861d0. `agency::validate_shelf` refuses a contract whose consignor or custodian is `Noble` or `BankReserve`, wherever its lots are. Test: `agency::shelf_tests::a_contract_with_a_sovereign_party_is_refused_on_load_while_its_lots_travel` (each sovereign kind as each party, lots in transit; it failed first because the save loaded).
+- Follow-up, plan sentence on fix 3: done, 6c3a5f1, in Task 3A (.md, .ko.md). Gate as before: fmt OK, clippy clean, 974 run, 958 passed, the same 16 environment failures (LFS step files, C# data checks).

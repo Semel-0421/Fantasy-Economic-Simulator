@@ -82,8 +82,8 @@ impl Elem for NodeMemory {
 }
 
 native_table! {
-    /// Merchant groups (C# `AgentTable`, version 8).
-    AgentTable, "agents.merchants", 8,
+    /// Merchant groups (C# `AgentTable`; version 9 adds `hedge_bank`).
+    AgentTable, "agents.merchants", 9,
     {
         node: i32,
         owner: i32,
@@ -102,6 +102,8 @@ native_table! {
         association: i32,
         load_cost: i64,
         hedge_floor: i64,
+        /// The private bank that guarantees `hedge_floor`; read only while that is above 0.
+        hedge_bank: i32,
     }
 }
 
@@ -124,6 +126,7 @@ impl AgentTable {
         self.association.push(-1);
         self.load_cost.push(0);
         self.hedge_floor.push(0);
+        self.hedge_bank.push(-1);
         self.count() - 1
     }
 

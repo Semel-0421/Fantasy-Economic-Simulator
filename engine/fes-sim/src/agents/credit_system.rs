@@ -271,6 +271,7 @@ impl Credit<'_> {
         );
         crate::stats::statement_history::force_discovery(self.world, self.events, group);
         self.world.group_statements.record_default(group as usize);
+        self.world.get_mut::<BillRoom>().note_default(group);
         self.stats.defaults += 1;
         self.events.publish(BondDefaulted {
             group,
@@ -556,8 +557,7 @@ fn working_cash_need(
     )
 }
 
-/// C# `RefreshRoom`: traders may owe weeks of what households wish to buy, and the bank may
-/// discount down to a floor under its target.
+/// C# `RefreshRoom`: traders may owe weeks of what households wish to buy.
 pub fn refresh_room(
     world: &mut WorldState,
     db: &GameDatabase,
@@ -567,7 +567,6 @@ pub fn refresh_room(
     let config = &db.config;
     let mut room = std::mem::replace(world.get_mut::<BillRoom>(), BillRoom::new(0));
     room.room.fill(0);
-    room.bank_room.fill(0);
     if config.bill_cap_weeks > 0 {
         let purses = world.get::<PurseState>();
         let cash = world.get::<HouseholdCash>();
@@ -582,7 +581,6 @@ pub fn refresh_room(
             if finance.event_of(nu) == CREDIT_CRUNCH {
                 continue;
             }
-            room.bank_room[nu] = lendable_bill_coins(world, db, nodes, banks, n);
             room.room[nu] = i64::from(config.bill_cap_weeks)
                 .saturating_mul(wishes)
                 .max(0);
@@ -593,24 +591,4 @@ pub fn refresh_room(
         }
     }
     *world.get_mut::<BillRoom>() = room;
-}
-
-pub(super) fn lendable_bill_coins(
-    world: &WorldState,
-    db: &GameDatabase,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    nation: i32,
-) -> i64 {
-    let config = &db.config;
-    let continent = nodes.continent[banks.nation_node(nodes, nation) as usize];
-    let count = (0..banks.nation_count(nodes))
-        .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
-        .count() as i64;
-    let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
-    let reserve_share = config.bank_initial_reserve_share.mul_int(supply) / count.max(1);
-    let floor = config
-        .bill_bank_floor
-        .mul_int(config.state_reserve_target.mul_int(reserve_share));
-    (world.get::<BankState>().spendable(nation as usize) - floor).max(0)
 }

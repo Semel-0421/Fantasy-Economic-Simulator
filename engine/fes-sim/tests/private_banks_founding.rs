@@ -271,7 +271,7 @@ fn bank_capital_cannot_pay_from_the_vault() {
 }
 
 /// Whether a save of the sample world is refused once `spoil` has changed it.
-fn refused(spoil: impl FnOnce(&mut WorldState)) -> bool {
+pub(crate) fn refused(spoil: impl FnOnce(&mut WorldState)) -> bool {
     let mut sim = build_sample(&[]);
     spoil(&mut sim.context_mut().world);
     let services = &sim.context().services;

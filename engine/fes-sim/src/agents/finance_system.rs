@@ -11,7 +11,10 @@ use super::private_banks::deposits::CustodyTable;
 use super::private_banks::lender::{column, lendable, lenders_of, lent_by_lender, PER_NATION};
 use super::private_banks::PrivateBanks;
 use super::securities::AssetMarkets;
-use super::{BankState, FinanceRecord, FinanceState, GroupTable, MoneyTotals, PlayerState};
+use super::{
+    BankState, BillRoom, FinanceRecord, FinanceState, GroupTable, MoneyOrders, MoneyTotals,
+    PlayerState,
+};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -89,6 +92,8 @@ impl MoneyTotals {
                 Account::BankReserve(_)
                 | Account::NationalCustody(_)
                 | Account::BankVault(_)
+                | Account::BankGuarantee(_)
+                | Account::PostalTransit(_)
                 | Account::InternationalReserve(_) => {}
                 Account::Player(currency) => {
                     self.add_cash(nodes, banks, player.node, currency, coins)
@@ -114,6 +119,8 @@ impl MoneyTotals {
                 self.nation_deposits[n] += vault[b];
                 self.nation_reserve[n] += groups.cash[b];
             }
+            self.nation_reserve[n] += world.get::<BillRoom>().reserve[n];
+            self.nation_deposits[n] += world.get::<MoneyOrders>().transit[n];
         }
         for c in 0..self.continent_total.len() {
             self.continent_total[c] = self.continent_loose[c] + bank.international_reserve[c];

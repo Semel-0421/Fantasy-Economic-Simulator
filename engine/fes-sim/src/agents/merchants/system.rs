@@ -14,7 +14,8 @@ use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
-    BankState, DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PurseState,
+    DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PrivateBanks,
+    PurseState,
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
@@ -27,6 +28,7 @@ use crate::world::{
     NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
 };
 use fes_core::det::det_hash;
+use fes_core::Fx;
 
 /// `agents.merchants`. Its fields are scratch and caches; none carries state across turns that
 /// the saved sections do not determine.
@@ -204,7 +206,7 @@ impl MerchantSystem {
             ),
             field(
                 "MerchantSystem.scratch.hedge_room",
-                self.scratch.hedge_room.clone(),
+                self.scratch.hedge_room.concat(),
             ),
             field(
                 "MerchantSystem.pool.carriers",
@@ -610,17 +612,19 @@ impl MerchantSystem {
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
         x.cell_words = 0;
         x.bankrupt.clear();
-        let bank = ctx.world.get::<BankState>();
-        let purses = ctx.world.get::<PurseState>();
-        let c = &db.config;
+        let banks = ctx.world.get::<PrivateBanks>();
+        let groups = ctx.world.get::<GroupTable>();
+        let share = if db.config.hedge_fee.raw() > 0 {
+            db.config.hedge_bank_share
+        } else {
+            Fx::ZERO
+        };
         x.hedge_room.clear();
-        x.hedge_room.extend((0..purses.count()).map(|p| {
-            if c.hedge_fee.raw() > 0 && p < purses.nation_count {
-                c.hedge_bank_share.mul_int(bank.spendable(p))
-            } else {
-                0
-            }
-        }));
+        x.hedge_room
+            .extend((0..banks.postal.len() as i32).map(|nation| {
+                let room = |bank: i32| share.mul_int(groups.cash[bank as usize].max(0));
+                banks.of_nation(nation).map(room)
+            }));
     }
 }
 
@@ -665,6 +669,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         licensed: &ctx.world.get::<PolicyState>().licensed,
         dealer: &caches.dealer,
         node_float: &ctx.world.get::<PurseState>().node_float,
+        banks: ctx.world.get(),
         continent_index: &caches.continent_index,
         node_port: &statics.node_port,
         route_toward: &statics.route_toward,

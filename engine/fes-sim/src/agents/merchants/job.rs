@@ -6,6 +6,7 @@ use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::private_banks::PrivateBanks;
 use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
@@ -94,6 +95,7 @@ pub struct JobPlaces<'a> {
     pub licensed: &'a [u8],
     pub dealer: &'a [i32],
     pub node_float: &'a [i32],
+    pub banks: &'a PrivateBanks,
     pub continent_index: &'a [i64],
     pub node_port: &'a [u8],
     pub route_toward: &'a [i32],
@@ -171,6 +173,7 @@ pub struct JobState {
     pub cash: Vec<i64>,
     pub load_cost: Vec<i64>,
     pub hedge: Vec<i64>,
+    pub hedge_bank: Vec<i32>,
     pub deposited_owned: Vec<i32>,
     pub lots: crate::economy::markets::LotBook,
     pub sold_owned: Vec<i32>,
@@ -256,7 +259,8 @@ pub struct Scratch {
     pub(crate) search_slots: Vec<usize>,
     /// What each stocked cell of a trip search's node has for the group (reused buffer).
     pub(crate) search_stock: Vec<i64>,
-    pub hedge_room: Vec<i64>,
+    /// Per nation: what its postal and its trade bank may still pay out on price cover this week.
+    pub hedge_room: Vec<[i64; 2]>,
     pub trip_stats: [i64; TRIP_STATS],
     pub bankrupt: Vec<i32>,
     pub insolvent: Vec<i32>,

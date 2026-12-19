@@ -364,7 +364,8 @@ impl<'a> Fold<'a> {
             }
         };
         let group = match account {
-            Account::Group(group) => group,
+            // A guarantee reserve is the bank's own capital, set aside.
+            Account::Group(group) | Account::BankGuarantee(group) => group,
             Account::RelocationCash(id) => self.relocation_group(id)?,
             Account::Facility(id) => {
                 let current = *self.facility_groups.get(id as usize)?;

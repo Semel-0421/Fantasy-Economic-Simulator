@@ -1,7 +1,9 @@
 //! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`).
 use fes_core::GuidanceAxis;
 use fes_sim::agents::private_banks::deposits::{player_accounts, player_deposit_in};
-use fes_sim::agents::{BankState, CustodyTable, PlayerState};
+use fes_sim::agents::{
+    BankState, BillRoom, CustodyTable, MoneyOrders, PlayerState, PrivateBanks, PurseState,
+};
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::CurrencyState;
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -23,6 +25,25 @@ pub fn assert_full_reserve(sim: &Simulation, what: &str) {
         custody.vault, owed,
         "{what}: private vaults against the claims"
     );
+    let orders = sim.world().get::<MoneyOrders>();
+    let mut owed = vec![0; orders.transit.len()];
+    for (&to, &amount) in orders.to_node.iter().zip(&orders.amount) {
+        owed[sim.world().get::<PurseState>().node_float[to as usize] as usize] += amount;
+    }
+    assert_eq!(
+        orders.transit, owed,
+        "{what}: coins under way against the open money orders"
+    );
+    let bills = sim.world().get::<BillRoom>();
+    let trade_banks = &sim.world().get::<PrivateBanks>().trade;
+    for (&bank, &reserve) in trade_banks.iter().zip(&bills.reserve) {
+        let guaranteed = bills.secured.iter().filter(|bill| bill.guarantor == bank);
+        assert_eq!(
+            reserve,
+            guaranteed.map(|bill| bill.face).sum::<i64>(),
+            "{what}: the guarantee reserve against the guaranteed face"
+        );
+    }
 }
 
 /// Gives the player a deposit of `coins` with the same coins in custody.

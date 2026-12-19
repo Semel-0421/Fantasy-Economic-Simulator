@@ -137,6 +137,7 @@ fn recapitalize(ctx: &mut SimContext, a: usize) -> bool {
     let lost = agents.load_cost[a];
     agents.load_cost[a] = 0;
     agents.hedge_floor[a] = 0;
+    agents.hedge_bank[a] = -1;
     agents.node[a] = agents.home[a];
     agents.destination[a] = -1;
     agents.arrival_turn[a] = -1;

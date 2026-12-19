@@ -2,6 +2,7 @@
 use super::support::{fail, fail_code, local_coins, nodes, player};
 use crate::agents::banks::BankState;
 use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
+use crate::agents::private_banks::postal::{check_order, send_order, OrderError};
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -85,6 +86,45 @@ impl Command for SetMainBank {
     }
 }
 
+/// Sends local coins from the post office here, to be collected at another one of the nation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendMoneyOrder {
+    pub to_node: i32,
+    pub amount: i64,
+}
+
+impl SendMoneyOrder {
+    /// The player's purse here and the two ends of the order.
+    fn route(&self, ctx: &SimContext) -> (Account, (i32, i32)) {
+        let purse = Account::Player(super::support::local_continent(ctx) as i32);
+        (purse, (player(ctx).node, self.to_node))
+    }
+}
+
+impl Command for SendMoneyOrder {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if player(ctx).is_travelling() {
+            return fail("There is no post office here.");
+        }
+        let (purse, ends) = self.route(ctx);
+        match check_order(ctx, purse, ends, self.amount) {
+            Ok(_) => CommandResult::Ok,
+            Err(OrderError::NoAmount) => fail("Amount must be above zero."),
+            Err(OrderError::NoPostOffice) => {
+                fail("A money order goes from a post office to another one.")
+            }
+            Err(OrderError::OtherNation) => fail("That post office belongs to another nation."),
+            Err(OrderError::NoFunds) => fail_code(Code::NoFunds, &[], "Not enough cash."),
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let (purse, (from, to)) = self.route(ctx);
+        let sent = send_order(ctx, purse, from, to, self.amount);
+        debug_assert_eq!(sent, Ok(()), "validated before");
+    }
+}
+
 /// Commands the private banks take from a later package of Plan 4a: refused, and nothing changes.
 macro_rules! not_offered_yet {
     ($($(#[$doc:meta])* $name:ident { $($field:ident: $ty:ty),* })*) => {
@@ -105,8 +145,6 @@ macro_rules! not_offered_yet {
 }
 
 not_offered_yet! {
-    /// Sends coins from the post office here to be collected at another.
-    SendMoneyOrder { to_node: i32, amount: i64 }
     /// Opens a time deposit at a bank with a branch here.
     OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
     /// Buys units of a bank's fund for `coins`.

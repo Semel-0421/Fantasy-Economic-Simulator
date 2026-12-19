@@ -220,6 +220,11 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
         }
     }
     add_storage_claims(w, &rates, &mut out);
+    for (account, coins) in Account::kept_apart(w) {
+        if let Account::BankGuarantee(bank) = account {
+            out[bank as usize].cash += coins;
+        }
+    }
     for a in 0..merchants.count() {
         let g = merchants.group[a] as usize;
         if let Some(b) = out.get_mut(g) {

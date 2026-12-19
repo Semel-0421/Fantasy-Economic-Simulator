@@ -3,6 +3,7 @@
 use super::*;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::merchants::statics::unit_factor;
+use crate::agents::BankState;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_core::Fx;

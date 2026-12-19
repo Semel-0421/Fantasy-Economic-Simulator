@@ -3,6 +3,7 @@
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
 use crate::agents::cargo::CargoLot;
+use crate::agents::private_banks::lender::cover_seller;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use fes_core::Fx;
@@ -102,15 +103,7 @@ impl DetailedJob<'_> {
     }
 
     /// The bank makes up what a sale brings below the part of the guarantee on these units.
-    fn claim_cover(
-        &mut self,
-        a: usize,
-        purse: i32,
-        units: i64,
-        carried: i64,
-        proceeds: i64,
-        abroad: bool,
-    ) {
+    fn claim_cover(&mut self, a: usize, units: i64, carried: i64, proceeds: i64, abroad: bool) {
         if self.s.hedge[a] <= 0 || carried <= 0 {
             return;
         }
@@ -119,17 +112,24 @@ impl DetailedJob<'_> {
         if abroad || proceeds >= share {
             return;
         }
-        let paid = (share - proceeds).min(self.x.hedge_room[u(purse)]);
+        let bank = self.s.hedge_bank[a];
+        let nation = self.p.banks.nation_of(bank);
+        // A row that has moved to another currency since has lost its cover.
+        if nation < 0 || self.abroad(a, self.g.group_nodes[u(bank)]) {
+            return;
+        }
+        let place = usize::from(self.p.banks.of_nation(nation)[0] != bank);
+        let paid = (share - proceeds).min(self.x.hedge_room[u(nation)][place]);
         if paid <= 0 {
             return;
         }
         let paid = self.pay(
-            Account::BankReserve(purse),
+            Account::Group(bank),
             Self::merchant(a),
             paid,
             TransferKind::Claim,
         );
-        self.x.hedge_room[u(purse)] -= paid;
+        self.x.hedge_room[u(nation)][place] -= paid;
         self.x.trip_stats[19] += paid;
     }
 
@@ -139,10 +139,13 @@ impl DetailedJob<'_> {
         if self.r.hedge_fee_raw <= 0 || self.s.hedge[a] > 0 || self.abroad(a, destination) {
             return;
         }
-        let purse = u(self.p.node_float[u(destination)]);
-        if self.x.hedge_room[purse] <= 0 {
+        let nation = self.p.node_float[u(self.g.home[a])];
+        let Some(&room) = self.x.hedge_room.get(u(nation)) else {
             return;
-        }
+        };
+        let Some(bank) = cover_seller(self.p.banks.of_nation(nation), room) else {
+            return;
+        };
         let fee = Fx::mul_int_raw(offer, self.r.hedge_fee_raw);
         if fee <= 0 || self.s.cash[a] < fee {
             return;
@@ -158,11 +161,12 @@ impl DetailedJob<'_> {
         }
         let fee = self.pay(
             Self::merchant(a),
-            Account::BankReserve(purse as i32),
+            Account::Group(bank),
             fee,
             TransferKind::Premium,
         );
         self.s.hedge[a] = floor;
+        self.s.hedge_bank[a] = bank;
         self.x.trip_stats[18] += fee;
     }
 
@@ -263,8 +267,7 @@ impl DetailedJob<'_> {
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);
         self.count_import(a, node, paid);
         self.x.trip_stats[SOLD] += paid;
-        let purse = self.p.node_float[u(node)];
-        self.claim_cover(a, purse, units, *carried, paid, false);
+        self.claim_cover(a, units, *carried, paid, false);
         self.book_sale(a, units, paid, carried);
     }
 
@@ -277,7 +280,6 @@ impl DetailedJob<'_> {
         price: i64,
         carried: &mut i64,
     ) -> i64 {
-        let purse = self.p.node_float[u(node)];
         let c = u(cell);
         if price <= 0
             || (!self.x.wholesale_bids.contains_key(&c) && price >= i64::from(self.p.price[c]))
@@ -346,7 +348,7 @@ impl DetailedJob<'_> {
         }
         self.count_import(a, node, units * price);
         self.x.trip_stats[SOLD] += proceeds;
-        self.claim_cover(a, purse, units, *carried, proceeds, abroad);
+        self.claim_cover(a, units, *carried, proceeds, abroad);
         self.book_sale(a, units, proceeds, carried);
         units
     }

@@ -93,6 +93,7 @@ impl JobState {
         s.cash = take(&mut agents.cash);
         s.load_cost = take(&mut agents.load_cost);
         s.hedge = take(&mut agents.hedge_floor);
+        s.hedge_bank = take(&mut agents.hedge_bank);
         let markets = world.get_mut::<MarketStore>();
         s.lots = take(&mut markets.lots);
         s.sold_owned = take(&mut markets.sold_owned);
@@ -147,6 +148,7 @@ impl JobState {
         agents.cash = s.cash;
         agents.load_cost = s.load_cost;
         agents.hedge_floor = s.hedge;
+        agents.hedge_bank = s.hedge_bank;
         let markets = world.get_mut::<MarketStore>();
         markets.lots = s.lots;
         markets.sold_owned = s.sold_owned;

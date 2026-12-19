@@ -81,6 +81,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.merchant_genetics",
     "agents.merchants",
     "agents.migration",
+    "agents.money_orders",
     "agents.nobles",
     "agents.npc_loans",
     "agents.orders",

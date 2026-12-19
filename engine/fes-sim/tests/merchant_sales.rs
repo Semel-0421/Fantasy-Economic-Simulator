@@ -8,8 +8,8 @@ use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use fes_sim::agents::{
-    AgentTable, BankState, BillRoom, BillTable, CargoTable, ContractTable, GroupTable,
-    MerchantSystem, MerchantTripStats, PurseState,
+    AgentTable, BillRoom, BillTable, CargoTable, ContractTable, GroupTable, MerchantSystem,
+    MerchantTripStats, PrivateBanks, PurseState,
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{Account, Record, TransferKind};
@@ -164,6 +164,12 @@ impl Scene {
 
     fn purse(&self) -> usize {
         self.sim.world().get::<PurseState>().node_float[self.here as usize] as usize
+    }
+
+    /// The postal and the trade bank of the group's home nation.
+    fn banks(&self) -> [i32; 2] {
+        let banks = self.sim.world().get::<PrivateBanks>();
+        banks.of_nation(self.purse() as i32)
     }
 
     fn dealer(&self, node: i32) -> usize {
@@ -392,7 +398,7 @@ fn partial_sale_keeps_the_books_of_what_is_left() {
 
 #[test]
 fn unfunded_sale_keeps_cargo_and_creates_no_bill_even_with_credit_room() {
-    for bank_room in [0, PLENTY] {
+    for bank_cash in [0, PLENTY] {
         let mut s = Scene::new(Options {
             bills: true,
             ..DEFAULT
@@ -405,7 +411,8 @@ fn unfunded_sale_keeps_cargo_and_creates_no_bill_even_with_credit_room() {
         s.agents_mut().hedge_floor[a] = 800;
         let room = s.sim.context_mut().world.get_mut::<BillRoom>();
         room.room[purse] = PLENTY;
-        room.bank_room[purse] = bank_room;
+        let [postal, _] = s.banks();
+        s.sim.context_mut().world.get_mut::<GroupTable>().cash[postal as usize] = bank_cash;
         let bills = s.sim.context_mut().world.get_mut::<BillTable>();
         bills.holder.push(a as i32);
         bills.purse.push(purse as i32);
@@ -443,30 +450,24 @@ fn price_cover_makes_up_a_sale_below_the_floor() {
     s.load(100, 500);
     s.prices(10, 10);
     s.set_dealer_cash(s.here, PLENTY);
-    let (a, nation) = (s.a, s.purse());
-    s.sim.context_mut().world.get_mut::<BankState>().reserve[nation] = 1_000_000;
+    let (a, [_, trade]) = (s.a, s.banks());
+    s.sim.context_mut().world.get_mut::<GroupTable>().cash[trade as usize] = 1_000_000;
     s.agents_mut().hedge_floor[a] = 1_500;
+    s.agents_mut().hedge_bank[a] = trade;
     let (cash, money) = (s.agents().cash[a], s.money());
-    let reserve = s.sim.world().get::<BankState>().reserve[nation];
-    let bank = Account::BankReserve(nation as i32);
-    let row = Account::Merchant(a as i32);
-    let mut claim = 0;
-    let mut tolls = 0;
-    for posting in s.run() {
-        if posting.payer == bank && posting.payee == row && posting.kind == TransferKind::Claim {
-            claim += posting.amount;
-        }
-        if posting.payee == bank && posting.kind == TransferKind::ShipperToll {
-            tolls += posting.amount;
-        }
-    }
-    assert_eq!(claim, 600, "the bank pays the 600 short");
+    let (bank, row) = (Account::Group(trade), Account::Merchant(a as i32));
+    let claims = s
+        .run()
+        .iter()
+        .filter(|r| r.kind == TransferKind::Claim && r.payer == bank);
+    let claims: Vec<_> = claims.map(|r| (r.payee, r.amount)).collect();
+    assert_eq!(claims, [(row, 600)], "the bank pays the 600 short");
     assert_eq!(s.carried(), 0);
     assert_eq!(s.agents().hedge_floor[a], 0);
     assert_eq!(
-        s.sim.world().get::<BankState>().reserve[nation],
-        reserve + tolls - 600,
-        "the claim and the other rows' tolls reconcile to the bank reserve"
+        s.sim.world().get::<GroupTable>().cash[trade as usize],
+        1_000_000 - 600,
+        "the claim comes out of the capital of the bank that sold the cover"
     );
     assert!(s.agents().cash[a] > cash + 1_400);
     assert_eq!(s.money(), money);

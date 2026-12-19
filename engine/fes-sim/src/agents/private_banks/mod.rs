@@ -22,6 +22,7 @@ use crate::world::{Component, NodeBanks, NodeTable};
 use deposits::CustodyTable;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+use postal::MoneyOrders;
 pub use shares::BankPolicy;
 
 /// Which groups are banks and what each started with (`agents.private_banks`, version 1).
@@ -135,14 +136,16 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
         .collect();
     banks.start_capital.clone_from(&capital);
     b.world.add(CustodyTable::new(capital.len()))?;
+    b.world.add(MoneyOrders::new(banks.postal.len()))?;
     b.world.add(banks)?;
     seed_column(&mut b.world, Account::Group, capital);
     seed_column(&mut b.world, Account::InternationalReserve, remainders);
     Ok(())
 }
 
-/// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, or
-/// that names a lender there is not. Every other check may look banks up, so this one comes first.
+/// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, whose
+/// money orders are not held in full, or that names a lender there is not. Every other check may look
+/// banks up, so this one comes first.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
         return Ok(());
@@ -174,6 +177,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     if !banks_hold
         || !custody.is_full(banks, purse)
         || !lender::lenders_are_sound(&ctx.world, nations)
+        || !ctx.world.get::<MoneyOrders>().are_full(&ctx.world)
     {
         return Err(SimError::Invalid("Invalid private banks.".into()));
     }

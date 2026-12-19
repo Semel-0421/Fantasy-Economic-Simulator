@@ -2,8 +2,8 @@ use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE,
 use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
-    AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
-    PlayerState, PurseState, RequestBoard, VentureTable,
+    AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
+    MoneyOrders, NobleState, PlayerState, PrivateBanks, PurseState, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::world::WorldState;
@@ -170,7 +170,7 @@ impl Account {
         matches!(self, Self::RelocationCash(_))
     }
 
-    pub(crate) fn spendable(self, world: &WorldState) -> Option<i64> {
+    pub fn spendable(self, world: &WorldState) -> Option<i64> {
         let id = |id| usize::try_from(id).ok();
         match self {
             Self::Households(node) => {
@@ -187,6 +187,16 @@ impl Account {
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
             Self::NationalCustody(n) => world.get::<BankState>().national_custody.get(id(n)?),
             Self::BankVault(n) => world.try_get::<CustodyTable>()?.vault.get(id(n)?),
+            Self::BankGuarantee(n) => {
+                let trade = &world.try_get::<PrivateBanks>()?.trade;
+                let nation = trade.iter().position(|&bank| bank == n)?;
+                world.try_get::<BillRoom>()?.reserve.get(nation)
+            }
+            Self::PostalTransit(n) => {
+                let postal = &world.try_get::<PrivateBanks>()?.postal;
+                let nation = postal.iter().position(|&bank| bank == n)?;
+                world.try_get::<MoneyOrders>()?.transit.get(nation)
+            }
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -266,6 +276,7 @@ impl Account {
                 )
                 .filter(|&(_, coins)| coins != 0),
             )
+            .chain(Self::kept_apart(world))
             .chain(column(
                 &bank.international_reserve,
                 Self::InternationalReserve,
@@ -295,6 +306,24 @@ impl Account {
             )
             .chain(Self::company_tax_hold_balances(world))
             .chain(Self::relocation_cash_balances(world))
+    }
+
+    /// The coins the private banks keep apart from their own and their depositors': what stands
+    /// behind guaranteed bills, and the money orders under way.
+    pub(crate) fn kept_apart(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        world
+            .try_get::<PrivateBanks>()
+            .into_iter()
+            .flat_map(|banks| {
+                let reserve = &world.get::<BillRoom>().reserve;
+                let transit = &world.get::<MoneyOrders>().transit;
+                let guarantees = banks.trade.iter().zip(reserve);
+                let orders = banks.postal.iter().zip(transit);
+                guarantees
+                    .map(|(&bank, &coins)| (Self::BankGuarantee(bank), coins))
+                    .chain(orders.map(|(&bank, &coins)| (Self::PostalTransit(bank), coins)))
+                    .filter(|&(_, coins)| coins != 0)
+            })
     }
 
     pub(crate) fn company_tax_hold_balances(

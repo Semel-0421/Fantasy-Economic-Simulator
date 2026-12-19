@@ -148,9 +148,25 @@ fn policy_room(world: &WorldState, r: Refs, nation: i32) -> i64 {
 /// What `lender` can lend now.
 pub fn lendable(world: &WorldState, r: Refs, lender: LenderId) -> i64 {
     match lender.group() {
-        Some(group) => world.get::<GroupTable>().cash[group as usize].max(0),
+        Some(_) => lendable_bill_coins(world, lender),
         None => policy_room(world, r, lender.0),
     }
+}
+
+/// What `lender` can pay for bills now: a private bank's own free coins. The national bank
+/// discounts none (rule L4).
+pub fn lendable_bill_coins(world: &WorldState, lender: LenderId) -> i64 {
+    let cash = &world.get::<GroupTable>().cash;
+    lender
+        .group()
+        .map_or(0, |group| cash[group as usize].max(0))
+}
+
+/// The private bank that sells a merchant of its nation price cover: the lower-numbered one with
+/// room this week (rule C1).
+pub fn cover_seller(banks: [i32; 2], room: [i64; 2]) -> Option<i32> {
+    let with_room = banks.into_iter().zip(room).filter(|&(_, room)| room > 0);
+    with_room.map(|(bank, _)| bank).min()
 }
 
 /// Everything owed to each lender, by `column`: loans, bills it bought and margin debt.
@@ -161,8 +177,10 @@ pub(crate) fn lent_by_lender(world: &WorldState, nodes: &NodeTable, seats: &Node
         lent[column(world, owed.lender)] += owed.balance;
     }
     for bill in &world.get::<BillRoom>().secured {
-        if let Account::BankReserve(nation) = bill.lender {
-            lent[column(world, LenderId::national(nation))] += bill.balance;
+        if let Account::Group(group) = bill.lender {
+            if world.get::<PrivateBanks>().nation_of(group) >= 0 {
+                lent[column(world, LenderId::bank(group))] += bill.balance;
+            }
         }
     }
     let markets = world.get::<crate::agents::AssetMarkets>();

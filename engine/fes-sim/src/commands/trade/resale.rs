@@ -173,10 +173,11 @@ impl SellGoods {
     }
 
     pub(super) fn bids(&self, ctx: &SimContext, cell: usize) -> Vec<Bid> {
+        // Units bought in this turn's input window are cancelled, never resold (D2).
         let held = ctx
             .world
             .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, self.good);
+            .untagged_quantity(PLAYER_CART, self.good);
         let mut wanted = self.quantity.min(held);
         let mut bids = Vec::new();
         let local = local_continent(ctx) as i32;
@@ -263,11 +264,10 @@ impl SellGoods {
         for bid in bids {
             let seller = Account::Player(bid.continent);
             bid.deliver(ctx, market, cell, local, self.good);
-            let sold = ctx.world.get_mut::<CargoTable>().take_with_basis(
-                PLAYER_CART,
-                self.good,
-                bid.units,
-            );
+            let sold =
+                ctx.world
+                    .get_mut::<CargoTable>()
+                    .take_untagged(PLAYER_CART, self.good, bid.units);
             let qty = i64::from(bid.units);
             settle_funded_purchase(
                 &mut ctx.world,

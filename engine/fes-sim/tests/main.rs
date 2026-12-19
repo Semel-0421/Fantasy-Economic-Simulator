@@ -46,6 +46,7 @@ mod prehistory;
 mod preview_equals_applied;
 mod price_gap_band;
 mod probe;
+mod receipt_tags;
 mod reject_reasons;
 mod replay;
 mod requests_aggregate;

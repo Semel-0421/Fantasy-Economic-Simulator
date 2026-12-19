@@ -546,8 +546,11 @@ impl Component for MarketStore {
         "economy.markets"
     }
 
+    /// 12 adds agency custody, 13 the receipt tags of an open input window.
     fn version(&self) -> i32 {
-        if self.lots.has_agency_custody() || self.storage.has_agency_balances() {
+        if self.lots.has_receipts() {
+            13
+        } else if self.lots.has_agency_custody() || self.storage.has_agency_balances() {
             12
         } else {
             11
@@ -575,7 +578,7 @@ impl Component for MarketStore {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=12).contains(&version) {
+        if !(1..=13).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         read_i32s(r, &mut self.price)?;

@@ -1,5 +1,7 @@
 //! A named lot is the physical stock. Price signals never create or consume title.
 use super::MarketStore;
+use crate::agents::cargo::CargoLot;
+use crate::agents::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -178,6 +180,8 @@ struct CellLots {
 pub struct LotBook {
     cells: BTreeMap<usize, CellLots>,
     custody: BTreeMap<usize, CellCustody>,
+    /// By lot sequence: units the player consigned from a purchase of the open input window.
+    receipts: BTreeMap<u64, ReceiptTag>,
     pending_intake: intake::PendingIntake,
     // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
     foreign_sales: BTreeSet<(usize, Account)>,
@@ -250,6 +254,27 @@ impl MarketStore {
         }
         self.deposited_owned[cell] = self.deposited_owned[cell].saturating_add(units);
         true
+    }
+
+    /// Consigns a lot out of the player's cart, keeping its cost and receipt tag.
+    pub(crate) fn consign_cargo(&mut self, cell: usize, owner: Account, lot: CargoLot) -> bool {
+        let sequence = self.lots.next_sequence;
+        if !self.consign_owned_at(cell, owner, lot.units, lot.basis, lot.basis_currency) {
+            return false;
+        }
+        if let Some(tag) = lot.receipt {
+            self.lots.receipts.insert(sequence, tag);
+        }
+        true
+    }
+
+    /// Units in the cell's shelf lots that the player consigned from the purchase `id`.
+    pub fn consigned_with_receipt(&self, cell: usize, id: ReceiptId) -> i32 {
+        self.lots.receipt_units(cell, |tag| tag.0 == id)
+    }
+
+    pub(crate) fn clear_receipts(&mut self) {
+        self.lots.receipts.clear();
     }
 
     pub(crate) fn consign_agency(
@@ -539,6 +564,23 @@ impl MarketStore {
         fills
     }
 
+    /// `withdraw_owned_with_basis` as cart lots, with the receipt tags they were consigned with.
+    pub(crate) fn withdraw_cargo(
+        &mut self,
+        cell: usize,
+        owner: Account,
+        units: i32,
+    ) -> Vec<CargoLot> {
+        let tags = self.lots.receipts.clone();
+        self.withdraw_owned_with_basis(cell, owner, units)
+            .into_iter()
+            .map(|lot| {
+                CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency)
+                    .with_receipt(tags.get(&lot.sequence).copied())
+            })
+            .collect()
+    }
+
     pub(crate) fn recall_agency(&mut self, cell: usize, id: i32, units: i32) -> Vec<LotFill> {
         let fills = self
             .lots
@@ -626,7 +668,7 @@ impl CellLots {
         length: usize,
         version: i32,
         next_sequence: u64,
-        seen: &mut BTreeSet<u64>,
+        (seen, receipts): (&mut BTreeSet<u64>, &mut BTreeMap<u64, ReceiptTag>),
     ) -> Result<(Self, CellCustody), IoError> {
         let mut lots = CellLots::default();
         let mut custody = CellCustody::new();
@@ -661,6 +703,9 @@ impl CellLots {
             if let Some(agency) = ShelfCustody::read_lot(r, owner, version)? {
                 custody.insert(sequence, agency);
             }
+            if version >= 13 {
+                receipts.extend(read_tag(r)?.map(|tag| (sequence, tag)));
+            }
             lots.units = lots
                 .units
                 .checked_add(units)
@@ -681,6 +726,24 @@ impl CellLots {
 impl LotBook {
     pub(super) fn has_agency_custody(&self) -> bool {
         !self.custody.is_empty()
+    }
+
+    pub(super) fn has_receipts(&self) -> bool {
+        !self.receipts.is_empty()
+    }
+
+    fn receipt_units(&self, cell: usize, keep: impl Fn(ReceiptTag) -> bool) -> i32 {
+        if self.receipts.is_empty() {
+            return 0;
+        }
+        let lots = self.cells.get(&cell).into_iter().flat_map(|c| &c.entries);
+        lots.filter(|lot| {
+            self.receipts
+                .get(&lot.sequence)
+                .is_some_and(|&tag| keep(tag))
+        })
+        .map(|lot| lot.units)
+        .sum()
     }
 
     pub(crate) fn agency_room(&self, cell: usize) -> i32 {
@@ -870,6 +933,9 @@ impl LotBook {
             if lot.units == 0 && fill.agency.is_some() {
                 custody.as_deref_mut().unwrap().remove(&lot.sequence);
             }
+            if lot.units == 0 {
+                self.receipts.remove(&lot.sequence);
+            }
             if let (Some(basis), Some(sold)) = (&mut lot.basis, fill.basis) {
                 basis.subtract(sold);
             }
@@ -896,6 +962,7 @@ impl LotBook {
             let custody = self.custody.get(&cell);
             for lot in &lots.entries {
                 lot.write(custody, w, version);
+                write_tag(version >= 13, self.receipts.get(&lot.sequence).copied(), w);
             }
         }
     }
@@ -913,6 +980,7 @@ impl LotBook {
         let mut cells = BTreeMap::new();
         let mut custody = BTreeMap::new();
         let mut seen = BTreeSet::new();
+        let mut receipts = BTreeMap::new();
         for _ in 0..count {
             let cell = r.read_u32()? as usize;
             let length = r.read_u32()? as usize;
@@ -925,8 +993,8 @@ impl LotBook {
             {
                 return Err(IoError::InvalidLength);
             }
-            let (lots, cell_custody) =
-                CellLots::read(r, length, version, next_sequence, &mut seen)?;
+            let marks = (&mut seen, &mut receipts);
+            let (lots, cell_custody) = CellLots::read(r, length, version, next_sequence, marks)?;
             cells.insert(cell, lots);
             if !cell_custody.is_empty() {
                 custody.insert(cell, cell_custody);
@@ -935,6 +1003,7 @@ impl LotBook {
         let mut book = Self {
             cells,
             custody,
+            receipts,
             pending_intake: Default::default(),
             foreign_sales: BTreeSet::new(),
             next_sequence,

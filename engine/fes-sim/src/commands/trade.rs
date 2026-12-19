@@ -13,6 +13,7 @@ use crate::agents::receipts::{
 };
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
+use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::quote_with_funds;
 use crate::economy::{clear_market_order, MarketOrder, MarketOrderQuote, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
@@ -142,7 +143,7 @@ impl BuyGoods {
         recorder: ReceiptRecorder,
         cell: usize,
         sale: &MarketOrderQuote,
-    ) {
+    ) -> ReceiptId {
         let fills = sale
             .fills
             .iter()
@@ -168,7 +169,7 @@ impl BuyGoods {
             escrow: None,
             status: ReceiptStatus::Closed,
         };
-        record_receipt(ctx, receipt);
+        record_receipt(ctx, receipt)
     }
 
     /// Why nothing can be bought: no stock, no cart room, or no funds (the same message).
@@ -253,23 +254,21 @@ impl Command for BuyGoods {
         let order = Self::order(ctx, cell, filled);
         let sale = clear_market_order(ctx, order).expect("validated and funded player purchase");
         assert_eq!(sale.unfilled, 0);
-        ctx.world.get_mut::<CargoTable>().add_lot(
-            PLAYER_CART,
-            self.good,
-            CargoLot::in_currency(
-                filled,
-                Some(crate::economy::markets::InventoryBasis {
-                    book: sale.buyer_debit,
-                    group: None,
-                    tax: None,
-                }),
-                Some(sale.buyer_currency),
-            ),
-        );
         if let Some((buyer, unused)) = unused_opening {
             crate::stats::refund_opening_buyer_cash(&mut ctx.world, buyer, unused);
         }
-        self.record(ctx, recorder, cell, &sale);
+        let id = self.record(ctx, recorder, cell, &sale);
+        let tag = crate::turn_opening::trading_now(ctx).then_some((id, 0));
+        let basis = InventoryBasis {
+            book: sale.buyer_debit,
+            group: None,
+            tax: None,
+        };
+        ctx.world.get_mut::<CargoTable>().add_lot(
+            PLAYER_CART,
+            self.good,
+            CargoLot::in_currency(filled, Some(basis), Some(sale.buyer_currency)).with_receipt(tag),
+        );
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,
@@ -323,13 +322,15 @@ impl Command for SellGoods {
                 "Selling this good here needs this nation's license.",
             ));
         }
-        if ctx
-            .world
-            .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, self.good)
-            <= 0
-        {
+        let cargo = ctx.world.get::<CargoTable>();
+        if cargo.quantity_of(PLAYER_CART, self.good) <= 0 {
             return refuse((RejectCode::NoStock, "The cart holds none of this good."));
+        }
+        if cargo.untagged_quantity(PLAYER_CART, self.good) <= 0 {
+            return refuse((
+                RejectCode::CancelInstead,
+                "This cargo was bought this turn: cancel the purchase instead.",
+            ));
         }
         if self.bids(ctx, cell).is_empty() {
             self.no_bid(ctx, cell)

@@ -18,6 +18,30 @@ mod requests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReceiptId(pub u64);
 
+/// The open-window purchase a lot came from, and the lot's number within that receipt.
+pub type ReceiptTag = (ReceiptId, u16);
+
+/// Writes a lot's tag if the section's format has one (`saved`).
+pub(crate) fn write_tag(saved: bool, tag: Option<ReceiptTag>, w: &mut DotNetWriter<Vec<u8>>) {
+    if !saved {
+        return;
+    }
+    w.write_bool(tag.is_some()).unwrap();
+    if let Some((id, lot)) = tag {
+        w.write_u64(id.0).unwrap();
+        w.write_i32(i32::from(lot)).unwrap();
+    }
+}
+
+pub(crate) fn read_tag(r: &mut DotNetReader) -> Result<Option<ReceiptTag>, IoError> {
+    if !r.read_bool()? {
+        return Ok(None);
+    }
+    let id = ReceiptId(r.read_u64()?);
+    let lot = u16::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
+    Ok(Some((id, lot)))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Buy,
@@ -106,6 +130,15 @@ impl ReceiptBook {
 
     pub fn all(&self) -> impl Iterator<Item = &TradeReceipt> {
         self.receipts.values()
+    }
+
+    /// Whether a purchase was made in `turn`: only then can a lot carry a receipt tag.
+    pub(crate) fn bought_in(&self, turn: i32) -> bool {
+        self.receipts
+            .values()
+            .rev()
+            .take_while(|r| r.turn == turn)
+            .any(|r| r.side == Side::Buy)
     }
 
     pub(crate) fn issue(&mut self) -> ReceiptId {

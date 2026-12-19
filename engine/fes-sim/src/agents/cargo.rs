@@ -1,5 +1,6 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
+use super::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
 use crate::economy::markets::InventoryBasis;
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
@@ -42,6 +43,8 @@ pub struct CargoLot {
     origin: Option<CargoOrigin>,
     pub(crate) title: Option<(Account, Option<i32>)>,
     replacement: bool,
+    /// Set on units bought in this turn's input window; cleared at the end of the turn.
+    pub receipt: Option<ReceiptTag>,
 }
 
 /// Title metadata for one physical FIFO lot, saved in `agents.contracts`.
@@ -146,7 +149,12 @@ impl CargoLot {
             origin: None,
             title: None,
             replacement: false,
+            receipt: None,
         }
+    }
+
+    pub(crate) fn with_receipt(self, receipt: Option<ReceiptTag>) -> Self {
+        Self { receipt, ..self }
     }
 
     pub(crate) fn in_currency(
@@ -162,12 +170,8 @@ impl CargoLot {
 
     pub(crate) fn loaded(units: i32, basis: Option<InventoryBasis>, node: i32) -> Self {
         Self {
-            units,
-            basis,
-            basis_currency: None,
             origin: Some(CargoOrigin::Loaded(node)),
-            title: None,
-            replacement: false,
+            ..Self::new(units, basis)
         }
     }
 
@@ -197,6 +201,7 @@ impl CargoBasis {
         if lot.basis.is_none()
             && lot.origin.is_none()
             && lot.title.is_none()
+            && lot.receipt.is_none()
             && !self.0.contains_key(&key)
         {
             return;
@@ -238,6 +243,11 @@ impl CargoBasis {
                 .filter(|lot| !uncommitted_owned(key.0, **lot))
                 .map(|lot| lot.units)
                 .sum::<i32>()
+    }
+
+    fn tagged(&self) -> impl Iterator<Item = &CargoLot> + '_ {
+        let lots = self.0.values().flatten();
+        lots.filter(|lot| lot.receipt.is_some())
     }
 
     pub(crate) fn take_where(
@@ -288,20 +298,27 @@ impl Component for CargoTable {
         "agents.cargo"
     }
 
+    /// 5 adds the receipt tag; only a save made in an open input window has one.
     fn version(&self) -> i32 {
-        4
+        if self.basis.tagged().next().is_some() {
+            5
+        } else {
+            4
+        }
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.holder);
         write_col(w, &self.good);
         write_col(w, &self.quantity);
+        let version = self.version();
         for (&holder, &good) in self.holder.iter().zip(&self.good) {
             let row = self.basis.0.get(&(holder, good));
             w.write_i32(row.map_or(0, |lots| lots.len()) as i32)
                 .unwrap();
             for lot in row.into_iter().flatten() {
                 write_lot(w, lot);
+                write_tag(version >= 5, lot.receipt, w);
             }
         }
     }
@@ -382,13 +399,12 @@ fn read_lots(
         } else {
             None
         };
+        let receipt = if version >= 5 { read_tag(r)? } else { None };
         lots.push_back(CargoLot {
-            units,
-            basis,
             basis_currency,
             origin,
-            title: None,
-            replacement: false,
+            receipt,
+            ..CargoLot::new(units, basis)
         });
     }
     Ok((lots, remaining))
@@ -399,7 +415,7 @@ impl CargoTable {
         read_list(r, &mut self.holder)?;
         read_list(r, &mut self.good)?;
         read_list(r, &mut self.quantity)?;
-        if !(1..=4).contains(&version)
+        if !(1..=5).contains(&version)
             || self.good.len() != self.count()
             || self.quantity.len() != self.count()
         {
@@ -735,6 +751,40 @@ impl CargoTable {
         );
         self.change_quantity(holder, good, -units);
         self.basis.take((holder, good), units)
+    }
+
+    fn receipt_units(&self, holder: i32, good: i32, keep: impl Fn(ReceiptTag) -> bool) -> i32 {
+        let lots = self.basis.0.get(&(holder, good)).into_iter().flatten();
+        lots.filter(|lot| lot.receipt.is_some_and(&keep))
+            .map(|lot| lot.units)
+            .sum()
+    }
+
+    /// Units the holder still has of the purchase `id`.
+    pub fn units_with_receipt(&self, holder: i32, id: ReceiptId) -> i32 {
+        self.rows_of(holder)
+            .map(|r| self.receipt_units(holder, self.good[r], |tag| tag.0 == id))
+            .sum()
+    }
+
+    /// The holder's units that no purchase of the open input window brought in.
+    pub(crate) fn untagged_quantity(&self, holder: i32, good: i32) -> i32 {
+        self.quantity_of(holder, good) - self.receipt_units(holder, good, |_| true)
+    }
+
+    /// `take_with_basis`, passing over the units bought in the open input window.
+    pub(crate) fn take_untagged(&mut self, holder: i32, good: i32, units: i32) -> Vec<CargoLot> {
+        assert!((0..=self.untagged_quantity(holder, good)).contains(&units));
+        self.change_quantity(holder, good, -units);
+        self.basis.take_where((holder, good), units, |lot| {
+            lot.receipt.is_none() && uncommitted_owned(holder, *lot)
+        })
+    }
+
+    pub(crate) fn clear_receipts(&mut self) {
+        for lot in self.basis.0.values_mut().flatten() {
+            lot.receipt = None;
+        }
     }
 
     pub fn basis_lots(&self) -> impl Iterator<Item = (i32, i32, CargoLot)> + '_ {

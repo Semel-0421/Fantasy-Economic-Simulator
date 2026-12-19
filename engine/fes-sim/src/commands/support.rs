@@ -12,6 +12,7 @@ use crate::agents::ship::PlayerShip;
 use crate::commands::facility::player_company;
 use crate::commands::CommandResult;
 use crate::context::SimContext;
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodePorts, NodeTable, WorldState};
 use fes_core::WorldLevel;
 
@@ -83,16 +84,10 @@ pub fn player_has_company(world: &WorldState) -> bool {
     player_company(world.get::<GroupTable>()) >= 0
 }
 
-/// The player's deposit at `nation` less what open purchases have reserved.
+/// The player's deposit at `nation`'s national bank less what open purchases have reserved.
 pub fn free_deposit(ctx: &SimContext, nation: usize) -> i64 {
     ctx.world.get::<BankState>().player_deposit[nation]
-        - reserved_deposit(&ctx.world, nation as i32)
-}
-
-/// What the player can still draw from the deposit at `nation` this turn, as a withdrawal or to
-/// pay for goods.
-pub fn deposit_budget(ctx: &SimContext, nation: usize) -> i64 {
-    free_deposit(ctx, nation).max(0)
+        - reserved_deposit(&ctx.world, Account::NationalCustody(nation as i32))
 }
 
 /// C# `ShortRules.Required` for the player's shorts at `bank`.

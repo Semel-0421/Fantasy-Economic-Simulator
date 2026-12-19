@@ -1,9 +1,9 @@
-use crate::agents::groups::{KIND_GUILD, KIND_STATE_ENTERPRISE};
+use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
 use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
-    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
-    PurseState, RequestBoard, VentureTable,
+    AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
+    PlayerState, PurseState, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::world::WorldState;
@@ -29,6 +29,17 @@ pub enum Account {
     RelocationCash(i32),
     /// Coins a nation's bank keeps for its depositors and may neither spend nor lend.
     NationalCustody(i32),
+    /// A private bank's customer accounts, by the bank's group; its own capital is `Group`.
+    /// Demand deposits.
+    BankVault(i32),
+    /// Time-deposit coins that are not out on loan.
+    BankTerm(i32),
+    /// The coins of the bank's public fund.
+    BankFund(i32),
+    /// The reserve behind the bills the bank guaranteed.
+    BankGuarantee(i32),
+    /// Money orders on their way.
+    PostalTransit(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,6 +81,7 @@ impl Account {
             Self::Group(id) => match groups.kind[id as usize] {
                 KIND_GUILD => Sector::S15,
                 KIND_STATE_ENTERPRISE => Sector::S13,
+                KIND_POSTAL_BANK | KIND_TRADE_BANK => Sector::S12,
                 _ => Sector::S11,
             },
             Self::Merchant(_)
@@ -78,7 +90,13 @@ impl Account {
             | Self::RequestEscrow(_)
             | Self::ContractEscrow(_)
             | Self::RelocationCash(_) => Sector::S11,
-            Self::InternationalReserve(_) | Self::NationalCustody(_) => Sector::S12,
+            Self::InternationalReserve(_)
+            | Self::NationalCustody(_)
+            | Self::BankVault(_)
+            | Self::BankTerm(_)
+            | Self::BankFund(_)
+            | Self::BankGuarantee(_)
+            | Self::PostalTransit(_) => Sector::S12,
             Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
@@ -93,7 +111,12 @@ impl Account {
             Self::Noble(node) => node,
             Self::Merchant(id) => world.get::<AgentTable>().home[id as usize],
             Self::Facility(id) => world.get::<FacilityTable>().node[id as usize],
-            Self::Group(id) => world.get::<GroupTable>().node[id as usize],
+            Self::Group(id)
+            | Self::BankVault(id)
+            | Self::BankTerm(id)
+            | Self::BankFund(id)
+            | Self::BankGuarantee(id)
+            | Self::PostalTransit(id) => world.get::<GroupTable>().node[id as usize],
             Self::Venture(id) => world.get::<VentureTable>().port[id as usize],
             Self::Player(continent) => world.account_continent_node(continent),
             Self::InternationalReserve(continent) => world.account_international_bank(continent),
@@ -163,6 +186,7 @@ impl Account {
             Self::Player(n) => world.get::<PlayerState>().coins.get(id(n)?),
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
             Self::NationalCustody(n) => world.get::<BankState>().national_custody.get(id(n)?),
+            Self::BankVault(n) => world.try_get::<CustodyTable>()?.vault.get(id(n)?),
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -235,6 +259,13 @@ impl Account {
             .chain(crate::agents::order_system::reserved_balances(world))
             .chain(column(&bank.reserve, Self::BankReserve))
             .chain(column(&bank.national_custody, Self::NationalCustody))
+            .chain(
+                column(
+                    world.try_get::<CustodyTable>().map_or(&[], |t| &t.vault),
+                    Self::BankVault,
+                )
+                .filter(|&(_, coins)| coins != 0),
+            )
             .chain(column(
                 &bank.international_reserve,
                 Self::InternationalReserve,

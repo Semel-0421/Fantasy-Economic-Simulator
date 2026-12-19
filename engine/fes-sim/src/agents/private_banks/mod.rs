@@ -1,0 +1,181 @@
+//! The two private banks of every nation (Plan 4a): a postal bank and a trade bank. A bank is an
+//! interest group whose cash is its own capital; its customers' coins are in accounts of their own.
+pub mod deposits;
+pub mod fund;
+pub mod guarantee;
+pub mod invest;
+pub mod lender;
+pub mod postal;
+pub mod resolution;
+pub mod shares;
+pub mod system;
+pub mod term;
+
+use super::columns::{read_list, write_col};
+use super::groups::{is_bank, GroupTable, KIND_POSTAL_BANK, KIND_TRADE_BANK};
+use super::seeding::seed_column;
+use crate::context::SimContext;
+use crate::error::SimError;
+use crate::module::SimBuilder;
+use crate::stats::Account;
+use crate::world::{Component, NodeBanks, NodeTable};
+use deposits::CustodyTable;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_data::SimulationConfig;
+pub use shares::BankPolicy;
+
+/// Which groups are banks and what each started with (`agents.private_banks`, version 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivateBanks {
+    /// Per nation: the postal bank's group.
+    pub postal: Vec<i32>,
+    /// Per nation: the trade bank's group.
+    pub trade: Vec<i32>,
+    /// Per group there was at the start: a bank's start capital, else 0.
+    pub start_capital: Vec<i64>,
+    /// Per nation: the bank that takes the player's income there while they have no company.
+    pub player_main_bank: Vec<i32>,
+}
+
+impl PrivateBanks {
+    /// The postal bank, then the trade bank.
+    pub fn of_nation(&self, nation: i32) -> [i32; 2] {
+        [self.postal[nation as usize], self.trade[nation as usize]]
+    }
+
+    /// The nation a bank belongs to, or -1 for a group that is no bank.
+    pub fn nation_of(&self, group: i32) -> i32 {
+        (0..self.postal.len() as i32)
+            .find(|&nation| self.of_nation(nation).contains(&group))
+            .unwrap_or(-1)
+    }
+
+    pub fn has_branch(&self, nodes: &NodeTable, banks: &NodeBanks, group: i32, node: i32) -> bool {
+        let nation = banks.branch_nation(nodes, node);
+        nation >= 0 && self.nation_of(group) == nation
+    }
+}
+
+impl Component for PrivateBanks {
+    fn key(&self) -> &'static str {
+        "agents.private_banks"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.postal);
+        write_col(w, &self.trade);
+        write_col(w, &self.start_capital);
+        write_col(w, &self.player_main_bank);
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.postal)?;
+        read_list(r, &mut self.trade)?;
+        read_list(r, &mut self.start_capital)?;
+        read_list(r, &mut self.player_main_bank)
+    }
+}
+
+/// What each private bank of `continent` starts with, and the coins that do not divide evenly.
+pub(crate) fn start_capital(
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    continent: i32,
+) -> (i64, i64) {
+    let nations = (0..banks.nation_count(nodes))
+        .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
+        .count() as i64;
+    if nations == 0 {
+        return (0, 0);
+    }
+    let total =
+        config.initial_coin_supply * i64::from(config.bank_private_start_capital_permille) / 1000;
+    (total / (2 * nations), total % (2 * nations))
+}
+
+/// What a nation's wallet gives its postal bank at the start, if it has that much: half of that
+/// bank's capital.
+pub(crate) fn wallet_part(
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
+    let continent = nodes.continent[banks.nation_node(nodes, nation) as usize];
+    start_capital(nodes, banks, config, continent).0 / 2
+}
+
+/// Founds every nation's two banks. Their capital counts as money already held when the ledger
+/// shares out the rest of the coin budget, so it comes out of the households' part.
+pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
+    let db = std::sync::Arc::clone(&b.services.database);
+    let nodes = b.services.get::<NodeTable>();
+    let seats = b.services.get::<NodeBanks>();
+    let mut banks = PrivateBanks::default();
+    let groups = b.world.get_mut::<GroupTable>();
+    let mut capital = vec![0; groups.count()];
+    for nation in 0..seats.nation_count(nodes) {
+        let node = seats.nation_node(nodes, nation);
+        let (each, _) = start_capital(nodes, seats, &db.config, nodes.continent[node as usize]);
+        let postal = groups.add(KIND_POSTAL_BANK, node, -1, 0, false);
+        banks.postal.push(postal);
+        banks
+            .trade
+            .push(groups.add(KIND_TRADE_BANK, node, -1, 0, false));
+        banks.player_main_bank.push(postal);
+        capital.extend([each, each]);
+    }
+    let remainders = (0..nodes.continent_count())
+        .map(|c| start_capital(nodes, seats, &db.config, c).1)
+        .collect();
+    banks.start_capital.clone_from(&capital);
+    b.world.add(CustodyTable::new(capital.len()))?;
+    b.world.add(banks)?;
+    seed_column(&mut b.world, Account::Group, capital);
+    seed_column(&mut b.world, Account::InternationalReserve, remainders);
+    Ok(())
+}
+
+/// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, or
+/// that names a lender there is not. Every other check may look banks up, so this one comes first.
+pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
+        return Ok(());
+    };
+    let groups = ctx.world.get::<GroupTable>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let seats = ctx.services.get::<NodeBanks>();
+    let nations = seats.nation_count(nodes);
+    let custody = ctx.world.get::<CustodyTable>();
+    let columns = [&banks.postal, &banks.trade, &banks.player_main_bank];
+    let seated = |nation: i32, group: i32, kind: u8| {
+        groups.kind.get(group as usize) == Some(&kind)
+            && banks.start_capital.len() > group as usize
+            && custody.vault.len() > group as usize
+            && groups.node[group as usize] == seats.nation_node(nodes, nation)
+    };
+    let banks_hold = columns.iter().all(|c| c.len() == nations as usize)
+        && (0..nations).all(|nation| {
+            let [postal, trade] = banks.of_nation(nation);
+            seated(nation, postal, KIND_POSTAL_BANK)
+                && seated(nation, trade, KIND_TRADE_BANK)
+                && [postal, trade].contains(&banks.player_main_bank[nation as usize])
+        })
+        && groups.kind.iter().filter(|&&k| is_bank(k)).count() == 2 * nations as usize;
+    let purse = |bank: i32| {
+        let node = seats.nation_node(nodes, banks.nation_of(bank));
+        Account::Player(nodes.continent[node as usize])
+    };
+    if !banks_hold
+        || !custody.is_full(banks, purse)
+        || !lender::lenders_are_sound(&ctx.world, nations)
+    {
+        return Err(SimError::Invalid("Invalid private banks.".into()));
+    }
+    Ok(())
+}

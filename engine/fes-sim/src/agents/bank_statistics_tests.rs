@@ -49,11 +49,8 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
     world.get_mut::<PurseState>().float[0] = 3;
     let reserve = world.get::<BankState>().reserve[0];
     let loans = world.get_mut::<LoanTable>();
-    loans.nation.push(0);
-    loans.balance.push(7);
-    loans.weekly_payment.push(1);
-    loans.due.push(5);
-    loans.overdue_weeks.push(0);
+    loans.add(0, 7, 1);
+    loans.due[0] = 5;
     world.journal.clear();
 
     Bank {
@@ -71,7 +68,7 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
     assert_eq!(world.get::<PurseState>().float[0], 3);
     assert_eq!(world.get::<BankState>().reserve[0], reserve);
     assert_eq!(world.get::<LoanTable>().balance[0], 7);
-    assert_eq!(world.get::<BankState>().seized_ships[0].nation, 0);
+    assert_eq!(world.get::<BankState>().seized_ships[0].lender, 0);
     assert!(!world.get::<PlayerShip>().owned);
     assert!(world.journal.records().is_empty());
     let continent = nation_continent(r, 0);
@@ -126,7 +123,7 @@ fn underfunded_auction_refuses_atomically() {
     facilities.owner[f] = OWNER_BANK;
     let auctions = world.get_mut::<AuctionTable>();
     auctions.facility.push(f as i32);
-    auctions.nation.push(0);
+    auctions.lender.push(0);
     auctions.closes_turn.push(turn);
     auctions.reserve_price.push(5);
     auctions.player_bid.push(0);
@@ -397,11 +394,8 @@ fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
             world.get_mut::<BankState>().international_reserve[dest as usize] = limit;
             let debt = 10 * price;
             let loans = world.get_mut::<LoanTable>();
-            loans.nation.push(0);
-            loans.balance.push(debt);
-            loans.due.push(debt);
-            loans.weekly_payment.push(0);
-            loans.overdue_weeks.push(0);
+            loans.add(0, debt, 0);
+            loans.due[0] = debt;
             world.journal.clear();
             Bank {
                 world,
@@ -589,7 +583,7 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
     world.get_mut::<FacilityTable>().owner[f] = OWNER_BANK;
     let a = world.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(turn);
     a.reserve_price.push(10);
     a.player_bid.push(10);

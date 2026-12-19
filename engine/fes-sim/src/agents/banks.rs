@@ -1,6 +1,7 @@
 //! State banks and the player's loans and auctions (C# `BankTables.cs`; sections `agents.banks`,
 //! `agents.margin`, `agents.loans`, `agents.auctions`). Turn-0 state; `BankSystem` comes later.
 use super::columns::{native_table, read_col, write_col};
+use super::private_banks::lender::LenderId;
 use crate::economy::CurrencyState;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
@@ -26,7 +27,8 @@ pub struct BankState {
 /// Bank custody of a ship, with its original title and any live debt kept separate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeizedShip {
-    pub nation: i32,
+    /// The `LenderId` of the bank that holds it.
+    pub lender: i32,
     pub dock: i32,
     pub bought_continent: i32,
     pub attached: bool,
@@ -34,18 +36,31 @@ pub struct SeizedShip {
 
 pub(crate) fn retire_player_loan(world: &mut WorldState, row: usize) {
     let loans = world.get_mut::<LoanTable>();
-    let nation = loans.nation[row];
+    let lender = loans.lender[row];
     loans.remove_row_swap_back(row);
     for ship in &mut world.get_mut::<BankState>().seized_ships {
-        if ship.nation == nation {
+        if ship.lender == lender {
             ship.attached = false;
         }
     }
     let auctions = world.get_mut::<AuctionTable>();
     for a in 0..auctions.count() {
-        if auctions.nation[a] == nation && auctions.for_player_loan[a] == 1 {
+        if auctions.lender[a] == lender && auctions.for_player_loan[a] == 1 {
             auctions.for_player_loan[a] = 2;
         }
+    }
+}
+
+impl LoanTable {
+    /// A new loan of the lender's own money, no instalment due yet.
+    pub fn add(&mut self, lender: i32, balance: i64, weekly: i64) {
+        self.lender.push(lender);
+        self.balance.push(balance);
+        self.capital_part.push(balance);
+        self.interest.push(0);
+        self.weekly_payment.push(weekly);
+        self.due.push(0);
+        self.overdue_weeks.push(0);
     }
 }
 
@@ -142,7 +157,8 @@ impl BankState {
         let loans = ctx.world.get::<LoanTable>();
         for ship in &self.seized_ships {
             if (ship.dock >= 0 && ports.is_port.get(ship.dock as usize) != Some(&true))
-                || (ship.attached && !loans.nation.contains(&ship.nation))
+                || LenderId(ship.lender).nation(&ctx.world) < 0
+                || (ship.attached && !loans.lender.contains(&ship.lender))
             {
                 return Err(crate::SimError::Invalid(
                     "Invalid dock or loan for a ship in bank custody.".into(),
@@ -184,7 +200,7 @@ impl Component for BankState {
         if version > 4 {
             let _ = w.write_i32(self.seized_ships.len() as i32);
             for ship in &self.seized_ships {
-                let _ = w.write_i32(ship.nation);
+                let _ = w.write_i32(ship.lender);
                 let _ = w.write_i32(ship.dock);
                 let _ = w.write_i32(ship.bought_continent);
                 let _ = w.write_bool(ship.attached);
@@ -209,7 +225,7 @@ impl Component for BankState {
             return Err(IoError::InvalidLength);
         }
         for _ in 0..count {
-            let nation = r.read_i32()?;
+            let lender = r.read_i32()?;
             let dock = r.read_i32()?;
             let bought_continent = r.read_i32()?;
             let attached = match r.read_u8()? {
@@ -218,12 +234,12 @@ impl Component for BankState {
                 _ => return Err(IoError::InvalidLength),
             };
             let ship = SeizedShip {
-                nation,
+                lender,
                 dock,
                 bought_continent,
                 attached,
             };
-            if ship.nation as usize >= self.reserve.len()
+            if ship.lender >= self.reserve.len() as i32
                 || ship.dock < -1
                 || ship.bought_continent as usize >= self.international_reserve.len()
             {
@@ -268,12 +284,17 @@ impl Component for MarginState {
 }
 
 native_table! {
-    /// The player's loans, at most one per nation's bank (C# `LoanTable`, `agents.loans`, version 1).
-    LoanTable, "agents.loans", 1,
+    /// The player's loans, at most one per lender (C# `LoanTable`, `agents.loans`, version 2).
+    LoanTable, "agents.loans", 2,
     {
-        nation: i32,
+        /// A `LenderId`.
+        lender: i32,
         /// Everything still owed, interest included.
         balance: i64,
+        /// The part of the balance lent from the lender's own money.
+        capital_part: i64,
+        /// The interest in the balance.
+        interest: i64,
         weekly_payment: i64,
         /// Owed now: this week's instalment plus arrears.
         due: i64,
@@ -287,8 +308,8 @@ native_table! {
     AuctionTable, "agents.auctions", 2,
     {
         facility: i32,
-        /// Nation index of the bank selling it.
-        nation: i32,
+        /// The `LenderId` of the bank selling it.
+        lender: i32,
         /// The auction closes at the end of this turn.
         closes_turn: i32,
         reserve_price: i64,

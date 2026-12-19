@@ -111,6 +111,15 @@ fn check(start: &str, family: &str, commands: &[P]) -> bool {
             ),
             budget
         );
+        // The scenario took the player's purse from this market's households: without coins
+        // they fund no retail purchase, and a sale has no room beside the shelf's own stock.
+        transfer(
+            world,
+            Account::Player(continent),
+            Account::Households(market),
+            20_000,
+            TransferKind::Transfer,
+        );
     }
     for c in before {
         sim.queue(c.clone().into_command());
@@ -316,8 +325,14 @@ fn bank_orders() {
         "loan and repay",
         &[
             found,
-            P::TakeLoan { amount: 2_000 },
-            P::RepayLoan { amount: 500 },
+            P::TakeLoan {
+                lender: 0,
+                amount: 2_000,
+            },
+            P::RepayLoan {
+                lender: 0,
+                amount: 500,
+            },
         ],
     );
     check(

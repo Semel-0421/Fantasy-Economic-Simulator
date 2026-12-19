@@ -148,7 +148,7 @@ fn a_bid_is_made_standing_at_the_facility() {
     let turn = sim.turn();
     let a = sim.context_mut().world.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(turn + 10);
     a.reserve_price.push(1);
     a.player_bid.push(0);
@@ -614,11 +614,14 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
     };
     assert!(limit > 0);
     common::banks::found_player_company(&mut sim);
+    common::banks::fund_national_bank(&mut sim, 1_000_000);
+    let lender = common::banks::national_lender(&sim);
+    let borrow = |amount| TakeLoan { lender, amount };
     assert_eq!(
         Some("Not enough collateral."),
-        error(&TakeLoan { amount: limit + 1 }, &sim).as_deref()
+        error(&borrow(limit + 1), &sim).as_deref()
     );
-    let take = TakeLoan { amount: limit };
+    let take = borrow(limit);
     assert_eq!(None, error(&take, &sim));
     take.apply(sim.context_mut());
     assert_eq!(
@@ -628,16 +631,15 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
     let balance = sim.world().get::<LoanTable>().balance[0];
     assert!(balance > limit, "interest is added up front");
     *coins_at(&mut sim, branch) += balance;
-    let repay = RepayLoan {
-        amount: balance / 2,
-    };
+    let pay_back = |amount| RepayLoan { lender, amount };
+    let repay = pay_back(balance / 2);
     assert_eq!(None, error(&repay, &sim));
     repay.apply(sim.context_mut());
     assert_eq!(
         balance - balance / 2,
         sim.world().get::<LoanTable>().balance[0]
     );
-    RepayLoan { amount: balance }.apply(sim.context_mut());
+    pay_back(balance).apply(sim.context_mut());
     assert_eq!(0, sim.world().get::<LoanTable>().count());
     assert_eq!(views::purse(sim.context()).loans.len(), 0);
 }

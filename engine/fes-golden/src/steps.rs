@@ -23,6 +23,7 @@ pub const PORTED_SYSTEMS: &[&str] = &[
     "agents.state_spending",
     "agents.labor",
     "agents.banks",
+    "agents.private_banks",
     "agents.roads",
     "agents.defense",
     "agents.ventures",

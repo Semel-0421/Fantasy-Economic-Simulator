@@ -463,12 +463,7 @@ fn store_follows_a_seized_facility() {
     let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
     assert!(nation >= 0);
     let loans = ctx.world.get_mut::<NpcLoanTable>();
-    loans.borrower.push(bakery as i32);
-    loans.nation.push(nation);
-    loans.balance.push(1000);
-    loans.weekly_payment.push(10);
-    loans.due.push(0);
-    loans.overdue_weeks.push(0);
+    loans.add(bakery as i32, nation, 1000, 10);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.cash[bakery] = -1_000_000_000;
     facilities.negative_cash_weeks[bakery] = weeks;

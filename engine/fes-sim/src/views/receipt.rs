@@ -45,10 +45,9 @@ fn pending_legs(escrow: &Escrow) -> Vec<SettlementLeg> {
         kind,
     };
     let buyer = escrow.order.buyer;
-    let draw = escrow.deposit.map(|(nation, amount)| {
-        let custody = Account::NationalCustody(nation);
-        leg(custody, buyer, amount, TransferKind::Withdraw)
-    });
+    let draw = escrow
+        .deposit
+        .map(|(custody, amount)| leg(custody, buyer, amount, TransferKind::Withdraw));
     let sellers = quote.fills.iter().map(|lot| {
         let price = i64::from(lot.units) * i64::from(quote.unit_price);
         leg(buyer, lot.owner, price, TransferKind::Purchase)

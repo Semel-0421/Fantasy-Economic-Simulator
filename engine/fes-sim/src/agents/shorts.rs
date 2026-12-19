@@ -4,8 +4,8 @@
 //! buys them all back, from the deposit, then the coins of its continent, and lends the rest.
 use super::asset_prices::{households_holder, share_price, venture_price, Refs};
 use super::money_ledger::transfer_to_nation_households;
+use super::private_banks::deposits::free_in;
 use super::purses::PurseState;
-use super::receipts::reserved_deposit;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
 use super::{BankState, FacilityTable, LoanTable, PlayerState};
 use crate::agents::banks::{change_deposit, pay_from_deposit};
@@ -140,7 +140,7 @@ pub(crate) fn buy_back(
     let continent = r.nodes.continent[nation as usize];
     let state = world.get::<BankState>();
     // A preview in the input window comes before open purchases draw their part.
-    let deposit = (state.player_deposit[bank as usize] - reserved_deposit(world, bank)).max(0);
+    let deposit = free_in(world, Account::NationalCustody(bank));
     let coins = world.get::<PlayerState>().coins[continent as usize].max(0);
     let available = if allow_financing {
         let wallet = state.spendable(bank as usize);
@@ -312,15 +312,12 @@ impl Desk<'_> {
         if lent > 0 {
             let term = i64::from(self.r.db.config.loan_term_weeks);
             let loans = self.world.get_mut::<LoanTable>();
-            match (0..loans.count()).find(|&l| loans.nation[l] == bank as i32) {
-                Some(l) => loans.balance[l] += lent,
-                None => {
-                    loans.nation.push(bank as i32);
-                    loans.balance.push(lent);
-                    loans.weekly_payment.push((lent + term - 1) / term);
-                    loans.due.push(0);
-                    loans.overdue_weeks.push(0);
+            match (0..loans.count()).find(|&l| loans.lender[l] == bank as i32) {
+                Some(l) => {
+                    loans.balance[l] += lent;
+                    loans.capital_part[l] += lent;
                 }
+                None => loans.add(bank as i32, lent, (lent + term - 1) / term),
             }
             crate::stats::bond_evidence::record_player_loan(self.world, bank as i32, lent, 0, 0, 0);
         }

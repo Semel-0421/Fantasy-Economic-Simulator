@@ -425,7 +425,7 @@ pub fn list_shares(
 ) -> i64 {
     let (payee, amount) = payment;
     let fi = f as i32;
-    let room = r.db.config.facility_max_listed_shares - world.get::<ShareTable>().outside(fi);
+    let room = r.db.config.facility_max_outside() - world.get::<ShareTable>().outside(fi);
     let price = share_price(world, r, f);
     let whole = amount / price + i64::from(amount % price > 0);
     let wanted = i64::from(room).min(whole) as i32;

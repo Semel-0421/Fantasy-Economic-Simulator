@@ -78,7 +78,9 @@ impl Module for AgentsModule {
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();
-        super::start::balances::seed(&mut b.world, nodes, &db)?;
+        super::start::balances::seed(&mut b.world, nodes, b.services.get(), &db)?;
+        super::private_banks::found(b)?;
+        let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
         crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
         register_systems(b)
@@ -93,6 +95,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::HouseholdSpendingSystem))?;
     b.add_system(Box::new(super::HomeSurplusSystem))?;
     b.add_system(Box::new(super::bank_system::BankSystem))?;
+    b.add_system(Box::new(super::private_banks::system::PrivateBankSystem))?;
     b.add_system(Box::new(super::roads::RoadSystem))?;
     b.add_system(Box::new(super::state_spending::StateSpendingSystem))?;
     b.add_system(Box::new(super::labor_market::LaborMarketSystem::default()))?;

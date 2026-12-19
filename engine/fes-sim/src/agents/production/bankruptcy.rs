@@ -5,6 +5,7 @@ use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::money_ledger::family_at_node;
+use crate::agents::private_banks::lender::LenderId;
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
@@ -217,7 +218,7 @@ pub fn seize_facility_in(
     let db = r.db;
     let row = crate::agents::loans::find_npc_loan(world, f as i32).expect("a facility with a loan");
     let loans = world.get::<NpcLoanTable>();
-    let nation = loans.nation[row];
+    let lender = LenderId(loans.lender[row]);
     if world.get::<FacilityTable>().owner[f] == OWNER_BANK {
         return;
     }
@@ -237,12 +238,12 @@ pub fn seize_facility_in(
     let reserve = db.config.auction_reserve_share.mul_int(value);
     let auctions = world.get_mut::<AuctionTable>();
     auctions.facility.push(f as i32);
-    auctions.nation.push(nation);
+    auctions.lender.push(lender.0);
     auctions.closes_turn.push(turn + db.config.auction_weeks);
     auctions.reserve_price.push(reserve);
     auctions.player_bid.push(0);
     auctions.for_player_loan.push(0);
-    let nation_node = r.banks.nation_node(r.nodes, nation);
+    let nation_node = r.banks.nation_node(r.nodes, lender.nation(world));
     events.publish(NpcLoanDefaulted {
         facility: f as i32,
         merchant: -1,

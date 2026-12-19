@@ -10,7 +10,7 @@ use super::groups::{group_start_cash, GroupTable};
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
-use crate::agents::banks::pay_into_deposit;
+use crate::agents::private_banks::deposits::pay_player;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -298,8 +298,8 @@ impl Credit<'_> {
                 self.world.get::<PurseState>().node_float[node as usize]
             };
             return (
-                pay_into_deposit(self.world, nation, payer, interest, TransferKind::Interest),
-                pay_into_deposit(self.world, nation, payer, face, TransferKind::BondRedeem),
+                pay_player(self.world, nation, payer, interest, TransferKind::Interest),
+                pay_player(self.world, nation, payer, face, TransferKind::BondRedeem),
             );
         }
         let payee = if holder < 0 {
@@ -405,7 +405,7 @@ impl Credit<'_> {
     /// C# `ListShares` (DEC-129): state facilities list none.
     fn list_shares(&mut self, f: usize, nation: i32, gap: i64) -> i64 {
         let def = self.world.get::<FacilityTable>().def_index[f] as usize;
-        if self.db.config.facility_max_listed_shares <= 0 || self.db.facilities[def].state_owned {
+        if self.db.config.facility_max_outside() <= 0 || self.db.facilities[def].state_owned {
             return 0;
         }
         let r = Refs {

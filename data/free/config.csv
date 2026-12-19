@@ -187,9 +187,9 @@ land.city.plots,40
 land.village.plots,12
 land.city.value,1500
 land.village.value,500
-# A facility is split into shares; its group lets others hold at most 49, raising working cash from households before bonds (DEC-129).
+# A facility is split into shares; its group lets others hold at most 490 in 1000, raising working cash from households before bonds (DEC-129).
 facility.shares,100
-facility.max_listed_shares,49
+facility.max_outside_permille,490
 # Shares and land are pledged at their price; above 75% of the collateral the bank calls for margin, and after two weeks sells them back to the loan-to-value (DEC-130).
 bank.margin_call_permille,750
 bank.margin_call_weeks,2
@@ -263,3 +263,31 @@ start.balance_spread_permille,250
 start.history_events_min,2
 start.history_events_max,4
 policy.company_tax_step_permille,0
+# Private banks (finance 4a spec): every nation has a postal and a trade bank that start with this share (permille) of the continent's coin budget; a bank that falls under its capital floor is resolved within the resolution weeks. Values marked [Draft] in the 4a plan are tuned at its last task.
+bank.private_start_capital_permille,100
+bank.min_capital_permille,100
+bank.resolution_weeks,13
+bank.policy_loan_share_permille,500
+# Time deposits: the terms in weeks, the weeks a loan must end before the deposit behind it (-1 = the grace and auction weeks) and the bank's margin on their interest.
+bank.term_weeks,"26,52,104"
+bank.term_safety_weeks,-1
+bank.term_margin_permille,200
+# What a bank invests of its capital, the part it keeps in coins, its fund's yearly fee, its dividend, its shares and their buy-back.
+bank.invest_share_permille,20
+bank.liquidity_floor_permille,500
+bank.fund_fee_permille,10
+bank.dividend_permille,500
+bank.shares,10000
+bank.buyback_above_permille,1500
+bank.buyback_permille,200
+share.regroup_ratio,10
+share.buyback_cash_permille,2000
+share.buyback_permille,500
+# The trade bank's guarantee of a bill: its fee between these bounds, and the face above which a seller asks for one.
+bills.guarantee_fee_min_permille,10
+bills.guarantee_fee_max_permille,50
+bills.guarantee_required_face,1000
+# The post: what a week's letters of 1000 people and a unit of goods sent pay, and the fee of a money order.
+post.postage_per_1000_people,2
+post.postage_per_unit,1
+post.order_fee_permille,10

@@ -12,11 +12,11 @@ use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_BANK, OWNER_PLAYER}
 use super::groups::GroupTable;
 use super::land::LandState;
 use super::player::PlayerState;
+use super::private_banks::deposits::{pay_player, player_accounts, player_deposit_in, take_claim};
 use super::production::lines::find_nearest_market;
 use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
-use crate::agents::banks::{change_deposit, pay_into_deposit};
 use crate::economy::settlement::exchange::source_to_cover;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{
@@ -94,7 +94,7 @@ impl Bank<'_> {
     /// Shares, venture shares, then land, to repay loan `l`: its whole balance after a default, or
     /// on a margin call what brings the debt back within the loan-to-value.
     pub(crate) fn sell_assets(&mut self, l: usize, margin: bool) {
-        let continent = nation_continent(self.r, self.loans().nation[l]);
+        let continent = nation_continent(self.r, self.lender_nation(l));
         self.sell_shares(l, margin, continent);
         self.sell_venture_shares(l, margin, continent);
         self.sell_land(l, margin, continent);
@@ -216,15 +216,15 @@ impl Bank<'_> {
         amount: i64,
         margin: bool,
     ) {
-        let nation = self.loans().nation[l];
+        let nation = self.lender_nation(l);
         let owed = self.owed(l);
         let continent = nation_continent(self.r, nation);
         let amount = amount.min(self.exchange_capacity(from, continent));
         let value = self.repay_across(l, Account::Player(from), from, amount);
         let surplus = (value - owed).max(0);
-        let wallet = Account::BankReserve(nation);
+        let wallet = self.lender(l).capital_account();
         if margin {
-            pay_into_deposit(self.world, nation, wallet, surplus, TransferKind::Transfer);
+            pay_player(self.world, nation, wallet, surplus, TransferKind::Transfer);
         } else {
             transfer(
                 self.world,
@@ -239,9 +239,8 @@ impl Bank<'_> {
 
     /// Pays the lender from the sale proceeds, with a separate leg for each currency.
     fn repay_across(&mut self, l: usize, payer: Account, from: i32, amount: i64) -> i64 {
-        let nation = self.loans().nation[l];
-        let continent = nation_continent(self.r, nation);
-        let reserve = Account::BankReserve(nation);
+        let continent = nation_continent(self.r, self.lender_nation(l));
+        let reserve = self.lender(l).capital_account();
         let value = if from != continent {
             let value = self.convert(amount, from, continent);
             if self.world.get::<BankState>().international_reserve[continent as usize] < value
@@ -275,28 +274,30 @@ impl Bank<'_> {
     }
 
     fn seize_deposits(&mut self, l: usize) {
-        let continent = nation_continent(self.r, self.loans().nation[l]);
-        let nations = self.world.get::<BankState>().player_deposit.len();
-        for n in 0..nations {
+        let continent = nation_continent(self.r, self.lender_nation(l));
+        let nations = self.r.banks.nation_count(self.r.nodes);
+        let accounts: Vec<(i32, Account)> = (0..nations)
+            .flat_map(|n| player_accounts(self.world, n).map(|account| (n, account)))
+            .collect();
+        for (n, account) in accounts {
             if self.owed(l) <= 0 {
                 break;
             }
-            let from = nation_continent(self.r, n as i32);
+            let from = nation_continent(self.r, n);
             let cover = self.to_cover(self.owed(l), from, continent);
-            let take = self.world.get::<BankState>().player_deposit[n]
+            let take = player_deposit_in(self.world, account)
                 .min(cover)
                 .min(self.exchange_capacity(from, continent));
             if take <= 0 || self.convert(take, from, continent) <= 0 {
                 continue;
             }
-            change_deposit(self.world, n as i32, -take);
+            take_claim(self.world, account, take);
             let owed = self.owed(l);
-            let value = self.repay_across(l, Account::NationalCustody(n as i32), from, take);
+            let value = self.repay_across(l, account, from, take);
             if value > owed {
-                let nation = self.loans().nation[l];
-                let wallet = Account::BankReserve(nation);
+                let (nation, wallet) = (self.lender_nation(l), self.lender(l).capital_account());
                 let surplus = value - owed;
-                pay_into_deposit(self.world, nation, wallet, surplus, TransferKind::Transfer);
+                pay_player(self.world, nation, wallet, surplus, TransferKind::Transfer);
             }
             self.publish_seized(l, CollateralKind::Deposit, -1, value);
         }
@@ -339,7 +340,7 @@ impl Bank<'_> {
         let node = player.node;
         if self.owed(l) <= 0
             || player.is_travelling()
-            || self.r.banks.branch_nation(self.r.nodes, node) != self.loans().nation[l]
+            || self.r.banks.branch_nation(self.r.nodes, node) != self.lender_nation(l)
         {
             return;
         }
@@ -354,10 +355,10 @@ impl Bank<'_> {
         if self.owed(l) <= 0 || !self.world.get::<PlayerShip>().owned {
             return;
         }
-        let nation = self.loans().nation[l];
+        let lender = self.lender(l).0;
         let ship = self.world.get_mut::<PlayerShip>();
         let held = super::banks::SeizedShip {
-            nation,
+            lender,
             dock: ship.docked_at,
             bought_continent: ship.bought_continent,
             attached: true,
@@ -369,10 +370,10 @@ impl Bank<'_> {
 
     fn seize_facilities(&mut self, l: usize) {
         let config = &self.r.db.config;
-        let nation = self.loans().nation[l];
-        let continent = nation_continent(self.r, nation);
+        let lender = self.lender(l).0;
+        let continent = nation_continent(self.r, self.lender_nation(l));
         for f in 0..self.world.get::<FacilityTable>().count() {
-            if self.owed(l) - self.pending_auctions(nation, continent) <= 0 {
+            if self.owed(l) - self.pending_auctions(lender, continent) <= 0 {
                 break;
             }
             if self.world.get::<FacilityTable>().owner[f] != OWNER_PLAYER {
@@ -388,7 +389,7 @@ impl Bank<'_> {
             let from = self.r.nodes.continent[facilities.node[f] as usize];
             let auctions = self.world.get_mut::<AuctionTable>();
             auctions.facility.push(f as i32);
-            auctions.nation.push(nation);
+            auctions.lender.push(lender);
             auctions.closes_turn.push(self.turn + config.auction_weeks);
             auctions.reserve_price.push(reserve);
             auctions.player_bid.push(0);
@@ -398,11 +399,11 @@ impl Bank<'_> {
         }
     }
 
-    fn pending_auctions(&self, nation: i32, continent: i32) -> i64 {
+    fn pending_auctions(&self, lender: i32, continent: i32) -> i64 {
         let auctions = self.world.get::<AuctionTable>();
         let facilities = self.world.get::<FacilityTable>();
         (0..auctions.count())
-            .filter(|&a| auctions.nation[a] == nation && auctions.for_player_loan[a] == 1)
+            .filter(|&a| auctions.lender[a] == lender && auctions.for_player_loan[a] == 1)
             .map(|a| {
                 let node = facilities.node[auctions.facility[a] as usize];
                 let from = self.r.nodes.continent[node as usize];
@@ -477,7 +478,7 @@ impl Bank<'_> {
 
     /// Sells a holder's goods at the market nearest to `node` until the loan is covered.
     fn sell_cargo(&mut self, l: usize, holder: i32, node: i32) -> i64 {
-        let continent = nation_continent(self.r, self.loans().nation[l]);
+        let continent = nation_continent(self.r, self.lender_nation(l));
         let here = self.r.nodes.continent[node as usize];
         let board = self.world.get::<super::RequestBoard>();
         let committed = (holder == PLAYER_CART)
@@ -520,7 +521,7 @@ impl Bank<'_> {
         let gross = i64::from(bid.units) * bid.price;
         let applied = gross.min(needed);
         let value = self.convert(applied, here, continent);
-        let reserve = Account::BankReserve(self.loans().nation[l]);
+        let reserve = self.lender(l).capital_account();
         let recipient = if here == continent {
             reserve
         } else {

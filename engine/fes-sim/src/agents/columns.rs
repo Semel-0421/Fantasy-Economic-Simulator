@@ -144,10 +144,12 @@ macro_rules! native_table {
                 _version: i32,
             ) -> Result<(), fes_core::io::IoError> {
                 $( $crate::agents::columns::read_list(r, &mut self.$field)?; )+
-                let _column_lengths = [$(self.$field.len()),+];
+                let count = self.count();
+                if [$(self.$field.len()),+].iter().any(|&n| n != count) {
+                    return Err(fes_core::io::IoError::InvalidLength);
+                }
                 $(
-                    let count = self.count();
-                    if _version > $version || _column_lengths.iter().any(|&n| n != count) {
+                    if _version > $version {
                         return Err(fes_core::io::IoError::InvalidLength);
                     }
                     self.$added.clear();

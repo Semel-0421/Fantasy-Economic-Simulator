@@ -17,6 +17,8 @@ use fes_sim::agents::finance::reserve_ratio;
 use fes_sim::agents::finance_system::{
     loan_rate, FinancialEventEnded, FinancialEventStarted, StatisticsPublished,
 };
+use fes_sim::agents::groups::is_bank;
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
@@ -381,20 +383,20 @@ fn the_players_plots_earn_rent_from_the_households() {
     let mut sim = build_sample(&[]);
     let config = sim.context().services.database.config.clone();
     let n = populated_node(&sim);
-    let nation = nation_of(&sim, n as i32) as usize;
+    let nation = nation_of(&sim, n as i32);
+    let deposit = common::banks::player_deposits(&sim, nation);
     let world = &mut sim.context_mut().world;
     // Pre-cut population keeps three plots' weekly rent above the integer coin floor. Kept in
     // living-start Task 8: at the shipped (cut) population the rent still rounds to 0 coins.
     world.get_mut::<HouseholdState>().population[n] *= 28;
     world.get_mut::<LandState>().player_plots[n] = 3;
-    let deposit = world.get::<BankState>().player_deposit[nation];
     let year = world
         .get::<LandState>()
         .year_rent(world.get::<HouseholdState>(), &config, n);
     let week = 3 * year / 52;
     assert!(week > 0);
     sim.step().expect("step");
-    let now = sim.world().get::<BankState>().player_deposit[nation];
+    let now = common::banks::player_deposits(&sim, nation);
     assert!((now - (deposit + week)).abs() <= 2, "{now}");
 }
 
@@ -484,7 +486,7 @@ fn nation_cash(sim: &Simulation, nation: i32, player: i64) -> i64 {
         .map(|a| agents.cash[a].max(0))
         .sum();
     let group_cash: i64 = (0..groups.count())
-        .filter(|&g| in_nation(groups.node[g]))
+        .filter(|&g| in_nation(groups.node[g]) && !is_bank(groups.kind[g]))
         .map(|g| groups.cash[g].max(0))
         .sum();
     let household_cash: i64 = (0..nodes.count())
@@ -534,7 +536,12 @@ fn money_totals_count_cash_where_it_is_and_deposits_only_once() {
     let totals = sim.context().services.get::<MoneyTotals>();
     assert_eq!(totals.nation_cash[n], cash);
     let total = totals.nation_total(n);
-    assert_eq!(total, cash + sim.world().get::<BankState>().reserve[n]);
+    let own_money = |sim: &Simulation| {
+        let private = sim.world().get::<PrivateBanks>().of_nation(n as i32);
+        let capital = private.map(|b| sim.world().get::<GroupTable>().cash[b as usize]);
+        sim.world().get::<BankState>().reserve[n] + capital.iter().sum::<i64>()
+    };
+    assert_eq!(total, cash + own_money(&sim));
 
     // A deposit moves coins from cash into custody.
     fes_sim::Command::apply(
@@ -545,7 +552,7 @@ fn money_totals_count_cash_where_it_is_and_deposits_only_once() {
     let totals = sim.context().services.get::<MoneyTotals>();
     let bank = sim.world().get::<BankState>();
     assert_eq!(totals.nation_deposits[n], 400);
-    assert_eq!(totals.nation_reserve[n], bank.reserve[n]);
+    assert_eq!(totals.nation_reserve[n], own_money(&sim));
     assert_eq!(totals.nation_total(n), total);
     let r = refs(&sim);
     let mut expected = bank.international_reserve[continent] + totals.continent_loose[continent];

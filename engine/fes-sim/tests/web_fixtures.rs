@@ -21,9 +21,11 @@ use fes_sim::agents::migration_system::*;
 use fes_sim::agents::nobles::NobleContractBroken;
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::policy_system::*;
+use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
 use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
 use fes_sim::agents::roads::*;
+use fes_sim::agents::share_capital::{ShareChange, ShareCountChanged};
 use fes_sim::agents::shorts::*;
 use fes_sim::agents::state_projects::StateProjectFinished;
 use fes_sim::agents::subsidies::SubsidyEnacted;
@@ -75,8 +77,14 @@ fn commands_a() -> Vec<P> {
             to_continent: 1,
             amount: 500,
         },
-        P::TakeLoan { amount: 1000 },
-        P::RepayLoan { amount: 400 },
+        P::TakeLoan {
+            lender: 0,
+            amount: 1000,
+        },
+        P::RepayLoan {
+            lender: -13,
+            amount: 400,
+        },
         P::Bid {
             facility: 2,
             amount: 900,
@@ -228,6 +236,44 @@ fn quote() -> TripQuote {
         cargo_value: 90,
         encounter_chance: 6554,
     }
+}
+
+fn commands_d() -> Vec<P> {
+    vec![
+        P::PrivateBankTransfer {
+            bank: 12,
+            amount: -50,
+        },
+        P::SetMainBank {
+            nation: 0,
+            bank: 12,
+        },
+        P::SendMoneyOrder {
+            to_node: 4,
+            amount: 70,
+        },
+        P::OpenTermDeposit {
+            bank: 12,
+            term_weeks: 13,
+            amount: 200,
+        },
+        P::BuyFundUnits {
+            bank: 12,
+            coins: 100,
+        },
+        P::RedeemFundUnits { bank: 12, units: 5 },
+        P::BuyBankShare { bank: 12, count: 3 },
+        P::SellBankShare { bank: 12, count: 2 },
+        P::SetBankPolicy {
+            bank: 12,
+            policy: BankPolicy {
+                term_margin_permille: 20,
+                loan_rate_offset_permille: -10,
+                dividend_permille: 300,
+                invest_share_permille: 100,
+            },
+        },
+    ]
 }
 
 fn events_a() -> Vec<E> {
@@ -432,6 +478,14 @@ fn events_e() -> Vec<E> {
             to: 2,
             people: 120,
         }),
+        E::ShareCountChanged(ShareCountChanged {
+            issuer_kind: 1,
+            issuer: 3,
+            change: ShareChange::Consolidation as u8,
+            count: -900,
+            player_coins: 12,
+            turn: 22,
+        }),
     ]
 }
 
@@ -615,11 +669,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 39, "one sample per PlayerCommand variant");
+    assert_eq!(commands.len(), 48, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
-    // 55 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 55 + 4 + 3);
+    // 56 listed event types + 4 samples of the three generic variants + 3 scenario events.
+    assert_eq!(events.len(), 56 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -709,7 +763,7 @@ fn write_scenario_views() {
 }
 
 fn commands() -> Vec<P> {
-    [commands_a(), commands_b(), commands_c()].concat()
+    [commands_a(), commands_b(), commands_c(), commands_d()].concat()
 }
 
 fn events() -> Vec<E> {

@@ -473,8 +473,8 @@ fn expected_books(m: &Market, before: &BTreeMap<Account, i64>) -> BTreeMap<Accou
             continue;
         }
         let buyer = receipt.escrow.as_ref().unwrap().order.buyer;
-        if let Some((nation, drawn)) = receipt.escrow.as_ref().unwrap().deposit {
-            pay(Account::NationalCustody(nation), buyer, drawn);
+        if let Some((custody, drawn)) = receipt.escrow.as_ref().unwrap().deposit {
+            pay(custody, buyer, drawn);
         }
         for fill in &receipt.fills {
             let value = i64::from(fill.units) * i64::from(fill.unit_price);
@@ -570,7 +570,7 @@ fn window_property_mixed_trades_settle_as_recorded() {
         let expected = expected_books(&m, &start);
         let nation = m.nation();
         let deposit = |m: &Market| m.sim.world().get::<BankState>().player_deposit[nation];
-        let left = deposit(&m) - book.reserved_deposit(nation as i32);
+        let left = deposit(&m) - book.reserved_deposit(Account::NationalCustody(nation as i32));
         closing_window(&mut m);
         assert_eq!(books(&m), expected, "window {window}");
         assert_eq!(deposit(&m), left, "window {window}");

@@ -86,13 +86,13 @@ pub struct ReceiptFill {
 }
 
 /// The player's parked funds of an immediate purchase until the window closes. The deposit part
-/// (nation, amount) is reserved, not drawn.
+/// (the custody account that holds it, amount) is reserved, not drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Escrow {
     pub order: MarketOrder,
     pub quote: MarketOrderQuote,
     pub coins: Vec<(i32, i64)>,
-    pub deposit: Option<(i32, i64)>,
+    pub deposit: Option<(Account, i64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,7 +211,7 @@ impl Component for ReceiptBook {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {

@@ -423,6 +423,43 @@ fn relocation_destination_reserve_is_claimed_in_company_order() {
     }
 }
 
+fn owe_refund(
+    ctx: &mut crate::SimContext,
+    treasury: Account,
+    company: Account,
+    currency: i32,
+    refund: i64,
+) {
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(Debt {
+            debtor: treasury,
+            creditor: company,
+            currency,
+            kind: DebtKind::TaxRefund,
+            accrual_turn: DEPARTURE,
+            row: None,
+            outstanding: refund,
+        });
+}
+
+fn collect_converted_arrears(ctx: &mut crate::SimContext) -> i64 {
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let nodes = ctx.services.get::<NodeTable>();
+    let paid = collect_arrears(
+        &mut ctx.world,
+        nodes,
+        &mut Conversion {
+            budget: &mut budget,
+            fee_rate: Fx::ZERO,
+        },
+    );
+    budget.put_back(&mut ctx.world);
+    paid
+}
+
 #[test]
 fn relocation_old_treasury_refund_closes_without_new_taxable_profit() {
     let refund = 12;
@@ -437,19 +474,7 @@ fn relocation_old_treasury_refund_closes_without_new_taxable_profit() {
         let old_nation = ledger.periods()[&old_period].nation;
         let treasury = Account::BankReserve(old_nation);
         seed(&mut ctx.world, treasury, refund);
-        ctx.world
-            .get_mut::<ContractTable>()
-            .intermediation
-            .debts
-            .push(Debt {
-                debtor: treasury,
-                creditor: company,
-                currency: fixture.source_currency,
-                kind: DebtKind::TaxRefund,
-                accrual_turn: DEPARTURE,
-                row: None,
-                outstanding: refund,
-            });
+        owe_refund(ctx, treasury, company, fixture.source_currency, refund);
         fixture.reload();
         fixture.opening(ARRIVAL);
         fixture.assert_seat(&journey, fixture.destination);
@@ -470,18 +495,7 @@ fn relocation_old_treasury_refund_closes_without_new_taxable_profit() {
         let treasury_before = balance(&ctx.world, treasury);
         let company_before = balance(&ctx.world, company);
         let first = ctx.world.journal.records().len();
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let nodes = ctx.services.get::<NodeTable>();
-        let paid = collect_arrears(
-            &mut ctx.world,
-            nodes,
-            &mut Conversion {
-                budget: &mut budget,
-                fee_rate: Fx::ZERO,
-            },
-        );
-        budget.put_back(&mut ctx.world);
-        assert_eq!(paid, refund);
+        assert_eq!(collect_converted_arrears(ctx), refund);
         assert_eq!(treasury_before - balance(&ctx.world, treasury), refund);
         assert_eq!(balance(&ctx.world, company) - company_before, refund);
         let source = Account::InternationalReserve(fixture.source_currency);
@@ -502,7 +516,7 @@ fn relocation_old_treasury_refund_closes_without_new_taxable_profit() {
         assert_eq!(linked.paid, [first]);
         assert_eq!(linked.received, [first + 1]);
 
-        tax_books::accrue_week(&mut ctx.world, nodes);
+        tax_books::accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
         let contracts = ctx.world.get::<ContractTable>();
         assert!(!contracts
             .intermediation

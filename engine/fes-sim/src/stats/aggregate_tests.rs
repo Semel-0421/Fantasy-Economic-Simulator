@@ -8,6 +8,31 @@ use fes_core::{Fx, WorldLevel};
 
 mod escrow_tests;
 
+#[track_caller]
+fn pay(
+    world: &mut crate::WorldState,
+    payer: Account,
+    payee: Account,
+    amount: i64,
+    kind: TransferKind,
+) {
+    assert_eq!(transfer(world, payer, payee, amount, kind), amount);
+}
+
+/// The group's payment into the home reserve.
+#[track_caller]
+fn pay_out(world: &mut crate::WorldState, amount: i64, kind: TransferKind) {
+    let reserve = Account::InternationalReserve(0);
+    pay(world, Account::Group(0), reserve, amount, kind);
+}
+
+/// The market reserve's payment to the facility.
+#[track_caller]
+fn pay_in(world: &mut crate::WorldState, amount: i64, kind: TransferKind) {
+    let reserve = Account::InternationalReserve(1);
+    pay(world, reserve, Account::Facility(0), amount, kind);
+}
+
 #[test]
 fn history_keeps_four_quarters_and_years() {
     let mut history = StatsHistory::default();
@@ -132,48 +157,25 @@ fn linked_internal_fx_eliminates_principal_with_transaction_ownership_and_rates(
     rates[1] = Fx::from_int(2);
     let transaction_rates = rates.clone();
     let principal = TransferKind::Purchase;
+    let (group0, reserve0, reserve1) = (
+        Account::Group(0),
+        Account::InternationalReserve(0),
+        Account::InternationalReserve(1),
+    );
+    let facility = Account::Facility(0);
     for (group, paid) in [(0, 40), (0, 42), (0, 39), (1, 40)] {
         set_facility_group(world, 0, group);
         let start = world.journal.records().len();
         for (payer, payee, amount, kind) in [
-            (
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                paid,
-                principal,
-            ),
-            (
-                Account::InternationalReserve(1),
-                Account::Facility(0),
-                20,
-                principal,
-            ),
-            (
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                4,
-                TransferKind::Fee,
-            ),
-            (
-                Account::InternationalReserve(1),
-                Account::Facility(0),
-                2,
-                TransferKind::Fee,
-            ),
+            (group0, reserve0, paid, principal),
+            (reserve1, facility, 20, principal),
+            (group0, reserve0, 4, TransferKind::Fee),
+            (reserve1, facility, 2, TransferKind::Fee),
         ] {
-            assert_eq!(transfer(world, payer, payee, amount, kind), amount);
+            pay(world, payer, payee, amount, kind);
         }
         world.journal.link_foreign(0, 1, start);
-        assert_eq!(
-            transfer(
-                world,
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                2,
-                TransferKind::FxFee
-            ),
-            2
-        );
+        pay(world, group0, reserve0, 2, TransferKind::FxFee);
     }
     world.journal.close_rate_span(&transaction_rates);
     world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(3);
@@ -261,97 +263,25 @@ fn quarter_filing_flags_unmatched_foreign_legs_and_missing_basis_after_reload() 
     let kind = TransferKind::Purchase;
     for (paid, received) in [(40, 20), (42, 20), (7, 0)] {
         let start = world.journal.records().len();
-        assert_eq!(
-            transfer(
-                world,
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                paid,
-                kind
-            ),
-            paid
-        );
+        pay_out(world, paid, kind);
         if received > 0 {
-            assert_eq!(
-                transfer(
-                    world,
-                    Account::InternationalReserve(1),
-                    Account::Facility(0),
-                    received,
-                    kind
-                ),
-                received
-            );
+            pay_in(world, received, kind);
         }
         world.journal.link_foreign(0, 1, start);
     }
-    assert_eq!(
-        transfer(
-            world,
-            Account::Group(0),
-            Account::InternationalReserve(0),
-            9,
-            kind
-        ),
-        9
-    );
+    pay_out(world, 9, kind);
     let start = world.journal.records().len();
-    assert_eq!(
-        transfer(
-            world,
-            Account::Group(0),
-            Account::InternationalReserve(0),
-            3,
-            TransferKind::Tax
-        ),
-        3
-    );
+    pay_out(world, 3, TransferKind::Tax);
     world.journal.link_foreign(0, 1, start);
     set_facility_group(world, 0, 1);
     let start = world.journal.records().len();
-    assert_eq!(
-        transfer(
-            world,
-            Account::Group(0),
-            Account::InternationalReserve(0),
-            40,
-            kind
-        ),
-        40
-    );
-    assert_eq!(
-        transfer(
-            world,
-            Account::InternationalReserve(1),
-            Account::Facility(0),
-            20,
-            kind
-        ),
-        20
-    );
+    pay_out(world, 40, kind);
+    pay_in(world, 20, kind);
     world.journal.link_foreign(0, 1, start);
 
     let start = world.journal.records().len();
-    assert_eq!(
-        transfer(
-            world,
-            Account::Group(0),
-            Account::InternationalReserve(0),
-            12,
-            kind
-        ),
-        12
-    );
-    assert_eq!(
-        transfer(
-            world,
-            Account::InternationalReserve(1),
-            Account::Facility(0),
-            6,
-            kind
-        ),
-        6
-    );
+    pay_out(world, 12, kind);
+    pay_in(world, 6, kind);
     world.journal.link_foreign(0, 1, start);
     let mut duplicate_credit = world.journal.foreign.last().unwrap().clone();
     duplicate_credit.paid.clear();
@@ -408,25 +338,13 @@ fn internal_foreign_resale_keeps_the_withheld_exchange_fee() {
     rates[1] = Fx::ONE;
     world.journal.clear();
     let purchase = TransferKind::Purchase;
-    assert_eq!(
-        transfer(
-            world,
-            Account::Group(0),
-            Account::InternationalReserve(0),
-            25,
-            purchase
-        ),
-        25
-    );
-    assert_eq!(
-        transfer(
-            world,
-            Account::InternationalReserve(1),
-            Account::Merchant(0),
-            34,
-            purchase
-        ),
-        34
+    pay_out(world, 25, purchase);
+    pay(
+        world,
+        Account::InternationalReserve(1),
+        Account::Merchant(0),
+        34,
+        purchase,
     );
     world.journal.link_resale(0, 1, 0, 4);
     let stats = super::aggregate::current_quarter(world, ctx.services.get::<NodeTable>());
@@ -477,15 +395,20 @@ fn internal_foreign_resale_keeps_the_withheld_exchange_fee() {
     );
 }
 
-#[test]
-fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
+struct MixedPurchases {
+    raw: Vec<super::Record>,
+    home: i32,
+    market: i32,
+    outside_opening: i64,
+    facility_opening: i64,
+    bank_opening: Vec<i64>,
+}
+
+fn post_mixed_purchases(world: &mut crate::WorldState) -> MixedPurchases {
     use crate::agents::BankState;
     use crate::clock::WEEKS_PER_QUARTER;
-    use crate::{SimClock, Simulation};
+    use crate::SimClock;
 
-    let mut sim = super::journal_tests::fixture();
-    let ctx = sim.context_mut();
-    let world = &mut ctx.world;
     let home = world.account_continent_node(0);
     let market = world.account_continent_node(1);
     let groups = world.get_mut::<GroupTable>();
@@ -506,49 +429,14 @@ fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
     let kind = TransferKind::Purchase;
     for (debit, fee, outside) in [(38, 4, false), (75, 8, true)] {
         let start = world.journal.records().len();
-        assert_eq!(
-            transfer(
-                world,
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                debit,
-                kind
-            ),
-            debit
-        );
-        assert_eq!(
-            transfer(
-                world,
-                Account::InternationalReserve(1),
-                Account::Facility(0),
-                25,
-                kind
-            ),
-            25
-        );
+        pay_out(world, debit, kind);
+        pay_in(world, 25, kind);
         if outside {
-            assert_eq!(
-                transfer(
-                    world,
-                    Account::InternationalReserve(1),
-                    Account::Group(1),
-                    25,
-                    kind
-                ),
-                25
-            );
+            let reserve = Account::InternationalReserve(1);
+            pay(world, reserve, Account::Group(1), 25, kind);
         }
         world.journal.link_quoted_purchase(0, 1, start);
-        assert_eq!(
-            transfer(
-                world,
-                Account::Group(0),
-                Account::InternationalReserve(0),
-                fee,
-                TransferKind::FxFee
-            ),
-            fee
-        );
+        pay_out(world, fee, TransferKind::FxFee);
     }
     let compound = |world: &mut crate::WorldState, goods, freight| {
         let start = world.journal.records().len();
@@ -556,26 +444,8 @@ fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
             (goods, TransferKind::Purchase),
             (freight, TransferKind::Fee),
         ] {
-            assert_eq!(
-                transfer(
-                    world,
-                    Account::Group(0),
-                    Account::InternationalReserve(0),
-                    paid,
-                    kind
-                ),
-                paid
-            );
-            assert_eq!(
-                transfer(
-                    world,
-                    Account::InternationalReserve(1),
-                    Account::Facility(0),
-                    1,
-                    kind
-                ),
-                1
-            );
+            pay_out(world, paid, kind);
+            pay_in(world, 1, kind);
         }
         world.journal.link_quoted_purchase(0, 1, start);
     };
@@ -586,36 +456,60 @@ fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
     let lower_rates = world.get::<CurrencyState>().exchange_rate.clone();
     world.journal.close_rate_span(&lower_rates);
     world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(3);
-    let raw = world.journal.records().to_vec();
+    MixedPurchases {
+        raw: world.journal.records().to_vec(),
+        home,
+        market,
+        outside_opening,
+        facility_opening,
+        bank_opening,
+    }
+}
+
+fn assert_active_mixed_quarter(
+    world: &crate::WorldState,
+    nodes: &NodeTable,
+    posted: &MixedPurchases,
+) -> QuarterStats {
+    use crate::agents::BankState;
+
+    let kind = TransferKind::Purchase;
+    let (home, market) = (posted.home, posted.market);
     assert_eq!(world.get::<GroupTable>().cash[0], 71);
-    assert_eq!(world.get::<GroupTable>().cash[1] - outside_opening, 25);
-    assert_eq!(world.get::<FacilityTable>().cash[0] - facility_opening, 54);
-    let bank = &world.get::<BankState>().international_reserve;
     assert_eq!(
-        (bank[0] - bank_opening[0], bank[1] - bank_opening[1]),
-        (129, -79)
+        world.get::<GroupTable>().cash[1] - posted.outside_opening,
+        25
     );
-    let nodes = ctx.services.get::<NodeTable>();
+    assert_eq!(
+        world.get::<FacilityTable>().cash[0] - posted.facility_opening,
+        54
+    );
+    let bank = &world.get::<BankState>().international_reserve;
+    let opening = &posted.bank_opening;
+    assert_eq!((bank[0] - opening[0], bank[1] - opening[1]), (129, -79));
     let active = super::aggregate::current_quarter(world, nodes);
     let payer = &active.by_group[0].by_node[&home];
     assert_eq!(payer.cash_paid[&kind], 37);
     assert_eq!(payer.cash_paid[&TransferKind::FxFee], 12);
-    assert!(active.by_group[0].by_node.get(&market).is_none());
+    assert!(!active.by_group[0].by_node.contains_key(&market));
     assert_eq!(active.by_group[1].by_node[&market].cash_received[&kind], 25);
     let group_sector = Account::Group(0).sector(world.get::<GroupTable>());
     assert_eq!(
         active.by_scope[&Scope::Continent(0)].cash[&(group_sector, Sector::S2, kind)],
         116
     );
-    assert_eq!(world.journal.records(), raw);
-    let db = (*ctx.services.database).clone();
-    let map = (*ctx.services.map).clone();
-    let mut sim = Simulation::load(db.clone(), map.clone(), &sim.save()).unwrap();
-    let ctx = sim.context_mut();
-    assert_eq!(ctx.world.journal.quoted_purchases, [0, 1, 2, 3]);
-    crate::pipeline::finish_turn(ctx).unwrap();
+    assert_eq!(world.journal.records(), posted.raw);
+    active
+}
 
-    let loaded = Simulation::load(db, map, &sim.save()).unwrap();
+fn assert_archive_reconciles(
+    loaded: &crate::Simulation,
+    raw: &[super::Record],
+    active: &QuarterStats,
+) {
+    use crate::clock::WEEKS_PER_QUARTER;
+
+    let kind = TransferKind::Purchase;
     let world = loaded.world();
     let mut archive = world
         .journal_archive
@@ -632,7 +526,7 @@ fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
         .journal_archive
         .reconciliation(WEEKS_PER_QUARTER - 1, 1)
         .is_none());
-    assert_eq!(world.stats_history.quarters.back(), Some(&active));
+    assert_eq!(world.stats_history.quarters.back(), Some(active));
     let adjustments = super::aggregate::foreign_eliminations(loaded.context(), &archive).unwrap();
     let adjusted: std::collections::BTreeMap<_, _> = adjustments
         .iter()
@@ -662,6 +556,26 @@ fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
     archive.journal.foreign.push(shared_anchor);
     let ambiguous = super::aggregate::foreign_eliminations(loaded.context(), &archive).unwrap();
     assert!(ambiguous.iter().all(|row| row.flow < 3));
+}
+
+#[test]
+fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
+    use crate::Simulation;
+
+    let mut sim = super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let posted = post_mixed_purchases(&mut ctx.world);
+    let nodes = ctx.services.get::<NodeTable>();
+    let active = assert_active_mixed_quarter(&ctx.world, nodes, &posted);
+    let db = (*ctx.services.database).clone();
+    let map = (*ctx.services.map).clone();
+    let mut sim = Simulation::load(db.clone(), map.clone(), &sim.save()).unwrap();
+    let ctx = sim.context_mut();
+    assert_eq!(ctx.world.journal.quoted_purchases, [0, 1, 2, 3]);
+    crate::pipeline::finish_turn(ctx).unwrap();
+
+    let loaded = Simulation::load(db, map, &sim.save()).unwrap();
+    assert_archive_reconciles(&loaded, &posted.raw, &active);
 }
 
 #[test]

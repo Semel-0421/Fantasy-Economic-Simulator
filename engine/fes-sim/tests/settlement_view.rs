@@ -81,19 +81,23 @@ fn branch_absent_and_present() {
     );
 }
 
+fn assert_locks_match_validators(sim: &Simulation, node: i32) {
+    for entry in view(sim).places {
+        for (action, code) in entry.actions {
+            let cmd = command(sim, action, &entry.key);
+            let expected = cmd.validate(sim.context()).reject().map(|r| r.code);
+            assert_eq!(code, expected, "{} {action:?} at node {node}", entry.key);
+        }
+    }
+}
+
 #[test]
 fn locks_match_validators() {
     let mut sim = build_sample(&[]);
     for node in 0..node_count(&sim) {
         for coins in [0, 1_000_000] {
             place(&mut sim, node, coins);
-            for entry in view(&sim).places {
-                for (action, code) in entry.actions {
-                    let cmd = command(&sim, action, &entry.key);
-                    let expected = cmd.validate(sim.context()).reject().map(|r| r.code);
-                    assert_eq!(code, expected, "{} {action:?} at node {node}", entry.key);
-                }
-            }
+            assert_locks_match_validators(&sim, node);
         }
     }
 }

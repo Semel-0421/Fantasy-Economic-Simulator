@@ -144,30 +144,18 @@ fn contract(owner: Account, currency: i32) -> CarriageTerms {
     }
 }
 
-#[test]
-fn mid_trip_restore_preserves_route_valuation_and_both_lot_legs() {
-    let mut sim = crate::stats::journal_tests::fixture();
-    let ctx = sim.context_mut();
-    let nodes = ctx.services.get::<NodeTable>();
-    let routes = ctx.services.get::<RouteTable>();
-    let world = &mut ctx.world;
-    world.get_mut::<SimClock>().turn = 7;
-    let agents = world.get_mut::<AgentTable>();
+fn two_distinct_hops(routes: &RouteTable) -> (i32, i32, i32) {
     let links = || routes.from.iter().copied().zip(routes.to.iter().copied());
-    let (source, hop, destination) = links()
+    links()
         .find_map(|(source, hop)| {
             links()
                 .find_map(|(from, to)| (from == hop && to != source).then_some((source, hop, to)))
         })
-        .expect("two distinct hops in the free map");
-    agents.node[0] = source;
-    agents.destination[0] = hop;
-    agents.arrival_turn[0] = 8;
-    let market_currency = node_currency(nodes, destination);
-    let currency = node_currency(nodes, source);
-    let owner = Account::Group(0);
-    let terms = contract(owner, currency);
-    let assignment = CarriageAssignment {
+        .expect("two distinct hops in the free map")
+}
+
+fn valued_assignment(destination: i32, market_currency: i32) -> CarriageAssignment {
+    CarriageAssignment {
         row: 0,
         destination,
         good: 0,
@@ -180,7 +168,27 @@ fn mid_trip_restore_preserves_route_valuation_and_both_lot_legs() {
             cause: LossCause::Raid,
             units: 1,
         }],
-    };
+    }
+}
+
+#[test]
+fn mid_trip_restore_preserves_route_valuation_and_both_lot_legs() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let routes = ctx.services.get::<RouteTable>();
+    let world = &mut ctx.world;
+    world.get_mut::<SimClock>().turn = 7;
+    let agents = world.get_mut::<AgentTable>();
+    let (source, hop, destination) = two_distinct_hops(routes);
+    agents.node[0] = source;
+    agents.destination[0] = hop;
+    agents.arrival_turn[0] = 8;
+    let market_currency = node_currency(nodes, destination);
+    let currency = node_currency(nodes, source);
+    let owner = Account::Group(0);
+    let terms = contract(owner, currency);
+    let assignment = valued_assignment(destination, market_currency);
     let table = world.get_mut::<ContractTable>();
     let id = table.intermediation.allocate_contract_id();
     table.intermediation.carriage.insert(id, terms.clone());

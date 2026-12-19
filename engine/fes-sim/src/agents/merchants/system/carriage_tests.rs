@@ -533,10 +533,35 @@ fn foreign_sale_requires_local_dealer_money_and_settles_only_funded_home_coins()
     });
 }
 
+fn load_dispatched_cargo(
+    cargo: &mut crate::agents::CargoTable,
+    key: (i32, i32),
+    units: i32,
+    book: i64,
+    source: i32,
+) {
+    use crate::agents::cargo::CargoLot;
+    use crate::economy::markets::InventoryBasis;
+    cargo.change(key.0, key.1, units);
+    cargo.basis.add(
+        key,
+        0,
+        CargoLot::loaded(
+            units,
+            Some(InventoryBasis {
+                book,
+                group: None,
+                tax: None,
+            }),
+            source,
+        ),
+    );
+    cargo.basis.mark_dispatched(key, units);
+}
+
 #[test]
 fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
-    use crate::agents::{cargo::CargoLot, CargoTable};
-    use crate::economy::markets::InventoryBasis;
+    use crate::agents::CargoTable;
     use crate::stats::Account;
     let mut rig = Rig::new();
     let ctx = rig.sim.context_mut();
@@ -567,23 +592,13 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
     agents.cash[a] = -1;
     agents.group[a] = group as i32;
     ctx.world.get_mut::<GroupTable>().cash[group] = 1_000_000;
-    let cargo = ctx.world.get_mut::<CargoTable>();
-    let key = (holder, good);
-    cargo.change(holder, good, 4);
-    cargo.basis.add(
-        key,
-        0,
-        CargoLot::loaded(
-            4,
-            Some(InventoryBasis {
-                book: 25,
-                group: None,
-                tax: None,
-            }),
-            source,
-        ),
+    load_dispatched_cargo(
+        ctx.world.get_mut::<CargoTable>(),
+        (holder, good),
+        4,
+        25,
+        source,
     );
-    cargo.basis.mark_dispatched(key, 4);
     let other = Account::Group(group as i32);
     let markets = ctx.world.get_mut::<MarketStore>();
     let fill = markets.consign_room(cell) - 2;

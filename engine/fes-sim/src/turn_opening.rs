@@ -130,6 +130,7 @@ pub(crate) fn open(ctx: &mut SimContext) -> Result<(), SimError> {
 /// Opens the turn if needed, then closes the input window before any system runs.
 pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
     open(ctx)?;
+    crate::agents::receipts::settle_open(ctx);
     let turn = ctx.turn();
     if let Some(book) = ctx.world.try_get_mut::<ReceiptBook>() {
         book.close_window(turn);

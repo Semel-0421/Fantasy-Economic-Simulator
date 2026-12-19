@@ -385,7 +385,8 @@ fn receipt_view_hides_counterparty() {
 fn escrow_round_trips() {
     let mut sim = traded_sim();
     let mut with_escrow = receipts(&sim)[0].clone();
-    let fill = with_escrow.fills[0].source.unwrap();
+    let mut fill = with_escrow.fills[0].source.unwrap();
+    fill.units = 3;
     with_escrow.escrow = Some(Escrow {
         order: MarketOrder {
             buyer: Account::Player(0),

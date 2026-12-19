@@ -14,6 +14,7 @@ mod chronicle;
 mod coin_conservation;
 mod consignment;
 mod consignment_bills;
+mod deferred_settlement;
 mod economy_health;
 mod era_start_vehicle;
 mod forecast_output_market;

@@ -174,6 +174,19 @@ impl InventoryBasis {
         }
     }
 
+    /// The inverse of `subtract`: a tax-only basis stays tax-only.
+    pub(crate) fn restore(&mut self, allocated: Self) {
+        if self.book_cost().is_some() {
+            self.book += allocated.book;
+        }
+        if let (Some((_, left)), Some((_, part))) = (&mut self.group, allocated.group) {
+            *left += part;
+        }
+        if let (Some(left), Some(part)) = (&mut self.tax, allocated.tax) {
+            left.raw += part.raw;
+        }
+    }
+
     /// Tags 0–2 keep the legacy layout. Tags 3 and 4 add an explicit tax cost, which only a
     /// company taxpayer's lot can carry. Tag 5 stores tax cost without book cost.
     pub(crate) fn write(basis: Option<Self>, w: &mut DotNetWriter<Vec<u8>>) {

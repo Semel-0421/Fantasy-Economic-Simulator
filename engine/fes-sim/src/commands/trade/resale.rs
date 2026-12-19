@@ -8,7 +8,7 @@ use crate::agents::receipts::{
 use crate::commands::support::fail_code;
 use crate::commands::{CommandResult, RejectCode};
 use crate::context::{Services, SimContext};
-use crate::economy::markets::{dealer_offer, WholesaleBids};
+use crate::economy::markets::{dealer_offer, player_consign_room, ShelfView, WholesaleBids};
 use crate::economy::settlement::settle_funded_purchase;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::rules::{opening_bid, release_opening, OpeningBid, OpeningReserve};
@@ -44,8 +44,7 @@ impl Bid {
     }
     fn deliver(&self, ctx: &mut SimContext, market: i32, cell: usize, local: i32, good: i32) {
         let listed = if self.continent == local {
-            self.units
-                .min(ctx.world.get::<MarketStore>().consign_room(cell))
+            self.units.min(player_consign_room(&ctx.world, cell))
         } else {
             0
         };
@@ -77,11 +76,21 @@ impl Bid {
     }
 }
 
-/// Funded retail purchases left after competing stock at this week's clearing.
-pub(crate) fn resale_room(ctx: &SimContext, target: i32, cell: usize) -> i32 {
-    resale_room_at(&ctx.world, &ctx.services, &ctx.schedule, target, cell)
+/// Funded retail purchases left after the shelf's competing stock at this week's clearing.
+pub(super) fn resale_room(ctx: &SimContext, shelf: &ShelfView, target: i32, cell: usize) -> i32 {
+    crate::agents::demand_forecast::retail_queue_at(
+        &ctx.world,
+        shelf,
+        &ctx.services,
+        &ctx.schedule,
+        target,
+        cell,
+        ctx.turn(),
+    )
+    .room
 }
 
+/// `resale_room` of the live market, for sales that are not the player's.
 pub(crate) fn resale_room_at(
     world: &WorldState,
     services: &Services,
@@ -91,6 +100,7 @@ pub(crate) fn resale_room_at(
 ) -> i32 {
     crate::agents::demand_forecast::retail_queue_at(
         world,
+        &ShelfView::live(world.get()),
         services,
         schedule,
         target,
@@ -107,6 +117,7 @@ impl SellGoods {
 
     fn ordinary_bids(
         ctx: &SimContext,
+        shelf: &ShelfView,
         local: i32,
         cell: usize,
         quantity: i32,
@@ -130,13 +141,14 @@ impl SellGoods {
             if !local_dealer(g) && !fallback.is_some_and(|bid| bid.buyer == buyer) {
                 continue;
             }
-            ordinary -= Self::offer_from_dealer(ctx, cell, g, ordinary, bids);
+            ordinary -= Self::offer_from_dealer(ctx, shelf, cell, g, ordinary, bids);
         }
         quantity - ordinary
     }
 
     fn offer_from_dealer(
         ctx: &SimContext,
+        shelf: &ShelfView,
         cell: usize,
         dealer: usize,
         quantity: i32,
@@ -146,7 +158,8 @@ impl SellGoods {
         if cash <= 0 {
             return 0;
         }
-        let Some(mut schedule) = WholesaleBids::at(ctx, player(ctx).node, cell, dealer as i32)
+        let target = (player(ctx).node, cell);
+        let Some(mut schedule) = WholesaleBids::for_player(ctx, shelf, target, dealer as i32)
         else {
             return 0;
         };
@@ -181,8 +194,8 @@ impl SellGoods {
         let mut wanted = self.quantity.min(held);
         let mut bids = Vec::new();
         let local = local_continent(ctx) as i32;
-        let markets = ctx.world.get::<MarketStore>();
-        let mut room = markets.consign_room(cell);
+        let shelf = ShelfView::after_cancel(&ctx.world);
+        let mut room = shelf.consign_room(cell);
         let offer = self.market_offer(ctx, cell);
         let contract = opening_bid(ctx, self.good);
         let contract_first = contract.is_some_and(|bid| {
@@ -203,9 +216,10 @@ impl SellGoods {
         }
         if wanted > 0 && room > 0 && offer > 0 {
             let available =
-                super::resale_room(ctx, player(ctx).node, cell).saturating_sub(protected_here);
+                resale_room(ctx, &shelf, player(ctx).node, cell).saturating_sub(protected_here);
             wanted -= Self::ordinary_bids(
                 ctx,
+                &shelf,
                 local,
                 cell,
                 wanted.min(room).min(available),
@@ -227,9 +241,9 @@ impl SellGoods {
     /// With no bid at all no contract unit was protected, so the room is the plain one.
     pub(super) fn no_bid(&self, ctx: &SimContext, cell: usize) -> CommandResult {
         let text = "No funded buyer is bidding for this good here.";
-        let shelf = ctx.world.get::<MarketStore>().consign_room(cell);
-        if shelf > 0 && self.market_offer(ctx, cell) > 0 {
-            let room = super::resale_room(ctx, player(ctx).node, cell).max(0);
+        let shelf = ShelfView::after_cancel(&ctx.world);
+        if shelf.consign_room(cell) > 0 && self.market_offer(ctx, cell) > 0 {
+            let room = resale_room(ctx, &shelf, player(ctx).node, cell).max(0);
             if room == 0 {
                 return fail_code(RejectCode::NoDemand, &[("room", 0)], text);
             }
@@ -388,7 +402,7 @@ mod tests {
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
             markets.withdraw_owned(cell, lot.owner, lot.units);
         }
-        assert!(resale_room(ctx, node, cell) > 0);
+        assert!(resale_room(ctx, &ShelfView::after_cancel(&ctx.world), node, cell) > 0);
         let sale = SellGoods { good, quantity: 1 };
         (sim, sale, cell, dealer)
     }

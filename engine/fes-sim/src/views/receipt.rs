@@ -1,5 +1,5 @@
 //! The public receipt view: the player's own amounts only, no counterparty account or seller net.
-use crate::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side};
+use crate::agents::receipts::{Escrow, ReceiptBook, ReceiptId, ReceiptStatus, SettlementLeg, Side};
 use crate::simulation::Simulation;
 use crate::stats::{Account, TransferKind};
 use crate::world::NodeTable;
@@ -34,13 +34,36 @@ pub struct ReceiptView {
     pub status: ReceiptStatus,
 }
 
+/// The player's own postings an open purchase will make: the deposit drawn, the price paid.
+fn pending_legs(escrow: &Escrow) -> Vec<SettlementLeg> {
+    let quote = &escrow.quote;
+    let leg = |from, to, amount, kind| SettlementLeg {
+        from,
+        to,
+        amount,
+        currency: quote.market_currency,
+        kind,
+    };
+    let buyer = escrow.order.buyer;
+    let draw = escrow.deposit.map(|(nation, amount)| {
+        let bank = Account::BankReserve(nation);
+        leg(bank, buyer, amount, TransferKind::Withdraw)
+    });
+    let sellers = quote.fills.iter().map(|lot| {
+        let price = i64::from(lot.units) * i64::from(quote.unit_price);
+        leg(buyer, lot.owner, price, TransferKind::Purchase)
+    });
+    draw.into_iter().chain(sellers).collect()
+}
+
 pub fn receipt(sim: &Simulation, id: ReceiptId) -> Option<ReceiptView> {
     let ctx = sim.context();
     let r = ctx.world.get::<ReceiptBook>().get(id)?;
     let is_player = |a: Account| matches!(a, Account::Player(_));
     let (mut paid, mut received, mut deposit, mut tax, mut costs) = (0i64, 0i64, 0i64, 0i64, 0i64);
     let mut wallet = BTreeMap::<i32, i64>::new();
-    for leg in &r.legs {
+    let pending = r.escrow.as_ref().map(pending_legs);
+    for leg in pending.as_ref().unwrap_or(&r.legs) {
         if is_player(leg.to) {
             *wallet.entry(leg.currency).or_default() += leg.amount;
             if leg.kind == TransferKind::Withdraw {

@@ -9,6 +9,7 @@ use super::{
 };
 use crate::agents::cargo::CargoLot;
 use crate::agents::groups::business_blocked;
+use crate::agents::receipts::ReceiptBook;
 use crate::agents::ContractTable;
 use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody};
 use crate::economy::settlement::exchange::{
@@ -655,6 +656,7 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
     let contracts = ctx.world.try_get::<ContractTable>();
     let mut held = BTreeMap::new();
     validate_held_lots(markets, contracts, &mut held)?;
+    hold_open_purchases(ctx, contracts, &mut held)?;
     let Some(contracts) = contracts else {
         return Ok(());
     };
@@ -700,6 +702,27 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
         {
             return Err(reject());
         }
+    }
+    Ok(())
+}
+
+/// Units of an open purchase still count as held by their contract: the sale is recorded when
+/// the input window closes.
+fn hold_open_purchases(
+    ctx: &SimContext,
+    contracts: Option<&ContractTable>,
+    held: &mut BTreeMap<i32, i64>,
+) -> Result<(), SimError> {
+    let book = ctx.world.try_get::<ReceiptBook>();
+    let open = book.into_iter().flat_map(ReceiptBook::open);
+    for lot in open.flat_map(|r| &r.fills).filter_map(|f| f.source) {
+        let Some(custody) = lot.agency else { continue };
+        if !contracts.is_some_and(|c| c.agency_shelf.contains_key(&custody.contract)) {
+            return Err(SimError::Invalid(
+                "Invalid agency purchase in the save.".into(),
+            ));
+        }
+        *held.entry(custody.contract).or_default() += i64::from(lot.units);
     }
     Ok(())
 }

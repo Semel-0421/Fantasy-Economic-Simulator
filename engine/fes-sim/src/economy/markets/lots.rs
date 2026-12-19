@@ -53,12 +53,14 @@ mod intake;
 mod pledges;
 mod queries;
 mod reservations;
+mod shelf_view;
 mod succession;
 #[cfg(test)]
 mod tests;
 pub use basis::{InventoryBasis, LotTax};
 use pledges::Pledge;
 use reservations::Reservation;
+pub(crate) use shelf_view::{player_consign_room, ShelfView};
 pub(crate) use succession::{KeptOwnerCurrencies, OwnerCells};
 
 /// Part of a lot selected at its persisted arrival sequence.
@@ -446,13 +448,7 @@ impl MarketStore {
         units: i32,
         eligible: impl Fn(Account) -> bool,
     ) -> Vec<LotFill> {
-        self.lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.agency.is_none()
-                    && lot.owner != buyer
-                    && self.lots.local_sale(cell, lot.owner)
-                    && eligible(lot.owner)
-            })
+        self.lots.quote_where(cell, buyer, units, eligible)
     }
 
     pub(crate) fn quote_shelf(
@@ -531,14 +527,24 @@ impl MarketStore {
 
     /// Commit a funded quote, checking its complete allocation before changing any lot.
     pub fn consume_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        if !self.lots.consume(cell, fills) {
+        if !self.hold_owned(cell, fills) {
             return false;
         }
+        self.note_sold(cell, fills);
+        true
+    }
+
+    /// Takes a quote's goods for a purchase that settles at the window's close; nothing counts
+    /// as sold until then.
+    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
+        self.lots.consume(cell, fills)
+    }
+
+    pub(crate) fn note_sold(&mut self, cell: usize, fills: &[LotFill]) {
         let units: i32 = fills.iter().map(|fill| fill.units).sum();
         if units > 0 {
             self.sold_owned[cell] = self.sold_owned[cell].saturating_add(units);
         }
-        true
     }
 
     /// Withdraw the owner's earliest available units without recording a sale.
@@ -854,6 +860,21 @@ impl LotBook {
         })
     }
 
+    fn quote_where(
+        &self,
+        cell: usize,
+        buyer: Account,
+        units: i32,
+        eligible: impl Fn(Account) -> bool,
+    ) -> Vec<LotFill> {
+        self.select(cell, units, self.next_sequence, |lot| {
+            lot.agency.is_none()
+                && lot.owner != buyer
+                && self.local_sale(cell, lot.owner)
+                && eligible(lot.owner)
+        })
+    }
+
     pub fn consume(&mut self, cell: usize, fills: &[LotFill]) -> bool {
         ((self.reservations.is_empty() && self.pledges.is_empty())
             || fills.iter().all(|fill| {
@@ -950,6 +971,46 @@ impl LotBook {
             self.custody.remove(&cell);
         }
         Some(())
+    }
+
+    /// The exact inverse of `remove` for one fill: units return to their own lot, or the lot
+    /// returns at its own arrival sequence. No new sequence is taken.
+    pub(crate) fn restore(&mut self, cell: usize, fill: LotFill) {
+        let lots = self.cells.entry(cell).or_default();
+        lots.units = lots
+            .units
+            .checked_add(fill.units)
+            .expect("restored units fit the shelf");
+        let place = lots
+            .entries
+            .binary_search_by_key(&fill.sequence, |lot| lot.sequence);
+        match place {
+            Ok(index) => {
+                let lot = &mut lots.entries[index];
+                assert_eq!(lot.owner, fill.owner, "a lot keeps its owner");
+                lot.units += fill.units;
+                if let (Some(basis), Some(sold)) = (&mut lot.basis, fill.basis) {
+                    basis.restore(sold);
+                }
+            }
+            Err(index) => lots.entries.insert(
+                index,
+                StoredLot {
+                    sequence: fill.sequence,
+                    owner: fill.owner,
+                    units: fill.units,
+                    intake_price: fill.intake_price,
+                    basis: fill.basis,
+                    basis_currency: fill.basis_currency,
+                },
+            ),
+        }
+        if let Some(agency) = fill.agency {
+            self.custody
+                .entry(cell)
+                .or_default()
+                .insert(fill.sequence, agency);
+        }
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {

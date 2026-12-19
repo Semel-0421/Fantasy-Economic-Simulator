@@ -14,6 +14,10 @@ use std::collections::BTreeMap;
 
 mod codec;
 mod requests;
+mod window;
+#[cfg(test)]
+mod window_tests;
+pub(crate) use window::{escrowed_coins, park, reserved_deposit, settle_open, validate};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReceiptId(pub u64);
@@ -48,7 +52,7 @@ pub enum Side {
     Sell,
 }
 
-/// `Open`: the counterparty settlement is still pending (immediate purchases, Task 5).
+/// `Open`: the counterparty settlement is still pending (immediate purchases).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReceiptStatus {
     Open,
@@ -76,7 +80,8 @@ pub struct ReceiptFill {
     pub currency: i32,
 }
 
-/// The player's parked funds of an immediate purchase. Defined and saved here; filled in Task 5.
+/// The player's parked funds of an immediate purchase until the window closes. The deposit part
+/// (nation, amount) is reserved, not drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Escrow {
     pub order: MarketOrder,
@@ -179,7 +184,7 @@ impl ReceiptBook {
         self.requests.insert(id, record);
     }
 
-    /// Open → Closed; drops the events of requests made before `turn`. Escrow settles here from Task 5.
+    /// Open → Closed; drops the events of requests made before `turn`. `settle_open` runs first.
     pub(crate) fn close_window(&mut self, turn: i32) {
         for receipt in self.receipts.values_mut() {
             if receipt.status == ReceiptStatus::Open {
@@ -251,7 +256,7 @@ fn leg_currency(ctx: &SimContext, nodes: &NodeTable, from: Account, to: Account)
     own(from).or_else(|| own(to))
 }
 
-/// Issues an id and stores a settled (`Closed`) receipt; returns its id.
+/// Issues an id and stores the receipt; returns its id.
 pub(crate) fn record_receipt(ctx: &mut SimContext, mut receipt: TradeReceipt) -> ReceiptId {
     let book = ctx.world.get_mut::<ReceiptBook>();
     receipt.id = book.issue();

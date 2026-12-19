@@ -4,6 +4,7 @@ use super::{
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
+use crate::economy::markets::player_consign_room;
 use crate::economy::MarketStore;
 use crate::stats::Account;
 
@@ -52,7 +53,7 @@ impl ConsignGoods {
             .world
             .get::<CargoTable>()
             .quantity_of(PLAYER_CART, self.good);
-        let room = ctx.world.get::<MarketStore>().consign_room(cell);
+        let room = player_consign_room(&ctx.world, cell);
         let units = self.quantity.min(held).min(room);
         if units <= 0 {
             let code = if held <= 0 {

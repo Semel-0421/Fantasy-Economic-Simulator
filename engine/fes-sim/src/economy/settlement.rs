@@ -430,13 +430,24 @@ fn settle_market_order(
     quote: &MarketOrderQuote,
     supply_spot: bool,
 ) -> Option<()> {
-    let turn = ctx.turn();
-    let world = &mut ctx.world;
-    let markets = world.get_mut::<MarketStore>();
-    let good = markets.cell_good[order.cell];
+    let markets = ctx.world.get_mut::<MarketStore>();
     if !markets.consume_owned(order.cell, &quote.fills) {
         return None;
     }
+    settle_market_money(ctx, order, quote, supply_spot);
+    Some(())
+}
+
+/// Every payment, charge and record of a purchase whose goods have left the shelf.
+pub(crate) fn settle_market_money(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+    supply_spot: bool,
+) {
+    let turn = ctx.turn();
+    let world = &mut ctx.world;
+    let good = world.get::<MarketStore>().cell_good[order.cell];
     let foreign = quote.buyer_currency != quote.market_currency;
     let supply_budget = (foreign && supply_spot).then(|| exchange::ExchangeBudget::take(world));
     let origin = Account::InternationalReserve(quote.buyer_currency);
@@ -486,7 +497,6 @@ fn settle_market_order(
         }
         budget.put_back(world);
     }
-    Some(())
 }
 
 fn settle_quote_fills(

@@ -7,6 +7,7 @@ use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::finance::FinanceState;
 use crate::agents::player::PlayerState;
 use crate::agents::policy::PolicyState;
+use crate::agents::receipts::reserved_deposit;
 use crate::agents::ship::PlayerShip;
 use crate::commands::CommandResult;
 use crate::context::SimContext;
@@ -97,6 +98,20 @@ pub fn withdrawable(ctx: &SimContext, nation: usize) -> i64 {
     } else {
         run_cap(ctx, nation)
     }
+}
+
+/// What the player can still draw from the deposit at `nation` this turn, as a withdrawal or to
+/// pay for goods: the account, the bank's reserve and the bank-run rules, less what open
+/// purchases have reserved.
+pub fn deposit_budget(ctx: &SimContext, nation: usize) -> i64 {
+    let reserved = reserved_deposit(&ctx.world, nation as i32);
+    let finance = ctx.world.get::<FinanceState>();
+    let run = finance.event_of(nation) == crate::agents::finance::event_kind::BANK_RUN;
+    if run && reserved > 0 {
+        return 0;
+    }
+    let limit = withdrawable(ctx, nation).min(ctx.world.get::<BankState>().reserve[nation]);
+    (limit - reserved).max(0)
 }
 
 /// C# `ShortRules.Required` for the player's shorts at `bank`.

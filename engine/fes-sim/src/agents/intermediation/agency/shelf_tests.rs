@@ -494,3 +494,39 @@ fn only_cash_settled_carrier_loss_reduces_both_minima() {
     assert_eq!(adjusted_minima(&terms[&in_kind]), (40, 490));
     assert_eq!(terms[&cash].unit_floor, terms[&in_kind].unit_floor);
 }
+
+#[test]
+fn agency_lot_buy_saves_and_loads() {
+    let mut sim = fixture(1);
+    let case = open_shelf(&mut sim);
+    let ctx = sim.context_mut();
+    set_market(ctx, case.cell, 2, 12);
+    assert!(place_shelf(ctx, case.id, 80, None, None));
+    let markets = ctx.world.get::<MarketStore>();
+    let (node, good) = (
+        markets.market_for_cell(case.cell),
+        markets.cell_good[case.cell],
+    );
+    let player = ctx.world.get_mut::<crate::agents::PlayerState>();
+    player.node = node;
+    player.coins.fill(1_000);
+    sim.open_week().unwrap().unwrap();
+    let buy = crate::PlayerCommand::BuyGoods {
+        good,
+        quantity: 2,
+        pay_from_deposit: false,
+    };
+    let bought = sim.apply_now(buy, None).unwrap().result.unwrap().unwrap();
+    let source = |sim: &Simulation| {
+        let receipt = sim.world().get::<ReceiptBook>().get(bought).unwrap();
+        receipt.fills[0].source.unwrap().agency.unwrap().contract
+    };
+    assert_eq!(source(&sim), case.id);
+    let mut loaded = reload(&sim);
+    assert_eq!(source(&loaded), case.id);
+    sim.step().unwrap();
+    loaded.step().unwrap();
+    assert_eq!(sim.world_hash(), loaded.world_hash());
+    let terms = &sim.world().get::<ContractTable>().intermediation.agencies[&case.id];
+    assert_eq!(terms.sales[0].units, 2);
+}

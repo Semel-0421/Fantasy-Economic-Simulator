@@ -21,7 +21,9 @@ mod lots;
 mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
-pub(crate) use lots::{lot_owner_currency, KeptOwnerCurrencies, OwnerCells};
+pub(crate) use lots::{
+    lot_owner_currency, player_consign_room, KeptOwnerCurrencies, OwnerCells, ShelfView,
+};
 pub use lots::{InventoryBasis, LotBook, LotFill, LotTax, ShelfCustody};
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
@@ -142,7 +144,20 @@ impl WholesaleBids {
     pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
         let capacity = ctx.world.get::<MarketStore>().consign_room(cell);
         let rows = ("wholesale_bids/retail_queue", "wholesale_bids/schedule");
-        Self::for_capacity(ctx, node, cell, dealer, capacity, 0, Some(rows))
+        let shelf = ShelfView::live(ctx.world.get());
+        let target = (node, cell);
+        Self::for_capacity(ctx, &shelf, target, dealer, (capacity, 0), Some(rows))
+    }
+
+    /// The dealer's bids for the player's cargo, which an open purchase leaves unchanged (U1).
+    pub(crate) fn for_player(
+        ctx: &SimContext,
+        shelf: &ShelfView,
+        target: (i32, usize),
+        dealer: i32,
+    ) -> Option<Self> {
+        let capacity = shelf.consign_room(target.1);
+        Self::for_capacity(ctx, shelf, target, dealer, (capacity, 0), None)
     }
 
     pub(crate) fn for_shelf_transfer(
@@ -156,17 +171,18 @@ impl WholesaleBids {
         let capacity = markets.replacement_room(cell, released);
         let commission = super::settlement::market_operator(&ctx.world, markets, node)
             .map_or(0, |_| markets.commission_permille);
-        Self::for_capacity(ctx, node, cell, dealer, capacity, commission, None)
+        let shelf = ShelfView::live(markets);
+        let terms = (capacity, commission);
+        Self::for_capacity(ctx, &shelf, (node, cell), dealer, terms, None)
     }
 
     /// `rows` names the probe rows of the retail queue and of the bid schedule.
     fn for_capacity(
         ctx: &SimContext,
-        node: i32,
-        cell: usize,
+        shelf: &ShelfView,
+        (node, cell): (i32, usize),
         dealer: i32,
-        capacity: i32,
-        commission_permille: i32,
+        (capacity, commission_permille): (i32, i32),
         rows: Option<(&'static str, &'static str)>,
     ) -> Option<Self> {
         let groups = ctx.world.try_get::<GroupTable>()?;
@@ -180,7 +196,7 @@ impl WholesaleBids {
         }
         let probe = ctx.world.probe();
         let mark = probe.timer();
-        let retail = RetailProjection::at(ctx, node, cell);
+        let retail = RetailProjection::on(ctx, shelf, node, cell);
         if let Some((label, _)) = rows {
             probe.stop(label, mark);
         }
@@ -192,14 +208,14 @@ impl WholesaleBids {
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
             == Some(dealer as usize);
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
-        let shelf = ShelfTerms {
+        let terms = ShelfTerms {
             own_shelf,
             initial_rate,
             rates: &rates,
             capacity,
             commission_permille,
         };
-        let bids = WholesaleProjection::of(ctx, cell, retail, shelf).schedule(dealer);
+        let bids = WholesaleProjection::of(ctx, cell, retail, terms).schedule(dealer);
         if let Some((_, label)) = rows {
             probe.stop(label, mark);
         }

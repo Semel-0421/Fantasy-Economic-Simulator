@@ -2,165 +2,28 @@
 //! the cart, a warehouse and a consignment until the turn ends; a sale never takes them.
 use crate::common;
 
-use common::{build_sample, clear_market_cell, market_seller};
-use fes_core::QualityGrade;
+use common::trade_market::{market, Market};
+
 use fes_sim::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use fes_sim::agents::groups::{GroupTable, KIND_WHOLESALER};
+use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, Side};
+use fes_sim::agents::receipts::{ReceiptBook, Side};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
-use fes_sim::{Command, PlayerCommand, RejectCode, SimEventRecord, Simulation};
+use fes_sim::{Command, PlayerCommand, RejectCode, SimEventRecord};
 
-struct Market {
-    sim: Simulation,
-    good: i32,
-    cell: usize,
-    node: i32,
-}
-
-/// A hamlet market with a funded dealer, retail demand and an open week; the shelf holds
-/// `shelf` units of a second, unfunded local dealer and the cart `old` older units.
-fn market(shelf: i32, old: i32) -> Market {
-    let mut sim = build_sample(&[]);
-    let ctx = sim.context_mut();
-    let node = ctx
-        .services
-        .get::<NodeTable>()
-        .try_find("aur_n1_r1_c1")
-        .unwrap()
-        .0;
-    let good = ctx
-        .services
-        .database
-        .try_get_good("produce", QualityGrade::Mid)
-        .unwrap()
-        .0;
-    sim.open_week().unwrap().unwrap();
-    let seller = market_seller(&mut sim, node as usize);
-    let ctx = sim.context_mut();
-    let player = ctx.world.get_mut::<PlayerState>();
-    player.node = node;
-    player.coins.fill(10_000);
-    let groups = ctx.world.get_mut::<GroupTable>();
-    for g in 0..groups.count() {
-        if groups.node[g] == node && groups.kind[g] == KIND_WHOLESALER {
-            groups.cash[g] = 0;
-        }
-    }
-    let dealer = groups.add_wholesaler(node) as usize;
-    groups.cash[dealer] = 10_000;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
-    if old > 0 {
-        ctx.world
-            .get_mut::<CargoTable>()
-            .change(PLAYER_CART, good, old);
-    }
-    let markets = ctx.world.get_mut::<MarketStore>();
-    let cell = markets.try_find_cell(node as usize, good).unwrap();
-    markets.good_base_demand[good as usize] = 400;
-    markets.good_base_price[good as usize] = 10;
-    markets.price[cell] = 10;
-    clear_market_cell(markets, cell);
-    assert!(markets.consign_owned(cell, seller, shelf));
-    Market {
-        sim,
-        good,
-        cell,
-        node,
-    }
-}
-
-impl Market {
-    fn now(&mut self, cmd: PlayerCommand) -> Result<Option<ReceiptId>, RejectCode> {
-        let out = self.sim.apply_now(cmd, None).unwrap();
-        out.result.map_err(|r| r.code)
-    }
-
-    fn buy(&mut self, quantity: i32) -> ReceiptId {
-        let good = self.good;
-        let id = self
-            .now(PlayerCommand::BuyGoods {
-                good,
-                quantity,
-                pay_from_deposit: false,
-            })
-            .unwrap()
-            .unwrap();
-        let filled = self
-            .sim
-            .world()
-            .get::<ReceiptBook>()
-            .get(id)
-            .unwrap()
-            .filled;
-        assert_eq!(filled, quantity);
-        id
-    }
-
-    fn sell(&mut self, quantity: i32) -> Result<i32, RejectCode> {
-        let good = self.good;
-        let id = self.now(PlayerCommand::SellGoods { good, quantity })?;
-        let book = self.sim.world().get::<ReceiptBook>();
-        Ok(book.get(id.unwrap()).unwrap().filled)
-    }
-
-    fn consign(&mut self, quantity: i32) {
-        let good = self.good;
-        self.now(PlayerCommand::ConsignGoods { good, quantity })
-            .unwrap();
-    }
-
-    fn withdraw(&mut self, quantity: i32) {
-        let good = self.good;
-        self.now(PlayerCommand::WithdrawConsignment { good, quantity })
-            .unwrap();
-    }
-
-    fn cargo(&self) -> &CargoTable {
-        self.sim.world().get::<CargoTable>()
-    }
-
-    fn in_cart(&self) -> i32 {
-        self.cargo().quantity_of(PLAYER_CART, self.good)
-    }
-
-    fn tagged(&self, holder: i32, id: ReceiptId) -> i32 {
-        self.cargo().units_with_receipt(holder, id)
-    }
-
-    fn consigned(&self, id: ReceiptId) -> i32 {
-        let markets = self.sim.world().get::<MarketStore>();
-        markets.consigned_with_receipt(self.cell, id)
-    }
-
-    /// A player facility at the market, and its warehouse.
-    fn warehouse(&mut self) -> (i32, i32) {
-        let facilities = self.sim.context_mut().world.get_mut::<FacilityTable>();
-        let f = (0..facilities.count())
-            .find(|&f| facilities.node[f] == self.node)
-            .expect("a facility at the market");
-        facilities.owner[f] = OWNER_PLAYER;
-        (f as i32, warehouse_holder(f as i32))
-    }
-
-    fn step(&mut self) -> Vec<SimEventRecord> {
-        self.sim.step().expect("step").events
-    }
-
-    fn reload(&mut self) {
-        let services = &self.sim.context().services;
-        self.sim = Simulation::load(
-            (*services.database).clone(),
-            (*services.map).clone(),
-            &self.sim.save(),
-        )
-        .expect("load");
-    }
+/// A player facility at the market, and its warehouse.
+fn warehouse(m: &mut Market) -> (i32, i32) {
+    let facilities = m.sim.context_mut().world.get_mut::<FacilityTable>();
+    let f = (0..facilities.count())
+        .find(|&f| facilities.node[f] == m.node)
+        .expect("a facility at the market");
+    facilities.owner[f] = OWNER_PLAYER;
+    (f as i32, warehouse_holder(f as i32))
 }
 
 #[test]
@@ -198,7 +61,7 @@ fn queued_purchase_is_not_tagged() {
 fn warehouse_round_trip_keeps_tag() {
     let mut m = market(10, 0);
     let id = m.buy(5);
-    let (facility, warehouse) = m.warehouse();
+    let (facility, warehouse) = warehouse(&mut m);
     let good = m.good;
     let mut shift = |quantity, to_warehouse| {
         m.now(PlayerCommand::MoveCargo {
@@ -288,7 +151,7 @@ fn sell_with_only_open_units_is_cancel_instead() {
 fn turn_end_clears_tags_everywhere() {
     let mut m = market(12, 0);
     let id = m.buy(9);
-    let (facility, warehouse) = m.warehouse();
+    let (facility, warehouse) = warehouse(&mut m);
     let good = m.good;
     m.now(PlayerCommand::MoveCargo {
         facility,

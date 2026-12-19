@@ -1,15 +1,15 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
-    fail_code, known_good, load_capacity, local_coins, local_continent, needs_license, nodes,
-    player, site_check, withdrawable,
+    deposit_budget, fail_code, known_good, load_capacity, local_coins, local_continent,
+    needs_license, nodes, player, site_check,
 };
 use crate::agents::banks::change_deposit;
-use crate::agents::banks::BankState;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::receipts::{
-    record_receipt, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side, TradeReceipt,
+    park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
+    TradeReceipt,
 };
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
@@ -105,8 +105,7 @@ impl BuyGoods {
         if nation < 0 {
             return funds;
         }
-        let n = nation as usize;
-        funds + withdrawable(ctx, n).min(ctx.world.get::<BankState>().reserve[n])
+        funds + deposit_budget(ctx, nation as usize)
     }
 
     /// Units the cart can still take of this order.
@@ -136,13 +135,40 @@ impl BuyGoods {
         Self::filled(ctx, cell, self.room(ctx), self.funds(ctx))
     }
 
-    /// Stores the settled purchase's receipt: one fill per market lot taken.
+    /// Draws the deposit part and settles the purchase now, as the weekly queue does.
+    fn pay(
+        ctx: &mut SimContext,
+        order: MarketOrder,
+        deposit: Option<(i32, i64)>,
+    ) -> MarketOrderQuote {
+        if let Some((nation, amount)) = deposit {
+            draw_deposit(ctx, nation, amount);
+        }
+        clear_market_order(ctx, order).expect("validated and funded player purchase")
+    }
+
+    /// Takes the goods and parks the funds; the counterparties are paid at the window's close.
+    fn hold(
+        ctx: &mut SimContext,
+        order: MarketOrder,
+        cost: i64,
+        deposit: Option<(i32, i64)>,
+    ) -> Escrow {
+        let quote =
+            quote_with_funds(ctx, order, cost).expect("validated and funded player purchase");
+        let markets = ctx.world.get_mut::<MarketStore>();
+        assert!(markets.hold_owned(order.cell, &quote.fills));
+        park(ctx, order, quote, deposit)
+    }
+
+    /// Stores the purchase's receipt, one fill per market lot taken: open while `escrow` holds
+    /// its funds, else settled.
     fn record(
         &self,
         ctx: &mut SimContext,
         recorder: ReceiptRecorder,
-        cell: usize,
-        sale: &MarketOrderQuote,
+        (cell, sale): (usize, &MarketOrderQuote),
+        escrow: Option<Escrow>,
     ) -> ReceiptId {
         let fills = sale
             .fills
@@ -166,8 +192,12 @@ impl BuyGoods {
             filled: fills.iter().map(|f| f.units).sum(),
             legs: recorder.legs(ctx, sale.market_currency),
             fills,
-            escrow: None,
-            status: ReceiptStatus::Closed,
+            status: if escrow.is_some() {
+                ReceiptStatus::Open
+            } else {
+                ReceiptStatus::Closed
+            },
+            escrow,
         };
         record_receipt(ctx, receipt)
     }
@@ -229,36 +259,24 @@ impl Command for BuyGoods {
             crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
         let cost = i64::from(filled) * i64::from(price);
         let recorder = ReceiptRecorder::start(ctx);
-        let player = Account::Player(local_continent(ctx) as i32);
-        let from_deposit = if filled > 0 {
-            cost - local_coins(ctx).min(cost)
-        } else {
-            0
-        };
-        if from_deposit > 0 {
-            let nation = ctx
-                .services
-                .get::<NodeBanks>()
-                .branch_nation(nodes(ctx), node) as usize;
-            let paid = transfer(
-                &mut ctx.world,
-                Account::BankReserve(nation as i32),
-                player,
-                from_deposit,
-                TransferKind::Withdraw,
-            );
-            change_deposit(&mut ctx.world, nation as i32, -paid, false);
-            let turn = ctx.turn();
-            ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
-        }
+        let from_deposit = cost - local_coins(ctx).min(cost);
+        let deposit = (from_deposit > 0).then(|| {
+            let banks = ctx.services.get::<NodeBanks>();
+            (banks.branch_nation(nodes(ctx), node), from_deposit)
+        });
         let order = Self::order(ctx, cell, filled);
-        let sale = clear_market_order(ctx, order).expect("validated and funded player purchase");
+        let now = crate::turn_opening::trading_now(ctx);
+        let escrow = now.then(|| Self::hold(ctx, order, cost, deposit));
+        let sale = match &escrow {
+            Some(escrow) => escrow.quote.clone(),
+            None => Self::pay(ctx, order, deposit),
+        };
         assert_eq!(sale.unfilled, 0);
         if let Some((buyer, unused)) = unused_opening {
             crate::stats::refund_opening_buyer_cash(&mut ctx.world, buyer, unused);
         }
-        let id = self.record(ctx, recorder, cell, &sale);
-        let tag = crate::turn_opening::trading_now(ctx).then_some((id, 0));
+        let id = self.record(ctx, recorder, (cell, &sale), escrow);
+        let tag = now.then_some((id, 0));
         let basis = InventoryBasis {
             book: sale.buyer_debit,
             group: None,
@@ -281,6 +299,22 @@ impl Command for BuyGoods {
             turn,
         });
     }
+}
+
+/// Pays `amount` of the player's deposit at `nation` out in coins; returns what was paid.
+pub(crate) fn draw_deposit(ctx: &mut SimContext, nation: i32, amount: i64) -> i64 {
+    let player = Account::Player(local_continent(ctx) as i32);
+    let paid = transfer(
+        &mut ctx.world,
+        Account::BankReserve(nation),
+        player,
+        amount,
+        TransferKind::Withdraw,
+    );
+    change_deposit(&mut ctx.world, nation, -paid, false);
+    let turn = ctx.turn();
+    ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation as usize] = turn;
+    paid
 }
 
 /// C# `LicenseRules.PlayerMaySell`.
@@ -308,7 +342,7 @@ pub struct SellGoods {
 mod consignment;
 mod resale;
 pub use consignment::{ConsignGoods, ConsignmentChanged, WithdrawConsignment};
-pub(crate) use resale::{resale_room, resale_room_at};
+pub(crate) use resale::resale_room_at;
 
 impl Command for SellGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {

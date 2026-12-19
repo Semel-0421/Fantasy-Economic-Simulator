@@ -222,6 +222,7 @@ impl RetailRegions {
             queue,
             super::retail_queue_at(
                 &ctx.world,
+                &crate::economy::markets::ShelfView::live(ctx.world.get()),
                 &ctx.services,
                 &ctx.schedule,
                 target,
@@ -674,7 +675,14 @@ impl NodeDemands<'_> {
         #[cfg(feature = "testing")]
         assert_eq!(
             order,
-            super::weekly_order(world, services, node, cell, buyer),
+            super::weekly_order(
+                world,
+                &super::ShelfView::live(world.get()),
+                services,
+                node,
+                cell,
+                buyer
+            ),
             "weekly order of cell {cell} at node {node}"
         );
         order

@@ -11,7 +11,7 @@ use crate::agents::banks::{
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
 use crate::agents::private_banks::lender::{
-    lendable, loan_rate, pay_out_loan, take_repayment, LenderId,
+    lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
 };
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -329,8 +329,9 @@ impl Command for RepayLoan {
         let owed = loans.owed(r);
         let player = Account::Player(local_continent(ctx) as i32);
         let paid = take_repayment(&mut ctx.world, owed, player, self.amount);
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        reduce_loan::<LoanTable>(&mut ctx.world, &db.config, r, paid);
         let loans = ctx.world.get_mut::<LoanTable>();
-        loans.reduce(r, paid);
         if loans.due[r] == 0 {
             loans.overdue_weeks[r] = 0;
         }

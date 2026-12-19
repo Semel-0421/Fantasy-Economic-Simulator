@@ -267,13 +267,7 @@ impl Voyages<'_> {
                 continue;
             }
             let payee = (Account::Venture(v as i32), count * price);
-            let paid = buyer.pay(
-                self.world,
-                self.offers,
-                nation,
-                payee,
-                TransferKind::ShareIssue,
-            );
+            let paid = buyer.pay(self.world, self.offers, payee, TransferKind::ShareIssue);
             let Buyer::Fund(fund, _) = buyer else {
                 unreachable!("funds only")
             };

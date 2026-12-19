@@ -2,10 +2,8 @@
 //! before that date (Plan 4a Task 7, rules T1 to T9, L2).
 use super::lender::{loan_rate, LenderId, Owed};
 use super::PrivateBanks;
-use crate::agents::banks::LoanTable;
 use crate::agents::bond_desk::depositors;
 use crate::agents::columns::{read_list, write_col};
-use crate::agents::loans::NpcLoanTable;
 use crate::clock::SimClock;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
@@ -454,8 +452,9 @@ pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
     });
 }
 
-/// Pays out what has matured: the idle coins and the interest, by principal (rule T6). A bucket
-/// whose loans are not resolved stays for those claims and pays each recovery as it comes.
+/// Pays out what has matured: the idle coins and the interest, by principal (rule T6); interest of
+/// a bucket whose principal is all lost goes to its first deposit, or with none to the bank. A
+/// bucket whose loans are not resolved stays for those claims and pays each recovery as it comes.
 pub fn mature(world: &mut WorldState, turn: i32) {
     let mut b = 0;
     while b < world.get::<TermBuckets>().count() {
@@ -471,7 +470,20 @@ pub fn mature(world: &mut WorldState, turn: i32) {
             .map(|&r| world.get::<TermDeposits>().principal[r])
             .collect();
         let idle_parts = split(idle, &weights);
-        let interest_parts = split(interest, &weights);
+        let mut interest_parts = split(interest, &weights);
+        let unowned = interest - interest_parts.iter().sum::<i64>();
+        match interest_parts.first_mut() {
+            Some(first) => *first += unowned,
+            None => {
+                transfer(
+                    world,
+                    Account::BankTerm(bank),
+                    Account::Group(bank),
+                    unowned,
+                    TransferKind::Fee,
+                );
+            }
+        }
         for ((&r, back), gain) in rows.iter().zip(idle_parts).zip(interest_parts) {
             let holder = world.get::<TermDeposits>().holder[r];
             let paid = transfer(
@@ -643,53 +655,6 @@ pub fn borrower_id(account: Account) -> i32 {
     }
 }
 
-/// What the loan of `bank` to `borrower` still owes its time deposits.
-fn term_part(world: &WorldState, bank: i32, borrower: i32) -> i64 {
-    let lender = LenderId::bank(bank).0;
-    let owed = if borrower == PLAYER_BORROWER {
-        let loans = world.get::<LoanTable>();
-        (0..loans.count())
-            .find(|&r| loans.lender[r] == lender)
-            .map(|r| loans.owed(r))
-    } else {
-        let loans = world.get::<NpcLoanTable>();
-        loans
-            .find(borrower)
-            .filter(|&r| loans.lender[r] == lender)
-            .map(|r| loans.owed(r))
-    };
-    owed.map_or(0, |o| o.balance - o.capital_part)
-}
-
-/// The loans of `bank` (all banks for None) that time deposits funded, each once.
-fn funded_loans(world: &WorldState, bank: Option<i32>) -> Vec<(i32, i32)> {
-    let funding = world.get::<TermFunding>();
-    let mut loans: Vec<(i32, i32)> = (0..funding.count())
-        .filter(|&r| bank.is_none_or(|b| funding.bank[r] == b))
-        .map(|r| (funding.bank[r], funding.borrower[r]))
-        .collect();
-    loans.sort_unstable();
-    loans.dedup();
-    loans
-}
-
-fn due_of(world: &WorldState, bank: i32, borrower: i32) -> (Vec<usize>, i64) {
-    let funding = world.get::<TermFunding>();
-    let rows = funding.rows_of(bank, borrower);
-    let due = rows.iter().map(|&r| funding.due[r]).sum();
-    (rows, due)
-}
-
-/// Coins `bank` received for its time deposits that are not in `BankTerm` yet.
-pub fn pending(world: &WorldState, bank: i32) -> i64 {
-    funded_loans(world, Some(bank))
-        .into_iter()
-        .map(|(bank, borrower)| {
-            (due_of(world, bank, borrower).1 - term_part(world, bank, borrower)).max(0)
-        })
-        .sum()
-}
-
 /// Takes `paid` of what a loan owes its buckets off its funding rows, by what each is owed;
 /// returns each row's principal and interest. Rows paid in full are dropped.
 fn take_off(world: &mut WorldState, rows: &[usize], paid: i64) -> Vec<(i32, i64, i64)> {
@@ -725,25 +690,27 @@ fn take_off(world: &mut WorldState, rows: &[usize], paid: i64) -> Vec<(i32, i64,
     out
 }
 
-/// Moves what borrowers paid toward time-deposit funded loans out of the bank's capital, where
-/// every repayment and recovery lands, into its buckets.
-pub fn settle(world: &mut WorldState, config: &SimulationConfig) {
-    for (bank, borrower) in funded_loans(world, None) {
-        let (rows, due) = due_of(world, bank, borrower);
-        let back = due - term_part(world, bank, borrower);
-        if back <= 0 {
-            continue;
-        }
-        let moved = transfer(
-            world,
-            Account::Group(bank),
-            Account::BankTerm(bank),
-            back,
-            TransferKind::Repay,
-        );
-        for (bucket, principal, interest) in take_off(world, &rows, moved) {
-            repay(world, config, bucket, (principal, interest));
-        }
+/// Moves `paid`, what a borrower just paid toward the time-deposit part of a loan, out of the
+/// bank's capital, where every repayment and recovery lands, into the loan's buckets.
+pub(super) fn settle_loan(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    (bank, borrower): (i32, i32),
+    paid: i64,
+) {
+    if paid <= 0 {
+        return;
+    }
+    let rows = world.get::<TermFunding>().rows_of(bank, borrower);
+    let moved = transfer(
+        world,
+        Account::Group(bank),
+        Account::BankTerm(bank),
+        paid,
+        TransferKind::Repay,
+    );
+    for (bucket, principal, interest) in take_off(world, &rows, moved) {
+        repay(world, config, bucket, (principal, interest));
     }
 }
 
@@ -791,7 +758,9 @@ pub(super) fn book_term_loss(world: &mut WorldState, owed: Owed, borrower: Accou
     if lost <= 0 {
         return 0;
     }
-    let (rows, _) = due_of(world, bank, borrower_id(borrower));
+    let rows = world
+        .get::<TermFunding>()
+        .rows_of(bank, borrower_id(borrower));
     let mut principal = 0;
     for (bucket, part, _) in take_off(world, &rows, lost) {
         lose(world, bucket, part);
@@ -800,7 +769,7 @@ pub(super) fn book_term_loss(world: &mut WorldState, owed: Owed, borrower: Accou
     principal
 }
 
-/// The week of the time deposits: what came in for them, then what matures, then new deposits.
+/// The week of the time deposits: what matures, then new deposits.
 pub(super) fn step(ctx: &mut SimContext) {
     let db = std::sync::Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
@@ -808,8 +777,69 @@ pub(super) fn step(ctx: &mut SimContext) {
     if world.try_get::<TermBuckets>().is_none() {
         return;
     }
-    settle(world, &db.config);
     mature(world, turn);
     record_history(world, &db.config);
     npc_deposits(world, &db.config);
+}
+
+/// Whether the loaded time deposits are whole: every index names a bank, a bucket or a term there
+/// is, no amount is negative, and the coins, deposits and loans add up per bank and per bucket.
+pub(super) fn terms_are_sound(
+    world: &WorldState,
+    config: &SimulationConfig,
+    banks: &PrivateBanks,
+) -> bool {
+    let (Some(buckets), Some(deposits), Some(funding)) = (
+        world.try_get::<TermBuckets>(),
+        world.try_get::<TermDeposits>(),
+        world.try_get::<TermFunding>(),
+    ) else {
+        return false;
+    };
+    let is_bank = |b: i32| banks.postal.contains(&b) || banks.trade.contains(&b);
+    let count = buckets.count();
+    let bucket_of = |b: i32| (0..count as i32).contains(&b).then_some(b as usize);
+    let terms = config.bank_term_weeks.len();
+    let buckets_hold = (0..count).all(|b| {
+        is_bank(buckets.bank[b])
+            && config.bank_term_weeks.contains(&buckets.term[b])
+            && buckets.idle[b] >= 0
+            && buckets.lent[b] >= 0
+            && buckets.interest[b] >= 0
+            && buckets.open_claims[b] >= 0
+    }) && buckets.coins.len() == banks.start_capital.len()
+        && buckets.history.len() == banks.postal.len() * 2 * terms * HISTORY_WEEKS
+        && (0..HISTORY_WEEKS as i32).contains(&buckets.history_at)
+        && buckets.history.iter().all(|&s| (-1..=1000).contains(&s));
+    if !buckets_hold
+        || deposits.bucket.iter().any(|&b| bucket_of(b).is_none())
+        || deposits.principal.iter().any(|&p| p < 0)
+        || (0..funding.count()).any(|r| {
+            !is_bank(funding.bank[r])
+                || bucket_of(funding.bucket[r]).is_none_or(|b| buckets.bank[b] != funding.bank[r])
+                || funding.amount[r] < 0
+                || funding.due[r] < 0
+        })
+    {
+        return false;
+    }
+    let mut per_bank = vec![0i64; buckets.coins.len()];
+    let (mut principal, mut lent, mut claims) =
+        (vec![0i64; count], vec![0i64; count], vec![0i32; count]);
+    for b in 0..count {
+        per_bank[buckets.bank[b] as usize] += buckets.idle[b] + buckets.interest[b];
+    }
+    for r in 0..deposits.count() {
+        principal[deposits.bucket[r] as usize] += deposits.principal[r];
+    }
+    for r in 0..funding.count() {
+        lent[funding.bucket[r] as usize] += funding.amount[r];
+        claims[funding.bucket[r] as usize] += 1;
+    }
+    per_bank == buckets.coins
+        && (0..count).all(|b| {
+            principal[b] == buckets.idle[b] + buckets.lent[b]
+                && lent[b] == buckets.lent[b]
+                && claims[b] == buckets.open_claims[b]
+        })
 }

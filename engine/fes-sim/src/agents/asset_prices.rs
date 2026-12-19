@@ -500,13 +500,7 @@ fn take_issue(
             continue;
         }
         let cost = i64::from(count) * price;
-        let paid = buyer.pay(
-            world,
-            offers,
-            nation,
-            (payee, cost),
-            TransferKind::ShareIssue,
-        );
+        let paid = buyer.pay(world, offers, (payee, cost), TransferKind::ShareIssue);
         assert_eq!(paid, cost, "a buyer has the coins it offers");
         world
             .get_mut::<ShareTable>()

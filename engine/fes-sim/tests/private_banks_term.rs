@@ -8,17 +8,24 @@ use fes_core::Fx;
 use fes_sim::agents::asset_prices::Refs;
 use fes_sim::agents::bank_npc::lend;
 use fes_sim::agents::money_ledger::state_excess;
+use fes_sim::agents::private_banks::fund::{subscribe, FundTable, FundUnits, FundVentureShares};
+use fes_sim::agents::private_banks::invest::{liquidity_floor, weekly_offer};
 use fes_sim::agents::private_banks::lender::{
-    book_loss, column, lendable, lenders_of, pay_out_loan, take_repayment, LenderId, Owed,
+    book_loss, column, lendable, lenders_of, pay_out_loan, reduce_loan, take_repayment, LenderId,
+    Owed,
 };
 use fes_sim::agents::private_banks::term::{
-    advertised_rate, draw, eligible, mature, open_deposit, settle, split, TermBuckets, TermDeposits,
+    advertised_rate, draw, eligible, mature, open_deposit, split, TermBuckets, TermDeposits,
+    TermFunding,
 };
-use fes_sim::agents::{BankState, FacilityTable, FinanceState, NpcLoanTable, PlayerState};
+use fes_sim::agents::{
+    AssetMarkets, BankState, FacilityTable, FinanceState, LoanTable, NpcLoanTable, PlayerState,
+};
+use fes_sim::commands::bank::RepayLoan;
 use fes_sim::commands::private_bank::OpenTermDeposit;
 use fes_sim::economy::CurrencyState;
 use fes_sim::stats::{Account, TransferKind};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::world::{NodeBanks, NodeTable, WorldState};
 use fes_sim::{Command, CommandResult, Simulation};
 
 fn deposit(sim: &mut Simulation, holder: Account, bank: i32, term: i32, amount: i64) {
@@ -40,12 +47,18 @@ fn principals(sim: &Simulation, bucket: usize) -> Vec<i64> {
         .collect()
 }
 
-/// Takes a payment off NPC loan `row`.
+/// Takes a payment off NPC loan `row`; its time-deposit part reaches the buckets at once.
 fn reduce(sim: &mut Simulation, row: usize, paid: Owed) {
+    with(sim, |w, c| reduce_loan::<NpcLoanTable>(w, c, row, paid));
+}
+
+/// Books `owed`, lent to facility `f`, as its NPC loan; returns the row.
+fn book_npc_loan(sim: &mut Simulation, f: i32, owed: Owed) -> usize {
     let loans = sim.context_mut().world.get_mut::<NpcLoanTable>();
-    loans.balance[row] -= paid.balance;
-    loans.capital_part[row] -= paid.capital_part;
-    loans.interest[row] -= paid.interest;
+    loans.add(f, owed.lender.0, owed.balance, 1);
+    *loans.capital_part.last_mut().unwrap() = owed.capital_part;
+    *loans.interest.last_mut().unwrap() = owed.interest;
+    loans.count() - 1
 }
 
 /// Only the postal bank lends: no capital at either bank, nothing over the state's target.
@@ -146,7 +159,7 @@ fn repaid_coins_can_be_lent_again_within_the_window() {
     let row = loans.find(f).expect("a loan");
     let owed = loans.owed(row);
     assert_eq!(owed.capital_part, 0, "all of it from time deposits");
-    // The facility pays everything back; the coins reach the bucket when the bank settles.
+    // The facility pays everything back; the coins reach the bucket at once.
     let account = Account::Facility(f);
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f as usize] += owed.balance;
     issue(&mut sim, owed.balance);
@@ -154,7 +167,6 @@ fn repaid_coins_can_be_lent_again_within_the_window() {
         take_repayment(w, owed, account, owed.balance)
     });
     reduce(&mut sim, row, paid);
-    with(&mut sim, settle);
     assert_full_reserve(&sim, "after the repayment");
     let week = Some(turn(&sim) + refs(&sim).db.config.npc_loan_term_weeks);
     let config = &sim.context().services.database.config;
@@ -183,18 +195,16 @@ fn maturity_pays_everything_due_on_the_date() {
     deposit(&mut sim, savers[1], postal, 52, 400);
     let before = [cash(&sim, savers[0]), cash(&sim, savers[1])];
     let capital = cash(&sim, Account::Group(postal));
-    let borrower = Account::Facility(facility(&sim, 0));
+    let f = facility(&sim, 0);
+    let borrower = Account::Facility(f);
     let owed = lend_postal(&mut sim, borrower, (1000, 100), 26);
     assert_eq!(owed.capital_part, 0);
+    let row = book_npc_loan(&mut sim, f, owed);
     let paid = with(&mut sim, |w, _| {
         take_repayment(w, owed, borrower, owed.balance)
     });
     assert_eq!(paid.balance, 1100);
-    // The loan is gone; the bank settles what came in.
-    let postal_id = LenderId::bank(postal).0;
-    let loans = sim.world().get::<NpcLoanTable>();
-    assert!(loans.lender.iter().all(|&l| l != postal_id));
-    with(&mut sim, settle);
+    reduce(&mut sim, row, paid);
     assert_eq!(
         cash(&sim, Account::Group(postal)),
         capital + 20,
@@ -279,17 +289,7 @@ fn unresolved_loan_keeps_the_bucket_open_for_that_claim_only() {
     let f = facility(&sim, 0);
     let borrower = Account::Facility(f);
     let owed = lend_postal(&mut sim, borrower, (400, 0), 26);
-    let postal_id = LenderId::bank(postal).0;
-    sim.context_mut()
-        .world
-        .get_mut::<NpcLoanTable>()
-        .add(f, postal_id, owed.balance, 1);
-    *sim.context_mut()
-        .world
-        .get_mut::<NpcLoanTable>()
-        .capital_part
-        .last_mut()
-        .unwrap() = 0;
+    book_npc_loan(&mut sim, f, owed);
     let before = cash(&sim, saver);
     let matures = turn(&sim) + 52;
     with(&mut sim, |w, _| mature(w, matures));
@@ -308,7 +308,6 @@ fn unresolved_loan_keeps_the_bucket_open_for_that_claim_only() {
     let owed = loans.owed(row);
     let paid = with(&mut sim, |w, _| take_repayment(w, owed, borrower, 150));
     reduce(&mut sim, row, paid);
-    with(&mut sim, settle);
     with(&mut sim, |w, _| mature(w, matures + 1));
     assert_eq!(cash(&sim, saver), before + 750);
     assert_eq!(principals(&sim, bucket), [250]);
@@ -406,4 +405,185 @@ fn player_opens_a_time_deposit_at_a_branch() {
     assert_full_reserve(&sim, "after the deposit");
     assert_conserved(&sim, "after the deposit");
     assert_saved_and_loaded(&sim);
+}
+
+/// Lends the player `amount` from the postal bank as `TakeLoan` does; returns what is owed.
+fn player_loan(sim: &mut Simulation, amount: i64) -> Owed {
+    let c = continent(sim) as i32;
+    let weeks = refs(sim).db.config.loan_term_weeks;
+    let owed = lend_postal(sim, Account::Player(c), (amount, amount / 10), weeks);
+    let loans = sim.context_mut().world.get_mut::<LoanTable>();
+    loans.add(owed.lender.0, owed.balance, owed.balance);
+    *loans.interest.last_mut().unwrap() = owed.interest;
+    *loans.capital_part.last_mut().unwrap() = owed.capital_part;
+    owed
+}
+
+/// The player repays `owed` in full by command.
+fn repay_by_command(sim: &mut Simulation, owed: Owed) {
+    let c = continent(sim);
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += owed.balance;
+    issue(sim, owed.balance);
+    let repay = RepayLoan {
+        lender: owed.lender.0,
+        amount: owed.balance,
+    };
+    assert_eq!(repay.validate(sim.context()), CommandResult::Ok);
+    repay.apply(sim.context_mut());
+}
+
+/// Each bucket's (lent, open claims), and the player's funding rows (amount, due) in total.
+fn claims(sim: &Simulation) -> (Vec<(i64, i32)>, (i64, i64)) {
+    let buckets = sim.world().get::<TermBuckets>();
+    let funding = sim.world().get::<TermFunding>();
+    let rows = (0..buckets.count()).map(|b| (buckets.lent[b], buckets.open_claims[b]));
+    let player = (0..funding.count()).filter(|&r| funding.borrower[r] < 0);
+    let total = player.fold((0, 0), |(a, d), r| {
+        (a + funding.amount[r], d + funding.due[r])
+    });
+    (rows.collect(), total)
+}
+
+#[test]
+fn a_repayment_by_command_leaves_the_bank_only_its_own_coins() {
+    let mut sim = build_sample(&["bank.invest_share_permille,1000"]);
+    player_at_branch(&mut sim, NATION);
+    only_time_deposits(&mut sim);
+    let [postal, _] = banks(&sim);
+    let floor = with(&mut sim, |w, c| liquidity_floor(w, c, postal));
+    set_capital(&mut sim, postal, floor);
+    let saver = savers(&mut sim, 1, 1000)[0];
+    deposit(&mut sim, saver, postal, 104, 1000);
+    let owed = player_loan(&mut sim, 400);
+    assert_eq!(owed.capital_part, 0, "all of it from time deposits");
+    repay_by_command(&mut sim, owed);
+    let margin = owed.interest * i64::from(refs(&sim).db.config.bank_term_margin_permille) / 1000;
+    assert_eq!(cash(&sim, Account::Group(postal)), floor + margin);
+    let offer = with(&mut sim, |w, c| weekly_offer(w, c, postal));
+    assert_eq!(offer, margin, "the depositors' coins are not offered");
+    assert_eq!(claims(&sim), (vec![(0, 0)], (0, 0)));
+    assert_full_reserve(&sim, "after the repayment");
+    assert_conserved(&sim, "after the repayment");
+}
+
+#[test]
+fn a_loan_repaid_and_taken_again_in_one_week_keeps_its_funding_apart() {
+    let mut sim = build_sample(&[]);
+    player_at_branch(&mut sim, NATION);
+    only_time_deposits(&mut sim);
+    let [postal, _] = banks(&sim);
+    let saver = savers(&mut sim, 1, 1000)[0];
+    deposit(&mut sim, saver, postal, 104, 1000);
+    let first = player_loan(&mut sim, 400);
+    repay_by_command(&mut sim, first);
+    assert_eq!(
+        claims(&sim),
+        (vec![(0, 0)], (0, 0)),
+        "the first loan is closed"
+    );
+    let second = player_loan(&mut sim, 300);
+    let due = second.balance - second.capital_part;
+    assert_eq!(claims(&sim), (vec![(300, 1)], (300, due)));
+    repay_by_command(&mut sim, second);
+    assert_eq!(claims(&sim), (vec![(0, 0)], (0, 0)));
+    assert_full_reserve(&sim, "after both loans");
+    assert_conserved(&sim, "after both loans");
+}
+
+#[test]
+fn interest_of_a_bucket_with_all_principal_lost_goes_to_its_first_deposit() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let savers = savers(&mut sim, 2, 10);
+    deposit(&mut sim, savers[0], postal, 52, 6);
+    deposit(&mut sim, savers[1], postal, 52, 4);
+    let bucket = last_bucket(&sim);
+    let borrower = Account::Facility(facility(&sim, 0));
+    let owed = lend_postal(&mut sim, borrower, (10, 0), 26);
+    with(&mut sim, |w, _| book_loss(w, owed, borrower));
+    assert_eq!(principals(&sim, bucket), [0, 0]);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<TermBuckets>().interest[bucket] += 5;
+    world.get_mut::<TermBuckets>().coins[postal as usize] += 5;
+    issue(&mut sim, 5);
+    let before = [cash(&sim, savers[0]), cash(&sim, savers[1])];
+    let matures = turn(&sim) + 52;
+    with(&mut sim, |w, _| mature(w, matures));
+    assert_eq!(
+        [cash(&sim, savers[0]), cash(&sim, savers[1])],
+        [before[0] + 5, before[1]]
+    );
+    assert_eq!(sim.world().get::<TermBuckets>().coins[postal as usize], 0);
+    assert_full_reserve(&sim, "after maturity");
+    assert_conserved(&sim, "after maturity");
+}
+
+/// A change that breaks a loaded world.
+type Spoil = fn(&mut WorldState);
+
+/// A world with a time deposit, a loan it funds, fund units, a fund's venture shares and margin
+/// debt, saved after `spoil`; whether the load refuses it.
+fn refused_after(spoil: impl FnOnce(&mut WorldState)) -> bool {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let savers = savers(&mut sim, 2, 1000);
+    deposit(&mut sim, savers[0], postal, 52, 1000);
+    let f = facility(&sim, 0);
+    let owed = lend_postal(&mut sim, Account::Facility(f), (400, 40), 26);
+    book_npc_loan(&mut sim, f, owed);
+    let fund = sim.world().get::<FundTable>().of_bank(postal).unwrap();
+    with(&mut sim, |w, _| subscribe(w, fund, savers[1], 500));
+    let world = &mut sim.context_mut().world;
+    let ventures = world.get_mut::<FundVentureShares>();
+    ventures.fund.push(fund as i32);
+    ventures.venture.push(0);
+    ventures.shares.push(1);
+    let markets = world.get_mut::<AssetMarkets>();
+    markets.debt[0] = 10;
+    markets.debt_by_bank[0] = [6, 4];
+    spoil(world);
+    let services = &sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    fes_sim::Simulation::load(db, map, &sim.save()).is_err()
+}
+
+#[test]
+fn a_save_whose_deposits_funds_or_margin_debt_do_not_add_up_is_refused() {
+    assert!(!refused_after(|_| ()), "the whole world loads");
+    let spoils: [(&str, Spoil); 14] = [
+        ("bucket bank", |w| w.get_mut::<TermBuckets>().bank[0] = 9999),
+        ("negative idle", |w| w.get_mut::<TermBuckets>().idle[0] = -1),
+        ("history length", |w| {
+            w.get_mut::<TermBuckets>().history.pop();
+        }),
+        ("history_at", |w| w.get_mut::<TermBuckets>().history_at = 13),
+        ("BankTerm coins", |w| {
+            let bank = w.get::<TermBuckets>().bank[0] as usize;
+            w.get_mut::<TermBuckets>().coins[bank] += 1;
+        }),
+        ("deposit bucket", |w| {
+            w.get_mut::<TermDeposits>().bucket[0] = 7
+        }),
+        ("deposit principal", |w| {
+            w.get_mut::<TermDeposits>().principal[0] += 1
+        }),
+        ("funding amount", |w| {
+            w.get_mut::<TermFunding>().amount[0] += 1
+        }),
+        ("open claims", |w| {
+            w.get_mut::<TermBuckets>().open_claims[0] += 1
+        }),
+        ("fund bank", |w| w.get_mut::<FundTable>().bank[0] = 9999),
+        ("fund units", |w| w.get_mut::<FundUnits>().units[0] += 1),
+        ("fund index", |w| w.get_mut::<FundUnits>().fund[0] = 99),
+        ("venture index", |w| {
+            *w.get_mut::<FundVentureShares>().venture.last_mut().unwrap() = 9999;
+        }),
+        ("margin debt", |w| {
+            w.get_mut::<AssetMarkets>().debt_by_bank[0][0] += 1
+        }),
+    ];
+    for (name, spoil) in spoils {
+        assert!(refused_after(spoil), "{name}");
+    }
 }

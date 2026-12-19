@@ -12,7 +12,7 @@ use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::private_banks::deposits::{pay_from, player_accounts, player_deposit_in, take_claim};
-use super::private_banks::lender::{take_repayment, LenderId, Owed};
+use super::private_banks::lender::{reduce_loan, take_repayment, LenderId, Owed};
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
@@ -346,7 +346,7 @@ impl Bank<'_> {
     }
 
     fn reduce_loan(&mut self, l: usize, paid: Owed) {
-        self.world.get_mut::<LoanTable>().reduce(l, paid);
+        reduce_loan::<LoanTable>(self.world, &self.r.db.config, l, paid);
         let (nation, amount) = (self.lender_nation(l), paid.balance);
         crate::stats::bond_evidence::record_player_loan(self.world, nation, 0, 0, amount, 0);
     }
@@ -548,7 +548,7 @@ impl Bank<'_> {
             Some((Account::Player(continent), value - paid))
         } else if let Some(row) = crate::agents::loans::find_npc_loan(self.world, f as i32) {
             let recovered = value.min(self.world.get::<super::NpcLoanTable>().balance[row]);
-            super::bank_npc::close_npc_loan(self.world, row, recovered);
+            super::bank_npc::close_npc_loan(self.world, &self.r.db.config, row, recovered);
             (previous_group >= 0).then_some((Account::Group(previous_group), value - recovered))
         } else {
             None

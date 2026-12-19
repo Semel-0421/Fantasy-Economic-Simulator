@@ -26,9 +26,8 @@ pub struct FundTable {
     pub units: Vec<i64>,
     /// The value of a unit a year ago, raw `Fx`.
     pub value_last_year: Vec<i64>,
-    /// This week's value of a unit, raw `Fx`, and the turn it was taken.
+    /// This week's value of a unit, raw `Fx`.
     pub price: Vec<i64>,
-    pub priced_turn: Vec<i32>,
 }
 
 /// Units held, households per node (`agents.fund_units`, version 1).
@@ -56,7 +55,6 @@ impl FundTable {
             units: vec![0; n],
             value_last_year: vec![fes_core::Fx::ONE_RAW; n],
             price: vec![fes_core::Fx::ONE_RAW; n],
-            priced_turn: vec![-1; n],
         }
     }
 
@@ -85,7 +83,6 @@ impl Component for FundTable {
         write_col(w, &self.units);
         write_col(w, &self.value_last_year);
         write_col(w, &self.price);
-        write_col(w, &self.priced_turn);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
@@ -94,13 +91,11 @@ impl Component for FundTable {
         read_list(r, &mut self.units)?;
         read_list(r, &mut self.value_last_year)?;
         read_list(r, &mut self.price)?;
-        read_list(r, &mut self.priced_turn)?;
         let n = self.bank.len();
         let lengths = [
             self.units.len(),
             self.value_last_year.len(),
             self.price.len(),
-            self.priced_turn.len(),
         ];
         if lengths.iter().any(|&l| l != n) {
             return Err(IoError::InvalidLength);
@@ -165,7 +160,6 @@ impl Component for FundVentureShares {
     }
 }
 
-/// Takes the fee and lets households redeem. Written below.
 /// The first fund holder id; a fund's id as a holder of bonds and shares is this plus its bank.
 const FUND_HOLDER_BASE: i32 = i32::MIN + 1;
 
@@ -238,12 +232,16 @@ pub fn units_held(world: &WorldState, fund: usize, holder: Account) -> i64 {
         .sum()
 }
 
-/// Buys units for up to `coins` of `holder`'s, at this week's unit price; returns the units.
+/// Buys units for up to `coins` of `holder`'s, at this week's unit price; returns the units. A
+/// fund worth nothing with units out sells none.
 pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i64) -> i64 {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
-        (funds.bank[fund], funds.price[fund].max(1))
+        (funds.bank[fund], funds.price[fund])
     };
+    if price <= 0 {
+        return 0;
+    }
     let paid = transfer(
         world,
         holder,
@@ -375,7 +373,6 @@ pub(super) fn step(ctx: &mut SimContext) {
         let price = unit_value(world, r, fund).raw();
         let funds = world.get_mut::<FundTable>();
         funds.price[fund] = price;
-        funds.priced_turn[fund] = turn;
         if turn % WEEKS_PER_YEAR == 0 {
             funds.value_last_year[fund] = price;
         }
@@ -428,4 +425,54 @@ fn redeem_holdings(
         raise_coins(world, offers, (r, turn), fund, worth);
         left -= redeem(world, fund, holder, units);
     }
+}
+
+/// Whether the loaded funds are whole: one fund per bank, every index in range, no amount
+/// negative, only funds holding coins, and the holders' units adding up to each fund's.
+pub(super) fn funds_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool {
+    let (Some(funds), Some(units), Some(ventures)) = (
+        world.try_get::<FundTable>(),
+        world.try_get::<FundUnits>(),
+        world.try_get::<FundVentureShares>(),
+    ) else {
+        return false;
+    };
+    let venture_count = world
+        .try_get::<crate::agents::VentureTable>()
+        .map_or(0, |v| v.count() as i32);
+    let n = funds.count();
+    let fund_of = |f: i32| (0..n as i32).contains(&f).then_some(f as usize);
+    let mut seen = funds.bank.clone();
+    seen.sort_unstable();
+    seen.dedup();
+    let rows_hold = seen.len() == n
+        && funds.coins.len() == banks.start_capital.len()
+        && (0..n).all(|f| {
+            let bank = funds.bank[f];
+            (banks.postal.contains(&bank) || banks.trade.contains(&bank))
+                && funds.units[f] >= 0
+                && funds.price[f] >= 0
+                && funds.value_last_year[f] >= 0
+        })
+        && funds
+            .coins
+            .iter()
+            .enumerate()
+            .all(|(g, &c)| c >= 0 && (c == 0 || funds.of_bank(g as i32).is_some()));
+    if !rows_hold
+        || units.fund.iter().any(|&f| fund_of(f).is_none())
+        || units.units.iter().any(|&u| u < 0)
+        || (0..ventures.fund.len()).any(|v| {
+            fund_of(ventures.fund[v]).is_none()
+                || !(0..venture_count).contains(&ventures.venture[v])
+                || ventures.shares[v] < 0
+        })
+    {
+        return false;
+    }
+    let mut held = vec![0i64; n];
+    for (&f, &u) in units.fund.iter().zip(&units.units) {
+        held[f as usize] += u;
+    }
+    held == funds.units
 }

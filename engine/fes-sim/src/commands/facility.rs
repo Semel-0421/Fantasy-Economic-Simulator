@@ -232,7 +232,8 @@ impl Command for BuyFacility {
             let owed = loans.owed(loan);
             let paid = take_repayment(&mut ctx.world, owed, payer, repaid).balance;
             proceeds -= paid;
-            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
+            let db = std::sync::Arc::clone(&ctx.services.database);
+            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, &db.config, loan, paid);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
         crate::economy::MarketStore::transfer_facility_title(ctx, self.facility, seller);

@@ -207,6 +207,18 @@ impl AssetMarkets {
         self.premium.len()
     }
 
+    /// Whether each market's margin debt is what its two banks lent, none of it negative.
+    pub(crate) fn margin_debt_is_sound(&self) -> bool {
+        self.debt_by_bank.len() == self.debt.len()
+            && self
+                .debt
+                .iter()
+                .zip(&self.debt_by_bank)
+                .all(|(&debt, by_bank)| {
+                    by_bank.iter().all(|&d| d >= 0) && debt == by_bank[0] + by_bank[1]
+                })
+    }
+
     fn main(&self) -> usize {
         self.nation_count + self.node_count
     }

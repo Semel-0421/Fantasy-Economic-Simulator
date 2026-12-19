@@ -117,7 +117,7 @@ macro_rules! loan_rows {
             }
 
             /// Takes a payment off the row, off what is due now as far as that goes.
-            pub(crate) fn reduce(&mut self, row: usize, paid: Owed) {
+            fn reduce(&mut self, row: usize, paid: Owed) {
                 self.balance[row] -= paid.balance;
                 self.capital_part[row] -= paid.capital_part;
                 self.interest[row] -= paid.interest;
@@ -128,6 +128,52 @@ macro_rules! loan_rows {
 }
 loan_rows!(LoanTable);
 loan_rows!(NpcLoanTable);
+
+/// A loan table whose rows `reduce_loan` pays down.
+pub trait LoanRows: crate::world::Component + 'static {
+    fn borrower_id(&self, row: usize) -> i32;
+    fn pay_down(&mut self, row: usize, paid: Owed);
+}
+
+impl LoanRows for LoanTable {
+    fn borrower_id(&self, _row: usize) -> i32 {
+        term::PLAYER_BORROWER
+    }
+
+    fn pay_down(&mut self, row: usize, paid: Owed) {
+        self.reduce(row, paid);
+    }
+}
+
+impl LoanRows for NpcLoanTable {
+    fn borrower_id(&self, row: usize) -> i32 {
+        self.borrower[row]
+    }
+
+    fn pay_down(&mut self, row: usize, paid: Owed) {
+        self.reduce(row, paid);
+    }
+}
+
+/// Takes `paid` off loan `row`; the part that was lent from time deposits leaves the bank's capital,
+/// where every payment lands, for its buckets at once (rule F3).
+pub fn reduce_loan<T: LoanRows>(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    paid: Owed,
+) {
+    let borrower = world.get::<T>().borrower_id(row);
+    world.get_mut::<T>().pay_down(row, paid);
+    if let Some(bank) = paid.lender.group() {
+        term::settle_loan(
+            world,
+            config,
+            (bank, borrower),
+            paid.balance - paid.capital_part,
+        );
+    }
+}
 
 /// What every loan table row still owes.
 fn all_owed(world: &WorldState) -> impl Iterator<Item = Owed> + '_ {
@@ -157,8 +203,7 @@ pub fn lendable(
 ) -> i64 {
     match lender.group() {
         Some(group) => {
-            let cash = world.get::<GroupTable>().cash[group as usize];
-            (cash - term::pending(world, group)).max(0)
+            world.get::<GroupTable>().cash[group as usize].max(0)
                 + term::eligible(world, &r.db.config, group, last_instalment_week)
         }
         None => policy_room(world, r, lender.0),

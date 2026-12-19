@@ -89,10 +89,5 @@ pub(super) fn values(sim: &Simulation) -> Vec<LiveValue> {
             offers.houses.clone(),
         ),
         LiveValue::new("BondOffers.groups", Written::OnDemand, groups),
-        LiveValue::new(
-            "BondOffers.nations",
-            Written::OnDemand,
-            offers.nations.clone(),
-        ),
     ]
 }

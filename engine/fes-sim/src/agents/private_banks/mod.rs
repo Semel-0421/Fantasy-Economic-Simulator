@@ -154,8 +154,8 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
     Ok(())
 }
 
-/// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, or
-/// that names a lender there is not. Every other check may look banks up, so this one comes first.
+/// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins,
+/// that names a lender there is not, or whose time deposits, funds or margin debt do not add up. Every other check may look banks up, so this one comes first.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
         return Ok(());
@@ -184,9 +184,17 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         let node = seats.nation_node(nodes, banks.nation_of(bank));
         Account::Player(nodes.continent[node as usize])
     };
+    let config = &ctx.services.database.config;
+    let markets_hold = ctx
+        .world
+        .try_get::<super::AssetMarkets>()
+        .is_none_or(super::AssetMarkets::margin_debt_is_sound);
     if !banks_hold
         || !custody.is_full(banks, purse)
         || !lender::lenders_are_sound(&ctx.world, nations)
+        || !term::terms_are_sound(&ctx.world, config, banks)
+        || !fund::funds_are_sound(&ctx.world, banks)
+        || !markets_hold
     {
         return Err(SimError::Invalid("Invalid private banks.".into()));
     }

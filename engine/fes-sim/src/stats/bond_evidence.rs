@@ -580,7 +580,8 @@ mod tests {
         };
         assert_eq!(lend(&mut ctx.world, r, 0, 0, 300), 300);
         let row = ctx.world.get::<NpcLoanTable>().find(0).unwrap();
-        close_npc_loan(&mut ctx.world, row, 0);
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        close_npc_loan(&mut ctx.world, &db.config, row, 0);
         reload_and_close_quarter(ctx);
         let node = Account::BankReserve(0).node(&ctx.world);
         let actor = EconomicActor::Bank(0);

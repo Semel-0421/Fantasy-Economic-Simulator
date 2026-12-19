@@ -6,7 +6,8 @@ use common::banks::{assert_full_reserve, player_at_branch};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_sim::agents::asset_prices::households_holder;
-use fes_sim::agents::credit::BondTable;
+use fes_sim::agents::bond_desk::{resale_offered, resell};
+use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::private_banks::fund::{
     chosen_fund, fund_holder, fund_value, redeem, subscribe, units_held, FundTable,
 };
@@ -193,4 +194,53 @@ fn households_pick_the_cheaper_then_the_faster_growing_fund() {
     let funds = sim.context_mut().world.get_mut::<FundTable>();
     funds.price[p] = Fx::from_permille(1200).raw();
     assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(p));
+}
+
+#[test]
+fn a_selling_fund_buys_none_of_its_own_bonds() {
+    let mut sim = build_sample(&[]);
+    let [postal, trade] = banks(&sim);
+    let (seller, rival) = (fund_of(&sim, postal), fund_of(&sim, trade));
+    let savers = savers(&mut sim, 2, 1000);
+    with(&mut sim, |w, _| subscribe(w, seller, savers[0], 1000));
+    with(&mut sim, |w, _| subscribe(w, rival, savers[1], 1000));
+    let issuer = !(NATION as i32);
+    sim.context_mut()
+        .world
+        .get_mut::<BondTable>()
+        .add(issuer, fund_holder(postal), 5000);
+    let at = (turn(&sim), issuer, NATION as i32);
+    let (sold, own, offered_to_rival) = with(&mut sim, |w, c| {
+        let mut offers = BondOffers::default();
+        let all = resale_offered(&mut offers, w, c, at.0, at.2, issuer);
+        let (own, rival_offer) = (offers.funds[seller], offers.funds[rival]);
+        let payment = (Account::BankFund(postal), all - own);
+        (resell(w, &mut offers, c, at, payment), own, rival_offer)
+    });
+    assert_eq!(own, 1000);
+    assert_eq!(offered_to_rival, 1000);
+    assert_eq!(fund_coins(&sim, trade), 0, "the rival takes all it offered");
+    assert_eq!(fund_coins(&sim, postal), 1000 + sold);
+    let bonds = sim.world().get::<BondTable>();
+    let own_rows = (0..bonds.count())
+        .filter(|&r| bonds.holder[r] == fund_holder(postal) && bonds.issuer[r] == issuer)
+        .map(|r| bonds.face[r])
+        .sum::<i64>();
+    assert_eq!(own_rows, 5000, "no bond bought back by the seller");
+}
+
+#[test]
+fn a_fund_worth_nothing_sells_no_units() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let savers = savers(&mut sim, 2, 1000);
+    with(&mut sim, |w, _| subscribe(w, fund, savers[0], 1000));
+    sim.context_mut().world.get_mut::<FundTable>().price[fund] = 0;
+    let before = cash(&sim, savers[1]);
+    assert_eq!(
+        with(&mut sim, |w, _| subscribe(w, fund, savers[1], 1000)),
+        0
+    );
+    assert_eq!(cash(&sim, savers[1]), before, "no coin taken");
 }

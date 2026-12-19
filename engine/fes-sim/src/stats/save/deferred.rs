@@ -1,16 +1,13 @@
 //! A value computed on another thread and joined by the first reader. The value never depends on
-//! when the work finishes; only the time the reader waits does. `wasm32` has no threads and
-//! computes in place.
+//! when the work finishes; only the time the reader waits does.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
-#[cfg(not(target_arch = "wasm32"))]
 use std::{
     sync::{Arc, Mutex, PoisonError},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 struct Job<T> {
     handle: JoinHandle<(T, Duration)>,
     /// The same work done in place when it was handed over.
@@ -20,7 +17,6 @@ struct Job<T> {
 
 pub(super) struct Deferred<T> {
     value: OnceLock<T>,
-    #[cfg(not(target_arch = "wasm32"))]
     job: Mutex<Option<Job<T>>>,
 }
 
@@ -28,7 +24,6 @@ impl<T> Deferred<T> {
     pub(super) fn ready(value: T) -> Self {
         Self {
             value: OnceLock::from(value),
-            #[cfg(not(target_arch = "wasm32"))]
             job: Mutex::new(None),
         }
     }
@@ -42,7 +37,6 @@ impl<T> Deferred<T> {
 
 impl<T: PartialEq + Send + 'static> Deferred<T> {
     /// Hands `input` to a worker that computes `work(&input)`.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn start<I: Send + Sync + 'static>(input: I, work: fn(&I) -> T) -> Self {
         #[cfg(feature = "testing")]
         let expected = work(&input);
@@ -68,11 +62,6 @@ impl<T: PartialEq + Send + 'static> Deferred<T> {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn start<I: Send + Sync + 'static>(input: I, work: fn(&I) -> T) -> Self {
-        Self::ready(work(&input))
-    }
-
     /// The value, joining the worker first when no reader has yet. A panic of the worker
     /// continues here.
     pub(super) fn get(&self, meter: &Meter) -> &T {
@@ -85,7 +74,6 @@ impl<T: PartialEq + Send + 'static> Deferred<T> {
         self.value.get_mut().expect("joined above")
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn join(&self, meter: &Meter) -> T {
         let job = self
             .job
@@ -107,14 +95,8 @@ impl<T: PartialEq + Send + 'static> Deferred<T> {
         );
         value
     }
-
-    #[cfg(target_arch = "wasm32")]
-    fn join(&self, _meter: &Meter) -> T {
-        unreachable!("every value is computed in place")
-    }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl<T> Drop for Deferred<T> {
     fn drop(&mut self) {
         let job = self.job.get_mut().unwrap_or_else(PoisonError::into_inner);
@@ -125,7 +107,6 @@ impl<T> Drop for Deferred<T> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 const WORKER: &str = "fes-deferred";
 
 /// Time spent by workers and by readers waiting for them, until taken.
@@ -138,7 +119,6 @@ pub(super) struct Meter {
 
 #[cfg_attr(not(any(feature = "probe", test)), allow(dead_code))]
 impl Meter {
-    #[cfg(not(target_arch = "wasm32"))]
     fn record(&self, worked: Duration, waited: Option<Duration>) {
         let nanos = |time: Duration| time.as_nanos() as u64;
         self.worked_nanos

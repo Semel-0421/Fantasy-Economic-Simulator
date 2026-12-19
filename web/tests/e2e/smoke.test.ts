@@ -95,20 +95,6 @@ describe('living start smoke', () => {
 });
 
 describe('production smoke', () => {
-  it('runs the full-scale Worker benchmark from the built app', async () => {
-    const context = await browser.newContext({ serviceWorkers: 'block' });
-    const page = await context.newPage();
-    await page.goto(`${url}?bench=fullscale`);
-    await page.waitForFunction(() => document.getElementById('bench-result')?.textContent?.includes('C# hash match: yes'), null, { timeout: 180000 });
-    const result = (await page.textContent('#bench-result')) ?? '';
-    expect(result).toMatch(/average ms: \d+\.\d+/);
-    expect(result).toMatch(/worst ms: \d+\.\d+ \(turn \d+\)/);
-    expect(result).toContain('hash after turn 11:');
-    expect(result).toContain('C# hash match: yes');
-    expect(result).toContain('browser user agent:');
-    await context.close();
-  }, 180000);
-
   it('menu, Free mode, buy, next week, save, reload, continue', async () => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' });
     // The world seed is random: the sized start gives every random start saleable stock (living-start Task 8).
@@ -159,12 +145,12 @@ describe('production smoke', () => {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(url);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-    // Wait until the install finished and the precache holds the wasm and the data.
+    // Wait until the install finished and the precache holds the data.
     await page.waitForFunction(async () => {
       const names = (await caches.keys()).filter((n) => n.startsWith('fes-'));
       if (names.length !== 1) return false;
       const keys = (await (await caches.open(names[0]!)).keys()).map((r) => r.url);
-      return keys.some((k) => k.endsWith('.wasm')) && keys.some((k) => k.endsWith('.csv')) && keys.some((k) => /assets\/worker-.*\.js$/.test(k));
+      return keys.some((k) => k.endsWith('.csv'));
     }, null, { timeout: 60000 });
     await page.reload(); // now controlled by the worker
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -181,7 +167,7 @@ describe('production smoke', () => {
     const root = mkdtempSync(join(tmpdir(), 'fes-update-'));
     const site = join(root, 'site');
     cpSync('dist-e2e', site, { recursive: true });
-    const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.csv': 'text/csv', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+    const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.csv': 'text/csv', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
     const http: Server = createServer((req, res) => {
       const path = decodeURIComponent((req.url ?? '/').split('?')[0]!).split('/').filter((part) => part && part !== '..').join('/');
       let file = join(site, path);
@@ -202,7 +188,7 @@ describe('production smoke', () => {
       await page.goto('http://127.0.0.1:4178/');
       await page.waitForFunction(async () => {
         const names = (await caches.keys()).filter((n) => n.startsWith('fes-'));
-        return names.length === 1 && (await (await caches.open(names[0]!)).keys()).some((r) => r.url.endsWith('.wasm'));
+        return names.length === 1 && (await (await caches.open(names[0]!)).keys()).some((r) => r.url.endsWith('.csv'));
       }, null, { timeout: 60000 });
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
       await page.reload(); // build A, controlled and cached

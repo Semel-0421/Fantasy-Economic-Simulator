@@ -281,7 +281,7 @@ export const viewSchemas = {
   ),
 } as const;
 
-/** `WasmSim.preview_queued`: the position once this week's queued commands and this one apply. */
+/** The position once this week's queued commands and this one apply. */
 export const commandPreviewSchema = obj({
   error: opt(str),
   purse: viewSchemas.purse,
@@ -298,5 +298,5 @@ export type ConsignmentChange = Infer<typeof consignmentChanged>;
 export type ViewName = keyof typeof viewSchemas;
 export type Views = { [K in ViewName]: Infer<(typeof viewSchemas)[K]> };
 
-/** `{result: "Ok"}` or `{result: "Error", message}` as the wasm `preview` returns it. */
+/** `{result: "Ok"}` or `{result: "Error", message}` as the engine's `preview` returns it. */
 export type CommandResult = { result: 'Ok' } | { result: 'Error'; message: string };

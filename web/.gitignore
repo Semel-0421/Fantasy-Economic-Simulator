@@ -1,7 +1,6 @@
 node_modules/
 dist/
 public/data/
-src/sim/pkg/
 dist-e2e/
 dist-ui/
 

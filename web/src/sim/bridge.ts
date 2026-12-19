@@ -1,7 +1,7 @@
-// The page's handle on the simulation Worker: every method is one typed message and a promise.
+// The page's handle on the simulation engine: every method is one typed message and a promise.
 import { defaultDataUrl, loadGameFiles, type GameFiles } from '../data/files';
 import { loadScenarioText, scenarioDataUrl } from '../data/scenarios';
-import type { FullscaleBenchResult, Request, RequestBody, Response } from './protocol';
+import type { Request, RequestBody, Response } from './protocol';
 import type { CommandPreview, CommandResult, PlayerCommand, TurnReport, ViewName, Views } from './types';
 
 /** What a Worker and a MessagePort have in common. */
@@ -82,27 +82,9 @@ export class SimBridge {
     return bridge.startScenario(files, text);
   }
 
-  /** Runs the full-scale free-mode benchmark in a dedicated simulation Worker. */
-  static async fullscaleBench(): Promise<FullscaleBenchResult> {
-    const base = scenarioDataUrl();
-    const [files, turnsResponse] = await Promise.all([
-      loadGameFiles(base),
-      fetch(new URL('turns.json', base)),
-    ]);
-    if (!turnsResponse.ok) throw new Error(`Could not load turns.json: HTTP ${turnsResponse.status}`);
-    const turns = (await turnsResponse.json()) as { turns: { world_hash: string }[] };
-    const expectedHash11 = turns.turns[11]?.world_hash;
-    if (!expectedHash11) throw new Error('turns.json has no turn 11 hash.');
-    const bridge = new SimBridge(SimBridge.spawn());
-    try {
-      return await bridge.call<FullscaleBenchResult>({ op: 'bench', files, expectedHash11 });
-    } finally {
-      bridge.dispose();
-    }
-  }
-
+  /** No engine is connected yet: the desktop client supplies the port. */
   private static spawn(): Port {
-    return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }) as unknown as Port;
+    throw new Error('No simulation engine is connected.');
   }
 
   async startWorld(files: GameFiles, seed: number | bigint): Promise<this> {

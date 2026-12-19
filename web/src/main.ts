@@ -52,25 +52,6 @@ let mapScreen: MapScreen | null = null;
 let hudScreen: Hud | null = null;
 let guideCleanup: (() => void) | null = null;
 
-function showFullscaleBench(): void {
-  const out = Object.assign(document.createElement('pre'), { id: 'bench-result', textContent: 'Running full-scale benchmark...' });
-  app.replaceChildren(out);
-  void SimBridge.fullscaleBench().then(
-    (result) => {
-      out.textContent = [
-        `average ms: ${result.averageMs.toFixed(3)}`,
-        `worst ms: ${result.worstMs.toFixed(3)} (turn ${result.worstTurn})`,
-        `hash after turn 11: ${result.hashAfter11}`,
-        `C# hash match: ${result.hashMatches ? 'yes' : 'no'} (expected ${result.expectedHash11})`,
-        `browser user agent: ${navigator.userAgent}`,
-      ].join('\n');
-    },
-    (error: unknown) => {
-      out.textContent = `Benchmark failed: ${message(error)}`;
-    },
-  );
-}
-
 /** The screens of one running game that refresh from views. */
 interface Screens {
   reports: ReturnType<typeof reportsPanel>;
@@ -419,8 +400,6 @@ if (launch.get('pilot') === 'harbor') {
   void import('./pilot/harbor').then(({ renderHarbor }) => renderHarbor(app)).catch((e: unknown) => {
     app.textContent = message(e);
   });
-} else if (launch.get('bench') === 'fullscale') {
-  showFullscaleBench();
 } else {
   setVolume(readVolume());
   setMusic(readMusic());

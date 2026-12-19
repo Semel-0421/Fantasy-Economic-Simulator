@@ -62,8 +62,7 @@ Exemptions follow the same rule in every code base: an entry or comment next to 
 Rust: a `#[allow(clippy::...)]` or `#[allow(dead_code)]` with its reason on the line above or beside it (now: `too_many_arguments` on the hot-path `weekly_memo`, `weekly_on` and `step_cell`, where a parameter struct measured 4-6% slower, `derivable_impls` on
 `WorldLevel`, the fixed-point `suspicious_arithmetic_impl` on `Fx` multiplication and division, `dead_code` on the macro-made
 `remove_row_swap_back` and on shared test-helper modules). Web: none; no `eslint-disable` comment may be added to pass a limit,
-and `knip.json` lists only entry points that tools reach dynamically (worker, service-worker template, samples page) and
-binaries called by path (`binaryen`, `wasm-bindgen`).
+and `knip.json` lists only entry points that tools reach dynamically (service-worker template, samples page).
 
 Cognitive complexity counts as sonar-dotnet's
 [C# metric](https://raw.githubusercontent.com/SonarSource/sonar-dotnet/master/analyzers/src/SonarAnalyzer.CSharp/Metrics/CSharpCognitiveComplexityMetric.cs)

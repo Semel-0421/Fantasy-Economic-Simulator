@@ -135,15 +135,14 @@ impl Simulation {
         self.pipeline.advance(&mut self.ctx)
     }
 
-    /// Runs one turn and returns how long each system and each phase dispatch took. Native only:
-    /// `std::time::Instant` panics on `wasm32-unknown-unknown`; `step` never reads the clock.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Runs one turn and returns how long each system and each phase dispatch took. `step`
+    /// never reads the clock.
     pub fn step_timed(&mut self) -> Result<Vec<(&'static str, std::time::Duration)>, SimError> {
         self.pipeline.advance_timed(&mut self.ctx)
     }
 
-    /// Runs one turn timing each system with a caller clock in milliseconds (`performance.now` on
-    /// `wasm32`); the turn's results are the same as `step`.
+    /// Runs one turn timing each system with a caller clock in milliseconds; the turn's results
+    /// are the same as `step`.
     pub fn step_clocked(
         &mut self,
         now: &mut dyn FnMut() -> f64,

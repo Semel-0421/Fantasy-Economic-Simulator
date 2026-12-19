@@ -107,9 +107,7 @@ impl TurnPipeline {
     }
 
     /// Like `advance`, but returns each system's run time and the event dispatch time of each phase
-    /// (labelled `dispatch`), for profiling. Native only: `std::time::Instant` panics on
-    /// `wasm32-unknown-unknown`.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// (labelled `dispatch`), for profiling.
     pub fn advance_timed(
         &mut self,
         ctx: &mut SimContext,
@@ -123,8 +121,8 @@ impl TurnPipeline {
             .collect())
     }
 
-    /// Like `advance_timed`, with the clock (milliseconds) supplied by the caller, so a `wasm32`
-    /// host can pass `performance.now`. Returns milliseconds per system and per dispatch.
+    /// Like `advance_timed`, with the clock (milliseconds) supplied by the caller. Returns
+    /// milliseconds per system and per dispatch.
     pub fn advance_clocked(
         &mut self,
         ctx: &mut SimContext,

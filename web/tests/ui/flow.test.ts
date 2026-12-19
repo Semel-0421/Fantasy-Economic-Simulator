@@ -49,9 +49,8 @@ describe('web flow', () => {
     expect(errors).toEqual([]);
   });
 
-  it('says so and returns to the menu when the simulation fails to load', async () => {
+  it('says so and returns to the menu when no engine is connected', async () => {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-    await context.route('**/*.wasm', (route) => route.abort());
     const page = await context.newPage();
     await page.goto(url);
     await page.click('#free-mode');

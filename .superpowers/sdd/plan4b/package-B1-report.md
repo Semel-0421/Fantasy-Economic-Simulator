@@ -9,6 +9,9 @@ are refused, so this file and the commit messages carry the report. Read it with
   files only, force-added past `.gitignore`).
 - Built by a Claude Code cloud session (the user asked Claude to run it). No PR, nothing merged.
   B2 not started.
+- Since then the integrator pushed `020c448` (aid redesign Task 1 merged in) and `08d6542`
+  (start fixtures and GDD entries re-recorded); this notes commit was merged on top of them. The
+  gate figures below are for `e143847` and were not run again on the joined tree.
 
 ## Changes (9a81f99)
 

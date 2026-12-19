@@ -8,6 +8,8 @@ use super::merchants::AgentTable;
 use super::nobles::NobleState;
 use super::player::PlayerState;
 use super::private_banks::deposits::CustodyTable;
+use super::private_banks::fund::FundTable;
+use super::private_banks::term::TermBuckets;
 use super::purses::PurseState;
 use super::requests::RequestBoard;
 use super::securities::VentureTable;
@@ -39,7 +41,13 @@ fn add_group_money(world: &WorldState, nodes: &NodeTable, money: &mut [i64]) {
     let custody = world.try_get::<CustodyTable>();
     let vaults = custody.map_or(&[][..], |custody| &custody.vault);
     let cash = groups.node.iter().zip(&groups.cash);
-    for (&node, &coins) in cash.chain(groups.node.iter().zip(vaults)) {
+    let term = world.try_get::<TermBuckets>().map_or(&[][..], |t| &t.coins);
+    let funds = world.try_get::<FundTable>().map_or(&[][..], |f| &f.coins);
+    for (&node, &coins) in cash
+        .chain(groups.node.iter().zip(vaults))
+        .chain(groups.node.iter().zip(term))
+        .chain(groups.node.iter().zip(funds))
+    {
         money[nodes.continent[node as usize] as usize] += coins;
     }
 }

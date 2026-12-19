@@ -1,5 +1,431 @@
-//! The fund every bank runs: units bought and given back for coins (Plan 4a Task 9).
+//! Public funds: each private bank runs one, through which households buy shares and bonds
+//! (Plan 4a Task 9, rules P1 to P6, P3a, P3b).
+use super::invest::{sell_holdings, Seller};
+use super::PrivateBanks;
+use crate::agents::asset_prices::{share_price, venture_price, Refs};
+use crate::agents::columns::{read_list, write_col};
+use crate::agents::credit::{BondOffers, BondTable};
+use crate::agents::purses::PurseState;
+use crate::agents::ShareTable;
+use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::HouseholdCash;
+use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::Fx;
+use fes_data::SimulationConfig;
+use std::sync::Arc;
 
-/// Values the fund and takes its fee. Task 9 writes it.
-pub(super) fn step(_ctx: &mut SimContext) {}
+/// One row per bank, and the coins of every fund (`agents.funds`, version 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FundTable {
+    /// Per group there was at the start: the `BankFund` balance.
+    pub coins: Vec<i64>,
+    pub bank: Vec<i32>,
+    pub units: Vec<i64>,
+    /// The value of a unit a year ago, raw `Fx`.
+    pub value_last_year: Vec<i64>,
+    /// This week's value of a unit, raw `Fx`, and the turn it was taken.
+    pub price: Vec<i64>,
+    pub priced_turn: Vec<i32>,
+}
+
+/// Units held, households per node (`agents.fund_units`, version 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FundUnits {
+    pub fund: Vec<i32>,
+    pub holder: Vec<Account>,
+    pub units: Vec<i64>,
+}
+
+/// Venture shares the funds hold (`agents.fund_venture_shares`, version 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FundVentureShares {
+    pub fund: Vec<i32>,
+    pub venture: Vec<i32>,
+    pub shares: Vec<i32>,
+}
+
+impl FundTable {
+    pub(super) fn new(groups: usize, banks: &[i32]) -> Self {
+        let n = banks.len();
+        Self {
+            coins: vec![0; groups],
+            bank: banks.to_vec(),
+            units: vec![0; n],
+            value_last_year: vec![fes_core::Fx::ONE_RAW; n],
+            price: vec![fes_core::Fx::ONE_RAW; n],
+            priced_turn: vec![-1; n],
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.bank.len()
+    }
+
+    /// The fund of `bank`.
+    pub fn of_bank(&self, bank: i32) -> Option<usize> {
+        self.bank.iter().position(|&b| b == bank)
+    }
+}
+
+impl Component for FundTable {
+    fn key(&self) -> &'static str {
+        "agents.funds"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.coins);
+        write_col(w, &self.bank);
+        write_col(w, &self.units);
+        write_col(w, &self.value_last_year);
+        write_col(w, &self.price);
+        write_col(w, &self.priced_turn);
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.coins)?;
+        read_list(r, &mut self.bank)?;
+        read_list(r, &mut self.units)?;
+        read_list(r, &mut self.value_last_year)?;
+        read_list(r, &mut self.price)?;
+        read_list(r, &mut self.priced_turn)?;
+        let n = self.bank.len();
+        let lengths = [
+            self.units.len(),
+            self.value_last_year.len(),
+            self.price.len(),
+            self.priced_turn.len(),
+        ];
+        if lengths.iter().any(|&l| l != n) {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(())
+    }
+}
+
+impl Component for FundUnits {
+    fn key(&self) -> &'static str {
+        "agents.fund_units"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.fund);
+        write_col(w, &self.units);
+        for &holder in &self.holder {
+            write_account_code(holder, w);
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.fund)?;
+        read_list(r, &mut self.units)?;
+        if self.fund.len() != self.units.len() {
+            return Err(IoError::InvalidLength);
+        }
+        self.holder = (0..self.fund.len())
+            .map(|_| read_account_code(r))
+            .collect::<Result<_, _>>()?;
+        Ok(())
+    }
+}
+
+impl Component for FundVentureShares {
+    fn key(&self) -> &'static str {
+        "agents.fund_venture_shares"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.fund);
+        write_col(w, &self.venture);
+        write_col(w, &self.shares);
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.fund)?;
+        read_list(r, &mut self.venture)?;
+        read_list(r, &mut self.shares)?;
+        if self.fund.len() != self.venture.len() || self.fund.len() != self.shares.len() {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(())
+    }
+}
+
+/// Takes the fee and lets households redeem. Written below.
+/// The first fund holder id; a fund's id as a holder of bonds and shares is this plus its bank.
+const FUND_HOLDER_BASE: i32 = i32::MIN + 1;
+
+/// The fund of `bank` as a holder in `BondTable` and `ShareTable`.
+pub fn fund_holder(bank: i32) -> i32 {
+    FUND_HOLDER_BASE + bank
+}
+
+/// The bank whose fund `holder` is, if it is a fund.
+pub fn fund_bank(holder: i32) -> Option<i32> {
+    let bank = holder.wrapping_sub(FUND_HOLDER_BASE);
+    (0..1 << 24).contains(&bank).then_some(bank)
+}
+
+/// What fund row `fund` holds: coins, bonds at remaining face, shares at their price (with the
+/// exchange premium) and venture shares at the venture price.
+pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
+    let funds = world.get::<FundTable>();
+    let bank = funds.bank[fund];
+    let holder = fund_holder(bank);
+    let bonds = world.get::<BondTable>();
+    let bond_value: i64 = (0..bonds.count())
+        .filter(|&b| bonds.holder[b] == holder)
+        .map(|b| bonds.face[b])
+        .sum();
+    let shares = world.get::<ShareTable>();
+    let share_value: i64 = (0..shares.count())
+        .filter(|&s| shares.holder[s] == holder)
+        .map(|s| i64::from(shares.count[s]) * share_price(world, r, shares.facility[s] as usize))
+        .sum();
+    let ventures = world.get::<FundVentureShares>();
+    let venture_value: i64 = (0..ventures.fund.len())
+        .filter(|&v| ventures.fund[v] == fund as i32)
+        .map(|v| {
+            let price = venture_price(world, &r.db.config, ventures.venture[v] as usize);
+            i64::from(ventures.shares[v]) * price
+        })
+        .sum();
+    funds.coins[bank as usize] + bond_value + share_value + venture_value
+}
+
+/// A unit's worth: the fund's value over its units, 1.0 with none out.
+pub fn unit_value(world: &WorldState, r: Refs, fund: usize) -> Fx {
+    let units = world.get::<FundTable>().units[fund];
+    if units <= 0 {
+        Fx::ONE
+    } else {
+        Fx::from_ratio(fund_value(world, r, fund), units)
+    }
+}
+
+fn units_row(world: &mut WorldState, fund: usize, holder: Account) -> usize {
+    let units = world.get_mut::<FundUnits>();
+    let found =
+        (0..units.fund.len()).find(|&u| units.fund[u] == fund as i32 && units.holder[u] == holder);
+    found.unwrap_or_else(|| {
+        units.fund.push(fund as i32);
+        units.holder.push(holder);
+        units.units.push(0);
+        units.fund.len() - 1
+    })
+}
+
+/// The units `holder` has in fund row `fund`.
+pub fn units_held(world: &WorldState, fund: usize, holder: Account) -> i64 {
+    let units = world.get::<FundUnits>();
+    (0..units.fund.len())
+        .filter(|&u| units.fund[u] == fund as i32 && units.holder[u] == holder)
+        .map(|u| units.units[u])
+        .sum()
+}
+
+/// Buys units for up to `coins` of `holder`'s, at this week's unit price; returns the units.
+pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i64) -> i64 {
+    let (bank, price) = {
+        let funds = world.get::<FundTable>();
+        (funds.bank[fund], funds.price[fund].max(1))
+    };
+    let paid = transfer(
+        world,
+        holder,
+        Account::BankFund(bank),
+        coins.max(0),
+        TransferKind::Deposit,
+    );
+    // A part of a unit left over stays in the fund.
+    let units = (i128::from(paid) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64;
+    if let Account::Households(node) = holder {
+        world.get_mut::<HouseholdCash>().saved_year[node as usize] += paid;
+    }
+    if units <= 0 {
+        return 0;
+    }
+    let row = units_row(world, fund, holder);
+    world.get_mut::<FundUnits>().units[row] += units;
+    world.get_mut::<FundTable>().units[fund] += units;
+    units
+}
+
+/// Gives back up to `units` of `holder`'s at this week's unit price, paying no more than the
+/// fund's coins; returns the coins paid. Units not paid for stay.
+pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) -> i64 {
+    let (bank, price) = {
+        let funds = world.get::<FundTable>();
+        (funds.bank[fund], funds.price[fund].max(1))
+    };
+    let units = units.min(units_held(world, fund, holder));
+    let coins = world.get::<FundTable>().coins[bank as usize];
+    let worth = (i128::from(units.max(0)) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+    let (units, worth) = if worth <= coins {
+        (units, worth)
+    } else {
+        let units = (i128::from(coins) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64;
+        (
+            units,
+            (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64,
+        )
+    };
+    if units <= 0 {
+        return 0;
+    }
+    let paid = transfer(
+        world,
+        Account::BankFund(bank),
+        holder,
+        worth,
+        TransferKind::Withdraw,
+    );
+    if let Account::Households(node) = holder {
+        world.get_mut::<HouseholdCash>().saved_year[node as usize] -= paid;
+    }
+    let row = units_row(world, fund, holder);
+    world.get_mut::<FundUnits>().units[row] -= units;
+    world.get_mut::<FundTable>().units[fund] -= units;
+    paid
+}
+
+/// The fund a node's households pick in `nation`: the lower fee, then the faster unit growth
+/// over the year, then the lower row.
+pub fn chosen_fund(world: &WorldState, config: &SimulationConfig, nation: i32) -> Option<usize> {
+    let funds = world.get::<FundTable>();
+    let banks = world.get::<PrivateBanks>();
+    let fee = |_fund: usize| config.bank_fund_fee_permille;
+    let growth =
+        |f: usize| Fx::from_raw(funds.price[f]) / Fx::from_raw(funds.value_last_year[f].max(1));
+    (0..funds.count())
+        .filter(|&f| banks.nation_of(funds.bank[f]) == nation)
+        .min_by(|&a, &b| {
+            fee(a)
+                .cmp(&fee(b))
+                .then(growth(b).cmp(&growth(a)))
+                .then(a.cmp(&b))
+        })
+}
+
+/// The bank's fee for a week: the fund's value × `fund_fee_permille` / (1000 × 52), as far as
+/// the fund's coins go.
+fn take_fee(world: &mut WorldState, r: Refs, fund: usize) -> i64 {
+    let bank = world.get::<FundTable>().bank[fund];
+    let value = fund_value(world, r, fund);
+    let permille = i64::from(r.db.config.bank_fund_fee_permille);
+    let fee =
+        (i128::from(value) * i128::from(permille) / (1000 * i128::from(WEEKS_PER_YEAR))) as i64;
+    transfer(
+        world,
+        Account::BankFund(bank),
+        Account::Group(bank),
+        fee,
+        TransferKind::Fee,
+    )
+}
+
+/// Sells fund `fund`'s holdings by the paths of rule I2a until its coins reach `need`.
+pub(crate) fn raise_coins(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    (r, turn): (Refs, i32),
+    fund: usize,
+    need: i64,
+) {
+    let bank = world.get::<FundTable>().bank[fund];
+    let short = need - world.get::<FundTable>().coins[bank as usize];
+    if short > 0 {
+        let seller = Seller {
+            account: Account::BankFund(bank),
+            bond_holder: fund_holder(bank),
+            share_holder: fund_holder(bank),
+        };
+        sell_holdings(world, offers, (r, turn), seller, short);
+    }
+}
+
+/// Each week: the unit prices, then the fee, then the households' subscriptions from idle money
+/// and their redemptions when short (rules P1–P6).
+pub(super) fn step(ctx: &mut SimContext) {
+    let turn = ctx.turn();
+    let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+    let db = Arc::clone(&ctx.services.database);
+    let r = Refs {
+        db: &db,
+        nodes: ctx.services.get::<NodeTable>(),
+        banks: ctx.services.get::<NodeBanks>(),
+    };
+    let world = &mut ctx.world;
+    let count = world.get::<FundTable>().count();
+    for fund in 0..count {
+        let price = unit_value(world, r, fund).raw();
+        let funds = world.get_mut::<FundTable>();
+        funds.price[fund] = price;
+        funds.priced_turn[fund] = turn;
+        if turn % WEEKS_PER_YEAR == 0 {
+            funds.value_last_year[fund] = price;
+        }
+    }
+    for fund in 0..count {
+        take_fee(world, r, fund);
+    }
+    let keep = i64::from(db.config.bond_keep_weeks);
+    let nations = world.get::<PurseState>().nation_nodes.clone();
+    for (nation, nodes) in nations.iter().enumerate() {
+        let Some(fund) = chosen_fund(world, &db.config, nation as i32) else {
+            continue;
+        };
+        for &node in nodes {
+            let n = node as usize;
+            let (cash, desired) = {
+                let c = world.get::<HouseholdCash>();
+                (c.cash[n], c.desired[n])
+            };
+            let spare = cash - keep * desired;
+            let holder = Account::Households(node);
+            if spare > 0 {
+                subscribe(world, fund, holder, db.config.bond_buy_share.mul_int(spare));
+            } else if spare < 0 {
+                redeem_holdings(world, &mut offers, (r, turn), holder, -spare);
+            }
+        }
+    }
+    *ctx.services.get_mut::<BondOffers>() = offers;
+}
+
+/// A node short by `short` coins gives back units of each fund it holds, worth up to that.
+fn redeem_holdings(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    (r, turn): (Refs, i32),
+    holder: Account,
+    short: i64,
+) {
+    let mut left = short;
+    for fund in 0..world.get::<FundTable>().count() {
+        let held = units_held(world, fund, holder);
+        if held <= 0 || left <= 0 {
+            continue;
+        }
+        let price = world.get::<FundTable>().price[fund].max(1);
+        let units =
+            held.min((i128::from(left) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64);
+        let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+        raise_coins(world, offers, (r, turn), fund, worth);
+        left -= redeem(world, fund, holder, units);
+    }
+}

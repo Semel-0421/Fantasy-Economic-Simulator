@@ -1,4 +1,6 @@
 use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
@@ -187,6 +189,8 @@ impl Account {
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
             Self::NationalCustody(n) => world.get::<BankState>().national_custody.get(id(n)?),
             Self::BankVault(n) => world.try_get::<CustodyTable>()?.vault.get(id(n)?),
+            Self::BankTerm(n) => world.try_get::<TermBuckets>()?.coins.get(id(n)?),
+            Self::BankFund(n) => world.try_get::<FundTable>()?.coins.get(id(n)?),
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -211,6 +215,15 @@ impl Account {
             _ => None,
         }
         .copied()
+    }
+
+    /// The private banks' time deposit and fund coins that are not 0.
+    fn time_and_fund_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let term = world.try_get::<TermBuckets>().map_or(&[][..], |t| &t.coins);
+        let funds = world.try_get::<FundTable>().map_or(&[][..], |f| &f.coins);
+        indexed(term, Self::BankTerm)
+            .chain(indexed(funds, Self::BankFund))
+            .filter(|&(_, coins)| coins != 0)
     }
 
     /// Enumerate real currency holders, including household cash awaiting settlement.
@@ -266,6 +279,7 @@ impl Account {
                 )
                 .filter(|&(_, coins)| coins != 0),
             )
+            .chain(Self::time_and_fund_balances(world))
             .chain(column(
                 &bank.international_reserve,
                 Self::InternationalReserve,
@@ -322,6 +336,16 @@ impl Account {
             .flat_map(|contracts| contracts.relocations.balances())
             .map(|(id, amount)| (Self::RelocationCash(id), amount))
     }
+}
+
+fn indexed(
+    values: &[i64],
+    account: fn(i32) -> Account,
+) -> impl Iterator<Item = (Account, i64)> + '_ {
+    values
+        .iter()
+        .enumerate()
+        .map(move |(i, &v)| (account(i as i32), v))
 }
 
 #[cfg(test)]

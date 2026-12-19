@@ -427,6 +427,7 @@ fn a_fall_calls_the_households_margin() {
     };
     let debt = 1_000_000;
     markets(&mut sim).debt[m] = debt;
+    markets(&mut sim).debt_by_bank[m] = [debt, 0];
     markets(&mut sim).premium[m] = 1;
     let written_off = sim.world().get::<AssetMarkets>().written_off[nation];
     sim.step().expect("step");

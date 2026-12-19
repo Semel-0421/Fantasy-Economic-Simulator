@@ -158,6 +158,9 @@ pub struct AssetMarkets {
     pub expectation: Vec<i64>,
     pub quarter_premium: Vec<i64>,
     pub debt: Vec<i64>,
+    /// Per market, what the postal and the trade bank of its lending nation lent; `debt` is their
+    /// sum (Plan 4a L3).
+    pub debt_by_bank: Vec<[i64; 2]>,
     pub debt_history: Vec<i64>,
     pub history_index: i32,
     pub phase: Vec<u8>,
@@ -185,6 +188,7 @@ impl AssetMarkets {
             expectation: vec![0; count],
             quarter_premium: vec![Fx::ONE_RAW; count],
             debt: vec![0; count],
+            debt_by_bank: vec![[0; 2]; count],
             debt_history: vec![0; count * HISTORY],
             history_index: 0,
             phase: vec![0; count],
@@ -269,7 +273,7 @@ impl Component for AssetMarkets {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -278,6 +282,7 @@ impl Component for AssetMarkets {
         let _ = w.write_i32(self.history_index);
         self.write_range(w, 0, main);
         write_items(w, &self.written_off);
+        write_items(w, self.debt_by_bank.as_flattened());
         self.write_phases(w, 0, main);
         let _ = w.write_i32(self.continent_count as i32);
         self.write_range(w, main, self.count());
@@ -290,6 +295,7 @@ impl Component for AssetMarkets {
         self.history_index = r.read_i32()?;
         self.read_range(r, 0, main)?;
         read_items(r, &mut self.written_off)?;
+        read_items(r, self.debt_by_bank.as_flattened_mut())?;
         self.read_phases(r, 0, main)?;
         let continents = r.read_i32()?;
         if continents == 0 {

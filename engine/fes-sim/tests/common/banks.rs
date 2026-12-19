@@ -1,6 +1,7 @@
 //! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`).
 use fes_core::GuidanceAxis;
 use fes_sim::agents::private_banks::deposits::{player_accounts, player_deposit_in};
+use fes_sim::agents::private_banks::term::{TermBuckets, TermDeposits, TermFunding};
 use fes_sim::agents::{BankState, CustodyTable, PlayerState};
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::CurrencyState;
@@ -23,6 +24,41 @@ pub fn assert_full_reserve(sim: &Simulation, what: &str) {
         custody.vault, owed,
         "{what}: private vaults against the claims"
     );
+    assert_term_reserve(sim, what);
+}
+
+/// Every bank's time-deposit coins are its buckets' idle coins and interest, every bucket's
+/// deposits add up to its idle and lent coins, and its lent coins are what its loans still owe it.
+pub fn assert_term_reserve(sim: &Simulation, what: &str) {
+    let world = sim.world();
+    let buckets = world.get::<TermBuckets>();
+    let deposits = world.get::<TermDeposits>();
+    let funding = world.get::<TermFunding>();
+    let mut coins = vec![0; buckets.coins.len()];
+    for b in 0..buckets.count() {
+        coins[buckets.bank[b] as usize] += buckets.idle[b] + buckets.interest[b];
+        let held: i64 = deposits
+            .rows(b)
+            .iter()
+            .map(|&r| deposits.principal[r])
+            .sum();
+        assert_eq!(
+            held,
+            buckets.idle[b] + buckets.lent[b],
+            "{what}: bucket {b}"
+        );
+        let rows: Vec<usize> = (0..funding.count())
+            .filter(|&r| funding.bucket[r] == b as i32)
+            .collect();
+        let out: i64 = rows.iter().map(|&r| funding.amount[r]).sum();
+        assert_eq!(out, buckets.lent[b], "{what}: lent from bucket {b}");
+        assert_eq!(
+            rows.len() as i32,
+            buckets.open_claims[b],
+            "{what}: claims on {b}"
+        );
+    }
+    assert_eq!(buckets.coins, coins, "{what}: time-deposit coins");
 }
 
 /// Gives the player a deposit of `coins` with the same coins in custody.

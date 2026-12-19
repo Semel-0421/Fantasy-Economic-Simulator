@@ -247,7 +247,8 @@ impl Command for TakeLoan {
         {
             return fail("A credit crunch: the bank makes no new loans.");
         }
-        if lendable(&ctx.world, refs(ctx), lender) < self.amount {
+        let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
+        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
             return fail("The bank has no coins left to lend.");
         }
         if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
@@ -262,17 +263,21 @@ impl Command for TakeLoan {
         let Ok(nation) = lender_branch(ctx, lender) else {
             return;
         };
-        if lendable(&ctx.world, refs(ctx), lender) < self.amount {
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        let term = db.config.loan_term_weeks;
+        let last_week = Some(ctx.turn() + term);
+        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
             return;
         }
-        let term = ctx.services.database.config.loan_term_weeks;
         let interest = interest(loan_rate(&ctx.world, lender), self.amount, term);
         let player = Account::Player(local_continent(ctx) as i32);
-        let owed = pay_out_loan(&mut ctx.world, lender, player, self.amount, interest);
+        let money = (self.amount, interest);
+        let owed = pay_out_loan(&mut ctx.world, &db.config, lender, player, money, last_week);
         let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.add(self.lender, owed.balance, weekly);
         *loans.interest.last_mut().expect("the new loan") = interest;
+        *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
         let (world, nation) = (&mut ctx.world, nation as i32);
         record_player_loan(world, nation, self.amount, interest, 0, 0);
         let nation_node = nation_node(ctx, nation as usize);

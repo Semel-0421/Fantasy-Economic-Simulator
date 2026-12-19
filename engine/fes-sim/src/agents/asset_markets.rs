@@ -15,15 +15,19 @@ use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
 use super::ventures::{household_shares, venture_fundamental};
-use super::{BankState, FinanceState};
+use super::FinanceState;
 use crate::agents::private_banks::deposits::pay_player;
+use crate::agents::private_banks::fund::fund_bank;
+use crate::agents::private_banks::lender::{lendable, loan_rate, LenderId};
+use crate::agents::private_banks::term::split;
+use crate::agents::private_banks::PrivateBanks;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, HouseholdState};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
@@ -143,17 +147,30 @@ impl AssetMarkets {
     /// C# `NationDebt`: margin debt on the nation's exchange, its towns' land and a continental
     /// exchange it lends to.
     pub fn nation_debt(&self, nation: i32, nodes: &NodeTable, banks: &NodeBanks) -> i64 {
-        let mut debt = self.debt[nation as usize];
-        for n in 0..self.node_count {
-            let d = self.debt[self.nation_count + n];
-            if d != 0 && banks.nation_of(nodes, n as i32) == nation {
-                debt += d;
-            }
-        }
-        for c in 0..self.continent_count as i32 {
-            if self.venture_lender(nodes, banks, c) == nation {
-                debt += self.debt[self.venture(c)];
-            }
+        let [postal, trade] = self.nation_debt_by_bank(nation, nodes, banks);
+        postal + trade
+    }
+
+    /// `nation_debt` by the nation's postal and trade bank.
+    pub fn nation_debt_by_bank(
+        &self,
+        nation: i32,
+        nodes: &NodeTable,
+        banks: &NodeBanks,
+    ) -> [i64; 2] {
+        let towns = (0..self.node_count)
+            .filter(|&n| banks.nation_of(nodes, n as i32) == nation)
+            .map(|n| self.nation_count + n);
+        let ventures = (0..self.continent_count as i32)
+            .filter(|&c| self.venture_lender(nodes, banks, c) == nation)
+            .map(|c| self.venture(c));
+        let mut debt = [0; 2];
+        for m in std::iter::once(nation as usize)
+            .chain(towns)
+            .chain(ventures)
+        {
+            debt[0] += self.debt_by_bank[m][0];
+            debt[1] += self.debt_by_bank[m][1];
         }
         debt
     }
@@ -315,7 +332,7 @@ impl Run<'_> {
         let shares = self.world.get::<ShareTable>();
         for row in 0..shares.count() {
             let holder = shares.holder[row];
-            if holder < 0 && holder != PLAYER_HOLDER {
+            if holder < 0 && holder != PLAYER_HOLDER && fund_bank(holder).is_none() {
                 let fundamental =
                     share_fundamental(self.world, self.r, shares.facility[row] as usize);
                 self.value[(-1 - holder) as usize] += i64::from(shares.count[row]) * fundamental;
@@ -339,24 +356,28 @@ impl Run<'_> {
         let ventures = self.world.get::<VentureTable>();
         for v in 0..ventures.count() {
             let m = markets.venture(ventures.continent[v]);
-            self.value[m] += i64::from(household_shares(ventures, config, v))
+            self.value[m] += i64::from(household_shares(self.world, config, v))
                 * venture_fundamental(ventures, config, v);
         }
     }
 
-    /// The week's interest, then a call or new borrowing. Returns the credit that came into the
-    /// market (less what left it).
+    /// The week's interest, then a call or new borrowing, each bank of the lending nation by its
+    /// own part (Plan 4a L3). Returns the credit that came into the market (less what left it).
     fn credit(&mut self, m: usize) -> i64 {
         let config = self.config;
         let nation = self.lender[m] as usize;
+        let banks = self.world.get::<PrivateBanks>().of_nation(nation as i32);
         let debt = self.markets().debt[m];
         if debt > 0 {
             // Interest, and a share of the debt paid off, so the room to borrow comes back.
-            let rate = Fx::from_raw(self.world.get::<FinanceState>().loan_rate[nation]);
-            let interest = rate.mul_int(debt) / i64::from(WEEKS_PER_YEAR);
+            let by_bank = self.markets().debt_by_bank[m];
             let principal = config.market_repay_share.mul_int(debt) / i64::from(WEEKS_PER_YEAR);
-            let paid = self.take(m, interest + principal);
-            self.world.get_mut::<AssetMarkets>().debt[m] += interest - paid;
+            for (i, part) in split(principal, &by_bank).into_iter().enumerate() {
+                let rate = loan_rate(self.world, LenderId::bank(banks[i]));
+                let interest = rate.mul_int(by_bank[i]) / i64::from(WEEKS_PER_YEAR);
+                let paid = self.take(m, banks[i], interest + part);
+                self.add_debt(m, i, interest - paid);
+            }
         }
         let markets = self.markets();
         let value = Fx::from_raw(markets.premium[m]).mul_int(self.value[m]);
@@ -364,10 +385,13 @@ impl Run<'_> {
         let debt = markets.debt[m];
         if debt > config.margin_call_share.mul_int(value) {
             let excess = debt - allowed;
-            let paid = self.take(m, excess);
-            let markets = self.world.get_mut::<AssetMarkets>();
-            markets.debt[m] -= excess;
-            markets.written_off[nation] += excess - paid; // what they cannot pay is lost
+            let by_bank = markets.debt_by_bank[m];
+            for (i, part) in split(excess, &by_bank).into_iter().enumerate() {
+                let paid = self.take(m, banks[i], part);
+                self.add_debt(m, i, -part);
+                // What they cannot pay is lost, to each bank by its part.
+                self.write_off(nation, banks[i], part - paid);
+            }
             return -excess;
         }
         if markets.phase[m] == BUST
@@ -377,42 +401,73 @@ impl Run<'_> {
             return 0;
         }
         let room = config.market_credit_share.mul_int((allowed - debt).max(0));
-        let draw = room.min(self.world.get::<BankState>().spendable(nation));
+        // Bank capital only: no time deposit funds margin credit (rule L4).
+        let r = self.r;
+        let lendable = banks.map(|b| lendable(self.world, r, LenderId::bank(b), None));
+        let draw = room.min(lendable.iter().sum());
         if draw <= 0 {
             return 0;
         }
-        let payer = Account::BankReserve(nation as i32);
-        let drawn = if markets.nation_borrows(m) {
-            transfer_to_nation_households(
-                self.world,
-                nation as i32,
-                payer,
-                draw,
-                TransferKind::Loan,
-            )
+        let mut total = 0;
+        for (i, part) in split(draw, &lendable).into_iter().enumerate() {
+            let drawn = self.lend(m, banks[i], part);
+            self.add_debt(m, i, drawn);
+            total += drawn;
+        }
+        total
+    }
+
+    /// What a call could not take back is lost, to the bank that lent it.
+    fn write_off(&mut self, nation: usize, bank: i32, lost: i64) {
+        self.world.get_mut::<AssetMarkets>().written_off[nation] += lost;
+        if lost > 0 {
+            self.world.journal.accrue(Accrual {
+                week: self.turn,
+                payer: Account::Group(bank),
+                payee: Account::Genesis,
+                amount: lost,
+                kind: TransferKind::WriteOff,
+            });
+        }
+    }
+
+    fn add_debt(&mut self, m: usize, bank: usize, amount: i64) {
+        let markets = self.world.get_mut::<AssetMarkets>();
+        markets.debt_by_bank[m][bank] += amount;
+        markets.debt[m] += amount;
+    }
+
+    /// Pays `amount` of `bank`'s capital to the market's households as margin credit.
+    fn lend(&mut self, m: usize, bank: i32, amount: i64) -> i64 {
+        if amount <= 0 {
+            return 0;
+        }
+        let markets = self.markets();
+        let payer = Account::Group(bank);
+        if markets.nation_borrows(m) {
+            let nation = self.lender[m];
+            transfer_to_nation_households(self.world, nation, payer, amount, TransferKind::Loan)
         } else {
             let households = m - markets.nation_count;
             let drawn = transfer(
                 self.world,
                 payer,
                 Account::Households(households as i32),
-                draw,
+                amount,
                 TransferKind::Loan,
             );
             self.world.get_mut::<HouseholdCash>().saved_year[households] -= drawn;
             drawn
-        };
-        self.world.get_mut::<AssetMarkets>().debt[m] += drawn;
-        drawn
+        }
     }
 
-    fn take(&mut self, m: usize, amount: i64) -> i64 {
+    fn take(&mut self, m: usize, bank: i32, amount: i64) -> i64 {
         if amount <= 0 {
             return 0;
         }
         let markets = self.markets();
         let nation = self.lender[m];
-        let payee = Account::BankReserve(nation);
+        let payee = Account::Group(bank);
         if markets.nation_borrows(m) {
             take_from_households(
                 self.world,

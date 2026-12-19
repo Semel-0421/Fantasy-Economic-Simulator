@@ -42,9 +42,6 @@ fn private_bank_commands_round_trip() {
     let offered = [
         P::PrivateBankTransfer { bank, amount },
         P::SetMainBank { nation: 1, bank },
-    ];
-    let later = [
-        P::SendMoneyOrder { to_node: 2, amount },
         P::OpenTermDeposit {
             bank,
             term_weeks: 26,
@@ -55,6 +52,9 @@ fn private_bank_commands_round_trip() {
             coins: amount,
         },
         P::RedeemFundUnits { bank, units: 4 },
+    ];
+    let later = [
+        P::SendMoneyOrder { to_node: 2, amount },
         P::BuyBankShare { bank, count: 5 },
         P::SellBankShare { bank, count: 5 },
         P::SetBankPolicy {

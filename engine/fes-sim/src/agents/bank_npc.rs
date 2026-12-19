@@ -68,7 +68,9 @@ impl NpcLoanTable {
 /// with the most lends what it can. Returns what was lent.
 pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount: i64) -> i64 {
     let config = &r.db.config;
-    let mut lenders = open_lenders(world, r, nation, true);
+    let term = config.npc_loan_term_weeks;
+    let last_week = Some(world.get::<crate::clock::SimClock>().turn + term);
+    let mut lenders = open_lenders(world, r, nation, true, last_week);
     for (_, room) in &mut lenders {
         *room = config.npc_loan_max_reserve_share.mul_int(*room);
     }
@@ -78,13 +80,21 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
         return 0;
     }
     let lender = cheapest(world, &lenders, amount).expect("a lender with the most room");
-    let term = config.npc_loan_term_weeks;
     let interest = interest(loan_rate(world, lender), amount, term);
-    let owed = pay_out_loan(world, lender, borrower_account(borrower), amount, interest);
+    let account = borrower_account(borrower);
+    let owed = pay_out_loan(
+        world,
+        config,
+        lender,
+        account,
+        (amount, interest),
+        last_week,
+    );
     let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
     let loans = world.get_mut::<NpcLoanTable>();
     loans.add(borrower, lender.0, owed.balance, weekly);
     *loans.interest.last_mut().expect("the new loan") = interest;
+    *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
     record_npc_loan(world, nation, amount, interest, 0, 0);
     amount
 }

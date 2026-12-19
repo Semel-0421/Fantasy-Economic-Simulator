@@ -92,7 +92,7 @@ fn npc_loan(sim: &mut Simulation, borrower: i32, amount: i64) -> i64 {
 
 fn chosen(sim: &Simulation, amount: i64, allow_national: bool) -> Option<LenderId> {
     let node = facility(sim).1;
-    choose_lender(sim.world(), refs(sim), node, amount, allow_national)
+    choose_lender(sim.world(), refs(sim), node, amount, allow_national, None)
 }
 
 fn code(sim: &Simulation, command: &dyn Command) -> Option<RejectCode> {
@@ -168,10 +168,10 @@ fn policy_loan_stops_at_the_share_of_the_wallet_excess() {
     set_capital(&mut sim, postal, 0);
     set_capital(&mut sim, trade, 0);
     set_excess(&mut sim, 1000);
-    assert_eq!(lendable(sim.world(), refs(&sim), national), 500);
+    assert_eq!(lendable(sim.world(), refs(&sim), national, None), 500);
     let f = facility(&sim).0;
     assert_eq!(npc_loan(&mut sim, f, 2000), 500);
-    assert_eq!(lendable(sim.world(), refs(&sim), national), 0);
+    assert_eq!(lendable(sim.world(), refs(&sim), national, None), 0);
     assert_eq!(npc_loan(&mut sim, f + 1, 2000), 0);
 }
 
@@ -283,8 +283,9 @@ fn write_off_reduces_the_lenders_book_capital_not_coins() {
     let [postal, ..] = lenders(&sim);
     let bank = postal.group().expect("a private bank");
     let f = Account::Facility(facility(&sim).0);
-    let world = &mut sim.context_mut().world;
-    let owed = pay_out_loan(world, postal, f, 300, 30);
+    let ctx = sim.context_mut();
+    let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+    let owed = pay_out_loan(world, config, postal, f, (300, 30), None);
     let paid = take_repayment(world, owed, f, 110);
     assert_eq!((paid.balance, paid.interest), (110, 10));
     let left = Owed {

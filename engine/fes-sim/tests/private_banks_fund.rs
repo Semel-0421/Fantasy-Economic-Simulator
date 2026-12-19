@@ -1,0 +1,196 @@
+//! Public funds (Plan 4a Task 9, rules P1–P6, P3a, P3b).
+use crate::common;
+
+use common::bank_kit::*;
+use common::banks::{assert_full_reserve, player_at_branch};
+use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::Fx;
+use fes_sim::agents::asset_prices::households_holder;
+use fes_sim::agents::credit::BondTable;
+use fes_sim::agents::private_banks::fund::{
+    chosen_fund, fund_holder, fund_value, redeem, subscribe, units_held, FundTable,
+};
+use fes_sim::agents::{PlayerState, ShareTable};
+use fes_sim::commands::private_bank::{BuyFundUnits, RedeemFundUnits};
+use fes_sim::stats::{Account, TransferKind};
+use fes_sim::{Command, CommandResult, Simulation};
+
+fn fund_of(sim: &Simulation, bank: i32) -> usize {
+    sim.world()
+        .get::<FundTable>()
+        .of_bank(bank)
+        .expect("a fund")
+}
+
+fn fund_coins(sim: &Simulation, bank: i32) -> i64 {
+    sim.world().get::<FundTable>().coins[bank as usize]
+}
+
+#[test]
+fn households_buy_no_security_directly_after_4a() {
+    let mut sim = build_sample(&[]);
+    let household_bonds = |sim: &Simulation| {
+        let bonds = sim.world().get::<BondTable>();
+        (0..bonds.count())
+            .filter(|&r| bonds.holder[r] >= 0)
+            .map(|r| (bonds.issuer[r], bonds.holder[r]))
+            .collect::<Vec<_>>()
+    };
+    let before = household_bonds(&sim);
+    let mut issued_to_funds = 0;
+    for _ in 0..104 {
+        sim.step().expect("step");
+        for r in sim.world().journal.records() {
+            if matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
+                assert!(!matches!(r.payer, Account::Households(_)), "{r:?}");
+                issued_to_funds += i64::from(matches!(r.payer, Account::BankFund(_)));
+            }
+        }
+    }
+    let after = household_bonds(&sim);
+    assert!(
+        after.iter().all(|row| before.contains(row)),
+        "no new household bond holding"
+    );
+    assert!(issued_to_funds > 0, "the funds took new issues");
+    assert_full_reserve(&sim, "after two years");
+    assert_conserved(&sim, "after two years");
+}
+
+#[test]
+fn existing_direct_holdings_stay() {
+    let mut sim = build_sample(&[]);
+    let f = facility(&sim, 0);
+    let holder = households_holder(NATION as i32);
+    sim.context_mut()
+        .world
+        .get_mut::<ShareTable>()
+        .add(f, holder, 50);
+    for _ in 0..4 {
+        sim.step().expect("step");
+    }
+    assert_eq!(sim.world().get::<ShareTable>().held(f, holder), 50);
+}
+
+#[test]
+fn units_are_bought_at_the_value_before_the_weeks_trades() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let savers = savers(&mut sim, 2, 10_000);
+    let first = with(&mut sim, |w, _| subscribe(w, fund, savers[0], 1000));
+    // The fund gains during the week; the price stays until next week's pricing.
+    sim.context_mut()
+        .world
+        .get_mut::<BondTable>()
+        .add(!(NATION as i32), fund_holder(postal), 5000);
+    let second = with(&mut sim, |w, _| subscribe(w, fund, savers[1], 1000));
+    assert_eq!(first, second);
+    sim.step().expect("step");
+    let price = Fx::from_raw(sim.world().get::<FundTable>().price[fund]);
+    assert!(price > Fx::ONE, "{price:?}");
+}
+
+#[test]
+fn redemption_pays_only_coins_the_fund_has() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let saver = savers(&mut sim, 1, 50)[0];
+    let units = with(&mut sim, |w, _| subscribe(w, fund, saver, 50));
+    // 40 of the fund's 50 coins are in a bond; 10 are left.
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FundTable>().coins[postal as usize] -= 40;
+    world
+        .get_mut::<BondTable>()
+        .add(!(NATION as i32), fund_holder(postal), 40);
+    issue(&mut sim, -40);
+    let before = cash(&sim, saver);
+    let paid = with(&mut sim, |w, _| redeem(w, fund, saver, units));
+    assert_eq!(paid, 10);
+    assert_eq!(cash(&sim, saver), before + 10);
+    let left = units_held(sim.world(), fund, saver);
+    let price = Fx::from_raw(sim.world().get::<FundTable>().price[fund]);
+    assert_eq!(price.mul_int(left), 40);
+    assert_eq!(fund_coins(&sim, postal), 0);
+}
+
+#[test]
+fn the_bank_takes_only_the_fee() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let saver = savers(&mut sim, 1, 5_200_000)[0];
+    with(&mut sim, |w, _| subscribe(w, fund, saver, 5_200_000));
+    let value = fund_value(sim.world(), refs(&sim), fund);
+    sim.step().expect("step");
+    let permille = i64::from(
+        sim.context()
+            .services
+            .database
+            .config
+            .bank_fund_fee_permille,
+    );
+    let to_bank: Vec<_> = sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payer == Account::BankFund(postal) && r.payee == Account::Group(postal))
+        .copied()
+        .collect();
+    assert_eq!(to_bank.len(), 1, "{to_bank:?}");
+    assert_eq!(to_bank[0].kind, TransferKind::Fee);
+    assert_eq!(to_bank[0].amount, value * permille / (1000 * 52));
+}
+
+#[test]
+fn fund_coins_are_counted_in_conservation() {
+    let mut sim = build_sample(&[]);
+    player_at_branch(&mut sim, NATION);
+    let [postal, _] = banks(&sim);
+    let c = continent(&sim) as i32;
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c as usize] += 500;
+    issue(&mut sim, 500);
+    let buy = BuyFundUnits {
+        bank: postal,
+        coins: 500,
+    };
+    assert_eq!(buy.validate(sim.context()), CommandResult::Ok);
+    buy.apply(sim.context_mut());
+    assert_eq!(fund_coins(&sim, postal), 500);
+    assert_conserved(&sim, "after buying units");
+    let fund = fund_of(&sim, postal);
+    let units = units_held(sim.world(), fund, Account::Player(c));
+    let back = RedeemFundUnits {
+        bank: postal,
+        units,
+    };
+    assert_eq!(back.validate(sim.context()), CommandResult::Ok);
+    back.apply(sim.context_mut());
+    assert_eq!(units_held(sim.world(), fund, Account::Player(c)), 0);
+    assert_conserved(&sim, "after redeeming");
+    sim.step().expect("step");
+    assert_full_reserve(&sim, "after the week");
+    assert_conserved(&sim, "after the week");
+    assert_saved_and_loaded(&sim);
+}
+
+#[test]
+fn households_pick_the_cheaper_then_the_faster_growing_fund() {
+    let mut sim = build_sample(&[]);
+    let [postal, trade] = banks(&sim);
+    let (p, t) = (fund_of(&sim, postal), fund_of(&sim, trade));
+    let config = sim.context().services.database.config.clone();
+    // Every bank charges the configured fee in 4a: a tie, decided by growth, then the lower row.
+    assert_eq!(
+        chosen_fund(sim.world(), &config, NATION as i32),
+        Some(p.min(t))
+    );
+    let funds = sim.context_mut().world.get_mut::<FundTable>();
+    funds.price[t] = Fx::from_permille(1100).raw();
+    assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(t));
+    let funds = sim.context_mut().world.get_mut::<FundTable>();
+    funds.price[p] = Fx::from_permille(1200).raw();
+    assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(p));
+}

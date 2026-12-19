@@ -1,12 +1,18 @@
 //! The player at the private banks (Plan 4a).
 use super::support::{fail, fail_code, local_coins, nodes, player};
+use crate::agents::asset_prices::Refs;
 use crate::agents::banks::BankState;
+use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
+use crate::agents::private_banks::fund::{raise_coins, redeem, subscribe, units_held, FundTable};
+use crate::agents::private_banks::term::open_deposit;
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::stats::Account;
-use crate::world::NodeBanks;
+use crate::world::{NodeBanks, NodeTable};
+use fes_core::Fx;
+use std::sync::Arc;
 
 /// The player's purse in the coin of a bank's nation, if the player stands at a branch of it.
 fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
@@ -85,6 +91,136 @@ impl Command for SetMainBank {
     }
 }
 
+/// Opens a time deposit of local coins at a bank with a branch here, for one of the terms the
+/// banks offer; it is paid back only at maturity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenTermDeposit {
+    pub bank: i32,
+    pub term_weeks: i32,
+    pub amount: i64,
+}
+
+impl Command for OpenTermDeposit {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.amount <= 0 {
+            return fail("Amount must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
+            return refusal;
+        }
+        if !ctx
+            .services
+            .database
+            .config
+            .bank_term_weeks
+            .contains(&self.term_weeks)
+        {
+            return fail("The banks do not offer that term.");
+        }
+        if self.amount > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Ok(purse) = purse_at_branch(ctx, self.bank) else {
+            return;
+        };
+        let db = Arc::clone(&ctx.services.database);
+        open_deposit(
+            &mut ctx.world,
+            &db.config,
+            purse,
+            self.bank,
+            self.term_weeks,
+            self.amount,
+        );
+    }
+}
+
+fn fund_of(ctx: &SimContext, bank: i32) -> Result<usize, CommandResult> {
+    ctx.world
+        .get::<FundTable>()
+        .of_bank(bank)
+        .ok_or_else(|| fail("That bank has no fund."))
+}
+
+/// Buys units of a bank's fund for up to `coins` local coins, at this week's unit price.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyFundUnits {
+    pub bank: i32,
+    pub coins: i64,
+}
+
+impl Command for BuyFundUnits {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.coins <= 0 {
+            return fail("Amount must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank).and_then(|_| fund_of(ctx, self.bank))
+        {
+            return refusal;
+        }
+        if self.coins > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        if let (Ok(purse), Ok(fund)) = (purse_at_branch(ctx, self.bank), fund_of(ctx, self.bank)) {
+            subscribe(&mut ctx.world, fund, purse, self.coins);
+        }
+    }
+}
+
+/// Gives units of a bank's fund back; the fund pays what its coins allow this week, after
+/// selling holdings, and the rest of the units stay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RedeemFundUnits {
+    pub bank: i32,
+    pub units: i64,
+}
+
+impl Command for RedeemFundUnits {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.units <= 0 {
+            return fail("Units must be positive.");
+        }
+        let (purse, fund) =
+            match purse_at_branch(ctx, self.bank).and_then(|p| Ok((p, fund_of(ctx, self.bank)?))) {
+                Ok(found) => found,
+                Err(refusal) => return refusal,
+            };
+        if self.units > units_held(&ctx.world, fund, purse) {
+            return fail_code(Code::NoFunds, &[], "You do not hold that many units.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let (Ok(purse), Ok(fund)) = (purse_at_branch(ctx, self.bank), fund_of(ctx, self.bank))
+        else {
+            return;
+        };
+        let units = self.units.min(units_held(&ctx.world, fund, purse));
+        let price = ctx.world.get::<FundTable>().price[fund];
+        let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+        let turn = ctx.turn();
+        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+        let db = Arc::clone(&ctx.services.database);
+        let r = Refs {
+            db: &db,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        raise_coins(&mut ctx.world, &mut offers, (r, turn), fund, worth);
+        *ctx.services.get_mut::<BondOffers>() = offers;
+        redeem(&mut ctx.world, fund, purse, units);
+    }
+}
+
 /// Commands the private banks take from a later package of Plan 4a: refused, and nothing changes.
 macro_rules! not_offered_yet {
     ($($(#[$doc:meta])* $name:ident { $($field:ident: $ty:ty),* })*) => {
@@ -107,12 +243,6 @@ macro_rules! not_offered_yet {
 not_offered_yet! {
     /// Sends coins from the post office here to be collected at another.
     SendMoneyOrder { to_node: i32, amount: i64 }
-    /// Opens a time deposit at a bank with a branch here.
-    OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
-    /// Buys units of a bank's fund for `coins`.
-    BuyFundUnits { bank: i32, coins: i64 }
-    /// Gives units of a bank's fund back for coins.
-    RedeemFundUnits { bank: i32, units: i64 }
     /// Buys a bank's shares from the households.
     BuyBankShare { bank: i32, count: i64 }
     /// Sells a bank's shares to the households.

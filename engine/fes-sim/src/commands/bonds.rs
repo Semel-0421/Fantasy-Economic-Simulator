@@ -1,7 +1,7 @@
 //! The player's bond trades (C# `BondCommands.cs`, DEC-102).
 use super::support::{branch, fail, local_coins, local_continent, nodes};
 use crate::agents::asset_prices::facility_value;
-use crate::agents::bond_desk::{company_room, offered, offers_of, raise};
+use crate::agents::bond_desk::{company_room, offers_of, raise, resale_offered};
 use crate::agents::credit::{BondOffers, BondTable, CreditStats};
 use crate::agents::credit_system::state_room;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
@@ -215,7 +215,7 @@ impl Command for SellBond {
         // `prepare` built this turn's offers; ask a copy so validation changes nothing.
         let mut offers = ctx.services.get::<BondOffers>().clone();
         let buyer = if self.issuer < 0 { -1 } else { self.issuer };
-        let o = offered(
+        let o = resale_offered(
             &mut offers,
             &ctx.world,
             &ctx.services.database.config,

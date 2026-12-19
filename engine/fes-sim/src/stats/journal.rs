@@ -1,5 +1,7 @@
 use super::freight::FreightDelivery;
 use super::Account;
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{
     AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
     PlayerState, RequestBoard, VentureTable,
@@ -816,10 +818,11 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
-        Account::BankTerm(_)
-        | Account::BankFund(_)
-        | Account::BankGuarantee(_)
-        | Account::PostalTransit(_) => unreachable!("no bank holds coins there yet"),
+        Account::BankTerm(id) => &mut world.get_mut::<TermBuckets>().coins[id as usize],
+        Account::BankFund(id) => &mut world.get_mut::<FundTable>().coins[id as usize],
+        Account::BankGuarantee(_) | Account::PostalTransit(_) => {
+            unreachable!("no bank holds coins there yet")
+        }
         Account::CompanyTaxHold(id) => world
             .get_mut::<ContractTable>()
             .company_tax

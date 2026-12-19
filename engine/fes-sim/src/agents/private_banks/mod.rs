@@ -22,7 +22,9 @@ use crate::world::{Component, NodeBanks, NodeTable};
 use deposits::CustodyTable;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+use fund::{FundTable, FundUnits, FundVentureShares};
 pub use shares::BankPolicy;
+use term::{TermBuckets, TermDeposits, TermFunding};
 
 /// Which groups are banks and what each started with (`agents.private_banks`, version 1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -134,7 +136,18 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
         .map(|c| start_capital(nodes, seats, &db.config, c).1)
         .collect();
     banks.start_capital.clone_from(&capital);
+    let terms = db.config.bank_term_weeks.len();
+    let nations = banks.postal.len();
+    let mut each_bank: Vec<i32> = banks.postal.iter().chain(&banks.trade).copied().collect();
+    each_bank.sort_unstable();
     b.world.add(CustodyTable::new(capital.len()))?;
+    b.world
+        .add(TermBuckets::new(capital.len(), nations, terms))?;
+    b.world.add(TermDeposits::default())?;
+    b.world.add(TermFunding::default())?;
+    b.world.add(FundTable::new(capital.len(), &each_bank))?;
+    b.world.add(FundUnits::default())?;
+    b.world.add(FundVentureShares::default())?;
     b.world.add(banks)?;
     seed_column(&mut b.world, Account::Group, capital);
     seed_column(&mut b.world, Account::InternationalReserve, remainders);

@@ -30,6 +30,8 @@ fn fixture(mode: i32) -> Simulation {
     db.config.market_storage_permille_per_week = 7;
     db.config.market_decay_permille = 50;
     db.config.market_commission_permille = 0;
+    db.config.cart_max_weight = 1_000_000;
+    db.config.cart_max_size = 1_000_000;
     SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
         .with_default_modules()
         .unwrap()
@@ -529,4 +531,124 @@ fn agency_lot_buy_saves_and_loads() {
     assert_eq!(sim.world_hash(), loaded.world_hash());
     let terms = &sim.world().get::<ContractTable>().intermediation.agencies[&case.id];
     assert_eq!(terms.sales[0].units, 2);
+}
+
+/// An open week at a shelf with a consigned lot and 20 units of the consignor's own behind it,
+/// the custodian abroad and almost without cash, storage owed on both lots.
+fn agency_window() -> (Simulation, ShelfCase, i32) {
+    let mut sim = fixture(1);
+    let case = open_shelf(&mut sim);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<crate::world::NodeTable>();
+    let here = case.consignor.node(&ctx.world);
+    let abroad = (0..nodes.count() as i32)
+        .find(|&n| nodes.continent[n as usize] != nodes.continent[here as usize])
+        .expect("a second currency");
+    let Account::Group(custodian) = case.custodian else {
+        unreachable!()
+    };
+    let groups = ctx.world.get_mut::<GroupTable>();
+    groups.node[custodian as usize] = abroad;
+    groups.cash[custodian as usize] = 3;
+    set_market(ctx, case.cell, 2, 12);
+    assert!(place_shelf(ctx, case.id, 80, None, None));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(case.cell, case.consignor, 20));
+    for _ in 0..4 {
+        accrue_storage(ctx).unwrap();
+    }
+    let markets = ctx.world.get::<MarketStore>();
+    let (node, good) = (
+        markets.market_for_cell(case.cell),
+        markets.cell_good[case.cell],
+    );
+    let player = ctx.world.get_mut::<crate::agents::PlayerState>();
+    player.node = node;
+    player.coins.fill(10_000);
+    sim.open_week().unwrap().unwrap();
+    (sim, case, good)
+}
+
+/// Buys each quantity, cancels the ones not kept after a save and a load, and settles.
+fn settled_window(quantities: &[i32], kept: &[usize]) -> (Simulation, ShelfCase) {
+    let (mut sim, case, good) = agency_window();
+    let buy = |quantity| crate::PlayerCommand::BuyGoods {
+        good,
+        quantity,
+        pay_from_deposit: false,
+    };
+    let bought: Vec<_> = quantities
+        .iter()
+        .map(|&units| sim.apply_now(buy(units), None).unwrap())
+        .map(|outcome| outcome.result.unwrap().unwrap())
+        .collect();
+    let mut sim = reload(&sim);
+    for (at, &receipt) in bought.iter().enumerate() {
+        if !kept.contains(&at) {
+            let cancel = crate::PlayerCommand::CancelPurchase { receipt };
+            sim.apply_now(cancel, None).unwrap().result.unwrap();
+        }
+    }
+    let ctx = sim.context_mut();
+    crate::agents::receipts::settle_open(ctx);
+    // The ids of the surviving receipts differ between the runs.
+    ctx.world
+        .get_mut::<crate::agents::cargo::CargoTable>()
+        .clear_receipts();
+    (sim, case)
+}
+
+fn assert_same_but_receipts(a: &Simulation, b: &Simulation) {
+    let sections = |sim: &Simulation| sim.world().sections_except(&["agents.receipts"]);
+    for (a, b) in sections(a).into_iter().zip(sections(b)) {
+        assert!(a == b, "section {} differs", a.key);
+    }
+}
+
+#[test]
+fn agency_contract_untouched_by_cancel() {
+    let (cancelled, case) = settled_window(&[30, 40], &[1]);
+    let (only, _) = settled_window(&[40], &[0]);
+    let contracts = only.world().get::<ContractTable>();
+    let shelf = &contracts.agency_shelf[&case.id];
+    assert!(shelf.storage_withheld > 0);
+    assert!((1..shelf.reimbursement_due).contains(&shelf.reimbursement_paid));
+    let sales = &contracts.intermediation.agencies[&case.id].sales;
+    assert_eq!(sales.iter().map(|sale| sale.units).sum::<i32>(), 40);
+    let journal = only.world().journal.records();
+    assert!(journal.iter().any(|r| r.kind == TransferKind::FxFee));
+    assert_same_but_receipts(&cancelled, &only);
+}
+
+#[test]
+fn different_storage_keys_same_seller() {
+    // 80 consigned units lie before the consignor's own 20. A surviving purchase settles the lots
+    // it took, whatever was cancelled before it: (bought, kept, consigned and own units sold).
+    for (bought, kept, sold) in [
+        ([90, 5], 0, (80, 10)),
+        ([90, 5], 1, (0, 5)),
+        ([5, 90], 0, (5, 0)),
+        ([5, 90], 1, (75, 15)),
+    ] {
+        let (sim, case) = settled_window(&bought, &[kept]);
+        let left = |consigned| -> i32 {
+            let lots = sim.world().get::<MarketStore>().titled_lots();
+            lots.filter(|(at, lot)| *at == case.cell && lot.agency.is_some() == consigned)
+                .map(|(_, lot)| lot.units)
+                .sum()
+        };
+        assert_eq!((left(true), left(false)), (80 - sold.0, 20 - sold.1));
+        let contracts = sim.world().get::<ContractTable>();
+        let sales = &contracts.intermediation.agencies[&case.id].sales;
+        assert_eq!(sales.iter().map(|sale| sale.units).sum::<i32>(), sold.0);
+        let withheld = contracts.agency_shelf[&case.id].storage_withheld;
+        assert_eq!(withheld > 0, sold.0 > 0);
+        if kept == 0 {
+            let (only, _) = settled_window(&bought[..1], &[0]);
+            assert_same_but_receipts(&sim, &only);
+        }
+    }
+    let (untouched, _) = settled_window(&[90, 5], &[]);
+    let (idle, _) = settled_window(&[], &[]);
+    assert_same_but_receipts(&untouched, &idle);
 }

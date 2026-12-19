@@ -189,7 +189,7 @@ impl Market {
     }
 
     /// The market after a save and a load.
-    fn copy(&self) -> Self {
+    pub fn copy(&self) -> Self {
         let services = &self.sim.context().services;
         let (db, map) = ((*services.database).clone(), (*services.map).clone());
         let mut sim = Simulation::load(db, map, &self.sim.save()).expect("load");

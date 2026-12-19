@@ -17,9 +17,12 @@ mod requests;
 mod window;
 #[cfg(test)]
 mod window_tests;
-pub(crate) use window::{escrowed_coins, park, reserved_deposit, settle_open, validate};
+pub(crate) use window::{
+    cancel_receipt, escrowed_coins, park, reserved_deposit, settle_open, validate,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReceiptId(pub u64);
 
 /// The open-window purchase a lot came from, and the lot's number within that receipt.

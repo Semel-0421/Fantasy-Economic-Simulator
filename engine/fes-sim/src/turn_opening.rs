@@ -141,6 +141,13 @@ pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
     Ok(())
 }
 
+/// Whether this turn's input window is open.
+pub(crate) fn window_open(ctx: &SimContext) -> bool {
+    ctx.world
+        .try_get::<TurnOpening>()
+        .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed)
+}
+
 /// Whether the running command is an immediate trade, not one of the weekly queue.
 pub(crate) fn trading_now(ctx: &SimContext) -> bool {
     ctx.world
@@ -207,6 +214,7 @@ fn immediate(cmd: &PlayerCommand) -> bool {
             | PlayerCommand::MoveCargo { .. }
             | PlayerCommand::ConsignGoods { .. }
             | PlayerCommand::WithdrawConsignment { .. }
+            | PlayerCommand::CancelPurchase { .. }
     )
 }
 
@@ -282,16 +290,12 @@ impl Simulation {
 
     fn window_refusal(&self, cmd: &PlayerCommand) -> Option<ApplyOutcome> {
         let ctx = &self.ctx;
-        let open_window = ctx
-            .world
-            .try_get::<TurnOpening>()
-            .is_some_and(|o| o.opened_turn == ctx.turn() && !o.window_closed);
         let (code, text) = if self.is_scenario() {
             (
                 RejectCode::ScenarioUnsupported,
                 "Scenarios trade through the weekly queue.",
             )
-        } else if !open_window {
+        } else if !window_open(ctx) {
             (RejectCode::WeekNotOpen, "The week is not open for trading.")
         } else if !ctx.commands.is_empty() {
             (

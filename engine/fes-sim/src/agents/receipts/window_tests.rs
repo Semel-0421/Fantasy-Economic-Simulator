@@ -124,3 +124,28 @@ fn quote_charges_never_reported_as_final() {
         assert_eq!(before, after, "the player's own amounts never change");
     }
 }
+
+#[test]
+fn combined_charges_refund_in_full() {
+    let settled = |kept: &[usize]| {
+        let mut d = debtor();
+        let ids = [d.buy(), d.buy()];
+        let coins = |d: &Debtor| d.sim.world().get::<PlayerState>().coins.iter().sum::<i64>();
+        for at in [0, 1].into_iter().filter(|at| !kept.contains(at)) {
+            let held = coins(&d);
+            let receipt = ids[at];
+            let cancel = PlayerCommand::CancelPurchase { receipt };
+            d.sim.apply_now(cancel, None).unwrap().result.unwrap();
+            assert_eq!(coins(&d) - held, 13);
+        }
+        let services = &d.sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        d.sim = Simulation::load(db, map, &d.sim.save()).unwrap();
+        settle_open(d.sim.context_mut());
+        (d.books(), ids.map(|id| d.charges(id)))
+    };
+    // One purchase pays as the only one: commission 1, storage 12, 13 still owed.
+    assert_eq!(settled(&[1]), ((0, 13), [(0, 0), (1, 12)]));
+    assert_eq!(settled(&[0]), ((0, 13), [(1, 12), (0, 0)]));
+    assert_eq!(settled(&[]), ((0, 25), [(0, 0), (0, 0)]));
+}

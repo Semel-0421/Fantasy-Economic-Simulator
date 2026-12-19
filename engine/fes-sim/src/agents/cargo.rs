@@ -781,6 +781,23 @@ impl CargoTable {
         })
     }
 
+    /// Removes the holder's units of the purchase `id`.
+    pub(crate) fn remove_receipt(&mut self, holder: i32, good: i32, id: ReceiptId) {
+        let bought = |tag: ReceiptTag| tag.0 == id;
+        let units = self.receipt_units(holder, good, bought);
+        self.change_quantity(holder, good, -units);
+        let key = (holder, good);
+        self.basis
+            .take_where(key, units, |lot| lot.receipt.is_some_and(bought));
+        // Goods without any record have no row, as before the purchase.
+        let plain = |lots: &VecDeque<CargoLot>| {
+            lots.len() == 1 && lots[0] == CargoLot::new(lots[0].units, None)
+        };
+        if self.basis.0.get(&key).is_some_and(plain) {
+            self.basis.0.remove(&key);
+        }
+    }
+
     pub(crate) fn clear_receipts(&mut self) {
         for lot in self.basis.0.values_mut().flatten() {
             lot.receipt = None;

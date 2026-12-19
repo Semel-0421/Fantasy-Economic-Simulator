@@ -339,8 +339,10 @@ pub struct SellGoods {
     pub quantity: i32,
 }
 
+mod cancel;
 mod consignment;
 mod resale;
+pub use cancel::{CancelPurchase, PurchaseCancelled};
 pub use consignment::{ConsignGoods, ConsignmentChanged, WithdrawConsignment};
 pub(crate) use resale::resale_room_at;
 

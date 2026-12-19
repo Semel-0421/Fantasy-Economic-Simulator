@@ -1,7 +1,8 @@
 //! The input window's money (V44 Plan A, Task 5): an immediate purchase parks the player's funds
 //! in its receipt, and `step` pays the counterparties from them before any system runs.
-use super::{Escrow, ReceiptBook, ReceiptId, ReceiptRecorder, ReceiptStatus};
+use super::{Escrow, ReceiptBook, ReceiptId, ReceiptRecorder, ReceiptStatus, TradeReceipt};
 use crate::agents::banks::BankState;
+use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
 use crate::context::SimContext;
 use crate::economy::markets::{lot_owner_currency, LotFill};
@@ -141,6 +142,25 @@ fn settle(ctx: &mut SimContext, id: ReceiptId) {
     let receipt = receipts.get_mut(&id.0).expect("the settled receipt");
     receipt.legs = legs;
     receipt.status = ReceiptStatus::Closed;
+}
+
+/// Undoes an open purchase whose units are all in the cart: every lot returns to its own place
+/// on the shelf and the parked funds to the player; the deposit reservation ends undrawn.
+pub(crate) fn cancel_receipt(ctx: &mut SimContext, id: ReceiptId) -> (TradeReceipt, Escrow) {
+    let receipts = &mut ctx.world.get_mut::<ReceiptBook>().receipts;
+    let receipt = receipts.get_mut(&id.0).expect("the cancelled receipt");
+    let escrow = receipt.escrow.take().expect("an open escrow");
+    receipt.status = ReceiptStatus::Cancelled;
+    let receipt = receipt.clone();
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.remove_receipt(PLAYER_CART, receipt.good, id);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    for fill in &receipt.fills {
+        let lot = fill.source.expect("a purchase takes market lots");
+        markets.restore_held(fill.cell, lot);
+    }
+    return_coins(ctx, &escrow.coins);
+    (receipt, escrow)
 }
 
 /// Refuses a save whose open purchases could not settle.

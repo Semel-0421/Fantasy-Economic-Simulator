@@ -30,6 +30,71 @@ pub struct Simulation {
     pub(crate) preview_scratch: crate::preview::Scratch,
 }
 
+/// Why a loaded world holds pooled money without identifiable counterparties, if it does.
+fn unsettled_pooled_state(world: &crate::world::WorldState) -> Option<&'static str> {
+    let pooled_claims = world
+        .try_get::<crate::agents::TraderLoans>()
+        .is_some_and(|l| {
+            l.owed_households
+                .iter()
+                .chain(&l.interest_households)
+                .chain(&l.owed_bank)
+                .chain(&l.interest_bank)
+                .any(|&v| v != 0)
+        })
+        || world
+            .try_get::<crate::agents::BillTable>()
+            .is_some_and(|b| b.count() != 0);
+    if world
+        .try_get::<crate::agents::PurseState>()
+        .is_some_and(|p| p.float.iter().any(|&v| v != 0))
+    {
+        Some("pooled cash")
+    } else if world
+        .try_get::<crate::economy::HouseholdCash>()
+        .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
+    {
+        Some("unsettled household cash without recorded sellers")
+    } else if pooled_claims {
+        Some("pooled loans or bills")
+    } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
+        if m.consigned_owed.iter().any(|&v| v != 0) {
+            Some("unpaid pooled proceeds")
+        } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
+            || m.consigned.iter().any(|&v| v != 0)
+        {
+            Some("anonymous market stock")
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+fn validate_cargo(ctx: &SimContext) -> Result<(), SimError> {
+    let Some(cargo) = ctx.world.try_get::<crate::agents::CargoTable>() else {
+        return Ok(());
+    };
+    let good_count = ctx.services.database.goods.len();
+    if cargo.goods().iter().any(|&id| id as usize >= good_count) {
+        return Err(SimError::Invalid("Invalid cargo good ID.".into()));
+    }
+    let currencies = ctx
+        .services
+        .get::<crate::world::NodeTable>()
+        .continent_count();
+    if cargo.basis_lots().any(|(_, _, lot)| {
+        lot.basis_currency
+            .is_some_and(|id| !(0..currencies).contains(&id))
+    }) {
+        return Err(SimError::Invalid(
+            "Invalid cargo acquisition currency.".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Simulation {
     pub(crate) fn new(ctx: SimContext, pipeline: TurnPipeline, data_hash: u64) -> Self {
         Self {
@@ -207,45 +272,7 @@ impl Simulation {
             )));
         }
         sim.ctx.world.load_sections(&sections)?;
-        let world = &sim.ctx.world;
-        let pooled_claims = world
-            .try_get::<crate::agents::TraderLoans>()
-            .is_some_and(|l| {
-                l.owed_households
-                    .iter()
-                    .chain(&l.interest_households)
-                    .chain(&l.owed_bank)
-                    .chain(&l.interest_bank)
-                    .any(|&v| v != 0)
-            })
-            || world
-                .try_get::<crate::agents::BillTable>()
-                .is_some_and(|b| b.count() != 0);
-        let reason = if world
-            .try_get::<crate::agents::PurseState>()
-            .is_some_and(|p| p.float.iter().any(|&v| v != 0))
-        {
-            Some("pooled cash")
-        } else if world
-            .try_get::<crate::economy::HouseholdCash>()
-            .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
-        {
-            Some("unsettled household cash without recorded sellers")
-        } else if pooled_claims {
-            Some("pooled loans or bills")
-        } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
-            if m.consigned_owed.iter().any(|&v| v != 0) {
-                Some("unpaid pooled proceeds")
-            } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
-                || m.consigned.iter().any(|&v| v != 0)
-            {
-                Some("anonymous market stock")
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let reason = unsettled_pooled_state(&sim.ctx.world);
         if let Some(reason) = reason {
             return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
         }
@@ -253,25 +280,7 @@ impl Simulation {
             markets.validate_lot_owners(&sim.ctx)?;
             crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
         }
-        if let Some(cargo) = sim.ctx.world.try_get::<crate::agents::CargoTable>() {
-            let good_count = sim.ctx.services.database.goods.len();
-            if cargo.goods().iter().any(|&id| id as usize >= good_count) {
-                return Err(SimError::Invalid("Invalid cargo good ID.".into()));
-            }
-            let currencies = sim
-                .ctx
-                .services
-                .get::<crate::world::NodeTable>()
-                .continent_count();
-            if cargo.basis_lots().any(|(_, _, lot)| {
-                lot.basis_currency
-                    .is_some_and(|id| !(0..currencies).contains(&id))
-            }) {
-                return Err(SimError::Invalid(
-                    "Invalid cargo acquisition currency.".into(),
-                ));
-            }
-        }
+        validate_cargo(&sim.ctx)?;
         crate::agents::credit::validate_secured_bills(&sim.ctx)?;
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;

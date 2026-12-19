@@ -1,6 +1,6 @@
 //! C# `MerchantSaleTests` ported: a group weighs selling here against carrying the load on
 //! (DEC-093), sells to households first (DEC-124), with cover (DEC-099).
-mod common;
+use crate::common;
 
 use common::{build_sample, continent_count, continent_money};
 use fes_core::QualityGrade;

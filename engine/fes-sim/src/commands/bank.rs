@@ -1,6 +1,7 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
-    branch, fail, is_at, local_coins, local_continent, nodes, player, refs, run_cap, short_margin,
+    branch, fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, run_cap,
+    short_margin,
 };
 use crate::agents::balance_sheet::credit_limit;
 use crate::agents::bank_system::{interest, LoanRepaid};
@@ -8,7 +9,7 @@ use crate::agents::banks::change_deposit;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
 use crate::stats::{transfer, Account, TransferKind};
@@ -73,11 +74,11 @@ impl Command for BankTransfer {
             return if local_coins(ctx) >= self.amount {
                 CommandResult::Ok
             } else {
-                fail("Not enough cash.")
+                fail_code(Code::NoFunds, &[], "Not enough cash.")
             };
         }
         if bank.player_deposit[nation] < -self.amount {
-            return fail("The account does not hold that much.");
+            return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
         }
         let share = ctx.services.database.config.short_open_share;
         if bank.player_deposit[nation] + self.amount < short_margin(ctx, nation, share) {
@@ -90,9 +91,11 @@ impl Command for BankTransfer {
             }
             let cap = run_cap(ctx, nation);
             if -self.amount > cap {
-                return fail(format!(
-                    "During a bank run, at most {cap} can be withdrawn."
-                ));
+                return fail_code(
+                    Code::Other,
+                    &[("cap", cap)],
+                    &format!("During a bank run, at most {cap} can be withdrawn."),
+                );
             }
         }
         if bank.reserve[nation] >= -self.amount {

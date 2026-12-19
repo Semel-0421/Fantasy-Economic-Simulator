@@ -198,8 +198,7 @@ pub fn dialogs(events: &[E]) -> Vec<(String, i64)> {
 }
 
 mod drivers;
-#[path = "../common/shared_world.rs"]
-pub(crate) mod shared_world;
+pub(crate) use crate::common::shared_world;
 // The preview benchmark includes the module without running a golden path.
 #[allow(unused_imports)]
 pub use drivers::*;

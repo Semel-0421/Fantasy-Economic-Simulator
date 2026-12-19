@@ -2,7 +2,7 @@
 //! the workshop before its orders, sell on the rumour, buy the nation's bonds), the passive path,
 //! the holder who stays through the losses, and the dividend and coupon presentations.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::commands::securities::BuyShare;
@@ -50,6 +50,7 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
     let mut sim = start_fresh(def("s2_shares_and_bonds"));
     assert_eq!(coins(&sim), 10_000);
@@ -98,6 +99,7 @@ fn scheduled_decisions_are_never_more_than_three_weeks_apart() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn holding_through_the_losses_gives_back_the_gain() {
     let mut sim = s2();
     let mut ev = Vec::new();
@@ -111,6 +113,7 @@ fn holding_through_the_losses_gives_back_the_gain() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn ignoring_everything_ends_with_an_honest_statement() {
     let mut sim = s2();
     let ev = finish(&mut sim);

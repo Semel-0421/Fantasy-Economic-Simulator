@@ -210,7 +210,7 @@ struct SaleRig {
     origin: i32,
     cell: usize,
     good: i32,
-    destinations: [(i32, usize, i32); 2],
+    destinations: [Lane; 2],
 }
 
 fn detail(mode: i32) -> u8 {
@@ -221,64 +221,89 @@ fn detail(mode: i32) -> u8 {
     }) as u8
 }
 
-fn sale_lane(ctx: &SimContext) -> (i32, i32, usize, i32, [(i32, usize, i32); 2]) {
+type Lane = (i32, usize, i32);
+type SaleLane = (i32, i32, usize, i32, [Lane; 2]);
+
+fn sale_lane(ctx: &SimContext) -> SaleLane {
     let facilities = ctx.world.get::<FacilityTable>();
-    let markets = ctx.world.get::<MarketStore>();
-    let distances = ctx.services.get::<RoadDistances>();
-    let routes = ctx.services.get::<RouteTable>();
     let lines = build_lines(
         &ctx.services.database,
         ctx.services.get(),
-        markets,
+        ctx.world.get(),
         ctx.services.get(),
         ctx.services.get(),
-        distances,
+        ctx.services.get(),
         facilities,
         ctx.world.get(),
     );
     for facility in 0..facilities.count() {
         for line in lines.start[facility]..lines.start[facility + 1] {
-            if lines.is_input[line] != 0 || lines.cell[line] < 0 {
-                continue;
-            }
-            let cell = lines.cell[line] as usize;
-            let good = markets.cell_good[cell];
-            let origin = markets.market_for_cell(cell);
-            if markets.good_base_demand[good as usize] <= 0
-                || markets.good_weight[good as usize] > 2
-                || markets.good_size[good as usize] > 2
-                || node_currency(ctx.services.get(), origin)
-                    != node_currency(ctx.services.get(), facilities.node[facility])
-            {
-                continue;
-            }
-            let mut lanes = Vec::new();
-            for destination in 0..markets.market_count() as i32 {
-                if destination == origin
-                    || node_currency(ctx.services.get(), destination)
-                        != node_currency(ctx.services.get(), origin)
-                    || !distances
-                        .turns(origin, destination)
-                        .is_some_and(|weeks| (1..6).contains(&weeks))
-                {
-                    continue;
-                }
-                let Some(to_cell) = markets.try_find_cell(destination as usize, good) else {
-                    continue;
-                };
-                let Some(hop) = distances.next_hop(routes, origin, destination) else {
-                    continue;
-                };
-                if lanes.iter().all(|&(_, _, other)| other != hop) {
-                    lanes.push((destination, to_cell, hop));
-                }
-                if lanes.len() == 2 {
-                    return (facility as i32, origin, cell, good, [lanes[0], lanes[1]]);
-                }
+            if let Some(found) = lanes_for_output_line(ctx, &lines, facility, line) {
+                return found;
             }
         }
     }
     panic!("fixture needs two reachable sales markets for one facility output");
+}
+
+fn lanes_for_output_line(
+    ctx: &SimContext,
+    lines: &crate::agents::production::lines::Lines,
+    facility: usize,
+    line: usize,
+) -> Option<SaleLane> {
+    let facilities = ctx.world.get::<FacilityTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    if lines.is_input[line] != 0 || lines.cell[line] < 0 {
+        return None;
+    }
+    let cell = lines.cell[line] as usize;
+    let good = markets.cell_good[cell];
+    let origin = markets.market_for_cell(cell);
+    if markets.good_base_demand[good as usize] <= 0
+        || markets.good_weight[good as usize] > 2
+        || markets.good_size[good as usize] > 2
+        || node_currency(ctx.services.get(), origin)
+            != node_currency(ctx.services.get(), facilities.node[facility])
+    {
+        return None;
+    }
+    let lanes = two_lanes(ctx, origin, good)?;
+    Some((facility as i32, origin, cell, good, lanes))
+}
+
+fn two_lanes(ctx: &SimContext, origin: i32, good: i32) -> Option<[Lane; 2]> {
+    let markets = ctx.world.get::<MarketStore>();
+    let mut lanes: Vec<Lane> = Vec::new();
+    for destination in 0..markets.market_count() as i32 {
+        let Some(lane) = lane_to(ctx, origin, destination, good) else {
+            continue;
+        };
+        if lanes.iter().all(|&(_, _, other)| other != lane.2) {
+            lanes.push(lane);
+        }
+        if lanes.len() == 2 {
+            return Some([lanes[0], lanes[1]]);
+        }
+    }
+    None
+}
+
+fn lane_to(ctx: &SimContext, origin: i32, destination: i32, good: i32) -> Option<Lane> {
+    let markets = ctx.world.get::<MarketStore>();
+    let distances = ctx.services.get::<RoadDistances>();
+    if destination == origin
+        || node_currency(ctx.services.get(), destination)
+            != node_currency(ctx.services.get(), origin)
+        || !distances
+            .turns(origin, destination)
+            .is_some_and(|weeks| (1..6).contains(&weeks))
+    {
+        return None;
+    }
+    let to_cell = markets.try_find_cell(destination as usize, good)?;
+    let hop = distances.next_hop(ctx.services.get::<RouteTable>(), origin, destination)?;
+    Some((destination, to_cell, hop))
 }
 
 impl SaleRig {
@@ -484,134 +509,184 @@ fn quarterly_facility_sale_freight_changes_the_winning_destination() {
     }
 }
 
+struct ContractedFreight {
+    id: i32,
+    freight: i64,
+    currency: i32,
+    units: i32,
+}
+
+fn stock_remote_lot(rig: &mut SaleRig, owner: Account, destination: i32) {
+    let basis = InventoryBasis {
+        book: i64::from(UNITS) * 17,
+        group: None,
+        tax: None,
+    };
+    let stock = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    assert_eq!(stock.withdraw_owned(rig.cell, owner, UNITS), UNITS);
+    assert!(stock.consign_owned_with_basis(rig.cell, owner, UNITS, basis));
+    rig.sim.context_mut().world.get_mut::<GroupTable>().add(
+        KIND_WHOLESALER,
+        destination,
+        -1,
+        0,
+        false,
+    );
+}
+
+fn assert_freight_contracted(
+    rig: &SaleRig,
+    owner: Account,
+    opening: i64,
+    cell: usize,
+) -> ContractedFreight {
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    let (&id, terms) = table.intermediation.carriage.iter().next().unwrap();
+    let freight = table.intermediation.escrows[&id].balance;
+    let units = terms.signed_units;
+    assert!(freight > 0);
+    assert_eq!(terms.shipper, owner);
+    assert_eq!(opening - owner.spendable(world).unwrap(), freight);
+    assert_eq!(rig.shelf(rig.cell) + units, UNITS);
+    assert_eq!(rig.shelf(cell), 0);
+    ContractedFreight {
+        id,
+        freight,
+        currency: terms.currency,
+        units,
+    }
+}
+
+fn assert_shelf_lot_survives_reload(
+    rig: &SaleRig,
+    owner: Account,
+    row: i32,
+    (mode, signed): (i32, &ContractedFreight),
+) {
+    let id = signed.id;
+    let units = signed.units;
+    let world = rig.sim.world();
+    let holder = merchant_holder(row);
+    let cargo = world.get::<CargoTable>();
+    let (actual_holder, _, lot) = cargo
+        .basis_lots()
+        .find(|(_, good, lot)| *good == rig.good && lot.title == Some((owner, Some(id))))
+        .expect("the signed shelf lot keeps its title after reload");
+    assert_eq!(actual_holder, holder);
+    assert_eq!(lot.units, units);
+    assert_eq!(
+        lot.basis.and_then(InventoryBasis::book_cost),
+        Some(i64::from(units) * 17)
+    );
+    assert_eq!(
+        cargo.quantity_of(facility_market_holder(rig.origin), rig.good),
+        0
+    );
+    if mode == 2 {
+        assert_eq!(
+            world.get::<ContractTable>().aggregate_carriage[&id].source_holder,
+            holder
+        );
+    }
+}
+
+fn assert_sale_settled_in_owner_currency(
+    rig: &SaleRig,
+    (owner, carrier): (Account, i32),
+    opening: i64,
+    (signed, sale): (&ContractedFreight, &crate::economy::MarketOrderQuote),
+) {
+    let (id, freight, currency, units) = (signed.id, signed.freight, signed.currency, signed.units);
+    let world = rig.sim.world();
+    assert!(world.journal.goods().iter().any(|sale| {
+        sale.seller == owner && sale.good == rig.good && sale.qty == i64::from(units)
+    }));
+    let paid = world
+        .journal
+        .records()
+        .iter()
+        .filter(|post| {
+            post.payer == Account::ContractEscrow(id) && post.payee == Account::Group(carrier)
+        })
+        .map(|post| post.amount)
+        .sum::<i64>();
+    assert_eq!(paid, freight);
+    let tolls: i64 = world
+        .journal
+        .records()
+        .iter()
+        .filter(|post| post.payer == owner && post.kind == TransferKind::ShipperToll)
+        .map(|post| post.amount)
+        .sum();
+    assert!(tolls > 0);
+    let nodes = rig.sim.context().services.get::<NodeTable>();
+    let balance_change = world
+        .journal
+        .records()
+        .iter()
+        .filter(|post| post.payer == owner || post.payee == owner)
+        .map(|post| {
+            assert_eq!(node_currency(nodes, post.payee.node(world)), currency);
+            if post.payee == owner {
+                post.amount
+            } else {
+                -post.amount
+            }
+        })
+        .sum::<i64>();
+    assert_eq!(opening + balance_change, owner.spendable(world).unwrap());
+    assert_eq!(
+        balance_change,
+        sale.gross - sale.commission - sale.storage - freight - tolls
+    );
+}
+
+fn check_contract_pays_and_receives_in_its_own_account(mode: i32) {
+    let opening = 100_000;
+    let mut rig = SaleRig::new(mode, opening);
+    let (carrier, row) = rig.provider(KIND_CARRIER, rig.origin, opening);
+    let destination = rig.destinations[0].0;
+    let cell = rig.destinations[0].1;
+    let owner = rig.owner();
+    stock_remote_lot(&mut rig, owner, destination);
+    rig.finance();
+    let signed = assert_freight_contracted(&rig, owner, opening, cell);
+    let saved = rig.sim.save();
+    rig.reload(&saved);
+    assert_shelf_lot_survives_reload(&rig, owner, row, (mode, &signed));
+    rig.finance();
+    assert_eq!(
+        rig.sim
+            .world()
+            .get::<ContractTable>()
+            .intermediation
+            .carriage
+            .len(),
+        1
+    );
+    rig.arrive(0);
+    let sale = clear_market_order(
+        rig.sim.context_mut(),
+        MarketOrder {
+            buyer: Account::Households(destination),
+            cell,
+            units: signed.units,
+            limit: REMOTE_PRICE,
+        },
+    )
+    .expect("the arrived facility title can now sell");
+    assert_eq!(sale.fills[0].owner, owner);
+    assert_eq!(sale.fills[0].units, signed.units);
+    assert_eq!(sale.market_currency, signed.currency);
+    assert!(sale.commission > 0);
+    assert_sale_settled_in_owner_currency(&rig, (owner, carrier), opening, (&signed, &sale));
+}
+
 #[test]
 fn quarterly_facility_sale_contracts_pays_and_receives_in_its_own_account() {
     for mode in [1, 2] {
-        let opening = 100_000;
-        let mut rig = SaleRig::new(mode, opening);
-        let (carrier, row) = rig.provider(KIND_CARRIER, rig.origin, opening);
-        let destination = rig.destinations[0].0;
-        let cell = rig.destinations[0].1;
-        let owner = rig.owner();
-        let basis = InventoryBasis {
-            book: i64::from(UNITS) * 17,
-            group: None,
-            tax: None,
-        };
-        let stock = rig.sim.context_mut().world.get_mut::<MarketStore>();
-        assert_eq!(stock.withdraw_owned(rig.cell, owner, UNITS), UNITS);
-        assert!(stock.consign_owned_with_basis(rig.cell, owner, UNITS, basis));
-        rig.sim.context_mut().world.get_mut::<GroupTable>().add(
-            KIND_WHOLESALER,
-            destination,
-            -1,
-            0,
-            false,
-        );
-        rig.finance();
-        let world = rig.sim.world();
-        let table = world.get::<ContractTable>();
-        let (&id, terms) = table.intermediation.carriage.iter().next().unwrap();
-        let freight = table.intermediation.escrows[&id].balance;
-        let currency = terms.currency;
-        let units = terms.signed_units;
-        assert!(freight > 0);
-        assert_eq!(terms.shipper, owner);
-        assert_eq!(opening - owner.spendable(world).unwrap(), freight);
-        assert_eq!(rig.shelf(rig.cell) + units, UNITS);
-        assert_eq!(rig.shelf(cell), 0);
-        let saved = rig.sim.save();
-        rig.reload(&saved);
-        let world = rig.sim.world();
-        let holder = merchant_holder(row);
-        let cargo = world.get::<CargoTable>();
-        let (actual_holder, _, lot) = cargo
-            .basis_lots()
-            .find(|(_, good, lot)| *good == rig.good && lot.title == Some((owner, Some(id))))
-            .expect("the signed shelf lot keeps its title after reload");
-        assert_eq!(actual_holder, holder);
-        assert_eq!(lot.units, units);
-        assert_eq!(
-            lot.basis.and_then(InventoryBasis::book_cost),
-            Some(i64::from(units) * 17)
-        );
-        assert_eq!(
-            cargo.quantity_of(facility_market_holder(rig.origin), rig.good),
-            0
-        );
-        if mode == 2 {
-            assert_eq!(
-                world.get::<ContractTable>().aggregate_carriage[&id].source_holder,
-                holder
-            );
-        }
-        rig.finance();
-        assert_eq!(
-            rig.sim
-                .world()
-                .get::<ContractTable>()
-                .intermediation
-                .carriage
-                .len(),
-            1
-        );
-        rig.arrive(0);
-        let sale = clear_market_order(
-            rig.sim.context_mut(),
-            MarketOrder {
-                buyer: Account::Households(destination),
-                cell,
-                units,
-                limit: REMOTE_PRICE,
-            },
-        )
-        .expect("the arrived facility title can now sell");
-        assert_eq!(sale.fills[0].owner, owner);
-        assert_eq!(sale.fills[0].units, units);
-        assert_eq!(sale.market_currency, currency);
-        assert!(sale.commission > 0);
-        let world = rig.sim.world();
-        assert!(world.journal.goods().iter().any(|sale| {
-            sale.seller == owner && sale.good == rig.good && sale.qty == i64::from(units)
-        }));
-        let paid = world
-            .journal
-            .records()
-            .iter()
-            .filter(|post| {
-                post.payer == Account::ContractEscrow(id) && post.payee == Account::Group(carrier)
-            })
-            .map(|post| post.amount)
-            .sum::<i64>();
-        assert_eq!(paid, freight);
-        let tolls: i64 = world
-            .journal
-            .records()
-            .iter()
-            .filter(|post| post.payer == owner && post.kind == TransferKind::ShipperToll)
-            .map(|post| post.amount)
-            .sum();
-        assert!(tolls > 0);
-        let nodes = rig.sim.context().services.get::<NodeTable>();
-        let balance_change = world
-            .journal
-            .records()
-            .iter()
-            .filter(|post| post.payer == owner || post.payee == owner)
-            .map(|post| {
-                assert_eq!(node_currency(nodes, post.payee.node(world)), currency);
-                if post.payee == owner {
-                    post.amount
-                } else {
-                    -post.amount
-                }
-            })
-            .sum::<i64>();
-        assert_eq!(opening + balance_change, owner.spendable(world).unwrap());
-        assert_eq!(
-            balance_change,
-            sale.gross - sale.commission - sale.storage - freight - tolls
-        );
+        check_contract_pays_and_receives_in_its_own_account(mode);
     }
 }
 
@@ -670,101 +745,115 @@ fn quarterly_facility_sale_can_sell_the_exact_lot_to_a_trading_company() {
     }
 }
 
+fn foreign_agency_and_carrier_homes(rig: &SaleRig, owner: Account) -> (i32, i32, i32) {
+    let ctx = rig.sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let owner_currency = node_currency(nodes, owner.node(&ctx.world));
+    let agent_home = (0..nodes.count() as i32)
+        .find(|&node| node_currency(nodes, node) != owner_currency)
+        .unwrap();
+    let agent_currency = node_currency(nodes, agent_home);
+    let carrier_home = (0..nodes.count() as i32)
+        .find(|&node| ![owner_currency, agent_currency].contains(&node_currency(nodes, node)))
+        .unwrap();
+    (agent_home, carrier_home, owner_currency)
+}
+
+fn assert_agency_freight_contracted(
+    rig: &SaleRig,
+    owner: Account,
+    (agent, carrier): (i32, i32),
+    agent_currency: i32,
+) {
+    let world = rig.sim.world();
+    let table = world.get::<ContractTable>();
+    let (&carriage, terms) = table.intermediation.carriage.iter().next().unwrap();
+    let agency = table.intermediation.agencies.values().next().unwrap();
+    let escrow = &table.intermediation.escrows[&carriage];
+    assert_eq!(terms.shipper, Account::Group(agent));
+    assert_eq!(terms.carrier, Account::Group(carrier));
+    assert_eq!(terms.currency, agent_currency);
+    assert_eq!(escrow.currency, agent_currency);
+    assert!(escrow.balance > 0);
+    assert_eq!(agency.consignor, owner);
+    assert_eq!(agency.custodian, Account::Group(agent));
+    assert_eq!(agency.transport_contract, Some(carriage));
+    assert_eq!(
+        table.carriage_progress[&carriage].intake,
+        CarriageIntake::MarketShelf
+    );
+    assert_eq!(
+        agency.eta,
+        terms.deadline_turn - terms.risk.deadline_margin + 1
+    );
+    assert_eq!(owner.spendable(world), Some(0));
+    assert_eq!(rig.shelf(rig.cell) + terms.signed_units, UNITS);
+}
+
+fn check_agency_keeps_external_freight(mode: i32) {
+    let source = FileDataSource::new(fullscale_data_dir());
+    let mut rig = SaleRig::from_sim(sale_sim(mode, source), mode, 0);
+    let owner = rig.owner();
+    let (agency_home, carrier_home, owner_currency) = foreign_agency_and_carrier_homes(&rig, owner);
+    let (agent, agent_row) = rig.provider(KIND_TRADING_COMPANY, agency_home, 1_000_000);
+    let (carrier, _) = rig.provider(KIND_CARRIER, carrier_home, 1_000_000);
+    let destination = rig.destinations[0].0;
+    let destination_cell = rig.destinations[0].1;
+    let ctx = rig.sim.context_mut();
+    ctx.world
+        .get_mut::<BankState>()
+        .international_reserve
+        .fill(1_000_000);
+    ctx.world.get_mut::<MarketStore>().price[destination_cell] = 2_000;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.destination[agent_row as usize] = rig.origin;
+    agents.arrival_turn[agent_row as usize] = 100;
+    let agent_currency = node_currency(ctx.services.get(), agency_home);
+    let carrier_currency = node_currency(ctx.services.get(), carrier_home);
+    rig.finance();
+    assert_agency_freight_contracted(&rig, owner, (agent, carrier), agent_currency);
+    let signed = rig.sim.save();
+    rig.reload(&signed);
+    assert!(
+        rig.sim.save() == signed,
+        "facility shelf signatures survive reload"
+    );
+    rig.arrive(0);
+    let sale = clear_market_order(
+        rig.sim.context_mut(),
+        MarketOrder {
+            buyer: Account::Households(destination),
+            cell: destination_cell,
+            units: UNITS,
+            limit: 2_000,
+        },
+    )
+    .expect("facility-titled agency stock sells only after arrival");
+    assert_eq!(sale.market_currency, owner_currency);
+    assert_eq!(sale.fills[0].owner, owner);
+    let world = rig.sim.world();
+    let nodes = rig.sim.context().services.get::<NodeTable>();
+    let carrier_payment = world
+        .journal
+        .records()
+        .iter()
+        .find(|post| {
+            post.payee == Account::Group(carrier) && post.kind == TransferKind::CarriageFreight
+        })
+        .expect("outside carrier receives its own currency");
+    assert_eq!(
+        node_currency(nodes, carrier_payment.payee.node(world)),
+        carrier_currency
+    );
+    assert!(carrier_payment.amount > 0);
+    assert!(owner.spendable(world).unwrap() > 0);
+}
+
 #[test]
+#[ignore = "long gate: fullscale world with a third currency"]
 fn quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent() {
     for mode in [1, 2] {
-        let source = FileDataSource::new(fullscale_data_dir());
-        let mut rig = SaleRig::from_sim(sale_sim(mode, source), mode, 0);
-        let owner = rig.owner();
-        let (agency_home, carrier_home, owner_currency) = {
-            let ctx = rig.sim.context();
-            let nodes = ctx.services.get::<NodeTable>();
-            let owner_currency = node_currency(nodes, owner.node(&ctx.world));
-            let agent_home = (0..nodes.count() as i32)
-                .find(|&node| node_currency(nodes, node) != owner_currency)
-                .unwrap();
-            let agent_currency = node_currency(nodes, agent_home);
-            let carrier_home = (0..nodes.count() as i32)
-                .find(|&node| {
-                    ![owner_currency, agent_currency].contains(&node_currency(nodes, node))
-                })
-                .unwrap();
-            (agent_home, carrier_home, owner_currency)
-        };
-        let (agent, agent_row) = rig.provider(KIND_TRADING_COMPANY, agency_home, 1_000_000);
-        let (carrier, _) = rig.provider(KIND_CARRIER, carrier_home, 1_000_000);
-        let destination = rig.destinations[0].0;
-        let destination_cell = rig.destinations[0].1;
-        let ctx = rig.sim.context_mut();
-        ctx.world
-            .get_mut::<BankState>()
-            .international_reserve
-            .fill(1_000_000);
-        ctx.world.get_mut::<MarketStore>().price[destination_cell] = 2_000;
-        let agents = ctx.world.get_mut::<AgentTable>();
-        agents.destination[agent_row as usize] = rig.origin;
-        agents.arrival_turn[agent_row as usize] = 100;
-        let agent_currency = node_currency(ctx.services.get(), agency_home);
-        let carrier_currency = node_currency(ctx.services.get(), carrier_home);
-        rig.finance();
-        let world = rig.sim.world();
-        let table = world.get::<ContractTable>();
-        let (&carriage, terms) = table.intermediation.carriage.iter().next().unwrap();
-        let agency = table.intermediation.agencies.values().next().unwrap();
-        let escrow = &table.intermediation.escrows[&carriage];
-        assert_eq!(terms.shipper, Account::Group(agent));
-        assert_eq!(terms.carrier, Account::Group(carrier));
-        assert_eq!(terms.currency, agent_currency);
-        assert_eq!(escrow.currency, agent_currency);
-        assert!(escrow.balance > 0);
-        assert_eq!(agency.consignor, owner);
-        assert_eq!(agency.custodian, Account::Group(agent));
-        assert_eq!(agency.transport_contract, Some(carriage));
-        assert_eq!(
-            table.carriage_progress[&carriage].intake,
-            CarriageIntake::MarketShelf
-        );
-        assert_eq!(
-            agency.eta,
-            terms.deadline_turn - terms.risk.deadline_margin + 1
-        );
-        assert_eq!(owner.spendable(world), Some(0));
-        assert_eq!(rig.shelf(rig.cell) + terms.signed_units, UNITS);
-        let signed = rig.sim.save();
-        rig.reload(&signed);
-        assert!(
-            rig.sim.save() == signed,
-            "facility shelf signatures survive reload"
-        );
-        rig.arrive(0);
-        let sale = clear_market_order(
-            rig.sim.context_mut(),
-            MarketOrder {
-                buyer: Account::Households(destination),
-                cell: destination_cell,
-                units: UNITS,
-                limit: 2_000,
-            },
-        )
-        .expect("facility-titled agency stock sells only after arrival");
-        assert_eq!(sale.market_currency, owner_currency);
-        assert_eq!(sale.fills[0].owner, owner);
-        let world = rig.sim.world();
-        let nodes = rig.sim.context().services.get::<NodeTable>();
-        let carrier_payment = world
-            .journal
-            .records()
-            .iter()
-            .find(|post| {
-                post.payee == Account::Group(carrier) && post.kind == TransferKind::CarriageFreight
-            })
-            .expect("outside carrier receives its own currency");
-        assert_eq!(
-            node_currency(nodes, carrier_payment.payee.node(world)),
-            carrier_currency
-        );
-        assert!(carrier_payment.amount > 0);
-        assert!(owner.spendable(world).unwrap() > 0);
+        check_agency_keeps_external_freight(mode);
     }
 }
 

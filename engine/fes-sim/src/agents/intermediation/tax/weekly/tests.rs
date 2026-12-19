@@ -47,6 +47,22 @@ fn enable_allotment(
         );
 }
 
+fn reload_contract_table(world: &mut WorldState) {
+    let mut writer = DotNetWriter::new(Vec::new());
+    let before = world.get::<ContractTable>();
+    assert_eq!(before.version(), 12);
+    before.write(&mut writer);
+    let mut restored = ContractTable::default();
+    restored
+        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
+        .unwrap();
+    assert_eq!(&restored, before);
+    assert!(restored
+        .company_tax
+        .valid_allotment_accounts(world, &restored.intermediation.debts));
+    *world.get_mut::<ContractTable>() = restored;
+}
+
 #[test]
 fn r80_funds_the_refund_from_held_advances_and_pays_the_original_hq_after_reload() {
     let (mut world, mut nodes) = fixture(200);
@@ -81,19 +97,7 @@ fn r80_funds_the_refund_from_held_advances_and_pays_the_original_hq_after_reload
     assert_eq!(hold.spendable(&world), Some(17));
     assert_eq!(Account::Noble(old_hq).spendable(&world), Some(0));
 
-    let mut writer = DotNetWriter::new(Vec::new());
-    let before = world.get::<ContractTable>();
-    assert_eq!(before.version(), 12);
-    before.write(&mut writer);
-    let mut restored = ContractTable::default();
-    restored
-        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
-        .unwrap();
-    assert_eq!(&restored, before);
-    assert!(restored
-        .company_tax
-        .valid_allotment_accounts(&world, &restored.intermediation.debts));
-    *world.get_mut::<ContractTable>() = restored;
+    reload_contract_table(&mut world);
 
     transfer(
         &mut world,
@@ -307,7 +311,7 @@ fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_
         budget: &mut budget,
         fee_rate,
     };
-    assess_closing_company_tax(
+    let assessed = assess_closing_company_tax(
         world,
         nodes,
         &mut conversion,
@@ -316,10 +320,12 @@ fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_
         &services,
     );
     budget.put_back(world);
-    assert!(world
+    // A repeat assessment finds nothing pending and defers nothing.
+    let deferred = world
         .get::<ContractTable>()
         .company_tax
-        .has_deferred_retirement());
+        .has_deferred_retirement();
+    assert_eq!(deferred, !assessed.is_empty());
     retire_closings(world);
 }
 

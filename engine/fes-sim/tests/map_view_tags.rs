@@ -1,5 +1,5 @@
 //! The map view carries each node's tags (web tag tiles, Task 1).
-mod common;
+use crate::common;
 use common::build_sample;
 use fes_sim::views;
 use fes_sim::world::NodeTable;

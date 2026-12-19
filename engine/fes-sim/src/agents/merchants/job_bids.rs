@@ -36,6 +36,22 @@ impl DetailedJob<'_> {
         self.s.input_bid[u(cell)] = MarketStore::clamp_to_non_negative_int(bid);
     }
 
+    /// The most paid for goods near the search node, or no bound when coins are not judged.
+    fn most_paid_for_bid(&self, memo: &mut NodeValues, a: usize, search: &TripSearch) -> i64 {
+        let node = search.node;
+        if self.r.judge_coin_units <= 0 {
+            return i64::MAX;
+        }
+        let paid = self.most_paid_nearby(memo, a, node, -1, &search.reach, self.r.judge_hops);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            paid,
+            self.most_paid_nearby_unmemoized(a, node, -1, &search.reach, self.r.judge_hops),
+            "most paid near node {node} for group {a}"
+        );
+        paid
+    }
+
     /// A group says what it would carry if the market had it, when that beats what it found.
     /// Called right after the group's trip search, whose route permissions (`may_go`, which reads
     /// only the group, its reach and the map) the node memo still holds for this search.
@@ -58,19 +74,7 @@ impl DetailedJob<'_> {
         );
         let mut memo = std::mem::take(&mut self.x.node_values);
         self.p.probe.count(Counter::MerchantBidRoutesKept, 1);
-        let paid = if self.r.judge_coin_units > 0 {
-            let paid =
-                self.most_paid_nearby(&mut memo, a, node, -1, &search.reach, self.r.judge_hops);
-            #[cfg(feature = "testing")]
-            assert_eq!(
-                paid,
-                self.most_paid_nearby_unmemoized(a, node, -1, &search.reach, self.r.judge_hops),
-                "most paid near node {node} for group {a}"
-            );
-            paid
-        } else {
-            i64::MAX
-        };
+        let paid = self.most_paid_for_bid(&mut memo, a, search);
         let start = self.p.cell_start[u(node)];
         // The trip search just weighed the node's stocked cells for this group, in cell order,
         // and no lot changed since: their stock is reused.

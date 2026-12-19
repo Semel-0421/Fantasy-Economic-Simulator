@@ -1,7 +1,7 @@
 //! Spec 5.2a: a command's preview, made after other commands were queued the same week, equals the
 //! player's position once the next Commands phase applied them all (coins, cargo, stock).
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::data_dir;
 use fes_data::FileDataSource;

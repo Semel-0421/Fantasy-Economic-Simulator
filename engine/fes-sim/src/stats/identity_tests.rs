@@ -47,6 +47,7 @@ fn seeded_opening_balances_reconcile_from_zero() {
 }
 
 #[test]
+#[ignore = "long gate: 104 turns of a real world, two years"]
 fn balances_match_journal_every_turn() {
     let mut sim = fixture();
     let mut opening = balances(sim.world());

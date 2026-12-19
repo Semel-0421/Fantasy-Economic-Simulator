@@ -1,7 +1,7 @@
 //! Economy-flow spec 12.4: a facility's inputs and aids reach up the chain (its store, its own
 //! market, then each ancestor market that carries the good, nearest first), all or nothing; aids
 //! post requests like inputs; hand tools are a common good the toolsmith makes outside the core.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
@@ -81,6 +81,27 @@ fn job_params() -> JobParams {
     }
 }
 
+fn stocked_market(
+    cell_units: [i32; 5],
+    lots: &[(usize, Account, i32, Option<InventoryBasis>)],
+) -> MarketStore {
+    let mut markets = MarketStore::new(1, 5, 3);
+    markets.good_base_price = vec![4, 8, 8];
+    markets.price = vec![10, 20, 30, 7, 15];
+    for (cell, units) in cell_units.into_iter().enumerate() {
+        if units > 0 {
+            assert!(markets.consign_owned(cell, Account::Group(0), units));
+        }
+    }
+    for &(cell, owner, units, basis) in lots {
+        assert!(match basis {
+            Some(basis) => markets.consign_owned_with_basis(cell, owner, units, basis),
+            None => markets.consign_owned(cell, owner, units),
+        });
+    }
+    markets
+}
+
 fn run_with_lots(
     own_a: i32,
     own_b: i32,
@@ -95,20 +116,7 @@ fn run_with_lots(
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
     let mut haul = vec![0];
     let (mut wholesaler_cash, mut left) = (vec![1_000_000], vec![0]);
-    let mut markets = MarketStore::new(1, 5, 3);
-    markets.good_base_price = vec![4, 8, 8];
-    markets.price = vec![10, 20, 30, 7, 15];
-    for (cell, units) in [own_a, own_b, city_b, 0, city_a].into_iter().enumerate() {
-        if units > 0 {
-            assert!(markets.consign_owned(cell, Account::Group(0), units));
-        }
-    }
-    for &(cell, owner, units, basis) in lots {
-        assert!(match basis {
-            Some(basis) => markets.consign_owned_with_basis(cell, owner, units, basis),
-            None => markets.consign_owned(cell, owner, units),
-        });
-    }
+    let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
     let mut journal = Journal::default();
     let mut store = InputStore::default();
     ProductionJob {
@@ -171,6 +179,32 @@ fn run_with_lots(
     }
 }
 
+type Payment = (Account, Account, i64, TransferKind);
+
+fn payments(journal: &Journal) -> Vec<Payment> {
+    journal
+        .records()
+        .iter()
+        .map(|record| (record.payer, record.payee, record.amount, record.kind))
+        .collect()
+}
+
+fn goods_moved(journal: &Journal) -> Vec<(Account, Account, i32, i64, i64)> {
+    journal
+        .goods()
+        .iter()
+        .map(|record| {
+            (
+                record.seller,
+                record.buyer,
+                record.good,
+                record.qty,
+                record.value,
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn aid_buys_from_the_city_when_the_village_is_empty() {
     // Input in the village (10 at 10), the aid only in the city: 5 at 30, 4 a unit to haul.
@@ -193,11 +227,7 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
         "only the market purchase reaches the wholesaler"
     );
     assert_eq!(
-        w.journal
-            .records()
-            .iter()
-            .map(|record| (record.payer, record.payee, record.amount, record.kind))
-            .collect::<Vec<_>>(),
+        payments(&w.journal),
         [
             (
                 Account::Facility(0),
@@ -220,30 +250,26 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
         ],
     );
     assert_eq!(
-        w.journal
-            .goods()
-            .iter()
-            .map(|record| (
-                record.seller,
-                record.buyer,
-                record.good,
-                record.qty,
-                record.value
-            ))
-            .collect::<Vec<_>>(),
+        goods_moved(&w.journal),
         [
             (Account::Group(0), Account::Facility(0), 0, 10, 100),
             (Account::Group(0), Account::Facility(0), 1, 5, 150),
         ],
     );
+}
 
+#[test]
+fn the_own_market_is_used_before_the_city() {
     // Own market first, the city for the rest: 3 at 20, then 2 at 30 plus the haul.
     let w = run(10, 3, 5, 0);
     assert_eq!(vec![0, 0, 3, 0, 0], w.stock);
     assert_eq!(100, w.owned_output);
     assert_eq!(8, w.haul);
     assert_eq!(10_000 - 100 - (3 * 20 + 2 * 30) - 8, w.cash);
+}
 
+#[test]
+fn an_input_reaches_the_city_too() {
     // An input reaches the city too: 4 at 10 in the village, 6 at 15 plus 2 a unit in the city.
     let w = run(4, 5, 0, 6);
     assert_eq!(vec![0, 0, 0, 0, 0], w.stock);

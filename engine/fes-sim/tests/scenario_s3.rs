@@ -2,12 +2,12 @@
 //! path (trade licence, insured and guarded trip, the foreign licence and profitable sales), the
 //! passive path, and the refusals without either licence.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::Travel;
 use fes_sim::commands::CommandResult;
-use fes_sim::{SimEventRecord as E, Simulation};
+use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation};
 use scenario_play::*;
 
 fn s3() -> Simulation {
@@ -23,11 +23,13 @@ fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
 fn refused(r: CommandResult) -> String {
     match r {
         CommandResult::Error(e) => e,
+        CommandResult::Rejected(r) => r.text,
         CommandResult::Ok => "accepted".into(),
     }
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_sells_abroad_under_licence() {
     let mut sim = start_fresh(def("s3_licences_abroad"));
     assert_eq!(coins(&sim), 30_000);
@@ -53,6 +55,7 @@ fn golden_path_sells_abroad_under_licence() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     let mut sim = s3();
     let g = good(&sim, "solith_jewellery");
@@ -83,6 +86,7 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn without_the_foreign_licence_the_sale_is_refused() {
     let mut sim = s3();
     let mut ev = Vec::new();
@@ -98,6 +102,7 @@ fn without_the_foreign_licence_the_sale_is_refused() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn ignoring_everything_ends_with_an_honest_statement() {
     let mut sim = s3();
     let ev = finish(&mut sim);
@@ -106,4 +111,20 @@ fn ignoring_everything_ends_with_an_honest_statement() {
     assert_eq!((s.weeks, s.net_profit, s.revenue), (30, 0, 0));
     assert_eq!(ended(&ev), Some((0, 0)));
     assert!(!dialogs(&ev).iter().any(|d| d.0 == "abroad"));
+}
+
+/// Scenarios trade through the weekly queue only (V44 Plan A Task 3).
+#[test]
+fn scenario_mode_refuses_immediate_trades() {
+    let mut sim = s3();
+    let refused = sim.open_week().unwrap().expect_err("refused");
+    assert_eq!(refused.code, RejectCode::ScenarioUnsupported);
+    let cmd = PlayerCommand::BuyGoods {
+        good: 0,
+        quantity: 1,
+        pay_from_deposit: false,
+    };
+    let outcome = sim.apply_now(cmd, None).unwrap();
+    let reason = outcome.result.expect_err("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

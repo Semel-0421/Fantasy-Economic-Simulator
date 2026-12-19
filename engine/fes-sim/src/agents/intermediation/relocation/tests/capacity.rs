@@ -88,6 +88,54 @@ fn relocation_releases_returning_row_when_source_intake_is_full() {
     }
 }
 
+fn assert_departure_batches(fixture: &mut Fixture, journey: &Journey, fleet: &[i32]) {
+    for turn in DEPARTURE..=CANCEL {
+        fixture.opening(turn);
+        dispatch(fixture.sim.context_mut());
+        dispatch(fixture.sim.context_mut());
+        assert_batch(fixture, journey, turn, false);
+        assert_eq!(
+            available(fixture, fleet),
+            10 - (turn - DEPARTURE + 1) as usize
+        );
+        assert_eq!(fixture.wallet(journey), CASH);
+        assert_eq!(group_cash(fixture, journey), 0);
+    }
+}
+
+fn assert_return_batches(
+    fixture: &mut Fixture,
+    journey: &Journey,
+    fleet: &[i32],
+    (cell, good, locked): (usize, i32, i32),
+    before: [i64; 2],
+) {
+    for turn in ARRIVAL..=FINAL_RETURN {
+        fixture.opening(turn);
+        let arrivals = (turn - (ARRIVAL + TRAVEL) + 1).max(0);
+        let returned_cash = (i64::from(arrivals) * 100).min(CASH);
+        assert_eq!(available(fixture, fleet), 7 + arrivals as usize);
+        assert_eq!(fixture.wallet(journey), CASH - returned_cash);
+        assert_eq!(group_cash(fixture, journey), returned_cash);
+        fixture.assert_seat(journey, fixture.origin);
+        if turn < ARRIVAL + TRAVEL {
+            dispatch(fixture.sim.context_mut());
+            assert_batch(fixture, journey, turn, true);
+        }
+        let restored = if turn < FINAL_RETURN { 1 } else { STOCK };
+        assert_eq!(shelf_units(fixture, journey, cell), restored);
+        assert_eq!(
+            fixture
+                .sim
+                .world()
+                .get::<CargoTable>()
+                .quantity_of(locked, good),
+            STOCK - restored
+        );
+        assert_eq!(fixture.currencies(), before);
+    }
+}
+
 #[test]
 fn relocation_caps_each_batch_and_releases_three_vehicles_on_separate_returns() {
     for mode in [1, 2] {
@@ -100,18 +148,7 @@ fn relocation_caps_each_batch_and_releases_three_vehicles_on_separate_returns() 
         let basis = lock_shelf(&mut fixture, &journey, cell);
         let before = fixture.currencies();
 
-        for turn in DEPARTURE..=CANCEL {
-            fixture.opening(turn);
-            dispatch(fixture.sim.context_mut());
-            dispatch(fixture.sim.context_mut());
-            assert_batch(&fixture, &journey, turn, false);
-            assert_eq!(
-                available(&fixture, &fleet),
-                10 - (turn - DEPARTURE + 1) as usize
-            );
-            assert_eq!(fixture.wallet(&journey), CASH);
-            assert_eq!(group_cash(&fixture, &journey), 0);
-        }
+        assert_departure_batches(&mut fixture, &journey, &fleet);
         set_returning(&mut fixture, &journey);
         fixture.reload();
         assert_eq!(available(&fixture, &fleet), 7);
@@ -134,30 +171,7 @@ fn relocation_caps_each_batch_and_releases_three_vehicles_on_separate_returns() 
         assert_eq!(shelf_units(&fixture, &journey, cell), 0);
         assert_client_intact(&fixture, client, carriage);
 
-        for turn in ARRIVAL..=FINAL_RETURN {
-            fixture.opening(turn);
-            let arrivals = (turn - (ARRIVAL + TRAVEL) + 1).max(0);
-            let returned_cash = (i64::from(arrivals) * 100).min(CASH);
-            assert_eq!(available(&fixture, &fleet), 7 + arrivals as usize);
-            assert_eq!(fixture.wallet(&journey), CASH - returned_cash);
-            assert_eq!(group_cash(&fixture, &journey), returned_cash);
-            fixture.assert_seat(&journey, fixture.origin);
-            if turn < ARRIVAL + TRAVEL {
-                dispatch(fixture.sim.context_mut());
-                assert_batch(&fixture, &journey, turn, true);
-            }
-            let restored = if turn < FINAL_RETURN { 1 } else { STOCK };
-            assert_eq!(shelf_units(&fixture, &journey, cell), restored);
-            assert_eq!(
-                fixture
-                    .sim
-                    .world()
-                    .get::<CargoTable>()
-                    .quantity_of(locked, good),
-                STOCK - restored
-            );
-            assert_eq!(fixture.currencies(), before);
-        }
+        assert_return_batches(&mut fixture, &journey, &fleet, (cell, good, locked), before);
         assert!(!group_is_relocating(fixture.sim.world(), journey.company));
         assert_restored_basis(&fixture, &journey, cell, basis);
         assert_client_intact(&fixture, client, carriage);

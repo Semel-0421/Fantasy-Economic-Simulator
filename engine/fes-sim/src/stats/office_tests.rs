@@ -2,6 +2,15 @@ use super::aggregate::{Flows, QuarterStats, Scope, StatsHistory};
 use super::office::{published_cash_by_counterparty, Period};
 use super::{Sector, TransferKind};
 
+fn quarter_table(
+    ctx: &crate::SimContext,
+    actor: super::visibility::EconomicActor,
+    scope: Scope,
+    table: super::office::Table,
+) -> Option<super::office::TableView> {
+    super::office::office_table(ctx, actor, scope, Period::Quarter(1, 1), table)
+}
+
 #[test]
 fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() {
     use super::office::{office_table, Table};
@@ -26,15 +35,7 @@ fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() 
     ctx.world.freight_evidence.observe_week(0);
     ctx.world.freight_evidence.record(0, other, nation, 0, 2);
     ctx.world.freight_evidence.record(0, nation, other, 0, 3);
-    let table = |ctx: &crate::SimContext| {
-        office_table(
-            ctx,
-            actor,
-            scope,
-            Period::Quarter(1, 1),
-            Table::AggregateFreight,
-        )
-    };
+    let table = |ctx: &crate::SimContext| quarter_table(ctx, actor, scope, Table::AggregateFreight);
     ctx.world.get_mut::<crate::SimClock>().turn = WEEKS_PER_QUARTER + lag;
     assert!(table(ctx).is_none());
     for turn in 1..WEEKS_PER_QUARTER {
@@ -46,58 +47,19 @@ fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() 
     let rows = table(ctx).unwrap().rows;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].1, [0, 2]);
-    assert!(office_table(
-        ctx,
-        actor,
-        scope,
-        Period::Quarter(1, 1),
-        Table::MerchantFreight
-    )
-    .is_none());
-    assert!(office_table(
-        ctx,
-        actor,
-        scope,
-        Period::Quarter(1, 1),
-        Table::VentureFreight
-    )
-    .is_none());
+    assert!(quarter_table(ctx, actor, scope, Table::MerchantFreight).is_none());
+    assert!(quarter_table(ctx, actor, scope, Table::VentureFreight).is_none());
     for turn in 0..WEEKS_PER_QUARTER {
         ctx.world.merchant_freight.observe_week(turn);
         ctx.world.venture_freight.observe_week(turn);
     }
     ctx.world.merchant_freight.record(0, other, nation, 0, 5);
-    assert_eq!(
-        office_table(
-            ctx,
-            actor,
-            scope,
-            Period::Quarter(1, 1),
-            Table::MerchantFreight
-        )
-        .unwrap()
-        .rows[0]
-            .1,
-        [0, 5]
-    );
-    assert!(office_table(
-        ctx,
-        actor,
-        scope,
-        Period::Quarter(1, 1),
-        Table::VentureFreight
-    )
-    .unwrap()
-    .rows
-    .is_empty());
-    assert!(office_table(
-        ctx,
-        EconomicActor::Government(1),
-        scope,
-        Period::Quarter(1, 1),
-        Table::AggregateFreight
-    )
-    .is_none());
+    let merchant = quarter_table(ctx, actor, scope, Table::MerchantFreight).unwrap();
+    assert_eq!(merchant.rows[0].1, [0, 5]);
+    let venture = quarter_table(ctx, actor, scope, Table::VentureFreight).unwrap();
+    assert!(venture.rows.is_empty());
+    let other_actor = EconomicActor::Government(1);
+    assert!(quarter_table(ctx, other_actor, scope, Table::AggregateFreight).is_none());
     let year_end = crate::clock::WEEKS_PER_YEAR;
     ctx.world.stats_history.yearly.push_back(QuarterStats {
         year: 1,

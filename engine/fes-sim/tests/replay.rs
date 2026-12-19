@@ -152,20 +152,16 @@ fn step_files_parse() {
 #[test]
 fn replay_accepts_a_legacy_step_without_an_opening_record() {
     let (db, map) = definitions();
-    // The source is the Step 12 recording from aa11298, before the new opening assignments.
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/legacy_replay/aa11298_turn_1.bin.gz");
-    let mut step = StepFile::read(&fixture).unwrap();
+    // A legacy (FESSTEP1) step has no opening record and no observations. It is built from the
+    // current recording, so new save sections do not leave it behind.
+    let mut step = StepFile::read(&step_path(1)).unwrap();
     assert_eq!(step.turn, 1);
-    // Approved data changes update the hash; this test checks the legacy step format.
-    let current = StepFile::read(&step_path(1)).unwrap();
-    let (mut header, sections) = read_save(&step.save).unwrap();
-    header.data_hash = read_save(&current.save).unwrap().0.data_hash;
-    step.save = write_save(&header, &sections);
 
     let opening = step.records.remove(0);
     assert_eq!(opening.label, "opening");
-    assert!(opening.sections.is_empty());
+    // The clock's bank accounting reads the journal entries the observations carry, which a
+    // stripped current recording no longer has; a true legacy recording never needed them.
+    assert_eq!(step.records.pop().unwrap().label, "clock");
 
     for record in &mut step.records {
         record.observations = None;

@@ -1,5 +1,5 @@
 //! `agents.credit` C# unit tests ported (`CreditTests`, `BillMarketTests`), coin conservation included.
-mod common;
+use crate::common;
 
 use common::{build, continent_count, continent_money, sample_config};
 use fes_core::WorldLevel;
@@ -245,6 +245,7 @@ fn a_group_short_of_cash_lists_shares_to_households() {
 }
 
 #[test]
+#[ignore = "long gate: six-year conservation sweep"]
 fn credit_conserves_coins() {
     let mut sim = build_with(&[
         "credit.bill_cap_weeks,8",

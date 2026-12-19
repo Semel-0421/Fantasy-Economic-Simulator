@@ -1,5 +1,5 @@
 //! Returning cargo belongs to the venture until a local dealer pays for it.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::groups::KIND_WHOLESALER;

@@ -367,6 +367,64 @@ pub fn fill_pledged(ctx: &mut SimContext, id: u64, order: CollateralOrder) -> bo
     )
 }
 
+fn market_operator(
+    ctx: &SimContext,
+    market: i32,
+    borrower: Account,
+    charges_agreed: bool,
+) -> Option<Account> {
+    let groups = ctx.world.get::<GroupTable>();
+    (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
+        })
+        .map(|g| Account::Group(g as i32))
+        .filter(|&operator| charges_agreed || charges_seller(&ctx.world, operator, borrower))
+}
+
+fn sale_legs(
+    bill: SecuredBill,
+    operator: Option<Account>,
+    (commission, storage): (i64, i64),
+    (principal, debt): (i64, i64),
+) -> Vec<(Account, i64, TransferKind)> {
+    let mut legs = Vec::with_capacity(4);
+    if let Some(operator) = operator {
+        legs.push((operator, commission, TransferKind::MarketCommission));
+        legs.push((operator, storage, TransferKind::StorageFee));
+    }
+    legs.push((bill.lender, principal, TransferKind::Repay));
+    legs.push((bill.lender, debt - principal, TransferKind::Interest));
+    legs
+}
+
+/// The commission and storage charges on a collateral sale and their sum, or `None` when they
+/// are invalid or an agreed charge would go to the buyer.
+fn collateral_charges(
+    markets: &MarketStore,
+    bill: SecuredBill,
+    buyer: Account,
+    gross: i64,
+    (operator, agreed_charges): (Option<Account>, Option<(i64, i64)>),
+) -> Option<(i64, i64, i64)> {
+    let (commission, storage) = agreed_charges.unwrap_or_else(|| {
+        if operator.is_none() {
+            return (0, 0);
+        }
+        let fee = markets.preview_commission(bill.cell, bill.borrower, gross);
+        let rent = markets
+            .storage_owed(bill.cell, bill.borrower)
+            .min(gross - fee);
+        (fee, rent)
+    });
+    let charges = commission.checked_add(storage)?;
+    let invalid = commission < 0
+        || storage < 0
+        || charges > gross
+        || (charges > 0 && operator.is_none_or(|g| agreed_charges.is_some() && g == buyer));
+    (!invalid).then_some((commission, storage, charges))
+}
+
 fn fill_collateral(
     ctx: &mut SimContext,
     id: u64,
@@ -397,35 +455,12 @@ fn fill_collateral(
     {
         return false;
     }
-    let groups = ctx.world.get::<GroupTable>();
-    let operator = (0..groups.count())
-        .find(|&g| {
-            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
-        })
-        .map(|g| Account::Group(g as i32))
-        .filter(|&operator| {
-            agreed_charges.is_some() || charges_seller(&ctx.world, operator, bill.borrower)
-        });
-    let (commission, storage) = agreed_charges.unwrap_or_else(|| {
-        if operator.is_none() {
-            return (0, 0);
-        }
-        let fee = markets.preview_commission(bill.cell, bill.borrower, gross);
-        let rent = markets
-            .storage_owed(bill.cell, bill.borrower)
-            .min(gross - fee);
-        (fee, rent)
-    });
-    let Some(charges) = commission.checked_add(storage) else {
+    let operator = market_operator(ctx, market, bill.borrower, agreed_charges.is_some());
+    let Some((commission, storage, charges)) =
+        collateral_charges(markets, bill, bid.buyer, gross, (operator, agreed_charges))
+    else {
         return false;
     };
-    if commission < 0
-        || storage < 0
-        || charges > gross
-        || (charges > 0 && operator.is_none_or(|g| agreed_charges.is_some() && g == bid.buyer))
-    {
-        return false;
-    }
     let debt = (gross - charges).min(bill.balance);
     let good = markets.cell_good[bill.cell];
     let turn = ctx.turn();
@@ -434,13 +469,7 @@ fn fill_collateral(
         return false;
     };
     let principal = principal_due(bill, debt);
-    let mut legs = Vec::with_capacity(4);
-    if let Some(operator) = operator {
-        legs.push((operator, commission, TransferKind::MarketCommission));
-        legs.push((operator, storage, TransferKind::StorageFee));
-    }
-    legs.push((bill.lender, principal, TransferKind::Repay));
-    legs.push((bill.lender, debt - principal, TransferKind::Interest));
+    let legs = sale_legs(bill, operator, (commission, storage), (principal, debt));
     let sale = GoodsRecord {
         seller: bill.borrower,
         buyer: bid.buyer,

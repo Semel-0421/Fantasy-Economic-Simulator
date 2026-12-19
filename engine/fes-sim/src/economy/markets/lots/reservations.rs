@@ -254,24 +254,22 @@ impl LotBook {
         if fast {
             units = self.physical_units(cell) - held.iter().map(|&(_, units)| units).sum::<i32>();
         }
-        if let Some(lots) = lots {
-            for lot in &lots.entries {
-                let free = custody.is_none_or(|entries| !entries.contains_key(&lot.sequence));
-                if !free {
-                    continue;
-                }
-                let local = !fast && (all_local || self.local_sale(cell, lot.owner));
-                let mine = lot.owner == buyer;
-                if !local && !mine {
-                    continue;
-                }
-                let left = lot.units - held_of(lot.sequence);
-                if local {
-                    units += left;
-                }
-                if mine {
-                    owned += left;
-                }
+        for lot in lots.into_iter().flat_map(|lots| &lots.entries) {
+            let free = custody.is_none_or(|entries| !entries.contains_key(&lot.sequence));
+            if !free {
+                continue;
+            }
+            let local = !fast && (all_local || self.local_sale(cell, lot.owner));
+            let mine = lot.owner == buyer;
+            if !local && !mine {
+                continue;
+            }
+            let left = lot.units - held_of(lot.sequence);
+            if local {
+                units += left;
+            }
+            if mine {
+                owned += left;
             }
         }
         #[cfg(feature = "testing")]

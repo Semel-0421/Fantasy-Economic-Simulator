@@ -1,6 +1,6 @@
 //! Front-end plain data (commands, events, views) survives a JSON round trip.
 #![cfg(feature = "serde")]
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::travel::PlayerArrived;
@@ -36,6 +36,8 @@ fn event_records_round_trip() {
     }));
     round_trip(&SimEventRecord::CommandRejected {
         command: Some(PlayerCommand::BuyShip),
+        code: fes_sim::RejectCode::Other,
+        args: Vec::new(),
         reason: "no money".to_string(),
         turn: 2,
     });

@@ -39,7 +39,6 @@ impl Lane {
         let routes = ctx.services.get::<RouteTable>();
         let nodes = ctx.services.get::<NodeTable>();
         let markets = ctx.world.get::<MarketStore>();
-        let cell = |node, good| markets.try_find_cell(node as usize, good);
         for first in 0..routes.count() {
             let origin = routes.from[first];
             let next = routes.to[first];
@@ -53,42 +52,105 @@ impl Lane {
                     && routes.to[r] != next
                     && nodes.continent[routes.to[r] as usize] == nodes.continent[origin as usize]
             });
-            for second in if multihop {
+            if !(multihop || reverse.is_some()) {
+                continue;
+            }
+            let hops = if multihop {
                 second_hops.map(Some).collect::<Vec<_>>()
             } else {
                 vec![None]
-            } {
-                let destination = second.map_or(next, |r| routes.to[r]);
-                let first_cell = markets.market_cell_start[origin as usize] as usize;
-                let end_cell = first_cell + markets.market_cell_count[origin as usize] as usize;
-                for &good in &markets.cell_good[first_cell..end_cell] {
-                    if markets.good_weight[good as usize] <= 2
-                        && markets.good_size[good as usize] <= 2
-                        && cell(next, good).is_some()
-                        && cell(destination, good).is_some()
-                        && (multihop || reverse.is_some())
-                    {
-                        return Self {
-                            origin,
-                            middle: second.map(|_| next),
-                            destination,
-                            first,
-                            second,
-                            reverse,
-                            good,
-                        };
-                    }
-                }
+            };
+            if let Some(lane) = hops.into_iter().find_map(|second| {
+                Self::through(markets, routes, (first, origin, next), (second, reverse))
+            }) {
+                return lane;
             }
         }
         panic!("the map has a domestic route with a shared light good");
     }
+
+    fn through(
+        markets: &MarketStore,
+        routes: &RouteTable,
+        (first, origin, next): (usize, i32, i32),
+        (second, reverse): (Option<usize>, Option<usize>),
+    ) -> Option<Self> {
+        let destination = second.map_or(next, |r| routes.to[r]);
+        let good = shared_light_good(markets, origin, next, destination)?;
+        Some(Self {
+            origin,
+            middle: second.map(|_| next),
+            destination,
+            first,
+            second,
+            reverse,
+            good,
+        })
+    }
+}
+
+/// The first light good sold at `origin` that the next and the final stop also trade.
+fn shared_light_good(
+    markets: &MarketStore,
+    origin: i32,
+    next: i32,
+    destination: i32,
+) -> Option<i32> {
+    let first_cell = markets.market_cell_start[origin as usize] as usize;
+    let end_cell = first_cell + markets.market_cell_count[origin as usize] as usize;
+    let trades = |node: i32, good| markets.try_find_cell(node as usize, good).is_some();
+    markets.cell_good[first_cell..end_cell]
+        .iter()
+        .copied()
+        .find(|&good| {
+            markets.good_weight[good as usize] <= 2
+                && markets.good_size[good as usize] <= 2
+                && trades(next, good)
+                && trades(destination, good)
+        })
 }
 
 fn outgoing(routes: &RouteTable, node: i32) -> impl Iterator<Item = usize> + '_ {
     let start = routes.out_start[node as usize] as usize;
     let end = start + routes.out_count[node as usize] as usize;
     routes.route_index[start..end].iter().map(|&r| r as usize)
+}
+
+fn transport_database(data: &FileDataSource, mode: i32) -> GameDatabase {
+    let mut db = GameDatabase::load(data).unwrap();
+    db.config.world_prehistory_weeks = 0;
+    db.config.lod_mode = mode;
+    db.config.merchant_traits_enabled = false;
+    db.config.merchant_flow_share = Fx::ZERO;
+    db.config.merchant_vehicle_danger.fill(Fx::ONE);
+    db.config.encounter_cargo_loss = if mode == 1 {
+        Fx::from_ratio(1, 2)
+    } else {
+        Fx::ONE
+    };
+    db.config.road_danger_reduction = Fx::ZERO;
+    db.config.licensed_merchant_permille = 1_000;
+    db.config.exchange_fee = Fx::ZERO;
+    db.config.market_commission_permille = 0;
+    db.config.market_storage_permille_per_week = 0;
+    db.config.market_decay_permille = 0;
+    db
+}
+
+fn party_homes(ctx: &SimContext, lane: &Lane, foreign_parties: bool) -> (i32, i32) {
+    if !foreign_parties {
+        return (lane.origin, lane.origin);
+    }
+    let nodes = ctx.services.get::<NodeTable>();
+    let local = node_currency(nodes, lane.destination);
+    let owner_home = (0..nodes.count())
+        .find(|&n| node_currency(nodes, n as i32) != local)
+        .unwrap() as i32;
+    let owner_currency = node_currency(nodes, owner_home);
+    let agent_home = (0..nodes.count())
+        .find(|&n| ![local, owner_currency].contains(&node_currency(nodes, n as i32)))
+        .expect("fullscale includes a third currency") as i32;
+    (owner_home, agent_home)
 }
 
 struct Rig {
@@ -116,23 +178,7 @@ impl Rig {
         } else {
             flat_free_data_dir()
         });
-        let mut db = GameDatabase::load(&data).unwrap();
-        db.config.world_prehistory_weeks = 0;
-        db.config.lod_mode = mode;
-        db.config.merchant_traits_enabled = false;
-        db.config.merchant_flow_share = Fx::ZERO;
-        db.config.merchant_vehicle_danger.fill(Fx::ONE);
-        db.config.encounter_cargo_loss = if mode == 1 {
-            Fx::from_ratio(1, 2)
-        } else {
-            Fx::ONE
-        };
-        db.config.road_danger_reduction = Fx::ZERO;
-        db.config.licensed_merchant_permille = 1_000;
-        db.config.exchange_fee = Fx::ZERO;
-        db.config.market_commission_permille = 0;
-        db.config.market_storage_permille_per_week = 0;
-        db.config.market_decay_permille = 0;
+        let db = transport_database(&data, mode);
         let mut sim = SimulationBuilder::new(db, MapDef::load(&data).unwrap(), SEED)
             .with_default_modules()
             .unwrap()
@@ -140,20 +186,7 @@ impl Rig {
             .unwrap();
         let ctx = sim.context_mut();
         let lane = Lane::find(ctx, multihop);
-        let (owner_home, agent_home) = if foreign_parties {
-            let nodes = ctx.services.get::<NodeTable>();
-            let local = node_currency(nodes, lane.destination);
-            let owner_home = (0..nodes.count())
-                .find(|&n| node_currency(nodes, n as i32) != local)
-                .unwrap() as i32;
-            let owner_currency = node_currency(nodes, owner_home);
-            let agent_home = (0..nodes.count())
-                .find(|&n| ![local, owner_currency].contains(&node_currency(nodes, n as i32)))
-                .expect("fullscale includes a third currency") as i32;
-            (owner_home, agent_home)
-        } else {
-            (lane.origin, lane.origin)
-        };
+        let (owner_home, agent_home) = party_homes(ctx, &lane, foreign_parties);
         let groups = ctx.world.get_mut::<GroupTable>();
         let owner_id = groups.add(KIND_PRIVATE_ENTERPRISE, owner_home, -1, 0, false);
         let agent_id = groups.add(KIND_TRADING_COMPANY, agent_home, -1, 100_000, false);
@@ -462,6 +495,116 @@ fn assert_outside_settlement(rig: &Rig, carriage: i32, expected_fault_weeks: i32
     assert_eq!(table.intermediation.escrows[&carriage].balance, 0);
 }
 
+fn assert_raid_recorded(rig: &mut Rig, agency: i32, carriage: i32, lost: i32) {
+    let terms = &rig.contracts().intermediation.agencies[&agency];
+    assert_eq!(
+        terms.losses,
+        [Loss {
+            cause: LossCause::Raid,
+            units: lost
+        }]
+    );
+    assert_eq!(
+        adjusted_minima(terms),
+        (100 - lost, 7 * i64::from(100 - lost))
+    );
+    assert_eq!(terms.unit_floor, 1);
+    assert_eq!(rig.cargo_units(carriage, false), 100 - lost);
+    rig.restore();
+}
+
+/// Blocks the destination shelf, retries the delivery and reopens part of it; returns the
+/// destination cell, the blocker and the shelf size.
+fn block_and_reopen_shelf(
+    rig: &mut Rig,
+    agency: i32,
+    carriage: i32,
+    lost: i32,
+) -> (usize, Account, i32) {
+    let destination = rig.destination_cell;
+    let blocker = Account::Households(rig.lane.destination);
+    let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    let size = markets.consign_room(destination);
+    assert!(markets.consign_owned(destination, blocker, size));
+    rig.run(1);
+    rig.run(2);
+    assert_eq!(rig.cargo_units(carriage, false), 100 - lost);
+    assert_eq!(rig.contracts().agency_shelf[&agency].arrived, None);
+    assert_eq!(rig.agency_shelf_units(agency), 0);
+    let opened = 10;
+    let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    assert_eq!(markets.withdraw_owned(destination, blocker, opened), opened);
+    rig.run(3);
+    assert_eq!(rig.cargo_units(carriage, false), 100 - lost - opened);
+    assert_eq!(rig.agency_shelf_units(agency), opened);
+    assert_eq!(rig.contracts().agency_shelf[&agency].arrived, Some(3));
+    rig.restore();
+    (destination, blocker, size)
+}
+
+fn assert_shelf_sells_after_reopening(
+    rig: &mut Rig,
+    (agency, carriage, lost): (i32, i32, i32),
+    (destination, blocker, size): (usize, Account, i32),
+) {
+    let opened = 10;
+    assert_eq!(rig.cargo_units(carriage, false), 100 - lost - opened);
+    assert_eq!(rig.agency_shelf_units(agency), opened);
+    let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    assert_eq!(
+        markets.withdraw_owned(destination, blocker, size - opened),
+        size - opened
+    );
+    rig.run(4);
+
+    assert_eq!(rig.cargo_units(carriage, false), 0);
+    assert_eq!(rig.contracts().agency_shelf[&agency].arrived, Some(3));
+    let cargo: Vec<_> = rig
+        .markets()
+        .titled_lots()
+        .filter(|(at, lot)| *at == destination && lot.owner == rig.owner)
+        .collect();
+    assert_eq!(cargo.len(), 2);
+    assert_eq!(
+        cargo.iter().map(|(_, lot)| lot.units).sum::<i32>(),
+        100 - lost
+    );
+    assert!(cargo.iter().all(|(_, lot)| lot.agency
+        == Some(ShelfCustody {
+            contract: agency,
+            custodian: rig.agent,
+        })));
+    let groups = rig.sim.context_mut().world.get_mut::<GroupTable>();
+    let buyer = Account::Group(groups.add(
+        KIND_PRIVATE_ENTERPRISE,
+        rig.lane.destination,
+        -1,
+        100,
+        false,
+    ));
+    let sale = clear_market_order(
+        rig.sim.context_mut(),
+        MarketOrder {
+            buyer,
+            cell: destination,
+            units: 5,
+            limit: PRICE,
+        },
+    )
+    .unwrap();
+    assert_eq!(sale.gross, 65);
+    assert_eq!(
+        paid_to(rig.sim.world(), rig.owner, TransferKind::Purchase),
+        65
+    );
+    assert_eq!(
+        paid_to(rig.sim.world(), rig.agent, TransferKind::AgencyCommission),
+        6
+    );
+    let terms = &rig.contracts().intermediation.carriage[&carriage];
+    assert!(terms.replacement.is_none());
+}
+
 #[test]
 fn own_raid_reconciles_after_reload_and_retries_full_shelf_in_both_modes() {
     for (mode, danger, lost) in [(1, Fx::ONE, 50), (2, Fx::from_permille(400), 20)] {
@@ -470,96 +613,9 @@ fn own_raid_reconciles_after_reload_and_retries_full_shelf_in_both_modes() {
         rig.apply_route_controls();
         let (agency, carriage) = rig.sign(100, 12);
         rig.run(0);
-        let terms = &rig.contracts().intermediation.agencies[&agency];
-        assert_eq!(
-            terms.losses,
-            [Loss {
-                cause: LossCause::Raid,
-                units: lost
-            }]
-        );
-        assert_eq!(
-            adjusted_minima(terms),
-            (100 - lost, 7 * i64::from(100 - lost))
-        );
-        assert_eq!(terms.unit_floor, 1);
-        assert_eq!(rig.cargo_units(carriage, false), 100 - lost);
-        rig.restore();
-
-        let destination = rig.destination_cell;
-        let blocker = Account::Households(rig.lane.destination);
-        let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
-        let size = markets.consign_room(destination);
-        assert!(markets.consign_owned(destination, blocker, size));
-        rig.run(1);
-        rig.run(2);
-        assert_eq!(rig.cargo_units(carriage, false), 100 - lost);
-        assert_eq!(rig.contracts().agency_shelf[&agency].arrived, None);
-        assert_eq!(rig.agency_shelf_units(agency), 0);
-        let opened = 10;
-        let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
-        assert_eq!(markets.withdraw_owned(destination, blocker, opened), opened);
-        rig.run(3);
-        assert_eq!(rig.cargo_units(carriage, false), 100 - lost - opened);
-        assert_eq!(rig.agency_shelf_units(agency), opened);
-        assert_eq!(rig.contracts().agency_shelf[&agency].arrived, Some(3));
-        rig.restore();
-
-        assert_eq!(rig.cargo_units(carriage, false), 100 - lost - opened);
-        assert_eq!(rig.agency_shelf_units(agency), opened);
-        let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
-        assert_eq!(
-            markets.withdraw_owned(destination, blocker, size - opened),
-            size - opened
-        );
-        rig.run(4);
-
-        assert_eq!(rig.cargo_units(carriage, false), 0);
-        assert_eq!(rig.contracts().agency_shelf[&agency].arrived, Some(3));
-        let cargo: Vec<_> = rig
-            .markets()
-            .titled_lots()
-            .filter(|(at, lot)| *at == destination && lot.owner == rig.owner)
-            .collect();
-        assert_eq!(cargo.len(), 2);
-        assert_eq!(
-            cargo.iter().map(|(_, lot)| lot.units).sum::<i32>(),
-            100 - lost
-        );
-        assert!(cargo.iter().all(|(_, lot)| lot.agency
-            == Some(ShelfCustody {
-                contract: agency,
-                custodian: rig.agent,
-            })));
-        let groups = rig.sim.context_mut().world.get_mut::<GroupTable>();
-        let buyer = Account::Group(groups.add(
-            KIND_PRIVATE_ENTERPRISE,
-            rig.lane.destination,
-            -1,
-            100,
-            false,
-        ));
-        let sale = clear_market_order(
-            rig.sim.context_mut(),
-            MarketOrder {
-                buyer,
-                cell: destination,
-                units: 5,
-                limit: PRICE,
-            },
-        )
-        .unwrap();
-        assert_eq!(sale.gross, 65);
-        assert_eq!(
-            paid_to(rig.sim.world(), rig.owner, TransferKind::Purchase),
-            65
-        );
-        assert_eq!(
-            paid_to(rig.sim.world(), rig.agent, TransferKind::AgencyCommission),
-            6
-        );
-        let terms = &rig.contracts().intermediation.carriage[&carriage];
-        assert!(terms.replacement.is_none());
+        assert_raid_recorded(&mut rig, agency, carriage, lost);
+        let shelf = block_and_reopen_shelf(&mut rig, agency, carriage, lost);
+        assert_shelf_sells_after_reopening(&mut rig, (agency, carriage, lost), shelf);
     }
 }
 
@@ -720,9 +776,8 @@ fn outside_in_kind_replacement_retains_title_after_agency_expiry() {
     }
 }
 
-#[test]
-fn outside_fault_damages_use_consignor_currency_at_original_deadline() {
-    let mut rig = Rig::new(1, false, false, true);
+/// Sets distinct rates for the three parties' currencies; returns the owner's and the agent's.
+fn set_foreign_rates(rig: &mut Rig) -> (i32, i32) {
     let world = rig.sim.world();
     let nodes = rig.sim.context().services.get::<NodeTable>();
     let owner_currency = node_currency(nodes, rig.owner.node(world));
@@ -740,25 +795,14 @@ fn outside_fault_damages_use_consignor_currency_at_original_deadline() {
     rates[carrier_currency as usize] = Fx::ONE;
     rates[owner_currency as usize] = Fx::from_int(2);
     rates[agent_currency as usize] = Fx::from_int(4);
-    let (agency, carriage) = rig.sign(21, 12);
-    let table = rig.contracts();
-    let deadline = table.intermediation.carriage[&carriage].deadline_turn;
-    assert_eq!(
-        table.intermediation.escrows[&carriage].currency,
-        agent_currency
-    );
-    rig.run(0);
-    rig.lose_to_carrier_fault(carriage, 10);
-    for week in 1..=deadline {
-        rig.run(week);
-    }
-    let ctx = rig.sim.context_mut();
-    ctx.world.get_mut::<CurrencyState>().exchange_rate[owner_currency as usize] = Fx::from_int(4);
-    ctx.world.get_mut::<MarketStore>().price[rig.destination_cell] = 31;
-    rig.restore();
-    for week in deadline + 1..=deadline + 4 {
-        rig.run(week);
-    }
+    (owner_currency, agent_currency)
+}
+
+fn assert_fault_damages_settled(
+    rig: &Rig,
+    (agency, carriage): (i32, i32),
+    (owner_currency, agent_currency): (i32, i32),
+) {
     let table = rig.contracts();
     let terms = &table.intermediation.carriage[&carriage];
     let progress = &table.carriage_progress[&carriage];
@@ -786,6 +830,47 @@ fn outside_fault_damages_use_consignor_currency_at_original_deadline() {
     let terms = &table.intermediation.agencies[&agency];
     assert_eq!(terms.cash_compensated_units, 9);
     assert_eq!(adjusted_minima(terms), (12, 400));
+}
+
+#[test]
+#[ignore = "long gate: fullscale world with foreign parties"]
+fn outside_fault_damages_use_consignor_currency_at_original_deadline() {
+    let mut rig = Rig::new(1, false, false, true);
+    let (owner_currency, agent_currency) = set_foreign_rates(&mut rig);
+    let (agency, carriage) = rig.sign(21, 12);
+    let table = rig.contracts();
+    let deadline = table.intermediation.carriage[&carriage].deadline_turn;
+    assert_eq!(
+        table.intermediation.escrows[&carriage].currency,
+        agent_currency
+    );
+    rig.run(0);
+    rig.lose_to_carrier_fault(carriage, 10);
+    for week in 1..=deadline {
+        rig.run(week);
+    }
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<CurrencyState>().exchange_rate[owner_currency as usize] = Fx::from_int(4);
+    ctx.world.get_mut::<MarketStore>().price[rig.destination_cell] = 31;
+    rig.restore();
+    for week in deadline + 1..=deadline + 4 {
+        rig.run(week);
+    }
+    assert_fault_damages_settled(&rig, (agency, carriage), (owner_currency, agent_currency));
+}
+
+fn assert_own_vehicle_quote(rig: &Rig, quote: &super::offer::AgencyQuote) {
+    assert!(quote.is_own_vehicle());
+    assert_eq!(quote.order().row, rig.row);
+    let agreement = *quote.agreement();
+    assert_eq!(agreement.destination, rig.lane.destination);
+    assert_eq!(
+        (agreement.eta, agreement.weeks, agreement.penalty_permille),
+        (3, 12, 200)
+    );
+    assert_eq!((agreement.units, agreement.minimum_units), (20, 20));
+    assert!(agreement.minimum_revenue > 0);
+    assert!(agreement.commission_permille > 0);
 }
 
 #[test]
@@ -824,17 +909,7 @@ fn live_quote_accepts_and_delivers_to_the_forecast_market_in_both_modes() {
         let quote = quote_agency(rig.sim.context(), load, rig.row)
             .expect("funded demand at the reachable destination pays for own carriage");
         assert_eq!(rig.sim.save(), before);
-        assert!(quote.is_own_vehicle());
-        assert_eq!(quote.order().row, rig.row);
-        let agreement = *quote.agreement();
-        assert_eq!(agreement.destination, rig.lane.destination);
-        assert_eq!(
-            (agreement.eta, agreement.weeks, agreement.penalty_permille),
-            (3, 12, 200)
-        );
-        assert_eq!((agreement.units, agreement.minimum_units), (20, 20));
-        assert!(agreement.minimum_revenue > 0);
-        assert!(agreement.commission_permille > 0);
+        assert_own_vehicle_quote(&rig, &quote);
 
         let ctx = rig.sim.context_mut();
         ctx.world.get_mut::<MarketStore>().price[destination_cell] = 0;

@@ -48,6 +48,19 @@ pub(super) struct UnitOnRoute {
     pub unit_cost: i64,
 }
 
+/// The running state of paying for the fills of one purchase.
+struct PurchaseRun {
+    merchant: Account,
+    payer: Account,
+    price: i64,
+    good: i32,
+    here: i32,
+    home: i32,
+    remaining_units: i64,
+    remaining_cost: i64,
+    remaining_fee: i64,
+}
+
 impl DetailedJob<'_> {
     pub(super) fn reach_of(&self, a: usize, node: i32) -> GroupReach {
         let anchor = self.range_anchor(a);
@@ -76,8 +89,6 @@ impl DetailedJob<'_> {
         const REQUESTS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/requests";
         const BIDS: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/bids";
         const LOAD: &str = "merchants/execute/rows/step_sampled/act/try_start_trip/buy_and_depart";
-        const PREPARE: &str =
-            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/prepare";
         let node = self.s.node[a];
         if self.s.cash[a] <= 0 {
             self.sell_or_go_home(a, node);
@@ -95,46 +106,7 @@ impl DetailedJob<'_> {
             }
             return;
         }
-        let prepare = sampled.timer();
-        self.list_stocked_cells(node);
-        let start = u(self.x.stocked_start[u(node)]);
-        let cells = u(self.x.stocked_count[u(node)]);
-        self.p
-            .probe
-            .count_with(Counter::MerchantCellsWeighed, || cells as u64);
-        self.p.probe.count_with(Counter::MerchantRoutesWeighed, || {
-            (cells * u(self.p.out_count[u(node)])) as u64
-        });
-        // The route permissions this search learns stay valid for its bids (`begin_search` is
-        // not called again before `bid_for_what_is_missing`).
-        let mut memo = std::mem::take(&mut self.x.node_values);
-        memo.begin_search(self.p.route_index.len());
-        // The routes the group may take from here, asked once instead of once per cell: the
-        // answer reads only the group, its reach and the map.
-        let mut slots = std::mem::take(&mut self.x.search_slots);
-        slots.clear();
-        let first = u(self.p.out_start[u(node)]);
-        for k in first..first + u(self.p.out_count[u(node)]) {
-            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
-                slots.push(k);
-            }
-        }
-        self.p
-            .probe
-            .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
-        sampled.stop(PREPARE, prepare);
-        // What each stocked cell has for this group, kept for its bids: no lot changes between
-        // the weighing and `bid_for_what_is_missing`.
-        let mut stock = std::mem::take(&mut self.x.search_stock);
-        stock.clear();
-        for s in start..start + cells {
-            let cell = self.x.stocked_cells[s];
-            stock.push(self.weigh_cell(a, cell, &mut search, &mut memo, &slots, sampled));
-        }
-        self.x.search_stock = stock;
-        self.x.search_slots = slots;
-        memo.flush(self.p.probe);
-        self.x.node_values = memo;
+        self.weigh_stocked_cells(a, node, &mut search, sampled);
         sampled.stop(WEIGH, mark);
         let mark = sampled.timer();
         let took = self.took_a_request(a, &search);
@@ -170,6 +142,57 @@ impl DetailedJob<'_> {
             self.depart(a, node, search.route);
         }
         sampled.stop(LOAD, mark);
+    }
+
+    fn weigh_stocked_cells(
+        &mut self,
+        a: usize,
+        node: i32,
+        search: &mut TripSearch,
+        sampled: &Sampled,
+    ) {
+        const PREPARE: &str =
+            "merchants/execute/rows/step_sampled/act/try_start_trip/weigh_cells/prepare";
+        let prepare = sampled.timer();
+        self.list_stocked_cells(node);
+        let start = u(self.x.stocked_start[u(node)]);
+        let cells = u(self.x.stocked_count[u(node)]);
+        self.p
+            .probe
+            .count_with(Counter::MerchantCellsWeighed, || cells as u64);
+        self.p.probe.count_with(Counter::MerchantRoutesWeighed, || {
+            (cells * u(self.p.out_count[u(node)])) as u64
+        });
+        // The route permissions this search learns stay valid for its bids (`begin_search` is
+        // not called again before `bid_for_what_is_missing`).
+        let mut memo = std::mem::take(&mut self.x.node_values);
+        memo.begin_search(self.p.route_index.len());
+        // The routes the group may take from here, asked once instead of once per cell: the
+        // answer reads only the group, its reach and the map.
+        let mut slots = std::mem::take(&mut self.x.search_slots);
+        slots.clear();
+        let first = u(self.p.out_start[u(node)]);
+        for k in first..first + u(self.p.out_count[u(node)]) {
+            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+                slots.push(k);
+            }
+        }
+        self.p
+            .probe
+            .count(Counter::MerchantSearchSlotsKept, slots.len() as u64);
+        sampled.stop(PREPARE, prepare);
+        // What each stocked cell has for this group, kept for its bids: no lot changes between
+        // the weighing and `bid_for_what_is_missing`.
+        let mut stock = std::mem::take(&mut self.x.search_stock);
+        stock.clear();
+        for s in start..start + cells {
+            let cell = self.x.stocked_cells[s];
+            stock.push(self.weigh_cell(a, cell, search, &mut memo, &slots, sampled));
+        }
+        self.x.search_stock = stock;
+        self.x.search_slots = slots;
+        memo.flush(self.p.probe);
+        self.x.node_values = memo;
     }
 
     /// A group with no cargo takes its best request when that beats its best free load.
@@ -456,18 +479,7 @@ impl DetailedJob<'_> {
         let price = i64::from(self.p.price[c]);
         let quantity = quantity.min(self.available_to(a, cell));
         let quantity = self.within_the_bank_there(a, node, cell, quantity);
-        let cash = self.s.cash[a].max(0);
-        let mut low = 0;
-        let mut high = quantity;
-        while low < high {
-            let middle = low + (high - low + 1) / 2;
-            if self.spend(a, node, middle * price) <= cash {
-                low = middle;
-            } else {
-                high = middle - 1;
-            }
-        }
-        let quantity = low;
+        let quantity = self.affordable_units(a, node, quantity, price);
         let cost = quantity * price;
         let own = self.spend(a, node, cost);
         if quantity == 0 || own <= 0 {
@@ -497,45 +509,19 @@ impl DetailedJob<'_> {
         } else {
             merchant
         };
-        let mut remaining_units = quantity;
-        let (mut remaining_cost, mut remaining_fee) = (own, fee);
+        let mut run = PurchaseRun {
+            merchant,
+            payer,
+            price,
+            good: self.p.cell_good[c],
+            here,
+            home,
+            remaining_units: quantity,
+            remaining_cost: own,
+            remaining_fee: fee,
+        };
         for fill in fills {
-            let units = i64::from(fill.units);
-            let seller = fill.owner;
-            let value = units * price;
-            assert_eq!(
-                self.pay(payer, seller, value, TransferKind::Purchase),
-                value
-            );
-            let goods = crate::stats::GoodsRecord {
-                seller,
-                buyer: merchant,
-                good: self.p.cell_good[c],
-                qty: units,
-                value,
-                turn: self.r.turn,
-            };
-            self.s
-                .journal
-                .record_consignment_sale(node, goods, value, 0);
-            self.note_inventory_sale_cost(seller, merchant, here, fill.basis);
-            self.s.journal.record_goods_in_currency(goods, here);
-            if matches!(seller, Account::Player(_)) && value > 0 {
-                self.s
-                    .journal
-                    .note_player_sale_costs([(units, fill.sale_cost())]);
-            }
-            let share = |amount| {
-                (i128::from(amount) * i128::from(units) / i128::from(remaining_units)) as i64
-            };
-            let book = share(remaining_cost);
-            let charge = share(remaining_fee);
-            remaining_cost -= book;
-            remaining_fee -= charge;
-            remaining_units -= units;
-            let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
-            let basis = self.acquisition_tax_basis(seller, merchant, book + charge, basis);
-            self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
+            self.settle_fill(a, node, fill, &mut run);
         }
         if abroad {
             self.s
@@ -554,6 +540,70 @@ impl DetailedJob<'_> {
         self.s.load_cost[a] += own;
         self.x.trip_stats[9] += own;
         true
+    }
+
+    /// The most units up to `quantity` that the group's cash covers.
+    fn affordable_units(&self, a: usize, node: i32, quantity: i64, price: i64) -> i64 {
+        let cash = self.s.cash[a].max(0);
+        let mut low = 0;
+        let mut high = quantity;
+        while low < high {
+            let middle = low + (high - low + 1) / 2;
+            if self.spend(a, node, middle * price) <= cash {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
+    }
+
+    fn settle_fill(&mut self, a: usize, node: i32, fill: LotFill, run: &mut PurchaseRun) {
+        let PurchaseRun {
+            merchant,
+            payer,
+            price,
+            good,
+            here,
+            home,
+            ..
+        } = *run;
+        let units = i64::from(fill.units);
+        let seller = fill.owner;
+        let value = units * price;
+        assert_eq!(
+            self.pay(payer, seller, value, TransferKind::Purchase),
+            value
+        );
+        let goods = crate::stats::GoodsRecord {
+            seller,
+            buyer: merchant,
+            good,
+            qty: units,
+            value,
+            turn: self.r.turn,
+        };
+        self.s
+            .journal
+            .record_consignment_sale(node, goods, value, 0);
+        self.note_inventory_sale_cost(seller, merchant, here, fill.basis);
+        self.s.journal.record_goods_in_currency(goods, here);
+        if matches!(seller, Account::Player(_)) && value > 0 {
+            self.s
+                .journal
+                .note_player_sale_costs([(units, fill.sale_cost())]);
+        }
+        let remaining_units = run.remaining_units;
+        let share =
+            |amount| (i128::from(amount) * i128::from(units) / i128::from(remaining_units)) as i64;
+        let book = share(run.remaining_cost);
+        let charge = share(run.remaining_fee);
+        run.remaining_cost -= book;
+        run.remaining_fee -= charge;
+        run.remaining_units -= units;
+        let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
+        let basis = self.acquisition_tax_basis(seller, merchant, book + charge, basis);
+        self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
     }
 
     fn purchase_basis(

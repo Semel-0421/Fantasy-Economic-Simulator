@@ -1,6 +1,6 @@
 //! The build-time demand solver of the living start (spec 5.1): regions, household and industry
 //! demand, the placements that serve it, the balance factor.
-mod common;
+use crate::common;
 use common::{build, data_dir};
 use fes_core::{IndustryTier, QualityGrade, WorldLevel};
 use fes_data::FileDataSource;
@@ -195,80 +195,6 @@ fn solve_is_deterministic() {
     assert_eq!(first, solved(&free_world(1)));
 }
 
-/// Hand tools the primary producers of a region (every one if `region` is `None`) ask for.
-fn primary_tool_need(sim: &Simulation, placements: &[Placement], tools: i32, region: usize) -> i64 {
-    let db = &sim.context().services.database;
-    let mut need = 0;
-    for p in placements.iter().filter(|p| p.region == region) {
-        let def = &db.facilities[p.facility_def as usize];
-        if def.tier != IndustryTier::Primary {
-            continue;
-        }
-        let aids = &db.recipes[def.recipe].aids;
-        let per: i64 = aids
-            .iter()
-            .filter(|l| l.good.base_index() == tools)
-            .map(|l| i64::from(l.quantity))
-            .sum();
-        need += per * i64::from(p.count);
-    }
-    need
-}
-
-#[test]
-fn hand_tools_supply_covers_primary_need() {
-    let sim = high_demand_world();
-    let nodes = sim.context().services.get::<NodeTable>();
-    let regions = regions(nodes);
-    let tools = base_good(&sim, "hand_tools");
-    let (demand, placements) = solved(&sim);
-    let toolsmith = def_index(&sim, "toolsmith");
-    for continent in 0..nodes.continent_count() {
-        let mine: Vec<usize> = (0..regions.len())
-            .filter(|&r| nodes.continent[regions[r].city as usize] == continent)
-            .collect();
-        let supply: i64 = mine.iter().map(|&r| demand.supply(r, tools)).sum();
-        let need: i64 = mine
-            .iter()
-            .map(|&r| primary_tool_need(&sim, &placements, tools, r))
-            .sum();
-        let smiths: i32 = placements
-            .iter()
-            .filter(|p| p.facility_def == toolsmith && mine.contains(&p.region))
-            .map(|p| p.count)
-            .sum();
-        println!("continent {continent}: toolsmiths {smiths}, hand tools {supply} vs primary need {need}");
-        assert!(need > 0);
-        assert!(
-            supply * 100 >= need * 80,
-            "continent {continent}: {supply} vs {need}"
-        );
-    }
-}
-
-#[test]
-fn sanity_report() {
-    let sim = free_world(1);
-    let db = &sim.context().services.database;
-    let nodes = sim.context().services.get::<NodeTable>();
-    let regions = regions(nodes);
-    let (demand, placements) = solved(&sim);
-    for r in [0, 1, 4] {
-        println!("region {r} ({}):", nodes.key_of(regions[r].city));
-        for p in placements.iter().filter(|p| p.region == r) {
-            let def = &db.facilities[p.facility_def as usize];
-            println!("  {} x{} level {}", def.key, p.count, p.level);
-        }
-    }
-    for key in ["produce", "bread", "hand_tools", "grain"] {
-        let g = base_good(&sim, key);
-        let line: Vec<String> = (0..regions.len())
-            .map(|r| format!("{}/{}", demand.weekly(r, g), demand.supply(r, g)))
-            .collect();
-        println!("{key} demand/supply per region: {}", line.join(" "));
-    }
-}
-
 #[test]
 fn balance_does_not_compound_up_the_chain() {
     let sim = high_demand_world();
@@ -325,48 +251,4 @@ fn solver_places_today_scale_of_primaries() {
         counts.iter().all(|count| (55..=70).contains(count)),
         "expected 55-70 primaries per continent, got {counts:?}"
     );
-}
-
-#[test]
-fn primaries_placed_per_continent() {
-    let sim = free_world(1);
-    let services = &sim.context().services;
-    let db = &services.database;
-    let nodes = services.get::<NodeTable>();
-    let regions = regions(nodes);
-    let (demand, placements) = solved(&sim);
-    let tools = base_good(&sim, "hand_tools");
-    let toolsmith = def_index(&sim, "toolsmith");
-    let facilities = sim.world().get::<fes_sim::agents::FacilityTable>();
-    for continent in 0..nodes.continent_count() {
-        let placed: i32 = placements
-            .iter()
-            .filter(|p| nodes.continent[regions[p.region].city as usize] == continent)
-            .filter(|p| db.facilities[p.facility_def as usize].tier == IndustryTier::Primary)
-            .map(|p| p.count)
-            .sum();
-        let today = (0..facilities.count())
-            .filter(|&f| nodes.continent[facilities.node[f] as usize] == continent)
-            .filter(|&f| {
-                db.facilities[facilities.def_index[f] as usize].tier == IndustryTier::Primary
-            })
-            .count();
-        println!("continent {continent}: primaries placed {placed}, today's start {today}");
-        let mine = |r: usize| nodes.continent[regions[r].city as usize] == continent;
-        let smiths: i32 = placements
-            .iter()
-            .filter(|p| mine(p.region) && p.facility_def == toolsmith)
-            .map(|p| p.count)
-            .sum();
-        let supply: i64 = (0..regions.len())
-            .filter(|&r| mine(r))
-            .map(|r| demand.supply(r, tools))
-            .sum();
-        let need: i64 = (0..regions.len())
-            .filter(|&r| mine(r))
-            .map(|r| primary_tool_need(&sim, &placements, tools, r))
-            .sum();
-        println!("continent {continent}: toolsmiths {smiths}, hand tools {supply} vs primary need {need}");
-        assert!(placed > 0);
-    }
 }

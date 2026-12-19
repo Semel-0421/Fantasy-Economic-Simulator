@@ -2,7 +2,7 @@
 //! (`VentureTests`, `AssetMarketTests`, `RentTests`, `FinanceTests`, `ShortTests`). Commands are not
 //! ported yet, so holdings are set as the commands' `Apply` leaves them, and the systems run alone,
 //! one turn per run, unless a test says otherwise.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::det::det_hash;
@@ -145,6 +145,53 @@ fn venture_markets(sim: &Simulation, port: i32, far: i32) -> (usize, usize) {
         .unwrap()
 }
 
+fn market_of_cell(markets: &MarketStore, cell: usize) -> usize {
+    (0..markets.market_count())
+        .find(|&node| {
+            let start = markets.market_cell_start[node] as usize;
+            (start..start + markets.market_cell_count[node] as usize).contains(&cell)
+        })
+        .unwrap()
+}
+
+fn assert_outfit_sailed(
+    sim: &Simulation,
+    cell: usize,
+    seller: Account,
+    (home, foreign): (usize, usize),
+    home_reserve: i64,
+) {
+    let seller_node = seller.node(sim.world()) as usize;
+    let w = sim.world();
+    let table = ventures(sim);
+    assert_eq!((table.units[0], table.stake[0], table.cash[0]), (4, 21, 79));
+    let markets = w.get::<MarketStore>();
+    let loading_market = market_of_cell(markets, cell);
+    assert_eq!(table.cargo_source[0], loading_market as i32 + 1);
+    assert!(w
+        .venture_freight
+        .quarter(1, 1)
+        .unwrap()
+        .delivered
+        .is_empty());
+    assert_eq!(markets.stock[cell], 90);
+    assert_eq!(markets.owned_by(cell, seller), 6);
+    assert_eq!(w.get::<HouseholdCash>().cash[seller_node], 40);
+    let reserve = &w.get::<BankState>().international_reserve;
+    assert_eq!((reserve[home], reserve[foreign]), (home_reserve + 21, 5));
+    let goods = w.journal.goods().last().unwrap();
+    assert_eq!(
+        (goods.seller, goods.buyer, goods.qty, goods.value),
+        (seller, Account::Venture(0), 4, 40)
+    );
+    let flow = w.journal.foreign_flows().last().unwrap();
+    assert_eq!(
+        (flow.origin, flow.destination),
+        (home as i32, foreign as i32)
+    );
+    assert_eq!((flow.paid.len(), flow.received.len()), (1, 1));
+}
+
 #[test]
 fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     let mut sim = build_sample(&["venture.capital,100", "bank.exchange_fee_permille,50"]);
@@ -154,7 +201,6 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     let foreign = nodes.continent[far as usize] as usize;
     let (cell, home_cell) = venture_markets(&sim, port, far);
     let seller = Account::Households(Account::Households(far).node(sim.world()));
-    let seller_node = seller.node(sim.world()) as usize;
     let w = &mut sim.context_mut().world;
     let table = w.get_mut::<VentureTable>();
     table.sail_until[1..].fill(i32::MAX);
@@ -195,42 +241,11 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
         .get_mut::<BankState>()
         .international_reserve[foreign] = 45;
     run(&mut sim);
-    let w = sim.world();
-    let table = ventures(&sim);
-    assert_eq!((table.units[0], table.stake[0], table.cash[0]), (4, 21, 79));
-    let markets = w.get::<MarketStore>();
-    let loading_market = (0..markets.market_count())
-        .find(|&node| {
-            let start = markets.market_cell_start[node] as usize;
-            (start..start + markets.market_cell_count[node] as usize).contains(&cell)
-        })
-        .unwrap();
-    assert_eq!(table.cargo_source[0], loading_market as i32 + 1);
-    assert!(w
-        .venture_freight
-        .quarter(1, 1)
-        .unwrap()
-        .delivered
-        .is_empty());
-    assert_eq!(markets.stock[cell], 90);
-    assert_eq!(markets.owned_by(cell, seller), 6);
-    assert_eq!(w.get::<HouseholdCash>().cash[seller_node], 40);
-    let reserve = &w.get::<BankState>().international_reserve;
-    assert_eq!((reserve[home], reserve[foreign]), (home_reserve + 21, 5));
-    let goods = w.journal.goods().last().unwrap();
-    assert_eq!(
-        (goods.seller, goods.buyer, goods.qty, goods.value),
-        (seller, Account::Venture(0), 4, 40)
-    );
-    let flow = w.journal.foreign_flows().last().unwrap();
-    assert_eq!(
-        (flow.origin, flow.destination),
-        (home as i32, foreign as i32)
-    );
-    assert_eq!((flow.paid.len(), flow.received.len()), (1, 1));
+    assert_outfit_sailed(&sim, cell, seller, (home, foreign), home_reserve);
 }
 
 #[test]
+#[ignore = "long gate: runs up to three years"]
 fn a_venture_raises_its_capital_sails_and_comes_home() {
     let mut sim = build_sample(&[]);
     for _ in 0..3 * WEEKS_PER_YEAR {
@@ -261,6 +276,7 @@ fn a_venture_raises_its_capital_sails_and_comes_home() {
 }
 
 #[test]
+#[ignore = "long gate: runs up to two years"]
 fn a_wrecked_venture_comes_home_with_nothing_and_pays_nothing() {
     let mut sim = build_sample(&["venture.loss_permille,1000"]);
     while ventures(&sim).sail_until[0] < 0 {
@@ -544,6 +560,7 @@ fn money_totals_count_cash_where_it_is_and_deposits_only_once() {
 }
 
 #[test]
+#[ignore = "long gate: runs years until history is full"]
 fn records_are_taken_each_quarter_and_statistics_published_each_year() {
     let mut sim = build_sample(CALM);
     let n = nation_of(&sim, city(&sim)) as usize;

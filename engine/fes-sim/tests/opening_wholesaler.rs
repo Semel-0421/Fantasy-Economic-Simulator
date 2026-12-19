@@ -1,6 +1,4 @@
-mod common;
-#[path = "common/opening_ledger.rs"]
-mod opening_ledger;
+use crate::common;
 
 use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable, HouseholdSpendingSystem, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
@@ -24,7 +22,7 @@ fn assert_opening_allocations(sim: &fes_sim::Simulation) {
     let groups = world.get::<GroupTable>();
     assert!(opening.stock.iter().all(|&units| units == 0));
     assert!(world.journal.goods().is_empty());
-    opening_ledger::assert_opening_ledger(sim);
+    common::opening_ledger::assert_opening_ledger(sim);
     for g in 0..groups.count() {
         if groups.kind[g] == KIND_WHOLESALER {
             assert_eq!(groups.cash[g], 0);

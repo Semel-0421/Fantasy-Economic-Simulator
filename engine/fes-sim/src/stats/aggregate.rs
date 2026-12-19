@@ -562,66 +562,90 @@ impl<'a> Fold<'a> {
     }
 
     fn foreign_postings(&self) -> Vec<Option<ForeignPosting>> {
-        let records = self.journal.records();
-        let mut foreign: Vec<Option<ForeignPosting>> = vec![None; records.len()];
-        for flow in self.journal.foreign_flows() {
-            for (indices, leg) in [
-                (&flow.paid, ForeignLeg::Paid),
-                (&flow.received, ForeignLeg::Received),
-            ] {
-                for &index in indices {
-                    foreign[index] = Some(ForeignPosting {
-                        leg,
-                        linked_once: foreign[index].is_none(),
-                        eliminated: 0,
-                        withheld: 0,
-                        rounded_zero_debit: false,
-                    });
-                }
-            }
-        }
+        let mut foreign = self.link_foreign_legs();
         for (flow_index, flow) in self.journal.foreign_flows().iter().enumerate() {
             if let Some(&fee) = self.journal.withheld_resale_fees.get(&flow_index) {
                 self.reconcile_resale(flow, fee, &mut foreign);
                 continue;
             }
-            let quoted = self
-                .journal
-                .quoted_purchases
-                .binary_search(&flow_index)
-                .is_ok()
-                && flow.paid.first().is_some_and(|&first| {
-                    flow.paid.iter().all(|&index| {
-                        foreign[index].is_some_and(|posting| posting.linked_once)
-                            && records[index].payer == records[first].payer
-                    })
-                });
-            for (offset, &first) in flow.paid.iter().enumerate() {
-                let paid = &records[first];
-                if flow.paid[..offset]
-                    .iter()
-                    .any(|&index| records[index].kind == paid.kind)
-                {
-                    continue;
-                }
-                let Some(group) = self.group_row(paid.payer, first, false) else {
-                    continue;
-                };
-                self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, &mut foreign);
-            }
+            let quoted = self.is_quoted_purchase(flow_index, flow, &foreign);
+            self.eliminate_paid_kinds(flow, quoted, &mut foreign);
             if quoted {
-                if let Some(&first) = flow.paid.first() {
-                    let payer = records[first].payer;
-                    let group = self.group_row(payer, first, false);
-                    for kind in [TransferKind::Purchase, TransferKind::Fee] {
-                        if !flow.paid.iter().any(|&index| records[index].kind == kind) {
-                            self.eliminate_foreign(flow, first, group, kind, quoted, &mut foreign);
-                        }
-                    }
-                }
+                self.eliminate_quoted_kinds(flow, &mut foreign);
             }
         }
         foreign
+    }
+
+    fn link_foreign_legs(&self) -> Vec<Option<ForeignPosting>> {
+        let mut foreign: Vec<Option<ForeignPosting>> = vec![None; self.journal.records().len()];
+        for flow in self.journal.foreign_flows() {
+            for (indices, leg) in [
+                (&flow.paid, ForeignLeg::Paid),
+                (&flow.received, ForeignLeg::Received),
+            ] {
+                link_leg(&mut foreign, indices, leg);
+            }
+        }
+        foreign
+    }
+
+    fn is_quoted_purchase(
+        &self,
+        flow_index: usize,
+        flow: &super::ForeignFlow,
+        foreign: &[Option<ForeignPosting>],
+    ) -> bool {
+        let records = self.journal.records();
+        self.journal
+            .quoted_purchases
+            .binary_search(&flow_index)
+            .is_ok()
+            && flow.paid.first().is_some_and(|&first| {
+                flow.paid.iter().all(|&index| {
+                    foreign[index].is_some_and(|posting| posting.linked_once)
+                        && records[index].payer == records[first].payer
+                })
+            })
+    }
+
+    fn eliminate_paid_kinds(
+        &self,
+        flow: &super::ForeignFlow,
+        quoted: bool,
+        foreign: &mut [Option<ForeignPosting>],
+    ) {
+        let records = self.journal.records();
+        for (offset, &first) in flow.paid.iter().enumerate() {
+            let paid = &records[first];
+            if flow.paid[..offset]
+                .iter()
+                .any(|&index| records[index].kind == paid.kind)
+            {
+                continue;
+            }
+            let Some(group) = self.group_row(paid.payer, first, false) else {
+                continue;
+            };
+            self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, foreign);
+        }
+    }
+
+    fn eliminate_quoted_kinds(
+        &self,
+        flow: &super::ForeignFlow,
+        foreign: &mut [Option<ForeignPosting>],
+    ) {
+        let records = self.journal.records();
+        let Some(&first) = flow.paid.first() else {
+            return;
+        };
+        let group = self.group_row(records[first].payer, first, false);
+        for kind in [TransferKind::Purchase, TransferKind::Fee] {
+            if !flow.paid.iter().any(|&index| records[index].kind == kind) {
+                self.eliminate_foreign(flow, first, group, kind, true, foreign);
+            }
+        }
     }
 
     fn reconcile_resale(
@@ -677,23 +701,8 @@ impl<'a> Fold<'a> {
             return;
         }
         let rates = self.rates(Lane::Cash, first);
-        let principal = |indices: &[usize], kind| -> Option<(Vec<usize>, i64)> {
-            let mut rows = Vec::new();
-            let mut total = 0i64;
-            for &index in indices.iter().filter(|&&i| records[i].kind == kind) {
-                let record = &records[index];
-                if !postings[index].is_some_and(|posting| posting.linked_once)
-                    || record.amount <= 0
-                    || record.turn != records[first].turn
-                    || self.rates(Lane::Cash, index) != rates
-                {
-                    return None;
-                }
-                total = total.checked_add(record.amount)?;
-                rows.push(index);
-            }
-            Some((rows, total))
-        };
+        let principal =
+            |indices: &[usize], kind| self.principal_rows(indices, kind, first, rates, postings);
         let Some((paid, debit)) = principal(&flow.paid, kind) else {
             return;
         };
@@ -714,20 +723,7 @@ impl<'a> Fold<'a> {
         let quote_rate = to / from;
         let priced_bundle = quoted
             && (kind == TransferKind::Fee || debit == 0)
-            && (|| {
-                let (_, goods_debit) = principal(&flow.paid, TransferKind::Purchase)?;
-                let (_, goods_credit) = principal(&flow.received, TransferKind::Purchase)?;
-                let (_, freight_debit) = principal(&flow.paid, TransferKind::Fee)?;
-                let (_, freight_credit) = principal(&flow.received, TransferKind::Fee)?;
-                let combined = goods_credit.checked_add(freight_credit)?;
-                Some(
-                    goods_credit > 0
-                        && freight_credit > 0
-                        && quote_rate.mul_int(goods_credit) == goods_debit
-                        && quote_rate.mul_int(combined).checked_sub(goods_debit)
-                            == Some(freight_debit),
-                )
-            })() == Some(true);
+            && is_priced_bundle(flow, quote_rate, &principal);
         let priced_purchase = quoted
             && kind == TransferKind::Purchase
             && quote_rate.mul_int(credit) == debit
@@ -747,33 +743,131 @@ impl<'a> Fold<'a> {
         let Some(group) = group else {
             return;
         };
-        let internal = |i: usize| self.group_row(records[i].payee, i, false) == Some(group);
-        if received.iter().all(|&i| internal(i)) {
-            for index in paid.into_iter().chain(received) {
+        let done = Elimination {
+            group,
+            kind,
+            paid,
+            received,
+            debit,
+            credit,
+            priced_purchase,
+            quote_rate,
+        };
+        self.apply_elimination(done, postings);
+    }
+
+    /// The linked, positive postings of one kind among `indices` and their total, or `None` when
+    /// any of them is not part of a plain principal at the rates of `first`.
+    fn principal_rows(
+        &self,
+        indices: &[usize],
+        kind: TransferKind,
+        first: usize,
+        rates: &[Fx],
+        postings: &[Option<ForeignPosting>],
+    ) -> PrincipalRows {
+        let records = self.journal.records();
+        let mut rows = Vec::new();
+        let mut total = 0i64;
+        for &index in indices.iter().filter(|&&i| records[i].kind == kind) {
+            let record = &records[index];
+            if !postings[index].is_some_and(|posting| posting.linked_once)
+                || record.amount <= 0
+                || record.turn != records[first].turn
+                || self.rates(Lane::Cash, index) != rates
+            {
+                return None;
+            }
+            total = total.checked_add(record.amount)?;
+            rows.push(index);
+        }
+        Some((rows, total))
+    }
+
+    fn apply_elimination(&self, done: Elimination, postings: &mut [Option<ForeignPosting>]) {
+        let records = self.journal.records();
+        let internal = |i: usize| self.group_row(records[i].payee, i, false) == Some(done.group);
+        if done.received.iter().all(|&i| internal(i)) {
+            for index in done.paid.into_iter().chain(done.received) {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
             }
-        } else if kind == TransferKind::Purchase && paid.len() <= 1 {
-            // Allocate the rounded debit in recorded payout order, retaining its full remainder.
-            let mut settled = 0;
-            let mut allocated = 0;
-            for index in received {
-                settled += records[index].amount;
-                let through = if priced_purchase {
-                    quote_rate.mul_int(settled)
-                } else {
-                    let total = i128::from(credit);
-                    ((i128::from(debit) * i128::from(settled) + total / 2) / total) as i64
-                };
-                if internal(index) {
-                    postings[index].as_mut().unwrap().eliminated = records[index].amount;
-                    if let Some(&payer) = paid.first() {
-                        postings[payer].as_mut().unwrap().eliminated += through - allocated;
-                    }
-                }
-                allocated = through;
-            }
+        } else if done.kind == TransferKind::Purchase && done.paid.len() <= 1 {
+            self.allocate_rounded_debit(&done, postings);
         }
     }
+
+    /// Allocates the rounded debit in recorded payout order, retaining its full remainder.
+    fn allocate_rounded_debit(&self, done: &Elimination, postings: &mut [Option<ForeignPosting>]) {
+        let records = self.journal.records();
+        let mut settled = 0;
+        let mut allocated = 0;
+        for &index in &done.received {
+            settled += records[index].amount;
+            let through = if done.priced_purchase {
+                done.quote_rate.mul_int(settled)
+            } else {
+                let total = i128::from(done.credit);
+                ((i128::from(done.debit) * i128::from(settled) + total / 2) / total) as i64
+            };
+            let internal = self.group_row(records[index].payee, index, false) == Some(done.group);
+            if internal {
+                postings[index].as_mut().unwrap().eliminated = records[index].amount;
+            }
+            if let Some(&payer) = done.paid.first().filter(|_| internal) {
+                postings[payer].as_mut().unwrap().eliminated += through - allocated;
+            }
+            allocated = through;
+        }
+    }
+}
+
+/// The postings of one kind in a principal and their total.
+type PrincipalRows = Option<(Vec<usize>, i64)>;
+
+fn link_leg(foreign: &mut [Option<ForeignPosting>], indices: &[usize], leg: ForeignLeg) {
+    for &index in indices {
+        foreign[index] = Some(ForeignPosting {
+            leg,
+            linked_once: foreign[index].is_none(),
+            eliminated: 0,
+            withheld: 0,
+            rounded_zero_debit: false,
+        });
+    }
+}
+
+/// What the principal postings of one eliminated cash pair came to.
+struct Elimination {
+    group: usize,
+    kind: TransferKind,
+    paid: Vec<usize>,
+    received: Vec<usize>,
+    debit: i64,
+    credit: i64,
+    priced_purchase: bool,
+    quote_rate: Fx,
+}
+
+/// Whether the goods and the freight of a quoted purchase were each priced at the quote rate.
+fn is_priced_bundle(
+    flow: &super::ForeignFlow,
+    quote_rate: Fx,
+    principal: &dyn Fn(&[usize], TransferKind) -> PrincipalRows,
+) -> bool {
+    let bundle = || {
+        let (_, goods_debit) = principal(&flow.paid, TransferKind::Purchase)?;
+        let (_, goods_credit) = principal(&flow.received, TransferKind::Purchase)?;
+        let (_, freight_debit) = principal(&flow.paid, TransferKind::Fee)?;
+        let (_, freight_credit) = principal(&flow.received, TransferKind::Fee)?;
+        let combined = goods_credit.checked_add(freight_credit)?;
+        Some(
+            goods_credit > 0
+                && freight_credit > 0
+                && quote_rate.mul_int(goods_credit) == goods_debit
+                && quote_rate.mul_int(combined).checked_sub(goods_debit) == Some(freight_debit),
+        )
+    };
+    bundle() == Some(true)
 }
 
 fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
@@ -824,44 +918,131 @@ pub fn foreign_eliminations(
     let fold = Fold::archived(ctx, period)?;
     let postings = fold.foreign_postings();
     let mut rows = BTreeMap::new();
-    for (flow_index, flow) in journal.foreign_flows().iter().enumerate() {
-        for (indices, incoming) in [(&flow.paid, false), (&flow.received, true)] {
-            for &index in indices {
-                let amount = postings[index].map_or(0, |p| p.eliminated);
-                if amount == 0 {
-                    continue;
-                }
-                let record = &journal.records()[index];
-                let actor = if incoming { record.payee } else { record.payer };
-                let group = fold
-                    .group_row(actor, index, false)
-                    .expect("eliminated group");
-                let row =
-                    rows.entry((flow_index, group, record.kind))
-                        .or_insert(ForeignElimination {
-                            flow: flow_index,
-                            group,
-                            kind: record.kind,
-                            origin: flow.origin,
-                            destination: flow.destination,
-                            paid: 0,
-                            received: 0,
-                            reference_residual_q16: 0,
-                        });
-                let rates = fold.rates(Lane::Cash, index);
-                if incoming {
-                    row.received += amount;
-                    row.reference_residual_q16 -=
-                        i128::from(amount) * i128::from(rates[flow.destination as usize].raw());
-                } else {
-                    row.paid += amount;
-                    row.reference_residual_q16 +=
-                        i128::from(amount) * i128::from(rates[flow.origin as usize].raw());
-                }
-            }
+    let legs = journal
+        .foreign_flows()
+        .iter()
+        .enumerate()
+        .flat_map(|(flow_index, flow)| {
+            [(&flow.paid, false), (&flow.received, true)]
+                .into_iter()
+                .flat_map(move |(indices, incoming)| {
+                    indices
+                        .iter()
+                        .map(move |&index| (flow_index, flow, index, incoming))
+                })
+        });
+    for (flow_index, flow, index, incoming) in legs {
+        let amount = postings[index].map_or(0, |p| p.eliminated);
+        if amount == 0 {
+            continue;
+        }
+        let record = &journal.records()[index];
+        let actor = if incoming { record.payee } else { record.payer };
+        let group = fold
+            .group_row(actor, index, false)
+            .expect("eliminated group");
+        let row = rows
+            .entry((flow_index, group, record.kind))
+            .or_insert(ForeignElimination {
+                flow: flow_index,
+                group,
+                kind: record.kind,
+                origin: flow.origin,
+                destination: flow.destination,
+                paid: 0,
+                received: 0,
+                reference_residual_q16: 0,
+            });
+        let rates = fold.rates(Lane::Cash, index);
+        if incoming {
+            row.received += amount;
+            row.reference_residual_q16 -=
+                i128::from(amount) * i128::from(rates[flow.destination as usize].raw());
+        } else {
+            row.paid += amount;
+            row.reference_residual_q16 +=
+                i128::from(amount) * i128::from(rates[flow.origin as usize].raw());
         }
     }
     Ok(rows.into_values().collect())
+}
+
+fn finish_week_evidence(ctx: &mut SimContext) {
+    let due = std::array::from_fn(|i| ctx.is_due(WorldLevel::ALL[i]));
+    // The section is held outside the component table to keep observations out of the world hash.
+    let mark = ctx.world.probe().timer();
+    let mut prices = std::mem::take(&mut ctx.world.price_evidence);
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let rates = &ctx.world.get::<CurrencyState>().exchange_rate;
+    let fork = (ctx.services.fork_join, ctx.world.probe());
+    prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
+    ctx.world.price_evidence = prices;
+    ctx.world.probe().stop("stats/prices", mark);
+    let mark = ctx.world.probe().timer();
+    let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
+    regional.finish_week(&ctx.world, nodes);
+    ctx.world.regional_evidence = regional;
+    ctx.world.probe().stop("stats/regional", mark);
+    let mark = ctx.world.probe().timer();
+    let clock = ctx.clock().clone();
+    ctx.world.loss_evidence.finish_week(&clock);
+    super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
+    ctx.world.production_evidence.finish_week(&clock);
+    ctx.world.probe().stop("stats/losses_and_carriage", mark);
+    ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
+}
+
+/// What each group sold to others in the closing week, by purchase postings and accruals.
+fn closing_sales(
+    ctx: &SimContext,
+    fold: &Fold<'_>,
+    foreign: &[Option<ForeignPosting>],
+) -> Vec<i64> {
+    let mut closing_sales = vec![0; ctx.world.get::<GroupTable>().count()];
+    for (index, record) in ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .enumerate()
+        .rev()
+        .take_while(|(_, r)| r.turn == ctx.turn())
+    {
+        if record.kind != TransferKind::Purchase {
+            continue;
+        }
+        if let Some(g) = fold
+            .group_row(record.payee, index, false)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, index, false))
+        {
+            closing_sales[g] +=
+                record.amount + foreign[index].map_or(0, |p| p.withheld - p.eliminated);
+        }
+    }
+    for (index, record) in ctx
+        .world
+        .journal
+        .accruals()
+        .iter()
+        .enumerate()
+        .rev()
+        .take_while(|(_, r)| r.week == ctx.turn())
+    {
+        if !matches!(
+            record.kind,
+            TransferKind::Purchase | TransferKind::CarriageFreight
+        ) {
+            continue;
+        }
+        if let Some(g) = fold
+            .group_row(record.payee, index, true)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, index, true))
+        {
+            closing_sales[g] += record.amount;
+        }
+    }
+    closing_sales
 }
 
 /// Run after the last event dispatch on the closing week, before the clock advances.
@@ -870,29 +1051,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         && ctx.world.try_get::<MarketStore>().is_some()
         && ctx.world.try_get::<CurrencyState>().is_some()
     {
-        let due = std::array::from_fn(|i| ctx.is_due(WorldLevel::ALL[i]));
-        // The section is held outside the component table to keep observations out of the world hash.
-        let mark = ctx.world.probe().timer();
-        let mut prices = std::mem::take(&mut ctx.world.price_evidence);
-        let nodes = ctx.services.get::<NodeTable>();
-        let markets = ctx.world.get::<MarketStore>();
-        let rates = &ctx.world.get::<CurrencyState>().exchange_rate;
-        let fork = (ctx.services.fork_join, ctx.world.probe());
-        prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
-        ctx.world.price_evidence = prices;
-        ctx.world.probe().stop("stats/prices", mark);
-        let mark = ctx.world.probe().timer();
-        let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
-        regional.finish_week(&ctx.world, nodes);
-        ctx.world.regional_evidence = regional;
-        ctx.world.probe().stop("stats/regional", mark);
-        let mark = ctx.world.probe().timer();
-        let clock = ctx.clock().clone();
-        ctx.world.loss_evidence.finish_week(&clock);
-        super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
-        ctx.world.production_evidence.finish_week(&clock);
-        ctx.world.probe().stop("stats/losses_and_carriage", mark);
-        ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
+        finish_week_evidence(ctx);
     }
     if !ctx.clock().is_quarter_end()
         || ctx.world.try_get::<GroupTable>().is_none()
@@ -905,49 +1064,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         let fold =
             Fold::new(&ctx.world, nodes, &ctx.world.journal).with_fork(ctx.services.fork_join);
         let foreign = fold.foreign_postings();
-        let mut closing_sales = vec![0; ctx.world.get::<GroupTable>().count()];
-        for (index, record) in ctx
-            .world
-            .journal
-            .records()
-            .iter()
-            .enumerate()
-            .rev()
-            .take_while(|(_, r)| r.turn == ctx.turn())
-        {
-            if record.kind != TransferKind::Purchase {
-                continue;
-            }
-            if let Some(g) = fold
-                .group_row(record.payee, index, false)
-                .filter(|&g| Some(g) != fold.group_row(record.payer, index, false))
-            {
-                closing_sales[g] +=
-                    record.amount + foreign[index].map_or(0, |p| p.withheld - p.eliminated);
-            }
-        }
-        for (index, record) in ctx
-            .world
-            .journal
-            .accruals()
-            .iter()
-            .enumerate()
-            .rev()
-            .take_while(|(_, r)| r.week == ctx.turn())
-        {
-            if !matches!(
-                record.kind,
-                TransferKind::Purchase | TransferKind::CarriageFreight
-            ) {
-                continue;
-            }
-            if let Some(g) = fold
-                .group_row(record.payee, index, true)
-                .filter(|&g| Some(g) != fold.group_row(record.payer, index, true))
-            {
-                closing_sales[g] += record.amount;
-            }
-        }
+        let closing_sales = closing_sales(ctx, &fold, &foreign);
         let collect_t = ctx.world.probe().timer();
         let stats = fold.quarter(&foreign);
         ctx.world

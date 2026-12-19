@@ -21,6 +21,19 @@ fn assert_balances(ctx: &crate::SimContext, balances: [(Account, i64); 2]) {
     }
 }
 
+fn assert_purchase_limits(ctx: &mut crate::SimContext, node: i32, buyer: i32) {
+    let (sponsor, upstream) = (node, ctx.world.get::<NobleState>().lord[node as usize]);
+    ctx.world.get_mut::<NobleState>().cash[upstream as usize] = 100;
+    ctx.world.get_mut::<NobleState>().cash[sponsor as usize] = 0;
+    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 20;
+    assert_eq!(opening_purchase_limit(ctx, 10, 4), 0);
+    assert_eq!(opening_purchase_limit(ctx, 1, 4), 4);
+    ctx.world.get_mut::<NobleState>().cash[sponsor as usize] = 9;
+    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 0;
+    assert_eq!(opening_purchase_limit(ctx, 10, 4), 0);
+    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 20;
+}
+
 #[test]
 fn both_parties_reserve_only_funded_units_and_recover_unused_cash() {
     let source = FileDataSource::new(flat_free_data_dir());
@@ -39,19 +52,14 @@ fn both_parties_reserve_only_funded_units_and_recover_unused_cash() {
     let buyer = state_enterprise_of(ctx.world.get::<GroupTable>(), nation);
     ctx.world.get_mut::<PlayerState>().node = node;
     let sponsor = node;
-    let upstream = ctx.world.get::<NobleState>().lord[node as usize];
-    ctx.world.get_mut::<NobleState>().cash[upstream as usize] = 100;
-    ctx.world.get_mut::<NobleState>().cash[sponsor as usize] = 0;
-    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 20;
-    assert_eq!(opening_purchase_limit(ctx, 10, 4), 0);
-    assert_eq!(opening_purchase_limit(ctx, 1, 4), 4);
-    ctx.world.get_mut::<NobleState>().cash[sponsor as usize] = 9;
-    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 0;
-    assert_eq!(opening_purchase_limit(ctx, 10, 4), 0);
-    ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 20;
+    assert_purchase_limits(ctx, node, buyer);
     let base = 10;
     let premium = 15 - base;
-    let money = continent_money(&ctx.world, nodes, continent as usize);
+    let money = continent_money(
+        &ctx.world,
+        ctx.services.get::<NodeTable>(),
+        continent as usize,
+    );
     assert_eq!(opening_purchase_limit(ctx, 10, 4), 1);
     assert_eq!(authorize_opening(ctx, 7, 10, 1), None);
     let bid = opening_bid(ctx, 7).unwrap();

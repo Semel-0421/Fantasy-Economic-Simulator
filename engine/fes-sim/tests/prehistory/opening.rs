@@ -96,6 +96,15 @@ fn protected_sections(ctx: &SimContext) -> BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
+fn assert_row_debits(agents: &AgentTable, before: &BeforeOpening, row_debits: &[i64]) {
+    for (i, &debit) in row_debits.iter().enumerate() {
+        assert_eq!(before.row_cash[i] - agents.cash[i], debit);
+        if debit > 0 {
+            assert_ne!(agents.group[i], before.row_groups[i]);
+        }
+    }
+}
+
 fn assert_pooled_capital(ctx: &SimContext, before: &BeforeOpening) {
     let agents = ctx.world.get::<AgentTable>();
     let groups = ctx.world.get::<GroupTable>();
@@ -118,12 +127,7 @@ fn assert_pooled_capital(ctx: &SimContext, before: &BeforeOpening) {
         row_debits[row as usize] += posting.amount;
         group_credits[group as usize] += posting.amount;
     }
-    for (i, &debit) in row_debits.iter().enumerate() {
-        assert_eq!(before.row_cash[i] - agents.cash[i], debit);
-        if debit > 0 {
-            assert_ne!(agents.group[i], before.row_groups[i]);
-        }
-    }
+    assert_row_debits(agents, before, &row_debits);
     for (i, &credit) in group_credits.iter().enumerate().skip(first_new_group) {
         assert_eq!(groups.cash[i], credit);
         assert!(matches!(

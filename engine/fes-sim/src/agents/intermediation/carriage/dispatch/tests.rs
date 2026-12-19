@@ -66,6 +66,81 @@ fn order(ctx: &mut SimContext) -> DetailedOrder {
     }
 }
 
+fn assert_signed_contract(
+    ctx: &SimContext,
+    id: i32,
+    (row, carrier, shipper): (i32, i32, Account),
+    (due, source): (i32, i32),
+) {
+    let table = ctx.world.get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(terms.custodian, Account::Merchant(row));
+    assert_eq!(terms.carrier, Account::Group(carrier));
+    assert_eq!(terms.owner, shipper);
+    assert_eq!(terms.allowance_units, 1);
+    assert_eq!(terms.deadline_turn, due + 1);
+    assert_eq!(terms.replacement_deadline_turn, due + 3);
+    assert_eq!(
+        terms.currency,
+        node_currency(ctx.services.get::<NodeTable>(), source)
+    );
+    assert_eq!(shipper.spendable(&ctx.world), Some(35));
+    assert_eq!(Account::ContractEscrow(id).spendable(&ctx.world), Some(15));
+    assert_eq!(progress.dispatch, id);
+    assert_ne!(progress.replacement_dispatch, id);
+    assert_eq!(progress.intake, CarriageIntake::MarketShelf);
+    assert!(!progress.departed);
+    assert_eq!(ctx.world.journal.carriage_links()[&0], [(id, id)]);
+}
+
+fn assert_moved_lot(cargo: &CargoTable, id: i32, (row, good): (i32, i32), shipper: Account) {
+    let lot = cargo
+        .basis_lots()
+        .find_map(|(holder, item, lot)| {
+            (holder == merchant_holder(row) && item == good && lot.contract_id() == Some(id))
+                .then_some(lot)
+        })
+        .unwrap();
+    assert_eq!(
+        (lot.units, lot.title(), lot.contract_id()),
+        (2, Some(shipper), Some(id))
+    );
+    assert_eq!(lot.basis.unwrap().book, 17);
+    assert_eq!(lot.freight_source(), None);
+}
+
+fn assert_held_lots(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    (holder, carrier): (i32, Account),
+    (first, second): (i32, i32),
+) {
+    let held: Vec<_> = ctx
+        .world
+        .get::<CargoTable>()
+        .basis_lots()
+        .filter(|&(at, good, _)| at == holder && good == order.good)
+        .map(|(_, _, lot)| {
+            (
+                lot.units,
+                lot.contract_id(),
+                lot.title(),
+                lot.basis.map(|basis| basis.book),
+            )
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (1, None, None, None),
+            (2, Some(first), Some(order.shipper), Some(17)),
+            (2, Some(second), Some(order.shipper), None),
+            (1, None, Some(carrier), Some(11)),
+        ]
+    );
+}
+
 #[test]
 fn signing_funds_freight_and_moves_only_uncommitted_titled_cargo() {
     let mut sim = crate::stats::journal_tests::fixture();
@@ -85,41 +160,10 @@ fn signing_funds_freight_and_moves_only_uncommitted_titled_cargo() {
     let holder = order.source_holder;
     let good = order.good;
     let id = sign_detailed(ctx, order).unwrap();
-    let table = ctx.world.get::<ContractTable>();
-    let terms = &table.intermediation.carriage[&id];
-    let progress = &table.carriage_progress[&id];
-    assert_eq!(terms.custodian, Account::Merchant(row));
-    assert_eq!(terms.carrier, Account::Group(carrier));
-    assert_eq!(terms.owner, shipper);
-    assert_eq!(terms.allowance_units, 1);
-    assert_eq!(terms.deadline_turn, turn + travel + 1);
-    assert_eq!(terms.replacement_deadline_turn, turn + travel + 3);
-    assert_eq!(
-        terms.currency,
-        node_currency(ctx.services.get::<NodeTable>(), source)
-    );
-    assert_eq!(shipper.spendable(&ctx.world), Some(35));
-    assert_eq!(Account::ContractEscrow(id).spendable(&ctx.world), Some(15));
-    assert_eq!(progress.dispatch, id);
-    assert_ne!(progress.replacement_dispatch, id);
-    assert_eq!(progress.intake, CarriageIntake::MarketShelf);
-    assert!(!progress.departed);
-    assert_eq!(ctx.world.journal.carriage_links()[&0], [(id, id)]);
+    assert_signed_contract(ctx, id, (row, carrier, shipper), (turn + travel, source));
     let cargo = ctx.world.get::<CargoTable>();
     assert_eq!(cargo.quantity_of(holder, good), 0);
-    let lot = cargo
-        .basis_lots()
-        .find_map(|(holder, item, lot)| {
-            (holder == merchant_holder(row) && item == good && lot.contract_id() == Some(id))
-                .then_some(lot)
-        })
-        .unwrap();
-    assert_eq!(
-        (lot.units, lot.title(), lot.contract_id()),
-        (2, Some(shipper), Some(id))
-    );
-    assert_eq!(lot.basis.unwrap().book, 17);
-    assert_eq!(lot.freight_source(), None);
+    assert_moved_lot(cargo, id, (row, good), shipper);
 }
 
 #[test]
@@ -197,29 +241,7 @@ fn own_stock_and_each_contract_share_one_destination_and_capacity() {
         detailed_load_room(ctx, order.row, order.shipper.node(&ctx.world), order.good),
         0
     );
-    let held: Vec<_> = ctx
-        .world
-        .get::<CargoTable>()
-        .basis_lots()
-        .filter(|&(at, good, _)| at == holder && good == order.good)
-        .map(|(_, _, lot)| {
-            (
-                lot.units,
-                lot.contract_id(),
-                lot.title(),
-                lot.basis.map(|basis| basis.book),
-            )
-        })
-        .collect();
-    assert_eq!(
-        held,
-        [
-            (1, None, None, None),
-            (2, Some(first), Some(order.shipper), Some(17)),
-            (2, Some(second), Some(order.shipper), None),
-            (1, None, Some(carrier), Some(11)),
-        ]
-    );
+    assert_held_lots(ctx, &order, (holder, carrier), (first, second));
 }
 
 #[test]

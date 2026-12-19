@@ -8,6 +8,7 @@ use super::{Fold, ForeignPosting, GroupFlows, Posting, QuarterStats, TransferKin
 use crate::agents::GroupTable;
 use crate::parallel::ranges;
 use crate::probe::Counter;
+use crate::stats::Account;
 use std::ops::Range;
 
 /// Below this many postings a quarter is folded on the calling thread.
@@ -21,6 +22,21 @@ enum Part {
 }
 
 impl Fold<'_> {
+    /// The currency an accrued posting is booked in: its freight delivery's, else the
+    /// continent of the payee of a storage fee.
+    fn accrual_currency(&self, payee: Account, kind: TransferKind, index: usize) -> Option<i32> {
+        let delivery = self.journal.freight_services.get(&index);
+        delivery.map(|delivery| delivery.currency).or_else(|| {
+            (kind == TransferKind::StorageFee)
+                .then(|| {
+                    self.party(payee, super::Lane::Accrual, index)
+                        .place
+                        .continent
+                })
+                .flatten()
+        })
+    }
+
     pub(super) fn collect(&self, stats: &mut QuarterStats, foreign: &[Option<ForeignPosting>]) {
         let lanes = [
             (Part::Records, self.journal.records().len()),
@@ -114,20 +130,7 @@ impl Fold<'_> {
                             kind: entry.kind,
                             index,
                             accrued: true,
-                            currency: self
-                                .journal
-                                .freight_services
-                                .get(&index)
-                                .map(|delivery| delivery.currency)
-                                .or_else(|| {
-                                    (entry.kind == TransferKind::StorageFee)
-                                        .then(|| {
-                                            self.party(entry.payee, super::Lane::Accrual, index)
-                                                .place
-                                                .continent
-                                        })
-                                        .flatten()
-                                }),
+                            currency: self.accrual_currency(entry.payee, entry.kind, index),
                             foreign: None,
                         },
                     );

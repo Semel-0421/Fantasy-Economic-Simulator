@@ -5,7 +5,7 @@ use super::defs::{Effect, EventDef, Goal, ScenarioDef, Trigger};
 use super::rules::ScenarioRules;
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
-use crate::agents::cargo::{CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::credit::BondTable;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
@@ -25,6 +25,13 @@ use std::collections::BTreeMap;
 
 /// Node and good keys of a scenario file, looked up in a built world.
 pub struct Keys<'a>(pub &'a SimContext);
+
+fn sale_cost(lot: CargoLot) -> (i64, Option<(i32, i64)>) {
+    let cost = lot
+        .basis_currency
+        .zip(lot.basis.and_then(|basis| basis.book_cost()));
+    (i64::from(lot.units), cost)
+}
 
 impl Keys<'_> {
     pub fn node(&self, key: &str) -> Result<i32, String> {
@@ -289,15 +296,11 @@ impl Script {
                     turn,
                 },
             );
-            if paid > 0 {
+            // A zero-quantity contract posts no goods, so it has no sale costs to note.
+            if paid > 0 && c.quantity > 0 {
                 ctx.world
                     .journal
-                    .note_player_sale_costs(sold.into_iter().map(|lot| {
-                        let cost = lot
-                            .basis_currency
-                            .zip(lot.basis.and_then(|basis| basis.book_cost()));
-                        (i64::from(lot.units), cost)
-                    }));
+                    .note_player_sale_costs(sold.into_iter().map(sale_cost));
             }
             c.delivered = true;
             self.paid.insert(c.id.clone(), paid);

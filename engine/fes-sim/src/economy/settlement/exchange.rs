@@ -8,13 +8,59 @@ use std::collections::BTreeMap;
 pub(crate) type CurrencyPair = (i32, i32);
 
 /// One budget per turn, shared by all participating settlement paths.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExchangeBudget {
     free: Vec<i64>,
     held: BTreeMap<CurrencyPair, i64>,
 }
 
 impl ExchangeBudget {
+    /// Save form, for a week left open (`core.turn_opening`).
+    pub(crate) fn write(&self, w: &mut fes_core::io::DotNetWriter<Vec<u8>>) {
+        w.write_i32(self.free.len() as i32).unwrap();
+        self.free.iter().for_each(|&f| w.write_i64(f).unwrap());
+        w.write_i32(self.held.len() as i32).unwrap();
+        for (&(from, to), &amount) in &self.held {
+            w.write_i32(from).unwrap();
+            w.write_i32(to).unwrap();
+            w.write_i64(amount).unwrap();
+        }
+    }
+
+    /// Reads `write`'s form. The caller checks `currencies` against the world's reserves.
+    pub(crate) fn read(r: &mut fes_core::io::DotNetReader) -> Result<Self, fes_core::io::IoError> {
+        let bad = || fes_core::io::IoError::InvalidLength;
+        let currencies = usize::try_from(r.read_i32()?).map_err(|_| bad())?;
+        if currencies > 1024 {
+            return Err(bad());
+        }
+        let free = (0..currencies)
+            .map(|_| r.read_i64())
+            .collect::<Result<Vec<_>, _>>()?;
+        let held_len = usize::try_from(r.read_i32()?).map_err(|_| bad())?;
+        if held_len > currencies * currencies || free.iter().any(|&f| f < 0) {
+            return Err(bad());
+        }
+        let mut held = BTreeMap::new();
+        for _ in 0..held_len {
+            let pair = (r.read_i32()?, r.read_i32()?);
+            let amount = r.read_i64()?;
+            let valid = |c: i32| usize::try_from(c).is_ok_and(|c| c < currencies);
+            if !valid(pair.0) || !valid(pair.1) || pair.0 == pair.1 || amount < 0 {
+                return Err(bad());
+            }
+            if held.insert(pair, amount).is_some() {
+                return Err(bad());
+            }
+        }
+        // Releasing every hold must fit: free plus all holds into a currency stays an i64.
+        let mut gross = free.clone();
+        for (&(_, to), &amount) in &held {
+            gross[to as usize] = gross[to as usize].checked_add(amount).ok_or_else(bad)?;
+        }
+        Ok(Self { free, held })
+    }
+
     #[cfg(feature = "testing")]
     pub(crate) fn live_limits(&self) -> Vec<i64> {
         let mut limits = vec![self.free.len() as i64];
@@ -289,6 +335,10 @@ impl ExchangeBudget {
             .unwrap_or(&mut self.free[pair.1 as usize]) -= destination;
     }
 
+    pub(crate) fn currencies(&self) -> usize {
+        self.free.len()
+    }
+
     fn valid(&self, (from, to): CurrencyPair) -> bool {
         (from as usize) < self.free.len() && (to as usize) < self.free.len()
     }
@@ -390,6 +440,39 @@ mod tests {
             kind: TransferKind::Purchase,
             turn: 0,
         }
+    }
+
+    #[test]
+    fn a_week_saved_open_keeps_its_budget() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        sim.open_week().unwrap().unwrap();
+        let world = &mut sim.context_mut().world;
+        let turn = world.get::<crate::SimClock>().turn;
+        let currencies = world.get::<BankState>().international_reserve.len();
+        assert!(currencies >= 2);
+        let mut budget = ExchangeBudget::new(&vec![100; currencies]);
+        assert_eq!(budget.reserve((0, 1), 30), 30);
+        world.exchange_budget = Some((turn, budget.clone()));
+        let sections = world.sections();
+        world.exchange_budget = None;
+        world.load_sections(&sections).unwrap();
+        assert_eq!(world.exchange_budget, Some((turn, budget.clone())));
+        // One section read back (as `preview_queued` does) restores it too.
+        let opening = sections
+            .iter()
+            .find(|s| s.key == "core.turn_opening")
+            .unwrap();
+        world.exchange_budget = None;
+        world.load_section(opening).unwrap();
+        assert_eq!(world.exchange_budget, Some((turn, budget)));
+        // Once the window closes the budget is the turn's own business and is not saved.
+        world
+            .get_mut::<crate::turn_opening::TurnOpening>()
+            .window_closed = true;
+        let sections = world.sections();
+        world.exchange_budget = None;
+        world.load_sections(&sections).unwrap();
+        assert_eq!(world.exchange_budget, None);
     }
 
     #[test]

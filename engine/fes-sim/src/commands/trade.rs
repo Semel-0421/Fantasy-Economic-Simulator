@@ -1,17 +1,20 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
-    fail, known_good, load_capacity, local_coins, local_continent, needs_license, nodes, player,
-    site_check, withdrawable,
+    fail_code, known_good, load_capacity, local_coins, local_continent, needs_license, nodes,
+    player, site_check, withdrawable,
 };
 use crate::agents::banks::change_deposit;
 use crate::agents::banks::BankState;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
-use crate::commands::{Command, CommandResult};
+use crate::agents::receipts::{
+    record_receipt, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side, TradeReceipt,
+};
+use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
 use crate::economy::settlement::quote_with_funds;
-use crate::economy::{clear_market_order, MarketOrder, MarketStore};
+use crate::economy::{clear_market_order, MarketOrder, MarketOrderQuote, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::WorldLevel;
@@ -43,22 +46,32 @@ pub struct CargoMoved {
     pub moved: i32,
 }
 
+/// A trade command's coded refusal: code and the message it gave before codes.
+pub(crate) type Refusal = (RejectCode, &'static str);
+
+fn refuse((code, text): Refusal) -> CommandResult {
+    fail_code(code, &[], text)
+}
+
 /// C# `PlayerTrade.Check`: the market cell, or an error.
-fn trade_check(ctx: &SimContext, good: i32, quantity: i32) -> Result<usize, &'static str> {
+fn trade_check(ctx: &SimContext, good: i32, quantity: i32) -> Result<usize, Refusal> {
     if quantity <= 0 {
-        return Err("Quantity must be positive.");
+        return Err((RejectCode::InvalidQuantity, "Quantity must be positive."));
     }
     let p = player(ctx);
     if p.is_travelling() {
-        return Err("Cannot trade while travelling.");
+        return Err((RejectCode::Travelling, "Cannot trade while travelling."));
     }
     if !known_good(ctx, good) {
-        return Err("Unknown good.");
+        return Err((RejectCode::Other, "Unknown good."));
     }
     ctx.world
         .get::<MarketStore>()
         .try_find_cell(p.node as usize, good)
-        .ok_or("This market does not trade that good.")
+        .ok_or((
+            RejectCode::NotTradedHere,
+            "This market does not trade that good.",
+        ))
 }
 
 /// Buys goods at the player's market into the cart (C# `BuyGoodsCommand`, DEC-020, DEC-036).
@@ -95,24 +108,81 @@ impl BuyGoods {
         funds + withdrawable(ctx, n).min(ctx.world.get::<BankState>().reserve[n])
     }
 
-    fn available(&self, ctx: &SimContext, cell: usize) -> i32 {
+    /// Units the cart can still take of this order.
+    fn room(&self, ctx: &SimContext) -> i32 {
         let markets = ctx.world.get::<MarketStore>();
-        if markets.price[cell] <= 0 {
-            return 0;
-        }
         let cargo = ctx.world.get::<CargoTable>();
         let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
         let g = self.good as usize;
-        let units = self
-            .quantity
+        self.quantity
             .min(cargo.quantity_room(PLAYER_CART, self.good))
             .min(load_capacity(ctx).max_additional(
                 load,
                 markets.good_weight[g],
                 markets.good_size[g],
-            ));
-        quote_with_funds(ctx, Self::order(ctx, cell, units), self.funds(ctx))
+            ))
+    }
+
+    fn filled(ctx: &SimContext, cell: usize, units: i32, funds: i64) -> i32 {
+        quote_with_funds(ctx, Self::order(ctx, cell, units), funds)
             .map_or(0, |quote| units - quote.unfilled)
+    }
+
+    fn available(&self, ctx: &SimContext, cell: usize) -> i32 {
+        if ctx.world.get::<MarketStore>().price[cell] <= 0 {
+            return 0;
+        }
+        Self::filled(ctx, cell, self.room(ctx), self.funds(ctx))
+    }
+
+    /// Stores the settled purchase's receipt: one fill per market lot taken.
+    fn record(
+        &self,
+        ctx: &mut SimContext,
+        recorder: ReceiptRecorder,
+        cell: usize,
+        sale: &MarketOrderQuote,
+    ) {
+        let fills = sale
+            .fills
+            .iter()
+            .map(|lot| ReceiptFill {
+                source: Some(*lot),
+                cell,
+                units: lot.units,
+                unit_price: sale.unit_price,
+                currency: sale.market_currency,
+            })
+            .collect::<Vec<_>>();
+        let receipt = TradeReceipt {
+            id: ReceiptId(0),
+            request: None,
+            turn: ctx.turn(),
+            market: player(ctx).node,
+            good: self.good,
+            side: Side::Buy,
+            requested: self.quantity,
+            filled: fills.iter().map(|f| f.units).sum(),
+            legs: recorder.legs(ctx, sale.market_currency),
+            fills,
+            escrow: None,
+            status: ReceiptStatus::Closed,
+        };
+        record_receipt(ctx, receipt);
+    }
+
+    /// Why nothing can be bought: no stock, no cart room, or no funds (the same message).
+    fn nothing_code(&self, ctx: &SimContext, cell: usize) -> RejectCode {
+        let units = self.room(ctx);
+        if ctx.world.get::<MarketStore>().price[cell] <= 0 {
+            RejectCode::NoStock
+        } else if units <= 0 {
+            RejectCode::CartFull
+        } else if Self::filled(ctx, cell, units, i64::MAX / 4) > 0 {
+            RejectCode::NoFunds
+        } else {
+            RejectCode::NoStock
+        }
     }
 }
 
@@ -120,11 +190,14 @@ impl Command for BuyGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         let cell = match trade_check(ctx, self.good, self.quantity) {
             Ok(cell) => cell,
-            Err(e) => return fail(e),
+            Err(e) => return refuse(e),
         };
         let available = self.available(ctx, cell);
         if available == 0 {
-            return fail("Nothing can be bought: no stock, room or cash.");
+            return refuse((
+                self.nothing_code(ctx, cell),
+                "Nothing can be bought: no stock, room or cash.",
+            ));
         }
         if crate::scenario::rules::opening_purchase_limit(
             ctx,
@@ -132,7 +205,10 @@ impl Command for BuyGoods {
             available,
         ) == 0
         {
-            return fail("The buyer and the local noble cannot fund the guaranteed first resale.");
+            return refuse((
+                RejectCode::Other,
+                "The buyer and the local noble cannot fund the guaranteed first resale.",
+            ));
         }
         CommandResult::Ok
     }
@@ -151,6 +227,7 @@ impl Command for BuyGoods {
         let unused_opening =
             crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
         let cost = i64::from(filled) * i64::from(price);
+        let recorder = ReceiptRecorder::start(ctx);
         let player = Account::Player(local_continent(ctx) as i32);
         let from_deposit = if filled > 0 {
             cost - local_coins(ctx).min(cost)
@@ -192,6 +269,7 @@ impl Command for BuyGoods {
         if let Some((buyer, unused)) = unused_opening {
             crate::stats::refund_opening_buyer_cash(&mut ctx.world, buyer, unused);
         }
+        self.record(ctx, recorder, cell, &sale);
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,
@@ -236,11 +314,14 @@ pub(crate) use resale::{resale_room, resale_room_at};
 impl Command for SellGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         let cell = match trade_check(ctx, self.good, self.quantity) {
-            Err(e) => return fail(e),
+            Err(e) => return refuse(e),
             Ok(c) => c,
         };
         if !player_may_sell(ctx, self.good, player(ctx).node) {
-            return fail("Selling this good here needs this nation's license.");
+            return refuse((
+                RejectCode::NoLicence,
+                "Selling this good here needs this nation's license.",
+            ));
         }
         if ctx
             .world
@@ -248,10 +329,10 @@ impl Command for SellGoods {
             .quantity_of(PLAYER_CART, self.good)
             <= 0
         {
-            return fail("The cart holds none of this good.");
+            return refuse((RejectCode::NoStock, "The cart holds none of this good."));
         }
         if self.bids(ctx, cell).is_empty() {
-            fail("No funded buyer is bidding for this good here.")
+            self.no_bid(ctx, cell)
         } else {
             CommandResult::Ok
         }
@@ -311,20 +392,33 @@ impl MoveCargo {
 impl Command for MoveCargo {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         if self.quantity <= 0 {
-            return fail("Quantity must be positive.");
+            return refuse((RejectCode::InvalidQuantity, "Quantity must be positive."));
         }
         if !known_good(ctx, self.good) {
-            return fail("Unknown good.");
+            return refuse((RejectCode::Other, "Unknown good."));
         }
         // Goods can still be taken out of a lost facility's warehouse during the claim (DEC-052).
         if let Some(e) = site_check(ctx, self.facility, !self.to_warehouse) {
-            return fail(e);
+            return refuse((RejectCode::Other, e));
         }
         if self.fill(ctx) > 0 {
-            CommandResult::Ok
-        } else {
-            fail("Nothing to move, or no room.")
+            return CommandResult::Ok;
         }
+        let from = if self.to_warehouse {
+            PLAYER_CART
+        } else {
+            warehouse_holder(self.facility)
+        };
+        let held = ctx
+            .world
+            .get::<CargoTable>()
+            .owned_quantity(from, self.good);
+        let code = if held > 0 {
+            RejectCode::CartFull
+        } else {
+            RejectCode::NoStock
+        };
+        refuse((code, "Nothing to move, or no room."))
     }
 
     fn apply(&self, ctx: &mut SimContext) {

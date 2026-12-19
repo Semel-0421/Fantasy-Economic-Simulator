@@ -131,8 +131,18 @@ fn expiry_returns_only_the_part_of_the_load_that_reached_the_shelf() {
     assert_eq!(table.agency_shelf[&id].returned, 4);
 }
 
-fn exercise_shelf(mode: i32, early_recall: bool) {
-    let mut sim = fixture(mode);
+#[derive(Clone, Copy)]
+struct ShelfCase {
+    cell: usize,
+    id: i32,
+    operator: Account,
+    consignor: Account,
+    custodian: Account,
+    buyer: Account,
+    order: MarketOrder,
+}
+
+fn open_shelf(sim: &mut Simulation) -> ShelfCase {
     let ctx = sim.context_mut();
     let markets = ctx.world.get::<MarketStore>();
     let cell = (0..markets.cell_good.len())
@@ -179,7 +189,25 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
     let id = sign(ctx, agreement, gain(), gain()).unwrap();
     assert_eq!(consignor.spendable(&ctx.world), Some(0));
     assert_eq!(custodian.spendable(&ctx.world), Some(100));
+    ShelfCase {
+        cell,
+        id,
+        operator,
+        consignor,
+        custodian,
+        buyer,
+        order,
+    }
+}
 
+fn place_and_quote_at_floor(ctx: &mut SimContext, case: &ShelfCase) {
+    let ShelfCase {
+        cell,
+        id,
+        consignor,
+        order,
+        ..
+    } = *case;
     set_market(ctx, cell, 1, 9);
     observe_week(ctx);
     set_market(ctx, cell, 2, 12);
@@ -193,6 +221,12 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
     let order_at_floor = quote_market_order(ctx, order).unwrap();
     assert_eq!(order_at_floor.fills[0].agency.unwrap().contract, id);
     assert_eq!(order_at_floor.storage, 6);
+}
+
+fn exclude_weeks_below_floor(ctx: &mut SimContext, case: &ShelfCase) {
+    let ShelfCase {
+        cell, id, order, ..
+    } = *case;
     for week in 3..=5 {
         set_market(ctx, cell, week, 9);
         observe_week(ctx);
@@ -204,20 +238,37 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
     let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&id];
     assert_eq!(terms.excluded_weeks, [3, 4, 5]);
     assert_eq!(adjusted_minima(terms), (0, 490));
+}
 
-    let market = ctx.world.get::<MarketStore>();
-    let before: Vec<_> = market.titled_lots().filter(|(at, _)| *at == cell).collect();
-    let mut sim = reload(&sim);
-    let ctx = sim.context_mut();
-    let market = ctx.world.get::<MarketStore>();
+fn assert_lots_survive_reload(sim: &Simulation, case: &ShelfCase) -> Simulation {
+    let market = sim.context().world.get::<MarketStore>();
+    let before: Vec<_> = market
+        .titled_lots()
+        .filter(|(at, _)| *at == case.cell)
+        .collect();
+    let mut reloaded = reload(sim);
+    let market = reloaded.context_mut().world.get::<MarketStore>();
     assert_eq!(
         market
             .titled_lots()
-            .filter(|(at, _)| *at == cell)
+            .filter(|(at, _)| *at == case.cell)
             .collect::<Vec<_>>(),
         before
     );
-    assert_eq!(market.storage_owed(cell, consignor), 1);
+    assert_eq!(market.storage_owed(case.cell, case.consignor), 1);
+    reloaded
+}
+
+fn assert_sale_postings(ctx: &mut SimContext, case: &ShelfCase) {
+    let ShelfCase {
+        cell,
+        operator,
+        consignor,
+        custodian,
+        buyer,
+        order,
+        ..
+    } = *case;
     set_market(ctx, cell, 6, 12);
     let sale = clear_market_order(ctx, order).unwrap();
     assert_eq!((sale.gross, sale.storage, sale.buyer_debit), (480, 6, 480));
@@ -252,31 +303,39 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
         ),
         48
     );
+}
 
-    if early_recall {
-        assert!(recall(ctx, id, custodian, 20).is_empty());
-        let recalled = recall(ctx, id, consignor, 20);
-        assert_eq!(recalled.iter().map(|lot| lot.units).sum::<i32>(), 20);
-        assert_eq!(recalled[0].owner, consignor);
-        let spoiled = ctx
-            .world
-            .get_mut::<MarketStore>()
-            .spoil_with_owners(cell, 2)
-            .1;
-        assert_eq!(
-            spoiled
-                .iter()
-                .filter(|lot| lot.agency.is_some())
-                .map(|lot| lot.units)
-                .sum::<i32>(),
-            1
-        );
-        for lot in spoiled {
-            note_spoilage(&mut ctx.world, lot);
-        }
+fn recall_and_spoil(ctx: &mut SimContext, case: &ShelfCase) {
+    let ShelfCase {
+        cell,
+        id,
+        consignor,
+        custodian,
+        ..
+    } = *case;
+    assert!(recall(ctx, id, custodian, 20).is_empty());
+    let recalled = recall(ctx, id, consignor, 20);
+    assert_eq!(recalled.iter().map(|lot| lot.units).sum::<i32>(), 20);
+    assert_eq!(recalled[0].owner, consignor);
+    let spoiled = ctx
+        .world
+        .get_mut::<MarketStore>()
+        .spoil_with_owners(cell, 2)
+        .1;
+    assert_eq!(
+        spoiled
+            .iter()
+            .filter(|lot| lot.agency.is_some())
+            .map(|lot| lot.units)
+            .sum::<i32>(),
+        1
+    );
+    for lot in spoiled {
+        note_spoilage(&mut ctx.world, lot);
     }
-    let mut sim = reload(&sim);
-    let ctx = sim.context_mut();
+}
+
+fn assert_sales_survive_reload(ctx: &SimContext, id: i32, early_recall: bool) {
     let contracts = ctx.world.get::<ContractTable>();
     let terms = &contracts.intermediation.agencies[&id];
     assert_eq!(terms.excluded_weeks, [3, 4, 5]);
@@ -296,7 +355,16 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
         (0, if early_recall { 367 } else { 490 })
     );
     assert_eq!(terms.unit_floor, 10);
+}
 
+fn assert_closing_settlement(ctx: &mut SimContext, case: &ShelfCase, early_recall: bool) {
+    let ShelfCase {
+        cell,
+        id,
+        consignor,
+        custodian,
+        ..
+    } = *case;
     set_market(ctx, cell, 9, 12);
     finish_week(ctx);
     finish_week(ctx);
@@ -331,11 +399,31 @@ fn exercise_shelf(mode: i32, early_recall: bool) {
     );
     assert_eq!(consignor.spendable(&ctx.world), Some(432 + penalty));
     assert_eq!(custodian.spendable(&ctx.world), Some(142 - penalty));
+}
 
-    set_market(ctx, cell, 10, 12);
+fn exercise_shelf(mode: i32, early_recall: bool) {
+    let mut sim = fixture(mode);
+    let case = open_shelf(&mut sim);
+    place_and_quote_at_floor(sim.context_mut(), &case);
+    exclude_weeks_below_floor(sim.context_mut(), &case);
+
+    let mut sim = assert_lots_survive_reload(&sim, &case);
+    let ctx = sim.context_mut();
+    assert_sale_postings(ctx, &case);
+    if early_recall {
+        recall_and_spoil(ctx, &case);
+    }
+    let mut sim = reload(&sim);
+    let ctx = sim.context_mut();
+    assert_sales_survive_reload(ctx, case.id, early_recall);
+    assert_closing_settlement(ctx, &case, early_recall);
+
+    set_market(ctx, case.cell, 10, 12);
     accrue_storage(ctx).unwrap();
     assert_eq!(
-        ctx.world.get::<MarketStore>().storage_owed(cell, consignor),
+        ctx.world
+            .get::<MarketStore>()
+            .storage_owed(case.cell, case.consignor),
         if early_recall { 4 } else { 6 }
     );
 }

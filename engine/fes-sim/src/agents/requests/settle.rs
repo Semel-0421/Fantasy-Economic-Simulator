@@ -1,7 +1,7 @@
 //! Settling the board with the world: the weekly sweep (deadline refunds, filled entries leaving),
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
-use super::{Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use super::{Flight, Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::{FacilityTable, InputStore};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
@@ -199,6 +199,30 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
     }
 }
 
+/// Puts `units` of a landed flight into the consignment of `cell` at `node`.
+fn consign_landed(
+    world: &mut WorldState,
+    flight: &mut Flight,
+    (node, cell): (i32, usize),
+    owner: Account,
+    (units, turn): (i32, i32),
+) {
+    let markets = world.get_mut::<MarketStore>();
+    let basis = flight
+        .basis
+        .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
+    match basis {
+        Some(basis) => {
+            assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
+        }
+        None => assert!(markets.consign_owned(cell, owner, units)),
+    }
+    world
+        .freight_evidence
+        .record(turn, flight.source, node, flight.good, i64::from(units));
+    flight.unload(i64::from(units));
+}
+
 /// Lands the flights due by `turn` (aggregate fills, spec 6.5). The escrow paid for the units when
 /// they set off, so nothing is paid here. The goods go to the poster as a delivery would: a
 /// facility's input store or a town's market stock, also when the request was closed on the way
@@ -238,23 +262,7 @@ pub fn land_flights(world: &mut WorldState, turn: i32) {
             };
             let units = flight.qty.min(i64::from(markets.consign_room(cell))) as i32;
             if units > 0 {
-                let basis = flight
-                    .basis
-                    .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
-                match basis {
-                    Some(basis) => {
-                        assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
-                    }
-                    None => assert!(markets.consign_owned(cell, owner, units)),
-                }
-                world.freight_evidence.record(
-                    turn,
-                    flight.source,
-                    node,
-                    flight.good,
-                    i64::from(units),
-                );
-                flight.unload(i64::from(units));
+                consign_landed(world, &mut flight, (node, cell), owner, (units, turn));
             }
         }
         if flight.qty > 0 {

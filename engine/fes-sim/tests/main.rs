@@ -1,0 +1,119 @@
+//! All fes-sim integration tests in one binary: one link instead of one per file keeps the
+//! build's memory low. Each former `tests/<name>.rs` is the module `<name>`, so its tests are
+//! named `<name>::<test>`. `preview_fullscale` stays its own binary: it installs a counting
+//! `#[global_allocator]` that would see every other test's allocations.
+mod common;
+#[cfg(feature = "scenario")]
+mod scenario_play;
+
+mod agents_society;
+mod bank_commands;
+mod build;
+mod bulk_carriage;
+mod chronicle;
+mod coin_conservation;
+mod consignment;
+mod consignment_bills;
+mod economy_health;
+mod era_start_vehicle;
+mod forecast_output_market;
+mod full_run;
+mod fullscale_tags;
+mod history_events;
+mod household_reach;
+mod immediate_trade;
+mod input_grades;
+mod input_reach;
+mod input_store;
+mod investment_cap;
+mod js_safe_integers;
+mod living_start;
+mod map_view_tags;
+mod merchant_sales;
+mod merchant_wage_levy;
+mod money_commands;
+mod old_save;
+mod opening_wholesaler;
+mod order_settlement;
+mod output_market;
+mod owned_lots;
+mod pipeline;
+mod player_commands;
+mod player_commands_b;
+mod player_resale;
+mod policy_commands;
+mod prehistory;
+mod preview_equals_applied;
+mod price_gap_band;
+mod probe;
+mod reject_reasons;
+mod replay;
+mod requests_aggregate;
+mod requests_merchants;
+mod requests_player;
+mod requests_post;
+mod requests_town;
+mod road_distance;
+mod save_continuation;
+mod save_load_run;
+mod scenario_contract_text;
+mod scenario_core;
+mod scenario_money;
+mod scenario_restore;
+mod scenario_s1;
+mod scenario_s2;
+mod scenario_s3;
+mod scenario_script;
+mod serde_roundtrip;
+mod settlement_view;
+mod start_demand;
+mod start_money;
+mod start_spawn;
+mod stock_decay;
+mod supply_dispatch;
+mod systems_banks;
+mod systems_credit;
+mod systems_environment;
+mod systems_finance_a;
+mod systems_finance_b;
+mod systems_finance_c;
+mod systems_late;
+mod systems_merchants;
+mod systems_pricing;
+mod systems_production;
+mod systems_purses;
+mod systems_securities;
+mod tax_books_sites;
+mod terrain;
+mod trade_receipts;
+mod trader_margin;
+mod trip_quote;
+mod utilisation_wages;
+mod venture_resale;
+mod views_web;
+mod web_fixtures;
+mod wholesaler_settlement;
+mod world_module;
+mod world_state;
+
+/// A new `tests/*.rs` file must be listed above, or it would silently never run
+/// (`autotests = false` in Cargo.toml).
+#[test]
+fn every_test_file_is_listed() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let listed = include_str!("main.rs");
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if path.extension().is_some_and(|e| e == "rs")
+            && !["main", "preview_fullscale"].contains(&stem)
+        {
+            assert!(
+                listed.contains(&format!("\nmod {stem};")),
+                "tests/{stem}.rs is not in tests/main.rs"
+            );
+        }
+    }
+}

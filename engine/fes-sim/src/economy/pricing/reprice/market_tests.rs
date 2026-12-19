@@ -135,15 +135,85 @@ fn posted(ctx: &SimContext, kind: TransferKind) -> i64 {
         .sum()
 }
 
-#[test]
-fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
+fn sign_storage_agency(
+    ctx: &mut SimContext,
+    (market, cell): (i32, usize),
+    (consignor, custodian, agent_row): (Account, Account, i32),
+) -> i32 {
     use crate::agents::intermediation::agency::{self, ShelfAgreement};
     use crate::agents::intermediation::expected_profit::{
         expected_profit, ExpectedProfit, ProfitForecast,
     };
     use crate::agents::intermediation::tax::TaxAmount;
+
+    let good = ctx.world.get::<MarketStore>().cell_good[cell];
+    let gain = expected_profit(
+        ProfitForecast {
+            revenue: TaxAmount::from_coins(1),
+            ..ProfitForecast::default()
+        },
+        0,
+        ExpectedProfit::ZERO,
+    );
+    agency::sign(
+        ctx,
+        ShelfAgreement {
+            consignor,
+            custodian,
+            agent_row,
+            destination: market,
+            good,
+            units: 4,
+            eta: 0,
+            weeks: 10,
+            unit_floor: 30,
+            minimum_units: 0,
+            minimum_revenue: 0,
+            commission_permille: 100,
+            penalty_permille: 0,
+            waive_penalty: false,
+        },
+        gain,
+        gain,
+    )
+    .unwrap()
+}
+
+fn assert_agency_shelf_settled(
+    ctx: &SimContext,
+    id: i32,
+    (consignor, custodian): (Account, Account),
+) {
     use crate::agents::intermediation::DebtKind;
-    use crate::agents::{AgentTable, ContractTable};
+    use crate::agents::ContractTable;
+
+    let contracts = ctx.world.get::<ContractTable>();
+    let shelf = &contracts.agency_shelf[&id];
+    assert_eq!(
+        (
+            shelf.storage_withheld,
+            shelf.reimbursement_due,
+            shelf.reimbursement_paid
+        ),
+        (8, 16, 12)
+    );
+    assert!(contracts
+        .custody
+        .claims
+        .iter()
+        .any(|claim| claim.contract == id
+            && claim.debt.kind == DebtKind::Consignor
+            && claim.debt.debtor == custodian
+            && claim.debt.creditor == consignor
+            && claim.debt.currency == 1
+            && claim.debt.outstanding == 4));
+    let sale = &contracts.intermediation.agencies[&id].sales[0];
+    assert_eq!((sale.gross, sale.commission), (120, 12));
+}
+
+#[test]
+fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
+    use crate::agents::AgentTable;
 
     let mut rig = MarketFixture::new(120, 60, 0);
     let consignor = rig.seller(true, 1, 20);
@@ -168,38 +238,14 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
     let markets = ctx.world.get_mut::<MarketStore>();
     markets.storage_permille_per_week = 100;
     markets.commission_permille = 50;
-    let good = markets.cell_good[rig.cell];
-    let gain = expected_profit(
-        ProfitForecast {
-            revenue: TaxAmount::from_coins(1),
-            ..ProfitForecast::default()
-        },
-        0,
-        ExpectedProfit::ZERO,
-    );
-    let id = agency::sign(
+    let id = sign_storage_agency(
         ctx,
-        ShelfAgreement {
-            consignor,
-            custodian,
-            agent_row: row as i32,
-            destination: rig.market as i32,
-            good,
-            units: 4,
-            eta: 0,
-            weeks: 10,
-            unit_floor: 30,
-            minimum_units: 0,
-            minimum_revenue: 0,
-            commission_permille: 100,
-            penalty_permille: 0,
-            waive_penalty: false,
-        },
-        gain,
-        gain,
-    )
-    .unwrap();
-    assert!(agency::place_shelf(ctx, id, 4, None, None));
+        (rig.market as i32, rig.cell),
+        (consignor, custodian, row as i32),
+    );
+    assert!(crate::agents::intermediation::agency::place_shelf(
+        ctx, id, 4, None, None
+    ));
     // Remove the earlier ordinary lot from sale for this fill without transferring
     // the prior week's arrears to the separate agency custody.
     crate::economy::settlement::accrue_storage(ctx).unwrap();
@@ -230,28 +276,48 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
     );
     assert_eq!(consignor.spendable(&ctx.world), Some(83));
     assert_eq!(custodian.spendable(&ctx.world), Some(6));
-    let contracts = ctx.world.get::<ContractTable>();
-    let shelf = &contracts.agency_shelf[&id];
-    assert_eq!(
-        (
-            shelf.storage_withheld,
-            shelf.reimbursement_due,
-            shelf.reimbursement_paid
-        ),
-        (8, 16, 12)
+    assert_agency_shelf_settled(ctx, id, (consignor, custodian));
+}
+
+fn assert_tax_goes_to_the_state(ctx: &SimContext, market: i32) {
+    let tax_account = state_account(
+        ctx.services.get::<NodeTable>(),
+        ctx.services.get::<NodeBanks>(),
+        market,
     );
-    assert!(contracts
-        .custody
-        .claims
+    for leg in ctx
+        .world
+        .journal
+        .records()
         .iter()
-        .any(|claim| claim.contract == id
-            && claim.debt.kind == DebtKind::Consignor
-            && claim.debt.debtor == custodian
-            && claim.debt.creditor == consignor
-            && claim.debt.currency == 1
-            && claim.debt.outstanding == 4));
-    let sale = &contracts.intermediation.agencies[&id].sales[0];
-    assert_eq!((sale.gross, sale.commission), (120, 12));
+        .filter(|record| record.kind == TransferKind::Tax)
+    {
+        assert_eq!(leg.payee, tax_account);
+    }
+}
+
+fn assert_reload_and_archive(rig: &mut MarketFixture, second: Account) {
+    crate::pipeline::finish_turn(rig.sim.context_mut()).unwrap();
+    let db = (*rig.sim.context().services.database).clone();
+    let map = (*rig.sim.context().services.map).clone();
+    let bytes = rig.sim.save();
+    let mut loaded = Simulation::load(db, map, &bytes).unwrap();
+    let shelf = loaded.world().get::<MarketStore>();
+    assert_eq!(shelf.owned_by(rig.cell, second), 1);
+    assert!(shelf
+        .quote_owned(rig.cell, Account::Households(rig.payer as i32), 1)
+        .is_empty());
+    assert_eq!(loaded.save(), bytes);
+    let records = loaded.world().journal.records().to_vec();
+    let closing_turn = loaded.context().turn();
+    crate::stats::JournalArchive::close(loaded.context_mut(), Default::default());
+    let archived = loaded
+        .world()
+        .journal_archive
+        .read_period(closing_turn)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archived.journal.records(), records);
 }
 
 #[test]
@@ -284,20 +350,7 @@ fn foreign_household_lots_share_the_destination_reserve() {
     assert_eq!(money(ctx), opening);
     let reserves = &ctx.world.get::<BankState>().international_reserve;
     assert_eq!(reserves, &[market_reserve + 82, 44]);
-    let tax_account = state_account(
-        ctx.services.get::<NodeTable>(),
-        ctx.services.get::<NodeBanks>(),
-        rig.market as i32,
-    );
-    for leg in ctx
-        .world
-        .journal
-        .records()
-        .iter()
-        .filter(|record| record.kind == TransferKind::Tax)
-    {
-        assert_eq!(leg.payee, tax_account);
-    }
+    assert_tax_goes_to_the_state(ctx, rig.market as i32);
     assert_eq!(posted(ctx, TransferKind::Tax), 8);
     assert_eq!(posted(ctx, TransferKind::MarketCommission), 5);
     assert_eq!(posted(ctx, TransferKind::StorageFee), 5);
@@ -312,27 +365,7 @@ fn foreign_household_lots_share_the_destination_reserve() {
         100
     );
 
-    crate::pipeline::finish_turn(rig.sim.context_mut()).unwrap();
-    let db = (*rig.sim.context().services.database).clone();
-    let map = (*rig.sim.context().services.map).clone();
-    let bytes = rig.sim.save();
-    let mut loaded = Simulation::load(db, map, &bytes).unwrap();
-    let shelf = loaded.world().get::<MarketStore>();
-    assert_eq!(shelf.owned_by(rig.cell, second), 1);
-    assert!(shelf
-        .quote_owned(rig.cell, Account::Households(rig.payer as i32), 1)
-        .is_empty());
-    assert_eq!(loaded.save(), bytes);
-    let records = loaded.world().journal.records().to_vec();
-    let closing_turn = loaded.context().turn();
-    crate::stats::JournalArchive::close(loaded.context_mut(), Default::default());
-    let archived = loaded
-        .world()
-        .journal_archive
-        .read_period(closing_turn)
-        .unwrap()
-        .unwrap();
-    assert_eq!(archived.journal.records(), records);
+    assert_reload_and_archive(&mut rig, second);
 }
 
 #[test]
@@ -362,6 +395,40 @@ fn foreign_household_admission_uses_gross_and_settlement_shares_weekly_tax() {
             assert_eq!(flow.paid.len(), 1);
             assert_eq!(journal.records()[flow.paid[0]].amount, 19);
         }
+    }
+}
+
+fn assert_external_costs_survive_reload(
+    rig: &mut MarketFixture,
+    (foreign, local): (Account, Account),
+    (foreign_basis, local_basis): (
+        crate::economy::markets::InventoryBasis,
+        crate::economy::markets::InventoryBasis,
+    ),
+) {
+    crate::pipeline::finish_turn(rig.sim.context_mut()).unwrap();
+    let ctx = rig.sim.context();
+    let bytes = rig.sim.save();
+    let loaded = Simulation::load(
+        (*ctx.services.database).clone(),
+        (*ctx.services.map).clone(),
+        &bytes,
+    )
+    .unwrap();
+    assert_eq!(loaded.save(), bytes);
+    let journal = &loaded.world().journal;
+    let [foreign_cost, local_cost] = journal.external_inventory_costs() else {
+        panic!("both sales carry their own external inventory cost");
+    };
+    for (index, cost, owner, currency, basis) in [
+        (0, foreign_cost, foreign, 1, foreign_basis),
+        (1, local_cost, local, 0, local_basis),
+    ] {
+        assert_eq!(cost.goods_index, index);
+        assert_eq!(journal.goods()[index].seller, owner);
+        assert_eq!(Account::Group(cost.group), owner);
+        assert_eq!(cost.continent, currency);
+        assert_eq!(cost.basis, Some(basis));
     }
 }
 
@@ -408,30 +475,11 @@ fn foreign_household_basis_and_next_local_sale_round_trip() {
             foreign.spendable(rig.sim.world()) == Some(0),
             rounded_to_zero
         );
-        crate::pipeline::finish_turn(rig.sim.context_mut()).unwrap();
-        let ctx = rig.sim.context();
-        let bytes = rig.sim.save();
-        let loaded = Simulation::load(
-            (*ctx.services.database).clone(),
-            (*ctx.services.map).clone(),
-            &bytes,
-        )
-        .unwrap();
-        assert_eq!(loaded.save(), bytes);
-        let journal = &loaded.world().journal;
-        let [foreign_cost, local_cost] = journal.external_inventory_costs() else {
-            panic!("both sales carry their own external inventory cost");
-        };
-        for (index, cost, owner, currency, basis) in [
-            (0, foreign_cost, foreign, 1, foreign_basis),
-            (1, local_cost, local, 0, local_basis),
-        ] {
-            assert_eq!(cost.goods_index, index);
-            assert_eq!(journal.goods()[index].seller, owner);
-            assert_eq!(Account::Group(cost.group), owner);
-            assert_eq!(cost.continent, currency);
-            assert_eq!(cost.basis, Some(basis));
-        }
+        assert_external_costs_survive_reload(
+            &mut rig,
+            (foreign, local),
+            (foreign_basis, local_basis),
+        );
     }
 }
 

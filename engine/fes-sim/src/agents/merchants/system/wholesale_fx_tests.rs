@@ -242,7 +242,16 @@ fn resale_reconciles(internal: bool) {
         assert_eq!(carried, 6);
     });
 
-    let ctx = rig.sim.context();
+    assert_resale_books(rig.sim.context(), cell, (dealer, company), internal);
+}
+
+fn assert_resale_books(
+    ctx: &SimContext,
+    cell: usize,
+    (dealer, company): (i32, i32),
+    internal: bool,
+) {
+    use crate::economy::markets::InventoryBasis;
     let market = ctx.world.get::<MarketStore>();
     let sold = market.quote_owned(cell, Account::Genesis, 4);
     assert_eq!((sold[0].owner, sold[0].units), (Account::Group(dealer), 4));

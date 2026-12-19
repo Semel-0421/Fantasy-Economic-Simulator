@@ -1,19 +1,14 @@
-//! Agents trade, society and policy tables: each saved section reads and writes back to the bytes
-//! of `start.save` (layout), and the turn-0 build gives the same bytes (build logic), over all 4 runs.
+//! Agents trade, society and policy registration over all 4 runs; whole-save byte checks live in
+//! `build.rs`.
 use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_save::{read_save, RawSection};
-use fes_sim::agents::{
-    AgentsModule, CargoTable, ContractTable, DemandForecast, DevelopmentState, GuidanceState,
-    LicenseTable, LodState, MerchantTripStats, MigrationState, NobleState, OrderTable, PlayerShip,
-    PlayerState, PolicyState,
-};
+use fes_sim::agents::{AgentsModule, LodState, MerchantTripStats};
 use fes_sim::economy::EconomyModule;
-use fes_sim::testing::assert_round_trip_with;
 use fes_sim::world::WorldModule;
-use fes_sim::{Component, Module, Services, SimBuilder, SimClock, SimulationBuilder, WorldState};
+use fes_sim::{Module, Services, SimBuilder, SimClock, WorldState};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -79,13 +74,6 @@ fn registered(source: &dyn DataSource, seed: u64) -> SimBuilder {
     builder
 }
 
-fn fresh<C: Component + Clone>() -> C {
-    registered(&FileDataSource::new(data_dir()), 1)
-        .world
-        .get::<C>()
-        .clone()
-}
-
 /// Supplies each recorded run's overrides, seed and `start.save` sections.
 fn for_each_run(mut check: impl FnMut(&Path, &dyn DataSource, u64, &[RawSection])) {
     let runs = fixtures_dir().join("runs");
@@ -100,79 +88,6 @@ fn for_each_run(mut check: impl FnMut(&Path, &dyn DataSource, u64, &[RawSection]
         checked += 1;
     }
     assert_eq!(checked, 4);
-}
-
-fn saved_section<'a>(saved: &'a [RawSection], key: &str) -> &'a RawSection {
-    saved.iter().find(|s| s.key == key).expect("saved section")
-}
-
-fn assert_section_eq(dir: &Path, built: &[RawSection], saved: &[RawSection], key: &str) {
-    let ours = built.iter().find(|s| s.key == key).expect("built section");
-    let expected = saved_section(saved, key);
-    assert_eq!(ours.version, expected.version, "version of {key}");
-    assert_eq!(
-        ours.bytes,
-        expected.bytes,
-        "bytes of {key} in {}",
-        dir.display()
-    );
-}
-
-/// Builds each run's world and compares section `key` with the one in its `start.save`.
-fn assert_build_matches(key: &str) {
-    for_each_run(|dir, source, seed, saved| {
-        let builder = registered(source, seed);
-        assert_section_eq(dir, &builder.world.sections(), saved, key);
-    });
-}
-
-macro_rules! section_tests {
-    ($($round_trip:ident, $build:ident, $key:expr, $ty:ty;)+) => {$(
-        #[test]
-        fn $round_trip() {
-            assert_round_trip_with($key, fresh::<$ty>);
-        }
-
-        #[test]
-        fn $build() {
-            assert_build_matches($key);
-        }
-    )+};
-}
-
-section_tests! {
-    player_round_trips_start_save, player_build_matches_start_save, "agents.player", PlayerState;
-    cargo_round_trips_start_save, cargo_build_matches_start_save, "agents.cargo", CargoTable;
-    licenses_round_trips_start_save, licenses_build_matches_start_save, "agents.licenses", LicenseTable;
-    ship_round_trips_start_save, ship_build_matches_start_save, "agents.ship", PlayerShip;
-    orders_round_trips_start_save, orders_build_matches_start_save, "agents.orders", OrderTable;
-    demand_forecast_round_trips_start_save, demand_forecast_build_matches_start_save, "agents.demand_forecast", DemandForecast;
-    development_round_trips_start_save, development_build_matches_start_save, "agents.development", DevelopmentState;
-    nobles_round_trips_start_save, nobles_build_matches_start_save, "agents.nobles", NobleState;
-    migration_round_trips_start_save, migration_build_matches_start_save, "agents.migration", MigrationState;
-    policy_round_trips_start_save, policy_build_matches_start_save, "agents.policy", PolicyState;
-    guidance_round_trips_start_save, guidance_build_matches_start_save, "agents.guidance", GuidanceState;
-}
-
-#[test]
-fn contracts_round_trips_start_save() {
-    assert_round_trip_with("agents.contracts", fresh::<ContractTable>);
-}
-
-#[test]
-fn contracts_build_matches_start_save() {
-    for_each_run(|dir, source, seed, saved| {
-        let opening = SimulationBuilder::from_data(source, seed)
-            .expect("builder")
-            .pause_before_prehistory()
-            .expect("opening assignment");
-        assert_section_eq(
-            dir,
-            &opening.context().world.sections(),
-            saved,
-            "agents.contracts",
-        );
-    });
 }
 
 #[test]

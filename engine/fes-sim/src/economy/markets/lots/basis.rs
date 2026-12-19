@@ -3,6 +3,28 @@ use fes_core::Fx;
 
 const UNKNOWN_BOOK_COST: i64 = -1;
 
+/// The lots that carry a basis, with their position, owner and basis currency.
+fn with_basis(
+    entries: &mut [super::StoredLot],
+) -> impl Iterator<
+    Item = (
+        usize,
+        crate::stats::Account,
+        Option<i32>,
+        &mut InventoryBasis,
+    ),
+> {
+    entries
+        .iter_mut()
+        .enumerate()
+        .filter_map(|(position, lot)| {
+            let (owner, currency) = (lot.owner, lot.basis_currency);
+            lot.basis
+                .as_mut()
+                .map(|basis| (position, owner, currency, basis))
+        })
+}
+
 /// Total acquisition cost and any evidenced carrying cost of the controlling group, in local coins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InventoryBasis {
@@ -220,38 +242,6 @@ impl InventoryBasis {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::stats::inventory::MarketInventory;
-
-    #[test]
-    fn tax_only_basis_survives_split_and_reload_without_valuing_the_book() {
-        let mut remaining = InventoryBasis::tax_only(2, 101);
-        let sold = remaining.allocate(1, 3);
-        remaining.subtract(sold);
-        assert_eq!((sold.tax_cost_raw(2), remaining.tax_cost_raw(2)), (33, 68));
-        assert_eq!(sold.tax_cost_raw(9), 0);
-
-        let mut writer = DotNetWriter::new(Vec::new());
-        InventoryBasis::write(Some(remaining), &mut writer);
-        let bytes = writer.into_inner();
-        assert_eq!(bytes[0], 5);
-        let restored = InventoryBasis::read(&mut DotNetReader::new(&bytes)).unwrap();
-        assert_eq!(restored, Some(remaining));
-        assert_eq!(restored.and_then(InventoryBasis::book_cost), None);
-        let mut inventory = MarketInventory::default();
-        inventory.add(2, 2, restored);
-        assert_eq!(
-            inventory,
-            MarketInventory {
-                unknown_units: 2,
-                ..MarketInventory::default()
-            }
-        );
-    }
-}
-
 impl super::LotBook {
     /// Whether a lot of an owner `owns` accepts has a recorded basis.
     pub(crate) fn holds_basis(&self, owns: impl Fn(crate::stats::Account) -> bool) -> bool {
@@ -297,10 +287,8 @@ impl super::LotBook {
             let Some(lots) = self.cells.get_mut(&cell) else {
                 continue;
             };
-            for (position, lot) in lots.entries.iter_mut().enumerate() {
-                if let Some(basis) = &mut lot.basis {
-                    visit((cell, position), lot.owner, lot.basis_currency, basis);
-                }
+            for (position, owner, currency, basis) in with_basis(&mut lots.entries) {
+                visit((cell, position), owner, currency, basis);
             }
         }
     }
@@ -311,10 +299,8 @@ impl super::LotBook {
         mut visit: impl FnMut((usize, usize), crate::stats::Account, Option<i32>, &mut InventoryBasis),
     ) {
         for (&cell, lots) in &mut self.cells {
-            for (position, lot) in lots.entries.iter_mut().enumerate() {
-                if let Some(basis) = &mut lot.basis {
-                    visit((cell, position), lot.owner, lot.basis_currency, basis);
-                }
+            for (position, owner, currency, basis) in with_basis(&mut lots.entries) {
+                visit((cell, position), owner, currency, basis);
             }
         }
     }
@@ -330,5 +316,37 @@ impl super::LotBook {
             .expect("a shelf with lots")
             .entries[position];
         lot.basis.as_mut().expect("a lot with a basis")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::inventory::MarketInventory;
+
+    #[test]
+    fn tax_only_basis_survives_split_and_reload_without_valuing_the_book() {
+        let mut remaining = InventoryBasis::tax_only(2, 101);
+        let sold = remaining.allocate(1, 3);
+        remaining.subtract(sold);
+        assert_eq!((sold.tax_cost_raw(2), remaining.tax_cost_raw(2)), (33, 68));
+        assert_eq!(sold.tax_cost_raw(9), 0);
+
+        let mut writer = DotNetWriter::new(Vec::new());
+        InventoryBasis::write(Some(remaining), &mut writer);
+        let bytes = writer.into_inner();
+        assert_eq!(bytes[0], 5);
+        let restored = InventoryBasis::read(&mut DotNetReader::new(&bytes)).unwrap();
+        assert_eq!(restored, Some(remaining));
+        assert_eq!(restored.and_then(InventoryBasis::book_cost), None);
+        let mut inventory = MarketInventory::default();
+        inventory.add(2, 2, restored);
+        assert_eq!(
+            inventory,
+            MarketInventory {
+                unknown_units: 2,
+                ..MarketInventory::default()
+            }
+        );
     }
 }

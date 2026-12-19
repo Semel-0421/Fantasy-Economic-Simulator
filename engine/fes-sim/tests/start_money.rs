@@ -1,7 +1,5 @@
 //! Opening issuance and real holders' balances, by currency.
-mod common;
-#[path = "common/opening_ledger.rs"]
-mod opening_ledger;
+use crate::common;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::investment::output_scale;
 use fes_sim::agents::nobles::collect_tax;
@@ -133,8 +131,8 @@ fn opening_issues_only_the_existing_actors_balances() {
         .iter()
         .all(|&n| n == 0));
     let w = sim.world();
-    let genesis = opening_ledger::assert_opening_ledger(&sim);
-    let zero_genesis = opening_ledger::assert_opening_ledger(&zero);
+    let genesis = common::opening_ledger::assert_opening_ledger(&sim);
+    let zero_genesis = common::opening_ledger::assert_opening_ledger(&zero);
     assert!(w
         .journal
         .records()

@@ -1,62 +1,70 @@
+use super::supply_dispatch_fx::{coins, foreign_seller};
 use super::*;
-use crate::supply_dispatch_fx::{coins, foreign_seller};
 use fes_sim::agents::{BankState, CargoTable};
 use fes_sim::stats::TransferKind;
+
+fn assert_arrivals_wait_for_shelf_room(detailed: bool) {
+    let mut s = scene(detailed, 2, 8, 1_000);
+    let ids = [
+        s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
+        s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
+    ];
+    s.turn();
+    let table = s.world_contracts();
+    assert_eq!(table.count(), 2);
+    for id in ids {
+        let schedule = &table.intermediation.supply[&id].dispatch_schedule;
+        assert_eq!(schedule.len(), 1);
+        assert_eq!(schedule[0].units, 4);
+        assert_eq!(
+            table.intermediation.carriage[&schedule[0].shipment].delivered_units,
+            0
+        );
+    }
+
+    let filler = Account::Player(0);
+    let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
+    let fill = stock.consign_room(s.to_cell) - 5;
+    assert!(stock.consign_owned(s.to_cell, filler, fill));
+    for _ in 0..30 {
+        s.turn();
+        if s.contract_goods().0 > 0 {
+            break;
+        }
+    }
+    assert_eq!(s.contract_goods(), (5, 50));
+    assert_eq!(s.shelf(Account::Group(BUYER)), 5);
+
+    assert_late_units_arrive_when_room_opens(&mut s, filler);
+}
+
+fn assert_late_units_arrive_when_room_opens(s: &mut Scene, filler: Account) {
+    // Leave the last three units aboard well past their carriage deadline.
+    for _ in 0..10 {
+        s.turn();
+    }
+    assert_eq!(s.contract_goods(), (5, 50));
+    assert_eq!(s.world_contracts().count(), 1);
+    assert!(s.breaches.is_empty());
+    let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
+    assert_eq!(stock.withdraw_owned(s.to_cell, filler, 3), 3);
+    s.run_out(30);
+    assert_eq!(s.contract_goods(), (8, 80));
+    assert_eq!(s.shelf(Account::Group(BUYER)), 8);
+    assert!(s.breaches.is_empty());
+    assert!(!s
+        .sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .any(|record| { record.kind == TransferKind::DelayPenalty }));
+}
 
 #[test]
 fn simultaneous_supplier_arrivals_wait_for_shelf_room() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 2, 8, 1_000);
-        let ids = [
-            s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
-            s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
-        ];
-        s.turn();
-        let table = s.world_contracts();
-        assert_eq!(table.count(), 2);
-        for id in ids {
-            let schedule = &table.intermediation.supply[&id].dispatch_schedule;
-            assert_eq!(schedule.len(), 1);
-            assert_eq!(schedule[0].units, 4);
-            assert_eq!(
-                table.intermediation.carriage[&schedule[0].shipment].delivered_units,
-                0
-            );
-        }
-
-        let filler = Account::Player(0);
-        let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
-        let fill = stock.consign_room(s.to_cell) - 5;
-        assert!(stock.consign_owned(s.to_cell, filler, fill));
-        for _ in 0..30 {
-            s.turn();
-            if s.contract_goods().0 > 0 {
-                break;
-            }
-        }
-        assert_eq!(s.contract_goods(), (5, 50));
-        assert_eq!(s.shelf(Account::Group(BUYER)), 5);
-
-        // Leave the last three units aboard well past their carriage deadline.
-        for _ in 0..10 {
-            s.turn();
-        }
-        assert_eq!(s.contract_goods(), (5, 50));
-        assert_eq!(s.world_contracts().count(), 1);
-        assert!(s.breaches.is_empty());
-        let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
-        assert_eq!(stock.withdraw_owned(s.to_cell, filler, 3), 3);
-        s.run_out(30);
-        assert_eq!(s.contract_goods(), (8, 80));
-        assert_eq!(s.shelf(Account::Group(BUYER)), 8);
-        assert!(s.breaches.is_empty());
-        assert!(!s
-            .sim
-            .world()
-            .journal
-            .records()
-            .iter()
-            .any(|record| { record.kind == TransferKind::DelayPenalty }));
+        assert_arrivals_wait_for_shelf_room(detailed);
     }
 }
 
@@ -197,6 +205,40 @@ fn simultaneous_supplier_arrivals_share_the_gross_reserve_budget() {
     }
 }
 
+fn assert_released_stock_sells_to_households(s: &mut Scene, seller: Account, foreign: usize) {
+    let ctx = s.sim.context_mut();
+    let stock = ctx.world.get_mut::<MarketStore>();
+    assert_eq!(stock.withdraw_owned(s.to_cell, Account::Group(BUYER), 2), 2);
+    stock.stock[s.to_cell] = 0;
+    stock.price[s.to_cell] = 1;
+    let households = Account::Households(s.to).node(&ctx.world) as usize;
+    let cash = ctx.world.get_mut::<fes_sim::economy::HouseholdCash>();
+    cash.cash[households] = 10_000;
+    cash.pending_units[s.to_cell] = 2;
+    let level = ctx.services.get::<NodeTable>().level_of(s.to);
+    ctx.world.get_mut::<SimClock>().turn += 1;
+    while !ctx.is_due(level) {
+        ctx.world.get_mut::<SimClock>().turn += 1;
+    }
+    ctx.world.get_mut::<BankState>().international_reserve[foreign] = 1_000;
+    let opening_sale = coins(s);
+    fes_sim::economy::PricingSystem::default()
+        .execute(s.sim.context_mut())
+        .unwrap();
+    assert!(
+        s.shelf(seller) < 2,
+        "households bought the released foreign-titled stock"
+    );
+    assert_eq!(coins(s), opening_sale);
+    assert!(s
+        .sim
+        .world()
+        .journal
+        .goods()
+        .iter()
+        .any(|sale| { sale.seller == seller && matches!(sale.buyer, Account::Households(_)) }));
+}
+
 #[test]
 fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
     for detailed in [true, false] {
@@ -263,93 +305,66 @@ fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
             .records()
             .iter()
             .any(|entry| entry.kind == TransferKind::DelayPenalty));
-
-        let ctx = s.sim.context_mut();
-        let stock = ctx.world.get_mut::<MarketStore>();
-        assert_eq!(stock.withdraw_owned(s.to_cell, Account::Group(BUYER), 2), 2);
-        stock.stock[s.to_cell] = 0;
-        stock.price[s.to_cell] = 1;
-        let households = Account::Households(s.to).node(&ctx.world) as usize;
-        let cash = ctx.world.get_mut::<fes_sim::economy::HouseholdCash>();
-        cash.cash[households] = 10_000;
-        cash.pending_units[s.to_cell] = 2;
-        let level = ctx.services.get::<NodeTable>().level_of(s.to);
-        ctx.world.get_mut::<SimClock>().turn += 1;
-        while !ctx.is_due(level) {
-            ctx.world.get_mut::<SimClock>().turn += 1;
-        }
-        ctx.world.get_mut::<BankState>().international_reserve[foreign] = 1_000;
-        let opening_sale = coins(&s);
-        fes_sim::economy::PricingSystem::default()
-            .execute(s.sim.context_mut())
-            .unwrap();
-        assert!(
-            s.shelf(seller) < 2,
-            "households bought the released foreign-titled stock"
-        );
-        assert_eq!(coins(&s), opening_sale);
-        assert!(s
-            .sim
-            .world()
-            .journal
-            .goods()
-            .iter()
-            .any(|sale| { sale.seller == seller && matches!(sale.buyer, Account::Households(_)) }));
+        assert_released_stock_sells_to_households(&mut s, seller, foreign);
     }
+}
+
+fn assert_partial_dispatch_rounds_advance_once(detailed: bool, fragmented: bool) {
+    let mut s = scene(detailed, 1, 0, 1_000);
+    let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
+    let units_per_lot = if fragmented { 1 } else { 4 };
+    for _ in 0..4 / units_per_lot {
+        assert!(stock.consign_owned(s.cell, Account::Group(SELLER), units_per_lot));
+    }
+    let id = s.contract(DeliveryTerm::SupplierCarries, 4, 1, 2);
+    s.sim
+        .context_mut()
+        .world
+        .get_mut::<ContractTable>()
+        .unit_price[0] = 2;
+    s.turn();
+    let leg = s.world_contracts().intermediation.supply[&id].dispatch_schedule[0].shipment;
+    let lots = s
+        .sim
+        .world()
+        .get::<CargoTable>()
+        .basis_lots()
+        .filter(|(_, _, lot)| lot.contract_id() == Some(leg))
+        .count();
+    assert_eq!(lots, if fragmented { 4 } else { 1 });
+    let filler = Account::Player(0);
+    let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
+    let fill = stock.consign_room(s.to_cell) - 2;
+    assert!(stock.consign_owned(s.to_cell, filler, fill));
+    await_shelf(&mut s, 2);
+    assert_eq!(s.contract_goods(), (2, 4));
+    assert_eq!(s.world_contracts().prepaid[0], 1);
+    assert_held(&s, leg, 2);
+    reload(&mut s);
+
+    let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
+    assert_eq!(stock.withdraw_owned(s.to_cell, filler, 2), 2);
+    s.run_out(30);
+    let terms = &s.world_contracts().intermediation.supply[&id];
+    assert_eq!(terms.advance_applied, 2);
+    assert_eq!(terms.settled_units, 4);
+    assert_eq!(
+        terms
+            .settlements
+            .iter()
+            .map(|entry| entry.payment)
+            .sum::<i64>(),
+        6
+    );
+    assert_eq!(s.shelf(Account::Group(BUYER)), 4);
+    assert!(s.breaches.is_empty());
 }
 
 #[test]
 fn a_partial_dispatch_rounds_the_advance_once_per_turn_even_with_fragmented_lots() {
     for detailed in [true, false] {
         for fragmented in [true, false] {
-            let mut s = scene(detailed, 1, 0, 1_000);
-            let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
-            let units_per_lot = if fragmented { 1 } else { 4 };
-            for _ in 0..4 / units_per_lot {
-                assert!(stock.consign_owned(s.cell, Account::Group(SELLER), units_per_lot));
-            }
-            let id = s.contract(DeliveryTerm::SupplierCarries, 4, 1, 2);
-            s.sim
-                .context_mut()
-                .world
-                .get_mut::<ContractTable>()
-                .unit_price[0] = 2;
-            s.turn();
-            let leg = s.world_contracts().intermediation.supply[&id].dispatch_schedule[0].shipment;
-            let lots = s
-                .sim
-                .world()
-                .get::<CargoTable>()
-                .basis_lots()
-                .filter(|(_, _, lot)| lot.contract_id() == Some(leg))
-                .count();
-            assert_eq!(lots, if fragmented { 4 } else { 1 });
-            let filler = Account::Player(0);
-            let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
-            let fill = stock.consign_room(s.to_cell) - 2;
-            assert!(stock.consign_owned(s.to_cell, filler, fill));
-            await_shelf(&mut s, 2);
-            assert_eq!(s.contract_goods(), (2, 4));
-            assert_eq!(s.world_contracts().prepaid[0], 1);
-            assert_held(&s, leg, 2);
-            reload(&mut s);
-
-            let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
-            assert_eq!(stock.withdraw_owned(s.to_cell, filler, 2), 2);
-            s.run_out(30);
-            let terms = &s.world_contracts().intermediation.supply[&id];
-            assert_eq!(terms.advance_applied, 2);
-            assert_eq!(terms.settled_units, 4);
-            assert_eq!(
-                terms
-                    .settlements
-                    .iter()
-                    .map(|entry| entry.payment)
-                    .sum::<i64>(),
-                6
-            );
-            assert_eq!(s.shelf(Account::Group(BUYER)), 4);
-            assert!(s.breaches.is_empty());
+            assert_partial_dispatch_rounds_advance_once(detailed, fragmented);
         }
     }
 }

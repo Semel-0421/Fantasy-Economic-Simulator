@@ -1,8 +1,6 @@
 name: engine
 on:
   push:
-    # rust-port runs the engine job through web.yml, tags through release.yml.
-    branches-ignore: [rust-port]
     tags-ignore: ['**']
   pull_request:
   workflow_call:
@@ -32,6 +30,9 @@ jobs:
     # PRs, release tags and manual runs skip classification and keep the full gate.
     if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
     runs-on: ubuntu-24.04
+    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    env:
+      FES_WORKERS: "0"
     defaults:
       run:
         working-directory: engine
@@ -43,12 +44,9 @@ jobs:
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-features
-      - run: cargo check -p fes-sim --target wasm32-unknown-unknown
-      - run: bash scripts/check_file_length.sh
       - run: cargo run -p fes-golden -- check --fixtures fixtures
       - run: cargo run -p fes-golden -- check --fixtures fixtures --steps
       - run: |

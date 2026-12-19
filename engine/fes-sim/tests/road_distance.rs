@@ -3,7 +3,6 @@ use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::world::{build_nodes, build_routes, NodeTable, RoadDistances, RouteTable};
 use std::path::PathBuf;
-use std::time::Instant;
 
 fn tables(dir: PathBuf) -> (NodeTable, RouteTable) {
     let source = FileDataSource::new(dir);
@@ -101,16 +100,7 @@ fn within_lists_only_reachable_nodes_in_order() {
 }
 
 #[test]
-#[ignore = "full-scale road distance build timing"]
-fn fullscale_build_timing() {
-    let (nodes, routes) = tables(fullscale_data_dir());
-    let started = Instant::now();
-    let distances = RoadDistances::build(&nodes, &routes, 8);
-    println!("full-scale road distance build: {:?}", started.elapsed());
-    std::hint::black_box(distances);
-}
-
-#[test]
+#[ignore = "long gate: builds full-scale road distances"]
 fn turns_matches_the_linear_row_scan() {
     for dir in [free_data_dir(), fullscale_data_dir()] {
         let (nodes, routes) = tables(dir);

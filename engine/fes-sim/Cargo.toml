@@ -2,6 +2,8 @@
 name = "fes-sim"
 edition.workspace = true
 autobenches = false
+# Integration tests are listed below: one binary keeps the build's memory low (tests/main.rs).
+autotests = false
 version.workspace = true
 publish.workspace = true
 
@@ -35,3 +37,12 @@ workspace = true
 [[test]]
 name = "build_speed"
 path = "benches/build.rs"
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+# Its counting #[global_allocator] would see every other test's allocations.
+[[test]]
+name = "preview_fullscale"
+path = "tests/preview_fullscale.rs"

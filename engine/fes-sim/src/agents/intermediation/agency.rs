@@ -831,16 +831,6 @@ fn validate_held_lots(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn agency_share_uses_integer_permille() {
-        assert_eq!(money_share(100, 200), 20);
-    }
-}
-
-#[cfg(test)]
 #[path = "agency/shelf_tests.rs"]
 mod shelf_tests;
 

@@ -148,31 +148,28 @@ fn general_merchant_does_not_quote_outside_carriage() {
     }
 }
 
-fn compare_and_accept(mode: CarriageMode) {
-    let mut fixture = QuoteFixture::new(mode);
-    let [winner, rival] = fixture.offers();
-    let before = fixture.outstanding();
+fn assert_selection_rules(
+    fixture: &QuoteFixture,
+    offers: &[CarriageQuote; 3],
+    winner: &CarriageQuote,
+    before: (usize, i32, usize),
+) {
     let load = fixture.load;
     let currency = winner.currency();
-    assert_eq!(rival.order.freight, winner.order.freight);
-    let mut late = rival.clone();
-    late.deadline += 1;
-    late.order.freight -= 1;
-    let offers = [late, rival, winner.clone()];
     assert_eq!(
-        select_carriage(load, &offers, currency, None),
+        select_carriage(load, offers, currency, None),
         Some(CarriageChoice::Outside(winner.clone()))
     );
     let hire = TaxAmount::from_coins(winner.order.freight);
     assert_eq!(
-        select_carriage(load, &offers, currency, Some(hire)),
+        select_carriage(load, offers, currency, Some(hire)),
         Some(CarriageChoice::DirectHire)
     );
     let impossible = CarriageLoad {
         latest_deadline: fixture.travel,
         ..load
     };
-    assert_eq!(select_carriage(impossible, &offers, currency, None), None);
+    assert_eq!(select_carriage(impossible, offers, currency, None), None);
     assert!(quote_carriage(
         fixture.sim.context(),
         impossible,
@@ -192,7 +189,14 @@ fn compare_and_accept(mode: CarriageMode) {
     )
     .is_none());
     assert_eq!(before, fixture.outstanding());
+}
 
+fn assert_licensing_blocks_acceptance(
+    fixture: &mut QuoteFixture,
+    winner: &CarriageQuote,
+    before: (usize, i32, usize),
+) {
+    let load = fixture.load;
     fixture
         .sim
         .context_mut()
@@ -216,8 +220,15 @@ fn compare_and_accept(mode: CarriageMode) {
         .get_mut::<PolicyState>()
         .licensed
         .fill(0);
-    let fare = winner.order.freight;
-    let contract = winner.accept(fixture.sim.context_mut()).unwrap();
+}
+
+fn assert_accepted_and_delivered(
+    fixture: &mut QuoteFixture,
+    contract: i32,
+    mode: CarriageMode,
+    (fare, currency): (i64, i32),
+) {
+    let load = fixture.load;
     assert_eq!(
         fixture.outstanding(),
         (1, if mode.aggregate() { load.units } else { 0 }, 1)
@@ -254,6 +265,23 @@ fn compare_and_accept(mode: CarriageMode) {
         .iter()
         .any(|record| record.kind == TransferKind::InternalFunding
             && record.payee == Account::Merchant(fixture.rows[0])));
+}
+
+fn compare_and_accept(mode: CarriageMode) {
+    let mut fixture = QuoteFixture::new(mode);
+    let [winner, rival] = fixture.offers();
+    let before = fixture.outstanding();
+    assert_eq!(rival.order.freight, winner.order.freight);
+    let mut late = rival.clone();
+    late.deadline += 1;
+    late.order.freight -= 1;
+    let offers = [late, rival, winner.clone()];
+    assert_selection_rules(&fixture, &offers, &winner, before);
+    assert_licensing_blocks_acceptance(&mut fixture, &winner, before);
+    let fare = winner.order.freight;
+    let currency = winner.currency();
+    let contract = winner.accept(fixture.sim.context_mut()).unwrap();
+    assert_accepted_and_delivered(&mut fixture, contract, mode, (fare, currency));
 }
 
 #[test]

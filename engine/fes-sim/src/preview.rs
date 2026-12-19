@@ -51,16 +51,14 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
     }
 }
 
-/// Validates then applies, as the Commands phase does; returns the rejection reason.
+/// Validates then applies (only on `Ok`), as the Commands phase does; returns the rejection.
 fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
     cmd.prepare(ctx);
-    match cmd.validate(ctx) {
-        CommandResult::Error(reason) => Some(reason),
-        CommandResult::Ok => {
-            cmd.apply(ctx);
-            None
-        }
+    let result = cmd.validate(ctx);
+    if result == CommandResult::Ok {
+        cmd.apply(ctx);
     }
+    result.reject().map(|reason| reason.text)
 }
 
 /// Only the large components' columns written by commands and their helpers (market flows,

@@ -1,7 +1,7 @@
 //! Aggregate regions fill requests by flow (economy-flow spec 6.5): units leave the source
 //! market's real stock, the escrow pays the source, the rest of the reward stays with the flow,
 //! the goods arrive after the road travel time, all within the region's pooled capacity.
-mod common;
+use crate::common;
 
 use common::{continent_count, continent_money, sample_config};
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
@@ -61,17 +61,10 @@ fn money(sim: &Simulation) -> Vec<i64> {
         .collect()
 }
 
-/// Every node aggregate; a request for `quantity` units at a facility; `groups` identical idle
-/// groups at a source market `min_turns`..3 road turns away that stocks `stock` units of the good.
-fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i32) -> Scene {
-    let mut config = vec!["facility.dividend_permille,0", "lod.mode,2"];
-    config.extend_from_slice(extra);
-    let mut sim = common::build(&sample_config(&config), 42);
-    let (f, good) = find_one_input_facility(&sim);
-    let node = sim.world().get::<FacilityTable>().node[f];
+fn find_source_market(sim: &Simulation, node: i32, good: i32, min_turns: i32) -> (i32, i32) {
     let roads = sim.context().services.get::<RoadDistances>();
     let continent = sim.context().services.get::<NodeTable>().continent.clone();
-    let (source, turns) = roads
+    roads
         .within(node, 3)
         .iter()
         .copied()
@@ -84,43 +77,62 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
                     .try_find_cell(n as usize, good)
                     .is_some()
         })
-        .expect("a market of the good within reach");
+        .expect("a market of the good within reach")
+}
+
+fn stock_source_market(sim: &mut Simulation, source: i32, cell: usize, stock: i32) {
+    let seller = fes_sim::stats::Account::Households(
+        fes_sim::stats::Account::Households(source).node(sim.world()),
+    );
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    for c in 0..markets.cell_count() {
+        for lot in markets.quote_owned(c, fes_sim::stats::Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(c, lot.owner, lot.units);
+        }
+    }
+    if stock > 0 {
+        assert!(markets.consign_owned(cell, seller, stock));
+    }
+}
+
+fn empty_input_store(sim: &mut Simulation, f: usize) {
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    let held: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
+    for (g, q) in held {
+        store.take(f, g, q);
+    }
+}
+
+fn idle_automated_groups(sim: &mut Simulation, groups: usize, source: i32) {
+    let agents = sim.world().get::<AgentTable>();
+    let idle: Vec<_> = (0..agents.count())
+        .filter(|&a| agents.mode[a] == MODE_AUTOMATED)
+        .take(groups)
+        .collect();
+    assert_eq!(idle.len(), groups, "enough automated groups");
+    idle_groups(sim, &idle, source);
+}
+
+/// Every node aggregate; a request for `quantity` units at a facility; `groups` identical idle
+/// groups at a source market `min_turns`..3 road turns away that stocks `stock` units of the good.
+fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i32) -> Scene {
+    let mut config = vec!["facility.dividend_permille,0", "lod.mode,2"];
+    config.extend_from_slice(extra);
+    let mut sim = common::build(&sample_config(&config), 42);
+    let (f, good) = find_one_input_facility(&sim);
+    let node = sim.world().get::<FacilityTable>().node[f];
+    let (source, turns) = find_source_market(&sim, node, good, min_turns);
     let cell = sim
         .world()
         .get::<MarketStore>()
         .try_find_cell(source as usize, good)
         .unwrap();
-    {
-        let seller = fes_sim::stats::Account::Households(
-            fes_sim::stats::Account::Households(source).node(sim.world()),
-        );
-        let markets = sim.context_mut().world.get_mut::<MarketStore>();
-        for c in 0..markets.cell_count() {
-            for lot in markets.quote_owned(c, fes_sim::stats::Account::Genesis, i32::MAX) {
-                markets.withdraw_owned(c, lot.owner, lot.units);
-            }
-        }
-        if stock > 0 {
-            assert!(markets.consign_owned(cell, seller, stock));
-        }
-    }
+    stock_source_market(&mut sim, source, cell, stock);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
-    {
-        let store = sim.context_mut().world.get_mut::<InputStore>();
-        let held: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
-        for (g, q) in held {
-            store.take(f, g, q);
-        }
-    }
+    empty_input_store(&mut sim, f);
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
     if groups > 0 {
-        let agents = sim.world().get::<AgentTable>();
-        let idle: Vec<_> = (0..agents.count())
-            .filter(|&a| agents.mode[a] == MODE_AUTOMATED)
-            .take(groups)
-            .collect();
-        assert_eq!(idle.len(), groups, "enough automated groups");
-        idle_groups(&mut sim, &idle, source);
+        idle_automated_groups(&mut sim, groups, source);
     }
     let turn = sim.context().turn();
     let reward = price * 4;
@@ -303,19 +315,12 @@ fn domestic_route(scene: &Scene) -> (usize, usize, usize, usize, usize) {
         .expect("a domestic three-node path carrying the good")
 }
 
-#[test]
-fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
-    use fes_sim::agents::MerchantSystem;
-    use fes_sim::stats::{Account, TransferKind};
-    use fes_sim::System;
-    let mut scene = scene(&[], 0, 0, 0, 1);
-    let (origin, middle, cell, destination, final_cell) = domestic_route(&scene);
-    let world = scene.sim.world();
+fn two_idle_ordinary_traders(world: &fes_sim::WorldState) -> Vec<usize> {
     let agents = world.get::<AgentTable>();
     let kinds = &world.get::<GroupTable>().kind;
     let contracts = world.get::<ContractTable>();
     let terms = &contracts.intermediation;
-    let traders: Vec<_> = (0..agents.count())
+    (0..agents.count())
         .filter(|&a| {
             let row = a as i32;
             agents.mode[a] == MODE_AUTOMATED
@@ -335,28 +340,15 @@ fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
                 && !contracts.detailed_carriage.values().any(|s| s.row == row)
         })
         .take(2)
-        .collect();
-    let &[id, next] = traders.as_slice() else {
-        panic!("two idle ordinary NPC traders without bookings or commitments");
-    };
-    idle_groups(&mut scene.sim, &traders, origin as i32);
-    let ctx = scene.sim.context_mut();
-    ctx.services
-        .get_mut::<fes_sim::agents::LodState>()
-        .detail
-        .fill(0);
-    let agents = ctx.world.get_mut::<AgentTable>();
-    agents.home[next] = middle as i32;
-    agents.node[next] = middle as i32;
-    let buyer = Account::Merchant(id as i32);
-    let onward_buyer = Account::Merchant(next as i32);
-    let seller = Account::Households(Account::Households(origin as i32).node(&ctx.world));
-    let market = ctx.world.get_mut::<MarketStore>();
-    market.price[cell] = 10;
-    market.price[destination] = 300;
-    market.price[final_cell] = 1000;
-    assert!(market.consign_owned(cell, seller, 1000));
-    MerchantSystem::default().execute(ctx).unwrap();
+        .collect()
+}
+
+fn assert_first_pass_purchase(
+    ctx: &fes_sim::context::SimContext,
+    (buyer, seller): (fes_sim::stats::Account, fes_sim::stats::Account),
+    (cell, destination): (usize, usize),
+) {
+    use fes_sim::stats::TransferKind;
     let units: i64 = ctx
         .world
         .journal
@@ -378,6 +370,38 @@ fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
     let markets = ctx.world.get::<MarketStore>();
     assert_eq!(i64::from(markets.owned_by(cell, seller)), 1000 - units);
     assert!(markets.owned_by(destination, buyer) > 0);
+}
+
+#[test]
+fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
+    use fes_sim::agents::MerchantSystem;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut scene = scene(&[], 0, 0, 0, 1);
+    let (origin, middle, cell, destination, final_cell) = domestic_route(&scene);
+    let traders = two_idle_ordinary_traders(scene.sim.world());
+    let &[id, next] = traders.as_slice() else {
+        panic!("two idle ordinary NPC traders without bookings or commitments");
+    };
+    idle_groups(&mut scene.sim, &traders, origin as i32);
+    let ctx = scene.sim.context_mut();
+    ctx.services
+        .get_mut::<fes_sim::agents::LodState>()
+        .detail
+        .fill(0);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.home[next] = middle as i32;
+    agents.node[next] = middle as i32;
+    let buyer = Account::Merchant(id as i32);
+    let onward_buyer = Account::Merchant(next as i32);
+    let seller = Account::Households(Account::Households(origin as i32).node(&ctx.world));
+    let market = ctx.world.get_mut::<MarketStore>();
+    market.price[cell] = 10;
+    market.price[destination] = 300;
+    market.price[final_cell] = 1000;
+    assert!(market.consign_owned(cell, seller, 1000));
+    MerchantSystem::default().execute(ctx).unwrap();
+    assert_first_pass_purchase(ctx, (buyer, seller), (cell, destination));
     let onward_sales = |ctx: &fes_sim::context::SimContext| {
         ctx.world
             .journal
@@ -517,24 +541,6 @@ fn save_in_flight_resumes_identically() {
     }
 }
 
-#[test]
-#[ignore = "full-scale timing benchmark"]
-fn fullscale_turn_timing() {
-    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
-    let mut sim = fes_sim::SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .build()
-        .expect("build");
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..53 {
-        let t = std::time::Instant::now();
-        sim.step().expect("step");
-        worst = worst.max(t.elapsed());
-    }
-    let flights = sim.world().get::<RequestBoard>().flights().len();
-    println!("full scale: worst turn {worst:?}, {flights} flights in the air");
-}
-
 fn mine(s: &Scene) -> Vec<fes_sim::agents::requests::Flight> {
     board(s)
         .flights()
@@ -596,6 +602,7 @@ impl fes_data::DataSource for Agg {
 }
 
 #[test]
+#[ignore = "long gate: full-scale world, 53 turns"]
 fn fullscale_aggregate_fills_requests() {
     let source = Agg(fes_data::FileDataSource::new(
         fes_core::testing::fullscale_data_dir(),

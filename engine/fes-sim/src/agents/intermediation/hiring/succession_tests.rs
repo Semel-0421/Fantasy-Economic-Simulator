@@ -111,6 +111,101 @@ fn seed_claim(ctx: &mut SimContext, company: i32, creditor: i32, price: i64) {
         .is_some());
 }
 
+fn queue_absorption(
+    ctx: &mut SimContext,
+    taxpayer: Account,
+    (home, buyer): (i32, i32),
+    signed_currency: i32,
+) {
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(Debt {
+            debtor: taxpayer,
+            creditor: Account::Households(home),
+            currency: signed_currency,
+            kind: DebtKind::Wage,
+            accrual_turn: 25,
+            row: Some(0),
+            outstanding: 4,
+        });
+    queue_quarter_company_exit(
+        ctx,
+        QuarterlyCompanyExit {
+            turn: 26,
+            row: 0,
+            receiver: Some(buyer),
+        },
+    )
+    .unwrap();
+}
+
+/// Asserts the four absorption postings; returns how many journal records there are.
+fn assert_absorption_records(
+    ctx: &SimContext,
+    taxpayer: Account,
+    (home, creditor, buyer): (i32, i32, i32),
+    treasury: usize,
+) -> usize {
+    let records: Vec<_> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .map(|r| (r.turn, r.kind, r.payer, r.payee, r.amount))
+        .collect();
+    assert_eq!(
+        records,
+        [
+            (
+                26,
+                TransferKind::Transfer,
+                Account::Group(buyer),
+                taxpayer,
+                30
+            ),
+            (
+                26,
+                TransferKind::WeeklyWage,
+                taxpayer,
+                Account::Households(home),
+                4
+            ),
+            (
+                26,
+                TransferKind::CompanyTax,
+                taxpayer,
+                Account::BankReserve(treasury as i32),
+                5
+            ),
+            (
+                26,
+                TransferKind::Transfer,
+                taxpayer,
+                Account::Group(creditor),
+                21
+            ),
+        ]
+    );
+    records.len()
+}
+
+fn assert_absorption_replays_once(sim: &crate::Simulation, records: usize) {
+    let mut sim = reload(sim);
+    let ctx = sim.context_mut();
+    crate::pipeline::begin_turn(ctx).unwrap();
+    assert_eq!(ctx.world.journal.records().len(), records);
+    assert_eq!(
+        ctx.world
+            .get::<ContractTable>()
+            .intermediation
+            .liquidation_write_offs
+            .len(),
+        1
+    );
+}
+
 #[test]
 fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal() {
     for mode in [1, 2] {
@@ -147,28 +242,7 @@ fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal
             .company_tax
             .quarter_payments[&key];
         assert_eq!((before.advances_paid, before.assessment), (5, None));
-        ctx.world
-            .get_mut::<ContractTable>()
-            .intermediation
-            .debts
-            .push(Debt {
-                debtor: period.taxpayer,
-                creditor: Account::Households(home),
-                currency: signed_currency,
-                kind: DebtKind::Wage,
-                accrual_turn: 25,
-                row: Some(0),
-                outstanding: 4,
-            });
-        queue_quarter_company_exit(
-            ctx,
-            QuarterlyCompanyExit {
-                turn: 26,
-                row: 0,
-                receiver: Some(buyer),
-            },
-        )
-        .unwrap();
+        queue_absorption(ctx, period.taxpayer, (home, buyer), signed_currency);
         crate::pipeline::begin_turn(ctx).unwrap();
 
         let table = ctx.world.get::<ContractTable>();
@@ -190,46 +264,8 @@ fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal
             ctx.world.get::<BankState>().reserve[treasury] - initial_reserve,
             10
         );
-        let records: Vec<_> = ctx
-            .world
-            .journal
-            .records()
-            .iter()
-            .map(|r| (r.turn, r.kind, r.payer, r.payee, r.amount))
-            .collect();
-        assert_eq!(
-            records,
-            [
-                (
-                    26,
-                    TransferKind::Transfer,
-                    Account::Group(buyer),
-                    period.taxpayer,
-                    30
-                ),
-                (
-                    26,
-                    TransferKind::WeeklyWage,
-                    period.taxpayer,
-                    Account::Households(home),
-                    4
-                ),
-                (
-                    26,
-                    TransferKind::CompanyTax,
-                    period.taxpayer,
-                    Account::BankReserve(treasury as i32),
-                    5
-                ),
-                (
-                    26,
-                    TransferKind::Transfer,
-                    period.taxpayer,
-                    Account::Group(creditor),
-                    21
-                ),
-            ]
-        );
+        let records =
+            assert_absorption_records(ctx, period.taxpayer, (home, creditor, buyer), treasury);
         let agents = ctx.world.get::<AgentTable>();
         assert_eq!((agents.group[0], agents.cash[0]), (buyer, 0));
         let market = ctx.world.get::<MarketStore>();
@@ -244,18 +280,7 @@ fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal
             .accruals()
             .iter()
             .any(|item| item.actor == Account::Group(buyer)));
-        let mut sim = reload(&sim);
-        let ctx = sim.context_mut();
-        crate::pipeline::begin_turn(ctx).unwrap();
-        assert_eq!(ctx.world.journal.records().len(), records.len());
-        assert_eq!(
-            ctx.world
-                .get::<ContractTable>()
-                .intermediation
-                .liquidation_write_offs
-                .len(),
-            1
-        );
+        assert_absorption_replays_once(&sim, records);
     }
 }
 
@@ -484,6 +509,63 @@ fn sign_supply(ctx: &mut SimContext, from: i32, cell: usize) -> i32 {
     id
 }
 
+fn assert_formation_closed(
+    ctx: &mut SimContext,
+    principal: i64,
+    annual_due: i64,
+    (contract, terms): (i32, &crate::agents::intermediation::SupplyTerms),
+) -> i32 {
+    let company = ctx.world.get::<AgentTable>().group[0];
+    let state = &ctx.world.get::<ContractTable>().intermediation;
+    assert_eq!(
+        state.spin_off_claims[&company].original_principal,
+        principal
+    );
+    assert_eq!(
+        (state.regime_at(company, 25), state.regime_at(company, 26)),
+        (Some(TaxRegime::Annual), Some(TaxRegime::Quarterly))
+    );
+    assert_eq!(ctx.world.get::<AgentTable>().cash[0], 40);
+    let tax: i64 = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payer == Account::Merchant(0) && r.kind == TransferKind::Tax)
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(tax, annual_due);
+    assert_eq!(state.supply[&contract], *terms);
+    company
+}
+
+fn assert_pre_entry_booking_dispatches(
+    sim: &crate::Simulation,
+    contract: i32,
+    terms: &crate::agents::intermediation::SupplyTerms,
+) {
+    let mut sim = reload(sim);
+    let table = sim.world().get::<ContractTable>();
+    assert_eq!(table.intermediation.supply_ids[0], contract);
+    assert_eq!(table.intermediation.supply[&contract], *terms);
+    assert_eq!(
+        (table.seller[0], table.buyer[0], table.unit_price[0]),
+        (of_merchant(0), of_merchant(1), 10)
+    );
+    assert_eq!(sim.world().get::<NpcLoanTable>().balance[0], 15);
+    ContractSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+    let table = sim.world().get::<ContractTable>();
+    let [dispatch] = &table.intermediation.supply[&contract].dispatch_schedule[..] else {
+        panic!("the pre-entry booking dispatches after the specialization change");
+    };
+    assert_eq!(
+        table.intermediation.carriage[&dispatch.shipment].carrier,
+        Account::Merchant(0)
+    );
+}
+
 #[test]
 fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
     for mode in [1, 2] {
@@ -537,28 +619,7 @@ fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
             let terms = ctx.world.get::<ContractTable>().intermediation.supply[&contract].clone();
             role(ctx, false, Some(formation));
             crate::pipeline::begin_turn(ctx).unwrap();
-            let company = ctx.world.get::<AgentTable>().group[0];
-            let state = &ctx.world.get::<ContractTable>().intermediation;
-            assert_eq!(
-                state.spin_off_claims[&company].original_principal,
-                principal
-            );
-            assert_eq!(
-                (state.regime_at(company, 25), state.regime_at(company, 26)),
-                (Some(TaxRegime::Annual), Some(TaxRegime::Quarterly))
-            );
-            assert_eq!(ctx.world.get::<AgentTable>().cash[0], 40);
-            let tax: i64 = ctx
-                .world
-                .journal
-                .records()
-                .iter()
-                .filter(|r| r.payer == Account::Merchant(0) && r.kind == TransferKind::Tax)
-                .map(|r| r.amount)
-                .sum();
-            assert_eq!(tax, annual_due);
-            assert_eq!(state.supply[&contract], terms);
-
+            let company = assert_formation_closed(ctx, principal, annual_due, (contract, &terms));
             let mut sim = reload(&sim);
             let ctx = sim.context_mut();
             at(ctx, 39);
@@ -569,26 +630,7 @@ fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
                 ctx.world.get::<GroupTable>().kind[company as usize],
                 KIND_CARRIER
             );
-            let mut sim = reload(&sim);
-            let table = sim.world().get::<ContractTable>();
-            assert_eq!(table.intermediation.supply_ids[0], contract);
-            assert_eq!(table.intermediation.supply[&contract], terms);
-            assert_eq!(
-                (table.seller[0], table.buyer[0], table.unit_price[0]),
-                (of_merchant(0), of_merchant(1), 10)
-            );
-            assert_eq!(sim.world().get::<NpcLoanTable>().balance[0], 15);
-            ContractSystem::default()
-                .execute(sim.context_mut())
-                .unwrap();
-            let table = sim.world().get::<ContractTable>();
-            let [dispatch] = &table.intermediation.supply[&contract].dispatch_schedule[..] else {
-                panic!("the pre-entry booking dispatches after the specialization change");
-            };
-            assert_eq!(
-                table.intermediation.carriage[&dispatch.shipment].carrier,
-                Account::Merchant(0)
-            );
+            assert_pre_entry_booking_dispatches(&sim, contract, &terms);
         }
     }
 }

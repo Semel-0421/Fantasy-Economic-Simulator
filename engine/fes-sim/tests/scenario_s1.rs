@@ -2,7 +2,7 @@
 //! times the starting coins, the passive path, the protected opening, and the scripted raid met
 //! with guards, with insurance only and with nothing.
 #![cfg(feature = "scenario")]
-mod scenario_play;
+use crate::scenario_play;
 
 use fes_sim::commands::travel::{LOSS_CARGO, LOSS_NONE};
 use fes_sim::stats::{Account, TransferKind};
@@ -30,6 +30,7 @@ fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, 
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_reaches_three_times_the_starting_coins() {
     let mut sim = start_fresh(def("s1_first_venture"));
     assert_eq!(coins(&sim), 500);
@@ -94,6 +95,7 @@ fn golden_path_reaches_three_times_the_starting_coins() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn ignoring_everything_ends_with_an_honest_statement() {
     let mut sim = s1();
     let ev = finish(&mut sim);
@@ -113,6 +115,7 @@ fn ignoring_everything_ends_with_an_honest_statement() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guaranteed() {
     use fes_sim::commands::trade::SellGoods;
 
@@ -142,6 +145,7 @@ fn the_first_sale_pays_one_and_a_half_times_and_only_the_first_sale_is_guarantee
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn unprotected_the_raid_takes_half_the_cargo() {
     let mut sim = s1();
     let tools = good(&sim, "hand_tools");
@@ -163,6 +167,7 @@ fn unprotected_the_raid_takes_half_the_cargo() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn insured_the_raid_is_refunded_eighty_percent() {
     let mut sim = s1();
     to_the_contract(&mut sim);
@@ -179,6 +184,7 @@ fn insured_the_raid_is_refunded_eighty_percent() {
 }
 
 #[test]
+#[ignore = "long gate: plays the scenario on the full-scale world"]
 fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
     // Only produce is bought at the start; the order is offered in the town, and the player waits a
     // week there before buying the tools and carrying them on.

@@ -1,5 +1,5 @@
 //! The scenario switch: free mode untouched, randomness off in a scenario, the statement ties.
-mod common;
+use crate::common;
 
 use common::data_dir;
 use fes_data::FileDataSource;

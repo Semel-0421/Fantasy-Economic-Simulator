@@ -218,6 +218,7 @@ impl SimulationBuilder {
             world.probe.set_clock(clock);
         }
         world.add(SimClock::new(self.seed))?;
+        world.add(crate::turn_opening::TurnOpening::default())?;
         world.add(StartMark {
             turn: prehistory + warmup,
         })?;
@@ -270,13 +271,6 @@ impl PausedSimulation {
             self.sim.ctx.world.add(history)?;
         }
         Ok(())
-    }
-
-    /// Starts history for measurements that observe the individual prehistory turns.
-    #[cfg(test)]
-    pub(crate) fn start_prehistory(mut self) -> Result<Simulation, SimError> {
-        self.initialize_history()?;
-        Ok(self.sim)
     }
 
     /// Initializes statement and world history, then runs prehistory, warm-up and player placement.

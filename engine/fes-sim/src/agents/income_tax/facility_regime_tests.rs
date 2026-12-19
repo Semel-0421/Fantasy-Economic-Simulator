@@ -185,6 +185,167 @@ impl FacilityUnit {
     }
 }
 
+fn seed_q3_profits(
+    ctx: &mut SimContext,
+    unit: &FacilityUnit,
+    hired: Account,
+    independent: Account,
+) {
+    transfer(
+        &mut ctx.world,
+        Account::Genesis,
+        unit.facility(),
+        100,
+        TransferKind::Seeding,
+    );
+    let dividend = transfer(
+        &mut ctx.world,
+        unit.facility(),
+        unit.group(),
+        40,
+        TransferKind::Dividend,
+    );
+    let books = ctx.world.get_mut::<IncomeTaxState>();
+    books.facility_dividends[unit.facility as usize] += dividend;
+    for (actor, profit) in [(hired, 90), (independent, 70)] {
+        transfer(
+            &mut ctx.world,
+            Account::Genesis,
+            actor,
+            profit,
+            TransferKind::Seeding,
+        );
+    }
+    begin_turn(ctx).unwrap();
+    assert_eq!(quarterly_taxpayer(&ctx.world, hired, ctx.turn()), None);
+    assert_eq!(
+        quarterly_taxpayer(&ctx.world, unit.facility(), ctx.turn()),
+        None
+    );
+}
+
+fn assert_q3_annual_close(
+    ctx: &mut SimContext,
+    unit: &FacilityUnit,
+    hired: Account,
+    independent: Account,
+    mode: i32,
+) {
+    at(ctx, WEEKS_PER_QUARTER * 2);
+    let before = ctx.world.journal.records().len();
+    begin_turn(ctx).unwrap();
+    let rate = ctx.services.database.config.tax_company;
+    let paid: Vec<_> = ctx.world.journal.records()[before..]
+        .iter()
+        .filter(|entry| entry.kind == TransferKind::Tax)
+        .collect();
+    for (payer, taxable) in [(unit.facility(), 100), (hired, 90), (independent, 0)] {
+        assert_eq!(
+            paid.iter()
+                .filter(|entry| entry.payer == payer)
+                .map(|entry| entry.amount)
+                .sum::<i64>(),
+            rate.mul_int(taxable),
+            "annual close for {payer:?} in mode {mode}"
+        );
+    }
+    assert!(paid.iter().all(|entry| matches!(
+        entry.payee,
+        Account::Noble(_) | Account::BankReserve(_) | Account::InternationalReserve(_)
+    )));
+    assert_eq!(
+        paid.iter()
+            .filter(|entry| matches!(entry.payee, Account::Noble(_)))
+            .map(|entry| entry.amount)
+            .sum::<i64>()
+            + paid
+                .iter()
+                .filter(|entry| !matches!(entry.payee, Account::Noble(_)))
+                .map(|entry| entry.amount)
+                .sum::<i64>(),
+        rate.mul_int(100) + rate.mul_int(90)
+    );
+    for actor in [unit.facility(), unit.group(), hired] {
+        assert_eq!(
+            quarterly_taxpayer(&ctx.world, actor, ctx.turn()),
+            Some(unit.group())
+        );
+    }
+    assert_eq!(
+        quarterly_taxpayer(&ctx.world, independent, ctx.turn()),
+        None
+    );
+    let books = ctx.world.get::<IncomeTaxState>();
+    assert_eq!(books.facility_dividends[unit.facility as usize], 0);
+    assert_eq!(
+        books.facility_start[unit.facility as usize],
+        560 - rate.mul_int(100)
+    );
+}
+
+fn assert_q3_postings(
+    ctx: &mut SimContext,
+    unit: &FacilityUnit,
+    hired: Account,
+    independent: Account,
+) {
+    for actor in [unit.facility(), unit.group(), hired, independent] {
+        pay_claim(ctx, actor, 100);
+    }
+    // A payment from an annual row is external even with the same owning group.
+    assert_eq!(
+        transfer(
+            &mut ctx.world,
+            independent,
+            unit.facility(),
+            10,
+            TransferKind::CarriageDamages,
+        ),
+        10
+    );
+    transfer(
+        &mut ctx.world,
+        unit.facility(),
+        unit.group(),
+        30,
+        TransferKind::Dividend,
+    );
+    settle_company_week(ctx);
+    let ledger = &ctx.world.get::<ContractTable>().company_tax;
+    let period = ledger.period_at(unit.group(), ctx.turn()).unwrap();
+    let postings: Vec<_> = ledger
+        .accruals()
+        .iter()
+        .filter(|entry| entry.period == period)
+        .map(|entry| (entry.actor, entry.kind, entry.amount))
+        .collect();
+    assert_eq!(
+        postings,
+        [
+            (
+                unit.facility(),
+                TaxEntryKind::InsuranceIncome,
+                TaxAmount::from_coins(100)
+            ),
+            (
+                unit.group(),
+                TaxEntryKind::InsuranceIncome,
+                TaxAmount::from_coins(100)
+            ),
+            (
+                hired,
+                TaxEntryKind::InsuranceIncome,
+                TaxAmount::from_coins(100)
+            ),
+            (
+                unit.facility(),
+                TaxEntryKind::CompensationIncome,
+                TaxAmount::from_coins(10)
+            ),
+        ]
+    );
+}
+
 #[test]
 fn facility_q3_entry_closes_dividends_once_and_partitions_taxpayers() {
     for mode in [1, 2] {
@@ -195,143 +356,166 @@ fn facility_q3_entry_closes_dividends_once_and_partitions_taxpayers() {
         let independent = Account::Merchant(unit.independent);
         at(ctx, WEEKS_PER_QUARTER + 3);
         unit.employ(ctx, unit.hired);
-        transfer(
-            &mut ctx.world,
-            Account::Genesis,
-            unit.facility(),
-            100,
-            TransferKind::Seeding,
-        );
-        let dividend = transfer(
-            &mut ctx.world,
-            unit.facility(),
-            unit.group(),
-            40,
-            TransferKind::Dividend,
-        );
-        let books = ctx.world.get_mut::<IncomeTaxState>();
-        books.facility_dividends[unit.facility as usize] += dividend;
-        for (actor, profit) in [(hired, 90), (independent, 70)] {
-            transfer(
-                &mut ctx.world,
-                Account::Genesis,
-                actor,
-                profit,
-                TransferKind::Seeding,
-            );
-        }
-        begin_turn(ctx).unwrap();
-        assert_eq!(quarterly_taxpayer(&ctx.world, hired, ctx.turn()), None);
-        assert_eq!(
-            quarterly_taxpayer(&ctx.world, unit.facility(), ctx.turn()),
-            None
-        );
+        seed_q3_profits(ctx, &unit, hired, independent);
+        assert_q3_annual_close(ctx, &unit, hired, independent, mode);
+        assert_q3_postings(ctx, &unit, hired, independent);
+    }
+}
 
-        at(ctx, WEEKS_PER_QUARTER * 2);
-        let before = ctx.world.journal.records().len();
-        begin_turn(ctx).unwrap();
-        let rate = ctx.services.database.config.tax_company;
-        let paid: Vec<_> = ctx.world.journal.records()[before..]
-            .iter()
-            .filter(|entry| entry.kind == TransferKind::Tax)
-            .collect();
-        for (payer, taxable) in [(unit.facility(), 100), (hired, 90), (independent, 0)] {
-            assert_eq!(
-                paid.iter()
-                    .filter(|entry| entry.payer == payer)
-                    .map(|entry| entry.amount)
-                    .sum::<i64>(),
-                rate.mul_int(taxable),
-                "annual close for {payer:?} in mode {mode}"
-            );
-        }
-        assert!(paid.iter().all(|entry| matches!(
-            entry.payee,
-            Account::Noble(_) | Account::BankReserve(_) | Account::InternationalReserve(_)
-        )));
-        assert_eq!(
-            paid.iter()
-                .filter(|entry| matches!(entry.payee, Account::Noble(_)))
-                .map(|entry| entry.amount)
-                .sum::<i64>()
-                + paid
-                    .iter()
-                    .filter(|entry| !matches!(entry.payee, Account::Noble(_)))
-                    .map(|entry| entry.amount)
-                    .sum::<i64>(),
-            rate.mul_int(100) + rate.mul_int(90)
-        );
-        for actor in [unit.facility(), unit.group(), hired] {
-            assert_eq!(
-                quarterly_taxpayer(&ctx.world, actor, ctx.turn()),
-                Some(unit.group())
-            );
-        }
-        assert_eq!(
-            quarterly_taxpayer(&ctx.world, independent, ctx.turn()),
-            None
-        );
-        let books = ctx.world.get::<IncomeTaxState>();
-        assert_eq!(books.facility_dividends[unit.facility as usize], 0);
-        assert_eq!(
-            books.facility_start[unit.facility as usize],
-            560 - rate.mul_int(100)
-        );
+/// Employs, leaves and seeds the facility; returns the facility's annual basis and its cash
+/// before the settlement.
+fn stage_return_opening(ctx: &mut SimContext, unit: &FacilityUnit) -> (i64, i64) {
+    let entry = 2 * WEEKS_PER_QUARTER;
+    let leaving = 3 * WEEKS_PER_QUARTER;
+    let returning = 4 * WEEKS_PER_QUARTER;
+    at(ctx, entry - 1);
+    unit.employ(ctx, unit.hired);
+    at(ctx, entry);
+    begin_turn(ctx).unwrap();
+    at(ctx, leaving - 1);
+    settle_company_week(ctx);
 
-        for actor in [unit.facility(), unit.group(), hired, independent] {
-            pay_claim(ctx, actor, 100);
+    at(ctx, leaving);
+    queue_quarter_release(ctx, unit.hired).unwrap();
+    begin_turn(ctx).unwrap();
+    assert_eq!(
+        quarterly_taxpayer(&ctx.world, unit.facility(), leaving),
+        Some(unit.group())
+    );
+    assert_eq!(
+        quarterly_taxpayer(&ctx.world, Account::Merchant(unit.hired), leaving),
+        None
+    );
+    let site = unit.facility as usize;
+    let annual_basis = ctx.world.get::<IncomeTaxState>().facility_start[site];
+    transfer(
+        &mut ctx.world,
+        Account::Genesis,
+        unit.facility(),
+        80,
+        TransferKind::Seeding,
+    );
+    let before_settlement = ctx.world.get::<FacilityTable>().cash[site];
+    let owner = unit.group();
+    let lots = ctx.world.get_mut::<MarketStore>();
+    assert!(lots.consign_owned_with_basis(
+        0,
+        owner,
+        1,
+        InventoryBasis {
+            book: 50,
+            group: None,
+            tax: None,
         }
-        // A payment from an annual row is external even with the same owning group.
+    ));
+    let independent = Account::Merchant(unit.independent);
+    assert!(lots.consign_owned_with_basis(
+        0,
+        independent,
+        1,
+        InventoryBasis {
+            book: 70,
+            group: None,
+            tax: None,
+        }
+    ));
+    at(ctx, returning - 1);
+    pay_claim(ctx, owner, 100);
+    settle_company_week(ctx);
+    at(ctx, returning);
+    (annual_basis, before_settlement)
+}
+
+fn assert_return_opening_assessment(
+    ctx: &mut SimContext,
+    unit: &FacilityUnit,
+    rehire: bool,
+    (annual_basis, before_settlement): (i64, i64),
+) {
+    let owner = unit.group();
+    let site = unit.facility as usize;
+    let returning = 4 * WEEKS_PER_QUARTER;
+    let periods = &ctx.world.get::<ContractTable>().company_tax;
+    let period = periods.period_at(owner, returning - 1).unwrap();
+    let key = TaxQuarterKey { quarter: 3, period };
+    let taxes = &periods.quarter_payments[&key];
+    let rate = periods.periods()[&period].rate_permille;
+    assert_eq!(taxes.advances_paid, i64::from(rate) / 10);
+    assert_eq!(taxes.assessment, None);
+    if rehire {
+        unit.queue_replacement(ctx);
+    }
+    let first_opening_record = ctx.world.journal.records().len();
+    begin_turn(ctx).unwrap();
+    let ledger = &ctx.world.get::<ContractTable>().company_tax;
+    let taxable = if rehire { 100 } else { 50 };
+    let due = taxable * i64::from(rate) / 1000;
+    assert_eq!(ledger.quarter_payments[&key].assessment, Some(due));
+    let (company_quarters, annual_quarters): (Vec<_>, Vec<_>) = (0..4).partition(|&quarter| {
+        ledger
+            .period_at(owner, quarter * WEEKS_PER_QUARTER)
+            .is_some()
+    });
+    assert_eq!(
+        (annual_quarters, company_quarters),
+        (vec![0, 1], vec![2, 3])
+    );
+    assert_eq!(ledger.period_at(owner, returning), rehire.then_some(period));
+    let records = &ctx.world.journal.records()[first_opening_record..];
+    let refunds: i64 = records
+        .iter()
+        .filter(|entry| entry.payee == owner && entry.kind == TransferKind::CompanyTaxRefund)
+        .map(|entry| entry.amount)
+        .sum();
+    assert_eq!(ledger.quarter_payments[&key].advances_paid - refunds, due);
+    let expected_basis = if rehire {
+        annual_basis
+    } else {
+        before_settlement
+    };
+    assert_eq!(
+        ctx.world.get::<IncomeTaxState>().facility_start[site],
+        expected_basis
+    );
+}
+
+fn assert_return_opening_lots(ctx: &mut SimContext, unit: &FacilityUnit, rehire: bool) {
+    let owner = unit.group();
+    let independent = Account::Merchant(unit.independent);
+    let site = unit.facility as usize;
+    let market = ctx.world.get::<MarketStore>();
+    let lot = |actor| {
+        market
+            .titled_lots()
+            .find(|(_, lot)| lot.owner == actor)
+            .unwrap()
+            .1
+    };
+    assert_eq!(
+        lot(owner).basis.unwrap().tax_cost_raw(unit.group),
+        TaxAmount::from_coins(if rehire { 50 } else { 0 }).raw()
+    );
+    assert_eq!(
+        lot(independent).basis.unwrap().tax_cost_raw(unit.group),
+        TaxAmount::from_coins(if rehire { 0 } else { 70 }).raw()
+    );
+    let basis = ctx.world.get::<IncomeTaxState>().facility_start[site];
+    transfer(
+        &mut ctx.world,
+        Account::Genesis,
+        unit.facility(),
+        100,
+        TransferKind::Seeding,
+    );
+    let first_income_record = ctx.world.journal.records().len();
+    IncomeTaxSystem.execute(ctx).unwrap();
+    assert!(!ctx.world.journal.records()[first_income_record..]
+        .iter()
+        .any(|entry| { entry.payer == unit.facility() && entry.kind == TransferKind::Tax }));
+    if !rehire {
         assert_eq!(
-            transfer(
-                &mut ctx.world,
-                independent,
-                unit.facility(),
-                10,
-                TransferKind::CarriageDamages,
-            ),
-            10
-        );
-        transfer(
-            &mut ctx.world,
-            unit.facility(),
-            unit.group(),
-            30,
-            TransferKind::Dividend,
-        );
-        settle_company_week(ctx);
-        let ledger = &ctx.world.get::<ContractTable>().company_tax;
-        let period = ledger.period_at(unit.group(), ctx.turn()).unwrap();
-        let postings: Vec<_> = ledger
-            .accruals()
-            .iter()
-            .filter(|entry| entry.period == period)
-            .map(|entry| (entry.actor, entry.kind, entry.amount))
-            .collect();
-        assert_eq!(
-            postings,
-            [
-                (
-                    unit.facility(),
-                    TaxEntryKind::InsuranceIncome,
-                    TaxAmount::from_coins(100)
-                ),
-                (
-                    unit.group(),
-                    TaxEntryKind::InsuranceIncome,
-                    TaxAmount::from_coins(100)
-                ),
-                (
-                    hired,
-                    TaxEntryKind::InsuranceIncome,
-                    TaxAmount::from_coins(100)
-                ),
-                (
-                    unit.facility(),
-                    TaxEntryKind::CompensationIncome,
-                    TaxAmount::from_coins(10)
-                ),
-            ]
+            ctx.world.get::<IncomeTaxState>().facility_start[site],
+            basis
         );
     }
 }
@@ -343,150 +527,11 @@ fn facility_return_opening_consumes_stock_once_unless_a_qualifying_hire_continue
             let mut sim = fixture_builder(mode).build_seeded_fixture().unwrap();
             let ctx = sim.context_mut();
             let unit = FacilityUnit::new(ctx);
-            let entry = 2 * WEEKS_PER_QUARTER;
-            let leaving = 3 * WEEKS_PER_QUARTER;
-            let returning = 4 * WEEKS_PER_QUARTER;
-            at(ctx, entry - 1);
-            unit.employ(ctx, unit.hired);
-            at(ctx, entry);
-            begin_turn(ctx).unwrap();
-            at(ctx, leaving - 1);
-            settle_company_week(ctx);
-
-            at(ctx, leaving);
-            queue_quarter_release(ctx, unit.hired).unwrap();
-            begin_turn(ctx).unwrap();
-            assert_eq!(
-                quarterly_taxpayer(&ctx.world, unit.facility(), leaving),
-                Some(unit.group())
-            );
-            assert_eq!(
-                quarterly_taxpayer(&ctx.world, Account::Merchant(unit.hired), leaving),
-                None
-            );
-            let site = unit.facility as usize;
-            let annual_basis = ctx.world.get::<IncomeTaxState>().facility_start[site];
-            transfer(
-                &mut ctx.world,
-                Account::Genesis,
-                unit.facility(),
-                80,
-                TransferKind::Seeding,
-            );
-            let before_settlement = ctx.world.get::<FacilityTable>().cash[site];
-            let owner = unit.group();
-            let lots = ctx.world.get_mut::<MarketStore>();
-            assert!(lots.consign_owned_with_basis(
-                0,
-                owner,
-                1,
-                InventoryBasis {
-                    book: 50,
-                    group: None,
-                    tax: None,
-                }
-            ));
-            let independent = Account::Merchant(unit.independent);
-            assert!(lots.consign_owned_with_basis(
-                0,
-                independent,
-                1,
-                InventoryBasis {
-                    book: 70,
-                    group: None,
-                    tax: None,
-                }
-            ));
-            at(ctx, returning - 1);
-            pay_claim(ctx, owner, 100);
-            settle_company_week(ctx);
-            at(ctx, returning);
-
+            let basis = stage_return_opening(ctx, &unit);
             let mut sim = reload(&sim);
             let ctx = sim.context_mut();
-            let periods = &ctx.world.get::<ContractTable>().company_tax;
-            let period = periods.period_at(owner, returning - 1).unwrap();
-            let key = TaxQuarterKey { quarter: 3, period };
-            let taxes = &periods.quarter_payments[&key];
-            let rate = periods.periods()[&period].rate_permille;
-            assert_eq!(taxes.advances_paid, i64::from(rate) / 10);
-            assert_eq!(taxes.assessment, None);
-            if rehire {
-                unit.queue_replacement(ctx);
-            }
-            let first_opening_record = ctx.world.journal.records().len();
-            begin_turn(ctx).unwrap();
-            let ledger = &ctx.world.get::<ContractTable>().company_tax;
-            let taxable = if rehire { 100 } else { 50 };
-            let due = taxable * i64::from(rate) / 1000;
-            assert_eq!(ledger.quarter_payments[&key].assessment, Some(due));
-            let (company_quarters, annual_quarters): (Vec<_>, Vec<_>) =
-                (0..4).partition(|&quarter| {
-                    ledger
-                        .period_at(owner, quarter * WEEKS_PER_QUARTER)
-                        .is_some()
-                });
-            assert_eq!(
-                (annual_quarters, company_quarters),
-                (vec![0, 1], vec![2, 3])
-            );
-            assert_eq!(ledger.period_at(owner, returning), rehire.then_some(period));
-            let records = &ctx.world.journal.records()[first_opening_record..];
-            let refunds: i64 = records
-                .iter()
-                .filter(|entry| {
-                    entry.payee == owner && entry.kind == TransferKind::CompanyTaxRefund
-                })
-                .map(|entry| entry.amount)
-                .sum();
-            assert_eq!(ledger.quarter_payments[&key].advances_paid - refunds, due);
-            let expected_basis = if rehire {
-                annual_basis
-            } else {
-                before_settlement
-            };
-            assert_eq!(
-                ctx.world.get::<IncomeTaxState>().facility_start[site],
-                expected_basis
-            );
-
-            let market = ctx.world.get::<MarketStore>();
-            let lot = |actor| {
-                market
-                    .titled_lots()
-                    .find(|(_, lot)| lot.owner == actor)
-                    .unwrap()
-                    .1
-            };
-            assert_eq!(
-                lot(owner).basis.unwrap().tax_cost_raw(unit.group),
-                TaxAmount::from_coins(if rehire { 50 } else { 0 }).raw()
-            );
-            assert_eq!(
-                lot(independent).basis.unwrap().tax_cost_raw(unit.group),
-                TaxAmount::from_coins(if rehire { 0 } else { 70 }).raw()
-            );
-            let basis = ctx.world.get::<IncomeTaxState>().facility_start[site];
-            transfer(
-                &mut ctx.world,
-                Account::Genesis,
-                unit.facility(),
-                100,
-                TransferKind::Seeding,
-            );
-            let first_income_record = ctx.world.journal.records().len();
-            IncomeTaxSystem.execute(ctx).unwrap();
-            assert!(!ctx.world.journal.records()[first_income_record..]
-                .iter()
-                .any(|entry| {
-                    entry.payer == unit.facility() && entry.kind == TransferKind::Tax
-                }));
-            if !rehire {
-                assert_eq!(
-                    ctx.world.get::<IncomeTaxState>().facility_start[site],
-                    basis
-                );
-            }
+            assert_return_opening_assessment(ctx, &unit, rehire, basis);
+            assert_return_opening_lots(ctx, &unit, rehire);
         }
     }
 }

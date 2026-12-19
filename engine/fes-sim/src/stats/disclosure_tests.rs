@@ -227,12 +227,54 @@ fn cash_matches_journal_balance_and_seeding_enters_opening_capital() {
     }
 }
 
+fn assert_pooling_records(
+    records: &[crate::stats::Record],
+    merchant: crate::stats::Account,
+    pooled: i32,
+) {
+    use crate::stats::{Account, Record};
+
+    assert_eq!(
+        records,
+        &[
+            Record {
+                payer: Account::Genesis,
+                payee: merchant,
+                amount: 300,
+                kind: TransferKind::Seeding,
+                turn: 0
+            },
+            Record {
+                payer: merchant,
+                payee: Account::Group(pooled),
+                amount: 125,
+                kind: TransferKind::InternalFunding,
+                turn: 0
+            },
+        ]
+    );
+}
+
+fn assert_pooled_statements(ctx: &SimContext, previous: i32, pooled: i32) {
+    let statements = &ctx.world.group_statements;
+    let before = statements.latest(previous as usize, false, 0, 2).unwrap();
+    assert_eq!((before.balance.cash, before.cash_flow.financing), (0, 0));
+    let after = statements.latest(pooled as usize, false, 0, 2).unwrap();
+    assert_eq!((after.balance.cash, after.cash_flow.financing), (300, 300));
+    assert_eq!(after.cash_flow.operating, 0);
+    assert_eq!(after.income.cash_received[&TransferKind::Seeding], 300);
+    assert!(!after
+        .income
+        .cash_received
+        .contains_key(&TransferKind::InternalFunding));
+}
+
 #[test]
 fn opening_row_pooling_reassigns_financing_only_in_the_opening_statement() {
     use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
     use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
     use crate::agents::intermediation::set_opening_member_group;
-    use crate::stats::{transfer, Account, Record};
+    use crate::stats::{transfer, Account};
 
     let mut sim = fixture();
     let ctx = sim.context_mut();
@@ -268,25 +310,7 @@ fn opening_row_pooling_reassigns_financing_only_in_the_opening_statement() {
         125
     );
     let original_cash = world.journal.records().to_vec();
-    assert_eq!(
-        &original_cash[start..],
-        &[
-            Record {
-                payer: Account::Genesis,
-                payee: merchant,
-                amount: 300,
-                kind: TransferKind::Seeding,
-                turn: 0
-            },
-            Record {
-                payer: merchant,
-                payee: Account::Group(pooled),
-                amount: 125,
-                kind: TransferKind::InternalFunding,
-                turn: 0
-            },
-        ]
-    );
+    assert_pooling_records(&original_cash[start..], merchant, pooled);
     let cuts = |world: &crate::WorldState| {
         world
             .journal
@@ -310,17 +334,7 @@ fn opening_row_pooling_reassigns_financing_only_in_the_opening_statement() {
     assert_eq!((from, to, cash_cut), (previous, pooled, start + 1));
 
     crate::stats::statement_history::initialize(ctx);
-    let statements = &ctx.world.group_statements;
-    let before = statements.latest(previous as usize, false, 0, 2).unwrap();
-    assert_eq!((before.balance.cash, before.cash_flow.financing), (0, 0));
-    let after = statements.latest(pooled as usize, false, 0, 2).unwrap();
-    assert_eq!((after.balance.cash, after.cash_flow.financing), (300, 300));
-    assert_eq!(after.cash_flow.operating, 0);
-    assert_eq!(after.income.cash_received[&TransferKind::Seeding], 300);
-    assert!(!after
-        .income
-        .cash_received
-        .contains_key(&TransferKind::InternalFunding));
+    assert_pooled_statements(ctx, previous, pooled);
     assert_eq!(ctx.world.journal.records(), original_cash);
     assert_eq!(cuts(&ctx.world), original_cuts);
 
@@ -523,6 +537,59 @@ fn consolidation_market(ctx: &SimContext) -> (usize, i32, usize) {
     )
 }
 
+fn assert_source_goods(
+    source: &[crate::stats::GoodsRecord],
+    (producer, buyer, outside): (Account, Account, Account),
+) {
+    assert_eq!(
+        (
+            source[0].seller,
+            source[0].buyer,
+            source[0].qty,
+            source[0].value
+        ),
+        (producer, buyer, 10, 100)
+    );
+    assert_eq!(
+        (
+            source[1].seller,
+            source[1].buyer,
+            source[1].qty,
+            source[1].value
+        ),
+        (buyer, outside, 4, 60)
+    );
+}
+
+fn assert_closing_inventory_note(
+    ctx: &mut SimContext,
+    group: i32,
+    source: &[crate::stats::GoodsRecord],
+) {
+    let closing = crate::clock::WEEKS_PER_QUARTER - 1;
+    ctx.world.get_mut::<crate::SimClock>().turn = closing;
+    crate::pipeline::finish_turn(ctx).unwrap();
+    let notes = &ctx.world.inventory_notes[&closing][&group];
+    assert_eq!(notes.len(), 1);
+    let note = &notes[0];
+    assert_eq!(note.inventory.known_units, 6);
+    assert_eq!(
+        (note.inventory.legal_cost, note.inventory.group_cost),
+        (60, 36)
+    );
+    assert_eq!(
+        (note.evidenced_sale_units, note.evidenced_cost_of_sales),
+        (4, 24)
+    );
+    let archive = ctx
+        .world
+        .journal_archive
+        .read_period(closing)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archive.journal.goods(), source);
+}
+
 #[test]
 fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
     use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
@@ -584,24 +651,7 @@ fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
     .unwrap();
     assert_eq!(receipt.gross, 60);
     let source = ctx.world.journal.goods().to_vec();
-    assert_eq!(
-        (
-            source[0].seller,
-            source[0].buyer,
-            source[0].qty,
-            source[0].value
-        ),
-        (producer, buyer, 10, 100)
-    );
-    assert_eq!(
-        (
-            source[1].seller,
-            source[1].buyer,
-            source[1].qty,
-            source[1].value
-        ),
-        (buyer, outside, 4, 60)
-    );
+    assert_source_goods(&source, (producer, buyer, outside));
     let receipts = ctx
         .world
         .journal
@@ -620,28 +670,35 @@ fn consolidation_preserves_internal_inventory_cost_until_external_sale() {
     );
     assert_eq!(statement.balance.inputs, Some(36));
 
-    let closing = crate::clock::WEEKS_PER_QUARTER - 1;
-    ctx.world.get_mut::<crate::SimClock>().turn = closing;
-    crate::pipeline::finish_turn(ctx).unwrap();
-    let notes = &ctx.world.inventory_notes[&closing][&group];
-    assert_eq!(notes.len(), 1);
-    let note = &notes[0];
-    assert_eq!(note.inventory.known_units, 6);
+    assert_closing_inventory_note(ctx, group, &source);
+}
+
+fn assert_credit_removed(ctx: &mut SimContext, guild: i32) {
+    let period =
+        super::super::aggregate::current_quarter(&ctx.world, ctx.services.get::<NodeTable>());
+    let statement = true_statement(ctx, guild as usize, &period, None, None).unwrap();
     assert_eq!(
-        (note.inventory.legal_cost, note.inventory.group_cost),
-        (60, 36)
+        (
+            statement.balance.loans,
+            statement.balance.receivables,
+            statement.balance.cash
+        ),
+        (0, 0, 98)
     );
-    assert_eq!(
-        (note.evidenced_sale_units, note.evidenced_cost_of_sales),
-        (4, 24)
-    );
-    let archive = ctx
-        .world
-        .journal_archive
-        .read_period(closing)
-        .unwrap()
-        .unwrap();
-    assert_eq!(archive.journal.goods(), source.as_slice());
+    assert!(!statement
+        .income
+        .accrued_income
+        .contains_key(&TransferKind::Interest));
+    assert!(!statement
+        .income
+        .accrued_expense
+        .contains_key(&TransferKind::Interest));
+    assert!(!statement
+        .income
+        .cash_received
+        .contains_key(&TransferKind::Loan));
+    assert!(!statement.income.cash_paid.contains_key(&TransferKind::Loan));
+    assert_eq!(statement.income.cash_paid[&TransferKind::Fee], 2);
 }
 
 #[test]
@@ -709,29 +766,5 @@ fn consolidation_removes_internal_credit_and_keeps_external_financing_fee() {
         (borrower, bank, 2, TransferKind::Fee)
     );
     assert_eq!(ctx.world.journal.accruals()[0].amount, 5);
-    let period =
-        super::super::aggregate::current_quarter(&ctx.world, ctx.services.get::<NodeTable>());
-    let statement = true_statement(ctx, guild as usize, &period, None, None).unwrap();
-    assert_eq!(
-        (
-            statement.balance.loans,
-            statement.balance.receivables,
-            statement.balance.cash
-        ),
-        (0, 0, 98)
-    );
-    assert!(!statement
-        .income
-        .accrued_income
-        .contains_key(&TransferKind::Interest));
-    assert!(!statement
-        .income
-        .accrued_expense
-        .contains_key(&TransferKind::Interest));
-    assert!(!statement
-        .income
-        .cash_received
-        .contains_key(&TransferKind::Loan));
-    assert!(!statement.income.cash_paid.contains_key(&TransferKind::Loan));
-    assert_eq!(statement.income.cash_paid[&TransferKind::Fee], 2);
+    assert_credit_removed(ctx, guild);
 }

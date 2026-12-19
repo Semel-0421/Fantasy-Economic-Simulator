@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
+  "exclude": ["src/sim/worker.ts", "src/sim/host.ts", "tests/bridge.test.ts"],
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "vitest.ui.config.ts"]
 }

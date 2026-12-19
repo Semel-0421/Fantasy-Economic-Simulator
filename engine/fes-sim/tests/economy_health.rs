@@ -1,7 +1,7 @@
 //! The economy-flow health check (spec section 9): free mode, 30 years, seeds 1 to 3. Run explicitly when evaluating economy-flow balance.
 //!
-//! Run with: `cargo test --release -p fes-sim --test economy_health -- --ignored --nocapture`
-mod common;
+//! Run with: `cargo test --release -p fes-sim --test integration economy_health:: -- --ignored --nocapture`
+use crate::common;
 #[path = "common/freight.rs"]
 mod freight;
 

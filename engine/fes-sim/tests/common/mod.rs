@@ -10,7 +10,10 @@ use std::path::PathBuf;
 mod market_offer;
 #[allow(unused_imports)]
 pub use market_offer::{clear_market_cell, market_seller, set_market_offer, set_owner_offer};
+pub mod future;
+pub mod opening_ledger;
 pub mod price_gap;
+pub mod shared_world;
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.
 pub fn data_dir() -> PathBuf {

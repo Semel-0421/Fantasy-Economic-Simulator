@@ -6,6 +6,7 @@ pub mod facility;
 pub mod licenses;
 pub mod places;
 pub mod player_command;
+pub mod reject;
 pub mod requests;
 pub mod securities;
 pub mod support;
@@ -16,6 +17,7 @@ use crate::agents::guidance::GuidanceSignal;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+pub use reject::{RejectCode, RejectReason};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -23,6 +25,19 @@ use std::sync::Arc;
 pub enum CommandResult {
     Ok,
     Error(String),
+    /// A refusal with a typed code (V44 build 4); `Error` is an uncoded one.
+    Rejected(RejectReason),
+}
+
+impl CommandResult {
+    /// The refusal, if any; an uncoded `Error` reads as `RejectCode::Other`.
+    pub fn reject(&self) -> Option<RejectReason> {
+        match self {
+            Self::Ok => None,
+            Self::Error(text) => Some(RejectReason::other(text.clone())),
+            Self::Rejected(reason) => Some(reason.clone()),
+        }
+    }
 }
 
 /// A player action: the only way presentation code mutates simulation state (C# `ICommand`).
@@ -57,8 +72,22 @@ pub struct CommandApplied {
 #[derive(Clone, Debug)]
 pub struct CommandRejected {
     pub command: Arc<dyn Command>,
+    pub code: RejectCode,
+    pub args: Vec<(String, i64)>,
     pub reason: String,
     pub turn: i32,
+}
+
+impl CommandRejected {
+    pub(crate) fn new(command: Arc<dyn Command>, reason: RejectReason, turn: i32) -> Self {
+        Self {
+            command,
+            code: reason.code,
+            args: reason.args,
+            reason: reason.text,
+            turn,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -134,20 +163,17 @@ impl System for CommandSystem {
         for command in ctx.commands.drain() {
             let turn = ctx.turn();
             if !ctx.player_started() {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason: "The player has not arrived.".into(),
-                    turn,
-                });
+                let reason =
+                    RejectReason::new(RejectCode::NotArrived, &[], "The player has not arrived.");
+                ctx.events
+                    .publish(CommandRejected::new(command, reason, turn));
                 continue;
             }
             command.prepare(ctx);
-            if let CommandResult::Error(reason) = command.validate(ctx) {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason,
-                    turn,
-                });
+            // Only `Ok` applies: a coded refusal blocks like an uncoded one.
+            if let Some(reason) = command.validate(ctx).reject() {
+                ctx.events
+                    .publish(CommandRejected::new(command, reason, turn));
                 continue;
             }
             command.apply(ctx);

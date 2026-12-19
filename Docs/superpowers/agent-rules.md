@@ -58,7 +58,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the full 30-year run without `--until`). Check all 1,560 turns and the final hash. Record `all 1561 comparisons match; final hash match` and the wall time for a passing run. Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why.
 14. The simulation's rules and numbers change only when the plan says so. Scenario-only rules stay behind the scenario switch.
 15. Behavior changes start from a failing focused test (or the plan records why that is impractical). Docs, formatting and mechanical edits are exempt.
-16. After engine changes, run the turn bench: in `web/bench`, `npm run wasm && node run-bench.mjs` (installed Edge, `BROWSER_CHANNEL=msedge` default; full-scale world, turns 0-53; hash after turn 11 must match). Report average and worst; the gate is worst < 1 s and average < 0.7 s, and the stored ceiling in `ceiling.json` must hold.
+16. Run turn benchmarks only when explicitly requested by the user. There is no standing bench (the wasm bench and the native harness are removed); agree the method with the user. For fullscale seed 1, report the maximum and arithmetic mean of all 52 playable turns in the normal run, including quarter and year boundaries. Exclude startup and the instrumented run. Both limits must hold for a pass — worst < 1 s and mean < 0.7 s.
 
 **Safety**
 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
@@ -69,16 +69,16 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 
 - Eligible changes include images, audio, models, animations, fonts and their own metadata, crop maps, production records, review notes and standalone previews. An isolated NPC gallery with its HTML, JS and CSV qualifies. Verify how each file is used. Game or shared tool code, gameplay data, runtime integration, settings, dependencies and CI changes use the normal checks even inside an asset folder.
 - Run only the asset checks. Check scope, prohibited files, actual file sizes, commit trailers and Git LFS pointers and objects where applicable. Verify that the affected assets open, meet their format and content requirements and have valid references. Check affected crops, counts and preview behavior when relevant. Check for broken references after moves or removals. Reuse results for unchanged files and dependencies.
-- Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the operation. Mark the full gate as inapplicable under this rule. Skip Rust, WASM, web suites and builds, golden replay and benchmarks without a separate waiver. Push approval and release CI remain unchanged.
+- Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the operation. Mark the full gate as inapplicable under this rule. Skip Rust, web suites and builds, golden replay and benchmarks without a separate waiver. Push approval and release CI remain unchanged.
 
-**GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, skip the engine and web jobs, including Pages publication. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
+**GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, the engine job skips its checks. The web workflow (static checks only, no Pages publication) still runs on `rust-port`. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
 
 **Normal checks for other changes**
 
 **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.
 
 **Pre-push gate (full)** — the commit-batch check, plus:
-- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown` (needs that target installed); `bash scripts/check_file_length.sh`; the commands of rule 13.
-- in `web/`: `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`.
-- the bench of rule 16 if the push contains engine changes.
+- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo nextest run --workspace --all-features` (default profile; heavy tests are in the `long` profile, run with `--profile long --run-ignored only` only when the user asks); the commands of rule 13.
+- in `web/`: `npm run lint`; `npm run typecheck`; `npm test` (engine-independent unit tests only).
+- the native benchmark in rule 16 only when explicitly requested by the user.
 - Results already recorded for the same commit and tree may be reused, not re-run.

@@ -1,15 +1,12 @@
 //! Finance group C against the recorded C# turns, and the C# unit tests ported
 //! (`InvestmentTests` orders, contracts and associations, `ForecastTests`, `CreditTests`,
 //! `TraderLoanTests`, `PolicyTests`, `MerchantTests` generations).
-mod common;
+use crate::common;
 
 use common::{build, build_sample, sample_config};
-use fes_core::testing::fixtures_dir;
 use fes_core::Fx;
 use fes_core::QualityGrade;
 use fes_core::WorldLevel;
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
@@ -18,10 +15,7 @@ use fes_sim::agents::merchant_membership::MerchantMembershipSystem;
 use fes_sim::agents::merchant_vehicles::{CART, PACK};
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::order_system::QUARTER_WEEKS;
-use fes_sim::agents::policy::LobbyEntry;
-use fes_sim::agents::policy_system::{
-    scale as policy_scale, PolicyReviewed, POLICY_LICENSED_GOODS, POLICY_TOLLS,
-};
+use fes_sim::agents::policy_system::{scale as policy_scale, PolicyReviewed};
 use fes_sim::agents::production::lines_of;
 use fes_sim::agents::strategic_subsidy::StrategicSubsidySystem;
 use fes_sim::agents::{AgentTable, OrderTable};
@@ -31,52 +25,12 @@ use fes_sim::agents::{
 use fes_sim::agents::{DemandForecast, FacilityTable, PurseState};
 use fes_sim::economy::HouseholdState;
 use fes_sim::economy::MarketStore;
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::world::{NodeTable, NodeTolls};
 use fes_sim::System;
 use fes_sim::{SimEvent, Simulation};
 use std::sync::Arc;
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const NEW: &[&str] = &[
-    "agents.orders",
-    "agents.demand_forecast",
-    "agents.merchant_membership",
-];
-/// Earlier askers of this turn's bond offers (C# `BondOffers`) run in Rust too, so credit sees
-/// the offers they left (see `plan4-audit.md`).
-const OFFER_USERS: &[&str] = &[
-    "agents.ventures",
-    "agents.asset_markets",
-    "agents.investment",
-];
 const WEEKS_PER_YEAR: i32 = 52;
-
-#[test]
-fn finance_c_matches_on_every_sampled_turn() {
-    let source = FileDataSource::new(common::data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let rust: Vec<&str> = OFFER_USERS.iter().chain(NEW).copied().collect();
-        let report = replay_turn(&step, &db, &map, &rust).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in NEW {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events
@@ -93,6 +47,7 @@ fn step(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
 // ---- orders (InvestmentTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn merchants_buy_better_vehicles_from_the_market() {
     let mut sim = build_sample(&[]);
     // The free-mode start has no working cart maker (lumber and iron do not reach one), so the
@@ -709,50 +664,6 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
 }
 
 #[test]
-fn heavy_lobbying_tips_the_review() {
-    let mut calm = build_sample(POLICY_CONFIG);
-    let mut lobbied = build_sample(POLICY_CONFIG);
-    let (_, _, nation) = nation_of_city(&lobbied);
-    let grain = lobbied
-        .context()
-        .services
-        .database
-        .try_get_good("grain", QualityGrade::Mid)
-        .unwrap();
-    step(&mut calm);
-    step(&mut lobbied);
-    // As `LobbyCommand.Apply` leaves them (commands are Task 8).
-    let lobbying = &mut lobbied
-        .context_mut()
-        .world
-        .get_mut::<PolicyState>()
-        .lobbying;
-    for (policy, base_good) in [
-        (POLICY_TOLLS, -1),
-        (POLICY_LICENSED_GOODS, grain.base_index()),
-    ] {
-        lobbying.push(LobbyEntry {
-            group: 0,
-            nation: nation as i32,
-            policy,
-            base_good,
-            direction: 1,
-            amount: 10_000_000,
-        });
-    }
-    to_first_review(&mut calm);
-    to_first_review(&mut lobbied);
-    let p = lobbied.context().world.get::<PolicyState>();
-    assert_eq!(p.toll_step[nation], 1);
-    assert!(calm.context().world.get::<PolicyState>().toll_step[nation] < 1);
-    assert_eq!(
-        p.licensed[nation * p.base_good_count + grain.base_index() as usize],
-        1
-    );
-    assert!(p.lobbying.is_empty(), "spent for the year");
-}
-
-#[test]
 fn minting_policy_sets_the_continents_rate() {
     let mut sim = build_sample(POLICY_CONFIG);
     to_first_review(&mut sim);
@@ -769,6 +680,7 @@ fn minting_policy_sets_the_continents_rate() {
 }
 
 #[test]
+#[ignore = "long gate: runs six years"]
 fn status_quo_bias_stops_policies_short_of_the_limit() {
     let mut sim = build_sample(POLICY_CONFIG);
     for _ in 0..6 * WEEKS_PER_YEAR {

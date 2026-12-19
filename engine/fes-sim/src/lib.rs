@@ -25,6 +25,7 @@ pub mod simulation;
 pub mod stats;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod turn_opening;
 pub mod type_map;
 pub mod views;
 pub mod world;
@@ -34,6 +35,7 @@ pub use clock::SimClock;
 pub use commands::player_command::PlayerCommand;
 pub use commands::{
     Command, CommandApplied, CommandQueue, CommandRejected, CommandResult, CommandSystem,
+    RejectCode, RejectReason,
 };
 pub use context::{Services, SimContext};
 pub use error::SimError;
@@ -43,6 +45,7 @@ pub use module::{module_order, Module, SimBuilder};
 pub use pipeline::{ordinal_cmp, sim_order, SimPhase, System, TurnPipeline};
 pub use schedule::TierSchedule;
 pub use simulation::{Simulation, TurnReport};
+pub use turn_opening::{ApplyOutcome, TurnOpening};
 pub use world::{Component, WorldState};
 
 use fes_data::database::GameDatabase;
@@ -82,6 +85,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.player",
     "agents.policy",
     "agents.purses",
+    "agents.receipts",
     "agents.requests",
     "agents.shares",
     "agents.ship",
@@ -90,6 +94,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.trader_loans",
     "agents.ventures",
     "core.clock",
+    "core.turn_opening",
     "economy.currency",
     "economy.household_cash",
     "economy.households",

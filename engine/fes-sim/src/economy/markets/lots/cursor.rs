@@ -28,6 +28,17 @@ impl Cursor {
         }
     }
 
+    /// Turns to the ordinary lots from the start; `None` when that turn was already taken.
+    fn start_ordinary(&mut self) -> Option<()> {
+        if self.ordinary {
+            return None;
+        }
+        self.ordinary = true;
+        self.index = 0;
+        self.last = None;
+        Some(())
+    }
+
     fn resume(&self, lots: &[StoredLot]) -> usize {
         let Some(last) = self.last else {
             return self.index;
@@ -56,12 +67,7 @@ impl Cursor {
         loop {
             let index = self.resume(lots);
             let Some(lot) = lots.get(index).filter(|lot| lot.sequence < self.cutoff) else {
-                if self.ordinary {
-                    return None;
-                }
-                self.ordinary = true;
-                self.index = 0;
-                self.last = None;
+                self.start_ordinary()?;
                 continue;
             };
             self.index = index + 1;
@@ -127,6 +133,13 @@ pub(crate) struct ShelfOffer {
 }
 
 impl ShelfOffer {
+    fn add_lot(&mut self, owner: Account, units: i64) {
+        self.units += units;
+        if let Account::Households(id) = owner {
+            self.households.push((id, units));
+        }
+    }
+
     /// Sorts the household sellers and adds up each one's parts.
     fn merge_households(&mut self) {
         self.households.sort_unstable_by_key(|held| held.0);
@@ -176,17 +189,16 @@ impl MarketStore {
     ) -> (i32, i32) {
         let book = &self.lots;
         let (mut others, mut own) = (0, 0);
-        if let Some(lots) = book.cells.get(&cell) {
-            let custody = book.custody.get(&cell);
-            for lot in &lots.entries {
-                if custody.is_some_and(|entries| entries.contains_key(&lot.sequence)) {
-                    continue;
-                }
-                if lot.owner == buyer {
-                    own += lot.units - book.held_units(cell, lot.sequence);
-                } else if book.local_sale(cell, lot.owner) && eligible(lot.owner) {
-                    others += lot.units - book.held_units(cell, lot.sequence);
-                }
+        let entries = book.cells.get(&cell).map_or(&[][..], |lots| &lots.entries);
+        let custody = book.custody.get(&cell);
+        for lot in entries {
+            if custody.is_some_and(|entries| entries.contains_key(&lot.sequence)) {
+                continue;
+            }
+            if lot.owner == buyer {
+                own += lot.units - book.held_units(cell, lot.sequence);
+            } else if book.local_sale(cell, lot.owner) && eligible(lot.owner) {
+                others += lot.units - book.held_units(cell, lot.sequence);
             }
         }
         #[cfg(feature = "testing")]
@@ -226,16 +238,18 @@ impl MarketStore {
         for (&cell, lots) in &book.cells {
             let custody = book.custody.get(&cell);
             let holds = book.cell_holds(cell);
-            for lot in &lots.entries {
-                if !keep(cell, lot.owner) {
-                    continue;
-                }
-                let fill = lot.fill(custody);
-                let held = held_of(&holds, lot.sequence);
-                let units = lot.units.min(lot.units - held);
-                if fill.agency.is_none() && units > 0 {
-                    f(cell, fill.allocate(units));
-                }
+            let named = lots
+                .entries
+                .iter()
+                .filter(|lot| keep(cell, lot.owner))
+                .filter_map(|lot| {
+                    let fill = lot.fill(custody);
+                    let held = held_of(&holds, lot.sequence);
+                    let units = lot.units.min(lot.units - held);
+                    (fill.agency.is_none() && units > 0).then(|| fill.allocate(units))
+                });
+            for fill in named {
+                f(cell, fill);
             }
         }
     }
@@ -269,10 +283,7 @@ impl MarketStore {
             }
             let held = held_of(&holds, lot.sequence);
             let units = i64::from(lot.units - held);
-            offer.units += units;
-            if let Account::Households(id) = lot.owner {
-                offer.households.push((id, units));
-            }
+            offer.add_lot(lot.owner, units);
         }
         offer.merge_households();
         offer
@@ -477,22 +488,14 @@ impl MarketStore {
             let local = book.local_sale(cell, lot.owner);
             if lot.sequence < book.next_sequence {
                 let free = i64::from(lot.units - held).max(0);
-                if lot.owner == owner {
-                    titles.own += free;
-                }
-                if local {
-                    titles.free += free;
-                }
+                titles.own += free * i64::from(lot.owner == owner);
+                titles.free += free * i64::from(local);
             }
             if let Some(shelf) = shelf
                 .as_mut()
                 .filter(|_| local && lot_currency == Some(home))
             {
-                let units = i64::from(lot.units - held);
-                shelf.units += units;
-                if let Account::Households(id) = lot.owner {
-                    shelf.households.push((id, units));
-                }
+                shelf.add_lot(lot.owner, i64::from(lot.units - held));
             }
         }
         if let Some(shelf) = &mut shelf {

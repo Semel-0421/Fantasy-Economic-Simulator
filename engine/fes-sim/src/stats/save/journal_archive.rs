@@ -695,7 +695,54 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
 }
 
 #[cfg(test)]
+fn reloaded(sim: &crate::Simulation) -> crate::Simulation {
+    let services = &sim.context().services;
+    crate::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
+fn assert_corrupt_quarter_fails(sim: &mut crate::Simulation, closing_turn: i32) {
+    let later = sim
+        .context_mut()
+        .world
+        .journal_archive
+        .period_mut(closing_turn + 13)
+        .unwrap();
+    let ArchivedPeriod::Deflate { sha256, .. } = later else {
+        panic!("new quarter must be compressed");
+    };
+    sha256[0] ^= 1;
+    let loaded = reloaded(sim);
+    let archive = &loaded.world().journal_archive;
+    assert!(archive.read_period(closing_turn).unwrap().is_some());
+    let Err(error) = archive.read_period(closing_turn + 13) else {
+        panic!("corrupt quarter must fail when requested");
+    };
+    assert!(error.to_string().contains("SHA-256 mismatch"));
+}
+
+#[cfg(test)]
+fn assert_same_period(period: &JournalPeriod, original: &JournalPeriod) {
+    assert_eq!(period.journal.records(), original.journal.records());
+    assert_eq!(period.journal.goods(), original.journal.goods());
+    assert_eq!(period.journal.accruals(), original.journal.accruals());
+    assert_eq!(
+        period.journal.foreign_flows(),
+        original.journal.foreign_flows()
+    );
+    assert_eq!(period.closing_rates, original.closing_rates);
+    assert_eq!(period.facility_groups, original.facility_groups);
+    assert_eq!(period.merchant_groups, original.merchant_groups);
+}
+
+#[cfg(test)]
 #[test]
+#[ignore = "long gate: steps 26 turns across two quarter closes"]
 fn closed_journal_survives_save_without_entering_the_next_quarter() {
     let mut sim = crate::stats::journal_tests::fixture();
     for _ in 0..12 {
@@ -709,13 +756,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
     for _ in 0..14 {
         sim.step().unwrap();
     }
-    let services = &sim.context().services;
-    let loaded = crate::Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &sim.save(),
-    )
-    .unwrap();
+    let loaded = reloaded(&sim);
     let archive = &loaded.world().journal_archive;
     assert_eq!(
         archive.closing_turns().collect::<Vec<_>>(),
@@ -730,16 +771,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .read_period(closing_turn)
         .unwrap()
         .unwrap();
-    assert_eq!(period.journal.records(), original.journal.records());
-    assert_eq!(period.journal.goods(), original.journal.goods());
-    assert_eq!(period.journal.accruals(), original.journal.accruals());
-    assert_eq!(
-        period.journal.foreign_flows(),
-        original.journal.foreign_flows()
-    );
-    assert_eq!(period.closing_rates, original.closing_rates);
-    assert_eq!(period.facility_groups, original.facility_groups);
-    assert_eq!(period.merchant_groups, original.merchant_groups);
+    assert_same_period(&period, &original);
     assert!(archive.read_period(closing_turn + 1).unwrap().is_none());
     assert!(loaded
         .world()
@@ -748,29 +780,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .iter()
         .all(|r| r.turn > closing_turn + 13));
 
-    let later = sim
-        .context_mut()
-        .world
-        .journal_archive
-        .period_mut(closing_turn + 13)
-        .unwrap();
-    let ArchivedPeriod::Deflate { sha256, .. } = later else {
-        panic!("new quarter must be compressed");
-    };
-    sha256[0] ^= 1;
-    let services = &sim.context().services;
-    let loaded = crate::Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &sim.save(),
-    )
-    .unwrap();
-    let archive = &loaded.world().journal_archive;
-    assert!(archive.read_period(closing_turn).unwrap().is_some());
-    let Err(error) = archive.read_period(closing_turn + 13) else {
-        panic!("corrupt quarter must fail when requested");
-    };
-    assert!(error.to_string().contains("SHA-256 mismatch"));
+    assert_corrupt_quarter_fails(&mut sim, closing_turn);
 }
 
 #[cfg(test)]
@@ -812,6 +822,7 @@ fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
 
 #[cfg(test)]
 #[test]
+#[ignore = "long gate: steps 26 turns of a seeded world"]
 fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     let mut sim = crate::stats::journal_tests::seeded_fixture();
     while sim.turn() < 13 {

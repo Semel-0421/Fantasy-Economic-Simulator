@@ -97,7 +97,10 @@ fn a_killed_process_releases_the_lock() {
     }
     let dir = Scratch::new();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "files::a_killed_process_releases_the_lock"])
+        .args([
+            "--exact",
+            "scenario_restore::files::a_killed_process_releases_the_lock",
+        ])
         .env(CHILD, &dir.0)
         .spawn()
         .unwrap();

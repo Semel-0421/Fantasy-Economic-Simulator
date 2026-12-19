@@ -208,19 +208,22 @@ impl Bank<'_> {
         });
         let mut titles = None;
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
-            if self.turn >= self.world.get::<AuctionTable>().closes_turn[a] {
-                self.world.probe().count(Counter::AuctionDue, 1);
-                let held = titles.get_or_insert_with(|| {
-                    let mark = self.world.probe().timer();
-                    let built = PendingTitles::build(self.world);
-                    self.world.probe().stop("bank/auctions/titles", mark);
-                    built
-                });
-                if self.close(a, held) {
-                    titles = None;
-                }
+            if self.turn < self.world.get::<AuctionTable>().closes_turn[a] {
+                continue;
+            }
+            self.world.probe().count(Counter::AuctionDue, 1);
+            let held = titles.get_or_insert_with(|| self.build_titles());
+            if self.close(a, held) {
+                titles = None;
             }
         }
+    }
+
+    fn build_titles(&self) -> PendingTitles {
+        let mark = self.world.probe().timer();
+        let built = PendingTitles::build(self.world);
+        self.world.probe().stop("bank/auctions/titles", mark);
+        built
     }
 
     fn stage(&mut self, label: &'static str, f: impl FnOnce(&mut Self)) {
@@ -441,36 +444,19 @@ impl Bank<'_> {
             reserve_account
         };
         let first = self.world.journal.records().len();
-        let clears = |price, bank: &Self| {
-            !cross_continent
-                || (bank.convert(price, facility_continent, continent) > 0
-                    && bank.world.get::<BankState>().international_reserve[continent as usize]
-                        >= bank.convert(price, facility_continent, continent))
-        };
+        let clears = |price, bank: &Self| bank.reserve_clears(price, facility_continent, continent);
         let won = bid >= reserve
             && bid > 0
             && clears(bid, self)
             && self.pay(facility_continent, payee, bid);
         let price = if won { bid } else { reserve };
         if !won {
-            let facilities = self.world.get::<FacilityTable>();
-            let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
-            let start = self.r.db.config.facility_start_cash[tier];
-            let needed = price.saturating_add(start.saturating_sub(facilities.cash[f]).max(0));
-            let family = family_at_node(self.world, node);
-            let failure = if !clears(price, self) {
-                Some(Counter::AuctionFailReserve)
-            } else if family < 0 || self.world.get::<GroupTable>().cash[family as usize] < needed {
-                Some(Counter::AuctionFailBuyer)
-            } else if asking_price(self.world, self.r, f) <= needed {
-                Some(Counter::AuctionFailAsking)
-            } else {
-                None
-            };
+            let failure = self.lost_auction_refusal(f, node, price, clears(price, self));
             if let Some(reason) = failure {
                 self.world.probe().count(reason, 1);
                 return false;
             }
+            let family = family_at_node(self.world, node);
             let paid = transfer(
                 self.world,
                 Account::Group(family),
@@ -505,6 +491,37 @@ impl Bank<'_> {
             turn: self.turn,
         });
         true
+    }
+
+    /// Why a lost auction cannot be settled by the bank, if it cannot.
+    fn lost_auction_refusal(
+        &self,
+        f: usize,
+        node: i32,
+        price: i64,
+        clears: bool,
+    ) -> Option<Counter> {
+        let facilities = self.world.get::<FacilityTable>();
+        let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
+        let start = self.r.db.config.facility_start_cash[tier];
+        let needed = price.saturating_add(start.saturating_sub(facilities.cash[f]).max(0));
+        let family = family_at_node(self.world, node);
+        if !clears {
+            Some(Counter::AuctionFailReserve)
+        } else if family < 0 || self.world.get::<GroupTable>().cash[family as usize] < needed {
+            Some(Counter::AuctionFailBuyer)
+        } else if asking_price(self.world, self.r, f) <= needed {
+            Some(Counter::AuctionFailAsking)
+        } else {
+            None
+        }
+    }
+
+    fn reserve_clears(&self, price: i64, from: i32, to: i32) -> bool {
+        from == to
+            || (self.convert(price, from, to) > 0
+                && self.world.get::<BankState>().international_reserve[to as usize]
+                    >= self.convert(price, from, to))
     }
 
     fn has_pending_title(&self, titles: &PendingTitles, f: usize) -> bool {

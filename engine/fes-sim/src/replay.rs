@@ -270,23 +270,15 @@ pub fn replay_turn_with(
     configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
 ) -> Result<ReplayReport, SimError> {
     let mut sim = Simulation::load_with(db.clone(), map.clone(), &step.save, configure)?;
-    let (_, sections) = read_save_borrowed(&step.save)?;
-    let mut expected: BTreeMap<String, RawSection> = sections
-        .into_iter()
-        .filter(|s| s.key != STATISTICS_SECTION_KEY)
-        .map(|s| {
-            (
-                s.key.clone(),
-                RawSection {
-                    key: s.key,
-                    version: s.version,
-                    bytes: s.bytes.to_vec(),
-                },
-            )
-        })
-        .collect();
+    let mut expected = sections_by_key(&step.save)?;
     let mut report = ReplayReport::default();
     let mut services = ServiceTracker::new(service_checks());
+    // A legacy step has no opening record: the opening still runs before its first system, and
+    // the sections it writes stand in for the missing record.
+    if step.records.first().is_none_or(|r| r.label != "opening") {
+        crate::turn_opening::start_systems(&mut sim.ctx)?;
+        expected = sections_by_key(&sim.save())?;
+    }
     for record in &step.records {
         for s in record.world_sections() {
             expected.insert(s.key.clone(), s.clone());
@@ -381,14 +373,28 @@ fn execute_record(
         }
         Some(("system", _)) => return Ok((false, None)),
         Some(("dispatch", _)) => sim.ctx.dispatch_events()?,
-        _ if label == "opening" => {
-            sim.ctx.events.begin_turn();
-            crate::pipeline::begin_turn(&mut sim.ctx)?;
-        }
+        _ if label == "opening" => crate::turn_opening::start_systems(&mut sim.ctx)?,
         _ if label == "clock" => crate::pipeline::finish_turn(&mut sim.ctx)?,
         _ => return Err(invalid(format!("unknown record label '{label}'"))),
     }
     Ok((true, None))
+}
+
+/// A save's sections by key, without the statistics snapshot.
+fn sections_by_key(save: &[u8]) -> Result<BTreeMap<String, RawSection>, SimError> {
+    let (_, sections) = read_save_borrowed(save)?;
+    Ok(sections
+        .into_iter()
+        .filter(|s| s.key != STATISTICS_SECTION_KEY)
+        .map(|s| {
+            let section = RawSection {
+                key: s.key,
+                version: s.version,
+                bytes: s.bytes.to_vec(),
+            };
+            (section.key.clone(), section)
+        })
+        .collect())
 }
 
 /// Offset of the first differing byte (the shorter length when one is a prefix of the other).
@@ -399,17 +405,9 @@ fn differ_at(a: &[u8], b: &[u8]) -> Option<usize> {
         .or((a.len() != b.len()).then(|| a.len().min(b.len())))
 }
 
-/// Runs `f` and returns its result with how long it took; on `wasm32` (no `Instant`) the time is
-/// `None`.
-#[cfg(not(target_arch = "wasm32"))]
+/// Runs `f` and returns its result with how long it took.
 fn timed<R, E>(f: impl FnOnce() -> Result<R, E>) -> Result<Option<std::time::Duration>, E> {
     let start = std::time::Instant::now();
     f()?;
     Ok(Some(start.elapsed()))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn timed<R, E>(f: impl FnOnce() -> Result<R, E>) -> Result<Option<std::time::Duration>, E> {
-    f()?;
-    Ok(None)
 }

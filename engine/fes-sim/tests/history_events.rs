@@ -1,14 +1,12 @@
 //! Prehistory effects use the live economy and leave a saved chronicle.
-mod common;
-use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use crate::common;
 use fes_core::{Fx, IndustryTier};
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::agents::{production::lines_of, FacilityTable, GroupTable, RequestBoard};
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_sim::Simulation;
 use std::sync::Arc;
 
 fn base() -> Simulation {
@@ -376,42 +374,4 @@ fn closing_the_only_source_keeps_the_world_running() {
     }
     assert!(posted);
     assert_eq!(sim.world().get::<FacilityTable>().level[f], 0);
-}
-#[test]
-#[ignore = "release timing and event table for the task report"]
-fn report_history_starts() {
-    for (name, dir) in [
-        ("free", free_data_dir()),
-        ("fullscale", fullscale_data_dir()),
-    ] {
-        let source = FileDataSource::new(dir);
-        let mut db = GameDatabase::load(&source).unwrap();
-        db.config.world_sized_start = true;
-        db.config.world_prehistory_weeks = 52;
-        let map = MapDef::load(&source).unwrap();
-        let start = std::time::Instant::now();
-        let sim = SimulationBuilder::new(db, map, 1)
-            .with_default_modules()
-            .unwrap()
-            .build()
-            .unwrap();
-        println!("{name}: build+prehistory={:?}", start.elapsed());
-        let nodes = sim.context().services.get::<NodeTable>();
-        let history = sim.world().get::<HistoryLog>();
-        for e in history.events() {
-            let applied = history
-                .applied()
-                .iter()
-                .find(|a| a.event == *e)
-                .map(|a| a.turn);
-            println!(
-                "continent={} kind={:?} region={} node={} planned={} applied={applied:?}",
-                nodes.continent[e.node as usize],
-                e.kind,
-                e.region,
-                nodes.key_of(e.node),
-                e.turn
-            );
-        }
-    }
 }

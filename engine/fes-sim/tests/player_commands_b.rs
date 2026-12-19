@@ -1,6 +1,6 @@
 //! Player commands on securities, bonds and roads (C# `ShortTests`, `ShareTests`, `VentureTests`,
 //! `ClassesCoverAndBondsTests` command cases and `InfrastructureTests.Player_BuildsARoad_AndKeepsItUp`).
-mod common;
+use crate::common;
 
 use common::{build, build_sample, sample_config};
 use fes_sim::agents::asset_prices::{
@@ -35,6 +35,7 @@ fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
         CommandResult::Error(e) => Some(e),
+        CommandResult::Rejected(r) => Some(r.text),
     }
 }
 

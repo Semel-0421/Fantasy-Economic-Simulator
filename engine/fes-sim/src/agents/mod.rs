@@ -53,6 +53,7 @@ pub mod policy_system;
 pub mod production;
 pub mod purses;
 pub mod purses_systems;
+pub mod receipts;
 pub mod requests;
 pub mod roads;
 pub mod securities;

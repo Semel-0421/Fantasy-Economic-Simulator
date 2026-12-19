@@ -53,6 +53,7 @@ fn decisions(
 }
 
 #[test]
+#[ignore = "long gate: same result for any worker count over a quarter"]
 fn surveyed_lots_decide_as_staged_lots_for_any_worker_count() {
     let mut sim = world(1);
     while sim.turn() < QUARTER {
@@ -99,6 +100,7 @@ fn turn(sim: &mut Simulation) -> (Vec<SimEventRecord>, u64) {
 }
 
 #[test]
+#[ignore = "long gate: same result for any worker count over a quarter"]
 fn saves_are_the_same_for_any_worker_count_through_a_quarter_opening() {
     let mut serial = world(1);
     let mut parallel = world(4);

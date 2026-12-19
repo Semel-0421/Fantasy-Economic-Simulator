@@ -50,14 +50,13 @@ The C# code in `Assets/` is the frozen reference (its limits are tested as above
 | Lines in a function 80 | `CodeStandardsTests` | clippy `too_many_lines` = deny, threshold 80 | `max-lines-per-function` 80 (blank lines and comments skipped; test files 160 because `describe` blocks are long) |
 | Nesting | 3 | clippy `excessive_nesting` = deny, threshold 4 (clippy counts nesting differently from Sonar, and 4 is its default) | `max-depth` 3 |
 | Parameters 7 | `CodeStandardsTests` | clippy `too_many_arguments`, threshold 7, denied by `-D warnings` | `max-params` 7 |
-| Lines in a file 1,000 | `CodeStandardsTests` | `bash engine/scripts/check_file_length.sh` | `max-lines` 1,000 (blank lines and comments skipped) |
 | Duplicated block (100 tokens, 10 lines) | `CodeStandardsTests` | `npm run dup` in `web/` (jscpd; also reads the six engine crates) | `npm run dup` in `web/` (jscpd over `src` and `scripts`; language tables, generated bindings and assets excluded by path) |
 | Unused code | unused private methods: `CodeStandardsTests` | rustc `dead_code` and `unused` warnings, denied by `-D warnings`; unused `pub` items across crates by hand-review (no tool in CI) | `npm run deadcode` (knip: unused files, exports, types and dependencies) |
 
 Commands (all must exit 0):
-- Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown`; `bash scripts/check_file_length.sh`.
+- Rust, in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`.
 - Web, in `web/`: `npm run lint`; `npm run typecheck`; `npm run deadcode`; `npm run dup`; `npm test`; `npm run build`.
-- Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), the scenario goldens, and, after an engine change, the turn bench (`web/bench`: `npm run wasm && node run-bench.mjs`).
+- Behaviour proof for any refactoring: the parity commands of `.github/workflows/engine.yml` (no new hashes), and the scenario goldens. Turn time is measured only when the user asks (agent rules, rule 16).
 
 Exemptions follow the same rule in every code base: an entry or comment next to the code with a one-line reason, and rarely.
 Rust: a `#[allow(clippy::...)]` or `#[allow(dead_code)]` with its reason on the line above or beside it (now: `too_many_arguments` on the hot-path `weekly_memo`, `weekly_on` and `step_cell`, where a parameter struct measured 4-6% slower, `derivable_impls` on

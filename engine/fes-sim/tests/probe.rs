@@ -1,5 +1,5 @@
 //! `step_clocked` (and, with feature `probe`, the probe layer) leaves the turn unchanged.
-mod common;
+use crate::common;
 
 use fes_sim::event_record::SimEventRecord;
 use fes_sim::{Simulation, SimulationBuilder};

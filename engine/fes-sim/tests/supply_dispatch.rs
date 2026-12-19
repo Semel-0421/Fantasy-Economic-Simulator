@@ -2,10 +2,14 @@
 //! dispatch is one carriage contract; a supplier-carried leg settles at acceptance, a
 //! buyer-carried leg at dispatch; a contract closes once it stops dispatching and nothing is in
 //! transit. Carriers and trading companies are fixture groups (no shipped code creates them).
-mod common;
+use crate::common;
+#[path = "supply_booking/mod.rs"]
 mod supply_booking;
+#[path = "supply_dispatch_atomic/mod.rs"]
 mod supply_dispatch_atomic;
+#[path = "supply_dispatch_fx/mod.rs"]
 mod supply_dispatch_fx;
+#[path = "supply_dispatch_overflow/mod.rs"]
 mod supply_dispatch_overflow;
 
 use common::{build_sample, quiet_merchants};

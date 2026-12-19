@@ -1,5 +1,41 @@
 use super::*;
+use crate::agents::intermediation::tax::TaxEntryKind;
 use crate::world::WorldState;
+
+struct OneEarning {
+    id: i32,
+    shipper: Account,
+    carrier: i32,
+    destination: i32,
+    currency: i32,
+}
+
+fn assert_one_earning(world: &WorldState, expected: &OneEarning) {
+    let OneEarning {
+        id,
+        shipper,
+        carrier,
+        destination,
+        currency,
+    } = *expected;
+    let evidence: Vec<_> = world.journal.freight_services().collect();
+    assert_eq!(evidence.len(), 1);
+    let (entry, delivery) = evidence[0];
+    assert_eq!(
+        (entry.week, entry.payer, entry.payee, entry.amount),
+        (0, shipper, Account::Group(carrier), 10)
+    );
+    assert_eq!(
+        (
+            delivery.contract,
+            delivery.dispatch,
+            delivery.destination,
+            delivery.currency,
+            delivery.unallocated_fee,
+        ),
+        (id, id, destination, currency, 1)
+    );
+}
 
 #[test]
 fn freight_is_earned_before_blocked_payment_and_only_once_across_reload() {
@@ -43,26 +79,14 @@ fn freight_is_earned_before_blocked_payment_and_only_once_across_reload() {
     assert_eq!(table.intermediation.carriage[&id].delivered_units, 80);
     assert_eq!(table.carriage_progress[&id].original_paid, 0);
     assert_eq!(table.earned_freight_unpaid.get(&id), Some(&10));
-    let assert_one_earning = |world: &WorldState| {
-        let evidence: Vec<_> = world.journal.freight_services().collect();
-        assert_eq!(evidence.len(), 1);
-        let (entry, delivery) = evidence[0];
-        assert_eq!(
-            (entry.week, entry.payer, entry.payee, entry.amount),
-            (0, shipper, Account::Group(carrier), 10)
-        );
-        assert_eq!(
-            (
-                delivery.contract,
-                delivery.dispatch,
-                delivery.destination,
-                delivery.currency,
-                delivery.unallocated_fee,
-            ),
-            (id, id, destination, currency, 1)
-        );
+    let earning = OneEarning {
+        id,
+        shipper,
+        carrier,
+        destination,
+        currency,
     };
-    assert_one_earning(&ctx.world);
+    assert_one_earning(&ctx.world, &earning);
     rig.sim = Simulation::load(
         (*ctx.services.database).clone(),
         (*ctx.services.map).clone(),
@@ -70,7 +94,7 @@ fn freight_is_earned_before_blocked_payment_and_only_once_across_reload() {
     )
     .unwrap();
     run_carriage(&mut rig, 1);
-    assert_one_earning(rig.sim.world());
+    assert_one_earning(rig.sim.world(), &earning);
     assert_eq!(
         rig.sim.world().get::<ContractTable>().carriage_progress[&id].original_paid,
         0
@@ -81,7 +105,7 @@ fn freight_is_earned_before_blocked_payment_and_only_once_across_reload() {
         .get_mut::<BankState>()
         .international_reserve[u(foreign_currency)] = 100;
     run_carriage(&mut rig, 2);
-    assert_one_earning(rig.sim.world());
+    assert_one_earning(rig.sim.world(), &earning);
     let table = rig.sim.world().get::<ContractTable>();
     assert_eq!(table.carriage_progress[&id].original_paid, 10);
     assert!(table.earned_freight_unpaid.is_empty());
@@ -93,7 +117,6 @@ fn freight_is_earned_before_blocked_payment_and_only_once_across_reload() {
 
 #[test]
 fn detailed_freight_is_deducted_in_sale_cost_only() {
-    use crate::agents::intermediation::tax::TaxEntryKind;
     use crate::economy::markets::InventoryBasis;
 
     let (mut rig, id, _, destination) = raid_replacement_rig(12, 0);
@@ -132,10 +155,45 @@ fn detailed_freight_is_deducted_in_sale_cost_only() {
     );
 }
 
+fn shipper_books(rig: &Rig, shipper: Account, id: i32) -> Vec<(i32, TaxEntryKind, i128)> {
+    rig.sim
+        .world()
+        .get::<ContractTable>()
+        .company_tax
+        .accruals()
+        .iter()
+        .filter(|entry| {
+            entry.actor == shipper
+                && (matches!(
+                    entry.kind,
+                    TaxEntryKind::CostOfGoodsSold
+                        | TaxEntryKind::CargoLoss
+                        | TaxEntryKind::CompensationIncome
+                        | TaxEntryKind::PenaltyIncome
+                ) || entry.kind == TaxEntryKind::Fee && entry.links == [(id, id)])
+        })
+        .map(|entry| {
+            (
+                entry.week,
+                entry.kind,
+                entry.amount.raw() / i128::from(Fx::ONE_RAW),
+            )
+        })
+        .collect()
+}
+
+fn freight_evidence(rig: &Rig) -> Vec<(i32, i64, i64)> {
+    rig.sim
+        .world()
+        .journal
+        .freight_services()
+        .map(|(entry, delivery)| (entry.week, entry.amount, delivery.unallocated_fee))
+        .collect()
+}
+
 #[test]
 fn compensated_shortfall_freight_is_expensed_when_earned() {
     use crate::agents::cargo::warehouse_holder;
-    use crate::agents::intermediation::tax::TaxEntryKind;
     use crate::agents::intermediation::tax_books::settle_carrier_fault_damages;
     use crate::economy::markets::InventoryBasis;
 
@@ -163,45 +221,10 @@ fn compensated_shortfall_freight_is_expensed_when_earned() {
     }
     open_carriage_tax(&mut rig, shipper, currency);
     open_carriage_tax(&mut rig, carrier, currency);
-    let shipper_books = |rig: &Rig| {
-        rig.sim
-            .world()
-            .get::<ContractTable>()
-            .company_tax
-            .accruals()
-            .iter()
-            .filter(|entry| {
-                entry.actor == shipper
-                    && (matches!(
-                        entry.kind,
-                        TaxEntryKind::CostOfGoodsSold
-                            | TaxEntryKind::CargoLoss
-                            | TaxEntryKind::CompensationIncome
-                            | TaxEntryKind::PenaltyIncome
-                    ) || entry.kind == TaxEntryKind::Fee && entry.links == [(id, id)])
-            })
-            .map(|entry| {
-                (
-                    entry.week,
-                    entry.kind,
-                    entry.amount.raw() / i128::from(Fx::ONE_RAW),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    let freight_evidence = |rig: &Rig| {
-        rig.sim
-            .world()
-            .journal
-            .freight_services()
-            .map(|(entry, delivery)| (entry.week, entry.amount, delivery.unallocated_fee))
-            .collect::<Vec<_>>()
-    };
-
     run_carriage(&mut rig, 0);
     assert_eq!(freight_evidence(&rig), [(0, 45, 0)]);
     accrue_carriage_tax(&mut rig);
-    assert_eq!(shipper_books(&rig), []);
+    assert_eq!(shipper_books(&rig, shipper, id), []);
 
     // Keep the first delivery off the market until it can all be sold to an
     // outside buyer. Otherwise the carrier buys it as an in-kind replacement.
@@ -217,7 +240,7 @@ fn compensated_shortfall_freight_is_expensed_when_earned() {
     sell_carried_lot(&mut rig, destination, 90, 1);
     run_carriage(&mut rig, 1);
     accrue_carriage_tax(&mut rig);
-    let sale = shipper_books(&rig);
+    let sale = shipper_books(&rig, shipper, id);
     assert!(sale
         .iter()
         .all(|&(week, kind, _)| (week, kind) == (1, TaxEntryKind::CostOfGoodsSold)));
@@ -235,7 +258,7 @@ fn compensated_shortfall_freight_is_expensed_when_earned() {
     accrue_carriage_tax(&mut rig);
     assert_eq!(freight_evidence(&rig), [(0, 45, 0), (4, 5, 5)]);
     assert_eq!(
-        &shipper_books(&rig)[sale.len()..],
+        &shipper_books(&rig, shipper, id)[sale.len()..],
         [
             (4, TaxEntryKind::CargoLoss, 56),
             (4, TaxEntryKind::CompensationIncome, 96),
@@ -258,7 +281,6 @@ fn compensated_shortfall_freight_is_expensed_when_earned() {
 
 #[test]
 fn in_kind_replacement_sells_at_zero_tax_cost_after_the_loss() {
-    use crate::agents::intermediation::tax::TaxEntryKind;
     use crate::agents::intermediation::tax_books;
     use crate::economy::markets::InventoryBasis;
 
@@ -350,8 +372,6 @@ fn carriage_tax_deductions(
     rig: &Rig,
     owner: Account,
 ) -> Vec<(i32, crate::agents::intermediation::tax::TaxEntryKind, i128)> {
-    use crate::agents::intermediation::tax::TaxEntryKind;
-
     rig.sim
         .world()
         .get::<ContractTable>()

@@ -168,34 +168,52 @@ pub(crate) fn group_inventory(
             .add(group, i64::from(lot.units), lot.basis);
     }
     if let (Some(facilities), Some(inputs)) = (facilities, world.try_get::<InputStore>()) {
-        for (facility, (&group, &node)) in facilities.group.iter().zip(&facilities.node).enumerate()
-        {
-            if group < 0 {
-                continue;
-            }
-            for slot in inputs.slots(facility) {
-                for lot in inputs.lots(facility, slot.good) {
-                    totals
-                        .entry((group, nodes.continent[node as usize]))
-                        .or_default()
-                        .add(group, lot.units, lot.basis);
-                }
-            }
-        }
+        add_input_inventory(nodes, facilities, inputs, &mut totals);
     }
     if let Some(board) = world.try_get::<RequestBoard>() {
-        for flight in board.flights() {
-            if let Poster::Facility(facility) = flight.poster {
-                if let Some(group) = owner_group(world, Account::Facility(facility)) {
-                    totals
-                        .entry((group, nodes.continent[flight.node as usize]))
-                        .or_default()
-                        .add(group, flight.qty, flight.basis);
-                }
+        add_flight_inventory(world, nodes, board, &mut totals);
+    }
+    totals
+}
+
+fn add_input_inventory(
+    nodes: &NodeTable,
+    facilities: &FacilityTable,
+    inputs: &InputStore,
+    totals: &mut BTreeMap<(i32, i32), MarketInventory>,
+) {
+    for (facility, (&group, &node)) in facilities.group.iter().zip(&facilities.node).enumerate() {
+        if group < 0 {
+            continue;
+        }
+        for slot in inputs.slots(facility) {
+            for lot in inputs.lots(facility, slot.good) {
+                totals
+                    .entry((group, nodes.continent[node as usize]))
+                    .or_default()
+                    .add(group, lot.units, lot.basis);
             }
         }
     }
-    totals
+}
+
+fn add_flight_inventory(
+    world: &WorldState,
+    nodes: &NodeTable,
+    board: &RequestBoard,
+    totals: &mut BTreeMap<(i32, i32), MarketInventory>,
+) {
+    for flight in board.flights() {
+        let Poster::Facility(facility) = flight.poster else {
+            continue;
+        };
+        if let Some(group) = owner_group(world, Account::Facility(facility)) {
+            totals
+                .entry((group, nodes.continent[flight.node as usize]))
+                .or_default()
+                .add(group, flight.qty, flight.basis);
+        }
+    }
 }
 
 fn cargo_inventory_owner(

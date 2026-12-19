@@ -126,27 +126,43 @@ impl Signer<'_> {
             if scan.groups[gi].reach <= floor {
                 continue;
             }
-            let (g, targets) = self.group_targets(scan, gi);
             let skip = if gi == first { skip } else { 0 };
-            for e in targets.iter_mut().skip(skip) {
-                let gap = e.price - g.price;
-                if gap <= sure && explore == 0 {
-                    continue;
-                }
-                let pair = g.route_to(e);
-                let planned = self
-                    .plans
-                    .contains_key(&route_key(pair.from_cell, pair.to_cell));
-                if planned || !self.beats(g, e, gap, best_gap) {
-                    continue;
-                }
-                if gap <= sure {
-                    explore -= 1;
-                }
-                routes.push(pair);
-            }
+            self.wave_group(
+                scan,
+                (gi, skip),
+                (sure, best_gap),
+                (&mut explore, &mut routes),
+            );
         }
         self.ahead.swept = true;
         routes
+    }
+
+    /// Adds the unplanned pairs of one group that beat the best gap, spending the exploration budget.
+    fn wave_group(
+        &self,
+        scan: &mut GapScan,
+        (gi, skip): (usize, usize),
+        (sure, best_gap): (i64, i64),
+        (explore, routes): (&mut usize, &mut Vec<ContractRoute>),
+    ) {
+        let (g, targets) = self.group_targets(scan, gi);
+        for e in targets.iter_mut().skip(skip) {
+            let gap = e.price - g.price;
+            if gap <= sure && *explore == 0 {
+                continue;
+            }
+            let pair = g.route_to(e);
+            let planned = self
+                .plans
+                .contains_key(&route_key(pair.from_cell, pair.to_cell));
+            if planned || !self.beats(g, e, gap, best_gap) {
+                continue;
+            }
+            if gap <= sure {
+                *explore -= 1;
+            }
+            routes.push(pair);
+        }
     }
 }

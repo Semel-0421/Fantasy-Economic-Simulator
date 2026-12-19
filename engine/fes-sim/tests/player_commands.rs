@@ -1,6 +1,6 @@
 //! Player commands (C# `PlayerRuleTests`, `LandTests`, `FacilityRepurposeTests`,
 //! `TradeLicenseTests`, `MarginTests` and the command cases of `SimulationTests`).
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::{GuidanceAxis, QualityGrade, WorldLevel};
@@ -58,6 +58,7 @@ fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
         CommandResult::Error(e) => Some(e),
+        CommandResult::Rejected(r) => Some(r.text),
     }
 }
 

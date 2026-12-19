@@ -22,9 +22,6 @@ pub(crate) use opening::{
     RoleReservations,
 };
 
-#[cfg(test)]
-mod measure;
-
 /// Per continent: the player's coins, the cash of facilities, merchant groups (by home), interest
 /// groups and ventures on it, and its noble houses' cash.
 pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {

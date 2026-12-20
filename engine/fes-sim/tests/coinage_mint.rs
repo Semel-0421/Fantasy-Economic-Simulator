@@ -297,8 +297,15 @@ fn refill_spreads_the_remainder_over_wallets_with_room() {
     assert_eq!(refill_shares(2, &[1, 1, 1]), vec![1, 1, 0]);
     assert_eq!(refill_shares(3, &[1, 1, 1]), vec![1, 1, 1]);
     assert_eq!(refill_shares(3, &[1, 2, 1]), vec![1, 2, 0]);
-    for (need, spendable) in [(7, vec![1, 1, 1, 1, 9]), (4, vec![1, 1, 1, 2])] {
-        assert_eq!(refill_shares(need, &spendable).iter().sum::<i64>(), need);
+    for (need, spendable, expected) in [
+        (7, vec![1, 1, 1, 1, 9], vec![0, 0, 0, 0, 7]),
+        (4, vec![1, 1, 1, 2], vec![1, 1, 0, 2]),
+    ] {
+        let shares = refill_shares(need, &spendable);
+        assert_eq!(shares, expected);
+        for (share, wallet) in shares.into_iter().zip(spendable) {
+            assert!(share <= wallet);
+        }
     }
 }
 

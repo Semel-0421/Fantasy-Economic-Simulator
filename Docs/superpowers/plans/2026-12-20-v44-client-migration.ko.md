@@ -4,7 +4,7 @@
 
 **목표.** Tauri 2 데스크톱 클라이언트(Steam, Windows)를 처음 만들 때 쓴 엔진에서 현재 Rust 엔진으로 옮긴다. 명령과 조회 하나하나에 대해 무엇이 깨지는지, 누가 고치는지, 어떤 순서로 하는지 정해서, 화면 작업이 엔진 작업과 나란히 시작되게 한다.
 
-**담당 (2026-12-20부터의 규칙, 실행 계획 11절).** 엔진 쪽 = Codex: `engine/`, 그리고 셸의 Rust인 `Tools/v44/native/src`, `Cargo.toml`, `Cargo.lock`. 화면 쪽 = Claude: `Tools/v44/`와 `Tools/v44/native/*.js`, `*.css`의 HTML·CSS·JS, JS 테스트, 문구와 배치. 둘 사이의 JSON 계약은 Claude가 쓰고 Codex가 확인한다. 누구도 자기 커밋을 검토하지 않는다.
+**담당 (사용자, 2026-12-20; 실행 계획 11절).** 프론트엔드는 Codex가, 백엔드는 Claude가 만든다. 클라이언트는 전부 Codex 몫이다: 셸의 Rust인 `Tools/v44/native/src`, `Cargo.toml`, `Cargo.lock`, 그리고 `Tools/v44/`와 `Tools/v44/native/*.js`, `*.css`의 HTML·CSS·JS, JS 테스트, 문구와 배치. `engine/`은 Claude 몫이다: 클라이언트가 엔진에 필요로 하는 것은 이슈로 요청하고 Claude 세션이 만든다. 누구도 자기 커밋을 검토하지 않는다: 클라이언트 작업은 Claude가, 엔진 작업은 Codex가 읽는다. 이 계획은 처음에 화면 작업을 Claude에게 주었고, 사용자가 2026-12-20에 바로잡았다.
 
 **이 계획에서 고정 (다시 열지 않음).** 네이티브만: wasm, 웹 빌드, 브라우저 다리 없음. D2: 구매는 그 턴 안에 취소할 수 있다. D11: 영수증은 통째로만 취소한다. D12: 여행 중 되돌아가기 없음. DEC-151: 통행료는 출발 때 사는 통행증이며 환불되지 않는다. 다른 마을은 마지막으로 본 시세와 그 경과 주만 보인다. 은행·주화 화면은 UI-M4 단계이며 `privateBanks`(A6)와 `coinage`(B4) 조회를 기다린다.
 
@@ -53,10 +53,10 @@
 
 | # | 클라이언트 이름 | 엔진 (경로::심볼) | 차이 | 담당 | 크기 |
 |---|---|---|---|---|---|
-| 1 | BankTransfer | `bank.rs::BankTransfer` | 바뀜: 국립은행은 회사만 상대한다(`company_branch`, 코드 `NeedsCompany`); 인출은 진행 중 구매를 뺀 예금(`free_deposit`)에서. 회사가 없는 플레이어는 `PrivateBankTransfer`(A6)로 예금한다. | 둘 다 | M |
+| 1 | BankTransfer | `bank.rs::BankTransfer` | 바뀜: 국립은행은 회사만 상대한다(`company_branch`, 코드 `NeedsCompany`); 인출은 진행 중 구매를 뺀 예금(`free_deposit`)에서. 회사가 없는 플레이어는 `PrivateBankTransfer`(A6)로 예금한다. | Codex | M |
 | 2 | Exchange | `bank.rs::Exchange` | 같음 | — | — |
-| 3 | TakeLoan | `bank.rs::TakeLoan` | 바뀜: 새 필드 `lender: i32`(`LenderId`: 국가, 또는 민간은행이면 `!group`); 국립 대출은 회사만. `counter.rs:44`가 컴파일되지 않는다. | 둘 다 | M |
-| 4 | RepayLoan | `bank.rs::RepayLoan` | 바뀜: TakeLoan과 같다. `counter.rs:45`, `services.rs:109`(`nation`으로 대출을 찾음)는 `lender`를 써야 한다. | 둘 다 | M |
+| 3 | TakeLoan | `bank.rs::TakeLoan` | 바뀜: 새 필드 `lender: i32`(`LenderId`: 국가, 또는 민간은행이면 `!group`); 국립 대출은 회사만. `counter.rs:44`가 컴파일되지 않는다. | Codex | M |
+| 4 | RepayLoan | `bank.rs::RepayLoan` | 바뀜: TakeLoan과 같다. `counter.rs:45`, `services.rs:109`(`nation`으로 대출을 찾음)는 `lender`를 써야 한다. | Codex | M |
 | 5 | Bid | `bank.rs::Bid` | 같음 | — | — |
 | 6 | BuyBond | `bonds.rs::BuyBond` | 필드 같음; 매물은 이제 `bond_desk::resale_offered`에서 나온다. 화면 영향 미검증. | Codex | S |
 | 7 | SellBond | `bonds.rs::SellBond` | 같음 | — | — |
@@ -81,18 +81,18 @@
 | 26 | BuyShortLicence | `securities.rs::BuyShortLicence` | 필드 같음; 예금 검사가 `free_deposit`. | — | — |
 | 27 | SellShort | `securities.rs::SellShort` | 필드 같음; 대여 한도는 `lent_share_limit`. | — | — |
 | 28 | CoverShort | `securities.rs::CoverShort` | 같음 | — | — |
-| 29 | BuyGoods | `trade.rs::BuyGoods` | 바뀜: 자유 모드에서는 그 주 입력 창 안의 즉시 거래다(`Simulation::apply_now`, `turn_opening.rs:272`); 대금을 맡겨 두고 `ReceiptId`를 돌려주며, 그 턴 안에 취소할 수 있다(D2, D11). 대기열 경로도 컴파일되고 바로 정산되지만 설계가 아니다. 구매로 주가 넘어가지 않는다. | 둘 다 | L |
-| 30 | SellGoods | `trade.rs::SellGoods` | 바뀜: 즉시 거래; 이번 턴에 산 물량은 `CancelInstead`로 거절(D2); 매수 호가는 가격 단계로 온다; `NoBidder`/`NoDemand` 코드. | 둘 다 | M |
-| 31 | ConsignGoods | `trade/consignment.rs::ConsignGoods` | 바뀜: 자유 모드에서 즉시 거래; 영수증 묶음이 위탁까지 추적된다. | 둘 다 | S |
-| 32 | WithdrawConsignment | `trade/consignment.rs::WithdrawConsignment` | 바뀜: ConsignGoods와 같다. | 둘 다 | S |
-| 33 | MoveCargo | `trade.rs::MoveCargo` | 바뀜: 자유 모드에서 즉시 거래(주가 넘어가지 않음). | 둘 다 | S |
-| 34 | Travel | `travel.rs::Travel` | 필드·규칙 같음. 화면 문구가 바뀐다: 통행료는 출발 때 사는 통행증이며 환불되지 않는다(DEC-151); 되돌아가기 없음(D12); 견적은 이제 `views::trip_quote`에서. | Claude | S |
+| 29 | BuyGoods | `trade.rs::BuyGoods` | 바뀜: 자유 모드에서는 그 주 입력 창 안의 즉시 거래다(`Simulation::apply_now`, `turn_opening.rs:272`); 대금을 맡겨 두고 `ReceiptId`를 돌려주며, 그 턴 안에 취소할 수 있다(D2, D11). 대기열 경로도 컴파일되고 바로 정산되지만 설계가 아니다. 구매로 주가 넘어가지 않는다. | Codex | L |
+| 30 | SellGoods | `trade.rs::SellGoods` | 바뀜: 즉시 거래; 이번 턴에 산 물량은 `CancelInstead`로 거절(D2); 매수 호가는 가격 단계로 온다; `NoBidder`/`NoDemand` 코드. | Codex | M |
+| 31 | ConsignGoods | `trade/consignment.rs::ConsignGoods` | 바뀜: 자유 모드에서 즉시 거래; 영수증 묶음이 위탁까지 추적된다. | Codex | S |
+| 32 | WithdrawConsignment | `trade/consignment.rs::WithdrawConsignment` | 바뀜: ConsignGoods와 같다. | Codex | S |
+| 33 | MoveCargo | `trade.rs::MoveCargo` | 바뀜: 자유 모드에서 즉시 거래(주가 넘어가지 않음). | Codex | S |
+| 34 | Travel | `travel.rs::Travel` | 필드·규칙 같음. 화면 문구가 바뀐다: 통행료는 출발 때 사는 통행증이며 환불되지 않는다(DEC-151); 되돌아가기 없음(D12); 견적은 이제 `views::trip_quote`에서. | Codex | S |
 | 35 | BuyVentureShare | `securities.rs::BuyVentureShare` | 필드 같음; `household_shares`가 이제 `&WorldState`를 받는다(`invest.rs:105`가 컴파일되지 않음). | Codex | S |
 | 36 | SellVentureShare | `securities.rs::SellVentureShare` | 같음 | — | — |
 | 37 | TakeRequest | `requests.rs::TakeRequest` | 같음(파일 변경 없음) | — | — |
 | 38 | SetDisclosure | `disclosure.rs::SetDisclosure` | 같음(파일 변경 없음; 기본값은 여전히 꺼짐) | — | — |
 | 39 | SetFacilityRequests | `requests.rs::SetFacilityRequests` | 같음 | — | — |
-| X1 | (전체) | `mod.rs::CommandResult::Rejected(RejectReason)`, `CommandResult::reject()` | 새 변형. `business.rs:140`, `counter.rs:163`, `journey.rs:89`, `orders.rs:63`의 `if let CommandResult::Error(..) = preview(..)`는 컴파일은 되지만 코드가 붙은 거절을 Ok로 통과시킨다. `.reject()`를 써야 한다. 거절 코드(`reject.rs`, 26개)는 영어 문구 대신 화면까지 가야 한다. | 둘 다 | M |
+| X1 | (전체) | `mod.rs::CommandResult::Rejected(RejectReason)`, `CommandResult::reject()` | 새 변형. `business.rs:140`, `counter.rs:163`, `journey.rs:89`, `orders.rs:63`의 `if let CommandResult::Error(..) = preview(..)`는 컴파일은 되지만 코드가 붙은 거절을 Ok로 통과시킨다. `.reject()`를 써야 한다. 거절 코드(`reject.rs`, 26개)는 영어 문구 대신 화면까지 가야 한다. | Codex | M |
 
 **클라이언트에 없는 새 명령.** `CancelPurchase { receipt }`(`trade/cancel.rs`), `WaitOnRoad`(`travel.rs`), 민간은행 명령 9개(`private_bank.rs`: PrivateBankTransfer, SetMainBank, SendMoneyOrder, OpenTermDeposit, BuyFundUnits, RedeemFundUnits, BuyBankShare, SellBankShare, SetBankPolicy), `TakeUpRight`(`securities.rs`).
 
@@ -100,7 +100,7 @@
 
 | 클라이언트가 읽는 것 | `f814cf83`의 엔진 | 차이 | 담당 | 크기 |
 |---|---|---|---|---|
-| `views::purse` | `views.rs::purse` | 바뀜: `deposits`가 이제 쓸 수 있는 예금(진행 중 구매 제외); `LoanView`에 `lender` 추가. | 둘 다 | S |
+| `views::purse` | `views.rs::purse` | 바뀜: `deposits`가 이제 쓸 수 있는 예금(진행 중 구매 제외); `LoanView`에 `lender` 추가. | Codex | S |
 | `views::shares` | `views.rs::shares` | 바뀜: `HoldingView`에 `outstanding`, `change`, `right`, `right_price` 추가(덧붙임); `room`은 `outside_cap`에서. | Codex | S |
 | `views::exchange` | `views.rs::exchange` | 바뀜: `room`이 `outside_cap`에서. | Codex | S |
 | `preview::position` | `preview.rs::position` | 바뀜: `stock`이 `settlement::shelf_stock`(교역판처럼 자기 위탁분 포함). | Codex | S |
@@ -130,31 +130,31 @@
 
 ## 6. 작업 순서
 
-C*는 Codex, S*는 Claude의 일이다. "지금"은 엔진 이전 없이 S0의 모의 자료로 시작할 수 있다는 뜻이다.
+C*와 S*는 Codex의 일이다. S0(작성됨)과 C5(엔진)만 예외다. "지금"은 엔진 이전 없이 S0의 모의 자료로 시작할 수 있다는 뜻이다.
 
 | 작업 | 담당 | 파일 | 완료 조건 | 검사 | 기다리는 것 |
 |---|---|---|---|---|---|
-| **S0** JSON 계약과 모의 자료 | Claude(Codex 확인) | 새 `Tools/v44/native/contract.md`, `Tools/v44/native/fixtures/*.json` | 새 op와 조회마다 JSON 모양 하나: `tradeBoard`, `receipt`, `tripQuote`, `knownQuotes`, `settlement`, 거절 `{code, args}`, `applyOutcome`, `wait`, `cancelPurchase`. 모양은 `f814cf83`의 엔진 구조체를 필드 단위로 따른다. Codex가 이슈에서 승인. | 모든 모의 자료를 `node`가 읽음; 필드 이름이 구조체와 같음 | **지금** |
+| **S0** JSON 계약과 모의 자료 | Claude가 2026-12-20에 작성(`claude/s0-contract`의 `d5616e3`, 엔진 타입에서 읽은 초안). 그 뒤로는 Codex가 맡아 셸에 맞게 고친다 | 새 `Tools/v44/native/contract.md`, `Tools/v44/native/fixtures/*.json` | 새 op와 조회마다 JSON 모양 하나: `tradeBoard`, `receipt`, `tripQuote`, `knownQuotes`, `settlement`, 거절 `{code, args}`, `applyOutcome`, `wait`, `cancelPurchase`. 모양은 `f814cf83`의 엔진 구조체를 필드 단위로 따른다. Codex가 이슈에서 승인. | 모든 모의 자료를 `node`가 읽음; 필드 이름이 구조체와 같음 | **지금** |
 | **C0** 기준선 | Codex | 없음 | 7절의 엔진 검사를 `f814cf83`에서 돌려 결과를 기록, 실패는 목록만, 고치지 않음 | 7절 | 사용자 결정 D-1(소스 위치) |
 | **C1** 현재 엔진에서 컴파일 | Codex | `Tools/v44/native/{Cargo.toml,Cargo.lock}`, `src/counter.rs`, `src/services.rs`, `src/invest.rs`, 필드 수정이 필요한 파일 | 셸이 옛 동작 그대로 현재 엔진에 맞춰 빌드된다: TakeLoan/RepayLoan의 `lender`(국립 대출 = 국가), `household_shares(&world, …)`, 대출을 `lender`로 찾기. 클라이언트가 본 트리의 `Tools/v44/native`에 있으면 경로 의존은 `../../../engine/*` 그대로. | 셸의 `cargo build --locked`, `cargo clippy --locked --no-deps -- -D warnings`, `cargo test --locked` | C0 |
 | **C2** 거절 코드를 프로토콜로 | Codex | `src/session.rs`, `business.rs`, `counter.rs`, `journey.rs`, `orders.rs`, `trade.rs` | 모든 미리보기가 `CommandResult::reject()`를 쓴다; 응답에 `error: {code, args, text}`; `Rejected` 미리보기가 거절됨을 테스트가 보인다 | 셸 테스트; `adapter.test.cjs` | C1, S0 |
 | **C3** 즉시 거래 | Codex | `src/trade.rs`, `src/session.rs`, `src/counter.rs`, `src/business.rs`, `src/slot.rs` | 자유 모드: 시작, 불러오기, `advance` 뒤마다 `open_week`; `buy`, `sell`, ConsignGoods, WithdrawConsignment, MoveCargo는 프로토콜 id를 요청 id로 `apply_now`를 거치고 주를 넘기지 않는다; 새 op `tradeBoard`, `cancelPurchase`, `receipt`(조회; 프로토콜의 다시 읽기 op는 `lastReply`로 이름을 바꿈); `advance`가 주를 넘긴다. 시나리오는 대기열 + 진행을 유지. 창이 열린 채 저장된다. | 새 셸 테스트: 구매, 취소, 재구매, 옛 화물 판매, 창 안에서 저장·불러오기, 재전송은 보관된 결과 | C2 |
 | **C4** 여행, 시세, 마을 | Codex | `src/journey.rs`, `src/session.rs`, `src/trade.rs`(조회) | `previewTravel`이 `views::trip_quote`를 돌려준다; 새 op `wait`(WaitOnRoad, 주를 넘김); `view`에 `knownQuotes`와 `settlement` | 셸 테스트: 도착 주의 기다림, 두 번 기다림, 물건 있는 기다림 거절, 기다린 뒤 시세 경과 | C2 |
-| **C5** 셸에 필요한 엔진 보조 | Codex | `engine/fes-sim/src/views/receipt.rs` | `ReceiptView`에 `TradeBoard`처럼 `serde` derive | 엔진 검사, `serde_roundtrip::` | C0 |
+| **C5** 셸에 필요한 엔진 보조 | Claude, Codex가 이슈로 요청한 것 | `engine/fes-sim/src/views/receipt.rs` | `ReceiptView`에 `TradeBoard`처럼 `serde` derive | 엔진 검사, `serde_roundtrip::` | C0 |
 | **C6** 저장 | Codex | `src/slot.rs`, `src/session.rs` | 새 매직 `FES-V44/free/2`와 새 시나리오 머리; 옛 슬롯은 코드 `old_save`로 거절하고 디스크에 남긴다 | 옛 슬롯 모의 파일로 셸 테스트 | C1, 결정 D-2 |
-| **S1** 즉시 거래용 시장 화면 | Claude | `native/desk.js`, `desk.css`, `desk.test.cjs` | 사고팔아도 주가 넘어가지 않는다; 교역판에 구매 한도, 팔 수 있는 수량, 매수 호가 단계, 0일 때의 이유; 따로 "다음 주" 컨트롤 | S0 모의 자료로 `node desk.test.cjs` | **지금**(S0); 실제 연결은 C3 뒤 |
-| **S2** 영수증과 취소 | Claude | `native/desk.js`, `insights.js`, `reports.test.cjs` | `receipt`에서 영수증 패널; 취소는 영수증 통째로(D11), 이번 턴에만(D2); 이번 턴 산 물건을 팔려 하면 "취소하세요" 안내; 장부는 수수료·세금·순액을 현금 변화가 아니라 영수증에서 가져온다 | `reports.test.cjs`, `desk.test.cjs` | **지금**; 실제 연결은 C3 뒤 |
-| **S3** 거절 문구 | Claude | 새 `native/reasons.js`, `adapter.js`, `adapter.test.cjs` | 코드 26개(+ `old_save`)를 인자와 함께 한국어 문구로 바꾸는 표 하나; 모르는 코드는 일반 안내; 셸의 영어는 절대 보이지 않는다 | `adapter.test.cjs` | **지금**; 실제 연결은 C2 뒤 |
-| **S4** 노선 책과 길 | Claude | `native/journey.js`, `atlas.js`, `desk.test.cjs` | 견적에 주 수, 수수료, 뱃삯, 호위, 보험, 그리고 출발 때 사며 환불되지 않는 통행증으로서의 통행료; 길 위에서 "한 주 기다리기" 컨트롤, 수레에 물건이 있거나 이번 주 이미 기다렸으면 비활성; 되돌아가기 컨트롤 없음 | `desk.test.cjs` | **지금**; 실제 연결은 C4 뒤 |
-| **S5** 알려진 시세 | Claude | `native/atlas.js`, `insights.js` | 다른 마을은 마지막으로 본 가격과 "N주 전"; 지금 마을은 실시간 가격; 지역 비교는 플레이어 자신의 거래가 아니라 알려진 시세를 쓴다 | `reports.test.cjs` | **지금**; 실제 연결은 C4 뒤 |
-| **S6** 마을 패널 | Claude | `native/desk.js`, `counter.js` | `settlement`의 장소와 행동, 코드를 비활성 이유로 | `desk.test.cjs` | S0; 실제 연결은 C4 뒤 |
-| **S7** 대출자 기준 금융 창구 | Claude | `native/counter.js` | 대출을 대출자별로 표시; 회사 없는 플레이어에게 국립은행 행동은 `NeedsCompany`로 비활성; 민간은행 항목은 UI-M4까지 숨김 | `desk.test.cjs` | **지금**; 실제 연결은 C1-C2 뒤 |
-| **S8** 저장 안내 | Claude | `native/desk.js`, `story.js` | 옛 슬롯은 "옛 저장은 열 수 없습니다"를 분명히 보이고 파일은 남긴다 | `desk.test.cjs` | C6 |
-| **S9** 정리 | Claude | `native/README.md`, `README.ko.md`, `commands.csv` | README가 즉시 거래, 영수증, 기다리기, 통행증을 설명; wasm 문구 삭제; `commands.csv`에 새 엔진 상태 열을 더하고 옛 열은 기록으로 둔다 | 검토 | C3, C4 |
-| **J1** 공동 시험 플레이 | Codex가 실행, Claude가 화면 확인 | 없음 | 7절의 시험 플레이가 PC에서 디버그·릴리스 빌드로 통과 | 7절 | C3-C6, S1-S8 |
-| 나중 | Codex 다음 Claude | — | 은행 화면(`privateBanks`, A6), 주화(B4), 신주 인수권, V44 Plan C(증권은 다음 턴 정산) | — | UI-M4, Plan C |
+| **S1** 즉시 거래용 시장 화면 | Codex | `native/desk.js`, `desk.css`, `desk.test.cjs` | 사고팔아도 주가 넘어가지 않는다; 교역판에 구매 한도, 팔 수 있는 수량, 매수 호가 단계, 0일 때의 이유; 따로 "다음 주" 컨트롤 | S0 모의 자료로 `node desk.test.cjs` | **지금**(S0); 실제 연결은 C3 뒤 |
+| **S2** 영수증과 취소 | Codex | `native/desk.js`, `insights.js`, `reports.test.cjs` | `receipt`에서 영수증 패널; 취소는 영수증 통째로(D11), 이번 턴에만(D2); 이번 턴 산 물건을 팔려 하면 "취소하세요" 안내; 장부는 수수료·세금·순액을 현금 변화가 아니라 영수증에서 가져온다 | `reports.test.cjs`, `desk.test.cjs` | **지금**; 실제 연결은 C3 뒤 |
+| **S3** 거절 문구 | Codex | 새 `native/reasons.js`, `adapter.js`, `adapter.test.cjs` | 코드 26개(+ `old_save`)를 인자와 함께 한국어 문구로 바꾸는 표 하나; 모르는 코드는 일반 안내; 셸의 영어는 절대 보이지 않는다 | `adapter.test.cjs` | **지금**; 실제 연결은 C2 뒤 |
+| **S4** 노선 책과 길 | Codex | `native/journey.js`, `atlas.js`, `desk.test.cjs` | 견적에 주 수, 수수료, 뱃삯, 호위, 보험, 그리고 출발 때 사며 환불되지 않는 통행증으로서의 통행료; 길 위에서 "한 주 기다리기" 컨트롤, 수레에 물건이 있거나 이번 주 이미 기다렸으면 비활성; 되돌아가기 컨트롤 없음 | `desk.test.cjs` | **지금**; 실제 연결은 C4 뒤 |
+| **S5** 알려진 시세 | Codex | `native/atlas.js`, `insights.js` | 다른 마을은 마지막으로 본 가격과 "N주 전"; 지금 마을은 실시간 가격; 지역 비교는 플레이어 자신의 거래가 아니라 알려진 시세를 쓴다 | `reports.test.cjs` | **지금**; 실제 연결은 C4 뒤 |
+| **S6** 마을 패널 | Codex | `native/desk.js`, `counter.js` | `settlement`의 장소와 행동, 코드를 비활성 이유로 | `desk.test.cjs` | S0; 실제 연결은 C4 뒤 |
+| **S7** 대출자 기준 금융 창구 | Codex | `native/counter.js` | 대출을 대출자별로 표시; 회사 없는 플레이어에게 국립은행 행동은 `NeedsCompany`로 비활성; 민간은행 항목은 UI-M4까지 숨김 | `desk.test.cjs` | **지금**; 실제 연결은 C1-C2 뒤 |
+| **S8** 저장 안내 | Codex | `native/desk.js`, `story.js` | 옛 슬롯은 "옛 저장은 열 수 없습니다"를 분명히 보이고 파일은 남긴다 | `desk.test.cjs` | C6 |
+| **S9** 정리 | Codex | `native/README.md`, `README.ko.md`, `commands.csv` | README가 즉시 거래, 영수증, 기다리기, 통행증을 설명; wasm 문구 삭제; `commands.csv`에 새 엔진 상태 열을 더하고 옛 열은 기록으로 둔다 | 검토 | C3, C4 |
+| **J1** 공동 시험 플레이 | Codex. Claude 상위 세션이 결과를 읽는다 | 없음 | 7절의 시험 플레이가 PC에서 디버그·릴리스 빌드로 통과 | 7절 | C3-C6, S1-S8 |
+| 나중 | Claude(엔진 뷰) 다음 Codex(화면) | — | 은행 화면(`privateBanks`, A6), 주화(B4), 신주 인수권, V44 Plan C(증권은 다음 턴 정산) | — | UI-M4, Plan C |
 
-Codex는 PC에서 한 번에 한 갈래만 돌린다: C0 → C1 → C2 → C3 → C4 → C6, C5는 C0 뒤 아무 때나. Claude의 S0, S1-S5, S7은 그 옆에서 나란히 간다.
+Codex는 PC에서 한 번에 한 갈래만 돌린다: C0 → C1 → C2 → C3 → C4 → C6, C5(Claude)는 C0 뒤 아무 때나. S1-S5와 S7은 셸 이전 전에 S0의 모의 자료로 시작할 수 있고, C 작업과의 순서는 Codex가 정한다.
 
 ## 7. 검사
 

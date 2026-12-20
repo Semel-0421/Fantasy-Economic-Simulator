@@ -42,13 +42,13 @@ Recorded by the builder session from the conversation with the user.
 | Earlier | Old plan Tasks 1–3 shipped. The Task 4 sweep ran (S0–S5) and was reported. The user did not pick a Task 5 change and asked for a diagnosis of `NoSource` first. |
 | 2026-12-20 | The user approved **G**: towns post requests for a grade facilities can make. |
 | 2026-12-20 | The user asked for a plan for **G and K2**, which chooses K2 over K1. K1 stays the fallback in the plan. |
-| — | `request.loaded_takes` stays 0. No decision to ship, keep or remove it yet. |
-| — | Old Task 5 (board numbers from the sweep) is not done. Whether to run the sweep again on the G tree or drop it is open. |
+| 2026-12-20 | User decisions on the six open items of issue 11 (given in chat to the builder session): |
+| | 1. `request.loaded_takes` stays 0 as a study switch. It is re-measured later, not shipped and not removed. |
+| | 2. The old sweep (reach, deadline, town cap, combined) runs again on the G tree, as part of the final balancing. |
+| | 3. G is built with the input cap only. No uncapped variant is measured. |
+| | 4. K2 goes ahead. If it misses the Task 3 acceptance lines, K1 replaces it. |
+| | 5. No delivered-share pass rule is added to `economy_health`. The share stays a printed line. |
+| | 6. G/K2 waits for the lane B (B2) join and is based on it. Fixtures are recorded once. |
+| | Balancing (any change of config numbers, the sweep included) comes last, after all implementation. |
 
-Open decisions are listed in issue 11:
-- `loaded_takes`
-- the old sweep
-- G with or without the input cap
-- K2, K1 or neither
-- a delivered-share pass rule in `economy_health`
-- the order against lane B
+All six open decisions of issue 11 are settled (above).

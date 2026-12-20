@@ -68,6 +68,14 @@ All table figures are **means per seed**, not pooled sums. Per-seed rows are in 
 
 ## Global Constraints
 
+- **User decisions (2026-12-20, recorded in the research folder's `README.md`):**
+  - G with the input cap only.
+  - K2, with K1 as the fallback if Task 3 misses.
+  - `request.loaded_takes` stays 0 as a study switch.
+  - No delivered-share pass rule in `economy_health`.
+  - Wait for the lane B join.
+  - **Balancing comes last.** Config numbers do not change in this plan. Task 3's acceptance lines choose between rules and tune nothing. The old sweep runs again on the G tree in the final balancing pass, after all implementation.
+
 - **Order and base (issue 11, S8).** Wait for the user's go-ahead and for the join of package B2 on lane B. Then base this work on that join, not on `0b94ba5`. Record the base commit in the first report.
   - Reasons:
     - `origin/claude/plan4b-b2-lots` rewrites `town.rs` (`scan_cells`, `scan_serial`), `post.rs` and `tests/requests_town.rs`. Task 1 changes the same scan path and test file.
@@ -198,7 +206,6 @@ All table figures are **means per seed**, not pooled sums. Per-seed rows are in 
   - base (the base commit recorded in Task 1, with the Step 1 study patch applied)
   - G (Task 1 commit plus the Step 1 commit)
   - G+K2 (Task 2 commit plus the Step 1 commit)
-  - only if the user asks for it: G uncapped (G with the input cap off, as a local patch)
 
   G is measured anew (issue 11, N10): the prototype figures had no input cap and must not be reused.
 - [ ] **Step 3: Report a table per tree** with:

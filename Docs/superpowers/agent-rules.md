@@ -88,3 +88,5 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 - in `web/`: `npm run lint`; `npm run typecheck`; `npm test` (engine-independent unit tests only).
 - the native benchmark in rule 16 only when explicitly requested by the user.
 - Results already recorded for the same commit and tree may be reused, not re-run.
+
+**Long integration tests wait for the join (user rule, 2026-12-20).** While work runs in lanes that are joined later, a package does not run a long test of the `integration` binary (one listed in `[profile.long]`, one with a slow-timeout override of its own, or one that takes more than about three minutes alone). They run when the lanes are joined, in the cloud: on each lane's head, then on the joined tree. Nothing else is deferred: formatting, Clippy, unit tests, the package's filtered tests and its own new tests still run per package. The plan of the work says from which package this holds (Plan 4: from B4, execution plan section 1).

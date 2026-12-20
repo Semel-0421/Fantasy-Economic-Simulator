@@ -165,9 +165,11 @@ export type SimEventRecord = Infer<typeof simEventSchema>;
 export const turnReportSchema = obj({ turn: num, events: arr(simEventSchema) });
 export type TurnReport = Infer<typeof turnReportSchema>;
 
+/** Ordered by exercise priority, each entry is [count, raw Fx price, lapse turn]. */
+const rights = arr(tup(num, num, num));
 /** right_price is raw Fx; change is the ShareChange of the last year, else 0. */
 const holding = obj({
-  venture: bool, asset: num, count: num, price: num, outstanding: num, change: num, right: num, right_price: num,
+  venture: bool, asset: num, count: num, price: num, outstanding: num, change: num, right: num, right_price: num, rights,
 });
 const shareChange = obj({
   issuer_kind: num, issuer: num, group: num, change: num, turn: num, shares: num, coins: num, proceeds: num,
@@ -330,6 +332,7 @@ export const viewSchemas = {
           shares: num,
           right: num,
           right_price: num,
+          rights,
           last_dividend: num,
           orders: arr(tup(num, num)),
         }),

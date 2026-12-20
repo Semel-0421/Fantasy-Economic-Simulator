@@ -135,6 +135,8 @@ pub struct PlayerAtBank {
     /// New shares the player may still take up, and their price; 0 when none.
     pub right: i64,
     pub right_price: Fx,
+    /// (count, price, lapse turn) in exercise order. The first entry supplies right and right_price.
+    pub rights: Vec<(i64, Fx, i32)>,
     /// What the bank's last dividend paid the player.
     pub last_dividend: i64,
     /// (to_node, amount) of the money orders waiting to be collected; postal bank only.
@@ -225,7 +227,7 @@ fn player_at(world: &WorldState, bank: i32, nation: i32, postal: bool) -> Player
     let price = fund.map_or(Fx::ZERO, |f| {
         Fx::from_raw(world.get::<FundTable>().price[f])
     });
-    let right = world.get::<ShareCapital>().right(ShareIssuer::Bank(bank));
+    let rights = super::issue_rights(world.get::<ShareCapital>(), ShareIssuer::Bank(bank));
     let orders = world.get::<MoneyOrders>();
     let waiting = (0..orders.amount.len())
         .filter(|&o| postal && orders.from[o] == purse)
@@ -237,8 +239,9 @@ fn player_at(world: &WorldState, bank: i32, nation: i32, postal: bool) -> Player
         units,
         units_value: proceeds_of(price, units),
         shares: world.get::<BankShareTable>().held(bank, PLAYER_HOLDER),
-        right: right.map_or(0, |r| r.count),
-        right_price: right.map_or(Fx::ZERO, |r| r.price),
+        right: rights.first().map_or(0, |r| r.0),
+        right_price: rights.first().map_or(Fx::ZERO, |r| r.1),
+        rights,
         last_dividend: world.get::<PrivateBanks>().player_dividend[bank as usize],
         orders: waiting.collect(),
     }

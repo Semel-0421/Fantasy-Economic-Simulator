@@ -836,6 +836,19 @@ fn bank_paid_issue_gives_the_player_a_right() {
         .right(ShareIssuer::Bank(trade))
         .expect("a right");
     assert_eq!(right.count, 240);
+    let first = *right;
+    desk(&mut sim, |d| d.issue_shares(trade, 1_000, price));
+    let banks = fes_sim::views::private_banks(sim.context()).banks;
+    let player = &banks.iter().find(|b| b.bank == trade).unwrap().player;
+    assert_eq!(
+        (player.right, player.right_price),
+        (first.count, first.price)
+    );
+    assert_eq!(player.rights.len(), 2);
+    assert_eq!(
+        player.rights[0],
+        (first.count, first.price, first.lapses_turn)
+    );
 }
 
 #[test]
@@ -1033,6 +1046,18 @@ fn a_later_issue_keeps_the_earlier_right_for_its_term() {
     let open: Vec<IssueRight> = capital(&sim).rights.clone();
     assert_eq!(open.len(), 2, "{open:?}");
     assert_eq!(open[0], first, "the earlier right is not sold early");
+    let view = shares(sim.context());
+    let holding = view.shares.iter().find(|h| h.asset == f as i32).unwrap();
+    assert_eq!(
+        (holding.right, holding.right_price),
+        (first.count, first.price)
+    );
+    assert_eq!(
+        holding.rights,
+        open.iter()
+            .map(|r| (r.count, r.price, r.lapses_turn))
+            .collect::<Vec<_>>()
+    );
     // A right is taken up in the order it lapses.
     give_coins(&mut sim, 1_000_000);
     player_at_branch(&mut sim, NATION);

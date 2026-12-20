@@ -186,8 +186,17 @@ pub struct ContractView {
     pub prepaid: i64,
 }
 
+fn issue_rights(capital: &ShareCapital, issuer: ShareIssuer) -> Vec<(i64, Fx, i32)> {
+    capital
+        .rights
+        .iter()
+        .filter(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        .map(|r| (r.count, r.price, r.lapses_turn))
+        .collect()
+}
+
 /// One holding of facility or venture shares, or one short position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HoldingView {
     pub venture: bool,
@@ -201,6 +210,8 @@ pub struct HoldingView {
     /// The player's right in a paid issue (K4a), and its price.
     pub right: i64,
     pub right_price: Fx,
+    /// (count, price, lapse turn) in exercise order. The first entry supplies right and right_price.
+    pub rights: Vec<(i64, Fx, i32)>,
 }
 
 impl HoldingView {
@@ -222,11 +233,7 @@ impl HoldingView {
             .and_then(|l| l.get(row as usize).copied())
             .filter(|&(kind, at)| kind != 0 && at > turn - WEEKS_PER_YEAR)
             .map_or(0, |(kind, _)| kind);
-        let right = capital.and_then(|c| {
-            c.rights
-                .iter()
-                .find(|r| (r.issuer_kind, r.issuer) == issuer.code())
-        });
+        let rights = capital.map_or_else(Vec::new, |c| issue_rights(c, issuer));
         Self {
             venture: matches!(issuer, ShareIssuer::Venture(_)),
             asset: row,
@@ -234,8 +241,9 @@ impl HoldingView {
             price,
             outstanding: outstanding(world, config, issuer),
             change,
-            right: right.map_or(0, |r| r.count),
-            right_price: right.map_or(Fx::ZERO, |r| r.price),
+            right: rights.first().map_or(0, |r| r.0),
+            right_price: rights.first().map_or(Fx::ZERO, |r| r.1),
+            rights,
         }
     }
 }

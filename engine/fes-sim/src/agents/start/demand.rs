@@ -94,9 +94,25 @@ pub struct StartDemand {
     weekly: Vec<i64>,
     supply: Vec<i64>,
     settled: bool,
+    #[cfg(feature = "testing")]
+    industry: Vec<i64>,
+    #[cfg(feature = "testing")]
+    industry_milli: Vec<i64>,
 }
 
 impl StartDemand {
+    /// The industry demand of the last pass's runs by `region * goods + good`, rounded, and in
+    /// thousandths of a unit before rounding.
+    #[cfg(feature = "testing")]
+    pub fn industry(&self) -> &[i64] {
+        &self.industry
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn industry_milli(&self) -> &[i64] {
+        &self.industry_milli
+    }
+
     /// Whether the industry demand stopped changing within `PASSES` passes.
     pub fn settled(&self) -> bool {
         self.settled
@@ -368,20 +384,40 @@ impl Model<'_> {
         .unwrap_or(0)
     }
 
-    /// The input and aid demand the runs put on their regions.
+    /// The input and aid demand the runs put on their regions, rounded once per continent and
+    /// good (`largest_remainder`), so small demands spread over many regions are not lost.
     fn industry(&self, runs: &[i64]) -> Vec<i64> {
+        let milli = self.industry_milli(runs);
         let mut ind = vec![0; self.regions * self.goods];
+        for regions in &self.in_continent {
+            for g in 0..self.goods {
+                self.round_continent(&milli, &mut ind, regions, g);
+            }
+        }
+        ind
+    }
+
+    fn round_continent(&self, milli: &[i64], ind: &mut [i64], regions: &[usize], g: usize) {
+        let values: Vec<i64> = regions.iter().map(|&r| milli[r * self.goods + g]).collect();
+        for (&r, units) in regions.iter().zip(largest_remainder(&values)) {
+            ind[r * self.goods + g] = units;
+        }
+    }
+
+    /// The same demand in thousandths of a unit, before rounding.
+    fn industry_milli(&self, runs: &[i64]) -> Vec<i64> {
+        let mut milli = vec![0; self.regions * self.goods];
         for (d, def) in self.defs.iter().enumerate() {
             for r in 0..self.regions {
                 let run = self.input_run(d, r, runs[d * self.regions + r]);
-                self.add_inputs(
-                    &mut ind[r * self.goods..(r + 1) * self.goods],
+                add_inputs(
+                    &mut milli[r * self.goods..(r + 1) * self.goods],
                     &def.ins,
                     run,
                 );
             }
         }
-        ind
+        milli
     }
 
     /// The runs a type's inputs and aids are asked for at. Land-bound primary producers have only
@@ -392,12 +428,6 @@ impl Model<'_> {
             need * self.balance[d * self.regions + r] / 1000
         } else {
             need
-        }
-    }
-
-    fn add_inputs(&self, region: &mut [i64], ins: &[(usize, i64)], run: i64) {
-        for &(good, qty) in ins {
-            region[good] += run * qty / RUN;
         }
     }
 
@@ -775,6 +805,8 @@ pub fn solve(
     let regions = regions(nodes);
     let model = Model::new(db, nodes, world, &regions, era);
     let (pass, runs, settled) = model.settle();
+    #[cfg(feature = "testing")]
+    let (industry, industry_milli) = (model.industry(&runs), model.industry_milli(&runs));
     let runs = model.balanced(runs);
     let cap = db.era_scale(era).facility_level_cap;
     let mut placements = model.place(nodes, &regions, &runs, cap);
@@ -786,6 +818,45 @@ pub fn solve(
         weekly: pass.total,
         supply,
         settled,
+        #[cfg(feature = "testing")]
+        industry,
+        #[cfg(feature = "testing")]
+        industry_milli,
     };
     (demand, placements)
+}
+
+/// Adds a run's input and aid lines to a region's demand, in thousandths of a unit.
+fn add_inputs(region: &mut [i64], ins: &[(usize, i64)], run: i64) {
+    for &(good, qty) in ins {
+        region[good] += run * qty;
+    }
+}
+
+/// Splits one good's demand over a continent's regions, in thousandths of a unit, into whole
+/// units: each region keeps its floor, and the units the rounded total still owes go one each to
+/// the largest remainders, ties to the lower index.
+fn largest_remainder(milli: &[i64]) -> Vec<i64> {
+    let mut units: Vec<i64> = milli.iter().map(|v| v / RUN).collect();
+    let owed = (milli.iter().sum::<i64>() + RUN / 2) / RUN - units.iter().sum::<i64>();
+    let mut order: Vec<usize> = (0..milli.len()).collect();
+    order.sort_by_key(|&i| (-(milli[i] % RUN), i));
+    for &i in order.iter().take(usize::try_from(owed).unwrap_or(0)) {
+        units[i] += 1;
+    }
+    units
+}
+
+#[cfg(test)]
+mod tests {
+    use super::largest_remainder;
+
+    #[test]
+    fn largest_remainder_rounds_the_total_once() {
+        assert_eq!(largest_remainder(&[400, 400, 400]), [1, 0, 0]);
+        assert_eq!(largest_remainder(&[1500, 500]), [2, 0]);
+        assert_eq!(largest_remainder(&[999, 1]), [1, 0]);
+        assert_eq!(largest_remainder(&[0, 0]), [0, 0]);
+        assert_eq!(largest_remainder(&[2000, 3000]), [2, 3]);
+    }
 }

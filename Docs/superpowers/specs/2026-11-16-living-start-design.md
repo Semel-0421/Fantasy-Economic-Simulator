@@ -53,6 +53,9 @@ fill the gaps, and the first years carry the bankruptcy waves and shortages that
   - households: the existing demand curve (`demand_forecast::at_anchor`) over the region's population;
   - industry: the input and aid lines of the facilities placed to serve that demand, solved from finished goods
     back to raws (a facility placed adds its inputs to its region's demand, nearest region that can make them).
+    Input and aid demand is summed per continent in thousandths of a run and rounded once; the remainder units go
+    to the regions with the largest fractions (ties to the lower region index), so a small demand spread over many
+    regions is not lost.
 - Facility count per type and region = demand ÷ the type's level-1 weekly output, times the region's **balance
   factor**, rounded; a type is placed only where its terrain allows. Where land or slots run short, raise the
   level of existing facilities instead of adding more.

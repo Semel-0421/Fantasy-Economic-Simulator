@@ -252,3 +252,84 @@ fn solver_places_today_scale_of_primaries() {
         "expected 55-70 primaries per continent, got {counts:?}"
     );
 }
+
+/// The continent of each region, by its city.
+fn region_continents(sim: &Simulation) -> Vec<i32> {
+    let nodes = sim.context().services.get::<NodeTable>();
+    regions(nodes)
+        .iter()
+        .map(|r| nodes.continent[r.city as usize])
+        .collect()
+}
+
+/// Input demand is rounded once per continent (plan 2026-12-20, Task 2, K2): a good every user
+/// needs one unit of per run survives, and its maker is placed.
+#[test]
+fn small_input_demand_survives_rounding() {
+    let sim = free_world(1);
+    let (demand, placements) = solved(&sim);
+    let db = &sim.context().services.database;
+    let barrels = base_good(&sim, "barrels");
+    let cooperage = def_index(&sim, "cooperage");
+    let users: Vec<i32> = db
+        .facilities
+        .iter()
+        .filter(|f| {
+            db.recipes[f.recipe]
+                .inputs
+                .iter()
+                .any(|l| l.good.base_index() == barrels)
+        })
+        .map(|f| f.index)
+        .collect();
+    assert!(!users.is_empty(), "some recipe uses barrels");
+    let continent = region_continents(&sim);
+    let mut checked = 0;
+    for c in 0..=continent.iter().copied().max().unwrap_or(0) {
+        let here = |p: &&Placement| continent[p.region] == c;
+        if !placements
+            .iter()
+            .filter(here)
+            .any(|p| users.contains(&p.facility_def))
+        {
+            continue;
+        }
+        let wanted: i64 = (0..demand.region_count())
+            .filter(|&r| continent[r] == c)
+            .map(|r| demand.weekly(r, barrels))
+            .sum();
+        assert!(wanted >= 1, "continent {c}: barrels demand survives");
+        assert!(
+            placements
+                .iter()
+                .filter(here)
+                .any(|p| p.facility_def == cooperage),
+            "continent {c}: a cooperage is placed"
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "a continent uses barrels");
+}
+
+#[test]
+fn continent_input_totals_round_once() {
+    const RUN: i64 = 1000;
+    let sim = free_world(1);
+    let (demand, _) = solved(&sim);
+    let (units, milli) = (demand.industry(), demand.industry_milli());
+    let regions = demand.region_count();
+    let goods = units.len() / regions;
+    let continent = region_continents(&sim);
+    for c in 0..=continent.iter().copied().max().unwrap_or(0) {
+        let here: Vec<usize> = (0..regions).filter(|&r| continent[r] == c).collect();
+        for g in 0..goods {
+            let sum: i64 = here.iter().map(|&r| units[r * goods + g]).sum();
+            let sum_milli: i64 = here.iter().map(|&r| milli[r * goods + g]).sum();
+            assert_eq!(sum, (sum_milli + RUN / 2) / RUN, "continent {c}, good {g}");
+            for &r in &here {
+                let floor = milli[r * goods + g] / RUN;
+                assert!((floor..=floor + 1).contains(&units[r * goods + g]));
+            }
+        }
+    }
+}

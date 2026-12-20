@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 /// `status: Open` means the counterparty settlement is still pending.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReceiptView {
     pub id: ReceiptId,
     pub turn: i32,

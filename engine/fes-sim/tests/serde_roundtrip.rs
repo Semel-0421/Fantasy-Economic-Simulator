@@ -4,6 +4,7 @@ use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::private_banks::BankPolicy;
+use fes_sim::agents::receipts::{ReceiptId, ReceiptStatus, Side};
 use fes_sim::agents::travel::PlayerArrived;
 use fes_sim::views::BankView;
 use fes_sim::{views, PlayerCommand, SimEventRecord};
@@ -86,6 +87,41 @@ fn the_private_banks_view_round_trips() {
         banks: vec![bank],
         ..Default::default()
     });
+}
+
+fn receipt_view(side: Side, status: ReceiptStatus) -> views::ReceiptView {
+    views::ReceiptView {
+        id: ReceiptId(7),
+        turn: 3,
+        market_key: "port".to_string(),
+        good: 2,
+        side,
+        requested: 10,
+        filled: 6,
+        fills: vec![(4, 12, 0), (2, 13, 0)],
+        gross: 74,
+        buyer_costs: 3,
+        seller_charges: 0,
+        tax: 1,
+        net: -78,
+        wallet: vec![(0, -48)],
+        deposit: 30,
+        basis: (side == Side::Buy).then_some((78, 0)),
+        status,
+    }
+}
+
+#[test]
+fn the_receipt_view_round_trips() {
+    for side in [Side::Buy, Side::Sell] {
+        for status in [
+            ReceiptStatus::Open,
+            ReceiptStatus::Cancelled,
+            ReceiptStatus::Closed,
+        ] {
+            round_trip(&receipt_view(side, status));
+        }
+    }
 }
 
 #[test]

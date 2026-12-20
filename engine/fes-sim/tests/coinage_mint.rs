@@ -293,6 +293,16 @@ fn refill_is_pro_rata_to_what_wallets_can_spend() {
 }
 
 #[test]
+fn refill_spreads_the_remainder_over_wallets_with_room() {
+    assert_eq!(refill_shares(2, &[1, 1, 1]), vec![1, 1, 0]);
+    assert_eq!(refill_shares(3, &[1, 1, 1]), vec![1, 1, 1]);
+    assert_eq!(refill_shares(3, &[1, 2, 1]), vec![1, 2, 0]);
+    for (need, spendable) in [(7, vec![1, 1, 1, 1, 9]), (4, vec![1, 1, 1, 2])] {
+        assert_eq!(refill_shares(need, &spendable).iter().sum::<i64>(), need);
+    }
+}
+
+#[test]
 fn refill_with_empty_wallets_takes_nothing() {
     assert_eq!(refill_shares(40, &[0, 0]), vec![0, 0]);
     assert_eq!(refill_shares(40, &[]), Vec::<i64>::new());

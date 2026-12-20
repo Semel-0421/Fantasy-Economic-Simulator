@@ -84,14 +84,14 @@
 | DEC-130 | 주식은 담보가 아니고, 주식에 대한 마진콜이 없습니다. 토지는 Q1에 따릅니다. |
 | DEC-131 | 주식시장: 대륙마다 하나, 증거금 대출 없음, 할증은 P1~P3, 지표는 P4, 주식 붕괴는 경색을 부르지 않음(P5). 부동산 시장은 Q1에 따릅니다. |
 | DEC-132 | 벤처 전용 대륙 거래소가 없습니다. 벤처는 대륙 시장에 있고, 벤처 주식은 담보가 아닙니다. |
-| DEC-133 | 면허는 대륙 시장 단위, 강제 환매 때 대출 없음(S3), NPC 공매도는 Q2에 따릅니다. |
+| DEC-133 | 면허는 대륙 시장 단위, 강제 환매 때 대출 없음(S3), NPC 공매도는 D4에 따릅니다. |
 | DEC-134 | 그룹 규칙은 대륙의 할증을 읽습니다(M6). |
 | DEC-145 (4a) | L3(민간은행의 증거금 대출) 삭제, E2는 P5, 장부 자본 규칙은 C3에 따릅니다. |
 
 ## 6. 자료와 저장
 
 - `AssetMarkets`: 나라마다 하나와 대륙마다 벤처 시장 하나이던 것이 대륙마다 주식시장 하나가 됩니다. 저장 구간의 버전을 올리고, 옛 저장은 A5처럼 변환 없이 거부합니다. 기록된 시작 저장과 실행 기준 파일은 다시 기록합니다.
-- 설정: `market.credit_share_permille`, `market.credit_weight_permille`, `market.repay_permille`, `market.leverage_limit_permille`, `market.venture_idle_weight_permille` 삭제(토지분은 Q1에 따름). `market.flow_weight_permille` 추가, Q2에 따라 `fund.short_permille` 추가.
+- 설정: `market.credit_share_permille`, `market.credit_weight_permille`, `market.repay_permille`, `market.leverage_limit_permille`, `market.venture_idle_weight_permille` 삭제(토지분은 Q1에 따름). `market.flow_weight_permille` 추가, D4에 따라 `fund.short_permille` 추가.
 - 뷰와 클라이언트: 거래소 목록에 주식의 대륙과 나라가 추가되고, 지표가 바뀝니다(P4). 거절 문구 "그 나라 은행에서 거래"와 "대륙 거래소에서 거래"는 "그 대륙의 은행에서 거래"와 "통합 거래소에서 거래"가 됩니다. 화면 작업은 Codex의 몫입니다.
 
 ## 7. 확인 방법

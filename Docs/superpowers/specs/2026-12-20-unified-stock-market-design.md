@@ -84,14 +84,14 @@ Not decided here; listed so that they are not lost: near-moneys (Simons: fund un
 | DEC-130 | Shares are not collateral; no margin call on shares. Land by Q1. |
 | DEC-131 | Stock markets: one per continent; no margin credit; premium by P1 to P3; indicators by P4; a stock burst brings no crunch (P5). Property markets by Q1. |
 | DEC-132 | No continental exchange of its own: ventures are on the continent's market; venture shares are not collateral. |
-| DEC-133 | Licence per continent market; no loan on a forced buy-back (S3); NPC short sellers by Q2. |
+| DEC-133 | Licence per continent market; no loan on a forced buy-back (S3); NPC short sellers by D4. |
 | DEC-134 | The groups' rule reads the continent's premium (M6). |
 | DEC-145 (4a) | L3 (margin credit from private banks) is deleted; E2 by P5; the book-capital rule by C3. |
 
 ## 6. Data and saves
 
 - `AssetMarkets`: one stock market per continent in place of one per nation plus one venture market per continent. Its saved section gets a new version; older saves are refused, with no converter, as in A5. The recorded start saves and run fixtures are re-recorded.
-- Config: deleted `market.credit_share_permille`, `market.credit_weight_permille`, `market.repay_permille`, `market.leverage_limit_permille`, `market.venture_idle_weight_permille` (and for land by Q1); added `market.flow_weight_permille` and, by Q2, `fund.short_permille`.
+- Config: deleted `market.credit_share_permille`, `market.credit_weight_permille`, `market.repay_permille`, `market.leverage_limit_permille`, `market.venture_idle_weight_permille` (and for land by Q1); added `market.flow_weight_permille` and, by D4, `fund.short_permille`.
 - Views and the client: the exchange list gains the share's continent and nation; the indicators change (P4); the refusal texts "trade at its nation's bank" and "trade at the continent's exchange" become "trade at a bank on its continent" and "trade at a unified exchange". Screen work is Codex's.
 
 ## 7. How it is checked

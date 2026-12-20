@@ -1,7 +1,7 @@
 # Unified stock market and private credit on assets: design
 
-Date: 2026-12-20. Status: **draft for the user's review**. Korean copy: `2026-12-20-unified-stock-market-design.ko.md`.
-Marks: **[User 12-20]** is decided by the user on that day; **[Doctrine]** follows from the monetarist line the user set as the goal; **[Proposal]** is the Planner's proposal and waits for approval; **[Open]** needs the user's choice.
+Date: 2026-12-20. Status: **approved by the user on 2026-12-20; the plan follows when M2 is near**. Korean copy: `2026-12-20-unified-stock-market-design.ko.md`.
+Marks: **[User 12-20]** is decided by the user on that day; **[Doctrine]** follows from the monetarist line the user set as the goal; **[Approved 12-20]** is a Planner's proposal the user approved that day; **[Draft]** is a value that only works for now and is set in the final balancing pass, after all building (user 12-20). This package fixes rules, not values.
 
 ## 1. Why
 
@@ -23,40 +23,40 @@ Speculative overheating stays in the game as a thing that happens; short selling
 - U8 **[User 12-20]** Overheating itself is allowed. No rule is added to prevent a bubble.
 - U9 **[User 12-20, second decision]** Credit creates no money. Whatever is lent on an asset is coin that already exists and that its lender puts at risk.
 
-## 3. Proposals that fill the gaps
+## 3. Rules that fill the gaps
 
 ### 3.1 The market
 
-- M1 **[Proposal]** Holdings stay where they are booked today: a facility's outside shares are held by the households of its nation (through the funds for a paid issue, 4a P3b), a venture's by the households of its port's nation, a bank's by its holders. Only the market, its premium and its indicators become continental. This keeps dividends, paid issues, rights and bankruptcy payouts (DEC-129 as amended, 4a K-rules) unchanged.
-- M2 **[Proposal]** The market's value is the sum of the fundamental values of all shares on it. Its idle money is the idle money of the households of all its nations; its margin debt is the margin debt of all of them.
-- M3 **[Proposal]** A unified exchange stands at the nation's capital, at its bank branch there. A nation without a bank branch in its capital has none until it has one.
-- M4 **[Proposal]** At a unified exchange a share of another continent is paid in that continent's coin, exchanged through the international banks at the rate of the week, as a venture pays the far traders today (DEC-132). Dividends and sale proceeds on such a share go, as today, to the player's deposit at the bank of the share's nation, in its coin.
-- M5 **[Proposal]** NPC households and funds buy only shares of their own continent. Trade across continents is the player's.
-- M6 **[Proposal]** The groups' rule of DEC-134 stays and reads the continent's premium: at 1.3 or more a group lists what it may, at 0.8 or less it buys back. (It never compared two exchanges; it compares the premium with fixed marks.)
+- M1 **[Approved 12-20]** Holdings stay where they are booked today: a facility's outside shares are held by the households of its nation (through the funds for a paid issue, 4a P3b), a venture's by the households of its port's nation, a bank's by its holders. Only the market, its premium and its indicators become continental. This keeps dividends, paid issues, rights and bankruptcy payouts (DEC-129 as amended, 4a K-rules) unchanged.
+- M2 **[Approved 12-20]** The market's value is the sum of the fundamental values of all shares on it. Its idle money is the idle money of the households of all its nations; its margin debt is the margin debt of all of them.
+- M3 **[Approved 12-20]** A unified exchange stands at the nation's capital, at its bank branch there. A nation without a bank branch in its capital has none until it has one.
+- M4 **[Approved 12-20]** At a unified exchange a share of another continent is paid in that continent's coin, exchanged through the international banks at the rate of the week, as a venture pays the far traders today (DEC-132). Dividends and sale proceeds on such a share go, as today, to the player's deposit at the bank of the share's nation, in its coin.
+- M5 **[Approved 12-20]** NPC households and funds buy only shares of their own continent. Trade across continents is the player's.
+- M6 **[Approved 12-20]** The groups' rule of DEC-134 stays and reads the continent's premium: at 1.3 or more a group lists what it may, at 0.8 or less it buys back. (It never compared two exchanges; it compares the premium with fixed marks.)
 
 ### 3.2 The premium
 
 The premium moves each week by momentum, by the week's net margin credit over the market's value, and back toward one; each quarter the buyers' expectation takes in the new idle money of the market's households (DEC-131). That stays.
 
-- P1 **[Proposal]** The weekly move keeps its three terms, read for the continent's market: momentum, net margin credit of the week over the market's value (`market.credit_weight_permille`), reversion. New short sales of the week count against the credit term and shorts bought back count for it, so that short selling pushes the premium down (S4).
-- P2 **[Proposal]** The weekly cap, the bounds 0.2 to 10 and the quarterly expectation from idle money stay. One idle weight for the market: `market.idle_weight_permille` (400 **[Draft]**, today's value for exchanges); `market.venture_idle_weight_permille` is deleted.
-- P3 **[Proposal]** Heated at 1.5 and burst at 2.5 stay, and so does the second burst trigger (heated, credit shrinking, leverage above 0.6). No dice, as today.
-- P4 **[Proposal]** Published each quarter per continent: price over the fundamental, leverage, credit growth, short interest (value of open shorts over market value), phase.
-- P5 **[Proposal]** A stock burst can bring a credit crunch as in 4a E2, now for the continent's market. It costs the lenders' capital and no coin disappears (K1).
+- P1 **[Approved 12-20]** The weekly move keeps its three terms, read for the continent's market: momentum, net margin credit of the week over the market's value (`market.credit_weight_permille`), reversion. New short sales of the week count against the credit term and shorts bought back count for it, so that short selling pushes the premium down (S4).
+- P2 **[Approved 12-20]** The weekly cap, the bounds 0.2 to 10 and the quarterly expectation from idle money stay. One idle weight for the market: `market.idle_weight_permille` (400 **[Draft]**, today's value for exchanges); `market.venture_idle_weight_permille` is deleted.
+- P3 **[Approved 12-20]** Heated at 1.5 and burst at 2.5 stay, and so does the second burst trigger (heated, credit shrinking, leverage above 0.6). No dice, as today.
+- P4 **[Approved 12-20]** Published each quarter per continent: price over the fundamental, leverage, credit growth, short interest (value of open shorts over market value), phase.
+- P5 **[Approved 12-20]** A stock burst can bring a credit crunch as in 4a E2, now for the continent's market. It costs the lenders' capital and no coin disappears (K1).
 
 ### 3.3 Credit that creates no money
 
 - K1 **[Doctrine]** Credit on an asset is paid only from the lender's own capital or from money its owner has given up for a fixed term. It is never paid from demand deposits, which stay fully backed by coin (4a). The plan re-reads every loan and margin path of 4a against this line; a path that fails it is changed, and the change is listed for the user.
 - K2 **[Doctrine]** The state sets no margin ratio and no loan-to-value, and it lends nothing on assets. The figures in the configuration (`market.credit_share_permille`, `market.leverage_limit_permille`, `bank.margin_call_permille`, `bank.margin_call_weeks`) are the lenders' own practice, shown to the player as the bank's terms and not as law.
 - K3 **[Doctrine]** A lender bears its own loss. After a burst no lender is rescued: a bank whose capital is gone fails by the rules of 4a, and its depositors still hold their coin.
-- K4 **[Proposal]** Shares stay collateral and stay under the margin call (DEC-130); a venture's shares follow the same rule as a facility's on the unified market.
+- K4 **[Approved 12-20]** Shares stay collateral and stay under the margin call (DEC-130); a venture's shares follow the same rule as a facility's on the unified market.
 
 ### 3.4 Short selling as the brake
 
-- S1 **[Proposal]** The licence is per continent market (it was per exchange, DEC-133): fee, 52 weeks of trading on that market, the deposit at a bank of that continent. Shorts are opened and closed where the share can be traded (U4, U5).
-- S2 **[Proposal]** Opening at 150% and the call at 130% stay (`short.open_permille`, `short.call_permille`). On a forced buy-back the bank lends what the deposit lacks, as today; that loan is private credit under K1.
-- S3 **[Proposal]** The banks' public funds sell short too when the market is heated, with the same deposit rule and with shares lent for a fee: `fund.short_permille` 50 **[Draft]** of a fund's assets at most. The line is silent on short selling; the adjacent evidence (Miller 1977; the 2008 bans) says a market without short sellers is overpriced, and with the player alone the brake is one person's choice.
-- S4 **[Proposal]** The brake: new short sales lower the premium through P1, and short interest is published (P4).
+- S1 **[Approved 12-20]** The licence is per continent market (it was per exchange, DEC-133): fee, 52 weeks of trading on that market, the deposit at a bank of that continent. Shorts are opened and closed where the share can be traded (U4, U5).
+- S2 **[Approved 12-20]** Opening at 150% and the call at 130% stay (`short.open_permille`, `short.call_permille`). On a forced buy-back the bank lends what the deposit lacks, as today; that loan is private credit under K1.
+- S3 **[Approved 12-20]** The banks' public funds sell short too when the market is heated, with the same deposit rule and with shares lent for a fee: `fund.short_permille` 50 **[Draft]** of a fund's assets at most. The line is silent on short selling; the adjacent evidence (Miller 1977; the 2008 bans) says a market without short sellers is overpriced, and with the player alone the brake is one person's choice.
+- S4 **[Approved 12-20]** The brake: new short sales lower the premium through P1, and short interest is published (P4).
 
 ## 4. The doctrine behind it and the timing
 
@@ -93,7 +93,7 @@ What the reports raise outside this design, listed so that it is not lost: near-
 - A check for K1: in a 30-year run the demand deposits of every bank are covered by its coin in every week, and the sum of credit on assets of a bank never exceeds its capital plus its fixed-term money.
 - A scripted case: a burst wipes out a bank's capital; the bank fails, no coin is created or destroyed, and its depositors are paid in full.
 - A scripted case: a short sale lowers the premium in the next week against the same world without it; a heated market makes the funds sell short up to their limit.
-- Measurement on six seeds over 30 years, against the figures of DEC-131 and DEC-132: how often a continent's market heats and bursts, the highest premium, bankruptcies, population. The draft values are set from it.
+- No balancing in this package: the draft values (`market.idle_weight_permille` 400, `fund.short_permille` 50) only have to let the cases above run. How often a market heats and bursts, the highest premium, bankruptcies and population are measured and tuned in the final balancing pass.
 
 ## 8. Not in this design
 

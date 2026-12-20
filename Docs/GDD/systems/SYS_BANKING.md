@@ -2,8 +2,8 @@
 doc: SYS-BANKING
 title: Banks, exchange and loans
 status: draft
-updated: 2026-10-27
-related: [SYS-TRAVEL-COSTS, SYS-INVENTORY, SYS-PRODUCTION, SYS-MERCHANTS, SYS-PLAYER-START, DEC-030, DEC-031, DEC-032, DEC-033, DEC-036, DEC-037, DEC-038, DEC-039, DEC-041]
+updated: 2026-12-20
+related: [SYS-TRAVEL-COSTS, SYS-INVENTORY, SYS-PRODUCTION, SYS-MERCHANTS, SYS-PLAYER-START, DEC-030, DEC-031, DEC-032, DEC-033, DEC-036, DEC-037, DEC-038, DEC-039, DEC-041, DEC-144, DEC-145]
 ---
 
 # Banks, exchange and loans
@@ -26,12 +26,41 @@ faster than its cash at the risk of losing what it owns.
 - [Confirmed] The national bank keeps deposits apart from the state's own coins, never spends or lends them,
   and pays no interest on them; it serves the player only through the player's company (Plan 4a, replaces the
   interest of DEC-036).
-- [Confirmed] At nodes with a branch, purchases can be paid from deposits (DEC-036).
+- [Confirmed] Full reserve: no bank creates money by lending. In every account that holds customers' coins, the
+  coins equal the claims on them every turn (DEC-144, DEC-145).
+- [Confirmed] Each nation has two private banks, a postal bank and a trade bank, with a branch in every city of the
+  nation. They are interest groups; households may use them. They take demand deposits (no interest, never lent)
+  and time deposits, lend, invest their own capital, run a public fund each and sell price cover (DEC-145).
+- [Confirmed] A time deposit has a fixed term and funds a loan only when the loan ends before it matures. Its
+  depositors bear a loss in proportion; the interest is what the loans paid, less the bank's margin; there is no
+  early withdrawal (DEC-145).
+- [Confirmed] Households' margin credit, bill discounting and price cover are the private banks' business, not the
+  national bank's. Margin debt is funded from a bank's own capital only (DEC-145).
+- [Confirmed] Each lender has its own loan rate; a borrower takes the cheapest lender that has the money and a
+  branch it can reach. The player names the lender; one loan per borrower and lender (DEC-145).
+- [Confirmed] The postal bank holds the monopoly of the nation's post: a post office at every populated node,
+  weekly postage, and money orders within the nation whose coins are held in full until paid out (DEC-145).
+- [Confirmed] The trade bank guarantees bills for a commission and sets aside the full face of each from its
+  capital; a large bill is issued only with a guarantee. The player's bills stay closed (DEC-102, DEC-145).
+- [Confirmed] The player gains control of a bank only by buying its shares at one of its branches, and then sets
+  its policy within bounds; the postal bank cannot be controlled (DEC-145).
+- [Confirmed] A share count changes by a paid issue, a bonus issue, a consolidation or a cancellation, each its own
+  event, for banks, facilities and ventures. In a paid issue the player has the first refusal (DEC-145).
+- [Confirmed] A bank under its capital floor stops new loans, investing and price cover, and is recapitalised
+  after some weeks; customers' accounts are never touched (DEC-145).
+- [Draft] The values of the rules above (terms, margin, fees, floors, the start capital, share counts) are the
+  Planner's and are listed in `02_Data_Formats.md`. Measured over 30 years on three seeds, no value was tuned:
+  the private banks lend little, no bank needed recapitalising, and the funds often cannot pay a redemption in
+  full (DEC-145, Limits).
+- [Confirmed] At nodes with a branch, purchases can be paid from deposits (DEC-036): from national custody at the
+  national bank's branch, or from a demand deposit at a branch of the private bank that holds it (DEC-145).
 - [Confirmed] Cash is carried in continents' coins; foreign coins are obtained only by exchanging at an
   international bank (DEC-031).
 - [Confirmed] Exchange rates follow each continent's price index, so an inflating continent's coin weakens
   (DEC-030).
-- [Confirmed] Banks lend to the player, NPC facilities and NPC merchant groups (DEC-033, DEC-037).
+- [Confirmed] Banks lend to the player, NPC facilities and NPC merchant groups (DEC-033, DEC-037). A nation has
+  three lenders: its national bank, with policy loans from the treasury's surplus to collective actors only, and
+  its two private banks (DEC-145).
 - [Confirmed] The loan limit is based on the value of collateral (DEC-037). Besides facilities, bank
   deposits, owned ships, cargo stored in warehouses and cargo on the cart count (DEC-038), and shares and
   land at their price (DEC-130).
@@ -44,8 +73,9 @@ faster than its cash at the risk of losing what it owns.
 - [Confirmed] Loans are repaid in weekly instalments; interest rate and term are config values (DEC-037).
 - [Confirmed] After a grace period, an unpaid loan leads to seizure of the collateral (DEC-037, DEC-038).
 - [Confirmed] A seized facility is auctioned; the player may bid. With no winning bid it is sold to a new
-  NPC operator (DEC-039).
-- [Confirmed] Proceeds left after repaying the debt go to the bank, not the former owner (DEC-039).
+  NPC operator (DEC-039). A player's facility that goes bankrupt is auctioned the same way (DEC-145).
+- [Confirmed] Proceeds left after repaying the debt are the residual: they are paid to the facility's holders by
+  share, and its shares are cancelled (DEC-145; before it they went to the bank, DEC-039).
 - [Draft] Interest rates, fee rate, loan-to-value ratio, term and grace period start as placeholder
   config values.
 - [Draft] Collateral valuation (facility value, cargo at local market price) and the auction length and
@@ -147,7 +177,8 @@ faster than its cash at the risk of losing what it owns.
       stays idle in the sample world.
 - [Confirmed] Financial state is recorded quarterly; statistics are published yearly, and NPC agents use the
   same published statistics at the same time (DEC-043).
-- [Confirmed] Banks lend only from their reserves; a nation can run out of credit (DEC-046).
+- [Confirmed] Banks lend only from their reserves; a nation can run out of credit (DEC-046). A private bank lends
+  its own capital and the time deposits that outlast the loan (DEC-145).
 - [Confirmed] Financial events trigger with a low random probability (DEC-044).
 - [Confirmed] Effects: credit crunch stops new loans, loan rates spike (DEC-044). There is no bank run: every
   deposit is kept in full (Plan 4a).
@@ -225,6 +256,15 @@ stateDiagram-v2
 - Player where there is no branch: no deposit or withdrawal there until reaching a core town (DEC-104).
 - Player on another continent without that continent's coins: must reach the international bank first, or
   sell goods for local coins.
+
+## Engine notes (Plan 4a)
+The rules of DEC-145 live in `engine/fes-sim/src/agents/private_banks/`: `deposits` (custody and demand vaults),
+`term` (buckets and their funding), `lender` (the three lenders, rates, write-offs), `invest`, `fund`, `shares`
+and `resolution` (ownership, policy, recapitalisation), `postal`, `guarantee`; `agents/share_capital.rs` holds
+the share counts of facilities and ventures. `PrivateBankSystem` runs in the Finance phase. The player's
+commands are in `commands/private_bank.rs`; the screens read `views/private_banks.rs`. Saved sections, events,
+commands and views are listed in `02_Data_Formats.md`. `tests/private_banks_long.rs` checks full reserve, the
+coins of each continent and the share counts every turn for thirty years on three seeds.
 
 ## Unity implementation notes
 P9 built the player's banking; P9b added NPC loans, money totals, records, statistics and financial events.

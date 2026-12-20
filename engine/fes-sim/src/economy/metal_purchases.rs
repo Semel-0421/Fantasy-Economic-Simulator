@@ -229,10 +229,16 @@ pub fn book_preempted(
     goods: &BTreeMap<i32, MetalGood>,
     taken: &[Preempted],
 ) {
-    let coinage = world.get_mut::<Coinage>();
     for row in taken {
         let good = goods[&row.item];
-        coinage.buy_metal(row.nation as usize, good, row.units, row.coins);
+        world
+            .metal_years
+            .preempted
+            .entry(row.nation as usize)
+            .or_default()[good.metal] += fine_mils(row.units, good.grade);
+        world
+            .get_mut::<Coinage>()
+            .buy_metal(row.nation as usize, good, row.units, row.coins);
     }
 }
 

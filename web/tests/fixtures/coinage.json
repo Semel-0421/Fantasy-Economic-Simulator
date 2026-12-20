@@ -1,0 +1,52 @@
+{
+  "continents": [
+    {
+      "continent": 0,
+      "path_target": 1732619,
+      "coin_supply": 1732619,
+      "gap": 0,
+      "issued": [
+        {
+          "issuer": 0,
+          "fineness": 1000,
+          "coins": 1732619
+        }
+      ]
+    },
+    {
+      "continent": 1,
+      "path_target": 1725239,
+      "coin_supply": 1725239,
+      "gap": 0,
+      "issued": [
+        {
+          "issuer": 1,
+          "fineness": 1000,
+          "coins": 1725239
+        }
+      ]
+    }
+  ],
+  "nations": [
+    {
+      "nation": 0,
+      "continent": 0,
+      "bullion_solith": 390,
+      "bullion_argen": 487,
+      "bullion_target": 77967,
+      "struck_solith": 0,
+      "struck_argen": 0,
+      "minted_coins": 0
+    },
+    {
+      "nation": 1,
+      "continent": 1,
+      "bullion_solith": 388,
+      "bullion_argen": 485,
+      "bullion_target": 77635,
+      "struck_solith": 0,
+      "struck_argen": 0,
+      "minted_coins": 0
+    }
+  ]
+}

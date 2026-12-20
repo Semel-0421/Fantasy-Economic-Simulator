@@ -31,11 +31,15 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
+// Lane A uses 23 for outside equity.
+const METAL_YEARS_VERSION: i32 = 24;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
 fn stats_version(world: &WorldState) -> i32 {
-    if world.journal.has_relocation_evidence() || world.journal_archive.has_relocation() {
+    if !world.metal_years.preempted.is_empty() || !world.metal_years.supply.is_empty() {
+        METAL_YEARS_VERSION
+    } else if world.journal.has_relocation_evidence() || world.journal_archive.has_relocation() {
         RELOCATION_VERSION
     } else if !world.journal.merchant_ownership.is_empty()
         || world.journal_archive.has_merchant_ownership()
@@ -176,6 +180,9 @@ fn write_section(
         .write(&mut w)
         .expect("writing to Vec");
     journal_part(&mut w, 5);
+    if version >= METAL_YEARS_VERSION {
+        world.metal_years.write(&mut w).expect("writing to Vec");
+    }
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version,
@@ -240,6 +247,7 @@ struct SectionParts {
 
 /// The parts of a section that only later versions carry.
 struct SectionTail {
+    metals: super::office::MetalYears,
     inventory_notes: super::inventory::InventoryNotes,
     freight: super::freight::FreightEvidence,
     merchant_freight: super::freight::FreightEvidence,
@@ -252,7 +260,9 @@ fn read_section(
     section: &RawSection<&[u8]>,
     periods: Periods,
 ) -> Result<(), SimError> {
-    if !(1..=RELOCATION_VERSION).contains(&section.version) {
+    if !(1..=RELOCATION_VERSION).contains(&section.version)
+        && section.version != METAL_YEARS_VERSION
+    {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -346,6 +356,7 @@ fn read_tail(
         read_active_journal_links(r, journal, world, version)?;
     }
     Ok(SectionTail {
+        metals: read_since(r, version, METAL_YEARS_VERSION)?,
         inventory_notes,
         freight,
         merchant_freight,
@@ -365,6 +376,9 @@ impl SectionParts {
             .valid_reconciliation(&tail.reconciliation, groups)
         {
             return Err(invalid("invalid archived intragroup reconciliation"));
+        }
+        if !tail.metals.valid_for(world) {
+            return Err(invalid("invalid annual metal observations"));
         }
         if !tail.freight.valid_for(world, false)
             || !tail.merchant_freight.valid_for(world, true)
@@ -411,6 +425,7 @@ impl SectionParts {
         world.freight_evidence = tail.freight;
         world.merchant_freight = tail.merchant_freight;
         world.venture_freight = tail.venture_freight;
+        world.metal_years = tail.metals;
         world.newspapers = self.newspapers;
         world.fraud = self.fraud;
         world.facility_basis = self.basis;
@@ -746,6 +761,8 @@ macro_rules! wire_struct {
         }
     };
 }
+
+mod metal_year;
 
 wire_struct!(Record {
     payer: Account,

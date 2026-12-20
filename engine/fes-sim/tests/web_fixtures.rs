@@ -707,6 +707,8 @@ fn write_web_fixtures() {
     write("caravans.json", &views::caravans(ctx));
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
+    write("coinage.json", &views::coinage(ctx));
+    write("metals.json", &views::metals(ctx));
     write("statement.json", &views::statement(ctx));
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));

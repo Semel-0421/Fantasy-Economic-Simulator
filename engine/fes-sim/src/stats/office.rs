@@ -2,8 +2,10 @@
 //! Historical lanes retain counterparty sectors, including both sides of an internal
 //! payment. They do not retain the originating system or each party's settlement.
 
+mod metal_year;
 #[path = "price_index.rs"]
 mod price_index;
+pub use metal_year::{close_metal_year, MetalYears};
 
 use super::aggregate::{Flows, QuarterStats, Scope, StatsHistory};
 use super::visibility::{can_receive_scope, EconomicActor};

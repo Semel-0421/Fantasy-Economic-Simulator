@@ -1,0 +1,238 @@
+{
+  "nations": [
+    {
+      "nation": 0,
+      "continent": 0,
+      "rights": [
+        1,
+        2
+      ],
+      "quota": [
+        2600,
+        5200
+      ],
+      "dug": [
+        48,
+        100
+      ],
+      "dug_fine": [
+        0,
+        0
+      ],
+      "preempted": [
+        1000,
+        0
+      ],
+      "released": [
+        0,
+        0
+      ],
+      "bought": [
+        0,
+        0
+      ],
+      "melted": [
+        0,
+        0
+      ],
+      "sold": [
+        0,
+        0
+      ],
+      "struck": [
+        0,
+        0
+      ],
+      "opening": [
+        389000,
+        487000
+      ],
+      "bullion": [
+        390,
+        487
+      ],
+      "offered": [
+        0,
+        0
+      ],
+      "carry": [
+        0,
+        0
+      ],
+      "bullion_target": 77967,
+      "spent_on_metal": 80,
+      "minted_coins": 0,
+      "mint_gain": 0
+    },
+    {
+      "nation": 1,
+      "continent": 1,
+      "rights": [
+        2,
+        1
+      ],
+      "quota": [
+        5200,
+        2600
+      ],
+      "dug": [
+        95,
+        48
+      ],
+      "dug_fine": [
+        0,
+        0
+      ],
+      "preempted": [
+        0,
+        0
+      ],
+      "released": [
+        0,
+        0
+      ],
+      "bought": [
+        0,
+        0
+      ],
+      "melted": [
+        0,
+        0
+      ],
+      "sold": [
+        0,
+        0
+      ],
+      "struck": [
+        0,
+        0
+      ],
+      "opening": [
+        388000,
+        485000
+      ],
+      "bullion": [
+        388,
+        485
+      ],
+      "offered": [
+        0,
+        0
+      ],
+      "carry": [
+        0,
+        0
+      ],
+      "bullion_target": 77635,
+      "spent_on_metal": 0,
+      "minted_coins": 0,
+      "mint_gain": 0
+    }
+  ],
+  "continents": [
+    {
+      "continent": 0,
+      "price_sum": [
+        100,
+        80
+      ],
+      "price_weeks": [
+        1,
+        1
+      ],
+      "par": [
+        100,
+        80
+      ],
+      "brought_in": [
+        0,
+        0
+      ],
+      "taken_out": [
+        0,
+        0
+      ]
+    },
+    {
+      "continent": 1,
+      "price_sum": [
+        100,
+        80
+      ],
+      "price_weeks": [
+        1,
+        1
+      ],
+      "par": [
+        100,
+        80
+      ],
+      "brought_in": [
+        0,
+        0
+      ],
+      "taken_out": [
+        0,
+        0
+      ]
+    }
+  ],
+  "treasure": [
+    {
+      "nation": 0,
+      "holder_kind": 0,
+      "metal": 0,
+      "units": 4,
+      "fine": 6200,
+      "wealth": 2304
+    },
+    {
+      "nation": 0,
+      "holder_kind": 0,
+      "metal": 1,
+      "units": 6,
+      "fine": 8400,
+      "wealth": 1532
+    },
+    {
+      "nation": 1,
+      "holder_kind": 0,
+      "metal": 0,
+      "units": 6,
+      "fine": 9800,
+      "wealth": 2610
+    },
+    {
+      "nation": 1,
+      "holder_kind": 0,
+      "metal": 1,
+      "units": 5,
+      "fine": 7400,
+      "wealth": 1478
+    }
+  ],
+  "world": [
+    {
+      "metal": 0,
+      "start": 825000,
+      "outside_coins": 1002400,
+      "dug": 179000,
+      "made": 0,
+      "working_loss": 1600,
+      "melt_loss": 0,
+      "other_out": 0,
+      "struck": 0
+    },
+    {
+      "metal": 1,
+      "start": 1036000,
+      "outside_coins": 1178800,
+      "dug": 148000,
+      "made": 0,
+      "working_loss": 5200,
+      "melt_loss": 0,
+      "other_out": 0,
+      "struck": 0
+    }
+  ]
+}

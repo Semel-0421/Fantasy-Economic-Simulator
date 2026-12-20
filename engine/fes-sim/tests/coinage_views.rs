@@ -1,0 +1,66 @@
+use crate::common::build_sample;
+use fes_sim::economy::{coinage::Coinage, CurrencyState};
+use fes_sim::views;
+
+#[test]
+fn view_matches_the_coinage_state() {
+    let sim = build_sample(&[]);
+    let c = sim.world().get::<Coinage>();
+    let v = views::coinage(sim.context());
+    assert_eq!(v.nations.len(), c.nation_count());
+    for (i, n) in v.nations.iter().enumerate() {
+        assert_eq!(n.nation, i as i32);
+        assert_eq!(n.bullion_solith, c.bullion[0][i]);
+        assert_eq!(n.bullion_argen, c.bullion[1][i]);
+        assert_eq!(n.minted_coins, c.minted_last_year[i]);
+    }
+}
+
+#[test]
+fn issued_rows_sum_to_the_supply() {
+    let sim = build_sample(&[]);
+    let supply = &sim.world().get::<CurrencyState>().coin_supply;
+    let v = views::coinage(sim.context());
+    assert_eq!(v.continents.len(), supply.len());
+    for (i, row) in v.continents.iter().enumerate() {
+        assert_eq!(row.coin_supply, supply[i]);
+        assert_eq!(row.path_target, sim.world().get::<Coinage>().path_target[i]);
+        assert_eq!(row.gap, row.path_target - row.coin_supply);
+        assert_eq!(row.issued.iter().map(|r| r.coins).sum::<i64>(), supply[i]);
+    }
+}
+
+#[test]
+#[cfg(feature = "serde")]
+fn view_round_trips_through_serde() {
+    let sim = build_sample(&[]);
+    let v = views::coinage(sim.context());
+    let json = serde_json::to_string(&v).unwrap();
+    assert_eq!(
+        v,
+        serde_json::from_str::<views::CoinageView>(&json).unwrap()
+    );
+}
+
+#[test]
+fn closed_publications_survive_a_save() {
+    let mut sim = build_sample(&[]);
+    crate::common::metals::set_turn(&mut sim, 51);
+    fes_sim::stats::office::close_metal_year(sim.context_mut());
+    let services = &sim.context().services;
+    let loaded = fes_sim::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap();
+    assert_eq!(sim.world().metal_years, loaded.world().metal_years);
+    assert_eq!(
+        views::coinage(sim.context()),
+        views::coinage(loaded.context())
+    );
+    assert_eq!(
+        views::metals(sim.context()),
+        views::metals(loaded.context())
+    );
+}

@@ -41,8 +41,8 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] Company shares and bids for privatized state enterprises come in a later phase (DEC-056).
 - [Confirmed] Guild members get cheaper insurance, the city's guild hall warehouse, and a guild
   recommendation that makes licenses in its trade cheaper (DEC-057).
-- [Confirmed] Groups can move toll and specialty surcharge rates, licensed goods and license prices, and
-  the minting rate (DEC-058).
+- [Confirmed] Groups can move toll and specialty surcharge rates, licensed goods and license prices.
+  DEC-146 removes minting from lobbying and policy review. The annual path is fixed by configuration.
 - [Confirmed] Influence comes from asset value, lobbying spending, and membership and employment
   (DEC-058).
 - [Confirmed] Each nation reviews policy once a year and moves each policy one step, weighted by
@@ -51,8 +51,6 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] Guilds, companies and private enterprises take their stance on tolls and licenses from their
   own trade: protection where they produce, open trade where they buy; protection for licenses they hold,
   relief for licenses they lack (DEC-059).
-- [Confirmed] State enterprises push minting up; the other groups oppose it once prices have risen over
-  the published year (DEC-060; previously no side, DEC-059).
 - [Confirmed] State enterprises push tolls up and licenses wider and dearer, protecting their monopolies
   (DEC-059).
 - [Confirmed] Stances change with a group's business: a group losing money leans toward protection
@@ -69,12 +67,12 @@ player meets rivals and allies instead of an anonymous market.
   to move again by 100% of the base threshold (DEC-060).
 
 ## Stances
-| Kind | Tolls and surcharges | Licensed goods and prices | Minting |
-|---|---|---|---|
-| Guild | Own trade | Own trade | Against when prices rose |
-| Company | Own trade | Own trade | Against when prices rose |
-| State enterprise | Up | Wider and dearer | Up |
-| Private enterprise | Own trade | Own trade | Against when prices rose |
+| Kind | Tolls and surcharges | Licensed goods and prices |
+|---|---|---|
+| Guild | Own trade | Own trade |
+| Company | Own trade | Own trade |
+| State enterprise | Up | Wider and dearer |
+| Private enterprise | Own trade | Own trade |
 
 "Own trade": up where the group produces, down where it buys; protect licenses it holds, relax licenses
 it lacks. Losses tilt every group with an "own trade" stance toward protection.
@@ -89,6 +87,7 @@ flowchart LR
 ```
 
 ## Unity implementation notes
+Historical only. DEC-146 supersedes all minting steps, stances, multipliers and events below.
 P12a (groups, ownership, company, guild membership and benefits) and P12b (influence and the yearly
 policy review) are built; P12c (shares, privatization) is not.
 - [Draft] (Claude's proposals, built in P12a):
@@ -159,4 +158,3 @@ policy review) are built; P12c (shares, privatization) is not.
   `GuildBenefits` cover membership; `GroupSystem` drops lapsed memberships (`GuildMembershipExpired`).
 - Existing per-entity cash stays where it is; group cash funds expansion, road building and lobbying.
 - The review runs with the yearly statistics (DEC-043), so policy changes and published figures line up.
-- The minting rate is per continent: the config rate times the continent's minting step.

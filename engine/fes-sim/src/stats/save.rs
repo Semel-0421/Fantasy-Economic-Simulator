@@ -31,27 +31,13 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
+/// Filings' balances hold the outside equity line; an older section is refused, not converted.
+const OUTSIDE_EQUITY_VERSION: i32 = 23;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
-fn stats_version(world: &WorldState) -> i32 {
-    if world.journal.has_relocation_evidence() || world.journal_archive.has_relocation() {
-        RELOCATION_VERSION
-    } else if !world.journal.merchant_ownership.is_empty()
-        || world.journal_archive.has_merchant_ownership()
-    {
-        MERCHANT_OWNERSHIP_VERSION
-    } else if !world.journal.freight_services.is_empty()
-        || world.journal_archive.has_freight_services()
-        || world.production_evidence.has_transport_intermediate()
-    {
-        FREIGHT_SERVICES_VERSION
-    } else if !world.journal.carriage_links.is_empty() || world.journal_archive.has_carriage_links()
-    {
-        CARRIAGE_LINKS_VERSION
-    } else {
-        LEGACY_VERSION
-    }
+fn stats_version(_world: &WorldState) -> i32 {
+    OUTSIDE_EQUITY_VERSION
 }
 
 /// Where a section keeps the archived journal periods.
@@ -252,7 +238,7 @@ fn read_section(
     section: &RawSection<&[u8]>,
     periods: Periods,
 ) -> Result<(), SimError> {
-    if !(1..=RELOCATION_VERSION).contains(&section.version) {
+    if section.version != OUTSIDE_EQUITY_VERSION {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -521,45 +507,43 @@ fn carriage_links_reject_invalid_posting_or_ids() {
     }
 }
 
+/// A section written before filings held the outside equity line, `version` older than the
+/// current, is refused rather than read with the new layout (user, 2026-12-16: no migration).
+#[cfg(test)]
+fn assert_refused(world: &mut WorldState, version: i32, bytes: &[u8]) {
+    let old = RawSection {
+        key: STATISTICS_SECTION_KEY.to_owned(),
+        version,
+        bytes,
+    };
+    match load_section(world, &old) {
+        Err(SimError::Invalid(message)) => {
+            assert!(
+                message.contains(&format!("section version {version}")),
+                "{message}"
+            );
+        }
+        other => panic!("version {version} was not refused: {:?}", other.err()),
+    }
+}
+
 #[cfg(test)]
 #[test]
-fn v1_keeps_original_flows_and_starts_new_observations_at_load() {
+fn a_version_1_section_is_refused() {
     let mut sim = super::journal_tests::fixture();
     for _ in 0..7 {
         sim.step().unwrap();
     }
     let world = &mut sim.context_mut().world;
-    let history = world.stats_history.clone();
     let mut bytes = Writer::new(Vec::new());
-    history.write(&mut bytes).unwrap();
+    world.stats_history.write(&mut bytes).unwrap();
     world.journal.write(&mut bytes).unwrap();
-    let bytes = bytes.into_inner();
-    let old = RawSection {
-        key: STATISTICS_SECTION_KEY.to_string(),
-        version: 1,
-        bytes: bytes.as_slice(),
-    };
-    load_section(world, &old).unwrap();
-    assert_eq!(world.stats_history, history);
-    assert_eq!(world.price_evidence, Default::default());
-    assert_eq!(world.facility_basis, Default::default());
-    for _ in 7..13 {
-        sim.step().unwrap();
-    }
-    assert_eq!(sim.world().price_evidence.quarters.back().unwrap().weeks, 6);
-    assert!(sim.world().price_evidence.first_quarter.is_none());
-    assert!(!sim
-        .world()
-        .regional_evidence
-        .quarters
-        .back()
-        .unwrap()
-        .complete());
+    assert_refused(world, 1, &bytes.into_inner());
 }
 
 #[cfg(test)]
 #[test]
-fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
+fn freight_channels_round_trip_and_a_version_13_section_is_refused() {
     use super::freight::{FreightEvidence, UNKNOWN_SOURCE};
     let mut sim = super::journal_tests::seeded_fixture();
     let ctx = sim.context_mut();
@@ -589,8 +573,6 @@ fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
         7
     );
 
-    world.merchant_freight = Default::default();
-    world.venture_freight = Default::default();
     let mut legacy = save_section(world).bytes;
     legacy.truncate(
         legacy.len()
@@ -598,69 +580,18 @@ fn freight_channels_round_trip_and_version_thirteen_preserves_the_gap() {
             - 2 * usize::MIN_BYTES
             - super::losses::CarryingLossEvidence::MIN_BYTES,
     );
-    load_section(
-        world,
-        &RawSection {
-            key: STATISTICS_SECTION_KEY.to_owned(),
-            version: 13,
-            bytes: legacy.as_slice(),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        world.freight_evidence.quarter(1, 1).unwrap().delivered[&(0, 1, 0)],
-        3
-    );
-    assert!(world.merchant_freight.quarter(1, 1).is_none());
-    assert!(world.venture_freight.quarter(1, 1).is_none());
+    assert_refused(world, 13, &legacy);
 }
 
 #[test]
-fn version_six_delivery_rows_keep_their_original_meaning() {
-    use super::production_accounts::{ProductionClass, ProductionTotals};
+fn a_version_6_section_is_refused() {
     let mut sim = super::journal_tests::seeded_fixture();
     let world = &mut sim.context_mut().world;
-    let facility = world.get::<FacilityTable>();
-    let node = facility.node[0];
-    let industry = facility.def_index[0];
-    let history = &mut world.production_evidence.current;
-    // Version-six wire tags for delivered offer, pooled cash and bill face.
-    for (tag, amount) in [(12, 75), (13, 30), (14, 10)] {
-        history.totals.insert(
-            (node, industry, 0, tag),
-            ProductionTotals {
-                quantity: 1,
-                local_value: amount,
-                reference_q16: amount * i128::from(Fx::ONE_RAW),
-                ..Default::default()
-            },
-        );
-    }
     let mut bytes = save_section(world).bytes;
-    // The legacy fixture predates the archive and transaction-evidence counts.
     bytes.truncate(
         bytes.len() - 10 * usize::MIN_BYTES - super::losses::CarryingLossEvidence::MIN_BYTES,
     );
-    world.production_evidence = Default::default();
-    load_section(
-        world,
-        &RawSection {
-            key: STATISTICS_SECTION_KEY.to_owned(),
-            version: 6,
-            bytes: bytes.as_slice(),
-        },
-    )
-    .unwrap();
-    assert_eq!(world.journal_archive.closing_turns().count(), 0);
-    let rows = &world.production_evidence.current.totals;
-    for (class, value) in [
-        (ProductionClass::DeliveredOffer, 75),
-        (ProductionClass::DeliveryFloatCoins, 30),
-        (ProductionClass::DeliveryBillFace, 10),
-    ] {
-        assert_eq!(rows[&(node, industry, 0, class as u8)].local_value, value);
-    }
-    assert!(!rows.contains_key(&(node, industry, 0, ProductionClass::ConsignedOutput as u8)));
+    assert_refused(world, 6, &bytes);
 }
 
 trait Wire: Sized {

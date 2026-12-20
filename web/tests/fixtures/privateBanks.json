@@ -125,8 +125,8 @@
       "nation": 0,
       "lender": -103,
       "capital": 247053,
-      "book_capital": 250002,
-      "share_price": 1638413,
+      "book_capital": 250000,
+      "share_price": 1638400,
       "shares_outstanding": 10000,
       "share_event": 0,
       "holders": [
@@ -289,8 +289,8 @@
       "nation": 1,
       "lender": -105,
       "capital": 247053,
-      "book_capital": 250008,
-      "share_price": 1638452,
+      "book_capital": 250000,
+      "share_price": 1638400,
       "shares_outstanding": 10000,
       "share_event": 0,
       "holders": [

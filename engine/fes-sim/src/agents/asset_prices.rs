@@ -1,14 +1,11 @@
 //! What shares, venture shares, land and short sales are worth, and the bank's sales of the
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
-use super::bond_desk::{
-    buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing, Buyer,
-};
+use super::bond_desk::{buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing};
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
 use super::land::LandState;
-use super::private_banks::PrivateBanks;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use super::share_capital::{facility_debt, outside_cap, outstanding, ShareIssuer};
@@ -476,8 +473,8 @@ pub fn list_shares(
     )
 }
 
-/// New shares of facility `f` go to `nation`'s funds, the one with more coins first, then to its
-/// banks, each as far as its offer goes in whole shares (rules P3b, I2).
+/// New shares of facility `f` go to `nation`'s funds, the one with more coins first, each as far
+/// as its offer goes in whole shares (rule P3b). A bank buys no new shares of a paid issue.
 pub(crate) fn take_issue(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -487,10 +484,7 @@ pub(crate) fn take_issue(
     sentiment: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
-    let mut buyers = fund_buyers(world, offers, nation);
-    if let Some(banks) = world.try_get::<PrivateBanks>() {
-        buyers.extend(banks.of_nation(nation).map(Buyer::Group));
-    }
+    let buyers = fund_buyers(world, offers, nation);
     let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
     let mut left = want.min(willing(offered, sentiment));
     let mut taken = 0;

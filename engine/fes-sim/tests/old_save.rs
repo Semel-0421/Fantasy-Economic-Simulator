@@ -100,3 +100,28 @@ fn a_version_2_private_banks_section_loads() {
     }
     assert_eq!(fes_sim::views::private_banks(loaded.context()), expected);
 }
+
+#[test]
+fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
+        .expect("the section");
+    assert_eq!(section.version, 23, "filings hold the outside equity line");
+    section.version = 22;
+    let old = write_save(&header, &sections);
+    match Simulation::load(db, map, &old) {
+        Err(SimError::Invalid(message)) => {
+            assert!(message.contains("section version 22"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("an older statistics section loaded with the new layout"),
+    }
+}

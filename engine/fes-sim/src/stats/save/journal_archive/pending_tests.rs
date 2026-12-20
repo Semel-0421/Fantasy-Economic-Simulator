@@ -32,11 +32,6 @@ fn pending_period_saves_the_bytes_of_the_inline_compression() {
     assert_eq!(archive.closing_turns().collect::<Vec<_>>(), [closing_turn]);
     assert_eq!(archive.settled_len(), usize::MIN_BYTES);
     let version = stats_version(sim.world());
-    let _ = (archive.has_relocation(), archive.has_carriage_links());
-    assert!(
-        pending(&sim, closing_turn),
-        "the tag is read without waiting"
-    );
 
     let save = sim.save();
     assert!(!pending(&sim, closing_turn));

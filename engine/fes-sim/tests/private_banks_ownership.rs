@@ -525,7 +525,7 @@ fn paid_in_capital_is_not_the_quarters_profit() {
 }
 
 #[test]
-fn new_issue_sells_an_open_right_to_the_funds() {
+fn a_new_issue_keeps_an_open_right_for_its_term() {
     let mut sim = world();
     let [_, trade] = banks(&sim);
     give_player(&mut sim, trade, 1_200);
@@ -535,9 +535,9 @@ fn new_issue_sells_an_open_right_to_the_funds() {
     desk(&mut sim, |d| d.issue_shares(trade, 2_000, price));
     assert_eq!(right_of(&sim, trade), 240);
     desk(&mut sim, |d| d.issue_shares(trade, 1_000, price));
-    let right = right_of(&sim, trade);
-    assert_eq!(right, 1_000 * 1_200 / 11_760);
-    assert_eq!(outstanding(&sim, trade), 11_760 + 240 + 1_000 - right);
+    let later = 1_000 * 1_200 / 11_760;
+    assert_eq!(right_of(&sim, trade), 240 + later);
+    assert_eq!(outstanding(&sim, trade), 11_760 + 1_000 - later);
     assert_shares_identity(&sim, "after the issues");
 }
 

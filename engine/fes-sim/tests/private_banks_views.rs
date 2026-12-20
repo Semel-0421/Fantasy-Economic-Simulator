@@ -6,16 +6,16 @@ use common::bank_kit::*;
 use common::banks::{found_player_company, player_at_branch};
 use common::build_sample;
 use fes_core::Fx;
-use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
+use fes_sim::agents::asset_prices::{households_holder, share_price, PLAYER_HOLDER};
 use fes_sim::agents::private_banks::deposits::deposit;
-use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
+use fes_sim::agents::private_banks::fund::{fund_holder, subscribe, FundTable};
 use fes_sim::agents::private_banks::lender::{lendable, lenders_of, LenderId};
 use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::private_banks::term::{open_deposit, TermBuckets};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{
     BankState, BillRoom, CustodyTable, FinanceState, GroupTable, LoanTable, NpcLoanTable,
-    PlayerState, PurseState,
+    PlayerState, PurseState, ShareTable,
 };
 use fes_sim::economy::HouseholdState;
 use fes_sim::stats::aggregate::Scope;
@@ -154,6 +154,23 @@ fn closing(sim: &Simulation, nation: i32, period: Period, table: Table) -> i64 {
     (rows[6].1[0] / i128::from(Fx::ONE_RAW)) as i64
 }
 
+fn fund_shares_value(sim: &Simulation, nation: i32) -> i64 {
+    let world = sim.world();
+    let shares = world.get::<ShareTable>();
+    let holders: Vec<i32> = world
+        .get::<PrivateBanks>()
+        .of_nation(nation)
+        .into_iter()
+        .map(fund_holder)
+        .collect();
+    (0..shares.count())
+        .filter(|&s| holders.contains(&shares.holder[s]))
+        .map(|s| {
+            i64::from(shares.count[s]) * share_price(world, refs(sim), shares.facility[s] as usize)
+        })
+        .sum()
+}
+
 #[test]
 fn nation_series_are_the_sum_of_its_lenders() {
     let (mut sim, _) = busy_world();
@@ -229,7 +246,9 @@ fn nation_series_are_the_sum_of_its_lenders() {
             .filter(|b| b.nation == nation)
             .map(|b| b.fund_value)
             .sum();
-        assert_eq!(record.nation_fund_value[n], fund_value);
+        // Funds now take paid issues (P3b); share prices may move after the record.
+        let in_shares = fund_shares_value(&sim, nation);
+        assert!((record.nation_fund_value[n] - fund_value).abs() <= in_shares);
         // The record is taken inside the turn, before the week's last transfers reach the banks.
         assert_eq!(record.nation_bank_capital[n] > 0, lenders[n].len() > 1);
     }

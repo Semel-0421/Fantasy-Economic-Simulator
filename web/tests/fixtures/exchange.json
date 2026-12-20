@@ -3,55 +3,55 @@
     "facility": 0,
     "name": "spinnery",
     "node": 8,
-    "price": 251,
+    "price": 257,
     "held": 0,
-    "room": 47
+    "room": 49
   },
   {
     "facility": 1,
     "name": "spinnery",
     "node": 8,
-    "price": 250,
+    "price": 257,
     "held": 0,
-    "room": 47
+    "room": 49
   },
   {
     "facility": 2,
     "name": "mill",
     "node": 8,
-    "price": 177,
+    "price": 178,
     "held": 0,
-    "room": 48
+    "room": 49
   },
   {
     "facility": 3,
     "name": "spinnery",
     "node": 8,
-    "price": 250,
+    "price": 257,
     "held": 0,
-    "room": 47
+    "room": 49
   },
   {
     "facility": 4,
     "name": "butchery",
     "node": 8,
-    "price": 228,
+    "price": 242,
     "held": 0,
-    "room": 45
+    "room": 49
   },
   {
     "facility": 5,
     "name": "weavery",
     "node": 8,
-    "price": 437,
+    "price": 445,
     "held": 0,
-    "room": 47
+    "room": 49
   },
   {
     "facility": 6,
     "name": "bakery",
     "node": 8,
-    "price": 201,
+    "price": 203,
     "held": 0,
     "room": 49
   },
@@ -59,7 +59,7 @@
     "facility": 7,
     "name": "bakery",
     "node": 8,
-    "price": 198,
+    "price": 202,
     "held": 0,
     "room": 49
   },

@@ -522,14 +522,15 @@ impl Desk<'_> {
         count
     }
 
-    /// Takes `count` off the player's right in `issuer`; a right taken up in full is gone.
+    /// Takes `count` off the player's right in `issuer` that lapses first; a right taken up in full
+    /// is gone.
     pub(crate) fn reduce_right(&mut self, issuer: ShareIssuer, count: i64) {
-        let (kind, id) = issuer.code();
         let rights = &mut self.world.get_mut::<ShareCapital>().rights;
-        for r in rights.iter_mut() {
-            if r.issuer_kind == kind && r.issuer == id {
-                r.count -= count;
-            }
+        if let Some(r) = rights
+            .iter_mut()
+            .find(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        {
+            r.count -= count;
         }
         rights.retain(|r| r.count > 0);
     }

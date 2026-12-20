@@ -1,6 +1,6 @@
 # Plan 4 Execution: Gates, Packages and Lanes
 
-Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Amended 2026-12-20 (user): seasons stage 1 is built from M2, beside lane C (section 10). Korean: `.ko.md`.
+Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Amended 2026-12-20 (user): seasons stage 1 is built from M2, beside lane C (section 10), and the builders are set again now that Codex has quota (section 11). Korean: `.ko.md`.
 
 This file governs how the five Plan 4 plans are built: the order of work, the grouping of tasks into packages, the gates and the long tests. Where a plan in this folder (`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`) says otherwise, this file holds. The rules, interfaces, test cases and done-criteria of each task are unchanged unless section 3 names them. For Plan 4 only, section 1 replaces the "after every engine change" of agent rules 13 and 16; every other agent rule stands.
 
@@ -135,7 +135,7 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 - **Decided by the user, 12-14 (Codex's review, `.superpowers/sdd/plan4/codex-review-packages.md` finding 11).** 4a Task 9 has households buy no security directly, while Task 10A gave a paid issue and a lapsed right to `households_holder(nation)`. The funds take up new shares: spec P3b, and the notes under Tasks 9 and 10A. The holder id of a fund, its venture share table and the order between the two funds are the Planner's proposals. A sale by I2a and a short sale still add to the households' own row.
 - This file was reviewed by Codex without a build or a test run, against `codex/plan3-impl` at aa11298 with step 13 uncommitted. The seam checks of each Task 0 repeat it at the real base.
 - How long the package gate and the long files take.
-- The builders: lanes A and B at once need two builders with quota.
+- The builders: lanes A and B at once need two builders with quota. Settled in section 11.
 - UI-M1 (branch `codex/ui-m1`) also changes the engine. It was to move onto Plan 3 step 14 before A1 (2026-12-16). Checked on 2026-12-19: its engine client (`engine/fes-sim/src/client/`) is in no branch of the base, only in `backup/2026-12-16-ui-m1-p3`. The V44 native plan (2026-12-17, step 3) ports only the parts it needs, after the base is named. So A1 does not wait for it; that port meets the purchase code as V44 and A1 leave it.
 - The size of a package's change. A2, B2 and A4 are the largest; if one cannot be reviewed as a whole, the Planner cuts it back along its tasks, which are unchanged.
 
@@ -205,3 +205,28 @@ With V44 an immediate purchase takes the goods at once, holds the coins in escro
 | Stock decay plan (11-22) | overlaps Task 4 of seasons stage 1 | fold into seasons |
 | LOD mode 1 | held as a patch (`plans/held/`) | the user |
 | Web shell and web release plans, hex joins fixes, tag tiles, hi-res asset loader, pixel UI plan | replaced by the Steam UI plan | close after a check |
+
+## 11. Who builds what from 2026-12-20
+
+Codex has quota again (user, 2026-12-20), so the user's split of 2026-12-18 holds: Codex builds the backend, Claude the frontend, plans and final reviews. The table applies it to what is left. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds. The rows marked (*) give engine work to Claude and are the Planner's proposals.
+
+Two facts shape it. Codex builds on the user's PC, where one heavy build or gate runs at a time, so it takes one lane at a time. Claude's cloud sessions do not load the PC and can run beside it, but use the quota that plans and reviews need, so they get little engine work.
+
+| Work | Builder | Review before the join |
+|---|---|---|
+| The joins now due: A5 into lane A; both halves of B2 with G5a into lane B, with the bullion side of 4m Task 3A (*) | Claude, on Opus: its sessions wrote the parts and hold the review notes | Codex reads A5 and B2 first |
+| B3, B4 | Codex | Claude |
+| A6 (*) | Claude, Opus cloud session beside B3: views, a bridge, and 30-year runs that section 1 already puts in the cloud | Codex |
+| M2 | Claude's lead session joins the lanes; the full suite and long tests run in the cloud | Codex reads the join |
+| C1 to C4; C3's Task 4 is not split | Codex | Claude |
+| Aid Task 2 (*) | Claude, Opus cloud session beside lane C; its Task 1 was built the same way | Codex |
+| Seasons stage 1 | Codex, in turns with lane C on the PC. If that is too slow, the user decides at M2 whether Claude's cloud takes it | Claude |
+| Request board Task 5, after the user's choice (*) | Claude, which built Tasks 1 to 4 | Codex |
+| Steam client and screens (V44 native plan, UI-M stages, the screens of section 4) | Claude; the engine side of the client port is Codex's | the other side |
+| Later engine plans (V44 Plan C and the rows of section 10) | Claude writes the plan, Codex builds | Claude |
+
+**Codex's first task is review, not code.** Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Since then only Claude has reviewed what Claude built: A4, B1 and the fixes to aid Task 1 (all pushed), A5, both halves of B2 and G5a. Codex reads them against the plans, read-only: A5 and B2 before their joins, the rest before M2. A finding goes to the session that built the part.
+
+**Reviews in general.** Nobody reviews their own commit. Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Planner's proposal, until Antigravity is back: for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
+
+**Near a limit.** The builder writes `handover.md` (agent rules, section 1). If Codex runs out again, the package in work is finished or handed over at its last working commit, and Claude's Opus sessions take over lane B or C only with the user's yes.

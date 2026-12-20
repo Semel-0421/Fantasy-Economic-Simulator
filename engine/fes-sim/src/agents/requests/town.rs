@@ -1,7 +1,8 @@
 //! Towns post requests (economy-flow spec 6.2, 6.3), paid by the noble house that holds the node.
 //!
 //! A town stands for its households as a body. Each week, for each necessity (a good whose class
-//! is necessity, bought by households, in the lowest grade the market carries), it compares what
+//! is necessity, bought by households, in the lowest grade the market carries that a facility can
+//! make: `MadeGrades`), it compares what
 //! the market offers this week (stock, supply and what the households grew at home) with what the
 //! households wish to buy at the current price. A cell whose offer stays under
 //! `request.town_short_permille` of that wish for `request.town_short_weeks` weeks in a row posts a
@@ -25,6 +26,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
+use fes_data::defs::RecipeDef;
 
 /// The anchor price of the good in cell `cell` of market `node`, as the market prices it: the
 /// good's base price times the continent's price index, lowered for a specialty of the node.
@@ -58,16 +60,92 @@ pub fn reward_cap(
     cap.max(start_reward(db, i64::from(markets.price[cell])))
 }
 
+/// The lowest grade of each base good a facility can make, indexed by base. Output is capped at
+/// the lowest input grade used (economy-flow spec 13.2), so a recipe makes its base at the lower of
+/// its own output grade and the lowest grade each input can be made at. Grade-up chances only
+/// raise output, aids do not cap it, and home output never reaches market stock: none of them
+/// count. A base no facility can make reads 0, which keeps the lowest carried grade.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeGrades(Vec<i32>);
+
+impl MadeGrades {
+    const UNMADE: i32 = i32::MAX;
+
+    pub fn of(db: &GameDatabase) -> Self {
+        let mut lowest = vec![Self::UNMADE; db.goods.len() / QualityGrade::COUNT + 1];
+        // Values only fall and are bounded below by 0, so the passes end.
+        while Self::pass(db, &mut lowest) {}
+        for grade in &mut lowest {
+            if *grade == Self::UNMADE {
+                *grade = 0;
+            }
+        }
+        Self(lowest)
+    }
+
+    /// One pass over the recipes; true when a grade fell.
+    fn pass(db: &GameDatabase, lowest: &mut [i32]) -> bool {
+        let grades = QualityGrade::COUNT as i32;
+        let mut changed = false;
+        for recipe in db.facilities.iter().map(|f| &db.recipes[f.recipe]) {
+            let Some(cap) = Self::input_cap(recipe, lowest) else {
+                continue;
+            };
+            for line in &recipe.outputs {
+                let base = line.good.base_index() as usize;
+                let made = (line.good.0 % grades).min(cap);
+                changed |= made < lowest[base];
+                lowest[base] = lowest[base].min(made);
+            }
+        }
+        changed
+    }
+
+    /// The grade the recipe's inputs cap its output at, or None while an input cannot be made.
+    fn input_cap(recipe: &RecipeDef, lowest: &[i32]) -> Option<i32> {
+        recipe
+            .inputs
+            .iter()
+            .map(|line| lowest[line.good.base_index() as usize])
+            .try_fold(QualityGrade::COUNT as i32, |cap, g| {
+                (g != Self::UNMADE).then_some(cap.min(g))
+            })
+    }
+
+    pub fn lowest(&self, base: usize) -> i32 {
+        self.0.get(base).copied().unwrap_or(0)
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn set_lowest(&mut self, base: usize, grade: i32) {
+        self.0[base] = grade;
+    }
+}
+
 /// Whether the cell is a town necessity: a necessity-class good households buy, in the lowest
-/// grade its market carries.
-fn is_necessity_cell(db: &GameDatabase, markets: &MarketStore, node: usize, cell: usize) -> bool {
+/// grade its market carries that a facility can make. A market that carries no such grade has no
+/// necessity cell for the good.
+pub fn is_necessity_cell(
+    db: &GameDatabase,
+    markets: &MarketStore,
+    made: &MadeGrades,
+    node: usize,
+    cell: usize,
+) -> bool {
     let def = &db.goods[markets.cell_good[cell] as usize];
     if def.traits.is_luxury || def.traits.is_semi || def.base_demand <= 0 {
         return false;
     }
     let grades = QualityGrade::COUNT as i32;
+    let base = def.id.0 / grades;
+    let floor = made.lowest(base as usize);
+    if def.id.0 % grades < floor {
+        return false;
+    }
+    // Cells of a market are laid out by good id, so a base's grades sit together, lowest first.
     cell == markets.market_cell_start[node] as usize
-        || markets.cell_good[cell - 1] / grades != def.id.0 / grades
+        || markets.cell_good[cell - 1] / grades != base
+        || markets.cell_good[cell - 1] % grades < floor
 }
 
 /// What one week's look at the towns found.
@@ -195,8 +273,9 @@ fn market_of(markets: &MarketStore, cell: usize) -> usize {
 pub fn post_towns(ctx: &mut SimContext, db: &GameDatabase, memo: &mut CurveMemo, turn: i32) {
     let mut wish = Vec::new();
     let mark = ctx.world.probe().timer();
+    let made = MadeGrades::of(db);
     household_wish(ctx, &mut wish, memo, |node, cell| {
-        is_necessity_cell(db, ctx.world.get::<MarketStore>(), node, cell)
+        is_necessity_cell(db, ctx.world.get::<MarketStore>(), &made, node, cell)
     });
     ctx.world.probe().stop("requests/post_towns/wish", mark);
     let found = ctx

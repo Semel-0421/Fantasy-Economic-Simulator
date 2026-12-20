@@ -422,3 +422,130 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
     assert!(rose, "an unfilled reward rose");
     assert!(capped, "and stopped at the cap");
 }
+
+mod made_grades {
+    //! Towns post for the lowest grade a facility can make (plan 2026-12-20, Task 1, G).
+    use super::{fund_houses, town_requests, SHORT};
+    use crate::common;
+    use fes_core::testing::free_data_dir;
+    use fes_core::{GoodId, QualityGrade};
+    use fes_data::database::GameDatabase;
+    use fes_data::FileDataSource;
+    use fes_sim::agents::requests::town::{is_necessity_cell, MadeGrades};
+    use fes_sim::economy::MarketStore;
+
+    const GRADES: i32 = QualityGrade::COUNT as i32;
+
+    fn free_db() -> GameDatabase {
+        GameDatabase::load(&FileDataSource::new(free_data_dir())).expect("free data")
+    }
+
+    fn base_of(db: &GameDatabase, key: &str) -> usize {
+        let good = db
+            .goods
+            .iter()
+            .find(|g| g.base_key == key)
+            .unwrap_or_else(|| panic!("good {key}"));
+        good.id.base_index() as usize
+    }
+
+    #[test]
+    fn made_grade_skips_grades_nobody_makes() {
+        let db = free_db();
+        let made = MadeGrades::of(&db);
+        assert_eq!(
+            made.lowest(base_of(&db, "salt")),
+            1,
+            "salt is made at Mid only"
+        );
+        assert_eq!(made.lowest(base_of(&db, "charcoal")), 1);
+        let low_raw = db
+            .facilities
+            .iter()
+            .map(|f| &db.recipes[f.recipe])
+            .find(|r| r.inputs.is_empty() && r.outputs.iter().any(|o| o.good.0 % GRADES == 0))
+            .expect("an input-free recipe with a Low output");
+        let o = low_raw
+            .outputs
+            .iter()
+            .find(|o| o.good.0 % GRADES == 0)
+            .unwrap();
+        assert_eq!(made.lowest(o.good.base_index() as usize), 0);
+    }
+
+    #[test]
+    fn made_grade_follows_the_lowest_input_grade() {
+        let db0 = free_db();
+        let made0 = MadeGrades::of(&db0);
+        let found = db0.facilities.iter().find_map(|f| {
+            let r = &db0.recipes[f.recipe];
+            let (input, output) = (r.inputs.first()?, r.outputs.first()?);
+            let (ib, ob) = (
+                input.good.base_index() as usize,
+                output.good.base_index() as usize,
+            );
+            (r.inputs.len() == 1 && ib != ob && made0.lowest(ib) == 1 && made0.lowest(ob) == 1)
+                .then_some((ib, ob))
+        });
+        let (input, output) = found.expect("a one-input recipe of Mid goods");
+        let mut db = db0.clone();
+        let lines = db.recipes.iter_mut().flat_map(|r| r.outputs.iter_mut());
+        for line in lines.filter(|l| l.good.base_index() as usize == input) {
+            line.good = GoodId(input as i32 * GRADES);
+        }
+        let made = MadeGrades::of(&db);
+        assert_eq!(made.lowest(input), 0, "its makers now make Low");
+        assert_eq!(made.lowest(output), 0, "a Low input caps the output at Low");
+    }
+
+    #[test]
+    fn no_town_request_asks_below_the_made_grade() {
+        let rows: Vec<String> = SHORT.iter().map(|r| r.to_string()).collect();
+        let mut sim = common::build(&common::study_config::free_with(&rows), 1);
+        sim.step().unwrap();
+        fund_houses(&mut sim, 1_000_000_000);
+        for _ in 0..2 {
+            sim.step().unwrap();
+        }
+        let made = MadeGrades::of(&sim.context().services.database);
+        let requests = town_requests(&sim);
+        assert!(!requests.is_empty(), "towns posted");
+        for q in &requests {
+            let base = GoodId(q.good).base_index() as usize;
+            assert!(q.good % GRADES >= made.lowest(base), "{q:?}");
+        }
+        assert!(
+            requests
+                .iter()
+                .any(|q| made.lowest(GoodId(q.good).base_index() as usize) == 1),
+            "a town asks for a good made at Mid only"
+        );
+    }
+
+    #[test]
+    fn market_without_a_made_grade_posts_nothing_for_it() {
+        let sim = common::build_sample(&[]);
+        let db = &sim.context().services.database;
+        let markets = sim.world().get::<MarketStore>();
+        let made = MadeGrades::of(db);
+        let (node, cell) = (0..markets.market_cell_start.len())
+            .find_map(|node| {
+                let start = markets.market_cell_start[node] as usize;
+                let cells = start..start + markets.market_cell_count[node] as usize;
+                cells
+                    .into_iter()
+                    .find(|&c| is_necessity_cell(db, markets, &made, node, c))
+                    .map(|c| (node, c))
+            })
+            .expect("a necessity cell");
+        let base = (markets.cell_good[cell] / GRADES) as usize;
+        let mut above = made.clone();
+        above.set_lowest(base, GRADES);
+        let start = markets.market_cell_start[node] as usize;
+        for c in start..start + markets.market_cell_count[node] as usize {
+            if (markets.cell_good[c] / GRADES) as usize == base {
+                assert!(!is_necessity_cell(db, markets, &above, node, c));
+            }
+        }
+    }
+}

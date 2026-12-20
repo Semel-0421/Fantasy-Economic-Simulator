@@ -4,12 +4,16 @@
 use super::coinage::{Coinage, CoinageRules, MetalSource};
 use super::coinage_split::bullion_target;
 use super::markets::{consign_sovereign, lot_owner_currency, InventoryBasis, MarketStore};
+use super::metal_flows::MetalFlows;
 use super::metals_math::{
-    bid_units, crown_shares_of, fine_mils, preempt_price, unit_par, MineTerms,
+    bid_units, crown_shares_of, fine_mils, melt_yield, piece_bid, preempt_price, unit_par,
+    MineTerms,
 };
 use super::mining_rights::{mined_metal, record_dug, weekly_allowances, MiningRights, METAL_KEYS};
 use super::settlement::{note_inventory_sale_cost, settle_metal_purchase};
 use super::sovereign_sales::{settle_sales, settle_sovereign_sales};
+use super::treasure::{is_piece, metal_content};
+use super::treasure_demand::pieces;
 use crate::agents::money_ledger::state_excess;
 use crate::agents::{BankState, DemandForecast, FacilityTable, PurseState};
 use crate::context::{Services, SimContext};
@@ -81,6 +85,12 @@ pub struct Preempted {
 #[derive(Debug, Default)]
 pub struct MetalWeek {
     pub goods: BTreeMap<i32, MetalGood>,
+    /// The metal and the fine thousandths in jewellery and plate, by item.
+    pub pieces: BTreeMap<i32, (usize, i64)>,
+    /// Fine thousandths per metal: out of the mines, into the smiths and in their pieces.
+    pub mined_fine: [i64; 2],
+    pub worked_in: [i64; 2],
+    pub pieces_out: [i64; 2],
     pub budget: PreemptBudget,
     /// G5a: the units each mine digs for its crown over what the market asks for, fixed as the week
     /// opens.
@@ -93,17 +103,17 @@ pub struct MetalWeek {
 }
 
 /// What a nation lacks to its bullion target and what it may pay for metal.
-struct Need {
-    gap_value: i64,
+pub(super) struct Need {
+    pub(super) gap_value: i64,
     /// What metal purchases must leave in the wallet (P2).
     floor: i64,
     /// The wallet above its floor.
     spendable: i64,
     /// The wallet above its target (P3a).
-    excess: i64,
+    pub(super) excess: i64,
 }
 
-fn need(world: &WorldState, services: &Services, nation: usize) -> Need {
+pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Need {
     let config = &services.database.config;
     let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
     let rules = CoinageRules::of(config);
@@ -198,7 +208,12 @@ pub(crate) fn open_metal_week(
         coinage.spent_on_metal.fill(0);
         coinage.mint_gain.fill(0);
     }
+    let goods = services.database.goods.iter().map(|good| good.id.0);
+    let pieces = goods
+        .filter(|&item| is_piece(world, item))
+        .filter_map(|item| Some((item, metal_content(world, item)?)));
     MetalWeek {
+        pieces: pieces.collect(),
         goods: metal_goods(&services.database),
         budget: preempt_budget(world, services),
         crown_shares: crown_shares(world, services, allowances),
@@ -387,7 +402,11 @@ fn bid(
             .open_units_where(offer.cell, buyer, payable);
         let units = bid_units(i64::from(on_offer), pays, cap, gap, good.par, purse);
         if units > 0 {
-            purse -= buy(world, nodes, &offer, nation, (units, pays));
+            let paid = buy(world, nodes, offer.item, offer.cell, nation, (units, pays));
+            world
+                .get_mut::<Coinage>()
+                .buy_metal(nation, good, units, paid);
+            purse -= paid;
             gap -= units * good.par;
             if short && own_mines.contains(&(nation, good.metal)) {
                 // G5a asks the nation's mines for this metal, so it is no demand of the market.
@@ -395,30 +414,83 @@ fn bid(
             }
         }
     }
+
+    bid_for_pieces(world, services, nation, short, (gap, purse));
 }
 
-/// Buys `units` at `pays` each and melts them into bullion; returns what left the wallet.
+/// W5: jewellery and plate on the capital's market, for what the raw metal left of the gap and the
+/// purse. What is bought is melted at once.
+fn bid_for_pieces(
+    world: &mut WorldState,
+    services: &Services,
+    nation: usize,
+    short: bool,
+    (mut gap, mut purse): (i64, i64),
+) {
+    if gap <= 0 || purse <= 0 {
+        return;
+    }
+    let config = &services.database.config;
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let capital = nodes.core[banks.nation_node(nodes, nation as i32) as usize] as usize;
+    let par = CoinageRules::of(config).par;
+    let melt = config.treasure.melt_permille;
+    let rate = if short {
+        config.mint_market_bid_permille
+    } else {
+        config.mint_preempt_permille
+    };
+    let buyer = Account::BankReserve(nation as i32);
+    for (price, item, cell) in pieces(world, capital) {
+        let (metal, content) = metal_content(world, item).expect("a piece has metal");
+        let cap = piece_bid(content, par[metal], melt, rate);
+        if price > cap {
+            continue;
+        }
+        let pays = if short { price } else { cap };
+        let value = piece_bid(content, par[metal], melt, 1000);
+        let available = world
+            .get::<MarketStore>()
+            .open_units_where(cell, buyer, |owner| {
+                lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital])
+            });
+        let units = bid_units(i64::from(available), pays, cap, gap, value, purse);
+        if units == 0 {
+            continue;
+        }
+        let paid = buy(world, nodes, item, cell, nation, (units, pays));
+        let fine = melt_yield(units, content, melt);
+        let loss = units * content - fine;
+        assert!(loss >= 0);
+        world.get_mut::<MetalFlows>().melt_loss[metal] += loss;
+        let coinage = world.get_mut::<Coinage>();
+        coinage.add_fine(nation, metal, fine, paid, MetalSource::Melted);
+        coinage.spent_on_metal[nation] += paid;
+        purse -= paid;
+        gap -= unit_par(par[metal], fine);
+    }
+}
+
+/// Buys `units` at `pays` each and returns what left the wallet.
 fn buy(
     world: &mut WorldState,
     nodes: &NodeTable,
-    offer: &Offer,
+    item: i32,
+    cell: usize,
     nation: usize,
     (units, pays): (i64, i64),
 ) -> i64 {
     let currency = world.get::<PurseState>().continent_of(nation);
     let payable = |owner| lot_owner_currency(world, nodes, owner) == Some(currency);
     let buyer = Account::BankReserve(nation as i32);
-    let lots =
-        world
-            .get::<MarketStore>()
-            .quote_open_where(offer.cell, buyer, units as i32, payable);
+    let lots = world
+        .get::<MarketStore>()
+        .quote_open_where(cell, buyer, units as i32, payable);
     assert_eq!(
         lots.iter().map(|lot| i64::from(lot.units)).sum::<i64>(),
         units
     );
-    assert!(world
-        .get_mut::<MarketStore>()
-        .consume_owned(offer.cell, &lots));
+    assert!(world.get_mut::<MarketStore>().consume_owned(cell, &lots));
     let before = world.get::<BankState>().reserve[nation];
     let turn = world.get::<SimClock>().turn;
     for lot in lots {
@@ -426,16 +498,12 @@ fn buy(
         let sale = GoodsRecord {
             seller: lot.owner,
             buyer,
-            good: offer.item,
+            good: item,
             qty,
             value: qty * pays,
             turn,
         };
-        settle_metal_purchase(world, offer.cell, sale, lot);
+        settle_metal_purchase(world, cell, sale, lot);
     }
-    let paid = before - world.get::<BankState>().reserve[nation];
-    world
-        .get_mut::<Coinage>()
-        .buy_metal(nation, offer.good, units, paid);
-    paid
+    before - world.get::<BankState>().reserve[nation]
 }

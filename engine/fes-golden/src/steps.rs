@@ -34,6 +34,7 @@ pub const PORTED_SYSTEMS: &[&str] = &[
     "agents.shorts",
     "agents.income_tax",
     "agents.nobles",
+    "economy.treasure",
     "agents.migration",
     "agents.state_projects",
     "agents.subsidies",

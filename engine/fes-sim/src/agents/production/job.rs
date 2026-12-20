@@ -357,7 +357,8 @@ impl ProductionJob<'_> {
                 let mut units = Fx::mul_int_raw(self.units(k, output), self.lines.output_mul[k]);
                 let modifier = self.lines.modifier[k];
                 if modifier >= 0 {
-                    units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
+                    units =
+                        Fx::mul_int_raw(units, self.output_modifier(self.lines.good[k], modifier));
                 }
                 units.max(0)
             })
@@ -371,7 +372,7 @@ impl ProductionJob<'_> {
         let metal = self
             .metal_allowance
             .contains_key(&f)
-            .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best));
+            .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best, [0; 2]));
         let room = match &metal {
             Some((outputs, _)) => self.outputs_fit(f, outputs),
             None => self.has_output_room(f, output),
@@ -414,7 +415,7 @@ impl ProductionJob<'_> {
                     // Several recipe outputs may land in the same cell after a quality downgrade.
                     let upper = i64::from(clamp(Fx::mul_int_raw(
                         units,
-                        self.modifier_mul[modifier as usize],
+                        self.output_modifier(good, modifier),
                     ))) * count;
                     let room = i64::from(self.markets.consign_room(cell as usize));
                     upper <= room
@@ -688,24 +689,31 @@ impl ProductionJob<'_> {
     ) {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
+        let mut used = [0; 2];
         for k in self.range(f) {
             let quantity = self.units(k, week.output);
             let kind = self.lines.is_input[k];
             if kind == 0 || kind == AID_LINE && !week.aided {
                 continue;
             }
-            let grade = self.use_input(f, k, quantity, observe, &mut cost, in_company_tax, marks);
+            let grade = self.use_input(
+                f,
+                k,
+                quantity,
+                observe,
+                &mut cost,
+                &mut used,
+                in_company_tax,
+                marks,
+            );
             if kind == INPUT_LINE {
                 lowest = lowest.min(grade);
             }
         }
         let (mut outputs, joint) = week
             .metal
-            .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest));
-        if self.metal_allowance.contains_key(&f) {
-            let units = outputs.iter().map(|out| i64::from(out.units)).sum();
-            self.metal.dug.push((f, units));
-        }
+            .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest, used));
+        self.record_metal(f, &outputs, used);
         // The crown pays before anything else of the batch moves.
         self.sell_to_crown(f, &mut outputs, observe);
         let handed = outputs

@@ -355,6 +355,12 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
 fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, metal: MetalWeek) {
     let mark = w.probe().timer();
     taken.restore(w);
+    let flows = w.get_mut::<crate::economy::metal_flows::MetalFlows>();
+    for m in 0..2 {
+        flows.dug[m] += metal.mined_fine[m];
+        flows.worked_in[m] += metal.worked_in[m];
+        flows.pieces_out[m] += metal.pieces_out[m];
+    }
     close_metal_week(w, db, metal);
     w.probe().stop("production/restore_columns", mark);
 }

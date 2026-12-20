@@ -37,6 +37,7 @@ pub enum GoodStage {
 pub struct GoodTags(pub u16);
 
 impl GoodTags {
+    pub const TREASURE: GoodTags = GoodTags(1 << 9);
     pub const CONSUMER: GoodTags = GoodTags(1 << 0);
     pub const CAPITAL: GoodTags = GoodTags(1 << 1);
     pub const POWER: GoodTags = GoodTags(1 << 2);

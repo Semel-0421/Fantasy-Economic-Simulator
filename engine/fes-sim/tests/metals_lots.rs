@@ -732,6 +732,9 @@ fn load(c: &Capital) -> Result<Simulation, fes_sim::SimError> {
 /// Once settled, a partly filled lot is saved and loaded as it stands.
 fn partly_filled_lot_is_saved_and_loaded(c: &mut Capital) {
     let (cell, crown) = (c.mid, c.crown());
+    // Households offer metal here too (W6), and their older lot would be sold first.
+    let household = c.household();
+    c.markets_mut().withdraw_owned(cell, household, i32::MAX);
     settle_sovereign_sales(c.sim.context_mut());
     let before = c.markets().owned_by(cell, crown);
     assert!(c.consign(cell, crown, 10));

@@ -9,6 +9,7 @@ pub mod household_cash;
 pub mod households;
 pub mod layout;
 pub mod markets;
+pub mod metal_flows;
 pub mod metal_purchases;
 pub mod metals_math;
 pub mod mining_rights;
@@ -17,6 +18,8 @@ pub mod modifiers;
 pub mod pricing;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
+pub mod treasure;
+pub mod treasure_demand;
 pub mod world_events;
 
 use crate::error::SimError;
@@ -118,6 +121,10 @@ impl Module for EconomyModule {
         b.world.add(currency)?;
         b.world.add(Coinage::new(nations, continents))?;
         b.world.add(MiningRights::new(nations))?;
+        b.world
+            .add(treasure::Treasure::new(&db, b.services.get(), nations))?;
+        b.world.add(metal_flows::MetalFlows::default())?;
+        b.add_system(Box::new(treasure::TreasureSystem))?;
         b.world.add(households)?;
         b.world.add(cash)?;
         b.add_system(Box::new(WorldEventSystem))?;

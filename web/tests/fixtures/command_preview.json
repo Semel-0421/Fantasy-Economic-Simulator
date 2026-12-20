@@ -1,5 +1,9 @@
 {
-  "error": "Nothing can be bought: no stock, room or cash.",
+  "error": {
+    "code": "NoStock",
+    "args": [],
+    "text": "Nothing can be bought: no stock, room or cash."
+  },
   "purse": {
     "node": 16,
     "local_continent": 0,

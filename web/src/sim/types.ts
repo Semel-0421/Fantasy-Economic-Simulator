@@ -305,7 +305,7 @@ export const viewSchemas = {
 
 /** The position once this week's queued commands and this one apply. */
 export const commandPreviewSchema = obj({
-  error: opt(str),
+  error: opt(obj({ code: str, args: arr(tup(str, num)), text: str })),
   purse: viewSchemas.purse,
   cargo: viewSchemas.cargo,
   stock: arr(tup(num, num)),

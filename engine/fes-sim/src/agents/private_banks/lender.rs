@@ -82,6 +82,8 @@ pub fn column(world: &WorldState, lender: LenderId) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owed {
     pub lender: LenderId,
+    /// The borrower, as the time deposits' funding rows name it (`term::borrower_id`).
+    pub borrower: i32,
     /// All of it, interest included.
     pub balance: i64,
     /// Lent from the lender's own money. The rest came from its time deposits.
@@ -90,17 +92,27 @@ pub struct Owed {
     pub interest: i64,
 }
 
+/// `of`'s share of `paid` in a debt of `due`, rounded down. Every payment is split by this one rule:
+/// between the capital and the time deposits, and within each between interest and principal, so
+/// that what does not divide evenly is principal.
+pub fn share_in(paid: i64, due: i64, of: i64) -> i64 {
+    (i128::from(paid) * i128::from(of) / i128::from(due.max(1))) as i64
+}
+
 impl Owed {
-    /// `amount` of this debt. What does not divide evenly falls to the capital and the principal.
-    pub fn part(self, amount: i64) -> Self {
-        let share = |of: i64| {
-            let product = i128::from(of) * i128::from(amount);
-            (product / i128::from(self.balance.max(1))) as i64
-        };
+    /// `amount` of this debt. The time deposits' part is split as their funding rows split it, the
+    /// capital's part by the same rule on what the capital is owed, and the interest is the sum.
+    pub fn part(self, world: &WorldState, amount: i64) -> Self {
+        let term = share_in(amount, self.balance, self.balance - self.capital_part);
+        let capital = amount - term;
+        let (term_interest, term_interest_paid) = self.lender.group().map_or((0, 0), |bank| {
+            term::interest_paid(world, (bank, self.borrower), term)
+        });
+        let capital_interest = (self.interest - term_interest).clamp(0, self.capital_part);
         Self {
             balance: amount,
-            capital_part: amount - share(self.balance - self.capital_part),
-            interest: share(self.interest),
+            capital_part: capital,
+            interest: term_interest_paid + share_in(capital, self.capital_part, capital_interest),
             ..self
         }
     }
@@ -112,6 +124,7 @@ macro_rules! loan_rows {
             pub fn owed(&self, row: usize) -> Owed {
                 Owed {
                     lender: LenderId(self.lender[row]),
+                    borrower: LoanRows::borrower_id(self, row),
                     balance: self.balance[row],
                     capital_part: self.capital_part[row],
                     interest: self.interest[row],
@@ -344,6 +357,7 @@ pub fn pay_out_loan(
     assert_eq!(paid, rest, "the lender has the coins");
     Owed {
         lender,
+        borrower: term::borrower_id(borrower),
         balance: amount + interest,
         capital_part: amount + interest - term_due,
         interest,
@@ -353,15 +367,19 @@ pub fn pay_out_loan(
 /// Pays up to `amount` of a debt, its interest apart from its principal, as far as the payer's
 /// coins go; returns what was paid.
 pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount: i64) -> Owed {
-    let due = owed.part(amount.clamp(0, owed.balance));
+    let can = payer.spendable(world).unwrap_or(0).max(0);
+    let due = owed.part(world, amount.clamp(0, owed.balance).min(can));
     let lender = owed.lender.capital_account();
     let interest = transfer(world, payer, lender, due.interest, TransferKind::Interest);
-    let principal = due.balance - due.interest;
-    let principal = transfer(world, payer, lender, principal, TransferKind::Repay);
-    Owed {
-        interest,
-        ..owed.part(interest + principal)
-    }
+    let principal = transfer(
+        world,
+        payer,
+        lender,
+        due.balance - due.interest,
+        TransferKind::Repay,
+    );
+    assert_eq!(interest + principal, due.balance, "the payer has the coins");
+    due
 }
 
 /// The lender gives up what is still `owed`. Its capital shrinks by the principal; interest that

@@ -655,19 +655,53 @@ pub fn borrower_id(account: Account) -> i32 {
     }
 }
 
+/// Each of `rows`' part of `paid` toward a loan's time deposits: the row, its principal and its
+/// part. The interest in a part is its share by `lender::share_in`; the rest is principal.
+fn payment_rows(funding: &TermFunding, rows: &[usize], paid: i64) -> Vec<(usize, i64, i64)> {
+    let weights: Vec<i64> = rows.iter().map(|&r| funding.due[r]).collect();
+    let parts = rows.iter().zip(split(paid, &weights));
+    parts
+        .map(|(&r, part)| {
+            let (amount, due) = (funding.amount[r], funding.due[r]);
+            (
+                r,
+                part - super::lender::share_in(part, due, due - amount),
+                part,
+            )
+        })
+        .collect()
+}
+
+/// The interest a loan owes its time deposits, and the interest in `paid` of it.
+pub(super) fn interest_paid(
+    world: &WorldState,
+    (bank, borrower): (i32, i32),
+    paid: i64,
+) -> (i64, i64) {
+    let Some(funding) = world.try_get::<TermFunding>() else {
+        return (0, 0);
+    };
+    let rows = funding.rows_of(bank, borrower);
+    let owed = rows
+        .iter()
+        .map(|&r| funding.due[r] - funding.amount[r])
+        .sum();
+    let parts = payment_rows(funding, &rows, paid);
+    (
+        owed,
+        parts
+            .iter()
+            .map(|&(_, principal, part)| part - principal)
+            .sum(),
+    )
+}
+
 /// Takes `paid` of what a loan owes its buckets off its funding rows, by what each is owed;
 /// returns each row's principal and interest. Rows paid in full are dropped.
 fn take_off(world: &mut WorldState, rows: &[usize], paid: i64) -> Vec<(i32, i64, i64)> {
     let funding = world.get_mut::<TermFunding>();
-    let weights: Vec<i64> = rows.iter().map(|&r| funding.due[r]).collect();
     let mut out = Vec::new();
-    for (&r, part) in rows.iter().zip(split(paid, &weights)) {
-        let (amount, due) = (funding.amount[r], funding.due[r]);
-        let principal = if part == due {
-            amount
-        } else {
-            (i128::from(part) * i128::from(amount) / i128::from(due.max(1))) as i64
-        };
+    for (r, principal, part) in payment_rows(funding, rows, paid) {
         funding.amount[r] -= principal;
         funding.due[r] -= part;
         out.push((funding.bucket[r], principal, part - principal));

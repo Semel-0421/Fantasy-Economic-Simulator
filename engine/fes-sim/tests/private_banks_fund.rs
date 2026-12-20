@@ -244,3 +244,63 @@ fn a_fund_worth_nothing_sells_no_units() {
     );
     assert_eq!(cash(&sim, savers[1]), before, "no coin taken");
 }
+
+fn set_unit_price(sim: &mut Simulation, fund: usize, raw: i64) {
+    sim.context_mut().world.get_mut::<FundTable>().price[fund] = raw;
+}
+
+#[test]
+fn coins_that_buy_no_whole_unit_are_not_taken() {
+    let mut sim = build_sample(&[]);
+    player_at_branch(&mut sim, NATION);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let saver = savers(&mut sim, 1, 50)[0];
+    set_unit_price(&mut sim, fund, 2 * Fx::ONE_RAW);
+    let before = cash(&sim, saver);
+    let units = with(&mut sim, |w, _| subscribe(w, fund, saver, 1));
+    assert_eq!(units, 0);
+    assert_eq!(cash(&sim, saver), before, "no unit, so no coin");
+    assert_eq!(fund_coins(&sim, postal), 0);
+    // Three coins at two a unit buy one; the odd coin stays in the fund.
+    assert_eq!(with(&mut sim, |w, _| subscribe(w, fund, saver, 3)), 1);
+    assert_eq!(cash(&sim, saver), before - 3);
+    let c = continent(&sim);
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += 10;
+    issue(&mut sim, 10);
+    let buy = BuyFundUnits {
+        bank: postal,
+        coins: 1,
+    };
+    assert_ne!(buy.validate(sim.context()), CommandResult::Ok);
+    assert_conserved(&sim, "after the purchases");
+}
+
+#[test]
+fn units_worth_no_coin_are_not_retired() {
+    let mut sim = build_sample(&[]);
+    player_at_branch(&mut sim, NATION);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let c = continent(&sim);
+    let purse = Account::Player(c as i32);
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += 10;
+    issue(&mut sim, 10);
+    let units = with(&mut sim, |w, _| subscribe(w, fund, purse, 10));
+    assert!(units > 1);
+    let half = sim.world().get::<FundTable>().price[fund] / 2;
+    set_unit_price(&mut sim, fund, half);
+    let before = cash(&sim, purse);
+    assert_eq!(with(&mut sim, |w, _| redeem(w, fund, purse, 1)), 0);
+    assert_eq!(
+        units_held(sim.world(), fund, purse),
+        units,
+        "the unit stays"
+    );
+    assert_eq!(cash(&sim, purse), before);
+    let back = RedeemFundUnits {
+        bank: postal,
+        units: 1,
+    };
+    assert_ne!(back.validate(sim.context()), CommandResult::Ok);
+}

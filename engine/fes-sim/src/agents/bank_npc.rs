@@ -111,7 +111,7 @@ pub(crate) fn close_npc_loan(
 ) {
     let owed = world.get::<NpcLoanTable>().owed(row);
     let recovered = proceeds.min(owed.balance);
-    reduce_loan::<NpcLoanTable>(world, config, row, owed.part(recovered));
+    reduce_loan::<NpcLoanTable>(world, config, row, owed.part(world, recovered));
     let loans = world.get_mut::<NpcLoanTable>();
     let (borrower, lost) = (loans.borrower[row], loans.owed(row));
     loans.remove_row_swap_back(row);
@@ -352,7 +352,7 @@ impl Bank<'_> {
     fn record_merchant_foreclosure(&mut self, l: usize, a: usize, nation: i32, recovered: i64) {
         let loans = self.world.get::<NpcLoanTable>();
         let first_default = loans.overdue_weeks[l] == self.r.db.config.loan_grace_weeks + 1;
-        let paid = loans.owed(l).part(recovered);
+        let paid = loans.owed(l).part(self.world, recovered);
         reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, paid);
         let loans = self.world.get_mut::<NpcLoanTable>();
         if loans.balance[l] == 0 {

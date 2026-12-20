@@ -310,15 +310,17 @@ fn write_off_reduces_the_lenders_book_capital_not_coins() {
 fn split_interest_remainder() {
     let owed = Owed {
         lender: LenderId::national(0),
+        borrower: 0,
         balance: 202,
         capital_part: 101,
         interest: 2,
     };
-    let one = owed.part(1);
+    let world = fes_sim::world::WorldState::default();
+    let one = owed.part(&world, 1);
     assert_eq!((one.capital_part, one.interest), (1, 0));
-    let half = owed.part(101);
+    let half = owed.part(&world, 101);
     assert_eq!((half.capital_part, half.interest), (51, 1));
-    assert_eq!(owed.part(202), owed);
+    assert_eq!(owed.part(&world, 202), owed);
 }
 
 #[test]

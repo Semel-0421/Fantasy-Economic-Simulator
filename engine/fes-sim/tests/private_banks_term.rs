@@ -587,3 +587,87 @@ fn a_save_whose_deposits_funds_or_margin_debt_do_not_add_up_is_refused() {
         assert!(refused_after(spoil), "{name}");
     }
 }
+
+/// The principal a loan still owes its buckets, over its funding rows.
+fn funded_principal(sim: &Simulation, bank: i32, f: i32) -> i64 {
+    let funding = sim.world().get::<TermFunding>();
+    let of_loan = |r: &usize| funding.bank[*r] == bank && funding.borrower[*r] == f;
+    let rows = (0..funding.amount.len()).filter(of_loan);
+    rows.map(|r| funding.amount[r]).sum()
+}
+
+#[test]
+fn a_part_payment_is_split_alike_for_the_loan_and_its_buckets() {
+    let mut sim = build_sample(&[]);
+    only_time_deposits(&mut sim);
+    let [postal, _] = banks(&sim);
+    let saver = savers(&mut sim, 1, 100)[0];
+    deposit(&mut sim, saver, postal, 52, 100);
+    let bucket = last_bucket(&sim);
+    let f = facility(&sim, 0);
+    let borrower = Account::Facility(f);
+    let owed = lend_postal(&mut sim, borrower, (100, 10), 26);
+    assert_eq!((owed.balance, owed.capital_part), (110, 0));
+    let row = book_npc_loan(&mut sim, f, owed);
+    let paid = with(&mut sim, |w, _| take_repayment(w, owed, borrower, 1));
+    assert_eq!(
+        (paid.balance, paid.interest),
+        (1, 0),
+        "one coin of principal"
+    );
+    reduce(&mut sim, row, paid);
+    let left = sim.world().get::<NpcLoanTable>().owed(row);
+    assert_eq!(left.balance - left.interest, 99);
+    assert_eq!(funded_principal(&sim, postal, f), 99);
+    let buckets = sim.world().get::<TermBuckets>();
+    assert_eq!((buckets.lent[bucket], buckets.idle[bucket]), (99, 1));
+    // Written off, the depositors lose the 99 the loan still owed and the bank's capital nothing.
+    let accruals = sim.world().journal.accruals().len();
+    with(&mut sim, |w, _| book_loss(w, left, borrower));
+    assert_eq!(principals(&sim, bucket), [1]);
+    let booked = &sim.world().journal.accruals()[accruals..];
+    let by = |payer| -> i64 {
+        let of_payer = booked.iter().filter(|a| a.payer == payer);
+        of_payer.map(|a| a.amount).sum()
+    };
+    assert_eq!(by(Account::BankTerm(postal)), 99);
+    assert_eq!(by(Account::Group(postal)), 0);
+    assert!(booked.iter().all(|a| a.amount >= 0), "{booked:?}");
+    assert_full_reserve(&sim, "after the loss");
+}
+
+#[test]
+fn part_payments_never_leave_a_bucket_more_principal_than_the_loan() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    set_capital(&mut sim, postal, 1);
+    let saver = savers(&mut sim, 1, 99)[0];
+    deposit(&mut sim, saver, postal, 52, 99);
+    let f = facility(&sim, 0);
+    let borrower = Account::Facility(f);
+    let lender = LenderId::bank(postal);
+    let week = Some(turn(&sim) + 26);
+    let owed = with(&mut sim, |w, c| {
+        pay_out_loan(w, c, lender, borrower, (100, 10), week)
+    });
+    let row = book_npc_loan(&mut sim, f, owed);
+    for pay in [1, 30, 7, 1, 13] {
+        let owed = sim.world().get::<NpcLoanTable>().owed(row);
+        let paid = with(&mut sim, |w, _| take_repayment(w, owed, borrower, pay));
+        reduce(&mut sim, row, paid);
+        let left = sim.world().get::<NpcLoanTable>().owed(row);
+        let principal = left.balance - left.interest;
+        assert!(
+            funded_principal(&sim, postal, f) <= principal,
+            "after {pay}"
+        );
+    }
+    let left = sim.world().get::<NpcLoanTable>().owed(row);
+    let accruals = sim.world().journal.accruals().len();
+    with(&mut sim, |w, _| book_loss(w, left, borrower));
+    let booked = &sim.world().journal.accruals()[accruals..];
+    assert!(booked.iter().all(|a| a.amount >= 0), "{booked:?}");
+    let lost: i64 = booked.iter().map(|a| a.amount).sum();
+    assert_eq!(lost, left.balance - left.interest);
+    assert_full_reserve(&sim, "after the loss");
+}

@@ -92,6 +92,7 @@ fn a_bank_with_book_capital_is_recapitalised_by_an_issue() {
 fn own_money(lender: LenderId, principal: i64, interest: i64) -> Owed {
     Owed {
         lender,
+        borrower: 0,
         balance: principal + interest,
         capital_part: principal + interest,
         interest,

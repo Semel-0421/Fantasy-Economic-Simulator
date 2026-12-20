@@ -232,30 +232,42 @@ pub fn units_held(world: &WorldState, fund: usize, holder: Account) -> i64 {
         .sum()
 }
 
-/// Buys units for up to `coins` of `holder`'s, at this week's unit price; returns the units. A
-/// fund worth nothing with units out sells none.
+/// The whole units `coins` buy at a unit price of `price` (raw `Fx`).
+pub fn units_for(coins: i64, price: i64) -> i64 {
+    if price <= 0 {
+        return 0;
+    }
+    (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64
+}
+
+/// The coins `units` are worth at a unit price of `price` (raw `Fx`), rounded down.
+pub fn worth_of(units: i64, price: i64) -> i64 {
+    (i128::from(units.max(0)) * i128::from(price.max(0)) / i128::from(Fx::ONE_RAW)) as i64
+}
+
+/// Buys units for up to `coins` of `holder`'s, at this week's unit price; returns the units. The
+/// units are sized first: coins that buy no whole unit are not taken, and what is left over a
+/// whole unit stays in the fund. A fund worth nothing with units out sells none.
 pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i64) -> i64 {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
         (funds.bank[fund], funds.price[fund])
     };
-    if price <= 0 {
+    let coins = coins.min(holder.spendable(world).unwrap_or(0)).max(0);
+    let units = units_for(coins, price);
+    if units <= 0 {
         return 0;
     }
     let paid = transfer(
         world,
         holder,
         Account::BankFund(bank),
-        coins.max(0),
+        coins,
         TransferKind::Deposit,
     );
-    // A part of a unit left over stays in the fund.
-    let units = (i128::from(paid) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64;
+    assert_eq!(paid, coins, "the buyer has the coins");
     if let Account::Households(node) = holder {
         world.get_mut::<HouseholdCash>().saved_year[node as usize] += paid;
-    }
-    if units <= 0 {
-        return 0;
     }
     let row = units_row(world, fund, holder);
     world.get_mut::<FundUnits>().units[row] += units;
@@ -324,17 +336,10 @@ pub fn redeem_counted(
     let units = units.min(units_held(world, fund, holder)).max(0);
     let asked = units;
     let coins = world.get::<FundTable>().coins[bank as usize];
-    let worth = (i128::from(units.max(0)) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
-    let (units, worth) = if worth <= coins {
-        (units, worth)
-    } else {
-        let units = (i128::from(coins) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64;
-        (
-            units,
-            (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64,
-        )
-    };
-    if units <= 0 {
+    let units = units.min(units_for(coins, price));
+    let worth = worth_of(units, price);
+    // Units worth no coin are not retired.
+    if units <= 0 || worth <= 0 {
         return Redeemed {
             asked,
             ..Redeemed::default()

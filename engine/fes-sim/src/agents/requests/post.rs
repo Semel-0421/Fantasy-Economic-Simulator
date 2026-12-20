@@ -219,7 +219,8 @@ fn aid_reward_limit(
     if lines.is_input[k] != AID_LINE || facilities.owner[f] == OWNER_PLAYER {
         return i64::MAX;
     }
-    let gain = lines.aid_gain(f, output, &markets.price, AidTerms::of(&db.config));
+    let terms = AidTerms::of(&db.config);
+    let gain = lines.aid_gain(f, output, &markets.price, terms, lines.recipe_cap(f));
     (gain - 1).div_euclid(need.max(1))
 }
 

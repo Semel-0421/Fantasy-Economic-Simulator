@@ -4,9 +4,7 @@ use super::{
 };
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_PLAYER;
-use crate::agents::production::lines::{
-    input_grades, OutputMarket, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
-};
+use crate::agents::production::lines::{input_grades, AID_QUALITY, AID_QUANTITY, INPUT_LINE};
 use crate::stats::{Account, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 
@@ -72,7 +70,7 @@ impl ProductionJob<'_> {
                 self.lines.up_modifier[k],
                 self.lines.up_haul[k],
             );
-            let target = self.capped_output(k, (good, cell, modifier, haul), lowest);
+            let target = self.lines.capped(k, (good, cell, modifier, haul), lowest);
             outputs.extend(self.output(target, upgraded));
         }
         let (good, cell, modifier, haul) = (
@@ -82,7 +80,7 @@ impl ProductionJob<'_> {
             self.lines.haul[k],
         );
         outputs.extend(self.output(
-            self.capped_output(k, (good, cell, modifier, haul), lowest),
+            self.lines.capped(k, (good, cell, modifier, haul), lowest),
             quantity - upgraded,
         ));
     }
@@ -106,16 +104,6 @@ impl ProductionJob<'_> {
         } else {
             0
         }
-    }
-
-    fn capped_output(&self, k: usize, target: OutputMarket, lowest: QualityGrade) -> OutputMarket {
-        if GoodId(target.0).grade() <= lowest {
-            return target;
-        }
-        self.lines
-            .output_grades
-            .get(k)
-            .map_or(target, |grades| grades[lowest as usize])
     }
 
     fn output(

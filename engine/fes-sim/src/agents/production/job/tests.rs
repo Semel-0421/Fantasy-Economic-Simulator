@@ -289,6 +289,8 @@ struct AidCase {
     owner: i32,
     /// Raw Fx land and specialty multiplier of the output.
     output_mul: i64,
+    /// A required input of this good, one week of it in the store.
+    input: Option<i32>,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -303,6 +305,7 @@ const AID_CASE: AidCase = AidCase {
     cash: 1_000,
     owner: -1,
     output_mul: Fx::ONE_RAW,
+    input: None,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -351,18 +354,47 @@ fn aid_lines(case: AidCase) -> Lines {
         lines.specialty.insert(0, 0);
         lines.aid_kind.insert(0, case.kind);
     }
+    if let Some(input) = case.input {
+        lines.start[1] += 1;
+        lines.cell.insert(0, -1);
+        lines.good.insert(0, input);
+        lines.modifier.insert(0, -1);
+        lines.quantity.insert(0, 1);
+        lines.is_input.insert(0, INPUT_LINE);
+        lines.output_mul.insert(0, one);
+        lines.up_good.insert(0, -1);
+        lines.up_cell.insert(0, -1);
+        lines.up_modifier.insert(0, -1);
+        lines.haul.insert(0, 0);
+        lines.up_haul.insert(0, 0);
+        lines.input_cells.insert(0, Vec::new());
+        lines.specialty.insert(0, 0);
+        lines.aid_kind.insert(0, case.kind);
+    }
+    // The output's base by grade: only the output and its higher grade have a market.
+    let market = |g: i32| match g - good {
+        0 => (g, 0, 0, 0),
+        1 if case.up => (g, 1, 1, 0),
+        _ => (g, -1, -1, 0),
+    };
+    lines.output_grades = vec![[0, 1, 2, 3].map(market); lines.good.len()];
     lines
 }
 
 fn run_aid(case: AidCase) -> AidWeek {
     let lines = aid_lines(case);
+    let mut store = InputStore::default();
+    if let Some(input) = case.input {
+        store.set_cap(0, input, 1);
+        store.add(0, input, 1);
+    }
     let p = JobParams {
         seed: 1,
         turn: case.turn,
         stream: 7,
         grade_stream: 8,
         variance_permille: 0,
-        good_count: 6,
+        good_count: 12,
         grade_up_chance_raw: Fx::from_permille(200).raw(),
         expansion_bonus_raw: 0,
         unaided_output_raw: Fx::from_permille(700).raw(),
@@ -370,10 +402,10 @@ fn run_aid(case: AidCase) -> AidWeek {
         output_wage_raw: 0,
         store_cap_weeks: 8,
     };
-    let mut markets = MarketStore::new(1, 3, 6);
+    let mut markets = MarketStore::new(1, 3, 12);
     markets.price = case.prices.to_vec();
     // Weighed goods: the player's empty warehouse holds none of the output.
-    markets.good_weight = vec![1; 6];
+    markets.good_weight = vec![1; 12];
     if case.aid_stock > 0 {
         assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
     }
@@ -390,7 +422,7 @@ fn run_aid(case: AidCase) -> AidWeek {
         facility_efficiency: &[Fx::ONE_RAW],
         node_float: &[0],
         household_account_node: &[0],
-        subsidy_rate: &[0; 6],
+        subsidy_rate: &[0; 12],
         node_detail: &[u8::from(case.detailed)],
         modifier_mul: &[Fx::ONE_RAW; 2],
         cell_produced: &mut [0; 3],
@@ -410,7 +442,7 @@ fn run_aid(case: AidCase) -> AidWeek {
         group_node: &[],
         group_cash: &mut [],
         subsidy_left: &mut [0],
-        store: &mut InputStore::default(),
+        store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity {
             max_weight: 0,
@@ -540,6 +572,37 @@ fn a_quality_aid_is_judged_by_the_grade_gap() {
     };
     assert_eq!(at(150), [80, 20]);
     assert_eq!(at(170), [100, 0]);
+}
+
+#[test]
+fn an_aid_capped_at_the_input_grade_is_not_bought_or_bid_for() {
+    // The input is of the output's grade, so the share moved up comes back down: no gain.
+    let case = AidCase {
+        input: Some(9),
+        ..AID_CASE
+    };
+    let (week, bid) = bought_and_bid(case);
+    let unaided = AidWeek {
+        made: [100, 0],
+        aid_left: 5,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (unaided, 0));
+}
+
+#[test]
+fn an_aid_under_a_higher_input_grade_is_bought() {
+    let case = AidCase {
+        input: Some(10),
+        ..AID_CASE
+    };
+    let (week, bid) = bought_and_bid(case);
+    let aided = AidWeek {
+        made: [80, 20],
+        aid_left: 4,
+        aid_bid: 0,
+    };
+    assert_eq!((week, bid), (aided, 1));
 }
 
 #[test]

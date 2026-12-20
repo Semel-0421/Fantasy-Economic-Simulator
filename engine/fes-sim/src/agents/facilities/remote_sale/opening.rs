@@ -610,11 +610,7 @@ fn forecast_output(
         if quantity <= 0 || good < 0 {
             return None;
         }
-        let (_, cell, modifier, _) = if GoodId(good).grade() > lowest {
-            lines.output_grades[line][lowest as usize]
-        } else {
-            (good, cell, modifier, 0)
-        };
+        let (_, cell, modifier, _) = lines.capped(line, (good, cell, modifier, 0), lowest);
         (cell >= 0).then(|| {
             (
                 cell as usize,
@@ -690,7 +686,7 @@ impl OpeningInputs {
         let aided = aids
             .all(|line| self.draw(markets, &mut aided_draws, facility, lines, line, scale))
             && aided_draws.cost <= *cash
-            && lines.aid_gain(facility, scale, &markets.store.price, terms)
+            && lines.aid_gain(facility, scale, &markets.store.price, terms, lowest)
                 > aided_draws.cost - draws.cost;
         if aided {
             draws = aided_draws;

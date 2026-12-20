@@ -243,15 +243,24 @@ impl ProductionJob<'_> {
     /// One line's reading on the current state, noting the cells read in `seen`.
     fn read_line(&self, f: usize, k: usize, output: Fx, seen: &mut Vec<u32>) -> LineRead {
         let need = self.market_need(f, k, output);
+        let stored = Spend {
+            lowest: self.stored_grade(f, k, output),
+            ..Spend::default()
+        };
         if need == 0 {
             return LineRead {
                 k,
                 need,
-                spend: Some(Spend::default()),
+                spend: Some(stored),
                 bid_available: 0,
             };
         }
-        let spend = self.spend_in_reach_seen(f, k, need, |cell| seen.push(cell as u32));
+        let spend = self
+            .spend_in_reach_seen(f, k, need, |cell| seen.push(cell as u32))
+            .map(|mut spend| {
+                spend += stored;
+                spend
+            });
         #[cfg(feature = "testing")]
         assert_eq!(
             spend.is_none(),
@@ -326,8 +335,8 @@ impl ProductionJob<'_> {
         if let Some(line) = plan.lines.iter().find(is_aid) {
             let cell = lines.cell[line.k];
             if let Some(cost) = line.spend {
-                aided = self.aid_pays(f, plan.output, spend.total(), cost.total());
-            } else if self.may_bid_for_aid(f, line.k, plan.output, spend.total(), line.need) {
+                aided = self.aid_pays(f, plan.output, spend, cost.total());
+            } else if self.may_bid_for_aid(f, line.k, plan.output, spend, line.need) {
                 self.bid_read(cell as usize, line.need, line.bid_available);
             }
         }

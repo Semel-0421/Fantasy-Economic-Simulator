@@ -34,15 +34,33 @@ fn set_price(sim: &mut Simulation, good: i32, price: i32) {
 
 /// The first facility type whose recipe has an aid of `kind` and whose outputs all sell nearby.
 fn def_with(sim: &Simulation, kind: AidKind) -> FacilityDef {
+    def_where(sim, kind, |_| true)
+}
+
+/// `def_with`, of a recipe that also passes `keep`.
+fn def_where(
+    sim: &Simulation,
+    kind: AidKind,
+    keep: impl Fn(&fes_data::defs::RecipeDef) -> bool,
+) -> FacilityDef {
     let db = &sim.context().services.database;
     db.facilities
         .iter()
         .find(|d| {
             let r = &db.recipes[d.recipe];
-            r.aid_kind == kind && r.outputs.iter().all(|l| cell_of(sim, l.good.0).is_some())
+            r.aid_kind == kind
+                && r.outputs.iter().all(|l| cell_of(sim, l.good.0).is_some())
+                && keep(r)
         })
         .cloned()
         .expect("a recipe with that aid")
+}
+
+/// Whether an output of `r` may move a grade up under its inputs' lowest grade.
+fn may_grade_up(r: &fes_data::defs::RecipeDef) -> bool {
+    let cap = r.inputs.iter().map(|l| l.good.grade()).min();
+    let cap = cap.unwrap_or(fes_core::QualityGrade::Best);
+    r.outputs.iter().any(|l| l.good.grade() < cap)
 }
 
 fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
@@ -93,7 +111,7 @@ fn a_quantity_recipe_runs_unaided_when_the_aid_costs_more() {
 #[test]
 fn a_quality_recipe_counts_the_grade_gap_when_it_pays() {
     let mut sim = world();
-    let def = def_with(&sim, AidKind::Quality);
+    let def = def_where(&sim, AidKind::Quality, may_grade_up);
     price_grades(&mut sim, &def, 0);
     price_aid(&mut sim, &def, 1_000_000);
     let flat = margin(&mut sim, &def);
@@ -105,6 +123,17 @@ fn a_quality_recipe_counts_the_grade_gap_when_it_pays() {
     );
     price_grades(&mut sim, &def, 1_000_000);
     assert!(margin(&mut sim, &def) > flat, "the gap pays for the aid");
+}
+
+#[test]
+fn a_grade_gap_past_the_input_cap_buys_nothing() {
+    let mut sim = world();
+    let def = def_where(&sim, AidKind::Quality, |r| !may_grade_up(r));
+    price_grades(&mut sim, &def, 0);
+    price_aid(&mut sim, &def, 1);
+    let flat = margin(&mut sim, &def);
+    price_grades(&mut sim, &def, 1_000_000);
+    assert_eq!(margin(&mut sim, &def), flat, "the cap takes the gap away");
 }
 
 #[test]

@@ -111,7 +111,7 @@ Spec: R6.
 - [ ] **Step 1: Failing tests.** In `web/`: add `privateBanks` to `viewSchemas` as an empty object schema, so that the existing loop in `tests/types.test.ts` fails on the missing fixture.
 - [ ] **Step 2:** Run `npx vitest run tests/types.test.ts` in `web/`. Expected: FAIL.
 - [ ] **Step 3: Implement.** In `web_fixtures.rs` write the view from a world where the player holds a demand deposit, a time deposit, fund units, a bank share and a waiting money order, so that no list in the sample is empty. Write the schema in `types.ts` from that JSON.
-- [ ] **Step 4:** Run the engine gates, the bench and the web gates. Expected: PASS. Commit.
+- [ ] **Step 4:** Run the engine gates and the web gates. Expected: PASS. Commit.
 
 ### Task 2: The bank tab and the counter list
 

@@ -61,7 +61,7 @@
 | `engine/fes-sim/tests/private_banks_*.rs` | 작업마다 테스트 파일 하나, 이름은 작업에 적음 |
 | `engine/fes-sim/tests/common/banks.rs` | 작업 1에 적은 테스트 도우미 |
 
-바뀌는 기존 파일: `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `stats/bond_evidence.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/bank_npc.rs`, `agents/bank_seizure.rs`, `agents/loans.rs`, `agents/groups.rs`, `agents/ledger.rs`, `agents/seeding.rs`, `agents/money_ledger.rs`, `agents/asset_markets.rs`, `agents/asset_prices.rs`, `agents/bond_desk.rs`, `agents/credit_system.rs`, `agents/credit/secured.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/merchants/job_sales.rs`, `agents/merchants/system.rs`, `agents/production/upkeep.rs`, `commands/bank.rs`, `commands/player_command.rs`, `commands/support.rs`, `commands/trade.rs`, `engine/fes-data/src/config/{fields,defaults}.rs`, `data/{free,fullscale}/config.csv`.
+바뀌는 기존 파일: `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `stats/bond_evidence.rs`, `stats/office.rs`, `event_record.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/bank_npc.rs`, `agents/bank_seizure.rs`, `agents/loans.rs`, `agents/groups.rs`, `agents/ledger.rs`, `agents/seeding.rs`, `agents/money_ledger.rs`, `agents/asset_markets.rs`, `agents/asset_prices.rs`, `agents/bond_desk.rs`, `agents/credit_system.rs`, `agents/credit/secured.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/merchants/job_sales.rs`, `agents/merchants/system.rs`, `agents/production/upkeep.rs`, `commands/bank.rs`, `commands/player_command.rs`, `commands/support.rs`, `commands/trade.rs`, `engine/fes-data/src/config/{fields,defaults}.rs`, `data/{free,fullscale}/config.csv`.
 
 작업 전반에서 쓰는 이름:
 
@@ -751,8 +751,8 @@ pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, tu
 
 **파일:**
 - 생성: `views/private_banks.rs`
-- 수정: `views.rs`, `stats/bond_evidence.rs`, `views/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
-- 테스트: `tests/private_banks_views.rs`, `tests/serde_roundtrip.rs` 확장
+- 수정: `views.rs`(`statement`, 국가별 연간 수치), `stats/bond_evidence.rs`, `stats/office.rs`(새 계열마다 `Table` 변형 하나), `agents/finance.rs`(`FinanceState`와 저장되는 `agents.finance` 절), `agents/private_banks/mod.rs`(`agents.private_banks` 버전 3), `agents/private_banks/shares.rs`, `agents/private_banks/resolution.rs`, `examples/finance_report.rs`, `web/src/sim/types.ts`(`statement`, `privateBanks`), `tests/web_fixtures.rs`, `web/tests/fixtures/statement.json`, 두 절이 바꾸는 `tests/build.rs`의 바이트 고정값
+- 테스트: `tests/private_banks_views.rs`(`engine/fes-sim/tests/main.rs`의 `mod` 줄과 함께), `tests/old_save.rs`
 
 **인터페이스:**
 - 제공: 은행 화면이 읽는 뷰. 금리는 `Fx`이고 모든 금액은 주화 단위이다.
@@ -775,7 +775,7 @@ pub struct BankHere {                    // 플레이어가 있는 노드
     pub postal_branch: bool, pub trade_branch: bool,
     pub post_office: bool,               // N2: 국가의 사람이 사는 모든 노드에서 true
     pub main_bank: i32,                  // D4
-    pub pay_bank: i32,                   // D5: 여기서 물건값을 낼 수 있는 예금의 은행, 없으면 -1
+    pub pay_bank: Option<i32>,           // D5: 여기서 물건값을 낼 수 있는 예금의 LenderId.0(0 이상이면 국립 보관, 0 미만이면 은행), 없으면 None
     pub order_fee_permille: i32,
     pub order_destinations: Vec<i32>,    // N4: 여기서 우편환을 보낼 수 있는 노드. 우체국이 없으면 비어 있다
 }
@@ -787,12 +787,12 @@ pub struct BankView {
     pub capital: i64, pub book_capital: i64,
     pub share_price: Fx,
     pub shares_outstanding: i64,
-    pub share_event: u8,                 // 올해 가장 최근의 ShareChange: 0 없음, 1 유상증자, 2 무상증자, 3 주식 병합, 4 자사주 매입, 5 전량 소각
+    pub share_event: u8,                 // 올해 가장 최근의 ShareChange: 0 없음, 1 유상증자, 2 무상증자, 3 주식 병합, 4 자사주 매입, 5 전량 소각. `PrivateBanks`에 저장된 (종류, 턴)에서 읽는다
     pub holders: Vec<(i32, i64)>,        // (보유자, 주식 수)
-    pub last_dividend: i64,              // 지난 분기의 배당, 모든 보유자 합계
+    pub last_dividend: i64,              // 마지막 배당, 모든 보유자 합계: 주당 주화 × 주식 수. `PrivateBanks`에 저장된 (주당 주화, 턴)에서 읽는다
     pub share_cap: i64,                  // 플레이어가 가질 수 있는 최대 주식 수: 우편은행은 shares_outstanding의 절반(N7), 무역은행은 전부
     pub loan_rate: Fx,
-    pub lendable: i64, pub loans_out: i64,
+    pub lendable: i64, pub loans_out: i64, // lendable: 기간을 `None`으로 둔 `lender::lendable`(자본만), `FinanceRecord.lender_lendable`과 같다
     pub lending: u8,                     // 0 대출 중, 1 신용 경색으로 중지, 2 자본 하한 아래라 중지
     pub under_floor_weeks: i32,
     pub loan_room: i64,                  // 플레이어가 지금 여기서 빌릴 수 있는 최대액: 오늘의 규칙에 따른 담보, lendable을 넘지 않는다
@@ -813,16 +813,17 @@ pub struct PlayerAtBank {
     pub units: i64, pub units_value: i64,
     pub shares: i64,
     pub right: i64, pub right_price: Fx, // 명세 K4a: 플레이어가 아직 인수할 수 있는 새 주식과 그 가격, 없으면 0
-    pub last_dividend: i64,              // 지난 분기 배당 중 플레이어의 몫
+    pub last_dividend: i64,              // 은행의 마지막 배당에서 플레이어가 받은 금액, `PrivateBanks`에 저장된다
     pub orders: Vec<(i32, i64)>,         // (도착 노드, 금액) 찾아가기를 기다리는 우편환. 우편은행만
 }
-pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 받는 컨텍스트 타입
+pub fn private_banks(ctx: &SimContext) -> PrivateBanksView;   // `views.rs`의 모든 뷰가 받는 것과 같다
 ```
-- 증거 계열 추가: `TERM_DEPOSITS`, `FUND_UNITS`, `CUSTODY`, `LOANS_BY_LENDER`, `GUARANTEES`. 국가별 계열은 인덱스와 의미를 유지한다.
-- 국가별로 매년 공시: 대주별 대출, 정기예금, 펀드 가치, 은행 자본.
+- 증거 계열은 `stats/bond_evidence.rs`에 있는 그대로다. 노드와 종류로 구분하며, 종류는 `BONDS = 0`, `DEPOSITS = 1`, `NPC_LOANS = 2`, `PLAYER_LOANS = 3`이고, 각각 `office::Table` 변형 하나로 보인다. `DEPOSITS`는 A2부터 보관 예금과 민간 금고를 함께 세며 그대로 둔다. 대출은 각 대주의 자본 노드에서 관측한다. 흐름 기록 함수(`record_deposit`, `record_npc_loan`, `record_player_loan`)는 국가를 받으며 그대로 둔다. 새 계열은 번호를 다시 매기지 않고 추가한다(기존 네 종류는 번호를 유지한다). 종류 4~8로 `TERM_DEPOSITS`(예금자에게 갚을 금액), `FUND_UNITS`, `CUSTODY`(국립 보관 예금만), `LOANS_BY_LENDER`(두 종류의 대출 모두), `GUARANTEES`(보증한 액면)이며, 각각 그 대주의 노드에서 관측하고 새 `Table` 변형으로 보인다.
+- 뷰를 위해 저장하는 것: `PrivateBanks`는 은행마다 마지막 주식 수 변경(종류, 턴)을 얻는다. 은행 주식 수의 모든 변경(`shares.rs`, `resolution.rs`)이 이를 쓴다. 또 마지막 배당(주당 주화, 턴)과 그 배당에서 플레이어가 받은 금액을 얻으며, `pay_dividend`가 이를 쓴다. `agents.private_banks` 절은 버전 3이 된다. 버전 2 절은 새 열을 빈 채로 불러온다. 불러온 게임은 저장 전과 같은 `share_event`와 `last_dividend` 수치를 보여 준다.
+- `FinanceState`와 `views::statement`에 국가별로 매년 공시: 대주별 대출, 정기예금(예금자에게 갚을 금액: 정기예금 묶음의 유휴 원금과 대출된 원금), 펀드 가치(`fund_value`), 은행 자본(은행의 집단 계정, 명세 7). 이것은 저장되는 `agents.finance` 절과 `tests/build.rs`의 그 바이트 고정값, 웹 `statement` 스키마와 `statement.json`을 바꾼다.
 - `finance_report`는 명세 8절의 모든 열을 채운다.
 
-- [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`, `here_lists_the_counters_of_the_players_node`(도시에서는 `national_branch`, `postal_branch`, `trade_branch`, `post_office`가 나오고, 마을에서는 `post_office`만 나오며, 어느 국가에도 속하지 않은 노드에서는 아무것도 나오지 않는다), `national_custody_opens_with_a_company`(`national_open`은 시작할 때 false이고 `FoundCompany` 뒤에 true이다), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
+- [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`(국가마다 새 계열인 정기예금, 펀드 좌수, 보관 예금, 보증을 대주들에 걸쳐 더하면 그 국가의 수치와 같다. 대출은 A2부터 이미 그렇다), `view_is_the_same_after_save_and_load`(진행한 게임을 저장하고 불러온 뒤의 뷰가 그 전의 뷰와 같다. 준비 상태에는 0이 아닌 은행 수치인 주식 수 변경과 배당, 0이 아닌 플레이어 수치인 예금, 정기예금, 좌수, 주식, 받은 배당이 있다. A2의 `the_private_banks_view_round_trips`는 남긴다), `a_version_2_private_banks_section_loads`(`tests/old_save.rs`), `here_lists_the_counters_of_the_players_node`(도시에서는 `national_branch`, `postal_branch`, `trade_branch`, `post_office`가 나오고, 마을에서는 `post_office`만 나오며, 어느 국가에도 속하지 않은 노드에서는 아무것도 나오지 않는다), `national_custody_opens_with_a_company`(`national_open`은 시작할 때 false이고 `FoundCompany` 뒤에 true이다), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
 새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마도 여기 패키지 A6에서 만든다(UI 계획의 작업 1).
@@ -836,14 +837,14 @@ pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // 다른 뷰가 �
 명세: 8.
 
 **파일:**
-- 수정: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, `engine/fixtures` 아래 기준 기록
-- 생성: `.superpowers/sdd/plan4a/measurement.md`(+ 사용자용 `.ko.md`)
+- 수정: `examples/finance_report.rs`. 2단계의 이벤트를 위해 `agents/private_banks/resolution.rs`, `agents/private_banks/fund.rs`, `agents/private_banks/term.rs`, 상각을 기록하는 곳들, `event_record.rs`. `engine/.config/nextest.toml`(`[profile.long]`), `engine/fes-sim/tests/main.rs`(`mod` 줄). `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`. M2에서: `engine/fixtures` 아래 기준 기록
+- 생성: `tests/private_banks_long.rs`, `tests/unpriced_inventory_finance.rs`, `.superpowers/sdd/plan4a/measurement.md`(+ 사용자용 `.ko.md`)
 
-- [ ] **1단계:** `tests/private_banks_long.rs`를 추가한다. 30년, 시드 1, 2, 3, 매 턴 `assert_full_reserve`와 `assert_conserved`. 이 작업의 다른 어떤 것보다 먼저 통과해야 한다.
-- [ ] **1a단계(2026-12-13 사용자 요청):** 장부 원가를 모르는 재고(시작 재고, 다른 대륙에서 가져온 투입물, 투입물이 모자란 생산의 산출물. 플랜 3 R-21에 따라 장부 원가는 모름으로 둔 채 세무 원가를 가질 수 있다)를 다루는 `tests/unpriced_inventory_finance.rs`를 추가한다. 시드 1로 다음을 확인한다. (a) 이런 재고를 민간 은행에 담보로 잡으면 다른 재고와 똑같이 입고 가격과 시장 가격 중 낮은 값으로 평가되고, 담보가 풀리거나 대출을 갚은 뒤에도 세무 원가와 장부 원가 미상 상태가 그대로다. (b) 압류해 경매하면 원가 오류 없이, 장부 원가를 지어내지 않고 매각을 기록한다. (c) 재고를 읽는 4a의 모든 재무제표와 판단(작업 8의 은행 투자, 작업 10의 지분 가치와 자본 확충, 작업 11의 화면과 통계)은 그 장부 원가를 모름으로 보고하며, 0이나 지어낸 값으로 보고하지 않는다. 2단계보다 먼저 통과해야 한다.
-- [ ] **2단계:** 세 시드에서 `finance_report`를 돌리되, 발행 주체 종류별 `ShareChange`의 연간 횟수를 함께 낸다. 작업 0의 기준선을 옆에 둔 `measurement.md`를 쓴다. 합격선이 아니라 관찰이다.
+- [ ] **1단계:** `tests/private_banks_long.rs`를 추가한다. 30년, 시드마다(1, 2, 3) 테스트 하나, 매 턴 `assert_full_reserve`, `assert_conserved`, `assert_shares_identity`. 실행 파일 2절이 요구하는 대로 각 테스트에 `#[ignore = "long gate: …"]`를 달고, `engine/.config/nextest.toml`의 `[profile.long]`에 올리며, 파일은 `engine/fes-sim/tests/main.rs`에 `mod` 줄을 둔다. 이 작업의 다른 어떤 것보다 먼저 통과해야 한다. 실행 장소: 이 단계와 2단계의 30년 실행은 빌더의 클라우드 세션에서, 빌더가 푸시한 자기 브랜치로 돌린다. A6를 사용자 PC에서 빌드하면 긴 파일을 먼저 쓰고, ignore를 달지 않은 짧은 형태가 먼저 통과한다. 그때 30년 실행은 마일스톤 M2의 클라우드 실행을 기다린다.
+- [ ] **1a단계(2026-12-13 사용자 요청):** 장부 원가를 모르는 재고(시작 재고, 다른 대륙에서 가져온 투입물, 투입물이 모자란 생산의 산출물. 플랜 3 R-21에 따라 장부 원가는 모름으로 둔 채 세무 원가를 가질 수 있다)를 다루는 `tests/unpriced_inventory_finance.rs`를 `mod` 줄과 함께 추가한다. 시드 1로 다음을 확인한다. (a) 이런 재고를 민간 은행에 담보로 잡으면 다른 재고와 똑같이 입고 가격과 시장 가격 중 낮은 값으로 평가되고, 담보가 풀리거나 대출을 갚은 뒤에도 세무 원가와 장부 원가 미상 상태가 그대로다. (b) 압류해 경매하면 원가 오류 없이, 장부 원가를 지어내지 않고 매각을 기록한다. (c) 재고를 읽는 4a의 모든 재무제표와 판단(작업 8의 은행 투자, 작업 10의 지분 가치와 자본 확충, 작업 11의 화면과 통계)은 그 장부 원가를 모름으로 보고하며, 0이나 지어낸 값으로 보고하지 않는다. **[기획자 12-20]** 지금 구현에서는 작업 8, 10, 11의 어느 것도 재고를 읽지 않으므로 (c)는 쓰자마자 통과한다. 그래도 지킴이 검사로 남기며, 원가 미상 재고가 있어도 그 작업들의 수치가 달라지지 않는지를 본다. 2단계보다 먼저 통과해야 한다.
+- [ ] **2단계:** 세 시드에서 `finance_report`를 돌리되, 발행 주체 종류별 `ShareChange`의 연간 횟수를 함께 낸다. 작업 0의 기준선(`baseline.md`)을 옆에 둔 `measurement.md`를 쓴다. 합격선이 아니라 관찰이다. 은행 자본은 공시 수치(집단 계정)이고 그 옆에 장부 자본을 둔다. 정기예금은 예금자에게 갚을 금액이다. 펀드 잔액은 `fund_value`이다. 그리고 펀드 가치 중 무역 회사 주식으로 가진 부분(`FundVentureShares` × 무역 회사 주가)과 전액을 지급하지 못한 환매를 더한다. 측정에만 필요한 수치는 이벤트에서 얻으며, 새로 저장하는 상태에서 얻지 않는다. 이 작업이 추가하는 이벤트: 자본 확충, 이것은 자기 이벤트이며 권리에 의한 `PaidIssue`와 구별된다. 상각, 그 부담자(NPC 대출, 예금자의 손실, 은행의 상각)와 함께. 펀드가 전액을 지급하지 못한 환매(청구한 좌수와 지급한 좌수), `fund::redeem`과 `fund::step` 안의 가계 환매에서.
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과와 [초안] 값 변경 제안을 사용자에게 가져간다. 사용자가 승인한 것만 적용하고, 변경 뒤에는 1, 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 보고서에 모든 파일과 이유를 적는다.
-- [ ] **5단계:** DEC-129(주식은 더 이상 파산과 경매를 거쳐도 남지 않는다. 명세 K9. 주가는 시설의 대출을 뺀다. K3a. 유상증자에서 플레이어의 우선 인수권. K4a. 플레이어의 파산한 시설은 경매에 부친다)와 DEC-133(공매도는 잔여금에서 닫힌다. 명세 K9a)을 수정한다. DEC-145를 쓴다(명세 4~6절에 있는 2026-12-13 사용자 결정, 기획자의 값에는 [초안] 표시). `SYS_BANKING.md`에서 DEC-131의 대주와 대체된 규칙을 고치고, `02_Data_Formats.md`에 새 절과 키를 추가하고, CHANGELOG에 한 줄을 추가한다.
+- [ ] **5단계:** DEC-129(주식은 더 이상 파산과 경매를 거쳐도 남지 않는다. 명세 K9. 주가는 시설의 대출을 뺀다. K3a. 유상증자에서 플레이어의 우선 인수권. K4a. 플레이어의 파산한 시설은 경매에 부친다)와 DEC-133(공매도는 잔여금에서 닫힌다. 명세 K9a)을 수정한다. DEC-145를 쓴다(명세 4~6절에 있는 2026-12-13 사용자 결정, 기획자의 값에는 [초안] 표시). `SYS_BANKING.md`에서 DEC-131의 대주와 대체된 규칙을 고치고, `02_Data_Formats.md`에 새 절과 키를 추가하고, CHANGELOG에 한 줄을 추가한다. DEC-145는 A5에 대한 리드 검토에서 받아들인 선택도 기록한다(`.superpowers/sdd/plan4a/lead-review-builder-choices.md`의 1, 2, 3, 6번: 은행은 주간 집계부터 쉰다. 금리 가산은 곱한다. `SetBankPolicy`와 `TakeUpRight`는 지점을 요구하지 않는다. 보유자의 가치가 0 이하인 동안에는 주식을 병합하지 않는다). 무역 회사 발행가의 하한은 다시 들이지 않는다.
 - [ ] **6단계:** 에이전트 규칙 4절의 전체 관문, Antigravity의 푸시 전 검토. 기획자가 명세에 맞춰 `.superpowers/sdd/plan4a/review.md`를 쓴다.
 - [ ] **7단계:** 커밋한다. 사용자의 승인이 있을 때만 푸시한다. 그다음 기획자는 4b와 4c가 끝난 뒤에야 플랜 2 기준선 목록을 사용자와 다시 논의한다.

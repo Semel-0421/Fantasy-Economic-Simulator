@@ -48,6 +48,10 @@ pub trait Component: Any + Send + Sync {
     fn version(&self) -> i32;
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>);
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError>;
+    /// Whether a section of `version` is read; an older layout without a converter is refused.
+    fn reads_version(&self, _version: i32) -> bool {
+        true
+    }
     /// Starts a typed undo of what `region` writes here. `None` has the section copied whole.
     fn begin_undo(&mut self, _region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
         None
@@ -525,8 +529,7 @@ impl WorldState {
             .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
         self.before_write(index);
         let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
-        let mut r = DotNetReader::new(&s.bytes);
-        self.components[index].read(&mut r, s.version)?;
+        self.read_component(index, s.version, &s.bytes)?;
         if s.key == "core.turn_opening" {
             self.restore_open_budget()?;
         }
@@ -558,8 +561,7 @@ impl WorldState {
                 .by_key
                 .get(s.key.as_str())
                 .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
-            let mut r = DotNetReader::new(s.bytes.as_ref());
-            self.components[index].read(&mut r, s.version)?;
+            self.read_component(index, s.version, s.bytes.as_ref())?;
             seen[index] = true;
         }
         match seen.iter().position(|ok| !ok) {
@@ -573,6 +575,18 @@ impl WorldState {
                 self.validate_hq_relocations()
             }
         }
+    }
+
+    fn read_component(&mut self, index: usize, version: i32, bytes: &[u8]) -> Result<(), SimError> {
+        let component = &mut self.components[index];
+        if !component.reads_version(version) {
+            return Err(SimError::Invalid(format!(
+                "unsupported {} section version {version}",
+                component.key()
+            )));
+        }
+        component.read(&mut DotNetReader::new(bytes), version)?;
+        Ok(())
     }
 
     fn validate_hq_relocations(&self) -> Result<(), SimError> {

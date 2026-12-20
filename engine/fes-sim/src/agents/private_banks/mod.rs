@@ -74,13 +74,21 @@ impl PrivateBanks {
     }
 }
 
+/// The last dividend is saved as the coins paid all holders; version 3 held the same column as
+/// coins per share or as a total, so it and older layouts are refused, not converted.
+const DIVIDEND_TOTAL_VERSION: i32 = 4;
+
 impl Component for PrivateBanks {
     fn key(&self) -> &'static str {
         "agents.private_banks"
     }
 
     fn version(&self) -> i32 {
-        3
+        DIVIDEND_TOTAL_VERSION
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == DIVIDEND_TOTAL_VERSION
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -101,7 +109,7 @@ impl Component for PrivateBanks {
         write_col(w, &self.player_dividend);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_list(r, &mut self.postal)?;
         read_list(r, &mut self.trade)?;
         read_list(r, &mut self.start_capital)?;
@@ -114,14 +122,6 @@ impl Component for PrivateBanks {
             read_list(r, column)?;
         }
         self.policy = shares::policy_rows(columns).ok_or(IoError::InvalidLength)?;
-        let groups = self.start_capital.len();
-        if version < 3 {
-            // A version-2 save knew of no change and no dividend.
-            self.share_change = vec![(0, 0); groups];
-            self.dividend = vec![(0, 0); groups];
-            self.player_dividend = vec![0; groups];
-            return Ok(());
-        }
         self.share_change = read_pairs(r)?;
         self.dividend = read_pairs(r)?;
         read_list(r, &mut self.player_dividend)

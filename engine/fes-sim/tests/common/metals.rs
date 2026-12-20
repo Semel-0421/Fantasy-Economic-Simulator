@@ -1,7 +1,7 @@
 //! Coin-metal helpers (Plan 4m): the sample's mines, and the staged output of a facility's week.
 use fes_sim::agents::production::StagedOutputs;
 use fes_sim::agents::FacilityTable;
-use fes_sim::economy::mining_rights::{mined_metal, yearly_capacity, MiningRights};
+use fes_sim::economy::mining_rights::{mined_metal, set_up_rights, yearly_capacity, MiningRights};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
@@ -44,6 +44,21 @@ pub fn mines(sim: &Simulation, metal: usize) -> Vec<usize> {
     (0..facilities.count())
         .filter(|&f| mined_metal(db, facilities.def_index[f]) == Some(metal))
         .collect()
+}
+
+/// The nation has no mine of `metal`: those it has are closed and hold no right.
+pub fn remove_mines(sim: &mut Simulation, nation: usize, metal: usize) {
+    let r = sim.world().get::<MiningRights>();
+    let of_nation = |f: &usize| {
+        r.row(*f)
+            .is_some_and(|row| r.nation[row] as usize == nation)
+    };
+    let closed: Vec<usize> = mines(sim, metal).into_iter().filter(of_nation).collect();
+    let ctx = sim.context_mut();
+    for f in closed {
+        ctx.world.get_mut::<FacilityTable>().level[f] = 0;
+    }
+    set_up_rights(&mut ctx.world, &ctx.services);
 }
 
 /// `yearly_capacity` of the facility.

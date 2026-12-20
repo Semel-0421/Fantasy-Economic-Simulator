@@ -13,7 +13,7 @@ k0n0r0c1v0,,Village,k0n0r0c1,forest|hills
 k0n0r0c1v1,,Village,k0n0r0c1,pasture
 k0n0r0c1v2,,Village,k0n0r0c1,plains
 k0n0r0c1v3,,Village,k0n0r0c1,coast
-k0n0r0c1v4,,Village,k0n0r0c1,mountain
+k0n0r0c1v4,,Village,k0n0r0c1,mountain|sp_argen
 k0n0r0c2,,City,k0n0r0,
 k0n0r0c2v0,,Village,k0n0r0c2,hills|coast
 k0n0r0c2v1,,Village,k0n0r0c2,mountain
@@ -68,7 +68,7 @@ k0n1r0,,Region,k0n1,
 k0n1r0c0,,City,k0n1r0,
 k0n1r0c0v0,,Village,k0n1r0c0,plains|coast
 k0n1r0c0v1,,Village,k0n1r0c0,coast
-k0n1r0c0v2,,Village,k0n1r0c0,mountain
+k0n1r0c0v2,,Village,k0n1r0c0,mountain|sp_solith
 k0n1r0c0v3,,Village,k0n1r0c0,hills
 k0n1r0c0v4,,Village,k0n1r0c0,mountain
 k0n1r0c1,,City,k0n1r0,
@@ -129,7 +129,7 @@ k0n1r1c4v4,,Village,k0n1r1c4,pasture|coast
 k0n2,,Nation,k0,
 k0n2r0,,Region,k0n2,
 k0n2r0c0,,City,k0n2r0,
-k0n2r0c0v0,,Village,k0n2r0c0,hills|mountain
+k0n2r0c0v0,,Village,k0n2r0c0,hills|mountain|sp_solith
 k0n2r0c0v1,,Village,k0n2r0c0,mountain
 k0n2r0c0v2,,Village,k0n2r0c0,coast
 k0n2r0c0v3,,Village,k0n2r0c0,plains|coast
@@ -258,7 +258,7 @@ k0n4r0c0,,City,k0n4r0,
 k0n4r0c0v0,,Village,k0n4r0c0,coast
 k0n4r0c0v1,,Village,k0n4r0c0,plains
 k0n4r0c0v2,,Village,k0n4r0c0,hills|plains
-k0n4r0c0v3,,Village,k0n4r0c0,mountain|pasture
+k0n4r0c0v3,,Village,k0n4r0c0,mountain|pasture|sp_argen
 k0n4r0c0v4,,Village,k0n4r0c0,pasture|mountain
 k0n4r0c1,,City,k0n4r0,
 k0n4r0c1v0,,Village,k0n4r0c1,plains|mountain
@@ -635,7 +635,7 @@ k2,,Continent,,
 k2n0,,Nation,k2,
 k2n0r0,,Region,k2n0,
 k2n0r0c0,,City,k2n0r0,
-k2n0r0c0v0,,Village,k2n0r0c0,coast|mountain
+k2n0r0c0v0,,Village,k2n0r0c0,coast|mountain|sp_solith
 k2n0r0c0v1,,Village,k2n0r0c0,plains
 k2n0r0c0v2,,Village,k2n0r0c0,pasture
 k2n0r0c0v3,,Village,k2n0r0c0,forest
@@ -705,7 +705,7 @@ k2n1r0c0v3,,Village,k2n1r0c0,pasture
 k2n1r0c0v4,,Village,k2n1r0c0,forest|plains
 k2n1r0c1,,City,k2n1r0,
 k2n1r0c1v0,,Village,k2n1r0c1,hills|plains
-k2n1r0c1v1,,Village,k2n1r0c1,mountain
+k2n1r0c1v1,,Village,k2n1r0c1,mountain|sp_argen
 k2n1r0c1v2,,Village,k2n1r0c1,coast|plains
 k2n1r0c1v3,,Village,k2n1r0c1,plains|pasture
 k2n1r0c1v4,,Village,k2n1r0c1,pasture|plains
@@ -781,7 +781,7 @@ k2n2r0c2v4,,Village,k2n2r0c2,pasture|mountain|sp_keshite
 k2n2r0c3,,City,k2n2r0,
 k2n2r0c3v0,,Village,k2n2r0c3,forest|sp_keshite
 k2n2r0c3v1,,Village,k2n2r0c3,pasture|sp_keshite
-k2n2r0c3v2,,Village,k2n2r0c3,mountain
+k2n2r0c3v2,,Village,k2n2r0c3,mountain|sp_argen
 k2n2r0c3v3,,Village,k2n2r0c3,hills
 k2n2r0c3v4,,Village,k2n2r0c3,mountain|sp_keshite
 k2n2r0c4,,City,k2n2r0,
@@ -824,7 +824,7 @@ k2n2r1c4v4,,Village,k2n2r1c4,plains
 k2n3,,Nation,k2,
 k2n3r0,,Region,k2n3,
 k2n3r0c0,,City,k2n3r0,
-k2n3r0c0v0,,Village,k2n3r0c0,mountain
+k2n3r0c0v0,,Village,k2n3r0c0,mountain|sp_solith
 k2n3r0c0v1,,Village,k2n3r0c0,hills|pasture
 k2n3r0c0v2,,Village,k2n3r0c0,forest
 k2n3r0c0v3,,Village,k2n3r0c0,pasture|coast
@@ -951,7 +951,7 @@ k3,,Continent,,
 k3n0,,Nation,k3,
 k3n0r0,,Region,k3n0,
 k3n0r0c0,,City,k3n0r0,
-k3n0r0c0v0,,Village,k3n0r0c0,mountain|coast
+k3n0r0c0v0,,Village,k3n0r0c0,mountain|coast|sp_solith
 k3n0r0c0v1,,Village,k3n0r0c0,hills|pasture
 k3n0r0c0v2,,Village,k3n0r0c0,plains|mountain
 k3n0r0c0v3,,Village,k3n0r0c0,coast|pasture
@@ -1061,7 +1061,7 @@ k3n1r1c2v0,,Village,k3n1r1c2,forest|plains
 k3n1r1c2v1,,Village,k3n1r1c2,pasture|plains
 k3n1r1c2v2,,Village,k3n1r1c2,plains|forest
 k3n1r1c2v3,,Village,k3n1r1c2,coast
-k3n1r1c2v4,,Village,k3n1r1c2,mountain|plains
+k3n1r1c2v4,,Village,k3n1r1c2,mountain|plains|sp_argen
 k3n1r1c3,,City,k3n1r1,
 k3n1r1c3v0,,Village,k3n1r1c3,pasture
 k3n1r1c3v1,,Village,k3n1r1c3,forest
@@ -1141,7 +1141,7 @@ k3n3,,Nation,k3,
 k3n3r0,,Region,k3n3,
 k3n3r0c0,,City,k3n3r0,
 k3n3r0c0v0,,Village,k3n3r0c0,hills
-k3n3r0c0v1,,Village,k3n3r0c0,mountain|coast
+k3n3r0c0v1,,Village,k3n3r0c0,mountain|coast|sp_solith
 k3n3r0c0v2,,Village,k3n3r0c0,pasture|coast
 k3n3r0c0v3,,Village,k3n3r0c0,forest
 k3n3r0c0v4,,Village,k3n3r0c0,coast|mountain|aether_vein
@@ -1216,7 +1216,7 @@ k3n4r0c1v3,,Village,k3n4r0c1,forest|coast
 k3n4r0c1v4,,Village,k3n4r0c1,hills|coast
 k3n4r0c2,,City,k3n4r0,
 k3n4r0c2v0,,Village,k3n4r0c2,plains
-k3n4r0c2v1,,Village,k3n4r0c2,coast|mountain
+k3n4r0c2v1,,Village,k3n4r0c2,coast|mountain|sp_argen
 k3n4r0c2v2,,Village,k3n4r0c2,mountain|hills
 k3n4r0c2v3,,Village,k3n4r0c2,hills|mountain
 k3n4r0c2v4,,Village,k3n4r0c2,forest
@@ -1330,7 +1330,7 @@ k4n0r1c4v4,,Village,k4n0r1c4,plains
 k4n1,,Nation,k4,
 k4n1r0,,Region,k4n1,
 k4n1r0c0,,City,k4n1r0,
-k4n1r0c0v0,,Village,k4n1r0c0,mountain
+k4n1r0c0v0,,Village,k4n1r0c0,mountain|sp_solith
 k4n1r0c0v1,,Village,k4n1r0c0,hills
 k4n1r0c0v2,,Village,k4n1r0c0,forest|plains
 k4n1r0c0v3,,Village,k4n1r0c0,pasture|plains
@@ -1460,7 +1460,7 @@ k4n3r0c0v0,,Village,k4n3r0c0,plains|hills
 k4n3r0c0v1,,Village,k4n3r0c0,coast|pasture
 k4n3r0c0v2,,Village,k4n3r0c0,forest
 k4n3r0c0v3,,Village,k4n3r0c0,pasture|plains
-k4n3r0c0v4,,Village,k4n3r0c0,mountain|pasture
+k4n3r0c0v4,,Village,k4n3r0c0,mountain|pasture|sp_solith
 k4n3r0c1,,City,k4n3r0,
 k4n3r0c1v0,,Village,k4n3r0c1,coast|plains
 k4n3r0c1v1,,Village,k4n3r0c1,plains|pasture

@@ -218,19 +218,21 @@ fn every_village_has_a_terrain_tag() {
 }
 
 #[test]
-fn each_specialty_tag_on_one_village() {
+fn each_specialty_tag_on_its_villages() {
     let map = map();
     for raw in SPECIALTY_RAWS {
         let tag = format!("sp_{raw}");
         let holders: Vec<&MapNodeDef> = map.nodes.iter().filter(|n| has(n, &tag)).collect();
-        assert_eq!(holders.len(), 1, "{tag} is on {} nodes", holders.len());
-        assert_eq!(holders[0].level, WorldLevel::Village, "{tag}");
-        let expected = if AURELIA_RAWS.contains(&raw) {
-            "aur"
-        } else {
-            "bor"
+        assert!(holders.iter().all(|n| n.level == WorldLevel::Village));
+        let on: Vec<&str> = holders.iter().map(|n| continent_of(&n.key)).collect();
+        // Both continents have coin metal (Plan 4m Task 2, U4m-2).
+        let expected: &[&str] = match raw {
+            "solith" => &["aur", "bor"],
+            "argen" => &["aur", "aur", "bor"],
+            _ if AURELIA_RAWS.contains(&raw) => &["aur"],
+            _ => &["bor"],
         };
-        assert_eq!(continent_of(&holders[0].key), expected, "{tag}");
+        assert_eq!(on, expected, "{tag}");
     }
 }
 

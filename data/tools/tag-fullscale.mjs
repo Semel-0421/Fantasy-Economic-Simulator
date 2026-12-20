@@ -5,6 +5,7 @@
 //   - each specialty tag (sp_*): one or two regions chosen from the tag name, then about 1.5% of all
 //     villages, taken inside those regions;
 //   - aether_vein: about 3% of villages;
+//   - the sites of solith and argen the user added (Plan 4m Task 2, U4m-2), listed in ADDED_SITES;
 // Every choice is the FNV-1a hash of a node or tag key, so the output never changes. Only the tags
 // column is rewritten: every other byte of the file is kept (a `tags` column is added if absent).
 // Usage: node data/tools/tag-fullscale.mjs [path/to/map_nodes.csv]
@@ -17,6 +18,10 @@ const SPECIALTIES = [
   'sp_saffra', 'sp_mirel', 'sp_luneth', 'sp_varn', 'sp_elowen',
   'sp_solith', 'sp_argen', 'sp_keshite', 'sp_dravine', 'sp_mythar',
 ];
+const ADDED_SITES = {
+  sp_solith: ['k0n1r0c0v2', 'k0n2r0c0v0', 'k2n0r0c0v0', 'k2n3r0c0v0', 'k3n0r0c0v0', 'k3n3r0c0v1', 'k4n1r0c0v0', 'k4n3r0c0v4'],
+  sp_argen: ['k0n0r0c1v4', 'k0n4r0c0v3', 'k2n1r0c1v1', 'k2n2r0c3v2', 'k3n1r1c2v4', 'k3n4r0c2v1'],
+};
 const SECOND_TERRAIN_PERMILLE = 450;
 const AETHER_PERMILLE = 30;
 // Villages inside the chosen regions that get the tag: about 19 of 1250 in all.
@@ -89,7 +94,8 @@ export function tagFile(text) {
       }
       for (const tag of SPECIALTIES) {
         const rule = home.get(tag);
-        if (rule.regions.has(regionOf(key)) && fnv1a(key + '|' + tag) % 1000 < rule.permille) list.push(tag);
+        const drawn = rule.regions.has(regionOf(key)) && fnv1a(key + '|' + tag) % 1000 < rule.permille;
+        if (drawn || ADDED_SITES[tag]?.includes(key)) list.push(tag);
       }
       if (fnv1a(key + '|aether') % 1000 < AETHER_PERMILLE) list.push('aether_vein');
       tags = list.join('|');

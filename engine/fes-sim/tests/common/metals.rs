@@ -1,11 +1,13 @@
 //! Coin-metal helpers (Plan 4m): the sample's mines, and the staged output of a facility's week.
+use super::sample_config;
+use fes_data::{database::GameDatabase, MapDef};
 use fes_sim::agents::production::StagedOutputs;
 use fes_sim::agents::FacilityTable;
 use fes_sim::economy::mining_rights::{mined_metal, set_up_rights, yearly_capacity, MiningRights};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
-use fes_sim::{SimClock, Simulation};
+use fes_sim::{SimClock, Simulation, SimulationBuilder};
 
 /// Y5. Offered bullion is already counted among the market lots.
 pub fn assert_physical_balance(sim: &Simulation, what: &str) {
@@ -147,4 +149,18 @@ pub fn pin_production(sim: &mut Simulation, facility: usize) {
     let item = outputs[0].good.0;
     let week = capacity_of(sim, facility) / 52;
     staged(sim).every_week.insert(facility, vec![(item, week)]);
+}
+
+/// The free data's world, flat start, with the definitions of `era` (shipped runs load era 1).
+pub fn world_at_era(era: u8, seed: u64) -> Simulation {
+    let source = sample_config(&[
+        "production.variance_permille,0",
+        "facility.aided_grade_up_permille,0",
+    ]);
+    let db = GameDatabase::load_at_era(&source, era).expect("definitions");
+    SimulationBuilder::new(db, MapDef::load(&source).expect("map"), seed)
+        .with_default_modules()
+        .expect("modules")
+        .build()
+        .expect("world")
 }

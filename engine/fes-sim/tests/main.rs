@@ -136,6 +136,7 @@ fn every_test_file_is_listed() {
         }
     }
 }
+mod metals_alchemy;
 mod metals_flows;
 mod metals_pieces;
 mod metals_smith;

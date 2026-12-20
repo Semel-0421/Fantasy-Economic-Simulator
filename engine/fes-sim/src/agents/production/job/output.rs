@@ -112,6 +112,8 @@ impl ProductionJob<'_> {
             self.metal.pieces_out[metal] += pieces[metal];
             if mine {
                 self.metal.mined_fine[metal] += raw[metal];
+            } else {
+                self.metal.made_fine[metal] += raw[metal];
             }
         }
         if mine {

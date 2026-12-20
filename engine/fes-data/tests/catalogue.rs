@@ -178,9 +178,19 @@ fn specialty_raws_are_exclusive() {
                     .any(|l| l.good.base_index() == good)
             })
             .collect();
-        assert_eq!(makers.len(), 1, "{raw} has one maker");
-        assert_eq!(makers[0].terrain_mask, bit, "{raw} stands on its own tag");
-        assert_eq!(makers[0].tier, IndustryTier::Primary);
+        // A works that makes it without a vein is no Primary facility (Plan 4m, spec A1).
+        let (mines, works): (Vec<&FacilityDef>, Vec<&FacilityDef>) = makers
+            .into_iter()
+            .partition(|f| f.tier == IndustryTier::Primary);
+        assert_eq!(mines.len(), 1, "{raw} has one Primary maker");
+        assert_eq!(mines[0].terrain_mask, bit, "{raw} stands on its own tag");
+        let works: Vec<&str> = works.iter().map(|f| f.key.as_str()).collect();
+        let expected: &[&str] = if raw == "solith" {
+            &["transmutation_works"]
+        } else {
+            &[]
+        };
+        assert_eq!(works, expected, "{raw}");
         let def = db.good(GoodId::from(good, QualityGrade::Mid));
         assert!(def.tags.has(GoodTags::CONSUMER));
         assert!((2..=4).contains(&def.base_demand), "{raw} demand");
@@ -286,7 +296,7 @@ fn coast_only_on_villages_of_port_cities() {
 #[test]
 fn facility_count_never_falls_with_the_era() {
     let counts: Vec<usize> = eras().iter().map(|db| db.facilities.len()).collect();
-    assert_eq!(counts.last(), Some(&81));
+    assert_eq!(counts.last(), Some(&82));
     assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
 }
 

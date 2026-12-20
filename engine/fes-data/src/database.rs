@@ -620,7 +620,8 @@ impl GameDatabase {
         Ok(())
     }
 
-    /// An exclusive good may be an output only of facilities standing on exactly its tag.
+    /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a
+    /// later tier needs no vein.
     fn check_exclusive_goods(&self) -> Result<(), DataError> {
         for rule in self.specialties.values() {
             let bit = self.tag_bit(&rule.tag).unwrap_or(0);
@@ -633,7 +634,8 @@ impl GameDatabase {
 
     fn check_exclusive_good(&self, good: i32, tag: &str, bit: u64) -> Result<(), DataError> {
         let wrong = self.facilities.iter().find(|def| {
-            def.terrain_mask != bit
+            def.tier == IndustryTier::Primary
+                && def.terrain_mask != bit
                 && self.recipes[def.recipe]
                     .outputs
                     .iter()

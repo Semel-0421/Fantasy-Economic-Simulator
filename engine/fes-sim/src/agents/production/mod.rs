@@ -358,6 +358,7 @@ fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, 
     let flows = w.get_mut::<crate::economy::metal_flows::MetalFlows>();
     for m in 0..2 {
         flows.dug[m] += metal.mined_fine[m];
+        flows.made[m] += metal.made_fine[m];
         flows.worked_in[m] += metal.worked_in[m];
         flows.pieces_out[m] += metal.pieces_out[m];
     }

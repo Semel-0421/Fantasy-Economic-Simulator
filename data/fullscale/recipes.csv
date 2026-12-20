@@ -1237,3 +1237,6 @@ filament_works_e4,aid,precision_runetools,Mid,1
 filament_works_e4,out,dravine_filament,Low,6
 filament_works_e4,out,dravine_filament,Mid,9
 filament_works_e4,out,dravine_filament,High,1
+transmutation_e4,in,alchemic_reagent,Mid,40
+transmutation_e4,in,copper,Mid,10
+transmutation_e4,out,solith,Mid,40

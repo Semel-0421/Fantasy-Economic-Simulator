@@ -87,8 +87,10 @@ pub struct MetalWeek {
     pub goods: BTreeMap<i32, MetalGood>,
     /// The metal and the fine thousandths in jewellery and plate, by item.
     pub pieces: BTreeMap<i32, (usize, i64)>,
-    /// Fine thousandths per metal: out of the mines, into the smiths and in their pieces.
+    /// Fine thousandths per metal: out of the mines, out of the transmutation works, into the smiths
+    /// and in their pieces.
     pub mined_fine: [i64; 2],
+    pub made_fine: [i64; 2],
     pub worked_in: [i64; 2],
     pub pieces_out: [i64; 2],
     pub budget: PreemptBudget,

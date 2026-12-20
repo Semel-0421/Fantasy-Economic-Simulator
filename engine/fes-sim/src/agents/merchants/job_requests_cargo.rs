@@ -1,9 +1,10 @@
 //! Loaded takes (request-board plan, Task 3; switch `request.loaded_takes`, off by default): a
 //! group carrying cargo also weighs the visible requests for a good it carries and may deliver its
 //! own units instead of carrying them to a sale. No purchase: the lot is held from the start, so
-//! the existing lot path delivers it, pays from the escrow and moves the cost basis.
+//! the existing lot path delivers it, pays from the escrow and moves the cost basis. The whole
+//! cart rides to the poster unsold, so the road is costed on every unit it carries.
 use super::job::{u, DetailedJob};
-use super::job_requests::{Refusal, RequestPick};
+use super::job_requests::{Leg, Refusal, RequestPick};
 use super::job_search::{trip_score, TripSearch};
 #[cfg(feature = "testing")]
 use crate::agents::requests::tally::RequestOutcome;
@@ -17,16 +18,18 @@ impl DetailedJob<'_> {
         a: usize,
         search: &TripSearch,
     ) -> Option<RequestPick> {
-        let node = search.node;
-        if search.budget <= 0 || self.abroad(a, node) || self.s.board.is_empty() {
+        if self.board_closed(a, search) {
             return None;
         }
         let mut best: Option<RequestPick> = None;
         let visible = self
             .s
             .board
-            .visible_from(node, self.p.roads, self.r.request_reach);
+            .visible_from(search.node, self.p.roads, self.r.request_reach);
         for r in visible {
+            if self.cargo_of(a, self.s.board.requests()[r].good) <= 0 {
+                continue;
+            }
             let weighed = self.weigh_cargo_request(a, r, search);
             count_tally!(
                 self.s.board.tally(),
@@ -43,8 +46,8 @@ impl DetailedJob<'_> {
     }
 
     /// The same terms as `weigh_source` without the purchase: the reward of the lot less the road's
-    /// fees, per-unit charges and tolls to the poster, the weeks of upkeep and, when trip costs
-    /// count, the expected cargo loss.
+    /// fees, the per-unit charges and tolls on the whole cart to the poster, the weeks of upkeep
+    /// and, when trip costs count, the expected loss of the cart.
     fn weigh_cargo_request(
         &self,
         a: usize,
@@ -57,38 +60,28 @@ impl DetailedJob<'_> {
         }
         let room = self.poster_room(&q).ok_or(Refusal::PosterFull)?;
         let carried = self.cargo_of(a, q.good);
-        if carried <= 0 {
-            return Err(Refusal::NoSource);
-        }
         let to_poster = self
             .walk(a, search.node, q.node, q.good, &search.reach)
             .ok_or(Refusal::NoRoad)?;
         if self.r.turn + to_poster.turns >= q.deadline {
             return Err(Refusal::NoSource);
         }
-        if search.budget <= to_poster.fixed {
+        let road = to_poster.fixed + self.cart_road_cost(a, &to_poster);
+        if search.budget <= road {
             return Err(Refusal::UnderFixedCost);
         }
-        let worth = self.unit_load_cost(a);
-        let bond = RequestBoard::bond_for(self.r.bond_permille, q.reward, 1);
-        let unit_cost = (bond
-            + Fx::mul_int_raw(1, to_poster.unit_raw)
-            + Fx::mul_int_raw(worth, to_poster.toll_raw))
-        .max(1);
+        let bond = RequestBoard::bond_for(self.r.bond_permille, q.reward, 1).max(1);
         let lot = carried
             .min(room)
             .min(q.open)
-            .min((search.budget - to_poster.fixed) / unit_cost);
+            .min((search.budget - road) / bond);
         if lot <= 0 {
             return Err(Refusal::NoLot);
         }
-        let mut profit = q.reward * lot
-            - to_poster.fixed
-            - Fx::mul_int_raw(lot, to_poster.unit_raw)
-            - Fx::mul_int_raw(worth * lot, to_poster.toll_raw)
-            - i64::from(to_poster.turns) * self.upkeep(a);
+        let mut profit = q.reward * lot - road - i64::from(to_poster.turns) * self.upkeep(a);
         if self.r.count_trip_costs {
-            let value = q.reward * lot;
+            let worth = self.unit_load_cost(a);
+            let value = q.reward * lot + worth * (self.cart_units(a) - lot);
             for &route in &to_poster.routes {
                 let chance = self.encounter_chance(a, route, value);
                 profit -=
@@ -101,26 +94,59 @@ impl DetailedJob<'_> {
         Ok(RequestPick {
             request: r,
             lot,
-            source_cell: self.find_cell(search.node, q.good),
             // The group holds the goods: the lot path goes straight to the poster.
             source: -1,
             score: trip_score(profit, to_poster.turns, search.power),
         })
     }
 
-    /// What a unit of the group's load cost it, on average.
-    fn unit_load_cost(&self, a: usize) -> i64 {
+    fn cart_units(&self, a: usize) -> i64 {
         let mut units = 0i64;
         let mut r = self.x.first_row[a];
         while r >= 0 {
             units += i64::from(self.s.cargo_quantity[u(r)]);
             r = self.x.next_row[u(r)];
         }
+        units
+    }
+
+    /// What a unit of the group's load cost it, on average.
+    fn unit_load_cost(&self, a: usize) -> i64 {
+        let units = self.cart_units(a);
         if units > 0 {
             self.s.load_cost[a].max(0) / units
         } else {
             0
         }
+    }
+
+    /// The per-unit charges and the tolls the whole cart pays down `leg`, as `trip_charges` bills
+    /// them at each stop.
+    fn cart_road_cost(&self, a: usize, leg: &Leg) -> i64 {
+        let mut cost = 0i64;
+        let mut r = self.x.first_row[a];
+        while r >= 0 {
+            let (good, units) = (
+                self.s.cargo_good[u(r)],
+                i64::from(self.s.cargo_quantity[u(r)]),
+            );
+            cost += Fx::mul_int_raw(units, leg.unit_raw);
+            for &route in &leg.routes {
+                cost += self.stop_toll(a, self.p.route_to[u(route)], good, units);
+            }
+            r = self.x.next_row[u(r)];
+        }
+        cost
+    }
+
+    /// The toll on `units` of `good` arriving at `to`, in the group's coins.
+    fn stop_toll(&self, a: usize, to: i32, good: i32, units: i64) -> i64 {
+        let cell = self.find_nearest_cell(to, good);
+        if cell < 0 {
+            return 0;
+        }
+        let value = units * i64::from(self.p.price[u(cell)]);
+        self.spend(a, to, Fx::mul_int_raw(value, self.toll_rate(to, good)))
     }
 
     /// The score of the sale the group would make with its cargo: carrying it to where it sells
@@ -135,18 +161,25 @@ impl DetailedJob<'_> {
     }
 
     /// A loaded group takes its best request for goods it carries when that beats the sale it was
-    /// going to make with the cargo; the rest of the cargo goes along unchanged.
+    /// going to make with the cargo; the rest of the cargo rides along to the poster.
     pub(super) fn took_a_loaded_request(&mut self, a: usize, search: &TripSearch) -> bool {
-        // Units carried for a client are not the group's to deliver.
-        if self.has_client_cargo(a) {
-            return false;
-        }
         let Some(pick) = self.weigh_cargo_requests(a, search) else {
+            count_tally!(self.s.board.tally(), decide(RequestOutcome::HasCargo));
             return false;
         };
         if pick.score <= self.carry_sale_score(a, search.node, search.power) {
+            count_tally!(self.s.board.tally(), decide(RequestOutcome::LostToTrade));
             return false;
         }
-        self.take_request(a, &pick)
+        let taken = self.take_request(a, &pick);
+        count_tally!(
+            self.s.board.tally(),
+            decide(if taken {
+                RequestOutcome::Taken
+            } else {
+                RequestOutcome::NoBudget
+            })
+        );
+        taken
     }
 }

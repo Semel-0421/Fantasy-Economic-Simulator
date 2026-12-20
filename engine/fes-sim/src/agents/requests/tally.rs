@@ -35,6 +35,13 @@ impl RequestOutcome {
         Self::NoLot,
         Self::NoProfit,
     ];
+    /// The outcomes of one decision point.
+    pub const POINT: [RequestOutcome; 4] = [
+        Self::HasCargo,
+        Self::NoBudget,
+        Self::LostToTrade,
+        Self::Taken,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +66,9 @@ impl PosterKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RequestTally {
     pub decisions: [u64; RequestOutcome::COUNT],
+    /// Times a group reached the decision point, and those that ended with every request refused.
+    pub decision_points: u64,
+    pub all_refused: u64,
     pub weighed: u64,
     pub picks: u64,
     pub posted: [i64; 2],
@@ -72,6 +82,29 @@ pub struct RequestTally {
 impl RequestTally {
     pub fn decision(&self, outcome: RequestOutcome) -> u64 {
         self.decisions[outcome as usize]
+    }
+
+    /// The counts between `then` and this snapshot.
+    #[must_use]
+    pub fn since(&self, then: &RequestTally) -> RequestTally {
+        let units = |a: [i64; 2], b: [i64; 2]| [a[0] - b[0], a[1] - b[1]];
+        let mut decisions = self.decisions;
+        for (d, t) in decisions.iter_mut().zip(then.decisions) {
+            *d -= t;
+        }
+        RequestTally {
+            decisions,
+            decision_points: self.decision_points - then.decision_points,
+            all_refused: self.all_refused - then.all_refused,
+            weighed: self.weighed - then.weighed,
+            picks: self.picks - then.picks,
+            posted: units(self.posted, then.posted),
+            topped_up: units(self.topped_up, then.topped_up),
+            reserved: units(self.reserved, then.reserved),
+            delivered: units(self.delivered, then.delivered),
+            expired: units(self.expired, then.expired),
+            lost: units(self.lost, then.lost),
+        }
     }
 
     /// Weighed requests refused, over every refusal.
@@ -132,6 +165,14 @@ impl TallySink {
 
     pub(crate) fn decide(&self, outcome: RequestOutcome) {
         self.add(|t| t.decisions[outcome as usize] += 1);
+    }
+
+    pub(crate) fn decision_point(&self) {
+        self.add(|t| t.decision_points += 1);
+    }
+
+    pub(crate) fn all_refused(&self) {
+        self.add(|t| t.all_refused += 1);
     }
 
     /// One weighed request: a pick, or its first refusal.

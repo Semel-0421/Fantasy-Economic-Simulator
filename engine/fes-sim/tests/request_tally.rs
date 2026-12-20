@@ -4,7 +4,7 @@ use crate::common;
 
 use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
-use fes_sim::agents::requests::tally::{PosterKind, RequestTally};
+use fes_sim::agents::requests::tally::{PosterKind, RequestOutcome, RequestTally};
 use fes_sim::agents::requests::{settle, NewRequest, Poster, Request, RequestBoard, RequestFilled};
 use fes_sim::economy::MarketStore;
 use fes_sim::{Simulation, SimulationBuilder};
@@ -51,12 +51,23 @@ fn units_balance_by_poster_kind() {
     }
 }
 
+/// Each decision point records one outcome of its own, or none when every request it weighed was
+/// refused. Loaded takes are on, so loaded and empty groups both reach the point.
 #[test]
-fn every_weighed_request_has_one_outcome() {
-    let sim = free_world(26);
+fn every_decision_point_has_at_most_one_decision() {
+    let source = common::study_config::free_with(&["request.loaded_takes,1".to_string()]);
+    let mut sim = common::build(&source, 1);
+    for _ in 0..26 {
+        sim.step().expect("step");
+    }
     let t = sim.request_tally();
-    assert!(t.weighed > 0, "merchants weighed requests: {t:?}");
-    assert_eq!(t.weighed, t.picks + t.refusals(), "{t:?}");
+    let decided: u64 = RequestOutcome::POINT.iter().map(|&o| t.decision(o)).sum();
+    assert!(t.decision_points > 0 && t.weighed > 0, "{t:?}");
+    assert!(
+        t.decision(RequestOutcome::HasCargo) > 0,
+        "loaded groups decided: {t:?}"
+    );
+    assert_eq!(t.decision_points, decided + t.all_refused, "{t:?}");
 }
 
 /// A town node and a good its market stocks with room for `room` consigned units.

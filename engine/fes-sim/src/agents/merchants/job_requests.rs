@@ -65,8 +65,6 @@ impl From<Refusal> for RequestOutcome {
 pub(super) struct RequestPick {
     pub request: usize,
     pub lot: i64,
-    #[allow(dead_code)] // the plan names it; the lot is bought by `source`
-    pub source_cell: i32,
     pub source: i32,
     pub score: i64,
 }
@@ -115,18 +113,15 @@ fn keep_best_two(best: &mut [Option<Source>; 2], source: Source) {
 }
 
 impl DetailedJob<'_> {
-    /// The best request this group could take from `node`, by `trip_score` over the whole trip.
-    #[allow(dead_code)] // the entry the plan names; the search calls `weigh_requests_with`
-    pub(super) fn weigh_requests(&self, a: usize, node: i32) -> Option<RequestPick> {
-        self.weigh_requests_with(a, &self.new_search(a, node))
+    /// No request can be weighed: no budget, abroad or an empty board.
+    pub(super) fn board_closed(&self, a: usize, search: &TripSearch) -> bool {
+        search.budget <= 0 || self.abroad(a, search.node) || self.s.board.is_empty()
     }
 
+    /// The best request this group could take, by `trip_score` over the whole trip. The caller
+    /// checks `board_closed` first.
     pub(super) fn weigh_requests_with(&self, a: usize, search: &TripSearch) -> Option<RequestPick> {
         let node = search.node;
-        if search.budget <= 0 || self.abroad(a, node) || self.s.board.is_empty() {
-            count_tally!(self.s.board.tally(), decide(RequestOutcome::NoBudget));
-            return None;
-        }
         let mut best: Option<RequestPick> = None;
         let visible = self
             .s
@@ -286,7 +281,6 @@ impl DetailedJob<'_> {
         Ok(RequestPick {
             request: r,
             lot,
-            source_cell: source.cell,
             source: source.node,
             score: trip_score(profit, turns, search.power),
         })

@@ -8,6 +8,7 @@ use common::{continent_count, continent_money, sample_config};
 use fes_sim::agents::cargo::merchant_holder;
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::policy::PolicyState;
+use fes_sim::agents::requests::tally::{RequestOutcome, RequestTally};
 use fes_sim::agents::requests::{settle, Lot, NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore, LodState};
 use fes_sim::economy::MarketStore;
@@ -342,4 +343,51 @@ fn loaded_take_respects_licence_and_abroad() {
     abroad.sim.context_mut().world.get_mut::<AgentTable>().home[abroad.a] = away;
     step(&mut abroad);
     assert!(board(&abroad).lot_of(abroad.a as i32).is_none(), "abroad");
+}
+
+fn load(s: &mut Scene, good: i32, units: i32) {
+    s.sim.context_mut().world.get_mut::<CargoTable>().change(
+        merchant_holder(s.a as i32),
+        good,
+        units,
+    );
+}
+
+fn since(s: &Scene, then: &RequestTally, outcome: RequestOutcome) -> u64 {
+    s.sim.request_tally().since(then).decision(outcome)
+}
+
+#[test]
+fn a_loaded_take_pays_to_drag_the_whole_cart() {
+    let mut s = scene(&["request.loaded_takes,1"]);
+    // Units beyond the lot ride along to the poster unsold, paying the road all the way.
+    let good = s.good;
+    load(&mut s, good, 1_000_000);
+    // Cash enough that the budget never binds: only the profit can refuse.
+    s.sim.context_mut().world.get_mut::<AgentTable>().cash[s.a] = 1_000_000_000_000;
+    let then = s.sim.request_tally();
+    step(&mut s);
+    assert!(
+        board(&s).lot_of(s.a as i32).is_none(),
+        "the road charges on the whole cart cost more than the lot pays"
+    );
+    let t = s.sim.request_tally().since(&then);
+    assert_eq!(t.decision(RequestOutcome::NoProfit), 1, "{t:?}");
+}
+
+#[test]
+fn loaded_weighing_skips_goods_the_group_does_not_carry() {
+    let mut s = scene(&["request.loaded_takes,1"]);
+    let other = (s.good + 1) % s.sim.context().services.database.goods.len() as i32;
+    post(&mut s.sim, s.f, other, s.reward);
+    let then = s.sim.request_tally();
+    take_loaded(&mut s);
+    let t = s.sim.request_tally();
+    assert_eq!(
+        t.weighed - then.weighed,
+        1,
+        "only the carried good is weighed"
+    );
+    assert_eq!(since(&s, &then, RequestOutcome::NoSource), 0);
+    assert_eq!(since(&s, &then, RequestOutcome::Taken), 1);
 }

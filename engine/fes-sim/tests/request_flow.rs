@@ -44,26 +44,6 @@ const DECISIONS: [RequestOutcome; 4] = [
     RequestOutcome::Taken,
 ];
 
-/// The counts between two snapshots.
-fn since(now: &RequestTally, then: &RequestTally) -> RequestTally {
-    let units = |a: [i64; 2], b: [i64; 2]| [a[0] - b[0], a[1] - b[1]];
-    let mut decisions = now.decisions;
-    for (d, t) in decisions.iter_mut().zip(then.decisions) {
-        *d -= t;
-    }
-    RequestTally {
-        decisions,
-        weighed: now.weighed - then.weighed,
-        picks: now.picks - then.picks,
-        posted: units(now.posted, then.posted),
-        topped_up: units(now.topped_up, then.topped_up),
-        reserved: units(now.reserved, then.reserved),
-        delivered: units(now.delivered, then.delivered),
-        expired: units(now.expired, then.expired),
-        lost: units(now.lost, then.lost),
-    }
-}
-
 fn pct(part: f64, whole: f64) -> f64 {
     if whole > 0.0 {
         100.0 * part / whole
@@ -176,12 +156,12 @@ fn run(seed: u64, years: usize) -> Run {
             let now = sim.request_tally();
             print_counts(
                 &format!("seed {seed} year {}", (turn + 1) / WEEKS),
-                &since(&now, &year_start),
+                &now.since(&year_start),
             );
             year_start = now;
         }
     }
-    let tally = since(&sim.request_tally(), &first);
+    let tally = sim.request_tally().since(&first);
     drop(sim);
     let bankrupt = Arc::try_unwrap(bankrupt).unwrap().into_inner().unwrap();
     Run {

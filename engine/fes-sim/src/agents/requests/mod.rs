@@ -155,7 +155,8 @@ pub struct RequestBoard {
     flights: Vec<Flight>,
     /// The flight bases a closing settlement replaced.
     basis_log: flights::BasisLog,
-    /// The study tally's handle, never saved.
+    /// The study tally's handle, never saved. A clone shares it: a cloned board that runs a turn
+    /// counts into the same tally.
     #[cfg(feature = "testing")]
     tally: tally::TallySink,
 }

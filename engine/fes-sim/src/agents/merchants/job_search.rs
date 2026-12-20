@@ -198,14 +198,19 @@ impl DetailedJob<'_> {
         self.x.node_values = memo;
     }
 
-    /// A group with no cargo takes its best request when that beats its best free load.
+    /// A group with no cargo takes its best request when that beats its best free load; a loaded
+    /// one may deliver its own cargo when loaded takes are on. One decision per call at most.
     fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
+        count_tally!(self.s.board.tally(), decision_point());
         if self.has_cargo(a) {
-            if self.r.loaded_takes && self.took_a_loaded_request(a, search) {
-                count_tally!(self.s.board.tally(), decide(RequestOutcome::Taken));
-                return true;
+            if self.r.loaded_takes {
+                return self.took_a_loaded_request(a, search);
             }
             count_tally!(self.s.board.tally(), decide(RequestOutcome::HasCargo));
+            return false;
+        }
+        if self.board_closed(a, search) {
+            count_tally!(self.s.board.tally(), decide(RequestOutcome::NoBudget));
             return false;
         }
         match self.weigh_requests_with(a, search) {
@@ -226,7 +231,10 @@ impl DetailedJob<'_> {
                 count_tally!(self.s.board.tally(), decide(RequestOutcome::LostToTrade));
                 false
             }
-            None => false,
+            None => {
+                count_tally!(self.s.board.tally(), all_refused());
+                false
+            }
         }
     }
 

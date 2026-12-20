@@ -218,7 +218,7 @@ fn run(seed: u64) -> Run {
     let weeks = YEARS as i32 * WEEKS;
     println!("seed {seed}: mean weekly merchant arrival weight {:.1}; mean weekly unreserved request weight {:.1}; backlog at {weeks_with_open_requests}/{weeks} weekly closes",
         arrived_weight as f64 / f64::from(weeks), open_weight_weeks as f64 / f64::from(weeks));
-    let requests = since(&sim.request_tally(), &arrival);
+    let requests = sim.request_tally().since(&arrival);
     drop(sim);
     let stats = Arc::try_unwrap(stats)
         .ok()
@@ -230,20 +230,6 @@ fn run(seed: u64) -> Run {
         facilities,
         gap,
         requests,
-    }
-}
-
-/// The unit counts between two snapshots.
-fn since(now: &RequestTally, then: &RequestTally) -> RequestTally {
-    let less = |a: [i64; 2], b: [i64; 2]| [a[0] - b[0], a[1] - b[1]];
-    RequestTally {
-        posted: less(now.posted, then.posted),
-        topped_up: less(now.topped_up, then.topped_up),
-        reserved: less(now.reserved, then.reserved),
-        delivered: less(now.delivered, then.delivered),
-        expired: less(now.expired, then.expired),
-        lost: less(now.lost, then.lost),
-        ..*now
     }
 }
 

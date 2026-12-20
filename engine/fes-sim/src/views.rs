@@ -274,7 +274,8 @@ pub struct StatementView {
     pub inflation: Vec<i64>,
     /// Per nation, three lenders each (postal bank, trade bank, national bank): what each was owed.
     pub lender_lent: Vec<i64>,
-    /// Per nation, of its two private banks: time deposits owed, fund value, their own coins.
+    /// Per nation, not per bank: its two private banks together. Time deposits owed, fund value,
+    /// their own coins. A bank's own figures are in `PrivateBanksView`.
     pub term_deposits: Vec<i64>,
     pub fund_value: Vec<i64>,
     pub bank_capital: Vec<i64>,

@@ -92,7 +92,8 @@ pub struct BankView {
     pub lending: u8,
     pub under_floor_weeks: i32,
     /// The most the player can borrow here now: 0 without a branch here, with a loan of this bank
-    /// still open or while it does not lend.
+    /// still open or while it does not lend. It counts the time deposits that outlast the loan the
+    /// player would take, so it can be above `lendable`; it is never above the credit limit.
     pub loan_room: i64,
     pub demand_deposits: i64,
     /// (weeks, advertised rate) of each time deposit on offer.

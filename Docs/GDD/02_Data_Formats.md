@@ -267,7 +267,7 @@ New saved sections, all at version 1 unless noted:
 
 | section | holds |
 |---|---|
-| `agents.private_banks` (version 3) | each nation's postal and trade bank, each bank's start capital, shares outstanding, weeks under the floor, book capital after the last quarter's payouts and policy, the player's main bank per nation; version 3 adds each bank's last dividend (the coins it paid all holders, and its turn), its latest change of share count and the player's last dividend. A version 2 save loads with those at zero |
+| `agents.private_banks` (version 4) | each nation's postal and trade bank, each bank's start capital, shares outstanding, weeks under the floor, book capital after the last quarter's payouts and policy, the player's main bank per nation, each bank's last dividend (total coins paid to all holders and the turn of payment), latest share count change and the player's last dividend. Version 3 used the same field for both per-share and total dividends. The loader accepts only version 4 and rejects all other versions without conversion. |
 | `agents.bank_shares` | who holds each bank's shares |
 | `agents.custody` | national custody and the demand vaults: balance by holder |
 | `agents.term_buckets`, `agents.term_deposits`, `agents.term_funding` | time deposits: each bank's buckets by maturity week, each depositor's principal, and which bucket funded which loan |

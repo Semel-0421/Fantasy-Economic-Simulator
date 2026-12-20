@@ -4,11 +4,13 @@
 // plain numbers; tuples are arrays; an enum is its name or `{Name: body}` (the serde default).
 import { arr, bool, type Infer, lit, num, obj, opt, str, tag, tup } from './schema';
 
+const bankPolicy = obj({ term_margin_permille: num, loan_rate_offset_permille: num, dividend_permille: num, invest_share_permille: num });
+
 export const playerCommandSchema = tag({
   BankTransfer: obj({ amount: num }),
   Exchange: obj({ from_continent: num, to_continent: num, amount: num }),
-  TakeLoan: obj({ amount: num }),
-  RepayLoan: obj({ amount: num }),
+  TakeLoan: obj({ lender: num, amount: num }),
+  RepayLoan: obj({ lender: num, amount: num }),
   Bid: obj({ facility: num, amount: num }),
   BuyBond: obj({ issuer: num, amount: num }),
   SellBond: obj({ issuer: num, amount: num }),
@@ -24,6 +26,7 @@ export const playerCommandSchema = tag({
   SellPlot: null,
   BuyLicense: obj({ good: num }),
   BuyTradeLicense: obj({ kind: num }),
+  BuyMiningRight: obj({ facility: num }),
   BuyShip: null,
   SellShip: null,
   Lobby: obj({ nation: num, policy: num, direction: num, amount: num, base_good: num }),
@@ -44,6 +47,15 @@ export const playerCommandSchema = tag({
   TakeRequest: obj({ request: num, quantity: num }),
   SetDisclosure: obj({ group: num, method: lit('InputStock', 'BadBills', 'EarlyContractRevenue', 'FinancingAsOperating', 'InsuranceReserve', 'VentureAtCost'), amount: num }),
   SetFacilityRequests: obj({ facility: num, on: bool }),
+  PrivateBankTransfer: obj({ bank: num, amount: num }),
+  SetMainBank: obj({ nation: num, bank: num }),
+  SendMoneyOrder: obj({ to_node: num, amount: num }),
+  OpenTermDeposit: obj({ bank: num, term_weeks: num, amount: num }),
+  BuyFundUnits: obj({ bank: num, coins: num }),
+  RedeemFundUnits: obj({ bank: num, units: num }),
+  BuyBankShare: obj({ bank: num, count: num }),
+  SellBankShare: obj({ bank: num, count: num }),
+  SetBankPolicy: obj({ bank: num, policy: bankPolicy }),
 });
 export type PlayerCommand = Infer<typeof playerCommandSchema>;
 
@@ -79,7 +91,7 @@ export const simEventSchema = tag({
   ConsignmentChanged: consignmentChanged,
   PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),
-  CurrencyMinted: obj({ continent: num, year: num }),
+  CurrencyMinted: obj({ continent: num, year: num, coins: num }),
   EmancipationEnacted: obj({ nation: num, year: num }),
   FacilityBankrupt: obj({ facility: num, was_player_owned: bool, warehouse_claim_until: num, turn: num }),
   FacilityClosed: obj({ facility: num, turn: num }),
@@ -104,7 +116,9 @@ export const simEventSchema = tag({
   MarketHeated: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
   MerchantBankrupt: obj({ merchant: num, turn: num }),
   MerchantVehicleBought: obj({ agent: num, vehicle: num }),
-  MintingPolicyChanged: obj({ continent: num, step: num }),
+  MiningRightGranted: obj({ facility: num, nation: num, metal: num, expires_turn: num, fee: num }),
+  MiningRightLapsed: obj({ facility: num, nation: num, metal: num }),
+  NationMinted: obj({ nation: num, continent: num, year: num, coins: num, solith: num, argen: num }),
   NobleContractBroken: obj({ vassal: num, lord: num, turn: num }),
   NpcLoanDefaulted: obj({ facility: num, merchant: num, nation_node: num, turn: num }),
   PeopleMigrated: obj({ from: num, to: num, people: num }),
@@ -123,6 +137,7 @@ export const simEventSchema = tag({
   RequestPosted: obj({ poster, node: num, good: num, quantity: num, reward: num, deadline: num, turn: num }),
   RoadBuilt: edgeTurn,
   RoadLost: edgeTurn,
+  ShareCountChanged: obj({ issuer_kind: num, issuer: num, change: num, count: num, player_coins: num, turn: num }),
   ShortCalled: obj({ nation: num, shortfall: num, cover_turn: num }),
   ShortsCovered: obj({ nation: num, cost: num, lent: num, turn: num }),
   StateProjectFinished: obj({ kind: num, node: num, turn: num }),
@@ -189,7 +204,7 @@ export const viewSchemas = {
     travel_destination: num,
     arrival_turn: num,
     deposits: arr(num),
-    loans: arr(obj({ nation: num, balance: num, weekly_payment: num, due: num, overdue_weeks: num })),
+    loans: arr(obj({ lender: num, nation: num, balance: num, weekly_payment: num, due: num, overdue_weeks: num })),
     bonds: arr(tup(num, num)),
   }),
   cargo: obj({

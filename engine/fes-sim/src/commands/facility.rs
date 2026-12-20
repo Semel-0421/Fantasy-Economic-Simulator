@@ -14,6 +14,7 @@ use crate::agents::investment::{
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
+use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -228,14 +229,8 @@ impl Command for BuyFacility {
         let loans = ctx.world.get::<NpcLoanTable>();
         if let Some(loan) = loans.find(self.facility) {
             let repaid = self.price.min(loans.balance[loan]);
-            let nation = loans.nation[loan];
-            let paid = transfer(
-                &mut ctx.world,
-                payer,
-                Account::BankReserve(nation),
-                repaid,
-                TransferKind::Repay,
-            );
+            let owed = loans.owed(loan);
+            let paid = take_repayment(&mut ctx.world, owed, payer, repaid).balance;
             proceeds -= paid;
             crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
         }

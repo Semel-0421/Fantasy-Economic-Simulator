@@ -24,9 +24,9 @@ use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
-use fes_core::{Fx, IndustryTier, WorldLevel};
+use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::FacilityDef;
+use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
 use fes_data::SimulationConfig;
 
 /// C# `FinanceOrder.Investment`.
@@ -557,25 +557,41 @@ impl Investor<'_> {
         best.cost == 0 || gain.wrapping_mul(best.cost) > best.gain.wrapping_mul(cost)
     }
 
-    /// A week's output of one level one facility at what traders pay for it, less its inputs and
-    /// tools at the nearest prices.
+    /// A week's output of one level one facility at what traders pay for it, less its inputs, at
+    /// the nearest prices, run with its aid or without, whichever earns more (aid redesign 5.2).
     fn unit_margin(&self, node: i32, def: &FacilityDef) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
         let recipe = &self.db.recipes[def.recipe];
-        let mut margin = 0i64;
+        let cost = |lines: &[RecipeLine]| -> i64 {
+            lines
+                .iter()
+                .map(|l| i64::from(l.quantity) * self.price_of(node, l.good.0))
+                .sum()
+        };
+        let mut output = 0i64;
+        let mut gap = 0i64;
         for line in &recipe.outputs {
-            let worth = i64::from(line.quantity) * self.price_of(node, line.good.0);
-            margin += worth;
+            let price = self.price_of(node, line.good.0);
+            output += i64::from(line.quantity) * price;
             let base = line
                 .quantity
                 .wrapping_mul(markets.good_base_price[line.good.0 as usize]);
-            margin -= config.facility_output_wage.mul_int(i64::from(base));
+            output -= config.facility_output_wage.mul_int(i64::from(base));
+            if line.good.grade() < QualityGrade::Best {
+                let moved = config
+                    .facility_aided_grade_up
+                    .mul_int(i64::from(line.quantity));
+                gap += moved * (self.price_of(node, line.good.0 + 1) - price);
+            }
         }
-        for line in recipe.inputs.iter().chain(&recipe.aids) {
-            margin -= i64::from(line.quantity) * self.price_of(node, line.good.0);
-        }
-        margin
+        let aid = cost(&recipe.aids);
+        let output = match recipe.aid_kind {
+            AidKind::None => output,
+            AidKind::Quantity => (output - aid).max(config.facility_unaided_output.mul_int(output)),
+            AidKind::Quality => output + (gap - aid).max(0),
+        };
+        output - cost(&recipe.inputs)
     }
 
     fn price_of(&self, node: i32, good: i32) -> i64 {
@@ -612,7 +628,13 @@ impl Investor<'_> {
             let Some(cell) = nearest(line.good.0) else {
                 return false;
             };
-            let at_hand = scale.mul_int(i64::from(line.quantity)) * INPUT_WEEKS_AT_HAND;
+            // A farm's seed is asked for one week: its harvest feeds it after that.
+            let seed = recipe
+                .outputs
+                .iter()
+                .any(|o| o.good.base_index() == line.good.base_index());
+            let weeks = if seed { 1 } else { INPUT_WEEKS_AT_HAND };
+            let at_hand = scale.mul_int(i64::from(line.quantity)) * weeks;
             if i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell)) < at_hand {
                 return false;
             }
@@ -720,5 +742,7 @@ pub(crate) fn found_facility(
     id
 }
 
+#[cfg(test)]
+mod aid_tests;
 #[cfg(test)]
 mod cap_tests;

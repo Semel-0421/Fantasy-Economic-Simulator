@@ -2,14 +2,15 @@
 //! start, capped, and kept by the facility.
 use crate::common;
 
-use common::{assert_saved_and_loaded, build_sample, set_market_offer};
+use common::{assert_saved_and_loaded, build_sample, clear_market_cell, set_market_offer};
 use fes_core::{Fx, IndustryTier};
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use fes_sim::agents::input_store::consign_unused_store;
 use fes_sim::agents::intermediation::tax::{TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey};
 use fes_sim::agents::intermediation::tax_books::{accrue_week, enter_company_tax, exit_inventory};
-use fes_sim::agents::production::lines::build_lines;
+use fes_sim::agents::production::job::capacity_output;
+use fes_sim::agents::production::lines::{build_lines, Lines};
 use fes_sim::agents::production::FacilityBankrupt;
 use fes_sim::agents::{
     ContractTable, DevelopmentState, FacilityTable, GroupTable, InputStore, NpcLoanTable,
@@ -88,10 +89,10 @@ struct Input {
     quantity: i64,
 }
 
-fn required_inputs(sim: &Simulation, f: usize) -> Vec<Input> {
+fn sim_lines(sim: &Simulation) -> Lines {
     let s = &sim.context().services;
     let w = sim.world();
-    let lines = build_lines(
+    build_lines(
         &s.database,
         s.get::<NodeTable>(),
         w.get::<MarketStore>(),
@@ -100,7 +101,11 @@ fn required_inputs(sim: &Simulation, f: usize) -> Vec<Input> {
         s.get::<RoadDistances>(),
         w.get::<FacilityTable>(),
         w.get::<DevelopmentState>(),
-    );
+    )
+}
+
+fn required_inputs(sim: &Simulation, f: usize) -> Vec<Input> {
+    let lines = sim_lines(sim);
     (lines.start[f]..lines.start[f + 1])
         .filter(|&k| lines.is_input[k] == 1 && lines.cell[k] >= 0)
         .map(|k| Input {
@@ -383,7 +388,11 @@ fn world_starts_with_four_weeks() {
     let mut with_store = 0;
     for f in 0..facilities.count() {
         let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let own_output = |base: i32| recipe.outputs.iter().any(|o| o.good.base_index() == base);
         for line in recipe.inputs.iter().chain(recipe.aids.iter()) {
+            if own_output(line.good.base_index()) {
+                continue;
+            }
             assert_eq!(
                 held(&sim, f, line.good.0),
                 4 * i64::from(line.quantity),
@@ -454,12 +463,7 @@ fn store_follows_a_seized_facility() {
     let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
     assert!(nation >= 0);
     let loans = ctx.world.get_mut::<NpcLoanTable>();
-    loans.borrower.push(bakery as i32);
-    loans.nation.push(nation);
-    loans.balance.push(1000);
-    loans.weekly_payment.push(10);
-    loans.due.push(0);
-    loans.overdue_weeks.push(0);
+    loans.add(bakery as i32, nation, 1000, 10);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.cash[bakery] = -1_000_000_000;
     facilities.negative_cash_weeks[bakery] = weeks;
@@ -554,4 +558,85 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     let left = ctx.world.get::<InputStore>().held(f, input.good);
     assert_eq!(left, held - 1);
+}
+
+/// The first grain farm, its seed good, the most seed a week can take and the cells it buys seed from.
+fn grain_farm(sim: &Simulation) -> (usize, i32, i64, Vec<usize>) {
+    let db = &sim.context().services.database;
+    let facilities = sim.world().get::<FacilityTable>();
+    let recipe_of = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let f = (0..facilities.count())
+        .find(|&f| recipe_of(f).key.starts_with("grain_farm_e"))
+        .expect("a grain farm");
+    let lines = sim_lines(sim);
+    let k = (lines.start[f]..lines.start[f + 1])
+        .find(|&k| {
+            lines.is_input[k] == 1 && db.good(fes_core::GoodId(lines.good[k])).base_key == "grain"
+        })
+        .expect("a seed line");
+    let capacity = capacity_output(
+        facilities.efficiency[f],
+        facilities.level[f],
+        db.config.facility_expansion_bonus.raw(),
+    );
+    // At the top of a detailed node's variance.
+    let top =
+        capacity * Fx::from_permille(1000 + i64::from(db.config.production_variance_permille));
+    let need = Fx::mul_int_raw(i64::from(lines.quantity[k]), top.raw()) + 1;
+    let reach = lines.inputs(k).map(|(_, cell, _)| cell).collect();
+    (f, lines.good[k], need, reach)
+}
+
+#[test]
+fn a_farm_refills_its_seed_from_its_own_harvest() {
+    let mut sim = build_sample(&[]);
+    let (f, seed, need, reach) = grain_farm(&sim);
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    store.take(f, seed, store.held(f, seed));
+    let priced = InventoryBasis {
+        book: 10 * need,
+        group: None,
+        tax: None,
+    };
+    assert_eq!(store.add_with_basis(f, seed, need, Some(priced)), 0);
+    for week in 0..52 {
+        let world = &mut sim.context_mut().world;
+        // No grain on the market and no sale needed to pay the farm's way.
+        for &cell in &reach {
+            clear_market_cell(world.get_mut::<MarketStore>(), cell);
+        }
+        world.get_mut::<FacilityTable>().cash[f] = 1_000_000;
+        let before = world.get::<InputStore>().lots(f, seed).to_vec();
+        sim.step().unwrap();
+        let store = sim.world().get::<InputStore>();
+        assert_ne!(store.lots(f, seed), &before[..], "week {week}: it produced");
+        assert_eq!(store.held(f, seed), store.cap(f, seed), "week {week}");
+    }
+}
+
+#[test]
+fn a_new_world_starts_with_full_seed_slots() {
+    let sim = build_sample(&[]);
+    let db = &sim.context().services.database;
+    let facilities = sim.world().get::<FacilityTable>();
+    let store = sim.world().get::<InputStore>();
+    let mut seeded = 0;
+    for f in 0..facilities.count() {
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let Some(first) = recipe.outputs.first() else {
+            continue;
+        };
+        for line in &recipe.inputs {
+            if line.good.base_index() == first.good.base_index() {
+                assert_eq!(
+                    store.held(f, line.good.0),
+                    store.cap(f, line.good.0),
+                    "facility {f}"
+                );
+                assert!(store.cap(f, line.good.0) > 0);
+                seeded += 1;
+            }
+        }
+    }
+    assert!(seeded > 0);
 }

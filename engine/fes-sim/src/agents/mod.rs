@@ -51,6 +51,7 @@ pub mod places;
 pub mod player;
 pub mod policy;
 pub mod policy_system;
+pub mod private_banks;
 pub mod production;
 pub mod purses;
 pub mod purses_systems;
@@ -59,6 +60,7 @@ pub mod requests;
 pub mod roads;
 pub mod securities;
 pub mod seeding;
+pub mod share_capital;
 pub mod ship;
 pub mod shorts;
 pub mod start;
@@ -103,6 +105,7 @@ pub use nobles::NobleState;
 pub use orders::{DemandForecast, MerchantTripStats, OrderTable};
 pub use player::PlayerState;
 pub use policy::PolicyState;
+pub use private_banks::{deposits::CustodyTable, PrivateBanks};
 pub use production::ProductionSystem;
 pub use purses::PurseState;
 pub use purses_systems::{HomeSurplusSystem, HouseholdSpendingSystem};
@@ -127,7 +130,13 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
         b.world.get::<CurrencyState>(),
         db.config.bank_initial_reserve_share,
     );
-    let reserves = bank.reserve.iter_mut().map(std::mem::take).collect();
+    let reserves = (0..)
+        .zip(bank.reserve.iter_mut().map(std::mem::take))
+        .map(|(n, seed)| {
+            let postal_bank = private_banks::wallet_part(nodes, banks, &db.config, n);
+            (seed - postal_bank).max(0)
+        })
+        .collect();
     let international = bank
         .international_reserve
         .iter_mut()
@@ -212,7 +221,7 @@ pub fn add_society_tables(b: &mut SimBuilder) -> Result<(), SimError> {
     let db = Arc::clone(&b.services.database);
     let nodes = b.services.get::<NodeTable>();
     let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
-    let policy = PolicyState::new(nations, nodes.continent_count() as usize, &db);
+    let policy = PolicyState::new(nations, &db);
     let lod = LodState::new(nodes.count());
     b.world.add(policy)?;
     b.world.add(GuidanceState::default())?;

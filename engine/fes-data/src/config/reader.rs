@@ -75,6 +75,25 @@ impl Reader {
         })
     }
 
+    /// A list in one cell: `"26,52,104"`.
+    pub(super) fn ints(&mut self, key: &str, fallback: &[i32]) -> Result<Vec<i32>, DataError> {
+        let value = match self.get(key) {
+            Some(s) => s
+                .split(',')
+                .map(|part| {
+                    i32::try_from(parse(key, part)?).map_err(|_| {
+                        DataError::Format(format!(
+                            "config.csv: '{key}' = {part} is out of int range."
+                        ))
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            None => fallback.to_vec(),
+        };
+        self.record(key, &format!("{value:?}"));
+        Ok(value)
+    }
+
     /// Recorded as the raw Fx value, so a file value of 1000 and the default `Fx::ONE` hash the same.
     pub(super) fn permille(&mut self, key: &str, fallback: Fx) -> Result<Fx, DataError> {
         let value = match self.get(key) {

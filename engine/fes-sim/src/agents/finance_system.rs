@@ -2,20 +2,22 @@
 //! `FinanceRules.LoanRate`): at each quarter's end the money totals are recorded (DEC-043), loan
 //! rates follow the reserve ratio (DEC-042) and financial events start or end (DEC-044, DEC-047,
 //! DEC-131); at each new year the statistics of the year before are published.
-use super::finance::event_kind::{BANK_RUN, CREDIT_CRUNCH, NONE, RATE_SPIKE};
+use super::asset_prices::Refs;
+use super::finance::event_kind::{CREDIT_CRUNCH, NONE, RATE_SPIKE};
+use super::finance::reserve_ratio;
+use super::groups::is_bank;
 use super::merchants::AgentTable;
-use super::money_ledger::transfer_to_nation_households;
+use super::private_banks::deposits::CustodyTable;
+use super::private_banks::lender::{column, lendable, lenders_of, lent_by_lender, PER_NATION};
+use super::private_banks::PrivateBanks;
 use super::securities::AssetMarkets;
-use super::{
-    BankState, BillRoom, FinanceRecord, FinanceState, LoanTable, MoneyTotals, NpcLoanTable,
-    PlayerState,
-};
+use super::{BankState, FinanceRecord, FinanceState, GroupTable, MoneyTotals, PlayerState};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{Account, TransferKind};
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
@@ -74,15 +76,20 @@ pub fn loan_rate(config: &SimulationConfig, reserve_ratio: Fx, event: u8) -> Fx 
 }
 
 impl MoneyTotals {
-    /// C# `Recompute`: cash where it is now (in its node's continent coin) plus bank reserves.
+    /// C# `Recompute`: cash where it is now (in its node's continent coin) plus the banks' own money
+    /// and the coins the banks keep for depositors.
     pub fn recompute(&mut self, world: &WorldState, nodes: &NodeTable, banks: &NodeBanks) {
         self.nation_cash.fill(0);
         self.continent_loose.fill(0);
         let player = world.get::<PlayerState>();
         let agents = world.get::<AgentTable>();
+        let groups = world.get::<GroupTable>();
         for (account, coins) in Account::balances(world).filter(|(_, coins)| *coins > 0) {
             match account {
-                Account::BankReserve(_) | Account::InternationalReserve(_) => {}
+                Account::BankReserve(_)
+                | Account::NationalCustody(_)
+                | Account::BankVault(_)
+                | Account::InternationalReserve(_) => {}
                 Account::Player(currency) => {
                     self.add_cash(nodes, banks, player.node, currency, coins)
                 }
@@ -93,12 +100,21 @@ impl MoneyTotals {
                     nodes.continent[agents.home[a as usize] as usize],
                     coins,
                 ),
+                Account::Group(g) if is_bank(groups.kind[g as usize]) => {}
                 _ => self.add_here(nodes, banks, account.node(world), coins),
             }
         }
         let bank = world.get::<BankState>();
         self.nation_reserve.copy_from_slice(&bank.reserve);
-        self.nation_deposits.copy_from_slice(&bank.player_deposit);
+        self.nation_deposits.copy_from_slice(&bank.national_custody);
+        let vault = &world.get::<CustodyTable>().vault;
+        let private = world.get::<PrivateBanks>();
+        for n in 0..self.nation_deposits.len() {
+            for b in private.of_nation(n as i32).map(|b| b as usize) {
+                self.nation_deposits[n] += vault[b];
+                self.nation_reserve[n] += groups.cash[b];
+            }
+        }
         for c in 0..self.continent_total.len() {
             self.continent_total[c] = self.continent_loose[c] + bank.international_reserve[c];
         }
@@ -157,11 +173,18 @@ impl System for FinanceSystem {
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         totals.recompute(&ctx.world, nodes, banks);
-        let record = record(&ctx.world, &totals, nodes, banks, turn);
+        let r = Refs {
+            db: &db,
+            nodes,
+            banks,
+        };
+        let record = record(&ctx.world, &totals, r, turn);
         *ctx.services.get_mut::<MoneyTotals>() = totals;
         let ratios: Vec<Fx> = (0..record.nation_total.len())
             .map(|n| record.reserve_ratio(n))
             .collect();
+        let lenders = record.lender_lendable.iter().zip(&record.lender_lent);
+        let lender_ratios: Vec<Fx> = lenders.map(|(&l, &o)| reserve_ratio(l, o)).collect();
         ctx.world.get_mut::<FinanceState>().records.push(record);
         let finance = ctx.world.get_mut::<FinanceState>();
         let history = config.finance_history_quarters.max(0) as usize;
@@ -171,20 +194,22 @@ impl System for FinanceSystem {
         for (n, &ratio) in ratios.iter().enumerate() {
             update_event(ctx, config, n, ratio);
             let finance = ctx.world.get_mut::<FinanceState>();
-            finance.loan_rate[n] = loan_rate(config, ratio, finance.event[n]).raw();
+            let event = finance.event[n];
+            finance.loan_rate[n] = loan_rate(config, ratio, event).raw();
+            let lenders = n * PER_NATION..(n + 1) * PER_NATION;
+            for (rate, &ratio) in finance.lender_rate[lenders.clone()]
+                .iter_mut()
+                .zip(&lender_ratios[lenders])
+            {
+                *rate = loan_rate(config, ratio, event).raw();
+            }
         }
         Ok(())
     }
 }
 
 /// C# `Record`: this quarter's totals, loans owed to each bank, and price indices.
-fn record(
-    world: &WorldState,
-    totals: &MoneyTotals,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    turn: i32,
-) -> FinanceRecord {
+fn record(world: &WorldState, totals: &MoneyTotals, r: Refs, turn: i32) -> FinanceRecord {
     let finance = world.get::<FinanceState>();
     let mut record = FinanceRecord::new(finance.nation_count, finance.continent_count);
     record.turn = turn;
@@ -194,22 +219,13 @@ fn record(
         record.nation_reserve[n] = totals.nation_reserve[n];
         record.nation_deposits[n] = totals.nation_deposits[n];
     }
-    let npc_loans = world.get::<NpcLoanTable>();
-    for r in 0..npc_loans.count() {
-        record.nation_lent[npc_loans.nation[r] as usize] += npc_loans.balance[r];
-    }
-    let loans = world.get::<LoanTable>();
-    for r in 0..loans.count() {
-        record.nation_lent[loans.nation[r] as usize] += loans.balance[r];
-    }
-    for bill in &world.get::<BillRoom>().secured {
-        if let Account::BankReserve(n) = bill.lender {
-            record.nation_lent[n as usize] += bill.balance;
-        }
-    }
-    let markets = world.get::<AssetMarkets>();
+    record.lender_lent = lent_by_lender(world, r.nodes, r.banks);
     for n in 0..finance.nation_count {
-        record.nation_lent[n] += markets.nation_debt(n as i32, nodes, banks);
+        for lender in lenders_of(world.get::<PrivateBanks>(), n as i32) {
+            let at = column(world, lender);
+            record.lender_lendable[at] = lendable(world, r, lender);
+            record.nation_lent[n] += record.lender_lent[at];
+        }
     }
     let currency = world.get::<CurrencyState>();
     for c in 0..finance.continent_count {
@@ -221,7 +237,7 @@ fn record(
 
 /// C# `UpdateEvent`: an event lasts at least a quarter and ends once the reserve ratio has
 /// recovered. A nation without one has a credit crunch when one of its markets burst this
-/// quarter, a run when its bank's cover is under the floor, and otherwise may draw one at random.
+/// quarter, and otherwise may draw one at random.
 fn update_event(ctx: &mut SimContext, config: &SimulationConfig, n: usize, ratio: Fx) {
     let turn = ctx.turn();
     let nation = {
@@ -246,8 +262,6 @@ fn update_event(ctx: &mut SimContext, config: &SimulationConfig, n: usize, ratio
     }
     let kind = if ctx.world.get::<AssetMarkets>().burst_nation[n] {
         CREDIT_CRUNCH
-    } else if config.bank_run_cover.raw() > 0 && ratio < config.bank_run_cover {
-        BANK_RUN
     } else if crate::scenario::rules::random_events_off(&ctx.services) {
         return;
     } else {
@@ -256,23 +270,11 @@ fn update_event(ctx: &mut SimContext, config: &SimulationConfig, n: usize, ratio
         if !rng.chance_permille(config.financial_event_chance_permille) {
             return;
         }
-        (1 + rng.next_int(3)) as u8
+        [CREDIT_CRUNCH, RATE_SPIKE][rng.next_int(2) as usize]
     };
     let finance = ctx.world.get_mut::<FinanceState>();
     finance.event[n] = kind;
     finance.event_start[n] = turn;
-    // A run starts with the public taking a share of the bank's coins out, to the households.
-    if kind == BANK_RUN {
-        let bank = ctx.world.get::<BankState>();
-        let drain = config.bank_run_drain.mul_int(bank.reserve[n].max(0));
-        transfer_to_nation_households(
-            &mut ctx.world,
-            n as i32,
-            Account::BankReserve(n as i32),
-            drain,
-            TransferKind::Withdraw,
-        );
-    }
     ctx.events
         .publish(FinancialEventStarted { nation, kind, turn });
 }

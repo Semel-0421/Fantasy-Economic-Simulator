@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
-use crate::agents::{AgentTable, BankState, ContractTable, PurseState, VentureTable};
+use crate::agents::{AgentTable, BankState, ContractTable, PrivateBanks, PurseState, VentureTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::HouseholdCash;
 
@@ -41,7 +41,14 @@ pub(super) fn validate(
         Account::Venture(id) => in_range(id, ventures),
         Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
         Account::Float(id) => in_range(id, purses),
-        Account::BankReserve(id) => in_range(id, banks),
+        Account::BankReserve(id) | Account::NationalCustody(id) => in_range(id, banks),
+        Account::BankVault(id)
+        | Account::BankTerm(id)
+        | Account::BankFund(id)
+        | Account::BankGuarantee(id)
+        | Account::PostalTransit(id) => world
+            .try_get::<PrivateBanks>()
+            .is_some_and(|banks| banks.nation_of(id) >= 0),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),

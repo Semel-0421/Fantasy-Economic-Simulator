@@ -3,8 +3,8 @@ use crate::economy::markets::ShelfCustody;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
-    distribute_sale_proceeds, transfer, transfer_from_buffer, Account, Accrual, GoodsRecord,
-    Record, TransferKind,
+    distribute_proceeds_as, transfer, transfer_from_buffer, Account, Accrual, GoodsRecord, Record,
+    TransferKind,
 };
 use crate::{SimContext, SimError, WorldState};
 use std::collections::BTreeMap;
@@ -74,6 +74,35 @@ pub(crate) fn cash_market_sale(
     buyer_funds: Option<&mut i64>,
     custody: Option<ShelfCustody>,
 ) -> (i64, i64) {
+    let kind = TransferKind::Purchase;
+    cash_sale_as(kind, world, cell, sale, buyer_funds, custody)
+}
+
+/// `cash_market_sale` with the buyer's payment booked as `kind`.
+pub(super) fn cash_sale_as(
+    kind: TransferKind,
+    world: &mut WorldState,
+    cell: usize,
+    sale: GoodsRecord,
+    buyer_funds: Option<&mut i64>,
+    custody: Option<ShelfCustody>,
+) -> (i64, i64) {
+    let seller = sale.seller.canonical(world);
+    let (paid, storage) = pay_market_sale(kind, world, cell, sale, buyer_funds, custody);
+    if let Account::BankReserve(nation) = seller {
+        crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
+    }
+    (paid, storage)
+}
+
+fn pay_market_sale(
+    kind: TransferKind,
+    world: &mut WorldState,
+    cell: usize,
+    sale: GoodsRecord,
+    buyer_funds: Option<&mut i64>,
+    custody: Option<ShelfCustody>,
+) -> (i64, i64) {
     let seller = sale.seller.canonical(world);
     if let Some(charges) = take_operator_charges(world, cell, seller, custody, sale.value) {
         let SaleCharges {
@@ -82,7 +111,8 @@ pub(crate) fn cash_market_sale(
             storage: rent,
         } = charges;
         if fee + rent > 0 {
-            distribute_sale_proceeds(
+            distribute_proceeds_as(
+                kind,
                 world,
                 sale,
                 &[
@@ -101,19 +131,13 @@ pub(crate) fn cash_market_sale(
                 payer: sale.buyer,
                 payee: seller,
                 amount: sale.value,
-                kind: TransferKind::Purchase,
+                kind,
                 turn: sale.turn,
             },
             funds,
         )
     } else {
-        transfer(
-            world,
-            sale.buyer,
-            seller,
-            sale.value,
-            TransferKind::Purchase,
-        )
+        transfer(world, sale.buyer, seller, sale.value, kind)
     };
     assert_eq!(
         paid, sale.value,

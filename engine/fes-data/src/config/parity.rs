@@ -113,6 +113,7 @@ fn part2(c: &SimulationConfig, m: &mut Fields) {
         "FacilityUnaidedOutput",
         fx_str(c.facility_unaided_output),
     );
+    put(m, "FacilityAidedGradeUp", fx_str(c.facility_aided_grade_up));
     put(
         m,
         "InvestmentPaybackYears",
@@ -252,7 +253,6 @@ fn part5(c: &SimulationConfig, m: &mut Fields) {
     put(m, "JobsPerMerchantGroup", json!(c.jobs_per_merchant_group));
     put(m, "NpcLobbyShare", fx_str(c.npc_lobby_share));
     put(m, "PolicyLossTilt", fx_str(c.policy_loss_tilt));
-    put(m, "InflationOpposition", fx_str(c.inflation_opposition));
     put(m, "MerchantsPerNode", json!(c.merchants_per_node));
     put(m, "MerchantClassCash", long_arr(&c.merchant_class_cash));
     put(
@@ -497,11 +497,6 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
         "BankInitialReserveShare",
         fx_str(c.bank_initial_reserve_share),
     );
-    put(
-        m,
-        "DepositInterestPerYear",
-        fx_str(c.deposit_interest_per_year),
-    );
     put(m, "ExchangeFee", fx_str(c.exchange_fee));
     put(m, "LoanInterestPerYear", fx_str(c.loan_interest_per_year));
     put(m, "LoanTermWeeks", json!(c.loan_term_weeks));
@@ -522,7 +517,7 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
     put(
         m,
         "FacilityMaxListedShares",
-        json!(c.facility_max_listed_shares),
+        json!(c.facility_max_outside()),
     );
     put(m, "LandValue", long_arr(&c.land_value));
 }
@@ -563,8 +558,6 @@ fn part11(c: &SimulationConfig, m: &mut Fields) {
         "FinancialEventEndReserveRatio",
         fx_str(c.financial_event_end_reserve_ratio),
     );
-    put(m, "BankRunDrain", fx_str(c.bank_run_drain));
-    put(m, "BankRunWithdrawShare", fx_str(c.bank_run_withdraw_share));
     put(m, "MarketCreditShare", fx_str(c.market_credit_share));
     put(m, "MarketCreditWeight", fx_str(c.market_credit_weight));
     put(m, "MarketMomentum", fx_str(c.market_momentum));
@@ -615,7 +608,6 @@ fn part13(c: &SimulationConfig, m: &mut Fields) {
     put(m, "CrunchLiftsRates", json!(c.crunch_lifts_rates));
     put(m, "GroupListPremium", fx_str(c.group_list_premium));
     put(m, "GroupBuybackPremium", fx_str(c.group_buyback_premium));
-    put(m, "BankRunCover", fx_str(c.bank_run_cover));
     put(m, "RateSpikeMultiplier", fx_str(c.rate_spike_multiplier));
     put(
         m,
@@ -742,24 +734,10 @@ fn part16(c: &SimulationConfig, m: &mut Fields) {
     put(m, "PriceAnchorRate", fx_str(c.price_anchor_rate));
     put(m, "StockPressure", fx_str(c.stock_pressure));
     put(m, "MinPrice", json!(c.min_price));
-    put(m, "MintRatePerYear", fx_str(c.mint_rate_per_year));
-    put(m, "InitialGoldReserve", long_str(c.initial_gold_reserve));
-    put(
-        m,
-        "InitialSilverReserve",
-        long_str(c.initial_silver_reserve),
-    );
     put(m, "InitialCoinSupply", long_str(c.initial_coin_supply));
-    put(m, "CoinsPerGoldUnit", long_str(c.coins_per_gold_unit));
 }
 
 fn part17(c: &SimulationConfig, m: &mut Fields) {
-    put(m, "CoinsPerSilverUnit", long_str(c.coins_per_silver_unit));
-    put(
-        m,
-        "CurrencyEndowmentSpreadPermille",
-        json!(c.currency_endowment_spread_permille),
-    );
     put(m, "GuidanceDecayPerTurn", fx_str(c.guidance_decay_per_turn));
     put(
         m,

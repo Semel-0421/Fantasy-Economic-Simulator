@@ -220,8 +220,8 @@ fn nation_roads_are_not_kept_with_the_players_deposit() {
     let nation = city_nation(&sim);
     let paved = route(&sim, "aur_n1_r1_c1", "aur_n1_r1_c2");
     let bank = sim.context_mut().world.get_mut::<BankState>();
-    bank.reserve[nation] = 100_000;
-    bank.player_deposit[nation] = 100_000;
+    bank.reserve[nation] = 0;
+    common::banks::set_deposit(bank, nation, 100_000);
     RoadSystem.execute(sim.context_mut()).expect("roads");
     let condition = sim.world().get::<RoadState>().condition[paved];
     assert_eq!(MAX_CONDITION - config.road_decay_permille, condition);

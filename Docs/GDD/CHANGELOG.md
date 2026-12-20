@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-19
+- DEC-149: one aid per recipe. A necessity's aid raises quality, every other aid raises volume; farms keep their own seed; NPCs buy an aid only when it pays.
 - DEC-151: a trip is a commitment. The toll is a travel pass paid at departure; only a plain move with an empty cart may wait on the road.
 
 ## 2026-12-08

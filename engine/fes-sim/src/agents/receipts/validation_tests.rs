@@ -17,6 +17,7 @@ const FUNDS: &str = "Invalid purchase escrow: the funds do not cover it.";
 const LOTS: &str = "Invalid lots of an open purchase.";
 const TAG: &str = "Invalid receipt tag.";
 const TURN: &str = "Invalid trade receipt turn.";
+const SOVEREIGN: &str = "Invalid sovereign lot of an open purchase.";
 /// Of the first purchase's price, what the deposit pays.
 const RESERVED: i64 = 5;
 
@@ -56,6 +57,7 @@ fn case() -> Case {
     let nation = usize::try_from(nation).expect("a market with a bank branch");
     let bank = ctx.world.get_mut::<BankState>();
     bank.player_deposit[nation] = 2 * RESERVED;
+    bank.national_custody[nation] = 2 * RESERVED;
     bank.reserve[nation] = 1_000;
     let mut case = Case {
         sim,
@@ -70,7 +72,7 @@ fn case() -> Case {
     // The same purchase with a part of its price reserved at the bank.
     case.escrow(|escrow| {
         escrow.coins[0].1 -= RESERVED;
-        escrow.deposit = Some((nation as i32, RESERVED));
+        escrow.deposit = Some((Account::NationalCustody(nation as i32), RESERVED));
     });
     case.sim.context_mut().world.get_mut::<PlayerState>().coins[0] += RESERVED;
     case
@@ -139,8 +141,11 @@ impl Case {
         self.sim.context_mut().world.get_mut()
     }
 
-    fn bank(&mut self) -> &mut BankState {
-        self.sim.context_mut().world.get_mut()
+    fn set_deposit(&mut self, coins: i64) {
+        let nation = self.nation;
+        let bank = self.sim.context_mut().world.get_mut::<BankState>();
+        bank.player_deposit[nation] = coins;
+        bank.national_custody[nation] = coins;
     }
 
     /// Takes the whole purchase out of the cart.
@@ -237,10 +242,11 @@ fn an_open_receipt_must_describe_a_purchase_of_this_window() {
                 c.escrow(|e| e.coins[0].1 -= 1);
             }),
             ("a bank elsewhere", |c| {
-                c.escrow(|e| e.deposit.as_mut().unwrap().0 += 1);
+                let elsewhere = Account::NationalCustody(c.nation as i32 + 1);
+                c.escrow(|e| e.deposit.as_mut().unwrap().0 = elsewhere);
             }),
             ("no such bank", |c| {
-                c.escrow(|e| e.deposit.as_mut().unwrap().0 = -1);
+                c.escrow(|e| e.deposit.as_mut().unwrap().0 = Account::NationalCustody(-1));
             }),
         ],
     );
@@ -306,12 +312,7 @@ fn an_open_purchase_must_be_funded() {
         FUNDS,
         &[
             ("the deposit", |c| {
-                let nation = c.nation;
-                c.bank().player_deposit[nation] = RESERVED - 1;
-            }),
-            ("the bank's reserve", |c| {
-                let nation = c.nation;
-                c.bank().reserve[nation] = RESERVED - 1;
+                c.set_deposit(RESERVED - 1);
             }),
             ("two purchases on one deposit", |c| {
                 let nation = c.nation;
@@ -319,11 +320,11 @@ fn an_open_purchase_must_be_funded() {
                 c.bought = c.buy(2);
                 c.escrow(|e| {
                     e.coins[0].1 -= RESERVED;
-                    e.deposit = Some((nation as i32, RESERVED));
+                    e.deposit = Some((Account::NationalCustody(nation as i32), RESERVED));
                 });
                 c.load().expect("both are covered");
                 c.bought = first;
-                c.bank().player_deposit[nation] = 2 * RESERVED - 1;
+                c.set_deposit(2 * RESERVED - 1);
             }),
             ("a purse in debt", |c| {
                 let player = c.sim.context_mut().world.get_mut::<PlayerState>();
@@ -484,4 +485,71 @@ fn tagged_units_must_be_the_players_whole_purchase() {
             }),
         ],
     );
+}
+
+/// Plan 4m Task 3A: the player bought the whole of nation 0's lot of mid solith at its capital;
+/// the save's open purchase and its cell, the high-grade solith cell beside it.
+fn crown_purchase() -> (Simulation, ReceiptId, usize) {
+    use crate::economy::coinage::SOLITH;
+    use crate::economy::metal_purchases::offer_bullion_lots;
+    use fes_core::QualityGrade;
+    let mut sim = super::window_tests::debtor().sim;
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let market = nodes.core[ctx.services.get::<NodeBanks>().nation_node(nodes, 0) as usize];
+    let db = &ctx.services.database;
+    let solith = db.try_get_good("solith", QualityGrade::Low).unwrap().0;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let grades = markets.grade_cells(market as usize, solith);
+    let mid = grades[QualityGrade::Mid as usize].unwrap();
+    let high = grades[QualityGrade::High as usize].unwrap();
+    for lot in markets.quote_owned(mid, Account::Genesis, i32::MAX) {
+        markets.withdraw_owned(mid, lot.owner, lot.units);
+    }
+    markets.price[mid] = 25;
+    assert_eq!(offer_bullion_lots(ctx, 0, SOLITH, 3), 3);
+    let player = ctx.world.get_mut::<PlayerState>();
+    player.node = market;
+    player.coins.fill(10_000);
+    let good = ctx.world.get::<MarketStore>().cell_good[mid];
+    let buy = PlayerCommand::BuyGoods {
+        good,
+        quantity: 3,
+        pay_from_deposit: false,
+    };
+    let id = sim.apply_now(buy, None).unwrap().result.unwrap().unwrap();
+    (sim, id, high)
+}
+
+/// A sovereign fill an open purchase holds is checked on load as a shelf lot is: a nation's raw
+/// solith is held only in the mid grade.
+#[test]
+fn an_open_purchase_holds_only_admitted_sovereign_lots() {
+    let load = |sim: &Simulation| {
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load(db, map, &sim.save())
+    };
+    let (mut sim, id, high) = crown_purchase();
+    load(&sim).expect("the crown's mid solith loads");
+    let world = &mut sim.context_mut().world;
+    let good = world.get::<MarketStore>().cell_good[high];
+    let cart = world.get_mut::<CargoTable>();
+    for lot in cart.take_with_basis(PLAYER_CART, good - 1, 3) {
+        cart.add_lot(PLAYER_CART, good, lot);
+    }
+    let book = world.get_mut::<ReceiptBook>();
+    let receipt = book.receipts.get_mut(&id.0).unwrap();
+    assert!(receipt
+        .fills
+        .iter()
+        .all(|f| f.source.unwrap().owner == Account::BankReserve(0)));
+    receipt.good = good;
+    receipt.fills.iter_mut().for_each(|fill| fill.cell = high);
+    receipt.escrow.as_mut().unwrap().order.cell = high;
+    match load(&sim) {
+        Err(SimError::Invalid(found)) => assert_eq!(found, SOVEREIGN),
+        Err(other) => panic!("{other}"),
+        Ok(_) => panic!("loaded"),
+    }
 }

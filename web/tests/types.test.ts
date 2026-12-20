@@ -44,8 +44,8 @@ describe('engine JSON fixtures fit the TypeScript types', () => {
 
   it('rejects shapes that do not fit', () => {
     expect(validate(playerCommandSchema, { BuyPlot: {} })).not.toBeNull();
-    expect(validate(playerCommandSchema, { TakeLoan: { amount: '5' } })).not.toBeNull();
-    expect(validate(playerCommandSchema, { TakeLoan: { amount: 5, extra: 1 } })).not.toBeNull();
+    expect(validate(playerCommandSchema, { TakeLoan: { lender: 0, amount: '5' } })).not.toBeNull();
+    expect(validate(playerCommandSchema, { TakeLoan: { lender: 0, amount: 5, extra: 1 } })).not.toBeNull();
     expect(validate(simEventSchema, { NoSuchEvent: {} })).not.toBeNull();
   });
 });

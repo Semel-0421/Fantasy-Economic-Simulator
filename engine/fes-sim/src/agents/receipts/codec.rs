@@ -1,4 +1,4 @@
-//! Save format of `agents.receipts`, version 1.
+//! Save format of `agents.receipts`, version 2.
 use super::{
     Escrow, ReceiptBook, ReceiptFill, ReceiptId, ReceiptStatus, SettlementLeg, Side, TradeReceipt,
 };
@@ -207,8 +207,8 @@ pub(super) fn write_escrow(w: &mut W, e: &Escrow) {
         w.write_i64(amount).unwrap();
     }
     w.write_bool(e.deposit.is_some()).unwrap();
-    if let Some((nation, amount)) = e.deposit {
-        w.write_i32(nation).unwrap();
+    if let Some((account, amount)) = e.deposit {
+        write_account_code(account, w);
         w.write_i64(amount).unwrap();
     }
 }
@@ -220,7 +220,7 @@ pub(super) fn read_escrow(r: &mut DotNetReader) -> Result<Escrow, IoError> {
         .map(|_| -> Result<(i32, i64), IoError> { Ok((r.read_i32()?, r.read_i64()?)) })
         .collect::<Result<Vec<_>, IoError>>()?;
     let deposit = if r.read_bool()? {
-        Some((r.read_i32()?, r.read_i64()?))
+        Some((read_account_code(r)?, r.read_i64()?))
     } else {
         None
     };

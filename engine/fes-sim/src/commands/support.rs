@@ -4,13 +4,15 @@ use crate::agents::asset_prices::{short_required, Refs};
 use crate::agents::banks::BankState;
 use crate::agents::cargo::CargoCapacity;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use crate::agents::finance::FinanceState;
+use crate::agents::groups::GroupTable;
 use crate::agents::player::PlayerState;
 use crate::agents::policy::PolicyState;
 use crate::agents::receipts::reserved_deposit;
 use crate::agents::ship::PlayerShip;
+use crate::commands::facility::player_company;
 use crate::commands::CommandResult;
 use crate::context::SimContext;
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodePorts, NodeTable, WorldState};
 use fes_core::WorldLevel;
 
@@ -77,47 +79,15 @@ pub fn branch(ctx: &SimContext) -> Result<usize, &'static str> {
     }
 }
 
-/// C# `PlayerBank.RunCap`.
-pub fn run_cap(ctx: &SimContext, nation: usize) -> i64 {
-    ctx.services
-        .database
-        .config
-        .bank_run_withdraw_share
-        .mul_int(ctx.world.get::<BankState>().player_deposit[nation])
+/// Whether the player has founded a company.
+pub fn player_has_company(world: &WorldState) -> bool {
+    player_company(world.get::<GroupTable>()) >= 0
 }
 
-/// C# `PlayerBank.Withdrawable`.
-pub fn withdrawable(ctx: &SimContext, nation: usize) -> i64 {
-    let deposit = ctx.world.get::<BankState>().player_deposit[nation];
-    let finance = ctx.world.get::<FinanceState>();
-    if finance.event_of(nation) != crate::agents::finance::event_kind::BANK_RUN {
-        return deposit;
-    }
-    if finance.last_withdraw_turn[nation] == ctx.turn() {
-        0
-    } else {
-        run_cap(ctx, nation)
-    }
-}
-
-/// The player's deposit at `nation` less what open purchases have reserved.
+/// The player's deposit at `nation`'s national bank less what open purchases have reserved.
 pub fn free_deposit(ctx: &SimContext, nation: usize) -> i64 {
     ctx.world.get::<BankState>().player_deposit[nation]
-        - reserved_deposit(&ctx.world, nation as i32)
-}
-
-/// What the player can still draw from the deposit at `nation` this turn, as a withdrawal or to
-/// pay for goods: the account, the bank's reserve and the bank-run rules, less what open
-/// purchases have reserved.
-pub fn deposit_budget(ctx: &SimContext, nation: usize) -> i64 {
-    let reserved = reserved_deposit(&ctx.world, nation as i32);
-    let finance = ctx.world.get::<FinanceState>();
-    let run = finance.event_of(nation) == crate::agents::finance::event_kind::BANK_RUN;
-    if run && reserved > 0 {
-        return 0;
-    }
-    let limit = withdrawable(ctx, nation).min(ctx.world.get::<BankState>().reserve[nation]);
-    (limit - reserved).max(0)
+        - reserved_deposit(&ctx.world, Account::NationalCustody(nation as i32))
 }
 
 /// C# `ShortRules.Required` for the player's shorts at `bank`.

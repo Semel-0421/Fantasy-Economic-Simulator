@@ -277,7 +277,7 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
+    // A twenty-fourth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
     // living-start Task 8 for the same reason: at the shipped scale the plans sit at the floor.
     for p in &mut sim
         .context_mut()
@@ -285,7 +285,7 @@ fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare(
         .get_mut::<HouseholdState>()
         .population
     {
-        *p = *p * 28 / 8;
+        *p = *p * 28 / 24;
     }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");
@@ -661,22 +661,6 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
         sim.context().world.get::<PolicyState>().toll_step[nation],
         toll
     );
-}
-
-#[test]
-fn minting_policy_sets_the_continents_rate() {
-    let mut sim = build_sample(POLICY_CONFIG);
-    to_first_review(&mut sim);
-    let config = &sim.context().services.database.config;
-    let policy = sim.context().world.get::<PolicyState>();
-    let currency = sim.context().world.get::<fes_sim::economy::CurrencyState>();
-    for c in 0..policy.continent_count {
-        assert_eq!(
-            currency.mint_rate_multiplier[c],
-            policy_scale(config, policy.mint_step[c])
-        );
-    }
-    assert!(policy.mint_step[0] >= 0);
 }
 
 #[test]

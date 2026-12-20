@@ -35,7 +35,9 @@ Good id = `baseIndex * 4 + grade`.
 
 ## recipes.csv
 
-`recipe,role,good,grade,qty` — one row per input (`in`) or output (`out`), weekly at level 1.
+`recipe,role,good,grade,qty` — one row per input (`in`), aid (`aid`) or output (`out`), weekly at level 1. A recipe has
+at most one `aid` row, or it does not load. The aid raises quality when the first output's good has `necessity` written
+in its `class`, and volume otherwise (DEC-149).
 
 ## facilities.csv
 
@@ -112,6 +114,7 @@ changing a default in code does.
 | migration.max_share_permille, migration.start_free_permille, migration.flee_permille, migration.broken_contract_factor, migration.jobs_per_facility_level | 0, 200, 10, 3, 100000 | migration limits and jobs (DEC-079) |
 | migration.vacancy_permille, migration.emancipation_lead_years, migration.freed_per_year_permille, migration.redemption_years, migration.redemption_permille, households.urban_penalty_permille | 200, 3, 100, 49, 50, 0 | emancipation, redemption and the urban penalty (DEC-079) |
 | facility.expansion_bonus_permille, facility.max_level, facility.unaided_output_permille | 0, 5, 700 | expansion and output without tools (DEC-080, DEC-081) |
+| facility.aided_grade_up_permille | 200 | share of a necessity's output its aid moves one grade up, 0..1000 ([Draft], DEC-149) |
 | facility.output_wage_permille, state.public_wage_permille | 0, 0 | wages by output and public town wages (DEC-082) |
 | merchants.vehicle{0,1,2}.capacity_permille, merchants.vehicle_cash_times, merchants.vehicle_wear_permille | 1000, 3, 100 | merchant vehicles (DEC-084) |
 | merchants.sell_to_households | 1 | an arriving group sells necessities to the households first, at the price (DEC-124) |
@@ -150,7 +153,7 @@ changing a default in code does.
 | land.rent_ppm, land.rent_years, finance.crunch_lifts_rates, share.group_list_premium_permille, share.group_buyback_premium_permille | 30, 10, 1, 1300, 800 | land rent as parts per million of the node's yearly income and its years in a plot's value; a crunch lifts rates; the premiums at which groups list their shares and buy them back (DEC-134) |
 | short.licence_fee, short.licence_deposit, short.licence_weeks, short.open_permille, short.call_permille, short.fee_permille, short.max_lent_shares | 1000, 5000, 52, 1500, 1300, 50, 20 | short selling: the licence's fee, deposit and weeks of trading; the deposit's share of the shorts' value on opening and its call line; the lender's yearly fee; the most shares lent on one asset (DEC-133) |
 | venture.per_continent, venture.shares, venture.capital, venture.voyage_weeks, venture.loss_permille, venture.min_margin_permille, venture.value_years, market.venture_idle_weight_permille | 3, 100, 20000, 26, 100, 200, 2, 30 | trading ventures: per continent, shares, capital, a voyage's weeks, the share lost, the least margin, years of profit in the value; new idle money's weight on the continental exchange (DEC-132) |
-| market.heated_permille, market.burst_permille, market.leverage_limit_permille, market.burst_drop_permille, finance.run_cover_permille | 1500, 2500, 600, 300, 0 | published lines: heated and burst on price over fundamental, the leverage limit, the fall at a burst, the bank cover floor (DEC-131) |
+| market.heated_permille, market.burst_permille, market.leverage_limit_permille, market.burst_drop_permille | 1500, 2500, 600, 300 | published lines: heated and burst on price over fundamental, the leverage limit, the fall at a burst (DEC-131) |
 | bank.margin_call_permille, bank.margin_call_weeks | 750, 2 | the debt's share of the collateral that calls for margin, and the weeks before shares and land are sold (DEC-130) |
 | land.<level>.plots, land.<level>.value | 10/10/10/40/12, 2000/2000/2000/1500/500 | plots per node and a plot's value when all are free (DEC-128) |
 | households.alms_permille, households.luxury_wealth_permille, households.luxury_wealth_cap_permille, households.luxury_tax_permille | 20, 1000, 4000, 100 | the top quintile's weekly alms limit; luxury demand per year of income held and its cap; the tax on luxury purchases (DEC-127) |
@@ -204,7 +207,7 @@ changing a default in code does.
 | groups.companies_per_nation | 2 | NPC companies founded per nation |
 | guild.fee, guild.insurance_discount_permille, guild.license_discount_permille | 200, 300, 300 | yearly guild fee and member discounts ([Draft]) |
 | guild.hall_max_weight, guild.hall_max_size | 1000, 800 | a member's guild hall warehouse |
-| bank.initial_reserve_permille, bank.deposit_interest_permille, bank.exchange_fee_permille | 100, 20, 30 | starting reserves (share of coin supply), yearly deposit interest, exchange fee ([Draft]) |
+| bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
 | bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
@@ -215,7 +218,7 @@ changing a default in code does.
 | bank.npc_loan_term_weeks, bank.npc_buffer_weeks, bank.npc_max_reserve_share_permille | 26, 8, 100 | NPC loans: term, weeks of upkeep borrowed beyond the shortfall, largest share of a reserve one loan takes (0 turns NPC lending off) ([Draft]) |
 | finance.history_quarters | 20 | quarterly records kept (at least 4) |
 | finance.event_chance_permille, finance.event_end_reserve_permille | 20, 500 | chance of a financial event per nation and quarter; reserve ratio that ends one ([Draft]) |
-| finance.bank_run_drain_permille, finance.bank_run_withdraw_permille, finance.rate_spike_permille | 200, 100, 2000 | event effects: reserve drained by a run, deposit share the player may withdraw weekly during a run, rate multiplier of a spike ([Draft]) |
+| finance.rate_spike_permille | 2000 | event effect: rate multiplier of a spike ([Draft]) |
 | facility.<tier>.value | 3000/8000/5000 | collateral value of a level-1 facility (times its level) |
 | license.price_permille, license.merchant_share_permille | 20000, 200 | license price (x Mid base price), share of licensed merchant groups ([Draft]) |
 | guidance.weight.buy_license_permille | 2000 | Trade signal of buying a license |

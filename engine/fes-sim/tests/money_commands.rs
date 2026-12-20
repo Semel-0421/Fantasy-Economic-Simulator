@@ -112,10 +112,18 @@ fn player_actions_conserve_money() {
     // Hand tools are a common good now (Task 8c); a precious specialty still needs a licence.
     let licensed = good(&sim, "solith_jewellery");
     let bread = good(&sim, "bread");
+    // The cheapest facility in the city, so the purchase fits the player's coins.
     let facility = {
+        let ctx = sim.context();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
         let t = sim.world().get::<FacilityTable>();
         (0..t.count())
-            .find(|&f| t.node[f] == city)
+            .filter(|&f| t.node[f] == city)
+            .min_by_key(|&f| (asking_price(&ctx.world, r, f), f))
             .expect("facility")
     };
     // Goods, not money: stock put on the shelf changes no continent's money.
@@ -132,6 +140,11 @@ fn player_actions_conserve_money() {
         &mut sim,
         "deposit and buy",
         vec![
+            Box::new(FoundCompany {
+                headquarters: city,
+                focus: GuidanceAxis::Trade as u8,
+                cost: 1_000,
+            }),
             Box::new(BankTransfer { amount: 5_000 }),
             Box::new(BuyGoods {
                 good: bread,
@@ -167,11 +180,6 @@ fn player_actions_conserve_money() {
                 quantity: 1,
             }),
             Box::new(BuyLicense { good: licensed }),
-            Box::new(FoundCompany {
-                headquarters: city,
-                focus: GuidanceAxis::Trade as u8,
-                cost: 1_000,
-            }),
         ],
     );
     facility_and_policy(&mut sim, city, facility);
@@ -210,11 +218,15 @@ fn facility_and_policy(sim: &mut Simulation, city: i32, facility: usize) {
         let nodes = sim.context().services.get::<NodeTable>();
         nodes.ancestor_at(city, fes_core::WorldLevel::Nation)
     };
+    let lender = common::banks::national_lender(sim);
     step(
         sim,
         "loan and lobbying",
         vec![
-            Box::new(TakeLoan { amount: 500 }),
+            Box::new(TakeLoan {
+                lender,
+                amount: 500,
+            }),
             Box::new(Lobby {
                 nation,
                 policy: POLICY_TOLLS,

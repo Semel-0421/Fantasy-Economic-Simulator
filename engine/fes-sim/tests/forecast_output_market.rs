@@ -199,3 +199,30 @@ fn each_output_line_keeps_its_production_cell() {
         "local second output affects the town-keyed maker"
     );
 }
+
+/// The forecast's stock counts a noble's lot, which the request fill buys (Plan 4m Task 3A).
+#[test]
+fn forecast_stock_counts_a_nobles_lot() {
+    use fes_sim::agents::NobleState;
+    use fes_sim::economy::markets::consign_sovereign;
+    use fes_sim::SimClock;
+    let mut sim = build();
+    let cell = 0;
+    let price = sim.world().get::<MarketStore>().price[cell];
+    let houses = sim.world().get::<NobleState>().cash.len() as i32;
+    assert!((0..houses).any(|id| consign_sovereign(
+        sim.context_mut(),
+        cell,
+        Account::Noble(id),
+        500,
+        price
+    )));
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = 13;
+    DemandForecastSystem::default().execute(ctx).unwrap();
+    let closed = i64::from(sim.world().get::<MarketStore>().owned_units(cell));
+    assert_eq!(
+        sim.world().get::<DemandForecast>().stock_at_start[cell],
+        closed + 500
+    );
+}

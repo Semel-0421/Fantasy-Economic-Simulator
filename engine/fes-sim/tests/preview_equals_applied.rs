@@ -111,6 +111,15 @@ fn check(start: &str, family: &str, commands: &[P]) -> bool {
             ),
             budget
         );
+        // The scenario took the player's purse from this market's households: without coins
+        // they fund no retail purchase, and a sale has no room beside the shelf's own stock.
+        transfer(
+            world,
+            Account::Player(continent),
+            Account::Households(market),
+            20_000,
+            TransferKind::Transfer,
+        );
     }
     for c in before {
         sim.queue(c.clone().into_command());
@@ -299,13 +308,32 @@ fn travel_after_buying() {
 
 #[test]
 fn bank_orders() {
+    let found = P::FoundCompany {
+        headquarters: node(&build(CITY), CITY),
+        focus: 0,
+        cost: 0,
+    };
     let deposit = P::BankTransfer { amount: 1_000 };
     let withdraw = P::BankTransfer { amount: -400 };
-    assert!(check(CITY, "deposit then withdraw", &[deposit, withdraw]));
+    assert!(check(
+        CITY,
+        "deposit then withdraw",
+        &[found.clone(), deposit, withdraw]
+    ));
     check(
         CITY,
         "loan and repay",
-        &[P::TakeLoan { amount: 2_000 }, P::RepayLoan { amount: 500 }],
+        &[
+            found,
+            P::TakeLoan {
+                lender: 0,
+                amount: 2_000,
+            },
+            P::RepayLoan {
+                lender: 0,
+                amount: 500,
+            },
+        ],
     );
     check(
         CITY,

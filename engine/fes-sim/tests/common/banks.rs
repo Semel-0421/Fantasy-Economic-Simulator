@@ -1,2 +1,82 @@
-//! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`). Empty until Task 1 adds
-//! the helpers its plan lists.
+//! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`).
+use fes_core::GuidanceAxis;
+use fes_sim::agents::private_banks::deposits::{player_accounts, player_deposit_in};
+use fes_sim::agents::{BankState, CustodyTable, PlayerState};
+use fes_sim::commands::facility::FoundCompany;
+use fes_sim::economy::CurrencyState;
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::{Command, Simulation};
+
+/// F2: the coins in every custody account equal what its holders may claim.
+pub fn assert_full_reserve(sim: &Simulation, what: &str) {
+    let bank = sim.world().get::<BankState>();
+    assert_eq!(
+        bank.national_custody, bank.player_deposit,
+        "{what}: national custody against the deposits"
+    );
+    let custody = sim.world().get::<CustodyTable>();
+    let mut owed = vec![0; custody.vault.len()];
+    for (&bank, &amount) in custody.bank.iter().zip(&custody.amount) {
+        owed[bank as usize] += amount;
+    }
+    assert_eq!(
+        custody.vault, owed,
+        "{what}: private vaults against the claims"
+    );
+}
+
+/// Gives the player a deposit of `coins` with the same coins in custody.
+pub fn set_deposit(bank: &mut BankState, nation: usize, coins: i64) {
+    bank.player_deposit[nation] = coins;
+    bank.national_custody[nation] = coins;
+}
+
+/// Founds the player's company where the player stands, without a stake.
+pub fn found_player_company(sim: &mut Simulation) {
+    let found = FoundCompany {
+        headquarters: sim.world().get::<PlayerState>().node,
+        focus: GuidanceAxis::Trade as u8,
+        cost: 0,
+    };
+    assert_eq!(found.validate(sim.context()), fes_sim::CommandResult::Ok);
+    found.apply(sim.context_mut());
+}
+
+/// Puts the player at a branch of `nation`'s bank.
+pub fn player_at_branch(sim: &mut Simulation, nation: usize) {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let banks = sim.context().services.get::<NodeBanks>();
+    let node = (0..nodes.count() as i32)
+        .find(|&n| banks.branch_nation(nodes, n) == nation as i32)
+        .expect("a branch in the nation");
+    let player = sim.context_mut().world.get_mut::<PlayerState>();
+    player.node = node;
+    player.travel_destination = -1;
+}
+
+/// The national bank, as a lender, of the nation whose branch the player is at.
+pub fn national_lender(sim: &Simulation) -> i32 {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let node = sim.world().get::<PlayerState>().node;
+    let seats = sim.context().services.get::<NodeBanks>();
+    seats.branch_nation(nodes, node)
+}
+
+/// New coins that give the national bank at the player's branch `coins` more to lend from.
+pub fn fund_national_bank(sim: &mut Simulation, coins: i64) {
+    let nation = national_lender(sim) as usize;
+    let nodes = sim.context().services.get::<NodeTable>();
+    let node = sim.world().get::<PlayerState>().node as usize;
+    let continent = nodes.continent[node] as usize;
+    let world = &mut sim.context_mut().world;
+    let bank = world.get_mut::<BankState>();
+    bank.reserve[nation] += coins;
+    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+}
+
+/// The player's deposits at every bank of `nation`.
+pub fn player_deposits(sim: &Simulation, nation: i32) -> i64 {
+    let world = sim.world();
+    let held = player_accounts(world, nation).map(|account| player_deposit_in(world, account));
+    held.iter().sum()
+}

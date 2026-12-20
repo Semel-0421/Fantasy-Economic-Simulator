@@ -12,7 +12,7 @@
 
 - `cargo fmt --check`
 - `cargo clippy --all-targets --all-features -- -D warnings`. 진단이 없어야 한다(cc94211에는 하나도 없다. 크기와 중첩 한도는 이제 Clippy 린트다).
-- `cargo nextest run --workspace --all-features -E '(binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|systems_finance_c|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|replay|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts)::/)) | test(/identity_tests/) | test(/receipts::/)'`. 여기에 그 패키지가 바꾼 테스트 모듈과 보고서에 바이트 고정으로 적은 테스트 모듈을 더한다.
+- `cargo nextest run --workspace --all-features -E '(binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|systems_finance_c|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|replay|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts|trade_board)::/)) | test(/identity_tests/) | test(/receipts::/)'`. 여기에 그 패키지가 바꾼 테스트 모듈과 보고서에 바이트 고정으로 적은 테스트 모듈을 더한다.
 
 거래나 운송 경로에서 화폐 보존을 단언하는 그 밖의 테스트(`consignment`, `supply_dispatch`, `requests_*`, `scenario_*`, `prehistory`, `living_start` 등)는 마일스톤 관문에 맡긴다.
 
@@ -30,7 +30,7 @@
 
 같은 커밋과 트리에서 기록한 결과는 다시 돌리지 않고 재사용한다(에이전트 규칙 4절). 기준 커밋에서 마지막으로 돌린 전체 결과가 4a의 기준선 실패 목록이다. 작업 0은 전체 테스트를 다시 돌리지 않는다.
 
-**웹 관문.** `web/`를 바꾸는 패키지(A2, A6, B4, C4. 스키마, 타입, 견본)마다 커밋 전에 `web/`에서 `npm run lint`; `npm run typecheck`; `npm test`를 돌린다. M2와 M3에서는 `npm run deadcode`; `npm run dup`도 돌린다. 웹 빌드와 브라우저 테스트는 중단했다(`Docs/superpowers/delivery.md`).
+**웹 관문.** `web/`를 바꾸는 패키지(A2, A6, B4, C4. 스키마, 타입, 견본; B3. 변성 공방의 이름과 매니페스트 항목)마다 커밋 전에 `web/`에서 `npm run lint`; `npm run typecheck`; `npm test`를 돌린다. M2와 M3에서는 `npm run deadcode`; `npm run dup`도 돌린다. 웹 빌드와 브라우저 테스트는 중단했다(`Docs/superpowers/delivery.md`).
 
 ## 2. 장기 테스트
 
@@ -78,7 +78,7 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 |---|---|---|
 | B1 **벤치** | 4b 작업 0, 1, 2, 3 | `coinage.rs`와 `coinage_system.rs`를 한 번에 쓴다. `mint_rate_multiplier`는 읽기를 멈추는 그 커밋에서 없앤다. 순수 함수는 `claude/plan4-prep`에 있다. |
 | B2 **벤치** | 4m 작업 0, 1, 3, 3A | 보조재 작업 1을 병합한 뒤 시작한다(8절). 광산에서 지금(地金)까지. 모두 생산 작업, `metal_purchases.rs`, `coinage.rs`, 매도 제안을 바꾼다. 순수 함수는 `claude/plan4-prep`에 있다. |
-| B3 **벤치** | 4m 작업 4, 2, 5 | 보물, 그리고 이 계획의 데이터 행 전부(`treasure` 태그와 세공 레시피, 광맥, 변성 공방). 작업 2의 행은 사용자가 광맥 제안을 승인한 뒤에 넣는다. |
+| B3 **벤치** | 4m 작업 4, 2, 5 | **[기획자 12-20]** B2를 합친 커밋에서 시작한다. 그 커밋에는 4m 작업 3A의 비축 금속 쪽(`Coinage` 카운터 `offered`, `sold`, `sale_proceeds`, 비축 금속 로트를 내놓고 거두는 일, `quote_open_where`로 하는 조폐국의 입찰)과 규칙 G5a가 있다. 보물, 그리고 이 계획의 데이터 행 전부(`treasure` 태그와 세공 레시피, 광맥, 변성 공방). 작업 2의 행은 12-14에 승인되었다(U4m-2). 패키지 관문은 `cargo nextest run -p fes-data`도 돌리며, 알려진 목록 밖의 실패가 없어야 한다. 벤치는 사용자에게 물어 사용자가 그러라고 할 때만 돌린다. 그러면 에이전트 규칙 16에 따라 B2를 합친 커밋과 B3의 커밋에서 같은 기계로 돌린다. |
 | B4 | 4b 작업 4, 4b 작업 5의 5단계, 4m 작업 6, 4m 작업 7의 2·3·5단계, `coinage` 연결(UI 작업 6의 엔진 부분) | `views.rs`, 통계, 보고서 예제 둘을 한 번에 바꾼다. 두 계획의 측정 한 번, 사용자 관문 한 번. |
 
 **C 갈래: 플랜 4c**. 마일스톤 M2에서 시작한다.

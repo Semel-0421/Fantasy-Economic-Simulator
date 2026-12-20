@@ -43,7 +43,7 @@ fn board_matches_buy_fill() {
 
 #[test]
 fn board_counts_the_deposit_only_when_asked() {
-    let mut m = bank_market(100, 30);
+    let mut m = bank_market(30, 0);
     assert_eq!(board(&m).buy_limit, Some(RejectCode::NoFunds));
     let with_deposit = trade_board(&m.sim, m.good, true).unwrap();
     assert_eq!((with_deposit.buy_max, with_deposit.buy_limit), (3, None));
@@ -139,7 +139,7 @@ fn open_units_not_saleable() {
 
 #[test]
 fn board_is_read_only() {
-    let mut m = bank_market(100, 30);
+    let mut m = bank_market(30, 0);
     m.buy_from_deposit(2).unwrap();
     let before = m.sim.save();
     for pay_from_deposit in [false, true] {

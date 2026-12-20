@@ -1,16 +1,19 @@
 //! Weekly facility production in facility order (C# `ProductionJob`, ported from the Burst job).
 //! Two passes per facility: check every input's stock and the total cost, then buy, pay and produce.
-use super::lines::{input_grades, Lines, AID_LINE, INPUT_LINE};
+use super::lines::{input_grades, AidTerms, Lines, AID_LINE, INPUT_LINE};
 use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
+use crate::economy::metal_purchases::MetalWeek;
+use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
 use crate::stats::{Account, Accrual, Journal, Record, TransferKind};
 use fes_core::{DetRandom, Fx, QualityGrade, SimDetail};
+use std::collections::BTreeMap;
 
 /// C# `BillHolders.Bank`.
 pub const BILL_HOLDER_BANK: i32 = -1;
@@ -34,9 +37,20 @@ pub struct JobParams {
     pub grade_up_chance_raw: i64,
     pub expansion_bonus_raw: i64,
     pub unaided_output_raw: i64,
+    /// Share of a quality-aided line made one grade higher.
+    pub aided_grade_up_raw: i64,
     pub output_wage_raw: i64,
     /// Weeks of a recipe's need an input store may hold.
     pub store_cap_weeks: i64,
+}
+
+impl JobParams {
+    fn aid_terms(&self) -> AidTerms {
+        AidTerms {
+            unaided_output: Fx::from_raw(self.unaided_output_raw),
+            aided_grade_up: Fx::from_raw(self.aided_grade_up_raw),
+        }
+    }
 }
 
 /// What a facility's purchases cost: coins to the market's traders, and the road's per-unit charge
@@ -93,11 +107,18 @@ pub struct ProductionJob<'a> {
     pub facility_cash: &'a mut [i64],
     pub household_cash: &'a mut [i64],
     pub bank_reserve: &'a mut [i64],
+    pub sovereign: &'a mut SovereignPurses,
     pub subsidy_left: &'a mut [i64],
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
     pub warehouse: CargoCapacity,
     pub journal: &'a mut Journal,
+    /// Units each mine of a coin metal may dig this week, by facility (Plan 4m G5).
+    pub metal_allowance: &'a BTreeMap<usize, i64>,
+    /// What the nations may still take of coin metal, and what the mines dug and sold to them.
+    pub metal: &'a mut MetalWeek,
+    #[cfg(feature = "testing")]
+    pub staged: Option<&'a super::StagedOutputs>,
 }
 
 /// A facility's output before variance and the demand plan, from its efficiency (raw Fx), level and
@@ -119,6 +140,17 @@ mod reach;
 pub(crate) mod survey;
 
 use survey::CellMarks;
+
+/// Finished outputs, and whether several output lines share the batch's cost.
+type Batch = (Vec<output::Output>, bool);
+
+/// What a facility is about to make.
+struct WeekPlan {
+    output: Fx,
+    aided: bool,
+    /// A coin-metal mine's finished outputs, planned before the room check.
+    metal: Option<Batch>,
+}
 
 type Observe<'a> = dyn FnMut(Observation) + 'a;
 
@@ -302,32 +334,27 @@ impl ProductionJob<'_> {
         if spend.total() > self.facility_cash[f] {
             return;
         }
-        let (aided, has_aids, aid) = self.try_aids(f, output, spend.total());
-        let aided = aided && spend.total() + aid.total() <= self.facility_cash[f];
-        let room = self.has_output_room(f, output);
+        let aided = self.try_aids(f, output, spend.total());
+        let week = self.week_with_room(f, output, aided);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
-        if room {
+        if let Some(week) = week {
             let mark = sampled.timer();
-            self.make_goods(
-                f,
-                output,
-                aided,
-                has_aids && !aided,
-                in_company_tax,
-                observe,
-                marks,
-            );
+            self.make_goods(f, week, in_company_tax, observe, marks);
             sampled.stop("production/job/facility_sampled/make_goods", mark);
         }
     }
 
     /// Units the facility's outputs make at capacity, after their multipliers.
     fn output_capacity(&self, f: usize) -> i64 {
-        let capacity = self.capacity_output(f);
+        self.output_units(f, self.capacity_output(f))
+    }
+
+    /// Units the facility's outputs make at `output` with its aid, after their multipliers.
+    fn output_units(&self, f: usize, output: Fx) -> i64 {
         self.range(f)
             .filter(|&k| self.lines.is_input[k] == 0)
             .map(|k| {
-                let mut units = Fx::mul_int_raw(self.units(k, capacity), self.lines.output_mul[k]);
+                let mut units = Fx::mul_int_raw(self.units(k, output), self.lines.output_mul[k]);
                 let modifier = self.lines.modifier[k];
                 if modifier >= 0 {
                     units = Fx::mul_int_raw(units, self.modifier_mul[modifier as usize]);
@@ -335,6 +362,25 @@ impl ProductionJob<'_> {
                 units.max(0)
             })
             .sum()
+    }
+
+    /// The week's work, or `None` when a full destination must delay it before the recipe uses its
+    /// inputs. A mine's batch is known by then: it is planned whole, and only what the crown and
+    /// the store leave of it needs room (Plan 4m P1).
+    fn week_with_room(&self, f: usize, output: Fx, aided: bool) -> Option<WeekPlan> {
+        let metal = self
+            .metal_allowance
+            .contains_key(&f)
+            .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best));
+        let room = match &metal {
+            Some((outputs, _)) => self.outputs_fit(f, outputs),
+            None => self.has_output_room(f, output),
+        };
+        room.then_some(WeekPlan {
+            output,
+            aided,
+            metal,
+        })
     }
 
     /// A full destination must delay production before recipes consume their inputs.
@@ -392,14 +438,51 @@ impl ProductionJob<'_> {
             .min(i32::MAX - self.cargo.quantity_of(holder, good))
     }
 
-    /// Aggregate facilities use the expected output: no variance draw.
+    /// The week's output, for which the facility buys its inputs and aid.
     fn planned_output(&self, f: usize, detailed: bool) -> Fx {
-        let mut output = self.capacity_output(f);
-        if detailed {
-            output = output
-                * DetRandom::for_key(self.p.seed, self.p.turn, self.p.stream, f as i32, 0)
-                    .next_spread(self.p.variance_permille);
+        let full = self.full_output(f, detailed);
+        let market = self.market_output(f, full);
+        let Some(&allowance) = self.metal_allowance.get(&f) else {
+            return market;
+        };
+        // G5a: the crown's need comes on top of what the market asks for.
+        let wanted = match self.metal.crown_shares.get(&f) {
+            Some(&share) if share > 0 => {
+                self.output_under(f, full, self.output_units(f, market) + share)
+            }
+            _ => market,
+        };
+        self.output_under(f, wanted, allowance)
+    }
+
+    /// The least output that still makes `wanted` units, at most `output`. For a mine's allowance
+    /// (G5) `cap_metal` cuts what the rounding leaves over it.
+    fn output_under(&self, f: usize, output: Fx, wanted: i64) -> Fx {
+        let units = self.output_units(f, output);
+        if units <= wanted {
+            return output;
         }
+        let part = |n: i64| i128::from(output.raw()) * i128::from(n) / i128::from(units);
+        // At most `output.raw()`, as `n` is at most `units`.
+        (wanted..units)
+            .map(|n| Fx::from_raw(part(n) as i64 + 1))
+            .find(|&less| self.output_units(f, less) >= wanted)
+            .unwrap_or(output)
+    }
+
+    /// The week's output at capacity. Aggregate facilities use the expected output: no variance draw.
+    fn full_output(&self, f: usize, detailed: bool) -> Fx {
+        let output = self.capacity_output(f);
+        if !detailed {
+            return output;
+        }
+        output
+            * DetRandom::for_key(self.p.seed, self.p.turn, self.p.stream, f as i32, 0)
+                .next_spread(self.p.variance_permille)
+    }
+
+    /// The part of `output` the market's forecast asks for; the player's facilities do not follow it.
+    fn market_output(&self, f: usize, mut output: Fx) -> Fx {
         if self.facility_owner[f] == OWNER_PLAYER {
             return output;
         }
@@ -441,8 +524,12 @@ impl ProductionJob<'_> {
     }
 
     fn eligible_owner(&self, f: usize, owner: Account) -> bool {
+        let home = self.continent[self.facility_node[f] as usize];
         if let Account::Player(coin) = owner {
-            return coin == self.continent[self.facility_node[f] as usize];
+            return coin == home;
+        }
+        if let Some(seat) = self.sovereign.continent(owner) {
+            return seat == home;
         }
         let node = match owner {
             Account::Facility(id) => self.facility_node.get(id as usize).copied(),
@@ -451,13 +538,12 @@ impl ProductionJob<'_> {
             Account::Households(node) if (node as usize) < self.household_cash.len() => Some(node),
             _ => None,
         };
-        node.and_then(|n| self.continent.get(n as usize))
-            == Some(&self.continent[self.facility_node[f] as usize])
+        node.and_then(|n| self.continent.get(n as usize)) == Some(&home)
     }
 
     fn owned_inputs(&self, f: usize, cell: usize, units: i32) -> Vec<LotFill> {
         self.markets
-            .quote_owned_where(cell, Account::Facility(f as i32), units, |owner| {
+            .quote_open_where(cell, Account::Facility(f as i32), units, |owner| {
                 self.eligible_owner(f, owner)
             })
     }
@@ -534,75 +620,78 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// Tools and seed, all or none (DEC-081): `(aided, has_aids, aid_cost)`.
-    fn try_aids(&mut self, f: usize, output: Fx, cost: i64) -> (bool, bool, Spend) {
-        let (mut aided, mut has_aids, mut aid_cost) = (true, false, Spend::default());
-        let may_bid = self.aids_are_worth_it(f, output, cost);
-        for k in self.input_range(f) {
-            if self.lines.is_input[k] != AID_LINE {
-                continue;
-            }
-            has_aids = true;
-            let cell = self.lines.cell[k];
-            let need = self.market_need(f, k, output);
-            let spend = if need > 0 {
-                self.spend_in_reach(f, k, need)
-            } else {
-                Some(Spend::default())
-            };
-            if let Some(spend) = spend {
-                aid_cost += spend;
-                continue;
-            }
-            aided = false;
-            if cell >= 0 && may_bid {
-                self.bid(f, cell as usize, need);
-            }
+    /// Whether the facility buys its aid this week; a short aid is bid for when buying it would
+    /// pay (aid redesign 5.2).
+    fn try_aids(&mut self, f: usize, output: Fx, spend: i64) -> bool {
+        let Some(k) = self
+            .input_range(f)
+            .find(|&k| self.lines.is_input[k] == AID_LINE)
+        else {
+            return false;
+        };
+        let need = self.market_need(f, k, output);
+        let cost = if need > 0 {
+            self.spend_in_reach(f, k, need)
+        } else {
+            Some(Spend::default())
+        };
+        if let Some(cost) = cost {
+            return self.aid_pays(f, output, spend, cost.total());
         }
-        (aided, has_aids, aid_cost)
+        if self.may_bid_for_aid(f, k, output, spend, need) {
+            self.bid(f, self.lines.cell[k] as usize, need);
+        }
+        false
     }
 
-    fn aids_are_worth_it(&self, f: usize, output: Fx, cost: i64) -> bool {
-        let (mut aid_value, mut output_worth) = (0i64, 0i64);
-        for k in self.range(f) {
-            if self.lines.cell[k] < 0 {
-                continue;
-            }
-            let worth = self.worth(k, output);
-            if self.lines.is_input[k] == AID_LINE {
-                aid_value += worth;
-            } else if self.lines.is_input[k] == 0 {
-                output_worth += worth;
-            }
+    /// A short aid is bid for when it would pay at its own cell's price; the player's facilities
+    /// keep the earlier limit of an aid worth less than their output.
+    fn may_bid_for_aid(&self, f: usize, k: usize, output: Fx, spend: i64, need: i64) -> bool {
+        let cell = self.lines.cell[k];
+        if cell < 0 {
+            return false;
         }
-        aid_value < output_worth && cost + aid_value <= self.facility_cash[f]
+        let cost = need.saturating_mul(i64::from(self.markets.price[cell as usize]));
+        self.aid_pays(f, output, spend, cost)
+            && (self.facility_owner[f] != OWNER_PLAYER
+                || self.worth(k, output) < self.output_worth(f, output))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn output_worth(&self, f: usize, output: Fx) -> i64 {
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
+            .map(|k| self.worth(k, output))
+            .sum()
+    }
+
+    /// The aid is bought when what it adds is worth more than its `cost` this week and the cash
+    /// covers the inputs' `spend` and the aid. The player's facilities buy whenever they can.
+    fn aid_pays(&self, f: usize, output: Fx, spend: i64, cost: i64) -> bool {
+        let affordable = spend
+            .checked_add(cost)
+            .is_some_and(|total| total <= self.facility_cash[f]);
+        affordable
+            && (self.facility_owner[f] == OWNER_PLAYER
+                || self
+                    .lines
+                    .aid_gain(f, output, &self.markets.price, self.p.aid_terms())
+                    > cost)
+    }
+
     fn make_goods(
         &mut self,
         f: usize,
-        output: Fx,
-        aided: bool,
-        unaided: bool,
+        week: WeekPlan,
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         observe: &mut Observe,
         marks: &mut CellMarks,
     ) {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
-        let mut outputs = Vec::new();
-        let mut output_lines = 0;
         for k in self.range(f) {
-            let quantity = self.units(k, output);
+            let quantity = self.units(k, week.output);
             let kind = self.lines.is_input[k];
-            if kind == AID_LINE && !aided {
-                continue;
-            }
-            if kind == 0 {
-                let previous_outputs = outputs.len();
-                self.plan_output(f, k, quantity, unaided, lowest, &mut outputs);
-                output_lines += usize::from(outputs.len() > previous_outputs);
+            if kind == 0 || kind == AID_LINE && !week.aided {
                 continue;
             }
             let grade = self.use_input(f, k, quantity, observe, &mut cost, in_company_tax, marks);
@@ -610,11 +699,19 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
-        let player_owned = self.facility_owner[f] == OWNER_PLAYER;
-        if player_owned && !outputs.is_empty() {
-            self.plan_storage(f, &mut outputs);
+        let (mut outputs, joint) = week
+            .metal
+            .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest));
+        if self.metal_allowance.contains_key(&f) {
+            let units = outputs.iter().map(|out| i64::from(out.units)).sum();
+            self.metal.dug.push((f, units));
         }
-        let handed = outputs.iter().map(|out| i64::from(out.handed())).sum();
+        // The crown pays before anything else of the batch moves.
+        self.sell_to_crown(f, &mut outputs, observe);
+        let handed = outputs
+            .iter()
+            .map(|out| i64::from(out.taken) + i64::from(out.sent()))
+            .sum();
         self.facility_output_wage[f] = outputs
             .iter()
             .map(|out| {
@@ -639,7 +736,6 @@ impl ProductionJob<'_> {
         let tax_group = self
             .group_of(owner)
             .filter(|&group| in_company_tax(owner, group));
-        let joint = output_lines > 1;
         self.emit_costed(f, outputs, joint, cost, tax_group, observe, marks);
     }
 

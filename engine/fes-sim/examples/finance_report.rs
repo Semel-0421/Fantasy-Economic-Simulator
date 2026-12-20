@@ -11,8 +11,10 @@
 //! ```
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{
-    AgentTable, AssetMarkets, BankState, FacilityTable, LoanTable, NpcLoanTable, PurseState,
+    AgentTable, AssetMarkets, BankState, FacilityTable, GroupTable, LoanTable, NpcLoanTable,
+    PurseState,
 };
 use fes_sim::economy::HouseholdState;
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -55,14 +57,14 @@ fn parse_args() -> Result<Args, String> {
 #[derive(Default, Clone)]
 struct YearRow {
     year: i32,
-    /// Loans by lender. Today the only lender is the national bank.
+    /// Loans by lender: the national bank's by borrower, the private banks' together.
     national_player_loans: i64,
     national_npc_loans: i64,
     national_margin_debt: i64,
     private_bank_loans: i64,
     time_deposits: i64,
     fund_balances: i64,
-    /// The national bank's own coins: reserve less the player's deposit.
+    /// The national bank's own coins.
     national_capital: i64,
     private_bank_capital: i64,
     recapitalisations: i64,
@@ -90,11 +92,21 @@ fn snapshot(sim: &Simulation, rows: &mut [YearRow], prev_margin_written_off: &mu
 
     let player = world.get::<LoanTable>();
     for i in 0..player.count() {
-        rows[continent(player.nation[i])].national_player_loans += player.balance[i];
+        let owed = player.owed(i);
+        let row = &mut rows[continent(owed.lender.nation(world))];
+        match owed.lender.group() {
+            Some(_) => row.private_bank_loans += owed.balance,
+            None => row.national_player_loans += owed.balance,
+        }
     }
     let npc = world.get::<NpcLoanTable>();
     for i in 0..npc.count() {
-        rows[continent(npc.nation[i])].national_npc_loans += npc.balance[i];
+        let owed = npc.owed(i);
+        let row = &mut rows[continent(owed.lender.nation(world))];
+        match owed.lender.group() {
+            Some(_) => row.private_bank_loans += owed.balance,
+            None => row.national_npc_loans += owed.balance,
+        }
     }
     let markets = world.get::<AssetMarkets>();
     let bank = world.get::<BankState>();
@@ -104,7 +116,10 @@ fn snapshot(sim: &Simulation, rows: &mut [YearRow], prev_margin_written_off: &mu
     for nation in 0..bank.reserve.len() {
         let row = &mut rows[continent(nation as i32)];
         row.national_margin_debt += markets.nation_debt(nation as i32, nodes, banks);
-        row.national_capital += bank.reserve[nation] - bank.player_deposit[nation];
+        row.national_capital += bank.reserve[nation];
+        for private in world.get::<PrivateBanks>().of_nation(nation as i32) {
+            row.private_bank_capital += world.get::<GroupTable>().cash[private as usize];
+        }
         // Cumulative in the engine: report the year's change.
         let total = markets.written_off[nation];
         row.writeoffs_national_margin += total - prev_margin_written_off[nation];

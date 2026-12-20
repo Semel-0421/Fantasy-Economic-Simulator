@@ -1,7 +1,7 @@
-//! `agents.banks` (C# `BankSystem`, `Agents/BankSystem.cs`): hands newly minted coins to the
-//! nations' banks (DEC-042), balances the international banks (DEC-096), credits deposit interest,
-//! services the player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash
-//! and closes auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
+//! `agents.banks` (C# `BankSystem`, `Agents/BankSystem.cs`): balances the international banks
+//! (DEC-096; a refill is pro rata to what each wallet can spend, Plan 4b C5), services the
+//! player's loans and NPC loans, calls for margin (DEC-130), lends to NPCs short of cash and closes
+//! auctions. Seizure lives in `bank_seizure`, NPC lending in `bank_npc`.
 use super::asset_prices::{asking_price, Refs};
 use super::balance_sheet::{collateral_value, convert, debt, margin_shortfall, nation_continent};
 use super::banks::{AuctionTable, BankState, LoanTable, MarginState};
@@ -11,11 +11,12 @@ use super::groups::GroupTable;
 use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
+use super::private_banks::deposits::{pay_from, player_accounts, player_deposit_in, take_claim};
+use super::private_banks::lender::{take_repayment, LenderId, Owed};
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::IncomeTaxState;
-use crate::agents::banks::change_deposit;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -23,7 +24,7 @@ use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
-use crate::stats::{transfer, Account, Accrual, TransferKind};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
@@ -90,13 +91,6 @@ pub struct AuctionClosed {
     pub turn: i32,
 }
 
-impl BankState {
-    /// C# `PayableDeposit`: the deposit as far as the bank holds its coins.
-    pub fn payable_deposit(&self, nation: usize) -> i64 {
-        self.player_deposit[nation].min(self.reserve[nation].max(0))
-    }
-}
-
 /// `agents.banks`.
 #[derive(Default)]
 pub struct BankSystem;
@@ -158,29 +152,9 @@ pub struct Bank<'a> {
 
 impl Bank<'_> {
     fn run(&mut self) {
-        self.stage("bank/distribute_minted", Self::distribute_minted);
         if self.r.db.config.international_balance {
             self.stage("bank/balance_international", Self::balance_international);
         }
-        let interest_mark = self.world.probe().timer();
-        // Weekly share of the yearly rate; small deposits round down to no interest.
-        let rate = self.r.db.config.deposit_interest_per_year;
-        let nations = self.world.get::<BankState>().player_deposit.len();
-        for nation in 0..nations {
-            let deposit = self.world.get::<BankState>().player_deposit[nation];
-            let amount = interest(rate, deposit, 1);
-            change_deposit(self.world, nation as i32, amount, true);
-            self.world.journal.accrue(Accrual {
-                week: self.turn,
-                payer: Account::BankReserve(nation as i32),
-                payee: Account::Player(nation_continent(self.r, nation as i32)),
-                amount,
-                kind: TransferKind::Interest,
-            });
-        }
-        self.world
-            .probe()
-            .stop("bank/deposit_interest", interest_mark);
         self.stage("bank/service_loans", |bank| {
             for l in (0..bank.loans().count()).rev() {
                 bank.service(l);
@@ -232,19 +206,6 @@ impl Bank<'_> {
         self.world.probe().stop(label, mark);
     }
 
-    fn distribute_minted(&mut self) {
-        let continents = self.world.get::<CurrencyState>().continent_count();
-        for c in 0..continents {
-            let supply = self.world.get::<CurrencyState>().coin_supply[c];
-            let minted = supply - self.world.get::<BankState>().distributed_supply[c];
-            if minted <= 0 {
-                continue;
-            }
-            self.distribute(c as i32, Account::Genesis, minted, TransferKind::Mint);
-            self.world.get_mut::<BankState>().distributed_supply[c] = supply;
-        }
-    }
-
     fn distribute(&mut self, continent: i32, payer: Account, amount: i64, kind: TransferKind) {
         let members: Vec<i32> = (0..self.r.banks.nation_count(self.r.nodes))
             .filter(|&nation| nation_continent(self.r, nation) == continent)
@@ -284,17 +245,18 @@ impl Bank<'_> {
         }
     }
 
-    fn refill_international(&mut self, continent: i32, mut need: i64) {
+    fn refill_international(&mut self, continent: i32, need: i64) {
         let international = Account::InternationalReserve(continent);
-        for nation in 0..self.r.banks.nation_count(self.r.nodes) {
-            if need <= 0 {
-                break;
-            }
-            if nation_continent(self.r, nation) != continent {
-                continue;
-            }
-            let take = need.min(self.world.get::<BankState>().spendable(nation as usize));
-            need -= transfer(
+        let members: Vec<i32> = (0..self.r.banks.nation_count(self.r.nodes))
+            .filter(|&nation| nation_continent(self.r, nation) == continent)
+            .collect();
+        let bank = self.world.get::<BankState>();
+        let spendable: Vec<i64> = members
+            .iter()
+            .map(|&n| bank.spendable(n as usize))
+            .collect();
+        for (nation, take) in members.into_iter().zip(refill_shares(need, &spendable)) {
+            transfer(
                 self.world,
                 Account::BankReserve(nation),
                 international,
@@ -312,10 +274,18 @@ impl Bank<'_> {
         self.loans().balance[l]
     }
 
+    pub(crate) fn lender(&self, l: usize) -> LenderId {
+        LenderId(self.loans().lender[l])
+    }
+
+    pub(crate) fn lender_nation(&self, l: usize) -> i32 {
+        self.lender(l).nation(self.world)
+    }
+
     pub(crate) fn lender_node(&self, l: usize) -> i32 {
         self.r
             .banks
-            .nation_node(self.r.nodes, self.loans().nation[l])
+            .nation_node(self.r.nodes, self.lender_nation(l))
     }
 
     pub(crate) fn convert(&self, amount: i64, from: i32, to: i32) -> i64 {
@@ -324,22 +294,15 @@ impl Bank<'_> {
 
     /// Instalments come out of the deposit with the lending bank first, then the coins carried.
     fn service(&mut self, l: usize) {
-        let nation = self.loans().nation[l];
-        let n = nation as usize;
+        let nation = self.lender_nation(l);
         let continent = nation_continent(self.r, nation);
-        let (loans, bank) = self.world.get2_mut::<LoanTable, BankState>();
+        let loans = self.world.get_mut::<LoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
-        let from_deposit = loans.due[l].min(bank.player_deposit[n]);
-        let still = loans.due[l] - from_deposit;
-        change_deposit(self.world, nation, -from_deposit, false);
-        let from_coins = transfer(
-            self.world,
-            Account::Player(continent),
-            Account::BankReserve(nation),
-            still,
-            TransferKind::Repay,
-        );
-        self.reduce_loan_balance(l, from_deposit + from_coins);
+        let custody = self.lender(l).custody_account();
+        let deposit = player_deposit_in(self.world, custody);
+        let paid = self.take_instalment(l, custody, deposit);
+        take_claim(self.world, custody, paid);
+        self.take_instalment(l, Account::Player(continent), i64::MAX);
 
         if self.owed(l) == 0 {
             super::banks::retire_player_loan(self.world, l);
@@ -357,11 +320,21 @@ impl Bank<'_> {
         }
     }
 
+    /// Takes what is due on loan `l` out of `payer`, at most `limit`; returns what was paid.
+    fn take_instalment(&mut self, l: usize, payer: Account, limit: i64) -> i64 {
+        let (due, owed) = (self.loans().due[l], self.loans().owed(l));
+        let paid = take_repayment(self.world, owed, payer, due.min(limit));
+        self.reduce_loan(l, paid);
+        paid.balance
+    }
+
     pub(super) fn reduce_loan_balance(&mut self, l: usize, amount: i64) {
-        let loans = self.world.get_mut::<LoanTable>();
-        loans.balance[l] -= amount;
-        loans.due[l] = (loans.due[l] - amount).max(0);
-        let nation = loans.nation[l];
+        self.reduce_loan(l, self.loans().owed(l).part(amount));
+    }
+
+    fn reduce_loan(&mut self, l: usize, paid: Owed) {
+        self.world.get_mut::<LoanTable>().reduce(l, paid);
+        let (nation, amount) = (self.lender_nation(l), paid.balance);
         crate::stats::bond_evidence::record_player_loan(self.world, nation, 0, 0, amount, 0);
     }
 
@@ -379,7 +352,7 @@ impl Bank<'_> {
         let config = &self.r.db.config;
         let count = self.loans().count();
         let continent = if count > 0 {
-            nation_continent(self.r, self.loans().nation[0])
+            nation_continent(self.r, self.lender_nation(0))
         } else {
             0
         };
@@ -415,7 +388,7 @@ impl Bank<'_> {
             if self.owed(l) > 0 {
                 continue;
             }
-            let nation = self.loans().nation[l];
+            let nation = self.lender_nation(l);
             super::banks::retire_player_loan(self.world, l);
             self.publish_repaid(nation);
         }
@@ -425,7 +398,7 @@ impl Bank<'_> {
     /// over; a refusal leaves the world as it was.
     fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
         let auctions = self.world.get::<AuctionTable>();
-        let (f, nation) = (auctions.facility[a] as usize, auctions.nation[a]);
+        let (f, lender) = (auctions.facility[a] as usize, LenderId(auctions.lender[a]));
         if self.has_pending_title(titles, f) {
             self.world.probe().count(Counter::AuctionFailTitle, 1);
             return false;
@@ -435,8 +408,8 @@ impl Bank<'_> {
         let (bid, reserve) = (auctions.player_bid[a], auctions.reserve_price[a]);
         let node = self.world.get::<FacilityTable>().node[f];
         let facility_continent = self.r.nodes.continent[node as usize];
-        let continent = nation_continent(self.r, nation);
-        let reserve_account = Account::BankReserve(nation);
+        let continent = nation_continent(self.r, lender.nation(self.world));
+        let reserve_account = lender.capital_account();
         let cross_continent = facility_continent != continent;
         let payee = if cross_continent {
             Account::InternationalReserve(facility_continent)
@@ -482,7 +455,7 @@ impl Bank<'_> {
                 .journal
                 .link_foreign(facility_continent, continent, first);
         }
-        self.distribute_auction_proceeds(f, nation, claim, value);
+        self.distribute_auction_proceeds(f, lender, claim, value);
         self.hand_over(f, node, won, for_player_loan);
         self.events.publish(AuctionClosed {
             facility: f as i32,
@@ -540,12 +513,13 @@ impl Bank<'_> {
         found.is_some()
     }
 
-    fn distribute_auction_proceeds(&mut self, f: usize, nation: i32, claim: u8, value: i64) {
+    fn distribute_auction_proceeds(&mut self, f: usize, lender: LenderId, claim: u8, value: i64) {
+        let nation = lender.nation(self.world);
         let continent = nation_continent(self.r, nation);
         let previous_group = self.world.get::<FacilityTable>().group[f];
-        let reserve_account = Account::BankReserve(nation);
+        let reserve_account = lender.capital_account();
         let l = if claim == 1 {
-            self.loans().nation.iter().position(|&n| n == nation)
+            self.loans().lender.iter().position(|&id| id == lender.0)
         } else {
             None
         };
@@ -625,45 +599,43 @@ impl Bank<'_> {
 
     /// A winning bid is paid from the coins of the facility's continent, then deposits there.
     fn pay(&mut self, continent: i32, payee: Account, amount: i64) -> bool {
-        let nations = self.world.get::<BankState>().player_deposit.len();
-        let mut deposits = 0;
-        for n in 0..nations {
-            if nation_continent(self.r, n as i32) == continent {
-                deposits += self.world.get::<BankState>().payable_deposit(n);
-            }
-        }
+        let accounts: Vec<Account> = (0..self.r.banks.nation_count(self.r.nodes))
+            .filter(|&nation| nation_continent(self.r, nation) == continent)
+            .flat_map(|nation| player_accounts(self.world, nation))
+            .collect();
+        let held = accounts.iter().map(|&a| player_deposit_in(self.world, a));
+        let deposits: i64 = held.sum();
         let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
         if coins.saturating_add(deposits) < amount {
             return false;
         }
-        let paid = transfer(
-            self.world,
-            Account::Player(continent),
-            payee,
-            amount,
-            TransferKind::Seizure,
-        );
-        let mut rest = amount - paid;
-        for n in 0..nations {
-            if rest <= 0 {
-                break;
-            }
-            if nation_continent(self.r, n as i32) != continent {
-                continue;
-            }
-            let take = rest.min(self.world.get::<BankState>().payable_deposit(n));
-            // A deposit with the lender can fund a bid without reserve coins changing hands.
-            let payer = Account::BankReserve(n as i32);
-            let paid = if payer == payee {
-                take
-            } else {
-                transfer(self.world, payer, payee, take, TransferKind::Seizure)
-            };
-            change_deposit(self.world, n as i32, -paid, false);
-            rest -= paid;
+        let kind = TransferKind::Seizure;
+        let purse = Account::Player(continent);
+        let mut rest = amount - transfer(self.world, purse, payee, amount, kind);
+        for account in accounts {
+            rest -= pay_from(self.world, account, payee, rest, kind);
         }
         true
     }
+}
+
+/// C5: what each wallet gives to a refill of `need`, in proportion to what it can spend and never
+/// more; the remainder of the division comes from the largest spendable, lowest index on a tie.
+pub fn refill_shares(need: i64, spendable: &[i64]) -> Vec<i64> {
+    let total: i64 = spendable.iter().sum();
+    let need = need.min(total).max(0);
+    if need == 0 {
+        return vec![0; spendable.len()];
+    }
+    let mut shares: Vec<i64> = spendable
+        .iter()
+        .map(|&s| (need as i128 * s as i128 / total as i128) as i64)
+        .collect();
+    let rest = need - shares.iter().sum::<i64>();
+    if let Some(largest) = (0..spendable.len()).max_by_key(|&i| (spendable[i], -(i as i64))) {
+        shares[largest] += rest.min(spendable[largest] - shares[largest]);
+    }
+    shares
 }
 
 /// C# `FinanceRules.Interest`: a yearly rate over a term of weeks.

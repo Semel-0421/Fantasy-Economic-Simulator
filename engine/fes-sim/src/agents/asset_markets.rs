@@ -16,7 +16,7 @@ use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
 use super::ventures::{household_shares, venture_fundamental};
 use super::{BankState, FinanceState};
-use crate::agents::banks::change_deposit;
+use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, HouseholdState};
@@ -285,20 +285,12 @@ impl Run<'_> {
                 continue;
             }
             let nation = self.r.banks.nation_of(nodes, n as i32);
-            let payee = if nation < 0 {
-                Account::Player(nodes.continent[n])
+            let payer = Account::Households(n as i32);
+            if nation < 0 {
+                let player = Account::Player(nodes.continent[n]);
+                transfer(self.world, payer, player, rent, TransferKind::Rent);
             } else {
-                Account::BankReserve(nation)
-            };
-            let paid = transfer(
-                self.world,
-                Account::Households(n as i32),
-                payee,
-                rent,
-                TransferKind::Rent,
-            );
-            if nation >= 0 {
-                change_deposit(self.world, nation, paid, false);
+                pay_player(self.world, nation, payer, rent, TransferKind::Rent);
             }
         }
     }
@@ -521,8 +513,8 @@ impl Run<'_> {
     }
 
     fn list(&mut self, f: usize, group: usize, nation: i32) {
-        let room = self.config.facility_max_listed_shares
-            - self.world.get::<ShareTable>().outside(f as i32);
+        let room =
+            self.config.facility_max_outside() - self.world.get::<ShareTable>().outside(f as i32);
         if room <= 0 {
             return;
         }
@@ -658,8 +650,7 @@ impl Run<'_> {
     }
 
     /// Heated above the first line; bursts above the second, or when heated and credit shrinks on
-    /// a leveraged market or the bank's cover falls under its floor. The bust ends once the price
-    /// stops falling.
+    /// a leveraged market. The bust ends once the price stops falling.
     fn judge(&mut self, m: usize, premium: Fx, leverage: Fx, growth: Fx) {
         let config = self.config;
         let markets = self.markets();
@@ -670,14 +661,9 @@ impl Run<'_> {
             }
             return;
         }
-        let cover = match self.world.get::<FinanceState>().latest() {
-            None => Fx::from_int(1000),
-            Some(latest) => latest.reserve_ratio(self.lender[m] as usize),
-        };
         let heated = phase == HEATED;
         let burst = premium >= config.market_burst_premium
-            || (heated && growth < Fx::ZERO && leverage > config.market_leverage_limit)
-            || (heated && config.bank_run_cover.raw() > 0 && cover < config.bank_run_cover);
+            || (heated && growth < Fx::ZERO && leverage > config.market_leverage_limit);
         if burst {
             self.burst(m, premium);
         } else if !heated && premium >= config.market_heated_premium {

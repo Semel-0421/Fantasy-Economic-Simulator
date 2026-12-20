@@ -1,7 +1,7 @@
 //! Storage liability accrues at weekly boundaries and is reduced only by collected coins or write-off.
 
 use super::commissions::PERMILLE;
-use super::lots::{decode_owner, owner_key, ShelfCustody};
+use super::lots::{decode_owner, is_sovereign, owner_key, ShelfCustody};
 use super::MarketStore;
 use crate::agents::{groups::KIND_WHOLESALER, ContractTable, GroupTable};
 use crate::clock::SimClock;
@@ -111,6 +111,9 @@ impl MarketStore {
         let mut additions = BTreeMap::new();
         for (cell, lot) in self.titled_lots() {
             let market = self.market_for_cell(cell);
+            if is_sovereign(lot.owner) {
+                continue;
+            }
             let key = StorageKey::for_lot(market, lot.owner, lot.agency);
             let Some(Account::Group(operator)) = operator_at(market, key.payer) else {
                 continue;
@@ -264,7 +267,9 @@ impl MarketStore {
                 ..
             } = *key;
             let operator = balance.operator as usize;
-            if owner_currency(owner).is_none()
+            if is_sovereign(owner)
+                || is_sovereign(payer)
+                || owner_currency(owner).is_none()
                 || owner_currency(payer).is_none()
                 || !key.valid_custody(contracts)
                 || groups.is_none_or(|groups| {
@@ -282,10 +287,6 @@ impl MarketStore {
 }
 
 impl StorageBook {
-    pub(super) fn has_agency_balances(&self) -> bool {
-        self.balances.keys().any(|key| key.agency.is_some())
-    }
-
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         w.write_i32(self.last_turn.unwrap_or(-1)).unwrap();
         w.write_u32(self.balances.len() as u32).unwrap();
@@ -408,5 +409,44 @@ mod tests {
 
         let mut loaded = reloaded(&market);
         assert_unpaid_storage_survives_reload(&mut loaded, seller, operator);
+    }
+
+    #[test]
+    fn storage_refuses_sovereign_rows() {
+        let noble = Account::Noble(0);
+        let mut market = MarketStore::new(1, 1, 1);
+        let mut groups = crate::agents::GroupTable::default();
+        let operator = groups.add_wholesaler(0);
+        let balance = super::StorageBalance {
+            operator,
+            scaled: 1,
+        };
+        let ordinary = super::StorageKey {
+            market: 0,
+            owner: Account::Merchant(1),
+            payer: Account::Merchant(1),
+            agency: None,
+        };
+        market.storage.balances.insert(ordinary, balance);
+        assert!(market
+            .validate_storage_owners(0, Some(&groups), None, |_| Some(0))
+            .is_ok());
+        market.storage.balances.clear();
+        for (owner, payer) in [
+            (noble, noble),
+            (Account::Merchant(1), Account::BankReserve(0)),
+        ] {
+            let key = super::StorageKey {
+                market: 0,
+                owner,
+                payer,
+                agency: None,
+            };
+            market.storage.balances.insert(key, balance);
+            assert!(market
+                .validate_storage_owners(0, Some(&groups), None, |_| Some(0))
+                .is_err());
+            market.storage.balances.clear();
+        }
     }
 }

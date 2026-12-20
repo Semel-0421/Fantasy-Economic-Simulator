@@ -1,6 +1,7 @@
 //! The banks' financial standing and the income-tax books (C# `FinanceState.cs`, `IncomeTax.cs`,
 //! `MoneyTotals.cs`; sections `agents.finance`, `agents.income_tax`). Turn-0 state only.
 use super::columns::{read_col, read_len, read_list, write_col};
+use super::private_banks::lender::PER_NATION;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -12,9 +13,13 @@ pub struct FinanceRecord {
     pub nation_total: Vec<i64>,
     pub nation_cash: Vec<i64>,
     pub nation_reserve: Vec<i64>,
+    /// Coins the nation's banks keep for depositors, apart from `nation_reserve`.
     pub nation_deposits: Vec<i64>,
-    /// Loan balances owed to the nation's bank.
+    /// Loan balances owed to the nation's three lenders.
     pub nation_lent: Vec<i64>,
+    /// Per lender (`lender::column`): what it could lend, and what it was owed.
+    pub lender_lendable: Vec<i64>,
+    pub lender_lent: Vec<i64>,
     pub continent_total: Vec<i64>,
     /// Raw Fx.
     pub price_index: Vec<i64>,
@@ -29,18 +34,22 @@ impl FinanceRecord {
             nation_reserve: vec![0; nations],
             nation_deposits: vec![0; nations],
             nation_lent: vec![0; nations],
+            lender_lendable: vec![0; nations * PER_NATION],
+            lender_lent: vec![0; nations * PER_NATION],
             continent_total: vec![0; continents],
             price_index: vec![0; continents],
         }
     }
 
-    fn arrays_mut(&mut self) -> [&mut Vec<i64>; 7] {
+    fn arrays_mut(&mut self) -> [&mut Vec<i64>; 9] {
         [
             &mut self.nation_total,
             &mut self.nation_cash,
             &mut self.nation_reserve,
             &mut self.nation_deposits,
             &mut self.nation_lent,
+            &mut self.lender_lendable,
+            &mut self.lender_lent,
             &mut self.continent_total,
             &mut self.price_index,
         ]
@@ -54,6 +63,8 @@ impl FinanceRecord {
             &self.nation_reserve,
             &self.nation_deposits,
             &self.nation_lent,
+            &self.lender_lendable,
+            &self.lender_lent,
             &self.continent_total,
             &self.price_index,
         ] {
@@ -71,16 +82,19 @@ impl FinanceRecord {
 }
 
 /// Each nation's loan rate and financial event, the quarterly records and the published statistics
-/// (C# `FinanceState`, `agents.finance`, version 1).
+/// (C# `FinanceState`, `agents.finance`, version 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FinanceState {
     pub nation_count: usize,
     pub continent_count: usize,
     /// Per nation: the yearly loan rate, raw Fx.
     pub loan_rate: Vec<i64>,
+    /// Per lender (`lender::column`): its own yearly loan rate, raw Fx.
+    pub lender_rate: Vec<i64>,
     pub event: Vec<u8>,
     pub event_start: Vec<i32>,
-    /// Per nation: the turn of the player's last withdrawal.
+    /// Always -1: it limited withdrawals in a bank run.
+    // shortcut: kept so the section still matches the recorded start.save; drop at re-record M2.
     pub last_withdraw_turn: Vec<i32>,
     /// Oldest first.
     pub records: Vec<FinanceRecord>,
@@ -98,7 +112,7 @@ pub struct FinanceState {
 /// C# `FinancialEventKind`.
 pub mod event_kind {
     pub const NONE: u8 = 0;
-    pub const BANK_RUN: u8 = 1;
+    // 1 was the bank run; custody coins are never lent, so there is none.
     pub const CREDIT_CRUNCH: u8 = 2;
     pub const RATE_SPIKE: u8 = 3;
 }
@@ -136,6 +150,7 @@ impl FinanceState {
             nation_count,
             continent_count,
             loan_rate: vec![base_rate.raw(); nation_count],
+            lender_rate: vec![base_rate.raw(); nation_count * PER_NATION],
             event: vec![0; nation_count],
             event_start: vec![0; nation_count],
             last_withdraw_turn: vec![-1; nation_count],
@@ -178,11 +193,12 @@ impl Component for FinanceState {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.loan_rate);
+        write_col(w, &self.lender_rate);
         let _ = w.write_i32(self.event.len() as i32);
         let _ = w.write_bytes(&self.event);
         write_col(w, &self.event_start);
@@ -202,6 +218,7 @@ impl Component for FinanceState {
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.loan_rate)?;
+        read_col(r, &mut self.lender_rate)?;
         self.read_event(r)?;
         read_col(r, &mut self.event_start)?;
         read_col(r, &mut self.last_withdraw_turn)?;
@@ -310,6 +327,6 @@ impl MoneyTotals {
     }
 
     pub fn nation_total(&self, nation: usize) -> i64 {
-        self.nation_cash[nation] + self.nation_reserve[nation]
+        self.nation_cash[nation] + self.nation_reserve[nation] + self.nation_deposits[nation]
     }
 }

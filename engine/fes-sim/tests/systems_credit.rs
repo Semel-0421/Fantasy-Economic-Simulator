@@ -18,7 +18,7 @@ const ALL_OFF: &[&str] = &[
     "credit.company_debt_permille,0",
     "credit.working_weeks,0",
     "households.luxury_tax_permille,0",
-    "facility.max_listed_shares,0",
+    "facility.max_outside_permille,0",
     "venture.per_continent,0",
 ];
 
@@ -133,7 +133,7 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
     assert_eq!(w.get::<BankState>().reserve[0], reserve - got);
     let w = &mut sim.context_mut().world;
     let bank = w.get_mut::<BankState>();
-    bank.reserve[0] = bank.player_deposit[0];
+    bank.reserve[0] = 0;
     let rich = *w.get::<PurseState>().nation_nodes[0]
         .iter()
         .find(|&&n| n != t)
@@ -233,7 +233,7 @@ fn a_group_short_of_cash_lists_shares_to_households() {
         .services
         .database
         .config
-        .facility_max_listed_shares;
+        .facility_max_outside();
     let w = &sim.context().world;
     let shares = w.get::<fes_sim::agents::ShareTable>();
     let count = w.get::<FacilityTable>().count();

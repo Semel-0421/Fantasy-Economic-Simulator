@@ -6,6 +6,7 @@ use crate::agents::player::PlayerState;
 use crate::context::SimContext;
 use crate::economy::settlement::settle_market_money;
 use crate::economy::{MarketOrder, MarketOrderQuote, MarketStore};
+use crate::stats::Account;
 use crate::world::WorldState;
 
 impl Escrow {
@@ -22,11 +23,11 @@ impl ReceiptBook {
         self.open().filter_map(|receipt| receipt.escrow.as_ref())
     }
 
-    /// Deposit money at `nation` that open purchases will draw at the window's close.
-    pub fn reserved_deposit(&self, nation: i32) -> i64 {
+    /// The player's money in a custody account that open purchases will draw at the window's close.
+    pub fn reserved_deposit(&self, account: Account) -> i64 {
         self.escrows()
             .filter_map(|escrow| escrow.deposit)
-            .filter(|&(at, _)| at == nation)
+            .filter(|&(at, _)| at == account)
             .map(|(_, amount)| amount)
             .sum()
     }
@@ -41,10 +42,10 @@ impl ReceiptBook {
     }
 }
 
-pub(crate) fn reserved_deposit(world: &WorldState, nation: i32) -> i64 {
+pub(crate) fn reserved_deposit(world: &WorldState, account: Account) -> i64 {
     world
         .try_get::<ReceiptBook>()
-        .map_or(0, |book| book.reserved_deposit(nation))
+        .map_or(0, |book| book.reserved_deposit(account))
 }
 
 pub(crate) fn escrowed_coins(world: &WorldState, currency: i32) -> i64 {
@@ -58,7 +59,7 @@ pub(crate) fn park(
     ctx: &mut SimContext,
     order: MarketOrder,
     quote: MarketOrderQuote,
-    deposit: Option<(i32, i64)>,
+    deposit: Option<(Account, i64)>,
 ) -> Escrow {
     let currency = quote.buyer_currency;
     assert_eq!(
@@ -125,10 +126,10 @@ fn settle(ctx: &mut SimContext, id: ReceiptId) {
     } = escrow;
     return_coins(ctx, &coins);
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.note_sold(order.cell, &quote.fills);
+    markets.settle_held(order.cell, &quote.fills);
     let recorder = ReceiptRecorder::start(ctx);
-    if let Some((nation, amount)) = deposit {
-        let drawn = crate::commands::trade::draw_deposit(ctx, nation, amount);
+    if let Some((account, amount)) = deposit {
+        let drawn = crate::commands::trade::draw_deposit(ctx, account, amount);
         assert_eq!(drawn, amount, "the reserved deposit is paid in full");
     }
     // Credits are checked by the journal: a balance above `i64::MAX` panics there.

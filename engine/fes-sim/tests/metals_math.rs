@@ -1,6 +1,8 @@
-//! Plan 4m Task 1: the pure integer rules of mining quotas (spec G3 to G5).
+//! Plan 4m Tasks 1 and 3: the pure integer rules of mining quotas (spec G3 to G5) and of the mint's
+//! purchases (U2a, P1 to P3a).
 use fes_sim::economy::metals_math::{
-    mine_share, part_year_share, right_fee, step_quota, weekly_cap,
+    bid_units, crown_shares_of, fine_mils, mine_share, part_year_share, preempt_price,
+    preempt_units, right_fee, step_quota, unit_par, weekly_cap,
 };
 
 fn q(quota: i64, capacity: i64, price: i64) -> i64 {
@@ -137,4 +139,67 @@ fn right_fee_does_not_overflow() {
     assert_eq!(right_fee(MAX, MAX, MAX, -1_000_000), i64::MIN);
     assert_eq!(right_fee(MAX, MAX, -MAX, -MAX), MAX);
     assert_eq!(right_fee(MAX, MAX, MAX, 0), 0);
+}
+#[test]
+fn a_units_par_follows_its_grade() {
+    assert_eq!(unit_par(100, 1000), 100);
+    assert_eq!(unit_par(100, 1800), 180);
+    assert_eq!(unit_par(80, 600), 48);
+    assert_eq!(fine_mils(3, 1800), 5400);
+}
+#[test]
+fn pre_emption_price_is_four_fifths_of_the_units_par() {
+    assert_eq!(preempt_price(100, 1000, 800), 80);
+    assert_eq!(preempt_price(80, 1000, 800), 64);
+    assert_eq!(preempt_price(100, 1800, 800), 144);
+    assert_eq!(preempt_price(80, 600, 800), 38);
+}
+#[test]
+fn crown_takes_what_it_needs_and_can_pay() {
+    assert_eq!(preempt_units(40, 80, 3000, 100, 10_000), 30); // the gap binds
+    assert_eq!(preempt_units(40, 80, 3000, 100, 800), 10); // the wallet binds
+    assert_eq!(preempt_units(5, 80, 3000, 100, 10_000), 5); // the offer binds
+    assert_eq!(preempt_units(40, 144, 3000, 180, 10_000), 16); // high grade: fewer units fill the gap
+    assert_eq!(preempt_units(40, 80, 0, 100, 10_000), 0);
+    assert_eq!(preempt_units(40, 80, 3000, 100, 0), 0);
+    assert_eq!(preempt_units(40, 0, 3000, 100, 800), 0); // metal worth nothing is not taken
+    assert_eq!(preempt_units(40, 80, -5, 100, -5), 0);
+}
+#[test]
+fn bid_examples() {
+    assert_eq!(bid_units(50, 90, 95, 2000, 100, 900), 10);
+    assert_eq!(bid_units(50, 90, 95, 2000, 100, 100_000), 20);
+    assert_eq!(bid_units(3, 90, 95, 2000, 100, 100_000), 3);
+    assert_eq!(bid_units(50, 96, 95, 2000, 100, 100_000), 0);
+    assert_eq!(bid_units(50, 80, 80, MAX, 100, 1000), 12); // the standing bid pays its posted 80
+}
+
+/// Mines of solith (par 100, pre-emption price 80) with these allowances.
+fn solith_shares(gap: i64, spendable: i64, allowances: &[i64]) -> Vec<i64> {
+    let mines: Vec<_> = allowances.iter().map(|&a| (a, 100, 80)).collect();
+    crown_shares_of(gap, spendable, &mines)
+}
+
+#[test]
+fn crowns_need_is_split_by_allowance() {
+    assert_eq!(solith_shares(2000, 1_000_000, &[50]), [20]);
+    // Rounded up, so that the gap can close.
+    assert_eq!(solith_shares(2001, 1_000_000, &[50]), [21]);
+    // The wallet pays for 10 units.
+    assert_eq!(solith_shares(2000, 800, &[50]), [10]);
+    // In proportion, the remainder one by one from the first mine that may dig.
+    assert_eq!(solith_shares(1000, 1_000_000, &[30, 10]), [8, 2]);
+    assert_eq!(
+        solith_shares(1000, 1_000_000, &[0, 20, 20, 20]),
+        [0, 4, 3, 3]
+    );
+    // Never over the allowance.
+    assert_eq!(solith_shares(1_000_000, 1_000_000, &[30, 10]), [30, 10]);
+    assert_eq!(solith_shares(i64::MAX, i64::MAX, &[30, 10]), [30, 10]);
+    assert_eq!(solith_shares(0, 1_000_000, &[30]), [0]);
+    assert_eq!(solith_shares(1000, 0, &[30]), [0]);
+    assert_eq!(solith_shares(1000, 1000, &[0]), [0]);
+    // Solith and argen: 5 and 5 units are worth 900 at par.
+    let mines = [(20, 100, 80), (20, 80, 64)];
+    assert_eq!(crown_shares_of(900, 1_000_000, &mines), [5, 5]);
 }

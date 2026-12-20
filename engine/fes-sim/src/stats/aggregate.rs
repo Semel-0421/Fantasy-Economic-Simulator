@@ -993,7 +993,8 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
 }
 
-/// What each group sold to others in the closing week, by purchase postings and accruals.
+/// What each group sold to others in the closing week, by purchase postings and accruals; the kinds
+/// are those of `disclosure::sales`.
 fn closing_sales(
     ctx: &SimContext,
     fold: &Fold<'_>,
@@ -1009,7 +1010,10 @@ fn closing_sales(
         .rev()
         .take_while(|(_, r)| r.turn == ctx.turn())
     {
-        if record.kind != TransferKind::Purchase {
+        if !matches!(
+            record.kind,
+            TransferKind::Purchase | TransferKind::MetalPurchase
+        ) {
             continue;
         }
         if let Some(g) = fold

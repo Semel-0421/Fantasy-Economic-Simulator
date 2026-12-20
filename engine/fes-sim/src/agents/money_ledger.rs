@@ -15,7 +15,7 @@ use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
-/// A nation's reserve above its target and the player's deposits (C# `StateExcess`).
+/// A nation's own coins above its target (C# `StateExcess`).
 pub fn state_excess(
     world: &WorldState,
     nodes: &NodeTable,
@@ -30,9 +30,7 @@ pub fn state_excess(
     let bank = world.get::<BankState>();
     let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
     let share = config.bank_initial_reserve_share.mul_int(supply) / nations.max(1);
-    bank.reserve[nation as usize]
-        - bank.player_deposit[nation as usize]
-        - config.state_reserve_target.mul_int(share)
+    bank.reserve[nation as usize] - config.state_reserve_target.mul_int(share)
 }
 
 pub(super) fn wage_weight(nodes: &NodeTable, config: &SimulationConfig, node: i32) -> Fx {

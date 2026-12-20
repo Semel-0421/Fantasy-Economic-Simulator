@@ -6,7 +6,6 @@ use crate::common;
 use common::trade_market::{bank_market, market, market_with, Market};
 use fes_sim::agents::banks::BankState;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
-use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::{GroupTable, KIND_WHOLESALER};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus};
@@ -61,20 +60,22 @@ fn queue_buy(m: &mut Market, quantity: i32, pay_from_deposit: bool) {
     }));
 }
 
-fn bank_run(m: &mut Market) {
-    let nation = m.nation();
-    let finance = m.sim.context_mut().world.get_mut::<FinanceState>();
-    finance.event[nation] = event_kind::BANK_RUN;
-}
-
-fn account(m: &Market) -> (i64, i64, i32) {
+/// The player's deposit, the coins in custody and the state's own coins.
+fn account(m: &Market) -> (i64, i64, i64) {
     let (nation, world) = (m.nation(), m.sim.world());
     let bank = world.get::<BankState>();
     (
         bank.player_deposit[nation],
+        bank.national_custody[nation],
         bank.reserve[nation],
-        world.get::<FinanceState>().last_withdraw_turn[nation],
     )
+}
+
+/// `bank_market` with the player's company, which the national bank serves.
+fn client_market(deposit: i64, reserve: i64) -> Market {
+    let mut m = bank_market(deposit, reserve);
+    common::banks::found_player_company(&mut m.sim);
+    m
 }
 
 fn can_withdraw(m: &Market, amount: i64) -> bool {
@@ -215,31 +216,9 @@ fn deposit_reserved_not_drawn() {
     now.step();
     queued.step();
     assert_eq!(legs(&now, ReceiptId(0), TransferKind::Withdraw), [20]);
-    assert_eq!(account(&now).2, now.sim.turn() - 1);
+    let (deposit, custody, _) = account(&now);
+    assert_eq!((deposit, custody), (80, 80), "custody paid");
     assert_same_world(&now, &queued);
-}
-
-#[test]
-fn bank_run_second_deposit_buy_refused() {
-    let mut m = bank_market(1_000, 10_000);
-    bank_run(&mut m);
-    assert_eq!(m.buy_from_deposit(1), Ok(1));
-    assert!(m.buy_from_deposit(1).is_err(), "one draw a week");
-    m.reload();
-    assert!(m.buy_from_deposit(1).is_err(), "also after a load");
-}
-
-#[test]
-fn deposit_budget_counts_reserve() {
-    let mut m = bank_market(100, 30);
-    assert_eq!(m.buy_from_deposit(2), Ok(2));
-    assert_eq!(m.buy_from_deposit(2), Ok(1), "10 of the reserve is left");
-    assert!(m.buy_from_deposit(1).is_err());
-    m.reload();
-    assert!(m.buy_from_deposit(1).is_err());
-    m.step();
-    assert_eq!(legs(&m, ReceiptId(0), TransferKind::Withdraw), [20]);
-    assert_eq!(legs(&m, ReceiptId(1), TransferKind::Withdraw), [10]);
 }
 
 #[test]
@@ -375,8 +354,8 @@ fn reserved_deposit_limits_withdraw_and_collateral() {
         let ctx = m.sim.context();
         collateral_value(&ctx.world, refs(ctx), local_continent(ctx) as i32)
     };
-    let mut now = bank_market(100, 1_000);
-    let mut settled = bank_market(100, 1_000);
+    let mut now = client_market(100, 1_000);
+    let mut settled = client_market(100, 1_000);
     assert!(can_withdraw(&now, 1));
     assert_eq!(now.buy_from_deposit(10), Ok(10));
     BuyGoods {
@@ -392,16 +371,13 @@ fn reserved_deposit_limits_withdraw_and_collateral() {
     assert!(!can_withdraw(&now, 1), "the deposit is spent");
     assert_eq!(collateral(&now), collateral(&settled));
 
-    let mut reserve = bank_market(100, 30);
-    assert!(can_withdraw(&reserve, 1));
-    reserve.buy_from_deposit(3).unwrap();
-    assert!(!can_withdraw(&reserve, 1), "the reserve is promised");
-
-    let mut run = bank_market(1_000, 10_000);
-    bank_run(&mut run);
-    assert!(can_withdraw(&run, 1));
-    run.buy_from_deposit(1).unwrap();
-    assert!(!can_withdraw(&run, 1), "one draw a week");
+    let mut poor = client_market(100, 0);
+    poor.buy_from_deposit(3).unwrap();
+    assert!(
+        can_withdraw(&poor, 70),
+        "the state's own coins do not matter"
+    );
+    assert!(!can_withdraw(&poor, 71));
 }
 
 struct Broken;

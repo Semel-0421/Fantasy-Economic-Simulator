@@ -391,7 +391,10 @@ fn escrow_round_trips() {
     let open = receipts(&m.sim);
     let escrow = open[0].escrow.as_ref().unwrap();
     assert_eq!(escrow.coins.len(), 1);
-    assert_eq!(escrow.deposit, Some((m.nation() as i32, 20)));
+    assert_eq!(
+        escrow.deposit,
+        Some((Account::NationalCustody(m.nation() as i32), 20))
+    );
     assert_eq!(receipts(&m.copy().sim), open);
     assert_eq!(receipts(&traded_sim())[0].escrow, None);
 }

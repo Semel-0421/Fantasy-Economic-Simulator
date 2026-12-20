@@ -111,6 +111,7 @@ fn part2(c: &mut SimulationConfig) {
     c.state_public_wage_share = Fx::ZERO;
     c.facility_max_level = 5;
     c.facility_unaided_output = Fx::from_permille(700);
+    c.facility_aided_grade_up = Fx::from_permille(200);
     c.investment_payback_years = 0;
     c.investment_max_per_node = 24;
     c.investment_projects_per_node = 2;
@@ -181,7 +182,6 @@ fn part5(c: &mut SimulationConfig) {
     c.jobs_per_merchant_group = 10;
     c.npc_lobby_share = Fx::from_permille(50);
     c.policy_loss_tilt = Fx::from_int(2);
-    c.inflation_opposition = Fx::from_permille(100);
     c.merchants_per_node = [50, 50, 30, 10, 3];
     c.merchant_class_cash = [9500, 1800, 100];
     c.merchant_class_share_permille = [100, 300, 400];
@@ -316,7 +316,6 @@ fn part10(c: &mut SimulationConfig) {
     c.guild_hall_max_weight = 1000;
     c.guild_hall_max_size = 800;
     c.bank_initial_reserve_share = Fx::from_permille(100);
-    c.deposit_interest_per_year = Fx::from_permille(20);
     c.exchange_fee = Fx::from_permille(30);
     c.loan_interest_per_year = Fx::from_permille(100);
     c.loan_term_weeks = 52;
@@ -330,7 +329,7 @@ fn part10(c: &mut SimulationConfig) {
     c.facility_repurpose_share = Fx::from_permille(500);
     c.land_plots = [10, 10, 10, 40, 12];
     c.facility_shares = 100;
-    c.facility_max_listed_shares = 49;
+    c.facility_max_outside_permille = 490;
     c.land_value = [2000, 2000, 2000, 1500, 500];
 }
 
@@ -346,8 +345,6 @@ fn part11(c: &mut SimulationConfig) {
     c.finance_history_quarters = 20;
     c.financial_event_chance_permille = 20;
     c.financial_event_end_reserve_ratio = Fx::from_permille(500);
-    c.bank_run_drain = Fx::from_permille(200);
-    c.bank_run_withdraw_share = Fx::from_permille(100);
     c.market_credit_share = Fx::from_permille(5);
     c.market_credit_weight = Fx::from_permille(250);
     c.market_momentum = Fx::from_permille(900);
@@ -390,7 +387,6 @@ fn part13(c: &mut SimulationConfig) {
     c.crunch_lifts_rates = true;
     c.group_list_premium = Fx::from_permille(1300);
     c.group_buyback_premium = Fx::from_permille(800);
-    c.bank_run_cover = Fx::ZERO;
     c.rate_spike_multiplier = Fx::from_int(2);
     c.license_price_multiplier = Fx::from_int(20);
     c.licensed_merchant_permille = 200;
@@ -469,16 +465,23 @@ fn part16(c: &mut SimulationConfig) {
     c.price_anchor_rate = Fx::from_permille(20);
     c.stock_pressure = Fx::from_permille(250);
     c.min_price = 1;
-    c.mint_rate_per_year = Fx::from_permille(30);
-    c.initial_gold_reserve = 1_000_000;
-    c.initial_silver_reserve = 10_000_000;
     c.initial_coin_supply = 5_000_000;
-    c.coins_per_gold_unit = 10;
+    c.currency_k_permille = 30;
+    c.coins_per_solith = 100;
+    c.coins_per_argen = 80;
 }
 
 fn part17(c: &mut SimulationConfig) {
-    c.coins_per_silver_unit = 1;
-    c.currency_endowment_spread_permille = 300;
+    c.mint_bullion_years_permille = 1500;
+    c.mint_preempt_permille = 800;
+    c.mint_wallet_floor_permille = 500;
+    c.mint_market_bid_permille = 950;
+    c.mining_right_fee_permille = 100;
+    c.mining_right_years = 5;
+    c.mining_quota_step_permille = 100;
+    c.mining_quota_low_permille = 800;
+    c.mining_quota_min_permille = 300;
+    c.currency_standard_fineness_permille = 1000;
     c.guidance_decay_per_turn = Fx::from_permille(10);
     c.guidance_weight_buy_facility = Fx::ONE;
     c.guidance_weight_found_company = Fx::from_int(5);
@@ -540,6 +543,33 @@ impl SimulationConfig {
         c.start_balance_spread_permille = 250;
         c.start_history_events_min = 2;
         c.start_history_events_max = 4;
+        private_banks(&mut c);
         c
     }
+}
+
+fn private_banks(c: &mut SimulationConfig) {
+    c.bank_private_start_capital_permille = 100;
+    c.bank_term_weeks = vec![26, 52, 104];
+    c.bank_term_safety_weeks = -1;
+    c.bank_min_capital_permille = 100;
+    c.bank_term_margin_permille = 200;
+    c.bank_policy_loan_share_permille = 500;
+    c.bank_invest_share_permille = 20;
+    c.bank_liquidity_floor_permille = 500;
+    c.bank_fund_fee_permille = 10;
+    c.bank_dividend_permille = 500;
+    c.bank_shares = 10_000;
+    c.bank_buyback_above_permille = 1500;
+    c.bank_buyback_permille = 200;
+    c.bank_resolution_weeks = 13;
+    c.bills_guarantee_fee_min_permille = 10;
+    c.bills_guarantee_fee_max_permille = 50;
+    c.bills_guarantee_required_face = 1000;
+    c.share_regroup_ratio = 10;
+    c.share_buyback_cash_permille = 2000;
+    c.share_buyback_permille = 500;
+    c.post_postage_per_1000_people = 2;
+    c.post_postage_per_unit = 1;
+    c.post_order_fee_permille = 10;
 }

@@ -49,6 +49,8 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Claim, "보험금", Ordinary),
     (Fee, "수수료", Ordinary),
     (LobbyFee, "로비 분담금", Ordinary),
+    (MiningRight, "채굴권 요금", Ordinary),
+    (MetalPurchase, "주화용 금속 매입", Ordinary),
     (RouteFee, "운송 경로 이용료", Ordinary),
     (EscortFee, "호위비", Ordinary),
     (MarketCommission, "위탁 판매 수수료", Ordinary),

@@ -67,7 +67,7 @@
 | `agents/defense.rs` | 방위 구매가 주화 금속과 세공품을 건너뛴다 |
 | `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs` | 가계가 산 보물 품목은 보관된다 |
 | `agents/nobles.rs` | 귀족의 세공품 구매와 판매 |
-| `engine/fes-data` (상품 태그, 설정 파일) | `GoodTags::TREASURE`; 새 키 열두 개; 등급 계수를 정수 퍼밀로 |
+| `engine/fes-data` (상품 태그, 설정 파일, `database.rs`) | `GoodTags::TREASURE`; 새 키 열두 개; 등급 계수를 정수 퍼밀로; 독점 상품 검사가 1차 산업이 아닌 시설을 면제한다(작업 5) |
 | `data/fullscale/*.csv`, `data/free/*.csv` | 더하는 광맥(작업 2), `treasure` 태그와 시대 2~4 세공사의 제조법(작업 4), 변성 공방과 그 제조법(작업 5) |
 | `views.rs`, `views/publications.rs`, `web/src/sim/types.ts` | `MetalsView`와 연간 수치 |
 | `engine/fes-sim/examples/metals_report.rs` (신규) | 측정 보고서의 표 |
@@ -313,13 +313,15 @@ fn q(quota: i64, capacity: i64, price: i64) -> i64 { step_quota(quota, capacity,
 명세: G1.
 
 **파일:**
-- 생성: `.superpowers/sdd/plan4m/veins-proposal.md` (+ 사용자용 `.ko.md`)
-- 수정: `data/fullscale/map_nodes.csv`, `data/free/map_nodes.csv`, 산지의 시작 시설을 심는 모든 곳
+- 읽기: `.superpowers/sdd/plan4m/veins-proposal.md` (+ `.ko.md`), 12-14에 쓰고 승인됨(U4m-2)
+- 수정: `data/fullscale/map_nodes.csv`, `data/free/map_nodes.csv`, 산지의 시작 시설을 심는 모든 곳; `engine/fes-data/tests/catalogue.rs`, `tests/metals_rights.rs`, `tests/metals_purchases.rs` (새 행이 깨뜨리는 4단계의 세 테스트)
 - 테스트: `tests/metals_veins.rs`
 
-- [ ] **1단계:** 제안서를 쓴다. 어떤 금속의 산지가 없는 대륙마다 그 금속을 위한 마을 노드 둘을 제안한다. 지형은 `mountain`이나 `hills`, 오늘 특산 산지가 아닌 곳, 대륙에 국가가 둘 이상이면 서로 다른 국가에 두며, 둘 중 적어도 하나는 그 국가의 수도 지역 안이다. 전체 규모 지도에서는 대륙 2, 3, 5에 솔리스와 아르젠 산지 각 둘, 대륙 4에 솔리스 산지 둘, 곧 솔리스 8곳과 아르젠 6곳이다. 노드 id, 국가, 지형, 가장 가까운 도시, 국가 수도까지의 경로 길이, 오늘 그 노드에 서 있는 것을 적는다. 지도에 수도 지역 안의 그런 노드가 없으면 제안서에 그렇게 적고 지역 밖의 가장 가까운 적격 노드를 적는다. Codex의 재검토에 따르면 무료 지도의 두 대륙 모두 수도 지역에 그런 노드가 없다(`data/free/map_nodes.csv`).
-- [ ] **2단계:** 자유 지도를 질문으로 제안서에 더한다. 자유 지도에는 국가가 하나씩인 대륙 둘이 있고, 첫째에는 솔리스 산지 하나, 둘째에는 아르젠 산지 하나가 있다. 명세 G1을 따르면 각 대륙에 없는 금속의 산지를 둘씩 주게 되는데, 이는 그 대륙이 이미 가진 금속의 산지 하나보다 많다. 두 선택지를 사용자 앞에 놓는다. 없는 금속의 산지 둘(규칙 그대로), 또는 하나(대륙이 이미 가진 금속보다 많지 않게). 위치도 질문에 넣는다. 수도 지역에 적격 노드가 없으면 사용자가 지역 밖 노드와 추가하지 않음 가운데 고른다.
-- [ ] **3단계: 사용자 관문.** 기획자가 제안서를 사용자에게 가져간다. 사용자가 승인한 노드에 대해서만 데이터를 바꾼다.
+- [x] **1단계** (12-14에 끝남)**:** 제안서를 쓴다. 어떤 금속의 산지가 없는 대륙마다 그 금속을 위한 마을 노드 둘을 제안한다. 지형은 `mountain`이나 `hills`, 오늘 특산 산지가 아닌 곳, 대륙에 국가가 둘 이상이면 서로 다른 국가에 두며, 둘 중 적어도 하나는 그 국가의 수도 지역 안이다. 전체 규모 지도에서는 대륙 2, 3, 5에 솔리스와 아르젠 산지 각 둘, 대륙 4에 솔리스 산지 둘, 곧 솔리스 8곳과 아르젠 6곳이다. 노드 id, 국가, 지형, 가장 가까운 도시, 국가 수도까지의 경로 길이, 오늘 그 노드에 서 있는 것을 적는다. 지도에 수도 지역 안의 그런 노드가 없으면 제안서에 그렇게 적고 지역 밖의 가장 가까운 적격 노드를 적는다. Codex의 재검토에 따르면 무료 지도의 두 대륙 모두 수도 지역에 그런 노드가 없다(`data/free/map_nodes.csv`).
+- [x] **2단계** (12-14에 끝남)**:** 자유 지도를 질문으로 제안서에 더한다. 자유 지도에는 국가가 하나씩인 대륙 둘이 있고, 첫째에는 솔리스 산지 하나, 둘째에는 아르젠 산지 하나가 있다. 명세 G1을 따르면 각 대륙에 없는 금속의 산지를 둘씩 주게 되는데, 이는 그 대륙이 이미 가진 금속의 산지 하나보다 많다. 두 선택지를 사용자 앞에 놓는다. 없는 금속의 산지 둘(규칙 그대로), 또는 하나(대륙이 이미 가진 금속보다 많지 않게). 위치도 질문에 넣는다. 수도 지역에 적격 노드가 없으면 사용자가 지역 밖 노드와 추가하지 않음 가운데 고른다.
+- [x] **3단계: 사용자 관문** (12-14에 끝남)**.** 기획자가 제안서를 사용자에게 가져간다. 사용자가 승인한 노드에 대해서만 데이터를 바꾼다.
+
+> **[사용자 12-14]** 결정 U4m-2: 전체 규모에 광맥 노드 14개; 자유 지도에는 `aur`에 아르젠 산지 2곳(`aur_n1_r2_c2_v2`, `aur_n1_r2_c1_v1`), `bor`에 솔리스 산지 1곳(`bor_n1_r2_c1_v1`); 모두 수도 지역 밖. 노드 목록은 `.superpowers/sdd/plan4m/veins-proposal.md`에 있다.
 - [ ] **4단계: 실패하는 테스트 작성**
 
 ```rust
@@ -329,7 +331,9 @@ fn q(quota: i64, capacity: i64, price: i64) -> i64 { step_quota(quota, capacity,
 #[test] fn old_sites_are_unchanged()                       // 전체 규모 기준선의 20 + 22개 산지와 자유 지도의 1 + 1개 산지는 노드, 지형, 국가가 그대로
 ```
 
-- [ ] **5단계:** 실행하면 실패한다. 데이터를 바꾼다. 관문과 벤치; 보고서에 `metals_report`를, 대륙별로 바꾸기 전후의 캔 단위와 함께 적는다. 커밋한다.
+**[기획자 12-20]** 새 행은 기존 테스트 셋을 깨뜨리며, 이 작업이 그것들을 고쳐 쓴다. `each_specialty_tag_on_one_village`(`fes-data/tests/catalogue.rs`)는 U4m-2의 개수로 고친다. `nation_without_a_site_has_no_quota`(`tests/metals_rights.rs`)는 산지 하나를 뺀 준비 단계나 전체 규모 지도로 옮긴다. U4m-2 뒤에는 자유 지도의 모든 국가가 두 금속을 다 가지기 때문이다. `nation_without_mines_buys_on_its_capitals_market`(`tests/metals_purchases.rs`)는 준비 단계에서 `aur`의 아르젠 광산을 멈추거나 없앤다. `aur`가 아르젠 산지를 얻기 때문이다. 작업 2는 테스트 월드가 쓰는 자유 지도를 바꾸므로, 그보다 먼저 쓴 작업 4의 테스트는 작업 2 뒤에 다시 돌린다.
+
+- [ ] **5단계:** 실행하면 실패한다. 데이터를 바꾼다. 관문을 돌리고, 벤치는 사용자에게 물어 그러라고 했을 때만 돌린다(실행 파일 4절, B3); 보고서에 `metals_report`를, 대륙별로 바꾸기 전후의 캔 단위와 함께 적는다. 커밋한다.
 
 ### 작업 3: 선매와 조폐국의 구매
 
@@ -442,6 +446,7 @@ pub struct MintBidSystem;   // 매주, 국가의 일반 지출 전에
 
 - [ ] **4단계:** 실행하면 실패한다. 열, 작업의 단계, 시스템, 주조 함수의 이득, 방위 구매의 건너뛰기를 구현하고, 위에 적은 4b 테스트를 다시 쓴다.
 - [ ] **5단계:** 관문과 벤치. 보고서에 `metals_report`를 적는다. 대륙별로 경로 대비 공급량, 국가별로 등급별 선매한 금속과 산 금속. 커밋한다.
+- [ ] **6단계 [사용자 12-20]:** G5a. `crown_shares`가 이번 주 각 국가가 원하는 주화 금속을 그 나라 광산들에 주간 할당량에 비례해 나눈다. `open_metal_week`가 작업이 병렬로 계획하기 전에 이 몫을 예산과 함께 `MetalWeek`에 고정하며, 저장하지 않는다. `planned_output`은 시장 계획에 광산의 몫을 더하되 용량과 할당량을 넘지 않는다. 플레이어의 광산은 전과 같이 계획한다. 테스트를 먼저 쓰고, 바꾸기 전후의 `metals_report`를 적는다. 커밋한다.
 
 ### 작업 3A: 귀족과 국가의 로트, 국가의 비축 금속 매물
 
@@ -482,8 +487,9 @@ pub fn nation_sale_paid(world: &mut WorldState, nation: usize, coins: i64);
 - 귀족의 로트는 귀족의 지갑으로, 국가의 로트는 국가의 지갑으로 치르며, 같은 경로에서 가계의 로트가 무는 수수료·세금·중개 수수료를 그대로 물리고 중개 수수료의 이월 나머지도 같다(`markets/commissions.rs`는 시장과 소유자로 이를 구분하며, 일반 판매자의 이월은 건드리지 않는다). 둘 다 자기 대륙의 시장에서만 판다. 로트 장부의 `deposit`은 지리를 모르므로 주권 소유자를 아예 거절하고, `consign_sovereign`이 유일한 문이다: 넣기 전에 소유자와 시장의 대륙을 확인한다. 그래서 파는 쪽의 통화는 언제나 시장의 통화이고, 어느 쪽에도 환전이 필요 없다.
 - **[사용자 12-13d]** 누가 주권 로트를 사며 각 경로가 어떻게 요청하는가. 가계: `pricing/reprice.rs`가 사고 `agents/purses_systems.rs`가 같은 시스템 안에서 치른다. 셀에 대리 위탁 재고가 있거나 환전 쌍이 열려 있으면 이 경로는 진열(`quote_shelf`)을 견적한다. 그 자리에서는 `quote_open_shelf`를 쓰며, 이것은 오늘 고르는 일반 로트와 외국 로트를 그대로 두고 파는 쪽의 통화가 시장의 통화일 때에만 주권 로트를 더한다. 같은 검사가 매물 집계에도 쓰인다(`pricing/consumption.rs`와 `pricing/foreign.rs`의 `domestic_offer`와 `quote_stock`). 그 밖에는 `quote_open_where`를 쓴다. 투입을 사는 시설(`agents/production/job.rs`): `eligible_owner`와 지급이 두 소유자를 얻고, 작업은 이미 쥐고 있는 `bank_reserve` 옆에 귀족들의 지갑을 빌린다. 집계 상인(`agents/merchants/flow_requests.rs`와 `flow_job.rs`): 국내 흐름은 로트 장부를 떼어 쥐므로 자신의 도착 기준선과 함께 `quote_open_before`와 `open_units_before`로 요청하고, 이번 처리에서 도착한 로트는 여전히 같은 처리에서 되팔리지 않는다. 그 `unreachable!` 갈래는 지급하는 갈래가 되어, 다른 현금 열과 함께 떼어 온 귀족들의 지갑과, 흐름이 이미 떼어 쥔 국가 준비금에 입금하며 두 번째 사본을 만들지 않는다. 국가별로 받은 금액은 잔액을 되돌려 놓을 때 `nation_sale_paid`에 한 번 넘긴다. 플레이어 자신의 시장 구매(`commands/trade.rs`): 주문이 표시를 싣고 `clear_market_order`가 넘겨 주며, 검사와 실행 모두 시장의 통화로 치르는 직접 주문에만 주권 로트를 받아들인다. 그리고 이 계획의 구매자인 조폐국, 귀족, 왕실이며, 누구도 자기 로트는 사지 않는다. 다른 경로는 요청하지 않는다: 국방 조달, 계약, 예약 주문과 그 예약, 벤처, 그리고 상세 상인의 구매·운송·차량 교체(로트 장부를 직접 읽는 `merchants/job_search.rs`, `job_freight/replacement.rs`)는 자기 형태를 유지하므로, 주권 재고만 있는 셀에서든 섞인 재고의 셀에서든 이 로트를 보지 못한다. 계약의 선택과 벤처의 순위는 걸러진 집계로 셀을 고른다. 작업 0의 호출자 목록이 그 확인이다. 진열대에서는 하나의 검사가 집계와 구매에 함께 쓰인다: `owner != buyer && listed_at(lot) && route_eligible(lot) && (!is_sovereign(owner) || (allowed_buyer && seller_currency == market_currency))`. 대리 위탁 로트는 지금처럼 열린 계약 아래에서 환산 가격이 하한 이상일 때만 진열된다(하한 100에 99는 진열되지 않고 100은 된다). 일반 가계 판매자는 시장의 통화가 아니어도 된다. 운반자를 알기 전의 흐름 집계(`flow_job.rs` 435, 500)는 상한이다. 수량은 구매자를 안 뒤 다시 정한다(`move_owned` 532). 작업의 500과 508, `flow_requests.rs`의 147과 160은 견적과 집계를 함께 바꾼다. 302–304가 둘의 일치를 단언하기 때문이다. 수입(`flow_job/imports.rs`)은 닫힌 형태를 유지한다.
 - 주권 로트를 요청하는 경로는 견적을 두 번에 걸쳐 정산한다. 먼저 아무것도 바꾸지 않고: 체결마다 받는 쪽의 통화, 현금 칸, 수수료, 사는 쪽이 감당할 수 있는 금액을 확인한다. 통과하지 못한 체결은 빼고 그 소유자 없이 견적을 다시 낸다. 그런 뒤에야 로트를 소비하고 주화를 옮긴다. 사는 쪽은 치르지 못할 로트를 소비하지 않는다.
-- 주권 로트는 담보로 잡거나, 예약 주문용으로 잡아 두거나, 보관소에 넣을 수 없다: `lots/pledges.rs`, `lots/reservations.rs`, `storage.rs`가 거절하고, 그런 담보·예약·보관 행이 든 저장은 불러올 때 거절한다. 불러올 때 시장은 주권 로트마다 소유자의 id가 표 안에 있는지, 시장이 소유자의 대륙에 있는지, 국가의 원금속 로트가 중간 등급인지도 확인한다. 작업 0이 내놓은 로트에 닿을 수 있는 부패나 상함을 찾으면 보물 품목의 로트는 거기서 뺀다. `validate_lot_owners`는 로트, 보관 행, 예약, 담보, 중개 수수료 이월의 키를 확인한다. 담보 후보(`lots/pledges.rs`)는 평가하기 전에 주권 로트를 빼고, 보관료는 불러올 때만이 아니라 쌓이기 전에 주권 항목을 건너뛰며, 승계는 주권 소유자의 로트를 고쳐 쓰지 않는다. 국가의 원금속 로트는 또한 진입 때와 마찬가지로 불러올 때에도 자기 수도 시장에 있어야 한다.
+- 주권 로트는 담보로 잡거나, 예약 주문용으로 잡아 두거나, 보관소에 넣을 수 없다: `lots/pledges.rs`, `lots/reservations.rs`, `storage.rs`가 거절하고, 그런 담보·예약·보관 행이 든 저장은 불러올 때 거절한다. 불러올 때 시장은 주권 로트마다 소유자의 id가 표 안에 있는지, 시장이 소유자의 대륙에 있는지, 국가의 원금속 로트가 중간 등급인지도 확인한다. 작업 0이 내놓은 로트에 닿을 수 있는 부패나 상함을 찾으면 보물 품목의 로트는 거기서 뺀다. 주권 로트는 상함을 지지 않는다: 그 칸의 다른 소유자들이 손실 전부를 진다. [빌더, 플래너가 12-20에 받아들임] 요청이나 예측의 수량은 `post::fillable_units`로 잰다: 닫힌 수량에, 그 요청을 채우는 경로인 `flow_requests`의 대륙 검사를 통과하는 주권 로트를 더한 것이며, 그래서 출시된 게시는 바뀌지 않는다. [빌더, 플래너가 12-20에 받아들임] `validate_lot_owners`는 로트, 보관 행, 예약, 담보, 중개 수수료 이월의 키를 확인한다. 담보 후보(`lots/pledges.rs`)는 평가하기 전에 주권 로트를 빼고, 보관료는 불러올 때만이 아니라 쌓이기 전에 주권 항목을 건너뛰며, 승계는 주권 소유자의 로트를 고쳐 쓰지 않는다. 국가의 원금속 로트는 또한 진입 때와 마찬가지로 불러올 때에도 자기 수도 시장에 있어야 한다.
 - 내놓은 비축 금속은 그 국가의 로트로서 한 번만 존재한다. `Coinage::offered`는 Y4 항등식을 위해 그것을 비춘 값이다: 한 턴 안에서는 `Account::BankReserve(nation)`이 소유한 로트의 원금속 솔리스와 아르젠 단위에, 주권 체결의 대기열에 아직 남은 그런 로트의 단위를 더한 것과 같다. 턴과 턴 사이에는 대기열이 비어 있어 로트와 같다. 판매 하나는 (로트, 대기열, offered, sold) = (10, 0, 10, 0) → 소비 때 (4, 6, 10, 0) → 정산 때 (4, 0, 4, 6) → 거둘 때 4가 비축으로 돌아가며 (0, 0, 0, 6)으로 흐른다. 저장은 턴과 턴 사이에 하며 불러올 때 확인한다: `offered`는 그 국가의 원금속 로트와 같아야 한다. 시장 섹션이 대기열을 담으므로 턴 안에서 찍은 단계 기록에는 행이 들어 있고, 그 섹션을 불러오는 리플레이는 로트와 함께 행을 되찾는다. 대기열에 행이 있는 저장 파일은 모든 빌드에서 `Simulation::load`가 거절한다. 미리보기는 두 경로 모두에서 대기열을 로트 장부와 함께 되돌린다. 물리 수지(Y5)는 로트와, 사 간 쪽의 재고를 그것이 놓인 자리에서 세며 `offered`나 대기열을 더하지 않는다. 국가의 원금속 로트는 언제나 내놓은 비축 금속이다: 왕실의 보물은 세공품뿐이다(작업 4). 해외 판매 집합(`foreign_sales`)은 끌어낸 값이며 섹션에 없다(`lots.rs` 939는 빈 채로 시작한다). 그래서 시장 섹션을 불러온 리플레이 단계나 미리보기 뒤에는, 전체 불러오기와 턴 시작이 하듯, 현지 집계를 묻기 전에 통화를 갱신한다.
+- V44 구매(실행 계획 9절): 플레이어 주문은 주문할 때 물건을 가져가고 창구가 닫힐 때 치르며, 그 사이에 취소할 수 있고 저장 파일에 남을 수도 있다. 이 주문의 판매 시점은 창구가 닫힐 때다. 그래서 체결은 `hold_owned`가 아니라 `settle_open`에서 대기열에 넣는다. 그때까지 열린 영수증이 쥔 수량은 `offered` 대조와 불러올 때의 검사에서 여전히 그 국가의 로트로 센다. `restore_held`는 주권 셀 표시를 되살리고, 정산 경로는 직접 주문의 열린 형태로 견적한다.
 - 비축 금속 한 순분 단위는 중간 등급 한 단위로 내놓는다.
 - 연간 주조와 플랜 4c의 재주조는 `bullion`만 읽으므로 매물로 나온 금속은 주조되지 않는다.
 
@@ -521,7 +527,7 @@ pub fn nation_sale_paid(world: &mut WorldState, nation: usize, coins: i64);
 
 **파일:**
 - 생성: `economy/treasure.rs`, `economy/treasure_demand.rs`, `economy/metal_flows.rs`
-- 수정: `economy/metals_math.rs`, `economy/metal_purchases.rs`(입찰에 세공품), `agents/production/job/output.rs`(세공사의 승수 상한), `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs`, `agents/nobles.rs`, `engine/fes-data`(태그), `data/fullscale/goods.csv`, `data/free/goods.csv`, `data/fullscale/recipes.csv`, `data/free/recipes.csv`, 시스템 등록, 설정 파일
+- 수정: `economy/metals_math.rs`, `economy/metal_purchases.rs`(입찰에 세공품), `agents/production/job/output.rs`(세공사의 승수 상한; `split_outputs`에서의 깎기), `agents/production/job.rs`(깎기를 위해 묶음이 쓴 순분 금속), `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs`, `agents/nobles.rs`, `engine/fes-data`(태그), `data/fullscale/goods.csv`, `data/free/goods.csv`, `data/fullscale/recipes.csv`, `data/free/recipes.csv`, 시스템 등록, 설정 파일
 - 테스트: `tests/metals_math.rs`, `tests/metals_treasure.rs`
 
 **인터페이스:**
@@ -565,15 +571,15 @@ pub struct TreasureSystem;   // 매주: 가계와 귀족의 판매(W6)
 pub fn noble_purchases(world: &mut WorldState, config: &SimulationConfig, noble: usize, outflow: i64);   // W2a
 pub fn crown_purchases(world: &mut WorldState, config: &SimulationConfig, nation: usize);               // W2a
 // metal_flows.rs
-pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // 그 금속의 모든 단위와 모든 보석류·식기에 든 함량을 놓인 자리에서 한 번만 센다: 시장 로트(국가가 내놓은 비축 금속이 여기에 있다), 창고, 투입 창고, 화물, 보물 재고, bullion과 carry; `Coinage::offered`는 세지 않는다; 천분 단위
+pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // 그 금속의 모든 단위와 모든 보석류·식기에 든 함량을 놓인 자리에서 한 번만 센다: 시장 로트(국가가 내놓은 비축 금속이 여기에 있다), 창고, 투입 창고, 화물, 보물 재고, bullion과 carry; `Coinage::offered`는 세지 않는다; 천분 단위. [기획자 12-20] 작업 0의 `baseline.md` 목록에서 단위가 놓일 수 있는 다른 모든 자리도 센다: 열린 V44 영수증이 잡은 체결분(주문 때 소비되어 마감까지 장부 밖에 있다), 시장 보관 행, 운송 중인 보관물
 ```
 
 - 가계: 시장이 노드의 가계에 공급하는 곳에서는 보물 품목의 단위가 소비되지 않고 `keep(Holder::Households(node), ..)`로 간다. 원금속인 솔리스와 아르젠도 포함한다. 노드는 산 사람들의 노드이며, 더 위쪽 시장에서 공급받을 때도 그렇다. 욕구는 오늘처럼 계산하며, 어떤 항도 재고를 읽지 않는다.
 - 아무것도 닳지 않는다(명세 W3). 재고는 `offer`로만 줄어든다.
-- 귀족의 그 주 예산은 그 주 지갑에서 나간 지출 × `treasure.noble_permille` / 1000이며 지갑에 남은 돈에서 치른다. 도시 시장에서 값이 싼 품목부터 온전한 보석류와 식기를 사고, 예산에서 남은 것은 넘기지 않는다. 왕실의 예산은 `state_excess` × `treasure.crown_permille` / 1000이며, 국가의 비축 금속이 목표에 이르렀거나 넘고 구매가 중단되지 않았을 때만, 수도 시장에서 쓴다. 어느 쪽도 원금속을 보물로 사지 않는다.
+- 귀족의 그 주 예산은 그 주 지갑에서 나간 지출 × `treasure.noble_permille` / 1000이며 지갑에 남은 돈에서 치른다. 도시 시장에서 값이 싼 품목부터 온전한 보석류와 식기를 사고, 예산에서 남은 것은 넘기지 않는다. 왕실의 예산은 `state_excess` × `treasure.crown_permille` / 1000이며, 국가의 비축 금속이 목표에 이르렀거나 넘고 구매가 중단되지 않았을 때만, 수도 시장에서 쓴다. 어느 쪽도 원금속을 보물로 사지 않는다. **[기획자 12-20]** `NobleState`는 지출을 기록하지 않는다. 귀족의 한 주 지출은 그 턴에 `Account::Noble(node)`에서 나간 장부 이체이다. 판매 규칙이 읽는 지난주 지출은 `Treasure`의 저장되는 열(귀족마다 하나)에 둔다. 귀족이나 왕실의 세공품 구매는 `MetalPurchase`가 아니라 `TransferKind::Purchase`로 치르므로, `payments_match_the_journal`(작업 1)이 여전히 성립한다.
 - 판매: 노드의 가계는 현금이 희망 지출의 `bond_keep_weeks`분 아래일 때 부족분에 해당하는 값의 보물을 내놓는다. 귀족은 지갑이 지난주 지출의 `treasure.noble_keep_weeks`배 아래일 때 그 부족분만큼 내놓는다. 내놓은 것은 재고에서 나와 판매자가 소유한 로트가 되며(작업 3A), 팔리면 판매자가 대금을 받는다. 팔리지 않은 로트는 판매자의 것으로 남고 판매자의 부에 남는다.
-- 조폐국: 금속 구매 뒤에 `MintBidSystem`이 수도 시장에서 보석류와 식기 로트를 산다. 목표 아래에서는 가격이 `mint.market_bid_permille`로 정한 `piece_bid` 이하인 로트를 사서 시장 가격을 치른다. 목표에 이르렀거나 넘었으면 가격이 `mint.preempt_permille`로 정한 `piece_bid` 이하인 로트를 사서 그 입찰가를 치르며, 초과분으로 낸다. 그것들이 내는 금속은 gap에 센다. 산 세공품은 즉시 녹인다: `add_fine(nation, metal, melt_yield(batch), 치른 주화, MetalSource::Melted)`, 그리고 `melt_loss`는 함량에서 산출을 뺀 만큼 오른다. 가계나 귀족이 내놓은 원금속은 작업 3의 규칙에 따라 전체 함량으로 산다. 세공품에 낸 주화는 `MetalPurchase` 이체이며 `spent_on_metal`에 센다. 로트에는 `quote_open_where`로 닿으며 `noble_purchases`와 `crown_purchases`도 같다. 귀족은 자기 로트를, 왕실은 자기 국가의 로트를 사지 않는다.
-- 세공사의 묶음: 보석류나 식기의 산출 줄에서는 시장 승수의 상한이 1이다. 그다음, 작업이 하는 대로 모든 줄을 마무리한 뒤(작업 0의 순서, 등급 상한 포함) 보관·산출 임금·평가·원가 배분보다 먼저 묶음을 금속에 맞춰 깎는다. I = 그 묶음이 실제로 쓴 솔리스나 아르젠의 순분 천분 단위: 투입 창고에서 온 것, 시설 자신의 로트에서 온 것, 산 것을 단위마다 자기 등급으로 센다. P = 마무리된 줄의 Σ 점수 × 함량이며 줄마다 최종 등급으로 센다. P가 I를 넘는 동안, 아직 세공품이 남은 줄 가운데 함량이 가장 높은 줄에서 한 점씩 빼며 같으면 산출 순서에서 마지막인 줄에서 뺀다. 0이 된 줄은 버리고 그 단위를 다른 줄에 주지 않는다. 그래서 가동률, 승수, 반올림이 어떠했든 모든 묶음에서 `worked_in − pieces_out`은 0 이상이다. **[사용자 12-13d]** 부품은 깎지 않으며 그 금속은 따라가지 않는다: 부품의 아르젠은 명목상이므로, 가동이 모자란 주에는 쓴 금속을 식기가 모두 담고도 부품이 나올 수 있다. 깎기 자체는 `metals_math.rs`의 순수 함수 `cut_to_metal(used: i64, lines: &mut [(i64 /*content*/, i64 /*pieces*/)])`이며, 작업이 마무리된 줄들로 부른다.
+- 조폐국: 금속 구매 뒤에 `MintBidSystem`이 수도 시장에서 보석류와 식기 로트를 산다. 목표 아래에서는 가격이 `mint.market_bid_permille`로 정한 `piece_bid` 이하인 로트를 사서 시장 가격을 치른다. 목표에 이르렀거나 넘었으면 가격이 `mint.preempt_permille`로 정한 `piece_bid` 이하인 로트를 사서 게시된 가격을 치르며(명세 P3a, 작업 3), 초과분으로 낸다. 그것들이 내는 금속은 gap에 센다. 산 세공품은 즉시 녹인다: `add_fine(nation, metal, melt_yield(batch), 치른 주화, MetalSource::Melted)`, 그리고 `melt_loss`는 함량에서 산출을 뺀 만큼 오른다. 가계나 귀족이 내놓은 원금속은 작업 3의 규칙에 따라 전체 함량으로 산다. 세공품에 낸 주화는 `MetalPurchase` 이체이며 `spent_on_metal`에 센다. 로트에는 `quote_open_where`로 닿으며 `noble_purchases`와 `crown_purchases`도 같다. 귀족은 자기 로트를, 왕실은 자기 국가의 로트를 사지 않는다.
+- 세공사의 묶음: 보석류나 식기의 산출 줄에서는 시장 승수의 상한이 1이다. 그다음, 작업이 하는 대로 모든 줄을 마무리한 뒤(작업 0의 순서, 등급 상한 포함) 보관·산출 임금·평가·원가 배분보다 먼저 묶음을 금속에 맞춰 깎는다. I = 그 묶음이 실제로 쓴 솔리스나 아르젠의 순분 천분 단위: 투입 창고에서 온 것, 시설 자신의 로트에서 온 것, 산 것을 단위마다 자기 등급으로 센다. P = 마무리된 줄의 Σ 점수 × 함량이며 줄마다 최종 등급으로 센다. P가 I를 넘는 동안, 아직 세공품이 남은 줄 가운데 함량이 가장 높은 줄에서 한 점씩 빼며 같으면 산출 순서에서 마지막인 줄에서 뺀다. 0이 된 줄은 버리고 그 단위를 다른 줄에 주지 않는다. 그래서 가동률, 승수, 반올림이 어떠했든 모든 묶음에서 `worked_in − pieces_out`은 0 이상이다. **[사용자 12-13d]** 부품은 깎지 않으며 그 금속은 따라가지 않는다: 부품의 아르젠은 명목상이므로, 가동이 모자란 주에는 쓴 금속을 식기가 모두 담고도 부품이 나올 수 있다. 깎기 자체는 `metals_math.rs`의 순수 함수 `cut_to_metal(used: i64, lines: &mut [(i64 /*content*/, i64 /*pieces*/)])`이며, 작업이 마무리된 줄들로 부른다. **[기획자 12-20]** 작업은 이것을 `split_outputs`(`job/output.rs`)에서 `plan_seed`보다 먼저 부른다. `plan_outputs`는 가장 낮은 투입 등급만 알므로, I는 소비한 등급의 구성을 아는 `job.rs`의 투입 사용(`use_input`)에서 넘긴다.
 - `MetalFlows`는 묶음마다 한 번, 선매와 보관이 나누기 전의 총산출에서 채운다(작업 3): `dug`는 광산의 것에서, `made`는 변성 공방의 것에서. `worked_in`은 각 제조법이 실제로 쓴 솔리스와 아르젠이며 단위마다 자기 등급으로 센다. `pieces_out`은 깎은 뒤 보석류와 식기의 함량이다. `melt_loss`는 조폐국에서 온다. `other_out`은 작업 0의 목록에 있는 각 길에서 단위가 사라질 때 한 번만 올리고 보고서에 이름을 적는다. 화물의 잃은 부분을 화물로 또 세지 않는다. `start`는 세계 시작 시의 `fine_outside_coins`이다.
 - 플레이어의 금속과 세공품은 오늘처럼 플레이어의 창고에 있는 상품이다.
 
@@ -633,7 +639,7 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // 그 금
 ```
 
 - [ ] **4단계:** 실행하면 실패한다. 태그와 제조법 행을 데이터와 `fes-data`에 더하고, 컴포넌트, 보관 훅, 두 수요, 시스템, 입찰의 세공품, 세공사의 승수 상한, 카운터를 더한다.
-- [ ] **5단계:** 관문과 벤치. 보고서에 `metals_report`를 적는다. 연도별로 보유자 종류와 금속별 재고, 내놓은 단위와 녹인 점 수, 모든 항을 갖춘 금속별 물리적 수지, 더 비싸진 제조법이 세공사의 산출과 금속 가격에 한 일. 커밋한다.
+- [ ] **5단계:** 관문을 돌리고, 벤치는 사용자에게 물어 그러라고 했을 때만 돌린다(실행 파일 4절, B3). 보고서에 `metals_report`를 오늘 출력하는 그대로 적는다. **[기획자 12-20]** 그 새 열(연도별로 보유자 종류와 금속별 재고, 내놓은 단위와 녹인 점 수, 모든 항을 갖춘 금속별 물리적 수지, 더 비싸진 제조법이 세공사의 산출과 금속 가격에 한 일)은 패키지 B4가 더한다(실행 파일 3절 4항과 4절). 커밋한다.
 
 ### 작업 5: 연금술
 
@@ -642,25 +648,30 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // 그 금
 명세: A1, A2.
 
 **파일:**
-- 수정: `data/fullscale/facilities.csv`, `data/fullscale/recipes.csv`, `data/free` 아래의 같은 두 파일, 시약 공방에 문구와 아이콘 키가 있는 모든 곳에서 이 시설의 문구와 아이콘 키
-- 테스트: `tests/metals_alchemy.rs`
+- 수정: `data/fullscale/facilities.csv`, `data/fullscale/recipes.csv`, `data/free` 아래의 같은 두 파일, 시약 공방에 문구와 아이콘 키가 있는 모든 곳에서 이 시설의 문구와 아이콘 키: `web/src/data/name-data/*.ts` 20개 파일마다 이름 하나와 `web/src/assets/manifest.json`의 항목 하나. **[기획자 12-20]** 또한 `engine/fes-data/src/database.rs`(`check_exclusive_good`), `engine/fes-data/tests/catalogue.rs`, `web/tests/assets.test.ts`, `tests/common/metals.rs`(시대 도우미)
+- 테스트: `tests/metals_alchemy.rs`; 로더에 대한 실패하는 `fes-data` 테스트
 
 **인터페이스:**
-- 데이터: 시설 `transmutation_works`: 3차 산업, 중심지에만, 민간, 지형 조건 없음, 제조법은 시대 4에만 있다. 제조법 `transmutation_e4`: `alchemic_reagent` 40과 `copper` 10으로 `solith`(중간 등급) 40을 주당 레벨 1에서 만든다. 보조 요소, 노동, 유지비는 시대 4의 시약 공방과 같다.
+- 데이터: 시설 `transmutation_works`: 3차 산업, 중심지에만, 민간, 지형 조건 없음, 제조법은 시대 4에만 있다. 제조법 `transmutation_e4`: `alchemic_reagent` 40과 `copper` 10으로 `solith`(중간 등급) 40을 주당 레벨 1에서 만든다. **[기획자 12-20]** 보조 요소 없음; 노동은 시대 4의 시약 공방과 같다; 유지비는 자기 등급(3차 산업)을 따른다. 기준 가격에서: 산출 40 × 100 = 4,000; 투입 40 × 66 + 10 × 68 = 3,320과 유지비 50은 그 아래다. 선매가로는 40 × 80 = 3,200으로 손실이며, 이것이 명세 A1이 바라는 바다. `every_facility_profits_at_base_prices`는 통과해야 한다.
+- **[기획자 12-20]** 로더: `fes-data/src/database.rs`의 `check_exclusive_good`은 독점 상품을 자기 태그 밖에서 만드는 시설을 모두 거절하며, 솔리스는 `sp_solith`에 독점이다. 이 작업은 먼저 실패하는 `fes-data` 테스트를 쓰고, 1차 산업이 아닌 시설을 면제하도록 바꾸며(명세 A1: 공방은 광맥이 필요 없다), `specialty_raws_are_exclusive`(`catalogue.rs`)를 새 규칙으로 고쳐 쓴다: 광산이 그 태그 위의 유일한 1차 산업 생산자다.
+- **[기획자 12-20]** 규칙 G5a는 공방에 적용되지 않는다. 공방은 채굴권도 허용량도 없다(명세 A1).
+- **[기획자 12-20]** 새 시설이 깨뜨리는 것으로, 여기서 고쳐 쓴다: `facility_count_never_falls_with_the_era`(`catalogue.rs`, 81을 고정하며 82가 된다), `web/tests/assets.test.ts`의 시설 수, 20개 언어 파일 모두의 이름, 매니페스트 항목. 아이콘은 UI 단계까지 자리표시로 시약 공방의 아이콘을 쓴다. 그래서 B3은 웹 관문을 돌린다(실행 파일 1절).
+- **[기획자 12-20]** 시대. 출시 실행은 시대 1을 읽고 아무것도 시대를 올리지 않는다. 나중 시대의 시설은 아예 읽히지 않는다. 테스트는 이 작업이 `tests/common/metals.rs`에 더하는 도우미 `world_at_era(era, seed)`로 시대 4 월드를 만든다: `GameDatabase::load_at_era`와 `SimulationBuilder::new`. 시대 4에서 시작하는 월드에서 세계 시작 때 공방이 서 있는지는 정하지 않았고 지금 필요하지도 않다. 출시 실행은 시대 1에서 시작한다.
+- **[기획자 12-20]** 테스트할 위험: `job/output.rs`의 `sell_to_crown`에 있는 `assert_eq!(paid, coins)`는 광산에는 안전하다. 투입이 있는 시설에서도 선매된 묶음은 전액을 받아야 한다(테스트 `transmuted_solith_is_pre_empted`).
 - NPC 집단은 다른 3차 산업 시설을 고려하는 곳에서 이것도 고려한다. 자체 규칙은 없다.
 
 - [ ] **1단계: 실패하는 테스트 작성**
 
 ```rust
 #[test] fn transmutation_recipe_is_in_the_data()            // 투입 alchemic_reagent 40 + copper 10, 산출 solith 40 mid; 시대 1~3에는 제조법 없음
-#[test] fn works_runs_only_from_era_4()                     // 준비 단계에서 시대 3에 두면: 산출 0; 시대 4에 투입이 있고 생산을 고정하면: 주당 40
+#[test] fn works_runs_only_from_era_4()                     // 시대 3 데이터로 읽은 월드에는 transmutation_works가 없다; 시대 4 월드(world_at_era)에서 투입이 있고 생산을 고정하면: 주당 40
 #[test] fn works_needs_no_mining_right()                    // allowed_this_week(works)는 None; MiningRights에 행 없음
-#[test] fn transmuted_solith_is_pre_empted()                // 목표 아래의 국가: 나머지가 시장에 닿기 전에 단위당 80에 가져간다
+#[test] fn transmuted_solith_is_pre_empted()                // 시대 4 월드, 목표 아래의 국가: 나머지가 시장에 닿기 전에 단위당 80에 가져간다; 묶음에는 투입이 있었고 전액을 받는다
 #[test] fn transmuted_solith_is_counted_as_made()           // MetalFlows.made가 주당 + 40,000, dug는 그대로; assert_physical_balance
-#[test] fn path_bounds_coins_with_transmutation()           // 시대 4, 한 국가에 공방 20개와 투입 공급, 10년: 매 턴 경로 이하; 매 새해 assert_metal_identity
+#[test] fn path_bounds_coins_with_transmutation()           // 시대 4 월드, 한 국가에 공방 20개와 투입 공급, 10년: 매 턴 경로 이하; 매 새해 assert_metal_identity
 ```
 
-- [ ] **2단계:** 실행하면 실패한다. 데이터 행을 더한다. 관문과 벤치; 보고서에 기준 가격에서 공방의 주간 이익(투입 약 3,300 주화에 선매가로 3,200, par로 4,000)과, 30년 실행에서 NPC가 공방을 지었는지를 적는다. 커밋한다.
+- [ ] **2단계:** 실행하면 실패한다. 데이터 행과 로더 변경을 더한다. 관문을 돌리고, 벤치는 사용자에게 물어 그러라고 했을 때만 돌린다(실행 파일 4절, B3), `cargo nextest run -p fes-data`도 돌린다. 보고서에 기준 가격에서 공방의 주간 이익(투입 3,320 주화와 유지비 50에 선매가로 3,200, par로 4,000)과, 시대 4 준비 단계에서 그 테스트나 보고서의 실행 안에 NPC가 공방을 짓는지를 적는다. 출시된 30년 실행은 시대 1을 읽으므로 이것을 보여 줄 수 없다. 커밋한다.
 
 ### 작업 6: 통계와 화면
 

@@ -1,6 +1,6 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
-    EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
+    AidKind, EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
     MarketProfileRule, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
     WorldEventDef,
 };
@@ -351,12 +351,18 @@ impl GameDatabase {
                 continue;
             }
             recipe_by_key.insert(key.clone(), self.recipes.len());
+            let aid_kind = match (rows.aids.first(), rows.outputs.first()) {
+                (None, _) => AidKind::None,
+                (Some(_), Some(out)) if self.good(out.good).traits.is_necessity => AidKind::Quality,
+                (Some(_), _) => AidKind::Quantity,
+            };
             self.recipes.push(RecipeDef {
                 index: self.recipes.len() as i32,
                 key,
                 inputs: rows.inputs,
                 outputs: rows.outputs,
                 aids: rows.aids,
+                aid_kind,
             });
         }
         Ok((recipe_by_key, later))
@@ -413,6 +419,11 @@ impl GameDatabase {
             return Err(bad(format!(
                 "recipes.csv row {}: '{good_key}' is listed twice as '{role}' in recipe '{key}'.",
                 r + 1
+            )));
+        }
+        if role == "aid" && !role_lines.is_empty() {
+            return Err(bad(format!(
+                "recipes.csv: recipe '{key}' has more than one aid."
             )));
         }
         role_lines.push(line);
@@ -750,6 +761,8 @@ fn read_traits(
         )));
     }
     let mut good_class = t.get_string_or(r, "class", "necessity")?;
+    // An empty class reads as necessity for households, but only a written one is a necessity.
+    let is_necessity = !t.has_column("class") || t.get_string_or(r, "class", "")? == "necessity";
     if good_class.is_empty() {
         good_class = "necessity".to_string();
     }
@@ -770,6 +783,7 @@ fn read_traits(
         requires_license: tags.has(GoodTags::LICENSED),
         is_luxury: good_class == "luxury",
         is_semi: good_class == "semi",
+        is_necessity,
         made_to_order: tags.has(GoodTags::MADE_TO_ORDER),
         home_output,
         is_preserved: tags.has(GoodTags::PRESERVED),

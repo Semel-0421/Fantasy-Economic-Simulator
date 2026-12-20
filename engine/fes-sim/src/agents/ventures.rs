@@ -8,7 +8,7 @@ use super::credit::BondOffers;
 use super::money_ledger::transfer_to_nation_households;
 use super::production::lines::find_nearest_market;
 use super::securities::VentureTable;
-use crate::agents::banks::change_deposit;
+use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::markets::dealer_offer;
@@ -246,14 +246,7 @@ impl Voyages<'_> {
             to_households,
             TransferKind::Dividend,
         );
-        let paid = transfer(
-            self.world,
-            payer,
-            Account::BankReserve(nation),
-            to_player,
-            TransferKind::Dividend,
-        );
-        change_deposit(self.world, nation, paid, false);
+        pay_player(self.world, nation, payer, to_player, TransferKind::Dividend);
     }
 
     fn fit_out(&mut self, v: usize) {

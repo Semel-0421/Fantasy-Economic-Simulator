@@ -14,7 +14,7 @@
 //! keeps, so a refund goes back to the house that paid. A house with no money posts nothing, and
 //! nothing is borrowed: the quantity is what the purse covers. Delivered goods go into the market's
 //! stock (`settle::deliver_to_poster`).
-use super::post::start_reward;
+use super::post::{fillable_units, start_reward};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::merchants::needs::household_wish;
 use crate::agents::nobles::{fief_purse, NobleState};
@@ -132,7 +132,7 @@ fn scan_cells(
         if wished <= 0 {
             continue;
         }
-        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
+        let offered = i64::from(home_grown[cell]) + town_units(ctx, markets, cell);
         if offered * 1000 >= wished * permille {
             continue;
         }
@@ -160,7 +160,7 @@ fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
         due: Vec::new(),
     };
     for (cell, &wished) in wish.iter().enumerate() {
-        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
+        let offered = i64::from(home_grown[cell]) + town_units(ctx, markets, cell);
         if wished <= 0 || offered * 1000 >= wished * permille {
             continue;
         }
@@ -173,6 +173,14 @@ fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
         }
     }
     found
+}
+
+/// `fillable_units` of the cell for its town's request; the house that would pay is not known
+/// yet, so no seller is left out as the buyer.
+fn town_units(ctx: &SimContext, markets: &MarketStore, cell: usize) -> i64 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = market_of(markets, cell) as i32;
+    fillable_units(&ctx.world, nodes, cell, node, Account::Genesis)
 }
 
 /// The market that owns `cell` (cells are laid out market by market).

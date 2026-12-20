@@ -362,7 +362,7 @@ impl Reprice {
             let m = &*b.markets;
             b.fx.quote_stock(m, c, crate::stats::Account::Genesis, i32::MAX, supply)
         } else {
-            i64::from(titles.owned)
+            i64::from(titles.open)
         };
         let stepped = self.stepped(s, market, c, level, b.markets, available, titles.physical);
         self.apply_step(market, c, b, stepped);

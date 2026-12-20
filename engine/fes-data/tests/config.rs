@@ -195,6 +195,35 @@ fn state_tax_allotment_loads_only_when_supplied() {
 }
 
 #[test]
+fn mint_and_mining_values_outside_their_range_are_refused() {
+    for key in [
+        "mint.preempt_permille",
+        "mint.market_bid_permille",
+        "mining.right_fee_permille",
+        "mining.quota_step_permille",
+        "mining.quota_low_permille",
+        "mining.quota_min_permille",
+    ] {
+        for (value, ok) in [(-1, false), (0, true), (1000, true), (1001, false)] {
+            let loaded = load_rows(&format!("{key},{value}\n"));
+            assert_eq!(loaded.is_ok(), ok, "{key} = {value}");
+        }
+    }
+    // A floor above the target keeps a mint from buying at all.
+    for (row, ok) in [
+        ("mint.wallet_floor_permille,-1", false),
+        ("mint.wallet_floor_permille,0", true),
+        ("mint.wallet_floor_permille,1000000000", true),
+        ("mining.right_years,0", false),
+        ("mining.right_years,1", true),
+        ("mining.right_years,1000", true),
+        ("mining.right_years,1001", false),
+    ] {
+        assert_eq!(load_rows(&format!("{row}\n")).is_ok(), ok, "{row}");
+    }
+}
+
+#[test]
 fn market_fees_load_whole_permille_in_range() {
     assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
     assert_eq!(
@@ -256,8 +285,11 @@ const FAILURES: &[(&str, &str)] = &[
     ("merchants.reserve_upkeep_weeks,-1", "merchants.reserve_upkeep_weeks must be >= 0."),
     ("merchants.class1.vehicle,3", "merchants.class1.vehicle must be 0, 1 or 2."),
     ("merchants.class2.vehicle,-1", "merchants.class2.vehicle must be 0, 1 or 2."),
-    ("facility.shares,10", "facility.shares must be positive and facility.max_listed_shares below it."),
-    ("facility.max_listed_shares,-1", "facility.shares must be positive and facility.max_listed_shares below it."),
+    ("facility.shares,0", "facility.shares must be positive and facility.max_outside_permille in 0..1000."),
+    ("facility.max_outside_permille,1000", "facility.shares must be positive and facility.max_outside_permille in 0..1000."),
+    ("bank.private_start_capital_permille,1001", "bank.private_start_capital_permille must be in 0..=1000."),
+    ("bank.term_weeks,0", "bank.term_weeks must be positive and rising."),
+    ("bills.guarantee_fee_min_permille,60", "bills.guarantee_fee_min_permille must not be above bills.guarantee_fee_max_permille."),
     ("terrain.sea.extra_turns,-1", "terrain.sea.extra_turns must not be negative."),
     ("danger.value_scale,0", "danger.value_scale must be >= 1."),
     ("road.build_weeks,0", "road.build_weeks must be >= 1."),
@@ -293,6 +325,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.heated_permille,3000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
+    ("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
@@ -395,4 +428,17 @@ fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
     assert!(load_rows("statistics.mismatch_permille,1\n").is_err());
     assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
     assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
+}
+
+#[test]
+fn aided_grade_up_defaults_to_a_fifth() {
+    let defaults = SimulationConfig::defaults();
+    assert_eq!(
+        defaults.facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
+    assert_eq!(
+        shipped_config().facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
 }

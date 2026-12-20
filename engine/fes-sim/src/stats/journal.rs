@@ -1,8 +1,8 @@
 use super::freight::FreightDelivery;
 use super::Account;
 use crate::agents::{
-    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
-    RequestBoard, VentureTable,
+    AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
+    PlayerState, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
@@ -97,6 +97,10 @@ pub enum TransferKind {
     StorageReimbursement,
     /// Final company tax released from the treasury's hold to the state or noble houses.
     CompanyTaxDistribution,
+    /// The fee of a mining right, from the mine's owner to the nation.
+    MiningRight,
+    /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
+    MetalPurchase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -812,6 +816,14 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::Player(id) => &mut world.get_mut::<PlayerState>().coins[id as usize],
         Account::Float(_) => unreachable!("historical pooled accounts cannot settle trades"),
         Account::BankReserve(id) => &mut world.get_mut::<BankState>().reserve[id as usize],
+        Account::NationalCustody(id) => {
+            &mut world.get_mut::<BankState>().national_custody[id as usize]
+        }
+        Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
+        Account::BankTerm(_)
+        | Account::BankFund(_)
+        | Account::BankGuarantee(_)
+        | Account::PostalTransit(_) => unreachable!("no bank holds coins there yet"),
         Account::CompanyTaxHold(id) => world
             .get_mut::<ContractTable>()
             .company_tax
@@ -938,6 +950,17 @@ pub(crate) fn distribute_sale_proceeds(
     legs: &[(Account, i64, TransferKind)],
     buyer_funds: Option<&mut i64>,
 ) {
+    distribute_proceeds_as(TransferKind::Purchase, world, sale, legs, buyer_funds);
+}
+
+/// `distribute_sale_proceeds` with the buyer's payment booked as `kind`.
+pub(crate) fn distribute_proceeds_as(
+    kind: TransferKind,
+    world: &mut WorldState,
+    sale: GoodsRecord,
+    legs: &[(Account, i64, TransferKind)],
+    buyer_funds: Option<&mut i64>,
+) {
     let seller = sale.seller.canonical(world);
     let buyer = sale.buyer.canonical(world);
     assert!(seller != buyer && sale.value > 0 && sale.qty > 0);
@@ -951,7 +974,7 @@ pub(crate) fn distribute_sale_proceeds(
         payer: buyer,
         payee: seller,
         amount: sale.value,
-        kind: TransferKind::Purchase,
+        kind,
         turn: sale.turn,
     };
     let paid = if let Some(funds) = buyer_funds {

@@ -154,6 +154,32 @@ fn red_flag_raised_when_receivables_outrun_revenue() {
 }
 
 #[test]
+fn sale_to_the_crown_counts_in_the_closing_weeks_sales() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let world = &mut ctx.world;
+    let home = nodes.continent[world.get::<GroupTable>().node[0] as usize];
+    let purses = world.get::<PurseState>();
+    let nation = (0..purses.nation_count).find(|&n| purses.continent_of(n) == home);
+    let crown = Account::BankReserve(nation.expect("a nation of the company's continent") as i32);
+    world
+        .get_mut::<crate::agents::BankState>()
+        .reserve
+        .fill(1000);
+    world.journal.clear();
+    world.get_mut::<crate::SimClock>().turn = crate::clock::WEEKS_PER_QUARTER - 1;
+    let kind = TransferKind::MetalPurchase;
+    let paid = crate::stats::transfer(world, crown, Account::Group(0), 100, kind);
+    assert_eq!(paid, 100);
+    crate::pipeline::finish_turn(ctx).unwrap();
+    let filing = ctx.world.group_statements.rows[0].quarters.last();
+    let flags = &filing.expect("a closed quarter").statement.flags;
+    // All of the quarter's sales fell in its last week.
+    assert_eq!(flags.quarter_end_spike, Some(true));
+}
+
+#[test]
 fn only_groups_with_shares_or_bonds_publish() {
     let mut sim = fixture();
     let w = &mut sim.context_mut().world;

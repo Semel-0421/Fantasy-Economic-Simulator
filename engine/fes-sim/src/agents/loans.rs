@@ -6,13 +6,18 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 native_table! {
     /// Loans of NPC facilities and merchant groups, one per borrower (C# `NpcLoanTable`,
-    /// `agents.npc_loans`, version 1).
-    NpcLoanTable, "agents.npc_loans", 1,
+    /// `agents.npc_loans`, version 2).
+    NpcLoanTable, "agents.npc_loans", 2,
     {
         borrower: i32,
-        nation: i32,
+        /// A `LenderId`.
+        lender: i32,
         /// Everything still owed, interest included.
         balance: i64,
+        /// The part of the balance lent from the lender's own money.
+        capital_part: i64,
+        /// The interest in the balance.
+        interest: i64,
         weekly_payment: i64,
         /// Owed now: this week's instalment plus arrears.
         due: i64,

@@ -38,14 +38,13 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         c.facility_repurpose_share,
     )?;
     c.facility_shares = r.int("facility.shares", c.facility_shares)?;
-    c.facility_max_listed_shares =
-        r.int("facility.max_listed_shares", c.facility_max_listed_shares)?;
-    if c.facility_shares < 1
-        || c.facility_max_listed_shares < 0
-        || c.facility_max_listed_shares >= c.facility_shares
-    {
+    c.facility_max_outside_permille = r.int(
+        "facility.max_outside_permille",
+        c.facility_max_outside_permille,
+    )?;
+    if c.facility_shares < 1 || !(0..1000).contains(&c.facility_max_outside_permille) {
         return Err(bad(
-            "config.csv: facility.shares must be positive and facility.max_listed_shares below it.",
+            "config.csv: facility.shares must be positive and facility.max_outside_permille in 0..1000.",
         ));
     }
     c.core_stacking = r.flag("core.stacking", c.core_stacking)?;

@@ -993,6 +993,8 @@ wire_enum!(Account {
     4 => Venture(id), 5 => Noble(id), 6 => Player(id), 7 => Float(id),
     8 => BankReserve(id), 9 => InternationalReserve(id), 10 => RequestEscrow(id), 11 => Genesis,
     12 => ContractEscrow(id), 13 => CompanyTaxHold(id), 14 => RelocationCash(id),
+    15 => NationalCustody(id), 16 => BankVault(id), 17 => BankTerm(id), 18 => BankFund(id),
+    19 => BankGuarantee(id), 20 => PostalTransit(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });
 wire_enum!(Sector { 0 => S2, 1 => S11, 2 => S12, 3 => S13, 4 => S14, 5 => S15 });
@@ -1006,7 +1008,7 @@ wire_enum!(TransferKind {
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
-    44 => CompanyTaxDistribution,
+    44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase,
 });
 
 #[cfg(feature = "testing")]

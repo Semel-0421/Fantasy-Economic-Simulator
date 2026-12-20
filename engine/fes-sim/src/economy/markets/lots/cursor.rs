@@ -72,7 +72,7 @@ impl Cursor {
             };
             self.index = index + 1;
             self.last = Some(lot.sequence);
-            if matches!(lot.owner, Account::Households(_)) == self.ordinary {
+            if super::sovereign::first_rank(lot.owner) == self.ordinary {
                 continue;
             }
             let lot = lot.fill(custody);
@@ -205,7 +205,7 @@ impl MarketStore {
         assert_eq!(
             (others, own),
             (
-                self.eligible_owned_units(cell, buyer, &eligible),
+                self.open_units_where(cell, buyer, &eligible),
                 self.owned_by(cell, buyer)
             ),
             "one reading of the cell must match the two it replaces"
@@ -301,7 +301,7 @@ impl MarketStore {
         assert!(
             self.lots
                 .fills(cell, units, |lot| lot.owner != buyer && eligible(lot))
-                .eq(self.quote_shelf(cell, buyer, units, &eligible)),
+                .eq(self.quote_open_shelf(cell, buyer, units, &eligible)),
             "lazy shelf quote differs from the copied quote"
         );
         self.lots
@@ -321,7 +321,9 @@ impl MarketStore {
             buyer,
             local: false,
             #[cfg(feature = "testing")]
-            copied: self.quote_shelf(cell, buyer, units, _eligible).into_iter(),
+            copied: self
+                .quote_open_shelf(cell, buyer, units, _eligible)
+                .into_iter(),
         }
     }
 
@@ -339,7 +341,7 @@ impl MarketStore {
             local: true,
             #[cfg(feature = "testing")]
             copied: self
-                .quote_owned_where(cell, buyer, units, _eligible)
+                .quote_open_where(cell, buyer, units, _eligible)
                 .into_iter(),
         }
     }
@@ -383,6 +385,9 @@ impl MarketStore {
 pub(crate) struct CellTitles {
     /// `MarketStore::owned_units`.
     pub owned: i32,
+    /// `owned` with the sovereign lots of a local sale: what a home-currency household walk
+    /// (`MarketStore::walk_owned_where`) may buy.
+    pub open: i32,
     /// `MarketStore::shelf_units`.
     pub physical: i32,
     /// `MarketStore::has_agency_stock`.
@@ -421,8 +426,10 @@ impl MarketStore {
     /// `CellTitles` of `cell`, with `owner` the account whose own lots `own` counts.
     pub(crate) fn cell_titles(&self, cell: usize, owner: Account) -> CellTitles {
         let book = &self.lots;
+        let owned = self.owned_units(cell);
         let mut titles = CellTitles {
-            owned: self.owned_units(cell),
+            owned,
+            open: owned + self.open_sovereign_units(cell, Account::Genesis, |_| true),
             physical: book.physical_units(cell),
             agency: self.has_agency_stock(cell),
             own: 0,
@@ -464,8 +471,10 @@ impl MarketStore {
         mut each: impl FnMut(&LotFill, Option<i32>),
     ) -> (CellTitles, Option<ShelfOffer>) {
         let book = &self.lots;
+        let owned = self.owned_units(cell);
         let mut titles = CellTitles {
-            owned: self.owned_units(cell),
+            owned,
+            open: owned + self.open_sovereign_units(cell, Account::Genesis, |_| true),
             physical: book.physical_units(cell),
             agency: self.has_agency_stock(cell),
             own: 0,

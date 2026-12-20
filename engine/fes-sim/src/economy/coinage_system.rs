@@ -1,0 +1,105 @@
+//! `economy.coinage` (Plan 4b, spec K2–K4, C1–C7): once a year, right after the currency system,
+//! each continent's path steps and its nations mint into the room from their bullion.
+use super::coinage::{nations_of, Coinage, CoinageRules};
+use super::currency_system::CurrencyMinted;
+use super::sovereign_sales::settle_sovereign_sales;
+use super::CurrencyState;
+use crate::context::SimContext;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::{transfer, Account, TransferKind};
+use crate::world::{NodeBanks, NodeTable, WorldState};
+
+/// One nation's mint of the year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NationMinted {
+    pub nation: i32,
+    pub continent: i32,
+    pub year: i32,
+    pub coins: i64,
+    pub solith: i64,
+    pub argen: i64,
+}
+
+/// C7: strikes the metal, raises the coin supply and pays the new coins into the nation's wallet,
+/// so the identities hold at every step. Returns the coins.
+pub(crate) fn mint(
+    world: &mut WorldState,
+    nation: usize,
+    continent: usize,
+    metal: (i64, i64),
+    rules: &CoinageRules,
+) -> i64 {
+    let coins = world
+        .get_mut::<Coinage>()
+        .strike(nation, continent, metal.0, metal.1, rules);
+    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    let paid = transfer(
+        world,
+        Account::Genesis,
+        Account::BankReserve(nation as i32),
+        coins,
+        TransferKind::Mint,
+    );
+    assert_eq!(paid, coins);
+    coins
+}
+
+pub struct CoinageSystem;
+
+impl System for CoinageSystem {
+    fn id(&self) -> &'static str {
+        "economy.coinage"
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+
+    fn order(&self) -> i32 {
+        sim_order::DEFAULT + 1
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        if !ctx.clock().is_new_year() || ctx.turn() == 0 {
+            return Ok(());
+        }
+        settle_sovereign_sales(ctx);
+        let year = ctx.clock().year();
+        let rules = CoinageRules::of(&ctx.services.database.config);
+        let nodes = ctx.services.get::<NodeTable>();
+        let banks = ctx.services.get::<NodeBanks>();
+        let nation_continent: Vec<i32> = (0..banks.nation_count(nodes))
+            .map(|n| nodes.continent[banks.nation_node(nodes, n) as usize])
+            .collect();
+        ctx.world.get_mut::<Coinage>().start_year();
+        for c in 0..ctx.world.get::<CurrencyState>().continent_count() {
+            let supply = ctx.world.get::<CurrencyState>().coin_supply[c];
+            let nations = nations_of(&nation_continent, c);
+            let plan = ctx
+                .world
+                .get_mut::<Coinage>()
+                .plan_mint(c, supply, &nations, &rules);
+            let mut total = 0;
+            for (n, solith, argen) in plan {
+                let coins = mint(&mut ctx.world, n, c, (solith, argen), &rules);
+                total += coins;
+                ctx.events.publish(NationMinted {
+                    nation: n as i32,
+                    continent: c as i32,
+                    year,
+                    coins,
+                    solith,
+                    argen,
+                });
+            }
+            ctx.events.publish(CurrencyMinted {
+                continent: c as i32,
+                year,
+                coins: total,
+            });
+        }
+        Ok(())
+    }
+}

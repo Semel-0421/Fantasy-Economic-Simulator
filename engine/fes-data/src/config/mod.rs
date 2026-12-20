@@ -29,6 +29,7 @@ mod news;
 mod parity;
 mod policy;
 mod prices_and_currency;
+mod private_banks;
 mod reader;
 mod request;
 mod start;
@@ -61,6 +62,12 @@ impl SimulationConfig {
     /// Code defaults only.
     pub fn defaults() -> SimulationConfig {
         Self::load(None).expect("code defaults are valid")
+    }
+
+    /// The most shares of a facility that others than its owner may hold (spec 4a K4).
+    pub fn facility_max_outside(&self) -> i32 {
+        (i64::from(self.facility_shares) * i64::from(self.facility_max_outside_permille) / 1000)
+            as i32
     }
 
     /// Applies the table's `key,value` rows over the code defaults; an unknown key is an error.
@@ -151,6 +158,7 @@ impl SimulationConfig {
         start::apply(self, r)?;
         request::apply(self, r)?;
         market_decay::apply(self, r)?;
+        private_banks::apply(self, r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

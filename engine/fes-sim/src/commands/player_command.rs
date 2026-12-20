@@ -8,7 +8,12 @@ use super::facility::{
     SetFacilityControl,
 };
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
+use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
+use super::private_bank::{
+    BuyBankShare, BuyFundUnits, OpenTermDeposit, PrivateBankTransfer, RedeemFundUnits,
+    SellBankShare, SendMoneyOrder, SetBankPolicy, SetMainBank,
+};
 use super::requests::{SetFacilityRequests, TakeRequest};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
@@ -18,6 +23,7 @@ use super::trade::{
 };
 use super::travel::{Travel, WaitOnRoad};
 use super::Command;
+use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
 
@@ -36,9 +42,11 @@ pub enum PlayerCommand {
         amount: i64,
     },
     TakeLoan {
+        lender: i32,
         amount: i64,
     },
     RepayLoan {
+        lender: i32,
         amount: i64,
     },
     Bid {
@@ -94,6 +102,9 @@ pub enum PlayerCommand {
     },
     BuyTradeLicense {
         kind: i32,
+    },
+    BuyMiningRight {
+        facility: i32,
     },
     BuyShip,
     SellShip,
@@ -181,6 +192,43 @@ pub enum PlayerCommand {
         facility: i32,
         on: bool,
     },
+    PrivateBankTransfer {
+        bank: i32,
+        amount: i64,
+    },
+    SetMainBank {
+        nation: i32,
+        bank: i32,
+    },
+    SendMoneyOrder {
+        to_node: i32,
+        amount: i64,
+    },
+    OpenTermDeposit {
+        bank: i32,
+        term_weeks: i32,
+        amount: i64,
+    },
+    BuyFundUnits {
+        bank: i32,
+        coins: i64,
+    },
+    RedeemFundUnits {
+        bank: i32,
+        units: i64,
+    },
+    BuyBankShare {
+        bank: i32,
+        count: i64,
+    },
+    SellBankShare {
+        bank: i32,
+        count: i64,
+    },
+    SetBankPolicy {
+        bank: i32,
+        policy: BankPolicy,
+    },
 }
 
 impl PlayerCommand {
@@ -198,8 +246,8 @@ impl PlayerCommand {
                 to_continent,
                 amount,
             }),
-            P::TakeLoan { amount } => Box::new(TakeLoan { amount }),
-            P::RepayLoan { amount } => Box::new(RepayLoan { amount }),
+            P::TakeLoan { lender, amount } => Box::new(TakeLoan { lender, amount }),
+            P::RepayLoan { lender, amount } => Box::new(RepayLoan { lender, amount }),
             P::Bid { facility, amount } => Box::new(Bid { facility, amount }),
             P::BuyBond { issuer, amount } => Box::new(BuyBond { issuer, amount }),
             P::SellBond { issuer, amount } => Box::new(SellBond { issuer, amount }),
@@ -247,6 +295,7 @@ impl PlayerCommand {
             P::SellPlot => Box::new(SellPlot),
             P::BuyLicense { good } => Box::new(BuyLicense { good }),
             P::BuyTradeLicense { kind } => Box::new(BuyTradeLicense { kind }),
+            P::BuyMiningRight { facility } => Box::new(BuyMiningRight { facility }),
             P::BuyShip => Box::new(BuyShip),
             P::SellShip => Box::new(SellShip),
             P::Lobby {
@@ -342,6 +391,32 @@ impl PlayerCommand {
             P::SetFacilityRequests { facility, on } => {
                 Box::new(SetFacilityRequests { facility, on })
             }
+            other => other.into_private_bank_command(),
+        }
+    }
+
+    fn into_private_bank_command(self) -> Box<dyn Command> {
+        use PlayerCommand as P;
+        match self {
+            P::PrivateBankTransfer { bank, amount } => {
+                Box::new(PrivateBankTransfer { bank, amount })
+            }
+            P::SetMainBank { nation, bank } => Box::new(SetMainBank { nation, bank }),
+            P::SendMoneyOrder { to_node, amount } => Box::new(SendMoneyOrder { to_node, amount }),
+            P::OpenTermDeposit {
+                bank,
+                term_weeks,
+                amount,
+            } => Box::new(OpenTermDeposit {
+                bank,
+                term_weeks,
+                amount,
+            }),
+            P::BuyFundUnits { bank, coins } => Box::new(BuyFundUnits { bank, coins }),
+            P::RedeemFundUnits { bank, units } => Box::new(RedeemFundUnits { bank, units }),
+            P::BuyBankShare { bank, count } => Box::new(BuyBankShare { bank, count }),
+            P::SellBankShare { bank, count } => Box::new(SellBankShare { bank, count }),
+            P::SetBankPolicy { bank, policy } => Box::new(SetBankPolicy { bank, policy }),
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -367,8 +442,8 @@ from_command! {
                 to_continent,
                 amount
             },
-    TakeLoan { amount },
-    RepayLoan { amount },
+    TakeLoan { lender, amount },
+    RepayLoan { lender, amount },
     Bid { facility, amount },
     BuyBond { issuer, amount },
     SellBond { issuer, amount },
@@ -401,6 +476,7 @@ from_command! {
     second_half,
     BuyLicense { good },
     BuyTradeLicense { kind },
+    BuyMiningRight { facility },
     BuyShip {},
     SellShip {},
     Lobby {
@@ -452,10 +528,25 @@ from_command! {
     SetFacilityRequests { facility, on },
 }
 
+from_command! {
+    private_banks,
+    PrivateBankTransfer { bank, amount },
+    SetMainBank { nation, bank },
+    SendMoneyOrder { to_node, amount },
+    OpenTermDeposit { bank, term_weeks, amount },
+    BuyFundUnits { bank, coins },
+    RedeemFundUnits { bank, units },
+    BuyBankShare { bank, count },
+    SellBankShare { bank, count },
+    SetBankPolicy { bank, policy },
+}
+
 impl PlayerCommand {
     /// The plain-data form of a command object; `None` for a command type it does not list.
     pub fn from_command(cmd: &dyn Command) -> Option<Self> {
         let any: &dyn std::any::Any = cmd;
-        first_half(any).or_else(|| second_half(any))
+        first_half(any)
+            .or_else(|| second_half(any))
+            .or_else(|| private_banks(any))
     }
 }

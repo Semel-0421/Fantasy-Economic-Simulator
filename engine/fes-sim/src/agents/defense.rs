@@ -13,7 +13,7 @@ use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, GoodsRecord};
 use crate::world::RouteTable;
-use fes_core::Fx;
+use fes_core::{Fx, GoodId, QualityGrade};
 
 /// C# `FinanceOrder.Defense`.
 pub const ORDER: i32 = sim_order::LATE + 7;
@@ -32,7 +32,12 @@ pub struct DefenseSystem {
     /// reads them back instead of walking the lots again (a cell's lots change only by its own
     /// purchase, which comes after the read).
     cell_units: Vec<i32>,
+    /// Base goods the army leaves alone: coin metal and the pieces made of it (Plan 4m P3).
+    precious: Vec<i32>,
 }
+
+/// The goods of `precious`.
+const PRECIOUS: [&str; 4] = ["solith", "argen", "solith_jewellery", "argen_plate"];
 
 impl System for DefenseSystem {
     fn id(&self) -> &'static str {
@@ -139,6 +144,12 @@ impl DefenseSystem {
         self.value = vec![0; nations];
         self.carry = vec![0; nations];
         self.nation_routes = vec![0; nations];
+        let db = &ctx.services.database;
+        self.precious = PRECIOUS
+            .iter()
+            .filter_map(|key| db.try_get_good(key, QualityGrade::Mid))
+            .map(GoodId::base_index)
+            .collect();
         let purses = ctx.world.get::<PurseState>();
         let routes = ctx.services.get::<RouteTable>();
         for r in 0..routes.count() {
@@ -163,7 +174,7 @@ impl DefenseSystem {
             if nation >= nations || self.spend[nation] <= 0 {
                 continue;
             }
-            for c in cells(m, node) {
+            for c in self.cells(m, node) {
                 let units =
                     m.eligible_owned_units(c, Account::BankReserve(nation as i32), |_| true);
                 self.cell_units[c] = units;
@@ -179,8 +190,16 @@ impl DefenseSystem {
         }
     }
 
+    /// The market's cells with goods the army buys.
+    fn cells(&self, m: &MarketStore, node: usize) -> Vec<usize> {
+        let start = m.market_cell_start[node] as usize;
+        (start..start + m.market_cell_count[node] as usize)
+            .filter(|&c| !self.precious.contains(&GoodId(m.cell_good[c]).base_index()))
+            .collect()
+    }
+
     fn buy(&mut self, m: &mut MarketStore, node: usize, nation: usize, turn: i32) {
-        for c in cells(m, node) {
+        for c in self.cells(m, node) {
             let units = self.units_at(m, c, nation);
             if units <= 0 {
                 continue;
@@ -230,9 +249,4 @@ impl DefenseSystem {
         let left = (spend - self.paid[nation]) / i64::from(price);
         units.min(left)
     }
-}
-
-fn cells(m: &MarketStore, node: usize) -> std::ops::Range<usize> {
-    let start = m.market_cell_start[node] as usize;
-    start..start + m.market_cell_count[node] as usize
 }

@@ -11,7 +11,9 @@ use crate::agents::cargo::CargoLot;
 use crate::agents::groups::business_blocked;
 use crate::agents::receipts::ReceiptBook;
 use crate::agents::ContractTable;
-use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody};
+use crate::economy::markets::{
+    is_sovereign, lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody,
+};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
@@ -110,7 +112,9 @@ pub fn sign(
         .ok_or_else(reject)?;
     let currency = lot_owner_currency(&ctx.world, nodes, agreement.consignor).ok_or_else(reject)?;
     let market_currency = node_currency(nodes, agreement.destination);
-    if business_blocked(&ctx.world, agreement.consignor)
+    if is_sovereign(agreement.consignor)
+        || is_sovereign(agreement.custodian)
+        || business_blocked(&ctx.world, agreement.consignor)
         || business_blocked(&ctx.world, agreement.custodian)
         || !is_signing_row(&ctx.world, agreement.agent_row, agreement.custodian)
         || agreement.consignor.canonical(&ctx.world) == agreement.custodian.canonical(&ctx.world)
@@ -693,6 +697,8 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
                 !transports.insert(id) || !matches_transport(contracts, terms, shelf.good, id)
             })
             || terms.consignor == terms.custodian
+            || is_sovereign(terms.consignor)
+            || is_sovereign(terms.custodian)
             || lot_owner_currency(&ctx.world, nodes, terms.consignor) != Some(terms.currency)
             || lot_owner_currency(&ctx.world, nodes, terms.custodian).is_none()
             || !(0..markets.market_count() as i32).contains(&terms.destination)

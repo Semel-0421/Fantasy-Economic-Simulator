@@ -2,11 +2,11 @@
 //! had never been made (D2: this turn only; D11: the whole receipt only).
 use crate::common;
 
+use common::banks::set_deposit;
 use common::trade_market::{bank_market, market, market_with, Market};
 use fes_core::DetRandom;
 use fes_sim::agents::banks::BankState;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
-use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side};
@@ -359,18 +359,6 @@ fn two_deposit_buys_cancelled_both_orders() {
 }
 
 #[test]
-fn bank_run_allowance_after_cancel() {
-    let mut m = bank_market(1_000, 10_000);
-    let nation = m.nation();
-    let finance = m.sim.context_mut().world.get_mut::<FinanceState>();
-    finance.event[nation] = event_kind::BANK_RUN;
-    m.buy_from_deposit(1).unwrap();
-    assert!(m.buy_from_deposit(1).is_err());
-    cancel(&mut m, ReceiptId(0)).unwrap();
-    assert_eq!(m.buy_from_deposit(1), Ok(1), "the draw never happened");
-}
-
-#[test]
 fn cancel_survives_save_load() {
     let mut live = market(10, 2);
     let id = live.buy(3);
@@ -384,9 +372,10 @@ fn cancel_survives_save_load() {
 
 #[test]
 fn cancel_releases_deposit_budget() {
-    let mut m = bank_market(100, 30);
+    let mut m = bank_market(30, 0);
     assert_eq!(m.buy_from_deposit(2), Ok(2));
-    assert_eq!(m.buy_from_deposit(1), Ok(1));
+    assert_eq!(m.buy_from_deposit(2), Ok(1), "10 of the deposit is left");
+    assert!(m.buy_from_deposit(1).is_err());
     cancel(&mut m, ReceiptId(0)).unwrap();
     m.reload();
     assert_eq!(m.copy().buy_from_deposit(5), Ok(2), "a budget of 20");
@@ -484,8 +473,8 @@ fn expected_books(m: &Market, before: &BTreeMap<Account, i64>) -> BTreeMap<Accou
             continue;
         }
         let buyer = receipt.escrow.as_ref().unwrap().order.buyer;
-        if let Some((nation, drawn)) = receipt.escrow.as_ref().unwrap().deposit {
-            pay(Account::BankReserve(nation), buyer, drawn);
+        if let Some((custody, drawn)) = receipt.escrow.as_ref().unwrap().deposit {
+            pay(custody, buyer, drawn);
         }
         for fill in &receipt.fills {
             let value = i64::from(fill.units) * i64::from(fill.unit_price);
@@ -535,7 +524,7 @@ fn window_property_cancelling_every_buy_equals_no_buy() {
     for window in 0..500 {
         restock(&mut m, &sellers);
         let world_now = &mut m.sim.context_mut().world;
-        world_now.get_mut::<BankState>().player_deposit[nation] = 60;
+        set_deposit(world_now.get_mut::<BankState>(), nation, 60);
         world_now.get_mut::<PlayerState>().coins.fill(35);
         let before = world(&m);
         let mut bought = Vec::new();
@@ -581,7 +570,7 @@ fn window_property_mixed_trades_settle_as_recorded() {
         let expected = expected_books(&m, &start);
         let nation = m.nation();
         let deposit = |m: &Market| m.sim.world().get::<BankState>().player_deposit[nation];
-        let left = deposit(&m) - book.reserved_deposit(nation as i32);
+        let left = deposit(&m) - book.reserved_deposit(Account::NationalCustody(nation as i32));
         closing_window(&mut m);
         assert_eq!(books(&m), expected, "window {window}");
         assert_eq!(deposit(&m), left, "window {window}");

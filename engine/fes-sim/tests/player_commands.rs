@@ -9,7 +9,6 @@ use fes_sim::agents::balance_sheet::credit_limit;
 use fes_sim::agents::banks::{AuctionTable, BankState, LoanTable};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
-use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::guidance::GuidanceState;
 use fes_sim::agents::investment::{may_stand, repurpose_cost};
@@ -149,7 +148,7 @@ fn a_bid_is_made_standing_at_the_facility() {
     let turn = sim.turn();
     let a = sim.context_mut().world.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(turn + 10);
     a.reserve_price.push(1);
     a.player_bid.push(0);
@@ -220,8 +219,7 @@ fn at_a_branch_with_deposit(sim: &mut Simulation, deposit: i64) -> (i32, usize) 
     let nation = banks.branch_nation(&n, node) as usize;
     let world = &mut sim.context_mut().world;
     let bank = world.get_mut::<BankState>();
-    bank.player_deposit[nation] = deposit;
-    bank.reserve[nation] += deposit;
+    common::banks::set_deposit(bank, nation, deposit);
     let m = world.get_mut::<MarketStore>();
     let cell = m.market_cell_start[node as usize] as usize;
     m.price[cell] = 1;
@@ -279,34 +277,6 @@ fn buying_consigned_output_pays_the_facility_from_the_players_wallet_and_deposit
         .float
         .iter()
         .all(|&cash| cash == 0));
-}
-
-#[test]
-fn buying_from_a_deposit_keeps_the_bank_run_limit() {
-    let mut sim = build_sample(&[]);
-    let (good, nation) = at_a_branch_with_deposit(&mut sim, 100);
-    sim.context_mut().world.get_mut::<FinanceState>().event[nation] = event_kind::BANK_RUN;
-    let config = &mut Arc::make_mut(&mut sim.context_mut().services.database).config;
-    config.cart_max_weight = i64::MAX / 4;
-    config.cart_max_size = i64::MAX / 4;
-    let cap = config.bank_run_withdraw_share.mul_int(100);
-    let buy = BuyGoods {
-        good,
-        quantity: 100,
-        pay_from_deposit: true,
-    };
-    assert!(ok(&buy, &sim));
-    buy.apply(sim.context_mut());
-    assert_eq!(
-        100 - cap,
-        sim.world().get::<BankState>().player_deposit[nation]
-    );
-    let again = BuyGoods {
-        good,
-        quantity: 1,
-        pay_from_deposit: true,
-    };
-    assert!(!ok(&again, &sim), "once a week");
 }
 
 #[test]
@@ -643,11 +613,15 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
         credit_limit(&ctx.world, r, n.continent[branch as usize])
     };
     assert!(limit > 0);
+    common::banks::found_player_company(&mut sim);
+    common::banks::fund_national_bank(&mut sim, 1_000_000);
+    let lender = common::banks::national_lender(&sim);
+    let borrow = |amount| TakeLoan { lender, amount };
     assert_eq!(
         Some("Not enough collateral."),
-        error(&TakeLoan { amount: limit + 1 }, &sim).as_deref()
+        error(&borrow(limit + 1), &sim).as_deref()
     );
-    let take = TakeLoan { amount: limit };
+    let take = borrow(limit);
     assert_eq!(None, error(&take, &sim));
     take.apply(sim.context_mut());
     assert_eq!(
@@ -657,16 +631,15 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
     let balance = sim.world().get::<LoanTable>().balance[0];
     assert!(balance > limit, "interest is added up front");
     *coins_at(&mut sim, branch) += balance;
-    let repay = RepayLoan {
-        amount: balance / 2,
-    };
+    let pay_back = |amount| RepayLoan { lender, amount };
+    let repay = pay_back(balance / 2);
     assert_eq!(None, error(&repay, &sim));
     repay.apply(sim.context_mut());
     assert_eq!(
         balance - balance / 2,
         sim.world().get::<LoanTable>().balance[0]
     );
-    RepayLoan { amount: balance }.apply(sim.context_mut());
+    pay_back(balance).apply(sim.context_mut());
     assert_eq!(0, sim.world().get::<LoanTable>().count());
     assert_eq!(views::purse(sim.context()).loans.len(), 0);
 }

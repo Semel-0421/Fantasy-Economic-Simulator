@@ -1,8 +1,9 @@
 //! C# `ApplyMigrationAndInvestment`.
 
-use super::reader::Reader;
+use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
+use fes_core::Fx;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.migration_max_share = r.permille("migration.max_share_permille", c.migration_max_share)?;
@@ -22,6 +23,15 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "facility.unaided_output_permille",
         c.facility_unaided_output,
     )?;
+    c.facility_aided_grade_up = r.permille(
+        "facility.aided_grade_up_permille",
+        c.facility_aided_grade_up,
+    )?;
+    if !(Fx::ZERO..=Fx::ONE).contains(&c.facility_aided_grade_up) {
+        return Err(bad(
+            "config.csv: facility.aided_grade_up_permille must be within 0..1000.",
+        ));
+    }
     c.investment_payback_years = r.int("investment.payback_years", c.investment_payback_years)?;
     c.investment_max_per_node = r.int("investment.max_per_node", c.investment_max_per_node)?;
     c.investment_projects_per_node = r.int(

@@ -1,0 +1,596 @@
+//! Plan 4m Task 1: mining rights and quotas (spec G2 to G6). The shipped sample has one solith site
+//! in its first nation and one argen site in its second.
+use crate::common;
+
+use common::metals::{
+    capacity_of, idle_week, mines, move_coins, pin_production, rights, set_facility_cash,
+    set_metal_price, set_turn, stage_output,
+};
+use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::{GoodId, QualityGrade};
+use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use fes_sim::agents::{BankState, PlayerState};
+use fes_sim::commands::mining::BuyMiningRight;
+use fes_sim::economy::coinage::{ARGEN, SOLITH};
+use fes_sim::economy::metals_math::mine_share;
+use fes_sim::economy::mining_rights::{
+    allowed_this_week, grant, set_up_rights, MiningRights, MiningRightsSystem, RightRefused,
+};
+use fes_sim::economy::MarketStore;
+use fes_sim::pipeline::System;
+use fes_sim::stats::production_accounts::ProductionClass;
+use fes_sim::stats::{Account, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::{Command, CommandResult, SimEventRecord, Simulation};
+
+const YEAR: i32 = 52;
+const TERM: i32 = 5 * YEAR;
+/// 40 units x 1250 permille x 52 weeks.
+const CAPACITY: i64 = 2600;
+/// CAPACITY x 100 coins x 800 permille x 100 permille.
+const SOLITH_FEE: i64 = 20_800;
+
+fn world() -> Simulation {
+    build_sample(&[])
+}
+
+fn step(sim: &mut Simulation) -> Vec<SimEventRecord> {
+    sim.step().expect("step").events
+}
+
+fn run_until(sim: &mut Simulation, turn: i32) -> Vec<SimEventRecord> {
+    let mut events = Vec::new();
+    while sim.turn() < turn {
+        events.extend(step(sim));
+    }
+    events
+}
+
+/// One week of the rights' own system alone, at `turn`.
+fn run_rights(sim: &mut Simulation, turn: i32) {
+    set_turn(sim, turn);
+    MiningRightsSystem
+        .execute(sim.context_mut())
+        .expect("rights");
+}
+
+fn read(sim: &Simulation) -> &MiningRights {
+    sim.world().get::<MiningRights>()
+}
+
+fn row(sim: &Simulation, facility: usize) -> usize {
+    read(sim).row(facility).expect("a right")
+}
+
+fn dug(sim: &Simulation, facility: usize) -> i64 {
+    read(sim).dug[row(sim, facility)]
+}
+
+fn allowed(sim: &Simulation, facility: usize) -> Option<i64> {
+    allowed_this_week(sim.world(), &sim.context().services, facility)
+}
+
+fn all_mines(sim: &Simulation) -> Vec<usize> {
+    [mines(sim, SOLITH), mines(sim, ARGEN)].concat()
+}
+
+fn key_of(sim: &Simulation, facility: usize) -> usize {
+    let r = read(sim);
+    let row = row(sim, facility);
+    MiningRights::key(r.nation[row] as usize, usize::from(r.metal[row]))
+}
+
+/// The year opens as if the nation had let its mines dig half of what they can.
+fn halve_quotas(sim: &mut Simulation) {
+    for metal in [SOLITH, ARGEN] {
+        let mines = mines(sim, metal);
+        let key = key_of(sim, mines[0]);
+        let capacities: Vec<i64> = mines.iter().map(|&f| capacity_of(sim, f)).collect();
+        let r = rights(sim);
+        r.quota[key] = r.open_capacity[key] / 2;
+        r.open_quota[key] = r.quota[key];
+        for (&f, share) in mines.iter().zip(mine_share(r.quota[key], &capacities)) {
+            let row = r.row(f).expect("a right");
+            r.share[row] = share;
+        }
+    }
+}
+
+/// Ends the right at `turn` with no cash to renew it.
+fn end_right(sim: &mut Simulation, facility: usize, turn: i32) {
+    let row = row(sim, facility);
+    rights(sim).expires_turn[row] = turn;
+    set_facility_cash(sim, facility, 0);
+}
+
+/// Units the facilities of this type listed as made this quarter, of one good.
+fn listed(sim: &Simulation, facility: usize, good: i32) -> i64 {
+    let def = sim.world().get::<FacilityTable>().def_index[facility];
+    let class = ProductionClass::FacilityListOutput as u8;
+    let totals = &sim.world().production_evidence().current.totals;
+    totals
+        .iter()
+        .filter(|(key, _)| (key.1, key.2, key.3) == (def, good, class))
+        .map(|(_, row)| row.quantity)
+        .sum()
+}
+
+fn item(sim: &Simulation, key: &str, grade: QualityGrade) -> i32 {
+    let db = &sim.context().services.database;
+    db.try_get_good(key, grade).expect("a good").0
+}
+
+fn wallet(sim: &Simulation, facility: usize) -> i64 {
+    let nation = read(sim).nation[row(sim, facility)] as usize;
+    sim.world().get::<BankState>().reserve[nation]
+}
+
+fn facility_cash(sim: &Simulation, facility: usize) -> i64 {
+    sim.world().get::<FacilityTable>().cash[facility]
+}
+
+#[test]
+fn start_mines_hold_a_free_right() {
+    let sim = world();
+    let all = all_mines(&sim);
+    assert!(!mines(&sim, SOLITH).is_empty() && !mines(&sim, ARGEN).is_empty());
+    let mut held: Vec<usize> = read(&sim).facility.iter().map(|&f| f as usize).collect();
+    held.sort_unstable();
+    let mut expected = all.clone();
+    expected.sort_unstable();
+    assert_eq!(held, expected);
+    assert!(read(&sim).expires_turn.iter().all(|&t| t == TERM));
+    let records = sim.world().journal.records();
+    assert!(records.iter().all(|r| r.kind != TransferKind::MiningRight));
+}
+
+#[test]
+fn first_quota_is_what_the_mines_can_dig() {
+    let sim = world();
+    for metal in [SOLITH, ARGEN] {
+        let mines = mines(&sim, metal);
+        assert!(mines.iter().all(|&f| capacity_of(&sim, f) == CAPACITY));
+        let key = key_of(&sim, mines[0]);
+        assert_eq!(read(&sim).quota[key], CAPACITY * mines.len() as i64);
+        assert_eq!(read(&sim).open_quota[key], read(&sim).quota[key]);
+        assert_eq!(read(&sim).open_capacity[key], read(&sim).quota[key]);
+    }
+}
+
+#[test]
+fn mine_digs_no_more_than_its_share() {
+    let mut sim = world();
+    halve_quotas(&mut sim);
+    run_until(&mut sim, YEAR);
+    for metal in [SOLITH, ARGEN] {
+        let mines = mines(&sim, metal);
+        let mut total = 0;
+        for &f in &mines {
+            let share = read(&sim).share[row(&sim, f)];
+            assert!(dug(&sim, f) <= share, "{} over {share}", dug(&sim, f));
+            total += dug(&sim, f);
+        }
+        assert!(total > 0);
+        assert!(total <= read(&sim).quota[key_of(&sim, mines[0])]);
+    }
+}
+
+#[test]
+fn quota_counts_every_grade() {
+    let mut sim = world();
+    run_until(&mut sim, YEAR);
+    let year = sim.world().production_evidence().yearly.back();
+    let totals = &year.expect("a closed year").totals;
+    for (metal, name) in [(SOLITH, "solith"), (ARGEN, "argen")] {
+        let mid = item(&sim, name, QualityGrade::Mid);
+        let units = |above_mid: bool| -> i64 {
+            totals
+                .iter()
+                .filter(|(key, _)| key.3 == ProductionClass::FacilityListOutput as u8)
+                .filter(|(key, _)| {
+                    key.2 >= 0 && GoodId(key.2).base_index() == GoodId(mid).base_index()
+                })
+                .filter(|(key, _)| !above_mid || key.2 > mid)
+                .map(|(_, row)| row.quantity)
+                .sum()
+        };
+        let dug: i64 = mines(&sim, metal).iter().map(|&f| dug(&sim, f)).sum();
+        assert!(units(true) > 0, "part of the {name} is a grade higher");
+        assert_eq!(dug, units(false), "{name}");
+    }
+}
+
+#[test]
+fn mine_without_a_right_stands_idle() {
+    let mut sim = world();
+    let mines = mines(&sim, SOLITH);
+    for &mine in &mines {
+        end_right(&mut sim, mine, 0);
+    }
+    run_until(&mut sim, 10);
+    for grade in [QualityGrade::Mid, QualityGrade::High] {
+        let solith = item(&sim, "solith", grade);
+        assert_eq!(listed(&sim, mines[0], solith), 0);
+    }
+    assert_eq!(allowed(&sim, mines[0]), Some(0));
+    assert_eq!(dug(&sim, mines[0]), 0);
+}
+
+#[test]
+fn lapsed_right_stops_the_mine_at_once() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let others: Vec<usize> = all_mines(&sim).into_iter().filter(|&f| f != mine).collect();
+    run_until(&mut sim, 20);
+    let shares = |sim: &Simulation| -> Vec<i64> {
+        others
+            .iter()
+            .map(|&f| read(sim).share[row(sim, f)])
+            .collect()
+    };
+    let (before, shared) = (dug(&sim, mine), shares(&sim));
+    assert!(before > 0);
+    end_right(&mut sim, mine, 20);
+    let events = run_until(&mut sim, 30);
+    assert_eq!(dug(&sim, mine), before);
+    assert_eq!(shares(&sim), shared);
+    let lapsed: Vec<i32> = events
+        .iter()
+        .filter_map(|e| match e {
+            SimEventRecord::MiningRightLapsed(l) => Some(l.facility),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lapsed, vec![mine as i32]);
+}
+
+#[test]
+fn missed_week_is_lost() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    pin_production(&mut sim, mine);
+    idle_week(&mut sim, mine, 5);
+    run_until(&mut sim, YEAR);
+    assert_eq!(dug(&sim, mine), CAPACITY - CAPACITY / i64::from(YEAR));
+}
+
+#[test]
+fn npc_mine_renews_when_it_can_pay() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 3);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE + 7);
+    let before = wallet(&sim, mine);
+    run_rights(&mut sim, 2);
+    assert_eq!(
+        facility_cash(&sim, mine),
+        SOLITH_FEE + 7,
+        "not before its last week"
+    );
+    run_rights(&mut sim, 3);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
+    assert_eq!(facility_cash(&sim, mine), 7);
+    assert_eq!(wallet(&sim, mine), before + SOLITH_FEE);
+    assert_eq!(allowed(&sim, mine), Some(CAPACITY / i64::from(YEAR)));
+}
+
+#[test]
+fn npc_mine_waits_when_it_cannot_pay() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 3);
+    run_rights(&mut sim, 3);
+    assert_eq!(allowed(&sim, mine), Some(0));
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    run_rights(&mut sim, 4);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 4 + TERM);
+    assert!(allowed(&sim, mine) > Some(0));
+}
+
+/// Gives the mine to the player, who stands there with `coins`.
+fn own_mine(sim: &mut Simulation, mine: usize, coins: i64) {
+    let world = &mut sim.context_mut().world;
+    let facilities = world.get_mut::<FacilityTable>();
+    facilities.owner[mine] = OWNER_PLAYER;
+    let node = facilities.node[mine];
+    world.get_mut::<PlayerState>().node = node;
+    set_player_coins(sim, mine, coins);
+}
+
+fn purse(sim: &Simulation, mine: usize) -> i32 {
+    let node = sim.world().get::<FacilityTable>().node[mine] as usize;
+    sim.context().services.get::<NodeTable>().continent[node]
+}
+
+fn player_coins(sim: &Simulation, mine: usize) -> i64 {
+    sim.world().get::<PlayerState>().coins[purse(sim, mine) as usize]
+}
+
+fn set_player_coins(sim: &mut Simulation, mine: usize, coins: i64) {
+    let player = Account::Player(purse(sim, mine));
+    let held = player_coins(sim, mine);
+    move_coins(sim, player, mine, coins - held);
+    assert_eq!(player_coins(sim, mine), coins);
+}
+
+fn refusal(sim: &Simulation, facility: usize) -> Option<String> {
+    let command = BuyMiningRight {
+        facility: facility as i32,
+    };
+    let result = command.validate(sim.context());
+    result.reject().map(|reason| reason.text)
+}
+
+#[test]
+fn player_buys_and_renews_a_right() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 0);
+    own_mine(&mut sim, mine, SOLITH_FEE - 1);
+    assert_eq!(refusal(&sim, mine).as_deref(), Some("Not enough cash."));
+    set_player_coins(&mut sim, mine, 2 * SOLITH_FEE);
+
+    let before = wallet(&sim, mine);
+    let buy = BuyMiningRight {
+        facility: mine as i32,
+    };
+    assert_eq!(buy.validate(sim.context()), CommandResult::Ok);
+    buy.apply(sim.context_mut());
+    assert_eq!(player_coins(&sim, mine), SOLITH_FEE);
+    assert_eq!(wallet(&sim, mine), before + SOLITH_FEE);
+    // The old right ended this very turn, so it runs on from here.
+    let ends = read(&sim).expires_turn[row(&sim, mine)];
+    assert_eq!(ends, TERM);
+    let events = step(&mut sim);
+    let granted = events.iter().any(|e| {
+        matches!(e, SimEventRecord::MiningRightGranted(g)
+            if (g.facility, g.expires_turn, g.fee) == (mine as i32, TERM, SOLITH_FEE))
+    });
+    assert!(granted);
+
+    let early = "The right has more than a year left.";
+    set_turn(&mut sim, ends - YEAR - 1);
+    assert_eq!(refusal(&sim, mine).as_deref(), Some(early));
+    set_turn(&mut sim, ends - YEAR);
+    set_player_coins(&mut sim, mine, SOLITH_FEE);
+    assert_eq!(refusal(&sim, mine), None);
+    buy.apply(sim.context_mut());
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], ends + TERM);
+
+    let node = sim.world().get::<FacilityTable>().node[mine];
+    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+    let other = (0..facilities.count()).find(|&f| facilities.node[f] != node);
+    let other = other.expect("another facility");
+    facilities.node[other] = node;
+    facilities.owner[other] = OWNER_PLAYER;
+    let not_a_mine = "Only a solith or argen mine needs a mining right.";
+    assert_eq!(refusal(&sim, other).as_deref(), Some(not_a_mine));
+}
+
+#[test]
+fn right_follows_the_mine_to_a_new_owner() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let before = read(&sim).clone();
+    own_mine(&mut sim, mine, 0);
+    let wallet_before = wallet(&sim, mine);
+    run_rights(&mut sim, 1);
+    assert_eq!(read(&sim).facility, before.facility);
+    assert_eq!(read(&sim).expires_turn, before.expires_turn);
+    assert_eq!(wallet(&sim, mine), wallet_before);
+}
+
+#[test]
+fn right_bought_mid_year_digs_its_part_of_the_year() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    assert_eq!(capacity_of(&sim, mine), CAPACITY);
+    pin_production(&mut sim, mine);
+    end_right(&mut sim, mine, 0);
+    run_until(&mut sim, YEAR / 2);
+    assert_eq!(dug(&sim, mine), 0);
+    let key = key_of(&sim, mine);
+    let quota = read(&sim).quota[key];
+    set_facility_cash(&mut sim, mine, SOLITH_FEE + 1000);
+    step(&mut sim);
+    assert_eq!(read(&sim).share[row(&sim, mine)], CAPACITY / 2);
+    // The lapsed right's share of the year goes as the new one comes.
+    assert_eq!(read(&sim).quota[key], quota - CAPACITY + CAPACITY / 2);
+    assert_eq!(dug(&sim, mine), 50);
+    while sim.turn() < YEAR {
+        assert_eq!(allowed(&sim, mine), Some(50));
+        step(&mut sim);
+    }
+    assert_eq!(dug(&sim, mine), CAPACITY / 2);
+}
+
+#[test]
+fn two_rights_granted_in_one_year_get_the_same_ratio() {
+    for swap in [false, true] {
+        let mut sim = world();
+        halve_quotas(&mut sim);
+        let mines = mines(&sim, SOLITH);
+        assert!(mines.len() >= 2, "the sample has two solith mines");
+        let (first, second) = if swap {
+            (mines[1], mines[0])
+        } else {
+            (mines[0], mines[1])
+        };
+        for (week, mine) in [(13, first), (26, second)] {
+            end_right(&mut sim, mine, 0);
+            set_facility_cash(&mut sim, mine, SOLITH_FEE);
+            set_turn(&mut sim, week);
+            let ctx = sim.context_mut();
+            let granted = grant(&mut ctx.world, &ctx.services, mine).expect("a right");
+            assert_eq!(granted.fee, SOLITH_FEE / 2);
+        }
+        let share = |f: usize| read(&sim).share[row(&sim, f)];
+        assert_eq!(share(first), CAPACITY / 2 * 39 / 52);
+        assert_eq!(share(second), CAPACITY / 2 * 26 / 52);
+    }
+}
+
+#[test]
+fn cap_cuts_the_lowest_grade_first() {
+    for mode in ["lod.mode,1", "lod.mode,2"] {
+        let mut sim = build_sample(&[mode]);
+        let mine = mines(&sim, SOLITH)[0];
+        for other in mines(&sim, SOLITH).into_iter().filter(|&f| f != mine) {
+            idle_week(&mut sim, other, 0);
+        }
+        let mid = item(&sim, "solith", QualityGrade::Mid);
+        let high = item(&sim, "solith", QualityGrade::High);
+        stage_output(&mut sim, mine, 0, &[(high, 10), (mid, 40)]);
+        let row = row(&sim, mine);
+        rights(&mut sim).share[row] = 40 * i64::from(YEAR);
+        step(&mut sim);
+        assert_eq!(listed(&sim, mine, mid), 30, "{mode}");
+        assert_eq!(listed(&sim, mine, high), 10, "{mode}");
+        assert_eq!(dug(&sim, mine), 40, "{mode}");
+    }
+}
+
+#[test]
+fn quota_is_clamped_when_capacity_fell_and_no_price_was_seen() {
+    let mut sim = world();
+    let mines = mines(&sim, SOLITH);
+    assert!(mines.len() >= 2, "the sample has two solith mines");
+    let key = key_of(&sim, mines[0]);
+    rights(&mut sim).capital_cell[key] = -1;
+    end_right(&mut sim, mines[0], 10);
+    for turn in 0..=YEAR {
+        run_rights(&mut sim, turn);
+    }
+    assert_eq!(
+        read(&sim).open_capacity[key],
+        CAPACITY * (mines.len() as i64 - 1)
+    );
+    assert_eq!(read(&sim).quota[key], read(&sim).open_capacity[key]);
+    assert_eq!(read(&sim).share[row(&sim, mines[0])], 0);
+}
+
+#[test]
+fn quota_follows_last_years_price() {
+    for (price, permille) in [(110, 1100), (75, 900), (90, 1000)] {
+        let mut sim = world();
+        halve_quotas(&mut sim);
+        let mine = mines(&sim, SOLITH)[0];
+        let key = key_of(&sim, mine);
+        let quota = read(&sim).quota[key];
+        let nation = read(&sim).nation[row(&sim, mine)];
+        let services = &sim.context().services;
+        let nodes = services.get::<NodeTable>();
+        let capital = services.get::<NodeBanks>().nation_node(nodes, nation);
+        let mid = item(&sim, "solith", QualityGrade::Mid);
+        set_metal_price(&mut sim, capital as usize, mid, price);
+        for turn in 0..YEAR {
+            run_rights(&mut sim, turn);
+        }
+        assert_eq!(read(&sim).quota[key], quota);
+        run_rights(&mut sim, YEAR);
+        assert_eq!(read(&sim).quota[key], quota * permille / 1000, "at {price}");
+        assert_eq!(read(&sim).open_quota[key], read(&sim).quota[key]);
+    }
+}
+
+#[test]
+fn nation_without_a_site_has_no_quota() {
+    let mut sim = world();
+    let with = [SOLITH, ARGEN].map(|metal| key_of(&sim, mines(&sim, metal)[0]));
+    let without: Vec<usize> = (0..read(&sim).quota.len())
+        .filter(|key| !with.contains(key))
+        .collect();
+    assert!(!without.is_empty());
+    let events = run_until(&mut sim, 5);
+    for turn in 5..=YEAR {
+        run_rights(&mut sim, turn);
+    }
+    for &key in &without {
+        assert_eq!(read(&sim).quota[key], 0);
+        let rows = read(&sim).facility.len();
+        assert!((0..rows).all(|row| {
+            let r = read(&sim);
+            MiningRights::key(r.nation[row] as usize, usize::from(r.metal[row])) != key
+        }));
+    }
+    assert!(!events.iter().any(|e| e.name().starts_with("MiningRight")));
+}
+
+#[test]
+fn sites_of_a_nationless_continent_stand_idle() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let outside = {
+        let services = &sim.context().services;
+        let nodes = services.get::<NodeTable>();
+        let banks = services.get::<NodeBanks>();
+        (0..nodes.count() as i32)
+            .find(|&n| banks.nation_of(nodes, n) < 0)
+            .expect("a node outside every nation")
+    };
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<FacilityTable>().node[mine] = outside;
+    set_up_rights(&mut ctx.world, &ctx.services);
+    assert_eq!(read(&sim).row(mine), None);
+    for turn in 0..=YEAR {
+        run_rights(&mut sim, turn);
+        assert_eq!(allowed(&sim, mine), Some(0));
+    }
+    assert_eq!(read(&sim).row(mine), None);
+    let ctx = sim.context_mut();
+    let refused = grant(&mut ctx.world, &ctx.services, mine);
+    assert_eq!(refused, Err(RightRefused::NoNation));
+}
+
+#[test]
+fn other_mines_are_not_capped() {
+    let ore_mine = |sim: &Simulation| {
+        let db = &sim.context().services.database;
+        let facilities = sim.world().get::<FacilityTable>();
+        (0..facilities.count())
+            .find(|&f| db.facilities[facilities.def_index[f] as usize].key == "mine")
+            .expect("an ore mine")
+    };
+    let mut free = world();
+    let mine = ore_mine(&free);
+    assert_eq!(allowed(&free, mine), None);
+    let mut capped = world();
+    for f in all_mines(&capped) {
+        end_right(&mut capped, f, 0);
+    }
+    step(&mut free);
+    step(&mut capped);
+    let ore = item(&free, "ore", QualityGrade::Mid);
+    assert!(listed(&free, mine, ore) > 0);
+    assert_eq!(listed(&capped, mine, ore), listed(&free, mine, ore));
+}
+
+#[test]
+fn saved_capital_cell_outside_the_markets_is_refused() {
+    for cell in [i32::MAX, 0] {
+        let mut sim = world();
+        let cells = sim.world().get::<MarketStore>().cell_count() as i32;
+        let refused = cell >= cells;
+        rights(&mut sim).capital_cell[0] = cell;
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        let loaded = Simulation::load(db, map, &sim.save());
+        assert_eq!(loaded.is_err(), refused, "cell {cell} of {cells}");
+    }
+}
+
+#[test]
+fn rights_are_saved_and_loaded_and_fees_conserve_coins() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 10);
+    run_until(&mut sim, 10);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    let events = run_until(&mut sim, 12);
+    let granted = events
+        .iter()
+        .any(|e| matches!(e, SimEventRecord::MiningRightGranted(_)));
+    assert!(granted);
+    assert_conserved(&sim, "after a fee");
+    assert_saved_and_loaded(&sim);
+}

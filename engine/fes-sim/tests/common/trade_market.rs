@@ -1,4 +1,5 @@
 //! A market in an open week, for the immediate-trade tests (V44 Plan A).
+use super::banks::set_deposit;
 use super::{build_sample, clear_market_cell, market_seller};
 use fes_core::QualityGrade;
 use fes_sim::agents::banks::BankState;
@@ -32,8 +33,8 @@ pub fn market_with(config: &[&str], shelf: i32, old: i32) -> Market {
     market_at(sim, node, shelf, old)
 }
 
-/// The same market at a bank branch, the player with a deposit there and no coins; the bank
-/// holds `reserve`.
+/// The same market at a bank branch, the player with a deposit there and no coins; the
+/// state's own coins there are `reserve`.
 pub fn bank_market(deposit: i64, reserve: i64) -> Market {
     let sim = build_sample(&[]);
     let nodes = sim.context().services.get::<NodeTable>();
@@ -50,7 +51,7 @@ pub fn bank_market(deposit: i64, reserve: i64) -> Market {
     let world = &mut m.sim.context_mut().world;
     world.get_mut::<PlayerState>().coins.fill(0);
     let bank = world.get_mut::<BankState>();
-    bank.player_deposit[nation] = deposit;
+    set_deposit(bank, nation, deposit);
     bank.reserve[nation] = reserve;
     m
 }

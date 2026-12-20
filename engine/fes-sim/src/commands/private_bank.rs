@@ -5,7 +5,9 @@ use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::banks::BankState;
 use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
-use crate::agents::private_banks::fund::{raise_coins, redeem, subscribe, units_held, FundTable};
+use crate::agents::private_banks::fund::{
+    raise_coins, redeem_counted, subscribe, units_held, FundTable,
+};
 use crate::agents::private_banks::postal::{check_order, send_order, OrderError};
 use crate::agents::private_banks::shares::{
     buy_from_households, controller_is_player, cost_of, households_offer, proceeds_of, share_price,
@@ -263,7 +265,10 @@ impl Command for RedeemFundUnits {
         };
         raise_coins(&mut ctx.world, &mut offers, (r, turn), fund, worth);
         *ctx.services.get_mut::<BondOffers>() = offers;
-        redeem(&mut ctx.world, fund, purse, units);
+        let redeemed = redeem_counted(&mut ctx.world, fund, purse, units);
+        if let Some(event) = redeemed.short(self.bank, false, turn) {
+            ctx.events.publish(event);
+        }
     }
 }
 

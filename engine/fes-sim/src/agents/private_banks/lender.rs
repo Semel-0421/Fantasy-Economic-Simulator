@@ -8,10 +8,12 @@ use crate::agents::loans::NpcLoanTable;
 use crate::agents::money_ledger::state_excess;
 use crate::agents::{BillRoom, GroupTable};
 use crate::clock::SimClock;
+use crate::context::SimContext;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// Lenders of one nation, in the order ties go: postal bank, trade bank, national bank.
 pub const PER_NATION: usize = 3;
@@ -374,6 +376,67 @@ pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
         amount: owed.balance - owed.interest - term_principal,
         kind: TransferKind::WriteOff,
     });
+}
+
+/// A national bank bore the loss.
+pub const BEARER_NATIONAL: u8 = 0;
+/// A private bank's capital bore it, and so its shareholders.
+pub const BEARER_BANK: u8 = 1;
+/// The time depositors of a private bank bore it (rule T4).
+pub const BEARER_DEPOSITORS: u8 = 2;
+
+/// Principal given up in one week, by who bears it: one event a bearer and bank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LoanWrittenOff {
+    /// `BEARER_NATIONAL`, `BEARER_BANK` or `BEARER_DEPOSITORS`.
+    pub bearer: u8,
+    pub nation: i32,
+    /// The private bank, -1 for the national bank.
+    pub bank: i32,
+    pub amount: i64,
+    pub turn: i32,
+}
+
+/// Who bears a write-off booked against `payer`, with its nation and bank; none for an account
+/// that is no lender.
+fn bearer_of(banks: &PrivateBanks, payer: Account) -> Option<(u8, i32, i32)> {
+    let private = |bearer, bank| {
+        Some(banks.nation_of(bank))
+            .filter(|&n| n >= 0)
+            .map(|n| (bearer, n, bank))
+    };
+    match payer {
+        Account::BankReserve(nation) => Some((BEARER_NATIONAL, nation, -1)),
+        Account::Group(bank) => private(BEARER_BANK, bank),
+        Account::BankTerm(bank) => private(BEARER_DEPOSITORS, bank),
+        _ => None,
+    }
+}
+
+/// Tells the losses the lenders booked this week. Read from the week's journal when the turn ends,
+/// so that no place that books a loss needs the event bus.
+pub fn publish_write_offs(ctx: &mut SimContext) {
+    let turn = ctx.turn();
+    let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
+        return;
+    };
+    let mut lost: BTreeMap<(u8, i32, i32), i64> = BTreeMap::new();
+    let booked = ctx.world.journal.accruals().iter();
+    for a in booked.filter(|a| a.week == turn && a.kind == TransferKind::WriteOff && a.amount > 0) {
+        if let Some(key) = bearer_of(banks, a.payer) {
+            *lost.entry(key).or_default() += a.amount;
+        }
+    }
+    for ((bearer, nation, bank), amount) in lost {
+        ctx.events.publish(LoanWrittenOff {
+            bearer,
+            nation,
+            bank,
+            amount,
+            turn,
+        });
+    }
 }
 
 /// Whether every loan, auction and repossessed ship names a lender there is, and the loans add up.

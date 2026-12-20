@@ -21,6 +21,9 @@ use fes_sim::agents::migration_system::*;
 use fes_sim::agents::nobles::NobleContractBroken;
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::policy_system::*;
+use fes_sim::agents::private_banks::fund::FundRedemptionShort;
+use fes_sim::agents::private_banks::lender::{LoanWrittenOff, BEARER_DEPOSITORS};
+use fes_sim::agents::private_banks::resolution::BankRecapitalised;
 use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
 use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
@@ -595,6 +598,34 @@ fn events_f() -> Vec<E> {
     ]
 }
 
+/// The events of Plan 4a Task 12.
+fn events_g() -> Vec<E> {
+    vec![
+        E::BankRecapitalised(BankRecapitalised {
+            bank: 104,
+            nation: 1,
+            anew: false,
+            shares: 2_500,
+            coins: 40_000,
+            turn: 30,
+        }),
+        E::LoanWrittenOff(LoanWrittenOff {
+            bearer: BEARER_DEPOSITORS,
+            nation: 1,
+            bank: 103,
+            amount: 900,
+            turn: 30,
+        }),
+        E::FundRedemptionShort(FundRedemptionShort {
+            bank: 103,
+            households: true,
+            units_asked: 5_000,
+            units_paid: 1_200,
+            turn: 30,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -671,8 +702,8 @@ fn write_web_fixtures() {
     assert_eq!(commands.len(), 49, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
-    // 56 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 56 + 4 + 3);
+    // 59 listed event types + 4 samples of the three generic variants + 3 scenario events.
+    assert_eq!(events.len(), 59 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -771,6 +802,7 @@ fn events() -> Vec<E> {
         events_a(),
         events_b(),
         events_e(),
+        events_g(),
         events_c(),
         events_f(),
         events_d(),

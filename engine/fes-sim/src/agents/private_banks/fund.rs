@@ -263,14 +263,66 @@ pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i6
     units
 }
 
+/// A fund could not pay a redemption in full this week: the units asked and those it paid. One
+/// event for a redemption of the player's, one a fund and week for the households'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FundRedemptionShort {
+    /// The bank that runs the fund.
+    pub bank: i32,
+    pub households: bool,
+    pub units_asked: i64,
+    pub units_paid: i64,
+    pub turn: i32,
+}
+
+/// What a redemption came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Redeemed {
+    /// Units asked, no more than the holder had.
+    pub asked: i64,
+    pub units: i64,
+    pub coins: i64,
+}
+
+impl Redeemed {
+    /// The event of a redemption not paid in full, none when it was.
+    pub fn short(self, bank: i32, households: bool, turn: i32) -> Option<FundRedemptionShort> {
+        (self.units < self.asked).then_some(FundRedemptionShort {
+            bank,
+            households,
+            units_asked: self.asked,
+            units_paid: self.units,
+            turn,
+        })
+    }
+
+    fn add(&mut self, other: Self) {
+        self.asked += other.asked;
+        self.units += other.units;
+        self.coins += other.coins;
+    }
+}
+
 /// Gives back up to `units` of `holder`'s at this week's unit price, paying no more than the
 /// fund's coins; returns the coins paid. Units not paid for stay.
 pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) -> i64 {
+    redeem_counted(world, fund, holder, units).coins
+}
+
+/// `redeem`, with the units asked and paid.
+pub fn redeem_counted(
+    world: &mut WorldState,
+    fund: usize,
+    holder: Account,
+    units: i64,
+) -> Redeemed {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
         (funds.bank[fund], funds.price[fund].max(1))
     };
-    let units = units.min(units_held(world, fund, holder));
+    let units = units.min(units_held(world, fund, holder)).max(0);
+    let asked = units;
     let coins = world.get::<FundTable>().coins[bank as usize];
     let worth = (i128::from(units.max(0)) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
     let (units, worth) = if worth <= coins {
@@ -283,7 +335,10 @@ pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) 
         )
     };
     if units <= 0 {
-        return 0;
+        return Redeemed {
+            asked,
+            ..Redeemed::default()
+        };
     }
     let paid = transfer(
         world,
@@ -298,7 +353,11 @@ pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) 
     let row = units_row(world, fund, holder);
     world.get_mut::<FundUnits>().units[row] -= units;
     world.get_mut::<FundTable>().units[fund] -= units;
-    paid
+    Redeemed {
+        asked,
+        units,
+        coins: paid,
+    }
 }
 
 /// The fund a node's households pick in `nation`: the lower fee, then the faster unit growth
@@ -381,6 +440,7 @@ pub(super) fn step(ctx: &mut SimContext) {
         take_fee(world, r, fund);
     }
     let keep = i64::from(db.config.bond_keep_weeks);
+    let mut redeemed = vec![Redeemed::default(); count];
     let nations = world.get::<PurseState>().nation_nodes.clone();
     for (nation, nodes) in nations.iter().enumerate() {
         let Some(fund) = chosen_fund(world, &db.config, nation as i32) else {
@@ -397,11 +457,18 @@ pub(super) fn step(ctx: &mut SimContext) {
             if spare > 0 {
                 subscribe(world, fund, holder, db.config.bond_buy_share.mul_int(spare));
             } else if spare < 0 {
-                redeem_holdings(world, &mut offers, (r, turn), holder, -spare);
+                redeem_holdings(world, &mut offers, (r, turn), holder, -spare, &mut redeemed);
             }
         }
     }
+    let funds = world.get::<FundTable>();
+    let short: Vec<_> = (0..count)
+        .filter_map(|fund| redeemed[fund].short(funds.bank[fund], true, turn))
+        .collect();
     *ctx.services.get_mut::<BondOffers>() = offers;
+    for event in short {
+        ctx.events.publish(event);
+    }
 }
 
 /// A node short by `short` coins gives back units of each fund it holds, worth up to that.
@@ -411,9 +478,10 @@ fn redeem_holdings(
     (r, turn): (Refs, i32),
     holder: Account,
     short: i64,
+    redeemed: &mut [Redeemed],
 ) {
     let mut left = short;
-    for fund in 0..world.get::<FundTable>().count() {
+    for (fund, tally) in redeemed.iter_mut().enumerate() {
         let held = units_held(world, fund, holder);
         if held <= 0 || left <= 0 {
             continue;
@@ -423,7 +491,9 @@ fn redeem_holdings(
             held.min((i128::from(left) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64);
         let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
         raise_coins(world, offers, (r, turn), fund, worth);
-        left -= redeem(world, fund, holder, units);
+        let got = redeem_counted(world, fund, holder, units);
+        tally.add(got);
+        left -= got.coins;
     }
 }
 

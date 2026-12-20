@@ -4,6 +4,7 @@ use super::shares::{all_banks, book_capital, founding_price, fundamental_price, 
 use super::PrivateBanks;
 use crate::agents::asset_prices::Refs;
 use crate::agents::share_capital::{with_desk, Desk, ShareCapital, ShareChange, ShareIssuer};
+use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::world::WorldState;
 
@@ -12,6 +13,22 @@ pub fn under_floor(world: &WorldState, r: Refs, bank: i32) -> bool {
     let start = world.get::<PrivateBanks>().start_capital[bank as usize];
     let floor = start * i64::from(r.db.config.bank_min_capital_permille) / 1000;
     book_capital(world, r, bank) < floor
+}
+
+/// A bank was given new capital (rule B2): by an issue, or founded anew after every share was
+/// cancelled unpaid. Not a paid issue by rights, which tells only its share count change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BankRecapitalised {
+    pub bank: i32,
+    pub nation: i32,
+    /// Whether the old shares were cancelled first.
+    pub anew: bool,
+    /// Shares placed with the treasury and the funds; the player's right is apart.
+    pub shares: i64,
+    /// Coins the bank's capital received for them.
+    pub coins: i64,
+    pub turn: i32,
 }
 
 /// Whether `bank` was under its floor at the last weekly count: it then makes no new loan, margin
@@ -33,18 +50,29 @@ impl Desk<'_> {
         let founding = founding_price(self.world, config, bank);
         let book = book_capital(self.world, self.r, bank);
         let price = fundamental_price(self.world, self.r, bank);
-        if book > 0 && price.raw() > 0 {
+        let anew = book <= 0 || price.raw() <= 0;
+        let before = self.world.get::<GroupTable>().cash[bank as usize];
+        let shares = if anew {
+            self.write_off_bank(bank);
+            self.issue_shares(bank, i64::from(config.bank_shares), founding)
+        } else {
             if price.raw().saturating_mul(10) < founding.raw() {
                 self.consolidate_shares(bank, i64::from(config.share_regroup_ratio));
             }
             let price = fundamental_price(self.world, self.r, bank);
-            self.issue_shares(bank, shares_for(price, start - book), price);
-        } else {
-            self.write_off_bank(bank);
-            self.issue_shares(bank, i64::from(config.bank_shares), founding);
-        }
+            self.issue_shares(bank, shares_for(price, start - book), price)
+        };
         self.world.get_mut::<PrivateBanks>().weeks_under[bank as usize] = 0;
         self.mark_quarter(bank);
+        let banks = self.world.get::<PrivateBanks>();
+        self.events.publish(BankRecapitalised {
+            bank,
+            nation: banks.nation_of(bank),
+            anew,
+            shares,
+            coins: self.world.get::<GroupTable>().cash[bank as usize] - before,
+            turn: self.turn,
+        });
     }
 
     fn write_off_bank(&mut self, bank: i32) {

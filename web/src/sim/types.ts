@@ -84,6 +84,8 @@ const consignmentChanged = obj({ market: num, good: num, requested: num, change:
 export const simEventSchema = tag({
   AuctionClosed: obj({ facility: num, won_by_player: bool, price: num, turn: num }),
   FraudDetected: obj({ group: num, turn: num }),
+  /** A bank was given new capital: by an issue, or (anew) founded again after its shares were cancelled. */
+  BankRecapitalised: obj({ bank: num, nation: num, anew: bool, shares: num, coins: num, turn: num }),
   BondDefaulted: obj({ group: num, turn: num }),
   BondTraded: obj({ issuer: num, face: num }),
   CargoMoved: obj({ facility: num, good: num, to_warehouse: bool, requested: num, moved: num }),
@@ -101,6 +103,8 @@ export const simEventSchema = tag({
   FinancialEventEnded: obj({ nation: num, kind: num, turn: num }),
   FinancialEventStarted: obj({ nation: num, kind: num, turn: num }),
   GoodsTraded: goodsTraded,
+  /** A fund could not pay a redemption in full; one event a fund and week for the households. */
+  FundRedemptionShort: obj({ bank: num, households: bool, units_asked: num, units_paid: num, turn: num }),
   GuildJoined: obj({ guild: num, expires_turn: num, fee: num }),
   GuildMembershipExpired: obj({ guild: num, turn: num }),
   HouseholdsUpdated: yearOnly,
@@ -114,6 +118,8 @@ export const simEventSchema = tag({
   MarginCalled: obj({ nation_node: num, shortfall: num, sale_turn: num }),
   MarketBurst: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
   MarketHeated: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
+  /** Principal given up in a week. bearer: 0 the national bank (bank -1), 1 a private bank's capital, 2 its time depositors. */
+  LoanWrittenOff: obj({ bearer: num, nation: num, bank: num, amount: num, turn: num }),
   MerchantBankrupt: obj({ merchant: num, turn: num }),
   MerchantVehicleBought: obj({ agent: num, vehicle: num }),
   MintingPolicyChanged: obj({ continent: num, step: num }),

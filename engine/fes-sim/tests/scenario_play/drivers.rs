@@ -6,7 +6,7 @@ use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::preview::CommandPreview;
 use fes_sim::scenario::ObjectiveView;
 use fes_sim::stats::{Account, TransferKind};
-use fes_sim::PlayerCommand;
+use fes_sim::{PlayerCommand, RejectReason};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PlayedWeek {
@@ -24,6 +24,17 @@ struct Play<'a> {
     record: Option<&'a mut Vec<PlayedWeek>>,
     previews: Vec<(PlayerCommand, CommandPreview)>,
     events: Vec<E>,
+}
+
+#[test]
+fn play_returns_the_preview_refusal() {
+    let mut sim = crate::common::build_sample(&[]);
+    let sale = SellGoods {
+        good: 0,
+        quantity: 0,
+    };
+    let refusal = sim.preview(&sale).reject().expect("refused");
+    assert_eq!(Play::new(&mut sim, None).preview(&sale), Some(refusal));
 }
 
 impl<'a> Play<'a> {
@@ -60,7 +71,7 @@ impl<'a> Play<'a> {
         });
     }
 
-    fn preview(&mut self, cmd: &dyn Command) -> Option<String> {
+    fn preview(&mut self, cmd: &dyn Command) -> Option<RejectReason> {
         let preview = self.sim.preview_queued(cmd);
         let error = preview.error.clone();
         if self.record.is_some() {

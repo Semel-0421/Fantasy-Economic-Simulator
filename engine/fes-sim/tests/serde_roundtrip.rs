@@ -113,6 +113,15 @@ fn receipt_view(side: Side, status: ReceiptStatus) -> views::ReceiptView {
 
 #[test]
 fn the_receipt_view_round_trips() {
+    assert_eq!(
+        serde_json::to_string(&receipt_view(Side::Buy, ReceiptStatus::Open)).unwrap(),
+        concat!(
+            r#"{"id":7,"turn":3,"market_key":"port","good":2,"side":"Buy","requested":10,"#,
+            r#""filled":6,"fills":[[4,12,0],[2,13,0]],"gross":74,"buyer_costs":3,"#,
+            r#""seller_charges":0,"tax":1,"net":-78,"wallet":[[0,-48]],"deposit":30,"#,
+            r#""basis":[78,0],"status":"Open"}"#,
+        )
+    );
     for side in [Side::Buy, Side::Sell] {
         for status in [
             ReceiptStatus::Open,
@@ -140,7 +149,7 @@ fn the_apply_outcome_round_trips() {
             events_expired: false,
         });
     }
-    round_trip(&ApplyOutcome {
+    let refused = ApplyOutcome {
         result: Err(RejectReason::new(
             RejectCode::NoFunds,
             &[("need", 120), ("have", 80)],
@@ -149,7 +158,58 @@ fn the_apply_outcome_round_trips() {
         events: Vec::new(),
         replayed: true,
         events_expired: true,
-    });
+    };
+    round_trip(&refused);
+    assert_eq!(
+        serde_json::to_string(&refused).unwrap(),
+        concat!(
+            r#"{"result":{"Err":{"code":"NoFunds","args":[["need",120],["have",80]],"#,
+            r#""text":"not enough money"}},"events":[],"replayed":true,"events_expired":true}"#,
+        )
+    );
+}
+
+#[test]
+fn the_command_preview_round_trips() {
+    use fes_sim::{preview::CommandPreview, RejectCode, RejectReason};
+    let preview = CommandPreview {
+        error: Some(RejectReason::new(
+            RejectCode::NoFunds,
+            &[("need", 5)],
+            "short",
+        )),
+        purse: views::PurseView {
+            node: 1,
+            local_continent: 0,
+            coins: vec![2],
+            travel_destination: -1,
+            arrival_turn: -1,
+            deposits: vec![],
+            loans: vec![],
+            bonds: vec![],
+        },
+        cargo: views::CargoView {
+            cart: vec![],
+            warehouses: vec![],
+            ship_owned: false,
+            ship_docked_at: -1,
+        },
+        stock: vec![(3, 7)],
+        consignments: vec![],
+        trades: vec![],
+        consignment_changes: vec![],
+    };
+    round_trip(&preview);
+    assert_eq!(
+        serde_json::to_string(&preview).unwrap(),
+        concat!(
+            r#"{"error":{"code":"NoFunds","args":[["need",5]],"text":"short"},"#,
+            r#""purse":{"node":1,"local_continent":0,"coins":[2],"travel_destination":-1,"#,
+            r#""arrival_turn":-1,"deposits":[],"loans":[],"bonds":[]},"#,
+            r#""cargo":{"cart":[],"warehouses":[],"ship_owned":false,"ship_docked_at":-1},"#,
+            r#""stock":[[3,7]],"consignments":[],"trades":[],"consignment_changes":[]}"#,
+        )
+    );
 }
 
 #[test]

@@ -68,7 +68,9 @@ nation sells at its capital, and nothing offers metal.
 
 - fmt and Clippy clean. 284 tests of the touched areas: 283 passed; `build::load_then_save_is_identity` failed on
   the old fixtures, before they were recorded again.
-- **The package gate had not finished at this commit** (log `j2.test` in the session's scratchpad).
+- Package gate on `52156b8b`: 1325 tests, 1310 passed, 15 failed, all known. The run was cut off with one test left,
+  the ten-year `coinage_policy` test; it was run alone on the same code and passed.
+- `web/tests/fixtures/` was put back; the same four files as before come out different.
 - Recorded again, in the merge and here: `start.save` and `turn0.json` of Default_Seed1_ThirtyYears, Default_Seed2,
   Default_Seed3 and NoBills. In the merge only: `build/systems.json`.
-- Not run: full regression, long tests, the ten-year `coinage_policy` test on the final code, bench, 30-year run.
+- Not run: full regression, long tests, bench, 30-year run.

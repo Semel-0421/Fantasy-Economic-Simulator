@@ -1086,14 +1086,14 @@ goldsmith_e1,in,charcoal,Mid,4
 goldsmith_e1,out,solith_jewellery,Low,1
 goldsmith_e1,out,solith_jewellery,Mid,1
 goldsmith_e1,out,solith_jewellery,High,1
-goldsmith_e2,in,solith,Mid,6
+goldsmith_e2,in,solith,Mid,10
 goldsmith_e2,in,keshite,Mid,4
 goldsmith_e2,in,charcoal,Mid,4
 goldsmith_e2,aid,mill_gear,Mid,1
 goldsmith_e2,out,solith_jewellery,Low,2
 goldsmith_e2,out,solith_jewellery,Mid,2
 goldsmith_e2,out,solith_jewellery,High,1
-goldsmith_e3,in,solith,Mid,6
+goldsmith_e3,in,solith,Mid,16
 goldsmith_e3,in,keshite,Mid,4
 goldsmith_e3,in,charcoal,Mid,4
 goldsmith_e3,in,aether_fuel,Mid,1
@@ -1101,7 +1101,7 @@ goldsmith_e3,aid,rune_gears,Mid,1
 goldsmith_e3,out,solith_jewellery,Low,3
 goldsmith_e3,out,solith_jewellery,Mid,4
 goldsmith_e3,out,solith_jewellery,High,1
-goldsmith_e4,in,solith,Mid,6
+goldsmith_e4,in,solith,Mid,24
 goldsmith_e4,in,keshite,Mid,4
 goldsmith_e4,in,charcoal,Mid,4
 goldsmith_e4,in,aether_cell,Mid,1
@@ -1114,7 +1114,7 @@ silversmith_e1,in,charcoal,Mid,4
 silversmith_e1,out,argen_plate,Low,2
 silversmith_e1,out,argen_plate,Mid,1
 silversmith_e1,out,argen_plate,High,1
-silversmith_e2,in,argen,Mid,8
+silversmith_e2,in,argen,Mid,15
 silversmith_e2,in,charcoal,Mid,4
 silversmith_e2,in,copper,Mid,2
 silversmith_e2,aid,mill_gear,Mid,1
@@ -1124,7 +1124,7 @@ silversmith_e2,out,argen_plate,High,1
 silversmith_e2,out,argen_fittings,Low,1
 silversmith_e2,out,argen_fittings,Mid,1
 silversmith_e2,out,argen_fittings,High,1
-silversmith_e3,in,argen,Mid,8
+silversmith_e3,in,argen,Mid,25
 silversmith_e3,in,charcoal,Mid,4
 silversmith_e3,in,copper,Mid,2
 silversmith_e3,in,aether_fuel,Mid,1
@@ -1135,7 +1135,7 @@ silversmith_e3,out,argen_plate,High,1
 silversmith_e3,out,argen_fittings,Low,2
 silversmith_e3,out,argen_fittings,Mid,2
 silversmith_e3,out,argen_fittings,High,1
-silversmith_e4,in,argen,Mid,8
+silversmith_e4,in,argen,Mid,40
 silversmith_e4,in,charcoal,Mid,4
 silversmith_e4,in,copper,Mid,2
 silversmith_e4,in,aether_cell,Mid,1
@@ -1237,3 +1237,6 @@ filament_works_e4,aid,precision_runetools,Mid,1
 filament_works_e4,out,dravine_filament,Low,6
 filament_works_e4,out,dravine_filament,Mid,9
 filament_works_e4,out,dravine_filament,High,1
+transmutation_e4,in,alchemic_reagent,Mid,40
+transmutation_e4,in,copper,Mid,10
+transmutation_e4,out,solith,Mid,40

@@ -9,7 +9,7 @@ use crate::agents::production::lines::{
     input_grades, OutputMarket, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
 };
 use crate::economy::metal_purchases::Preempted;
-use crate::economy::metals_math::preempt_units;
+use crate::economy::metals_math::{cut_to_metal, preempt_units};
 use crate::stats::{Account, GoodsRecord, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 use std::collections::BTreeMap;
@@ -54,6 +54,7 @@ impl ProductionJob<'_> {
         output: Fx,
         aided: bool,
         lowest: QualityGrade,
+        used: [i64; 2],
     ) -> Batch {
         let mut outputs = Vec::new();
         let mut output_lines = 0;
@@ -66,12 +67,63 @@ impl ProductionJob<'_> {
         if let Some(staged) = self.staged.and_then(|s| s.of(f, self.p.turn)) {
             outputs = self.staged_outputs(f, staged);
         }
-        self.split_outputs(f, &mut outputs);
+        self.split_outputs(f, &mut outputs, used);
         (outputs, output_lines > 1)
     }
 
-    fn split_outputs(&self, f: usize, outputs: &mut Vec<Output>) {
+    /// W4: the finished pieces of each metal hold no more of it than the batch used.
+    fn cut_pieces(&self, outputs: &mut Vec<Output>, used: [i64; 2]) {
+        for (metal, used) in used.into_iter().enumerate() {
+            let (rows, mut lines): (Vec<usize>, Vec<(i64, i64)>) = outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, out)| {
+                    let &(of, fine) = self.metal.pieces.get(&out.good)?;
+                    (of == metal).then_some((i, (fine, i64::from(out.units))))
+                })
+                .unzip();
+            cut_to_metal(used, &mut lines);
+            for (row, (_, units)) in rows.into_iter().zip(lines) {
+                outputs[row].units = units as i32;
+            }
+        }
+        outputs.retain(|out| out.units > 0);
+    }
+
+    /// The week's count of coin metal (Y5): what the batch used, and the gross of what it made.
+    pub(super) fn record_metal(&mut self, f: usize, outputs: &[Output], used: [i64; 2]) {
+        let mut pieces = [0; 2];
+        let mut raw = [0; 2];
+        let mut dug = 0;
+        for out in outputs {
+            let units = i64::from(out.units);
+            dug += units;
+            if let Some(&(metal, fine)) = self.metal.pieces.get(&out.good) {
+                pieces[metal] += units * fine;
+            }
+            if let Some(good) = self.metal.goods.get(&out.good) {
+                raw[good.metal] += units * good.grade;
+            }
+        }
+        let mine = self.metal_allowance.contains_key(&f);
+        for metal in 0..2 {
+            assert!(pieces[metal] <= used[metal], "pieces hold what went in");
+            self.metal.worked_in[metal] += used[metal];
+            self.metal.pieces_out[metal] += pieces[metal];
+            if mine {
+                self.metal.mined_fine[metal] += raw[metal];
+            } else {
+                self.metal.made_fine[metal] += raw[metal];
+            }
+        }
+        if mine {
+            self.metal.dug.push((f, dug));
+        }
+    }
+
+    fn split_outputs(&self, f: usize, outputs: &mut Vec<Output>, used: [i64; 2]) {
         self.cap_metal(f, outputs);
+        self.cut_pieces(outputs, used);
         self.plan_seed(f, outputs);
         self.plan_pre_emption(f, outputs);
         if self.facility_owner[f] == OWNER_PLAYER && !outputs.is_empty() {
@@ -87,7 +139,7 @@ impl ProductionJob<'_> {
         if let Some(others) = self.staged.and_then(|s| s.possible.get(&f)) {
             let fits = others.iter().all(|staged| {
                 let mut outputs = self.staged_outputs(f, staged);
-                self.split_outputs(f, &mut outputs);
+                self.split_outputs(f, &mut outputs, [0; 2]);
                 self.sent_fits(&outputs)
             });
             if !fits {
@@ -262,13 +314,22 @@ impl ProductionJob<'_> {
             .map_or(target, |grades| grades[lowest as usize])
     }
 
+    pub(super) fn output_modifier(&self, good: i32, modifier: i32) -> i64 {
+        let mul = self.modifier_mul[modifier as usize];
+        if mul > Fx::ONE_RAW && self.metal.pieces.contains_key(&good) {
+            Fx::ONE_RAW
+        } else {
+            mul
+        }
+    }
+
     fn output(
         &self,
         (good, cell, modifier, haul): (i32, i32, i32, i32),
         mut quantity: i64,
     ) -> Option<Output> {
         if cell >= 0 {
-            quantity = Fx::mul_int_raw(quantity, self.modifier_mul[modifier as usize]);
+            quantity = Fx::mul_int_raw(quantity, self.output_modifier(good, modifier));
         }
         let units = clamp(quantity);
         (units > 0).then_some(Output {

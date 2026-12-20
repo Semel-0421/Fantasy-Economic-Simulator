@@ -203,3 +203,38 @@ fn crowns_need_is_split_by_allowance() {
     let mines = [(20, 100, 80), (20, 80, 64)];
     assert_eq!(crown_shares_of(900, 1_000_000, &mines), [5, 5]);
 }
+use fes_sim::economy::metals_math::{content_mils, cut_to_metal, melt_yield, piece_bid};
+#[test]
+fn a_piece_holds_two_units_at_the_mid_grade() {
+    assert_eq!(content_mils(6, 3, 1000), 2000);
+    assert_eq!(content_mils(8, 4, 1000), 2000);
+    assert_eq!(content_mils(6, 3, 1800), 3600);
+    assert_eq!(content_mils(8, 4, 600), 1200);
+    assert_eq!(content_mils(1, 1, 1800), 1800);
+}
+#[test]
+fn melting_loses_a_tenth() {
+    assert_eq!(melt_yield(10, 2000, 900), 18_000);
+    assert_eq!(melt_yield(1, 2000, 900), 1800);
+    assert_eq!(melt_yield(3, 2000, 900), 5400);
+    assert_eq!(melt_yield(1, 3600, 900), 3240);
+    assert_eq!(melt_yield(0, 2000, 900), 0);
+}
+#[test]
+fn melting_gives_back_less_than_the_smith_took() {
+    assert!(melt_yield(12, 2000, 900) < 24 * 1000);
+    assert!(melt_yield(16, 2000, 900) < 40 * 1000);
+}
+#[test]
+fn a_piece_is_worth_its_metal_to_a_mint() {
+    assert_eq!(piece_bid(2000, 100, 900, 800), 144); // jewellery, standing bid
+    assert_eq!(piece_bid(2000, 80, 900, 800), 115); // plate, standing bid
+    assert_eq!(piece_bid(2000, 80, 900, 950), 136); // plate, a mint that is short
+    assert_eq!(piece_bid(3600, 100, 900, 800), 259);
+}
+#[test]
+fn cut_highest_last_on_ties() {
+    let mut lines = [(1200, 1), (2000, 2), (2000, 1)];
+    cut_to_metal(5200, &mut lines);
+    assert_eq!(lines, [(1200, 1), (2000, 2), (2000, 0)]);
+}

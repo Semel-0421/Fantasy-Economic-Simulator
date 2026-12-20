@@ -93,7 +93,12 @@ fn each_specialty_is_rare_and_regional() {
     assert_eq!(count.len(), 10);
     for (tag, n) in count {
         assert!((8..=32).contains(&n), "{tag} is on {n} villages");
-        assert!(regions[tag].len() <= 2, "{tag} spans {:?}", regions[tag]);
+        // Coin metal also has the sites that Plan 4m Task 2 added to the continents without it.
+        let most = match tag {
+            "sp_solith" | "sp_argen" => 10,
+            _ => 2,
+        };
+        assert!(regions[tag].len() <= most, "{tag} spans {:?}", regions[tag]);
     }
 }
 

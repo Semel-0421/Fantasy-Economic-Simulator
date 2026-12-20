@@ -1,10 +1,10 @@
-//! Plan 4m Task 1: mining rights and quotas (spec G2 to G6). The shipped sample has one solith site
-//! in its first nation and one argen site in its second.
+//! Plan 4m Task 1: mining rights and quotas (spec G2 to G6). Both nations of the shipped sample
+//! have sites of solith and argen.
 use crate::common;
 
 use common::metals::{
-    capacity_of, idle_week, mines, move_coins, pin_production, rights, set_facility_cash,
-    set_metal_price, set_turn, stage_output,
+    capacity_of, idle_week, mines, move_coins, pin_production, remove_mines, rights,
+    set_facility_cash, set_metal_price, set_turn, stage_output,
 };
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{GoodId, QualityGrade};
@@ -22,6 +22,7 @@ use fes_sim::stats::production_accounts::ProductionClass;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, SimEventRecord, Simulation};
+use std::collections::BTreeMap;
 
 const YEAR: i32 = 52;
 const TERM: i32 = 5 * YEAR;
@@ -80,11 +81,18 @@ fn key_of(sim: &Simulation, facility: usize) -> usize {
     MiningRights::key(r.nation[row] as usize, usize::from(r.metal[row]))
 }
 
-/// The year opens as if the nation had let its mines dig half of what they can.
+/// The mines by nation and metal.
+fn mines_by_key(sim: &Simulation) -> BTreeMap<usize, Vec<usize>> {
+    let mut by_key: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for f in all_mines(sim) {
+        by_key.entry(key_of(sim, f)).or_default().push(f);
+    }
+    by_key
+}
+
+/// The year opens as if the nations had let their mines dig half of what they can.
 fn halve_quotas(sim: &mut Simulation) {
-    for metal in [SOLITH, ARGEN] {
-        let mines = mines(sim, metal);
-        let key = key_of(sim, mines[0]);
+    for (key, mines) in mines_by_key(sim) {
         let capacities: Vec<i64> = mines.iter().map(|&f| capacity_of(sim, f)).collect();
         let r = rights(sim);
         r.quota[key] = r.open_capacity[key] / 2;
@@ -147,10 +155,8 @@ fn start_mines_hold_a_free_right() {
 #[test]
 fn first_quota_is_what_the_mines_can_dig() {
     let sim = world();
-    for metal in [SOLITH, ARGEN] {
-        let mines = mines(&sim, metal);
+    for (key, mines) in mines_by_key(&sim) {
         assert!(mines.iter().all(|&f| capacity_of(&sim, f) == CAPACITY));
-        let key = key_of(&sim, mines[0]);
         assert_eq!(read(&sim).quota[key], CAPACITY * mines.len() as i64);
         assert_eq!(read(&sim).open_quota[key], read(&sim).quota[key]);
         assert_eq!(read(&sim).open_capacity[key], read(&sim).quota[key]);
@@ -162,8 +168,7 @@ fn mine_digs_no_more_than_its_share() {
     let mut sim = world();
     halve_quotas(&mut sim);
     run_until(&mut sim, YEAR);
-    for metal in [SOLITH, ARGEN] {
-        let mines = mines(&sim, metal);
+    for (key, mines) in mines_by_key(&sim) {
         let mut total = 0;
         for &f in &mines {
             let share = read(&sim).share[row(&sim, f)];
@@ -171,7 +176,7 @@ fn mine_digs_no_more_than_its_share() {
             total += dug(&sim, f);
         }
         assert!(total > 0);
-        assert!(total <= read(&sim).quota[key_of(&sim, mines[0])]);
+        assert!(total <= read(&sim).quota[key]);
     }
 }
 
@@ -453,9 +458,9 @@ fn cap_cuts_the_lowest_grade_first() {
 #[test]
 fn quota_is_clamped_when_capacity_fell_and_no_price_was_seen() {
     let mut sim = world();
-    let mines = mines(&sim, SOLITH);
-    assert!(mines.len() >= 2, "the sample has two solith mines");
-    let key = key_of(&sim, mines[0]);
+    let key = key_of(&sim, mines(&sim, SOLITH)[0]);
+    let mines = &mines_by_key(&sim)[&key];
+    assert!(mines.len() >= 2, "the nation has two solith mines");
     rights(&mut sim).capital_cell[key] = -1;
     end_right(&mut sim, mines[0], 10);
     for turn in 0..=YEAR {
@@ -496,7 +501,13 @@ fn quota_follows_last_years_price() {
 #[test]
 fn nation_without_a_site_has_no_quota() {
     let mut sim = world();
-    let with = [SOLITH, ARGEN].map(|metal| key_of(&sim, mines(&sim, metal)[0]));
+    let first = read(&sim).nation[row(&sim, mines(&sim, SOLITH)[0])] as usize;
+    remove_mines(&mut sim, first, ARGEN);
+    let with = all_mines(&sim)
+        .into_iter()
+        .filter(|&f| sim.world().get::<FacilityTable>().level[f] > 0)
+        .map(|f| key_of(&sim, f))
+        .collect::<Vec<_>>();
     let without: Vec<usize> = (0..read(&sim).quota.len())
         .filter(|key| !with.contains(key))
         .collect();

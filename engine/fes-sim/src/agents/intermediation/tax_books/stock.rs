@@ -166,6 +166,7 @@ pub(crate) fn record_carrying_loss(
 ) {
     world.loss_evidence.carrying.record(key, units, lost);
     if units > 0 {
+        crate::economy::metal_flows::destroy(world, key.good, units);
         record_lost_lot(world, key.owner, key.currency, lost);
     }
 }

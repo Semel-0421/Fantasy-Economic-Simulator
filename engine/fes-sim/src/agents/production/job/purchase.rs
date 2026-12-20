@@ -15,6 +15,7 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
     ) -> (i64, QualityGrade) {
         let mut lowest = QualityGrade::Best;
         let mut left = quantity;
@@ -44,6 +45,9 @@ impl ProductionJob<'_> {
                 ));
             }
             lowest = lowest.min(GoodId(good).grade());
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += taken * raw.grade;
+            }
             left -= taken;
         }
         (left, lowest)
@@ -58,10 +62,11 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         marks: &mut CellMarks,
     ) -> QualityGrade {
-        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis);
+        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis, used);
         let lines = self.lines;
         for (good, c, haul) in lines.inputs(k) {
             if left == 0 {
@@ -96,6 +101,9 @@ impl ProductionJob<'_> {
             }
             let fills = self.owned_inputs(f, c, clamp(left));
             let units: i64 = fills.iter().map(|fill| i64::from(fill.units)).sum();
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += (own + units) * raw.grade;
+            }
             if units == 0 {
                 continue;
             }

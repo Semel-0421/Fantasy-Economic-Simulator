@@ -27,6 +27,14 @@ macro_rules! config_fields {
     };
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TreasureConfig {
+    pub melt_permille: i64,
+    pub noble_permille: i64,
+    pub crown_permille: i64,
+    pub noble_keep_weeks: i64,
+}
+
 config_fields! {
     tier_cadences: [TierCadence; 5],
     grade_price_multiplier: [Fx; 4],
@@ -381,6 +389,7 @@ config_fields! {
     coins_per_argen: i64,
     mint_bullion_years_permille: i64,
     mint_preempt_permille: i64,
+    treasure: TreasureConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

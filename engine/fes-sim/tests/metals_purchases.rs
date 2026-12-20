@@ -6,8 +6,8 @@ use crate::common;
 use common::build_sample;
 use common::coinage::{assert_metal_identity, nations_of};
 use common::metals::{
-    idle_week, mines, move_coins, rights, set_facility_cash, set_metal_price, set_turn,
-    stage_output, stage_possible,
+    idle_week, mines, move_coins, remove_mines, rights, set_facility_cash, set_metal_price,
+    set_turn, stage_output, stage_possible,
 };
 use fes_core::QualityGrade::{High, Low, Mid};
 use fes_core::{Fx, GoodId, QualityGrade};
@@ -599,9 +599,11 @@ fn players_stored_output_is_pre_empted_first() {
 #[test]
 fn nation_without_mines_buys_on_its_capitals_market() {
     let mut crown = crown(&[]);
+    remove_mines(&mut crown.sim, crown.nation, ARGEN);
     assert!(mines(&crown.sim, ARGEN).iter().all(|&f| {
         let r = crown.sim.world().get::<MiningRights>();
-        r.nation[r.row(f).expect("a right")] as usize != crown.nation
+        r.row(f)
+            .is_none_or(|row| r.nation[row] as usize != crown.nation)
     }));
     crown.set_gap(1600);
     crown.set_spendable(100_000);
@@ -631,6 +633,28 @@ fn mint_pays_no_more_than_its_bid() {
         crown.bid();
         assert_eq!(crown.units_bought(item), units, "{grade:?} at {price}");
         assert_eq!(crown.paid(), units * price);
+    }
+}
+
+#[test]
+fn mint_limits_plate_by_the_value_of_the_whole_melt() {
+    // A low plate yields 1,080 fine thousandths. At par 80, 99 yield 8,553 coins
+    // and 100 yield 8,640, even though a single plate is valued at only 86.
+    for (gap, cash, expected) in [(8600, 8000, 99), (8640, 8000, 100), (8640, 7920, 99)] {
+        let mut crown = crown(&[]);
+        crown.set_gap(gap);
+        crown.set_spendable(cash);
+        let plate = crown.item("argen_plate", Low);
+        crown.offer(plate, 80, 100);
+        crown.bid();
+        assert_eq!(
+            crown.units_bought(plate),
+            expected,
+            "gap {gap}, cash {cash}"
+        );
+        assert_eq!(crown.paid(), expected * 80);
+        let coins = crown.sim.world().get::<Coinage>();
+        assert_eq!(coins.melted[ARGEN][crown.nation], expected * 1080);
     }
 }
 
@@ -713,6 +737,7 @@ fn sale_is_booked_before_new_metal_changes_the_cost() {
 fn mints_purchase_is_no_second_demand_of_the_nations_mines() {
     for (key, price, forecast) in [("solith", 90, 0), ("argen", 70, 7)] {
         let mut crown = crown(&[]);
+        remove_mines(&mut crown.sim, crown.nation, ARGEN);
         crown.set_gap(3000);
         crown.set_spendable(100_000);
         let item = crown.item(key, Mid);
@@ -771,7 +796,7 @@ fn gain_is_booked_when_the_metal_is_struck() {
     };
     assert_eq!(figures(&crown), (800, 0));
     set_turn(&mut crown.sim, 52);
-    for mine in mines(&crown.sim, SOLITH) {
+    for mine in [mines(&crown.sim, SOLITH), mines(&crown.sim, ARGEN)].concat() {
         idle_week(&mut crown.sim, mine, 52);
     }
     crown.produce();
@@ -844,7 +869,10 @@ impl Crown {
     fn own_mines(&self) -> Vec<usize> {
         let r = self.sim.world().get::<MiningRights>();
         let mut own = [mines(&self.sim, SOLITH), mines(&self.sim, ARGEN)].concat();
-        own.retain(|&f| r.nation[r.row(f).expect("a right")] as usize == self.nation);
+        own.retain(|&f| {
+            r.row(f)
+                .is_some_and(|row| r.nation[row] as usize == self.nation)
+        });
         own
     }
 
@@ -863,6 +891,11 @@ impl Crown {
 
 #[test]
 fn mine_digs_the_crowns_need_over_the_market_plan() {
+    let slack_market = |gap, coins| {
+        let mut crown = slack_market(gap, coins);
+        remove_mines(&mut crown.sim, crown.nation, ARGEN);
+        crown
+    };
     let mut idle = slack_market(0, 100_000);
     let mines = idle.own_mines().len() as i64;
     idle.produce();

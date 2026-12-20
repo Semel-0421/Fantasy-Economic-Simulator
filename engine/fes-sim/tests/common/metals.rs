@@ -1,11 +1,43 @@
 //! Coin-metal helpers (Plan 4m): the sample's mines, and the staged output of a facility's week.
+use super::sample_config;
+use fes_data::{database::GameDatabase, MapDef};
 use fes_sim::agents::production::StagedOutputs;
 use fes_sim::agents::FacilityTable;
-use fes_sim::economy::mining_rights::{mined_metal, yearly_capacity, MiningRights};
+use fes_sim::economy::mining_rights::{mined_metal, set_up_rights, yearly_capacity, MiningRights};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
-use fes_sim::{SimClock, Simulation};
+use fes_sim::{SimClock, Simulation, SimulationBuilder};
+
+/// Y5. Offered bullion is already counted among the market lots.
+pub fn assert_physical_balance(sim: &Simulation, what: &str) {
+    use fes_sim::economy::coinage::Coinage;
+    use fes_sim::economy::metal_flows::{fine_outside_coins, MetalFlows};
+    let world = sim.world();
+    let f = world.get::<MetalFlows>();
+    let t = world.get::<fes_sim::economy::treasure::Treasure>();
+    assert!(
+        t.household
+            .iter()
+            .chain(&t.noble)
+            .chain(&t.crown)
+            .all(|&units| units >= 0),
+        "{what}: negative treasure stock"
+    );
+    for m in 0..2 {
+        let struck = world.get::<Coinage>().struck[m].iter().sum::<i64>();
+        let expected = f.start[m] + f.dug[m] + f.made[m]
+            - (f.worked_in[m] - f.pieces_out[m])
+            - f.melt_loss[m]
+            - f.other_out[m]
+            - 1000 * struck;
+        assert_eq!(
+            fine_outside_coins(world, m),
+            expected,
+            "{what}, metal {m}: {f:?}"
+        );
+    }
+}
 
 /// The facilities that dig `metal`, by index.
 pub fn mines(sim: &Simulation, metal: usize) -> Vec<usize> {
@@ -14,6 +46,21 @@ pub fn mines(sim: &Simulation, metal: usize) -> Vec<usize> {
     (0..facilities.count())
         .filter(|&f| mined_metal(db, facilities.def_index[f]) == Some(metal))
         .collect()
+}
+
+/// The nation has no mine of `metal`: those it has are closed and hold no right.
+pub fn remove_mines(sim: &mut Simulation, nation: usize, metal: usize) {
+    let r = sim.world().get::<MiningRights>();
+    let of_nation = |f: &usize| {
+        r.row(*f)
+            .is_some_and(|row| r.nation[row] as usize == nation)
+    };
+    let closed: Vec<usize> = mines(sim, metal).into_iter().filter(of_nation).collect();
+    let ctx = sim.context_mut();
+    for f in closed {
+        ctx.world.get_mut::<FacilityTable>().level[f] = 0;
+    }
+    set_up_rights(&mut ctx.world, &ctx.services);
 }
 
 /// `yearly_capacity` of the facility.
@@ -102,4 +149,18 @@ pub fn pin_production(sim: &mut Simulation, facility: usize) {
     let item = outputs[0].good.0;
     let week = capacity_of(sim, facility) / 52;
     staged(sim).every_week.insert(facility, vec![(item, week)]);
+}
+
+/// The free data's world, flat start, with the definitions of `era` (shipped runs load era 1).
+pub fn world_at_era(era: u8, seed: u64) -> Simulation {
+    let source = sample_config(&[
+        "production.variance_permille,0",
+        "facility.aided_grade_up_permille,0",
+    ]);
+    let db = GameDatabase::load_at_era(&source, era).expect("definitions");
+    SimulationBuilder::new(db, MapDef::load(&source).expect("map"), seed)
+        .with_default_modules()
+        .expect("modules")
+        .build()
+        .expect("world")
 }

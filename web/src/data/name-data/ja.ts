@@ -40,6 +40,6 @@ mill=製粉所|malthouse=製麦所|butchery=食肉処理場|tannery=なめし工
 bakery=パン屋|porridge_kitchen=粥屋|brewery=醸造所|dairy=酪農場|fish_salter=魚の塩漬け工房|pickler=漬物工房|sausage_maker=ソーセージ工房|tailor=仕立屋|cobbler=靴屋|potter=陶工房|ironmonger=金物工房|joinery=家具工房|chandlery=ろうそく工房|printing_house=印刷所|glassblower=ガラス細工所|cannery=缶詰工場|lampworks=ランプ工房|clockmaker=時計工房|artifice_works=機巧工場|apothecary=薬種店
 toolsmith=工具鍛冶|cooperage=樽工房|cartwright=荷車工房|engine_works=機関工場|lathe_works=旋盤工場|heavy_works=重工場
 saffra_garden=サフラ農園|mirel_terrace=ミレル茶園|luneth_grove=ルネスの森|varn_field=ヴァルン畑|elowen_bog=エロウェン湿地|solith_mine=ソリス鉱山|argen_mine=アルジェン鉱山|keshite_dig=ケシテ採掘場|dravine_pit=ドラヴィン採取場|mythar_mine=ミタール鉱山
-spice_house=香辛料工房|silk_mill=絹工房|dye_works=染色工房|goldsmith=金細工所|silversmith=銀細工所|tea_house=製茶所|perfumery=香水工房|lapidary=宝石細工所|elixir_house=霊薬工房|mythar_forge=ミタール鍛冶場|filament_works=フィラメント工場
+spice_house=香辛料工房|silk_mill=絹工房|dye_works=染色工房|goldsmith=金細工所|silversmith=銀細工所|tea_house=製茶所|perfumery=香水工房|lapidary=宝石細工所|elixir_house=霊薬工房|mythar_forge=ミタール鍛冶場|filament_works=フィラメント工場|transmutation_works=錬成工場
 `);
 export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "ja", patterns, banned: new RegExp("くそ|ちんこ|まんこ", "iu") };

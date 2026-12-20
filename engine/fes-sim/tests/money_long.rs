@@ -30,6 +30,28 @@ fn thirty_years(seed: u64) {
         assert_on_or_under_path(&sim, &what);
         if report.turn % WEEKS_PER_YEAR == 0 {
             assert_metal_identity(&sim, &what);
+            common::metals::assert_physical_balance(&sim, &what);
+            let coins = sim.world().get::<Coinage>();
+            assert!(
+                coins
+                    .offered
+                    .iter()
+                    .chain(&coins.sold)
+                    .flatten()
+                    .all(|&n| n == 0),
+                "{what}: bullion sold or offered"
+            );
+            let rights = sim
+                .world()
+                .get::<fes_sim::economy::mining_rights::MiningRights>();
+            let facilities = sim.world().get::<fes_sim::agents::FacilityTable>();
+            assert!(
+                rights
+                    .facility
+                    .iter()
+                    .all(|&f| (f as usize) < facilities.count()),
+                "{what}: right without a facility"
+            );
             let path = &sim.world().get::<Coinage>().path_target;
             for (c, (now, was)) in supply(&sim).iter().zip(&before).enumerate() {
                 assert!(

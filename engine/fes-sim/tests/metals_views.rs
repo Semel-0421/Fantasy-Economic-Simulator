@@ -67,25 +67,37 @@ fn flows_are_last_years() {
 
 #[test]
 fn gain_is_reported_in_the_year_of_the_mint() {
-    let mut sim = build_sample(&[]);
-    let c = nation_continents(&sim)[0] as usize;
-    let rules = CoinageRules::of(&sim.context().services.database.config);
+    use fes_sim::clock::WEEKS_PER_YEAR;
+    let mut sim = build_sample(&["mint.wallet_floor_permille,1000000000"]);
+    let par = CoinageRules::of(&sim.context().services.database.config).par[0];
     let coins = sim.context_mut().world.get_mut::<Coinage>();
-    coins.add_fine(0, 0, 1000, 11, MetalSource::Bought);
-    coins.spent_on_metal[0] += 11;
-    close(&mut sim, 1);
-    let first = &metals(sim.context()).nations[0];
-    assert_eq!((first.spent_on_metal, first.mint_gain), (11, 0));
-    let coins = sim.context_mut().world.get_mut::<Coinage>();
-    let units = coins.bullion[0][0];
-    let cost = coins.cost[0][0];
-    let minted = coins.strike(0, c, units, 0, &rules);
-    close(&mut sim, 2);
-    let second = &metals(sim.context()).nations[0];
-    assert_eq!(
-        (second.spent_on_metal, second.mint_gain, second.minted_coins),
-        (0, minted - cost, minted)
-    );
+    for m in 0..2 {
+        coins.start[m][0] = 0;
+        coins.bullion[m][0] = 0;
+        coins.cost[m][0] = 0;
+    }
+    // Only our purchases enter this wallet. Each is struck at the next week zero.
+    for (spent, gain, minted) in [(11, 0, 0), (5, par - 11, par), (0, par - 5, par)] {
+        for _ in 1..WEEKS_PER_YEAR {
+            sim.step().unwrap();
+        }
+        if spent > 0 {
+            let c = sim.context_mut().world.get_mut::<Coinage>();
+            c.add_fine(0, 0, 1000, spent, MetalSource::Bought);
+            c.spent_on_metal[0] += spent;
+        }
+        sim.step().unwrap();
+        let c = sim.world().get::<Coinage>();
+        assert_eq!(
+            (c.spent_on_metal[0], c.mint_gain[0], c.minted_last_year[0]),
+            (spent, gain, minted)
+        );
+        let row = &metals(sim.context()).nations[0];
+        assert_eq!(
+            (row.spent_on_metal, row.mint_gain, row.minted_coins),
+            (spent, gain, minted)
+        );
+    }
 }
 
 #[test]

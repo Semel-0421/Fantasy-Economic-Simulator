@@ -3,6 +3,7 @@
 //! payment. They do not retain the originating system or each party's settlement.
 
 mod metal_year;
+pub(crate) use metal_year::add_metal_evidence;
 #[path = "price_index.rs"]
 mod price_index;
 pub use metal_year::{close_metal_year, MetalYears};

@@ -54,6 +54,16 @@ fn closed_publications_survive_a_save() {
         &sim.save(),
     )
     .unwrap();
+    let stats = |sim: &fes_sim::Simulation| {
+        fes_save::read_save(&sim.save())
+            .unwrap()
+            .1
+            .into_iter()
+            .find(|s| s.key == "stats.history")
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(stats(&sim), stats(&loaded));
     assert_eq!(sim.world().metal_years, loaded.world().metal_years);
     assert_eq!(
         views::coinage(sim.context()),

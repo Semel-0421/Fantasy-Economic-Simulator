@@ -82,7 +82,7 @@ pub struct WorldMetal {
     pub struck: i64,
 }
 
-/// Cumulative counters for the office to difference at year end. Mining
+/// Metal quantities accumulate, while spending and gain reset each year. Mining
 /// rights already carry the year's quantities and price observations.
 pub(crate) fn current_metals(ctx: &SimContext) -> MetalsView {
     let coins = ctx.world.get::<Coinage>();

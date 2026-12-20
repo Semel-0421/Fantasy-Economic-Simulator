@@ -28,13 +28,17 @@ The other tests that assert coin conservation on a trade or carriage route (`con
 
 On the user's PC only the pre-push checks run, after asking; a milestone's full suite and long tests run in a cloud session on pushed code (user, 2026-12-19). A package's own 30-year runs (A6: 4a Task 12 Steps 1 and 2) run in the builder's cloud session on its own pushed branch; a package built on the user's PC passes the short form of its long file there, and its 30-year runs wait for the cloud run of the milestone.
 
+**Long integration tests wait for the join** **[User 12-20]**. From package B4 on, no package runs a long integration test: not in its gate, not as a final check, not to measure its time. This replaces the per-package long runs of the paragraph above and of section 2. A test is long when it belongs to the `integration` binary and (a) is listed in `[profile.long]`, or (b) has a slow-timeout override of its own in `engine/.config/nextest.toml`, or (c) takes more than about three minutes alone (the two slow `coinage` tests: about 190 s, and about 1,100 s against a limit of 1,200 s). They run at the join (M2, M3), in the cloud, three times: on lane A's head, on lane B's head, then on the joined tree, so that a failure is traced to a lane.
+
+Only those tests are deferred. Still run per package: `cargo fmt --check`, Clippy, the unit tests inside the crates, the filter of the package gate without the long tests, the tests the package itself adds or changes, and the web gate. A package that adds a long integration test shows once that it fails before the change, lists it in `[profile.long]`, and leaves its passing run to the join. The limits on tests and simulations on the user's PC stay as they are.
+
 Results recorded for the same commit and tree are reused, never re-run (agent rules, section 4). The last full result on the base commit is 4a's baseline failure list; Task 0 does not run the suite again.
 
 **Web gate.** Before the commit of every package that changes `web/` (A2, A6, B4, C4: schemas, types, samples), in `web/`: `npm run lint`; `npm run typecheck`; `npm test`. At M2 and M3 also `npm run deadcode`; `npm run dup`. The web build and the browser tests have stopped (`Docs/superpowers/delivery.md`).
 
 ## 2. Long tests
 
-There are two long files instead of four. Each is a module of the `integration` binary: it gets a `mod` line in `tests/main.rs`, its tests carry `#[ignore = "long gate: …"]`, and they are listed in `[profile.long]` of the nextest config. Each has one test per seed (1, 2, 3), 30 years, and asserts every invariant its lane has built so far; a package that adds an invariant adds its assertion to the file and runs that file once.
+There are two long files instead of four. Each is a module of the `integration` binary: it gets a `mod` line in `tests/main.rs`, its tests carry `#[ignore = "long gate: …"]`, and they are listed in `[profile.long]` of the nextest config. Each has one test per seed (1, 2, 3), 30 years, and asserts every invariant its lane has built so far; a package that adds an invariant adds its assertion to the file and runs that file once. From package B4 on the file is not run per package: it runs at the join (section 1, user 12-20).
 
 | File | Lane | Asserts |
 |---|---|---|

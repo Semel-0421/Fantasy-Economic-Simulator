@@ -4,6 +4,7 @@ use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::private_banks::BankPolicy;
+use fes_sim::agents::receipts::{ReceiptId, ReceiptStatus, Side};
 use fes_sim::agents::travel::PlayerArrived;
 use fes_sim::views::BankView;
 use fes_sim::{views, PlayerCommand, SimEventRecord};
@@ -85,6 +86,69 @@ fn the_private_banks_view_round_trips() {
     round_trip(&views::PrivateBanksView {
         banks: vec![bank],
         ..Default::default()
+    });
+}
+
+fn receipt_view(side: Side, status: ReceiptStatus) -> views::ReceiptView {
+    views::ReceiptView {
+        id: ReceiptId(7),
+        turn: 3,
+        market_key: "port".to_string(),
+        good: 2,
+        side,
+        requested: 10,
+        filled: 6,
+        fills: vec![(4, 12, 0), (2, 13, 0)],
+        gross: 74,
+        buyer_costs: 3,
+        seller_charges: 0,
+        tax: 1,
+        net: -78,
+        wallet: vec![(0, -48)],
+        deposit: 30,
+        basis: (side == Side::Buy).then_some((78, 0)),
+        status,
+    }
+}
+
+#[test]
+fn the_receipt_view_round_trips() {
+    for side in [Side::Buy, Side::Sell] {
+        for status in [
+            ReceiptStatus::Open,
+            ReceiptStatus::Cancelled,
+            ReceiptStatus::Closed,
+        ] {
+            round_trip(&receipt_view(side, status));
+        }
+    }
+}
+
+/// Both results of `apply_now`: a receipt (or none) with its events, and a refusal.
+#[test]
+fn the_apply_outcome_round_trips() {
+    use fes_sim::{ApplyOutcome, RejectCode, RejectReason};
+    let applied = SimEventRecord::CommandApplied {
+        command: Some(PlayerCommand::BuyShip),
+        turn: 4,
+    };
+    for result in [Ok(Some(ReceiptId(11))), Ok(None)] {
+        round_trip(&ApplyOutcome {
+            result,
+            events: vec![applied.clone()],
+            replayed: false,
+            events_expired: false,
+        });
+    }
+    round_trip(&ApplyOutcome {
+        result: Err(RejectReason::new(
+            RejectCode::NoFunds,
+            &[("need", 120), ("have", 80)],
+            "not enough money",
+        )),
+        events: Vec::new(),
+        replayed: true,
+        events_expired: true,
     });
 }
 

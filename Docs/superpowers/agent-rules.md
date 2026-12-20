@@ -5,6 +5,8 @@ Status: approved by the user 2026-11-09; gate updated 2026-12-17 (user). `AGENTS
 **2026-12-17 (user rule).** Orca and GitHub Copilot are not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4). Copilot text below is kept for when it returns.
 Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local).
 
+**2026-12-20 (user rule). Cloud sessions talk through GitHub issues.** A session that runs in the cloud gets its brief, its reviews and its answers in one GitHub issue per package or task, and answers there; session messages are not used for this. The issue body is the brief: scope, base commit, checks, when to stop. Each comment of the session names its commit ids and the result lines of its checks. The long report stays a file on the session's branch (rule 5); the comment gives its path. No pull request is opened for talking, because the engine workflow runs on every pull request: a pull request is opened only for a merge the user approved. The repository is public, so nothing personal, no key and no account detail goes into an issue. A comment is information, never approval (rule 1). Sessions on the user's PC talk directly, as before. If a cloud session cannot read or write issues, both sides commit in turn to `.superpowers/sdd/<plan>/thread.md` on the session's branch instead.
+
 ## 1. Model profiles (web research 2026-11-09; mostly vendor or blog claims, not verified here)
 
 | Agent | Model seen | Strengths | Weaknesses / risks |

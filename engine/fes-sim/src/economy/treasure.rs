@@ -153,7 +153,7 @@ pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
 }
 
 /// The holder's market and the account that owns its lots there.
-pub(super) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
+pub(crate) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
     let t = world.get::<Treasure>();
     match h {
         Holder::Households(n) => (

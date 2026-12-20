@@ -25,7 +25,7 @@ except `config.csv`, which is hashed by its effective values (see below).
 | size | size (volume) of one unit, shared by all grades (optional, default 1) |
 | stage | `raw`, `material` or `product` (DEC-137) |
 | era | 1 to 4: the first era whose world loads the good |
-| tags | `|`-separated: `consumer` (needs base_demand above 0), `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed` (selling needs a license), `made_to_order`, `preserved` (home-grown units are kept, not sold) |
+| tags | `|`-separated: `consumer` (needs base_demand above 0), `capital`, `power`, `crop`, `precious`, `treasure` (kept after purchase), `upgrade_part`, `licensed` (selling needs a license), `made_to_order`, `preserved` (home-grown units are kept, not sold) |
 | home_output | units a village's households grow per 1,000 people a week (optional) |
 | class | `necessity`, `semi` or `luxury` (optional, default necessity); sets the price elasticity ([Draft], `semi` DEC-091) |
 
@@ -81,9 +81,37 @@ grades may be a list such as `Low|Mid`. Drives the sparse market layout and ther
 ## specialties.csv
 
 `tag,good,kind` — a terrain tag makes `good` a specialty of every node carrying the tag. `kind` is `affinity`
-(the tag favours the good) or `exclusive` (only a facility standing on exactly that tag can make the good; the
-loader refuses data where another facility outputs it). Several rows per tag add up; the tag vocabulary of
+(the tag favours the good) or `exclusive` (a primary producer must stand on the matching tag).
+Other tiers are exempt under DEC-147. Several rows per tag add up. The tag vocabulary of
 `facilities.csv` and `map_nodes.csv` is the set of tags listed here. Optional.
+
+## Precious goods and recipes (DEC-147)
+
+Both maps tag `solith`, `argen`, `solith_jewellery` and `argen_plate` as `treasure`. Households keep purchases and exclude their own listed treasure from available supply. A piece contains two units of its metal at its own grade. Low, Mid, High and Best use the grade price factors of 600, 1000, 1800 and 3500 fine thousandths per unit [Draft]. `argen_fittings` remains an upgrade part outside the treasure balance.
+
+[Draft] The Mid metal input rows in `recipes.csv` cover the following batches. Fittings have a nominal cost of one argen each.
+
+| Recipe | Metal | Era 1 | Era 2 | Era 3 | Era 4 |
+|---|---|---|---|---|---|
+| `goldsmith_e1` through `goldsmith_e4` | solith | 6 | 10 | 16 | 24 |
+| `silversmith_e1` through `silversmith_e4` | argen | 8 | 15 | 25 | 40 |
+
+The `sp_solith` and `sp_argen` sites remain exclusive to their respective primary mines. The maps add 14 sites in fullscale and 3 in free. The core-only Tertiary facility `transmutation_works` has no terrain requirement and only a `recipe_e4` entry. [Draft] `transmutation_e4` takes 40 `alchemic_reagent` and 10 `copper` for 40 `solith`, all Mid. The crown has first refusal. Mining rights, quotas and the extra mine demand from the crown do not apply to the works.
+
+## Coinage and metal save sections (DEC-146, DEC-147)
+
+| Section | Version | Contents |
+|---|---|---|
+| `economy.coinage` | 3 | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
+| `economy.currency` | 4 | Currency state without a mint multiplier |
+| `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
+| `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
+| `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
+| `economy.treasure` | 1 | Treasure holdings by owner |
+| `economy.metal_flows` | 1 | World physical balance counters by metal |
+| `stats.history` | 24 when metal observations exist | In-year pre-emption, cumulative counters at the last close and the latest annual coinage and metals publication. Lane B reads versions 1–22 without this tail. Version 23 belongs to lane A. |
+
+DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.silver_reserve`, `currency.coins_per_gold`, `currency.coins_per_silver`, `currency.endowment_spread_permille` and `policy.inflation_opposition_permille`.
 
 ## config.csv
 
@@ -230,14 +258,17 @@ changing a default in code does.
 | producers.<level>.<tier> | village primary 4, tertiary 2; city secondary 4 | producer groups per node |
 | grade.<grade>.price_permille | 600/1000/1800/3500 | grade price multipliers |
 | price.adjust_permille, price.max_step_permille, price.anchor_permille, price.stock_pressure_permille, price.min | 250, 150, 20, 250, 1 | pricing |
-| currency.mint_permille, currency.gold_reserve, currency.silver_reserve, currency.coin_supply, currency.coins_per_gold, currency.coins_per_silver | 30, 1e6, 1e7, 5e6, 10, 1 | currency |
+| currency.coin_supply, currency.standard_fineness_permille | 5000000, 1000 | starting supply setting and standard fineness |
+| currency.k_permille, coinage.coins_per_solith, coinage.coins_per_argen, mint.bullion_years_permille | 30, 100, 80, 1500 | [Draft] annual path growth, pars per fine unit and years of bullion in thousandths |
+| mining.right_fee_permille, mining.right_years | 100, 5 | [Draft] fee share and term |
+| mining.quota_step_permille, mining.quota_low_permille, mining.quota_min_permille | 100, 800, 300 | [Draft] quota step, low price relative to par and minimum share of capacity |
+| mint.preempt_permille, mint.wallet_floor_permille, mint.market_bid_permille | 800, 500, 950 | [Draft] first refusal relative to par, wallet floor relative to target and market bid relative to par |
+| treasure.melt_permille, treasure.noble_permille, treasure.crown_permille, treasure.noble_keep_weeks | 900, 100, 50, 8 | [Draft] recovery, noble and crown spending shares and weeks of cash a noble keeps |
 | policy.step_permille, policy.max_steps | 100, 5 | one policy step and the limit either way ([Draft]) |
 | policy.move_threshold_permille, policy.resistance_permille | 100, 1000 | share of influence a policy needs to move, and the status-quo bias per step already taken ([Draft]) |
 | policy.asset_weight_permille, policy.lobby_weight_permille, policy.influence_per_job | 1000, 3000, 50 | influence per coin of assets, per coin lobbied, per job ([Draft]) |
 | policy.jobs_per_facility_level, policy.jobs_per_merchant_group | 20, 10 | jobs counted for influence ([Draft]) |
 | policy.npc_lobby_share_permille, policy.loss_tilt_permille | 50, 2000 | NPC groups' yearly lobbying share of cash; lean toward protection per share of worth lost ([Draft]) |
-| policy.inflation_opposition_permille | 100 | published yearly inflation at which groups other than state enterprises fully oppose minting ([Draft]) |
-| currency.endowment_spread_permille | 300 | +- variation of continents' starting reserves |
 | guidance.decay_permille | 10 | weekly guidance decay |
 | guidance.weight.buy_facility_permille, guidance.weight.found_company_permille | 1000, 5000 | guidance signal weights |
 | lod.focus_level | Region | default LOD policy: detailed subtree around the player |

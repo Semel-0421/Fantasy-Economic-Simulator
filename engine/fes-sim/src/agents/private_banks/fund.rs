@@ -240,6 +240,16 @@ pub fn units_for(coins: i64, price: i64) -> i64 {
     (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64
 }
 
+/// The most units whose worth at a unit price of `price` (raw `Fx`), rounded down, is no more
+/// than `coins`.
+pub fn units_payable(coins: i64, price: i64) -> i64 {
+    if price <= 0 {
+        return 0;
+    }
+    let room = (i128::from(coins.max(0)) + 1) * i128::from(Fx::ONE_RAW) - 1;
+    (room / i128::from(price)).min(i128::from(i64::MAX)) as i64
+}
+
 /// The coins `units` are worth at a unit price of `price` (raw `Fx`), rounded down.
 pub fn worth_of(units: i64, price: i64) -> i64 {
     (i128::from(units.max(0)) * i128::from(price.max(0)) / i128::from(Fx::ONE_RAW)) as i64
@@ -336,7 +346,7 @@ pub fn redeem_counted(
     let units = units.min(units_held(world, fund, holder)).max(0);
     let asked = units;
     let coins = world.get::<FundTable>().coins[bank as usize];
-    let units = units.min(units_for(coins, price));
+    let units = units.min(units_payable(coins, price));
     let worth = worth_of(units, price);
     // Units worth no coin are not retired.
     if units <= 0 || worth <= 0 {

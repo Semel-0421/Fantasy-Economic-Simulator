@@ -304,3 +304,30 @@ fn units_worth_no_coin_are_not_retired() {
     };
     assert_ne!(back.validate(sim.context()), CommandResult::Ok);
 }
+
+#[test]
+fn a_unit_whose_rounded_payout_fits_the_fund_cash_is_redeemed() {
+    let mut sim = build_sample(&[]);
+    player_at_branch(&mut sim, NATION);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let c = continent(&sim);
+    let purse = Account::Player(c as i32);
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += 1;
+    issue(&mut sim, 1);
+    set_unit_price(&mut sim, fund, Fx::ONE_RAW);
+    assert_eq!(with(&mut sim, |w, _| subscribe(w, fund, purse, 1)), 1);
+    assert_eq!(fund_coins(&sim, postal), 1);
+    // 1.5 coins a unit: one unit pays 1 coin after rounding, which the fund has.
+    set_unit_price(&mut sim, fund, Fx::ONE_RAW * 3 / 2);
+    let before = cash(&sim, purse);
+    assert_eq!(with(&mut sim, |w, _| redeem(w, fund, purse, 1)), 1);
+    assert_eq!(
+        units_held(sim.world(), fund, purse),
+        0,
+        "the unit is retired"
+    );
+    assert_eq!(cash(&sim, purse), before + 1);
+    assert_eq!(fund_coins(&sim, postal), 0);
+    assert_conserved(&sim, "after the redemption");
+}

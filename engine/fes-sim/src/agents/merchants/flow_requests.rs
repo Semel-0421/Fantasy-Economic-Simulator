@@ -17,6 +17,7 @@ use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sale_cost};
+use crate::economy::sovereign_sales::nation_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
@@ -144,7 +145,7 @@ impl Fill<'_> {
     fn fills(&self, q: &Request, cell: usize, units: i32) -> Vec<crate::economy::markets::LotFill> {
         let w = &self.ctx.world;
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        w.get::<MarketStore>().quote_owned_where(
+        w.get::<MarketStore>().quote_open_where(
             cell,
             poster_account(q.poster, q.payer),
             units,
@@ -156,10 +157,9 @@ impl Fill<'_> {
         let w = &self.ctx.world;
         let markets = w.get::<MarketStore>();
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        let units =
-            markets.eligible_owned_units(cell, poster_account(q.poster, q.payer), |owner| {
-                continents[owner.node(w) as usize] == continents[q.node as usize]
-            });
+        let units = markets.open_units_where(cell, poster_account(q.poster, q.payer), |owner| {
+            continents[owner.node(w) as usize] == continents[q.node as usize]
+        });
         i64::from(units)
     }
 
@@ -353,6 +353,9 @@ impl Fill<'_> {
                 &mut proceeds_buffer,
             );
             assert_eq!(proceeds, value);
+            if let Account::BankReserve(nation) = seller {
+                nation_sale_paid(w, nation as usize, proceeds);
+            }
             balance += proceeds_buffer;
             let goods = GoodsRecord {
                 seller,

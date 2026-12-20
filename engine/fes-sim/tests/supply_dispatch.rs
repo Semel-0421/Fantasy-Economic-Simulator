@@ -754,3 +754,67 @@ fn contract_carries_unfilled_supplier_duty_until_the_following_delivery() {
     );
     assert_eq!(sim.world().get::<GroupTable>().cash[1], 0);
 }
+
+/// A noble and a nation whose seats lie on `node`'s continent.
+fn sovereigns_near(sim: &Simulation, node: i32) -> (Account, Account) {
+    use fes_sim::agents::{BankState, NobleState};
+    use fes_sim::economy::markets::sovereign_seat;
+    let world = sim.world();
+    let nodes = sim.context().services.get::<NodeTable>();
+    let home = Some(nodes.continent[node as usize]);
+    let near = |owner: &Account| sovereign_seat(world, nodes, *owner).map(|s| s.1) == home;
+    let nobles = world.get::<NobleState>().cash.len() as i32;
+    let nations = world.get::<BankState>().reserve.len() as i32;
+    let noble = (0..nobles).map(Account::Noble).find(near).expect("a noble");
+    let crown = (0..nations)
+        .map(Account::BankReserve)
+        .find(near)
+        .expect("a nation");
+    (noble, crown)
+}
+
+/// Plan 4m Task 3A: the supplier's spot purchase at the source never sees a sovereign lot. With
+/// only a noble's and a nation's unit it buys nothing; with a dealer's unit beside the nation's it
+/// buys that one unit for 25.
+#[test]
+fn contract_procurement_never_buys_a_sovereign_lot() {
+    use fes_sim::economy::markets::consign_sovereign;
+    for mixed in [false, true] {
+        let mut s = scene(true, 2, 0, 1_000);
+        let (noble, crown) = sovereigns_near(&s.sim, s.from);
+        let (cell, from) = (s.cell, s.from);
+        let ctx = s.sim.context_mut();
+        let dealer = Account::Group(ctx.world.get_mut::<GroupTable>().add_wholesaler(from));
+        ctx.world.get_mut::<MarketStore>().price[cell] = 25;
+        assert!(consign_sovereign(ctx, cell, crown, 1, 25));
+        let markets = ctx.world.get_mut::<MarketStore>();
+        if mixed {
+            assert!(markets.consign_owned(cell, dealer, 1));
+        } else {
+            assert!(consign_sovereign(ctx, cell, noble, 1, 25));
+        }
+        s.contract(DeliveryTerm::SupplierCarries, 1, 1, 0);
+        s.turn();
+        let world = s.sim.world();
+        let sold = |owner: Account| -> Vec<(Account, i64, i64)> {
+            world
+                .journal
+                .goods()
+                .iter()
+                .filter(|g| g.seller == owner)
+                .map(|g| (g.buyer, g.qty, g.value))
+                .collect()
+        };
+        assert_eq!((sold(noble), sold(crown)), (vec![], vec![]));
+        let markets = world.get::<MarketStore>();
+        assert_eq!(markets.owned_by(cell, crown), 1);
+        let bought = if mixed {
+            vec![(Account::Group(SELLER), 1, 25)]
+        } else {
+            assert_eq!(markets.owned_by(cell, noble), 1);
+            vec![]
+        };
+        assert_eq!(sold(dealer), bought, "mixed {mixed}");
+        assert_eq!(markets.owned_units(cell), 0);
+    }
+}

@@ -38,6 +38,7 @@ mod living_start;
 mod map_view_tags;
 mod merchant_sales;
 mod merchant_wage_levy;
+mod metals_lots;
 mod metals_math;
 mod metals_purchases;
 mod metals_rights;

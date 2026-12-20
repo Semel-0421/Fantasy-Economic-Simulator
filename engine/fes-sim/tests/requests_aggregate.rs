@@ -223,6 +223,58 @@ fn aggregate_fill_takes_real_stock() {
     assert_money(&s, "after departure");
 }
 
+/// Plan 4m Task 3A: a nation's lot on the source market fills a request on its continent.
+#[test]
+fn funded_request_pays_a_sovereign_stock_owner() {
+    use fes_sim::agents::{BankState, MerchantSystem};
+    use fes_sim::economy::markets::{consign_sovereign, sovereign_seat};
+    use fes_sim::stats::{Account, TransferKind};
+    use fes_sim::System;
+    let mut scene = scene(&[], 20, 0, 1, 1);
+    let ctx = scene.sim.context_mut();
+    let markets = ctx.world.get::<MarketStore>();
+    let cell = markets
+        .try_find_cell(scene.source as usize, scene.good)
+        .unwrap();
+    let price = i64::from(markets.price[cell]);
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = nodes.continent[scene.source as usize];
+    let nations = ctx.world.get::<BankState>().reserve.len() as i32;
+    let crown = (0..nations)
+        .map(Account::BankReserve)
+        .find(|&c| sovereign_seat(&ctx.world, nodes, c).map(|s| s.1) == Some(home))
+        .expect("a nation on the source's continent");
+    assert!(consign_sovereign(ctx, cell, crown, 6, price as i32));
+    fes_sim::economy::sovereign_sales::testing_log::take_paid();
+    MerchantSystem::default().execute(ctx).unwrap();
+    assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 6);
+    assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, crown), 0);
+    let paid: Vec<i64> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == crown && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .collect();
+    assert_eq!(paid, [6 * price]);
+    let Account::BankReserve(nation) = crown else {
+        unreachable!()
+    };
+    assert_eq!(
+        fes_sim::economy::sovereign_sales::testing_log::take_paid(),
+        [(nation as usize, 6 * price)]
+    );
+    let queued: i32 = ctx
+        .world
+        .get::<MarketStore>()
+        .sovereign_fills()
+        .iter()
+        .map(|row| row.units)
+        .sum();
+    assert_eq!(queued, 6);
+}
+
 #[test]
 fn funded_request_pays_the_stock_owner_and_participating_carrier() {
     use fes_sim::agents::MerchantSystem;

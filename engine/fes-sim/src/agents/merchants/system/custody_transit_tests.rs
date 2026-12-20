@@ -128,6 +128,9 @@ mod employment_tests;
 #[path = "custody_transit_tests/insolvency_tests.rs"]
 mod insolvency;
 
+#[path = "custody_transit_tests/sovereign_replacement_tests.rs"]
+mod sovereign_replacement_tests;
+
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE};

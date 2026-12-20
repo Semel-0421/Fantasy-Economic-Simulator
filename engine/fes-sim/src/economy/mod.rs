@@ -16,6 +16,7 @@ pub mod modifier_fold;
 pub mod modifiers;
 pub mod pricing;
 pub(crate) mod settlement;
+pub mod sovereign_sales;
 pub mod world_events;
 
 use crate::error::SimError;
@@ -82,7 +83,8 @@ pub(crate) fn read_i64s(r: &mut DotNetReader, column: &mut [i64]) -> Result<(), 
 }
 
 /// Registers markets, modifiers, flows, currency, households and household cash (C# `EconomyModule`).
-/// Requires the world module. Registers the world-event, modifier-fold and pricing systems.
+/// Requires the world module. Registers the world-event, modifier-fold, pricing, currency, coinage
+/// and sovereign-sales systems.
 pub struct EconomyModule;
 
 impl Module for EconomyModule {
@@ -124,6 +126,8 @@ impl Module for EconomyModule {
         b.add_system(Box::new(CurrencySystem))?;
         b.add_system(Box::new(CoinageSystem))?;
         b.add_system(Box::new(MiningRightsSystem))?;
-        b.add_system(Box::new(MintBidSystem))
+        b.add_system(Box::new(MintBidSystem))?;
+        b.add_system(Box::new(sovereign_sales::SovereignSalesSystem::markets()))?;
+        b.add_system(Box::new(sovereign_sales::SovereignSalesSystem::cleanup()))
     }
 }

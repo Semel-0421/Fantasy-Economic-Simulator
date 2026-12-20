@@ -15,6 +15,7 @@ use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
 use fes_sim::economy::markets::InventoryBasis;
+use fes_sim::economy::sovereign_sales::SovereignPurses;
 use fes_sim::economy::{MarketFlows, MarketStore};
 use fes_sim::stats::{Account, Journal, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -151,6 +152,7 @@ fn run_with_lots(
         facility_cash: &mut cash,
         household_cash: &mut haul,
         bank_reserve: &mut [0],
+        sovereign: &mut SovereignPurses::default(),
         subsidy_left: &mut left,
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),

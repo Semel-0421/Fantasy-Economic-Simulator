@@ -68,6 +68,10 @@ impl LotBook {
                     fill.agency.is_none(),
                     "ordinary orders cannot hold agency custody"
                 );
+                assert!(
+                    !super::is_sovereign(fill.owner),
+                    "orders cannot hold a sovereign lot"
+                );
                 fill.basis = None;
                 fill.basis_currency = None;
             }
@@ -197,7 +201,7 @@ impl LotBook {
         }
         Ok(())
     }
-    fn read_order_fills(
+    pub(super) fn read_order_fills(
         &self,
         r: &mut DotNetReader,
         cell: usize,
@@ -210,6 +214,7 @@ impl LotBook {
             let units = r.read_i32()?;
             let lot = self.lot(cell, seq).ok_or(IoError::InvalidLength)?;
             if lot.agency.is_some()
+                || super::is_sovereign(lot.owner)
                 || !seen.insert(seq)
                 || !(1..=lot.units - self.held_units(cell, seq)).contains(&units)
             {
@@ -233,7 +238,7 @@ impl LotBook {
         let custody = self.custody.get(&cell);
         let all_local = self.all_local(cell);
         // Every lot of the cell free and local: its total minus its holds (see `units`).
-        let fast = all_local && custody.is_none();
+        let fast = all_local && custody.is_none() && !self.has_sovereign(cell);
         let lots = self
             .cells
             .get(&cell)
@@ -256,7 +261,7 @@ impl LotBook {
         }
         for lot in lots.into_iter().flat_map(|lots| &lots.entries) {
             let free = custody.is_none_or(|entries| !entries.contains_key(&lot.sequence));
-            if !free {
+            if !free || super::is_sovereign(lot.owner) {
                 continue;
             }
             let local = !fast && (all_local || self.local_sale(cell, lot.owner));

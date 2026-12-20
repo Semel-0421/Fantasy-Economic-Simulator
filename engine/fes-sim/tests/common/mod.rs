@@ -17,6 +17,7 @@ pub mod metals;
 pub mod opening_ledger;
 pub mod price_gap;
 pub mod shared_world;
+pub mod sovereign_lots;
 pub mod trade_market;
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.

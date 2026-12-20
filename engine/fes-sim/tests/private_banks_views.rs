@@ -4,31 +4,41 @@ use crate::common;
 
 use common::bank_kit::*;
 use common::banks::{found_player_company, player_at_branch};
-use common::build_sample;
+use common::{build_sample, sample_config};
 use fes_core::Fx;
-use fes_sim::agents::asset_prices::{households_holder, share_price, PLAYER_HOLDER};
+use fes_sim::agents::asset_prices::Refs;
+use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
+use fes_sim::agents::finance_system;
 use fes_sim::agents::private_banks::deposits::deposit;
-use fes_sim::agents::private_banks::fund::{fund_holder, subscribe, FundTable};
+use fes_sim::agents::private_banks::fund::{fund_value, subscribe, FundTable};
 use fes_sim::agents::private_banks::lender::{lendable, lenders_of, LenderId};
 use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::private_banks::term::{open_deposit, TermBuckets};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{
     BankState, BillRoom, CustodyTable, FinanceState, GroupTable, LoanTable, NpcLoanTable,
-    PlayerState, PurseState, ShareTable,
+    PlayerState, PurseState,
 };
 use fes_sim::commands::bank::TakeLoan;
 use fes_sim::commands::{Command, CommandResult};
+use fes_sim::context::SimContext;
 use fes_sim::economy::HouseholdState;
+use fes_sim::error::SimError;
+use fes_sim::module::{Module, SimBuilder};
+use fes_sim::pipeline::{SimPhase, System};
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::{office_table, Period, Table};
 use fes_sim::stats::visibility::EconomicActor;
 use fes_sim::stats::Account;
 use fes_sim::views::{self, BankView, PrivateBanksView};
-use fes_sim::Simulation;
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::{Simulation, SimulationBuilder};
+use std::sync::{Arc, Mutex};
+
+const LINES: [&str; 2] = ["bank.resolution_weeks,1000", "bank.term_weeks,\"1,52,104\""];
 
 fn world() -> Simulation {
-    build_sample(&["bank.resolution_weeks,1000", "bank.term_weeks,\"1,52,104\""])
+    build_sample(&LINES)
 }
 
 fn view(sim: &Simulation) -> PrivateBanksView {
@@ -53,7 +63,10 @@ fn stand_at(sim: &mut Simulation, node: i32) {
 /// The player with a deposit, a time deposit, fund units and shares at the trade bank, which has
 /// made a bonus issue and paid a dividend.
 fn busy_world() -> (Simulation, i32) {
-    let mut sim = world();
+    busy(world())
+}
+
+fn busy(mut sim: Simulation) -> (Simulation, i32) {
     player_at_branch(&mut sim, NATION);
     let [_, trade] = banks(&sim);
     give_coins(&mut sim, 900_000);
@@ -156,26 +169,70 @@ fn closing(sim: &Simulation, nation: i32, period: Period, table: Table) -> i64 {
     (rows[6].1[0] / i128::from(Fx::ONE_RAW)) as i64
 }
 
-fn fund_shares_value(sim: &Simulation, nation: i32) -> i64 {
-    let world = sim.world();
-    let shares = world.get::<ShareTable>();
-    let holders: Vec<i32> = world
-        .get::<PrivateBanks>()
-        .of_nation(nation)
-        .into_iter()
-        .map(fund_holder)
-        .collect();
-    (0..shares.count())
-        .filter(|&s| holders.contains(&shares.holder[s]))
-        .map(|s| {
-            i64::from(shares.count[s]) * share_price(world, refs(sim), shares.facility[s] as usize)
-        })
-        .sum()
+/// Each nation's fund values summed over its lenders, taken in the turn's finance phase right
+/// after the statistics record, keyed by turn.
+type FundValues = Arc<Mutex<Vec<(i32, Vec<i64>)>>>;
+
+struct FundValueProbe(FundValues);
+
+impl System for FundValueProbe {
+    fn id(&self) -> &'static str {
+        "test.fund_value_probe"
+    }
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+    fn order(&self) -> i32 {
+        finance_system::ORDER
+    }
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let services = &ctx.services;
+        let r = Refs {
+            db: &services.database,
+            nodes: services.get::<NodeTable>(),
+            banks: services.get::<NodeBanks>(),
+        };
+        let (banks, funds) = (
+            ctx.world.get::<PrivateBanks>(),
+            ctx.world.get::<FundTable>(),
+        );
+        let values = (0..banks.postal.len() as i32)
+            .map(|n| {
+                let of_nation = banks.of_nation(n).into_iter();
+                let rows = of_nation.filter_map(|b| funds.of_bank(b));
+                rows.map(|f| fund_value(&ctx.world, r, f)).sum()
+            })
+            .collect();
+        self.0.lock().unwrap().push((ctx.turn(), values));
+        Ok(())
+    }
+}
+
+impl Module for FundValueProbe {
+    fn id(&self) -> &'static str {
+        "test.fund_value_probe"
+    }
+    fn requires(&self) -> &[&'static str] {
+        &["world", "economy", "agents"]
+    }
+    fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
+        b.add_system(Box::new(FundValueProbe(Arc::clone(&self.0))))
+    }
+}
+
+fn probed_world(values: &FundValues) -> Simulation {
+    SimulationBuilder::from_data(&sample_config(&LINES), 42)
+        .expect("builder")
+        .add_module(Box::new(FundValueProbe(Arc::clone(values))))
+        .expect("probe")
+        .build()
+        .expect("build")
 }
 
 #[test]
 fn nation_series_are_the_sum_of_its_lenders() {
-    let (mut sim, _) = busy_world();
+    let probed = FundValues::default();
+    let (mut sim, _) = busy(probed_world(&probed));
     found_player_company(&mut sim);
     let bank = sim.context_mut().world.get_mut::<BankState>();
     common::banks::set_deposit(bank, NATION, 30_000);
@@ -242,15 +299,14 @@ fn nation_series_are_the_sum_of_its_lenders() {
         }
         let n = nation as usize;
         assert_eq!(record.nation_term_deposits[n], expected[n][0]);
-        let fund_value: i64 = seen
-            .banks
-            .iter()
-            .filter(|b| b.nation == nation)
-            .map(|b| b.fund_value)
-            .sum();
-        // Funds now take paid issues (P3b); share prices may move after the record.
-        let in_shares = fund_shares_value(&sim, nation);
-        assert!((record.nation_fund_value[n] - fund_value).abs() <= in_shares);
+        // The lenders' fund values, shares and ventures included, as the record phase saw them.
+        let recorded = probed.lock().unwrap();
+        let at_record = recorded.iter().rev().find(|(t, _)| *t == record.turn);
+        let (_, values) = at_record.expect("probed in the record's turn");
+        assert_eq!(
+            record.nation_fund_value[n], values[n],
+            "fund value of nation {nation}"
+        );
         // The record is taken inside the turn, before the week's last transfers reach the banks.
         assert_eq!(record.nation_bank_capital[n] > 0, lenders[n].len() > 1);
     }

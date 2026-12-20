@@ -116,8 +116,8 @@ fn dropping_the_buyers_hold_is_noticed() {
     let missing = opening_week(&mut b.arrive().unwrap());
     assert_eq!(original[1].previews[0].1.error, None);
     assert_eq!(
-        missing[1].previews[0].1.error.as_deref(),
-        Some("The buyer and the local noble cannot fund the guaranteed first resale.")
+        missing[1].previews[0].1.error.as_ref().unwrap().text,
+        "The buyer and the local noble cannot fund the guaranteed first resale."
     );
     assert_eq!(original[1].queued.len(), 1);
     assert!(missing[1].queued.is_empty());

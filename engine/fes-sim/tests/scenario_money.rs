@@ -159,7 +159,7 @@ fn an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet() {
     let saved = sim.save();
     let err = sim.preview_queued(&sale).error.unwrap();
     assert!(
-        err.contains("cannot fund the guaranteed first resale"),
+        err.text.contains("cannot fund the guaranteed first resale"),
         "{err}"
     );
     assert_eq!(saved, sim.save());

@@ -5,7 +5,7 @@ use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::markets::LotBook;
 use crate::economy::settlement::shelf_stock;
@@ -19,7 +19,7 @@ use crate::views::{self, CargoView, ConsignmentView, PurseView};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CommandPreview {
     /// Why this command would be rejected, or `None` when it applies.
-    pub error: Option<String>,
+    pub error: Option<RejectReason>,
     pub purse: PurseView,
     pub cargo: CargoView,
     /// (good, stock) of the market where the player then stands.
@@ -30,7 +30,7 @@ pub struct CommandPreview {
 }
 
 /// The player's position now, with `error` as the command's answer.
-pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
+pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview {
     let node = ctx.world.get::<PlayerState>().node as usize;
     let markets = ctx.world.get::<MarketStore>();
     let goods = ctx.services.database.goods.len() as i32;
@@ -53,13 +53,13 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
 }
 
 /// Validates then applies (only on `Ok`), as the Commands phase does; returns the rejection.
-fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
+fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<RejectReason> {
     cmd.prepare(ctx);
     let result = cmd.validate(ctx);
     if result == CommandResult::Ok {
         cmd.apply(ctx);
     }
-    result.reject().map(|reason| reason.text)
+    result.reject()
 }
 
 /// Only the large components' columns written by commands and their helpers (market flows,

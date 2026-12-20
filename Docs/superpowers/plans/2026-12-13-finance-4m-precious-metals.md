@@ -65,7 +65,7 @@
 | `agents/defense.rs` | The defence purchase skips coin metal and pieces |
 | `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs` | What households buy of a treasure item is kept |
 | `agents/nobles.rs` | The noble's purchase and sale of pieces |
-| `engine/fes-data` (goods tags, config files) | `GoodTags::TREASURE`; twelve new keys; the grade factors as whole permille |
+| `engine/fes-data` (goods tags, config files, `database.rs`) | `GoodTags::TREASURE`; twelve new keys; the grade factors as whole permille; the exclusive-goods check exempts a facility that is not Primary (Task 5) |
 | `data/fullscale/*.csv`, `data/free/*.csv` | Added veins (Task 2), the `treasure` tag and the smiths' recipes of eras 2 to 4 (Task 4), the transmutation works and its recipe (Task 5) |
 | `views.rs`, `views/publications.rs`, `web/src/sim/types.ts` | `MetalsView` and the yearly figures |
 | `engine/fes-sim/examples/metals_report.rs` (new) | The measurement report's tables |
@@ -311,13 +311,15 @@ fn q(quota: i64, capacity: i64, price: i64) -> i64 { step_quota(quota, capacity,
 Spec: G1.
 
 **Files:**
-- Create: `.superpowers/sdd/plan4m/veins-proposal.md` (+ `.ko.md` for the user)
-- Modify: `data/fullscale/map_nodes.csv`, `data/free/map_nodes.csv`, whatever seeds the start facilities of a site
+- Read: `.superpowers/sdd/plan4m/veins-proposal.md` (+ `.ko.md`), written and approved on 12-14 (U4m-2)
+- Modify: `data/fullscale/map_nodes.csv`, `data/free/map_nodes.csv`, whatever seeds the start facilities of a site; `engine/fes-data/tests/catalogue.rs`, `tests/metals_rights.rs`, `tests/metals_purchases.rs` (the three tests of Step 4 that the new rows break)
 - Test: `tests/metals_veins.rs`
 
-- [ ] **Step 1:** Write the proposal. For each continent that has no site of a metal, propose two village nodes for it: terrain `mountain` or `hills`, no speciality site today, in two different nations where the continent has them, at least one of the two within the capital's region of its nation. For the full-scale map that is two solith and two argen sites each on continents 2, 3 and 5 and two solith sites on continent 4: eight solith and six argen sites. List node id, nation, terrain, nearest city, the path length to the nation's capital, and what stands on the node today. Where a map has no such node in a capital's region, the proposal says so and names the nearest eligible nodes outside it: Codex's re-review found none in the capital's region of either continent of the free map (`data/free/map_nodes.csv`).
-- [ ] **Step 2:** Add the free map to the proposal as a question. It has two continents with one nation each, one solith site on the first and one argen site on the second. Spec G1 would give each continent two sites of the metal it lacks, more than the one site of the metal it has. Put both choices before the user: two sites of the missing metal (the rule as written), or one (no more than the metal the continent already has). The place is part of the question: where no eligible node lies in the capital's region, the user chooses between a node outside it and no added site.
-- [ ] **Step 3: User gate.** The Planner takes the proposal to the user. Change the data only for nodes the user approved.
+- [x] **Step 1** (done on 12-14)**:** Write the proposal. For each continent that has no site of a metal, propose two village nodes for it: terrain `mountain` or `hills`, no speciality site today, in two different nations where the continent has them, at least one of the two within the capital's region of its nation. For the full-scale map that is two solith and two argen sites each on continents 2, 3 and 5 and two solith sites on continent 4: eight solith and six argen sites. List node id, nation, terrain, nearest city, the path length to the nation's capital, and what stands on the node today. Where a map has no such node in a capital's region, the proposal says so and names the nearest eligible nodes outside it: Codex's re-review found none in the capital's region of either continent of the free map (`data/free/map_nodes.csv`).
+- [x] **Step 2** (done on 12-14)**:** Add the free map to the proposal as a question. It has two continents with one nation each, one solith site on the first and one argen site on the second. Spec G1 would give each continent two sites of the metal it lacks, more than the one site of the metal it has. Put both choices before the user: two sites of the missing metal (the rule as written), or one (no more than the metal the continent already has). The place is part of the question: where no eligible node lies in the capital's region, the user chooses between a node outside it and no added site.
+- [x] **Step 3: User gate** (done on 12-14)**.** The Planner takes the proposal to the user. Change the data only for nodes the user approved.
+
+> **[User 12-14]** Decision U4m-2: 14 vein nodes at full scale; on the free map 2 argen sites in `aur` (`aur_n1_r2_c2_v2`, `aur_n1_r2_c1_v1`) and 1 solith site in `bor` (`bor_n1_r2_c1_v1`); all outside capital regions. The node list is in `.superpowers/sdd/plan4m/veins-proposal.md`.
 - [ ] **Step 4: Write the failing tests**
 
 ```rust
@@ -327,7 +329,9 @@ Spec: G1.
 #[test] fn old_sites_are_unchanged()                       // the 20 + 22 sites of the full-scale baseline and the 1 + 1 of the free map keep their node, terrain and nation
 ```
 
-- [ ] **Step 5:** Run; fail. Change the data. Gates and bench; `metals_report` in the report, with units dug per continent before and after. Commit.
+**[Planner 12-20]** The new rows break three existing tests, which this task rewrites: `each_specialty_tag_on_one_village` (`fes-data/tests/catalogue.rs`) to the counts of U4m-2; `nation_without_a_site_has_no_quota` (`tests/metals_rights.rs`), moved to a set-up with a site removed or to the full-scale map, since after U4m-2 every nation of the free map has both metals; `nation_without_mines_buys_on_its_capitals_market` (`tests/metals_purchases.rs`), with `aur`'s argen mines idled or removed in set-up, since `aur` gets argen sites. Task 2 changes the free map that the test worlds use, so Task 4's tests, written before it, are run again after it.
+
+- [ ] **Step 5:** Run; fail. Change the data. Gates, and the bench only if the user said yes when asked (execution file, section 4, B3); `metals_report` in the report, with units dug per continent before and after. Commit.
 
 ### Task 3: Pre-emption and the mint's purchases
 
@@ -519,7 +523,7 @@ Spec: W1–W7, W2a, W4a, Y5.
 
 **Files:**
 - Create: `economy/treasure.rs`, `economy/treasure_demand.rs`, `economy/metal_flows.rs`
-- Modify: `economy/metals_math.rs`, `economy/metal_purchases.rs` (pieces in the bid), `agents/production/job/output.rs` (the cap on a smith's multiplier), `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs`, `agents/nobles.rs`, `engine/fes-data` (the tag), `data/fullscale/goods.csv`, `data/free/goods.csv`, `data/fullscale/recipes.csv`, `data/free/recipes.csv`, system registration, config files
+- Modify: `economy/metals_math.rs`, `economy/metal_purchases.rs` (pieces in the bid), `agents/production/job/output.rs` (the cap on a smith's multiplier; the cut in `split_outputs`), `agents/production/job.rs` (the fine metal a batch used, for the cut), `economy/pricing/reprice.rs`, `economy/pricing/consumption.rs`, `economy/household_cash.rs`, `agents/nobles.rs`, `engine/fes-data` (the tag), `data/fullscale/goods.csv`, `data/free/goods.csv`, `data/fullscale/recipes.csv`, `data/free/recipes.csv`, system registration, config files
 - Test: `tests/metals_math.rs`, `tests/metals_treasure.rs`
 
 **Interfaces:**
@@ -563,15 +567,15 @@ pub struct TreasureSystem;   // weekly: the sales of households and nobles (W6)
 pub fn noble_purchases(world: &mut WorldState, config: &SimulationConfig, noble: usize, outflow: i64);   // W2a
 pub fn crown_purchases(world: &mut WorldState, config: &SimulationConfig, nation: usize);               // W2a
 // metal_flows.rs
-pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // every unit of the metal and the content of every piece of jewellery and plate, counted once where it lies: market lots (a nation's bullion on offer is among them), stores, input stores, cargo, treasure stocks, bullion and carry; never `Coinage::offered`; thousandths
+pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // every unit of the metal and the content of every piece of jewellery and plate, counted once where it lies: market lots (a nation's bullion on offer is among them), stores, input stores, cargo, treasure stocks, bullion and carry; never `Coinage::offered`; thousandths. [Planner 12-20] Also every other place a unit can lie, from Task 0's list in `baseline.md`: the fills held by an open V44 receipt (consumed at the order, out of the book until the close), market storage rows and custody in transit
 ```
 
 - Households: where the market serves a node's households, units of a treasure item go to `keep(Holder::Households(node), ..)` instead of being used up, raw solith and argen included. The node is the buyers' node, also when they are served from a market further up. The wish is computed as today; no term reads the stock.
 - Nothing wears (spec W3). A stock falls only by `offer`.
-- A noble's budget for the week is its outflow from the purse that week × `treasure.noble_permille` / 1000, paid from what the purse still holds; it buys whole pieces of jewellery and plate on its city's market, cheapest item first, and what is left of the budget is not carried. The crown's budget is `state_excess` × `treasure.crown_permille` / 1000, only while the nation's bullion is at or over its target and purchases are not suspended, on the capital's market. Neither buys raw metal as treasure.
+- A noble's budget for the week is its outflow from the purse that week × `treasure.noble_permille` / 1000, paid from what the purse still holds; it buys whole pieces of jewellery and plate on its city's market, cheapest item first, and what is left of the budget is not carried. The crown's budget is `state_excess` × `treasure.crown_permille` / 1000, only while the nation's bullion is at or over its target and purchases are not suspended, on the capital's market. Neither buys raw metal as treasure. **[Planner 12-20]** `NobleState` keeps no outflow: a noble's outflow of a week is the journal's transfers out of `Account::Noble(node)` in that turn; last week's, which the sale rule reads, is kept in a saved column of `Treasure` (one per noble). A purchase of pieces by a noble or the crown is paid as a `TransferKind::Purchase`, not `MetalPurchase`, so `payments_match_the_journal` (Task 1) still holds.
 - Sales: a node's households offer treasure worth their shortfall when their cash is under `bond_keep_weeks` of desired spending; a noble when the purse is under `treasure.noble_keep_weeks` × its outflow of last week, for that shortfall. What is offered leaves the stock and becomes a lot owned by the seller (Task 3A), who is paid when it is bought; an unsold lot stays the seller's and stays in the seller's wealth.
-- The mint: after its metal purchases `MintBidSystem` buys lots of jewellery and plate on the capital's market. Under target it takes lots priced at or under `piece_bid` with `mint.market_bid_permille` and pays the market's price; at or over target it takes lots priced at or under `piece_bid` with `mint.preempt_permille` and pays that bid, from its excess. The metal they yield counts toward the gap. Bought pieces are melted at once: `add_fine(nation, metal, melt_yield(batch), coins paid, MetalSource::Melted)`, and `melt_loss` rises by the content less the yield. Raw metal a household or noble offers is bought by Task 3's rules at its full content. The coins paid for pieces are `MetalPurchase` transfers and count in `spent_on_metal`. It reaches lots through `quote_open_where`, as do `noble_purchases` and `crown_purchases`; a noble never buys its own lot and the crown never a lot of its nation.
-- A smith's batch: for an output line of jewellery or plate the market's multiplier is capped at 1. Then, with every line finished as the job finishes it (Task 0's order, the grade cap included), the batch is cut to its metal, before storage, the wage on output, valuation and the spreading of cost. I = the fine thousandths of solith or argen the batch really used: units from the input store, from the facility's own lots and bought, each at its own grade. P = Σ pieces × content over the finished lines, each at its final grade. While P is above I, one piece is taken from a line that still has pieces and has the highest content, the last such line in output order on a tie. A line cut to 0 is dropped; its units are not given to another line. So `worked_in − pieces_out` is 0 or more for every batch, whatever throughput, modifiers and rounding did. **[User 12-13d]** Fittings are not cut and their metal is not followed: the argen of a fitting is nominal, so in a short week the plate may hold all the metal used and the fittings still come out. The cut itself is a pure function in `metals_math.rs`, `cut_to_metal(used: i64, lines: &mut [(i64 /*content*/, i64 /*pieces*/)])`, which the job calls with the finished lines.
+- The mint: after its metal purchases `MintBidSystem` buys lots of jewellery and plate on the capital's market. Under target it takes lots priced at or under `piece_bid` with `mint.market_bid_permille` and pays the market's price; at or over target it takes lots priced at or under `piece_bid` with `mint.preempt_permille` and pays the posted price (spec P3a, Task 3), from its excess. The metal they yield counts toward the gap. Bought pieces are melted at once: `add_fine(nation, metal, melt_yield(batch), coins paid, MetalSource::Melted)`, and `melt_loss` rises by the content less the yield. Raw metal a household or noble offers is bought by Task 3's rules at its full content. The coins paid for pieces are `MetalPurchase` transfers and count in `spent_on_metal`. It reaches lots through `quote_open_where`, as do `noble_purchases` and `crown_purchases`; a noble never buys its own lot and the crown never a lot of its nation.
+- A smith's batch: for an output line of jewellery or plate the market's multiplier is capped at 1. Then, with every line finished as the job finishes it (Task 0's order, the grade cap included), the batch is cut to its metal, before storage, the wage on output, valuation and the spreading of cost. I = the fine thousandths of solith or argen the batch really used: units from the input store, from the facility's own lots and bought, each at its own grade. P = Σ pieces × content over the finished lines, each at its final grade. While P is above I, one piece is taken from a line that still has pieces and has the highest content, the last such line in output order on a tie. A line cut to 0 is dropped; its units are not given to another line. So `worked_in − pieces_out` is 0 or more for every batch, whatever throughput, modifiers and rounding did. **[User 12-13d]** Fittings are not cut and their metal is not followed: the argen of a fitting is nominal, so in a short week the plate may hold all the metal used and the fittings still come out. The cut itself is a pure function in `metals_math.rs`, `cut_to_metal(used: i64, lines: &mut [(i64 /*content*/, i64 /*pieces*/)])`, which the job calls with the finished lines. **[Planner 12-20]** The job calls it in `split_outputs` (`job/output.rs`), before `plan_seed`. `plan_outputs` knows only the lowest input grade, so I is passed from the input use in `job.rs` (`use_input`), where the grade mix consumed is known.
 - `MetalFlows` is fed once per batch from its gross output, before pre-emption and storage split it (Task 3): `dug` from a mine's, `made` from the transmutation works'. `worked_in` is the solith and argen each recipe really used, each unit at its own grade; `pieces_out` the content of the jewellery and plate after the cut. `melt_loss` comes from the mint. `other_out` is booked once, when a unit is destroyed, on each path of Task 0's list, named in the report: a lost part of a shipment is not also counted as cargo. `start` is `fine_outside_coins` at world start.
 - The player's metal and pieces are goods in the player's stores, as today.
 
@@ -631,7 +635,7 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // every u
 ```
 
 - [ ] **Step 4:** Run; fail. Add the tag and the recipe rows to the data and `fes-data`, the components, the keeping hook, the two demands, the system, the pieces in the bid, the cap on the smith's multiplier and the counters.
-- [ ] **Step 5:** Gates and bench. `metals_report` in the report: stocks by holder kind and metal per year, units offered and pieces melted, the physical balance per metal with every term, and what the dearer recipes did to the smiths' output and to the metals' prices. Commit.
+- [ ] **Step 5:** Gates, and the bench only if the user said yes when asked (execution file, section 4, B3). `metals_report` in the report, as it prints today. **[Planner 12-20]** Its new columns (stocks by holder kind and metal per year, units offered and pieces melted, the physical balance per metal with every term, and what the dearer recipes did to the smiths' output and to the metals' prices) are added by package B4 (execution file, section 3 item 4 and section 4). Commit.
 
 ### Task 5: Alchemy
 
@@ -640,25 +644,30 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64;   // every u
 Spec: A1, A2.
 
 **Files:**
-- Modify: `data/fullscale/facilities.csv`, `data/fullscale/recipes.csv`, the same two files under `data/free`, the facility's text and icon keys wherever the reagent works has them
-- Test: `tests/metals_alchemy.rs`
+- Modify: `data/fullscale/facilities.csv`, `data/fullscale/recipes.csv`, the same two files under `data/free`, the facility's text and icon keys wherever the reagent works has them: a name in each of the 20 files `web/src/data/name-data/*.ts` and an entry in `web/src/assets/manifest.json`. **[Planner 12-20]** Also `engine/fes-data/src/database.rs` (`check_exclusive_good`), `engine/fes-data/tests/catalogue.rs`, `web/tests/assets.test.ts`, `tests/common/metals.rs` (the era helper)
+- Test: `tests/metals_alchemy.rs`; a failing `fes-data` test for the loader
 
 **Interfaces:**
-- Data: facility `transmutation_works`: Tertiary, core only, private, no terrain need, a recipe only in era 4. Recipe `transmutation_e4`: 40 `alchemic_reagent` and 10 `copper` give 40 `solith` (mid grade) a week at level 1; aids, labour and upkeep as the reagent works of era 4.
+- Data: facility `transmutation_works`: Tertiary, core only, private, no terrain need, a recipe only in era 4. Recipe `transmutation_e4`: 40 `alchemic_reagent` and 10 `copper` give 40 `solith` (mid grade) a week at level 1; **[Planner 12-20]** no aid; labour as the reagent works of era 4; upkeep by its own tier (Tertiary). At base prices: output 40 × 100 = 4,000; inputs 40 × 66 + 10 × 68 = 3,320 and upkeep 50, under it; at the pre-emption price 40 × 80 = 3,200, a loss, which is what spec A1 wants. `every_facility_profits_at_base_prices` must pass.
+- **[Planner 12-20]** The loader: `check_exclusive_good` in `fes-data/src/database.rs` refuses any facility that makes an exclusive good off its tag, and solith is exclusive to `sp_solith`. This task changes it to exempt a facility that is not Primary (spec A1: the works needs no vein), with a failing `fes-data` test first, and rewrites `specialty_raws_are_exclusive` (`catalogue.rs`) to the new rule: the mine is the one Primary maker on the tag.
+- **[Planner 12-20]** Rule G5a does not apply to the works: it holds no mining right and has no allowance (spec A1).
+- **[Planner 12-20]** What a new facility breaks, rewritten here: `facility_count_never_falls_with_the_era` (`catalogue.rs`, pins 81, becomes 82), the facility count of `web/tests/assets.test.ts`, a name in all 20 language files and a manifest entry. The icon is the reagent works' icon, a placeholder until the UI stage. So B3 runs the web gate (execution file, section 1).
+- **[Planner 12-20]** Era. Shipped runs load era 1 and nothing advances the era; a facility of a later era is not loaded at all. The tests build an era-4 world with a helper this task adds to `tests/common/metals.rs`, `world_at_era(era, seed)`: `GameDatabase::load_at_era` and `SimulationBuilder::new`. Whether works stand at world start in a world that starts in era 4 is not decided and not needed now: shipped runs start in era 1.
+- **[Planner 12-20]** A risk to test: `assert_eq!(paid, coins)` in `sell_to_crown` (`job/output.rs`) is safe for a mine; for a facility that has inputs, a pre-empted batch must still be paid in full (test `transmuted_solith_is_pre_empted`).
 - NPC groups consider it wherever they consider other Tertiary facilities; no rule of its own.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn transmutation_recipe_is_in_the_data()            // inputs 40 alchemic_reagent + 10 copper, output 40 solith mid; eras 1 to 3 have no recipe
-#[test] fn works_runs_only_from_era_4()                     // placed in set-up in era 3: output 0; in era 4 with its inputs and production pinned: 40 a week
+#[test] fn works_runs_only_from_era_4()                     // a world loaded with the era-3 data has no transmutation_works; in an era-4 world (world_at_era) with its inputs and production pinned: 40 a week
 #[test] fn works_needs_no_mining_right()                    // allowed_this_week(works) is None; no row in MiningRights
-#[test] fn transmuted_solith_is_pre_empted()                // nation under target: taken at 80 a unit before the rest reaches the market
+#[test] fn transmuted_solith_is_pre_empted()                // era-4 world, nation under target: taken at 80 a unit before the rest reaches the market; the batch had inputs and is paid in full
 #[test] fn transmuted_solith_is_counted_as_made()           // MetalFlows.made + 40,000 a week, dug unchanged; assert_physical_balance
-#[test] fn path_bounds_coins_with_transmutation()           // era 4, 20 works in one nation with inputs supplied, 10 years: on or under the path every turn; assert_metal_identity every new year
+#[test] fn path_bounds_coins_with_transmutation()           // era-4 world, 20 works in one nation with inputs supplied, 10 years: on or under the path every turn; assert_metal_identity every new year
 ```
 
-- [ ] **Step 2:** Run; fail. Add the data rows. Gates and bench; in the report the works' weekly profit at base prices (about 3,300 coins of inputs for 3,200 at the pre-emption price and 4,000 at par) and whether an NPC built one in a 30-year run. Commit.
+- [ ] **Step 2:** Run; fail. Add the data rows and the loader change. Gates, and the bench only if the user said yes when asked (execution file, section 4, B3), and `cargo nextest run -p fes-data`. In the report the works' weekly profit at base prices (3,320 coins of inputs and 50 of upkeep for 3,200 at the pre-emption price and 4,000 at par) and, in an era-4 set-up, whether an NPC builds one within the run of that test or report; the shipped 30-year run loads era 1 and cannot show it. Commit.
 
 ### Task 6: Statistics and views
 

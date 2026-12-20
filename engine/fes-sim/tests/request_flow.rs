@@ -2,7 +2,10 @@
 //! `FES_STUDY_YEARS` years, seeds `FES_STUDY_SEEDS`. Prints per year the tally counts and per run
 //! the delivered and expired shares by poster kind (of the units on offer: open at the player's
 //! arrival plus posted and topped up since), the decision shares, lots taken, bankruptcies,
-//! the year-3 price-gap pass share and wall seconds; one tab-separated `STUDY` line per seed.
+//! the year-3 price-gap pass share and wall seconds; one tab-separated `STUDY` line per seed. Each
+//! year end also prints the noble houses' purses and the escrow of open town requests (plan
+//! 2026-12-20, Task 3), and the `STUDY` line ends with the start facilities and the last year's
+//! purses and escrow.
 //!
 //! Run with: `FES_STUDY_YEARS=1 FES_STUDY_SEEDS=1 cargo test --release -p fes-sim --all-features
 //! --test integration request_flow:: -- --ignored --nocapture`
@@ -10,9 +13,10 @@ use crate::common;
 
 use common::price_gap::price_gap;
 use common::study_config;
+use fes_sim::agents::nobles::NobleState;
 use fes_sim::agents::production::FacilityBankrupt;
 use fes_sim::agents::requests::tally::{PosterKind, RequestOutcome, RequestTally};
-use fes_sim::agents::requests::RequestBoard;
+use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::FacilityTable;
 use fes_sim::{Simulation, SimulationBuilder};
 use std::sync::{Arc, Mutex};
@@ -63,6 +67,20 @@ fn open_now(sim: &Simulation) -> [i64; 2] {
     open
 }
 
+/// The coins of every noble house, and the escrow open town requests hold.
+fn purses_and_escrow(sim: &Simulation) -> (i64, i64) {
+    let purses = sim.world().get::<NobleState>().cash.iter().sum();
+    let escrow = sim
+        .world()
+        .get::<RequestBoard>()
+        .requests()
+        .iter()
+        .filter(|q| !q.closed && matches!(q.poster, Poster::Town(_)))
+        .map(|q| q.escrow)
+        .sum();
+    (purses, escrow)
+}
+
 fn print_counts(label: &str, t: &RequestTally) {
     for (kind, name) in KINDS {
         let k = kind as usize;
@@ -91,6 +109,8 @@ struct Run {
     bankrupt: Vec<i32>,
     facilities: usize,
     gap: Option<(usize, usize)>,
+    /// House purses and town escrow at the last year end.
+    purses_and_escrow: (i64, i64),
     seconds: f64,
 }
 
@@ -159,9 +179,15 @@ fn run(seed: u64, years: usize) -> Run {
                 &now.since(&year_start),
             );
             year_start = now;
+            let (purses, escrow) = purses_and_escrow(&sim);
+            println!(
+                "seed {seed} year {}: house purses {purses}, town escrow {escrow}",
+                (turn + 1) / WEEKS
+            );
         }
     }
     let tally = sim.request_tally().since(&first);
+    let purses_and_escrow = purses_and_escrow(&sim);
     drop(sim);
     let bankrupt = Arc::try_unwrap(bankrupt).unwrap().into_inner().unwrap();
     Run {
@@ -170,6 +196,7 @@ fn run(seed: u64, years: usize) -> Run {
         bankrupt,
         facilities,
         gap,
+        purses_and_escrow,
         seconds: started.elapsed().as_secs_f64(),
     }
 }
@@ -227,6 +254,9 @@ fn report(seed: u64, years: usize, r: &Run) {
     cells.push(format!("{worst:.2}"));
     cells.push(gap);
     cells.push(format!("{:.1}", r.seconds));
+    cells.push(r.facilities.to_string());
+    cells.push(r.purses_and_escrow.0.to_string());
+    cells.push(r.purses_and_escrow.1.to_string());
     println!("STUDY\t{}", cells.join("\t"));
 }
 
@@ -242,7 +272,15 @@ fn header() -> String {
     }
     cells.push("weighed".into());
     cells.extend(OUTCOMES.iter().map(|o| format!("{o:?}")));
-    for column in ["bankrupt_y1%", "bankrupt_worst%", "gap_pass%", "seconds"] {
+    for column in [
+        "bankrupt_y1%",
+        "bankrupt_worst%",
+        "gap_pass%",
+        "seconds",
+        "start_facilities",
+        "house_purses",
+        "town_escrow",
+    ] {
         cells.push(column.into());
     }
     format!("STUDY\t{}", cells.join("\t"))

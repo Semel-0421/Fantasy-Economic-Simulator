@@ -314,6 +314,7 @@ export const de = {
   "reports.claims_due": "Ausstehende Entschädigungen",
   "reports.advances_received": "Erhaltene Anzahlungen",
   "reports.equity": "Eigenkapital",
+  "reports.outside_equity": "Anteil außenstehender Aktionäre",
   "reports.income": "Geschäftsvorfälle der Periode",
   "reports.cash_received": "Einzahlungen",
   "reports.cash_paid": "Auszahlungen",

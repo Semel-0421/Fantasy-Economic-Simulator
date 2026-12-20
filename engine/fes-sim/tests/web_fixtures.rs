@@ -164,6 +164,11 @@ fn commands_b() -> Vec<P> {
             asset: 1,
             count: 2,
         },
+        P::TakeUpRight {
+            issuer_kind: 1,
+            issuer: 3,
+            count: 2,
+        },
         P::BuyGoods {
             good: 2,
             quantity: 7,
@@ -663,7 +668,7 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 48, "one sample per PlayerCommand variant");
+    assert_eq!(commands.len(), 49, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
     // 56 listed event types + 4 samples of the three generic variants + 3 scenario events.

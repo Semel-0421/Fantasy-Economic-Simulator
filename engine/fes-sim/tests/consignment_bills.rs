@@ -83,6 +83,8 @@ pub(crate) fn scene_with(extra: &[&str], price: i32) -> Scene {
         "credit.state_debt_permille,0",
         "credit.company_debt_permille,0",
         "credit.bill_producers,0",
+        // The bill scenes lend from capital a test sets, not from capital above the floor.
+        "bank.liquidity_floor_permille,0",
     ];
     config.extend_from_slice(extra);
     let mut sim = build_sample(&config);

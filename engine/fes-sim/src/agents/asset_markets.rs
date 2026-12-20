@@ -14,6 +14,7 @@ use super::land::LandState;
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
+use super::share_capital::outside_cap;
 use super::ventures::{household_shares, venture_fundamental};
 use super::FinanceState;
 use crate::agents::private_banks::deposits::pay_player;
@@ -357,7 +358,7 @@ impl Run<'_> {
         for v in 0..ventures.count() {
             let m = markets.venture(ventures.continent[v]);
             self.value[m] += i64::from(household_shares(self.world, config, v))
-                * venture_fundamental(ventures, config, v);
+                * venture_fundamental(self.world, config, v);
         }
     }
 
@@ -568,8 +569,8 @@ impl Run<'_> {
     }
 
     fn list(&mut self, f: usize, group: usize, nation: i32) {
-        let room =
-            self.config.facility_max_outside() - self.world.get::<ShareTable>().outside(f as i32);
+        let room = outside_cap(self.world, self.config, f) as i32
+            - self.world.get::<ShareTable>().outside(f as i32);
         if room <= 0 {
             return;
         }

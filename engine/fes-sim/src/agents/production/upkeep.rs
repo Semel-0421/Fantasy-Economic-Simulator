@@ -3,13 +3,12 @@
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
-use crate::agents::money_ledger::{
-    nation_wage_weights, state_account, transfer_to_nation_households,
-};
-use crate::agents::private_banks::deposits::pay_player;
-use crate::agents::private_banks::fund::fund_bank;
+use crate::agents::money_ledger::{nation_wage_weights, state_account};
 use crate::agents::requests::{request_id, Poster, Refund, RequestBoard};
-use crate::agents::{FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable};
+use crate::agents::share_capital::{outstanding, pay_for_short, pay_share_holder, ShareIssuer};
+use crate::agents::{
+    FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
+};
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
@@ -20,9 +19,6 @@ use std::collections::HashMap;
 #[cfg(test)]
 #[path = "upkeep_tests.rs"]
 mod tests;
-
-/// C# `ShareTable.PlayerHolder`.
-const PLAYER_HOLDER: i32 = i32::MIN;
 
 type NationWageWeights = HashMap<i32, (Vec<(i32, i64)>, i128)>;
 
@@ -240,7 +236,8 @@ pub fn snapshot_dividends(world: &WorldState) -> Vec<(usize, i64)> {
     out
 }
 
-/// After them: the holders' part of each facility's week of dividends, taken from its owner.
+/// After them: the holders' part of each facility's week of dividends, by shares held over shares
+/// outstanding, taken from its owner; the short seller pays the part on shares sold short (K7).
 pub fn pay_holders(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -250,53 +247,55 @@ pub fn pay_holders(
 ) {
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
-        if week <= 0 {
-            continue;
-        }
-        let rows: Vec<(i32, i32)> = {
-            let shares = world.get::<ShareTable>();
-            (0..shares.count())
-                .filter(|&r| shares.facility[r] as usize == f)
-                .map(|r| (shares.holder[r], shares.count[r]))
-                .collect()
-        };
-        let facilities = world.get::<FacilityTable>();
-        let node = facilities.node[f];
-        let group = facilities.group[f];
-        let payer = if group >= 0 {
-            Account::Group(group)
-        } else {
-            Account::Households(node)
-        };
-        for (holder, count) in rows {
-            let part = week * i64::from(count) / i64::from(db.config.facility_shares);
-            pay_holder(world, banks.nation_of(nodes, node), payer, holder, part);
+        if week > 0 {
+            pay_facility_holders(world, nodes, banks, db, (f, week));
         }
     }
 }
 
-fn pay_holder(world: &mut WorldState, nation: i32, payer: Account, holder: i32, amount: i64) {
-    if amount <= 0 {
-        return;
-    }
-    if holder == PLAYER_HOLDER {
-        pay_player(world, nation, payer, amount, TransferKind::Dividend);
-    } else if let Some(bank) = fund_bank(holder) {
-        transfer(
-            world,
-            payer,
-            Account::BankFund(bank),
-            amount,
-            TransferKind::Dividend,
-        );
-    } else if holder < 0 {
-        transfer_to_nation_households(world, -1 - holder, payer, amount, TransferKind::Dividend);
+fn pay_facility_holders(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    db: &GameDatabase,
+    (f, week): (usize, i64),
+) {
+    let rows: Vec<(i32, i32)> = {
+        let shares = world.get::<ShareTable>();
+        (0..shares.count())
+            .filter(|&r| shares.facility[r] as usize == f)
+            .map(|r| (shares.holder[r], shares.count[r]))
+            .collect()
+    };
+    let facilities = world.get::<FacilityTable>();
+    let node = facilities.node[f];
+    let group = facilities.group[f];
+    let nation = banks.nation_of(nodes, node);
+    let payer = if group >= 0 {
+        Account::Group(group)
     } else {
-        transfer(
+        Account::Households(node)
+    };
+    let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
+    let part = |count: i64| week * count / out;
+    let short = {
+        let shorts = world.get::<ShortTable>();
+        shorts
+            .find(false, f as i32)
+            .map(|r| (shorts.bank[r], i64::from(shorts.shares[r])))
+    };
+    for (holder, count) in rows {
+        let mut count = i64::from(count);
+        if let Some((bank, sold)) = short.filter(|_| holder == -1 - nation) {
+            let sold = sold.min(count);
+            pay_for_short(world, &db.config, (bank, nation), part(sold));
+            count -= sold;
+        }
+        pay_share_holder(
             world,
-            payer,
-            Account::Group(holder),
-            amount,
+            nation,
+            (payer, holder),
+            part(count),
             TransferKind::Dividend,
         );
     }

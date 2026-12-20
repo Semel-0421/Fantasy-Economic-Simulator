@@ -30,14 +30,10 @@ fn player_commands_round_trip() {
     round_trip(&PlayerCommand::BuyPlot);
 }
 
-/// Every command of the private banks, as its command object and back, and as JSON and back. The
-/// ones a later package builds are refused with a code and change nothing.
+/// Every command of the private banks, as its command object and back, and as JSON and back.
 #[test]
 fn private_bank_commands_round_trip() {
-    use fes_sim::RejectCode::NotOffered;
     use PlayerCommand as P;
-    let mut sim = build_sample(&[]);
-    let hash = sim.world_hash();
     let (bank, amount) = (3, 100);
     let offered = [
         P::PrivateBankTransfer { bank, amount },
@@ -53,8 +49,6 @@ fn private_bank_commands_round_trip() {
             coins: amount,
         },
         P::RedeemFundUnits { bank, units: 4 },
-    ];
-    let later = [
         P::BuyBankShare { bank, count: 5 },
         P::SellBankShare { bank, count: 5 },
         P::SetBankPolicy {
@@ -66,20 +60,18 @@ fn private_bank_commands_round_trip() {
                 invest_share_permille: 4,
             },
         },
+        P::TakeUpRight {
+            issuer_kind: 1,
+            issuer: 3,
+            count: 2,
+        },
     ];
-    for command in offered.iter().chain(&later) {
+    for command in &offered {
         round_trip(command);
         let object = command.clone().into_command();
         let back = PlayerCommand::from_command(object.as_ref());
         assert_eq!(back.as_ref(), Some(command));
     }
-    for command in later {
-        let object = command.into_command();
-        let refusal = object.validate(sim.context()).reject().expect("a refusal");
-        assert_eq!(refusal.code, NotOffered);
-        object.apply(sim.context_mut());
-    }
-    assert_eq!(sim.world_hash(), hash);
 }
 
 #[test]

@@ -63,7 +63,7 @@ impl<T: Wire> Wire for Option<T> {
         }
     }
 }
-wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64 });
+wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64, outside_equity:Option<i64> });
 wire_struct!(CashFlow {
     operating: i64,
     investing: i64,

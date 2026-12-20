@@ -1,7 +1,9 @@
 //! A nation's two private banks and the money around them, for the Plan 4a bank tests.
 use fes_data::SimulationConfig;
 use fes_sim::agents::asset_prices::Refs;
+use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::share_capital::{with_desk, Desk};
 use fes_sim::agents::{BankState, FacilityTable, GroupTable, PlayerState};
 use fes_sim::economy::{CurrencyState, HouseholdCash};
 use fes_sim::stats::Account;
@@ -70,7 +72,7 @@ pub fn cash(sim: &Simulation, account: Account) -> i64 {
         Account::Facility(f) => sim.world().get::<FacilityTable>().cash[f as usize],
         Account::Player(c) => sim.world().get::<PlayerState>().coins[c as usize],
         Account::Households(n) => sim.world().get::<HouseholdCash>().cash[n as usize],
-        _ => unreachable!(),
+        other => other.spendable(sim.world()).expect("an account"),
     }
 }
 
@@ -92,4 +94,38 @@ pub fn facility(sim: &Simulation, nth: usize) -> i32 {
         .filter(|&f| r.banks.nation_of(r.nodes, facilities.node[f as usize]) == NATION as i32)
         .nth(nth)
         .expect("a facility in the nation")
+}
+
+pub fn desk<R>(sim: &mut Simulation, f: impl FnOnce(&mut Desk) -> R) -> R {
+    with_desk(sim.context_mut(), f)
+}
+
+/// Sets the player's purse in the nation's coin to `coins`, the change counted as issued.
+pub fn give_coins(sim: &mut Simulation, coins: i64) {
+    let c = continent(sim);
+    let had = sim.world().get::<PlayerState>().coins[c];
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] = coins;
+    issue(sim, coins - had);
+}
+
+/// Puts `coins` of a saver of the nation into each of its two funds.
+pub fn fill_funds(sim: &mut Simulation, coins: i64) {
+    let savers = savers(sim, 2, coins);
+    for (bank, saver) in banks(sim).into_iter().zip(savers) {
+        let fund = sim.world().get::<FundTable>().of_bank(bank).unwrap();
+        with(sim, |w, _| subscribe(w, fund, saver, coins));
+    }
+}
+
+/// What the player holds in the nation: coins in the purse, the national deposit and deposits at
+/// private banks, so that income paid by rule D4 counts wherever it lands.
+pub fn player_income(sim: &Simulation) -> i64 {
+    use fes_sim::agents::private_banks::deposits::CustodyTable;
+    let purse = Account::Player(continent(sim) as i32);
+    let custody = sim.world().get::<CustodyTable>();
+    let banked: i64 = (0..custody.holder.len())
+        .filter(|&r| custody.holder[r] == purse)
+        .map(|r| custody.amount[r])
+        .sum();
+    cash(sim, purse) + sim.world().get::<BankState>().player_deposit[NATION] + banked
 }

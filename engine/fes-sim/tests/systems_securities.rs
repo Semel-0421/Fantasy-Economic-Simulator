@@ -315,10 +315,7 @@ fn a_share_is_the_ventures_value_over_its_shares_times_the_exchange_premium() {
     let continent = table.continent[0];
     let fundamental = (10_000 + 4_000 + i64::from(config.venture_value_years) * 3_000)
         / i64::from(config.venture_shares);
-    assert_eq!(
-        venture_fundamental(world.get::<VentureTable>(), &config, 0),
-        fundamental
-    );
+    assert_eq!(venture_fundamental(world, &config, 0), fundamental);
     let markets = world.get_mut::<AssetMarkets>();
     let m = markets.nation_count + markets.node_count + continent as usize;
     markets.premium[m] = Fx::from_int(3).raw();

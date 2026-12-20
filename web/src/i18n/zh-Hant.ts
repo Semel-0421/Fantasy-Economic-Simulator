@@ -42,6 +42,7 @@ export const zh_Hant = {
   "reports.claims_due": "應付賠款",
   "reports.advances_received": "預收款",
   "reports.equity": "業主權益",
+  "reports.outside_equity": "外部股東權益",
   "reports.income": "本期交易",
   "reports.cash_received": "收到現金",
   "reports.cash_paid": "支付現金",

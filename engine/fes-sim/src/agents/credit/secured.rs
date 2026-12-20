@@ -4,6 +4,7 @@ use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
+use crate::agents::private_banks::resolution::resting;
 use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
 use crate::agents::{AgentTable, FacilityTable, FinanceState, GroupTable};
 use crate::context::SimContext;
@@ -219,7 +220,7 @@ fn available_lender_cash(
         Account::Group(g)
             if group >= 0 && ctx.world.get::<PrivateBanks>().nation_of(g) == nation =>
         {
-            lendable_bill_coins(&ctx.world, LenderId::bank(g))
+            lendable_bill_coins(&ctx.world, &ctx.services.database.config, LenderId::bank(g))
         }
         Account::Group(g) if eligible_guild(g) => groups.cash[g as usize],
         _ => return None,
@@ -296,6 +297,7 @@ fn bill_price(
     if terms.guarantor != ctx.world.get::<PrivateBanks>().trade[n]
         || lender == Account::Group(terms.guarantor)
         || ctx.world.get::<GroupTable>().cash[terms.guarantor as usize] < face
+        || resting(&ctx.world, terms.guarantor)
     {
         return None;
     }

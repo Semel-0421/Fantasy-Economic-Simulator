@@ -25,9 +25,13 @@ pub fn liquidity_floor(world: &WorldState, config: &SimulationConfig, bank: i32)
 
 /// What `bank` offers this week for new shares and bonds: a share of its cash above the floor.
 pub fn weekly_offer(world: &WorldState, config: &SimulationConfig, bank: i32) -> i64 {
+    if super::resolution::resting(world, bank) {
+        return 0;
+    }
     let cash = world.get::<GroupTable>().cash[bank as usize];
     let above = (cash - liquidity_floor(world, config, bank)).max(0);
-    above * i64::from(config.bank_invest_share_permille) / 1000
+    let share = super::shares::policy(world, config, bank).invest_share_permille;
+    above * i64::from(share) / 1000
 }
 
 /// Who sells a holding: the account paid, and its ids in `BondTable` and `ShareTable`.

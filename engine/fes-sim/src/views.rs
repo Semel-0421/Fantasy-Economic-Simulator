@@ -27,14 +27,17 @@ use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::player::PlayerState;
 use crate::agents::securities::{ShareTable, ShortTable, VentureTable};
+use crate::agents::share_capital::{outside_cap, outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
+use crate::clock::WEEKS_PER_YEAR;
 use crate::commands::bonds::BOND_PLAYER_HOLDER;
 use crate::commands::support::free_deposit;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
+use fes_core::Fx;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -190,6 +193,50 @@ pub struct HoldingView {
     pub asset: i32,
     pub count: i32,
     pub price: i64,
+    /// Shares outstanding of the company (K10).
+    pub outstanding: i64,
+    /// The `ShareChange` of the company's count in the last year, else 0.
+    pub change: u8,
+    /// The player's right in a paid issue (K4a), and its price.
+    pub right: i64,
+    pub right_price: Fx,
+}
+
+impl HoldingView {
+    fn of(
+        world: &crate::world::WorldState,
+        config: &fes_data::SimulationConfig,
+        issuer: ShareIssuer,
+        (count, price): (i32, i64),
+    ) -> Self {
+        let turn = world.get::<crate::SimClock>().turn;
+        let capital = world.try_get::<ShareCapital>();
+        let (row, list) = match issuer {
+            ShareIssuer::Venture(v) => (v, capital.map(|c| &c.venture_change)),
+            ShareIssuer::Facility(f) | ShareIssuer::Bank(f) => {
+                (f, capital.map(|c| &c.facility_change))
+            }
+        };
+        let change = list
+            .and_then(|l| l.get(row as usize).copied())
+            .filter(|&(kind, at)| kind != 0 && at > turn - WEEKS_PER_YEAR)
+            .map_or(0, |(kind, _)| kind);
+        let right = capital.and_then(|c| {
+            c.rights
+                .iter()
+                .find(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        });
+        Self {
+            venture: matches!(issuer, ShareIssuer::Venture(_)),
+            asset: row,
+            count,
+            price,
+            outstanding: outstanding(world, config, issuer),
+            change,
+            right: right.map_or(0, |r| r.count),
+            right_price: right.map_or(Fx::ZERO, |r| r.price),
+        }
+    }
 }
 
 /// The player's securities.
@@ -310,21 +357,24 @@ pub fn shares(ctx: &SimContext) -> SharesView {
     let table = world.get::<ShareTable>();
     let shares = (0..table.count())
         .filter(|&s| table.holder[s] == PLAYER_HOLDER && table.count[s] > 0)
-        .map(|s| HoldingView {
-            venture: false,
-            asset: table.facility[s],
-            count: table.count[s],
-            price: share_price(world, r, table.facility[s] as usize),
+        .map(|s| {
+            let f = table.facility[s];
+            let price = share_price(world, r, f as usize);
+            HoldingView::of(
+                world,
+                &r.db.config,
+                ShareIssuer::Facility(f),
+                (table.count[s], price),
+            )
         })
         .collect();
     let v = world.get::<VentureTable>();
     let ventures = (0..v.count())
         .filter(|&i| v.player_shares[i] > 0)
-        .map(|i| HoldingView {
-            venture: true,
-            asset: i as i32,
-            count: v.player_shares[i],
-            price: venture_price(world, &r.db.config, i),
+        .map(|i| {
+            let price = venture_price(world, &r.db.config, i);
+            let issuer = ShareIssuer::Venture(i as i32);
+            HoldingView::of(world, &r.db.config, issuer, (v.player_shares[i], price))
         })
         .collect();
     let s = world.get::<ShortTable>();
@@ -336,12 +386,12 @@ pub fn shares(ctx: &SimContext) -> SharesView {
             } else {
                 share_price(world, r, s.asset[i] as usize)
             };
-            let holding = HoldingView {
-                venture,
-                asset: s.asset[i],
-                count: s.shares[i],
-                price,
+            let issuer = if venture {
+                ShareIssuer::Venture(s.asset[i])
+            } else {
+                ShareIssuer::Facility(s.asset[i])
             };
+            let holding = HoldingView::of(world, &r.db.config, issuer, (s.shares[i], price));
             (holding, s.bank[i])
         })
         .collect();
@@ -512,7 +562,6 @@ pub fn exchange(ctx: &SimContext) -> Vec<ListingView> {
     };
     let t = ctx.world.get::<FacilityTable>();
     let shares = ctx.world.get::<ShareTable>();
-    let max = r.db.config.facility_max_outside();
     (0..t.count())
         .filter(|&f| {
             t.owner[f] == OWNER_NPC
@@ -527,7 +576,8 @@ pub fn exchange(ctx: &SimContext) -> Vec<ListingView> {
             node: t.node[f],
             price: share_price(&ctx.world, r, f),
             held: shares.held(f as i32, PLAYER_HOLDER),
-            room: (max - shares.outside(f as i32)).max(0),
+            room: (outside_cap(&ctx.world, &r.db.config, f) as i32 - shares.outside(f as i32))
+                .max(0),
         })
         .collect()
 }

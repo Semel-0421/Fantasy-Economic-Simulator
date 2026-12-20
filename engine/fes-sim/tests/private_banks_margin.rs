@@ -98,7 +98,7 @@ fn margin_credit_comes_from_bank_capital_only() {
 
 #[test]
 fn margin_draw_never_uses_term_money() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_sample(&["bank.liquidity_floor_permille,0"]);
     let both = banks(&sim);
     // Only time deposits: no capital at either bank, and no debt whose repayment would bring some.
     only_market(&mut sim, [0, 0]);

@@ -12,6 +12,7 @@ use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
+use crate::agents::private_banks::resolution::resting;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
     DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PrivateBanks,
@@ -622,7 +623,10 @@ impl MerchantSystem {
         x.hedge_room.clear();
         x.hedge_room
             .extend((0..banks.postal.len() as i32).map(|nation| {
-                let room = |bank: i32| share.mul_int(groups.cash[bank as usize].max(0));
+                let room = |bank: i32| {
+                    let open = !resting(&ctx.world, bank);
+                    i64::from(open) * share.mul_int(groups.cash[bank as usize].max(0))
+                };
                 banks.of_nation(nation).map(room)
             }));
     }

@@ -27,7 +27,8 @@ use postal::MoneyOrders;
 pub use shares::BankPolicy;
 use term::{TermBuckets, TermDeposits, TermFunding};
 
-/// Which groups are banks and what each started with (`agents.private_banks`, version 1).
+/// Which groups are banks, what each started with, its shares and its policy
+/// (`agents.private_banks`, version 2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrivateBanks {
     /// Per nation: the postal bank's group.
@@ -38,6 +39,14 @@ pub struct PrivateBanks {
     pub start_capital: Vec<i64>,
     /// Per nation: the bank that takes the player's income there while they have no company.
     pub player_main_bank: Vec<i32>,
+    /// Per group: a bank's shares outstanding, else 0.
+    pub shares_outstanding: Vec<i64>,
+    /// Per group: the consecutive weeks a bank has been under its capital floor.
+    pub weeks_under: Vec<i32>,
+    /// Per group: a bank's book capital after the last quarter's payouts.
+    pub quarter_book: Vec<i64>,
+    /// Per group: the policy a controlling player set.
+    pub policy: Vec<BankPolicy>,
 }
 
 impl PrivateBanks {
@@ -65,7 +74,7 @@ impl Component for PrivateBanks {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -73,14 +82,40 @@ impl Component for PrivateBanks {
         write_col(w, &self.trade);
         write_col(w, &self.start_capital);
         write_col(w, &self.player_main_bank);
+        write_col(w, &self.shares_outstanding);
+        write_col(w, &self.weeks_under);
+        write_col(w, &self.quarter_book);
+        for column in shares::policy_columns(&self.policy) {
+            write_col(w, &column);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_list(r, &mut self.postal)?;
         read_list(r, &mut self.trade)?;
         read_list(r, &mut self.start_capital)?;
-        read_list(r, &mut self.player_main_bank)
+        read_list(r, &mut self.player_main_bank)?;
+        read_list(r, &mut self.shares_outstanding)?;
+        read_list(r, &mut self.weeks_under)?;
+        read_list(r, &mut self.quarter_book)?;
+        let mut columns: [Vec<i32>; 4] = Default::default();
+        for column in &mut columns {
+            read_list(r, column)?;
+        }
+        self.policy = shares::policy_rows(columns).ok_or(IoError::InvalidLength)?;
+        Ok(())
     }
+}
+
+fn banks_are_sized(banks: &PrivateBanks) -> bool {
+    let groups = banks.start_capital.len();
+    [
+        banks.weeks_under.len(),
+        banks.quarter_book.len(),
+        banks.policy.len(),
+    ]
+    .iter()
+    .all(|&n| n == groups)
 }
 
 /// What each private bank of `continent` starts with, and the coins that do not divide evenly.
@@ -137,6 +172,11 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
         .map(|c| start_capital(nodes, seats, &db.config, c).1)
         .collect();
     banks.start_capital.clone_from(&capital);
+    banks.quarter_book.clone_from(&capital);
+    banks.weeks_under = vec![0; capital.len()];
+    banks.policy = vec![BankPolicy::defaults(&db.config); capital.len()];
+    let (outstanding, holders) = shares::found(&banks, &db.config);
+    banks.shares_outstanding = outstanding;
     let terms = db.config.bank_term_weeks.len();
     let nations = banks.postal.len();
     let mut each_bank: Vec<i32> = banks.postal.iter().chain(&banks.trade).copied().collect();
@@ -150,6 +190,12 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
     b.world.add(FundTable::new(capital.len(), &each_bank))?;
     b.world.add(FundUnits::default())?;
     b.world.add(FundVentureShares::default())?;
+    b.world.add(holders)?;
+    let mut companies = crate::agents::share_capital::ShareCapital::default();
+    let facilities = b.world.get::<crate::agents::FacilityTable>().count();
+    let ventures = b.world.get::<crate::agents::VentureTable>().count();
+    companies.fit(facilities, ventures, &db.config);
+    b.world.add(companies)?;
     b.world.add(banks)?;
     seed_column(&mut b.world, Account::Group, capital);
     seed_column(&mut b.world, Account::InternationalReserve, remainders);
@@ -198,6 +244,8 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         || !ctx.world.get::<MoneyOrders>().are_full(&ctx.world)
         || !term::terms_are_sound(&ctx.world, config, banks)
         || !fund::funds_are_sound(&ctx.world, banks)
+        || !banks_are_sized(banks)
+        || !shares::shares_are_sound(&ctx.world, banks)
         || !markets_hold
     {
         return Err(SimError::Invalid("Invalid private banks.".into()));

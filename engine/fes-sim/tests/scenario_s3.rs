@@ -2,13 +2,15 @@
 //! path (trade licence, insured and guarded trip, the foreign licence and profitable sales), the
 //! passive path, and the refusals without either licence.
 #![cfg(feature = "scenario")]
-use crate::scenario_play;
+use crate::{common, scenario_play};
 
+use fes_data::FileDataSource;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::{Travel, WaitOnRoad};
 use fes_sim::commands::CommandResult;
-use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation};
+use fes_sim::scenario::ScenarioDef;
+use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation, SimulationBuilder};
 use scenario_play::*;
 
 fn s3() -> Simulation {
@@ -114,10 +116,23 @@ fn ignoring_everything_ends_with_an_honest_statement() {
     assert!(!dialogs(&ev).iter().any(|d| d.0 == "abroad"));
 }
 
+/// A scenario on the small free world: the refusals below hold in every scenario.
+fn small_scenario() -> Simulation {
+    let text = r#"(id: "t", title: "Test", seed: 3, start_node: "aur_n1_r1_c1_v1",
+        start_coins: 5000, weeks: 8, objectives: [], events: [])"#;
+    let def = ScenarioDef::parse(text).expect("parse");
+    let source = FileDataSource::new(common::data_dir());
+    SimulationBuilder::from_data(&source, 99)
+        .expect("builder")
+        .scenario(def)
+        .build()
+        .expect("build")
+}
+
 /// Scenarios trade through the weekly queue only (V44 Plan A Task 3).
 #[test]
 fn scenario_mode_refuses_immediate_trades() {
-    let mut sim = s3();
+    let mut sim = small_scenario();
     let refused = sim.open_week().unwrap().expect_err("refused");
     assert_eq!(refused.code, RejectCode::ScenarioUnsupported);
     let cmd = PlayerCommand::BuyGoods {

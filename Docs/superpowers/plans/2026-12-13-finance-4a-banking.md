@@ -547,6 +547,8 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 
 > **[User 12-14]** Package A5 builds Tasks 10 and 10A as one commit, after package A4. New shares are taken up by the funds (spec P3b).
 
+> **[Builder, accepted by the Planner 12-20]** A bank rests from the weekly count on: it rests in the week after the one whose count put it under its floor (`weeks_under` > 0). The rest's rate offset multiplies: rate × (1000 + offset) / 1000. `SetBankPolicy` and `TakeUpRight` ask no branch: the player may give them from anywhere.
+
 **Goal:** Make a bank something the player can own, profit from and steer, and settle what happens to a bank that falls under its capital floor. Done when shares trade with the nation's households, dividends are paid by share, a holder of more than half the shares sets the policy within bounds (never at the postal bank), the share count changes only by a paid issue, a bonus issue, a consolidation or a cancellation, each with its own event, and a bank under its floor is dealt with by the rules of spec 6.9.
 
 Spec: O1–O9, 5.2 (holders, book capital), B1, B2, N7, N8, G7.
@@ -626,6 +628,8 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 
 > **[User 12-14]** Spec P3b: every paid issue (`paid_issue_facility`, `paid_issue_venture`, Task 10's `issue_shares`; not `refill_as_paid_issue`, which goes to the group) and every lapsed right is sold to the funds, the fund with more coins first, each as far as `BankFund` goes, and the shares go to that fund's rows (Task 9). Nothing is added to `households_holder(nation)` by an issue. Where this task says "to the households" for new shares, read the funds.
 
+> **[Builder, accepted by the Planner 12-20]** No regrouping (bonus issue or consolidation) while the holders' value is 0 or less: for a facility its `asking_price` less `facility_debt`, for a venture its cash, stake and `venture_value_years` years of profit. `TakeUpRight` asks no branch.
+
 **Goal:** Give ordinary companies the same share-capital rules as banks, so that raising money, splitting shares and shrinking them are different events with different effects on a holder. Done when a facility's working-cash listing and a venture's capital raising create new shares at the price, bonus issues and consolidations keep every holder's part, facilities buy back and cancel, a facility lost in bankruptcy pays its residual and cancels every share with the short seller's gain recorded beside the holders' loss, filings list every change, and holdings sum to the shares outstanding on every turn.
 
 Spec: 6.14 (K1–K11), O7a, O8, L7.
@@ -670,7 +674,7 @@ pub struct ShareChangeRecord {                 // one per change, kept as long a
 pub fn write_off_facility(world: &mut WorldState, events: &mut EventBus, r: Refs, turn: i32, f: usize, proceeds: i64, loan_repaid: i64, new_group: i32) -> ShareChangeRecord;
 //   K9, K9a: pays the residual, closes the shorts, cancels every share, restarts the count for new_group
 pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize, group: i32, coins: i64);   // K9, third case
-pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan and the player's loans secured on the facility
+pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan only: shares exist only for NPC facilities, and a player's loans are not secured on one facility
 pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: the player's part of a paid issue
 // ShareCapital gains: pub rights: Vec<IssueRight>
 pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // weekly: a right past its turn becomes a paid issue to the funds

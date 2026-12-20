@@ -11,6 +11,7 @@ use super::land::LandState;
 use super::private_banks::PrivateBanks;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
+use super::share_capital::{facility_debt, outside_cap, outstanding, ShareIssuer};
 use crate::agents::production::lines::find_nearest_market;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
@@ -243,8 +244,11 @@ pub fn asking_price(world: &WorldState, r: Refs, f: usize) -> i64 {
 }
 
 /// C# `ShareBook.Fundamental`: the asking price over the shares.
+/// The asking price less the facility's loans, over the shares outstanding, at least 1 (K3a).
 pub fn share_fundamental(world: &WorldState, r: Refs, f: usize) -> i64 {
-    (asking_price(world, r, f) / i64::from(r.db.config.facility_shares.max(1))).max(1)
+    let held = asking_price(world, r, f) - facility_debt(world, f);
+    let shares = outstanding(world, &r.db.config, ShareIssuer::Facility(f as i32));
+    (held / shares.max(1)).max(1)
 }
 
 /// C# `ShareBook.Price`: the fundamental times the nation's stock premium.
@@ -262,11 +266,7 @@ pub fn share_price(world: &WorldState, r: Refs, f: usize) -> i64 {
 /// C# `VentureBook.Price`.
 pub fn venture_price(world: &WorldState, config: &SimulationConfig, v: usize) -> i64 {
     let ventures = world.get::<VentureTable>();
-    let fundamental = ((ventures.cash[v]
-        + ventures.stake[v]
-        + i64::from(config.venture_value_years) * ventures.profit_year[v].max(0))
-        / i64::from(config.venture_shares))
-    .max(1);
+    let fundamental = crate::agents::ventures::venture_fundamental(world, config, v);
     world
         .get::<AssetMarkets>()
         .venture_premium(ventures.continent[v])
@@ -443,8 +443,8 @@ pub(super) fn sell_venture_shares_above(
     i64::from(sold) * price
 }
 
-/// C# `ShareBook.List`: a group raises up to `amount` by listing shares to the nation's
-/// households, keeping control. Returns the coins raised.
+/// C# `ShareBook.List`: a group raises up to `amount` by selling its own shares to the nation's
+/// funds and banks, keeping control; no share is created (K4). Returns the coins raised.
 pub fn list_shares(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -456,7 +456,7 @@ pub fn list_shares(
 ) -> i64 {
     let (payee, amount) = payment;
     let fi = f as i32;
-    let room = r.db.config.facility_max_outside() - world.get::<ShareTable>().outside(fi);
+    let room = outside_cap(world, &r.db.config, f) as i32 - world.get::<ShareTable>().outside(fi);
     let price = share_price(world, r, f);
     let whole = amount / price + i64::from(amount % price > 0);
     let wanted = i64::from(room).min(whole) as i32;
@@ -478,7 +478,7 @@ pub fn list_shares(
 
 /// New shares of facility `f` go to `nation`'s funds, the one with more coins first, then to its
 /// banks, each as far as its offer goes in whole shares (rules P3b, I2).
-fn take_issue(
+pub(crate) fn take_issue(
     world: &mut WorldState,
     offers: &mut BondOffers,
     (config, turn): (&SimulationConfig, i32),

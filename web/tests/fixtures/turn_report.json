@@ -1,4 +1,135 @@
 {
-  "events": [],
+  "events": [
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 788,
+        "issuer": 0,
+        "issuer_kind": 2,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 732,
+        "issuer": 1,
+        "issuer_kind": 2,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 3,
+        "issuer": 0,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 3,
+        "issuer": 1,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 1,
+        "issuer": 2,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 3,
+        "issuer": 3,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 7,
+        "issuer": 4,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 2,
+        "issuer": 5,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 1,
+        "issuer": 56,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 2,
+        "issuer": 57,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 12,
+        "issuer": 58,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 3,
+        "issuer": 59,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    },
+    {
+      "ShareCountChanged": {
+        "change": 1,
+        "count": 8,
+        "issuer": 60,
+        "issuer_kind": 1,
+        "player_coins": 0,
+        "turn": 0
+      }
+    }
+  ],
   "turn": 0
 }

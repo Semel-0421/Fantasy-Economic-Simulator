@@ -6,14 +6,20 @@ use crate::agents::asset_prices::{
     households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
     PLAYER_HOLDER,
 };
+use crate::agents::balance_sheet::nation_continent;
 use crate::agents::banks::change_deposit;
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::private_banks::shares::take_up_room;
+use crate::agents::private_banks::PrivateBanks;
 use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
+};
+use crate::agents::share_capital::{
+    lent_share_limit, outside_cap, outstanding, with_desk, IssueRight, ShareCapital, ShareIssuer,
 };
 use crate::agents::shorts::{buy_back, short_bank, short_households, short_price, short_value};
 use crate::agents::ventures::household_shares;
@@ -21,6 +27,7 @@ use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
 
 /// C# `AssetMarketKind` values a short licence names.
 pub const MARKET_STOCK: u8 = 0;
@@ -110,8 +117,8 @@ impl Command for BuyShare {
             return fail(e);
         }
         let config = &ctx.services.database.config;
-        if ctx.world.get::<ShareTable>().outside(self.facility) + self.count
-            > config.facility_max_outside()
+        let outside = i64::from(ctx.world.get::<ShareTable>().outside(self.facility));
+        if outside + i64::from(self.count) > outside_cap(&ctx.world, config, self.facility as usize)
         {
             return fail("The group keeps control of it.");
         }
@@ -406,14 +413,21 @@ impl Command for SellShort {
         }
         let config = &ctx.services.database.config;
         let shorts = ctx.world.get::<ShortTable>();
-        let lent = shorts.held(self.venture, self.asset) + self.count;
-        let room = if self.venture {
-            household_shares(&ctx.world, config, self.asset as usize)
+        let lent = i64::from(shorts.held(self.venture, self.asset) + self.count);
+        let issuer = if self.venture {
+            ShareIssuer::Venture(self.asset)
         } else {
-            config.facility_shares - 1 - ctx.world.get::<ShareTable>().outside(self.asset)
-                + shorts.held(false, self.asset)
+            ShareIssuer::Facility(self.asset)
         };
-        if lent > config.short_max_lent_shares || lent > room {
+        let room = if self.venture {
+            i64::from(household_shares(&ctx.world, config, self.asset as usize))
+        } else {
+            outstanding(&ctx.world, config, issuer)
+                - 1
+                - i64::from(ctx.world.get::<ShareTable>().outside(self.asset))
+                + i64::from(shorts.held(false, self.asset))
+        };
+        if lent > lent_share_limit(&ctx.world, config, issuer) || lent > room {
             return fail("No one lends so many shares.");
         }
         let r = refs(ctx);
@@ -464,9 +478,9 @@ impl Command for SellShort {
                 .get_mut::<ShareTable>()
                 .add(self.asset, households_holder(households), sold);
         }
-        ctx.world
-            .get_mut::<ShortTable>()
-            .add(self.venture, self.asset, bank, sold);
+        let shorts = ctx.world.get_mut::<ShortTable>();
+        shorts.add(self.venture, self.asset, bank, sold);
+        shorts.add_proceeds(self.venture, self.asset, taken);
         traded(ctx, self.venture, self.asset);
     }
 }
@@ -530,5 +544,74 @@ impl Command for CoverShort {
             self.count,
             false,
         );
+    }
+}
+
+/// Takes up the player's right in a paid issue, as far as the player's coins on the issuer's
+/// continent go (spec K4a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakeUpRight {
+    pub issuer_kind: u8,
+    pub issuer: i32,
+    pub count: i64,
+}
+
+impl TakeUpRight {
+    fn right(&self, ctx: &SimContext) -> Option<(ShareIssuer, IssueRight)> {
+        let issuer = ShareIssuer::from_code(self.issuer_kind, self.issuer)?;
+        let right = ctx
+            .world
+            .try_get::<ShareCapital>()?
+            .right(issuer)
+            .copied()?;
+        Some((issuer, right))
+    }
+
+    fn payer(ctx: &SimContext, issuer: ShareIssuer) -> Account {
+        let r = refs(ctx);
+        let continent = match issuer {
+            ShareIssuer::Facility(f) => {
+                r.nodes.continent[ctx.world.get::<FacilityTable>().node[f as usize] as usize]
+            }
+            ShareIssuer::Venture(v) => ctx.world.get::<VentureTable>().continent[v as usize],
+            ShareIssuer::Bank(b) => {
+                nation_continent(r, ctx.world.get::<PrivateBanks>().nation_of(b))
+            }
+        };
+        Account::Player(continent)
+    }
+}
+
+impl Command for TakeUpRight {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.count <= 0 {
+            return fail("Count must be positive.");
+        }
+        let Some((issuer, right)) = self.right(ctx) else {
+            return fail("There is no right to take up.");
+        };
+        if let ShareIssuer::Bank(bank) = issuer {
+            if take_up_room(&ctx.world, bank) <= 0 {
+                return fail("No one may hold more than half of the postal bank.");
+            }
+        }
+        let one = (right.price.raw() + Fx::ONE_RAW - 1) >> Fx::FRACTION_BITS;
+        if Self::payer(ctx, issuer).spendable(&ctx.world).unwrap_or(0) >= one {
+            CommandResult::Ok
+        } else {
+            fail("Not enough cash.")
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Some((issuer, right)) = self.right(ctx) else {
+            return;
+        };
+        let payer = Self::payer(ctx, issuer);
+        let count = self.count;
+        with_desk(ctx, |desk| match issuer {
+            ShareIssuer::Bank(bank) => desk.take_up_bank_right(bank, count, payer),
+            _ => desk.take_up_company_right(right, count, payer),
+        });
     }
 }

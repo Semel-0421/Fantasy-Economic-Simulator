@@ -220,6 +220,21 @@ impl Command for Exchange {
     }
 }
 
+/// Why `lender` lends the player nothing now, whatever the amount: no branch of it where the
+/// player stands (travelling included), its loan still open, or a credit crunch.
+pub fn loan_refusal(ctx: &SimContext, lender: LenderId) -> Result<(), CommandResult> {
+    let nation = lender_branch(ctx, lender)?;
+    if find_loan(ctx.world.get::<LoanTable>(), lender).is_some() {
+        return Err(fail("This bank's loan is not repaid yet."));
+    }
+    if ctx.world.get::<FinanceState>().event_of(nation)
+        == crate::agents::finance::event_kind::CREDIT_CRUNCH
+    {
+        return Err(fail("A credit crunch: the bank makes no new loans."));
+    }
+    Ok(())
+}
+
 /// Borrows from a lender with a branch where the player is (C# `TakeLoanCommand`, DEC-037,
 /// DEC-046).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,17 +250,8 @@ impl Command for TakeLoan {
             return fail("Amount must be positive.");
         }
         let lender = LenderId(self.lender);
-        let nation = match lender_branch(ctx, lender) {
-            Ok(n) => n,
-            Err(refusal) => return refusal,
-        };
-        if find_loan(ctx.world.get::<LoanTable>(), lender).is_some() {
-            return fail("This bank's loan is not repaid yet.");
-        }
-        if ctx.world.get::<FinanceState>().event_of(nation)
-            == crate::agents::finance::event_kind::CREDIT_CRUNCH
-        {
-            return fail("A credit crunch: the bank makes no new loans.");
+        if let Err(refusal) = loan_refusal(ctx, lender) {
+            return refusal;
         }
         let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
         if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {

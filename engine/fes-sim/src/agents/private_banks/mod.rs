@@ -49,7 +49,7 @@ pub struct PrivateBanks {
     pub policy: Vec<BankPolicy>,
     /// Per group: a bank's latest `ShareChange` (0 none) and its turn.
     pub share_change: Vec<(u8, i32)>,
-    /// Per group: a bank's last dividend, in coins per share (raw `Fx`), and its turn.
+    /// Per group: the coins a bank's last dividend paid all holders together, and its turn.
     pub dividend: Vec<(i64, i32)>,
     /// Per group: what the bank's last dividend paid the player.
     pub player_dividend: Vec<i64>,

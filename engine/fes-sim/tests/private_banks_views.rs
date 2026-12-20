@@ -17,6 +17,8 @@ use fes_sim::agents::{
     BankState, BillRoom, CustodyTable, FinanceState, GroupTable, LoanTable, NpcLoanTable,
     PlayerState, PurseState, ShareTable,
 };
+use fes_sim::commands::bank::TakeLoan;
+use fes_sim::commands::{Command, CommandResult};
 use fes_sim::economy::HouseholdState;
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::{office_table, Period, Table};
@@ -255,6 +257,15 @@ fn nation_series_are_the_sum_of_its_lenders() {
 }
 
 #[test]
+fn last_dividend_is_what_was_paid_whatever_the_shares_now() {
+    let (mut sim, trade) = busy_world();
+    let paid = bank_view(&sim, trade).last_dividend;
+    assert!(paid > 0, "the bank paid a dividend");
+    desk(&mut sim, |d| d.bonus_issue_shares(trade, 2));
+    assert_eq!(bank_view(&sim, trade).last_dividend, paid);
+}
+
+#[test]
 fn view_is_the_same_after_save_and_load() {
     let (sim, trade) = busy_world();
     let before = view(&sim);
@@ -355,11 +366,12 @@ fn pay_bank_names_the_deposit_that_pays_here() {
 }
 
 #[test]
-fn loan_room_is_not_above_lendable() {
+fn loan_room_is_the_lendable_room_over_the_loan_term() {
     let mut sim = world();
     player_at_branch(&mut sim, NATION);
     let [postal, trade] = banks(&sim);
-    // A deposit worth far more than a bank can lend: collateral is not what limits the loan.
+    // A deposit worth far more than a bank can lend: collateral is not what limits the loan. The
+    // room counts time deposits that outlast the loan (choice 5), so it is not capped by `lendable`.
     let capital = sim.world().get::<GroupTable>().cash[trade as usize];
     give_coins(&mut sim, 50 * capital);
     let holder = purse(&sim);
@@ -389,6 +401,29 @@ fn loan_room_is_not_above_lendable() {
     let seen = bank_view(&sim, trade);
     assert_eq!(seen.loan_room, limit.min(seen.loan_room));
     assert!(seen.loan_room <= limit && limit < seen.lendable);
+}
+
+#[test]
+fn no_loan_room_while_travelling_with_the_command_reason() {
+    let mut sim = world();
+    player_at_branch(&mut sim, NATION);
+    let [postal, trade] = banks(&sim);
+    give_coins(&mut sim, 10_000);
+    let holder = purse(&sim);
+    with(&mut sim, |w, _| deposit(w, holder, postal, 5_000));
+    assert!(bank_view(&sim, trade).loan_room > 0);
+    assert_eq!(bank_view(&sim, trade).loan_refused, "");
+    let player = sim.context_mut().world.get_mut::<PlayerState>();
+    player.travel_destination = player.node;
+    let seen = bank_view(&sim, trade);
+    let take = TakeLoan {
+        lender: seen.lender,
+        amount: 1,
+    };
+    let CommandResult::Error(reason) = take.validate(sim.context()) else {
+        panic!("the command refuses while travelling");
+    };
+    assert_eq!((seen.loan_room, seen.loan_refused), (0, reason));
 }
 
 #[test]

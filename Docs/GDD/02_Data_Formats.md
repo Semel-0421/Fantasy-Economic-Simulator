@@ -267,7 +267,7 @@ New saved sections, all at version 1 unless noted:
 
 | section | holds |
 |---|---|
-| `agents.private_banks` (version 3) | each nation's postal and trade bank, each bank's start capital, shares outstanding, weeks under the floor, book capital after the last quarter's payouts and policy, the player's main bank per nation; version 3 adds each bank's last dividend, its latest change of share count and the player's last dividend. A version 2 save loads with those at zero |
+| `agents.private_banks` (version 3) | each nation's postal and trade bank, each bank's start capital, shares outstanding, weeks under the floor, book capital after the last quarter's payouts and policy, the player's main bank per nation; version 3 adds each bank's last dividend (the coins it paid all holders, and its turn), its latest change of share count and the player's last dividend. A version 2 save loads with those at zero |
 | `agents.bank_shares` | who holds each bank's shares |
 | `agents.custody` | national custody and the demand vaults: balance by holder |
 | `agents.term_buckets`, `agents.term_deposits`, `agents.term_funding` | time deposits: each bank's buckets by maturity week, each depositor's principal, and which bucket funded which loan |
@@ -299,7 +299,10 @@ offers (branches, post office, custody, policy loan, money orders) and, for each
 book capital, share price, shares outstanding and holders, latest share change, last dividend, loan rate,
 lendable money, loans out, time-deposit terms with advertised rates, and its fund. Figures published about a
 nation's banks are totals over its banks, not per bank. `loan_room` counts the time deposits that outlast the
-loan asked for, so it may be above `lendable`; it is never above the borrower's credit limit. The finance
+loan asked for, so it may be above `lendable`; it is never above the borrower's credit limit. Where `TakeLoan`
+would refuse whatever the amount (no branch where the player stands, travelling included; that bank's loan still
+open; a credit crunch) the room is 0 and `loan_refused` (`policy_refused` for the policy loan) gives the
+command's reason. `last_dividend` is the coins the bank's last dividend paid, as saved when paid. The finance
 statement gains, per nation, the loans by lender, the time deposits, the fund value and the bank capital, as
 published each year. The player's shares view gives, for each holding, the shares outstanding, the latest change
 of the year and a right of first refusal with its price.

@@ -724,7 +724,7 @@ fn write_web_fixtures() {
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
     write("statement.json", &views::statement(ctx));
-    write("privateBanks.json", &views::private_banks(ctx));
+    write("privateBanks.json", &private_banks_view());
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
     write("chronicle.json", &views::chronicle(ctx));
@@ -748,6 +748,52 @@ fn write_web_fixtures() {
     );
     write_exchange(&mut sim);
     write_scenario_views();
+}
+
+/// The private banks view with the player at a branch of the sample nation, holding a deposit, a
+/// time deposit, fund units, shares and a money order there.
+fn private_banks_view() -> views::PrivateBanksView {
+    use common::bank_kit::{banks, continent, give_coins, with};
+    use fes_sim::agents::private_banks::{deposits, fund, postal, shares, term};
+    use fes_sim::agents::{asset_prices, PrivateBanks};
+    let mut sim = build_sample(&[]);
+    sim.step().expect("step");
+    common::banks::player_at_branch(&mut sim, common::bank_kit::NATION);
+    let [_, trade] = banks(&sim);
+    give_coins(&mut sim, 100_000);
+    let purse = fes_sim::stats::Account::Player(continent(&sim) as i32);
+    let weeks = sim.context().services.database.config.bank_term_weeks[0];
+    with(&mut sim, |w, c| {
+        assert_eq!(deposits::deposit(w, purse, trade, 20_000), 20_000);
+        assert_eq!(
+            term::open_deposit(w, c, purse, trade, weeks, 10_000),
+            10_000
+        );
+        let units = w.get::<fund::FundTable>().of_bank(trade).expect("a fund");
+        assert!(fund::subscribe(w, units, purse, 5_000) > 0);
+        let holders = w.get_mut::<shares::BankShareTable>();
+        holders.add(
+            trade,
+            asset_prices::households_holder(common::bank_kit::NATION as i32),
+            -100,
+        );
+        holders.add(trade, asset_prices::PLAYER_HOLDER, 100);
+    });
+    let here = views::private_banks(sim.context()).here;
+    let to = here.order_destinations[0];
+    postal::send_order(sim.context_mut(), purse, here.node, to, 300).expect("an order");
+    let seen = views::private_banks(sim.context());
+    let at = |bank: i32| {
+        seen.banks
+            .iter()
+            .find(|b| b.bank == bank)
+            .expect("the bank")
+    };
+    let postal_bank = sim.world().get::<PrivateBanks>().postal[common::bank_kit::NATION];
+    assert!(at(trade).player.deposit > 0 && !at(trade).player.term_deposits.is_empty());
+    assert!(at(trade).player.units > 0 && at(trade).player.shares > 0);
+    assert!(!at(postal_bank).player.orders.is_empty());
+    seen
 }
 
 /// The exchange view at the first bank branch that lists shares, so the sample has rows.

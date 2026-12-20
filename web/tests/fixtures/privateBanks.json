@@ -1,28 +1,29 @@
 {
   "here": {
-    "node": 29,
+    "node": 13,
     "nation": 1,
-    "national_branch": false,
+    "national_branch": true,
     "national_open": false,
     "custody": 0,
     "policy_rate": 6554,
     "policy_room": 0,
+    "policy_refused": "The national bank serves only a company.",
     "postal": 103,
     "trade": 104,
-    "postal_branch": false,
-    "trade_branch": false,
+    "postal_branch": true,
+    "trade_branch": true,
     "post_office": true,
     "main_bank": 103,
-    "pay_bank": null,
+    "pay_bank": -105,
     "order_fee_permille": 10,
     "order_destinations": [
       12,
-      13,
       14,
       15,
       26,
       27,
       28,
+      29,
       30,
       31,
       32,
@@ -52,7 +53,7 @@
           5000
         ]
       ],
-      "last_dividend": 451,
+      "last_dividend": 452,
       "share_cap": 5000,
       "loan_rate": 6554,
       "lendable": 122475,
@@ -60,6 +61,7 @@
       "lending": 0,
       "under_floor_weeks": 0,
       "loan_room": 0,
+      "loan_refused": "There is no branch of that bank here.",
       "demand_deposits": 0,
       "terms": [
         [
@@ -143,6 +145,7 @@
       "lending": 0,
       "under_floor_weeks": 0,
       "loan_room": 0,
+      "loan_refused": "There is no branch of that bank here.",
       "demand_deposits": 0,
       "terms": [
         [
@@ -201,9 +204,9 @@
       "kind": 9,
       "nation": 1,
       "lender": -104,
-      "capital": 247472,
-      "book_capital": 250450,
-      "share_price": 1641349,
+      "capital": 247475,
+      "book_capital": 250453,
+      "share_price": 1641368,
       "shares_outstanding": 10000,
       "share_event": 0,
       "holders": [
@@ -216,14 +219,15 @@
           5000
         ]
       ],
-      "last_dividend": 447,
+      "last_dividend": 448,
       "share_cap": 5000,
       "loan_rate": 6554,
-      "lendable": 122472,
+      "lendable": 122475,
       "loans_out": 469,
       "lending": 0,
       "under_floor_weeks": 0,
-      "loan_room": 0,
+      "loan_room": 10000,
+      "loan_refused": "",
       "demand_deposits": 0,
       "terms": [
         [
@@ -280,7 +284,12 @@
         "right": 0,
         "right_price": 0,
         "last_dividend": 0,
-        "orders": []
+        "orders": [
+          [
+            12,
+            300
+          ]
+        ]
       }
     },
     {
@@ -296,7 +305,11 @@
       "holders": [
         [
           -2,
-          10000
+          9900
+        ],
+        [
+          -2147483648,
+          100
         ]
       ],
       "last_dividend": 0,
@@ -306,8 +319,9 @@
       "loans_out": 447,
       "lending": 0,
       "under_floor_weeks": 0,
-      "loan_room": 0,
-      "demand_deposits": 0,
+      "loan_room": 10000,
+      "loan_refused": "",
+      "demand_deposits": 20000,
       "terms": [
         [
           26,
@@ -323,9 +337,15 @@
         ]
       ],
       "term_lent_permille": 0,
-      "buckets": [],
-      "fund_value": 0,
-      "fund_units": 0,
+      "buckets": [
+        [
+          27,
+          10000,
+          0
+        ]
+      ],
+      "fund_value": 5000,
+      "fund_units": 5000,
       "unit_value": 65536,
       "fund_fee_permille": 10,
       "guarantee_reserve": 0,
@@ -349,11 +369,16 @@
         "invest_share_permille": 100
       },
       "player": {
-        "deposit": 0,
-        "term_deposits": [],
-        "units": 0,
-        "units_value": 0,
-        "shares": 0,
+        "deposit": 20000,
+        "term_deposits": [
+          [
+            27,
+            10000
+          ]
+        ],
+        "units": 5000,
+        "units_value": 5000,
+        "shares": 100,
         "right": 0,
         "right_price": 0,
         "last_dividend": 0,

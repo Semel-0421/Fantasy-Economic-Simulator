@@ -294,7 +294,7 @@ pub struct Redeemed {
     /// Units asked, no more than the holder had.
     pub asked: i64,
     pub units: i64,
-    pub coins: i64,
+    pub paid: i64,
 }
 
 impl Redeemed {
@@ -312,14 +312,14 @@ impl Redeemed {
     fn add(&mut self, other: Self) {
         self.asked += other.asked;
         self.units += other.units;
-        self.coins += other.coins;
+        self.paid += other.paid;
     }
 }
 
 /// Gives back up to `units` of `holder`'s at this week's unit price, paying no more than the
 /// fund's coins; returns the coins paid. Units not paid for stay.
 pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) -> i64 {
-    redeem_counted(world, fund, holder, units).coins
+    redeem_counted(world, fund, holder, units).paid
 }
 
 /// `redeem`, with the units asked and paid.
@@ -358,11 +358,7 @@ pub fn redeem_counted(
     let row = units_row(world, fund, holder);
     world.get_mut::<FundUnits>().units[row] -= units;
     world.get_mut::<FundTable>().units[fund] -= units;
-    Redeemed {
-        asked,
-        units,
-        coins: paid,
-    }
+    Redeemed { asked, units, paid }
 }
 
 /// The fund a node's households pick in `nation`: the lower fee, then the faster unit growth
@@ -498,7 +494,7 @@ fn redeem_holdings(
         raise_coins(world, offers, (r, turn), fund, worth);
         let got = redeem_counted(world, fund, holder, units);
         tally.add(got);
-        left -= got.coins;
+        left -= got.paid;
     }
 }
 

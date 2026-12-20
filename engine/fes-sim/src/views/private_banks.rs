@@ -1,8 +1,12 @@
 //! What the player sees of the private banks (Plan 4a Task 11). Rates are `Fx`; every amount is in
 //! coins.
+//!
+//! The view reads the world as it stands. The quarterly finance record is taken during the finance
+//! phase, before the turn's last steps, so a record and the view after the same turn may differ by
+//! what those steps move: bank capital, and fund value where share prices move (choice 7, accepted).
 use crate::agents::asset_prices::{Refs, PLAYER_HOLDER};
 use crate::agents::balance_sheet::credit_limit;
-use crate::agents::banks::{BankState, LoanTable};
+use crate::agents::banks::BankState;
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
 use crate::agents::groups::KIND_POSTAL_BANK;
 use crate::agents::private_banks::deposits::{paying_account, player_deposit_in};
@@ -17,8 +21,8 @@ use crate::agents::private_banks::{resolution, BankPolicy, PrivateBanks};
 use crate::agents::share_capital::{ShareCapital, ShareIssuer};
 use crate::agents::{BillRoom, CustodyTable, GroupTable, MoneyOrders, PlayerState, PurseState};
 use crate::clock::WEEKS_PER_YEAR;
-use crate::commands::bank::find_loan;
-use crate::commands::support::player_has_company;
+use crate::commands::bank::loan_refusal;
+use crate::commands::support::{local_continent, player_has_company};
 use crate::context::SimContext;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -47,6 +51,8 @@ pub struct BankHere {
     pub policy_rate: Fx,
     /// The most the player's company can borrow as a policy loan now.
     pub policy_room: i64,
+    /// Why the borrow command refuses a policy loan here now; empty when it would take one.
+    pub policy_refused: String,
     /// Group ids of this nation's two banks.
     pub postal: i32,
     pub trade: i32,
@@ -79,7 +85,7 @@ pub struct BankView {
     pub share_event: u8,
     /// (holder, shares).
     pub holders: Vec<(i32, i64)>,
-    /// The last dividend, all holders together: its coins per share times the shares there are.
+    /// The coins the last dividend paid all holders together, as saved when it was paid.
     pub last_dividend: i64,
     /// The most shares the player may hold.
     pub share_cap: i64,
@@ -91,10 +97,13 @@ pub struct BankView {
     /// 0 lending, 1 stopped by a credit crunch, 2 stopped under its capital floor.
     pub lending: u8,
     pub under_floor_weeks: i32,
-    /// The most the player can borrow here now: 0 without a branch here, with a loan of this bank
-    /// still open or while it does not lend. It counts the time deposits that outlast the loan the
+    /// The most the player can borrow here now: 0 where the borrow command refuses (no branch where
+    /// the player stands, travelling included; a loan of this bank
+    /// still open; a credit crunch) or while it does not lend. It counts the time deposits that outlast the loan the
     /// player would take, so it can be above `lendable`; it is never above the credit limit.
     pub loan_room: i64,
+    /// Why the borrow command refuses a loan here now; empty when it would take one.
+    pub loan_refused: String,
     pub demand_deposits: i64,
     /// (weeks, advertised rate) of each time deposit on offer.
     pub terms: Vec<(i32, Fx)>,
@@ -188,20 +197,17 @@ fn purse_in(world: &WorldState, nation: i32) -> Account {
     Account::Player(world.get::<PurseState>().continent_of(nation as usize))
 }
 
-/// What the player's collateral and `lender`'s money allow as a new loan at `node`.
-fn loan_room(ctx: &SimContext, lender: LenderId, node: i32) -> i64 {
-    let (world, r) = (&ctx.world, refs(ctx));
-    let nation = lender.nation(world);
-    let here = r.banks.branch_nation(r.nodes, node) == nation;
-    let national_closed = lender.group().is_none() && !player_has_company(world);
-    let crunch = world.get::<FinanceState>().event_of(nation as usize) == CREDIT_CRUNCH;
-    let open_loan = find_loan(world.get::<LoanTable>(), lender).is_some();
-    if !here || national_closed || crunch || open_loan {
-        return 0;
+/// What the player's collateral and `lender`'s money allow as a new loan now, or 0 and the reason
+/// the borrow command gives.
+fn loan_room(ctx: &SimContext, lender: LenderId) -> (i64, String) {
+    if let Err(refusal) = loan_refusal(ctx, lender) {
+        return (0, refusal.reject().map_or_else(String::new, |r| r.text));
     }
+    let (world, r) = (&ctx.world, refs(ctx));
     let last_week = Some(ctx.turn() + r.db.config.loan_term_weeks);
-    let continent = r.nodes.continent[node as usize];
-    credit_limit(world, r, continent).min(lendable(world, r, lender, last_week))
+    let continent = local_continent(ctx) as i32;
+    let room = credit_limit(world, r, continent).min(lendable(world, r, lender, last_week));
+    (room, String::new())
 }
 
 fn player_at(world: &WorldState, bank: i32, nation: i32, postal: bool) -> PlayerAtBank {
@@ -258,6 +264,7 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
         u8::from(world.get::<FinanceState>().event_of(nation as usize) == CREDIT_CRUNCH)
     };
     let terms = config.bank_term_weeks.iter();
+    let (loan_room, loan_refused) = loan_room(ctx, lender);
     BankView {
         bank,
         kind,
@@ -273,7 +280,7 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
             0
         },
         holders: world.get::<BankShareTable>().holders(bank),
-        last_dividend: proceeds_of(Fx::from_raw(banks.dividend[g].0), outstanding),
+        last_dividend: banks.dividend[g].0,
         share_cap: if kind == KIND_POSTAL_BANK {
             outstanding / 2
         } else {
@@ -284,7 +291,8 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
         loans_out: lent[column(world, lender)],
         lending,
         under_floor_weeks: banks.weeks_under[g],
-        loan_room: loan_room(ctx, lender, world.get::<PlayerState>().node),
+        loan_room,
+        loan_refused,
         demand_deposits: world.get::<CustodyTable>().vault[g],
         terms: terms
             .map(|&weeks| (weeks, advertised_rate(world, config, bank, weeks)))
@@ -333,6 +341,7 @@ fn here(ctx: &SimContext) -> BankHere {
         Account::BankVault(bank) => LenderId::bank(bank).0,
         _ => national.0,
     });
+    let (policy_room, policy_refused) = loan_room(ctx, national);
     BankHere {
         node,
         nation,
@@ -340,7 +349,8 @@ fn here(ctx: &SimContext) -> BankHere {
         national_open: player_has_company(world),
         custody: world.get::<BankState>().player_deposit[nation as usize],
         policy_rate: loan_rate(world, national),
-        policy_room: loan_room(ctx, national, node),
+        policy_room,
+        policy_refused,
         postal,
         trade,
         postal_branch: banks.has_branch(r.nodes, r.banks, postal, node),

@@ -639,7 +639,7 @@ impl Desk<'_> {
             }
         }
         let banks = self.world.get_mut::<PrivateBanks>();
-        banks.dividend[bank as usize] = (Fx::from_ratio(paid, count).raw(), self.turn);
+        banks.dividend[bank as usize] = (paid, self.turn);
         banks.player_dividend[bank as usize] = player;
     }
 

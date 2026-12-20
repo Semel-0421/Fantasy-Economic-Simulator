@@ -124,6 +124,34 @@ fn the_receipt_view_round_trips() {
     }
 }
 
+/// Both results of `apply_now`: a receipt (or none) with its events, and a refusal.
+#[test]
+fn the_apply_outcome_round_trips() {
+    use fes_sim::{ApplyOutcome, RejectCode, RejectReason};
+    let applied = SimEventRecord::CommandApplied {
+        command: Some(PlayerCommand::BuyShip),
+        turn: 4,
+    };
+    for result in [Ok(Some(ReceiptId(11))), Ok(None)] {
+        round_trip(&ApplyOutcome {
+            result,
+            events: vec![applied.clone()],
+            replayed: false,
+            events_expired: false,
+        });
+    }
+    round_trip(&ApplyOutcome {
+        result: Err(RejectReason::new(
+            RejectCode::NoFunds,
+            &[("need", 120), ("have", 80)],
+            "not enough money",
+        )),
+        events: Vec::new(),
+        replayed: true,
+        events_expired: true,
+    });
+}
+
 #[test]
 fn event_records_round_trip() {
     round_trip(&SimEventRecord::PlayerArrived(PlayerArrived {

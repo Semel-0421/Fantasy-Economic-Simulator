@@ -268,8 +268,12 @@ pub fn offer_bullion_lots(ctx: &mut SimContext, nation: usize, metal: usize, uni
     if !consign_sovereign(ctx, cell, owner, units as i32, price) {
         return 0;
     }
-    let coinage = ctx.world.get_mut::<Coinage>();
-    coinage.offer_bullion(nation, metal, units)
+
+    // The forecast infers sales from stock changes, so include non-sale flows in net supply.
+    ctx.world.get_mut::<DemandForecast>().produced[cell] += units;
+    ctx.world
+        .get_mut::<Coinage>()
+        .offer_bullion(nation, metal, units)
 }
 
 /// Takes the nation's unsold lots of solith and argen back into its bullion; returns the units.
@@ -283,6 +287,7 @@ pub fn withdraw_bullion_lots(ctx: &mut SimContext, nation: usize) -> i64 {
             let units = i64::from(markets.withdraw_owned(cell, owner, i32::MAX));
             let coinage = ctx.world.get_mut::<Coinage>();
             coinage.withdraw_offer(nation, metal, units);
+            ctx.world.get_mut::<DemandForecast>().produced[cell] -= units;
             back += units;
         }
     }

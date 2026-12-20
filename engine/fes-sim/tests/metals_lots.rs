@@ -13,8 +13,8 @@ use fes_sim::agents::production::lines::find_nearest_market;
 use fes_sim::agents::receipts::ReceiptBook;
 use fes_sim::agents::ventures::VentureSystem;
 use fes_sim::agents::{
-    AgentTable, BankState, FacilityTable, HouseholdSpendingSystem, NobleState, ProductionSystem,
-    VentureTable,
+    AgentTable, BankState, DemandForecast, FacilityTable, HouseholdSpendingSystem, NobleState,
+    ProductionSystem, VentureTable,
 };
 use fes_sim::economy::coinage::{Coinage, ARGEN, SOLITH};
 use fes_sim::economy::coinage_system::CoinageSystem;
@@ -882,9 +882,15 @@ fn withdrawn_lots_return_to_bullion() {
     let (cell, crown, nation) = (c.mid, c.crown(), c.nation);
     let bullion = c.solith().0;
     let ctx = c.sim.context_mut();
+    let before = ctx.world.get::<DemandForecast>().produced[cell];
     assert_eq!(offer_bullion_lots(ctx, nation, SOLITH, 10), 10);
+    assert_eq!(
+        ctx.world.get::<DemandForecast>().produced[cell],
+        before + 10
+    );
     assert_eq!(offer_bullion_lots(ctx, nation, ARGEN, 5), 5);
     assert_eq!(withdraw_bullion_lots(ctx, nation), 15);
+    assert_eq!(ctx.world.get::<DemandForecast>().produced[cell], before);
     assert_eq!(c.solith(), (bullion, 0, 0));
     assert_eq!(c.markets().shelf_units(cell), 0);
     c.assert_offer("withdrawn");
@@ -896,7 +902,10 @@ fn withdrawn_lots_return_to_bullion() {
         .quote_open_where(cell, Account::Player(0), 4, |_| true);
     assert!(c.markets_mut().consume_owned(cell, &fills));
     c.assert_offer("queued");
-    assert_eq!(withdraw_bullion_lots(c.sim.context_mut(), nation), 6);
+    let ctx = c.sim.context_mut();
+    ctx.world.get_mut::<DemandForecast>().produced[cell] = 0;
+    assert_eq!(withdraw_bullion_lots(ctx, nation), 6);
+    assert_eq!(ctx.world.get::<DemandForecast>().produced[cell], -6);
     assert_eq!(c.solith(), (bullion - 4, 0, 4));
     assert!(c.queue().is_empty());
     c.assert_offer("withdrawn after a sale");

@@ -38,8 +38,6 @@ fn aggregated_flow_buys_once_and_respects_its_cutoff() {
         unreachable!()
     };
     let wallet = ctx.world.get::<BankState>().reserve[nation as usize];
-    #[cfg(feature = "testing")]
-    crate::economy::sovereign_sales::testing_log::take_paid();
     run_single_route(ctx, route, from, to, Fx::ONE);
 
     let markets = ctx.world.get::<MarketStore>();
@@ -66,11 +64,8 @@ fn aggregated_flow_buys_once_and_respects_its_cutoff() {
     assert_eq!(received - 40, 12, "beside the sale, the toll of 3 a unit");
     let reserve = ctx.world.get::<BankState>().reserve[nation as usize];
     assert_eq!(reserve - wallet, received);
-    #[cfg(feature = "testing")]
-    assert_eq!(
-        crate::economy::sovereign_sales::testing_log::take_paid(),
-        [(nation as usize, 40)]
-    );
+    let coinage = ctx.world.get::<crate::economy::coinage::Coinage>();
+    assert_eq!(coinage.sale_proceeds[nation as usize], 40);
 
     // A lot that arrives after the cutoff is neither counted nor quoted before it.
     let cutoff = ctx.world.get::<MarketStore>().lots.arrival_cutoff();

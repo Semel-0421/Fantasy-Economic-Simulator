@@ -2,6 +2,7 @@
 //! on load (`MarketStore::validate_sovereign_lots`). Each case writes one lot past the intake.
 use super::{LotBook, ShelfCustody};
 use crate::agents::{BankState, NobleState};
+use crate::economy::coinage::{Coinage, SOLITH};
 use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
@@ -90,6 +91,11 @@ fn refused(edit: impl FnOnce(&Seats) -> Lot) -> (String, bool) {
         owner,
         custody,
     );
+    if (cell, owner) == (seats.mid, seats.crown) {
+        // The lot is bullion on offer.
+        let coinage = ctx.world.get_mut::<Coinage>();
+        assert_eq!(coinage.offer_bullion(0, SOLITH, 3), 3);
+    }
     let ctx = sim.context();
     let message = match ctx.world.get::<MarketStore>().validate_sovereign_lots(ctx) {
         Err(err) => err.to_string(),

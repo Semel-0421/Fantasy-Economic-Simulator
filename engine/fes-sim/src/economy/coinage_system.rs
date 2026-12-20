@@ -2,6 +2,7 @@
 //! each continent's path steps and its nations mint into the room from their bullion.
 use super::coinage::{nations_of, Coinage, CoinageRules};
 use super::currency_system::CurrencyMinted;
+use super::sovereign_sales::settle_sovereign_sales;
 use super::CurrencyState;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -64,6 +65,7 @@ impl System for CoinageSystem {
         if !ctx.clock().is_new_year() || ctx.turn() == 0 {
             return Ok(());
         }
+        settle_sovereign_sales(ctx);
         let year = ctx.clock().year();
         let rules = CoinageRules::of(&ctx.services.database.config);
         let nodes = ctx.services.get::<NodeTable>();

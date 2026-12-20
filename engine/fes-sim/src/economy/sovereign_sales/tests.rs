@@ -48,8 +48,6 @@ fn seller_bears_the_markets_charges() {
     assert!(consign_sovereign(ctx, cell, crown, 4, 25));
     let good = ctx.world.get::<MarketStore>().cell_good[cell];
     let wallet = ctx.world.get::<BankState>().reserve[0];
-    #[cfg(feature = "testing")]
-    testing_log::take_paid();
     // 4 units at 25, a tax of 10 already taken: 90 left for the seller and the market.
     let mut funds = 90;
     let sale = GoodsRecord {
@@ -80,6 +78,5 @@ fn seller_bears_the_markets_charges() {
             .preview_commission(cell, crown, 10),
         1
     );
-    #[cfg(feature = "testing")]
-    assert_eq!(testing_log::take_paid(), [(0, 87)]);
+    assert_eq!(ctx.world.get::<Coinage>().sale_proceeds[0], 87);
 }

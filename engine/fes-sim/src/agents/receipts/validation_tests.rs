@@ -490,7 +490,8 @@ fn tagged_units_must_be_the_players_whole_purchase() {
 /// Plan 4m Task 3A: the player bought the whole of nation 0's lot of mid solith at its capital;
 /// the save's open purchase and its cell, the high-grade solith cell beside it.
 fn crown_purchase() -> (Simulation, ReceiptId, usize) {
-    use crate::economy::markets::consign_sovereign;
+    use crate::economy::coinage::SOLITH;
+    use crate::economy::metal_purchases::offer_bullion_lots;
     use fes_core::QualityGrade;
     let mut sim = super::window_tests::debtor().sim;
     let ctx = sim.context_mut();
@@ -506,7 +507,7 @@ fn crown_purchase() -> (Simulation, ReceiptId, usize) {
         markets.withdraw_owned(mid, lot.owner, lot.units);
     }
     markets.price[mid] = 25;
-    assert!(consign_sovereign(ctx, mid, Account::BankReserve(0), 3, 25));
+    assert_eq!(offer_bullion_lots(ctx, 0, SOLITH, 3), 3);
     let player = ctx.world.get_mut::<PlayerState>();
     player.node = market;
     player.coins.fill(10_000);

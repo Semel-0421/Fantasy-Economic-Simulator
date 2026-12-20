@@ -1,11 +1,15 @@
 //! Lots owned by a noble or a nation (Plan 4m Task 3A): a market at a nation's capital with a
 //! cell of mid-grade solith, and readers of the sovereign owners' cash.
 use super::build_sample;
+use super::coinage::assert_metal_identity;
 use fes_core::{QualityGrade, WorldLevel};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::production::lines::build_lines;
 use fes_sim::agents::{BankState, DevelopmentState, FacilityTable, GroupTable, NobleState};
+use fes_sim::economy::coinage::{Coinage, SOLITH};
 use fes_sim::economy::markets::{consign_sovereign, SovereignFill};
+use fes_sim::economy::metal_purchases::offer_bullion_lots;
+use fes_sim::economy::sovereign_sales::held_by_open_receipts;
 use fes_sim::economy::{HouseholdCash, MarketFlows, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
@@ -46,9 +50,38 @@ impl Capital {
         self.sim.context_mut().world.get_mut::<MarketStore>()
     }
 
+    /// A lot of `owner` at the cell's price; the nation's mid solith comes out of its bullion.
     pub fn consign(&mut self, cell: usize, owner: Account, units: i32) -> bool {
+        if (cell, owner) == (self.mid, self.crown()) {
+            let nation = self.nation;
+            let offered =
+                offer_bullion_lots(self.sim.context_mut(), nation, SOLITH, i64::from(units));
+            return offered == i64::from(units);
+        }
         let price = self.markets().price[cell];
         consign_sovereign(self.sim.context_mut(), cell, owner, units, price)
+    }
+
+    /// The nation's solith: (bullion, offered, sold).
+    pub fn solith(&self) -> (i64, i64, i64) {
+        let c = self.sim.world().get::<Coinage>();
+        let of = |column: &[Vec<i64>; 2]| column[SOLITH][self.nation];
+        (of(&c.bullion), of(&c.offered), of(&c.sold))
+    }
+
+    pub fn sale_proceeds(&self) -> i64 {
+        self.sim.world().get::<Coinage>().sale_proceeds[self.nation]
+    }
+
+    /// The identity of Y4, and the nation's solith lots, queued rows and held units beside
+    /// `offered`.
+    pub fn assert_offer(&self, what: &str) {
+        assert_metal_identity(&self.sim, what);
+        let db = &self.sim.context().services.database;
+        let lots = i64::from(self.markets().owned_by(self.mid, self.crown()));
+        let held = held_by_open_receipts(self.sim.world(), db, self.nation, SOLITH);
+        let queued = i64::from(self.queued_units());
+        assert_eq!(lots + queued + held, self.solith().1, "{what}");
     }
 
     pub fn wallet(&self) -> i64 {

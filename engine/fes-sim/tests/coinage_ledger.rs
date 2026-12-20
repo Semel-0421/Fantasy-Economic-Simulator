@@ -137,12 +137,22 @@ fn spoiled_amounts_are_refused_at_load() {
 
     let mut good = Coinage::new(2, 1);
     good.set_up(&[4_000_000], &[0, 0], &rules());
-    let load = |c: &Coinage| {
+    let read = |c: &Coinage, version: i32| {
         let mut w = DotNetWriter::new(Vec::new());
         c.write(&mut w);
-        Coinage::new(2, 1).read(&mut DotNetReader::new(&w.into_inner()), c.version())
+        let mut back = Coinage::new(2, 1);
+        back.read(&mut DotNetReader::new(&w.into_inner()), version)
+            .map(|()| back)
     };
-    assert!(load(&good).is_ok());
+    let load = |c: &Coinage| read(c, c.version());
+    assert_eq!(load(&good).unwrap(), good);
+    assert_eq!(good.version(), 3);
+    assert!(read(&good, 2).is_err(), "a save from before the offers");
+    let mut offered = good.clone();
+    assert_eq!(offered.offer_bullion(0, SOLITH, 5), 5);
+    offered.settle_offer(0, SOLITH, 2);
+    offered.sale_proceeds[0] = 50;
+    assert_eq!(load(&offered).unwrap(), offered);
 
     let negative_coins = Coinage {
         ledger_coins: vec![-1; good.ledger_coins.len()],
@@ -159,12 +169,15 @@ fn spoiled_amounts_are_refused_at_load() {
     over.bullion[SOLITH][0] = METAL_LIMIT + 1;
     let mut broken_identity = good.clone();
     broken_identity.bullion[SOLITH][0] += 1;
+    let mut oversold = good.clone();
+    oversold.settle_offer(0, SOLITH, 1);
     for (what, spoiled) in [
         ("negative ledger coins", negative_coins),
         ("negative metal", negative_metal),
         ("i64::MAX bullion", huge),
         ("bullion over the limit", over),
         ("metal identity", broken_identity),
+        ("more sold than was offered", oversold),
     ] {
         assert!(load(&spoiled).is_err(), "{what} loaded");
     }

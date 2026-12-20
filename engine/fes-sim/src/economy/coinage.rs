@@ -1,6 +1,6 @@
 //! Metal by nation, the k% path and the coin ledger (Plan 4b; section `economy.coinage`,
-//! version 2). Bullion enters a nation only through `add_fine` after world start (M2) and
-//! leaves only by striking (M4). The world-free rules of the year are `plan_mint` and `strike`;
+//! version 3). Bullion enters a nation only through `add_fine` after world start (M2) and
+//! leaves only by striking (M4) or by a sale of what the nation put on offer (Plan 4m Y4). The world-free rules of the year are `plan_mint` and `strike`;
 //! `coinage_system::mint` applies a strike to the world.
 use super::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
 use super::{read_i64s, write_i64s, CurrencyState};
@@ -61,12 +61,19 @@ pub struct Coinage {
     /// Metal struck into coins.
     pub struck: [Vec<i64>; 2],
     pub struck_last_year: [Vec<i64>; 2],
-    /// Coins the bullion held cost, carry included, at its average.
+    /// Whole fine units sold out of what was on offer, since world start.
+    pub sold: [Vec<i64>; 2],
+    /// Whole fine units on offer, apart from `bullion`: the nation's own raw-metal lots, with the
+    /// units of them sold and not yet settled.
+    pub offered: [Vec<i64>; 2],
+    /// Coins the bullion held and offered cost, carry included, at its average.
     pub cost: [Vec<i64>; 2],
     pub minted_last_year: Vec<i64>,
     /// Coins, this year.
     pub spent_on_metal: Vec<i64>,
     pub mint_gain: Vec<i64>,
+    /// Coins paid to the nation for lots it sold, since world start; no rule reads it.
+    pub sale_proceeds: Vec<i64>,
     /// Nations that buy no metal this week (P3b), set before production; not saved.
     pub suspended: Vec<bool>,
     // per continent
@@ -97,10 +104,13 @@ impl Coinage {
             melted: per_metal(nation_count),
             struck: per_metal(nation_count),
             struck_last_year: per_metal(nation_count),
+            sold: per_metal(nation_count),
+            offered: per_metal(nation_count),
             cost: per_metal(nation_count),
             minted_last_year: vec![0; nation_count],
             spent_on_metal: vec![0; nation_count],
             mint_gain: vec![0; nation_count],
+            sale_proceeds: vec![0; nation_count],
             suspended: vec![false; nation_count],
             path_target: vec![0; continent_count],
             ledger_continent: Vec::new(),
@@ -135,11 +145,35 @@ impl Coinage {
         self.cost[metal][nation] += coins;
     }
 
-    /// Y2: the cost that leaves with `units` of the metal, at the average and rounded down; all of
-    /// it when no metal is left, carry included. Call it before the units leave.
+    /// Sets up to `units` of bullion apart as metal on offer; returns the units.
+    pub fn offer_bullion(&mut self, nation: usize, metal: usize, units: i64) -> i64 {
+        let units = units.clamp(0, self.bullion[metal][nation]);
+        self.bullion[metal][nation] -= units;
+        self.offered[metal][nation] += units;
+        units
+    }
+
+    /// Metal on offer that found no buyer goes back into bullion.
+    pub fn withdraw_offer(&mut self, nation: usize, metal: usize, units: i64) {
+        self.offered[metal][nation] -= units;
+        self.bullion[metal][nation] += units;
+    }
+
+    /// Metal on offer was sold: its title and its cost leave. The coins are counted where the
+    /// wallet is paid.
+    pub fn settle_offer(&mut self, nation: usize, metal: usize, units: i64) {
+        self.take_cost(nation, metal, units);
+        self.offered[metal][nation] -= units;
+        self.sold[metal][nation] += units;
+    }
+
+    /// Y2: the cost that leaves with `units` of the metal, at the average of what is held and on
+    /// offer and rounded down; all of it when no metal is left, carry included. Call it before the
+    /// units leave.
     pub fn take_cost(&mut self, nation: usize, metal: usize, units: i64) -> i64 {
-        let held =
-            i128::from(self.bullion[metal][nation]) * 1000 + i128::from(self.carry[metal][nation]);
+        let whole =
+            i128::from(self.bullion[metal][nation]) + i128::from(self.offered[metal][nation]);
+        let held = whole * 1000 + i128::from(self.carry[metal][nation]);
         let leaving = i128::from(units) * 1000;
         let cost = &mut self.cost[metal][nation];
         let part = if leaving >= held {
@@ -295,7 +329,7 @@ impl Coinage {
     }
 
     /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, and
-    /// start + bought + melted − struck == bullion + carry (Y4).
+    /// start + bought + melted − sold − struck == bullion + offered + carry (Y4).
     fn valid_amounts(&self) -> bool {
         let metal_ok = [SOLITH, ARGEN].iter().all(|&m| {
             let within = |columns: &[&Vec<i64>], limit: i64| {
@@ -307,20 +341,24 @@ impl Coinage {
                 &self.bullion[m],
                 &self.struck[m],
                 &self.struck_last_year[m],
+                &self.sold[m],
+                &self.offered[m],
             ];
             within(&units, METAL_LIMIT)
                 && within(&[&self.bought[m], &self.melted[m]], METAL_LIMIT * 1000)
                 && within(&[&self.carry[m]], 999)
                 && within(&[&self.cost[m]], i64::MAX)
                 && (0..self.nation_count()).all(|n| {
-                    let left = (self.start[m][n] - self.struck[m][n]) * 1000;
+                    let left = self.start[m][n] - self.sold[m][n] - self.struck[m][n];
                     let entered = self.bought[m][n] + self.melted[m][n];
-                    left + entered == self.bullion[m][n] * 1000 + self.carry[m][n]
+                    let whole = self.bullion[m][n] + self.offered[m][n];
+                    left * 1000 + entered == whole * 1000 + self.carry[m][n]
                 })
         });
         let coins = [
             &self.minted_last_year,
             &self.spent_on_metal,
+            &self.sale_proceeds,
             &self.path_target,
             &self.ledger_coins,
         ];
@@ -373,7 +411,7 @@ impl Component for Coinage {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -385,11 +423,14 @@ impl Component for Coinage {
             write_i64s(w, &self.melted[metal]);
             write_i64s(w, &self.struck[metal]);
             write_i64s(w, &self.struck_last_year[metal]);
+            write_i64s(w, &self.sold[metal]);
+            write_i64s(w, &self.offered[metal]);
             write_i64s(w, &self.cost[metal]);
         }
         write_i64s(w, &self.minted_last_year);
         write_i64s(w, &self.spent_on_metal);
         write_i64s(w, &self.mint_gain);
+        write_i64s(w, &self.sale_proceeds);
         write_i64s(w, &self.path_target);
         let _ = w.write_i32(self.ledger_coins.len() as i32);
         for i in 0..self.ledger_coins.len() {
@@ -401,7 +442,7 @@ impl Component for Coinage {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 2 {
+        if version != 3 {
             return Err(IoError::InvalidLength);
         }
         for metal in [SOLITH, ARGEN] {
@@ -412,11 +453,14 @@ impl Component for Coinage {
             read_i64s(r, &mut self.melted[metal])?;
             read_i64s(r, &mut self.struck[metal])?;
             read_i64s(r, &mut self.struck_last_year[metal])?;
+            read_i64s(r, &mut self.sold[metal])?;
+            read_i64s(r, &mut self.offered[metal])?;
             read_i64s(r, &mut self.cost[metal])?;
         }
         read_i64s(r, &mut self.minted_last_year)?;
         read_i64s(r, &mut self.spent_on_metal)?;
         read_i64s(r, &mut self.mint_gain)?;
+        read_i64s(r, &mut self.sale_proceeds)?;
         read_i64s(r, &mut self.path_target)?;
         let count = r.read_i32()?;
         if count < 0 || count as usize > r.remaining() / 20 {

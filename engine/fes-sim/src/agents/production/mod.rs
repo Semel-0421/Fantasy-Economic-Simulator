@@ -35,6 +35,7 @@ use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
 use fes_core::WorldLevel;
+use fes_data::database::GameDatabase;
 use std::sync::Arc;
 
 #[cfg(feature = "testing")]
@@ -346,15 +347,15 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         },
     );
     w.probe().stop("production/job", mark);
-    close_production(w, taken, metal);
+    close_production(w, &ctx.services.database, taken, metal);
     week
 }
 
 /// Gives the world its columns back and books what the mines dug and sold to the crown.
-fn close_production(w: &mut WorldState, taken: TakenColumns, metal: MetalWeek) {
+fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, metal: MetalWeek) {
     let mark = w.probe().timer();
     taken.restore(w);
-    close_metal_week(w, metal);
+    close_metal_week(w, db, metal);
     w.probe().stop("production/restore_columns", mark);
 }
 

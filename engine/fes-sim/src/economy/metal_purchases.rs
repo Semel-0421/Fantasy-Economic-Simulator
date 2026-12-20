@@ -3,14 +3,15 @@
 //! capital. The taking itself is a step of the production job.
 use super::coinage::{Coinage, CoinageRules, MetalSource};
 use super::coinage_split::bullion_target;
-use super::markets::{lot_owner_currency, InventoryBasis, MarketStore};
+use super::markets::{consign_sovereign, lot_owner_currency, InventoryBasis, MarketStore};
 use super::metals_math::{
     bid_units, crown_shares_of, fine_mils, preempt_price, unit_par, MineTerms,
 };
-use super::mining_rights::{mined_metal, record_dug, METAL_KEYS};
+use super::mining_rights::{mined_metal, record_dug, weekly_allowances, MiningRights, METAL_KEYS};
 use super::settlement::{note_inventory_sale_cost, settle_metal_purchase};
+use super::sovereign_sales::{settle_sales, settle_sovereign_sales};
 use crate::agents::money_ledger::state_excess;
-use crate::agents::{BankState, FacilityTable, PurseState};
+use crate::agents::{BankState, DemandForecast, FacilityTable, PurseState};
 use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -19,7 +20,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What an item of raw solith or argen is worth to a mint, by its grade (U2a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +144,14 @@ pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget 
     budget
 }
 
+/// The nation a coin-metal mine lies in, and its metal.
+fn digs_for(world: &WorldState, db: &GameDatabase, facility: usize) -> Option<(usize, usize)> {
+    let (facilities, purses) = (world.get::<FacilityTable>(), world.get::<PurseState>());
+    let nation = purses.node_float[facilities.node[facility] as usize] as usize;
+    let metal = mined_metal(db, facilities.def_index[facility])?;
+    (nation < purses.nation_count).then_some((nation, metal))
+}
+
 /// G5a: what each nation wants of coin metal this week, as units of each of its mines, by facility;
 /// nothing for a nation that is suspended. `allowances` are the weekly caps of the mines.
 pub fn crown_shares(
@@ -150,16 +159,13 @@ pub fn crown_shares(
     services: &Services,
     allowances: &BTreeMap<usize, i64>,
 ) -> BTreeMap<usize, i64> {
-    let db = &services.database;
-    let par = CoinageRules::of(&db.config).par;
-    let (facilities, purses) = (world.get::<FacilityTable>(), world.get::<PurseState>());
+    let config = &services.database.config;
+    let par = CoinageRules::of(config).par;
     let mut mines: BTreeMap<usize, Vec<(usize, MineTerms)>> = BTreeMap::new();
     for (&f, &allowance) in allowances {
-        let nation = purses.node_float[facilities.node[f] as usize] as usize;
-        let metal = mined_metal(db, facilities.def_index[f]);
-        if let Some(metal) = metal.filter(|_| nation < purses.nation_count) {
+        if let Some((nation, metal)) = digs_for(world, &services.database, f) {
             // A unit is one of mid grade, what the recipes put out; the week's grades are not drawn yet.
-            let price = preempt_price(par[metal], 1000, db.config.mint_preempt_permille);
+            let price = preempt_price(par[metal], 1000, config.mint_preempt_permille);
             let mine = (allowance, par[metal], price);
             mines.entry(nation).or_default().push((f, mine));
         }
@@ -214,7 +220,9 @@ pub fn book_preempted(
 }
 
 /// After the job: what the mines dug, the crown's metal in bullion and the mines' sales of it.
-pub(crate) fn close_metal_week(world: &mut WorldState, week: MetalWeek) {
+pub(crate) fn close_metal_week(world: &mut WorldState, db: &GameDatabase, week: MetalWeek) {
+    // What the nation sold before leaves at its old cost.
+    settle_sales(world, db);
     for (facility, units) in week.dug {
         record_dug(world, facility, units);
     }
@@ -236,6 +244,49 @@ impl Coinage {
         self.add_fine(nation, good.metal, mils, coins, MetalSource::Bought);
         self.spent_on_metal[nation] += coins;
     }
+}
+
+/// The cell of the metal's mid grade on the market of the nation's capital.
+fn offer_cell(world: &WorldState, nation: usize, metal: usize) -> Option<usize> {
+    let key = MiningRights::key(nation, metal);
+    usize::try_from(world.get::<MiningRights>().capital_cell[key]).ok()
+}
+
+/// Puts up to `units` of the nation's bullion on its capital's market as mid-grade lots. Returns
+/// the units on offer: fewer when bullion or the market's room is short.
+pub fn offer_bullion_lots(ctx: &mut SimContext, nation: usize, metal: usize, units: i64) -> i64 {
+    settle_sovereign_sales(ctx);
+    let Some(cell) = offer_cell(&ctx.world, nation, metal) else {
+        return 0;
+    };
+    let markets = ctx.world.get::<MarketStore>();
+    let (room, price) = (i64::from(markets.consign_room(cell)), markets.price[cell]);
+    let held = ctx.world.get::<Coinage>().bullion[metal][nation];
+    let units = units.clamp(0, held.min(room));
+    let owner = Account::BankReserve(nation as i32);
+    // `room` is an i32, and no lot of 0 units is taken.
+    if !consign_sovereign(ctx, cell, owner, units as i32, price) {
+        return 0;
+    }
+    let coinage = ctx.world.get_mut::<Coinage>();
+    coinage.offer_bullion(nation, metal, units)
+}
+
+/// Takes the nation's unsold lots of solith and argen back into its bullion; returns the units.
+pub fn withdraw_bullion_lots(ctx: &mut SimContext, nation: usize) -> i64 {
+    settle_sovereign_sales(ctx);
+    let owner = Account::BankReserve(nation as i32);
+    let mut back = 0;
+    for metal in 0..METAL_KEYS.len() {
+        if let Some(cell) = offer_cell(&ctx.world, nation, metal) {
+            let markets = ctx.world.get_mut::<MarketStore>();
+            let units = i64::from(markets.withdraw_owned(cell, owner, i32::MAX));
+            let coinage = ctx.world.get_mut::<Coinage>();
+            coinage.withdraw_offer(nation, metal, units);
+            back += units;
+        }
+    }
+    back
 }
 
 /// One metal item on the capital's market.
@@ -267,10 +318,17 @@ impl System for MintBidSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        settle_sovereign_sales(ctx);
         let goods = metal_goods(&ctx.services.database);
+        // The nations that G5a lets ask their own mines for a metal this week.
+        let own_mines: BTreeSet<(usize, usize)> = weekly_allowances(&ctx.world, &ctx.services)
+            .into_iter()
+            .filter(|&(_, allowance)| allowance > 0)
+            .filter_map(|(f, _)| digs_for(&ctx.world, &ctx.services.database, f))
+            .collect();
         for nation in 0..ctx.world.get::<Coinage>().nation_count() {
             if !ctx.world.get::<Coinage>().suspended[nation] {
-                bid(&mut ctx.world, &ctx.services, &goods, nation);
+                bid(&mut ctx.world, &ctx.services, &goods, &own_mines, nation);
             }
         }
         Ok(())
@@ -281,6 +339,7 @@ fn bid(
     world: &mut WorldState,
     services: &Services,
     goods: &BTreeMap<i32, MetalGood>,
+    own_mines: &BTreeSet<(usize, usize)>,
     nation: usize,
 ) {
     let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
@@ -325,11 +384,15 @@ fn bid(
         let buyer = Account::BankReserve(nation as i32);
         let on_offer = world
             .get::<MarketStore>()
-            .eligible_owned_units(offer.cell, buyer, payable);
+            .open_units_where(offer.cell, buyer, payable);
         let units = bid_units(i64::from(on_offer), pays, cap, gap, good.par, purse);
         if units > 0 {
             purse -= buy(world, nodes, &offer, nation, (units, pays));
             gap -= units * good.par;
+            if short && own_mines.contains(&(nation, good.metal)) {
+                // G5a asks the nation's mines for this metal, so it is no demand of the market.
+                world.get_mut::<DemandForecast>().produced[offer.cell] -= units;
+            }
         }
     }
 }
@@ -348,7 +411,7 @@ fn buy(
     let lots =
         world
             .get::<MarketStore>()
-            .quote_owned_where(offer.cell, buyer, units as i32, payable);
+            .quote_open_where(offer.cell, buyer, units as i32, payable);
     assert_eq!(
         lots.iter().map(|lot| i64::from(lot.units)).sum::<i64>(),
         units

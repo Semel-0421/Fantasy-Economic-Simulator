@@ -13,18 +13,21 @@ use fes_core::QualityGrade::{High, Low, Mid};
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::defense::DefenseSystem;
+use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::production::ProductionSystem;
 use fes_sim::agents::{
-    BankState, CargoTable, DemandForecast, DevelopmentState, InputStore, PurseState,
+    BankState, CargoTable, DemandForecast, DevelopmentState, InputStore, NobleState, PurseState,
 };
 use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
 use fes_sim::economy::coinage_split::bullion_target;
 use fes_sim::economy::coinage_system::CoinageSystem;
-use fes_sim::economy::metal_purchases::crown_shares;
+use fes_sim::economy::markets::consign_sovereign;
+use fes_sim::economy::metal_purchases::{crown_shares, offer_bullion_lots};
 use fes_sim::economy::mining_rights::{allowed_this_week, MiningRights};
+use fes_sim::economy::sovereign_sales::settle_sovereign_sales;
 use fes_sim::economy::{CurrencyState, MarketStore, MintBidSystem};
 use fes_sim::pipeline::System;
 use fes_sim::stats::{Account, GoodsRecord, Record, TransferKind};
@@ -641,6 +644,88 @@ fn standing_bid_pays_the_posted_price_from_excess_only() {
         crown.bid();
         assert_eq!(crown.units_bought(mid), units, "excess {excess} at {price}");
         assert_eq!(crown.paid(), units * 80);
+    }
+}
+
+/// A nation whose own solith and a noble's stand on its capital's market, both at 70.
+fn own_and_noble_lots(own: i64, noble: i32) -> (Crown, usize, Account) {
+    let mut crown = crown(&[]);
+    crown.set_gap(3000);
+    crown.set_spendable(100_000);
+    let (mid, house) = (crown.solith(Mid), Account::Noble(crown.capital() as i32));
+    let cell = crown.offer(mid, 70, 1);
+    let mine = Account::Facility(crown.mine as i32);
+    let ctx = crown.sim.context_mut();
+    ctx.world
+        .get_mut::<MarketStore>()
+        .withdraw_owned(cell, mine, 1);
+    assert_eq!(offer_bullion_lots(ctx, crown.nation, SOLITH, own), own);
+    assert!(consign_sovereign(ctx, cell, house, noble, 70));
+    (crown, cell, house)
+}
+
+#[test]
+fn mint_does_not_buy_its_own_lots() {
+    let (mut crown, cell, house) = own_and_noble_lots(10, 5);
+    let purse = |crown: &Crown| crown.sim.world().get::<NobleState>().cash[crown.capital()];
+    let before = purse(&crown);
+    crown.bid();
+    assert_eq!(crown.units_bought(crown.solith(Mid)), 5);
+    assert!(crown.payments().iter().all(|r| r.payee == house));
+    assert_eq!((crown.paid(), purse(&crown) - before), (5 * 70, 5 * 70));
+    let own = Account::BankReserve(crown.nation as i32);
+    let markets = crown.sim.world().get::<MarketStore>();
+    assert_eq!(markets.owned_by(cell, own), 10);
+    settle_sovereign_sales(crown.sim.context_mut());
+    let c = crown.sim.world().get::<Coinage>();
+    let (n, figures) = (crown.nation, [&c.offered, &c.sold]);
+    assert_eq!(figures.map(|f| f[SOLITH][n]), [10, 0]);
+    assert_metal_identity(&crown.sim, "after the bids");
+}
+
+/// 4 units of the nation's lot sold and still in the queue leave with the old average cost, before
+/// metal at another price comes in.
+#[test]
+fn sale_is_booked_before_new_metal_changes_the_cost() {
+    let booked = [false, true].map(|at_the_mine| {
+        let (mut crown, cell, _) = own_and_noble_lots(10, 5);
+        let own = Account::BankReserve(crown.nation as i32);
+        let cost = |crown: &Crown| crown.sim.world().get::<Coinage>().cost[SOLITH][crown.nation];
+        let before = cost(&crown);
+        let markets = crown.sim.context_mut().world.get_mut::<MarketStore>();
+        let fills = markets.quote_open_where(cell, Account::Player(0), 4, |o| o == own);
+        assert!(markets.consume_owned(cell, &fills));
+        if at_the_mine {
+            crown.stage(&[(Mid, 10)]);
+            crown.produce();
+        } else {
+            crown.bid();
+        }
+        assert!(crown.paid() > 0);
+        cost(&crown) == before - 4 * 100 + crown.paid()
+    });
+    assert_eq!(booked, [true, true], "at the market, at the mine");
+}
+
+/// A metal the nation's own mines dig for it is asked of them by G5a, so what the mint buys of it
+/// is no demand of the market; a metal it has no mine of is.
+#[test]
+fn mints_purchase_is_no_second_demand_of_the_nations_mines() {
+    for (key, price, forecast) in [("solith", 90, 0), ("argen", 70, 7)] {
+        let mut crown = crown(&[]);
+        crown.set_gap(3000);
+        crown.set_spendable(100_000);
+        let item = crown.item(key, Mid);
+        let cell = crown.offer(item, price, 15);
+        let world = &mut crown.sim.context_mut().world;
+        world.get_mut::<DemandForecast>().stock_at_start[cell] = 15;
+        crown.bid();
+        assert_eq!(crown.units_bought(item), 15, "{key}");
+        set_turn(&mut crown.sim, 13);
+        let mut system = DemandForecastSystem::default();
+        system.execute(crown.sim.context_mut()).expect("forecast");
+        let state = crown.sim.world().get::<DemandForecast>();
+        assert_eq!(state.forecast[cell], forecast, "{key}");
     }
 }
 

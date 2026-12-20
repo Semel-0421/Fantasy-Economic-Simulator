@@ -245,7 +245,6 @@ fn funded_request_pays_a_sovereign_stock_owner() {
         .find(|&c| sovereign_seat(&ctx.world, nodes, c).map(|s| s.1) == Some(home))
         .expect("a nation on the source's continent");
     assert!(consign_sovereign(ctx, cell, crown, 6, price as i32));
-    fes_sim::economy::sovereign_sales::testing_log::take_paid();
     MerchantSystem::default().execute(ctx).unwrap();
     assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 6);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, crown), 0);
@@ -261,10 +260,8 @@ fn funded_request_pays_a_sovereign_stock_owner() {
     let Account::BankReserve(nation) = crown else {
         unreachable!()
     };
-    assert_eq!(
-        fes_sim::economy::sovereign_sales::testing_log::take_paid(),
-        [(nation as usize, 6 * price)]
-    );
+    let coinage = ctx.world.get::<fes_sim::economy::coinage::Coinage>();
+    assert_eq!(coinage.sale_proceeds[nation as usize], 6 * price);
     let queued: i32 = ctx
         .world
         .get::<MarketStore>()

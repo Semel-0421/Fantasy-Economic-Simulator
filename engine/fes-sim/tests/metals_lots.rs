@@ -1,9 +1,11 @@
 //! Plan 4m Task 3A, the market half: lots owned by a noble or a nation ("sovereign lots"). Only
 //! the routes that ask for them see them, they sell in the first rank, their owner is paid where
 //! they are consumed, and each sale leaves one row in a queue that the end of the Markets and
-//! Cleanup phases empties. The counters of `Coinage` and the mint's purchase wait for the join.
+//! Cleanup phases empties. A nation's raw metal on
+//! offer comes out of its bullion and goes back to it.
 use crate::common;
 
+use common::metals::set_turn;
 use common::sovereign_lots::{capital, other_capital, Capital};
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::order_system::{place_buy_order, OrderSystem};
@@ -14,11 +16,11 @@ use fes_sim::agents::{
     AgentTable, BankState, FacilityTable, HouseholdSpendingSystem, NobleState, ProductionSystem,
     VentureTable,
 };
-use fes_sim::economy::coinage::SOLITH;
+use fes_sim::economy::coinage::{Coinage, ARGEN, SOLITH};
+use fes_sim::economy::coinage_system::CoinageSystem;
 use fes_sim::economy::markets::{is_sovereign, SovereignFill};
-use fes_sim::economy::sovereign_sales::{
-    held_by_open_receipts, settle_sovereign_sales, testing_log,
-};
+use fes_sim::economy::metal_purchases::{offer_bullion_lots, withdraw_bullion_lots};
+use fes_sim::economy::sovereign_sales::{held_by_open_receipts, settle_sovereign_sales};
 use fes_sim::economy::{
     clear_market_order, HouseholdCash, MarketOrder, MarketStore, PricingSystem,
 };
@@ -513,6 +515,8 @@ fn player_pays_at_the_close() {
         held_by_open_receipts(c.sim.world(), db, c.nation, SOLITH)
     };
     assert_eq!(held(&c), 3, "still the nation's until the window closes");
+    c.assert_offer("held by an open purchase");
+    load(&c).expect("a save with an open purchase of the nation's metal");
     let from = c.sim.world().journal.records().len();
     c.sim.step().expect("step");
     let paid = paid_to(&c, crown, from);
@@ -528,7 +532,7 @@ fn facility_pays_for_its_input() {
     c.clear(cell, 25);
     assert!(c.consign(cell, crown, 100_000));
     let from = c.sim.world().journal.records().len();
-    testing_log::take_paid();
+    let proceeds = c.sale_proceeds();
     c.sim.step().expect("step");
     let paid = paid_to(&c, crown, from);
     let facility = Account::Facility(f as i32);
@@ -538,13 +542,8 @@ fn facility_pays_for_its_input() {
         "the facility bought its input from the nation: {paid:?}"
     );
     let total: i64 = paid.iter().map(|p| p.1).sum();
-    let reported = testing_log::take_paid();
-    assert!(reported.iter().all(|&(n, _)| n == c.nation));
-    assert_eq!(
-        reported.iter().map(|r| r.1).sum::<i64>(),
-        total,
-        "each payment reported once"
-    );
+    let reported = c.sale_proceeds() - proceeds;
+    assert_eq!(reported, total, "each payment reported once");
     assert!(c.queue().is_empty());
 }
 
@@ -599,6 +598,9 @@ fn title_is_booked_after_the_sale_is_paid() {
     assert!(sold > 0);
     assert_eq!(c.wallet() - wallet, i64::from(sold) * 25);
     assert_eq!(c.queued_units(), sold);
+    let bullion = c.solith().0;
+    assert_eq!(c.solith(), (bullion, 10, 0));
+    assert_eq!(c.sale_proceeds(), i64::from(sold) * 25);
     assert!(c
         .queue()
         .iter()
@@ -607,6 +609,7 @@ fn title_is_booked_after_the_sale_is_paid() {
     settle_sovereign_sales(c.sim.context_mut());
     assert!(c.queue().is_empty());
     assert_eq!(c.wallet(), paid, "the settling moves no coins");
+    assert_eq!(c.solith(), (bullion, i64::from(left), i64::from(sold)));
     assert_eq!(c.markets().owned_by(cell, crown), left);
 }
 
@@ -614,9 +617,12 @@ fn title_is_booked_after_the_sale_is_paid() {
 fn partly_sold_lot_settles_once() {
     let mut c = capital(&NO_CHARGES);
     let (cell, crown) = (c.mid, c.crown());
+    let cost = |c: &Capital| c.sim.world().get::<Coinage>().cost[SOLITH][c.nation];
+    let (held, start) = (c.solith().0, cost(&c));
     assert!(c.consign(cell, crown, 10));
+    assert_eq!((c.solith(), cost(&c)), ((held - 10, 10, 0), start));
     let buyer = Account::Player(0);
-    for units in [4, 6] {
+    for (units, offered, sold) in [(4, 6, 4), (6, 0, 10)] {
         let fills = c.markets().quote_open_where(cell, buyer, units, |_| true);
         assert!(c.markets_mut().consume_owned(cell, &fills));
         assert_eq!(
@@ -630,6 +636,10 @@ fn partly_sold_lot_settles_once() {
         settle_sovereign_sales(c.sim.context_mut());
         assert!(c.queue().is_empty());
         settle_sovereign_sales(c.sim.context_mut());
+        assert_eq!(c.solith(), (held - 10, offered, sold));
+        // Start bullion is carried at par, so each unit leaves with 100.
+        assert_eq!(cost(&c), start - sold * 100);
+        c.assert_offer("settled");
     }
     assert_eq!(c.markets().shelf_units(cell), 0);
 }
@@ -703,11 +713,20 @@ fn sovereign_lots_are_saved_and_loaded() {
         .quote_open_where(cell, Account::Player(0), 1, |_| true);
     assert!(c.markets_mut().consume_owned(cell, &fills));
     assert_eq!(c.queued_units(), 1);
-    let services = &c.sim.context().services;
-    let (db, map) = ((*services.database).clone(), (*services.map).clone());
-    assert!(Simulation::load(db, map, &c.sim.save()).is_err());
+    assert!(load(&c).is_err());
 
     partly_filled_lot_is_saved_and_loaded(&mut c);
+
+    // A save whose figure on offer differs from the nation's lots is refused.
+    let coinage = c.sim.context_mut().world.get_mut::<Coinage>();
+    coinage.offer_bullion(0, SOLITH, 1);
+    assert!(load(&c).is_err());
+}
+
+fn load(c: &Capital) -> Result<Simulation, fes_sim::SimError> {
+    let services = &c.sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    Simulation::load(db, map, &c.sim.save())
 }
 
 /// Once settled, a partly filled lot is saved and loaded as it stands.
@@ -855,4 +874,104 @@ fn step_records_and_previews_carry_the_queue() {
         assert_eq!(preview.error, None, "reload {reload}");
         assert_eq!((c.markets().owned_by(cell, crown), c.queue()), before);
     }
+}
+
+#[test]
+fn withdrawn_lots_return_to_bullion() {
+    let mut c = capital(&NO_CHARGES);
+    let (cell, crown, nation) = (c.mid, c.crown(), c.nation);
+    let bullion = c.solith().0;
+    let ctx = c.sim.context_mut();
+    assert_eq!(offer_bullion_lots(ctx, nation, SOLITH, 10), 10);
+    assert_eq!(offer_bullion_lots(ctx, nation, ARGEN, 5), 5);
+    assert_eq!(withdraw_bullion_lots(ctx, nation), 15);
+    assert_eq!(c.solith(), (bullion, 0, 0));
+    assert_eq!(c.markets().shelf_units(cell), 0);
+    c.assert_offer("withdrawn");
+
+    // 4 of 10 sold and still in the queue: they are booked first, 6 come back.
+    assert!(c.consign(cell, crown, 10));
+    let fills = c
+        .markets()
+        .quote_open_where(cell, Account::Player(0), 4, |_| true);
+    assert!(c.markets_mut().consume_owned(cell, &fills));
+    c.assert_offer("queued");
+    assert_eq!(withdraw_bullion_lots(c.sim.context_mut(), nation), 6);
+    assert_eq!(c.solith(), (bullion - 4, 0, 4));
+    assert!(c.queue().is_empty());
+    c.assert_offer("withdrawn after a sale");
+}
+
+#[test]
+fn offer_is_capped_by_bullion_and_by_market_room() {
+    let mut c = capital(&[]);
+    let (cell, nation, bullion) = (c.mid, c.nation, c.solith().0);
+    let ctx = c.sim.context_mut();
+    for none in [0, i64::from(i32::MIN) * 2 + 5] {
+        assert_eq!(offer_bullion_lots(ctx, nation, SOLITH, none), 0);
+    }
+    assert_eq!(
+        offer_bullion_lots(ctx, nation, SOLITH, bullion + 5),
+        bullion
+    );
+    assert_eq!(c.solith(), (0, bullion, 0));
+    withdraw_bullion_lots(c.sim.context_mut(), nation);
+
+    let dealer = c.dealer(0);
+    assert!(c.markets_mut().consign_owned(cell, dealer, i32::MAX - 3));
+    for taken in [3, 0] {
+        let offered = offer_bullion_lots(c.sim.context_mut(), nation, SOLITH, 10);
+        assert_eq!(offered, taken);
+        assert_eq!(c.solith(), (bullion - 3, 3, 0));
+        c.assert_offer("a full market");
+    }
+}
+
+#[test]
+fn offered_bullion_cannot_be_struck() {
+    let mut c = capital(&[]);
+    let nation = c.nation;
+    let held = [SOLITH, ARGEN].map(|metal| {
+        let ctx = c.sim.context_mut();
+        offer_bullion_lots(ctx, nation, metal, i64::MAX)
+    });
+    assert!(held.iter().all(|&units| units > 4));
+    let (cell, buyer) = (c.mid, Account::Player(0));
+    let fills = c.markets().quote_open_where(cell, buyer, 4, |_| true);
+    assert!(c.markets_mut().consume_owned(cell, &fills));
+    let mint = |c: &mut Capital, turn: i32| {
+        set_turn(&mut c.sim, turn);
+        CoinageSystem
+            .execute(c.sim.context_mut())
+            .expect("the mint");
+        c.assert_offer("after the mint");
+        c.sim.world().get::<Coinage>().minted_last_year[nation]
+    };
+    assert_eq!(mint(&mut c, 52), 0);
+    assert_eq!(c.solith().2, 4, "the mint books the sale first");
+    let back = withdraw_bullion_lots(c.sim.context_mut(), nation);
+    assert_eq!(back, held[0] + held[1] - 4);
+    assert!(mint(&mut c, 104) > 0);
+}
+
+#[test]
+fn metal_identity_holds_with_offers() {
+    let mut c = capital(&NO_CHARGES);
+    let (cell, crown) = (c.mid, c.crown());
+    c.rich_households();
+    for week in 0..4 {
+        assert!(c.consign(cell, crown, 10));
+        c.assert_offer("offered");
+        households_buy(&mut c);
+        c.assert_offer("sold and not settled");
+        settle_sovereign_sales(c.sim.context_mut());
+        c.assert_offer("settled");
+        c.sim.step().expect("step");
+        assert!(c.queue().is_empty(), "week {week}");
+        c.assert_offer("the end of the week");
+    }
+    assert!(c.solith().2 > 0, "the nation sold metal");
+    withdraw_bullion_lots(c.sim.context_mut(), 0);
+    c.assert_offer("withdrawn");
+    assert_eq!(c.solith().1, 0);
 }

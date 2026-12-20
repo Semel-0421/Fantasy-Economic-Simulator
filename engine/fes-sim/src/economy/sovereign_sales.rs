@@ -1,6 +1,6 @@
 //! The title side of a sovereign lot's sale (Plan 4m Task 3A). The coins moved where the lot was
 //! consumed; here each queued row is booked once, at the end of the Markets and Cleanup phases.
-use super::coinage::{ARGEN, SOLITH};
+use super::coinage::{Coinage, ARGEN, SOLITH};
 use super::MarketStore;
 use crate::agents::NobleState;
 use crate::context::SimContext;
@@ -26,29 +26,56 @@ pub(crate) fn raw_metal(db: &GameDatabase, item: i32) -> Option<(usize, QualityG
 
 /// Empties the queue of sovereign fills, each row once and in order. Moves no coins.
 pub fn settle_sovereign_sales(ctx: &mut SimContext) {
-    let rows = ctx.world.get_mut::<MarketStore>().take_sovereign_fills();
-    for row in rows {
+    settle_sales(&mut ctx.world, &ctx.services.database);
+}
+
+/// `settle_sovereign_sales` where no context is at hand. A nation's raw metal leaves its offer
+/// (`Coinage::settle_offer`); any other row needs no counter.
+pub(crate) fn settle_sales(world: &mut WorldState, db: &GameDatabase) {
+    for row in world.get_mut::<MarketStore>().take_sovereign_fills() {
         let Account::BankReserve(nation) = row.owner else {
             continue;
         };
-        let good = ctx.world.get::<MarketStore>().cell_good[row.cell as usize];
-        if let Some((metal, _)) = raw_metal(&ctx.services.database, good) {
-            settle_offer(ctx, nation as usize, metal, row.units);
+        let good = world.get::<MarketStore>().cell_good[row.cell as usize];
+        if let Some((metal, _)) = raw_metal(db, good) {
+            let coinage = world.get_mut::<Coinage>();
+            coinage.settle_offer(nation as usize, metal, i64::from(row.units));
         }
     }
 }
 
-// Join with the bullion side: `Coinage::settle_offer` (offered −, sold +, cost by `take_cost`).
-fn settle_offer(_ctx: &mut SimContext, _nation: usize, _metal: usize, _units: i32) {
-    #[cfg(feature = "testing")]
-    testing_log::SETTLED.with(|log| log.borrow_mut().push((_nation, _metal, _units)));
+/// Called where a nation's wallet is credited for a lot it sold, with the coins it received.
+pub fn nation_sale_paid(world: &mut WorldState, nation: usize, coins: i64) {
+    world.get_mut::<Coinage>().sale_proceeds[nation] += coins;
 }
 
-/// Called where a nation's wallet is credited for a lot it sold, with the coins it received.
-pub fn nation_sale_paid(_world: &mut WorldState, _nation: usize, _coins: i64) {
-    // Join with the bullion side: `Coinage::sale_proceeds[nation] += coins`.
-    #[cfg(feature = "testing")]
-    testing_log::PAID.with(|log| log.borrow_mut().push((_nation, _coins)));
+/// On load: what each nation has on offer is its raw-metal lots, with the units an open purchase
+/// holds of them.
+pub(crate) fn validate_offers(ctx: &SimContext) -> Result<(), SimError> {
+    let db = &ctx.services.database;
+    let Some(coinage) = ctx.world.try_get::<Coinage>() else {
+        return Ok(());
+    };
+    let markets = ctx.world.get::<MarketStore>();
+    let mut lots = [SOLITH, ARGEN].map(|_| vec![0; coinage.nation_count()]);
+    for (cell, lot) in markets.titled_lots() {
+        if let Account::BankReserve(nation) = lot.owner {
+            if let Some((metal, _)) = raw_metal(db, markets.cell_good[cell]) {
+                lots[metal][nation as usize] += i64::from(lot.units);
+            }
+        }
+    }
+    for metal in [SOLITH, ARGEN] {
+        for (nation, &standing) in lots[metal].iter().enumerate() {
+            let held = held_by_open_receipts(&ctx.world, db, nation, metal);
+            if coinage.offered[metal][nation] != standing + held {
+                return Err(SimError::Invalid(format!(
+                    "Nation {nation} offers other metal than its lots hold."
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A nation's raw `metal` held by open receipts: taken at the player's order, still the nation's
@@ -143,27 +170,6 @@ impl SovereignPurses {
                 self.takings.push((nation as usize, coins));
             }
         }
-    }
-}
-
-/// What the two hooks were given until the bullion side's counters replace them at the join.
-#[cfg(feature = "testing")]
-pub mod testing_log {
-    use std::cell::RefCell;
-
-    thread_local! {
-        pub(super) static SETTLED: RefCell<Vec<(usize, usize, i32)>> = const { RefCell::new(Vec::new()) };
-        pub(super) static PAID: RefCell<Vec<(usize, i64)>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// The rows of a nation's raw metal settled since the last call: (nation, metal, units).
-    pub fn take_settled() -> Vec<(usize, usize, i32)> {
-        SETTLED.with(|log| std::mem::take(&mut *log.borrow_mut()))
-    }
-
-    /// The calls of `nation_sale_paid` since the last call: (nation, coins).
-    pub fn take_paid() -> Vec<(usize, i64)> {
-        PAID.with(|log| std::mem::take(&mut *log.borrow_mut()))
     }
 }
 

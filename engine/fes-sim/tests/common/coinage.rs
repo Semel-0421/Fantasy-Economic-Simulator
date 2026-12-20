@@ -21,17 +21,17 @@ pub fn nations_of(sim: &Simulation, continent: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Y4: start + bought + melted − struck == bullion + carry, in fine thousandths, for every nation
-/// and metal.
+/// Y4: start + bought + melted − sold − struck == bullion + offered + carry, in fine thousandths,
+/// for every nation and metal.
 pub fn assert_metal_identity(sim: &Simulation, what: &str) {
     let c = sim.world().get::<Coinage>();
     for metal in [SOLITH, ARGEN] {
         for n in 0..c.nation_count() {
             assert_eq!(
-                (c.start[metal][n] - c.struck[metal][n]) * 1000
+                (c.start[metal][n] - c.sold[metal][n] - c.struck[metal][n]) * 1000
                     + c.bought[metal][n]
                     + c.melted[metal][n],
-                c.bullion[metal][n] * 1000 + c.carry[metal][n],
+                (c.bullion[metal][n] + c.offered[metal][n]) * 1000 + c.carry[metal][n],
                 "{what}: metal {metal} of nation {n}"
             );
         }

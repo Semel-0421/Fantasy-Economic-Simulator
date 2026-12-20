@@ -206,9 +206,9 @@ With V44 an immediate purchase takes the goods at once, holds the coins in escro
 | LOD mode 1 | held as a patch (`plans/held/`) | the user |
 | Web shell and web release plans, hex joins fixes, tag tiles, hi-res asset loader, pixel UI plan | replaced by the Steam UI plan | close after a check |
 
-## 11. Who builds what from 2026-12-20
+## 11. Who builds what from 2026-12-20 **[User 12-20]**
 
-Codex has quota again (user, 2026-12-20), so the user's split of 2026-12-18 holds: Codex builds the backend, Claude the frontend, plans and final reviews. The table applies it to what is left. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds. The rows marked (*) give engine work to Claude and are the Planner's proposals.
+Codex has quota again (user, 2026-12-20), so the user's split of 2026-12-18 holds: Codex builds the backend, Claude the frontend, plans and final reviews. The table applies it to what is left. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds. The rows marked (*) give engine work to Claude; the Planner proposed them and the user confirmed the whole split on 2026-12-20.
 
 Two facts shape it. Codex builds on the user's PC, where one heavy build or gate runs at a time, so it takes one lane at a time. Claude's cloud sessions do not load the PC and can run beside it, but use the quota that plans and reviews need, so they get little engine work.
 
@@ -227,6 +227,6 @@ Two facts shape it. Codex builds on the user's PC, where one heavy build or gate
 
 **Codex's first task is review, not code.** Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Since then only Claude has reviewed what Claude built: A4, B1 and the fixes to aid Task 1 (all pushed), A5, both halves of B2 and G5a. Codex reads them against the plans, read-only: A5 and B2 before their joins, the rest before M2. A finding goes to the session that built the part.
 
-**Reviews in general.** Nobody reviews their own commit. Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Planner's proposal, until Antigravity is back: for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
+**Reviews in general.** Nobody reviews their own commit. Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Until Antigravity is back (user, 12-20): for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
 
 **Near a limit.** The builder writes `handover.md` (agent rules, section 1). If Codex runs out again, the package in work is finished or handed over at its last working commit, and Claude's Opus sessions take over lane B or C only with the user's yes.

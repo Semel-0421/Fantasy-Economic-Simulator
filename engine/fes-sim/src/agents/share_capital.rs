@@ -337,7 +337,8 @@ pub fn with_desk<R>(ctx: &mut SimContext, f: impl FnOnce(&mut Desk) -> R) -> R {
 }
 
 impl Desk<'_> {
-    /// Tells of a change of `issuer`'s count by `count` that paid the player `player_coins`.
+    /// Tells of a change of `issuer`'s count by `count` that paid the player `player_coins`; a
+    /// bank's is also kept for its screen.
     pub(crate) fn announce(
         &mut self,
         issuer: ShareIssuer,
@@ -347,6 +348,10 @@ impl Desk<'_> {
     ) {
         if count == 0 {
             return;
+        }
+        if let ShareIssuer::Bank(bank) = issuer {
+            let banks = self.world.get_mut::<super::PrivateBanks>();
+            banks.share_change[bank as usize] = (change as u8, self.turn);
         }
         let (issuer_kind, issuer) = issuer.code();
         self.events.publish(ShareCountChanged {

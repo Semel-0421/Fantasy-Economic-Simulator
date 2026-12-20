@@ -62,3 +62,41 @@ fn unassignable_legacy_cash_or_stock_cannot_resume_play() {
         assert_eq!(original, copy);
     }
 }
+
+/// A save from before the bank screens (Plan 4a Task 11) has no last share change and no last
+/// dividend: it loads, with none.
+#[test]
+fn a_version_2_private_banks_section_loads() {
+    use fes_sim::agents::PrivateBanks;
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let groups = sim.world().get::<PrivateBanks>().start_capital.len();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == "agents.private_banks")
+        .expect("the section");
+    assert_eq!(section.version, 3);
+    // Version 3 added five columns at the end: a length each, then 1 + 4 + 8 + 4 + 8 bytes a group.
+    let added = 5 * 4 + groups * 25;
+    section.bytes.truncate(section.bytes.len() - added);
+    section.version = 2;
+    let old = write_save(&header, &sections);
+    let loaded = Simulation::load(db, map, &old).expect("a version-2 section loads");
+    let banks = loaded.world().get::<PrivateBanks>();
+    assert_eq!(banks.share_change, vec![(0, 0); groups]);
+    assert_eq!(banks.dividend, vec![(0, 0); groups]);
+    assert_eq!(banks.player_dividend, vec![0; groups]);
+    // The older save never held the last share change or dividend, so the view shows none.
+    let mut expected = fes_sim::views::private_banks(sim.context());
+    for bank in &mut expected.banks {
+        bank.share_event = 0;
+        bank.last_dividend = 0;
+        bank.player.last_dividend = 0;
+    }
+    assert_eq!(fes_sim::views::private_banks(loaded.context()), expected);
+}

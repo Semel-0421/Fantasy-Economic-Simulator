@@ -693,6 +693,7 @@ fn write_web_fixtures() {
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
     write("statement.json", &views::statement(ctx));
+    write("privateBanks.json", &views::private_banks(ctx));
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
     write("chronicle.json", &views::chronicle(ctx));

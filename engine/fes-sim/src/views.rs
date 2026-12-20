@@ -8,7 +8,8 @@ mod settlement;
 mod trade_board;
 mod trip_quote;
 pub use known_quotes::{known_quotes, KnownMarket};
-pub use private_banks::{BankHere, BankView, PlayerAtBank, PrivateBanksView};
+pub(crate) use private_banks::{bank_figures, guaranteed_face};
+pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
@@ -271,6 +272,12 @@ pub struct StatementView {
     pub continent_total: Vec<i64>,
     pub price_index: Vec<i64>,
     pub inflation: Vec<i64>,
+    /// Per nation, three lenders each (postal bank, trade bank, national bank): what each was owed.
+    pub lender_lent: Vec<i64>,
+    /// Per nation, of its two private banks: time deposits owed, fund value, their own coins.
+    pub term_deposits: Vec<i64>,
+    pub fund_value: Vec<i64>,
+    pub bank_capital: Vec<i64>,
     /// Weekly money records: (turn, per-nation totals).
     pub records: Vec<(i32, Vec<i64>)>,
 }
@@ -426,6 +433,10 @@ pub fn statement(ctx: &SimContext) -> StatementView {
         continent_total: f.published_continent_total.clone(),
         price_index: f.published_price_index.clone(),
         inflation: f.published_inflation.clone(),
+        lender_lent: f.published_lender_lent.clone(),
+        term_deposits: f.published_term_deposits.clone(),
+        fund_value: f.published_fund_value.clone(),
+        bank_capital: f.published_bank_capital.clone(),
         records: f
             .records
             .iter()

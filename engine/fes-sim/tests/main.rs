@@ -60,6 +60,7 @@ mod private_banks_ownership;
 mod private_banks_postal;
 mod private_banks_products;
 mod private_banks_term;
+mod private_banks_views;
 mod private_banks_wallet;
 mod probe;
 mod purchase_cancel;

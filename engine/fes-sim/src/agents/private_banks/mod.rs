@@ -11,7 +11,7 @@ pub mod shares;
 pub mod system;
 pub mod term;
 
-use super::columns::{read_list, write_col};
+use super::columns::{read_list, write_col, Elem};
 use super::groups::{is_bank, GroupTable, KIND_POSTAL_BANK, KIND_TRADE_BANK};
 use super::seeding::seed_column;
 use crate::context::SimContext;
@@ -27,8 +27,8 @@ use postal::MoneyOrders;
 pub use shares::BankPolicy;
 use term::{TermBuckets, TermDeposits, TermFunding};
 
-/// Which groups are banks, what each started with, its shares and its policy
-/// (`agents.private_banks`, version 2).
+/// Which groups are banks, what each started with, its shares, its policy and what its screens show
+/// of its last share change and dividend (`agents.private_banks`, version 3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrivateBanks {
     /// Per nation: the postal bank's group.
@@ -47,6 +47,12 @@ pub struct PrivateBanks {
     pub quarter_book: Vec<i64>,
     /// Per group: the policy a controlling player set.
     pub policy: Vec<BankPolicy>,
+    /// Per group: a bank's latest `ShareChange` (0 none) and its turn.
+    pub share_change: Vec<(u8, i32)>,
+    /// Per group: a bank's last dividend, in coins per share (raw `Fx`), and its turn.
+    pub dividend: Vec<(i64, i32)>,
+    /// Per group: what the bank's last dividend paid the player.
+    pub player_dividend: Vec<i64>,
 }
 
 impl PrivateBanks {
@@ -74,7 +80,7 @@ impl Component for PrivateBanks {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -88,9 +94,14 @@ impl Component for PrivateBanks {
         for column in shares::policy_columns(&self.policy) {
             write_col(w, &column);
         }
+        write_col(w, &firsts(&self.share_change));
+        write_col(w, &seconds(&self.share_change));
+        write_col(w, &firsts(&self.dividend));
+        write_col(w, &seconds(&self.dividend));
+        write_col(w, &self.player_dividend);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_list(r, &mut self.postal)?;
         read_list(r, &mut self.trade)?;
         read_list(r, &mut self.start_capital)?;
@@ -103,8 +114,36 @@ impl Component for PrivateBanks {
             read_list(r, column)?;
         }
         self.policy = shares::policy_rows(columns).ok_or(IoError::InvalidLength)?;
-        Ok(())
+        let groups = self.start_capital.len();
+        if version < 3 {
+            // A version-2 save knew of no change and no dividend.
+            self.share_change = vec![(0, 0); groups];
+            self.dividend = vec![(0, 0); groups];
+            self.player_dividend = vec![0; groups];
+            return Ok(());
+        }
+        self.share_change = read_pairs(r)?;
+        self.dividend = read_pairs(r)?;
+        read_list(r, &mut self.player_dividend)
     }
+}
+
+fn firsts<A: Copy, B>(pairs: &[(A, B)]) -> Vec<A> {
+    pairs.iter().map(|p| p.0).collect()
+}
+
+fn seconds<A, B: Copy>(pairs: &[(A, B)]) -> Vec<B> {
+    pairs.iter().map(|p| p.1).collect()
+}
+
+fn read_pairs<A: Elem, B: Elem>(r: &mut DotNetReader) -> Result<Vec<(A, B)>, IoError> {
+    let (mut a, mut b) = (Vec::<A>::new(), Vec::<B>::new());
+    read_list(r, &mut a)?;
+    read_list(r, &mut b)?;
+    if a.len() != b.len() {
+        return Err(IoError::InvalidLength);
+    }
+    Ok(a.into_iter().zip(b).collect())
 }
 
 fn banks_are_sized(banks: &PrivateBanks) -> bool {
@@ -113,6 +152,9 @@ fn banks_are_sized(banks: &PrivateBanks) -> bool {
         banks.weeks_under.len(),
         banks.quarter_book.len(),
         banks.policy.len(),
+        banks.share_change.len(),
+        banks.dividend.len(),
+        banks.player_dividend.len(),
     ]
     .iter()
     .all(|&n| n == groups)
@@ -175,6 +217,9 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
     banks.quarter_book.clone_from(&capital);
     banks.weeks_under = vec![0; capital.len()];
     banks.policy = vec![BankPolicy::defaults(&db.config); capital.len()];
+    banks.share_change = vec![(0, 0); capital.len()];
+    banks.dividend = vec![(0, 0); capital.len()];
+    banks.player_dividend = vec![0; capital.len()];
     let (outstanding, holders) = shares::found(&banks, &db.config);
     banks.shares_outstanding = outstanding;
     let terms = db.config.bank_term_weeks.len();

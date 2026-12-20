@@ -628,10 +628,18 @@ impl Desk<'_> {
         if amount <= 0 || count <= 0 {
             return;
         }
+        let (mut paid, mut player) = (0, 0);
         for (holder, held) in self.world.get::<BankShareTable>().holders(bank) {
             let part = (i128::from(amount) * i128::from(held) / i128::from(count)) as i64;
-            self.pay_bank_holder(bank, holder, part, TransferKind::Dividend);
+            let got = self.pay_bank_holder(bank, holder, part, TransferKind::Dividend);
+            paid += got;
+            if holder == PLAYER_HOLDER {
+                player = got;
+            }
         }
+        let banks = self.world.get_mut::<PrivateBanks>();
+        banks.dividend[bank as usize] = (Fx::from_ratio(paid, count).raw(), self.turn);
+        banks.player_dividend[bank as usize] = player;
     }
 
     /// Quarter end, after the dividends: trade banks well above their start capital buy the

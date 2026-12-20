@@ -74,6 +74,15 @@ pub enum Table {
     PlayerDeposits,
     NpcBankLoans,
     PlayerBankLoans,
+    /// What the depositors of the private banks are owed on time deposits.
+    TermDeposits,
+    FundUnits,
+    /// The player's deposits in national custody alone.
+    CustodyDeposits,
+    /// Loans to the player and to facilities and merchants, of every lender.
+    LoansByLender,
+    /// The face of the bills the trade banks guarantee.
+    Guarantees,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +109,12 @@ pub fn office_table(
         Table::BondPrincipal
         | Table::PlayerDeposits
         | Table::PlayerBankLoans
-        | Table::NpcBankLoans => super::bond_evidence::table(ctx, nodes, scope, observation, table),
+        | Table::NpcBankLoans
+        | Table::TermDeposits
+        | Table::FundUnits
+        | Table::CustodyDeposits
+        | Table::LoansByLender
+        | Table::Guarantees => super::bond_evidence::table(ctx, nodes, scope, observation, table),
         Table::PriceIndices => price_index::table(ctx, nodes, scope, observation),
         Table::InventoryLosses => loss_table(ctx, nodes, scope, period, observation),
         Table::AggregateFreight | Table::MerchantFreight | Table::VentureFreight => {
@@ -311,6 +325,11 @@ fn cash_table(flows: &Flows, table: Table) -> Option<TableView> {
         | Table::PlayerDeposits
         | Table::PlayerBankLoans
         | Table::NpcBankLoans
+        | Table::TermDeposits
+        | Table::FundUnits
+        | Table::CustodyDeposits
+        | Table::LoansByLender
+        | Table::Guarantees
         | Table::BondPrincipal => return None,
     };
     Some(TableView { columns, rows })

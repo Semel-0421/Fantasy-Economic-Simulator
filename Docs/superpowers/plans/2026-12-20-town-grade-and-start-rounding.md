@@ -8,18 +8,30 @@
 
 **Tech Stack:** Rust workspace in `engine/` (`fes-sim`, `fes-golden`), cargo-nextest, free data (`data/free`).
 
-**Spec:** `Docs/superpowers/specs/2026-11-15-economy-flow-design.md` §6 (request board) and the start-solver rules (DEC-104). This plan changes only the two rules named here (agent-rules rule 14).
+**Spec:**
+- `Docs/superpowers/specs/2026-11-15-economy-flow-design.md` §6.2 (town requests) and §13.2 (output capped by the lowest input grade).
+- `Docs/superpowers/specs/2026-11-16-living-start-design.md` §5.1 (sizing the base from demand).
+
+This plan changes only the two rules named here (agent-rules rule 14).
+
+**Evidence and decisions:** `Docs/superpowers/research/2026-12-20-request-board/`:
+- reports and per-seed rows (`study-rows.tsv`)
+- `README.md`, which records the user's decisions
+
+**Review:** issue 11 (lead review of `05f2f604`). This revision answers S4, S5, S6, S8, S9 and notes N9–N12.
 
 ## Findings that start this plan
 
-Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years, release build, `request_flow` study. Reports: `.superpowers/sdd/request-board/supply-and-life-report.md`, `fix-options.md`.
+Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years, release build, `request_flow` study. Reports: `Docs/superpowers/research/2026-12-20-request-board/supply-and-life-report.md`, `fix-options.md`.
+
+All table figures are **means per seed**, not pooled sums. Per-seed rows are in `study-rows.tsv`.
 
 **G: town requests ask for a grade nobody makes.**
 - `requests/town.rs::is_necessity_cell` takes the lowest grade the market carries. For salt, charcoal, clothes, shoes, pottery and produce that is Low, but every facility makes them at Mid. Low stock stays 0.
 - So 91% of town requests deliver nothing, 78% of those are refused as `NoSource` from week 1, and 19.5% of all `NoSource` refusals would have been filled by a higher grade.
 - Home output (`goods.csv` `home_output`) is Low but goes to households, never to market stock, so it must not count as "made".
 - Production caps the output grade at the lowest input grade used (`production/job/output.rs::capped_output`). So a facility can make a lower grade than its recipe says when a lower input grade exists.
-- Prototype (recipe output grade only, no input cap), pooled over 3 seeds:
+- Prototype (recipe output grade only, no input cap), mean per seed:
 
 | | Base | G prototype |
 |---|---:|---:|
@@ -49,15 +61,23 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
 
 - Ceil over-counts: every region rounds up, so the total grows with the number of regions.
 - Largest remainder keeps each continent's total equal to the rounded sum and gives the remainder units to the regions with the largest fractions.
-- **Open concern.** With largest remainder, facility units delivered fell 12%. Per seed they were 20,961 / 27,073 / 13,686, so seed 3 accounts for most of the fall. Task 3 decides whether this is noise or a real cost.
+- **Open concern.** With largest remainder, facility units delivered fell 12%.
+  - Per seed, base was 23,813 / 28,099 / 18,464 and K2 was 20,961 / 27,073 / 13,686, so seed 3 (−26%) accounts for most of the fall.
+  - Task 3 decides whether this is noise or a real cost.
 - K1 (add one maker per continent for every good any recipe uses) also fixes cooperages without touching the totals: facility delivered +0.4%, gap 71.2%. The user chose K2. K1 stays as the fallback if Task 3 rejects K2.
 
 ## Global Constraints
 
-- **Base.** The tip of `claude/request-board` (`0b94ba5`). Record it in the first report.
+- **Order and base (issue 11, S8).** Wait for the user's go-ahead and for the join of package B2 on lane B. Then base this work on that join, not on `0b94ba5`. Record the base commit in the first report.
+  - Reasons:
+    - `origin/claude/plan4b-b2-lots` rewrites `town.rs` (`scan_cells`, `scan_serial`), `post.rs` and `tests/requests_town.rs`. Task 1 changes the same scan path and test file.
+    - `origin/claude/aid-redesign` touches `production/job.rs` and `job/output.rs`, and adds quality aids that raise the output grade.
+  - After the aid-redesign merge, re-check that `MadeGrades` still matches how the output grade is set.
+  - `start/demand.rs` (Task 2) is touched by neither branch.
 - **Rules.** Only the two rules of Tasks 1 and 2 change. No config field, no save field and no number in the data changes. No save migration.
 - **Determinism.** No floats, no hash-map order, no wall clock. Ties break by index (region or good) and say so in the code.
 - **Golden runs.** Task 1 changes every run fixture, because towns post requests in flat runs too. Task 2 changes only living-start fixtures (`runs/Default_Seed1_Living`, `fullscale/turns.json`). Data fixtures must not change. Until Task 4, `fes-golden check` is expected to differ only in those fixtures. Any other difference is a defect. Do not record before Task 4.
+  - Lane B and aid-redesign move fixtures too. Re-record once, after all three are merged.
 - **Gates per task:**
   - `cargo fmt --check`
   - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
@@ -91,7 +111,7 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
   - `pub fn lowest(&self, base: usize) -> i32`
 - `of` is a fixpoint over the recipes of `db.facilities`, starting with every base unmade (`i32::MAX`). A recipe runs once every input base is made. Its output base can be made at `min(output grade, lowest made grade of each input)`, because output is capped at the lowest input grade used. Repeat until nothing changes. The values only fall and are bounded, so the loop ends.
 - Ignored on purpose: grade-up chance (it only raises output), home output (never market stock) and aids (they do not cap the grade).
-- A base no facility can make reads 0. That keeps today's rule (lowest carried grade) for goods outside production.
+- After the fixpoint, a base still at `i32::MAX` reads 0. That covers both a base no recipe outputs and a base whose recipes never become runnable. Reading 0 keeps today's rule (lowest carried grade) for goods outside production. No base stays at `MAX`, so no good loses its town request only because nobody makes it.
 - `is_necessity_cell` takes `&MadeGrades`. A cell is the necessity cell when its grade is ≥ `lowest(base)` and no lower carried grade of the same base is also ≥ `lowest(base)`.
 - `post_towns` builds `MadeGrades::of(db)` once per call and passes it into the scan. It must not be built per cell.
 
@@ -105,7 +125,12 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
 - [ ] **Step 4: Run** `requests_town::`, `request_tally::`, `requests_loaded::` and `requests::` (whatever exists in `tests/main.rs`). Expect PASS, `money_is_conserved_with_open_town_requests` included. Run the gates.
   - `fes-golden check` (data): 0 different.
   - `fes-golden check --steps` and `--runs`: differences expected. List them in the report and do not record.
-- [ ] **Step 5: Commit** `Requests: towns post for the lowest grade a facility makes` (paths only).
+- [ ] **Step 5: Update the docs (issue 11, S4).** Rewrite "in the lowest grade its market carries" in both places to "in the lowest grade its market carries that a facility can make (the output grade is capped by the lowest input grade; home output does not count)":
+  - `Docs/GDD/systems/SYS_MARKETS.md` (the town-request bullet, near line 129)
+  - the doc comment of `is_necessity_cell` in `requests/town.rs`
+
+  The economy-flow spec §6.2 has no grade sentence, so it stays as it is.
+- [ ] **Step 6: Commit** `Requests: towns post for the lowest grade a facility makes` (paths only).
 
 ### Task 2: Largest-remainder rounding of start input demand (K2)
 
@@ -120,6 +145,11 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
   - If that count is ≤ 0, nothing is added. Inputs are ≥ 0.
 - `industry(&self, runs)` adds `run * qty` into a milli buffer per region and good. Then, for each `in_continent` group and each good, it writes `largest_remainder` of that group's values back to the regions.
 - `add_inputs` is removed if nothing else uses it.
+- For tests (issue 11, S9), `StartDemand` gains two read-only views under `#[cfg(feature = "testing")]`. Both are indexed `region * goods + good`:
+  - `pub fn industry(&self) -> &[i64]`: the rounded industry demand of the settled pass.
+  - `pub fn industry_milli(&self) -> &[i64]`: the milli sums before rounding.
+
+  They hold the values `industry` computed in the last pass. Saves and placements do not read them.
 - `keep_makers`, `count_at` and the rest of the solver are unchanged. The cooperage appears only because barrels demand is no longer 0.
 - Reference prototype (measured in this plan's findings):
   ```rust
@@ -141,26 +171,37 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
     - `[0, 0]` → `[0, 0]`
     - `[2000, 3000]` → `[2, 3]`
   - `start_demand.rs::small_input_demand_survives_rounding`: free world, seed 1, `solved()`. On every continent with an ale or pickles maker, the summed barrels demand is ≥ 1, and the placements hold one `cooperage` there.
-  - `start_demand.rs::continent_input_totals_round_once`: on every continent, summed industry demand per good differs from the base build by at most the base's per-region truncation. If the builder can read the milli totals, test it exactly as `round(milli_sum / RUN)` instead.
+  - `start_demand.rs::continent_input_totals_round_once`: free world, seed 1. For every continent and good, `Σ industry()[r, g] == (Σ industry_milli()[r, g] + RUN/2) / RUN` exactly, summed over the continent's regions (`regions()` gives each region's continent). Also, no region gets more than one unit above `industry_milli()[r, g] / RUN`.
 - [ ] **Step 2: Run** `cargo nextest run -p fes-sim --all-features --lib start::demand` and `--test integration -- start_demand::`. Expect FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `start_demand::`, `start_spawn::`, `start_money::`, `chronicle::`, `history_events::` and the normal-profile tests of `living_start::`. Expect PASS.
   - If a `living_start` expectation fails, report it. Change it only if it is a literal tied to facility counts, and give the old and new value.
   - `solve_is_deterministic` must pass unchanged.
   - Gates as in Task 1. `fes-golden check` runs other than `Default_Seed1_Living` and `fullscale` must match the Task 1 state.
-- [ ] **Step 5: Commit** `Start: round input demand per continent by largest remainder` (paths only).
+- [ ] **Step 5: Update the spec.** Add one sentence to `Docs/superpowers/specs/2026-11-16-living-start-design.md` §5.1 (and its `.ko.md`): "Input and aid demand is summed per continent in thousandths of a run and rounded once; the remainder units go to the regions with the largest fractions (ties to the lower region index)."
+- [ ] **Step 6: Commit** `Start: round input demand per continent by largest remainder` (paths only).
 
 ### Task 3: Measure and stop for the user
 
-**Files:** none committed. Report only: `.superpowers/sdd/town-grade/task-3-report.md` and `.ko.md`.
+**Files:**
+- Modify: `engine/fes-sim/tests/request_flow.rs` (study output only)
+- Report: `.superpowers/sdd/town-grade/task-3-report.md` and `.ko.md`. Copy the report into `Docs/superpowers/research/2026-12-20-request-board/` when it goes to the user.
 
-- [ ] **Step 1: Run the `request_flow` study.** Release build, 5 years, the same command as the request-board sweep. Run seeds 1–5 for three trees:
-  - base (`0b94ba5`)
-  - G (Task 1 commit)
-  - G+K2 (Task 2 commit)
+- [ ] **Step 1: Extend the study (issue 11, S5).** At each year end, `request_flow` also prints the sum of noble-house purses (`fief_purse` over `NobleState`, as `tests/requests_town.rs` reads them) and the escrow held by open town requests. It also prints the number of start facilities. Add these as columns of the `STUDY` row. Commit `Tests: request flow prints house purses, town escrow and start facilities`.
+  - The study test is `#[ignore]`, so the default suite does not change.
+  - Run it once with `FES_STUDY_YEARS=1` to check that the columns print.
+- [ ] **Step 2: Run the study (issue 11, S6).** In `engine/`, one tree at a time, each in its own worktree under the scratch folder, run:
+  ```
+  FES_STUDY_YEARS=5 FES_STUDY_SEEDS=1,2,3,4,5 cargo test --release -p fes-sim --all-features --test integration request_flow:: -- --ignored --nocapture
+  ```
+  Run it on four trees:
+  - base (the base commit recorded in Task 1, with the Step 1 study patch applied)
+  - G (Task 1 commit plus the Step 1 commit)
+  - G+K2 (Task 2 commit plus the Step 1 commit)
+  - only if the user asks for it: G uncapped (G with the input cap off, as a local patch)
 
-  Use separate worktrees under the scratch folder, and run them one at a time.
-- [ ] **Step 2: Report a table per tree** with:
+  G is measured anew (issue 11, N10): the prototype figures had no input cap and must not be reused.
+- [ ] **Step 3: Report a table per tree** with:
   - town and facility units offered and delivered, and the delivered share
   - the `NoSource` count
   - price-gap pass %
@@ -168,7 +209,7 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
   - house purse total and escrowed town reward at each year end
   - start facility count per seed
   - per-seed facility delivered, because seed variance was large
-- [ ] **Step 3: Check acceptance.** A line that misses is reported, not fixed.
+- [ ] **Step 4: Check acceptance.** A line that misses is reported, not fixed.
   - G vs base:
     - town delivered ≥ 2× base
     - facility delivered ≥ 90% of base
@@ -179,7 +220,7 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
     - facility delivered ≥ 95% of G, pooled over 5 seeds
     - price-gap pass within 1 point
     - start facilities ≤ +7%
-- [ ] **Step 4: Stop.** Send the report to the user. If G+K2 misses, the options are:
+- [ ] **Step 5: Stop.** Send the report to the user. If G+K2 misses, the options are:
   - keep K2 anyway
   - replace K2 with K1 (one maker per continent for every used good)
   - drop the start change
@@ -192,6 +233,7 @@ Measured on `0b94ba5` (`claude/request-board`), free data, seeds 1–3, 5 years,
 - Modify: `engine/fixtures/runs/*/start.save`, `turn0.json`, `turns.json`, `runs/*/steps/*`, `engine/fixtures/fullscale/turns.json`
 - `engine/fixtures/data/*` must stay unchanged.
 
+- [ ] **Step 0: Wait** until lane B and aid-redesign are merged (Global Constraints, S8), so the fixtures are recorded once.
 - [ ] **Step 1: Record** as `engine/fixtures/README.md` says: `record --all`, `--steps`, then `--runs --run` for `Default_Seed1_ThirtyYears`, `Default_Seed2`, `Default_Seed3`, `NoBills` and `Default_Seed1_Living`.
 - [ ] **Step 2: Inspect.** `git status --short engine/fixtures` lists only run, step and fullscale files. If any `data/` file changed, stop: that is a defect.
 - [ ] **Step 3: Run** the full rule-13 checks: `.github/workflows/engine.yml` commands, all 1,560 turns and the final hash. Expected: `all 1561 comparisons match; final hash match`. Record the wall time.
